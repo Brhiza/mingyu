@@ -29,8 +29,12 @@ export function CardSpreadToolbar({ pills, children }: { pills: readonly CardSpr
 }
 
 export function CardSpreadGrid({ className, count, children }: { className?: string; count: number; children: ReactNode }) {
-  const columns = count === 1 ? 'grid-cols-1 max-w-sm' : count === 2 ? 'grid-cols-2 max-w-2xl' : 'grid-cols-3';
-  return <div className={cn('cb-tarot-spread-table cb-card-grid mx-auto grid w-full min-w-0 gap-2', columns, className)} data-card-count={count}>{children}</div>;
+  const columns = count === 1 ? 'grid-cols-1 max-w-sm' : count === 2 ? 'grid-cols-2 max-w-2xl' : count === 3 ? 'grid-cols-3' : 'grid-cols-2 @[560px]:grid-cols-3';
+  return (
+    <div className="@container w-full min-w-0">
+      <div className={cn('cb-tarot-spread-table cb-card-grid mx-auto grid w-full min-w-0 gap-2', columns, className)} data-card-count={count}>{children}</div>
+    </div>
+  );
 }
 
 export interface CardDetail {
@@ -70,21 +74,21 @@ export function CardSpreadSlot({ indexLabel, position, rightTags = [], face, fac
   meaning?: string; keywords?: readonly string[]; note?: string; className?: string; gridArea?: string; chakraColor?: string;
 }) {
   return (
-    <article className={cn('cb-tarot-slot-card grid min-w-0 content-start gap-2 rounded-xl border border-border bg-muted p-2 text-center md:p-3',
-      'md:[grid-area:var(--card-slot-area,auto)]', className)}
+    <article className={cn('cb-tarot-slot-card flex h-full min-w-0 flex-col gap-2 rounded-xl border border-border bg-muted p-2 text-center @[560px]:p-3',
+      '@[560px]:[grid-area:var(--card-slot-area,auto)]', className)}
       style={{ '--card-slot-area': gridArea, borderTopColor: chakraColor } as CSSProperties}>
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 border-b border-border pb-1 text-xs text-muted-foreground">
-        <strong>{indexLabel} · {position}</strong><TagList className="hidden gap-1 sm:flex" tags={rightTags} />
+      <div className="flex min-w-0 items-center justify-between gap-1 border-b border-border pb-1 text-[11.5px] text-muted-foreground @[520px]:text-xs">
+        <strong className="truncate">{indexLabel} · {position}</strong><TagList className="hidden shrink-0 gap-1 @[400px]:flex" tags={rightTags} />
       </div>
       {faceInteractive ? face : <CardDetailButton className="w-full cursor-pointer rounded-md hover:brightness-105" detail={detail}>{face}</CardDetailButton>}
-      <div className="flex flex-wrap items-center justify-center gap-1 text-sm font-semibold">
+      <div className="flex min-w-0 flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-[12px] leading-tight font-semibold @[460px]:text-[13px] @[520px]:text-sm">
         <CardDetailButton detail={detail} className="board-term-trigger max-w-full wrap-anywhere" />
         {badge && <CardBadge {...badge} />}
       </div>
-      {(subtitle || meaning || note) && <div className="hidden space-y-1 text-xs text-content-secondary in-[[data-card-count='1']]:block sm:block">
+      {(subtitle || meaning || note) && <div className="hidden space-y-1 text-[11.5px] leading-snug text-content-secondary in-[[data-card-count='1']]:block @[380px]:block @[520px]:text-xs [&_p]:line-clamp-2 @[520px]:[&_p]:line-clamp-none">
         {subtitle && <p>{subtitle}</p>}{meaning && <p>{meaning}</p>}{note && <p>{note}</p>}
       </div>}
-      {!!keywords?.length && <TagList className="hidden flex-wrap justify-center gap-1 in-[[data-card-count='1']]:flex sm:flex"
+      {!!keywords?.length && <TagList className="hidden flex-wrap justify-center gap-1 in-[[data-card-count='1']]:flex in-[[data-card-count='2']]:flex @[520px]:flex"
         tagClassName="wb-badge" tags={keywords} />}
     </article>
   );

@@ -2,7 +2,7 @@ import { inputError } from '../../core/domain-error-base';
 import tables from './data/pillars-tables.json';
 import { pillarPositions as keys } from './pillar-labels';
 import { SolarTime } from 'tyme4ts';
-import { getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
+import { createTimezoneOffsetReader, getCivilDateTimeAtFixedOffset, resolveCivilDayWindow } from '../shared/civil-time';
 import { getDivinationTime, getMonthLeaderByZhongqi, getSolarTermName } from '../calendar';
 import { chinaDstAdvisory, correctBirthClock, resolveBirthClock } from '../birth-time';
 import {
@@ -36,10 +36,14 @@ import { buildNatalDirections, buildNatalPatterns } from './natal-analysis';
 import { buildPatternEvidence } from './pattern-evidence';
 import {
   calculateBaziShensha,
+  type BaziDeXiuMode,
+  type BaziGuChenMode,
   type BaziHongYanMode,
   type BaziKongWangMode,
+  type BaziSanQiMode,
   type BaziShenshaBaseMode,
   type BaziTianGuanMode,
+  type BaziTianLuoMode,
   type BaziTianYiMode,
   type BaziTongZiMode,
   type BaziXueTangMode,
@@ -74,7 +78,7 @@ export interface BaziRules {
   solarTermMode?: 'exact-instant' | 'civil-day';
   patternMode?: BaziPatternMode;
   includeExtraPalaces?: boolean;
-  mingGongMethod?: 'traditional' | 'solar-position';
+  mingGongMethod?: 'traditional' | 'solar-position' | 'ziwei-sync';
   kongWangMode?: BaziKongWangMode;
   fortuneRule?: 'exact-3days' | 'round-day';
   yangRenMode?: BaziYangRenMode;
@@ -84,6 +88,10 @@ export interface BaziRules {
   tianGuanMode?: BaziTianGuanMode;
   hongYanMode?: BaziHongYanMode;
   tongZiMode?: BaziTongZiMode;
+  deXiuMode?: BaziDeXiuMode;
+  tianLuoMode?: BaziTianLuoMode;
+  sanQiMode?: BaziSanQiMode;
+  guChenMode?: BaziGuChenMode;
   commanderMode?: BaziCommanderMode;
   earthRule?: EarthRule;
 }
@@ -92,25 +100,45 @@ export interface BaziExtraPalaces {
   shenGong: BaziPillar;
   taiYuan: BaziPillar;
   taiXi: BaziPillar;
+  mingGongCalibers?: {
+    method: NonNullable<BaziRules['mingGongMethod']>;
+    traditional: BaziPillar;
+    solarPosition: BaziPillar;
+    ziweiSync: BaziPillar;
+    ziweiSyncShenGong: BaziPillar;
+  };
 }
 const { timePeriods } = tables;
 
-function toBeijingSolarTime(timestamp: number) {
-  const d = new Date(timestamp + 8 * 3_600_000);
+function toSolarTimeAtOffset(timestamp: number, timezoneOffset = 8) {
+  const d = new Date(timestamp + timezoneOffset * 3_600_000);
   return SolarTime.fromYmdHms(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds());
 }
 
-export function resolveBaziTermTimestamp(utcTimestamp: number, solarTermMode?: BaziRules['solarTermMode']) {
+export function resolveBaziTermTimestamp(
+  utcTimestamp: number,
+  solarTermMode?: BaziRules['solarTermMode'],
+  timezoneOffset = 8,
+  timeZoneId?: string,
+) {
   if (solarTermMode !== 'civil-day') return utcTimestamp;
-  const d = new Date(utcTimestamp + 8 * 3_600_000);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23 - 8, 59, 59);
+  if (timeZoneId?.trim()) {
+    const offset = createTimezoneOffsetReader(timeZoneId)(utcTimestamp);
+    const local = getCivilDateTimeAtFixedOffset(new Date(utcTimestamp), offset);
+    return resolveCivilDayWindow({ year: local.year, month: local.month, day: local.day, timeZoneId }).endUtcMs - 1000;
+  }
+  const offsetMs = timezoneOffset * 3_600_000;
+  const d = new Date(utcTimestamp + offsetMs);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59) - offsetMs;
 }
 
-export function resolveBaziYearGanZhi(termTimestamp: number, defaultYear: string, yearBoundary?: BaziRules['yearBoundary']) {
+export function resolveBaziYearGanZhi(termTimestamp: number, defaultYear: string, yearBoundary?: BaziRules['yearBoundary'], timezoneOffset = 8) {
   if (!yearBoundary || yearBoundary === 'lichun') return defaultYear;
-  const st = toBeijingSolarTime(termTimestamp);
-  if (yearBoundary === 'lunar-new-year') return getYearSixtyCycle(st.getSolarDay().getLunarDay().getYear());
-  const termName = st.getTerm().getName();
+  if (yearBoundary === 'lunar-new-year') {
+    return getYearSixtyCycle(toSolarTimeAtOffset(termTimestamp, timezoneOffset).getSolarDay().getLunarDay().getYear());
+  }
+  // tyme4ts 的 SolarTime.getTerm() 以北京时间标定，此处传入已按当地时区折算过 civil-day 的 termTimestamp 并投影到 +8 查当前节气。
+  const termName = toSolarTimeAtOffset(termTimestamp, 8).getTerm().getName();
   return termName === '冬至' || termName === '小寒' || termName === '大寒' ? stepSixtyCycle(defaultYear, 1) : defaultYear;
 }
 
@@ -124,7 +152,14 @@ export function resolveBaziDayHour(
   return { day: earlyZi.day, hour: rules.nightZiStemMode === 'current-day' ? earlyZi.hour : dayHour.hour };
 }
 
-function buildExtraPalaces(names: PillarNames, termTimestamp: number, dayMaster: string, mingGongMethod: BaziRules['mingGongMethod'] = 'traditional', earthRule?: EarthRule): BaziExtraPalaces {
+function buildExtraPalaces(
+  names: PillarNames,
+  termTimestamp: number,
+  dayMaster: string,
+  mingGongMethod: BaziRules['mingGongMethod'] = 'traditional',
+  earthRule?: EarthRule,
+  ziweiClock?: { year: number; month: number; day: number; hour: number; minute: number; second: number; ziHourMode?: BaziRules['ziHourMode'] },
+): BaziExtraPalaces {
   const yearStemIdx = getStemIndex(names.year[0]);
   const monthIdx = getSixtyCycleIndex(names.month);
   const monthStemIdx = monthIdx % 10;
@@ -134,19 +169,56 @@ function buildExtraPalaces(names: PillarNames, termTimestamp: number, dayMaster:
   const dayBranchIdx = dayIdx % 12;
   const hourBranchIdx = getBranchIndex(names.hour[1]);
 
-  const ownSignBranch = mingGongMethod === 'solar-position'
-    ? getBranchIndex(LIUHE_MAP[getMonthLeaderByZhongqi(termTimestamp) as EarthlyBranch])
-    : monthBranchIdx;
-  const mingGongName = getSixtyCycleName(yearStemIdx * 12 + ((27 - ownSignBranch - hourBranchIdx) % 12) + 2);
-  const shenGongName = getSixtyCycleName(yearStemIdx * 12 + ((11 + monthBranchIdx + hourBranchIdx) % 12) + 2);
+  const solarPosBranch = getBranchIndex(LIUHE_MAP[getMonthLeaderByZhongqi(termTimestamp) as EarthlyBranch]);
+  const traditionalOffset = (27 - monthBranchIdx - hourBranchIdx) % 12;
+  const solarPosOffset = (27 - solarPosBranch - hourBranchIdx) % 12;
+  const traditionalShenOffset = (11 + monthBranchIdx + hourBranchIdx) % 12;
+
+  const ziweiSolarTime = ziweiClock
+    ? (() => {
+        const st = SolarTime.fromYmdHms(ziweiClock.year, ziweiClock.month, ziweiClock.day, ziweiClock.hour, ziweiClock.minute, ziweiClock.second);
+        return ziweiClock.ziHourMode !== 'split-zi' && ziweiClock.hour === 23 ? st.next(3600) : st;
+      })()
+    : toSolarTimeAtOffset(termTimestamp);
+  const lunarDay = ziweiSolarTime.getLunarHour().getLunarDay();
+  const rawLunarMonth = lunarDay.getMonth();
+  const effectiveLunarMonth = rawLunarMonth < 0
+    ? (lunarDay.getDay() <= 15 ? Math.abs(rawLunarMonth) : (Math.abs(rawLunarMonth) % 12) + 1)
+    : rawLunarMonth;
+  const ziweiMonthOffset = effectiveLunarMonth - 1;
+  const ziweiSoulOffset = ((ziweiMonthOffset - hourBranchIdx) % 12 + 12) % 12;
+  const ziweiBodyOffset = (ziweiMonthOffset + hourBranchIdx) % 12;
+
+  const pillarFromYinOffset = (offset: number) =>
+    buildPillarFact(getSixtyCycleName(yearStemIdx * 12 + offset + 2), dayMaster, false, earthRule);
+
+  const traditionalMing = pillarFromYinOffset(traditionalOffset);
+  const solarPosMing = pillarFromYinOffset(solarPosOffset);
+  const ziweiSyncMing = pillarFromYinOffset(ziweiSoulOffset);
+  const traditionalShen = pillarFromYinOffset(traditionalShenOffset);
+  const ziweiSyncShen = pillarFromYinOffset(ziweiBodyOffset);
+
+  const mingGong = mingGongMethod === 'solar-position'
+    ? solarPosMing
+    : mingGongMethod === 'ziwei-sync'
+      ? ziweiSyncMing
+      : traditionalMing;
+  const shenGong = mingGongMethod === 'ziwei-sync' ? ziweiSyncShen : traditionalShen;
   const taiYuanName = getSixtyCycleName(((monthStemIdx + 1) % 10) * 6 - ((monthBranchIdx + 3) % 12) * 5);
   const taiXiName = getSixtyCycleName(((dayStemIdx + 5) % 10) * 6 + dayBranchIdx * 5 - 65);
 
   return {
-    mingGong: buildPillarFact(mingGongName, dayMaster, false, earthRule),
-    shenGong: buildPillarFact(shenGongName, dayMaster, false, earthRule),
+    mingGong,
+    shenGong,
     taiYuan: buildPillarFact(taiYuanName, dayMaster, false, earthRule),
     taiXi: buildPillarFact(taiXiName, dayMaster, false, earthRule),
+    mingGongCalibers: {
+      method: mingGongMethod,
+      traditional: traditionalMing,
+      solarPosition: solarPosMing,
+      ziweiSync: ziweiSyncMing,
+      ziweiSyncShenGong: ziweiSyncShen,
+    },
   };
 }
 
@@ -208,21 +280,22 @@ export async function resolveBaziPillarClock(birth: BaziBirth, rules?: BaziRules
   const chinaDstWarning = chinaDstAdvisory(clock);
   const { timestamp: corrected, correction: trueSolar } = await correctBirthClock(clock, resolved);
   const resolvedRules = resolveBaziRules(rules);
-  const termTimestamp = resolveBaziTermTimestamp(resolved.utcTimestamp, resolvedRules.solarTermMode);
+  const civilTimezone = 'civilTimezone' in resolved ? resolved.civilTimezone : resolved.timezone;
+  const termTimestamp = resolveBaziTermTimestamp(resolved.utcTimestamp, resolvedRules.solarTermMode, civilTimezone, birth.timeZoneId);
   const actual = getDivinationTime(new Date(termTimestamp));
   const calculationClock = getCivilDateTimeAtFixedOffset(new Date(corrected), resolved.timezone);
   const dayHour = resolveBaziDayHour(calculationClock, resolvedRules);
   const names: PillarNames = {
-    year: resolveBaziYearGanZhi(termTimestamp, actual.ganzhi.year, resolvedRules.yearBoundary),
+    year: resolveBaziYearGanZhi(termTimestamp, actual.ganzhi.year, resolvedRules.yearBoundary, civilTimezone),
     month: actual.ganzhi.month,
     day: dayHour.day,
     hour: dayHour.hour,
   };
-  return { names, resolved, chinaDstWarning, trueSolar, resolvedRules, termTimestamp, calculationClock };
+  return { names, resolved, civilTimezone, chinaDstWarning, trueSolar, resolvedRules, termTimestamp, calculationClock };
 }
 
 export async function calculateBaziPillars(birth: BaziBirth, gender?: 'male' | 'female', rules?: BaziRules, staticDataset?: StaticDatasetLoader) {
-  const { names, resolved, chinaDstWarning, trueSolar, resolvedRules, termTimestamp, calculationClock } = await resolveBaziPillarClock(birth, rules);
+  const { names, resolved, civilTimezone, chinaDstWarning, trueSolar, resolvedRules, termTimestamp, calculationClock } = await resolveBaziPillarClock(birth, rules);
   const pillars = buildPillarFacts(names, resolvedRules.earthRule);
   const monthCommander = getMonthCommanderAt(termTimestamp, resolvedRules.commanderMode);
   const { patternOverview, usefulBaseline, ...patterns } = buildNatalPatterns(pillars, monthCommander.stem, resolvedRules.patternMode);
@@ -231,10 +304,11 @@ export async function calculateBaziPillars(birth: BaziBirth, gender?: 'male' | '
     monthCommander.stem, getSolarTermName(termTimestamp), climateRules);
   const extraPalaces = !resolvedRules.includeExtraPalaces
     ? undefined
-    : buildExtraPalaces(names, termTimestamp, pillars.day.gan, resolvedRules.mingGongMethod, resolvedRules.earthRule);
+    : buildExtraPalaces(names, termTimestamp, pillars.day.gan, resolvedRules.mingGongMethod, resolvedRules.earthRule, { ...calculationClock, ziHourMode: resolvedRules.ziHourMode });
   return {
     input: birth,
     basis: { precision: birth.clock.kind, localDateTime: resolved.localDateTime, utcTimestamp: resolved.utcTimestamp, timezone: resolved.timezone,
+      ...(civilTimezone !== resolved.timezone ? { civilTimezone } : {}),
       ...(birth.timeZoneId ? { timeZoneId: birth.timeZoneId } : {}),
       ...('usedChinaDstCorrection' in resolved && resolved.usedChinaDstCorrection ? { usedChinaDstCorrection: true } : {}),
       ...(chinaDstWarning ? { chinaDstWarning } : {}),

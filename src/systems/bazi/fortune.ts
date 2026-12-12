@@ -1,10 +1,11 @@
 import { inputError } from '../../core/domain-error-base';
-import { SolarTerm } from 'tyme4ts';
+import { getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
+import { LunarDay } from 'tyme4ts';
 import { getYearSixtyCycle, stepSixtyCycle } from '../ganzhi-foundation';
-import { getDivinationTime } from '../calendar';
-import { calculateDecadalTimeline, chinaParts } from '../luck';
+import { getDivinationTime, getSolarTermBoundary } from '../calendar';
+import { calculateDecadalTimeline, chinaParts, chinaTimestamp } from '../luck';
 import { buildPillarFact, resolveBaziDayHour, resolveBaziTermTimestamp, resolveBaziYearGanZhi, type BaziRules, type calculateBaziPillars } from './pillars';
-import { getMonthCommanderAt, termTimestamp, type BaziCommanderMode } from './season';
+import { getMonthCommanderAt, type BaziCommanderMode } from './season';
 import { buildFortuneEvidence } from './fortune-evidence';
 import { buildBaziDynamicTriggers, type BaziTriggerDirections } from './dynamic-triggers';
 import { calculateFortuneShensha } from './fortune-shensha';
@@ -27,6 +28,7 @@ export function calculateBaziFortune(
     monthPillar: chart.pillars.month.ganZhi,
     fortuneRule,
     solarTermMode,
+    timezoneOffset: chart.basis.civilTimezone ?? chart.basis.timezone,
   });
   const master = chart.pillars.day.gan;
   const { startAge, firstTimestamp, cycles } = timeline;
@@ -42,11 +44,36 @@ export function calculateBaziFortune(
 
 type Fortune = ReturnType<typeof calculateBaziFortune>;
 
-/** 立春流年与所列命盘有效岁运的共同半开区间。 */
-export function intersectBaziFortuneYear(year: number, fortunes: readonly Fortune[]) {
-  const first = SolarTerm.fromIndex(year, 3);
-  const startTimestamp = Math.max(termTimestamp(first), ...fortunes.map((fortune) => fortune.birthTimestamp));
-  const endTimestamp = Math.min(termTimestamp(first.next(24)), ...fortunes.map((fortune) => fortune.cycles.at(-1)!.endTimestamp));
+export function baziChinaCivilMidnight(timestamp: number) {
+  const { year, month, day } = chinaParts(timestamp);
+  return chinaTimestamp({ year, month, day, hour: 0, minute: 0, second: 0 });
+}
+
+export function getBaziFortuneYearStart(
+  year: number,
+  yearBoundary: BaziRules['yearBoundary'] = 'lichun',
+  solarTermMode: BaziRules['solarTermMode'] = 'exact-instant',
+): number {
+  if (yearBoundary === 'lunar-new-year') {
+    const day = LunarDay.fromYmd(year, 1, 1).getSolarDay();
+    return chinaTimestamp({ year: day.getYear(), month: day.getMonth(), day: day.getDay(), hour: 0, minute: 0, second: 0 });
+  }
+  // 节气年索引 0 是公历上一年的冬至。
+  const { utcTimestamp } = getSolarTermBoundary(year, yearBoundary === 'dongzhi' ? 0 : 3);
+  return solarTermMode === 'civil-day' ? baziChinaCivilMidnight(utcTimestamp) : utcTimestamp;
+}
+
+/** 按年界口径（立春 / 冬至 / 正月初一）求流年与所列命盘有效岁运的共同半开区间。 */
+export function intersectBaziFortuneYear(
+  year: number,
+  fortunes: readonly Fortune[],
+  yearBoundary: BaziRules['yearBoundary'] = 'lichun',
+  solarTermMode: BaziRules['solarTermMode'] = 'exact-instant',
+) {
+  const rawStart = getBaziFortuneYearStart(year, yearBoundary, solarTermMode);
+  const rawEnd = getBaziFortuneYearStart(year + 1, yearBoundary, solarTermMode);
+  const startTimestamp = Math.max(rawStart, ...fortunes.map((fortune) => fortune.birthTimestamp));
+  const endTimestamp = Math.min(rawEnd, ...fortunes.map((fortune) => fortune.cycles.at(-1)!.endTimestamp));
   return startTimestamp < endTimestamp ? { startTimestamp, endTimestamp } : null;
 }
 
@@ -54,11 +81,12 @@ function resolveFlowYearAndGanZhi(
   timestamp: number,
   yearBoundary?: BaziRules['yearBoundary'],
   solarTermMode?: BaziRules['solarTermMode'],
+  timezoneOffset = 8,
 ) {
-  const termTs = resolveBaziTermTimestamp(timestamp, solarTermMode);
+  const termTs = resolveBaziTermTimestamp(timestamp, solarTermMode, timezoneOffset);
   const p = getDivinationTime(new Date(termTs));
-  const yearGanZhi = resolveBaziYearGanZhi(termTs, p.ganzhi.year, yearBoundary);
-  const civilYear = chinaParts(timestamp).year;
+  const yearGanZhi = resolveBaziYearGanZhi(termTs, p.ganzhi.year, yearBoundary, timezoneOffset);
+  const civilYear = getCivilDateTimeAtFixedOffset(new Date(timestamp), timezoneOffset).year;
   const flowYear = yearGanZhi === getYearSixtyCycle(civilYear)
     ? civilYear
     : yearGanZhi === getYearSixtyCycle(civilYear + 1)
@@ -92,7 +120,7 @@ export function locateBaziFortune(
   const clockP = termTs === timestamp ? termP : getDivinationTime(new Date(timestamp));
   const master = chart.pillars.day.gan;
   const { flowYear, yearGanZhi } = resolveFlowYearAndGanZhi(timestamp, yearBoundary, solarTermMode);
-  const { flowYear: birthAgeYear } = resolveFlowYearAndGanZhi(fortune.birthTimestamp, yearBoundary, solarTermMode);
+  const { flowYear: birthAgeYear } = resolveFlowYearAndGanZhi(fortune.birthTimestamp, yearBoundary, solarTermMode, chart.basis.civilTimezone ?? chart.basis.timezone);
   const nominalAge = Math.max(1, flowYear - birthAgeYear + 1);
   const smallCycle = stepSixtyCycle(chart.pillars.hour.ganZhi, fortune.direction === 'forward' ? nominalAge : -nominalAge);
   const earthRule = chart.basis.earthRule;

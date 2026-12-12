@@ -1,3 +1,4 @@
+import { EARTHLY_BRANCHES } from '../../systems/shared/ganzhi-constants';
 import { asRecord } from '../../lib/record-coerce';
 import { optionalString } from '../browser-storage';
 import type { PersonalCase } from './case-codec';
@@ -14,7 +15,7 @@ export interface ShichenOption {
 const clockLabel = (hour: number) => String(hour).padStart(2, '0');
 
 export const BIRTH_TIME_OPTIONS: readonly ShichenOption[] = Object.freeze(
-  Array.from('子丑寅卯辰巳午未申酉戌亥子', (branch, index) => {
+  ([...EARTHLY_BRANCHES, '子'] as const).map((branch, index) => {
     const early = index === 0;
     const late = index === 12;
     const hour = late ? 23 : 2 * index;
@@ -119,6 +120,14 @@ export function formatBirthTimeText(person: Partial<PersonalCase>): string {
   if (person.timeIndex === 'unknown') return '未知时辰';
   if (person.timeIndex === '' || person.timeIndex === undefined) return '时辰待补充';
   return BIRTH_TIME_OPTIONS[Number(person.timeIndex)]?.label ?? '时辰待补充';
+}
+
+export function formatCaseBirthSummary(person: Partial<PersonalCase>): string {
+  const calendar = person.calendar === 'lunar' ? '农历' : '公历';
+  const date = person.year && person.month && person.day
+    ? `${person.year}-${String(person.month).padStart(2, '0')}-${String(person.day).padStart(2, '0')}`
+    : '日期待补';
+  return `${calendar} ${date} · ${formatBirthTimeText(person)}`;
 }
 
 export function formatCaseSummary(person: Partial<PersonalCase>): string {

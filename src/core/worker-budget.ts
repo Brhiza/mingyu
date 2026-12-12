@@ -1,20 +1,19 @@
 import { asRecord as object } from '../lib/record-coerce';
+import { defaultAstrolabeRangePageSize, defaultQizhengRangePageSize } from './range-page';
 import { maxMetricFields } from './remote-json';
-export {
-  checkRemoteJsonPrefix, checkRemoteJsonStructure, checkRemoteRequestStructure, RemoteInputStructureError,
-} from './remote-json';
-import {
-  budgetCount as count, checkAstrolabePeriodBudget, checkBudgetLimit as checkLimit, RemoteBudgetError,
-} from './astrolabe-period-budget';
-export {
-  countAstrolabePeriodSamples, createRemoteAstrolabePeriodBudget,
-  DEFAULT_ASTROLABE_PERIOD_BODIES, RemoteBudgetError,
-} from './astrolabe-period-budget';
+import { budgetCount as count, checkAstrolabePeriodBudget, checkBudgetLimit as checkLimit, RemoteBudgetError, } from './astrolabe-period-budget';
 import type { Method } from '../method-meta';
 import type { RuntimeContext } from './runtime-context';
 import { qizhengPeriodShardName } from '../data/loaders/qizheng-period-data';
 import { lunarToCivilDate } from '../systems/birth-time';
 import { HOUR_MS, resolveCivilDayWindow } from '../systems/shared/civil-time';
+export {
+  checkRemoteJsonPrefix, checkRemoteJsonStructure, checkRemoteRequestStructure, RemoteInputStructureError,
+} from './remote-json';
+export {
+  countAstrolabePeriodSamples, createRemoteAstrolabePeriodBudget,
+  DEFAULT_ASTROLABE_PERIOD_BODIES, RemoteBudgetError,
+} from './astrolabe-period-budget';
 
 export const REMOTE_COMPACT_BYTES = 512 * 1024;
 
@@ -151,7 +150,7 @@ function checkQizhengBudget(method: 'qizheng' | 'qizheng-range', input: Record<s
   const limit = remoteQizhengRangePageSize(input);
   // Archived pages may omit pageSize and keep the local default.
   if (!period || flow?.kind === 'day' || flow?.kind === 'instant' || flow?.kind === 'year') {
-    checkLimit(rangePageSeconds(input, period ? 1 : 30, merged) > limit,
+    checkLimit(rangePageSeconds(input, defaultQizhengRangePageSize({ periodEvents: period }), merged) > limit,
       qizhengRangePageLimitMessage(input, limit, merged));
   }
 }
@@ -195,7 +194,7 @@ const budgetRules: Partial<Record<Method, BudgetRule>> = {
     checkAstrolabePeriodBudget(input);
     const flow = object(input.flow);
     const limit = remoteAstrolabeRangePageSize(input);
-    checkLimit(rangePageSeconds(input, flow ? 1 : 10, mergedRange) > limit, `西洋星盘${flow ? '推运' : '本命'}出生范围${mergedRange ? '合并后' : '每页'}最多 ${limit} 秒。${mergedRange ? '请缩短总范围或分别追问各页。' : '请减小 range.pageSize。'}`);
+    checkLimit(rangePageSeconds(input, defaultAstrolabeRangePageSize({ flow }), mergedRange) > limit, `西洋星盘${flow ? '推运' : '本命'}出生范围${mergedRange ? '合并后' : '每页'}最多 ${limit} 秒。${mergedRange ? '请缩短总范围或分别追问各页。' : '请减小 range.pageSize。'}`);
   },
   qizheng: ({ input, mergedRange }) => checkQizhengBudget('qizheng', input, mergedRange),
   'qizheng-range': ({ input, mergedRange }) => checkQizhengBudget('qizheng-range', input, mergedRange),
@@ -233,8 +232,8 @@ function qizhengRangePageLimitMessage(input: Record<string, unknown>, limit: num
   return `${scope}每页最多 ${limit} 秒，请减小 range.pageSize。`;
 }
 
-export function prepareRemoteCalculationInput(
-  method: Method, source: unknown, parse: (value: unknown) => unknown, responseMode?: 'full' | 'compact',
+export function prepareRemoteCalculationInput<T>(
+  method: Method, source: unknown, parse: (value: unknown) => T, responseMode?: 'full' | 'compact',
 ) {
   const raw = object(source);
   const requestedPageSize = object(raw?.range)?.pageSize;
@@ -249,20 +248,20 @@ export function prepareRemoteCalculationInput(
   const parsed = parse(source);
   const input = object(parsed);
   const range = object(input?.range);
-  let prepared = parsed;
+  // These range schemas place pageSize last. The Worker defaults satisfy both schemas' refinements.
   if (input && range && range.pageSize === undefined) {
     if (method === 'qizheng-range') {
-      prepared = { ...input, range: { ...range, pageSize: remoteQizhengRangePageSize(input) } };
+      range.pageSize = remoteQizhengRangePageSize(input);
     }
     if (method === 'astrolabe-range') {
       const limit = remoteAstrolabeRangePageSize(input);
       // Preserve the local page size and input echo when they already fit the Worker budget.
-      if (limit < (input.flow ? 1 : 10)) prepared = { ...input, range: { ...range, pageSize: limit } };
+      if (limit < defaultAstrolabeRangePageSize(input)) range.pageSize = limit;
     }
   }
-  checkRemoteBudget(method, prepared);
-  if (method === 'minglu' && responseMode === 'compact') checkRemoteMingluCompactBudget(prepared, input?.prompt);
-  return prepared;
+  checkRemoteBudget(method, parsed);
+  if (method === 'minglu' && responseMode === 'compact') checkRemoteMingluCompactBudget(parsed, input?.prompt);
+  return parsed;
 }
 
 export function includesMingluAsteroids(source: unknown): boolean {

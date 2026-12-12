@@ -1,5 +1,6 @@
 import { AiCompletionSizeError } from '../../ai';
 import { createClientId } from '../../lib/client-id';
+import { subscribePageHideRescue } from '../../lib/page-lifecycle';
 import { createStreamFrame } from '../../lib/stream-frame';
 import { toast } from '../../components/ui/toast';
 import { readStoredPersonalCaseAvailability, type PersonalCase } from '../../web/workspace/cases-store';
@@ -140,12 +141,7 @@ export async function sendAgentMessage(text: string, {
       }, new Date().toISOString());
     }));
   };
-  const handlePageHide = () => flushStreamingCheckpoint(true);
-  const handleVisibility = () => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-      flushStreamingCheckpoint(true);
-    }
-  };
+  const unsubscribePageRescue = { current: () => {} };
   const frame = createStreamFrame(() => {
     abortIfRevoked();
     if (abortController.signal.aborted || !latest) return;
@@ -211,10 +207,7 @@ export async function sendAgentMessage(text: string, {
     abortIfRevoked();
     abortController.signal.throwIfAborted();
     lastCheckpointAt = Date.now();
-    const canListenWindow = typeof window !== 'undefined' && typeof window.addEventListener === 'function';
-    const canListenDocument = typeof document !== 'undefined' && typeof document.addEventListener === 'function';
-    if (canListenWindow) window.addEventListener('pagehide', handlePageHide);
-    if (canListenDocument) document.addEventListener('visibilitychange', handleVisibility);
+    unsubscribePageRescue.current = subscribePageHideRescue(() => flushStreamingCheckpoint(true));
     const res = await runAgentTurn({
       config,
       userText: trimmed,
@@ -276,12 +269,7 @@ export async function sendAgentMessage(text: string, {
     }
   } finally {
     frame.cancel();
-    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
-      window.removeEventListener('pagehide', handlePageHide);
-    }
-    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
-      document.removeEventListener('visibilitychange', handleVisibility);
-    }
+    unsubscribePageRescue.current();
     abortController.signal.removeEventListener('abort', frame.cancel);
     if (agentAbortRef.current === abortController) clearActiveTurn(true);
   }

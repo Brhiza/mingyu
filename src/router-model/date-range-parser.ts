@@ -218,6 +218,21 @@ export function extractExplicitDateRange(text: string, ref: TargetDate, bounds: 
       return Array.from({ length: days }, (_, index) => addDays(first, index));
     }
   }
+  const xunMatch = /(?:(?<year>[12]\d{3})\s*年\s*|(?<rel>前年|去年|今年|明年|后年)\s*的?\s*)?(?<month>\d{1,2})\s*月\s*(?<part>[上中下])旬/u.exec(civilText);
+  if (xunMatch?.groups) {
+    const month = Number(xunMatch.groups.month);
+    const part = xunMatch.groups.part as '上' | '中' | '下';
+    if (month >= 1 && month <= 12) {
+      const explicitYear = xunMatch.groups.year ?? xunMatch.groups.rel;
+      const startDay = part === '上' ? 1 : part === '中' ? 11 : 21;
+      const baseYear = resolveYear(explicitYear, ref.year, Number(!explicitYear && (month < ref.month || (month === ref.month && ref.day > startDay + 10))));
+      const monthLastDay = new Date(Date.UTC(baseYear, month, 0)).getUTCDate();
+      const endDay = part === '上' ? 10 : part === '中' ? 20 : monthLastDay;
+      if (baseYear >= bounds.minYear && baseYear <= bounds.maxYear) {
+        return Array.from({ length: endDay - startDay + 1 }, (_, i) => ({ year: baseYear, month, day: startDay + i }));
+      }
+    }
+  }
   return [];
 }
 
@@ -257,7 +272,36 @@ export function extractSeasonalMonths(text: string, ref: TargetDate, monthWindow
       return month > 12 ? { year: targetYear + 1, month: month - 12 } : { year: targetYear, month };
     });
   }
-  return /年底前|今年底|过年前|春节前/.test(text) ? monthWindow(3) : [];
+  const yearEndMatch = text.match(/(?:(?<!\d)(?<year>[12]\d{3})\s*年?\s*|(?<relative>前年|去年|今年|明年|后年)\s*)?(?:年底前|年底|过年前|春节前)/);
+  if (yearEndMatch) {
+    const { year, relative } = yearEndMatch.groups ?? {};
+    const targetYear = resolveYear(year ?? relative, ref.year, 0);
+    const startMonth = targetYear === ref.year ? (ref.month === 9 ? 9 : Math.max(ref.month, 10)) : 10;
+    const months: TargetMonth[] = [];
+    for (let m = startMonth; m <= 13; m++) {
+      months.push(m > 12 ? { year: targetYear + 1, month: m - 12 } : { year: targetYear, month: m });
+    }
+    const afterEnd = text.slice((yearEndMatch.index ?? 0) + yearEndMatch[0].length);
+    const rangeEndMatch = afterEnd.match(/^\s*(?:至|到|—|-|~)\s*(?:(?<endYear>[12]\d{3})\s*年?|(?<endRel>明年|后年))/);
+    if (rangeEndMatch) {
+      const endTargetYear = resolveYear(rangeEndMatch.groups?.endYear ?? rangeEndMatch.groups?.endRel, ref.year, 0);
+      if (endTargetYear > targetYear) {
+        for (let y = targetYear + 1; y <= endTargetYear; y++) {
+          const yearMonths = y === targetYear + 1 ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] : [2, 5, 8, 11];
+          for (const qm of yearMonths) {
+            if (!months.some((item) => item.year === y && item.month === qm)) {
+              months.push({ year: y, month: qm });
+            }
+          }
+        }
+        if (!months.some((item) => item.year === endTargetYear + 1 && item.month === 1)) {
+          months.push({ year: endTargetYear + 1, month: 1 });
+        }
+      }
+    }
+    return months;
+  }
+  return [];
 }
 
 export function weekWindow(query: string, ref: TargetDate, dayWindow: DayWindow) {

@@ -17,7 +17,9 @@ export function castleGate(yun: number, facingMountain: string, palaces?: readon
     const mountain = mountains[(ringIndex * 3 + yuan + 23) % 24];
     const yunStar = plate[gong - 1], referenceGong = yunStar === 5 ? yun : yunStar;
     const referenceRingIndex = gongRing.findIndex((number) => number === referenceGong);
-    const referenceMountain = mountains[(referenceRingIndex * 3 + yuan + 23) % 24];
+    const referenceMountain = referenceRingIndex >= 0
+      ? mountains[(referenceRingIndex * 3 + yuan + 23) % 24]
+      : facingMountain;
     const flyDirection = mountainFlightDirection(referenceMountain);
     const arrivalStar = flyStars(yunStar, flyDirection)[gong - 1];
     const waterStar = palaces?.find((p) => p.earth === gong)?.water ?? null;

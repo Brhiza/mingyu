@@ -1,4 +1,5 @@
 import tables from './data/prompt-format.json';
+import { formatCivilDateTime, getCivilDateTimeAtFixedOffset, pad2, parseIsoTimestamp } from './shared/fixed-offset-time';
 /**
  * 底层源头公共中文格式化工具。
  * 供各术数核心渲染模块与精炼层共同引用，保证源头直接输出纯净中文而无需后期补丁翻译。
@@ -7,6 +8,28 @@ import tables from './data/prompt-format.json';
 export const ASTRO_HOUSE_SYSTEM_LABELS: Record<string, string> = tables.ASTRO_HOUSE_SYSTEM_LABELS;
 
 export const ASTRO_BODY_LABELS: Record<string, string> = tables.ASTRO_BODY_LABELS;
+
+/** 将 UTC ISO 时间戳转为东八区（北京时间）可读时间串。 */
+export function formatBeijingTimestamp(iso: string): string {
+  const ts = parseIsoTimestamp(iso);
+  if (!Number.isFinite(ts)) return iso;
+  const local = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(ts))).replace('T', ' ');
+  const fraction = /\.(\d+)Z$/i.exec(iso.trim())?.[1];
+  return fraction && /[1-9]/.test(fraction) ? `${local}.${fraction}` : local;
+}
+
+/** 将同一天或跨日 UTC 区间格式化为东八区紧凑时段窗口（HH:mm–HH:mm）。 */
+export function formatBeijingWindow(startIso: string, endIso: string): string | null {
+  if (!Number.isFinite(parseIsoTimestamp(startIso)) || !Number.isFinite(parseIsoTimestamp(endIso))) return null;
+  const start = formatBeijingTimestamp(startIso);
+  const end = formatBeijingTimestamp(endIso);
+  if (start.endsWith(':00') && end.endsWith(':00')) {
+    return start.slice(0, 10) === end.slice(0, 10)
+      ? `${start.slice(0, 16)}–${end.slice(11, 16)}`
+      : `${start.slice(0, 16)}–${end.slice(5, 16)}`;
+  }
+  return `${start.replace(/\.000$/, '')}–${end.replace(/\.000$/, '')}`;
+}
 
 export function formatAstroHouseSystem(system: string): string {
   return ASTRO_HOUSE_SYSTEM_LABELS[system.toLowerCase()] ?? system;
@@ -90,8 +113,30 @@ export function formatClockLike(value: unknown): string | undefined {
   const minute = typeof rec.minute === 'number' ? rec.minute : undefined;
   const second = typeof rec.second === 'number' ? rec.second : undefined;
   if (year === undefined || month === undefined || day === undefined) return undefined;
-  const pad2 = (n: number) => String(n).padStart(2, '0');
   const datePart = `${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}`;
   if (hour === undefined) return datePart;
   return `${datePart} ${pad2(hour)}:${pad2(minute ?? 0)}:${pad2(second ?? 0)}`;
+}
+
+/** 按单行字符预算将条目列表分组折行，避免单行过长。 */
+export function wrapLinesByItem(
+  items: readonly string[],
+  separator = '；',
+  maxLineChars = 220,
+): string[] {
+  const clean = items.map((item) => item.trim()).filter(Boolean);
+  if (!clean.length) return [];
+  const lines: string[] = [];
+  let current = '';
+  for (const item of clean) {
+    const candidate = current ? `${current}${separator}${item}` : item;
+    if (current && candidate.length > maxLineChars) {
+      lines.push(current);
+      current = item;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
 }

@@ -61,6 +61,7 @@
   [data-wuxing='土'] { color: var(--wuxing-tu); }
   [data-wuxing='金'] { color: var(--wuxing-jin); }
   [data-wuxing='水'] { color: var(--wuxing-shui); }
+  :root[data-wuxing-color='mono'] [data-wuxing] { color: inherit; }
 
   .board-view { @apply mb-[14px]; }
   .board-view[hidden] { @apply hidden; }
@@ -226,44 +227,29 @@
 }
 
 @layer components.responsive {
-  @media (max-width: 1023px) {
-    .board-head { @apply min-w-0 max-w-full flex-col items-stretch gap-1.5; }
-    .wb-badges { @apply w-full min-w-0 max-w-full overflow-x-visible; }
+  @container (max-width: 520px) {
+    .wb-meta-grid.is-quad { @apply grid-cols-2; }
+    .bz-eight-grid, .ty-nine-grid { @apply gap-[5px]; }
+    .ty-palace { @apply p-[7px]; }
+    .qm-grid, .hx-dual-box { @apply overscroll-x-contain [-webkit-overflow-scrolling:touch]; }
+  }
+  @container (max-width: 480px) {
+    .board-head { @apply min-w-0 max-w-full flex-col items-stretch gap-1.5 pb-1.5; }
+    .wb-badges { @apply w-full min-w-0 max-w-full gap-1 overflow-x-visible; }
     .wb-badges > .wb-badge { @apply whitespace-nowrap; }
-    .wb-meta-grid, .wb-meta-grid.is-quad { @apply grid-cols-2; }
+    .wb-badge { @apply px-1.5 py-px text-[0.68rem]; }
+    .wb-chip-wrap .wb-badge { @apply text-[0.7rem]; }
+    .wb-subtitle { @apply text-[0.74rem]/[1.35]; }
+    .wb-note-box { @apply px-2.5 py-1.5 text-xs/[1.45]; }
+    .wb-detail-actions-bar { @apply mt-1 gap-1.5; }
+    .board-term-trigger { @apply px-1 py-0; }
+    .wb-meta-grid, .wb-meta-grid.is-quad { @apply grid-cols-2 items-start gap-[5px]; }
     .wb-meta-grid:not(.is-single) > .wb-meta-span-3,
     .wb-meta-grid:not(.is-single) > .wb-meta-span-2 {
       grid-column: auto;
     }
     .wb-meta-grid:not(.is-single) > .wb-meta-span-odd,
     .wb-meta-grid > .wb-meta-item.is-wide { grid-column: 1 / -1; }
-  }
-  @media (max-width: 899px) {
-    .board-view, .board-card, .ziwei-board-shell, .ziwei-grid, .qm-grid, .ty-nine-grid { @apply min-w-0 max-w-full; }
-    .board-card { @apply rounded-2xl p-3.5; }
-    .wb-detail-sheet.is-open { @apply fixed inset-0 z-[1100] flex flex-col justify-end; }
-    .wb-detail-sheet.is-open :is(.ziwei-detail-card, .qm-detail-card, .ty-detail-card, .hx-detail-card) {
-      @apply mt-0 rounded-none border-0 bg-transparent p-0;
-    }
-  }
-  @media (max-width: 720px) {
-    .qm-grid, .hx-dual-box { @apply overscroll-x-contain [-webkit-overflow-scrolling:touch]; }
-  }
-  @media (max-width: 679px) {
-    .board-card {
-      @apply gap-2 rounded-none border-0 border-b border-border bg-transparent px-0 pt-1 pb-2 shadow-none;
-    }
-    .board-card:last-child { @apply border-b-0 pb-1; }
-    .board-head { @apply gap-x-2 gap-y-[5px] pb-1.5; }
-    .wb-subtitle { @apply text-[0.74rem]/[1.35]; }
-    .wb-badges { @apply gap-1; }
-    .wb-badge { @apply px-1.5 py-px text-[0.68rem]; }
-    .wb-chip-wrap .wb-badge { @apply text-[0.7rem]; }
-    .wb-note-box { @apply px-2.5 py-1.5 text-xs/[1.45]; }
-    .wb-detail-actions-bar { @apply mt-1 gap-1.5; }
-    .board-term-trigger { @apply px-1 py-0; }
-    .wb-meta-grid, .wb-meta-grid.is-quad { @apply items-start gap-[5px]; }
-    .wb-meta-grid.is-single, .wb-info-modal-body .wb-meta-grid { @apply grid-cols-1; }
     .wb-meta-item { @apply px-2 py-[5px]; }
     .wb-meta-label { @apply text-[0.68rem]; }
     .wb-meta-value { @apply text-[0.78rem]; }
@@ -274,9 +260,20 @@
     .bazi-fortune-strip, .qizheng-fortune-strip { @apply pb-1 scrollbar-none; }
     .bazi-fortune-item, .qizheng-fortune-item { @apply min-w-[48px] px-1 py-0.5; }
   }
-  @media (max-width: 640px) {
-    .bz-eight-grid, .ty-nine-grid { @apply gap-[5px]; }
-    .ty-palace { @apply p-[7px]; }
+  @media (max-width: 1023px) {
+    .board-view, .board-card, .ziwei-board-shell, .ziwei-grid, .qm-grid, .ty-nine-grid { @apply min-w-0 max-w-full; }
+    .board-card { @apply rounded-2xl p-3.5; }
+    .wb-detail-sheet.is-open { @apply fixed inset-0 z-[1100] flex flex-col justify-end; }
+    .wb-detail-sheet.is-open :is(.ziwei-detail-card, .qm-detail-card, .ty-detail-card, .hx-detail-card) {
+      @apply mt-0 rounded-none border-0 bg-transparent p-0;
+    }
+  }
+  @media (max-width: 679px) {
+    .board-card {
+      @apply gap-2 rounded-none border-0 border-b border-border bg-transparent px-0 pt-1 pb-2 shadow-none;
+    }
+    .board-card:last-child { @apply border-b-0 pb-1; }
+    .wb-meta-grid.is-single, .wb-info-modal-body .wb-meta-grid { @apply grid-cols-1; }
   }
   @media (max-width: 379px) {
     .board-card { @apply pt-1.5 pb-2.5; }

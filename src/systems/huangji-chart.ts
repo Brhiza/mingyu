@@ -16,12 +16,23 @@ import { calculateCycle } from './huangji/cycle';
 import { calculateHuangjiDateTimeForecast } from './huangji/datetime';
 import { calculateHuangjiSixDayCycleFromDate, parseHuangjiSixDayDateTime } from './huangji/six-day';
 import { civilYearToSerial, formatHuangjiCivilYear } from './huangji/standard';
-import { getHexagramById, toBottomUpLines } from './huangji/hexagram';
 import reference from './huangji-reference.json';
 import { assertRangePillars, describeRangeTimeStandard, matchesDivinationRangeSnapshot, parseDivinationRange, partitionDivinationRange, renderDivinationRangePrompt } from './divination-range';
 import { buildMethodSituationDigest } from './situation-digest';
 import { getDivinationTime } from './calendar';
 import { resolveTrueSolarDivinationClock } from './shared/divination-clock';
+import { buildHuangjiTopicFocus } from './huangji/topic-focus';
+
+import { isKe, isSheng } from './ganzhi-foundation';
+import { TRIGRAM_ELEMENTS } from './trigrams';
+
+function describeTrigramRelation(upper?: string, lower?: string, prefix = ''): string {
+  const u = upper ? TRIGRAM_ELEMENTS[upper] : '';
+  const l = lower ? TRIGRAM_ELEMENTS[lower] : '';
+  if (!u || !l) return '';
+  const rel = u === l ? '比和' : isSheng(u, l) ? '上生下顺承' : isSheng(l, u) ? '下生上承助' : isKe(u, l) ? '上克下' : '下克上';
+  return `${prefix}上${u}下${l}${rel}`;
+}
 
 type Input = z.infer<typeof huangjiInput>;
 type Settings = Exclude<Input['huangji'], { mode: 'reference' }>;
@@ -62,38 +73,38 @@ async function calculate(settings: Settings) {
 }
 type Chart = Awaited<ReturnType<typeof calculate>>;
 
-function lines(id: number) {
-  const hexagram = getHexagramById(id);
-  if (!hexagram) throw new Error('皇极卦画资料无效。');
-  const positions = ['初爻', '二爻', '三爻', '四爻', '五爻', '上爻'];
-  return `${hexagram.name}：${toBottomUpLines(hexagram.binarySymbol).map((line, index) => `${positions[index]}${line === '1' ? '阳' : '阴'}`).join('、')}`;
-}
-
 const relatedHexagramLabels = [['mutual', '互卦'], ['opposite', '错卦'], ['reversed', '综卦']] as const;
 
 function buildPrompt(chart: Chart, question: string, options: Input['prompt'], now: string, includeQuestion = true) {
-  const { input, position, progress, forecast } = chart;
+  const { input, position, forecast } = chart;
   const dateTime = 'dateTimeForecast' in chart ? chart.dateTimeForecast : undefined;
   const sixDay = 'sixDayCycle' in chart ? chart.sixDayCycle : undefined;
   const year = (value: number) => input.calendar === '公元纪年（无公元0年）' ? formatHuangjiCivilYear(value) : String(value);
   const selection = resolvePromptSelection('huangji-jingshi', options);
   const selectedSchools = formatSchoolGuidance(options?.schools, schools);
   const cycle = [
-    `模式：${input.mode}；纪年口径：${input.calendar}；纪元：${year(input.epochYear)}；目标年：${year(input.year)}；已过${input.elapsedYears}年。`,
-    `元：第${position.yuan.indexFromEpoch}元，${year(position.yuan.startYear)}至${year(position.yuan.endYear)}；会：第${position.hui.indexInYuan}会，${year(position.hui.startYear)}至${year(position.hui.endYear)}。`,
-    `运：本元第${position.yun.indexInYuan}运、本会第${position.yun.indexInHui}运，${year(position.yun.startYear)}至${year(position.yun.endYear)}。`,
-    `世：本元第${position.shi.indexInYuan}世、本运第${position.shi.indexInYun}世，${year(position.shi.startYear)}至${year(position.shi.endYear)}。`,
-    `年：本世第${position.year.indexInShi}年、本元第${position.year.indexInYuan}年；本世尚余${progress.shi.remainingYearsAfterCurrent}个完整年，下一世始于${year(progress.shi.nextCycleStartYear)}，下一运始于${year(progress.yun.nextCycleStartYear)}。`,
+    `口径：${input.mode}·${input.calendar}；纪元：${year(input.epochYear)}；目标年：${year(input.year)}。`,
+    `元：第${position.yuan.indexFromEpoch}元（${year(position.yuan.startYear)}至${year(position.yuan.endYear)}）；会：第${position.hui.indexInYuan}会${forecast ? `（${forecast.hui.branch}会·` : '（'}${year(position.hui.startYear)}至${year(position.hui.endYear)}）。`,
+    `运：本元第${position.yun.indexInYuan}运、本会第${position.yun.indexInHui}运（${year(position.yun.startYear)}至${year(position.yun.endYear)}）。`,
+    `世：本元第${position.shi.indexInYuan}世、本运第${position.shi.indexInYun}世（${year(position.shi.startYear)}至${year(position.shi.endYear)}）。`,
+    `年：本世第${position.year.indexInShi}年、本元第${position.year.indexInYuan}年。`,
   ].join('\n');
   const annual = forecast && (() => {
     const h = forecast.hexagrams;
     const periods = [['会内统卦', h.governing], ['运卦', h.yun], ['六十年统卦', h.sixtyYear], ['十年卦', h.decade]] as const;
     return [
-      `先天圆图以${forecast.model.annualAnchorYear}年${forecast.model.annualAnchorHexagram}卦为锚点；${forecast.hui.branch}会。`,
-      ...periods.map(([label, period]) => `${label}：${period.hexagram.name}（${year(period.startYear)}至${year(period.endYear)}）；卦辞：${period.hexagram.judgment}${period.changedLine ? `；由${period.derivedFrom}第${period.changedLine}爻变得${period.normalizedFrom ? `，先得${period.normalizedFrom}卦，再依六十卦序调整` : ''}${period.changedLineText ? `；变爻原文：${period.changedLineText}` : ''}` : ''}。`),
-      `值年卦：${h.annual.name}（${h.annual.ganzhi}，${h.annual.symbol}，${h.annual.upper}上${h.annual.lower}下）；卦辞：${h.annual.judgment}。`,
-      `值年取序：从${year(h.sixtyYear.startYear)}的六十年统卦${h.sixtyYear.hexagram.name}按六十卦圆图顺行${civilYearToSerial(h.annual.year) - civilYearToSerial(h.sixtyYear.startYear)}位取得本年卦；十年取卦另以六十年统卦为起点。`,
-      `值年卦爻象：${lines(h.annual.id)}。`,
+      ...periods.map(([label, period]) => {
+        const lineNote = period.changedLineText
+          ? (period.derivedFrom && period.changedLine
+            ? `；由${period.derivedFrom}第${period.changedLine}爻「${period.changedLineText}」变入`
+            : `；变爻：${period.changedLineText}`)
+          : '';
+        const cardinalNote = 'normalizedFrom' in period && period.normalizedFrom
+          ? `（先变${period.normalizedFrom}，依四正卦例顺取）`
+          : '';
+        return `${label}：${period.hexagram.name}（${year(period.startYear)}至${year(period.endYear)}）${cardinalNote}；卦辞：${period.hexagram.judgment}${lineNote}。`;
+      }),
+      `值年卦：${h.annual.name}（${h.annual.ganzhi}，${h.annual.symbol}，${h.annual.upper}上${h.annual.lower}下${describeTrigramRelation(h.annual.upper, h.annual.lower, '·')}）；卦辞：${h.annual.judgment}。`,
       relatedHexagramLabels.map(([key, label]) => {
         const hexagram = forecast.relatedHexagrams[key];
         return `${label}：${hexagram.name}（卦辞：${hexagram.judgment}）`;
@@ -103,50 +114,51 @@ function buildPrompt(chart: Chart, question: string, options: Input['prompt'], n
   })();
   const timeDetails = dateTime && (() => {
     const { civilTime: time, calendar, hexagrams: h } = dateTime;
-    const dayInJing = ((calendar.dayOfYear - 1) % 60) + 1;
-    const jingStart = calendar.dayOfYear - dayInJing + 1;
-    const xunStart = Math.floor((dayInJing - 1) / 10) * 10 + 1;
     const derived = [['月经卦', h.monthJing], ['旬纬卦', h.xunWei], ['日卦', h.daily], ['时经卦', h.hourJing]] as const;
     return [
       'timeContext' in chart && chart.timeContext
         ? `真太阳时钟表：${time.dateTime}（按北京时间钟表口径）；实际占时：${time.termReferenceDateTime}（${time.timezone}）；经度${chart.timeContext.longitude}°，经度修正${chart.timeContext.longitudeCorrectionMinutes.toFixed(3)}分钟，均时差${chart.timeContext.equationOfTimeMinutes.toFixed(3)}分钟。节气、皇极年及日序依据实际占时，时段依据真太阳时钟表。`
         : `起盘时间：${time.dateTime}（${time.timezone}）。`,
-      `皇极历位：${year(calendar.forecastYear)}，${calendar.monthBranch}月第${calendar.dayOfMonth}日，${calendar.activeSolarTerm}后实际第${calendar.actualDayInSolarTerm}日；映射为本节气第${calendar.mappedDayInSolarTerm}日、皇极年内第${calendar.dayOfYear}日。`,
-      `月经卦统皇极年内第${jingStart}至${jingStart + 59}日，当前为本月经第${dayInJing}日；旬纬卦统本月经第${xunStart}至${xunStart + 9}日，当前为本旬第${dayInJing - xunStart + 1}日。`,
-      `日卦从月经卦${h.monthJing.shortName}${h.daily.sequenceStart !== h.monthJing.shortName ? `接续${h.daily.sequenceStart}入` : '入'}六十卦序，顺行${h.daily.sequenceOffset}位；时经卦对应${calendar.hourRange}。`,
-      ...derived.map(([label, hexagram]) => `${label}：${hexagram.name}${hexagram.changedLine ? `（由${hexagram.derivedFrom}第${hexagram.changedLine}爻变得）` : ''}；卦辞：${hexagram.judgment}；爻象：${lines(hexagram.id)}。`),
+      `皇极历位：${year(calendar.forecastYear)}，${calendar.monthBranch}月第${calendar.dayOfMonth}日，${calendar.activeSolarTerm}后实际第${calendar.actualDayInSolarTerm}日（映射第${calendar.mappedDayInSolarTerm}日、年内第${calendar.dayOfYear}日）。`,
+      ...derived.map(([label, hexagram]) => {
+        const yaoNote = hexagram.changedLineText ? `｜第${hexagram.changedLine}动爻：${hexagram.changedLineText}` : '';
+        return `${label}${label === '时经卦' ? `（${calendar.hourRange}）` : ''}：${hexagram.name}；卦辞：${hexagram.judgment}。${yaoNote}`;
+      }),
     ].join('\n');
   })();
   const sixDayDetails = sixDay && (() => {
-    const { civilTime: time, calendar, anchor, hexagrams: h } = sixDay;
+    const { civilTime: time, calendar, hexagrams: h } = sixDay;
     const mapping = sixDay.model === '书绪言六日逐爻·显式历元'
       ? [
-          `显式历元：${sixDay.anchor.dateTime}（真实瞬时${sixDay.anchor.utcDateTime}）为经校定的当地子半起点。`,
-          `从历元到目标当地日期经过${sixDay.calendar.actualElapsedDays}个完整公历日；实际 UTC 瞬时相隔${sixDay.calendar.actualElapsedSeconds}秒，直接定位三百六十日中的第${sixDay.dayOfCycle}日。`,
+          `显式历元：${sixDay.anchor.dateTime}；经${sixDay.calendar.actualElapsedDays}个公历日，定位三百六十日第${sixDay.dayOfCycle}日。`,
         ]
       : [
-          `现代冬至岁周换算模型：以${sixDay.anchor.dateTime}的冬至真实瞬时确定${sixDay.calendar.targetYear}岁周，该瞬时在目标地点为${sixDay.anchor.localDateTime}。`,
-          `${sixDay.anchor.dayBoundary}锚点：${sixDay.anchor.dayStartDateTime}（真实瞬时${sixDay.anchor.dayStartUtcDateTime}）；至下一冬至当地日首点实际跨度为${sixDay.calendar.yearLengthMilliseconds}毫秒，按三百六十逻辑日比例映射。`,
-          `实际经过${sixDay.calendar.actualElapsedSeconds}秒；逻辑位置${sixDay.calendar.logicalPosition.toFixed(9)}日，即第${sixDay.calendar.logicalElapsedDays + 1}个逻辑日的${sixDay.calendar.logicalDayFraction.toFixed(9)}。`,
-          ...(sixDay.calendar.endpointClamped ? ['下一冬至当地日首点已到、冬至真实瞬时尚未到，当前仍属上一岁周，逻辑位置封顶于上一岁周末端。'] : []),
-          `冬至所在当地公历日干支：${sixDay.anchor.dayGanZhi}。`,
+          `冬至岁周锚点：${sixDay.anchor.dateTime}（目标地${sixDay.anchor.localDateTime}，冬至日干支${sixDay.anchor.dayGanZhi}）。`,
+          ...(sixDay.calendar.endpointClamped ? ['下一冬至当地日首点已到但真实瞬时未到，逻辑位置仍属上一岁周末端。'] : []),
         ];
     return [
-      `六日逐爻公历时间：${time.dateTime}（真实瞬时${time.utcDateTime}${time.timeZoneId ? `，${time.timeZoneId}` : ''}）。`,
+      `六日逐爻公历时间：${time.dateTime.replace('T', ' ')}${time.timeZoneId ? `（${time.timeZoneId}）` : ''}。`,
       ...mapping,
-      `值年背景按目标真实瞬时的北京时间冬至换年，取${year(calendar.targetYear)}；周期第${sixDay.dayOfCycle}日，经卦第${sixDay.dayLine}爻当日，${sixDay.hourRange}对应第${sixDay.hourLine}爻。`,
-      ...([['经卦', h.jing], ['当日变卦', h.daily], ['时变卦', h.hourly]] as const).map(([label, hexagram]) => `${label}：${hexagram.name}；卦辞：${hexagram.judgment}；爻象：${lines(hexagram.id)}。`),
-      `时段依据：当地钟表自子半起每四小时一爻；${time.hour}时属于${sixDay.hourRange}。`,
+      `值年取${year(calendar.targetYear)}；周期第${sixDay.dayOfCycle}日，经卦第${sixDay.dayLine}爻当日，${sixDay.hourRange}对应第${sixDay.hourLine}爻。`,
+      ...([['经卦', h.jing], ['当日变卦', h.daily], ['时变卦', h.hourly]] as const).map(([label, hexagram]) => {
+        const hx = hexagram as { name: string; judgment: string; upper?: string; lower?: string; changedLine?: number; changedLineText?: string };
+        const rel = describeTrigramRelation(hx.upper, hx.lower);
+        const yaoNote = hx.changedLineText ? `｜第${hx.changedLine}动爻：${hx.changedLineText}` : '';
+        return `${label}：${hx.name}${rel ? `（${rel}）` : ''}；卦辞：${hx.judgment}。${yaoNote}`;
+      }),
       ...(options?.includeClassics ? [`资料来源：${sixDay.sources.map((item) => `${item.title}：${item.scope}`).join('；')}`] : []),
     ].join('\n');
   })();
   const digestLines = buildMethodSituationDigest('huangji-jingshi', chart, question);
+  const topicFocus = includeQuestion ? buildHuangjiTopicFocus(chart, question) : '';
   const guayiRaw = chart.limitations.find((item) => item.startsWith('挂一图'));
   const guayiLine = guayiRaw ? (options?.includeClassics ? guayiRaw : guayiRaw.replace(/依据《.*$/u, '').trim()) : '';
   const user = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【周期资料】\n${[cycle, guayiLine].filter(Boolean).join('\n')}`,
-    annual ? `【值年卦及层级】\n${annual}` : '【资料限制】\n自定义纪元只计算周期坐标，没有通行值年卦，不得虚构卦象。',
+    `【周期资料】\n${[cycle, guayiLine, annual ? '' : '自定义纪元仅计算周期坐标，没有通行值年卦。'].filter(Boolean).join('\n')}`,
+    !annual ? topicFocus : '',
+    annual ? `【值年卦及层级】\n${annual}` : '',
+    annual ? topicFocus : '',
     timeDetails ? `【年月日时卦】\n${timeDetails}` : '',
     sixDayDetails ? `【六日逐爻】\n${sixDayDetails}` : '',
     selection ? `【解读选择】\n${selection.section}` : '',
@@ -191,7 +203,6 @@ function buildPrompt(chart: Chart, question: string, options: Input['prompt'], n
           { showEmptyNote: true },
         )
       : '',
-    selection?.task ? `【任务】\n${selection.task}` : '',
     includeQuestion ? formatPromptQuestion(question) : '',
   ].filter(Boolean).join('\n\n');
   return { text: user };

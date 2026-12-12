@@ -49,7 +49,7 @@ function HistoryListRows({ items, compact = false, onSelect, onAskDelete }: {
     <strong className="text-sm font-bold text-foreground">暂无推演记录</strong>
   </div>;
 
-  return <div className="flex flex-col gap-2">
+  return <div className={cn('grid grid-cols-1 gap-2', !compact && 'min-[720px]:max-lg:grid-cols-2')}>
     {items.slice(0, visibleCount).map((item) => <article key={`${item.kind}-${item.id}`}
       className="flex w-full min-w-0 items-center justify-between gap-2 overflow-hidden rounded-xl border border-border bg-card px-3.5 py-2.5 transition-colors hover:border-border-contrast hover:bg-muted">
       <button type="button" onClick={() => onSelect(item)} className="flex min-w-0 flex-1 cursor-pointer flex-col items-start gap-1.5 overflow-hidden text-left">
@@ -65,7 +65,7 @@ function HistoryListRows({ items, compact = false, onSelect, onAskDelete }: {
       <Button variant="ghost" size="icon" className="size-9 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
         title="删除记录" aria-label="删除记录" onClick={() => onAskDelete(item)}><Trash2 className="size-4" /></Button>
     </article>)}
-    {remaining > 0 && <Button type="button" variant="secondary" size="sm" className="mt-1 w-full"
+    {remaining > 0 && <Button type="button" variant="secondary" size="sm" className="col-span-full mt-1 w-full"
       onClick={() => setVisibleCount((prev) => prev + pageSize)}>加载更多（剩余 {remaining} 条）</Button>}
   </div>;
 }

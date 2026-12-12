@@ -10,14 +10,14 @@ import {
 import { enrichPlaceCoordinates } from './case-location-loader';
 import {
   decodeBaziReverseSource, decodeTimeReverseBirthRange, hasInvalidCaseTimeZone,
-  readCaseReverseSources, type BaziReverseSource, type TimeReverseBirthRange,
+  type BaziReverseSource, type TimeReverseBirthRange,
 } from './case-reverse-codec';
 
 export { parseJsonArray } from '../browser-storage';
 export { caseRowId, mergeArrayById, mergeUniqueArrayById, planArchiveMerge } from './archive-merge';
 export {
   BIRTH_TIME_OPTIONS, buildBirthText, clampNumericField, formatBirthTimeText,
-  formatCaseLifeEventsForPrompt, formatCaseSummary, getBirthTimeDropdownOptions,
+  formatCaseBirthSummary, formatCaseLifeEventsForPrompt, formatCaseSummary, getBirthTimeDropdownOptions,
   getTimeIndexFromClock, getTrueSolarTimeHintLabel, normalizeCaseLifeEvents, normalizeTimeIndex,
   type BirthTimeDropdownOption, type CaseLifeEvent, type ShichenOption, type TimeIndexValue,
 } from './case-display';
@@ -66,6 +66,7 @@ export interface PersonalCase {
   lifeEvents?: CaseLifeEvent[];
   timezone?: number;
   timeZoneId?: string;
+  applyChinaDst?: boolean;
   pinned?: boolean;
   generatedName?: boolean;
   isTemporary?: boolean;
@@ -107,6 +108,18 @@ export function rankPersonalCaseRows(rows: readonly unknown[]): Array<{ row: unk
   });
 }
 
+export interface CompatibilityViewState {
+  compatibilityView: 'overview' | 'single';
+  flowYear: number | null;
+  syncYearsPreset: 'none' | 'next3' | 'next5' | 'around5' | 'next10';
+  referenceTime?: string;
+  relationship?: SynastryRelationship;
+  selectedCompatSystems?: string[];
+  timingMode?: 'auto' | 'natal' | 'years' | 'months' | 'days';
+  promptDensityTier?: 'brief' | 'standard' | 'deep';
+  outputLanguage?: string;
+}
+
 export interface CompatibilityRecord {
   id: string;
   type: 'compatibility';
@@ -119,6 +132,7 @@ export interface CompatibilityRecord {
   question?: string;
   inputJson?: string;
   relationship?: SynastryRelationship;
+  viewState?: CompatibilityViewState;
   result?: unknown;
   pinned?: boolean;
   createdAt: string;
@@ -162,6 +176,7 @@ export function createDefaultPersonalCase(overrides: Partial<PersonalCase> = {})
     isLeapMonth: calendar === 'lunar' ? Boolean(overrides.isLeapMonth) : false,
     year, month, day,
     useTrueSolarTime: Boolean(overrides.useTrueSolarTime),
+    ...(overrides.applyChinaDst ? { applyChinaDst: true } : {}),
     timeIndex: overrides.timeIndex !== undefined ? normalizeTimeIndex(overrides.timeIndex) : 6,
     ...digitFields(overrides, clockFields),
     birthPlace: typeof overrides.birthPlace === 'string' ? overrides.birthPlace.trim() : '',
@@ -186,29 +201,42 @@ export function createDefaultPersonalCase(overrides: Partial<PersonalCase> = {})
   };
 }
 
+const currentCaseVersion = 2;
+
+function readPersonalCaseV1(obj: Record<string, unknown>, input: Record<string, unknown>) {
+  const sources = [obj.reverseSource, input.reverseSource, obj.birthReverseSource, input.birthReverseSource];
+  const decoded = sources.filter((value) => value != null && (typeof value !== 'string' || value.trim())).map(decodeBaziReverseSource);
+  const reverseSource = decoded.find(Boolean) ?? null;
+  const reverseOnly = reverseSource && dateFields.every((field) => input[field] == null || input[field] === '');
+  const date = reverseOnly ? reverseSource.intervalStart.slice(0, 10).split('-') : dateFields.map((field) => input[field]);
+  return {
+    reverseSource,
+    invalidReverse: decoded.includes(null),
+    date,
+    calendar: !reverseOnly && (input.calendar === 'lunar' || input.dateType === 'lunar') ? 'lunar' : 'solar',
+    longitude: legacyCoordinate(input.longitude ?? input.birthLongitude),
+    latitude: legacyCoordinate(input.latitude ?? input.birthLatitude),
+  };
+}
+
+export function encodePersonalCase(person: PersonalCase) {
+  return { ...person, caseVersion: currentCaseVersion };
+}
+
 export function decodePersonalCase(raw: unknown, strict = false): PersonalCase | null {
   const obj = asRecord(raw);
   const id = caseRowId(obj);
-  if (!obj || !id) return null;
-  // V1 keeps the birth fields under input.
-  const inputObj = obj.input && typeof obj.input === 'object' ? obj.input as Record<string, unknown> : obj;
+  if (!obj || !id || (obj.caseVersion !== undefined && obj.caseVersion !== 1 && obj.caseVersion !== currentCaseVersion)) return null;
+  const current = obj.caseVersion === currentCaseVersion;
+  const inputObj = current ? obj : asRecord(obj.input) ?? obj;
+  const v1 = current ? undefined : readPersonalCaseV1(obj, inputObj);
+  const date = v1?.date ?? dateFields.map((field) => inputObj[field]);
   const timeReverseBirthRange = decodeTimeReverseBirthRange(obj.timeReverseBirthRange);
-  if (strict && (hasInvalidCaseTimeZone(obj) || (obj.timeReverseBirthRange !== undefined && !timeReverseBirthRange))) return null;
-
-  const reverseSources = readCaseReverseSources(obj, inputObj).map(decodeBaziReverseSource);
-  if (strict && reverseSources.some((source) => source === null)) return null;
-  const reverseSource = reverseSources.find((source) => source !== null) ?? null;
-
-  let date = dateFields.map((key) => inputObj[key]);
-  // Some V1 four-pillar cases saved their civil date only in the reverse interval.
-  const legacyReverseOnly = reverseSource && date.every((part) => part == null || part === '');
-  if (legacyReverseOnly) date = reverseSource.intervalStart.slice(0, 10).split('-');
-  const calendar =
-    !legacyReverseOnly && (inputObj.calendar === 'lunar' || inputObj.dateType === 'lunar') ? 'lunar' : 'solar';
-
-  if (strict && !date.every((part) => typeof part === 'number'
-    ? Number.isInteger(part)
-    : typeof part === 'string' && /^\d+$/.test(part.trim()))) return null;
+  const reverseSource = v1 ? v1.reverseSource : decodeBaziReverseSource(obj.reverseSource);
+  if (strict && (hasInvalidCaseTimeZone(obj) || (obj.timeReverseBirthRange !== undefined && !timeReverseBirthRange)
+      || (v1 ? v1.invalidReverse : obj.reverseSource != null && !reverseSource))) return null;
+  if (strict && !date.every((value) => typeof value === 'number' ? Number.isInteger(value)
+    : typeof value === 'string' && /^\d+$/.test(value.trim()))) return null;
 
   const createdAt = asString(obj.createdAt);
   const updatedAt = asString(obj.updatedAt);
@@ -217,17 +245,18 @@ export function decodePersonalCase(raw: unknown, strict = false): PersonalCase |
     id,
     name: optionalString(obj.name) ?? optionalString(inputObj.name) ?? '',
     gender: obj.gender === 'female' || inputObj.gender === 'female' ? 'female' : 'male',
-    calendar,
+    calendar: (v1 ? v1.calendar : inputObj.calendar) === 'lunar' ? 'lunar' : 'solar',
     isLeapMonth: Boolean(inputObj.isLeapMonth),
-    ...Object.fromEntries(dateFields.map((key, index) => [key, normalizeDigitString(date[index])])),
+    year: normalizeDigitString(date[0]), month: normalizeDigitString(date[1]), day: normalizeDigitString(date[2]),
     useTrueSolarTime: Boolean(inputObj.useTrueSolarTime),
     timeIndex: normalizeTimeIndex(inputObj.timeIndex),
     birthTimeKind,
     ...digitFields(inputObj, clockFields),
     ...pickStringFields(inputObj, ['birthPlace', 'provinceId', 'provinceName', 'cityId', 'cityName', 'districtId', 'districtName', 'timeZoneId']),
-    longitude: legacyCoordinate(inputObj.longitude ?? inputObj.birthLongitude),
-    latitude: legacyCoordinate(inputObj.latitude ?? inputObj.birthLatitude),
+    longitude: v1 ? v1.longitude : asNumber(inputObj.longitude),
+    latitude: v1 ? v1.latitude : asNumber(inputObj.latitude),
     timezone: asNumber(inputObj.timezone),
+    ...(inputObj.applyChinaDst ? { applyChinaDst: true } : {}),
     pinned: Boolean(obj.pinned),
     generatedName: Boolean(obj.generatedName),
     reverseSource,
@@ -241,6 +270,41 @@ export function decodePersonalCase(raw: unknown, strict = false): PersonalCase |
 
 export function decodeHistoryInput(input: unknown): Record<string, unknown> {
   return (typeof input === 'string' ? readJsonRecord(input) : asRecord(input)) ?? {};
+}
+
+function decodeCompatibilityViewState(raw: unknown): CompatibilityViewState | undefined {
+  const row = asRecord(raw);
+  if (!row) return undefined;
+  const compatibilityView = row.compatibilityView === 'overview' ? 'overview' : row.compatibilityView === 'single' ? 'single' : undefined;
+  if (!compatibilityView) return undefined;
+  const flowYear = typeof row.flowYear === 'number' && Number.isInteger(row.flowYear) && row.flowYear >= 1900 && row.flowYear <= 2100
+    ? row.flowYear : null;
+  const syncYearsPreset = row.syncYearsPreset === 'next3' || row.syncYearsPreset === 'next5'
+    || row.syncYearsPreset === 'around5' || row.syncYearsPreset === 'next10'
+    ? row.syncYearsPreset : 'none';
+  const referenceTime = optionalString(row.referenceTime);
+  const relationship = typeof row.relationship === 'string' && isSynastryRelationship(row.relationship)
+    ? row.relationship : undefined;
+  const selectedCompatSystems = Array.isArray(row.selectedCompatSystems)
+    ? row.selectedCompatSystems.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+    : undefined;
+  const timingMode = row.timingMode === 'auto' || row.timingMode === 'natal' || row.timingMode === 'years'
+    || row.timingMode === 'months' || row.timingMode === 'days'
+    ? row.timingMode : undefined;
+  const promptDensityTier = row.promptDensityTier === 'brief' || row.promptDensityTier === 'standard' || row.promptDensityTier === 'deep'
+    ? row.promptDensityTier : undefined;
+  const outputLanguage = optionalString(row.outputLanguage);
+  return {
+    compatibilityView,
+    flowYear,
+    syncYearsPreset,
+    ...(referenceTime !== undefined ? { referenceTime } : {}),
+    ...(relationship ? { relationship } : {}),
+    ...(selectedCompatSystems?.length ? { selectedCompatSystems } : {}),
+    ...(timingMode ? { timingMode } : {}),
+    ...(promptDensityTier ? { promptDensityTier } : {}),
+    ...(outputLanguage ? { outputLanguage } : {}),
+  };
 }
 
 export function decodeCompatibilityRecord(raw: unknown, strict = false): CompatibilityRecord | null {
@@ -267,6 +331,7 @@ export function decodeCompatibilityRecord(raw: unknown, strict = false): Compati
       method: optionalString(record.method) ?? 'bazi-synastry',
       ...pickStringFields(record, ['question', 'inputJson']),
       relationship,
+      ...(decodeCompatibilityViewState(record.viewState) ? { viewState: decodeCompatibilityViewState(record.viewState) } : {}),
       result: record.result,
       pinned: Boolean(record.pinned),
       createdAt,

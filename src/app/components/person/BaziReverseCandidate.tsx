@@ -1,3 +1,4 @@
+import { pad2 } from '../../../components/ui/date-picker-utils';
 import { Button } from '../../../components/ui/index';
 import { getTimeIndexFromClock, type BaziReversePillars, type BaziReverseSource } from '../../../web/workspace/cases-store';
 import type { BaziReverseRangeRules } from '../../../web/workspace/chart-payloads';
@@ -19,10 +20,6 @@ function parseCandidateTime(text: string) {
   };
 }
 
-function pad(value: number) {
-  return String(value).padStart(2, '0');
-}
-
 export function CandidateRow({ item, index, pillars, onSelect }: {
   item: Candidate; index: number; pillars: BaziReversePillars; onSelect: BaziReversePanelProps['onSelect'];
 }) {
@@ -40,7 +37,7 @@ export function CandidateRow({ item, index, pillars, onSelect }: {
     };
     onSelect({
       year: String(year), month: String(month), day: String(day), timeIndex: Math.max(0, getTimeIndexFromClock(hour, minute)),
-      birthHour: pad(hour), birthMinute: pad(minute), birthSecond: pad(second),
+      birthHour: pad2(hour), birthMinute: pad2(minute), birthSecond: pad2(second),
       source,
     });
   }
@@ -50,7 +47,7 @@ export function CandidateRow({ item, index, pillars, onSelect }: {
       <small className="text-[10px] text-muted-foreground">{index + 1}. 起点含、终点不含 · {item.startBoundary} → {item.endBoundary}</small>
     </div>
     {start && (start.year >= 1900 && start.year <= 2100
-      ? <Button variant={null} size={null} type="button" className="workspace-ui-button is-secondary is-small max-[560px]:w-full" onClick={() => select(start)}>选择此日期（{pad(start.hour)}:{pad(start.minute)}）</Button>
+      ? <Button variant={null} size={null} type="button" className="workspace-ui-button is-secondary is-small max-[560px]:w-full" onClick={() => select(start)}>选择此日期（{pad2(start.hour)}:{pad2(start.minute)}）</Button>
       : <span className="bazi-reverse-input-unsupported flex-none text-right text-[10px] text-muted-foreground">1900 年前仅查时段</span>)}
   </article>;
 }

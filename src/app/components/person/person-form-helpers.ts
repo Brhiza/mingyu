@@ -5,7 +5,7 @@ import {
   type HeavenlyStem,
 } from '../../../systems/shared/ganzhi-constants';
 import { OPEN_CASE_PICKER_EVENT } from '../../workspace-events';
-import { createDefaultPersonalCase, getTimeIndexFromClock, PersonalCaseConflictError, savePersonalCaseDrafts, savePersonalCaseTargets, type PersonalCase, type PersonalCaseSaveDraft } from '../../../web/workspace/cases-store';
+import { BIRTH_TIME_OPTIONS, createDefaultPersonalCase, getTimeIndexFromClock, PersonalCaseConflictError, savePersonalCaseDrafts, savePersonalCaseTargets, type PersonalCase, type PersonalCaseSaveDraft } from '../../../web/workspace/cases-store';
 import type { ValidationResult } from '../../../web/workspace/case-birth';
 
 export type PersonRole = 'self' | 'partner';
@@ -46,6 +46,16 @@ export const emptyBirthClock = { birthHour: '', birthMinute: '', birthSecond: ''
 export function makeBirthClockPatch(birthHour: string, birthMinute: string): Partial<PersonalCase> {
   const timeIndex = getTimeIndexFromClock(Number(birthHour), Number(birthMinute));
   return { birthHour, birthMinute, birthSecond: '0', ...(timeIndex >= 0 && { timeIndex }) };
+}
+
+export function resolveClockFromTimeIndex(timeIndex: PersonalCase['timeIndex']): { hour: string; minute: string } {
+  const option = typeof timeIndex === 'number' || (typeof timeIndex === 'string' && /^\d+$/.test(timeIndex))
+    ? BIRTH_TIME_OPTIONS[Number(timeIndex)]
+    : undefined;
+  return {
+    hour: String(option?.hour ?? 12).padStart(2, '0'),
+    minute: String(option?.minute ?? 0).padStart(2, '0'),
+  };
 }
 
 export interface PersonFormCardHandle {

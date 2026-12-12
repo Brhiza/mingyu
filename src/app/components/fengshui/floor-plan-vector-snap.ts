@@ -1,3 +1,4 @@
+import { clamp } from '../../../components/ui/date-picker-utils';
 import type {
   FloorPlanVectorPlan,
   VectorOpening,
@@ -9,7 +10,7 @@ import type {
 export type VectorEditTool = 'select' | 'drawRoom' | 'mainDoor' | 'roomDoor' | 'window';
 
 export const snapHalf = (v: number) => Math.round(v * 2) / 2;
-export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+export { clamp };
 
 export function openingLabel(kind: VectorOpeningKind): string {
   if (kind === 'mainDoor') return '大门';

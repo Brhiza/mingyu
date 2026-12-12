@@ -73,13 +73,13 @@
   "specialDays": {"hunab_ku_0":"0.0 Hunab Ku 闰日（超越历法计数，休整归零）","day_out_of_time":"无时间日（Day Out of Time · 绿色和平与艺术庆典）"},
   "limitations": ["采用 Dreamspell 13月亮共时历与 260 卓尔金周期（1987-07-26 = Kin 34 锚点，2月29日 0.0 Hunab Ku 不递增 Kin），非传统古典长历法（Long Count）。"],
   "relationHints": {"same":"双人同 Kin（灵魂镜映共鸣）","tone":"同银河音调（{tone}），行事步调与节奏同频","analog":"互为支持印记（Analog），天然契合与相互滋养","antipode":"互为拓展挑战印记（Antipode），在张力中彼此突破成长","occult":"互为隐藏推动印记（Occult），具有宿命感与隐性互补天赋","guide":"存在指引印记（Guide）连结，一方为另一方提供精神领航","gap":"合盘印记 Kin {kin} 为星系激活门（GAP），关系张力与蜕变能量显著放大"},
-  "oracleLabels": {"guide":"指引（Guide）","analog":"支持（Analog）","antipode":"挑战（Antipode）","occult":"隐藏推动（Occult）"},
+  "oracleLabels": {"guide":"指引","analog":"支持","antipode":"挑战","occult":"隐藏推动"},
   "oracleAnnualLabels": {"destiny":"主印记","guide":"指引","analog":"支持","antipode":"挑战","occult":"隐藏推动"},
   "task": "严格依据上方实算 Kin、波符、五方神谕及合盘印记特征回答问题；不混入八字、紫微或西洋星座术语，不做宿命恐吓。",
-  "affirmation": "为了「{sealAction}」而「{toneAction}」，{toneEssence}「{sealEssence}」。我以「{tone}」音调的「{tonePower}」，封印「{sealPower}」的输入与转化。{guide}{gap}",
+  "affirmation": "为了「{sealAction}」而「{toneAction}」，{toneEssence}「{sealEssence}」。我以「{tone}」音调的「{tonePower}」，封印「{sealPower}」的{cellAction}。{guide}{gap}",
   "annual": "- 生日换年：{year} 年 {month} 月 {day} 日{leap}。流年印记 {kin} · {fullName}。\n- {castleName} · {castleTheme}，城堡十三年波符第 {yearInWavespell13} 年{returnYear}。流年印记所属波符为{wavespell}波符。\n- 流年五方神谕：{oracle}",
-  "transit": "- {date}{leap}，当日印记 {dayKin} {dayName}，与本命合成印记 {compositeKin} {compositeName}。\n- 十三月亮历流年主印记：{yearBearerStartYear} 年七月二十六日起，印记 {yearBearerKin} {yearBearerName}。",
-  "natal": "- 主印记（Destiny）：{candidate}Kin {kin} · {fullName}（{fullNameAlt} / {fullNameEn}）\n  · 太阳图腾：#{sealId} {seal}（{mayaName} · 方位：{directionZh} · 关键词：{sealWords}）\n  · 银河音调：#{toneId} {tone}（{toneEn} · 关键词：{toneWords}）\n- 特殊标记：{gap}{mystic}\n- 所在波符：{wavespell}（Kin {startKin}~{endKin}），第 {day}/13 天\n- 所属城堡：{castle}（{courtZh} · {themeZh}）\n- 13月亮历：{labelZh}（流年主印记：Kin {yearBearerKin} {yearBearerName}）\n- 地球家族：{earthFamilyZh}",
+  "transit": "- {date}{leap}，当日印记 {dayKin} {dayName}，与本命合成印记 {compositeKin} {compositeName}。\n- 十三月亮历流年主印记：{yearBearerStartYear} 年 7 月 26 日起，印记 {yearBearerKin} {yearBearerName}。",
+  "natal": "- 主印记：{candidate}印记 {kin} · {fullName}（{fullNameAlt}）\n  · 太阳图腾：#{sealId} {seal}（方位：{directionZh} · 关键词：{sealWords}）\n  · 银河音调：#{toneId} {tone}（关键词：{toneWords}）\n- 特殊标记：{gap}{mystic}\n- 所在波符：{wavespell}（印记 {startKin}~{endKin}），第 {day}/13 天\n- 所属城堡：{castle}（{courtZh} · {themeZh}）\n- 13月亮历：{labelZh}（流年主印记：印记 {yearBearerKin} {yearBearerName}）\n- 地球家族：{earthFamilyZh}",
   "unknownPartner": "（闰日出生时刻未知，正午前候选 Kin {before}，正午起候选 Kin {after}。合盘暂用正午前候选。）",
   "unknownBirth": "0.0 Hunab Ku 闰日，出生时刻未知。当地正午前取 Kin {before}，正午起取 Kin {after}。以下衍生结果以正午前候选为参考。"
 }

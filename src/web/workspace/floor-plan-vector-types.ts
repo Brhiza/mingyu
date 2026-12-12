@@ -1,4 +1,4 @@
-import type { FloorMarkerKind, FloorPlanMarker } from './fengshui-store';
+import type { FloorMarkerKind } from './fengshui-store';
 
 export type VectorRoomKind =
   | 'living'
@@ -383,15 +383,4 @@ export const FLOOR_PLAN_TEMPLATES: readonly FloorPlanTemplateSpec[] = [
 export function createTemplateVectorPlan(key: FloorPlanTemplateKey): FloorPlanVectorPlan {
   const found = FLOOR_PLAN_TEMPLATES.find((item) => item.key === key);
   return (found ?? FLOOR_PLAN_TEMPLATES[0]!).plan();
-}
-
-export function createMarkerFromVectorRoom(room: VectorRoom, id: string): FloorPlanMarker {
-  const meta = getVectorRoomMeta(room.kind);
-  return {
-    id,
-    kind: meta.markerKind,
-    label: room.label,
-    x: Math.round((room.x + room.width / 2) * 100) / 100,
-    y: Math.round((room.y + room.height / 2) * 100) / 100,
-  };
 }

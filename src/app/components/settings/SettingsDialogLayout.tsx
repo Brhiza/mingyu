@@ -1,6 +1,7 @@
 import type * as React from 'react';
-import { BookOpen, Bot, ChevronLeft, Clock, Database, FileText, Info, Palette, RotateCcw } from 'lucide-react';
+import { BookOpen, Bot, Clock, Database, FileText, Info, Palette, RotateCcw } from 'lucide-react';
 import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/index';
+import { MOBILE_TOPBAR_LEFT_CLASS, MobileBackButton } from '../shared/MobileTopBar';
 import type { SettingsPageId } from '../SettingsModal';
 
 const SETTINGS_PAGES: ReadonlyArray<{
@@ -26,13 +27,13 @@ export function renderSettingsDialog({ open, activePage, onPageChange, onClose, 
     <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
       <DialogContent showClose={false} aria-labelledby="workspace-settings-title"
         className="workspace-settings-modal fixed inset-0 w-screen max-w-none rounded-none border-0 max-[679px]:h-dvh! max-[679px]:max-h-dvh! max-[679px]:rounded-none! max-[679px]:pb-0! min-[680px]:relative min-[680px]:inset-auto min-[680px]:h-[min(680px,86dvh)] min-[680px]:w-[min(820px,calc(100vw-1.5rem))] min-[680px]:rounded-2xl min-[680px]:border">
-        <DialogHeader className="workspace-settings-head flex flex-row items-center justify-between gap-2 px-3.5 py-2.5 max-[679px]:pt-[calc(10px+env(safe-area-inset-top,0px))] min-[680px]:px-5">
-          <Button variant="ghost" size="icon" aria-label="返回" onClick={onClose} className="min-[680px]:hidden">
-            <ChevronLeft className="size-5" aria-hidden="true" />
-          </Button>
-          <DialogTitle id="workspace-settings-title" className="text-base font-extrabold">设置</DialogTitle>
+        <DialogHeader className="workspace-settings-head flex flex-row items-center justify-between gap-2 max-[679px]:ws-glass-chrome max-[679px]:h-[calc(46px+env(safe-area-inset-top,0px))] max-[679px]:py-0 max-[679px]:pt-[env(safe-area-inset-top,0px)] max-[679px]:pl-[max(12px,env(safe-area-inset-left,0px))] max-[679px]:pr-[max(12px,env(safe-area-inset-right,0px))] min-[680px]:px-5 min-[680px]:py-2.5 min-[680px]:pr-5">
+          <div className={MOBILE_TOPBAR_LEFT_CLASS}>
+            <MobileBackButton ariaLabel="返回" onClick={onClose} className="min-[680px]:hidden" />
+            <DialogTitle id="workspace-settings-title" className="truncate text-[14.5px] font-extrabold text-foreground min-[680px]:text-base">设置</DialogTitle>
+          </div>
           <div className="flex items-center gap-1 min-[680px]:hidden">
-            <Button variant="ghost" size="icon" aria-label="恢复默认设置" title="恢复默认" onClick={onReset}>
+            <Button variant="ghost" size="icon" className="size-9" aria-label="恢复默认设置" title="恢复默认" onClick={onReset}>
               <RotateCcw className="size-4" aria-hidden="true" />
             </Button>
           </div>

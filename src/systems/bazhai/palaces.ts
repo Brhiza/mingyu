@@ -1,12 +1,17 @@
-import tables from './palaces-data.json';
 import { trigrams } from '../compass';
-
-const palaceTable: Record<string, string[]> = tables.palaceTable;
-const directions = tables.directions;
-const luck = tables.luck;
+import { deriveDaYouNianChain, type BazhaiTrigram } from './dayounian';
 
 export function bazhaiPalaces(gua: string) {
-  if (!Object.hasOwn(palaceTable, gua)) throw new Error('基准卦须为八卦之一。');
-  const row = palaceTable[gua];
-  return trigrams.map((directionGua, index) => ({ gua: directionGua, direction: directions[index], degree: index * 45, label: row[index], luck: luck.includes(row[index]) ? '吉' as const : '凶' as const }));
+  if (!trigrams.includes(gua)) throw new Error('基准卦须为八卦之一。');
+  const chain = deriveDaYouNianChain(gua);
+  return trigrams.map((directionGua, index) => {
+    const step = chain.palaceMap[directionGua as BazhaiTrigram];
+    return {
+      gua: directionGua,
+      direction: step.direction,
+      degree: index * 45,
+      label: step.label,
+      luck: step.luck,
+    };
+  });
 }

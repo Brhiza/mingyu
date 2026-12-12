@@ -195,7 +195,7 @@ export function buildHexagramStructureFacts(data: MeihuaData): MeihuaHexagramFac
     return [{
       key: `meihua:hexagram:${stage}`, status: '已记录', stage, label,
       hexagram: name, symbol, upperTrigram, lowerTrigram,
-      promptText: `${label}${name}${symbol}，上${upperTrigram}下${lowerTrigram}`,
+      promptText: `${label}${name}${symbol}，上${upperTrigram}下${lowerTrigram}${stage === 'process' && pure ? '（乾坤无互，依《梅花易数》借变卦之互推导）' : ''}`,
       sources: [stage === 'process' && pure ? tables.mutualPureSource : source],
       limitation: tables.factText.hexagram.limitation as MeihuaHexagramFact['limitation'],
     }];

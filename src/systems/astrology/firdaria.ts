@@ -1,4 +1,5 @@
 import firdariaData from './firdaria-tables.json';
+import { TROPICAL_YEAR_MS } from '../astronomy/ephemeris';
 import { parseIsoTimestamp } from '../shared/fixed-offset-time';
 /**
  * A4 · 古典西洋占星法达星限（Firdaria）计算引擎
@@ -41,7 +42,6 @@ export interface FirdariaSnapshot {
   summaryText: string;
 }
 
-const TROPICAL_YEAR_MS = 365.24219 * 86_400_000;
 
 export function calculateFirdaria(
   birthUtcIso: string,
@@ -74,7 +74,7 @@ export function calculateFirdaria(
       let subEndAge: number | null = null;
       if (major.hasSubPeriods) {
         const subLen = major.years / 7;
-        const offset = Math.min(6, Math.max(0, Math.floor((cycleAge - cursor) / subLen)));
+        const offset = Math.min(6, Math.max(0, Math.floor(((cycleAge - cursor) * 7) / major.years + 1e-12)));
         const startIdx = CHALDEAN_ORDER.indexOf(major.ruler as (typeof CHALDEAN_ORDER)[number]);
         if (startIdx >= 0) {
           subRuler = CHALDEAN_ORDER[(startIdx + offset) % 7]!;
@@ -104,4 +104,80 @@ export function calculateFirdaria(
     cursor = end;
   }
   return null;
+}
+
+export interface FirdariaSubPeriod {
+  ruler: string;
+  index: number;
+  startAge: number;
+  endAge: number;
+  startUtcIso: string;
+  endUtcIso: string;
+}
+
+export interface FirdariaMajorPeriod {
+  ruler: string;
+  years: number;
+  hasSubPeriods: boolean;
+  startAge: number;
+  endAge: number;
+  startUtcIso: string;
+  endUtcIso: string;
+  subPeriods: FirdariaSubPeriod[];
+}
+
+/** 生成指定年限内完整法达大限与7段副限时间表（含夜盘 Al-Biruni / Bonatti 南北交点位置差异）。 */
+export function calculateFirdariaTimeline(
+  birthUtcIso: string,
+  dayChart: boolean,
+  school: FirdariaSchool = DEFAULT_FIRDARIA_SCHOOL,
+  maxAge = 75,
+): FirdariaMajorPeriod[] {
+  const birthMs = parseIsoTimestamp(birthUtcIso);
+  if (!Number.isFinite(birthMs) || maxAge <= 0) return [];
+  const seq = dayChart
+    ? DAY_SEQUENCE
+    : school === 'bonatti'
+      ? BONATTI_NIGHT_SEQUENCE
+      : NIGHT_SEQUENCE;
+  const periods: FirdariaMajorPeriod[] = [];
+  let cursorAge = 0;
+  let seqIdx = 0;
+  while (cursorAge < maxAge - 1e-9) {
+    const major = seq[seqIdx % seq.length]!;
+    const startAge = cursorAge;
+    const endAge = cursorAge + major.years;
+    const startUtcIso = new Date(Math.ceil(birthMs + startAge * TROPICAL_YEAR_MS)).toISOString();
+    const endUtcIso = new Date(Math.ceil(birthMs + endAge * TROPICAL_YEAR_MS)).toISOString();
+    const subPeriods: FirdariaSubPeriod[] = [];
+    if (major.hasSubPeriods) {
+      const subStartIdx = CHALDEAN_ORDER.indexOf(major.ruler as (typeof CHALDEAN_ORDER)[number]);
+      const subLen = major.years / 7;
+      for (let i = 0; i < 7; i++) {
+        const sAge = startAge + i * subLen;
+        const eAge = startAge + (i + 1) * subLen;
+        subPeriods.push({
+          ruler: CHALDEAN_ORDER[(subStartIdx + i) % 7]!,
+          index: i + 1,
+          startAge: Number(sAge.toFixed(4)),
+          endAge: Number(eAge.toFixed(4)),
+          startUtcIso: new Date(Math.ceil(birthMs + sAge * TROPICAL_YEAR_MS)).toISOString(),
+          endUtcIso: new Date(Math.ceil(birthMs + eAge * TROPICAL_YEAR_MS)).toISOString(),
+        });
+      }
+    }
+    periods.push({
+      ruler: major.ruler,
+      years: major.years,
+      hasSubPeriods: major.hasSubPeriods,
+      startAge,
+      endAge,
+      startUtcIso,
+      endUtcIso,
+      subPeriods,
+    });
+    cursorAge = endAge;
+    seqIdx++;
+  }
+  return periods;
 }

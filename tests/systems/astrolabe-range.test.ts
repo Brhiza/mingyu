@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
 import { astrolabeRangeFingerprint, astrolabePeriodOccurrences, renderAstrolabeRange } from '../../src/systems/astrolabe-range';
+import { calculateAstrolabeIndependentData } from '../../src/systems/astrolabe';
 import { houseAt } from '../../src/systems/astrology/geometry';
 import worker from '../../src/worker';
 import { collectAstrolabeRange } from '../../src/core/astrolabe-range-client';
@@ -211,4 +212,77 @@ test('范围边界、保存追问、篡改拒绝和 HTTP/MCP 调用', async () =
   const http = await send('/api/calculate', { method: 'astrolabe-range', input }); assert.equal(http.status, 200);
   const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'astrolabe-range', arguments: input } }); assert.equal(mcp.status, 200);
   const json: any = await mcp.json(); assert.equal(json.result.structuredContent.data.range.totalSeconds, 12);
+});
+
+test('出生范围三限按单盘逐秒采样，并在参考时刻早于出生的边界分支', async () => {
+  const person = { ...birth, day: 21 };
+  const start = '2024-03-21T03:06:20Z';
+  const flow = { reference: { kind: 'instant', at: '2024-03-21T03:06:21Z' }, techniques: ['tertiary'] };
+  const source = { ...input, birth: person, flow, range: { start, end: '2024-03-21T03:06:23Z' } };
+  const fetchPage = async (value: unknown) => (await calculate('astrolabe-range', value)).data;
+  const merged = await collectAstrolabeRange(source, fetchPage);
+
+  for (let index = 0; index < 3; index++) {
+    const instant = Date.parse(start) + index * 1000;
+    const exact = (await calculate('astrolabe', { birth: { ...person, ...clockAt(instant) }, flow, question: input.question })).data;
+    const branch = merged.data.branches.find(({ startIndex, endIndex }) => startIndex <= index && index < endIndex)!;
+    assert.equal(branch.fingerprint, astrolabeRangeFingerprint(exact));
+    const tertiary = exact.flow?.tertiary;
+    if (index === 2) {
+      assert.equal(tertiary?.status, 'not-applicable');
+      assert.equal(branch.startIndex, index);
+      assert.equal(branch.metrics['flow.tertiary.progressedTimestamp'], undefined);
+    } else {
+      assert.equal(tertiary?.status, 'calculated');
+      const time = Date.parse(tertiary.progressedUtcDateTime);
+      const metric = branch.metrics['flow.tertiary.progressedTimestamp'];
+      assert.ok(metric.min <= time && time <= metric.max);
+      assert.equal(branch.metrics['flow.tertiary.points.moon.longitude'].circularPeriod, 360);
+    }
+  }
+  assert.match(merged.prompt.text, /三限推进时刻/);
+
+  // The previous format kept tertiary in the chart, with no tertiary branch evidence.
+  const prior = JSON.parse(JSON.stringify(await calculate('astrolabe-range', source))) as typeof merged;
+  const [branch] = prior.data.branches;
+  const shape = JSON.parse(branch.fingerprint);
+  delete shape.flow.tertiary;
+  branch.fingerprint = JSON.stringify(shape);
+  for (const key of Object.keys(branch.metrics)) {
+    if (key.startsWith('flow.tertiary.')) delete branch.metrics[key];
+  }
+  const replay = () => reprompt({ method: 'astrolabe-range', result: prior, question: '继续问' });
+  assert.match((await replay()).prompt.text, /三限推进时刻/);
+  branch.metrics['points.sun.longitude'].max++;
+  await assert.rejects(replay, { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
+});
+
+test('两套出生范围跳过夏令时缺口，并拒收带有亚秒起点的分页回显', async () => {
+  const person = { ...birth, month: 3, day: 10, hour: 1, minute: 59, second: 59,
+    latitude: 40.7, longitude: -74, timezone: -5, timeZoneId: 'America/New_York' };
+  const source = {
+    question: input.question, birth: person,
+    range: { start: '2024-03-10T06:59:59Z', end: '2024-03-10T07:00:02Z', pageSize: 1 },
+  };
+  const expectedBirth = { ...person, hour: 3, minute: 0, second: 0, timezone: -4 };
+  const astroPage = (value: unknown) => calculate('astrolabe-range', value).then(({ data }) => data);
+  const qizhengPage = (value: unknown) => calculate('qizheng-range', value).then(({ data }) => data);
+  const { collectQizhengRange } = await import('../../src/core/qizheng-range-client');
+  const astro = (await collectAstrolabeRange(source, astroPage)).data;
+  const qizheng = (await collectQizhengRange(source, qizhengPage)).data;
+
+  assert.equal(astro.range.totalSeconds, 3);
+  assert.equal(qizheng.range.totalSeconds, 3);
+  assert.equal(astro.branches[1].startIndex, 1);
+  assert.equal(qizheng.branches[1].startIndex, 1);
+  assert.deepEqual(astro.branches[1].first, await calculateAstrolabeIndependentData({ birth: expectedBirth }));
+  assert.deepEqual(qizheng.branches[1].first, (await calculate('qizheng', { birth: expectedBirth, question: input.question })).data);
+
+  const fractional = async <D extends { input: { range: { start: string } } }>(fetchPage: (value: unknown) => Promise<D>, value: unknown) => {
+    const page = await fetchPage(value);
+    page.input.range.start = '2024-03-10T06:59:59.0001Z';
+    return page;
+  };
+  await assert.rejects(() => collectAstrolabeRange(source, (page) => fractional(astroPage, page)), /分页输入不一致/);
+  await assert.rejects(() => collectQizhengRange(source, (page) => fractional(qizhengPage, page)), /分页输入不一致/);
 });

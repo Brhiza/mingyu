@@ -107,7 +107,7 @@ export function AgentChatMessages({
   session: AgentChatSession;
   onOpenVisualResult: (trace: AgentToolTrace) => void;
   statusText: string;
-  handleCopy: (id: string, text: string) => Promise<void>;
+  handleCopy: (id: string, text: string) => Promise<unknown> | void;
   copiedMsgId: string | null;
 }) {
   const [showScrollBottom, setShowScrollBottom] = React.useState(false);

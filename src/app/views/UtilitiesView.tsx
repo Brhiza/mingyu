@@ -183,7 +183,7 @@ export function UtilitiesView({
             </FormFallback>
           ) : (
             <FormFallback>
-              <LazyCultureToolsPanel initialMethod={currentNameCharSubTab} hideHeader />
+              <LazyCultureToolsPanel initialMethod={currentNameCharSubTab} />
             </FormFallback>
           )}
         </>

@@ -12,6 +12,7 @@ import { buildCaseMethodPayload, isPersonalChartMethod } from './workspace/chart
 import { formatInputError } from '../core/input-error';
 import { applyGlobalRulesToPayload, loadGlobalRules } from './web-settings';
 import { normalizeAgentToolInput, normalizeRelationshipValue } from '../core/tool-input-normalizer';
+import { buildAgentMethodGuardrails } from '../prompt/prompt-guidance';
 import { readAgentResultSummary, type AgentResultSummary, type AgentToolTrace } from './web-agent-storage';
 
 export type AgentToolName = keyof typeof agentToolDefinitions.tools;
@@ -260,6 +261,17 @@ const agentToolHandlers: Record<AgentToolName, AgentToolHandler> = {
       const summary = buildResultSummary(compact);
       const question =
         typeof appliedPayload.question === 'string' ? appliedPayload.question.trim() : undefined;
+      const selectedSubMethod = method === 'random-divination'
+        ? (fullResult as { data?: { selectedMethod?: Method } })?.data?.selectedMethod
+        : undefined;
+      const instantType = method === 'instant' && typeof appliedPayload.type === 'string'
+        ? appliedPayload.type
+        : undefined;
+      const guardrails = buildAgentMethodGuardrails(
+        selectedSubMethod ?? method,
+        compact.prompt.text,
+        instantType ? { instantType } : undefined,
+      );
       const modelPayload = {
         version: compact.version,
         method: compact.method,
@@ -267,6 +279,7 @@ const agentToolHandlers: Record<AgentToolName, AgentToolHandler> = {
         currentTime: compact.currentTime,
         summary: compact.summary ?? null,
         promptText: compact.prompt.text,
+        ...(guardrails ? { guardrails } : {}),
         repromptToken: compact.repromptToken,
       };
       return toolResult(displayLabel, 'success', modelPayload, {
@@ -302,8 +315,10 @@ const agentToolHandlers: Record<AgentToolName, AgentToolHandler> = {
     signal?.throwIfAborted();
     const method = res.method;
     const label = methodLabels[method];
+    const guardrails = buildAgentMethodGuardrails(method, res.prompt.text);
     return toolResult(`追问重排「${label}」`, 'success', {
       method, label, currentTime: res.currentTime, promptText: res.prompt.text,
+      ...(guardrails ? { guardrails } : {}),
     }, {
       method, methodLabel: label, question: optionalString(parsedArgs.question)?.trim() || undefined, outputPreview: '已基于原盘生成新追问依据',
     });

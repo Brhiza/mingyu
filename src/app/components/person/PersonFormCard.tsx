@@ -2,12 +2,16 @@ import { toast } from '../../../components/ui/toast';
 import * as React from 'react';
 import { CalendarDays, FolderOpen } from 'lucide-react';
 import { type BirthPlaceModalController } from '../../contexts/WorkspaceModalContext';
-import { clampNumericField, getTimeIndexFromClock, normalizeTimeIndex, type PersonalCase } from '../../../web/workspace/cases-store';
+import { getTimeIndexFromClock, normalizeTimeIndex, type PersonalCase } from '../../../web/workspace/cases-store';
+import { formatFixedTimezoneOffset } from '../../../systems/shared/civil-time';
+import { formatUtcOffsetTag, isOverseasZone } from '../../../web/global-time';
+import { patchGlobalTimeRules } from '../../../web/web-settings';
 import { validatePersonalCase } from '../../../web/workspace/case-birth';
+import { cn } from '../../../lib/utils';
 import { Checkbox, Select, TimeField, Button, Input } from '../../../components/ui/index';
 import { SegmentedControl } from '../../../components/ui/segmented-control';
 import { BaziReversePanel } from './BaziReversePanel';
-import { emptyBirthClock, makeBirthClockPatch, type PersonFormCardHandle, type PersonInputMode, type PersonRole } from './person-form-helpers';
+import { emptyBirthClock, makeBirthClockPatch, resolveClockFromTimeIndex, type PersonFormCardHandle, type PersonInputMode, type PersonRole } from './person-form-helpers';
 import { PersonBirthWheel } from './PersonBirthWheel';
 import { usePersonFormCard } from './usePersonFormCard';
 
@@ -38,18 +42,13 @@ export interface PersonFormCardProps {
 }
 
 const button = { type: 'button', variant: null, size: null } as const;
-const dateFields = [
-  { key: 'year', label: '出生年', placeholder: '如 1995' },
-  { key: 'month', label: '月', placeholder: '1-12' },
-  { key: 'day', label: '日', placeholder: '1-31' },
-] as const;
 const hintClass = 'workspace-ui-field-hint text-[11px] leading-normal text-muted-foreground';
 
 function FormField({ label, htmlFor, action, children }: {
   label: string; htmlFor?: string; action?: React.ReactNode; children: React.ReactNode;
 }) {
   const title = <label htmlFor={htmlFor}>{label}</label>;
-  return <div className="workspace-ui-field">
+  return <div className="workspace-ui-field content-start">
     {action ? <div className="flex items-center justify-between gap-2">{title}{action}</div> : title}
     {children}
   </div>;
@@ -62,7 +61,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
       showSaveToCaseOption = true, allowUnknownTime = true, onOpenTimeReverse, onOpenRangeScan, footerHint,
     } = props;
     const form = usePersonFormCard(props, ref);
-    const { person, inputMode, personRef, stripReverse, commitPerson, manualDateMode } = form;
+    const { person, inputMode, personRef, stripReverse, commitPerson } = form;
     const inputId = (field: string) => `${role}-${field}-input`;
     const patch = (changes: Partial<PersonalCase>) => commitPerson({ ...personRef.current, ...changes });
     const patchBirth = (changes: Partial<PersonalCase>) => commitPerson({ ...stripReverse(personRef.current), ...changes });
@@ -92,20 +91,54 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
       });
     }
 
-    function toggleSolarTime(useTrueSolarTime: boolean) {
-      const { birthHour, birthMinute, timeIndex } = personRef.current;
-      const needsDefault = useTrueSolarTime && (birthHour === '' || birthMinute === '');
-      const nextHour = needsDefault ? '12' : birthHour;
-      const nextMinute = needsDefault ? '00' : birthMinute;
-      const resolvedIndex = nextHour !== '' && nextMinute !== ''
-        ? getTimeIndexFromClock(Number(nextHour), Number(nextMinute))
+    function togglePreciseMode(enabled: boolean) {
+      form.setPreciseMode(enabled);
+      const current = personRef.current;
+      if (enabled) {
+        if (current.birthHour === '' || current.birthMinute === '') {
+          const { hour, minute } = resolveClockFromTimeIndex(current.timeIndex);
+          patchBirth({ ...makeBirthClockPatch(hour, minute), useTrueSolarTime: true });
+        } else {
+          patchBirth({ useTrueSolarTime: true });
+        }
+        return;
+      }
+      const resolvedIndex = current.birthHour !== '' && current.birthMinute !== ''
+        ? getTimeIndexFromClock(Number(current.birthHour), Number(current.birthMinute))
         : -1;
       patchBirth({
-        useTrueSolarTime,
-        birthHour: nextHour,
-        birthMinute: nextMinute,
-        ...(useTrueSolarTime && resolvedIndex >= 0 ? { timeIndex: resolvedIndex } : { timeIndex }),
+        ...emptyBirthClock,
+        timeIndex: resolvedIndex >= 0 ? resolvedIndex : current.timeIndex,
+        useTrueSolarTime: false,
+        birthPlace: '',
+        provinceId: '',
+        provinceName: '',
+        cityId: '',
+        cityName: '',
+        districtId: '',
+        districtName: '',
+        longitude: undefined,
+        latitude: undefined,
+        timezone: undefined,
+        timeZoneId: undefined,
       });
+    }
+
+    function toggleSolarTime(useTrueSolarTime: boolean) {
+      if (typeof localStorage !== 'undefined') {
+        void patchGlobalTimeRules({
+          defaultBirthUseTrueSolar: useTrueSolarTime,
+          defaultTimeStandard: useTrueSolarTime ? 'true-solar' : 'beijing',
+        });
+      }
+      const { birthHour, birthMinute, timeIndex } = personRef.current;
+      const needsDefault = useTrueSolarTime && (birthHour === '' || birthMinute === '');
+      if (needsDefault) {
+        const { hour, minute } = resolveClockFromTimeIndex(timeIndex);
+        patchBirth({ useTrueSolarTime, ...makeBirthClockPatch(hour, minute) });
+        return;
+      }
+      patchBirth({ useTrueSolarTime });
     }
 
     const rangeActions = [
@@ -114,7 +147,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
         title: '我不知道时辰', label: '按过往经历逆推 →', action: () => onOpenTimeReverse?.(form.getDraft(), role),
       },
       {
-        show: onOpenRangeScan, id: 'unknown-minute-range-btn', title: '我不知道具体分秒', label: '按时间段排查边界 →',
+        show: onOpenRangeScan && form.preciseMode, id: 'unknown-minute-range-btn', title: '我不知道具体分秒', label: '按时间段排查边界 →',
         action: () => {
           const current = personRef.current;
           const validation = validatePersonalCase({ ...current, useTrueSolarTime: false });
@@ -124,7 +157,23 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
       },
     ];
 
-    return <section className={form.surfaceClasses}>
+    const visibleRangeActions = rangeActions.filter(({ show }) => show);
+    const birthDateField = (
+      <div className="workspace-ui-form-row">
+        <FormField label="出生日期">
+          <Button {...button} data-testid={`${role}-wheel-picker-trigger`}
+            className="workspace-ui-control address-trigger justify-between text-left text-[13px] font-normal" onClick={form.openBirthWheelPicker}>
+            <span className="inline-flex items-center gap-1.5 truncate font-normal text-foreground">
+              <CalendarDays className="size-3.5 shrink-0 text-primary-strong" aria-hidden="true" />
+              <span className="truncate">{form.birthDateDisplay}</span>
+            </span>
+            <span className="address-trigger-arrow">选择</span>
+          </Button>
+        </FormField>
+      </div>
+    );
+
+    return <section className={cn('@container', form.surfaceClasses)}>
       <div className="workspace-ui-form-heading person-form-card-heading flex items-center justify-between gap-3 max-[679px]:mb-0.5">
         <h2 className="m-0 text-[15px] font-bold leading-snug text-foreground">{sectionTitle || (role === 'partner' ? '命主二' : '出生资料')}</h2>
         {showCasePickerButton && <Button {...button} className="workspace-ui-button is-secondary is-small" onClick={form.handleOpenPickerDialog}>
@@ -159,70 +208,90 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
                   options={[{ label: '平月', value: false }, { label: '闰月', value: true }]} />
               </FormField>
             </div>}
-            <div className="workspace-ui-form-row">
-              <FormField label="出生日期与时间" action={
-                <Button {...button} onClick={() => form.setManualDateMode((value) => !value)}
-                  className="min-h-7.5 cursor-pointer rounded-full border border-border bg-muted px-2.5 text-xs font-semibold text-primary-strong transition-colors hover:border-border-contrast hover:bg-accent">
-                  {manualDateMode ? '切回滚轮' : '手动输入'}
-                </Button>
-              }>
-                {!manualDateMode && <Button {...button} data-testid={`${role}-wheel-picker-trigger`}
-                  className="workspace-ui-control address-trigger text-[13px] font-normal" onClick={form.openBirthWheelPicker}>
-                  <span className="inline-flex items-center gap-1.5 truncate font-normal text-foreground">
-                    <CalendarDays className="size-3.5 shrink-0 text-primary-strong" aria-hidden="true" />
-                    <span className="truncate">{form.mobileDateDisplay}</span>
-                  </span>
-                  <span className="address-trigger-arrow">选择</span>
-                </Button>}
-              </FormField>
-            </div>
-            {manualDateMode && <div className="workspace-ui-form-row workspace-ui-date-row grid-cols-3 max-[520px]:grid-cols-[1.2fr_0.9fr_0.9fr] max-[520px]:gap-1.75">
-              {dateFields.map(({ key, label, placeholder }) => <FormField key={key} label={label} htmlFor={inputId(key)}>
-                <Input id={inputId(key)} type="text" inputMode="numeric" pattern="[0-9]*" placeholder={placeholder}
-                  className="workspace-ui-control" value={person[key]}
-                  onChange={(event) => patchBirth({ [key]: clampNumericField(key, event.target.value) })} />
-              </FormField>)}
-            </div>}
-            <div className="workspace-ui-form-row">
-              <FormField label={form.birthTimeLabel} htmlFor={inputId('birth-time')}>
-                <TimeField id={inputId('birth-time')} title="选择精准出生时分"
-                  ariaLabel={form.candidateMidpoint ? '候选区间中点（估算）' : '精准时分'}
-                  placeholder="如 14:30" clearable value={preciseTime} onChange={updateClock} />
-                {form.trueSolarHint && <div className={hintClass}>{form.trueSolarHint}</div>}
-              </FormField>
-            </div>
-            {!form.useTrueSolarTime && manualDateMode && <div className="workspace-ui-form-row">
-              <FormField label="大致时辰（选填）" htmlFor={inputId('time-index')}>
-                <Select id={inputId('time-index')} ariaLabel="选择出生时辰" value={form.currentTimeSelectValue} onValueChange={setTimeIndex}>
-                  {form.dropdownOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-                </Select>
-              </FormField>
-            </div>}
-            <div className="workspace-ui-form-row">
-              <FormField label="出生地（选填）" htmlFor={inputId('birth-place')} action={person.birthPlace && (
-                <Button {...button} className="cursor-pointer text-[11px] text-muted-foreground hover:text-foreground" onClick={clearPlace}>清除</Button>
-              )}>
-                <Button {...button} id={inputId('birth-place')} className="workspace-ui-control address-trigger text-[13px] font-normal" onClick={form.handleOpenPlaceModal}>
-                  <span className={person.birthPlace ? 'truncate text-foreground' : 'truncate text-subtle-foreground'}>
-                    {person.birthPlace || '选择城市'}
-                  </span>
-                  <span className="address-trigger-arrow">{person.birthPlace ? '更换' : '选择'}</span>
-                </Button>
-              </FormField>
-            </div>
-            {!form.forcePrecise && <div className="workspace-ui-form-row">
-              <Checkbox id={inputId('true-solar-time')} checked={Boolean(person.useTrueSolarTime)}
-                label="真太阳时校正" onChange={(event) => toggleSolarTime(event.target.checked)} />
-            </div>}
-            {rangeActions.filter(({ show }) => show).map(({ id, title, label, action }) => (
-              <div key={id} className="workspace-ui-form-row person-unknown-time-row -mt-0.5">
-                <Button {...button} data-testid={`${role}-${id}`} onClick={action}
-                  className="person-unknown-time-trigger flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-lg border border-dashed border-border-contrast bg-muted px-3 py-2 text-left transition-colors hover:border-solid hover:border-primary-strong hover:bg-accent max-[679px]:min-h-8.5 max-[679px]:px-2.5 max-[679px]:py-1.5">
-                  <strong className="whitespace-nowrap text-[13px] font-bold text-primary-strong">{title}</strong>
-                  <span className="text-xs text-content-secondary">{label}</span>
-                </Button>
+            {!form.preciseMode ? (
+              <>
+                <div className="grid grid-cols-1 items-start gap-3 @[560px]:grid-cols-2">
+                  {birthDateField}
+                  <div className="workspace-ui-form-row">
+                    <FormField label="出生时辰" htmlFor={inputId('time-index')}>
+                      <Select id={inputId('time-index')} ariaLabel="选择出生时辰" value={form.currentTimeSelectValue} onValueChange={setTimeIndex}>
+                        {form.dropdownOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                      </Select>
+                    </FormField>
+                  </div>
+                </div>
+                {!form.forcePrecise && <div className="workspace-ui-form-row">
+                  <Checkbox id={inputId('precise-birth-mode')} checked={false}
+                    label="精准时间与出生地" onChange={(event) => togglePreciseMode(event.target.checked)} />
+                </div>}
+              </>
+            ) : (
+              <>
+                {birthDateField}
+                <div className="grid grid-cols-1 items-start gap-3 @[560px]:grid-cols-2">
+                  <div className="workspace-ui-form-row">
+                    <FormField label={form.birthTimeLabel} htmlFor={inputId('birth-time')}>
+                      <TimeField id={inputId('birth-time')} title="选择精准出生时分"
+                        ariaLabel={form.candidateMidpoint ? '候选区间中点（估算）' : '精准时分'}
+                        placeholder="如 14:30" clearable value={preciseTime} onChange={updateClock} />
+                      {form.trueSolarHint && <div className={hintClass}>{form.trueSolarHint}</div>}
+                    </FormField>
+                  </div>
+                  <div className="workspace-ui-form-row">
+                    <FormField label={form.useTrueSolarTime ? '出生地（必填）' : '出生地（选填）'} htmlFor={inputId('birth-place')} action={!form.useTrueSolarTime && person.birthPlace && (
+                      <Button {...button} className="cursor-pointer text-[11px] text-muted-foreground hover:text-foreground" onClick={clearPlace}>清除</Button>
+                    )}>
+                      <Button {...button} id={inputId('birth-place')} className="workspace-ui-control address-trigger justify-between text-left text-[13px] font-normal" onClick={form.handleOpenPlaceModal}>
+                        <span className={person.birthPlace ? 'truncate text-foreground' : 'truncate text-subtle-foreground'}>
+                          {person.birthPlace
+                            ? (isOverseasZone({ timeZoneId: person.timeZoneId, timezone: person.timezone }) && typeof person.timezone === 'number'
+                              ? `${person.birthPlace} (${formatUtcOffsetTag(person.timezone)})`
+                              : person.birthPlace)
+                            : (form.useTrueSolarTime ? '请选择城市' : '选择城市')}
+                        </span>
+                        <span className="address-trigger-arrow">{person.birthPlace ? '更换' : '选择'}</span>
+                      </Button>
+                    </FormField>
+                  </div>
+                </div>
+                {!form.forcePrecise && <div className="workspace-ui-form-row flex flex-wrap items-center gap-x-5 gap-y-2">
+                  <Checkbox id={inputId('precise-birth-mode')} checked
+                    label="精准时间与出生地" onChange={(event) => togglePreciseMode(event.target.checked)} />
+                  <Checkbox id={inputId('true-solar-time')} checked={Boolean(person.useTrueSolarTime)}
+                    label="真太阳时校正" onChange={(event) => toggleSolarTime(event.target.checked)} />
+                  {!person.timeZoneId && (['1986', '1987', '1988', '1989', '1990', '1991'].includes(String(person.year)) || Boolean(person.applyChinaDst)) ? (
+                    <Checkbox id={inputId('china-dst')} checked={Boolean(person.applyChinaDst)}
+                      label="1986–1991中国夏令时校正" onChange={(event) => patch({ applyChinaDst: event.target.checked })} />
+                  ) : null}
+                </div>}
+                {form.repeatedOffsets.length > 0 && <div className="workspace-ui-form-row">
+                  <FormField label="出生时间夏令时回拨偏移" htmlFor={inputId('dst-offset')}>
+                    <Select id={inputId('dst-offset')} value={form.selectedRepeatedOffset ?? ''}
+                      onChange={(event) => patch({ timezone: event.target.value ? Number(event.target.value) : undefined })}>
+                      <option value="">选择回拨前或回拨后</option>
+                      {form.repeatedOffsets.map((offset, index) => (
+                        <option key={offset} value={offset}>
+                          {index === 0 ? '回拨前' : '回拨后'} UTC{formatFixedTimezoneOffset(offset)}
+                        </option>
+                      ))}
+                    </Select>
+                  </FormField>
+                </div>}
+              </>
+            )}
+            {visibleRangeActions.length > 0 && (
+              <div className={cn('grid grid-cols-1 gap-2', visibleRangeActions.length > 1 && '@[560px]:grid-cols-2')}>
+                {visibleRangeActions.map(({ id, title, label, action }) => (
+                  <div key={id} className="workspace-ui-form-row person-unknown-time-row -mt-0.5">
+                    <Button {...button} data-testid={`${role}-${id}`} onClick={action}
+                      className="person-unknown-time-trigger flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-lg border border-dashed border-border-contrast bg-muted px-3 py-2 text-left transition-colors hover:border-solid hover:border-primary-strong hover:bg-accent max-[679px]:min-h-8.5 max-[679px]:px-2.5 max-[679px]:py-1.5">
+                      <strong className="whitespace-nowrap text-[13px] font-bold text-primary-strong">{title}</strong>
+                      <span className="text-xs text-content-secondary">{label}</span>
+                    </Button>
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
           </>}
         {person.reverseSource && <div className={hintClass}>
           {reverseSummary(person.reverseSource, preciseTime)}

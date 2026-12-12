@@ -1,17 +1,31 @@
 import { waitFor } from './abort';
+import { createSseEventDecoder } from './sse-framing';
+import type { ToolCallAccumulator } from './ai-completion-tools';
+import {
+  AGENT_TOOL_CALL_LIMIT_FINISH_REASON,
+  MAX_AGENT_TOOL_CALLS_PER_ROUND,
+  isJsonObject,
+  sanitizeToolCallExtraContent,
+  type AgentToolCall,
+  type CompletionPiece,
+} from './ai-completion-tool-data';
 
-export const MAX_AGENT_TOOL_CALLS_PER_ROUND = 8;
-export const AGENT_TOOL_CALL_LIMIT_FINISH_REASON = 'tool_call_limit';
+export {
+  AGENT_TOOL_CALL_LIMIT_FINISH_REASON,
+  MAX_AGENT_TOOL_CALLS_PER_ROUND,
+  isJsonObject,
+  sanitizeToolCallExtraContent,
+  type AgentToolCall,
+};
 
 export function isInterruptedAgentFinishReason(reason: string | null | undefined): boolean {
   return reason != null && reason !== 'stop' && reason !== 'tool_calls';
 }
 
-const MAX_AGENT_TOOL_ARGUMENT_LENGTH = 256 * 1024;
-const MAX_AGENT_TOOL_IDENTIFIER_LENGTH = 256;
-const MAX_AGENT_TOOL_EXTRA_CONTENT_BYTES = 256 * 1024;
-const MAX_AGENT_TOOL_EXTRA_CONTENT_DEPTH = 24;
 const MAX_COMPLETION_RESPONSE_BYTES = 4 * 1024 * 1024;
+const CONNECT_TIMEOUT_MS = 30_000;
+const STREAM_IDLE_TIMEOUT_MS = 60_000;
+const FINISH_TAIL_MS = 250;
 
 export class AiCompletionSizeError extends Error {}
 
@@ -21,16 +35,6 @@ export interface AgentToolDefinition {
     name: string;
     description: string;
     parameters: Record<string, unknown>;
-  };
-}
-
-export interface AgentToolCall {
-  id: string;
-  type: 'function';
-  extra_content?: Record<string, unknown>;
-  function: {
-    name: string;
-    arguments: string;
   };
 }
 
@@ -95,100 +99,6 @@ export function createThinkTagSplitter(
   };
 }
 
-export function isJsonObject(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
-export function sanitizeToolCallExtraContent(value: unknown): Record<string, unknown> | undefined {
-  if (!isJsonObject(value)) return;
-  const invalid = Symbol();
-  let budget = MAX_AGENT_TOOL_EXTRA_CONTENT_BYTES;
-  function copyJsonValue(entry: unknown, depth: number): unknown {
-    if (--budget < 0 || depth > MAX_AGENT_TOOL_EXTRA_CONTENT_DEPTH) return invalid;
-    if (typeof entry === 'string') return (budget -= entry.length) >= 0 ? entry : invalid;
-    if (typeof entry === 'number') return Number.isFinite(entry) ? entry : invalid;
-    if (entry === null || typeof entry === 'boolean') return entry;
-    if (Array.isArray(entry)) {
-      const items: unknown[] = [];
-      for (const item of entry) {
-        const copy = copyJsonValue(item, depth + 1);
-        if (copy === invalid) return invalid;
-        items.push(copy);
-      }
-      return items;
-    }
-    if (!isJsonObject(entry)) return invalid;
-    const entries: [string, unknown][] = [];
-    for (const [key, item] of Object.entries(entry)) {
-      if ((budget -= key.length) < 0) return invalid;
-      const copy = copyJsonValue(item, depth + 1);
-      if (copy === invalid) return invalid;
-      entries.push([key, copy]);
-    }
-    return Object.fromEntries(entries);
-  }
-  // Drop the entire field when invalid. Truncation could corrupt an opaque signature.
-  const copy = copyJsonValue(value, 0);
-  if (isJsonObject(copy) && new TextEncoder().encode(JSON.stringify(copy)).byteLength <= MAX_AGENT_TOOL_EXTRA_CONTENT_BYTES) return copy;
-}
-
-function mergeToolCallExtraContent(previous: Record<string, unknown>, delta: Record<string, unknown>): Record<string, unknown> {
-  return {
-    ...previous,
-    ...Object.fromEntries(Object.entries(delta).map(([key, value]) => {
-      const existing = Object.hasOwn(previous, key) ? previous[key] : undefined;
-      return [key, isJsonObject(existing) && isJsonObject(value) ? mergeToolCallExtraContent(existing, value) : value];
-    })),
-  };
-}
-
-const CONNECT_TIMEOUT_MS = 30_000;
-const STREAM_IDLE_TIMEOUT_MS = 60_000;
-const FINISH_TAIL_MS = 250;
-
-type CompletionPiece = Record<string, unknown> & {
-  content?: unknown;
-  tool_calls?: Array<{
-    index?: unknown; id?: unknown; type?: unknown; extra_content?: unknown;
-    function?: { name?: unknown; arguments?: unknown };
-  }>;
-};
-
-type ToolCallFragment = {
-  sequence: number;
-  id: string;
-  name: string;
-  args: string;
-  extra: Record<string, unknown> | undefined;
-  invalid: boolean;
-};
-
-type ToolCallSlot = {
-  call: AgentToolCall;
-  fragments: ToolCallFragment[];
-  invalid: boolean;
-};
-
-function createToolCallSlot(): ToolCallSlot {
-  return { call: { id: '', type: 'function', function: { name: '', arguments: '' } }, fragments: [], invalid: false };
-}
-
-function appendToolCallFragment(slot: ToolCallSlot, fragment: ToolCallFragment) {
-  const { call } = slot;
-  const { id, name, args, extra, invalid } = fragment;
-  slot.invalid ||= invalid || (id !== '' && call.id !== '' && call.id !== id);
-  if (id) call.id = id;
-  call.function.name += name;
-  call.function.arguments += args;
-  if (extra) {
-    const merged = call.extra_content ? sanitizeToolCallExtraContent(mergeToolCallExtraContent(call.extra_content, extra)) : extra;
-    if (merged) call.extra_content = merged;
-  }
-  slot.fragments.push(fragment);
-}
-
 export async function decodeCompletion(
   url: string,
   init: RequestInit,
@@ -209,13 +119,10 @@ export async function decodeCompletion(
   let nativeReasoning: string | undefined;
   let streaming: boolean | undefined;
   let buffer = '';
-  const dataLines: string[] = [];
   let done = false;
   let responseBytes = 0;
-  let argumentLength = 0;
-  let fragmentSequence = 0;
-  let preserveArrivalOrder = false;
-  const calls = new Map<number | string, ToolCallSlot>();
+  let accumulator: ToolCallAccumulator | undefined;
+
   const emitReasoning = (text: string) => {
     callerSignal?.throwIfAborted();
     reasoning += text;
@@ -226,139 +133,68 @@ export async function decodeCompletion(
     content += text;
     callbacks.onText?.(text);
   }, emitReasoning);
-  const toolCalls = () => [...calls.entries()].sort(([a, first], [b, second]) => {
-    // A late index identifies a slot without changing its position in a mixed batch.
-    if (!preserveArrivalOrder && typeof a === 'number' && typeof b === 'number') return a - b;
-    return first.fragments[0].sequence - second.fragments[0].sequence;
-  }).map(([, { call, invalid }]) => ({
-    ...call,
-    id: invalid ? '' : call.id,
-    function: { ...call.function },
-    ...(call.extra_content && { extra_content: structuredClone(call.extra_content) }),
-  }));
+
   const progress = () => {
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => controller.abort(timeout('模型流长时间没有进展，已保留收到的内容。')), STREAM_IDLE_TIMEOUT_MS);
   };
   const rejectToolBatch = (reason: string) => {
     // Discard the round before exposing a partial batch for execution.
-    calls.clear();
+    accumulator?.clear();
     finishReason = reason;
     done = true;
   };
-  const consume = (raw: string, streaming: boolean) => {
-    let parsed: { choices?: Array<{ delta?: CompletionPiece; message?: CompletionPiece; finish_reason?: unknown }>; error?: { message?: unknown } };
+  const consume = (raw: string, isStreaming: boolean) => {
+    let parsed: { choices?: Array<{ delta?: CompletionPiece; message?: CompletionPiece; finish_reason?: unknown }>; error?: { message?: unknown } | string };
     try { parsed = JSON.parse(raw); }
     catch { throw new Error('模型返回了无法解析的完成响应数据。'); }
     if (!parsed || typeof parsed !== 'object' || parsed.error) {
-      const detail = typeof parsed?.error?.message === 'string' ? `：${parsed.error.message.slice(0, 160)}` : '';
+      const errorMsg = typeof parsed?.error === 'string'
+        ? parsed.error
+        : typeof parsed?.error?.message === 'string'
+          ? parsed.error.message
+          : '';
+      const detail = errorMsg ? `：${errorMsg.slice(0, 160)}` : '';
       throw new Error(`模型返回错误${detail}。`);
     }
-    const choice = parsed.choices?.[0];
-    const piece = streaming ? choice?.delta : choice?.message;
-    const changes = agent && Array.isArray(piece?.tool_calls) ? piece.tool_calls : [];
-    if (changes.length > MAX_AGENT_TOOL_CALLS_PER_ROUND) {
-      rejectToolBatch(AGENT_TOOL_CALL_LIMIT_FINISH_REASON);
-      return;
-    }
+    const choice = Array.isArray(parsed.choices) ? parsed.choices[0] : undefined;
+    const piece = isStreaming ? choice?.delta : choice?.message;
     const nativeThought = typeof piece?.reasoning_content === 'string' ? piece.reasoning_content : undefined;
     if (nativeThought !== undefined) nativeReasoning = (nativeReasoning ?? '') + nativeThought;
     const thought = nativeThought || (typeof piece?.reasoning === 'string' ? piece.reasoning : '');
     if (thought) emitReasoning(thought);
     const text = typeof piece?.content === 'string' ? piece.content : '';
     if (text) splitter.push(text);
-    const isOmitted = (value: unknown) => value === undefined || (streaming && value === null);
-    for (const [position, part] of changes.entries()) {
-      if (!part || typeof part !== 'object' || Array.isArray(part)) {
-        rejectToolBatch('tool_calls');
-        return;
-      }
-      let slot: number | string;
-      const id = typeof part.id === 'string' ? part.id : '';
-      if (part.index !== undefined) {
-        slot = typeof part.index === 'number' ? part.index : NaN;
-      } else if (!streaming) {
-        slot = position;
-      } else if (id) {
-        slot = [...calls].find(([, entry]) => entry.call.id === id)?.[0] ?? id;
-      } else {
-        const indexlessSlots = [...calls.keys()].filter((key) => typeof key === 'string');
-        if (indexlessSlots.length !== 1) {
-          rejectToolBatch('tool_calls');
-          return;
-        }
-        slot = indexlessSlots[0];
-      }
-      const existing = calls.get(slot);
-      // An index with an assigned ID already identifies a call. Conflicting IDs fail validation below.
-      const indexless = streaming && typeof slot === 'number' && Number.isSafeInteger(slot) && slot >= 0 && id && !existing?.call.id
-        ? calls.get(id)
-        : undefined;
-      const rawName = part.function?.name;
-      const name = typeof rawName === 'string' ? rawName : '';
-      const args = typeof part.function?.arguments === 'string' ? part.function.arguments : '';
-      const nameLength = (existing?.call.function.name.length ?? 0) + (indexless?.call.function.name.length ?? 0) + name.length;
-      if (argumentLength + args.length > MAX_AGENT_TOOL_ARGUMENT_LENGTH
-        || nameLength > MAX_AGENT_TOOL_IDENTIFIER_LENGTH
-        || id.length > MAX_AGENT_TOOL_IDENTIFIER_LENGTH) {
-        rejectToolBatch(AGENT_TOOL_CALL_LIMIT_FINISH_REASON);
-        return;
-      }
-      let entry = existing ?? indexless ?? createToolCallSlot();
-      if (indexless) {
-        calls.delete(id);
-        if (existing) {
-          // Both slots can have received intervening fragments before the ID tied them together.
-          entry = createToolCallSlot();
-          const fragments = [...existing.fragments, ...indexless.fragments].sort((a, b) => a.sequence - b.sequence);
-          for (const fragment of fragments) appendToolCallFragment(entry, fragment);
-        }
-      }
-      const idOmitted = isOmitted(part.id) || (typeof slot === 'string' && part.id === '');
-      appendToolCallFragment(entry, {
-        sequence: fragmentSequence++,
-        id,
-        name,
-        args,
-        extra: sanitizeToolCallExtraContent(part.extra_content),
-        invalid: (typeof slot === 'number' && (!Number.isSafeInteger(slot) || slot < 0))
-          || (!isOmitted(part.type) && part.type !== 'function')
-          || (!idOmitted && !id)
-          || (!isOmitted(rawName) && typeof rawName !== 'string')
-          || (part.function?.arguments !== undefined && typeof part.function.arguments !== 'string'),
-      });
-      argumentLength += args.length;
-      calls.set(slot, entry);
-      if (typeof slot === 'string') preserveArrivalOrder = true;
-      if (calls.size > MAX_AGENT_TOOL_CALLS_PER_ROUND) {
-        // An anonymous index can still merge with a call that arrived by ID alone.
-        let indexedCount = 0;
-        let identifiedCount = 0;
-        for (const [key, { call }] of calls) {
-          if (typeof key === 'number') indexedCount++;
-          if (call.id) identifiedCount++;
-        }
-        if (indexedCount > MAX_AGENT_TOOL_CALLS_PER_ROUND || identifiedCount > MAX_AGENT_TOOL_CALLS_PER_ROUND) {
-          rejectToolBatch(AGENT_TOOL_CALL_LIMIT_FINISH_REASON);
-          return;
-        }
-      }
+
+    const toolStep = accumulator?.consume(piece?.tool_calls, isStreaming);
+    if (toolStep?.rejectedReason) {
+      rejectToolBatch(toolStep.rejectedReason);
+      return;
     }
     callerSignal?.throwIfAborted();
-    if (changes.length && calls.size <= MAX_AGENT_TOOL_CALLS_PER_ROUND) callbacks.onToolCallDelta?.(toolCalls());
-    if (text || thought || changes.length) progress();
+    if (toolStep?.changed && accumulator && accumulator.size() <= MAX_AGENT_TOOL_CALLS_PER_ROUND) {
+      callbacks.onToolCallDelta?.(accumulator.snapshot());
+    }
+    if (text || thought || toolStep?.changed) progress();
     if (typeof choice?.finish_reason === 'string' && choice.finish_reason) {
       if (finishReason === undefined || choice.finish_reason === 'content_filter'
         || (finishReason === 'tool_calls' && choice.finish_reason !== 'tool_calls')
         || (agent && finishReason === 'stop' && isInterruptedAgentFinishReason(choice.finish_reason))) {
         finishReason = choice.finish_reason;
       }
-      if (streaming && tailTimer === undefined) {
+      if (isStreaming && tailTimer === undefined) {
         clearTimeout(idleTimer);
         tailTimer = setTimeout(() => controller.abort(tail), FINISH_TAIL_MS);
       }
     }
   };
+
+  const sse = createSseEventDecoder((event) => {
+    callerSignal?.throwIfAborted();
+    if (event.type === 'done') done = true;
+    else consume(event.data, true);
+    return done;
+  });
 
   try {
     signal.throwIfAborted();
@@ -370,20 +206,13 @@ export async function decodeCompletion(
     }
     if (!response.body) throw new Error('模型服务未返回内容。');
     reader = response.body.getReader();
+    if (agent) {
+      const { createToolCallAccumulator } = await waitFor(import('./ai-completion-tools'), signal);
+      accumulator = createToolCallAccumulator(true);
+    }
     const decoder = new TextDecoder();
     const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
     streaming = contentType === 'text/event-stream' ? true : contentType?.includes('json') ? false : undefined;
-    let skipLeadingLf = false;
-
-    const line = (value: string) => {
-      if (value.startsWith('data:')) {
-        dataLines.push(value.slice(5).replace(/^ /, ''));
-      } else if (!value && dataLines.length) {
-        const data = dataLines.splice(0).join('\n');
-        if (data.trim() === '[DONE]') done = true;
-        else consume(data, true);
-      }
-    };
     const drain = (final: boolean) => {
       if (streaming === undefined) {
         const prefix = buffer.trimStart();
@@ -394,17 +223,8 @@ export async function decodeCompletion(
         if (final) { consume(buffer, false); done = true; }
         return;
       }
-      if (skipLeadingLf && buffer) {
-        if (buffer.startsWith('\n')) buffer = buffer.slice(1);
-        skipLeadingLf = false;
-      }
-      while (!done) {
-        const match = /\r\n|\r|\n/.exec(buffer);
-        if (!match) break;
-        line(buffer.slice(0, match.index));
-        buffer = buffer.slice(match.index + match[0].length);
-        skipLeadingLf = match[0] === '\r' && !buffer;
-      }
+      sse.push(buffer);
+      buffer = '';
     };
 
     while (!done) {
@@ -430,6 +250,9 @@ export async function decodeCompletion(
       if (streaming === false) progress();
       drain(false);
     }
+  } catch (error) {
+    callerSignal?.throwIfAborted();
+    throw error;
   } finally {
     clearTimeout(idleTimer);
     clearTimeout(tailTimer);
@@ -440,9 +263,9 @@ export async function decodeCompletion(
     if (!callerSignal?.aborted) splitter.end();
   }
   callerSignal?.throwIfAborted();
-  if (calls.size > MAX_AGENT_TOOL_CALLS_PER_ROUND) rejectToolBatch(AGENT_TOOL_CALL_LIMIT_FINISH_REASON);
-  const completedCalls = toolCalls();
-  if (!done && !finishReason && (!agent || buffer.trim() || dataLines.length || (!content && !reasoning && !completedCalls.length))) {
+  if (accumulator && accumulator.size() > MAX_AGENT_TOOL_CALLS_PER_ROUND) rejectToolBatch(AGENT_TOOL_CALL_LIMIT_FINISH_REASON);
+  const completedCalls = accumulator?.snapshot() ?? [];
+  if (!done && !finishReason && (!agent || buffer.trim() || sse.hasPendingData() || (!content && !reasoning && !completedCalls.length))) {
     throw new Error('模型流提前中断，已保留收到的内容。');
   }
   // The finish reason records the model outcome independently of the stream terminator.

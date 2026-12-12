@@ -15,9 +15,22 @@ import {
 import {
   CUSTOM_ORACLE_ID,
   DIVINATION_FLAT_ITEMS,
+  isBaziColumnsMode,
+  isShenshaLabelMode,
+  isShenshaSortMode,
+  isTenGodDisplayMode,
+  isWuxingColorMode,
   WORKSPACE_THEME_DEFINITIONS,
   type WorkspacePreferences,
 } from '../../workspace-catalog';
+import { readBoardDensity, subscribeBoardDensity, writeBoardDensity, type BoardDensity } from '../boards/shared/board-density';
+import {
+  BAZI_COLUMNS_OPTIONS,
+  SHENSHA_LABEL_OPTIONS,
+  SHENSHA_SORT_OPTIONS,
+  TEN_GOD_DISPLAY_OPTIONS,
+  WUXING_COLOR_OPTIONS,
+} from '../boards/shared/shensha-sort';
 
 const DIVINATION_CENTER_DEFAULT_CHOICES = DIVINATION_FLAT_ITEMS.filter(
   (o): o is { id: DivinationFormMethod; label: string } => o.id !== 'number-energy' && o.id !== CUSTOM_ORACLE_ID,
@@ -55,6 +68,45 @@ export function SettingsGeneralTab({ draft, setDraft, colorScheme, onToggleSchem
   const defaults = [
     { label: '常用排盘', key: 'defaultChartFeature', options: PERSONAL_CHART_TABS },
     { label: '常用起卦', key: 'defaultDivinationFeature', options: DIVINATION_CENTER_DEFAULT_CHOICES },
+  ] as const;
+
+  const [density, setDensityState] = React.useState<BoardDensity>(() => readBoardDensity());
+  React.useEffect(() => subscribeBoardDensity(() => setDensityState(readBoardDensity())), []);
+  const setDensity = (next: BoardDensity) => {
+    writeBoardDensity(next);
+    setDensityState(next);
+  };
+  const boardDisplayFields = [
+    {
+      key: 'shenshaSortMode',
+      label: '神煞排列',
+      options: SHENSHA_SORT_OPTIONS,
+      guard: isShenshaSortMode,
+    },
+    {
+      key: 'shenshaLabelMode',
+      label: '神煞名称',
+      options: SHENSHA_LABEL_OPTIONS,
+      guard: isShenshaLabelMode,
+    },
+    {
+      key: 'wuxingColorMode',
+      label: '五行配色',
+      options: WUXING_COLOR_OPTIONS,
+      guard: isWuxingColorMode,
+    },
+    {
+      key: 'tenGodDisplayMode',
+      label: '十神写法',
+      options: TEN_GOD_DISPLAY_OPTIONS,
+      guard: isTenGodDisplayMode,
+    },
+    {
+      key: 'baziDefaultColumns',
+      label: '八字默认列',
+      options: BAZI_COLUMNS_OPTIONS,
+      guard: isBaziColumnsMode,
+    },
   ] as const;
 
   function selectTheme(id: string, remote: boolean) {
@@ -98,6 +150,30 @@ export function SettingsGeneralTab({ draft, setDraft, colorScheme, onToggleSchem
             if (chosen) setDraft((previous) => ({ ...previous, [key]: chosen.id }));
           }}>
             {options.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </Select>
+        </label>)}
+      </div>
+    </section>
+    <section className={sectionClass}>
+      <h3 className={titleClass}>盘面显示</h3>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label className="grid gap-1 text-xs font-semibold text-content-secondary">
+          <span>排盘详略</span>
+          <Select value={density} onChange={(event) => {
+            const next = event.target.value;
+            if (next === 'simple' || next === 'detailed') setDensity(next as BoardDensity);
+          }}>
+            <option value="simple">简排（默认）</option>
+            <option value="detailed">详排</option>
+          </Select>
+        </label>
+        {boardDisplayFields.map(({ key, label, options, guard }) => <label key={key} className="grid gap-1 text-xs font-semibold text-content-secondary">
+          <span>{label}</span>
+          <Select value={draft[key]} onChange={(event) => {
+            const next = event.target.value;
+            if (guard(next)) setDraft((previous) => ({ ...previous, [key]: next }));
+          }}>
+            {options.map(({ value, label: optionLabel }) => <option key={value} value={value}>{optionLabel}</option>)}
           </Select>
         </label>)}
       </div>

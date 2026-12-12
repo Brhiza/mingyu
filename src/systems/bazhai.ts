@@ -1,18 +1,17 @@
-import tables from './bazhai/data/prompt.json';
 import type { z } from 'zod';
 import type { bazhaiInput } from '../schemas/index';
 import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
-import { formatSchoolGuidance, type SchoolGuidanceEntry } from '../prompt/prompt-selection';
-import { selectBazhaiClassics } from './classics/fengshui';
-import { formatClassicExcerpts } from './classics/types';
-import { evaluateBazhaiSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
-import { buildMethodSituationDigest } from './situation-digest';
 import { describeMountain, measureSitDirection } from './compass';
-import { bazhaiPalaces, bazhaiStarGuidance, birthYearCandidates, compareMingHouse, guaGroup, mingGuaForYear, selectBazhaiFocusStars, starPalaceRelations, trigramProfiles } from './bazhai/foundation';
+import { bazhaiPalaces, birthYearCandidates, compareMingHouse, guaGroup, mingGuaForYear, starPalaceRelations } from './bazhai/foundation';
+import { buildBazhaiThreeEssentials, renderBazhaiPrompt } from './bazhai/prompt';
+
+export * from './bazhai/dayounian';
+export * from './bazhai/sanyao';
+export { buildBazhaiThreeEssentials };
 
 type Input = z.infer<typeof bazhaiInput>;
 type Source = Pick<Input, 'person' | 'house'>;
-const schoolGuidance: Record<'bazhaimingjing' | 'yangzhaisanyao', SchoolGuidanceEntry> = tables.schoolGuidance;
+
 function calculateData(source: Source) {
   const input = { person: source.person, ...(source.house ? { house: source.house } : {}) };
   const birth = input.person.kind === 'birth' ? birthYearCandidates(input.person) : null;
@@ -27,121 +26,16 @@ function calculateData(source: Source) {
     comparisons: persons.flatMap((person) => houses.map((house) => ({ year: person.year, ...compareMingHouse(person.gua, house.sitMountain) }))),
     limitation: '八宅仅列传统命卦、宅卦与八方对应，不包含玄空飞星、形峦、建筑安全或现实结果判断。' };
 }
-type Data = ReturnType<typeof calculateData>;
-function starPalaceScopes(data: Data) {
-  return data.housePalaces.length
-    ? data.housePalaces.map((p) => ({ scope: `${p.sitMountain}山${p.houseGua}宅`, items: p.starPalaces }))
-    : data.mingPalaces.map((p) => ({ scope: `${p.year === null ? '指定' : `${p.year}年`}命卦${p.gua}`, items: p.starPalaces }));
-}
 
-function buildBazhaiPatternRelations(data: Data): string {
-  const lines: string[] = [];
-  const luckyLabels = new Set(['生气', '延年', '天医', '伏位']);
+export type BazhaiCalculationData = ReturnType<typeof calculateData>;
 
-  for (const entry of starPalaceScopes(data)) {
-    const luckyStrong = entry.items
-      .filter((x) => luckyLabels.has(x.label) && (x.relation === '宫生星' || x.relation === '星与宫比和' || x.label === '伏位'))
-      .map((x) => `${x.direction}（${x.label}${x.starElement}/${x.gua}宫${x.palaceElement}·${x.label === '伏位' && x.relation === '宫克星' ? '名虽木克实作本宫归位纯气' : x.relation}）`);
-    const luckyChecked = entry.items
-      .filter((x) => luckyLabels.has(x.label) && x.label !== '伏位' && (x.relation === '宫克星' || x.relation === '星克宫' || x.relation === '星生宫'))
-      .map((x) => `${x.direction}（${x.label}${x.starElement}/${x.gua}宫${x.palaceElement}·${x.relation}）`);
-    const badChecked = entry.items
-      .filter((x) => !luckyLabels.has(x.label) && x.relation === '宫克星')
-      .map((x) => `${x.direction}（${x.label}${x.starElement}/${x.gua}宫${x.palaceElement}·宫克星受制）`);
-    const badBoosted = entry.items
-      .filter((x) => !luckyLabels.has(x.label) && (x.relation === '宫生星' || x.relation === '星与宫比和'))
-      .map((x) => `${x.direction}（${x.label}${x.starElement}/${x.gua}宫${x.palaceElement}·${x.relation}增凶）`);
-    lines.push(
-      `${entry.scope}星宫制衡：吉星得势（${luckyStrong.join('、') || '无'}）；吉星受泄克（${luckyChecked.join('、') || '无'}）；凶星受宫克制（${badChecked.join('、') || '无'}）；凶星得生比增力（${badBoosted.join('、') || '无'}）。`,
-    );
-  }
-
-  for (const item of data.comparisons) {
-    const bothGood = item.directions
-      .filter((d) => d.mingLuck === '吉' && d.houseLuck === '吉')
-      .map((d) => `${d.direction}（命${d.ming}/宅${d.house}）`);
-    const bothBad = item.directions
-      .filter((d) => d.mingLuck === '凶' && d.houseLuck === '凶')
-      .map((d) => `${d.direction}（命${d.ming}/宅${d.house}）`);
-    const mingGoodHouseBad = item.directions
-      .filter((d) => d.mingLuck === '吉' && d.houseLuck === '凶')
-      .map((d) => `${d.direction}（命${d.ming}/宅${d.house}）`);
-    const houseGoodMingBad = item.directions
-      .filter((d) => d.mingLuck === '凶' && d.houseLuck === '吉')
-      .map((d) => `${d.direction}（宅${d.house}/命${d.ming}）`);
-    const prefix = `命卦${item.mingGua}（${item.mingGroup}）配${item.sitMountain}山${item.houseGua}宅（${item.houseGroup}·${item.match}）`;
-    if (item.match === '同组') {
-      lines.push(`${prefix}：人宅同吉方 ${bothGood.join('、')}；人宅同凶压制方 ${bothBad.join('、')}。`);
-    } else {
-      lines.push(
-        `${prefix}：人吉宅凶冲突方 ${mingGoodHouseBad.join('、')}（仅宜个人床头/书桌朝向，忌作全宅大门纳气）；宅吉人凶冲突方 ${houseGoodMingBad.join('、')}（宜作外局大门/客厅纳气，避作命主主卧）。`,
-      );
-    }
-  }
-  return lines.join('\n');
-}
-
-function render(data: Data, question: string, options?: Input['prompt']) {
-  const people = data.mingPalaces.map((person) => `${person.year === null ? '指定命卦' : `命卦年份${person.year}`}：${person.gua}；${person.palaces.map((p) => `${p.direction}${p.label}（${p.luck}）`).join('、')}`);
-  const comparisons = data.comparisons.map((item) => `命卦${item.mingGua}与${item.sitMountain}山${item.houseGua}宅：${item.match}；${item.directions.map((p) => `${p.direction}命${p.ming}、宅${p.house}`).join('；')}`);
-  const starPalaces = starPalaceScopes(data);
-  const northRefLabel: Record<string, string> = tables.northRefLabel;
-  const measurement = data.measurement ? `读数${data.measurement.input.degree}°（${data.measurement.reading === 'sit' ? '坐山' : '大门朝屋内（仅正中同轴门等同坐山，旁开大门须改测宅体坐向）'}）；${northRefLabel[String(data.measurement.input.northReference)] ?? `基准${data.measurement.input.northReference}`}；修正后${data.measurement.correctedDegree}°；误差±${data.measurement.input.uncertaintyDegrees}°；${data.measurement.stability}。${data.measurement.warnings.join('；')}` : data.houses.length ? '按用户指定坐山。' : '未提供住宅坐山，无法比较命宅。';
-  const schools = formatSchoolGuidance(options?.schools, schoolGuidance);
-  const bazhaiFocusStars = selectBazhaiFocusStars(data.comparisons, {
-    includeMismatchPair: true,
-    limit: 4,
-    fallback: ['生气', '延年', '天医', '绝命'],
-  });
-  const classics = options?.includeClassics
-    ? formatClassicExcerpts(
-        selectBazhaiClassics(bazhaiFocusStars, {
-          schools: options?.schools,
-          scopeNote: data.comparisons.length ? '命宅对照核心吉凶方位' : '命卦核心吉凶方位',
-        }),
-        '典籍片段',
-        { showEmptyNote: true },
-      )
-    : '';
-  const starGuidanceLines = data.mingPalaces.flatMap((person) => {
-    const scopePrefix = data.mingPalaces.length > 1
-      ? `［${person.year === null ? '指定' : `${person.year}年`}命卦${person.gua}］`
-      : '';
-    return person.palaces.map((p) => {
-      const g = bazhaiStarGuidance[p.label];
-      const prof = trigramProfiles[p.gua];
-      return `${scopePrefix}${p.direction}（${p.gua}宫·${prof.familyRole}·${prof.bodyParts}）临「${p.label}」：${g.rank}，主${g.domain}；${g.layoutAdvice}`;
-    });
-  });
-  const sanYaoAdvice = data.comparisons.map((item) => {
-    const mingGood = item.directions.filter((d) => d.mingLuck === '吉').map((d) => `${d.direction}（${d.ming}）`).join('、');
-    const houseGood = item.directions.filter((d) => d.houseLuck === '吉').map((d) => `${d.direction}（${d.house}）`).join('、');
-    const houseBad = item.directions.filter((d) => d.houseLuck === '凶').map((d) => `${d.direction}（${d.house}）`).join('、');
-    return item.match === '同组'
-      ? `命卦${item.mingGua}与${item.sitMountain}山${item.houseGua}宅同属${item.mingGroup}：大门、主卧及灶口朝向宜取 ${mingGood} 四吉方；厨卫/灶身镇压可参考 ${houseBad} 四凶方（当前仅静态宅命卦对照，未采集实测门/主/灶宫位）。`
-      : `命卦${item.mingGua}（${item.mingGroup}）与${item.sitMountain}山${item.houseGua}宅（${item.houseGroup}）异组：按《八宅明镜》《阳宅三要》分层法，外事（大门/客厅纳气）宜顺宅卦四吉（${houseGood}），内事（个人床位/书桌/灶口朝向）宜顺命卦四吉（${mingGood}；当前未采集实测门/主/灶宫位，暂不做动宅翻变推演）。`;
-  });
-  const digestLines = buildMethodSituationDigest('bazhai', data, question);
-  const hasHouses = data.houses.length > 0;
-  const text = [`【八宅】\n${data.birth?.rule ?? '直接使用用户指定命卦。'}\n${people.join('\n')}${hasHouses ? '' : '\n住宅方向：未提供，仅列个人命卦与八方对照。'}`,
-    digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    hasHouses ? `【住宅测量】\n${measurement}\n${data.houses.map((house) => `${house.sitMountain}山${house.facingMountain}向，${house.houseGua}宅`).join('；')}` : '',
-    hasHouses ? `【命宅逐方对照】\n${comparisons.join('\n')}` : '',
-    `【星宫生克】\n伏位取左辅木。\n${starPalaces.map((p) => `${p.scope}：${p.items.map((x) => `${x.direction}${x.gua}宫${x.palaceElement}，${x.label}${x.star}${x.starElement}，${x.relation}`).join('；')}`).join('\n')}`,
-    `【八方六亲归宫与门主灶布局指引】\n${starGuidanceLines.join('\n')}${sanYaoAdvice.length ? `\n${sanYaoAdvice.join('\n')}` : ''}`,
-    `【方位格局与理气制衡关系】\n${buildBazhaiPatternRelations(data)}`,
-    formatSchoolAlgorithmSection(evaluateBazhaiSchoolAlgorithms(data, options?.schools)),
-    schools,
-    classics,
-    `【问题】\n${question}`].filter(Boolean).join('\n\n');
-  return { text };
-}
 export function bazhai(input: Input) {
   const data = calculateData(input);
-  return { data, summary: { title: '八宅', lines: [`命卦候选：${data.persons.map((person) => person.gua).join('、')}`, `坐山候选：${data.houses.length}`] }, prompt: render(data, input.question, input.prompt) };
+  return { data, summary: { title: '八宅', lines: [`命卦候选：${data.persons.map((person) => person.gua).join('、')}`, `坐山候选：${data.houses.length}`] }, prompt: renderBazhaiPrompt(data, input.question, input.prompt) };
 }
+
 export function promptForSavedBazhai(data: unknown, source: Source, question: string, options?: Input['prompt']) {
   const expected = calculateData(source);
   assertSavedSnapshotMatch(data, expected, '八宅结果与输入资料不一致。');
-  return render(expected, question, options);
+  return renderBazhaiPrompt(expected, question, options);
 }

@@ -1,12 +1,12 @@
 import reference from './data/human-design-reference.json';
 import copy from './data/human-design-interpretation.json';
 import type { z } from 'zod';
-import { bulletList, kvLine, kvLines, formatSections, fillTemplate } from '../shared/declarative';
+import { bulletList, kvLine, kvLines, formatSections, fillTemplate, formatGenderLabel } from '../shared/declarative';
 import { formatSchoolGuidance } from '../../prompt/prompt-selection';
 import type { humanDesignInput } from '../../schemas/index';
 import { buildMethodSituationDigest } from '../situation-digest';
+import { stripNegatedClauses, stripQuestionBackground } from '../question-context';
 import type { PlanetaryReturnResult, TransitChannelResult } from './cycles';
-import { CIRCUIT_GROUP_LABELS, SUBCIRCUIT_LABELS } from './circuitry';
 import {
   AUTHORITY_META,
   CENTERS_META,
@@ -14,51 +14,45 @@ import {
   GATES_META,
   PLANET_META,
   TYPE_META,
-  type CenterId,
 } from './constants';
-import type { CompositeChannelItem, HumanDesignData, PlanetaryActivation } from '../human-design';
+import type { HumanDesignData, PlanetaryActivation } from '../human-design';
+import {
+  buildHdDstAdvisory,
+  buildHdPrecisionAndDisclaimerLines,
+  buildVariableArrowsLine,
+  centerName,
+  formatHdUtc,
+  zhOnly,
+} from './prompt-boundaries';
+import {
+  buildCenterAndChannelLines,
+  buildSplitTopologyLines,
+  compositePrompt,
+} from './prompt-centers';
+import { buildHumanDesignTopicFocusBlock } from './topic-focus';
 
 type Input = z.infer<typeof humanDesignInput>;
 
-function formatHdUtc(iso: string): string {
-  return `${iso.replace('T', ' ').replace(/Z$/, '')}（协调世界时）`;
-}
-
-const centerName = (id: CenterId) => id === 'g' ? '自我与方向中心' : CENTERS_META[id].nameZh;
-const centerList = (ids: CenterId[]) => ids.map(centerName).join('、') || '无';
-const zhOnly = (label: string) => label.replace(/（[A-Za-z][A-Za-z &/-]*）/g, '');
 const fmtChannels = (channels: TransitChannelResult[]) => channels.map(({ id, nameZh }) => `${id} ${nameZh}`).join('、') || '无';
-const fmtAct = ({ symbol, nameZh, gateLine, gate, retrograde }: PlanetaryActivation) =>
-  `${symbol}${nameZh}： ${gateLine}（${GATES_META[gate].hexagramZh}${retrograde ? ' ℞' : ''}）`;
-const fmtShare = <Key extends string>(labels: Record<Key, string>, shares: Record<Key, { count: number; ratio: number }>) =>
-  (Object.keys(labels) as Key[]).map((key) => `${labels[key]} ${shares[key].count} 条（${(shares[key].ratio * 100).toFixed(1)}%）`).join('、');
-
-function compositePrompt(data: HumanDesignData) {
-  const c = data.composite;
-  if (!c) return [];
-  const chartLabel = (chart: Pick<HumanDesignData, 'type' | 'profile' | 'authority'>) =>
-    `${chart.type.nameZh} · ${chart.profile.code} · ${chart.authority.nameZh}`;
-  const formatChannel = (channel: CompositeChannelItem) => {
-    const { id, nameZh, kind, person1Gates, person2Gates, dominantSide } = channel;
-    const suffix = kind === 'electromagnetic'
-      ? `（${c.person1Name}出${person1Gates.join(',')} + ${c.person2Name}出${person2Gates.join(',')}）`
-      : kind === 'dominance' || kind === 'compromise' ? `（${c[dominantSide === 'person1' ? 'person1Name' : 'person2Name']}整条主导）` : '';
-    return `${id} ${nameZh}${suffix}`;
-  };
-  return bulletList(kvLines([
-    ['双方配置', `${c.person1Name}（${chartLabel(data)}）× ${c.person2Name}（${chartLabel(c.person2)}）`],
-    ['合图中心格局', `${c.centerRatioLabelZh}（共定义 ${c.combinedDefinedCenters.length} / 开放 ${c.combinedOpenCenters.length}）`],
-    ['合图新点亮中心', `${centerList(c.newlyDefinedCenters)} ｜ 共同定义中心：${centerList(c.sharedDefinedCenters)} ｜ 仍开放中心：${centerList(c.combinedOpenCenters)}`],
-    ...Object.entries(reference.compositeKinds).map(([kind, [label, note]]) => {
-      const channels = c.channels[kind as keyof typeof c.channels];
-      return [`${label}（${channels.length} 条，${note}）`, channels.map(formatChannel).join('；') || '无'] as const;
-    }),
-  ]));
-}
 
 function formatReturn(label: string, result: PlanetaryReturnResult) {
-  const passes = result.passes.map(({ direction, exactTimeUtc }) => `${formatHdUtc(exactTimeUtc)} ${reference.returnDirection[direction]}`);
-  return `${label}：${[...passes, reference.returnStatus[result.status]].filter(Boolean).join('；')}`;
+  const firstPass = result.passes[0];
+  const passText = firstPass ? `${formatHdUtc(firstPass.exactTimeUtc)} ${reference.returnDirection[firstPass.direction]}${result.passes.length > 1 ? `（共${result.passes.length}次过点）` : ''}` : '';
+  return `${label}：${[passText, reference.returnStatus[result.status]].filter(Boolean).join('；')}`;
+}
+
+function formatTransitElectromagnetic(transit: HumanDesignData['transitOverlay']): string {
+  if (transit.status !== 'ok' || !transit.electromagneticChannels.length) return '无';
+  const transitByGate = new Map<number, string[]>();
+  for (const act of transit.transitActivations) {
+    const list = transitByGate.get(act.gate) ?? [];
+    list.push(act.nameZh);
+    transitByGate.set(act.gate, list);
+  }
+  return transit.electromagneticChannels.map((ch) => {
+    const tParts = ch.transitGatesPresent.map((g) => `${(transitByGate.get(g) ?? ['流星']).join('/')}${g}`);
+    return `${tParts.join('+')}×本命${ch.natalGatesPresent.join(',')}→${ch.id} ${ch.nameZh}`;
+  }).join('；');
 }
 
 function returnPrompt(data: HumanDesignData) {
@@ -79,60 +73,137 @@ function returnPrompt(data: HumanDesignData) {
     coreGates && composite && kvLine('本命与回归合图', `${composite.definedCenters.map(centerName).join('、') || '无定义中心'}；${TYPE_META[composite.type].nameZh}／${AUTHORITY_META[composite.authority].nameZh}／${DEFINITION_META[composite.definition].nameZh}`),
     coreGates && composite && `交点主题：${solar.lunarNodesTheme!.map(({ node, gate, line }) => `${PLANET_META[node].nameZh} ${gate}.${line} ${GATES_META[gate].nameZh}`).join('；')}`,
     ...returns.saturnReturns.map((result, index) => formatReturn(labels.saturn[index], result)),
-    formatReturn(labels.uranus, returns.uranusOpposition), formatReturn(labels.chiron, returns.chironReturn),
+    formatReturn(labels.uranus, returns.uranusOpposition),
+    formatReturn(labels.chiron, returns.chironReturn),
   ]);
 }
 
 export function renderHumanDesignPrompt(data: HumanDesignData, question: string, options?: Input['prompt']) {
-  const { type, authority, definition, profile, incarnationCross: cross, variables, circuitryBalance: circuit, basis, transitOverlay: transit } = data;
-  const { name, gender, locationName } = data.input.birth;
-  const meta = kvLines([['称谓', name], ['性别', gender === 'male' ? '男' : gender === 'female' ? '女' : ''], ['出生地', locationName]]);
-  const arrows = Object.entries(reference.variables).map(([key, label]) => {
-    const { direction, colorNameZh, color, tone } = variables[key as keyof typeof reference.variables];
-    return `${label} ${direction === 'L' ? '左' : '右'}／${zhOnly(colorNameZh)}（C${color}·T${tone}）`;
-  }).join('｜');
+  const { type, authority, definition, profile, incarnationCross: cross, variables, basis, transitOverlay: transit } = data;
+  const { name, gender, locationName, timezone, timeZoneId } = data.input.birth;
+  const tzOpts = { timezone, timeZoneId };
+  const meta = kvLines([
+    ['称谓', name],
+    ['性别', formatGenderLabel(gender)],
+    ['出生地', locationName],
+  ]);
+
+  const coupledStrategy = type.id === 'manifestingGenerator' && authority.id === 'emotional'
+    ? '先等待回应 → 穿越情绪波达到清晰后 → 决定投入再行动前告知'
+    : type.id === 'generator' && authority.id === 'emotional'
+      ? '先等待回应 → 穿越情绪波达到清晰后再决定投入'
+      : zhOnly(type.strategyZh);
+
   const coreValues = {
-    type: type.nameZh, strategy: zhOnly(type.strategyZh), signature: zhOnly(type.signatureZh), notSelf: zhOnly(type.notSelfZh),
-    authority: authority.nameZh, guidance: zhOnly(authority.guidanceZh), definition: definition.nameZh, components: definition.componentCount,
-    profile: profile.code, profileName: zhOnly(profile.nameZh), cross: cross.summary, quarter: cross.quarterZh, variableCode: variables.code, arrows,
+    type: type.nameZh,
+    strategy: coupledStrategy,
+    signature: zhOnly(type.signatureZh),
+    notSelf: zhOnly(type.notSelfZh),
+    authority: authority.nameZh,
+    guidance: zhOnly(authority.guidanceZh),
+    definition: definition.nameZh,
+    components: definition.componentCount,
+    profile: profile.code,
+    profileName: zhOnly(profile.nameZh),
+    cross: cross.summary,
+    quarter: cross.quarterZh,
+    variableCode: variables.code,
+    arrows: buildVariableArrowsLine(variables),
   };
-  const channels = bulletList(data.definedChannels.map(({ id, nameZh, centers: [first, second] }) =>
-    `${id} ${nameZh}（${centerName(first)}↔${centerName(second)}）`));
-  const dual = data.activatedGates.filter(({ activationColor }) => activationColor === 'both').map(({ gate, nameZh }) => `${gate}（${nameZh}）`);
-  const hanging = data.hangingGates.map(({ gate, nameZh, activationColor }) => `${gate}（${nameZh}／${reference.gateColors[activationColor]}）`);
+
+  const splitTopologyLines = buildSplitTopologyLines(data);
+  const precisionLines = buildHdPrecisionAndDisclaimerLines(data, question);
+
+  const emotionalWaves = (() => {
+    if (authority.id !== 'emotional' && !data.definedCenters.includes('solarPlexus')) return '';
+    const channelIds = new Set(data.definedChannels.map((ch) => ch.id));
+    const waves: string[] = [];
+    if (channelIds.has('37-40') || channelIds.has('19-49')) waves.push('部落波（承诺/需要积压与周期回落）');
+    if (channelIds.has('39-55') || channelIds.has('12-22')) waves.push('个体悲喜波（突变起伏与创作/社交情绪潮汐）');
+    if (channelIds.has('35-36') || channelIds.has('30-41')) waves.push('集体期待波（攀升期待—落差归零重置）');
+    if (channelIds.has('6-59')) waves.push('源头情绪波（亲密与摩擦张力基底）');
+    return waves.length ? waves.join('；') : '情绪中心已定义（须避开情绪高/低峰期，待波浪趋平后拍板）';
+  })();
+
+  const fmtAllActs = (list: PlanetaryActivation[]) =>
+    list.map((act) => `${act.symbol}${act.nameZh}:${act.gateLine}`).join(' ｜ ');
+
+  const transitKeyLine = transit.status === 'ok'
+    ? (() => {
+        const activeTransitGates = new Set([
+          ...transit.electromagneticChannels.flatMap((c) => c.transitGatesPresent),
+          ...transit.pureTransitChannels.flatMap((c) => [...c.gates]),
+          ...transit.natalNewChannels.flatMap((c) => c.transitGatesPresent),
+          ...transit.compromiseChannels.flatMap((c) => c.transitGatesPresent),
+        ]);
+        const filtered = transit.transitActivations.filter((act) =>
+          activeTransitGates.has(act.gate) || ['sun', 'moon'].includes(act.body));
+        const list = filtered.length ? filtered : transit.transitActivations.slice(0, 6);
+        return list.map((act) => `${act.symbol}${act.nameZh}:${act.gateLine}`).join(' ｜ ');
+      })()
+    : '';
+
+  const semanticQ = stripNegatedClauses(stripQuestionBackground(question));
+  const hasTimingIntent = /(?:过境|流日|流年|流月|今年|明年|近期|最近|回归|太阳回归|土星|天王|凯龙|运势|周期|阶段|转折|何时|\d{4}年)/u.test(semanticQ);
+  const isPureStaticNatal = /(?:内在权威|决策机制|协作盲区|人生角色|本命)/u.test(semanticQ) && !hasTimingIntent;
+  const dstAdvisory = buildHdDstAdvisory(data);
+
+  const definedAuthChain = (['solarPlexus', 'sacral', 'spleen', 'heart', 'g'] as const)
+    .filter((c) => data.definedCenters.includes(c))
+    .map(centerName);
   const school = formatSchoolGuidance(options?.schools, reference.HUMAN_DESIGN_SCHOOL_LABELS, copy.school);
-  return { text: formatSections([
-    { title: '人类图机械图谱', lines: [fillTemplate(reference.basisPrompt, {
-      meta: meta.length ? meta.join('；') + '；' : '', natal: formatHdUtc(basis.natalUtcIso),
-      design: formatHdUtc(basis.designUtcIso), rollback: basis.rollbackDays, node: basis.nodeModel === 'true' ? '真交点' : '平交点',
-    })] },
-    { title: '局势要点', lines: buildMethodSituationDigest('human-design', data, question) },
-    { title: '核心机械架构', lines: bulletList(reference.corePrompt.map((line) => fillTemplate(line, coreValues))) },
-    { title: '能量中心与通道分布', lines: [
-      ...bulletList(kvLines([
-        [`已定义中心（${data.definedCenters.length}/9）`, centerList(data.definedCenters)],
-        [`开放中心（${data.undefinedCenters.length}/9）`, centerList(data.undefinedCenters)],
-      ])),
-      `- 已定义通道（${channels.length}/36）：`, ...(channels.length ? channels : [copy.noChannels]),
-      ...bulletList([
-        circuit && (circuit.totalDefinedChannels
-          ? kvLine('回路平衡（按已定义通道，整合计入个体）', fmtShare(CIRCUIT_GROUP_LABELS, circuit.groups)) : copy.noCircuit),
-        circuit?.totalDefinedChannels ? kvLine('子回路', fmtShare(SUBCIRCUIT_LABELS, circuit.subcircuits)) : '',
-        dual.length ? kvLine('黑红双色闸门', dual.join('、')) : '',
-        hanging.length ? kvLine('悬空闸门', hanging.join('、')) : '',
-      ]),
-    ] },
-    { title: '双人人类图合图（通道与中心叠加）', lines: compositePrompt(data) },
-    { title: '每日过境叠加', lines: [kvLine('参考时刻', formatHdUtc(transit.referenceTimeUtc)), ...bulletList(transit.status === 'ok' ? [
-      kvLine('十三星体', transit.transitActivations.map(fmtAct).join(' ｜ ')),
-      `电磁接通：${fmtChannels(transit.electromagneticChannels)}｜妥协：${fmtChannels(transit.compromiseChannels)}｜纯过境通道：${fmtChannels(transit.pureTransitChannels)}｜本命新增通道：${fmtChannels(transit.natalNewChannels)}`,
-      `${transit.shiftSummary.replace(CENTERS_META.g.nameZh, centerName('g'))}。`,
-    ] : [reference.returnStatus.out_of_range + '。'])] },
-    { title: '四大生命回归', lines: returnPrompt(data) },
-    { title: '黑/个性（意识）与红/设计（潜意识）13 星激活', lines: bulletList(kvLines([
-      ['个性（黑）', data.personality.map(fmtAct).join(' ｜ ')], ['设计（红）', data.design.map(fmtAct).join(' ｜ ')],
-    ])) },
-    { lines: [school] },
-    { lines: [`【问题】\n${question}`] },
-  ]) };
+
+  return {
+    text: formatSections([
+      {
+        title: '人类图机械图谱',
+        lines: [fillTemplate(reference.basisPrompt, {
+          meta: meta.length ? meta.join('；') + '；' : '',
+          natal: formatHdUtc(basis.natalUtcIso, tzOpts),
+          design: formatHdUtc(basis.designUtcIso, tzOpts),
+          rollback: basis.rollbackDays,
+          node: basis.nodeModel === 'true' ? '真交点' : '平交点',
+        }) + dstAdvisory],
+      },
+      { title: '局势要点', lines: buildMethodSituationDigest('human-design', data, question) },
+      { lines: [buildHumanDesignTopicFocusBlock(data, question)] },
+      {
+        title: '核心机械架构',
+        lines: [
+          ...bulletList(reference.corePrompt.map((line) => fillTemplate(line, coreValues))),
+          ...(definedAuthChain.length >= 2 ? [`- 权威压制顺位：唯一内在权威为 ${zhOnly(authority.nameZh)}（非多重权威；已定义层级 ${definedAuthChain.join(' > ')}，${authority.id === 'emotional' && (data.definedCenters.includes('sacral') || data.definedCenters.includes('spleen')) ? `荐骨负责当下初始启动反应、仍须经情绪波沉淀清晰后再最终承诺；直觉中心的即时人身安全警报豁免等待，其余非紧急决策不可越过主权威 ${zhOnly(authority.nameZh)} 拍板` : `下位已定义中心仅作体感辅助信号、不构成第二权威，须服从主权威 ${zhOnly(authority.nameZh)}`}）`] : []),
+          ...(emotionalWaves ? [`- 情绪波谱：${emotionalWaves}`] : []),
+          ...splitTopologyLines,
+          ...precisionLines,
+        ],
+      },
+      { title: '能量中心与通道分布', lines: buildCenterAndChannelLines(data) },
+      { title: '双人人类图合图（通道与中心叠加）', lines: compositePrompt(data) },
+      ...(isPureStaticNatal
+        ? []
+        : [
+            {
+              title: '每日过境叠加',
+              lines: [
+                kvLine('参考时刻', formatHdUtc(transit.referenceTimeUtc, tzOpts).replace(/^([^\d]+)\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})$/, '$2（$1）')),
+                ...bulletList(transit.status === 'ok' ? [
+                  kvLine('关键过境星', transitKeyLine),
+                  `过境电磁接通：${formatTransitElectromagnetic(transit)}｜妥协：${fmtChannels(transit.compromiseChannels)}｜纯过境：${fmtChannels(transit.pureTransitChannels)}｜过境新增（临时）：${fmtChannels(transit.natalNewChannels)}`,
+                  `${transit.shiftSummary.replace(CENTERS_META.g.nameZh, centerName('g'))}。`,
+                ] : [reference.returnStatus.out_of_range + '。']),
+              ],
+            },
+            { title: '四大生命回归', lines: returnPrompt(data) },
+          ]),
+      {
+        title: '黑/个性（意识）与红/设计（潜意识）13 星激活',
+        lines: bulletList(kvLines([
+          ['个性13星激活', fmtAllActs(data.personality)],
+          ['设计13星激活', fmtAllActs(data.design)],
+        ])),
+      },
+      { lines: [school] },
+      { lines: [`【问题】\n${question}`] },
+    ]),
+  };
 }

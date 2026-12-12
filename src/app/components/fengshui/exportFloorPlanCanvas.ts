@@ -1,3 +1,4 @@
+import { downloadBlob } from '../../../lib/download-blob';
 import type { FloorMarkerDiagnosis } from './fengshui-engine';
 import type { FloorPlanGeometryReport } from './floor-plan-geometry';
 import { getVectorRoomMeta, type HouseProfile } from './fengshui-store';
@@ -206,17 +207,10 @@ export async function exportFloorPlanCanvas({ imageUrl, profileName, floorPlan: 
   const outBlob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('图片导出失败'))), 'image/png');
   });
-  const outUrl = URL.createObjectURL(outBlob);
-  const a = document.createElement('a');
   const base = (
     profileName.trim() ||
     fp.imageName.replace(/\.[^.]+$/, '') ||
     '户型图'
   ).replace(/[\\/:*?"<>|]+/g, '-');
-  a.href = outUrl;
-  a.download = `${base}-户型吉凶图.png`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(outUrl), 30_000);
+  downloadBlob(outBlob, `${base}-户型吉凶图.png`, 30_000);
 }

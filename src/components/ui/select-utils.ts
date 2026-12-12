@@ -69,14 +69,6 @@ export function hasOpenBaseOrNestedDialog(): boolean {
   return typeof document !== 'undefined' && Boolean(document.querySelector('[data-dialog-layer="base"], [data-dialog-layer="nested"]'));
 }
 
-export function protectSelect<E extends Event>(handler: ((event: E) => void) | undefined, escape = false) {
-  return (event: E) => {
-    const isSelect = escape ? isExpandedSelectTarget : isSelectMenuTarget;
-    if (isSelect(event.target)) event.preventDefault();
-    else handler?.(event);
-  };
-}
-
 export function protectDialogLayer<E extends Event>(
   handler: ((event: E) => void) | undefined,
   layer: 'base' | 'drawer' | 'nested',

@@ -34,8 +34,8 @@ const handlers: Partial<Record<Method, DigestHandler>> = {
   'ziwei-cards': cards.digestZiweiCards, yapai: cards.digestYapai,
   astrolabe: astrology.digestAstrolabe, qizheng: astrology.digestQizheng,
   'qizheng-range': astrology.digestAstrologyRange, 'astrolabe-range': astrology.digestAstrologyRange,
-  vedic: astrology.digestVedic, suyao: astrology.digestSuyao, horary: astrology.digestHorary, 'human-design': astrology.digestHumanDesign,
-  almanac: calendar.digestAlmanac, 'wuyun-liuqi': withChart(calendar.digestWuyunLiuqi),
+  vedic: withContext(astrology.digestVedic), suyao: astrology.digestSuyao, horary: astrology.digestHorary, 'human-design': astrology.digestHumanDesign,
+  almanac: calendar.digestAlmanac, 'wuyun-liuqi': calendar.digestWuyunLiuqi,
   'huangji-jingshi': withChart((data) => {
     const time = data.dateTimeForecast as { hexagrams?: { daily?: { name?: string }; hourJing?: { name?: string } } } | undefined;
     const sixDay = data.sixDayCycle as { hexagrams?: { jing?: { name?: string }; daily?: { name?: string }; hourly?: { name?: string } } } | undefined;

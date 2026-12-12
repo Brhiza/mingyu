@@ -1,5 +1,6 @@
 import { ASSET_ORIGIN, DEFAULT_WORKSPACE_THEME_ID } from '../../brand-config';
 import { warnDev } from '../../lib/dev-log';
+import { requireBrowserStorage } from '../browser-storage';
 import { isDivinationFormMethod, isPersonalChartMethod, type DivinationFormMethod, type PersonalChartTabId } from './chart-tabs';
 
 export const BACKUP_SETTINGS_RESTORED_EVENT = 'mingyu:backup-settings-restored';
@@ -7,11 +8,21 @@ export const THEME_CHANGED_EVENT = 'mingyu:theme-changed';
 
 export type ColorThemeId = 'blossom' | 'jade' | 'indigo' | 'amber' | 'violet';
 export type WorkspaceThemeId = ColorThemeId | (string & {});
+export type ShenshaSortMode = 'tone-length' | 'length-first';
+export type ShenshaLabelMode = 'full' | 'short';
+export type WuxingColorMode = 'color' | 'mono';
+export type TenGodDisplayMode = 'auto' | 'abbr' | 'full';
+export type BaziColumnsMode = 'full' | 'cycle' | 'natal';
 
 export interface WorkspacePreferences {
   theme: WorkspaceThemeId;
   defaultChartFeature: PersonalChartTabId;
   defaultDivinationFeature: DivinationFormMethod;
+  shenshaSortMode: ShenshaSortMode;
+  shenshaLabelMode: ShenshaLabelMode;
+  wuxingColorMode: WuxingColorMode;
+  tenGodDisplayMode: TenGodDisplayMode;
+  baziDefaultColumns: BaziColumnsMode;
 }
 
 export const COLOR_THEME_DEFINITIONS: ReadonlyArray<{
@@ -40,6 +51,26 @@ export function isWorkspaceThemeId(value: unknown): value is WorkspaceThemeId {
   return Boolean(ASSET_ORIGIN) && VALID_REMOTE_SKIN_ID.test(value);
 }
 
+export function isShenshaSortMode(value: unknown): value is ShenshaSortMode {
+  return value === 'tone-length' || value === 'length-first';
+}
+
+export function isShenshaLabelMode(value: unknown): value is ShenshaLabelMode {
+  return value === 'full' || value === 'short';
+}
+
+export function isWuxingColorMode(value: unknown): value is WuxingColorMode {
+  return value === 'color' || value === 'mono';
+}
+
+export function isTenGodDisplayMode(value: unknown): value is TenGodDisplayMode {
+  return value === 'auto' || value === 'abbr' || value === 'full';
+}
+
+export function isBaziColumnsMode(value: unknown): value is BaziColumnsMode {
+  return value === 'full' || value === 'cycle' || value === 'natal';
+}
+
 const resolvedDefaultTheme: WorkspaceThemeId = isWorkspaceThemeId(DEFAULT_WORKSPACE_THEME_ID)
   ? DEFAULT_WORKSPACE_THEME_ID
   : 'blossom';
@@ -48,6 +79,11 @@ export const DEFAULT_WORKSPACE_PREFERENCES: WorkspacePreferences = {
   theme: resolvedDefaultTheme,
   defaultChartFeature: 'bazi',
   defaultDivinationFeature: 'liuyao',
+  shenshaSortMode: 'tone-length',
+  shenshaLabelMode: 'full',
+  wuxingColorMode: 'color',
+  tenGodDisplayMode: 'auto',
+  baziDefaultColumns: 'full',
 };
 
 let themeFaviconSync: ((activeTheme: string) => void) | null = null;
@@ -57,14 +93,22 @@ export function registerThemeFaviconSync(fn: (activeTheme: string) => void): voi
 
 export function readWorkspacePreferences(): WorkspacePreferences {
   try {
-    const raw = localStorage.getItem(WORKSPACE_PREFERENCES_STORAGE_KEY);
+    const raw = requireBrowserStorage().getItem(WORKSPACE_PREFERENCES_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_WORKSPACE_PREFERENCES };
     const parsed = JSON.parse(raw) as Partial<WorkspacePreferences>;
-    const { theme, defaultChartFeature, defaultDivinationFeature } = parsed;
+    const {
+      theme, defaultChartFeature, defaultDivinationFeature,
+      shenshaSortMode, shenshaLabelMode, wuxingColorMode, tenGodDisplayMode, baziDefaultColumns,
+    } = parsed;
     return {
       theme: isWorkspaceThemeId(theme) ? theme : resolvedDefaultTheme,
       defaultChartFeature: typeof defaultChartFeature === 'string' && isPersonalChartMethod(defaultChartFeature) ? defaultChartFeature : 'bazi',
       defaultDivinationFeature: typeof defaultDivinationFeature === 'string' && isDivinationFormMethod(defaultDivinationFeature) ? defaultDivinationFeature : 'liuyao',
+      shenshaSortMode: isShenshaSortMode(shenshaSortMode) ? shenshaSortMode : 'tone-length',
+      shenshaLabelMode: isShenshaLabelMode(shenshaLabelMode) ? shenshaLabelMode : 'full',
+      wuxingColorMode: isWuxingColorMode(wuxingColorMode) ? wuxingColorMode : 'color',
+      tenGodDisplayMode: isTenGodDisplayMode(tenGodDisplayMode) ? tenGodDisplayMode : 'auto',
+      baziDefaultColumns: isBaziColumnsMode(baziDefaultColumns) ? baziDefaultColumns : 'full',
     };
   } catch (error) {
     warnDev('workspace-catalog', '读取工作台偏好失败，已使用默认设置', error);
@@ -72,14 +116,24 @@ export function readWorkspacePreferences(): WorkspacePreferences {
   }
 }
 
+export function applyWuxingColorMode(mode: WuxingColorMode): void {
+  if (typeof document === 'undefined') return;
+  if (mode === 'mono') {
+    document.documentElement.setAttribute('data-wuxing-color', 'mono');
+  } else {
+    document.documentElement.removeAttribute('data-wuxing-color');
+  }
+}
+
 export function writeWorkspacePreferences(next: WorkspacePreferences): boolean {
   let saved = true;
   try {
-    localStorage.setItem(WORKSPACE_PREFERENCES_STORAGE_KEY, JSON.stringify(next));
+    requireBrowserStorage().setItem(WORKSPACE_PREFERENCES_STORAGE_KEY, JSON.stringify(next));
   } catch (error) {
     warnDev('workspace-catalog', '保存工作台偏好失败', error);
     saved = false;
   }
+  applyWuxingColorMode(next.wuxingColorMode);
   applyWorkspaceTheme(next.theme);
   return saved;
 }
@@ -140,7 +194,7 @@ export function applyStoredDisplayThemeMode(mode: string | null): void {
 export function writeDisplayThemeMode(mode: 'light' | 'dark'): boolean {
   applyStoredDisplayThemeMode(mode);
   try {
-    localStorage.setItem(DISPLAY_THEME_MODE_STORAGE_KEY, mode);
+    requireBrowserStorage().setItem(DISPLAY_THEME_MODE_STORAGE_KEY, mode);
     return true;
   } catch (error) {
     warnDev('workspace-catalog', '保存深浅色模式失败', error);
@@ -152,7 +206,7 @@ let colorSchemeListenerBound = false;
 
 export function initSavedDisplayThemeMode(): void {
   try {
-    applyStoredDisplayThemeMode(localStorage.getItem(DISPLAY_THEME_MODE_STORAGE_KEY));
+    applyStoredDisplayThemeMode(requireBrowserStorage().getItem(DISPLAY_THEME_MODE_STORAGE_KEY));
   } catch (error) {
     warnDev('workspace-catalog', '读取已保存的深浅色模式失败', error);
   }
@@ -173,7 +227,7 @@ export function initSavedDisplayThemeMode(): void {
 
 export function readDrawerPinned(): boolean {
   try {
-    const val = window.localStorage.getItem(DRAWER_PINNED_STORAGE_KEY);
+    const val = requireBrowserStorage().getItem(DRAWER_PINNED_STORAGE_KEY);
     return val === null ? true : val === '1';
   } catch (error) {
     warnDev('workspace-catalog', '读取侧栏固定状态失败，已使用默认设置', error);
@@ -183,7 +237,7 @@ export function readDrawerPinned(): boolean {
 
 export function saveDrawerPinned(next: boolean): boolean {
   try {
-    window.localStorage.setItem(DRAWER_PINNED_STORAGE_KEY, next ? '1' : '0');
+    requireBrowserStorage().setItem(DRAWER_PINNED_STORAGE_KEY, next ? '1' : '0');
     return true;
   } catch (error) {
     warnDev('workspace-catalog', '保存侧栏固定状态失败', error);

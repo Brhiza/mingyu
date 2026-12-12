@@ -6,7 +6,7 @@ import type { ClassicExcerpt } from './types';
 export type QizhengStarClassic = {
   star: string; category: '七政' | '四余'; wuxing: string; sourceBook: string; verse: string;
   nature: string; interpretation: string; textType: 'verbatim' | 'paraphrase'; edition: string;
-  sourceUrl?: string; counterCondition: string; variantNote?: string;
+  counterCondition: string; variantNote?: string;
 };
 const starsByName = data as Record<string, QizhengStarClassic>;
 const named = Object.entries(starsByName);
@@ -26,7 +26,7 @@ export function selectQizhengClassics(stars: readonly string[], context?: Qizhen
   const schoolText = context?.schools?.length
     ? `七政四余（当前口径：${context.schools.join('、')}）` : '七政四余（《果老星宗》《星学大成》体系）';
   return uniqueClassics(stars, getQizhengStarClassic, (entry) => entry.star).map((entry) =>
-    classic(entry.textType === 'verbatim' && entry.sourceUrl ? 'verifiedStar' : 'star', {
+    classic(entry.textType === 'verbatim' ? 'verifiedStar' : 'star', {
       ...splitSourceBook(entry.sourceBook), entry, schoolText, scope: context?.scopeNote || '七政四余',
     }));
 }

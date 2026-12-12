@@ -1,6 +1,7 @@
 import { DEG, angles, findAspects, type ChartOptions, type Engine } from 'caelus';
+import { inputError } from '../../core/domain-error-base';
 
-import { locateInCyclicIntervals, normalizeDegrees as norm } from '../astronomy/circle-math';
+import { locateInCyclicIntervals, normalizeDegrees as norm, normalizeLongitude } from '../astronomy/circle-math';
 import { formatAstroHouseSystem } from '../prompt-format';
 import { refineStationMotion } from './ephemeris';
 
@@ -67,14 +68,14 @@ export function resolveHouseCusps<T extends string>(cusps: number[], asc: number
 
 /** Integer sign boundaries avoid the round trip through radians. */
 export function wholeSignCusps(asc: number) {
-  const first = Math.floor(norm(asc) / 30);
+  const first = Math.floor(normalizeLongitude(asc) / 30);
   return Array.from({ length: 12 }, (_, index) => (first + index) % 12 * 30);
 }
 
 /** The cusp builders choose which meridian intersection serves as the MC. */
 export function meridianAxes(rawMc: number, cusps: readonly number[], houseSystem: string) {
   const rawIc = norm(rawMc + 180);
-  if (houseSystem === 'regiomontanus' || houseSystem === 'campanus') {
+  if (houseSystem === 'regiomontanus' || houseSystem === 'campanus' || houseSystem === 'polich_page') {
     return { mc: cusps[9], ic: cusps[3], rawMeridian: { mc: rawMc, ic: rawIc } };
   }
   return { mc: rawMc, ic: rawIc, rawMeridian: undefined };
@@ -87,7 +88,8 @@ function placidusCusps(asc: number, mc: number, armc: number, latitude: number, 
     let lo = base - fraction * Math.PI / 2, hi = base + fraction * Math.PI / 2;
     for (let i = 0; i < 50; i++) {
       const ra = (lo + hi) / 2;
-      const ascensionalDifference = Math.asin(Math.tan(latitude) * Math.tan(eps) * Math.sin(ra));
+      const sineArg = Math.max(-1, Math.min(1, Math.tan(latitude) * Math.tan(eps) * Math.sin(ra)));
+      const ascensionalDifference = Math.asin(sineArg);
       if (ra - base - fraction * ascensionalDifference < 0) lo = ra;
       else hi = ra;
     }
@@ -101,7 +103,7 @@ function placidusCusps(asc: number, mc: number, armc: number, latitude: number, 
 
 export function westernChartAt(engine: Engine, jd: number, latitude: number, longitude: number, options: ChartOptions) {
   const { axes, degeneracyReason } = chartAxesAt(engine, jd, latitude, longitude);
-  if (!axes) throw new Error(degeneracyReason);
+  if (!axes) throw inputError(degeneracyReason ?? polarAxisDegeneracy, 'birth.latitude');
   const chart = engine.chartAt(jd, latitude, longitude, options);
   // Refine near-station velocities consistently for full engines; skip minimal stubs without longitude().
   if (typeof engine.longitude === 'function') {
@@ -123,14 +125,12 @@ export function westernChartAt(engine: Engine, jd: number, latitude: number, lon
       chart.aspects = findAspects(definedBodies, options.orbs, options);
     }
   }
-  let revised = false;
   if (chart.houseSystemRequested === 'placidus' && chart.houseSystem === 'whole_sign') {
     const [, tropicalMcRad, armc, eps] = axes;
-    if (Math.abs(latitude) < 90 - eps / DEG) {
+    if (Math.abs(Math.tan(latitude * DEG) * Math.tan(eps)) < 1 - 1e-12) {
       const zodiacOffset = chart.angles.mc - norm(tropicalMcRad / DEG);
       chart.cusps = placidusCusps(chart.angles.asc, chart.angles.mc, armc, latitude * DEG, eps, norm, zodiacOffset);
       chart.houseSystem = 'placidus';
-      revised = true;
     }
   }
   const resolved = resolveHouseCusps(chart.cusps, chart.angles.asc, chart.houseSystem);
@@ -142,9 +142,7 @@ export function westernChartAt(engine: Engine, jd: number, latitude: number, lon
         : undefined);
   chart.cusps = resolved.houseSystem === 'whole_sign' ? wholeSignCusps(chart.angles.asc) : resolved.cusps;
   chart.houseSystem = resolved.houseSystem;
-  if (revised || fallbackReason || cuspDirection(chart.cusps) === -1) {
-    for (const point of Object.values(chart.bodies)) if (point) point.house = houseAt(point.lon, chart.cusps);
-  }
+  for (const point of Object.values(chart.bodies)) if (point) point.house = houseAt(point.lon, chart.cusps);
   const meridian = meridianAxes(chart.angles.mc, chart.cusps, chart.houseSystem);
   return { ...chart, angles: { ...chart.angles, mc: meridian.mc, ic: meridian.ic }, rawMeridian: meridian.rawMeridian, fallbackReason };
 }

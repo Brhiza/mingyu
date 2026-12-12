@@ -50,14 +50,16 @@ export function julianDayToUtcIso(jdUt: number): string {
   const second = Math.floor((clampedMs % 60_000) / 1_000);
   const ms = clampedMs % 1_000;
 
-  return `${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}T${pad2(hour)}:${pad2(minute)}:${pad2(second)}.${pad3(ms)}Z`;
+  const yearText = year < 0 ? `-${String(-year).padStart(4, '0')}` : String(year).padStart(4, '0');
+  return `${yearText}-${pad2(month)}-${pad2(day)}T${pad2(hour)}:${pad2(minute)}:${pad2(second)}.${pad3(ms)}Z`;
 }
 
 export function julianDayToLocalIso(jdUt: number, tzOffsetMinutes: number): string {
-  const localJd = jdUt + tzOffsetMinutes / 1440;
+  const roundedMinutes = Math.round(tzOffsetMinutes);
+  const localJd = jdUt + roundedMinutes / 1440;
   const utcPart = julianDayToUtcIso(localJd).slice(0, -1);
-  const sign = tzOffsetMinutes >= 0 ? '+' : '-';
-  const abs = Math.abs(Math.trunc(tzOffsetMinutes));
+  const sign = roundedMinutes >= 0 ? '+' : '-';
+  const abs = Math.abs(roundedMinutes);
   return `${utcPart}${sign}${pad2(Math.floor(abs / 60))}:${pad2(abs % 60)}`;
 }
 

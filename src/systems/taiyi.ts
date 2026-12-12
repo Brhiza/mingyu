@@ -3,6 +3,7 @@ import tables from './taiyi/data/taiyi-data.json';
 import { renderNote } from './school-algorithms/shared';
 import { formatPromptQuestion } from '../prompt/prompt-question';
 import { formatTaiyiAdjudication } from './taiyi/adjudication';
+import { buildTaiyiTopicFocusBlock } from './taiyi/topic-focus';
 import type { z } from 'zod';
 import type { taiyiInput } from '../schemas/index';
 import { buildTaiyiChart, getTaiyiGanZhiFromDate, getTaiyiSolsticeBoundaries, type generateTaiyi } from './taiyi/chart';
@@ -21,7 +22,7 @@ import {
 } from './classics/index';
 import reference from './taiyi-reference.json';
 import { assertRangePillars, describeRangeTimeStandard, matchesDivinationRangeSnapshot, parseDivinationRange, partitionDivinationRange, renderDivinationRangePrompt, withoutCachedEvidence } from './divination-range';
-import { historicalBeijingLabelToUtcTimestamp, utcTimestampToHistoricalBeijingLabel } from './calendar';
+import { getHistoricalBeijingDateTimeParts, historicalBeijingLabelToUtcTimestamp, utcTimestampToHistoricalBeijingLabel } from './calendar';
 
 type Input = z.infer<typeof taiyiInput>;
 type Settings = Input['taiyi'];
@@ -34,17 +35,6 @@ const powerRules = [
   { when: (count: number) => count % 10 < 5, produce: '无地' },
   { when: (count: number) => count % 5 === 0, produce: '无人' },
 ] as const;
-const powerDetails: Record<string, string> = tables.powerDetails;
-
-function describeCountDetail(label: string, count: number, nature?: string): string {
-  const parity = count % 2 === 1 ? '单数阳算' : '偶数阴算';
-  const lengthType = count >= 11 ? '长算（利缓图、深谋）' : '短算（利速决、浅攻）';
-  const details = matchRules(count, powerRules).map((tag) =>
-    tag === '无人' && count % 10 === 5 ? '逢五杜塞无人（落中五宫，人事受阻未发）' : powerDetails[tag],
-  );
-  if (count >= 16 && count % 10 >= 6) details.push('天地人三才俱足');
-  return `${label}${count}：${parity}、${lengthType}${nature ? `、${nature}` : ''}${details.length ? `，${details.join('，')}` : ''}`;
-}
 
 export function analyzeTaiyiRelations(result: ReturnType<typeof generateTaiyi>) {
   const { lordCount, guestCount, setCount } = result;
@@ -66,9 +56,9 @@ export function analyzeTaiyiRelations(result: ReturnType<typeof generateTaiyi>) 
   ] as const;
   const countProfiles = sides.map(([side, count]) => {
     const missing = matchRules(count, powerRules).map((tag) =>
-      tag === '无人' && count % 10 === 5 ? '杜塞/无人' : tag,
+      tag === '无人' && count % 10 === 5 ? '逢五杜塞无人' : tag,
     );
-    return `${side}算${count}（${count >= 11 ? '长算' : '短算'}/${count % 2 === 1 ? '阳' : '阴'}/${missing.join('、') || '三才俱足'}）`;
+    return `${side}算${count}：${count >= 11 ? '长算' : '短算'}/${count % 2 === 1 ? '阳' : '阴'}/${missing.join('、') || '三才俱足'}`;
   });
   const centerTrapped = sides.flatMap(([side, , general, assistant]) => [
     general === 5 ? `${side}大将` : '',
@@ -79,10 +69,14 @@ export function analyzeTaiyiRelations(result: ReturnType<typeof generateTaiyi>) 
 
   const { threeGates, fiveGenerals, yinYangHarmony } = result.conditions;
   const patterns = result.adjudication.formations.map((fact) => {
-    const left = `${fact.left}${fact.eyePosition ?? fact.leftPalace}`;
-    const right = `${fact.right}${fact.targetPosition ?? fact.rightPalace}`;
-    return fact.kind === '对' ? `${fact.classification}（${left}对宫对${right}）`
-      : `${left}与${right}成${fact.classification}`;
+    const left = fact.eyePosition ? `${fact.left}${fact.eyePosition}·第${fact.leftPalace}宫` : `${fact.left}第${fact.leftPalace}宫`;
+    const right = fact.targetPosition ? `${fact.right}${fact.targetPosition}·第${fact.rightPalace}宫` : `${fact.right}第${fact.rightPalace}宫`;
+    if (fact.kind === '对' || fact.classification === '格') {
+      return fact.classification === '格'
+        ? `对格（${left}与${right}成格）`
+        : `${fact.classification}（${left}对宫对${right}）`;
+    }
+    return `${left}与${right}成${fact.classification}`;
   });
   if (result.adjudication.shared.equalCountGuan) patterns.push('主客同算成数齐关');
 
@@ -121,15 +115,9 @@ function buildTaiyiExtendedAnalysis(result: ReturnType<typeof generateTaiyi>): s
   const fourKeyGods = [
     ['太乙', result.taiyiPosition], ['文昌（主目）', result.wenChangPosition],
     ['始击（客目）', result.shiJiPosition], ['计神', result.jiShenPosition],
-  ].map(([name, position]) => `${name}临${position}宫${TAIYI_16_GOD_MEANINGS[position] ?? ''}`);
-  const countDetails = [
-    describeCountDetail('主算', result.lordCount, result.countNatures?.lord),
-    describeCountDetail('客算', result.guestCount, result.countNatures?.guest),
-    describeCountDetail('定算', result.setCount, result.countNatures?.set),
-  ];
+  ].map(([name, position]) => `${name}·${position}：${TAIYI_16_GOD_MEANINGS[position] ?? ''}`);
   return formatSections([
     { title: '四神所临十六神职司', lines: bulletList(fourKeyGods) },
-    { title: '主客定算三才与单双长短', lines: bulletList(countDetails) },
   ]);
 }
 
@@ -138,13 +126,13 @@ const HOUR_GATES = tables.HOUR_GATES;
 async function resolveHourDirectGate(
   yinYang: '阳遁' | '阴遁',
   solstice: NonNullable<ReturnType<typeof buildTaiyiChart>['hourSolstice']>,
-  chartClock: Date,
+  chartUtcTimestamp: number,
   longitude?: number,
 ) {
   const startClock = longitude === undefined ? solstice.utcTimestamp
     : (await import('./astronomy/true-solar')).trueSolarTime(new Date(solstice.utcTimestamp), longitude).effectiveTimestamp;
   const doubleHour = (instant: number) => Math.floor((instant + 9 * 3_600_000) / 7_200_000);
-  const elapsed = doubleHour(historicalBeijingLabelToUtcTimestamp(chartClock.getTime())) - doubleHour(startClock);
+  const elapsed = doubleHour(chartUtcTimestamp) - doubleHour(startClock);
   const gateIndex = Math.floor(elapsed / 30) % 4;
   const startTimestamp = utcTimestampToHistoricalBeijingLabel(solstice.utcTimestamp);
   return {
@@ -167,14 +155,16 @@ async function compute(settings: Settings, now: string) {
   const input = scope === 'year'
     ? { scope, year: settings.year!, ...(settings.ganZhi ? { ganZhi: settings.ganZhi } : {}) }
     : { scope, date: date!.toISOString(), ...(settings.ganZhi ? { ganZhi: settings.ganZhi } : {}), ...(settings.timeStandard ? { timeStandard: settings.timeStandard } : {}), ...(settings.longitude !== undefined ? { longitude: settings.longitude } : {}) };
+  const chartParts = correction ? getHistoricalBeijingDateTimeParts(correction.effectiveTimestamp) : undefined;
   const chartClock = correction
     ? new Date(utcTimestampToHistoricalBeijingLabel(correction.effectiveTimestamp))
     : date;
+  const termReferenceParts = correction && date ? getHistoricalBeijingDateTimeParts(historicalBeijingLabelToUtcTimestamp(date.getTime())) : undefined;
   const { chart, hourSolstice } = scope === 'year'
     ? buildTaiyiChart({ scope, year: settings.year, ganZhi: settings.ganZhi })
-    : buildTaiyiChart({ scope, date: chartClock, ...(correction ? { termReferenceDate: date } : {}), ganZhi: settings.ganZhi });
+    : buildTaiyiChart({ scope, date: chartClock, ...(chartParts ? { civilParts: chartParts } : {}), ...(correction ? { termReferenceDate: date, termReferenceParts } : {}), ganZhi: settings.ganZhi });
   const hourDirectGate = hourSolstice
-    ? await resolveHourDirectGate(chart.yinYang, hourSolstice, chartClock!, correction?.longitude)
+    ? await resolveHourDirectGate(chart.yinYang, hourSolstice, correction ? correction.effectiveTimestamp : historicalBeijingLabelToUtcTimestamp(chartClock!.getTime()), correction?.longitude)
     : undefined;
   return { input, result: { ...chart, ...(hourDirectGate ? { hourDirectGate } : {}) }, correction };
 }
@@ -241,25 +231,13 @@ function buildPrompt(result: TaiyiChartWithPrompt, question: string, options: In
     result.hourDirectGate ? `【时计直门（卷一时节法）】\n${result.hourDirectGate.source}，${result.hourDirectGate.solstice}交节（${new Date(result.hourDirectGate.startTimestamp + 8 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ')}，北京时间）起积时。${result.yinYang}第${result.hourDirectGate.accumulatedHours}时辰，时节法按${result.hourDirectGate.gate}直使（本门第${result.hourDirectGate.hourInGate}时辰，每三十时辰换门）；上文盘面与下文三门具否判据均依积数240周对照直使（${result.conditions.threeGates.directGate}），两法并列对照。` : '',
     buildTaiyiExtendedAnalysis(result),
     `【主客算与将神制衡关系】\n${analyzeTaiyiRelations(result).text}`,
-    `【主客判据】\n${formatTaiyiAdjudication(result.adjudication)} 定目${result.setEyePosition}，按本计支六合复算得${result.setCount}。${options?.includeClassics ? `\n典据：${result.adjudication.sources.join('、')}。` : ''}`,
-    `【计算与条件】\n${evidence.calculationSteps
-      .filter((item) => !['taiyi:calculation:three-gates', 'taiyi:calculation:five-generals', 'taiyi:calculation:yin-yang-harmony'].includes(item.key))
-      .map((item) => item.promptText)
-      .join('；')}`,
-    ...(() => {
-      const activeCounters = evidence.counterEvidenceFacts.filter(
-        (item) => !/^未见(?:掩|囚|主将参中宫|客将参中宫)/u.test(item.promptText) && !/^三门条件已命中/u.test(item.promptText),
-      );
-      return activeCounters.length
-        ? [`【反证】\n${activeCounters.map((item) => item.promptText).join('；')}`]
-        : [];
-    })(),
+    `【主客判据】\n${formatTaiyiAdjudication(result.adjudication, Boolean(options?.includeClassics), { omitFormations: true })} 定目${result.setEyePosition}，按本计支六合复算得${result.setCount}。${options?.includeClassics ? `\n典据：${result.adjudication.sources.join('、')}。` : ''}`,
+    buildTaiyiTopicFocusBlock(result, question),
     selection ? `【解读选择】\n${selection.section}` : '',
     formatSchoolAlgorithmSection(evaluateTaiyiSchoolAlgorithms(result, options?.schools)),
     schoolText,
     classics,
     classicExcerpts,
-    selection?.task ? `【任务】\n${selection.task}` : '',
     includeQuestion ? formatPromptQuestion(question) : '',
   ].filter(Boolean).join('\n\n');
   return { text: user };
@@ -286,7 +264,11 @@ export async function generateTaiyiRange(
       const date = value.correction
         ? new Date(utcTimestampToHistoricalBeijingLabel(value.correction.effectiveTimestamp))
         : actual;
-      assertRangePillars(range.pillars, getTaiyiGanZhiFromDate(date, actual), '太乙');
+      assertRangePillars(
+        range.pillars,
+        getTaiyiGanZhiFromDate(date, actual, value.correction ? getHistoricalBeijingDateTimeParts(value.correction.effectiveTimestamp) : undefined),
+        '太乙',
+      );
     }
     return value;
   };

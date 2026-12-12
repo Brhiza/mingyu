@@ -1,3 +1,5 @@
+import { normalizeDegrees } from './circle-math';
+
 export const SYNODIC_MONTH_DAYS = 29.530588861;
 
 export const PRINCIPAL_MOON_PHASES = ['朔', '上弦', '望', '下弦'] as const;
@@ -7,5 +9,7 @@ export const EIGHT_MOON_PHASES = ['新月', '蛾眉月', '上弦月', '盈凸月
 export type EightMoonPhaseName = (typeof EIGHT_MOON_PHASES)[number];
 
 export function eightMoonPhaseName(phaseAngleDegrees: number): EightMoonPhaseName {
-  return EIGHT_MOON_PHASES[Math.floor((phaseAngleDegrees + 22.5) / 45) % 8];
+  if (!Number.isFinite(phaseAngleDegrees)) throw new RangeError('月相角必须是有限数值。');
+  const normalized = normalizeDegrees(phaseAngleDegrees);
+  return EIGHT_MOON_PHASES[Math.floor((normalized + 22.5) / 45) % 8];
 }

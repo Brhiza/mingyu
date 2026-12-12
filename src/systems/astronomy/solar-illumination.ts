@@ -96,17 +96,7 @@ function validate(input: Input) {
 function atTime<W extends DayWindow>(input: Input, day: ReturnType<typeof prepareWindowDay<W>>, copy: boolean): SolarIlluminationResult<W> {
   const { sunriseSunset } = day.facts;
   if (!inIntervals(input.timestamp, day.activeIntervals)) throw inputError('出生时刻不在指定当地民用日内。', 'birth');
-  let daylight: boolean;
-  if (!day.allSunriseCrossings.length) {
-    daylight = sunriseSunset.status === '全天高于阈值'
-      ? true
-      : sunriseSunset.status === '全天低于阈值'
-        ? false
-        : day.isAboveThreshold(input.timestamp, -0.833);
-  } else {
-    const last = day.allSunriseCrossings.filter((event) => event.utcTimestamp <= input.timestamp).at(-1);
-    daylight = (last?.direction ?? (day.allSunriseCrossings[0].direction === '上行' ? '下行' : '上行')) === '上行';
-  }
+  const daylight = day.isAboveThreshold(input.timestamp, -0.833);
   const sun = day.horizontal(input.timestamp);
   return { ...(copy ? structuredClone(day.facts) : day.facts), daylight,
     sun: { geometricAltitudeDegrees: sun.altitude, azimuthDegrees: sun.azimuth, declinationDegrees: sun.declination },
@@ -124,7 +114,11 @@ export function createSolarIlluminationCalculator() {
     validate(input);
     const key = JSON.stringify([input.year, input.month, input.day, input.latitude, input.longitude, input.timeZoneId ?? null, input.timeZoneId ? null : input.timezone]);
     let day = days.get(key);
-    if (!day) { day = prepareDay(input); days.set(key, day); }
+    if (!day) {
+      day = prepareDay(input);
+      if (days.size >= 128) days.delete(days.keys().next().value!);
+      days.set(key, day);
+    }
     return atTime(input, day, true);
   };
 }

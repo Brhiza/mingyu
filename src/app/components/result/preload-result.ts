@@ -3,7 +3,6 @@ import { loadStylesheets } from '../../../lib/load-stylesheets';
 import { preloadCalculateEngine } from '../../../workers/calc-runner';
 import { preloadBoardCommonCss, preloadVisualBoardAssets } from '../boards/shared/board-registry';
 
-
 let resultCssPromise: Promise<void> | null = null;
 function ensureResultCssLoaded(): Promise<void> {
   if (typeof document === 'undefined') return Promise.resolve();
@@ -30,13 +29,10 @@ export function preloadResultWorkspace(
   opts?: { skipCalculator?: boolean },
 ): void {
   preloadResultPageStyles();
-  if (method) {
-    if (!opts?.skipCalculator) {
-      preloadCalculateEngine(method);
-    }
-    preloadVisualBoardAssets(method);
-  } else {
+  if (!method) {
     preloadBoardCommonCss();
+    return;
   }
+  if (!opts?.skipCalculator) preloadCalculateEngine(method);
+  preloadVisualBoardAssets(method);
 }
-

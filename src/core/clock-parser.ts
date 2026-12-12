@@ -61,15 +61,21 @@ export const unknownClockText = /^(?:unknown|未知)$/i;
 export function parseClockString(raw: string): { hour: number; minute: number; second?: number; timezone?: number } | null {
   const s = raw.trim();
   const iso = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.\d+)?)?\s*(Z|([+-])(\d{2}):?(\d{2}))?$/i.exec(s);
-  const spoken = iso ? null : /^(\d{1,2})\s*[点时]\s*(半|整|(?:(\d+)\s*分?)?)\s*(?:(\d+)\s*秒)?$/.exec(s);
+  const spoken = iso ? null : /^(\d{1,2})\s*[点时]\s*(?:(半|整)|(\d+)$|(?:(\d+)\s*分)?\s*(?:(\d+)\s*秒)?)$/.exec(s);
   if (!iso && !spoken) return null;
   const hour = clockNumber(iso?.[1] ?? spoken?.[1], 'hour', 23)!;
-  const minute = clockNumber(iso?.[2] ?? spoken?.[3], 'minute', 59) ?? (spoken?.[2] === '半' ? 30 : 0);
-  const rawSecond = iso?.[3] ?? spoken?.[4];
+  const minute = clockNumber(iso?.[2] ?? spoken?.[3] ?? spoken?.[4], 'minute', 59) ?? (spoken?.[2] === '半' ? 30 : 0);
+  const rawSecond = iso?.[3] ?? spoken?.[5];
   const second = rawSecond === undefined ? undefined : clockNumber(rawSecond, 'second', 59)!;
-  const timezone = iso?.[4]?.toUpperCase() === 'Z' ? 0 : iso?.[5]
+  let timezone = iso?.[4]?.toUpperCase() === 'Z' ? 0 : iso?.[5]
     ? (iso[5] === '-' ? -1 : 1) * (clockNumber(iso[6], 'timezone hour', 23)! + clockNumber(iso[7], 'timezone minute', 59)! / 60)
     : undefined;
+  if (timezone !== undefined) {
+    if (timezone < -12 || timezone > 14) {
+      normalizationError('timezone 需在 UTC-12 到 UTC+14 之间。', 'timezone', timezone > 14 ? 'too_big' : 'too_small');
+    }
+    if (timezone === 0) timezone = 0;
+  }
   return {
     hour, minute,
     ...(second === undefined ? {} : { second }),
@@ -86,10 +92,10 @@ export function parseLooseDateTimeString(raw: string): ParsedDateTimeParts | nul
   if (!date) return null;
   const [, year, month, day] = date;
   const remainder = s.slice(date[0].length).replace(/^[\sT,，]+/, '');
-  const clock = remainder
+  const clock = remainder && !unknownClockText.test(remainder)
     ? parseClockString(remainder)
     : undefined;
-  if (remainder && !clock) normalizationError('出生时间格式无效。', 'clock');
+  if (remainder && !unknownClockText.test(remainder) && !clock) normalizationError('出生时间格式无效。', 'clock');
   return {
     year: Number(year), month: Number(month), day: Number(day),
     ...clock,

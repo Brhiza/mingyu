@@ -17,6 +17,20 @@ export function getDouBiaoBranch(monthBranch: string, hourBranch: string) {
   return EARTHLY_BRANCHES[(month + hour + 2) % 12];
 }
 
+export function getAlternateNobleNote(yearGanZhi: string, starName: string, starValue: string): string {
+  const stemIndex = HEAVENLY_STEMS.indexOf(yearGanZhi[0] ?? '');
+  if (stemIndex < 0) return '';
+  if (starName === '玉堂贵人') {
+    const dayBranch = traditionData.tianyiDay[stemIndex];
+    return dayBranch && dayBranch !== starValue ? `（兼昼天乙贵人${dayBranch}）` : '';
+  }
+  if (starName === '天乙贵人') {
+    const nightBranch = traditionData.yutangNight[stemIndex];
+    return nightBranch && nightBranch !== starValue ? `（兼夜玉堂贵人${nightBranch}）` : '';
+  }
+  return '';
+}
+
 /** 贵人按《张果星宗·天干吉凶星例》的节气年干及昼夜定位。未传昼夜时沿用民用日干取法。 */
 export function qizhengShensha(timestamp: number, civilTimezone: number, douBiao?: { monthBranch?: string; hourBranch: string }, timeZoneId?: string, daylight?: boolean) {
   const timezone = timeZoneId ? civilTimezone : birthTimezoneMinutes(civilTimezone) / 60;
@@ -33,7 +47,7 @@ export function qizhengShensha(timestamp: number, civilTimezone: number, douBiao
   const extendedStars = [
     { name: '禄勋', value: LU_SHEN[yearStem] }, { name: '阳刃', value: YANG_REN_GUANDAI[yearStem] },
     { name: '唐符', value: tangFu[stemIndex] }, { name: '国印', value: GUO_YIN[yearStem] },
-    { name: '文昌', value: wenchangBranch(yearStem, 'qizheng-xin-xu') }, { name: '天厨', value: tianChu[stemIndex] },
+    { name: '文昌', value: wenchangBranch(yearStem, 'qizheng-xin-xu') ?? '' }, { name: '天厨', value: tianChu[stemIndex] },
     { name: '岁驾', value: yearBranch }, { name: '剑锋', value: yearBranch },
     { name: '地雌', value: EARTHLY_BRANCHES[(yearIndex + 2) % 12] }, { name: '天雄', value: EARTHLY_BRANCHES[(yearIndex + 8) % 12] },
     ...Object.entries(branchStars).map(([name, table]) => ({ name, value: table[yearIndex] })),
@@ -140,7 +154,7 @@ export function qizhengStarInDignity(star: QizhengStarPlacement) {
     (star.xiu && qizhengStarName(getTwentyEightStarSevenStar(star.xiu)) === name)));
 }
 
-function transformRelation(ruler: StarName, star: StarName) {
+export function transformRelation(ruler: StarName, star: StarName) {
   const self = elements[ruler], target = elements[star];
   if (target === self) return '比和';
   if (isSheng(target, self)) return '恩';
@@ -182,12 +196,12 @@ export function qizhengTenStemTransforms(input: {
       relToMingZhu === '比和' && sharesRulerPosition(mingZhu) ||
       relToDuZhu === '比和' && (mingDu.xiu === placement.xiu || sharesRulerPosition(duZhu))
     ));
+    const duRelToMing = transformRelation(mingZhu, duZhu);
     const protectsMing = Boolean(placement && auspicious && !remainderOffends &&
       [relToMingZhu, relToDuZhu].some((relation) => relation === '恩' || relation === '比和'));
-    const difficult = relToMingZhu === '难' || relToDuZhu === '难';
-    const turnsDifficult = Boolean(placement && auspicious && difficult);
-    const harmsMing = Boolean(placement && difficult && (!auspicious ||
-      relToMingZhu === '难' && !rulerIsStrong(mingZhu) || relToDuZhu === '难' && !rulerIsStrong(duZhu)));
+    const harmsMing = Boolean(placement && relToMingZhu === '难' && (!auspicious || !rulerIsStrong(mingZhu)));
+    const rescuesMingViaDu = Boolean(placement && relToMingZhu === '用' && relToDuZhu === '难' && duRelToMing === '难');
+    const turnsDifficult = Boolean(placement && auspicious && harmsMing);
     const strongEffect = palaceStrength === '七强' && (auspicious
       ? placement?.retrograde === false && qizhengStarInDignity(placement)
       : controlledBy.length === 0);
@@ -200,7 +214,7 @@ export function qizhengTenStemTransforms(input: {
     }) : [];
     return {
       role, star, polarity: auspicious ? 'auspicious' as const : 'malefic' as const, palace, signBranch, palaceStrength,
-      relToMingZhu, relToDuZhu, protectsMing, harmsMing, turnsDifficult, remainderOffends, strengthScore, controlledBy, links,
+      relToMingZhu, relToDuZhu, protectsMing, harmsMing, rescuesMingViaDu, turnsDifficult, remainderOffends, strengthScore, controlledBy, links,
       governedPalaces: [...governedPalaces[role]],
       inGovernedPalace: Boolean(palace && governedPalaces[role].includes(palace)),
       inSensitivePalace: Boolean(palace && sensitivePalaces[role]?.includes(palace)),
@@ -211,4 +225,92 @@ export function qizhengTenStemTransforms(input: {
     };
   });
   return { yearStem, mingZhu, duZhu, transforms };
+}
+
+export interface DingDuContact {
+  star: StarName;
+  target: 'mingDu' | 'duZhu';
+  targetLabel: string;
+  orbDeg: number;
+  tightness: 'exact' | 'close';
+  sameSign: boolean;
+  relationToMingZhu: string;
+  relationToDuZhu: string;
+  polarity: 'supportive' | 'afflicting' | 'neutral';
+}
+
+/** 核查七政顶度伤克（与命度或度主同度紧贴）与命宫夹辅/朝拱结构。 */
+export function evaluateQizhengDingDuAndFlanking(input: {
+  mingZhu: string;
+  mingDu: { longitude: number; duZhu: string; signBranch: string };
+  stars: readonly QizhengStarPlacement[];
+  orbDeg?: number;
+}) {
+  const mingZhu = qizhengStarName(input.mingZhu);
+  const duZhu = qizhengStarName(input.mingDu.duZhu);
+  if (!mingZhu || !duZhu) throw new Error('顶度伤克核查需要有效命主与度主。');
+  const maxOrb = input.orbDeg ?? 3;
+  const duStar = input.stars.find((s) => qizhengStarName(s.name) === duZhu);
+
+  const dingDuHits: DingDuContact[] = [];
+  for (const star of input.stars) {
+    const sName = qizhengStarName(star.name);
+    if (!sName) continue;
+    const relMing = transformRelation(mingZhu, sName);
+    const relDu = transformRelation(duZhu, sName);
+    const polarity: DingDuContact['polarity'] = relDu === '难' || relMing === '难'
+      ? 'afflicting'
+      : (relDu === '恩' || relMing === '恩' || relDu === '用') ? 'supportive' : 'neutral';
+
+    const distMingDu = qizhengAngularDistance(star.longitude, input.mingDu.longitude);
+    if (distMingDu <= maxOrb) {
+      dingDuHits.push({
+        star: sName,
+        target: 'mingDu',
+        targetLabel: '命度',
+        orbDeg: Number(distMingDu.toFixed(4)),
+        tightness: distMingDu <= 1 ? 'exact' : 'close',
+        sameSign: star.signBranch === input.mingDu.signBranch,
+        relationToMingZhu: relMing,
+        relationToDuZhu: relDu,
+        polarity,
+      });
+    }
+    if (duStar && sName !== duZhu) {
+      const distDuZhu = qizhengAngularDistance(star.longitude, duStar.longitude);
+      if (distDuZhu <= maxOrb) {
+        dingDuHits.push({
+          star: sName,
+          target: 'duZhu',
+          targetLabel: '度主',
+          orbDeg: Number(distDuZhu.toFixed(4)),
+          tightness: distDuZhu <= 1 ? 'exact' : 'close',
+          sameSign: star.signBranch === duStar.signBranch,
+          relationToMingZhu: relMing,
+          relationToDuZhu: relDu,
+          polarity,
+        });
+      }
+    }
+  }
+
+  const flankingNext: StarName[] = [];
+  const flankingPrev: StarName[] = [];
+  const trineArch: StarName[] = [];
+  const opposing: StarName[] = [];
+  for (const star of input.stars) {
+    const sName = qizhengStarName(star.name);
+    if (!sName) continue;
+    const off = qizhengBranchOffset(star.signBranch, input.mingDu.signBranch);
+    if (off === 1) flankingNext.push(sName);
+    else if (off === 11) flankingPrev.push(sName);
+    else if (off === 4 || off === 8) trineArch.push(sName);
+    else if (off === 6) opposing.push(sName);
+  }
+
+  return {
+    dingDuHits: dingDuHits.sort((a, b) => a.orbDeg - b.orbDeg),
+    flanking: { prevPalace: flankingPrev, nextPalace: flankingNext, isFlanked: flankingPrev.length > 0 && flankingNext.length > 0 },
+    chaoGong: { trineStars: trineArch, opposingStars: opposing },
+  };
 }

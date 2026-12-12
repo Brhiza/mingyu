@@ -1,7 +1,7 @@
 import { StudioButton } from './StudioButton';
 import * as React from 'react';
 import { randomContext } from '../../../systems/random';
-import { PageSchoolSettingsButton } from '../shared/PageSchoolSettingsButton';
+import { DivinationSettingsButton } from './DivinationSettingsButton';
 import { ChartField } from './ChartTimeControls';
 import { RitualNumberFields } from './RitualNumberFields';
 import { RitualStageShell } from './RitualStageShell';
@@ -67,7 +67,7 @@ export function JinkoujueStudio({ mode, branch, numberValue, previewPayload, tim
   return <RitualStageShell showSubmitButton={showSubmitButton} submitLabel="起金口课" isComplete={Boolean(liveData) || mode === 'random'}
     headerRight={<div className="flex w-full items-center justify-between gap-2 sm:w-auto">
       <ChartField value={mode} labels={JINKOUJUE_MODES} onChange={onChangeMode} />
-      <PageSchoolSettingsButton method="jinkoujue" compact />
+      <DivinationSettingsButton method="jinkoujue" />
     </div>}>
     {mode === 'branch' ? <div className="jkj-branch-split w-full grid grid-cols-[236px_minmax(0,_1fr)] items-center gap-6 max-[680px]:grid-cols-[minmax(0,_1fr)] max-[680px]:gap-3.5">
       <div className="jkj-branch-wheel relative mx-auto w-59 h-59 rounded-[50%] border border-dashed border-[color-mix(in_srgb,_var(--secondary)_44%,_transparent)] max-[680px]:w-56 max-[680px]:h-56" role="group" aria-label="十二地支选地分">

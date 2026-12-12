@@ -1,6 +1,8 @@
 import { Button, Select } from '../../../components/ui/index';
 import { hasExactBirthTime, resolveSyncYearsRange, type SyncYearsPreset } from '../../../web/workspace/chart-payloads';
 import { HECAN_SYSTEMS } from '../../../web/workspace/multi-hecan-meta';
+import { DateField } from '../../../components/ui/date-field';
+import { ResultAdvancedControls } from './ResultAdvancedControlsGate';
 import type { ResultSession } from './useResultCalculation';
 
 function getControls(session: ResultSession) {
@@ -24,7 +26,7 @@ function getControls(session: ResultSession) {
     if (method === 'bazi-synastry') return baziReady ? { sync: true } : { hint: '需双方精确时辰与性别' };
     if (method === 'astrolabe-synastry') return bothExact ? { sync: true, slice: 'synastry' } : null;
     if (method === 'ziwei-synastry') return bothExact ? { sync: true } : null;
-    return withoutClock || (method === 'vedic' && bothExact) ? {} : null;
+    return withoutClock || (method === 'vedic' && bothExact) ? { datePicker: true } : null;
   }
 
   if (currentCtx.mode !== 'personal') return null;
@@ -32,8 +34,9 @@ function getControls(session: ResultSession) {
     return HECAN_SYSTEMS.some(({ id, supportsFlowYear }) =>
       supportsFlowYear && selectedHecanSystems.includes(id) && (id === 'suyao' || exact)) ? {} : null;
   }
-  if (withoutClock || (exact && (method === 'ziwei' || method === 'vedic'))) return {};
-  if (exact && (method === 'astrolabe' || method === 'qizheng')) return { slice: 'natal' };
+  if (withoutClock || (exact && (method === 'bazi' || method === 'ziwei' || method === 'vedic' || method === 'minglu'))) return { datePicker: withoutClock || method === 'vedic' || method === 'minglu', exact };
+  if (exact && (method === 'astrolabe' || method === 'qizheng')) return { slice: 'natal', datePicker: true, exact };
+  if (method === 'qimen-lifetime') return { qimenLifetime: true, exact };
   return null;
 }
 
@@ -48,7 +51,15 @@ const fieldClass = 'workspace-ui-inline-field flex flex-wrap items-center gap-2 
 export function ResultYearControls({ session }: { session: ResultSession }) {
   const controls = getControls(session);
   if (!controls) return null;
-  const { selectedFlowYear, flowCurrentYear, selectedSyncYearsPreset } = session.state;
+  if ('qimenLifetime' in controls && controls.qimenLifetime) {
+    return (
+      <div className={controlBar}>
+        <ResultAdvancedControls session={session} method="qimen-lifetime" exact={Boolean(controls.exact)} />
+      </div>
+    );
+  }
+  const { selectedFlowYear, flowCurrentYear, selectedSyncYearsPreset, referenceTime } = session.state;
+  const selectedDate = referenceTime && /^\d{4}-\d{2}-\d{2}/.test(referenceTime) ? referenceTime.slice(0, 10) : '';
   if (controls.hint) return <div className={controlBar}><span className="workspace-ui-inline-hint text-xs text-muted-foreground">{controls.hint}</span></div>;
 
   const baseYear = selectedFlowYear ?? flowCurrentYear;
@@ -74,6 +85,19 @@ export function ResultYearControls({ session }: { session: ResultSession }) {
           <span aria-hidden="true">›</span>
         </Button>
       </div>
+      {controls.datePicker && <div className={fieldClass}>
+        <span>目标日期</span>
+        <DateField
+          compact
+          clearable
+          showTodayAction
+          title="选择目标日期"
+          ariaLabel="选择目标日期"
+          className="w-auto min-w-36"
+          value={selectedDate}
+          onChange={(next) => session.setFlowDate(next || null)}
+        />
+      </div>}
       {controls.sync && <div className={fieldClass}>
         <span>多年同步</span>
         <Select aria-label="选择多年流年同步范围" size="sm" className="w-auto min-w-36 shrink-0 max-[679px]:w-full" value={selectedSyncYearsPreset}
@@ -83,6 +107,7 @@ export function ResultYearControls({ session }: { session: ResultSession }) {
           })}
           onValueChange={value => session.setSyncYears(value as SyncYearsPreset)} />
       </div>}
+      <ResultAdvancedControls session={session} method={session.state.activeMethod} exact={Boolean('exact' in controls && controls.exact)} />
     </div>
   );
 }

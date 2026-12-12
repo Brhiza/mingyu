@@ -1,25 +1,15 @@
 import { formatZiweiPalaceSummaryFromRecords, indexAstrolabeNatal, indexQizhengNatal } from '../shared/natal-summary';
 import { asArr, asRec, asStr, field, labelAt, names, records } from './read-chart';
 import tables from './data/evidence-tables.json';
-import copy from './data/evidence-copy.json';
 import { formatSections } from '../shared/declarative';
-import type { locateBaziFortune } from '../bazi/fortune';
+import { daysInGregorianMonth } from '../shared/fixed-offset-time';
+import { civilYmdFromIso, type CivilYmd, type PartialBirthYmd } from '../minor-guard';
+import { lunarBirthToCivilDate } from '../lunar-birth-date';
 import type { QuestionTopic } from '../question-context';
+import { resolveHecanIsMinor, sanitizeHecanMinorText } from './topic-focus';
 import { HECAN_SYSTEM_MAP, type HecanComputedEntry, type HecanSystemId } from './meta';
-import {
-  compactList,
-  compactMajorStars,
-  compileHeaders,
-  extractHumanDesignDepth,
-  extractQizhengDepth,
-  extractSuyaoDepth,
-  extractVedicDepth,
-  joinHecanAnchors,
-  namedBlock,
-  oppositePalace,
-  qimenPalaceNames,
-  splitTopHeadingBlocks,
-} from './depth-extractors';
+import { compactList, extractVedicDepth, qimenPalaceNames } from './depth-extractors';
+import { extractCompactTimingLine } from './timing-evidence';
 
 export {
   extractHecanAnchor,
@@ -32,102 +22,9 @@ export {
   splitTopHeadingBlocks,
 } from './depth-extractors';
 export { buildEvidenceCard } from './evidence-cards';
+export { buildMultiHecanTopicFocus, resolveHecanIsMinor, sanitizeHecanMinorText, SYSTEM_TERM_MAP } from './topic-focus';
 
-const WRAPPER_HEADER_RE = new RegExp(tables.WRAPPER_HEADER_RE, 'u');
-const SYSTEM_ROOT_REMAP: Record<HecanSystemId, RegExp> = compileHeaders(tables.SYSTEM_ROOT_REMAP);
-const SYSTEM_ROOT_LABEL: Record<HecanSystemId, string> = tables.SYSTEM_ROOT_LABEL;
-const timingHeadings: Readonly<Partial<Record<HecanSystemId, RegExp>>> = compileHeaders(tables.timingHeadings);
-
-export function extractCleanSystemPromptBody(
-  systemId: HecanSystemId,
-  rawPromptText: string,
-): string {
-  if (!rawPromptText.trim()) return '';
-  const blocks = splitTopHeadingBlocks(rawPromptText);
-  const rootRe = SYSTEM_ROOT_REMAP[systemId];
-  const rootLabel = SYSTEM_ROOT_LABEL[systemId];
-  const outParts: string[] = [];
-
-  for (const block of blocks) {
-    const header = block.header;
-    const body = block.body;
-
-    if (!header) {
-      if (body) outParts.push(body);
-      continue;
-    }
-    if (WRAPPER_HEADER_RE.test(header)) continue;
-
-    if (rootRe.test(header)) {
-      if (body) outParts.push(`${rootLabel}${body}`);
-      continue;
-    }
-
-    if (!body) continue;
-    const innerTitle = header.startsWith('【') && header.endsWith('】') ? header.slice(1, -1).trim() : header.trim();
-    outParts.push(`▸ ${innerTitle}：\n${body}`);
-  }
-
-  return outParts.join('\n\n').trim();
-}
-
-export function extractNamedPromptBlock(rawPromptText: string, headerRe: RegExp): string {
-  return rawPromptText ? namedBlock(splitTopHeadingBlocks(rawPromptText), headerRe) : '';
-}
-
-function compactTimingFromPrompt(systemId: HecanSystemId, text: string) {
-  const heading = timingHeadings[systemId];
-  const block = heading && extractNamedPromptBlock(text, heading);
-  return block ? block.split('\n').slice(0, 2).join('｜') : null;
-}
-
-export function extractCompactTimingLine(
-  systemId: HecanSystemId,
-  entry: HecanComputedEntry,
-): string | null {
-  const data = asRec(entry.result.data);
-  const promptTiming = () => compactTimingFromPrompt(systemId, entry.result.prompt?.text ?? '');
-
-  if (systemId === 'bazi') {
-    const located = asRec(data?.located) as ReturnType<typeof locateBaziFortune> | undefined;
-    if (!located) return null;
-    const { cycle, year } = located;
-    const cycleLabel = cycle ? `大运${cycle.ganZhi}（${cycle.pillar.tenGod}）` : '童限';
-    return `${cycleLabel} · 流年${year.ganZhi}（${year.tenGod}）`;
-  }
-
-  if (systemId === 'ziwei') {
-    const ref = asRec(data?.reference);
-    const layers = asRec(ref?.layers);
-    if (!layers) return null;
-    return ([['大限', layers.decadal], ['流年', layers.yearly]] as const).flatMap(([label, value]) => {
-      const layer = asRec(value);
-      if (!layer) return [];
-      const mutations = records(layer.mutagenPlacements)
-        .map((m) => `${asStr(m?.star)}化${asStr(m?.mutagen)}→${asStr(m?.natalPalace)}`).join('、');
-      return [`${label}${asStr(layer.heavenlyStem)}${asStr(layer.earthlyBranch)}（${mutations || '四化见下'}）`];
-    }).join('；') || null;
-  }
-
-  if (systemId === 'qizheng') return extractQizhengDepth(data).limit || promptTiming();
-
-  if (systemId === 'vedic') {
-    const active = asRec(field(data?.dashas, 'active'));
-    const vim = asRec(active?.vimshottari);
-    const dasha = [vim?.maha, vim?.antar, vim?.pratyantar].map(asStr).filter(Boolean).join(' / ');
-    const { transit } = extractVedicDepth(data);
-    if (dasha || transit) return joinHecanAnchors(dasha && `Vimshottari ${dasha}`, transit);
-    return promptTiming();
-  }
-
-  if (systemId === 'suyao') return extractSuyaoDepth(data).timing || null;
-  if (systemId === 'human-design') {
-    const { returns, transit } = extractHumanDesignDepth(data);
-    return (transit || returns) || null;
-  }
-
-  return promptTiming();
-}
+export { extractCleanSystemPromptBody, extractNamedPromptBlock, extractCompactTimingLine } from './timing-evidence';
 
 function indexRecords(records: ReadonlyArray<ReturnType<typeof asRec>>, field: string) {
   const entries = new Map<string, NonNullable<ReturnType<typeof asRec>>>();
@@ -139,14 +36,112 @@ function indexRecords(records: ReadonlyArray<ReturnType<typeof asRec>>, field: s
 }
 
 type AxisId = 'personality' | 'career' | 'relationship' | 'timing';
+type ExtraTopicId = 'guaishen' | 'travel' | 'litigation' | 'family' | 'social' | 'decision';
 const matrixTitles: Record<AxisId, string> = tables.matrixTitles;
+const EXTRA_TOPIC_SPECS: Record<ExtraTopicId, {
+  title: string; zw: readonly string[]; qz: readonly string[]; astro: readonly number[];
+  vHouse?: number; hdCenter?: [string, string]; qm?: readonly [string, string];
+}> = {
+  guaishen: { title: '身心调养（非医疗诊断）', zw: ['疾厄', '福德'], qz: ['疾厄'], astro: [6, 12], vHouse: 6, hdCenter: ['spleen', '直觉'], qm: ['health', '健康'] },
+  travel: { title: '出行迁移', zw: ['迁移'], qz: ['迁移'], astro: [9], vHouse: 9, hdCenter: ['spleen', '直觉'], qm: ['relocation', '出行'] },
+  litigation: { title: '官非是非', zw: ['官禄', '迁移'], qz: ['官禄', '疾厄'], astro: [7], vHouse: 6, hdCenter: ['throat', '喉咙'], qm: ['partnership', '交涉'] },
+  family: { title: '家庭六亲', zw: ['父母', '子女'], qz: ['父母', '男女'], astro: [4], vHouse: 4, hdCenter: ['solarPlexus', '情绪'], qm: ['family', '家庭'] },
+  social: { title: '人际协作', zw: ['交友', '兄弟'], qz: ['兄弟', '奴仆'], astro: [11], vHouse: 11, qm: ['partnership', '合作'] },
+  decision: { title: '抉择取舍', zw: ['命宫', '福德'], qz: ['福德'], astro: [] },
+};
+type ComputedMap = Partial<Record<HecanSystemId, HecanComputedEntry>>;
+
+function readYear(value: unknown): number | undefined {
+  const year = Number(value);
+  return Number.isInteger(year) && year >= 1900 && year <= 2200 ? year : undefined;
+}
+
+function readCivilYmd(value: unknown): CivilYmd | undefined {
+  const date = asRec(value);
+  const year = readYear(date?.year);
+  const month = Number(date?.month), day = Number(date?.day);
+  return year && Number.isInteger(month) && month >= 1 && month <= 12
+    && Number.isInteger(day) && day >= 1 && day <= daysInGregorianMonth(year, month) ? { year, month, day } : undefined;
+}
+
+function referenceDateForYear(year: number): CivilYmd {
+  return { year, month: 6, day: 15 };
+}
+
+export function resolveHecanReferenceDate(computedMap: ComputedMap, referenceTime?: string, flowYear?: number | null): CivilYmd {
+  const explicit = civilYmdFromIso(referenceTime, false);
+  if (explicit) return explicit;
+
+  let fallbackYear = flowYear ?? undefined;
+  let fallbackClock: CivilYmd | undefined;
+  for (const entry of Object.values(computedMap)) {
+    if (!entry) continue;
+    const savedInput = field(entry.result.data, 'input');
+    for (const input of [entry.payload, savedInput]) {
+      const p = asRec(input);
+      const date = civilYmdFromIso(asStr(p?.referenceTime), false)
+        ?? civilYmdFromIso(asStr(field(p, 'flow', 'reference', 'at')), false)
+        ?? civilYmdFromIso(asStr(field(p, 'flow', 'at')), false)
+        ?? readCivilYmd(p?.targetDate)
+        ?? readCivilYmd(field(p, 'flow', 'reference'))
+        ?? readCivilYmd(p?.flow);
+      if (date) return date;
+      fallbackYear ??= readYear(field(p, 'flow', 'reference', 'year')) ?? readYear(field(p, 'flow', 'year'))
+        ?? readYear(field(p, 'targetDate', 'year')) ?? readYear(p?.timelineYear);
+      fallbackClock ??= civilYmdFromIso(asStr(p?.currentTime), false);
+    }
+    fallbackClock ??= civilYmdFromIso(entry.result.currentTime, false);
+  }
+  return fallbackYear ? referenceDateForYear(fallbackYear) : fallbackClock ?? civilYmdFromIso(undefined, true)!;
+}
+
+export function inferReferenceYearFromMap(computedMap: ComputedMap): number {
+  return resolveHecanReferenceDate(computedMap).year;
+}
+
+export function readHecanBirth(value: unknown): PartialBirthYmd | undefined {
+  const birth = asRec(value);
+  const year = readYear(birth?.year);
+  if (!year) return undefined;
+  if (birth?.calendar !== 'lunar') return readCivilYmd(birth) ?? { year };
+  try {
+    return lunarBirthToCivilDate(year, Number(birth.month), Number(birth.day), birth.leapMonth === true || birth.isLeapMonth === true);
+  } catch {
+    return { year };
+  }
+}
+
+export function inferHecanBirthFromMap(computedMap: ComputedMap): PartialBirthYmd | undefined {
+  let fallback: PartialBirthYmd | undefined;
+  for (const entry of Object.values(computedMap)) {
+    if (!entry) continue;
+    const d = entry.result.data;
+    for (const input of [entry.payload, field(d, 'input')]) {
+      const birth = readHecanBirth(field(input, 'birth') ?? field(input, 'person1'));
+      if (birth?.month !== undefined) return birth;
+      fallback ??= birth;
+    }
+    const date = civilYmdFromIso(asStr(field(d, 'chart', 'basis', 'birthDate')), false)
+      ?? civilYmdFromIso(asStr(field(d, 'person1', 'solarDate')), false);
+    if (date) return date;
+    const year = readYear(asStr(field(d, 'basis', 'utcDateTime')).slice(0, 4))
+      ?? readYear(asStr(field(d, 'basis', 'natalUtcIso')).slice(0, 4));
+    if (year) fallback ??= { year };
+  }
+  return fallback;
+}
 
 export function buildCrossTopicMatrix(
   computedSystems: readonly HecanSystemId[],
   computedMap: Partial<Record<HecanSystemId, HecanComputedEntry>>,
   topic: QuestionTopic,
+  isMinorParam?: boolean,
 ): string {
   if (computedSystems.length < 2) return '';
+  const isMinor = isMinorParam ?? resolveHecanIsMinor({
+    birth: inferHecanBirthFromMap(computedMap),
+    referenceDate: resolveHecanReferenceDate(computedMap),
+  });
 
   const baziData = asRec(computedMap.bazi?.result.data);
   const baziChart = asRec(baziData?.chart);
@@ -203,7 +198,7 @@ export function buildCrossTopicMatrix(
       return [
         `紫微[${soul}·身宫${asStr(natal?.bodyBranch)}${patterns ? `·${patterns}` : ''}]`,
         `紫微[官(${getZiweiPalaceSummary('官禄')})/财(${getZiweiPalaceSummary('财帛')})]`,
-        `紫微[夫妻(${getZiweiPalaceSummary('夫妻')})/福德(${getZiweiPalaceSummary('福德')})]`,
+        `紫微[${isMinor ? '人际互动位' : '夫妻'}(${getZiweiPalaceSummary('夫妻')})/福德(${getZiweiPalaceSummary('福德')})]`,
       ];
     })() : undefined,
     astroData ? (() => {
@@ -232,7 +227,7 @@ export function buildCrossTopicMatrix(
       return [
         `七政[命${ming}·命主${asStr(qizhengData.mingZhu)}·度主${labelAt(qizhengData, 'mingDu', 'duZhu')}${sect ? `·${sect}` : ''}]`,
         `七政[官(${palaceStars('官禄')})/财(${palaceStars('财帛')})]`,
-        `七政[妻妾(${palaceStars('妻妾')})]`,
+        `七政[${isMinor ? '人际互动位' : '妻妾'}(${palaceStars('妻妾')})]`,
       ];
     })() : undefined,
     vedicData && vLagna ? (() => {
@@ -267,7 +262,7 @@ export function buildCrossTopicMatrix(
       return [
         `人类图[${labelAt(hdData, 'type', 'nameZh')}·${labelAt(hdData, 'profile', 'code')}·${authority}·${labelAt(hdData, 'definition', 'nameZh')}]`,
         `人类图[${authority}决策·通道(${channels || '全开放反映者'})]`,
-        `人类图[${defined.includes('solar_plexus') ? '情绪有定义' : '情绪开放'}·已定义${defined.length}/开放${open.length}中心]`,
+        `人类图[${defined.includes('solarPlexus') ? '情绪有定义' : '情绪开放'}·已定义${defined.length}/开放${open.length}中心]`,
       ];
     })() : undefined,
     qimenData ? (() => {
@@ -275,10 +270,45 @@ export function buildCrossTopicMatrix(
       return [
         qimenBase ? `奇门[${qimenBase.isYangDun ? '阳遁' : '阴遁'}${String(qimenBase.juShu ?? '')}局·符${asStr(qimenBase.zhiFu)}·使${asStr(qimenBase.zhiShi)}]` : '',
         career || wealth ? `奇门[事业${career || '-'}/资产${wealth || '-'}]` : '',
-        marriage ? `奇门[婚恋${marriage}]` : '',
+        marriage ? `奇门[${isMinor ? '同伴互动' : '婚恋'}${marriage}]` : '',
       ];
     })() : undefined,
   ];
+
+  const extraSpec = (topic in EXTRA_TOPIC_SPECS ? EXTRA_TOPIC_SPECS[topic as ExtraTopicId] : undefined);
+  const extraEntries = extraSpec ? (() => {
+    const bP = (k: string) => asRec(field(baziChart, 'pillars', k));
+    const bStr = labelAt(baziChart, 'strength', 'status'), bUse = labelAt(baziChart, 'usefulGod', 'useful');
+    const bFav = asArr(field(baziChart, 'usefulGod', 'favorableWuxing')).join('、') || '中和';
+    const bUnfav = asArr(field(baziChart, 'usefulGod', 'unfavorableWuxing')).join('、') || '无';
+    const hdDef = asArr(hdData?.definedCenters).filter((v): v is string => typeof v === 'string');
+    const hdAuth = labelAt(hdData, 'authority', 'nameZh');
+    const baziCell = !computedMap.bazi ? '' : !baziChart ? '八字[候时辰定盘]'
+      : topic === 'guaishen' ? `八字[月${asStr(bP('month')?.zhi)}·${bStr}·用${bUse}·忌${bUnfav}]`
+      : topic === 'travel' ? `八字[年${asStr(bP('year')?.zhi)}/时${asStr(bP('hour')?.zhi)}·用${bUse}]`
+      : topic === 'family' ? `八字[年${asStr(bP('year')?.tenGod)}/月${asStr(bP('month')?.tenGod)}/日支${asStr(bP('day')?.zhi)}]`
+      : topic === 'decision' ? `八字[${bStr}·主用${bUse}·喜${bFav}]`
+      : `八字[月${asStr(bP('month')?.tenGod)}/日${asStr(bP('day')?.tenGod)}·用${bUse}]`;
+    const zwCell = computedMap.ziwei
+      ? (ziweiExact ? `紫微[${extraSpec.zw.map((p) => `${p}(${getZiweiPalaceSummary(p)})`).join('/')}]` : `紫微[待定盘看${extraSpec.zw[0]}]`)
+      : '';
+    const astroCell = astroData ? (extraSpec.astro.length
+      ? `星盘[${extraSpec.astro.map((h) => `${h}宫(${astroHouseStars(h) || '无'})`).join('/')}]`
+      : `星盘[升${asStr(astroAngleById.get('asc')?.sign)}·日${asStr(astroPointById.get('sun')?.sign)}·月${asStr(astroPointById.get('moon')?.sign)}]`) : '';
+    const qzCell = qizhengData ? `七政[${extraSpec.qz.map((p) => `${p}(${qzPalaceStars(p) || '无主星'})`).join('/')}]` : '';
+    const vH = extraSpec.vHouse ? vHouses.find((h) => Number(h?.house) === extraSpec.vHouse) : undefined;
+    const vedicCell = vedicData && vLagna
+      ? (vH ? `印占[${extraSpec.vHouse}宫主${asStr(vH.lordZh)}飞${String(vH.lordHouseD1 ?? '?')}宫]`
+        : `印占[升${asStr(vLagna.signZh)}·月宿${asStr(vMoonNak?.suyaoZh)}]`) : '';
+    const syCell = syP1 ? `宿曜[${labelAt(syP1, 'lunarMansion', 'fullName')}(${labelAt(syP1, 'lunarMansion', 'category7')})]` : '';
+    const hdCell = hdData ? (extraSpec.hdCenter
+      ? `人类图[${extraSpec.hdCenter[1]}${hdDef.includes(extraSpec.hdCenter[0]) ? '定义' : '开放'}·${hdAuth}]`
+      : `人类图[${hdAuth}·${labelAt(hdData, 'definition', 'nameZh')}]`) : '';
+    const qmPal = extraSpec.qm ? qimenTopicPalaces(extraSpec.qm[0]) : '';
+    const qmCell = qimenData ? (qmPal ? `奇门[${extraSpec.qm![1]}${qmPal}]`
+      : (topic === 'decision' && qimenBase ? `奇门[符${asStr(qimenBase.zhiFu)}·使${asStr(qimenBase.zhiShi)}]` : '')) : '';
+    return [baziCell, zwCell, astroCell, qzCell, vedicCell, syCell, hdCell, qmCell].filter(Boolean);
+  })() : [];
 
   const tEntries: string[] = [];
   for (const id of computedSystems) {
@@ -293,35 +323,17 @@ export function buildCrossTopicMatrix(
 
   const natalAxes = ['personality', 'career', 'relationship'] as const;
   const allRows = [
-    ...natalAxes.map((id, index) => ({ id, entries: systems.flatMap((row) => row?.[index] ? [row[index]!] : []) })),
-    { id: 'timing' as const, entries: tEntries },
+    ...natalAxes.map((id, index) => ({
+      title: isMinor && id === 'relationship' ? '同伴人际' : matrixTitles[id],
+      id, entries: systems.flatMap((row) => row?.[index] ? [row[index]!] : []),
+    })),
+    { id: 'timing' as const, title: matrixTitles.timing, entries: tEntries },
   ].filter(({ entries }) => entries.length >= 2);
-  const preferredId = topic === 'shiye' || topic === 'caifu' ? 'career'
-    : topic === 'ganqing' ? 'relationship' : 'personality';
+  const preferredId = topic === 'shiye' || topic === 'caifu' ? 'career' : topic === 'ganqing' ? 'relationship' : 'personality';
   const orderedRows = [
-    ...allRows.filter((r) => r.id === preferredId),
-    ...allRows.filter((r) => r.id !== preferredId),
+    ...(extraSpec && extraEntries.length >= 2 ? [{ title: extraSpec.title, entries: extraEntries }] : []),
+    ...allRows.filter((r) => r.id === preferredId), ...allRows.filter((r) => r.id !== preferredId),
   ];
-
-  return formatSections([{ title: '跨体系主题矩阵', lines: orderedRows.map((row) => `- ${matrixTitles[row.id]}：${row.entries.join(' ｜ ')}`) }]);
-}
-
-export const SYSTEM_TERM_MAP: Record<HecanSystemId, string> = copy.systemTerms;
-
-interface TopicFocus {
-  template: string;
-  hints?: Partial<Record<HecanSystemId, string>>;
-  fallback?: string;
-}
-const topicFocus: Partial<Record<QuestionTopic, TopicFocus>> = copy.topicFocus;
-
-export function buildMultiHecanTopicFocus(topic: QuestionTopic, computedSystems: readonly HecanSystemId[],
-  hasAnyCorroboration: boolean, hasUnpairedSystems: boolean): string {
-  const focus = topicFocus[topic];
-  if (!focus) return '';
-  const hints = Object.entries(focus.hints ?? {}).filter(([id]) => computedSystems.includes(id as HecanSystemId))
-    .map(([, hint]) => hint);
-  const evidenceGate = hasAnyCorroboration
-    ? copy.evidenceGate + (hasUnpairedSystems ? copy.unpairedGate : '') + '。' : copy.noEvidenceGate;
-  return focus.template.replace('{hints}', hints.join('、') || focus.fallback || '') + evidenceGate;
+  const lines = orderedRows.map((row) => isMinor ? sanitizeHecanMinorText(`- ${row.title}：${row.entries.join(' ｜ ')}`) : `- ${row.title}：${row.entries.join(' ｜ ')}`);
+  return formatSections([{ title: '跨体系主题矩阵', lines }]);
 }

@@ -12,6 +12,7 @@ import { getSixtyCycleIndex, getSixtyCycleName, getYearSixtyCycle } from './ganz
 import { CHINA_DST_RANGES, isBaziBirthRangeDuration } from './birth-time';
 import { trueSolarTime } from './astronomy/true-solar';
 import { buildPillarFacts, resolveBaziDayHour } from './bazi/pillars';
+import { buildBaziReverseCluesBlock } from './bazi/reverse-clues';
 import { buildNatalFacts } from './bazi/natal-facts';
 import { buildMethodSituationDigest } from './situation-digest';
 import { BEIJING_TIMEZONE_HOURS, civilDateTimeToUtcTimestamp, formatCivilDateTime, parseIsoTimestamp, shiftUtcTimestampByTimezone, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
@@ -118,7 +119,17 @@ function chinaDstAnnotation(startTimestamp: number, endTimestamp: number) {
   const dstStartUtc = civilDateTimeToUtcTimestamp({ year: range.start[0], month: range.start[1], day: range.start[2], hour: range.start[3] }, 9);
   const dstEndUtc = civilDateTimeToUtcTimestamp({ year: range.end[0], month: range.end[1], day: range.end[2], hour: range.end[3] }, 9);
   const inDst = startTimestamp < dstEndUtc && endTimestamp > dstStartUtc;
-  if (!inDst) return { inDst: false as const };
+  const overlapsFallbackHour = startTimestamp < dstEndUtc + HOUR && endTimestamp > dstEndUtc;
+  if (!inDst) {
+    if (!overlapsFallbackHour) return { inDst: false as const };
+    const fallbackStart = `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(Math.max(startTimestamp, dstEndUtc)), 8))}+08:00`;
+    const fallbackEnd = `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(Math.min(endTimestamp, dstEndUtc + HOUR)), 8))}+08:00`;
+    return {
+      inDst: false as const,
+      ambiguousFallback: true as const,
+      note: `包含 1986–1991 中国夏令时结束回拨重复时段（${fallbackStart} 至 ${fallbackEnd} 的钟表读数与前一小时夏令时 +09:00 重复，须核对是否已回拨）。`,
+    };
+  }
   const clippedStart = Math.max(startTimestamp, dstStartUtc);
   const clippedEnd = Math.min(endTimestamp, dstEndUtc);
   const dstWallStart = `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(clippedStart), 9))}+09:00`;
@@ -126,6 +137,7 @@ function chinaDstAnnotation(startTimestamp: number, endTimestamp: number) {
   return {
     inDst: true as const,
     partial: clippedStart > startTimestamp || clippedEnd < endTimestamp,
+    ...(overlapsFallbackHour ? { ambiguousFallback: true as const } : {}),
     dstWallStart,
     dstWallEnd,
     note: clippedStart > startTimestamp || clippedEnd < endTimestamp
@@ -231,19 +243,41 @@ function render(data: Data, question: string) {
     const p = pillarFacts[key];
     return `${labels[key]}：${p.ganZhi}（${p.tenGod}）；藏干 ${p.hiddenStems.map((x) => `${x.stem}${x.tenGod}`).join('、')}；纳音 ${p.naYin}；旬空 ${p.voidBranches.join('、')}；十二长生 ${p.lifeStage}`;
   }).join('\n');
-  const relationLine = natalFacts.relations.map((r) => `${r.positions.map((pos) => labels[pos]).join('、')}${r.values.join('')}：${r.name}${r.element ? `（${r.element}）` : ''}`).join('；') || '未见明显干支合冲刑害';
+  const sameStemGroups = new Map<string, Set<(typeof keys)[number]>>();
+  const relationParts: string[] = [];
+  for (const r of natalFacts.relations) {
+    if (r.kind === 'sameStem') {
+      const stem = r.values[0] ?? '';
+      const set = sameStemGroups.get(stem) ?? new Set<(typeof keys)[number]>();
+      for (const pos of r.positions) set.add(pos);
+      sameStemGroups.set(stem, set);
+      continue;
+    }
+    relationParts.push(`${r.positions.map((pos) => labels[pos]).join('、')}${r.values.join('')}：${r.name}${r.element ? `（${r.element}）` : ''}`);
+  }
+  for (const [stem, posSet] of sameStemGroups) {
+    const ordered = keys.filter((k) => posSet.has(k));
+    relationParts.push(`${ordered.map((pos) => labels[pos]).join('、')}${stem}：天干同干`);
+  }
+  const relationLine = relationParts.join('；') || '未见明显干支合冲刑害';
   const digestLines = buildMethodSituationDigest('bazi-reverse', data, question);
   const isZiHour = getSixtyCycleIndex(data.input.pillars.hour) % 12 === 0;
   const ziNote = isZiHour && data.input.rules?.ziHourMode !== 'split-zi' ? '（当前按 23:00 换日口径；若原盘按 00:00 换日，23:00–24:00 段日柱归属须另行核对。）' : '';
   const yearSpan = data.input.startYear === data.input.endYear ? `${data.input.startYear}年` : `${data.input.startYear}–${data.input.endYear}年`;
+  const cluesBlock = buildBaziReverseCluesBlock(data, question, pillarFacts);
   const text = [`【四柱反推】\n四柱：${keys.map((key) => data.input.pillars[key]).join(' ')}；年份 ${yearSpan}；北京时间 UTC+8，节气月，${data.policy.dayChange}${data.input.longitude !== undefined ? `，经度 ${data.input.longitude}° 真太阳时` : ''}${data.input.applyChinaDst ? '（含中国历史夏令时标注）' : ''}。${ziNote}`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【四柱盘面结构】\n${pillarLines}\n原局干支关系：${relationLine}。`,
-    `【候选范围】\n${data.candidates.map((item, index) => {
-      const dstNote = item.chinaDst?.inDst ? `\n夏令时民用钟表：${item.chinaDst.dstWallStart} 至 ${item.chinaDst.dstWallEnd}（${item.chinaDst.note}）` : '';
+    `【候选范围】\n${data.candidates.length ? `共 ${data.candidates.length} 段（东八区，起点含、终点不含）：\n${data.candidates.map((item, index) => {
+      const dstNote = item.chinaDst?.inDst
+        ? `\n夏令时民用钟表：${item.chinaDst.dstWallStart} 至 ${item.chinaDst.dstWallEnd}（${item.chinaDst.note}）`
+        : item.chinaDst && 'ambiguousFallback' in item.chinaDst && item.chinaDst.ambiguousFallback
+          ? `\n夏令时回拨提示：${item.chinaDst.note}`
+          : '';
       const transferNote = item.birthRange ? (item.rules ? `（重排沿用 ${data.policy.dayChange}）` : '') : `（${item.transferLimitation}）`;
-      return `${index + 1}. ${item.start.replace('T', ' ')} 至 ${item.end.replace('T', ' ')}（东八区，起点含、终点不含；边界：${item.startBoundary} ～ ${item.endBoundary}）${transferNote}${dstNote}`;
-    }).join('\n') || '所查年份没有符合四柱的候选。'}`,
+      return `${index + 1}. ${item.start.replace('T', ' ')} 至 ${item.end.replace('T', ' ')}（边界：${item.startBoundary} ～ ${item.endBoundary}）${transferNote}${dstNote}`;
+    }).join('\n')}` : '所查年份没有符合四柱的候选。'}`,
+    cluesBlock,
     `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }

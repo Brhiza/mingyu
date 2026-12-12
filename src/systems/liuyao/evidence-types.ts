@@ -1,3 +1,4 @@
+import type { LiuyaoFullChangeRelation } from './change';
 import type { LiuyaoHiddenMoveBasis } from './chart';
 import type { LiuyaoChangeRelation, LiuyaoData, LiuyaoHiddenSpirit, LiuyaoYaoDetail } from './types';
 
@@ -7,7 +8,20 @@ interface EvidenceText<Limitation extends string> {
   limitation: Limitation;
 }
 
-export type LiuyaoEvidenceTopic = 'general' | 'ganqing' | 'shiye' | 'caifu' | 'guaishen';
+export type LiuyaoEvidenceTopic =
+  | 'general'
+  | 'ganqing'
+  | 'shiye'
+  | 'caifu'
+  | 'guaishen'
+  | 'litigation'
+  | 'academic'
+  | 'house'
+  | 'lost'
+  | 'travel'
+  | 'family'
+  | 'social'
+  | 'decision';
 
 export type LiuyaoGodRole = '用神' | '原神' | '忌神' | '仇神';
 
@@ -34,8 +48,8 @@ type LiuyaoChangedLine = {
   branch: string;
   wuxing: string;
   isVoid: boolean;
-  relation: LiuyaoYaoDetail['changeRelation'];
-  relations: LiuyaoChangeRelation[];
+  relation: LiuyaoChangeRelation | null;
+  relations: LiuyaoFullChangeRelation[];
   direction: LiuyaoYaoDetail['changeDirection'];
 };
 

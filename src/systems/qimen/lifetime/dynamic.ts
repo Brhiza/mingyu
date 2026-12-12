@@ -2,7 +2,7 @@ import { inputError } from '../../../core/domain-error-base';
 import annualDoors from '../data/lifetime-annual-doors.json';
 import { birthTimezoneMinutes } from '../../birth-time';
 import { getSolarTermBoundary, getSolarYmdDaySixtyCycle } from '../../calendar';
-import { createTimezoneOffsetReader, createUtcTimestamp, formatCivilDateTime, getCivilDateTimeAtFixedOffset, getUtcDateParts, resolveCivilDateThreshold, resolveCivilDayStart, resolveCivilDayWindow, shiftUtcTimestampByTimezone } from '../../shared/civil-time';
+import { createTimezoneOffsetReader, createUtcTimestamp, formatCivilDateTime, getCivilDateTimeAtFixedOffset, getUtcDateParts, pad2, resolveCivilDateThreshold, resolveCivilDayStart, resolveCivilDayWindow, shiftUtcTimestampByTimezone } from '../../shared/civil-time';
 import { getBranchIndex, getSixtyCycleIndex, getSixtyCycleName, getYearSixtyCycle, LIUCHONG_MAP, type EarthlyBranch } from '../../ganzhi-foundation';
 import { branchPalaces } from '../palace';
 import { generateQimen } from '../chart';
@@ -32,8 +32,7 @@ export interface DynamicFact {
 
 const doorFacts: Record<string, { topics: string[]; fact: string; constraint?: boolean }> = annualDoors;
 const HOUR = 3_600_000, DAY = 24 * HOUR;
-const pad = (n: number) => String(n).padStart(2, '0');
-const dateText = (year: number, month: number, day: number) => `${String(year).padStart(4, '0')}-${pad(month)}-${pad(day)}`;
+const dateText = (year: number, month: number, day: number) => `${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}`;
 
 export function lifetimeCivilMonthRange(year: number, month: number): DynamicRange {
   const last = getUtcDateParts(new Date(createUtcTimestamp(year, month, 0)));

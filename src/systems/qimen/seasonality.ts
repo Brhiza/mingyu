@@ -47,14 +47,14 @@ export function buildSeasonality(ganzhi: { year: string; month: string; day: str
   const seasonalElement = seasonalElements[currentJieQi];
   if (!seasonalElement) throw new Error(`无法识别节气 "${currentJieQi}" 的五行属性。`);
   const dayStem = ganzhi.day[0], dayElement = getStemWuxing(dayStem);
-  let seasonRelation: '得时' | '受生' | '受克' | '被耗' | '持平', seasonRelationDescription: string;
+  let seasonRelation: '得时' | '受生' | '受克' | '被耗' | '囚', seasonRelationDescription: string;
   if (dayElement === seasonalElement) { seasonRelation = '得时'; seasonRelationDescription = `${dayStem}属${dayElement}，与节令${seasonalElement}比和，当令而旺。`; }
   else if (isSheng(seasonalElement, dayElement)) { seasonRelation = '受生'; seasonRelationDescription = `节令${seasonalElement}生${dayStem}之${dayElement}，得令相助。`; }
   else if (isSheng(dayElement, seasonalElement)) { seasonRelation = '被耗'; seasonRelationDescription = `${dayStem}之${dayElement}生节令${seasonalElement}，泄气被耗。`; }
   else if (isKe(seasonalElement, dayElement)) { seasonRelation = '受克'; seasonRelationDescription = `节令${seasonalElement}克${dayStem}之${dayElement}，受制不吉。`; }
-  else { seasonRelation = '持平'; seasonRelationDescription = `${dayStem}之${dayElement}克节令${seasonalElement}，虽能克令但亦耗力，持平。`; }
+  else { seasonRelation = '囚'; seasonRelationDescription = `${dayStem}之${dayElement}克节令${seasonalElement}，虽能克令实为囚气（耗力而不失主权）。`; }
   const { index: lunarIndex, name: lunarPhaseDetail } = getQimenLunarPhase(SolarDay.fromYmd(year, month, day));
-  const lunarPhase = (['新月', '上弦', '上弦', '满月', '满月', '下弦', '下弦', '下弦'] as const)[lunarIndex];
+  const lunarPhase = (['新月', '新月', '上弦', '上弦', '满月', '下弦', '下弦', '下弦'] as const)[lunarIndex] ?? '新月';
   const moonPhaseEvidence = getMoonPhaseEvidence(referenceDate.getTime());
   const lunarDateWarning = lunarDateDiscrepancy({ year, month, day });
   const dayBranchIndex = getBranchIndex(ganzhi.day[1]);

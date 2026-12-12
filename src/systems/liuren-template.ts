@@ -18,7 +18,7 @@ function formatGodLocations(data: LiurenTemplateData, god: string) {
 }
 
 export function buildLiurenTemplateText(template: LiurenTemplateType, data: LiurenTemplateData) {
-  const { label, main, check, gods } = Object.hasOwn(topics, template) ? topics[template] : topics.general;
+  const { label, gods } = Object.hasOwn(topics, template) ? topics[template] : topics.general;
   const locations = gods.map((god) => formatGodLocations(data, god)).join('；');
-  return `${label}；${main}；${check}；事项类神盘面定位：${locations}；初传保持发用结构，事项类神按上述盘面定位与三传条件合看`;
+  return `${label}（类神定位）：${locations}`;
 }

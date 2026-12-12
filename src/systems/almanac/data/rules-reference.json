@@ -25,7 +25,7 @@
     {"joy":"南","wealth":"西南","mascot":"东","yangGui":"西北","yinGui":"西"},
     {"joy":"东南","wealth":"北","mascot":"北","yangGui":"东北","yinGui":"西南"},
     {"joy":"东北","wealth":"北","mascot":"南","yangGui":"北","yinGui":"西南"},
-    {"joy":"西北","wealth":"东","mascot":"西南","yangGui":"南","yinGui":"东北"},
+    {"joy":"西北","wealth":"东","mascot":"西南","yangGui":"西南","yinGui":"东北"},
     {"joy":"西南","wealth":"东","mascot":"西南","yangGui":"东北","yinGui":"南"},
     {"joy":"南","wealth":"南","mascot":"西北","yangGui":"东","yinGui":"东南"},
     {"joy":"东南","wealth":"南","mascot":"西","yangGui":"东南","yinGui":"东"}

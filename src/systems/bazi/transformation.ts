@@ -25,6 +25,7 @@ export function buildTransformation(pillars: Pillars, strength: Strength) {
   const monthSupported = pillars.month.branchElement === element;
   const monthSeason = seasonalState(pillars.month.branchElement, element);
   const formations = strength.formations.filter((item) => item.established && item.element === element);
+  const formedBranches = new Set(formations.flatMap((item) => [...item.members]));
   const transformRoots = collectTraditionalRoots(pillars, element).filter((root) => !participantIndexes.has(positions.indexOf(root.position)));
   const visibleTransform = positions.flatMap((position, index) => !participantIndexes.has(index) && pillars[position].stemElement === element ? [{ position, stem: pillars[position].gan }] : []);
   const effectiveTransformRoots = transformRoots.filter((root) => root.kind !== '弱藏' && root.actionable);
@@ -38,7 +39,7 @@ export function buildTransformation(pillars: Pillars, strength: Strength) {
   const controller = Object.keys(controls).find((candidate) => controls[candidate] === element)!;
   const controlsFound = positions.flatMap((position, index) => [
     ...(!participantIndexes.has(index) && pillars[position].stemElement === controller ? [{ position, type: '天干' as const, value: pillars[position].gan }] : []),
-    ...(pillars[position].branchElement === controller ? [{ position, type: '地支本气' as const, value: pillars[position].zhi }] : []),
+    ...(pillars[position].branchElement === controller && !formedBranches.has(pillars[position].zhi) ? [{ position, type: '地支本气' as const, value: pillars[position].zhi }] : []),
   ]);
   const otherStems = positions.flatMap((position, index) => participantIndexes.has(index) ? [] : [{ position, stem: pillars[position].gan }]);
   const repetition = otherStems.filter((item) => item.stem === dayStem || item.stem === partner);
@@ -50,6 +51,10 @@ export function buildTransformation(pillars: Pillars, strength: Strength) {
   const partnerResourceElement = Object.keys(generates).find((candidate) => generates[candidate] === partnerElement)!;
   const partnerResourceRoots = partnerResourceElement === element ? [] : collectTraditionalRoots(pillars, partnerResourceElement);
   const partnerNoRoot = !partnerRoots.some((root) => root.actionable) && !partnerResourceRoots.some((root) => root.hiddenRole === '本气');
+  const partnerStrongRoots = partnerElement === element || generates[partnerElement] === element
+    ? []
+    : partnerRoots.filter((root) => root.actionable && (root.kind === '本气' || root.kind === '生禄') && !formedBranches.has(root.branch));
+  const partnerRefusesTransform = partnerStrongRoots.length > 0 && !monthSupported && !formations.length && !['旺', '相'].includes(monthSeason);
   const dayRootsOnlyInTransformBranches =
     !dayRoots.some((root) => root.hiddenRole === '本气') &&
     blockersByRoot.every((root) => pillars[root.position].branchElement === element);
@@ -63,7 +68,7 @@ export function buildTransformation(pillars: Pillars, strength: Strength) {
     (transformBranchCount === 4 || (transformBranchCount >= 3 && visibleTransform.length >= 2)) &&
     dayRootsOnlyInTransformBranches &&
     partnerNoRoot;
-  const blockers = [
+  const baseBlockers = [
     ...(!adjacent ? ['日干与配干隔位'] : []),
     ...(!extremeTransformDominance && blockersByRoot.some((root) => root.actionable) ? ['日干有可用本根或同气强根'] : []),
     ...(blockingResourceRoots.some((root) => root.actionable) ? ['原日主有可用印根，返性未尽'] : []),
@@ -72,6 +77,9 @@ export function buildTransformation(pillars: Pillars, strength: Strength) {
     ...(jealous.length ? [`见${jealousStemForPair}妒合`] : []),
     ...((extremeTransformDominance ? nonTransformClashes : clashes).length ? ['配合天干受冲破'] : []),
   ];
+  const blockers = baseBlockers.length === 0 && partnerRefusesTransform
+    ? ['配干有可用强根且化神不当令，难以从化']
+    : baseBlockers;
   const pending = [
     ...(!monthSupported && !formations.length ? [`化神${element}在月令${monthSeason}，未见月令本气或成势支局支持`] : []),
     ...(!visibleTransform.length && !effectiveTransformRoots.length ? ['化神尚无明透或可用独立结构根'] : []),
@@ -80,7 +88,7 @@ export function buildTransformation(pillars: Pillars, strength: Strength) {
     ...(pendingTransformRoots.length && !visibleTransform.length && !effectiveTransformRoots.length ? ['化神结构根受冲减力，需岁运扶助引化'] : []),
   ];
   const hasTransformTendency = monthSupported || formations.length > 0 || ['旺', '相'].includes(monthSeason)
-    || visibleTransform.length > 0 || effectiveTransformRoots.length > 0 || pendingTransformRoots.length > 0;
+    || (effectiveTransformRoots.length > 0 && (visibleTransform.length > 0 || effectiveTransformRoots.some((root) => root.kind === '本气' || root.kind === '生禄')));
   const status: '成化' | '假化（合而不化偏化气）' | '合绊（合而不化）' = blockers.length
     ? '合绊（合而不化）'
     : pending.length === 0

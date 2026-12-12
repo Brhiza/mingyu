@@ -5,7 +5,10 @@ import { birthTimezoneMinutes, civilShichenHours, resolveBirthCivilDay, resolveB
 import { mountainTrigram, trigrams } from '../compass';
 import { getSolarTermBoundary, isKe, isSheng } from '../calendar';
 import { bazhaiPalaces } from './palaces';
+import { deriveDaYouNianChain } from './dayounian';
 export { bazhaiPalaces } from './palaces';
+export * from './dayounian';
+export * from './sanyao';
 
 const guaNumbers: Record<number, string> = tables.guaNumbers;
 export const guaGroup = (gua: string) => {
@@ -19,16 +22,21 @@ export function mingGuaForYear(year: number, gender: 'male' | 'female') {
   const gua = guaNumbers[number];
   return { year, gender, number, gua, group: guaGroup(gua) };
 }
-const starElements: Record<string, readonly string[]> = tables.starElements;
-const palaceElements: Record<string, string> = tables.palaceElements;
 export const trigramProfiles: Record<string, { familyRole: string; houseBranch: string; bodyParts: string; element: string }> = tables.trigramProfiles;
 export const bazhaiStarGuidance: Record<string, { rank: string; domain: string; layoutAdvice: string }> = tables.bazhaiStarGuidance;
 export function starPalaceRelations(gua: string) {
-  return bazhaiPalaces(gua).map((palace) => {
-    const [star, starElement] = starElements[palace.label], palaceElement = palaceElements[palace.gua];
-    const relation = starElement === palaceElement ? '星与宫比和' : isSheng(starElement, palaceElement) ? '星生宫'
-      : isSheng(palaceElement, starElement) ? '宫生星' : isKe(starElement, palaceElement) ? '星克宫' : '宫克星';
-    return { gua: palace.gua, direction: palace.direction, label: palace.label, star, starElement, palaceElement, relation };
+  const { palaceMap } = deriveDaYouNianChain(gua);
+  return trigrams.map((directionGua) => {
+    const step = palaceMap[directionGua as keyof typeof palaceMap];
+    return {
+      gua: directionGua,
+      direction: step.direction,
+      label: step.label,
+      star: step.starName,
+      starElement: step.starElement,
+      palaceElement: step.palaceElement,
+      relation: step.starPalaceRelation,
+    };
   });
 }
 export function compareMingHouse(mingGua: string, sitMountain: string) {

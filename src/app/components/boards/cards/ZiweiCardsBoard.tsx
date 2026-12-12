@@ -16,7 +16,7 @@ import {
 } from './card-spread';
 
 const ziweiInkByElement = {
-  木: '#2b6252', 火: '#8d3930', 土: '#765529', 金: '#655b46', 水: '#314a64',
+  木: '#2b6252', 火: '#c82828', 土: '#754629', 金: '#b87e00', 水: '#1d5fd6',
 };
 
 const ziweiById = new Map(ZIWEI_CARDS.map((card) => [card.id, card]));

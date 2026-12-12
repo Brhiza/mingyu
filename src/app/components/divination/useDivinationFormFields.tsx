@@ -1,15 +1,25 @@
 import type { MethodFields } from './divination-fields';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
+import { CalendarClock, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { Input } from '../../../components/ui/index';
+import { shiftDateTimeByMinutes } from '../../../components/ui/date-picker-utils';
+import { cn } from '../../../lib/utils';
 import { toast } from '../../../components/ui/toast';
 import { normalizeCoordinate } from '../../../core/date-coord-normalize';
+import {
+  formatUtcOffsetTag,
+  isOverseasZone,
+  resolveGlobalZoneOffset,
+  resolveGlobalZoneOffsetAtDate,
+  toWallClockPartsFromDate,
+} from '../../../web/global-time';
 import { loadGlobalRules, patchGlobalTimeRules } from '../../../web/web-settings';
 import {
-  OPEN_STUDIO_METHODS, buildDivinationPayload, toBeijingPartsFromDate, validateDivinationFormInput,
+  OPEN_STUDIO_METHODS, buildDivinationPayload, validateDivinationFormInput,
   type DivinationMethodState,
 } from './divination-form-helpers';
-import { UnifiedTimeBlock, type UnifiedTimeProps } from './divination-shared';
+import { UnifiedDateTimeModal, UnifiedTimeBlock, type UnifiedTimeProps } from './divination-shared';
+import type { TrueSolarPlaceChangeMeta } from './UnifiedDateTimeModal';
 import type { DivinationFormPanelProps } from './DivinationFormPanel';
 import { StudioButton } from './StudioButton';
 import { ritualMiniBtnClass } from './studio-classes';
@@ -40,22 +50,48 @@ const adjustTime: Record<TimeStep, (date: Date, delta: number) => number> = {
   year: (date, delta) => date.setUTCFullYear(date.getUTCFullYear() + delta),
 };
 
+function shiftBeijingParts(dateStr: string, timeStr: string, deltaMinutes: number) {
+  const shifted = shiftDateTimeByMinutes(dateStr, timeStr, deltaMinutes);
+  return { dateStr: shifted.date, timeStr: shifted.time };
+}
+
+function isValidRangePair(startDate: string, startTime: string, endDate: string, endTime: string): boolean {
+  const [sy, sm, sd] = startDate.split('-').map(Number);
+  const [sh, smin] = startTime.split(':').map(Number);
+  const [ey, em, ed] = endDate.split('-').map(Number);
+  const [eh, emin] = endTime.split(':').map(Number);
+  if (!sy || !sm || !sd || !ey || !em || !ed) return false;
+  const startMs = Date.UTC(sy, sm - 1, sd, sh || 0, smin || 0);
+  const endMs = Date.UTC(ey, em - 1, ed, eh || 0, emin || 0);
+  return endMs > startMs && endMs - startMs <= 7_200_000;
+}
+
 export function useDivinationFormFields({ initialPayload = {} }: DivinationFormOptions) {
   const [globalPrefs] = useState(loadGlobalRules);
   const [liveNowDate, setLiveNowDate] = useState(() => new Date());
-  const nowParts = useMemo(() => toBeijingPartsFromDate(liveNowDate), [liveNowDate]);
   const [timeMode, setTimeMode] = useState<TimeMode>(globalPrefs.time.defaultDivinationTimeMode);
-  const [customDate, setCustomDate] = useState(nowParts.dateStr);
-  const [customTime, setCustomTime] = useState(nowParts.timeStr);
-  const [useTrueSolar, setUseTrueSolar] = useState(globalPrefs.time.defaultTimeStandard === 'true-solar');
   const [place, setPlace] = useState(() => ({
     name: globalPrefs.time.defaultPlaceDisplayName || '北京市 东城区',
     latitude: normalizeCoordinate(globalPrefs.time.defaultPlaceLatitude, 'latitude') ?? 39.9042,
     longitude: normalizeCoordinate(globalPrefs.time.defaultPlaceLongitude, 'longitude') ?? 116.416,
+    timezone: globalPrefs.time.defaultPlaceTimezone ?? 8,
+    timeZoneId: globalPrefs.time.defaultPlaceTimeZoneId ?? '',
+    region: globalPrefs.time.defaultTimeRegion ?? 'domestic',
   }));
+  const liveOffset = useMemo(
+    () => resolveGlobalZoneOffsetAtDate(liveNowDate, { timeZoneId: place.timeZoneId, timezone: place.timezone }),
+    [liveNowDate, place.timeZoneId, place.timezone],
+  );
+  const nowParts = useMemo(() => toWallClockPartsFromDate(liveNowDate, liveOffset), [liveNowDate, liveOffset]);
+  const [customDate, setCustomDate] = useState(nowParts.dateStr);
+  const [customTime, setCustomTime] = useState(nowParts.timeStr);
+  const [rangeEndDate, setRangeEndDate] = useState(() => shiftBeijingParts(nowParts.dateStr, nowParts.timeStr, 60).dateStr);
+  const [rangeEndTime, setRangeEndTime] = useState(() => shiftBeijingParts(nowParts.dateStr, nowParts.timeStr, 60).timeStr);
+  const [useTrueSolar, setUseTrueSolar] = useState(globalPrefs.time.defaultTimeStandard === 'true-solar');
   const initialQuestion = typeof initialPayload.question === 'string' ? initialPayload.question : '';
   const [liveQuestion, setLiveQuestion] = useState(initialQuestion);
   const [formError, setFormError] = useState<string | null>(null);
+  const [mobilePickerOpen, setMobilePickerOpen] = useState(false);
   useEffect(() => {
     if (initialQuestion) setLiveQuestion((prev) => prev.trim() ? prev : initialQuestion);
   }, [initialQuestion]);
@@ -64,53 +100,170 @@ export function useDivinationFormFields({ initialPayload = {} }: DivinationFormO
   const shownDate = current ? nowParts.dateStr : customDate;
   const shownTime = current ? nowParts.timeStr : customTime;
   const refresh = () => setLiveNowDate(new Date());
+  const handleChangeTimeMode = useCallback((nextMode: TimeMode) => {
+    setFormError(null);
+    if (nextMode === 'range') {
+      const startD = timeMode === 'current' ? nowParts.dateStr : customDate;
+      const startT = timeMode === 'current' ? nowParts.timeStr : customTime;
+      if (timeMode === 'current') {
+        setCustomDate(startD);
+        setCustomTime(startT);
+      }
+      if (!isValidRangePair(startD, startT, rangeEndDate, rangeEndTime)) {
+        const nextEnd = shiftBeijingParts(startD, startT, 60);
+        setRangeEndDate(nextEnd.dateStr);
+        setRangeEndTime(nextEnd.timeStr);
+      }
+    }
+    setTimeMode(nextMode);
+  }, [timeMode, nowParts.dateStr, nowParts.timeStr, customDate, customTime, rangeEndDate, rangeEndTime]);
+
+  const handleSelectCustomMoment = useCallback((nextDate: string, nextTime: string) => {
+    setFormError(null);
+    setCustomDate(nextDate);
+    setCustomTime(nextTime);
+    setTimeMode('custom');
+  }, []);
+
+  const handleSelectRangeWindow = useCallback((startDate: string, startTime: string, endDate: string, endTime: string) => {
+    setFormError(null);
+    setCustomDate(startDate);
+    setCustomTime(startTime);
+    setRangeEndDate(endDate);
+    setRangeEndTime(endTime);
+    setTimeMode('range');
+  }, []);
+
+  const handleChangePlace = useCallback((
+    name: string,
+    longitude: number,
+    latitude?: number,
+    zone?: TrueSolarPlaceChangeMeta,
+  ) => {
+    setPlace((previous) => {
+      const nextTimezone = zone?.timezone ?? previous.timezone;
+      const nextTimeZoneId = zone?.timeZoneId !== undefined ? zone.timeZoneId : previous.timeZoneId;
+      const nextOverseas = zone?.isOverseas ?? isOverseasZone({ timezone: nextTimezone, timeZoneId: nextTimeZoneId });
+      void saveTimeRules({
+        defaultPlaceDisplayName: name,
+        defaultPlaceLongitude: longitude,
+        ...(typeof latitude === 'number' && { defaultPlaceLatitude: latitude }),
+        defaultPlaceTimezone: nextTimezone,
+        defaultPlaceTimeZoneId: nextTimeZoneId,
+        defaultTimeRegion: nextOverseas ? 'overseas' : 'domestic',
+      });
+      return {
+        name,
+        longitude,
+        latitude: typeof latitude === 'number' ? latitude : previous.latitude,
+        timezone: nextTimezone,
+        timeZoneId: nextTimeZoneId,
+        region: nextOverseas ? 'overseas' : 'domestic',
+      };
+    });
+  }, []);
+
+  const handleChangeUseTrueSolar = useCallback((checked: boolean) => {
+    setUseTrueSolar(checked);
+    void saveTimeRules({ defaultTimeStandard: checked ? 'true-solar' : 'beijing' });
+  }, []);
+
   function stepTime(delta: -1 | 1, unit: TimeStep) {
     const [year, month, day] = shownDate.split('-').map(Number);
     const [hour, minute] = shownTime.split(':').map(Number);
     const date = new Date(Date.UTC(year || nowParts.year, (month || nowParts.month) - 1,
       day || nowParts.day, hour || 0, minute || 0));
     adjustTime[unit](date, delta);
-    const pad = (value: number) => String(value).padStart(2, '0');
+    const p2 = (value: number) => String(value).padStart(2, '0');
     setTimeMode('custom');
-    setCustomDate(`${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`);
-    setCustomTime(`${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`);
+    setCustomDate(`${date.getUTCFullYear()}-${p2(date.getUTCMonth() + 1)}-${p2(date.getUTCDate())}`);
+    setCustomTime(`${p2(date.getUTCHours())}:${p2(date.getUTCMinutes())}`);
   }
 
-  function renderUnifiedTime(fieldLabel = '起卦时间', actionLabel = '起卦', wrapped = true, stepUnit?: TimeStep, layout: 'inline' | 'sheet' = 'inline') {
+  const sharedModalProps = {
+    useTrueSolar,
+    placeDisplayName: place.name,
+    placeLongitude: place.longitude,
+    placeLatitude: place.latitude,
+    placeTimezone: place.timezone,
+    placeTimeZoneId: place.timeZoneId,
+    placeRegion: place.region,
+    onRefreshCurrent: refresh,
+    onChangeTimeMode: handleChangeTimeMode,
+    onChangeRangeEndDate: (next: string) => { setFormError(null); setRangeEndDate(next); },
+    onChangeRangeEndTime: (next: string) => { setFormError(null); setRangeEndTime(next); },
+    onSelectCustomMoment: handleSelectCustomMoment,
+    onSelectRangeWindow: handleSelectRangeWindow,
+    onChangeUseTrueSolar: handleChangeUseTrueSolar,
+    onChangePlace: handleChangePlace,
+  };
+
+  function renderUnifiedTime(fieldLabel = '起卦时间', actionLabel = '起卦', wrapped = true, stepUnit?: TimeStep, layout: 'inline' | 'sheet' = 'inline', supportRange = false) {
     const control = <UnifiedTimeBlock
-      {...{ fieldLabel, actionLabel, timeMode, customDate, customTime, useTrueSolar, stepUnit, layout }}
-      nowDateStr={nowParts.dateStr} nowTimeStr={nowParts.timeStr} placeDisplayName={place.name}
-      placeLongitude={place.longitude} onRefreshCurrent={refresh}
-      onStepTime={stepUnit && ((delta) => stepTime(delta, stepUnit))} onChangeTimeMode={setTimeMode} onChangeCustomDate={setCustomDate} onChangeCustomTime={setCustomTime}
-      onChangeUseTrueSolar={(checked) => {
-        setUseTrueSolar(checked);
-        void saveTimeRules({ defaultTimeStandard: checked ? 'true-solar' : 'beijing' });
-      }}
-      onChangePlace={(name, longitude, latitude) => {
-        setPlace((previous) => ({ name, longitude, latitude: typeof latitude === 'number' ? latitude : previous.latitude }));
-        void saveTimeRules({
-          defaultPlaceDisplayName: name, defaultPlaceLongitude: longitude,
-          ...(typeof latitude === 'number' && { defaultPlaceLatitude: latitude }),
-        });
-      }} />;
+      {...{ fieldLabel, actionLabel, supportRange, timeMode, customDate, customTime, rangeEndDate, rangeEndTime, stepUnit, layout }}
+      nowDateStr={nowParts.dateStr} nowTimeStr={nowParts.timeStr}
+      onStepTime={stepUnit && ((delta) => stepTime(delta, stepUnit))}
+      {...sharedModalProps} />;
     return wrapped ? <div className="ritual-time-wrap w-full">{control}</div> : control;
   }
 
-  function renderCompactTimeStepper(unit: TimeStep = 'shichen') {
+  function renderCompactTimeStepper(unit: TimeStep = 'shichen', supportRange = false) {
+    const isRange = supportRange && timeMode === 'range';
+    const sameYear = shownDate.slice(0, 4) === nowParts.dateStr.slice(0, 4);
+    const activeZoneMeta = resolveGlobalZoneOffset(shownDate, shownTime, { timeZoneId: place.timeZoneId, timezone: place.timezone }, place.timezone);
+    const overseas = place.region === 'overseas' || isOverseasZone({ timezone: activeZoneMeta.offsetHours, timeZoneId: place.timeZoneId });
+    const compactMoment = isRange
+      ? `${shownTime}~${rangeEndTime}`
+      : (sameYear ? `${shownDate.slice(5)} ${shownTime}` : `${shownDate} ${shownTime}`);
     const arrow = (delta: -1 | 1) => {
       const Icon = delta < 0 ? ChevronLeft : ChevronRight;
       return <StudioButton className="size-8 shrink-0 rounded-full border border-border bg-card p-0 text-content-secondary hover:border-primary-strong hover:text-primary-strong" aria-label={delta < 0 ? '上一档时间' : '下一档时间'}
         onClick={() => stepTime(delta, unit)}><Icon className="size-3.5" aria-hidden="true" /></StudioButton>;
     };
-    return <div className="live-chart-compact-stepper inline-flex min-w-0 items-center gap-1">
-      {arrow(-1)}
-      <StudioButton className="inline-flex h-8 min-h-8 min-w-0 items-center gap-1 truncate rounded-[8px] border border-border bg-muted px-2 text-xs font-medium text-content-secondary tabular-nums hover:border-primary-strong hover:text-primary-strong" title={current ? '刷新此刻' : '切回此刻'}
-        onClick={() => { setTimeMode('current'); refresh(); }}>
-        <span className="truncate">{shownDate.slice(5)} {shownTime}</span>
-        <RefreshCw className="size-2.5 shrink-0 opacity-70" aria-hidden="true" />
-      </StudioButton>
-      {arrow(1)}
-    </div>;
+    return <>
+      <div className="live-chart-compact-stepper inline-flex min-w-0 items-center gap-1">
+        {arrow(-1)}
+        <StudioButton
+          data-testid="mobile-time-picker-trigger"
+          className={cn(
+            'inline-flex h-8 min-h-8 min-w-0 cursor-pointer items-center gap-1 truncate rounded-[8px] border border-border bg-muted px-2 text-xs font-medium text-content-secondary tabular-nums hover:border-primary-strong hover:text-foreground',
+            !current && 'border-primary/45 bg-accent/60 text-foreground',
+          )}
+          title="点击修改日期时间与时区"
+          aria-label="点击修改日期时间"
+          onClick={() => setMobilePickerOpen(true)}
+        >
+          <CalendarClock className="size-3 shrink-0 text-primary-strong" aria-hidden="true" />
+          <span className="truncate">{compactMoment}</span>
+          {overseas ? <span className="shrink-0 text-[10px] opacity-80">{formatUtcOffsetTag(activeZoneMeta.offsetHours)}</span> : null}
+        </StudioButton>
+        {arrow(1)}
+        {!current ? (
+          <StudioButton
+            data-testid="mobile-time-now-btn"
+            className="size-8 shrink-0 rounded-full border border-primary/45 bg-accent/60 p-0 text-primary-strong hover:border-primary-strong"
+            title="回到此刻"
+            aria-label="回到此刻"
+            onClick={() => { setTimeMode('current'); refresh(); }}
+          >
+            <RefreshCw className="size-3" aria-hidden="true" />
+          </StudioButton>
+        ) : null}
+      </div>
+      <UnifiedDateTimeModal
+        open={mobilePickerOpen}
+        onClose={() => setMobilePickerOpen(false)}
+        actionLabel="排盘"
+        isRange={isRange}
+        supportRange={supportRange}
+        pickerTarget="start"
+        activeDate={shownDate}
+        activeTime={shownTime}
+        endDate={rangeEndDate}
+        endTime={rangeEndTime}
+        props={sharedModalProps}
+      />
+    </>;
   }
 
   function renderInlineYearStepper(value: string, min: number, max: number, onChangeYear: (next: string) => void, variant: 'inline' | 'sheet' = 'inline') {
@@ -142,10 +295,10 @@ export function useDivinationFormFields({ initialPayload = {} }: DivinationFormO
     </div>;
   }
 
-  const { latitude: placeLatitude, longitude: placeLongitude } = place;
+  const { latitude: placeLatitude, longitude: placeLongitude, timezone: placeTimezone, timeZoneId: placeTimeZoneId } = place;
   const time = useMemo(() => ({
-    nowYear: nowParts.year, timeMode, customDate, customTime, liveNowDate, useTrueSolar, placeLatitude, placeLongitude,
-  }), [nowParts.year, timeMode, customDate, customTime, liveNowDate, useTrueSolar, placeLatitude, placeLongitude]);
+    nowYear: nowParts.year, timeMode, customDate, customTime, rangeEndDate, rangeEndTime, liveNowDate, useTrueSolar, placeLatitude, placeLongitude, placeTimezone, placeTimeZoneId,
+  }), [nowParts.year, timeMode, customDate, customTime, rangeEndDate, rangeEndTime, liveNowDate, useTrueSolar, placeLatitude, placeLongitude, placeTimezone, placeTimeZoneId]);
   return {
     globalPrefs, nowParts, liveQuestion, setLiveQuestion, formError, setFormError,
     renderUnifiedTime, renderCompactTimeStepper, renderInlineYearStepper, time,

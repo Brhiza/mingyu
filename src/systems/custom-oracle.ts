@@ -170,6 +170,9 @@ export function analyzeCustomOracleElements(
   } else if (cards.length > 0 && dominant.length === CUSTOM_ORACLE_ELEMENTS.length) {
     parts.push('五行均衡');
   }
+  if (cards.length >= 3 && missing.length > 0 && missing.length < CUSTOM_ORACLE_ELEMENTS.length) {
+    parts.push(`缺：${missing.join('、')}`);
+  }
   if (repeatedNayin.length > 0) {
     parts.push(
       `同纳音呼应：${repeatedNayin.map((item) => `${item.nayin}（${item.count} 张）`).join('、')}`,

@@ -11,6 +11,7 @@ import {
 } from './character-data';
 import { asteroidDataVersion, parseAsteroidData } from './asteroid-data';
 import { qizhengPeriodDataVersion, parseQizhengPeriodShard } from './qizheng-period-data';
+import { staticDatasetPath } from '../static-data-manifest.mjs';
 import { parseStaticDataset, staticDataVersion } from './static-data';
 import { createAssetSubrequestBudget } from '../../core/worker-budget';
 
@@ -88,7 +89,7 @@ export function assetContext(env: AssetEnvironment, invocation?: object): Runtim
     asteroidData: (name) => loadJson(`asteroid-data/${asteroidDataVersion}/${name}.json`, parseAsteroidData),
     qizhengPeriodData: (shard) => loadJson(`qizheng-period-data/${qizhengPeriodDataVersion}/${shard}.json`,
       (response) => parseQizhengPeriodShard(response, `${shard}.json`)),
-    staticDataset: (name) => loadJson(`static-data/${staticDataVersion}/${name}.json`,
+    staticDataset: (name) => loadJson(staticDatasetPath(name, staticDataVersion),
       (response) => parseStaticDataset(response, name)),
     characterIndex() {
       return readData(characterPath, async (): Promise<CharacterIndexData> => {

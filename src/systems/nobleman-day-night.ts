@@ -1,4 +1,5 @@
 import { createSolarIlluminationCalculator, solarIllumination } from './astronomy/solar-illumination';
+import { assertBranch } from './ganzhi-foundation';
 import { getCivilDateTimeAtFixedOffset } from './shared/civil-time';
 
 export const DAYTIME_BRANCHES = new Set(['卯', '辰', '巳', '午', '未', '申']);
@@ -27,9 +28,17 @@ export function createNoblemanSunlight(settings: NoblemanDayNightSettings, illum
 
 export function resolveNoblemanDayNight(timestamp: number, hourBranch: string, settings?: NoblemanDayNightSettings, sunlight?: SunlightAt) {
   if (settings?.dayNightMode !== 'sunrise-sunset') {
+    assertBranch(hourBranch, '时辰地支');
     return { dayNight: DAYTIME_BRANCHES.has(hourBranch) ? '昼占' as const : '夜占' as const };
   }
   const { longitude, latitude } = settings;
+  if (!Number.isFinite(timestamp)) throw new Error('贵人昼夜分界参考时间无效。');
+  if (latitude !== undefined && (!Number.isFinite(latitude) || Math.abs(latitude) > 90)) {
+    throw new Error('贵人昼夜分界纬度必须在 -90 至 90 度之间。');
+  }
+  if (longitude !== undefined && (!Number.isFinite(longitude) || Math.abs(longitude) > 180)) {
+    throw new Error('贵人昼夜分界经度必须在 -180 至 180 度之间。');
+  }
   const illumination = (sunlight ?? createNoblemanSunlight(settings))(timestamp);
   const basis: NoblemanDayNightBasis = {
     dayNightMode: 'sunrise-sunset',
@@ -49,9 +58,12 @@ export function resolveNoblemanDayNight(timestamp: number, hourBranch: string, s
 export function noblemanDayNightRange(start: number, end: number, settings: NoblemanDayNightSettings) {
   if (settings.dayNightMode !== 'sunrise-sunset') return {};
   const sunlight = createNoblemanSunlight(settings, createSolarIlluminationCalculator());
-  const first = sunlight(start);
-  const days = [first];
-  if (end > first.window.endUtcMs) days.push(sunlight(end - 1000));
+  const days = [];
+  for (let cursor = start; cursor < end; ) {
+    const day = sunlight(cursor);
+    days.push(day);
+    cursor = day.window.endUtcMs;
+  }
   // 范围契约以整秒采样。亚秒交点归到第一个采用新贵人昼夜的秒。
   const extraCuts = days.flatMap((day) => day.sunriseSunset.crossings.map(({ utcTimestamp }) => Math.ceil(utcTimestamp / 1000) * 1000));
   return { sunlight, extraCuts };

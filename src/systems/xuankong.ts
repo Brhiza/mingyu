@@ -1,29 +1,27 @@
-import tables from './xuankong/data/prompt.json';
 import type { z } from 'zod';
 import type { xuankongInput } from '../schemas/index';
 import { inputError } from '../core/domain-error-base';
 import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
-import { formatSchoolGuidance, type SchoolGuidanceEntry } from '../prompt/prompt-selection';
-import { selectXuankongClassics } from './classics/fengshui';
-import { formatClassicExcerpts } from './classics/types';
-import { evaluateXuankongSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
-import { buildMethodSituationDigest } from './situation-digest';
 import { degreeToSitting, measureSitDirection, mountainTrigram } from './compass';
 import { resolveXuankongMode } from './defaults';
-import { calculateXuanKongPlate, resolveEffectivePeriod, resolvePeriod, selectPalaceFocusStars, solarTermYearCandidates } from './xuankong/foundation';
+import { calculateXuanKongPlate, resolveEffectivePeriod, resolvePeriod, solarTermYearCandidates } from './xuankong/foundation';
 import { dayFlyingStar, hourFlyingStar, monthFlyingStar, yearFlyingStar } from './xuankong/flow';
 import { castleGate } from './xuankong/castle-gate';
-import { DOUBLE_STAR_META, DOUBLE_STAR_REMEDY_GUIDANCE, evaluatePalaceFiveTwoSha, formatZhengLing, hasFiveSha, hasTwoSha, isGoodStarTime, starTimeliness } from './xuankong/rules';
+import {
+  buildXuankongFlowAlerts,
+  buildXuankongZoneVerdicts,
+  detectFengshuiScenario,
+  renderXuankongPrompt,
+  resolveXuankongEvaluationYun,
+  type FengshuiScenario,
+} from './xuankong/prompt';
+
+export { buildXuankongFlowAlerts, buildXuankongZoneVerdicts, detectFengshuiScenario, resolveXuankongEvaluationYun, type FengshuiScenario };
 
 type Input = z.infer<typeof xuankongInput>;
 type Source = Pick<Input, 'construction' | 'orientation' | 'mode' | 'hourDunMode' | 'confirmJianXiang' | 'flow'>;
-const schoolGuidance: Record<'shenshi' | 'wuchang', SchoolGuidanceEntry> = tables.schoolGuidance;
 
-export function resolveXuankongEvaluationYun(flowYear?: number) {
-  return flowYear === undefined ? undefined : resolveEffectivePeriod(flowYear).yun;
-}
-
-function calculateData(source: Source) {
+export function calculateXuankongData(source: Source) {
   const input = { construction: source.construction, orientation: source.orientation, ...(source.mode ? { mode: source.mode } : {}), ...(source.confirmJianXiang !== undefined ? { confirmJianXiang: source.confirmJianXiang } : {}), ...(source.flow ? { flow: source.flow } : {}), ...(source.hourDunMode ? { hourDunMode: source.hourDunMode } : {}) };
   const mode = resolveXuankongMode(input.mode);
   if (mode === '替卦' ? input.confirmJianXiang !== true : input.confirmJianXiang === true) throw inputError('替卦须显式确认已核定兼向；下卦不接受兼向确认。', 'confirmJianXiang');
@@ -74,146 +72,12 @@ function calculateData(source: Source) {
   return { input, periodYears: uniqueYears, periodBoundary: uniqueYears.length > 1 ? '交界双候选' as const : '已核定' as const, measurement, flow, charts,
     limitation: '本预览按所列运期与山向排盘；城门与格局按盘面计算，实地候选须核实门路和形峦；不包含形峦或住宅合参。传统格局不单独证明现实结果。' };
 }
-type Data = ReturnType<typeof calculateData>;
-const YEAR_STAR_TAGS: Record<number, string> = tables.YEAR_STAR_TAGS;
-
-function buildXuankongPatternRelations(data: Data, evaluationYun: number | undefined): string {
-  const lines: string[] = [];
-  for (const [index, chart] of data.charts.entries()) {
-    const yun = evaluationYun ?? chart.period.yun;
-    const prefix = data.charts.length > 1 ? `候选盘${index + 1}（${chart.period.yun}运${chart.sitMountain}山${chart.facingMountain}向）` : `${chart.period.yun}运${chart.sitMountain}山${chart.facingMountain}向`;
-    const activeGates = chart.castleGate.candidates
-      .filter((c) => c.classification !== '未成城门')
-      .map((c) => {
-        const palace = chart.palaces.find((p) => p.earth === c.gong)!;
-        const flow = [palace.yearStar];
-        const overlapping = hasFiveSha(palace, { yun, flow }) || (yun !== 9 && hasTwoSha(palace, { yun, flow }));
-        return `${c.role}${c.mountain}方（${c.classification}${overlapping ? '，须核二黑五黄叠宫' : ''}）`;
-      });
-    const formationRule: Record<string, string> = tables.formationRule;
-    const pendingSubstitute = chart.formationEvidence.limitation && !chart.formationEvidence.substituteSide?.verified;
-    const formationDetail = pendingSubstitute ? '盘面山向原星到位，兼向例外待核'
-      : formationRule[chart.formation] ?? '替卦变局，按各宫当令星核验';
-    lines.push(
-      `${prefix}格局定位：${chart.formation}（${formationDetail}）；城门候选：${activeGates.join('、') || '无'}。`,
-    );
-
-    const thriving: string[] = [];
-    const shaZones: string[] = [];
-    const remedyHints = new Set<string>();
-    for (const p of chart.palaces) {
-      const mTime = starTimeliness(p.mountain, yun);
-      const wTime = starTimeliness(p.water, yun);
-      const { pair, hasFive, hasTwo, riskLabels: risks } = evaluatePalaceFiveTwoSha(
-        { mountain: p.mountain, water: p.water, year: p.yearStar, month: p.monthStar, day: p.dayStar },
-        yun,
-        'detailed',
-      );
-
-      const gongLabel = p.direction === '中' && p.name === '中' ? '中宫' : `${p.direction}${p.name}宫`;
-      if ((isGoodStarTime(mTime) || isGoodStarTime(wTime) || pair?.kind === 'good') && !hasFive && !(hasTwo && yun !== 9)) {
-        const tags: string[] = [];
-        if (isGoodStarTime(mTime)) tags.push(`山${p.mountain}${mTime}`);
-        if (isGoodStarTime(wTime)) tags.push(`向${p.water}${wTime}`);
-        if (pair?.kind === 'good') tags.push(pair.label);
-        thriving.push(`${gongLabel}（${tags.join('、')}）`);
-      }
-
-      if (risks.length) {
-        shaZones.push(`${gongLabel}（${risks.join('、')}）`);
-        if (hasFive || hasTwo) remedyHints.add('五黄/二黑属土煞：宜金泄耗（金属器物/铜铃/白色静置），忌红黄火土与动土修造');
-        if (pair?.remedyElement) remedyHints.add(DOUBLE_STAR_REMEDY_GUIDANCE[pair.remedyElement].xuankong);
-      }
-    }
-
-    lines.push(`${prefix}旺生吉位：${thriving.join('、') || '无纯净旺生吉位'}。`);
-    lines.push(`${prefix}五黄二黑与凶煞位：${shaZones.join('、') || '无显著五黄二黑及凶双星'}。`);
-    if (remedyHints.size) {
-      lines.push(`${prefix}五行通关化解路径：${[...remedyHints].join('；')}。`);
-    }
-
-    const rescues = chart.combinations.filter((c) => c.kind === 'auspicious').map((c) => c.name);
-    const constraints = chart.combinations.filter((c) => c.kind === 'inauspicious').map((c) => c.name);
-    if (rescues.length || constraints.length) {
-      lines.push(
-        `${prefix}特殊格局制衡：${rescues.length ? `解救增益格局［${rescues.join('、')}］` : ''}${rescues.length && constraints.length ? '；' : ''}${constraints.length ? `受制风险格局［${constraints.join('、')}］` : ''}。`,
-      );
-    }
-  }
-  return lines.join('\n');
-}
-
-function render(data: Data, question: string, options?: Input['prompt']) {
-  const flowYun = resolveXuankongEvaluationYun(data.flow?.year.year);
-  const charts = data.charts.map((chart) => {
-    const yun = chart.period.yun;
-    const evaluationYun = flowYun ?? yun;
-    const zl = formatZhengLing(evaluationYun, true);
-    const candidateLabel = (data.measurement?.candidates.length ?? 0) > 1
-      ? chart.isCenterReading ? '（中心读数盘，待复测核定）' : '（误差范围候选盘）'
-      : '';
-    const { sitting, facing } = chart.formationEvidence;
-    return [`${chart.period.yuan}${yun}运（${chart.period.startYear}–${chart.period.endYear}），${chart.sitMountain}山${chart.facingMountain}向，${chart.mode}，${chart.formation}${candidateLabel}。`,
-      ...(evaluationYun !== yun ? [`按${evaluationYun}运评估飞星旺衰。`] : []),
-      `坐宫山${sitting.mountain}向${sitting.water}，向宫山${facing.mountain}向${facing.water}。到山：${chart.arrival.shanToMountain ? '是' : '否'}；到向：${chart.arrival.xiangToFacing ? '是' : '否'}。${chart.formationEvidence.limitation ?? ''}`,
-      `元运水神（正零照）：正神${zl.zheng}；零神${zl.ling}；照神${zl.zhao}。`,
-      ...(chart.replacement ? [`替星：山${chart.replacement.mountain.originalCenterStar}→${chart.replacement.mountain.replacementStar}（${chart.replacement.mountain.referenceMountain}、${chart.replacement.mountain.yuanDragon}、${chart.replacement.mountain.direction}、${chart.replacement.mountain.reason}）；向${chart.replacement.facing.originalCenterStar}→${chart.replacement.facing.replacementStar}（${chart.replacement.facing.referenceMountain}、${chart.replacement.facing.yuanDragon}、${chart.replacement.facing.direction}、${chart.replacement.facing.reason}）。`] : []),
-      `城门盘面：${chart.castleGate.candidates.map((c) => `${c.role}${c.mountain}方（${c.gongName}宫），运星${c.yunStar}${c.flyDirection}，到星${c.arrivalStar}，${c.status}，${c.classification}${c.evidence.waterTimeliness ? `（向盘${c.evidence.waterStar}属${c.evidence.waterTimeliness}）` : ''}`).join('；')}。${chart.castleGate.limitation}`,
-      ...chart.palaces.map((p) => {
-        const dirLabel = p.direction === '中' && p.name === '中' ? '中宫' : `${p.direction}${p.name}`;
-        const pairKey = `${p.mountain}${p.water}`;
-        const pair = DOUBLE_STAR_META[pairKey];
-        const note = pair ? `［${pair.label}］` : '';
-        const yearLabel = p.yearStar
-          ? `、年${p.yearStar}${YEAR_STAR_TAGS[p.yearStar] ? `(${YEAR_STAR_TAGS[p.yearStar]})` : ''}`
-          : '';
-        return `${dirLabel}（${p.earth}宫）：运${p.period}、山${p.mountain}（${starTimeliness(p.mountain, evaluationYun)}）、向${p.water}（${starTimeliness(p.water, evaluationYun)}）${yearLabel}${p.monthStar ? `、月${p.monthStar}` : ''}${p.dayStar ? `、日${p.dayStar}` : ''}${p.hourStar ? `、时${p.hourStar}` : ''}${note}`;
-      }),
-      `组合：${chart.combinations.map((item) => item.name).join('、') || '未命中已列组合'}。`].join('\n');
-  });
-  const patternEvidence = data.charts.flatMap((chart) => chart.combinations.filter(({ evidence }) =>
-    !('scope' in evidence) || evidence.scope === '全盘').map((item) =>
-    `${chart.period.yun}运${chart.sitMountain}山${chart.facingMountain}向 · ${item.name}。${item.note}`));
-  const measurement = data.measurement ? `修正后坐山${data.measurement.correctedDegree}°；${data.measurement.stability}；${data.measurement.warnings.join('；') || '未跨二十四山边界'}。` : '按用户给定坐山排盘。';
-  const schools = formatSchoolGuidance(options?.schools, schoolGuidance);
-  const xkFocusStars = selectPalaceFocusStars(data.charts, 'xuankong');
-  const classics = options?.includeClassics
-    ? formatClassicExcerpts(
-        selectXuankongClassics(xkFocusStars, {
-          yun: data.periodBoundary === '已核定' ? data.charts[0]?.period.yun : undefined,
-          schools: options?.schools,
-          scopeNote: '当运坐向与煞气焦点宫',
-          isSubstitutePlate: data.charts.some((c) => c.mode === '替卦'),
-          includeZangshu: true,
-        }),
-        '典籍片段',
-        { showEmptyNote: true },
-      )
-    : '';
-  const digestLines = data.charts.length === 1 ? buildMethodSituationDigest('xuankong', data, question) : [
-    `飞星候选：${data.charts.map((chart) =>
-      `${chart.period.yun}运${chart.sitMountain}山${chart.facingMountain}向（${chart.formation}）`).join('；')}。`,
-  ];
-  const text = [`【玄空飞星】\n${measurement}\n运期${data.periodBoundary === '交界双候选' ? '跨立春交运边界，保留多个候选' : '按所给精度确定'}；共${data.charts.length}盘。`,
-    digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    data.flow
-      ? `【流年流月${data.flow.day ? '流日' : ''}${data.flow.hour ? '流时' : ''}】\n年${data.flow.year.year}，中宫${data.flow.year.centerStar}${data.flow.month ? `；${data.flow.month.rule} 月支${data.flow.month.monthBranch}，中宫${data.flow.month.centerStar}` : '；年星以所指定立春节气年计算。'}${data.flow.day ? `；流日${data.flow.day.direction}，中宫${data.flow.day.centerStar}` : ''}${data.flow.hour ? `；流时（${data.flow.hour.date.hour}时）${data.flow.hour.direction}，中宫${data.flow.hour.centerStar}${data.input.hourDunMode === 'nearest-jiazi' ? `；${data.flow.hour.rule}` : ''}` : ''}`
-      : '',
-    `【候选盘】\n${charts.join('\n\n')}`,
-    patternEvidence.length ? `【格局证据】\n${patternEvidence.join('\n')}` : '',
-    `【方位格局与理气制衡关系】\n${buildXuankongPatternRelations(data, flowYun)}`,
-    formatSchoolAlgorithmSection(evaluateXuankongSchoolAlgorithms(data, options?.schools)),
-    schools,
-    classics,
-    `【问题】\n${question}`].filter(Boolean).join('\n\n');
-  return { text };
-}
 export function xuankong(input: Input) {
-  const data = calculateData(input);
-  return { data, summary: { title: '玄空飞星', lines: [`候选盘：${data.charts.length}`, `起法：${input.mode ?? '下卦'}`] }, prompt: render(data, input.question, input.prompt) };
+  const data = calculateXuankongData(input);
+  return { data, summary: { title: '玄空飞星', lines: [`候选盘：${data.charts.length}`, `起法：${input.mode ?? '下卦'}`] }, prompt: renderXuankongPrompt(data, input.question, input.prompt) };
 }
 export function promptForSavedXuankong(data: unknown, source: Source, question: string, options?: Input['prompt']) {
-  const expected = calculateData(source);
+  const expected = calculateXuankongData(source);
   assertSavedSnapshotMatch(data, expected, '玄空盘面与输入资料不一致。');
-  return render(expected, question, options);
+  return renderXuankongPrompt(expected, question, options);
 }

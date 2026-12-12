@@ -8,10 +8,10 @@ import { checkRemoteMcpRequestStructure, createServer, type McpServerMode } from
 import { enabledMethods } from './core/enabled-methods';
 import { getPromptCatalog } from './catalog';
 import {
-  checkRemoteJsonPrefix, checkRemoteJsonStructure, RemoteInputStructureError,
+  checkRemoteJsonPrefix, checkRemoteJsonStructure,
 } from './core/worker-budget';
 import { readStreamWithLimit } from './core/compact';
-import { DomainError, formatDomainErrorBody, unsupportedMethod } from './core/domain-error';
+import { DomainError, formatDomainErrorBody, formatDomainRpcError, unsupportedMethod } from './core/domain-error';
 import { executeCalculate, executeReprompt, getMethodJsonSchema, getRepromptJsonSchema } from './core/service';
 import { BUILTIN_CHAT_REQUEST_BYTES } from './ai';
 import { handleBuiltinAi, isBuiltinAiConfigured, parseHttpOrigin, type BuiltinAiEnvironment } from './workers/builtin-ai';
@@ -79,14 +79,17 @@ function apiJson(data: unknown, status = 200, extraHeaders?: HeadersInit): Respo
   return Response.json(data, { status, headers: { ...API_HEADERS, ...extraHeaders } });
 }
 
-function rpcError(status: number, code: number, message: string, data?: unknown): Response {
-  return apiJson({ jsonrpc: '2.0', error: { code, message, ...(data === undefined ? {} : { data }) }, id: null }, status);
+function rpcError(error: unknown, headers?: HeadersInit, message?: string): Response {
+  const payload = formatDomainRpcError(error, message);
+  return apiJson({ jsonrpc: '2.0', error: payload, id: null }, payload.data.status, headers);
 }
 
-class InvalidJsonError extends DomainError {
-  constructor(message: string) {
-    super('INVALID_JSON', message, { path: '' });
-  }
+function invalidRpcRequest(message: string): Response {
+  return apiJson({ jsonrpc: '2.0', id: null, error: { code: -32600, message } }, 400);
+}
+
+function unsupportedJsonMediaType() {
+  return new DomainError('INPUT_VALIDATION_ERROR', '请求必须使用 Content-Type: application/json。', { status: 415 });
 }
 
 async function readLimitedText(request: Request, maxBytes = MAX_REQUEST_BODY_BYTES): Promise<string> {
@@ -105,8 +108,7 @@ async function readLimitedText(request: Request, maxBytes = MAX_REQUEST_BODY_BYT
 async function readJsonBody(request: Request, checkStructure = false): Promise<unknown> {
   const text = await readLimitedText(request);
   if (checkStructure) checkRemoteJsonPrefix(text);
-  try { return JSON.parse(text); }
-  catch { throw new InvalidJsonError('请求体须为有效 JSON。'); }
+  return JSON.parse(text);
 }
 
 function isAllowedJsonMediaType(request: Request, { allowSameOrigin = false } = {}) {
@@ -117,11 +119,13 @@ function isAllowedJsonMediaType(request: Request, { allowSameOrigin = false } = 
   return request.headers.get('origin') === new URL(request.url).origin;
 }
 
-function readApiJsonBody(request: Request, { checkStructure = false } = {}): Promise<unknown> {
+async function readApiJsonBody(request: Request, snapshotPath?: readonly string[]): Promise<unknown> {
   if (!isAllowedJsonMediaType(request, { allowSameOrigin: true })) {
-    throw new DomainError('INPUT_VALIDATION_ERROR', '请求必须使用 Content-Type: application/json。', { status: 415 });
+    throw unsupportedJsonMediaType();
   }
-  return readJsonBody(request, checkStructure);
+  const body = await readJsonBody(request, snapshotPath !== undefined);
+  if (snapshotPath !== undefined) checkRemoteJsonStructure(body, snapshotPath);
+  return body;
 }
 
 // Optional shared bearer credential for deployments that do not want public API access.
@@ -197,7 +201,7 @@ async function handleApiRequest(
     } else if (!parseHttpOrigin(origin) || !(origins.length
       ? origins.includes('*') || origins.includes(origin)
       : origin === url.origin)) {
-      return rpcError(403, -32000, forbidden.message, formatDomainErrorBody(forbidden));
+      return rpcError(forbidden);
     }
   }
 
@@ -214,7 +218,7 @@ async function handleApiRequest(
     if (headers && url.pathname === '/api/ai/status' && isBuiltinAiConfigured(env)) {
       return apiJson({ ...formatDomainErrorBody(rejection), tokenRequired: true }, 401, headers);
     }
-    return calculationError(rejection, headers);
+    return url.pathname === '/mcp' ? rpcError(rejection, headers) : calculationError(rejection, headers);
   }
   const tokenValidated = accessToken !== undefined;
 
@@ -226,7 +230,10 @@ async function handleApiRequest(
 
   let enabled: Method[];
   try { enabled = enabledMethods(env.ENABLED_METHODS); }
-  catch (error) { return calculationError(new DomainError('INTERNAL_ERROR', error instanceof Error ? error.message : '服务配置错误')); }
+  catch (error) {
+    const failure = new DomainError('INTERNAL_ERROR', error instanceof Error ? error.message : '服务配置错误');
+    return url.pathname === '/mcp' ? rpcError(failure) : calculationError(failure);
+  }
 
   try {
     if (url.pathname === '/api/health') {
@@ -251,23 +258,16 @@ async function handleApiRequest(
       }, 200, readonlyCacheHeaders(env));
     }
     if (url.pathname === '/api/calculate') {
-      const body = await readApiJsonBody(request, { checkStructure: true });
-      checkRemoteJsonStructure(body);
-      const { method, input, responseMode, outputLanguage } = calculateRequest.parse(body);
+      const body = await readApiJsonBody(request, []);
       return apiJson(await executeCalculate({
-        method,
-        input,
-        responseMode,
-        outputLanguage,
+        ...calculateRequest.parse(body),
         enabled,
         context: assetContext(env, ctx),
         remote: true,
-        normalize: false,
       }), 200);
     }
     if (url.pathname === '/api/prompt') {
-      const requestBody = await readApiJsonBody(request, { checkStructure: true });
-      checkRemoteJsonStructure(requestBody, ['result']);
+      const requestBody = await readApiJsonBody(request, ['result']);
       return apiJson(await executeReprompt({
         request: requestBody,
         enabled,
@@ -285,43 +285,29 @@ async function handleApiRequest(
       if (standalone && version !== null && !SUPPORTED_PROTOCOL_VERSIONS.includes(version)) {
         return apiJson({ jsonrpc: '2.0', error: { code: -32000, message: 'Bad Request: Unsupported protocol version.' }, id: null }, 400);
       }
-      return apiJson({
-        jsonrpc: '2.0',
-        error: {
-          code: -32000,
-          message: standalone ? 'Standalone MCP event streams are unavailable on this endpoint.' : 'Method not allowed.',
-        },
-        id: null,
-      }, 405, { allow: 'POST, DELETE, OPTIONS' });
+      const message = standalone ? 'Standalone MCP event streams are unavailable on this endpoint.' : 'Method not allowed.';
+      return rpcError(new DomainError('METHOD_NOT_ALLOWED', message), { allow: 'POST, DELETE, OPTIONS' });
     }
     let parsedBody: unknown;
     if (request.method === 'POST') {
       try {
         if (!isAllowedJsonMediaType(request)) {
-          return rpcError(415, -32000, 'Unsupported Media Type: Content-Type must be application/json.');
+          return rpcError(unsupportedJsonMediaType(), undefined, 'Unsupported Media Type: Content-Type must be application/json.');
         }
         parsedBody = await readJsonBody(request, true);
         if (Array.isArray(parsedBody)) {
-          return rpcError(400, -32600, 'JSON-RPC batches are not supported by remote MCP.');
+          return invalidRpcRequest('JSON-RPC batches are not supported by remote MCP.');
         }
         const rpc = parsedBody as { jsonrpc?: unknown; method?: unknown } | null;
         if (rpc?.jsonrpc !== '2.0' || typeof rpc.method !== 'string') {
-          return rpcError(400, -32600, 'Invalid Request');
+          return invalidRpcRequest('Invalid Request');
         }
         checkRemoteMcpRequestStructure(parsedBody);
         if (!isJSONRPCRequest(parsedBody) && !isJSONRPCNotification(parsedBody)) {
-          return rpcError(400, -32600, 'Invalid Request');
+          return invalidRpcRequest('Invalid Request');
         }
       } catch (error) {
-        if (error instanceof InvalidJsonError) return rpcError(400, -32700, 'Parse error');
-        if (error instanceof RemoteInputStructureError) {
-          const data = formatDomainErrorBody(error);
-          return rpcError(data.status, -32602, data.message, data);
-        }
-        if (error instanceof DomainError && error.code === 'PAYLOAD_TOO_LARGE') {
-          return rpcError(413, -32000, error.message, formatDomainErrorBody(error));
-        }
-        return rpcError(500, -32603, 'Internal server error');
+        return rpcError(error);
       }
     }
     const mode = resolveMcpMode(url, env);
@@ -330,10 +316,10 @@ async function handleApiRequest(
     try {
       await server.connect(transport);
       return await transport.handleRequest(request, { parsedBody });
-    } catch {
-      return apiJson({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal server error' }, id: null }, 500);
+    } catch (error) {
+      return rpcError(error);
     } finally {
-      await server.close();
+      await server.close().catch(() => undefined);
     }
   }
   return calculationError(new DomainError('NOT_FOUND', '未找到接口'));

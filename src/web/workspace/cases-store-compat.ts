@@ -5,7 +5,7 @@ import { listCaseBirthRepeatedOffsets, selectRepeatedCivilTimeOffset } from './c
 import {
   COMPATIBILITY_RECORDS_STORAGE_KEY, MAX_COMPATIBILITY_RECORDS,
   createDefaultPersonalCase, decodeCompatibilityRecord, parseJsonArray,
-  type CompatibilityRecord, type PersonalCase,
+  type CompatibilityRecord, type CompatibilityViewState, type PersonalCase,
 } from './case-codec';
 import { pruneHistoryResultSnapshots } from './divination-codec';
 import { getHistoryLocalStorage, readLocalValueStrict, writeLocalValue as writeStorage } from './history-tx';
@@ -35,8 +35,8 @@ export function getCompatibilityRecordById(id: string | undefined): Compatibilit
 }
 
 export function compatibilityRecordRevision(record: CompatibilityRecord): string {
-  // The chart is rebuilt from the saved inputs. Its previous result can be large.
-  const { result: _result, ...source } = record;
+  // The chart is rebuilt from the saved inputs. Its previous result and view state can change independently.
+  const { result: _result, viewState: _viewState, ...source } = record;
   return JSON.stringify(source);
 }
 
@@ -96,6 +96,7 @@ export function upsertCompatibilityRecord(
     question?: string;
     inputJson?: string;
     relationship?: SynastryRelationship;
+    viewState?: CompatibilityViewState;
     result?: unknown;
   } = {},
 ): CompatibilityRecord {
@@ -126,6 +127,7 @@ export function upsertCompatibilityRecord(
       question: options.question ?? existing?.question,
       inputJson: options.inputJson ?? existing?.inputJson,
       relationship,
+      ...((options.viewState ?? existing?.viewState) ? { viewState: options.viewState ?? existing?.viewState } : {}),
       result: options.result ?? existing?.result,
       pinned: Boolean(existing?.pinned),
       createdAt: existing?.createdAt ?? now,
@@ -139,6 +141,23 @@ export function upsertCompatibilityRecord(
   });
   emitStoreChange();
   return saved;
+}
+
+export function updateCompatibilityRecordViewState(
+  id: string,
+  viewState: CompatibilityViewState,
+): CompatibilityRecord | undefined {
+  if (!id) return undefined;
+  let updated: CompatibilityRecord | undefined;
+  persistCompatibilityRecords((live) => {
+    const index = live.findIndex((item) => item.id === id);
+    if (index < 0) return { records: undefined, value: undefined };
+    const next = [...live];
+    updated = { ...live[index]!, viewState };
+    next[index] = updated;
+    return { records: next, value: updated };
+  });
+  return updated;
 }
 
 export function deleteCompatibilityRecord(id: string): CompatibilityRecord[] {

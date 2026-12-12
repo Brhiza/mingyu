@@ -10,7 +10,7 @@
   [data-double-six] .yapai-tile-face circle { fill: #24201f; stroke: #141211; }
 }
 @layer components.responsive {
-  @media (width >= 48rem) {
+  @container (width >= 560px) {
     .cb-tarot-holy-triangle > :first-child { width: 100%; max-width: 280px; justify-self: center; }
   }
 }

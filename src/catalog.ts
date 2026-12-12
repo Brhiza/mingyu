@@ -1,13 +1,6 @@
 import { PROMPT_CATALOG as catalog } from './prompt/prompt-catalog';
-import { NON_CLASSICS_METHODS } from './method-registry';
-import {
-  almanacInput, astrolabeIndependentInput, astrolabeSynastryIndependentInput, bazhaiInput, baziIndependentInput,
-  baziSynastryIndependentInput, baziZiweiIndependentInput, calendarInput, chineseNamingInput, fortuneInput, horaryInput,
-  humanDesignInput, instantInput, liurenInput, liuyaoInput, mayaInput, methodPromptSchema, mingluInput,
-  numberEnergyInput, qimenLifetimeInput, qizhengInput, residentialInput, runesInput, suyaoInput, vedicInput,
-  xuankongInput, yapaiInput, zhouyiInput, ziweiCardsInput, ziweiIndependentInput, ziweiSynastryIndependentInput,
-  type Method,
-} from './schemas/index';
+import { supportsClassicalReferences } from './method-meta';
+import { almanacInput, astrolabeIndependentInput, astrolabeSynastryIndependentInput, bazhaiInput, baziIndependentInput, baziSynastryIndependentInput, baziZiweiIndependentInput, calendarInput, chineseNamingInput, fortuneInput, horaryInput, humanDesignInput, instantInput, liurenInput, liuyaoInput, mayaInput, mingluInput, numberEnergyInput, qimenLifetimeInput, qizhengInput, residentialInput, runesInput, suyaoInput, vedicInput, xuankongInput, yapaiInput, zhouyiInput, ziweiCardsInput, ziweiIndependentInput, ziweiSynastryIndependentInput, type Method, } from './schemas/index';
 import { baziTopicIds, baziTopics, baziSchoolIds, baziSchools } from './systems/bazi/prompt-options';
 import qizhengTopics from './systems/qizheng/prompt-topics.json';
 import { SYNASTRY_RELATIONSHIP_VALUES } from './systems/focus-presets';
@@ -49,29 +42,29 @@ const promptCatalog = {
   'random-divination': { note: '明确要求随机选择占法时，从已启用的候选术数中选择并生成一次结果；追问使用已选术数和原盘。太乙使用北京时间所在年年计，塔罗与雷诺曼默认单张。' },
   'bazi': { topics: baziTopicIds.map((id) => ({ id, label: baziTopics[id].label })), schools: baziSchoolIds.map((id) => ({ id, label: baziSchools[id].label })), detailModes: baziPrompt.detailMode.unwrap().options, scopes: baziPrompt.scope.unwrap().options, note: '支持 birth 或最长两小时的 birthRange（后者可直接承接四柱反推候选）；选择具体岁运层级需精确出生、性别与 referenceTime。包含四柱、旺衰、格局、调候、用神裁定、大运流年及 71 项本命神煞；双人合盘使用 bazi-synastry。' },
   'bazi-synastry': { relationships: [...SYNASTRY_RELATIONSHIP_VALUES], schools: baziSchoolIds, detailModes: baziSynastryIndependentInput.shape.prompt.unwrap().shape.detailMode.unwrap().options, note: '出生时段未选择时自动比较全部候选组合；指定各方 candidateIndex 后可查看逐项双盘，含夫妻宫天地德合/天克地冲、双方喜忌覆盖及可选 referenceTime 岁运合参；变化事实通过 comparisonPage 与 nextOffset 分页，最多 2048 组。' },
-  bazhai: { schools: bazhaiInput.shape.prompt.unwrap().shape.schools.unwrap().element.options, includeClassics: true, note: '八宅明镜：支持命卦或出生资料、坐山或角度测量，不含玄空飞星与实地形峦。' },
-  xuankong: { modes: xuankongInput.shape.mode.unwrap().options, schools: xuankongPrompt.schools.unwrap().element.options, includeClassics: true, note: '玄空飞星：交运与山向边界保留候选；替卦须确认兼向，城门仅列盘面，不含实地形峦。' },
-  residential: { modes: residentialInput.shape.mode.unwrap().options, schools: residentialPrompt.schools.unwrap().element.options, includeClassics: true, note: '住宅风水：八宅和玄空分层；未提供建造年不排玄空，不生成综合总分。' },
-  almanac: { topics: almanacInput.shape.topic.options, detailModes: almanacPrompt.detailMode.unwrap().options, schools: almanacPrompt.schools.unwrap().element.options, includeClassics: true, note: '黄历择日：综合宜忌、建除黄黑道、神煞（含四离四绝、十恶大败、杨公忌、三娘煞等）、二十八宿、九星、参与人冲克及优选/次选/慎用分级；支持 page 分页及正午月相背景，超过 7 天提示词默认简版。' },
-  'qizheng-range': { ...qizhengTopics, scopeIds: qizhengPrompt.scope.unwrap().options, eventDetail: qizhengPrompt.eventDetail.unwrap().options, schools: qizhengPrompt.schools.unwrap().element.options, includeClassics: true, defaultScope: 'natal', note: '逐秒分页比较本命及可选流曜时点；提供 flow 时默认 full。范围上限两小时，按 nextCursor 续取全部页面；周期事件须显式启用并缩小分页。includeStarMeanings 可附未校核的项目整理取象。' },
-  qizheng: { ...qizhengTopics, scopeIds: qizhengPrompt.scope.unwrap().options, eventDetail: qizhengPrompt.eventDetail.unwrap().options, schools: qizhengPrompt.schools.unwrap().element.options, includeClassics: true, defaultScope: 'natal', note: '本命包含神煞、恩难、命宫宿度、十干化曜及日月天文资料；提供 flow 时默认 full，可用 periodEvents 启用周期事件。includeStarMeanings 可附未校核的项目整理取象；行限提供洞微百岁定式参考，实测交限岁数未作唯一裁定。' },
+  bazhai: { schools: bazhaiInput.shape.prompt.unwrap().shape.schools.unwrap().element.options, note: '八宅明镜：支持命卦或出生资料、坐山或角度测量，不含玄空飞星与实地形峦。' },
+  xuankong: { modes: xuankongInput.shape.mode.unwrap().options, schools: xuankongPrompt.schools.unwrap().element.options, note: '玄空飞星：交运与山向边界保留候选；替卦须确认兼向，城门仅列盘面，不含实地形峦。' },
+  residential: { modes: residentialInput.shape.mode.unwrap().options, schools: residentialPrompt.schools.unwrap().element.options, note: '住宅风水：八宅和玄空分层；未提供建造年不排玄空，不生成综合总分。' },
+  almanac: { topics: almanacInput.shape.topic.options, detailModes: almanacPrompt.detailMode.unwrap().options, schools: almanacPrompt.schools.unwrap().element.options, note: '黄历择日：综合宜忌、建除黄黑道、神煞（含四离四绝、十恶大败、杨公忌、三娘煞等）、二十八宿、九星、参与人冲克及优选/次选/慎用分级；支持 page 分页及正午月相背景，超过 7 天提示词默认简版。' },
+  'qizheng-range': { ...qizhengTopics, scopeIds: qizhengPrompt.scope.unwrap().options, eventDetail: qizhengPrompt.eventDetail.unwrap().options, schools: qizhengPrompt.schools.unwrap().element.options, defaultScope: 'natal', note: '逐秒分页比较本命及可选流曜时点；提供 flow 时默认 full。范围上限两小时，按 nextCursor 续取全部页面；周期事件须显式启用并缩小分页。includeStarMeanings 可附未校核的项目整理取象。' },
+  qizheng: { ...qizhengTopics, scopeIds: qizhengPrompt.scope.unwrap().options, eventDetail: qizhengPrompt.eventDetail.unwrap().options, schools: qizhengPrompt.schools.unwrap().element.options, defaultScope: 'natal', note: '本命包含神煞、恩难、命宫宿度、十干化曜及日月天文资料；提供 flow 时默认 full，可用 periodEvents 启用周期事件。includeStarMeanings 可附未校核的项目整理取象；行限提供洞微百岁定式参考，实测交限岁数未作唯一裁定。' },
   'bazi-ziwei': { topics: baziZiweiPrompt.topic.unwrap().options, detailLevels: baziZiweiPrompt.detailLevel.unwrap().options, baziSchools: baziZiweiPrompt.baziSchools.unwrap().element.options, ziweiSchools: baziZiweiPrompt.ziweiSchools.unwrap().element.options, note: 'MCP/API 合参范围为八字与紫微。未知时辰按两盘时间交集比较。网页多术数合参可另选星盘、印占、宿曜、人类图等体系。' },
   'ziwei-synastry': { relationships: [...SYNASTRY_RELATIONSHIP_VALUES], schools: ziweiSynastryPrompt.schools.unwrap().element.options, detailModes: ziweiSynastryPrompt.detailMode.unwrap().options, note: '本命同支叠宫与生年四化跨盘定位；可比较全部出生时段候选，变化事实按 comparisonPage 分页。' },
   'ziwei': { topicIds: ziweiPrompt.topic.unwrap().options, schools: ziweiPrompt.schools.unwrap().element.options, scopes: ziweiPrompt.scope.unwrap().options, note: '支持精确出生、民用时辰或未知时辰；选择运限须提供不早于全部候选的 referenceTime，可用 candidateIndex 聚焦候选。' },
   'astrolabe-range': { topicIds: astrolabePrompt.topic.unwrap().options, schools: astrolabePrompt.schools.unwrap().element.options, eventDetail: astrolabePrompt.eventDetail.unwrap().options, note: '出生时间逐秒分页；本命每页最多 20 秒，推运最多 2 秒，周期事件每页 1 秒且周期页为 1 日；出生与周期游标分别续取。' },
   'astrolabe': { topicIds: astrolabePrompt.topic.unwrap().options, schools: astrolabePrompt.schools.unwrap().element.options, eventDetail: astrolabePrompt.eventDetail.unwrap().options, techniques: astrolabeFlow.techniques.unwrap().element.options, firdariaSchools: astrolabeFlow.firdariaSchool.unwrap().options, periodEventKinds: astrolabeFlow.period.unwrap().shape.kinds.unwrap().element.options, note: '本命及指定时点推运（含行运、返照、次限、太阳弧、年月小限、黄道释放、星图地理摘要、法达星限）；可指定太阳返照地点，可选四颗小行星和最多 7 日一页的周期扫描；出生范围使用 astrolabe-range。' },
   'astrolabe-synastry': { schools: astrolabeSynastryPrompt.schools.unwrap().element.options, note: '双人本命盘、五种跨盘相位、双向落宫、传统接纳互溶、组合中点盘、Davison 时空盘与双人马克思盘；referenceTime 支持双人行运参考，syncYears 支持双人年度同步运限。' },
-  vedic: { topicIds: vedicPrompt.topic.unwrap().options, schools: vedicPrompt.schools.unwrap().element.options, ayanamsas: vedicOptions.ayanamsa.unwrap().options, includeClassics: true, note: '印度占星 D1/D9/D10、月宿与大运。独立 MCP/API 提供 birth2 时计算八部合婚与火星煞互抵。网页综合合盘（multi-compat）可汇总印占与其他双人体系。' },
-  suyao: { schools: suyaoPrompt.schools.unwrap().element.options, includeClassics: true, note: '《宿曜经》二十七宿：支持单人农历查表宿与天文恒星真宿双口径对照、七曜与二十八宿值日、以及双人三九秘法（安坏/荣亲/危成/友衰/业胎）。' },
+  vedic: { topicIds: vedicPrompt.topic.unwrap().options, schools: vedicPrompt.schools.unwrap().element.options, ayanamsas: vedicOptions.ayanamsa.unwrap().options, note: '印度占星 D1/D9/D10、月宿与大运。独立 MCP/API 提供 birth2 时计算八部合婚与火星煞互抵。网页综合合盘（multi-compat）可汇总印占与其他双人体系。' },
+  suyao: { schools: suyaoPrompt.schools.unwrap().element.options, note: '《宿曜经》二十七宿：支持单人农历查表宿与天文恒星真宿双口径对照、七曜与二十八宿值日、以及双人三九秘法（安坏/荣亲/危成/友衰/业胎）。' },
   'human-design': { schools: humanDesignPrompt.schools.unwrap().element.options, note: '人类图输出 9 大中心、36 通道、类型、权威、人生角色与 PHS 变量。独立 MCP/API 的 referenceTime 指定过境与太阳回归时刻，birth2 启用双人合图。网页可将其纳入综合合盘或多术数合参。' },
   maya: { schools: mayaPrompt.schools.unwrap().element.options, note: '玛雅历（Dreamspell 13月亮卓尔金历）：按公历生日（含 2/29 0.0 Hunab Ku 不递增规则）计算主印记 Kin、太阳图腾、银河音调、波符、五方神谕与双人合盘 Kin。' },
   runes: { schools: runesPrompt.schools.unwrap().element.options, note: '古弗萨克卢恩符文（Elder Futhark 24符）：支持单符/三符/五符/九符与手工录入，严格执行 9 枚对称不可逆符文约束与防篡改追问。' },
   'ziwei-cards': { schools: ziweiCardsPrompt.schools.unwrap().element.options, note: '紫微牌（28张：14主星+14辅煞）：支持单/三/五/关系/抉择牌阵、占时日干四化联动与经典组合制衡检验。' },
   yapai: { schools: yapaiPrompt.schools.unwrap().element.options, note: '牙牌神数采用 32 张文武骨牌，支持三副定局、单副、双牌及古法三轮整排计开（classical-full）。' },
-  horary: { schools: horaryPrompt.schools.unwrap().element.options, houseSystems: horaryOptions.houseSystem.unwrap().options, includeClassics: true, note: '古典卜卦占星（William Lilly 体系）：以 Regiomontanus 宫位与古典七星计算审盘警示、合根性、月亮空亡、尊贵接纳、入出相与光线传递/收集。' },
+  horary: { schools: horaryPrompt.schools.unwrap().element.options, houseSystems: horaryOptions.houseSystem.unwrap().options, note: '古典卜卦占星（William Lilly 体系）：以 Regiomontanus 宫位与古典七星计算审盘警示、合根性、月亮空亡、尊贵接纳、入出相与光线传递/收集。' },
   'qimen-lifetime': { topics: qimenLifetimeInput.shape.topics.unwrap().element.options, schools: lifetimePrompt.schools.unwrap().element.options, scopes: lifetimePrompt.scope.unwrap().options, detailModes: lifetimePrompt.detailMode.unwrap().options, stageModels: qimenLifetimeInput.shape.stagePolicy.unwrap().options.map((option) => option.shape.model.value), note: '支持精确出生或范围候选秒、本命盘、四种分运模型及可选流年动态扫描。' },
   minglu: { topics: mingluPrompt.topic.unwrap().options, detailModes: mingluPrompt.detailMode.unwrap().options, note: '综合命录聚合：复用八字、紫微、西洋星盘与八宅命卦，生成分节 Markdown 与提示词。' },
-  fortune: { topics: fortunePrompt.topic.unwrap().options, detailModes: fortunePrompt.detailMode.unwrap().options, scopes: fortuneInput.shape.scope.unwrap().options, includeClassics: true, note: '日运、月运、年运推演：不选案例时按流时历法与五运六气输出通用运势；传入 birth/gender/location 时结合个人八字喜忌、紫微流运与星盘行运输出定制化趋势概览与报告提示词。' },
+  fortune: { topics: fortunePrompt.topic.unwrap().options, detailModes: fortunePrompt.detailMode.unwrap().options, scopes: fortuneInput.shape.scope.unwrap().options, note: '日运、月运、年运推演：不选案例时按流时历法与五运六气输出通用运势；传入 birth/gender/location 时结合个人八字喜忌、紫微流运与星盘行运输出定制化趋势概览与报告提示词。' },
   ...catalog,
   liuyao: { ...catalog.liuyao, liuyaoTemplate: liuyaoInput.shape.prompt.unwrap().shape.liuyaoTemplate.unwrap().options },
   liuren: { ...catalog.liuren, liurenTemplate: liurenInput.shape.prompt.unwrap().shape.liurenTemplate.unwrap().options },
@@ -79,9 +72,7 @@ const promptCatalog = {
 
 function catalogEntry(method: Method) {
   const entry = promptCatalog[method];
-  const promptShape = methodPromptSchema(method)?.unwrap().shape;
-  const supportsClassics = !NON_CLASSICS_METHODS.has(method) && Boolean(promptShape && 'includeClassics' in promptShape);
-  return supportsClassics && !('includeClassics' in entry) ? { ...entry, includeClassics: true as const } : entry;
+  return supportsClassicalReferences(method) ? { ...entry, includeClassics: true as const } : entry;
 }
 
 export function getPromptCatalog(enabled: readonly Method[]) {

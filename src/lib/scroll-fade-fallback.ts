@@ -29,6 +29,11 @@ export function syncElementScrollFade(el: Element): void {
   }
 }
 
+type WindowWithFadeGlobals = Window & {
+  CSS?: typeof CSS;
+  MutationObserver?: typeof MutationObserver;
+};
+
 export function initScrollFadeFallback(
   win: Window | undefined = typeof window !== 'undefined' ? window : undefined,
   doc: Document | undefined = typeof document !== 'undefined' ? document : undefined,
@@ -42,7 +47,8 @@ export function initScrollFadeFallback(
   ) {
     return () => {};
   }
-  const cssObj = (win as unknown as { CSS?: typeof CSS }).CSS ?? (typeof CSS !== 'undefined' ? CSS : undefined);
+  const winGlobals: WindowWithFadeGlobals = win;
+  const cssObj = winGlobals.CSS ?? (typeof CSS !== 'undefined' ? CSS : undefined);
   if (cssObj?.supports?.('animation-timeline', 'scroll()')) {
     return () => {};
   }
@@ -80,7 +86,7 @@ export function initScrollFadeFallback(
   doc.addEventListener('scroll', onScroll, true);
   win.addEventListener('resize', onResize, { passive: true });
 
-  const Observer = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver ??
+  const Observer = winGlobals.MutationObserver ??
     (typeof MutationObserver !== 'undefined' ? MutationObserver : undefined);
   const observer = Observer && doc.body ? new Observer(() => scheduleSync()) : null;
   if (observer && doc.body) {

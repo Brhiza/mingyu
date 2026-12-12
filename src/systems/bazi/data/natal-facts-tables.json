@@ -1,5 +1,5 @@
 {
-  "pairLabels": {"fuyin":"同柱伏吟","sameStem":"天干同干","sameBranch":"地支同支","tiankediChong":"天克地冲","tianhe":"天干五合","tianchong":"天干相冲","liuhe":"六合","liuchong":"六冲","liuhai":"六害","xing":"相刑","po":"相破"},
+  "pairLabels": {"fuyin":"同柱伏吟","sameStem":"天干同干","sameBranch":"地支同支","tiankediChong":"天克地冲","tianhe":"天干五合","tianchong":"天干相冲","liuhe":"六合","banhe":"半合","liuchong":"六冲","liuhai":"六害","xing":"相刑","po":"相破"},
   "halfGroups": [{"name":"生地半合","element":"木","members":"卯亥"},{"name":"墓地半合","element":"木","members":"卯未"},{"name":"生地半合","element":"火","members":"寅午"},{"name":"墓地半合","element":"火","members":"午戌"},{"name":"生地半合","element":"金","members":"巳酉"},{"name":"墓地半合","element":"金","members":"丑酉"},{"name":"生地半合","element":"水","members":"子申"},{"name":"墓地半合","element":"水","members":"子辰"}],
   "familyMembers": {"比劫":["比肩","劫财"],"印绶":["正印","偏印"],"食伤":["食神","伤官"],"财才":["正财","偏财"],"官杀":["正官","七杀"]}
 }

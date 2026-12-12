@@ -7,7 +7,10 @@ import { readStorage } from './cases-store-shared';
 const LEGACY_PERSONAL_CASE_PREFIX = 'mingyu.v2.personalCase:';
 const LEGACY_PERSONAL_CASE_RECENCY_PREFIX = 'mingyu.v2.personalCaseRecency:';
 
-export type PersonalCaseReadOptions = { allowPolicyDeniedLocalStorageFallback?: boolean };
+export type PersonalCaseReadOptions = {
+  allowPolicyDeniedLocalStorageFallback?: boolean;
+  retainInvalidLegacyRows?: boolean;
+};
 
 export function mergeRecencyTimestamp<T extends object>(person: T, timestamp: string | null): T {
   if (timestamp === null) return person;
@@ -63,8 +66,8 @@ export function foldLegacyPersonalCaseKeys(
     warnDev('cases-store', '枚举旧版个人档案存储键失败，已跳过迁移', cause);
     return { rows: [...rows], legacyKeys: [] };
   }
-  const legacyKeys = [...caseKeys, ...recencyKeys];
-  if (!legacyKeys.length) {
+  const legacyKeys: string[] = [];
+  if (!caseKeys.length && !recencyKeys.length) {
     cleanLegacyPersonalCaseStorageCache.set(storage, { length, raw: listRaw });
     return { rows: [...rows], legacyKeys };
   }
@@ -88,7 +91,7 @@ export function foldLegacyPersonalCaseKeys(
       const row: unknown = JSON.parse(raw);
       if (row === null) {
         byId.delete(id);
-      } else if (id && caseRowId(row) === id) {
+      } else if (id && caseRowId(row) === id && decodePersonalCase(row, true)) {
         const listed = byId.get(id);
         const version = caseRowVersion(row);
         const listedVersion = caseRowVersion(listed);
@@ -98,10 +101,11 @@ export function foldLegacyPersonalCaseKeys(
           byId.set(id, row);
         }
       } else {
-        throw new Error('档案 ID 与存储键不匹配。');
+        throw new Error('档案格式无效或 ID 与存储键不匹配。');
       }
+      legacyKeys.push(key);
     } catch (cause) {
-      if (strict) throw new Error(`本地备份数据损坏（${key}）。`, { cause });
+      if (strict && !strict.retainInvalidLegacyRows) throw new Error(`本地备份数据损坏（${key}）。`, { cause });
       warnDev('cases-store', '旧版独立档案记录无法解析，已跳过该存储项', cause instanceof Error ? cause.name : undefined);
     }
   }
@@ -110,6 +114,7 @@ export function foldLegacyPersonalCaseKeys(
     const existing = byId.get(id);
     if (existing && typeof existing === 'object') {
       byId.set(id, mergeRecencyTimestamp(existing, read(key)));
+      legacyKeys.push(key);
     }
   }
   return { rows: [...byId.values(), ...unkeyed], legacyKeys };

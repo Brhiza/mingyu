@@ -59,11 +59,17 @@ export function detectQizhengPatterns(input: {
     const first = qizhengStarElement(target.name), second = qizhengStarElement(other.name);
     return Boolean(first && second && isKe(second, first));
   };
+  const relatedToMing = (relation: typeof isSheng) => {
+    const mingEl = qizhengStarElement(input.mingZhu);
+    return mingEl ? pick(...ordinaryPlanets).filter((star) => relation(qizhengStarElement(star.name)!, mingEl)) : [];
+  };
   const relatedToDegree = (relation: typeof isSheng) => {
     const degreeElement = qizhengStarElement(mingDu.duZhu);
     return degreeElement ? pick(...ordinaryPlanets).filter((star) => relation(qizhengStarElement(star.name)!, degreeElement)) : [];
   };
-  const enStars = relatedToDegree(isSheng), nanStars = relatedToDegree(isKe);
+  const enStars = relatedToMing(isSheng);
+  const nanStars = relatedToMing(isKe);
+  const keDuStars = relatedToDegree(isKe);
 
   const results: PatternResult[] = [];
   const add = (id: keyof typeof patternsData.names, evidence: string[], grade: PatternResult['grade'] = 'medium', category: PatternResult['category'] = 'auspicious') =>
@@ -135,22 +141,24 @@ export function detectQizhengPatterns(input: {
     `${describes(star)}，与太阴${samePalace(star, moon) ? '同宫' : '对冲偏离不足十度'}`) : [], daylight ? 'medium' : 'high', 'malefic');
 
   const supportive = enStars.filter((star) => {
-    const linked = [0, 4, 8].includes(fromMing(star)) || moon && samePalace(star, moon);
+    const linked = [0, 4, 8].includes(fromMing(star)) || Boolean(moon && star !== moon && samePalace(star, moon));
     const notFall = !star.dignityStates?.includes('fall');
     return linked && notFall &&
       !stars.some((other) => samePalace(star, other) && canControl(star, other));
   });
   add('en_star_guard_ming', supportive.map((star) =>
-    `${describes(star)}生扶度主，${fromMing(star) === 0 ? '守命' : isTrine(fromMing(star)) ? '三合拱命' : '与太阴同宫'}`));
+    `${describes(star)}生扶命主，${fromMing(star) === 0 ? '守命' : isTrine(fromMing(star)) ? '三合拱命' : '与太阴同宫'}`));
 
+  const keDuSet = new Set(keDuStars);
   const nanEvidence = nanStars.flatMap((star) => {
     const sameDegree = duZhu && samePalace(star, duZhu) && close(star, duZhu, 5);
     const facesMing = fromMing(star) === 0 || fromMing(star) === 6;
     if (enStars.some((en) => samePalace(en, star)) || !(sameDegree || facesMing)) return [];
-    return [`${describes(star)}克度主，${sameDegree ? '同宫相距五度以内' : fromMing(star) === 0 ? '直守命宫' : '正冲命宫'}`];
+    const roleTag = keDuSet.has(star) ? '克命兼克度主' : '克命主（难星）';
+    return [`${describes(star)}${roleTag}，${sameDegree ? '同宫相距五度以内' : fromMing(star) === 0 ? '直守命宫' : '正冲命宫'}`];
   });
   const remainder = get(sameElementRemainder[qizhengStarElement(mingDu.duZhu) ?? ''] ?? '');
-  if (remainder && (remainder.xiu === mingDu.xiu || duZhu && samePalace(remainder, duZhu) && remainder.xiu === duZhu.xiu) &&
+  if (remainder && !remainder.name.includes('紫炁') && (remainder.xiu === mingDu.xiu || duZhu && samePalace(remainder, duZhu) && remainder.xiu === duZhu.xiu) &&
     !stars.some((other) => samePalace(remainder, other) && canControl(remainder, other))) {
     nanEvidence.push(`${describes(remainder)}，躔${remainder.xiu}宿，与命度或度主同宿`);
   }

@@ -40,7 +40,7 @@ export function ZiweiPalaceCell({ palace, status, isMing, layer, prefix, scope, 
   const range = decadal?.range;
   const classes = [
     'ziwei-palace grid min-w-0 cursor-pointer content-start gap-1 rounded-md border border-border bg-card p-1.5 text-left text-xs',
-    'hover:border-border-strong focus-visible:outline-primary aria-pressed:border-primary aria-pressed:bg-ring-soft max-sm:gap-0.5 max-sm:p-0.5 max-sm:text-[9px]',
+    'hover:border-border-strong focus-visible:outline-primary aria-pressed:border-primary aria-pressed:bg-ring-soft @max-[520px]:gap-0.5 @max-[520px]:p-0.5 @max-[520px]:text-[9px]',
     isMing && 'is-ming-palace', isBodyPalace && 'is-body-palace',
     scopeName === '命宫' && 'is-scope-ming', status && `is-${status}`,
   ].filter(Boolean).join(' ');
@@ -64,8 +64,8 @@ export function ZiweiPalaceCell({ palace, status, isMing, layer, prefix, scope, 
       <span className="ziwei-palace-foot-left grid min-w-0 gap-0.5">
         <span className="ziwei-palace-foot-gzrow flex min-w-0 flex-wrap items-baseline gap-x-1 gap-y-0.5">
           <span className="ziwei-palace-gz font-bold text-foreground">{heavenlyStem}{earthlyBranch}</span>
-          {!simple && changsheng12 && <span className="ziwei-palace-changsheng text-muted-foreground max-sm:hidden">{changsheng12}</span>}
-          {!simple && boshi12 && <span className="ziwei-palace-boshi text-muted-foreground max-sm:hidden">{boshi12}</span>}
+          {!simple && changsheng12 && <span className="ziwei-palace-changsheng text-muted-foreground @max-[520px]:hidden">{changsheng12}</span>}
+          {!simple && boshi12 && <span className="ziwei-palace-boshi text-muted-foreground @max-[520px]:hidden">{boshi12}</span>}
         </span>
         {range?.length === 2 && <span className="ziwei-palace-decadal text-muted-foreground">{range.join('-')}</span>}
       </span>

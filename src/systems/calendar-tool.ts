@@ -4,8 +4,9 @@ import type { calendarInput } from '../schemas/index';
 import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import { correctBirthClock, resolveBirthClock } from './birth-time';
-import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
-import { formatBeijingDateTime, parseIsoTimestamp } from './shared/fixed-offset-time';
+import { civilDateTimeToUtcTimestamp, formatCivilDateTime, formatFixedTimezoneOffset, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
+import { createUtcTimestamp, formatBeijingDateTime, parseIsoTimestamp } from './shared/fixed-offset-time';
+import { SHICHEN_BRANCHES } from './shichen-facts';
 
 type Input = z.infer<typeof calendarInput>;
 type Request = Input['calendar'];
@@ -32,29 +33,41 @@ async function compute(request: Request) {
     return { input: { calendar: request }, result: { kind: request.kind, utcDateTime: moon.utcDateTime, julianDayUtc: moon.julianDayUtc,
       sunLongitudeDegrees: moon.sunLongitudeDegrees, moonLongitudeDegrees: moon.moonLongitudeDegrees, phaseAngleDegrees: moon.phaseAngleDegrees,
       elongationDegrees: moon.elongationDegrees, illuminationFraction: moon.illuminationFraction, waxing: moon.waxing, eightPhaseName: moon.eightPhaseName,
-      approximateMoonAgeDays: moon.approximateMoonAgeDays, previousPrincipalPhase: lunarPhase(moon.previousPrincipalPhase),
+      approximateMoonAgeDays: moon.approximateMoonAgeDays,
+      ...(moon.trueMoonAgeDays !== undefined ? { trueMoonAgeDays: moon.trueMoonAgeDays } : {}),
+      ...(moon.previousNewMoonUtcDateTime ? { previousNewMoonUtcDateTime: moon.previousNewMoonUtcDateTime } : {}),
+      previousPrincipalPhase: lunarPhase(moon.previousPrincipalPhase),
       nextPrincipalPhase: lunarPhase(moon.nextPrincipalPhase), ...(moon.currentPrincipalPhase ? { currentPrincipalPhase: lunarPhase(moon.currentPrincipalPhase) } : {}) },
-      limitations: ['日月地心位置来自 Caelus 星历；月龄为平均朔望月近似。', '前后四正月相为数值求根结果，不表示当地可见性或月食。'] };
+      limitations: ['日月地心位置来自 Astronomy Engine 星历；真实月龄起算自上一真实朔日瞬时，平均朔望月近似月龄仅作相位角参考。', '前后四正月相为数值求根结果，不表示当地可见性或月食。'] };
   }
   if (request.kind === 'true-solar') {
     const birth = { ...request.birth, second: request.birth.second ?? 0, timeStandard: 'true-solar' as const, longitude: request.longitude };
     const resolved = resolveBirthClock(birth), corrected = await correctBirthClock(birth, resolved);
     const solar = getCivilDateTimeAtFixedOffset(new Date(corrected.timestamp), resolved.timezone);
-    const civil = resolved.localTime;
-    const dayChange = Math.sign(Date.UTC(solar.year, solar.month - 1, solar.day) - Date.UTC(civil.year, civil.month - 1, civil.day));
-    return { input: { calendar: request }, result: { kind: request.kind, utcDateTime: resolved.utcDateTime, localDateTime: resolved.localDateTime,
-      timezone: resolved.timezone, timeZoneId: birth.timeZoneId ?? null, trueSolarDateTime: formatCivilDateTime(solar), dayChange,
-      shichenIndex: Math.floor(((solar.hour + 1) % 24) / 2), correction: corrected.correction },
+    const civilTimezone = 'civilTimezone' in resolved ? resolved.civilTimezone : resolved.timezone;
+    const civil = getCivilDateTimeAtFixedOffset(new Date(resolved.utcTimestamp), civilTimezone);
+    const dayChange = Math.round((civilDateTimeToUtcTimestamp({ year: solar.year, month: solar.month, day: solar.day }, 0) - civilDateTimeToUtcTimestamp({ year: civil.year, month: civil.month, day: civil.day }, 0)) / 86_400_000);
+    const dstOffsetMinutes = (resolved.timezone - civilTimezone) * 60;
+    const correction = dstOffsetMinutes === 0 || !corrected.correction ? corrected.correction : {
+      ...corrected.correction,
+      longitudeCorrectionMinutes: corrected.correction.longitudeCorrectionMinutes + dstOffsetMinutes,
+      totalCorrectionMinutes: corrected.correction.totalCorrectionMinutes + dstOffsetMinutes,
+    };
+    return { input: { calendar: request }, result: { kind: request.kind, utcDateTime: resolved.utcDateTime, localDateTime: formatCivilDateTime(civil),
+      timezone: civilTimezone, timeZoneId: birth.timeZoneId ?? null, trueSolarDateTime: formatCivilDateTime(solar), dayChange,
+      shichenIndex: Math.floor(((solar.hour + 1) % 24) / 2), correction },
       limitations: ['真太阳时由经度与均时差修正民用钟表，不改变实际 UTC 瞬时。', '固定时区不自动套用历史夏令时；IANA 重复时刻须用固定偏移消歧。', '没有提供真实经度时不能以所在地名称猜测。'] };
   }
   const clock = { ...request.time, second: request.time.second ?? 0 };
   const resolved = resolveBirthClock(clock), timestamp = resolved.utcTimestamp;
   if (request.kind === 'time-scales') {
     const { estimateDeltaTSeconds } = await import('./astronomy/delta-t');
-    const date = new Date(timestamp), year = date.getUTCFullYear(), yearStart = Date.UTC(year, 0, 1), yearEnd = Date.UTC(year + 1, 0, 1);
+    const timezone = 'civilTimezone' in resolved ? resolved.civilTimezone : resolved.timezone;
+    const civil = getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone);
+    const date = new Date(timestamp), year = date.getUTCFullYear(), yearStart = createUtcTimestamp(year, 0, 1), yearEnd = createUtcTimestamp(year + 1, 0, 1);
     const decimalYear = year + (timestamp - yearStart) / (yearEnd - yearStart);
     const deltaTSeconds = estimateDeltaTSeconds(decimalYear), julianDayUtc = timestampToJulianDay(timestamp);
-    return { input: { calendar: request }, result: { kind: request.kind, localDateTime: resolved.localDateTime, timezone: resolved.timezone,
+    return { input: { calendar: request }, result: { kind: request.kind, localDateTime: formatCivilDateTime(civil), timezone,
       timeZoneId: clock.timeZoneId ?? null, utcDateTime: resolved.utcDateTime, utcTimestamp: timestamp, julianDayUtc,
       approximateJulianDayUt1: julianDayUtc, deltaTSeconds, approximateJulianDayTt: julianDayUtc + deltaTSeconds / 86400 },
       limitations: ['未读取实测 DUT1；以 UTC 近似 UT1，再使用 NASA/Espenak–Meeus 分段多项式估算 ΔT，所得 TT 仅为近似。',
@@ -90,6 +103,11 @@ function shortLocal(iso: string): string {
   return iso.replace('T', ' ');
 }
 
+function formatCompactUtcOffset(offset: number): string {
+  if (Number.isInteger(offset)) return `UTC${offset >= 0 ? '+' : ''}${offset}`;
+  return `UTC${formatFixedTimezoneOffset(offset)}`;
+}
+
 function formatCalendarResult(res: Data['result']): string {
   if (res.kind === 'solar-term') {
     const lines = res.terms.map((t) => {
@@ -100,32 +118,35 @@ function formatCalendarResult(res: Data['result']): string {
     return [`二十四节气时刻（北京时间 UTC+08:00）：`, ...lines].join('\n');
   }
   if (res.kind === 'moon-phase') {
+    const trueAgePart = res.trueMoonAgeDays !== undefined
+      ? `，真实月龄 ${res.trueMoonAgeDays.toFixed(2)} 日${res.previousNewMoonUtcDateTime ? `（起算自朔时 ${shortUtc(res.previousNewMoonUtcDateTime)}）` : ''}`
+      : '';
     return [
       `观测瞬时：${shortUtc(res.utcDateTime)}（儒略日 ${res.julianDayUtc.toFixed(6)}）`,
-      `月相状态：${res.eightPhaseName}（${res.waxing ? '盈' : '亏'}），月相角 ${res.phaseAngleDegrees.toFixed(2)}°，日月黄经差 ${res.elongationDegrees.toFixed(2)}°，月面照明 ${(res.illuminationFraction * 100).toFixed(2)}%，朔望月龄 ${res.approximateMoonAgeDays.toFixed(2)} 日`,
+      `月相状态：${res.eightPhaseName}（${res.waxing ? '盈' : '亏'}），月相角 ${res.phaseAngleDegrees.toFixed(2)}°，日月黄经差 ${res.elongationDegrees.toFixed(2)}°，月面照明 ${(res.illuminationFraction * 100).toFixed(2)}%${trueAgePart}，平均朔望月近似月龄 ${res.approximateMoonAgeDays.toFixed(2)} 日`,
       `黄经位置：太阳 ${res.sunLongitudeDegrees.toFixed(4)}°，太阴 ${res.moonLongitudeDegrees.toFixed(4)}°`,
       `前后四正：前一四正 ${res.previousPrincipalPhase.name}（${shortUtc(res.previousPrincipalPhase.utcDateTime)}）${res.currentPrincipalPhase ? `；当前四正 ${res.currentPrincipalPhase.name}（${shortUtc(res.currentPrincipalPhase.utcDateTime)}）` : ''}；下一四正 ${res.nextPrincipalPhase.name}（${shortUtc(res.nextPrincipalPhase.utcDateTime)}）`,
     ].join('\n');
   }
   if (res.kind === 'true-solar') {
     return [
-      `当地民用时间：${shortLocal(res.localDateTime)}（UTC${res.timezone >= 0 ? '+' : ''}${res.timezone}${res.timeZoneId ? `，${res.timeZoneId}` : ''}）；真实瞬时 ${shortUtc(res.utcDateTime)}`,
-      `真太阳时钟表：${shortLocal(res.trueSolarDateTime)}（跨日偏移：${res.dayChange === 0 ? '同日' : res.dayChange > 0 ? '进一日' : '退一日'}；对应时辰索引：${res.shichenIndex}）`,
+      `当地民用时间：${shortLocal(res.localDateTime)}（${formatCompactUtcOffset(res.timezone)}${res.timeZoneId ? `，${res.timeZoneId}` : ''}）；真实瞬时 ${shortUtc(res.utcDateTime)}`,
+      `真太阳时钟表：${shortLocal(res.trueSolarDateTime)}（跨日偏移：${res.dayChange === 0 ? '同日' : res.dayChange > 0 ? `进${res.dayChange === 1 ? '一' : res.dayChange}日` : `退${res.dayChange === -1 ? '一' : Math.abs(res.dayChange)}日`}；对应时辰：${SHICHEN_BRANCHES[res.shichenIndex]}时）`,
       res.correction ? `修正明细：经度 ${res.correction.longitude}°，经度修正 ${res.correction.longitudeCorrectionMinutes.toFixed(3)} 分钟，均时差 ${res.correction.equationOfTimeMinutes.toFixed(3)} 分钟，合计修正 ${res.correction.totalCorrectionMinutes.toFixed(3)} 分钟` : '',
     ].filter(Boolean).join('\n');
   }
   if (res.kind === 'time-scales') {
     return [
-      `当地民用时间：${shortLocal(res.localDateTime)}（UTC${res.timezone >= 0 ? '+' : ''}${res.timezone}${res.timeZoneId ? `，${res.timeZoneId}` : ''}）；${shortUtc(res.utcDateTime)}`,
+      `当地民用时间：${shortLocal(res.localDateTime)}（${formatCompactUtcOffset(res.timezone)}${res.timeZoneId ? `，${res.timeZoneId}` : ''}）；${shortUtc(res.utcDateTime)}`,
       `儒略日（JD_UTC / 近似 JD_UT1）：${res.julianDayUtc.toFixed(8)}`,
       `地球自转参数估算 ΔT：${res.deltaTSeconds.toFixed(3)} 秒；近似地球力学时儒略日（JD_TT）：${res.approximateJulianDayTt.toFixed(8)}`,
     ].join('\n');
   }
   const events = [res.sunriseSunset, res.civilTwilight, res.nauticalTwilight, res.astronomicalTwilight].map(
-    (item) => `${item.name}（阈值 ${item.threshold}°）：${item.crossings.length ? item.crossings.map((c) => `${c.direction} ${shortLocal(c.localDateTime)}（UTC${c.timezone >= 0 ? '+' : ''}${c.timezone}）`).join('、') : item.status}`,
+    (item) => `${item.name}（阈值 ${item.threshold}°）：${item.crossings.length ? item.crossings.map((c) => `${c.direction} ${shortLocal(c.localDateTime)}${c.timezone !== res.timezone ? `（${formatCompactUtcOffset(c.timezone)}）` : ''}`).join('、') : item.status}`,
   );
   return [
-    `观测地时间：${shortLocal(res.localDateTime)}（UTC${res.timezone >= 0 ? '+' : ''}${res.timezone}），纬度 ${res.latitude}°，经度 ${res.longitude}°；昼夜状态：${res.daylight ? '白昼' : '夜晚'}`,
+    `观测地时间：${shortLocal(res.localDateTime)}（${formatCompactUtcOffset(res.timezone)}），纬度 ${res.latitude}°，经度 ${res.longitude}°；昼夜状态：${res.daylight ? '白昼' : '夜晚'}`,
     `太阳几何高度角：${res.sun.geometricAltitudeDegrees.toFixed(3)}°，方位角：${res.sun.azimuthDegrees.toFixed(3)}°`,
     `视太阳正午（上中天）：${res.apparentSolarNoons.map((n) => `${shortLocal(n.localDateTime)}（${shortUtc(n.utcDateTime)}）`).join('、') || '无'}`,
     ...events,

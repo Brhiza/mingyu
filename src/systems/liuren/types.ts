@@ -26,6 +26,7 @@ export interface LiurenTransmission {
   note: string;
   wuxing?: string;
   seasonState?: '旺' | '相' | '休' | '囚' | '死';
+  xunStem?: string | null;
   isVoid?: boolean;
   dayRelation?: string;
   dayStemRelation?: string;
@@ -103,7 +104,6 @@ export interface LiurenGuaTiFact {
   branches: string[];
   matchedConditions: string[];
   sourceTitle: string;
-  sourceUrl: string;
   sourceQuote: string;
   sourceQuoteType?: 'verbatim' | 'paraphrase' | 'pending';
   sourceNote?: string;

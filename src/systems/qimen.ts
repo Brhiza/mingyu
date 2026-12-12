@@ -5,13 +5,13 @@ import { qimenFactsSection } from './qimen/prompt-facts';
 import { describeRangeTimeStandard, renderDivinationRangePrompt, withoutCachedEvidence } from './divination-range';
 import { qimenPointSnapshotSchema, rangeBranchesSchema } from '../prompt/reprompt/contract';
 import { fromZodError } from '../core/domain-error';
-import { estimateYingQi } from './qimen/ying-qi';
+import { buildQimenTomorrowNote, estimateYingQi } from './qimen/ying-qi';
 import { resolveQimenMatterFocus } from './situation-digest/qimen';
 import type { z } from 'zod';
 import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
 import { computeQimen } from './qimen/compute';
 import { analyzeQimenEvidence, getQimenActiveSpecialConditionText } from './qimen/evidence';
-import { formatQimenPatternRelations } from './qimen/patterns';
+import { formatQimenPatternRelations, analyzeQimenPatternRelations } from './qimen/patterns';
 import type { QimenData } from './qimen/types';
 import type { qimenInput } from '../schemas/index';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
@@ -23,11 +23,18 @@ import {
   selectQimenClassics,
 } from './classics/index';
 import { createTimezoneOffsetReader, formatFixedTimezoneOffset } from './shared/civil-time';
+import { getUtcDateTimeParts } from './shared/fixed-offset-time';
+import { getTongzongDayQimenJuShu } from './qimen/year-month';
 import { buildMethodSituationDigest } from './situation-digest';
-import { isPreGregorianReformUtc } from './calendar';
-import { isKe } from './ganzhi-foundation';
-import { QIMEN_PUNISHMENTS, doorElements, getTianPanStems, hasTianPanStar, hasTianPanStem, stemTombs } from './qimen/palace';
-import { getDunJiaStem } from './qimen/layout';
+import { getNoonGregorianDaySixtyCycle } from './calendar';
+import { LIUCHONG_MAP, LIUHE_MAP } from './ganzhi-foundation';
+import { branchPalaces, hasTianPanStar, QIMEN_PUNISHMENTS, stemTombs } from './qimen/palace';
+import { buildQimenTopicFocusBlock } from './qimen/topic-focus';
+import {
+  buildQimenActionableDirectionsText,
+  buildQimenInnerOuterAndFourHarmsSummary,
+  collectQimenFocalClassicInputs,
+} from './qimen/prompt-summary';
 
 type Input = z.infer<typeof qimenInput>;
 type Options = Input['prompt'];
@@ -36,20 +43,21 @@ const scopes = { hour: 'hourly', day: 'daily', month: 'monthly', year: 'yearly' 
 function seasonalityText(data: QimenData) {
   const season = data.seasonality;
   if (!season || !['hour', 'day'].includes(data.scope ?? '')) return '';
-  const lunarPhaseText = season.lunarPhase === season.lunarPhaseDetail
-    ? season.lunarPhase
-    : `${season.lunarPhase}（${season.lunarPhaseDetail}）`;
-  const interactions = data.scope === 'day'
+  const lunarPhaseText = season.lunarPhaseDetail && season.lunarPhaseDetail !== season.lunarPhase
+    ? season.lunarPhaseDetail
+    : season.lunarPhase;
+  const interactions = (data.scope === 'day'
     ? season.ganzhiInteractions.filter((item) => !item.pillars.includes('hour'))
-    : season.ganzhiInteractions;
+    : season.ganzhiInteractions)
+    .filter((item) => item.type !== '天干五合' || item.pillars.some((p) => p === 'day' || p === 'hour'));
   return [
-    `节气${season.currentJieQi}`,
-    `定局${data.timeInfo.juTerm || data.timeInfo.solarTerm}${data.timeInfo.epoch}`,
     `季节${season.seasonalElement}`,
     `日干${season.dayStem}(${season.dayElement})·${season.seasonRelationDescription}`,
     `月相${lunarPhaseText}`,
-    `建除${season.dayOfficer}(${season.dayOfficerFortuneLabel})`,
-    interactions.length ? `四柱：${interactions.map((item) => item.description.replace(/[。；]+$/, '')).join('；')}。` : '',
+    interactions.length ? `干支冲合：${interactions.map((item) => item.description
+      .replace(/[。；]+$/, '')
+      .replace(/，主[^；。]+/g, '')
+      .replace(/(年|月|日|时)柱/g, '$1')).join('；')}。` : '',
   ].filter(Boolean).join('｜');
 }
 
@@ -85,145 +93,6 @@ async function canonicalChart(data: QimenData & { pointSnapshotTime?: unknown })
   return expected;
 }
 
-const QIMEN_INNER_YANG = new Set([1, 8, 3, 4]);
-const QIMEN_INNER_YIN = new Set([9, 2, 7, 6]);
-function collectQimenFourHarms(data: QimenData) {
-  const harms: string[] = [];
-  const voidSet = new Set((data.voidPalaces ?? []).map((v) => v.palace));
-  let hasMenPo = false;
-  let hasRuMu = false;
-  let hasJiXing = false;
-  let hasYinTombVariantPalace = false;
-  const harmGongs = new Set<number>();
-
-  for (const p of data.jiuGongGe) {
-    if (p.gong === 5 && data.method !== 'feipan') continue;
-    const tags: string[] = [];
-    const stems = getTianPanStems(p);
-    for (const stem of stems) {
-      if (QIMEN_PUNISHMENTS[stem] === p.gong) {
-        hasJiXing = true;
-        tags.push(stem === p.tianPan.companionStem ? `寄干${stem}击刑` : '击刑');
-      }
-      const tombInfo = stemTombs[stem];
-      if (tombInfo && tombInfo.palace === p.gong) {
-        hasRuMu = true;
-        const prefix = stem === p.tianPan.companionStem ? `天盘寄干${stem}` : `天盘${stem}`;
-        tags.push(`${prefix}入墓(${tombInfo.branch})`);
-      }
-      if ((stem === '乙' && (p.gong === 2 || p.gong === 6)) || (stem === '辛' && (p.gong === 8 || p.gong === 4))) {
-        hasYinTombVariantPalace = true;
-      }
-    }
-    if (voidSet.has(p.gong)) tags.push('旬空');
-    const doorEl = p.renPan.door ? doorElements[p.renPan.door] : undefined;
-    if (doorEl && p.element && isKe(doorEl, p.element)) {
-      hasMenPo = true;
-      tags.push(`${p.renPan.door}门迫`);
-    }
-    if (tags.length) {
-      harmGongs.add(p.gong);
-      harms.push(`${p.name}（${tags.join('＋')}）`);
-    }
-  }
-
-  return { harms, hasMenPo, hasRuMu, hasJiXing, hasYinTombVariantPalace, harmGongs };
-}
-
-function buildQimenInnerOuterAndFourHarmsSummary(data: QimenData): string {
-  const innerSet = data.isYangDun ? QIMEN_INNER_YANG : QIMEN_INNER_YIN;
-  const isInner = (gong: number) => innerSet.has(gong);
-  const zhiFuPalace = data.jiuGongGe.find((p) => (data.method === 'feipan' || p.gong !== 5) && hasTianPanStar(p, data.zhiFu));
-  const zhiShiPalace = data.jiuGongGe.find((p) => (data.method === 'feipan' || p.gong !== 5) && p.renPan.door === data.zhiShi);
-
-  const scopeParts: string[] = [];
-  const scopeLabel = (gong: number) => gong === 5 ? '中宫·盘内居中' : isInner(gong) ? '内盘·主近主快' : '外盘·主远主慢';
-  if (zhiFuPalace) {
-    scopeParts.push(`值符${data.zhiFu}落${zhiFuPalace.name}（${scopeLabel(zhiFuPalace.gong)}）`);
-  }
-  if (zhiShiPalace) {
-    scopeParts.push(`值使${data.zhiShi}落${zhiShiPalace.name}（${scopeLabel(zhiShiPalace.gong)}）`);
-  }
-  let paceHint = '';
-  if (zhiFuPalace && zhiShiPalace && zhiFuPalace.gong !== 5 && zhiShiPalace.gong !== 5) {
-    const fIn = isInner(zhiFuPalace.gong);
-    const sIn = isInner(zhiShiPalace.gong);
-    paceHint = fIn && sIn ? '（符使俱在内盘，事偏近、应期偏快）' : !fIn && !sIn ? '（符使俱在外盘，事偏远、宜防拉长周期）' : '（符使一内一外，主过程有缓急转折或异地联动）';
-  }
-
-  const { harms, hasYinTombVariantPalace } = collectQimenFourHarms(data);
-  const tombVariantNote = hasYinTombVariantPalace
-    ? '- 入墓口径：统宗（乙癸坤2、丙戊乾6、丁己庚辛艮8、壬巽4；涉乙/辛注明别派异位）。'
-    : '';
-
-  return [
-    scopeParts.length ? `- 内外盘与节奏：${scopeParts.join('；')}${paceHint}。` : '',
-    harms.length ? `- 四害核查（门迫/击刑/入墓/旬空）：${harms.join('；')}。` : '- 四害核查：未见明显门迫/击刑/入墓叠加宫。',
-    tombVariantNote,
-  ]
-    .filter(Boolean)
-    .join('\n');
-}
-
-function collectQimenFocalClassicInputs(data: QimenData, schools?: string[]) {
-  const { hasMenPo, hasRuMu, hasJiXing, harmGongs } = collectQimenFourHarms(data);
-  const focalGongs = new Set<number>();
-  const dayEffective = data.ganzhi.day ? getDunJiaStem(data.ganzhi.day) : '';
-  const hourEffective = data.ganzhi.hour ? getDunJiaStem(data.ganzhi.hour) : '';
-
-  for (const p of data.jiuGongGe) {
-    if (p.gong === 5 && data.method !== 'feipan') continue;
-    if (
-      hasTianPanStar(p, data.zhiFu)
-      || p.renPan.door === data.zhiShi
-      || (dayEffective && hasTianPanStem(p, dayEffective))
-      || (hourEffective && hasTianPanStem(p, hourEffective))
-      || harmGongs.has(p.gong)
-    ) {
-      focalGongs.add(p.gong);
-    }
-  }
-  for (const pattern of data.classicPatterns ?? []) {
-    for (const g of pattern.palaces ?? []) {
-      if (g !== 5) focalGongs.add(g);
-    }
-  }
-
-  const focalPalaces = data.jiuGongGe.filter((p) => p.gong !== 5 && focalGongs.has(p.gong));
-  const corePalaces = data.jiuGongGe.filter(
-    (p) =>
-      p.gong !== 5
-      && (hasTianPanStar(p, data.zhiFu)
-        || p.renPan.door === data.zhiShi
-        || (dayEffective && hasTianPanStem(p, dayEffective))
-        || (hourEffective && hasTianPanStem(p, hourEffective))),
-  );
-  const deities = [...new Set(corePalaces.map((p) => p.shenPan.god).filter(Boolean))];
-  const stemPairs = [...new Set(
-    focalPalaces.flatMap((gong) => {
-      const di = gong.diPan.stem;
-      if (!di) return [];
-      return getTianPanStems(gong).map((tian) => `${tian}+${di}`);
-    }),
-  )];
-  const hitPatterns = [
-    ...(data.patternTags ?? []),
-    ...(data.classicPatterns ?? []).map((p) => p.name),
-  ];
-
-  return {
-    zhiFu: data.zhiFu,
-    zhiShi: data.zhiShi,
-    deities,
-    stemPairs,
-    hitPatterns,
-    hasMenPo,
-    hasRuMu,
-    hasJiXing,
-    schools,
-  };
-}
-
 function withCandidateTiming(data: QimenData, timing: ReturnType<typeof estimateYingQi> | undefined): QimenData {
   return { ...data, evidenceAnalysis: {
     ...(data.evidenceAnalysis ?? analyzeQimenEvidence(data)),
@@ -248,18 +117,24 @@ function buildPrompt(data: QimenData, question: string, options: Options, includ
       )
     : '';
   const special = getQimenActiveSpecialConditionText(data);
-  const season = seasonalityText(data);
-  const concisePatterns = data.patternTags?.length
-    ? [`全局格局标签：${data.patternTags.join('、')}`]
-    : [];
-  const patternRelationsText = [
-    formatQimenPatternRelations(data),
-    buildQimenInnerOuterAndFourHarmsSummary(data),
+  const compactBoard = !options?.includeClassics;
+  const rawSeason = seasonalityText(data);
+  const season = compactBoard ? rawSeason.replace('耗力而不失主权', '克令耗力、主动推进易受掣肘') : rawSeason;
+  const digestLines = buildMethodSituationDigest('qimen', compactBoard ? { ...data, compactPrompt: true } : data, question);
+  const rawPatternRelations = [
+    formatQimenPatternRelations(data, { compact: compactBoard }),
+    buildQimenInnerOuterAndFourHarmsSummary(data, compactBoard),
   ]
     .filter(Boolean)
     .join('\n');
+  const patternRelationsText = compactBoard && digestLines.some((l) => l.includes('全局约束：'))
+    ? rawPatternRelations.replace(/^全局约束：[^\n]*\n?/gm, '')
+    : rawPatternRelations;
   const filteredCounters = evidence.counterEvidenceFacts
-    .map((item) => item.promptText.replace(/。、/g, '。'))
+    .filter((item) => !(compactBoard && item.promptText.includes('地罗遮蔽')
+      && data.jiuGongGe.find((p) => p.gong === item.gong)?.diPan.stem !== '壬'))
+    .map((item) => item.promptText.replace(/。、/g, '。').replace(/同宫，宜防阻力、口舌或反复。/gu, '、'))
+    .map((text) => text.replace(/：、/g, '：').replace(/、$/, ''))
     .filter((text) => !/同宫，宜防阻力、口舌或反复。$/u.test(text));
   const actionableDirections = evidence.directionFacts.filter((item) => item.kind !== '候选宫方位');
   const matterFocus = resolveQimenMatterFocus(
@@ -270,33 +145,88 @@ function buildPrompt(data: QimenData, question: string, options: Options, includ
     data.ganzhi,
     data.horseStar?.palace,
     data.scope,
+    { isYangDun: data.isYangDun, zhiShi: data.zhiShi, extraRelations: evidence.relations, compact: compactBoard },
   );
+  const focalGongs = new Set<number>(matterFocus.focalPalaces);
+  const qimenRelations = analyzeQimenPatternRelations(data);
+  const badNamesByGong = new Map(qimenRelations.badRescuePalaces.map((b) => [b.gong, new Set(b.badPatterns)]));
+  const counterOffsetMap = compactBoard
+    ? evidence.counterEvidenceFacts.filter((item) => !(item.promptText.includes('地罗遮蔽')
+        && data.jiuGongGe.find((p) => p.gong === item.gong)?.diPan.stem !== '壬'))
+    : evidence.counterEvidenceFacts;
+  const positiveBalances: string[] = [];
+  const scopedCounters = compactBoard && focalGongs.size
+    ? (() => {
+        const cleaned = filteredCounters.filter((text, idx) => {
+          const raw = counterOffsetMap[idx];
+          if (!raw) return true;
+          if (!focalGongs.has(raw.gong)) return false;
+          const knownBad = badNamesByGong.get(raw.gong);
+          if (knownBad && [...knownBad].some((name) => text.includes(name)) && !/(?:空亡|逢空|门迫|入墓|击刑|朱雀入狱|大格|勃格)/u.test(text)) {
+            return false;
+          }
+          return true;
+        }).map((text) => text
+          .replace(/限制：/u, '：')
+          .replace(/宫位逢空（待填实或冲实）/gu, '逢空')
+          .replace(/，仍须结合[^；。\n]+$/u, ''));
+        const focalList = [...focalGongs].map((g) => data.jiuGongGe.find((p) => p.gong === g)).filter((p): p is QimenData['jiuGongGe'][number] => Boolean(p));
+        const hasKaiLiuHe = focalList.find((p) => ['开门', '生门', '休门'].includes(p.renPan.door) && ['值符', '太阴', '六合', '九地'].includes(p.shenPan.god));
+        if (hasKaiLiuHe) {
+          positiveBalances.push(`- 正象：${hasKaiLiuHe.name}${hasKaiLiuHe.renPan.door}+${hasKaiLiuHe.shenPan.god}`);
+        }
+        return cleaned.slice(0, 2);
+      })()
+    : filteredCounters;
   const fu = data.jiuGongGe.find((palace) => hasTianPanStar(palace, data.zhiFu))?.gong;
   const shi = data.jiuGongGe.find((palace) => palace.renPan.door === data.zhiShi)?.gong;
   const timingPalace = matterFocus.primaryPalace ?? fu;
   const timingVoid = (data.voidPalaces ?? []).filter((v) => v.palace === timingPalace).map((v) => v.branch);
+  const includeHeVoid = compactBoard
+    || Boolean(options?.schools?.some((s) => s !== 'geju'))
+    || /(?:合空|六合|解空|应期|何时|什么时候|几时|填实|冲空)/u.test(question);
   const timing = fu && shi ? estimateYingQi({
     isYangDun: data.isYangDun, zhiFuLandingPalace: fu, zhiShiLandingPalace: shi,
     isFuyin: Boolean(data.patternTags?.some((tag) => tag.endsWith('伏吟'))),
     isFanyin: Boolean(data.patternTags?.some((tag) => tag.endsWith('反吟'))),
     hasHorse: Boolean(data.horseStar && (data.horseStar.palace === timingPalace || data.horseStar.palace === shi)),
     hasVoid: timingVoid.length > 0, classicPatterns: data.classicPatterns ?? [], voidBranches: timingVoid,
-  }, { chart: data, yongShenPalace: matterFocus.primaryPalace }) : undefined;
-  const digestLines = buildMethodSituationDigest('qimen', data, question);
-  const timingLines = [...new Set([
+  }, { chart: data, yongShenPalace: matterFocus.primaryPalace, ganzhi: data.ganzhi, includeHeVoid, timestamp: data.timestamp }) : undefined;
+  const tomorrowNote = buildQimenTomorrowNote(data, question, focalGongs, compactBoard);
+  const hasCandidateVoid = Boolean(timing?.candidateTriggers.some((t) => t.kind === '填实' || t.kind === '冲空'));
+  const rawTimingLines = [...new Set([
+    ...(compactBoard && tomorrowNote ? [tomorrowNote] : []),
     ...evidence.timingFacts
-      .filter((item) => item.key !== 'qimen:timing:deadline-boundary' || !timing?.candidateTriggers.length)
+      .filter((item) => (item.key !== 'qimen:timing:deadline-boundary' || !timing?.candidateTriggers.length)
+        && !(hasCandidateVoid && item.key.startsWith('qimen:timing:input:') && item.promptText.includes('空亡在')))
       .map((item) => item.promptText),
     ...(timing ? timing.candidateTriggers.map((trigger) => trigger.condition) : []),
+    ...(!compactBoard && tomorrowNote ? [tomorrowNote] : []),
   ])];
-  const goodDirLines = actionableDirections.filter((item) => item.kind === '建议方位').map((item) => item.promptText);
-  const avoidDirs = actionableDirections
-    .filter((item) => item.kind === '避用方位')
-    .map((item) => `${item.direction}${item.palaceName}(${item.reasons.map((r) => r.replace(/^凶格:/, '')).join('·') || '限制'})`);
-  const otherDirLines = actionableDirections
-    .filter((item) => item.kind !== '建议方位' && item.kind !== '避用方位')
-    .map((item) => item.promptText);
-  const directionText = [...goodDirLines, ...(avoidDirs.length ? [`避方：${avoidDirs.join('、')}`] : []), ...otherDirLines].join('；');
+  const timingLines = compactBoard
+    ? rawTimingLines
+        .filter((line) => !(hasCandidateVoid && line.includes('空亡入局，需填实或冲实之月日方应'))
+          && !(tomorrowNote && /取宫数\d+/u.test(line)))
+        .map((line) => line
+          .replace('空亡入局，需填实或冲实之月日方应，应期偏迟', '空亡入局，候填/冲实应，偏迟')
+        .replace('（主移动或外部变动触发）', '')
+        .replace('，时间尺度随问题期限核定', '')
+        .replace(/取宫数(\d+)作参考/u, '宫数$1')
+        .replace('逢空宫位', '逢空')
+        .replace('观察行动、迁移或消息流转是否启动', '主行动')
+        .replace('参考宫旬空，候同支填实：', '旬空候填实：')
+        .replace('参考宫旬空，候对支冲空：', '旬空候冲空：')
+        .replace('参考宫旬空，候六合解空之支：', '旬空候六合解空：')
+        .replace('，观察宫内事项变化：', '：')
+        .replace('，待填实/冲实之月日应', '，待填/冲之月日应')
+        .replace('（主过程阻折、拖延或反复拉扯）', '（阻折反复）')
+        .replace('，主急迫、反复或需先破局', '，主急或反复')
+        .replace('结合占事动静复核相应干的月日时', '复核相应干月日时')
+        .replace('支逢冲或六合：', '支冲/合：')
+        .replace(/^马星([子丑寅卯辰巳午未申酉戌亥])逢冲/u, (_, br) =>
+          `马星${br}${data.horseStar?.sourceBranch ? `(${data.horseStar.sourceBranch}支起)` : ''}逢冲`))
+    : rawTimingLines;
+  const directionText = buildQimenActionableDirectionsText(actionableDirections, question, compactBoard);
   const offsetHours = (data.timezoneOffsetMinutes ?? 480) / 60;
   const civilClock = new Date(data.timestamp + (data.timezoneOffsetMinutes ?? 480) * 60_000).toISOString().slice(0, 19).replace('T', ' ');
   const tzLabel = data.civilTime?.timeZoneId
@@ -304,30 +234,37 @@ function buildPrompt(data: QimenData, question: string, options: Options, includ
     : offsetHours === 8
       ? '北京时间'
       : `UTC${formatFixedTimezoneOffset(offsetHours)}`;
-  const timeSection = data.timeContext
-    ? `【时间】\n真太阳时：${new Date(data.timestamp + 8 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ')}（经度 ${data.timeContext.longitude}°，按北京时间口径；年月依实际节气瞬时，日时依真太阳时）`
-    : `【时间】\n起局：${civilClock}（${tzLabel}）`;
+  const timeLine = data.timeContext
+    ? `真太阳时：${new Date(data.timestamp + 8 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ')}（经度 ${data.timeContext.longitude}°，按北京时间口径；年月依实际节气瞬时，日时依真太阳时）`
+    : `起局：${civilClock}（${tzLabel}）`;
+  const counterAndDirections = [...scopedCounters, directionText].filter(Boolean);
+  const tongzongDayLine = data.scope === 'day' && (
+    compactBoard
+    || Boolean(options?.schools?.some((s) => s !== 'geju'))
+    || /(?:统宗|日家|三元|冬至|夏至|甲子|对照)/u.test(question)
+  )
+    ? (() => {
+        const tz = getTongzongDayQimenJuShu(getUtcDateTimeParts(new Date(data.timestamp + (data.timezoneOffsetMinutes ?? 480) * 60_000)));
+        return `《统宗》日家对照：${tz.solstice}后${tz.cycleStartDayGanZhi}起${tz.yuan}${tz.isYangDun ? '阳遁' : '阴遁'}${tz.juShu}局（第${tz.daysIntoCycle}日；正盘仍按时家节气定局）`;
+      })()
+    : undefined;
   const sections = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     matterFocus.text,
-    timeSection,
-    qimenFactsSection(data, evidence, 'setup'),
+    buildQimenTopicFocusBlock(data, question, { compact: compactBoard }),
+    qimenFactsSection(data, evidence, 'setup', timeLine, { compact: compactBoard, extraSetupLine: tongzongDayLine }),
     special ? `【特殊条件】\n${special}` : '',
     season ? `【节令背景】\n${season}` : '',
     data.seasonality?.lunarDateWarning ? `【历法差异】\n${data.seasonality.lunarDateWarning}` : '',
-    qimenFactsSection(data, evidence, 'board'),
-    concisePatterns.length ? `【盘面格局】\n${concisePatterns.join('\n')}` : '',
-    `【格局叠加与吉凶制衡关系】\n${patternRelationsText}`,
-    evidence.relations.length ? `【候选宫间关系】\n${evidence.relations.map((item) => item.promptText).join('；')}` : '',
-    filteredCounters.length ? `【反证】\n${filteredCounters.join('；')}` : '',
+    qimenFactsSection(data, evidence, 'board', undefined, { focalGongs, compact: compactBoard }),
+    `【格局叠加与吉凶制衡关系】\n${[patternRelationsText, ...positiveBalances].filter(Boolean).join('\n')}`,
+    counterAndDirections.length ? `【反证】\n${counterAndDirections.join('；')}` : '',
     timingLines.length ? `【应期条件】\n${timingLines.join('；')}` : '',
-    directionText ? `【方位条件】\n${directionText}` : '',
     selection ? `【解读选择】\n${selection.section}` : '',
     schools,
     schoolAlgorithmsText,
     classics,
     classicExcerpts,
-    selection ? `【任务】\n${selection.task}` : '',
     includeQuestion ? formatPromptQuestion(question) : '',
   ].filter(Boolean);
   const user = sections.join('\n\n');

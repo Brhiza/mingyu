@@ -35,14 +35,20 @@ export interface SingleChartAiPanelProps {
   autoStartToken?: number;
   autoStartPending?: boolean;
   onAutoStartConsumed?: (token: number) => void;
+  children?: React.ReactNode;
 }
 
 export function SingleChartAiPanel({
   prompt, recordId, followUps, method, mode, compatRelationship, onConfigure,
   onBackToBoard, copyPrompt, expandControl,
   initialQuestion, autoStartToken, autoStartPending, onAutoStartConsumed,
+  children,
 }: SingleChartAiPanelProps) {
   const promptKey = prompt ? hashReadingFingerprint(prompt) : '';
+  const [stableSignature, setStableSignature] = React.useState(promptKey);
+  React.useEffect(() => {
+    if (promptKey) setStableSignature(promptKey);
+  }, [promptKey]);
   const recordKey = buildRecordReadingKey(recordId);
   const readingKey = recordKey || promptKey;
   const memory = React.useMemo(
@@ -57,6 +63,7 @@ export function SingleChartAiPanel({
     <ChartAiReadingPanel
       variant="result"
       readingKey={readingKey}
+      boardSignature={stableSignature || undefined}
       prompt={prompt}
       followUps={followUps}
       initialReading={memory}
@@ -91,6 +98,8 @@ export function SingleChartAiPanel({
           }}
         />
       ) : undefined}
-    />
+    >
+      {children}
+    </ChartAiReadingPanel>
   );
 }

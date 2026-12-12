@@ -90,7 +90,7 @@ export function resolveDongweiMajorLimit(
   else if (referenceAge < cycleIndex * totalCycleYears + ageOffset) cycleIndex -= 1;
   const cycleStartAge = cycleIndex * totalCycleYears;
   const effectiveAge = referenceAge - (cycleStartAge + ageOffset);
-  const active = limits.find((item) => referenceAge < cycleStartAge + item.endAge + ageOffset) ?? limits.at(-1)!;
+  const active = limits.find((item) => referenceAge < cycleStartAge + (isNominalAge ? item.endNominalAge : item.endAge)) ?? limits.at(-1)!;
   const progress = Math.max(0, Math.min(1, (referenceAge - (cycleStartAge + active.startAge + ageOffset)) / active.years));
   const degreeInPalace = (active.startAge === 0 ? mingDegree : 30) * (1 - progress);
   const limitLongitude = (active.signIndex * 30 + degreeInPalace) % 360;
@@ -102,6 +102,21 @@ export function resolveDongweiMajorLimit(
     effectiveAge, cycleNumber: cycleIndex + 1, isPostCycle: cycleIndex > 0,
     progress, degreeInPalace, limitLongitude, limitXiu: xiu, limitXiuDegree: xiuDegree, limitDuZhu: getTwentyEightStarSevenStar(xiu),
   };
+}
+
+/** 列出洞微大限各宫交限精确年龄边界（含周岁与虚岁），用于交限衔接校验。 */
+export function listDongweiHandovers(limits: readonly QizhengMajorLimit[], cycle = 1) {
+  const total = limits.at(-1)?.endAge ?? 0;
+  const offset = Math.max(0, cycle - 1) * total;
+  return limits.map((item) => ({
+    palace: item.palace,
+    signBranch: item.signBranch,
+    years: item.years,
+    handoverElapsedAge: offset + item.startAge,
+    endElapsedAge: offset + item.endAge,
+    handoverNominalAge: offset + item.startNominalAge,
+    endNominalAge: offset + item.endNominalAge,
+  }));
 }
 
 /** 实测命度与宿界成对提供时起洞微大限，缺省保留命宫十五年的定式参考。 */
@@ -159,20 +174,21 @@ export function timeLords(input: {
     const majorLimitAge = input.referenceNominalAge === undefined ? elapsedAgeYears : referenceAge;
     const majorLimitIsNominal = input.referenceNominalAge === undefined ? false : isNominalAge;
     const currentMajorLimit = resolveDongweiMajorLimit(majorLimits, mingDegree, input.mansionBoundaries, majorLimitAge, majorLimitIsNominal);
+    const dongweiHandovers = listDongweiHandovers(majorLimits, currentMajorLimit.cycleNumber);
     measured = { mingDegree, mingYears, childLimitEndNominalAge: Math.round(mingYears + 1), totalCycleYears: startAge,
-      majorLimits, currentMajorLimit, cycleNumber: currentMajorLimit.cycleNumber, isPostCycle: currentMajorLimit.isPostCycle };
+      majorLimits, dongweiHandovers, currentMajorLimit, cycleNumber: currentMajorLimit.cycleNumber, isPostCycle: currentMajorLimit.isPostCycle };
   }
   return { yearStem: birthYear[0], yearStemYinYang: getStemYinYang(birthYear[0]), birthBranch, ...(input.gender ? { gender: input.gender } : {}), direction: '顺行' as const, nominalAge: age,
     elapsedAgeYears: Number(elapsedAgeYears.toFixed(6)),
     model: '洞微年分' as const, mingDegree: null, mingYears: null, childLimitEndNominalAge: null, totalCycleYears: null,
-    currentMajorLimit: null, majorLimits: [], cycleNumber: null, isPostCycle: false, ...measured, majorPalaceYears,
+    currentMajorLimit: null, majorLimits: [], dongweiHandovers: [], cycleNumber: null, isPostCycle: false, ...measured, majorPalaceYears,
     majorLimitStatus: measured ? '按实测命度起洞微大限' as const : '按洞微百岁定式推算' as const,
     dongweiStandard: { role: '参考' as const, mingGongYears: standardMingGongYears, totalCycleYears: totalSpan, limits: standardLimits, activeLimit: activeStandardLimit },
     currentMinorLimit, lichunMinorLimit, annualGanZhi: flowYear, annualBranch: flowBranch, annualPalace,
     minorLimitBasis: '洞微小限按出生地民用生日及钟点换岁，出生起命宫，每满一周岁顺进一宫。闰日生日在平年按二月末。太岁与年支对照按立春。',
     ageNote: input.referenceNominalAge === undefined
-      ? `实足年龄${elapsedAgeYears.toFixed(2)}周岁（生日换岁小限第${currentMinorLimit.nominalAge}岁，民用公元年差虚岁${age}）；实测洞微大限按实足年龄连续推进，百岁定式参考与立春小限按民用年差虚岁${age}对照。`
-      : `行限取指定参考虚岁${age}。`,
+      ? `实足年龄${elapsedAgeYears.toFixed(2)}周岁（生日换岁小限第${currentMinorLimit.nominalAge}岁，民用公元年差虚岁${age}岁）；实测洞微大限按实足年龄连续推进，百岁定式参考与立春小限按民用年差虚岁${age}岁对照。`
+      : `行限取指定参考虚岁${age}岁。`,
     limitation: measured
       ? '命宫年分采用近似式 10 + 宫内命度 / 3，各宫内等速退行，以本命实测距星定限宿。交限以年龄区间表示，童限整数虚岁为约数。'
       : '命宫宿度与出童限岁数未核定，不能推断当前大限或交限时间；所附洞微定式按命宫十五年常法折算，仅供流派参考。' };

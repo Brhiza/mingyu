@@ -3,13 +3,8 @@ import { toast } from '../../components/ui/toast';
 import { saveGlobalRules } from '../../web/web-settings';
 import { PortalModalsHost } from '../components/PortalModalsHost';
 import { ChunkErrorBoundary } from '../components/WorkspaceSkeleton';
+import { useWorkspace } from '../contexts/WorkspaceContext';
 import { saveWorkspacePreferences } from '../workspace-catalog';
-
-import type { useWorkspacePreferences } from '../hooks/useWorkspacePreferences';
-import type { useWorkspaceRouteState } from '../hooks/useWorkspaceRouteState';
-import type { useWorkspaceDialogs } from '../hooks/useWorkspaceDialogs';
-import type { useWorkspaceCaseSelection } from '../hooks/useWorkspaceCaseSelection';
-import type { useWorkspaceNavigation } from '../hooks/useWorkspaceNavigation';
 
 const CaseEditorModal = React.lazy(() =>
   import('../components/CaseEditorModal').then((m) => ({ default: m.CaseEditorModal })),
@@ -20,24 +15,6 @@ const SettingsModal = React.lazy(() =>
 const PwaInstallGuideDialog = React.lazy(() =>
   import('../components/PwaInstallGuideDialog').then((m) => ({ default: m.PwaInstallGuideDialog })),
 );
-
-interface WorkspaceModalLayerProps {
-  appearance: Pick<ReturnType<typeof useWorkspacePreferences>,
-    'preferences' | 'setPreferences'
-  >;
-  route: Pick<ReturnType<typeof useWorkspaceRouteState>,
-    'setCurrentDivinationMethod' | 'setPreferredPersonalChartTab'
-  >;
-  dialogs: Pick<ReturnType<typeof useWorkspaceDialogs>,
-    'closeCaseEditor' | 'closeSettings' | 'settingsCloseRef' | 'portalModalOpen' | 'parkModalHistoryGuard' | 'pwa' | 'handleInstallPwa' | 'sharedPlaceModal' | 'setSettingsOpen' | 'caseEditorState' | 'settingsOpen' | 'settingsInitialTab' | 'installGuideOpen' | 'setInstallGuideOpen'
-  >;
-  selection: Pick<ReturnType<typeof useWorkspaceCaseSelection>,
-    'handleCaseSaved'
-  >;
-  navigation: Pick<ReturnType<typeof useWorkspaceNavigation>,
-    'navigateToRoute'
-  >;
-}
 
 function LazyModal({ open, id, onClose, children }: {
   open: boolean;
@@ -51,9 +28,8 @@ function LazyModal({ open, id, onClose, children }: {
   </ChunkErrorBoundary>;
 }
 
-export function WorkspaceModalLayer({
-  appearance, route, dialogs, selection, navigation,
-}: WorkspaceModalLayerProps) {
+export function WorkspaceModalLayer() {
+  const { appearance, route, dialogs, selection, navigation } = useWorkspace();
   const { preferences, setPreferences } = appearance;
   const { setCurrentDivinationMethod, setPreferredPersonalChartTab } = route;
   const { closeCaseEditor, closeSettings, settingsCloseRef, portalModalOpen, parkModalHistoryGuard, pwa, handleInstallPwa, sharedPlaceModal, setSettingsOpen, caseEditorState, settingsOpen, settingsInitialTab, installGuideOpen, setInstallGuideOpen } = dialogs;

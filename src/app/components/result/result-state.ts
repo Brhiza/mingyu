@@ -11,7 +11,6 @@ import { loadGlobalRules } from '../../../web/web-settings';
 import { getSynastryRelationshipOption, type SynastryRelationship } from '../../../systems/focus-presets';
 import { parseQuestionContext } from '../../../systems/question-context';
 import type { FortuneTimingMode } from '../../../router-model/fortune-scope';
-import { ALL_DEFAULT_DIVINATION_QUESTIONS } from '../divination/divination-catalog';
 import type { CompatibilityChartTabId, SyncYearsPreset } from '../../../web/workspace/chart-payloads';
 import type { HistoryResultSnapshot } from '../../../web/workspace/divination-codec';
 import { readSavedCompatSystems, type CompatComputedEntry } from '../../../web/workspace/multi-compat';
@@ -21,22 +20,13 @@ import {
 } from '../../../web/workspace/multi-hecan-meta';
 import { ResultCache } from '../../../web/workspace/result-cache';
 import { DEFAULT_SUPPLEMENTARY_VALUES, formatSupplementaryAppendix, type SupplementaryInfoValues } from '../../../web/workspace/supplementary-info';
+import { createDefaultResultAdvancedOptions, type ResultAdvancedOptions } from './result-advanced-options';
 
 import type { ResultFollowUp, ResultPageContext, ResultPublicationContext, ResultViewState } from './result-contract';
 export * from './result-contract';
 export { hydrateResultState, restoreHecanSnapshot } from './restore-result-state';
 
 export { supportsClassicalReferences, supportsUiClassicsTier, type PromptDensityTier };
-
-export const NO_RESULT_QUESTION = '未指定具体问题';
-
-export const DEFAULT_RESULT_QUESTIONS = new Set([
-  NO_RESULT_QUESTION,
-  '请综合解析当前盘面重点与应对建议。',
-  '请解析当前时刻的即时盘象与重点提示。',
-  '请分析这组号码的八星磁场分布与数理吉凶。',
-  ...ALL_DEFAULT_DIVINATION_QUESTIONS,
-]);
 
 export type ResultFallbackQuestion = (method: Method, isPersonalHecanMode: (method: Method) => boolean, isCompatOverviewMode: () => boolean) => string;
 
@@ -46,6 +36,7 @@ interface ResultStateData {
   promptDensityTier: PromptDensityTier;
   promptOptionsVersion: number;
   selectedTimingMode: FortuneTimingMode;
+  selectedOutputLanguage: string;
   latestRawPromptText: string;
   latestFollowUps: ResultFollowUp[];
   compatRelationship: SynastryRelationship;
@@ -63,9 +54,11 @@ interface ResultStateData {
   compatSystemCache: ResultCache<CompatComputedEntry>;
   resultCache: ResultCache<{ payload: Record<string, unknown>; result: NonNullable<ResultPageContext["initialResult"]>; }>;
   referenceTime: string;
+  defaultReferenceTime: string;
   selectedFlowYear: number | null;
   selectedSyncYearsPreset: SyncYearsPreset;
   flowCurrentYear: number;
+  advancedOptions: ResultAdvancedOptions;
   supplementary: SupplementaryInfoValues;
 }
 
@@ -86,6 +79,7 @@ export function createResultState(getFallback: ResultFallbackQuestion = getFallb
     promptDensityTier: resolveInitialPromptTier(promptRules, true, isBuiltinWebAiActive()),
     promptOptionsVersion: 0,
     selectedTimingMode: promptRules.timingMode,
+    selectedOutputLanguage: promptRules.outputLanguage,
     latestRawPromptText: '',
     latestFollowUps: [],
     compatRelationship: 'general',
@@ -106,9 +100,11 @@ export function createResultState(getFallback: ResultFallbackQuestion = getFallb
       result: NonNullable<ResultPageContext['initialResult']>;
     }>(),
     referenceTime: '',
+    defaultReferenceTime: '',
     selectedFlowYear: null,
     selectedSyncYearsPreset: 'none',
     flowCurrentYear: new Date().getFullYear(),
+    advancedOptions: createDefaultResultAdvancedOptions(),
     supplementary: { ...DEFAULT_SUPPLEMENTARY_VALUES },
   };
 
@@ -125,6 +121,10 @@ export function createResultState(getFallback: ResultFallbackQuestion = getFallb
       flowYear: state.selectedFlowYear,
       syncYearsPreset: state.selectedSyncYearsPreset,
       referenceTime: state.referenceTime,
+      timingMode: state.selectedTimingMode,
+      promptDensityTier: state.promptDensityTier,
+      ...(state.selectedOutputLanguage && state.selectedOutputLanguage !== 'zh-CN'
+        ? { outputLanguage: state.selectedOutputLanguage } : {}),
       ...(state.currentCtx.mode === 'compatibility' ? {
         relationship: state.compatRelationship,
         selectedCompatSystems: state.selectedCompatSystems,
@@ -136,8 +136,12 @@ export function createResultState(getFallback: ResultFallbackQuestion = getFallb
     method: Method,
     payload: Record<string, unknown>,
   ): Record<string, unknown> {
-    if (!supportsClassicalReferences(method)) return payload;
-    return { ...payload, prompt: { ...asRecord(payload.prompt), includeClassics: state.includeClassics } };
+    const { outputLanguage: _ol, ...rest } = payload;
+    const withLanguage = state.selectedOutputLanguage && state.selectedOutputLanguage !== 'zh-CN'
+      ? { ...rest, outputLanguage: state.selectedOutputLanguage }
+      : rest;
+    if (!supportsClassicalReferences(method)) return withLanguage;
+    return { ...withLanguage, prompt: { ...asRecord(withLanguage.prompt), includeClassics: state.includeClassics } };
   }
   const stripAppendixFromQuestion = (raw: string) => parseQuestionContext(raw).cleanQuestion;
 

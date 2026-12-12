@@ -1,11 +1,6 @@
 import { z } from 'zod';
 import { parseWholeSecondIso } from '../core/whole-second-iso';
-import {
-  baziBirth, baziBirthRange, civilClock, civilDate, civilTimeZones, comparisonPageSchema, detailMode, gender,
-  hasBirthZone, houseSchema, includeClassics, integer, isoTime, latitude, longitude, optionalGender, optionalName,
-  optionalSecondClock, requiredQuestionBase, syncYearsSchema, targetDateSchema, uniqueArray, uniqueSchools,
-  utcOffset, validComparisonPage, validTrueSolarLongitude, wholeSecondIso,
-} from './shared';
+import { baziBirth, baziBirthRange, civilClock, civilDate, civilTimeZones, comparisonPageSchema, detailMode, gender, hasBirthZone, houseSchema, classicsPromptFields, integer, isoTime, latitude, longitude, optionalGender, optionalName, optionalSecondClock, requiredQuestionBase, syncYearsSchema, targetDateSchema, uniqueArray, uniqueSchools, utcOffset, validComparisonPage, validTrueSolarLongitude, wholeSecondIso, } from './shared';
 import { astrolabeIndependentInput } from './astro-natal';
 import { PROMPT_CATALOG as promptCatalog } from '../prompt/prompt-catalog';
 import { baziTopicIds, baziSchoolIds } from '../systems/bazi/prompt-options';
@@ -17,7 +12,7 @@ const qizhengPrompt = z.object({
   scope: z.enum(['natal', 'full', 'yearly', 'monthly', 'daily']).optional(),
   eventDetail: z.enum(['summary', 'full']).optional(),
   schools: uniqueSchools(['guolao', 'qintang']).optional(),
-  includeClassics,
+  ...classicsPromptFields('qizheng'),
   includeStarMeanings: z.boolean().optional().describe('附加项目整理的十一曜传统取象参考；未经古籍原文校核。'),
 }).strict().optional();
 
@@ -128,7 +123,7 @@ export const ziweiIndependentInput = z.object({
     scope: z.enum(['origin', 'full', 'decadal', 'yearly', 'monthly', 'daily', 'hourly', 'age']).optional(),
     topic: ziweiTopics.optional(),
     schools: ziweiSchools.optional(),
-    includeClassics,
+    ...classicsPromptFields('ziwei'),
     candidateIndex: integer(0, 200).optional().describe('出生时间不确定时选择一个候选，省略时比较全部候选。'),
   }).strict().optional(),
 }).strict().refine((input) => !input.prompt?.scope || input.prompt.scope === 'origin' || !!input.referenceTime, '选择运限层级必须提供 referenceTime。')
@@ -148,7 +143,7 @@ export const ziweiSynastryIndependentInput = z.object({
   syncYears: syncYearsSchema.optional().describe('可选双人多年流年与大限同步对比（最多 10 年）；须选定双方出生盘。'),
   compareCandidates: z.boolean().optional().describe('比较全部出生候选组合；一方未指定候选时默认启用。'),
   comparisonPage: comparisonPageSchema,
-  prompt: z.object({ schools: ziweiSchools.optional(), detailMode, includeClassics }).strict().optional(),
+  prompt: z.object({ schools: ziweiSchools.optional(), detailMode, ...classicsPromptFields('ziwei-synastry') }).strict().optional(),
 }).strict().refine((input) => input.compareCandidates !== false || [input.person1, input.person2].every((person) => person.birth.clock.kind === 'exact' || person.candidateIndex !== undefined), '不比较全部候选时，每位出生时间不确定的人须指定 candidateIndex。')
   .refine(validComparisonPage, '关闭候选比较时不能提供比较分页。')
   .describe('独立紫微双盘：双方同支宫位、生年四化跨盘定位与出生候选组合比较。');
@@ -162,7 +157,7 @@ export const baziZiweiIndependentInput = z.object({
     detailLevel: z.enum(['concise', 'standard', 'professional']).optional(),
     baziSchools: uniqueArray(z.array(z.enum(baziSchoolIds)).max(baziSchoolIds.length), '八字流派不得重复。').optional(),
     ziweiSchools: uniqueArray(z.array(z.enum(ziweiSchoolIds)).max(ziweiSchoolIds.length), '紫微流派不得重复。').optional(),
-    includeClassics,
+    ...classicsPromptFields('bazi-ziwei'),
     candidateIndex: integer(0, 200).optional().describe('出生时段不确定时聚焦一个八字、紫微时间交集候选。'),
   }).strict().optional(),
 }).strict().refine((input) => input.birth.clock.kind !== 'exact' || input.prompt?.candidateIndex === undefined, '精确出生不接受候选索引。')
@@ -205,10 +200,14 @@ export const baziIndependentInput = baziTimeInput.safeExtend({
     tianGuanMode: z.enum(['standard', 'jingji-variant']).optional().describe('天官贵人口诀：默认 standard（《三命通会》五虎遁正官位：丁寅戊卯己戌）；jingji-variant 为《五行精纪》别本口诀（丁酉戊丑己戌）。'),
     hongYanMode: z.enum(['standard', 'yi-shen', 'year-and-day']).optional().describe('红艳煞查法：默认 standard（甲乙皆午，仅查日干）；yi-shen 为古诀甲午乙申（仅查日干）；year-and-day 为按主流表年干日干同查。'),
     tongZiMode: z.enum(['standard', 'hour-only', 'strict-both']).optional().describe('童子煞查法：默认 standard（季节与年柱纳音口诀合并查日支与时支）；hour-only 为古法仅查时支；strict-both 为须季节与纳音口诀同中（真童子）。'),
+    deXiuMode: z.enum(['single-stem', 'strict']).optional().describe('德秀贵人查法：默认 single-stem（按月支三合对应德秀天干单见即中，与主流排盘软件一致）；strict 为古法严论（须德干与完整秀对同见方命中）。'),
+    tianLuoMode: z.enum(['standard', 'nayin', 'any-pair']).optional().describe('天罗地网查法：默认 standard（年柱或日柱地支互见戌亥/辰巳）；nayin 为《三命通会》年柱纳音查法（火命见戌亥、水土命见辰巳）；any-pair 为四柱任意地支互见。'),
+    sanQiMode: z.enum(['standard', 'strict-order', 'any-order']).optional().describe('三奇贵人查法：默认 standard（顺排连珠：甲戊庚、乙丙丁、壬癸辛或辛壬癸）；strict-order 为古本严序（不含辛壬癸）；any-order 为四柱三干同见不限顺逆与隔位。'),
+    guChenMode: z.enum(['year-only', 'year-and-day']).optional().describe('孤辰寡宿起例基准：默认 year-only（传统仅以年支起例）；year-and-day 为年支与日支同查。'),
     commanderMode: z.enum(['standard', 'yuanhai']).optional().describe('月令人元司令分野表：默认 standard（通会/滴天髓折中表）；yuanhai 为《渊海子平·详论节气歌》古法（四孟月 7/5/18）。'),
     earthRule: z.enum(['follow-fire', 'follow-water', 'independent']).optional().describe('十二长生土行寄生口径：默认 follow-fire（火土同宫）；follow-water 为水土同宫（戊申己卯）；independent 为五行全顺行（不分阴阳，土随火起寅）。'),
   }).strict().optional(),
-  prompt: z.object({ topic: z.enum(baziTopicIds).optional(), schools: uniqueSchools(baziSchoolIds).optional(), detailMode, includeClassics,
+  prompt: z.object({ topic: z.enum(baziTopicIds).optional(), schools: uniqueSchools(baziSchoolIds).optional(), detailMode, ...classicsPromptFields('bazi'),
     scope: z.enum(['natal', 'full', 'dayun', 'year', 'month', 'day', 'hour']).optional().describe('默认 full；选择具体岁运层级需要已保存的 referenceTime。') }).strict().optional(),
 })
   .describe('八字排盘：birth 与 birthRange 必须且只能提供一种；支持四柱、十神、旺衰格局、调候用神裁定、大运流年流月与 71 项本命神煞（出生范围不计算精确起运及岁运）。');
@@ -230,7 +229,7 @@ export const baziSynastryIndependentInput = z.object({
   syncYears: syncYearsSchema.optional().describe('可选双人多年流年同步对比（最多 10 年）；须双方均提供精确出生时分秒与性别。'),
   compareCandidates: z.boolean().optional().describe('比较双方全部出生候选组合；一方未选择候选或提供 comparisonPage 时默认启用。'),
   comparisonPage: comparisonPageSchema,
-  prompt: z.object({ schools: uniqueSchools(baziSchoolIds).optional(), detailMode, includeClassics }).strict().optional(),
+  prompt: z.object({ schools: uniqueSchools(baziSchoolIds).optional(), detailMode, ...classicsPromptFields('bazi-synastry') }).strict().optional(),
 }).strict().refine((input) => input.compareCandidates !== false || [input.person1, input.person2].every((person) => person.clock.kind === 'exact' || person.candidateIndex !== undefined), '关闭全部候选比较时，每位出生时间不确定的人须指定 candidateIndex。')
   .refine(validComparisonPage, '关闭候选比较时不能提供比较分页。')
   .refine((input) => !input.referenceTime || bothHaveExactBirth(input), '指定双人岁运参考时刻需要双方均提供性别与精确出生时分秒。')
@@ -264,7 +263,7 @@ export const mingluInput = baziTimeInput.safeExtend({
   prompt: z.object({
     topic: z.enum(['overview', 'career', 'wealth', 'relationships', 'family', 'health', 'timing']).optional(),
     detailMode,
-    includeClassics,
+    ...classicsPromptFields('minglu'),
   }).strict().optional(),
 })
   .describe('命录综合资料：以八字为基础，按实际资料按需聚合紫微、西洋星盘与八宅命卦，生成分节 Markdown 与提示词。');
@@ -297,7 +296,7 @@ export const fortuneInput = z.object({
   prompt: z.object({
     topic: z.enum(['general', 'career', 'wealth', 'relationship', 'academic', 'health', 'decision']).optional(),
     detailMode,
-    includeClassics,
+    ...classicsPromptFields('fortune'),
   }).strict().optional(),
 }).strict()
   .refine((value) => !(value.birth && value.birthRange), '出生资料与出生范围不能同时提供')
@@ -343,6 +342,6 @@ export const qimenLifetimeInput = z.object({
   prompt: z.object({
     scope: z.enum(['full', 'natal', 'stage']).optional(), stageIndex: z.number().int().min(0).optional(),
     detailMode: z.enum(['compact', 'full']).optional().describe('动态日支日期：compact 汇总数量，full 列出全部实际命中日期。'),
-    schools: uniqueSchools(qimenLifetimeSchoolIds).optional(), includeClassics: z.boolean().optional(),
+    schools: uniqueSchools(qimenLifetimeSchoolIds).optional(), ...classicsPromptFields('qimen-lifetime'),
   }).strict().refine((value) => value.scope === 'stage' ? value.stageIndex !== undefined : value.stageIndex === undefined, '选择单一阶段时必须提供 stageIndex，其他范围不能提供').optional(),
 }).strict().refine((value) => value.stagePolicy?.model !== 'decadalGanzhi' || value.gender !== undefined, '选择十年干支大运时必须提供性别。').describe('奇门终身局预览：支持精确出生或出生区间候选秒、本命盘、阶段与可选动态日期扫描。');

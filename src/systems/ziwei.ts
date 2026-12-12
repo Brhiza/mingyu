@@ -12,12 +12,17 @@ import { chinaDstAdvisory, resolveChinaDstCandidateClock, resolveBirthClock, cor
 import { getCivilDateTimeAtFixedOffset, parseIsoTimestamp } from './shared/civil-time';
 import { detectZiweiPatterns } from './ziwei-patterns';
 import { resolveDailyRange } from './daily-range';
+import { cloneJsonValue } from './shared/clone';
 import {
   buildNatalPalaceRecords,
+  collectScopeHoroscopeStarEntries,
+  getHoroscopeStars,
   getMutagensByStem,
+  getPalaceNames,
   normalizeZiweiRules,
   STAR_BRIGHTNESS_METADATA,
   resolveZiweiEffectiveCalendar,
+  type EarthlyBranch,
   type HeavenlyStem,
 } from './ziwei/index';
 import {
@@ -49,6 +54,30 @@ type Source = Pick<Input, 'birth' | 'gender' | 'referenceTime' | 'includeTimelin
 type Options = Input['prompt'];
 
 export type ZiweiCalculationOptions = FortuneTimingOptions;
+
+function buildZiweiNatalFacts(chart: ReturnType<typeof readNatalAstrolabe>, mutagenTable: Parameters<typeof buildNatalPalaceRecords>[1]) {
+  const palaces = buildNatalPalaceRecords(chart.palaces, mutagenTable);
+  const birthYearHeavenlyStem = chart.chineseDate?.match(/^[甲乙丙丁戊己庚辛壬癸]/)?.[0];
+  const patterns = detectZiweiPatterns(palaces, birthYearHeavenlyStem);
+  return {
+    solarDate: chart.solarDate,
+    lunarDate: chart.lunarDate,
+    chineseDate: chart.chineseDate,
+    time: chart.time,
+    timeRange: chart.timeRange,
+    sign: chart.sign,
+    zodiac: chart.zodiac,
+    soulBranch: chart.earthlyBranchOfSoulPalace,
+    bodyBranch: chart.earthlyBranchOfBodyPalace,
+    soul: chart.soul,
+    body: chart.body,
+    fiveElementsClass: chart.fiveElementsClass,
+    palaces,
+    patterns,
+  };
+}
+
+const ziweiNatalFacts = new WeakMap<ReturnType<typeof readNatalAstrolabe>, ReturnType<typeof buildZiweiNatalFacts>>();
 
 async function calculateExactData(
   source: Source,
@@ -84,25 +113,13 @@ async function calculateExactData(
   if (effectiveDate.year < 1 || effectiveDate.year > 2500) throw inputError('独立紫微排盘日期须在公元 1 至 2500 年。', 'birth');
   const mutagenTable = rules.mutagenSchool;
   const chart = readNatalAstrolabe(wall, originalIndex, source.gender, rules, resolved.utcTimestamp);
-  const palaces = buildNatalPalaceRecords(chart.palaces, mutagenTable);
-  const birthYearHeavenlyStem = chart.chineseDate?.match(/^[甲乙丙丁戊己庚辛壬癸]/)?.[0];
-  const patterns = detectZiweiPatterns(palaces, birthYearHeavenlyStem);
-  const natal = {
-    solarDate: chart.solarDate,
-    lunarDate: chart.lunarDate,
-    chineseDate: chart.chineseDate,
-    time: chart.time,
-    timeRange: chart.timeRange,
-    sign: chart.sign,
-    zodiac: chart.zodiac,
-    soulBranch: chart.earthlyBranchOfSoulPalace,
-    bodyBranch: chart.earthlyBranchOfBodyPalace,
-    soul: chart.soul,
-    body: chart.body,
-    fiveElementsClass: chart.fiveElementsClass,
-    palaces,
-    patterns,
-  };
+  let facts = ziweiNatalFacts.get(chart);
+  if (!facts) {
+    facts = buildZiweiNatalFacts(chart, mutagenTable);
+    ziweiNatalFacts.set(chart, facts);
+  }
+  const natal = cloneJsonValue(facts);
+  const { palaces } = natal;
   const birthCivilDate = 'usedChinaDstCorrection' in resolved && resolved.usedChinaDstCorrection
     ? getCivilDateTimeAtFixedOffset(new Date(resolved.utcTimestamp), 9)
     : resolved.localTime;
@@ -133,15 +150,25 @@ async function calculateExactData(
   const decadalTimeline = source.includeTimeline && chart.gender !== '中性' && palaces.every((p) => p.decadal.range[0] > 0)
     ? [...palaces]
         .sort((a, b) => a.decadal.range[0] - b.decadal.range[0])
-        .map((palace) => ({
-          index: palace.index,
-          startAge: palace.decadal.range[0],
-          endAge: palace.decadal.range[1],
-          heavenlyStem: palace.heavenlyStem,
-          earthlyBranch: palace.earthlyBranch,
-          palaceName: palace.name,
-          mutagens: getMutagensByStem(palace.heavenlyStem as HeavenlyStem, mutagenTable),
-        }))
+        .map((palace) => {
+          const stem = palace.heavenlyStem as HeavenlyStem;
+          const branch = palace.earthlyBranch as EarthlyBranch;
+          const rawDecadalStars = getHoroscopeStars(stem, branch, 'decadal', rules.kuiYueMode);
+          return {
+            index: palace.index,
+            startAge: palace.decadal.range[0],
+            endAge: palace.decadal.range[1],
+            heavenlyStem: palace.heavenlyStem,
+            earthlyBranch: palace.earthlyBranch,
+            palaceName: palace.name,
+            mutagens: getMutagensByStem(stem, mutagenTable),
+            decadalStars: collectScopeHoroscopeStarEntries(
+              palaces,
+              { earthlyBranch: branch, palaceNames: getPalaceNames(palace.index), stars: rawDecadalStars },
+              'decadal',
+            ),
+          };
+        })
     : undefined;
   const dailyAnchorStr = source.referenceTime ?? savedCurrentTime;
   const dailyAnchorTs = dailyAnchorStr ? parseIsoTimestamp(dailyAnchorStr) : undefined;
@@ -278,17 +305,23 @@ export async function renderZiweiIndependentData(
   return renderZiweiPrompt(data, question, ziweiPromptRuntime, options, trace, calcOptions, referenceTime);
 }
 
-export function buildZiweiPromptMeta(data: ZiweiIndependentData): PromptMeta {
+export function buildZiweiPromptMeta(data: ZiweiIndependentData, calcOptions?: ZiweiCalculationOptions): PromptMeta {
+  const candidates = 'unknown' in data ? data.unknown?.candidates : undefined;
+  const singleLocked = Array.isArray(candidates) && candidates.length === 1;
+  const effectiveChart = !('unknown' in data) ? data : singleLocked ? candidates[0]?.chart : undefined;
   return {
-    uncertainTime: 'unknown' in data && Boolean(data.unknown),
+    uncertainTime: 'unknown' in data && Boolean(data.unknown) && !singleLocked,
     hasExactCrossBalance: false,
     isPaginated: false,
     hasTiming: Boolean(
-      ('horoscope' in data && data.horoscope)
-      || ('reference' in data && data.reference)
-      || ('natal' in data && data.natal && 'timeline' in data.natal && data.natal.timeline)
-      || ('decadalTimeline' in data && data.decadalTimeline)
-      || ('yearlyTimeline' in data && data.yearlyTimeline),
+      (effectiveChart && (
+        ('horoscope' in effectiveChart && effectiveChart.horoscope)
+        || ('reference' in effectiveChart && effectiveChart.reference)
+        || ('natal' in effectiveChart && effectiveChart.natal && 'timeline' in effectiveChart.natal && effectiveChart.natal.timeline)
+        || ('decadalTimeline' in effectiveChart && effectiveChart.decadalTimeline)
+        || ('yearlyTimeline' in effectiveChart && effectiveChart.yearlyTimeline)
+      ))
+      || (singleLocked && calcOptions?.timingMode !== 'natal'),
     ),
   };
 }
@@ -313,7 +346,7 @@ export async function ziweiIndependent(input: Input, savedCurrentTime?: string, 
     ...fields,
     summary: { title: '紫微斗数', lines },
     prompt: await renderZiweiIndependentData(data, input.question, input.prompt, fields.flyingTrace, calcOptions, input.currentTime ?? savedCurrentTime),
-    promptMeta: buildZiweiPromptMeta(data),
+    promptMeta: buildZiweiPromptMeta(data, calcOptions),
   };
 }
 

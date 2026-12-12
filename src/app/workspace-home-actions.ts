@@ -1,5 +1,4 @@
 import type { Method } from '../method-meta';
-import type { SynastryRelationship } from '../systems/focus-presets';
 import {
   getActiveCaseId,
   getActiveOrTemporaryCase,
@@ -20,7 +19,7 @@ import {
   type TopDomainId,
   type WorkspaceRouteId,
 } from './workspace-catalog';
-import type { ResultMode, WorkspaceResultRef } from './workspace-router';
+import type { WorkspaceResultRef } from './workspace-router';
 
 export interface HomeActionNavigate {
   (
@@ -205,6 +204,3 @@ export async function quickExecuteHomeTileAction(
   await calculateHomeCast(deps, targetId, payload, userQ, { type: 'divination', caseId: null },
     () => deps.setCurrentDivinationMethod(targetId), options);
 }
-
-export type HomeExecuteCompatRelationship = SynastryRelationship;
-export type HomeExecuteResultMode = ResultMode;

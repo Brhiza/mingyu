@@ -30,7 +30,18 @@ export const ONLINE_REPORT_FORMAT_RULE =
 
 export function chartPromptMessages(prompt: string): AiMessage[] {
   const { system, user } = splitPromptIntoSystemAndUser(prompt);
-  const fullSystem = system ? `${system}\n\n${ONLINE_REPORT_FORMAT_RULE}` : ONLINE_REPORT_FORMAT_RULE;
+  let fullSystem = ONLINE_REPORT_FORMAT_RULE;
+  if (system) {
+    if (system.includes('【指定解读框架：')) {
+      fullSystem = `${system}\n\n【在线报告排版】首段先用单行引用块「> 一句话核心结论」直给结论，正文各节严格按指定框架的「## 标题」独立换行分段，不要把标题和正文写在同一行。`;
+    } else {
+      const aligned = system.replace(
+        /^(\d+\.\s*)输出格式(?:（[^）]+）)?[：:]\s*([^\n]+)$/mu,
+        '$1输出格式：首段先用「> 一句话核心结论」直给结论，随后按以下结构以「## 标题」独立换行分段（不要把标题和正文写在同一行）：$2',
+      );
+      fullSystem = aligned !== system ? aligned : `${system}\n\n${ONLINE_REPORT_FORMAT_RULE}`;
+    }
+  }
   return [
     { role: 'system', content: fullSystem },
     { role: 'user', content: user },

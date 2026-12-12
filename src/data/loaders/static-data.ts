@@ -1,16 +1,10 @@
 import { createSingleFlightCache, fetchJsonAssetWithReload, JsonAssetError, parseJsonAsset } from './json-asset';
+import { staticDatasetPath, type staticDataSpecs } from '../static-data-manifest.mjs';
 import versionData from '../static-data-version.json';
 
 export const staticDataVersion = versionData.version;
 
-export type StaticDatasetName =
-  | 'yilin'
-  | 'zhuge-signs'
-  | 'ssgw-data'
-  | 'bazi-climate-rules'
-  | 'bazi-climate-details'
-  | 'zhouyi-texts'
-  | 'zhouyi-wings';
+export type StaticDatasetName = typeof staticDataSpecs[number]['name'];
 
 export type StaticDatasetLoader = (name: StaticDatasetName) => Promise<unknown>;
 
@@ -103,6 +97,18 @@ export function validateStaticDataset(data: unknown, name: StaticDatasetName): v
         isPlainObject(row.interpretation) && hasText(row.interpretation, ['quote', 'imageMeaning', 'interpretation', 'condition']) &&
         (row.interpretation.classicalImage === undefined || nonemptyText(row.interpretation.classicalImage)));
       break;
+    case 'zhuge-strokes':
+      valid = isPlainObject(data) && Object.keys(data).length > 0 && Object.entries(data).every(([key, strokes]) =>
+        /^\p{Unified_Ideograph}$/u.test(key) && positiveInt(strokes));
+      break;
+    case 'zhuge-coins':
+      valid = listOf(data, (row) => isPlainObject(row) && positiveInt(row.number) &&
+        typeof row.symbol === 'string' && /^[●○]{5}$/u.test(row.symbol) && hasText(row, ['name', 'grade', 'poem']) &&
+        isPlainObject(row.interpretation) && hasText(row.interpretation, ['quote', 'imageMeaning', 'interpretation', 'condition']) &&
+        (row.interpretation.classicalImage === null || (isPlainObject(row.interpretation.classicalImage) &&
+          hasText(row.interpretation.classicalImage, ['title', 'element', 'quote', 'meaning'])))) &&
+        hasSequentialIds(data, 'number', 32) && hasUniqueField(data, 'symbol');
+      break;
     case 'ssgw-data':
       valid = listOf(data, (row) => isPlainObject(row) && positiveInt(row.id) &&
         hasText(row, ['title', 'qianwen', 'story']) && isPlainObject(row.details) && hasText(row.details, ['吉凶', '解签总论']) &&
@@ -138,5 +144,5 @@ const browserStaticCache = createSingleFlightCache<StaticDatasetName, unknown>()
 
 export const browserStaticDataset: StaticDatasetLoader = (name) =>
   browserStaticCache.load(name, () =>
-    fetchJsonAssetWithReload(`/static-data/${staticDataVersion}/${name}.json`, (response) => parseStaticDataset(response, name)),
+    fetchJsonAssetWithReload(`/${staticDatasetPath(name, staticDataVersion)}`, (response) => parseStaticDataset(response, name)),
   );

@@ -28,7 +28,7 @@ export function SsgwDivinationForm(options: DivinationFormOptions) {
   const { number: ssgwNumber, confirmed: ssgwConfirmed } = lottery;
   const method = 'ssgw' as const;
   const state = React.useMemo(() => ({ method, ssgwNumber, ssgwMode, ssgwConfirmed }), [ssgwNumber, ssgwMode, ssgwConfirmed]);
-  const { buildPayload, handleSubmit, showSubmit } = useDivinationSubmission(fields, options, state);
+  const { buildPayload, onOpenConnect, handleSubmit, showSubmit } = useDivinationSubmission(fields, options, state);
   const { ritualTimerRef, clearRitualTimer, schedule } = useRitualTimeout();
   const latest = lottery.throws.at(-1);
 
@@ -57,9 +57,11 @@ export function SsgwDivinationForm(options: DivinationFormOptions) {
   };
 
   return <DivinationFormLayout method={method} formError={fields.formError} onSubmit={handleSubmit} showSubmit={showSubmit}>
+    <div className="mx-auto w-full max-w-[860px] mb-2">{fields.renderUnifiedTime('求签时间', '求签')}</div>
     <SsgwRitualStudio mode={ssgwMode} candidateNumber={ssgwNumber} confirmed={ssgwConfirmed}
       beiMessage={latest ? `${latest.label} · ${latest.ok ? '圣杯已定' : latest.desc}` : ''} beiPair={latest?.pair} beiHistory={lottery.throws} isShaking={lottery.phase === 'shaking'} isThrowingCups={lottery.phase === 'throwing'}
       showSubmitButton={showSubmit} buildPayload={buildPayload} question={fields.liveQuestion} onChangeQuestion={fields.setLiveQuestion}
+      onOpenConnect={onOpenConnect}
       onChangeMode={(mode) => { reset(); setMode(mode); }}
       onChangeManualNumber={(number) => {
         fields.setFormError(null);
@@ -88,7 +90,7 @@ export function ShengbeiDivinationForm(options: DivinationFormOptions) {
   const [sssbMode, setMode] = React.useState<AltarMode>('interactive');
   const [{ casts, recasts, lastPair, throwing }, setCups] = React.useState(emptyCups);
   const state = React.useMemo(() => ({ method, sssbCasts: casts, sssbRecasts: recasts, sssbMode }), [casts, recasts, sssbMode]);
-  const { buildPayload, handleSubmit, showSubmit } = useDivinationSubmission(fields, options, state);
+  const { buildPayload, onOpenConnect, handleSubmit, showSubmit } = useDivinationSubmission(fields, options, state);
   const { ritualTimerRef, clearRitualTimer, schedule } = useRitualTimeout();
 
   const reset = () => {
@@ -119,9 +121,10 @@ export function ShengbeiDivinationForm(options: DivinationFormOptions) {
   };
 
   return <DivinationFormLayout method={method} formError={fields.formError} onSubmit={handleSubmit} showSubmit={showSubmit}>
+    <div className="mx-auto w-full max-w-[860px] mb-2">{fields.renderUnifiedTime('掷筶时间', '掷筶')}</div>
     <SanshanShengbeiStudio mode={sssbMode} casts={casts} recasts={recasts} lastPair={lastPair} isThrowing={throwing}
       showSubmitButton={showSubmit} buildPayload={buildPayload} question={fields.liveQuestion}
-      onChangeQuestion={fields.setLiveQuestion} onChangeMode={(mode) => { reset(); setMode(mode); }}
+      onChangeQuestion={fields.setLiveQuestion} onOpenConnect={onOpenConnect} onChangeMode={(mode) => { reset(); setMode(mode); }}
       onChangeCasts={(casts) => {
         fields.setFormError(null);
         setCups((previous) => ({ ...previous, casts }));

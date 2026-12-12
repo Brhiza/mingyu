@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const temporary = await mkdtemp(join(tmpdir(), 'mingyu-clean-build-'));
-const files = ['.github', 'src', 'public', 'scripts', 'docs', 'skills', 'examples', 'README.md', 'LICENSE', 'index.html', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+const files = ['.github', 'build', 'src', 'public', 'scripts', 'docs', 'skills', 'examples', 'README.md', 'LICENSE', 'index.html', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
   'tsconfig.json', 'vite.config.ts', 'vite.mcp.config.ts', 'vite.cli.config.ts', 'wrangler.jsonc'];
 async function checkDev() {
   const socket = createServer();

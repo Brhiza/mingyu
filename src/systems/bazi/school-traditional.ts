@@ -1,3 +1,4 @@
+import { shortPillarLabels as pillarLabels } from './pillar-labels';
 import tables from './data/school-algorithms-tables.json';
 import rules from './data/school-rules.json';
 import { fillTemplate } from '../shared/declarative';
@@ -8,6 +9,7 @@ import {
   collectVisibleAndMainTenGods,
   getDayMasterElement,
   getElementGroups,
+  summarizeMingGongCalibers,
   wealthTenGods,
   type BaziChartForSchoolEval,
   type SchoolVerdict,
@@ -140,12 +142,26 @@ export function evaluateGejuAlgorithm(
     ? `相神护格：${presentXiangshen.join('、')}${exposedXiangshen.length ? `（明透${exposedXiangshen.join('、')}）` : '（藏支待透）'}`
     : `相神（需${spec.xiangshen.slice(0, 3).join('/')}）原局未显，待岁运引出`;
 
+  const clarity = chart.usefulGod.clarityProfile;
+  const storehouse = chart.usefulGod.storehouseProfile;
+  const caliber = summarizeMingGongCalibers(chart);
+  const storehouseGejuLine = storehouse?.entries.length
+    ? [`四库开闭与格局护神：${storehouse.entries.map((e) => `${pillarLabels[e.position]}${e.branch}(${e.tenGodRole}·${e.openState}·${e.wuxingTone})`).join('；')}`]
+    : [];
+  const clarityGejuLine = clarity
+    ? [`格神与用神清浊：${clarity.truthStatus}·${clarity.clarityStatus}·${clarity.avoidControlStatus}${clarity.evidence.length ? `（${clarity.evidence.slice(0, 2).join('；')}）` : ''}`]
+    : [];
+  const caliberGejuLine = caliber ? [`三垣命宫三口径参考：${caliber.summary}`] : [];
+
   return {
     findings: [
       `月令取格：${monthlyPattern}（${monthlyBasis}；${spec.mode}）`,
       `路线总序：${chart.patternOverview.pattern}（${chart.patternOverview.source}）；${breakerText}`,
       `格局成败等级「${grade}」（${score}/100）：${xiangshenText}`,
       `格局与扶抑调候权衡：${triad.patternView}；${triad.priorityRule}`,
+      ...clarityGejuLine,
+      ...storehouseGejuLine,
+      ...caliberGejuLine,
     ],
     structuredVerdict: {
       stance: `${targetPattern}（${spec.mode}）·${grade}`,
@@ -153,10 +169,13 @@ export function evaluateGejuAlgorithm(
       favorableSignals: [
         ...(presentXiangshen.length ? [`格局相神：${presentXiangshen.join('、')}`] : []),
         ...(rescueHit.length && ruleBreakersHit.length ? [`救应之神：${rescueHit.join('、')}`] : []),
+        ...(clarity?.clarityStatus === '清纯' && grade !== '破格待救' ? [`用神成色：${clarity.truthStatus}·清纯`] : []),
       ],
       riskSignals: [
         ...(ruleBreakersHit.length ? [`破格忌神：${ruleBreakersHit.join('、')}`] : []),
         ...evidenceBreakers.map((b) => `${b.label}(${b.repairStatus})`),
+        ...(clarity?.clarityStatus === '混浊待清' ? ['用神混浊待清'] : []),
+        ...(clarity?.avoidControlStatus === '忌神肆虐' ? ['主忌神肆虐待制'] : []),
       ],
       score,
       keyConclusion: `立「${targetPattern}」按${spec.mode}定为「${grade}」（${score}/100）；${xiangshenText}。`,
@@ -176,7 +195,7 @@ export function evaluateTiaohouAlgorithm(
 
   const season = rules.climateSeasons.find(({ branches }) => branches.includes(monthBranch)) ?? rules.defaultClimate;
   const { nature: climateNature, urgency, risk: climateRiskTag } = season;
-  const candidateElem = chart.climate.candidates.find((candidate) => candidate.usefulElement)?.usefulElement;
+  const candidateElem = chart.climate.candidates.find((candidate) => candidate.status === '满足' && candidate.usefulElement)?.usefulElement;
   const preferredElements = candidateElem ? [candidateElem, ...season.preferred.filter((element) => element !== candidateElem)]
     : season.preferred;
 
@@ -198,11 +217,24 @@ export function evaluateTiaohouAlgorithm(
   const presenceLabel = hasPrimaryInChart ? `原局已见调候首选「${primaryElem}」` : `原局缺调候首选「${primaryElem}」，须待岁运补足`;
 
   const stance = `调候${urgency}·${climateNature}（首选${primaryElem}）`;
+  const clarity = chart.usefulGod.clarityProfile;
+  const storehouse = chart.usefulGod.storehouseProfile;
+  const climateStoreEntries = (storehouse?.entries ?? [])
+    .filter((e) => (e.storedElement === '水' || e.storedElement === '火' || e.storedElement === primaryElem) && (e.clashCount > 0 || e.openState === '透干自开'));
+  const clarityTiaohouLine = clarity
+    ? [`调候与用神真假清浊：${clarity.truthStatus}·${clarity.clarityStatus}·${clarity.avoidControlStatus}`]
+    : [];
+  const storeTiaohouLine = climateStoreEntries.length
+    ? [`调候库气动静：${climateStoreEntries.map((e) => `${pillarLabels[e.position]}${e.branch}(${e.storedElement}${e.role}·${e.openState})`).join('；')}`]
+    : [];
+
   return {
     findings: [
       `节气${chart.climate.currentJieqi ?? '按月令当季论'}，月令${chart.strength.month.season}（月支${monthBranch}·${climateNature}；调候急缓：「${urgency}」，专属首选五行：${preferredElements.join('、')}，${presenceLabel}）`,
       `调候候选：${climateHits || '未命中显性调候条目'}`,
       `调候与扶抑权衡：${climateTradeoff ? `[${climateTradeoff.status}] ${climateTradeoff.summary}；优先级建议：${climateTradeoff.priorityAdvice}` : triad.priorityRule}`,
+      ...clarityTiaohouLine,
+      ...storeTiaohouLine,
     ],
     structuredVerdict: {
       stance,
@@ -210,11 +242,13 @@ export function evaluateTiaohouAlgorithm(
       favorableSignals: [
         `调候首选五行：${preferredElements.join('、')}`,
         ...(hasPrimaryInChart ? [`原局已得${primaryElem}调候`] : []),
+        ...(clarity?.truthStatus === '真神得用' ? [`用神真神得用（${clarity.clarityStatus}）`] : []),
       ],
       riskSignals: [
         ...(urgency !== '从缓' ? [`${climateNature}（${climateRiskTag}）`] : []),
         ...(!hasPrimaryInChart ? [`原局缺调候主药${primaryElem}`] : []),
         ...(climateTradeoff?.status === '冲突' ? ['调候与扶抑存在冲突张力'] : []),
+        ...(clarity?.truthStatus === '虚浮无根' ? ['主用神虚浮无根，调候力道偏浅'] : []),
       ],
       score,
       keyConclusion: `月支${monthBranch}属${climateNature}（急缓=${urgency}），首选${primaryElem}，${presenceLabel}（调候分${score}/100）。`,
@@ -259,9 +293,13 @@ export function evaluateZipingAlgorithm(
   const mediationPaths = chart.usefulGod.tradeoffAnalysis?.mediationPaths ?? [];
   const climateConflict = chart.usefulGod.tradeoffAnalysis?.climateVsBalance.status === '冲突';
 
+  const isTrueTransform = chart.patternOverview.source === '五合化气条件模型';
+  const isAdjacentBind = !isSpecial
+    && chart.transformation?.status === '合绊（合而不化）'
+    && chart.transformation.adjacent;
   let score = chart.strength.status === '中和' ? 78 : isSpecial ? 74 : 62;
   if (hasFavInChart) score += 10;
-  if (chart.strength.strongRoot && isWeak) score += 6;
+  if (!isSpecial && chart.strength.strongRoot && isWeak) score += 6;
   if (climateConflict) score -= 8;
   score -= Math.min(12, mediationPaths.length * 4);
   score = clampScore(score);
@@ -277,12 +315,32 @@ export function evaluateZipingAlgorithm(
   const mediationNote = mediationPaths.length
     ? `病药通关：${mediationPaths.map((m) => `${m.conflictType}→${m.primaryRemedy}`).join('；')}`
     : '';
+  const bindPosLabel = chart.transformation?.partnerPosition === 'month'
+    ? '月干'
+    : chart.transformation?.partnerPosition === 'hour'
+      ? '时干'
+      : '年干';
+  const strengthLine = isTrueTransform
+    ? `月支${chart.monthCommander.branch}司权${chart.monthCommander.stem}；日主本命原气「${chart.strength.status}」，但已真化成格（${chart.patternOverview.pattern}），舍原身扶抑而从化神顺势`
+    : isAdjacentBind && chart.transformation
+      ? `月支${chart.monthCommander.branch}司权${chart.monthCommander.stem}；日主旺衰模型为「${chart.strength.status}」（日干${chart.transformation.dayStem}与紧贴${bindPosLabel}${chart.transformation.partner}合而不化形成合绊，按正格扶抑兼辨岁运冲开解绊）`
+      : `月支${chart.monthCommander.branch}司权${chart.monthCommander.stem}；日主旺衰模型为「${chart.strength.status}」`;
+
+  const clarity = chart.usefulGod.clarityProfile;
+  const storehouse = chart.usefulGod.storehouseProfile;
+  const caliber = summarizeMingGongCalibers(chart);
+  const storehouseRisks = (storehouse?.entries ?? [])
+    .filter((e) => e.openState === '过冲损根' || e.openState === '冲墓损根')
+    .map((e) => `${pillarLabels[e.position]}${e.branch}${e.openState}`);
 
   return {
     findings: [
-      `月支${chart.monthCommander.branch}司权${chart.monthCommander.stem}；日主旺衰模型为「${chart.strength.status}」`,
+      strengthLine,
       `取格候选「${chart.ordinaryPattern.candidate}」（${chart.ordinaryPattern.source}）；用神主用「${chart.usefulGod.useful}」（喜${favElems.join('、') || '随运平衡'}）`,
       `扶抑·调候·格局三线权衡：${triad.priorityRule}（${triad.conflictSummary}）`,
+      ...(clarity ? [`用神成色（真假/清浊/制忌）：${clarity.summary}`] : []),
+      ...(storehouse ? [`四库开闭（扶抑库墓）：${storehouse.summary}`] : []),
+      ...(caliber ? [`三垣三口径参验：${caliber.summary}`] : []),
       ...(mediationNote ? [mediationNote] : []),
     ],
     structuredVerdict: {
@@ -292,10 +350,17 @@ export function evaluateZipingAlgorithm(
         `扶抑喜用五行：${favElems.join('、')}`,
         ...(hasFavInChart ? ['原局已见喜用五行呼应'] : []),
         ...(chart.strength.hasRoot ? ['日主地支有根可承'] : []),
+        ...(clarity?.truthStatus === '真神得用' ? [`真神得用（${clarity.clarityStatus}）`] : []),
+        ...(clarity?.avoidControlStatus === '忌神受制' ? ['主忌神受制'] : []),
+        ...(caliber?.alignsFav ? [`命宫${caliber.active.ganZhi}呼应喜用五行`] : []),
       ],
       riskSignals: [
         ...(avoidElems.length ? [`扶抑忌神五行：${avoidElems.join('、')}`] : []),
+        ...(isAdjacentBind && chart.transformation ? [`日干${chart.transformation.dayStem}${chart.transformation.partner}合绊牵制待解`] : []),
         ...(climateConflict ? ['与寒暖调候存在张力'] : []),
+        ...(clarity && (clarity.truthStatus === '虚浮无根' || clarity.truthStatus === '原局缺位') ? [`主用神${clarity.truthStatus}`] : []),
+        ...(clarity?.avoidControlStatus === '忌神肆虐' ? ['主忌神肆虐'] : []),
+        ...storehouseRisks,
         ...mediationPaths.slice(0, 2).map((m) => `${m.conflictType}需${m.primaryRemedy}`),
       ],
       score,

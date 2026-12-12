@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { enabledInputSchema } from './enabled-methods';
 import { METHOD_CATEGORY_GROUPS, type MethodCategoryId } from '../method-registry';
-import { createRepromptRequest, inputSchemas, methodEnglishLabels, methodIds, methodLabels, type Method } from '../schemas/index';
+import { methodEnglishLabels, methodIds, methodLabels, type Method } from '../method-meta';
+import { createRepromptRequest, inputSchemas } from '../schemas/index';
 
 type JsonSchemaResult = z.core.JSONSchema.JSONSchema;
 const methodJsonSchemaCache = new Map<Method, JsonSchemaResult>();

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useGlobalRules } from '../shared/PageSchoolSettingsButton';
 import { LiveStudioForm } from './DivinationStudioForm';
-import { CHART_TIME_STEPS, ChartField, ChartModeRow } from './ChartTimeControls';
+import { CHART_TIME_STEPS } from './ChartTimeControls';
 import { useDivinationFormFields, useMethodFields, type DivinationFormOptions } from './useDivinationFormFields';
 
 const QIMEN_SCOPES = { hour: '时家', day: '日家', month: '月家', year: '年家' };
@@ -19,12 +19,7 @@ export function QimenDivinationForm(options: DivinationFormOptions) {
   const step = CHART_TIME_STEPS[qimenScope];
 
   return <LiveStudioForm fields={fields} options={options} methodState={state} clock={step}
-    modeLabel="排盘层级"
-    mobileModeControl={<ChartField variant="sheet" value={qimenScope} onChange={field('qimenScope')} labels={QIMEN_SCOPES} />}>
-    <ChartModeRow>
-      <ChartField value={qimenScope} onChange={field('qimenScope')} labels={QIMEN_SCOPES} />
-    </ChartModeRow>
-  </LiveStudioForm>;
+    mode={{ label: '排盘层级', value: qimenScope, labels: QIMEN_SCOPES, onChange: field('qimenScope') }} />;
 }
 
 export function LiurenDivinationForm(options: DivinationFormOptions) {
@@ -40,11 +35,9 @@ export function TaiyiDivinationForm(options: DivinationFormOptions) {
   const { state, field } = useMethodFields('taiyi', () => ({ taiyiScope: 'year', taiyiYear: String(fields.nowParts.year) }));
   const { taiyiScope, taiyiYear } = state;
   const step = CHART_TIME_STEPS[taiyiScope];
-  const yearPicker = taiyiScope === 'year' ? fields.renderInlineYearStepper(taiyiYear, 1900, 2200, field('taiyiYear')) : null;
-  const mobileYear = taiyiScope === 'year' ? fields.renderInlineYearStepper(taiyiYear, 1900, 2200, field('taiyiYear'), 'sheet') : null;
-  return <LiveStudioForm fields={fields} options={options} methodState={state} clock={step} year={yearPicker}
-    mobileYear={mobileYear} modeLabel="推演周期"
-    mobileModeControl={<ChartField variant="sheet" value={taiyiScope} onChange={field('taiyiScope')} labels={TAIYI_SCOPES} />}>
-    <ChartField value={taiyiScope} onChange={field('taiyiScope')} labels={TAIYI_SCOPES} />
-  </LiveStudioForm>;
+  const year = taiyiScope === 'year'
+    ? { value: taiyiYear, min: 1900, max: 2200, onChange: field('taiyiYear') }
+    : null;
+  return <LiveStudioForm fields={fields} options={options} methodState={state} clock={step} year={year}
+    mode={{ label: '推演周期', value: taiyiScope, labels: TAIYI_SCOPES, onChange: field('taiyiScope') }} />;
 }

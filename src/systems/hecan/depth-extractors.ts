@@ -9,9 +9,17 @@ import {
 } from '../vedic/dosha';
 import type { HecanSystemId } from './meta';
 import { parsePromptBlocks } from '../../prompt/prompt-blocks';
+import { formatBeijingTimestamp } from '../prompt-format';
 import { parseIsoTimestamp } from '../shared/fixed-offset-time';
+
+function formatHecanTime(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(trimmed)) return trimmed;
+  const local = /^\d{4}-\d{2}-\d{2}T.*Z$/i.test(trimmed) ? formatBeijingTimestamp(trimmed) : trimmed;
+  return local.replace(/\.\d+$/, '').replace(/:00$/, '');
+}
 import { indexAstrolabeNatal } from '../shared/natal-summary';
-import { resolveOppositePalaceIndex } from '../ziwei/index';
 
 export function lookupLabel(labels: Readonly<Record<string, string>>, key: unknown): string {
   return typeof key === 'string' && Object.hasOwn(labels, key) ? labels[key] : '';
@@ -30,7 +38,7 @@ export function extractQizhengDepth(data: unknown) {
   const xiu = asStr(current?.limitXiu);
   const degree = asNum(current?.limitXiuDegree);
   const degreeRuler = asStr(current?.limitDuZhu);
-  const referenceTime = labelAt(chart?.flowing, 'time', 'utcDateTime');
+  const referenceTime = formatHecanTime(labelAt(chart?.flowing, 'time', 'utcDateTime'));
   const patterns = asArr(chart?.patterns).map((item) => labelAt(item, 'name')).filter(Boolean);
   return {
     referenceTime,
@@ -64,10 +72,10 @@ export function extractVedicDepth(data: unknown) {
   });
   const strong = houses.filter(({ grade }) => grade === 'strong' || grade === 'very_strong');
   const weak = houses.filter(({ grade }) => grade === 'weak');
-  const sav = (selected: typeof houses) => selected.length ? `八分盘（Ashtakavarga）${selected.map(({ text }) => text).join('、')}` : '';
+  const sav = (selected: typeof houses) => selected.length ? `八分盘强度：${selected.map(({ text }) => text).join('、')}` : '';
 
   const gochara = asRec(chart?.gochara);
-  const referenceTime = asStr(gochara?.referenceTime);
+  const referenceTime = formatHecanTime(asStr(gochara?.referenceTime));
   const saturn = asRec(gochara?.saturn);
   const jupiter = asRec(gochara?.jupiter);
   const sade = lookupLabel(SADE_SATI_LABELS, saturn?.sadeSatiPhase);
@@ -75,8 +83,8 @@ export function extractVedicDepth(data: unknown) {
   const jupiterHouse = asNum(jupiter?.houseFromMoon);
   const outlook = lookupLabel(TRANSIT_OUTLOOK_LABELS, jupiter?.effectiveOutlook ?? jupiter?.outlook);
   const transit = joinHecanAnchors(
-    sade ? `Sade Sati ${sade}` : dhaiya ? `Dhaiya ${dhaiya}` :
-      saturn?.sadeSatiPhase === null && saturn.dhaiyaType === null ? '土星未处于 Sade Sati 或 Dhaiya' : '',
+    sade ? `土星萨迪七年半（${sade}）` : dhaiya ? `土星小滞运（${dhaiya}）` :
+      saturn?.sadeSatiPhase === null && saturn.dhaiyaType === null ? '土星未处萨迪或小滞运' : '',
     jupiterHouse !== undefined ? `木星过境月亮起第${jupiterHouse}宫${outlook ? `（${outlook}${jupiter?.vedhaActive === true ? '、受阻' : ''}）` : ''}` : '',
   );
 
@@ -97,12 +105,15 @@ export function extractVedicDepth(data: unknown) {
   };
   const strongest = strength(ranking[0]);
   const weakest = strength(ranking.at(-1));
-  const version = asStr(strengthData?.shadbalaVersion);
   const tribhagaBasis = asRec(strengthData?.tribhaga)?.basis;
   const tribhaga = tribhagaBasis === 'apparent-sunrise-sunset-arc' ? '昼夜按实际日出日落分三段'
     : tribhagaBasis === 'fixed-apparent-solar-06-18-fallback' ? '日出日落弧未判定，三分力用固定昼夜近似' : '';
+  const bhavaRanking = asArr(strengthData?.bhavaBalaRanking);
+  const topBhava = asRec(bhavaRanking[0]);
+  const bhavaNote = topBhava && asNum(topBhava.house) !== undefined
+    ? `；宫力最强第${String(topBhava.house)}宫` : '';
   const shadbala = strongest && weakest
-    ? `Shadbala 六力最强 ${strongest}、最弱 ${weakest}（Virupas 模型估算/门槛，${version}${tribhaga ? `，${tribhaga}` : ''}）` : '';
+    ? `六力最强 ${strongest}、最弱 ${weakest}${bhavaNote}${tribhaga ? `（${tribhaga}）` : ''}` : '';
   const yogaEntries = records(field(chart?.yogas, 'verifiedList')).filter((item) =>
     (item?.present === true && VEDIC_KEY_YOGAS.has(asStr(item.category))) ||
     (item?.present === false && item.category === 'neechabhanga' && item.status === 'weakened'));
@@ -124,12 +135,12 @@ export function extractVedicDepth(data: unknown) {
     shadbala,
     yogas,
     keyYogas,
-    vargottama: sameSigns.length ? `Vargottama D1/D9 同座 ${sameSigns.join('、')}` : '',
+    vargottama: sameSigns.length ? `本命与九分盘同座 ${sameSigns.join('、')}` : '',
     referenceTime,
     sav: sav([...strong, ...weak]) || sav(houses),
     career: sav(houses.filter(({ house }) => [2, 10, 11].includes(house))),
     relationship: sav(houses.filter(({ house }) => house === 7)),
-    transit: transit ? `Gochara${referenceTime ? `（${referenceTime}）` : ''}：${transit}` : '',
+    transit: transit ? `行运过境${referenceTime ? `（${referenceTime}）` : ''}：${transit}` : '',
     dosha: joinHecanAnchors(manglik && `火星煞${manglik}`, kalaStatus && `时蛇煞${kalaStatus}${asStr(kalaSarpa?.typeNameZh) ? `（${asStr(kalaSarpa?.typeNameZh)}）` : ''}`),
   };
 }
@@ -173,8 +184,8 @@ export function extractHumanDesignDepth(data: unknown) {
   const solar = asRec(life?.solarReturn);
   const saturn = asArr(life?.saturnReturns);
   const transit = asRec(chart?.transitOverlay);
-  const referenceTime = asStr(transit?.referenceTimeUtc);
-  const refMs = parseIsoTimestamp(referenceTime);
+  const referenceTime = formatHecanTime(asStr(transit?.referenceTimeUtc));
+  const refMs = parseIsoTimestamp(asStr(transit?.referenceTimeUtc));
   const nearestReturn = (label: string, ...events: unknown[]) => {
     const dates = events.flatMap((event) => {
       const item = asRec(event);
@@ -182,7 +193,7 @@ export function extractHumanDesignDepth(data: unknown) {
     }).filter((date) => Number.isFinite(parseIsoTimestamp(date)));
     const nearest = dates.reduce((best, date) =>
       !best || (Number.isFinite(refMs) && Math.abs(parseIsoTimestamp(date) - refMs) < Math.abs(parseIsoTimestamp(best) - refMs)) ? date : best, '');
-    return nearest ? `${label}${nearest}` : '';
+    return nearest ? `${label}${formatHecanTime(nearest)}` : '';
   };
   const shifts = asStr(transit?.shiftSummary);
   const electromagnetic = Array.isArray(transit?.electromagneticChannels) ? transit.electromagneticChannels.length : undefined;
@@ -236,11 +247,6 @@ const withLabel = (label: string, value: string) => value ? label + value : '';
 
 export const compactMajorStars = (palace: ReturnType<typeof asRec>) =>
   compactList(asArr(palace?.majorStars).map(formatZiweiStarCompact), '、');
-
-export function oppositePalace(palace: ReturnType<typeof asRec>, palaces: ReturnType<typeof records>) {
-  const index = palace?.index;
-  return typeof index === 'number' && index >= 0 ? palaces[resolveOppositePalaceIndex(index)] : undefined;
-}
 
 export function qimenPalaceNames(base: ReturnType<typeof asRec>) {
   const result = new Map<number, string>();

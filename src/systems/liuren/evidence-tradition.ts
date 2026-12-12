@@ -46,7 +46,6 @@ export function buildTraditionalFacts(
         : fact.sourceQuoteType === 'pending'
           ? `${fact.sourceTitle}（待核：${fact.sourceQuote}）`
           : `${fact.sourceTitle}：“${fact.sourceQuote}”`,
-      fact.sourceUrl,
       ...(fact.sourceNote ? [fact.sourceNote] : []),
     ],
     branches: [...fact.branches],

@@ -70,7 +70,7 @@ export interface QimenSeasonalityInfo {
   };
   dayStem: string;
   dayElement: string;
-  seasonRelation: '得时' | '受生' | '受克' | '被耗' | '持平';
+  seasonRelation: '得时' | '受生' | '受克' | '被耗' | '囚';
   seasonRelationDescription: string;
   lunarPhase: '新月' | '上弦' | '满月' | '下弦';
   lunarPhaseDetail: string;

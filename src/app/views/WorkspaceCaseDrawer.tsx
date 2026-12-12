@@ -1,35 +1,13 @@
 import * as React from 'react';
 import { ChunkErrorBoundary } from '../components/WorkspaceSkeleton';
-
-import type { useCasesStore } from '../hooks/useCasesStore';
-import type { useWorkspaceDialogs } from '../hooks/useWorkspaceDialogs';
-import type { useWorkspaceCaseSelection } from '../hooks/useWorkspaceCaseSelection';
-import type { useWorkspaceExecution } from '../hooks/useWorkspaceExecution';
+import { useWorkspace } from '../contexts/WorkspaceContext';
 
 const CasesDrawer = React.lazy(() =>
   import('../components/CasesDrawer').then((m) => ({ default: m.CasesDrawer })),
 );
 
-interface WorkspaceCaseDrawerProps {
-  casesStore: Pick<ReturnType<typeof useCasesStore>,
-    'personalCases'
-  >;
-  dialogs: Pick<ReturnType<typeof useWorkspaceDialogs>,
-    'handleFillCase' | 'closeCasesDrawer' | 'setCaseEditorState' | 'drawerTab' | 'drawerFillTarget'
-  >;
-  selection: Pick<ReturnType<typeof useWorkspaceCaseSelection>,
-    'handleToggleCasePin' | 'handleDeleteCase'
-  >;
-  execution: Pick<ReturnType<typeof useWorkspaceExecution>,
-    'openChartForCase'
-  >;
-  openNewCase: () => void;
-  closeModalAndNavigate: (close: () => void, navigate: () => void) => void;
-}
-
-export function WorkspaceCaseDrawer({
-  casesStore, dialogs, selection, execution, openNewCase, closeModalAndNavigate,
-}: WorkspaceCaseDrawerProps) {
+export function WorkspaceCaseDrawer() {
+  const { casesStore, dialogs, selection, execution, openNewCase, closeModalAndNavigate } = useWorkspace();
   const { personalCases } = casesStore;
   const { handleFillCase, closeCasesDrawer, setCaseEditorState, drawerTab, drawerFillTarget } = dialogs;
   const { handleToggleCasePin, handleDeleteCase } = selection;

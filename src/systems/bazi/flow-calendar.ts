@@ -5,7 +5,7 @@ import {
 } from '../calendar';
 import { getLunarDayForSolarDate } from '../lunar-calendar';
 import {
-  BEIJING_TIMEZONE_HOURS, civilShichenHours, formatCivilDateTime,
+  BEIJING_TIMEZONE_HOURS, civilShichenHours, formatCivilDateTime, pad2,
   shiftUtcTimestampByTimezone,
 } from '../shared/civil-time';
 import { EARTHLY_BRANCHES, JIE_TERM_MONTH_INDEX, getHourSixtyCycle, getYearMonthGanZhi, stepSixtyCycle } from '../ganzhi-foundation';
@@ -46,10 +46,6 @@ export interface BaziFlowHourItem {
   ganZhi: string;
   dayGanZhi: string;
   segments?: FlowInterval[];
-}
-
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
 }
 
 function displayBeijingTime(timestamp: number) {

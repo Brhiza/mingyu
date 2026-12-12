@@ -116,8 +116,21 @@ function normalizePair(
         }
         if (bazi || nestedAstro) {
           if (bazi) delete normalized.birth;
-          if (record?.name !== undefined) normalized.name = record.name;
-          if (record?.gender !== undefined) normalized.gender = normalizeGenderValue(record.gender);
+          if (record?.name !== undefined) {
+            if (normalized.name !== undefined && normalized.name !== record.name) {
+              normalizationError('人物姓名字段与 birth.name 不一致。', `${key}.name`);
+            }
+            normalized.name = record.name;
+          }
+          if (record?.gender !== undefined) {
+            const outerGender = normalizeGenderValue(record.gender);
+            if (normalized.gender !== undefined && normalizeGenderValue(normalized.gender) !== outerGender) {
+              normalizationError('人物性别字段与 birth.gender 不一致。', `${key}.gender`);
+            }
+            normalized.gender = outerGender;
+          } else if ('gender' in normalized) {
+            normalized.gender = normalizeGenderValue(normalized.gender);
+          }
           if (bazi && record?.candidateIndex !== undefined) normalized.candidateIndex = record.candidateIndex;
         } else if ('gender' in normalized) {
           normalized.gender = normalizeGenderValue(normalized.gender);
@@ -129,8 +142,26 @@ function normalizePair(
         if (!isPlainRecord(person)) break;
         const copy = { ...person };
         if ('gender' in copy) copy.gender = normalizeGenderValue(copy.gender);
-        if ('birth' in copy) {
-          copy.birth = birthAt(mergeAt(copy, true), clockShape, `${key}.birth`);
+        if (copy.birth !== undefined) {
+          const normalizedBirth = birthAt(mergeAt(copy, true), clockShape, `${key}.birth`);
+          if (isPlainRecord(normalizedBirth)) {
+            if ('name' in normalizedBirth) {
+              if (copy.name !== undefined && copy.name !== normalizedBirth.name) {
+                normalizationError('人物姓名字段与 birth.name 不一致。', `${key}.name`);
+              }
+              copy.name = normalizedBirth.name;
+              delete normalizedBirth.name;
+            }
+            if ('gender' in normalizedBirth) {
+              const innerGender = normalizeGenderValue(normalizedBirth.gender);
+              if (copy.gender !== undefined && copy.gender !== innerGender) {
+                normalizationError('人物性别字段与 birth.gender 不一致。', `${key}.gender`);
+              }
+              copy.gender = innerGender;
+              delete normalizedBirth.gender;
+            }
+          }
+          copy.birth = normalizedBirth;
           for (const field of dualBirthFields) delete copy[field];
         } else if ('year' in copy && 'month' in copy && 'day' in copy) {
           const { name, gender, candidateIndex, rules, ...birth } = copy;
@@ -152,7 +183,8 @@ function normalizePair(
 export function normalizeAgentToolInput(
   method: Method, rawInput: unknown, options: NormalizeToolInputOptions = {},
 ): Record<string, unknown> {
-  if (!isPlainRecord(rawInput)) return options.outputLanguage === undefined ? {} : { outputLanguage: options.outputLanguage };
+  if (rawInput === undefined) return options.outputLanguage === undefined ? {} : { outputLanguage: options.outputLanguage };
+  if (!isPlainRecord(rawInput)) return rawInput as Record<string, unknown>;
   const next = { ...rawInput };
   if (!Object.hasOwn(next, 'question')) next.question = '请结合盘面核心结构与当前重点给出清晰分析与建议。';
   normalizeToolOutputLanguage(next, options.outputLanguage);

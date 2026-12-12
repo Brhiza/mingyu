@@ -58,3 +58,11 @@ export function AstroTable<T>({ rows, columns, className = '', ...props }: {
       columns={columns.map(([heading, cell], index) => ({ id: String(index), heading: heading || undefined, cell, rowHeader: index === 0 }))} />
   </div>;
 }
+
+export function formatUtcZh(raw?: string): string {
+  if (!raw) return '—';
+  const cleaned = raw.trim().replace(/\.\d+Z$/, 'Z');
+  const m = cleaned.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+  if (!m) return cleaned.replace('T', ' ').replace(/Z$/, '');
+  return `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}（世界时）`;
+}

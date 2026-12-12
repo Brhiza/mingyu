@@ -1,14 +1,20 @@
 import '../shared/boards-common.css';
 import './natal-east.css';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { copyTextToClipboard } from '../../../../components/ui/copy-button';
+import { useBoardDisplayPreferences } from '../../../hooks/useWorkspacePreferences';
 import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
 import { formatPersonalBoardTitle, type BoardComponentProps } from '../shared/types';
 import { buildMingluBadges, buildMingluChapters, buildMingluMarkdown, MingluChapterBody, MingluTags, readMingluData } from './MingluChapters';
 
 function MingluReport({ data, personName }: { data: NonNullable<ReturnType<typeof readMingluData>>; personName?: string }) {
   const [density] = useBoardDensity();
+  const { shenshaSortMode, shenshaLabelMode } = useBoardDisplayPreferences();
   const simple = density === 'simple';
-  const chapters = useMemo(() => buildMingluChapters(data), [data]);
+  const chapters = useMemo(
+    () => buildMingluChapters(data, shenshaSortMode, shenshaLabelMode),
+    [data, shenshaSortMode, shenshaLabelMode],
+  );
   const badges = buildMingluBadges(data, chapters.length);
   const id = useId();
   const main = useRef<HTMLDivElement>(null);
@@ -40,12 +46,8 @@ function MingluReport({ data, personName }: { data: NonNullable<ReturnType<typeo
   const copy = async () => {
     const request = ++copyRequest.current;
     setCopyStatus('idle');
-    try {
-      await navigator.clipboard.writeText(buildMingluMarkdown(chapters));
-      if (request === copyRequest.current) setCopyStatus('success');
-    } catch {
-      if (request === copyRequest.current) setCopyStatus('error');
-    }
+    const ok = await copyTextToClipboard(buildMingluMarkdown(chapters));
+    if (request === copyRequest.current) setCopyStatus(ok ? 'success' : 'error');
   };
 
   if (!chapters.length) return null;

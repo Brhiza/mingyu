@@ -76,9 +76,9 @@ export function RitualStage({ className, ready, mode, onChangeMode, interactiveL
         {resultBoard}
       </div>
       {dock}
-    </div> : <div className="ssgw-altar-stage mx-auto grid w-full max-w-[860px] justify-items-center gap-3 rounded-xl border border-border bg-popover p-4 sm:p-5">
+    </div> : <div className="ssgw-altar-stage mx-auto grid w-full max-w-[860px] justify-items-center gap-3 rounded-xl border border-border bg-popover p-4 sm:p-5 min-[680px]:max-lg:gap-2.5 min-[680px]:max-lg:p-3.5">
       {!shrineFailed && <div className="ssgw-shrine-banner w-full max-w-120 overflow-hidden rounded-xl border border-border">
-        <img className="ssgw-shrine-img block w-full h-auto max-h-[205px] object-cover [object-position:center_20%] max-[680px]:w-full max-[680px]:h-auto max-[680px]:object-contain" src={SHRINE_IMAGE} alt="三山国王神龛圣像"
+        <img className="ssgw-shrine-img block w-full h-auto max-h-[205px] object-cover [object-position:center_20%] max-[680px]:w-full max-[680px]:h-auto max-[680px]:object-contain min-[680px]:max-lg:max-h-[156px]" src={SHRINE_IMAGE} alt="三山国王神龛圣像"
           loading="eager" decoding="async" draggable={false} onError={markShrineFailed} />
       </div>}
       <div className="ssgw-altar-body grid w-full justify-items-center">{children}</div>

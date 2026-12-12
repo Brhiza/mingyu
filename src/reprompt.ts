@@ -1,10 +1,13 @@
+import { documentPrompt, sourcePromptDocument } from './prompt/prompt-document';
 import { resolveFortuneTimingMode, type FortuneTimingOptions } from './router-model/fortune-timing-provider';
 import { finalizeMethodPrompt } from './prompt/prompt-finalize';
 import { createRepromptRequest, methodIds, repromptInput, type Method } from './schemas/index';
 import { AssetLoadError } from './data/loaders/json-asset';
-import { REMOTE_COMPACT_BYTES, RemoteBudgetError, RemoteInputStructureError } from './core/worker-budget';
-import { isRebuildRepromptToken, unpackRepromptToken } from './core/compact';
+import { checkRemoteRepromptBudget, REMOTE_COMPACT_BYTES, RemoteBudgetError, RemoteInputStructureError, remoteCalculationContext, } from './core/worker-budget';
+import { isRebuildRepromptToken, readRepromptToken } from './core/compact';
+import type { DecodedRepromptToken, RebuildRender } from './core/reprompt-rebuild';
 import { DomainError, fromZodError, unsupportedMethod } from './core/domain-error';
+import { cloneJsonValue } from './systems/shared/clone';
 import { interpretSnapshotError, type RepromptHandler, type RepromptOutput } from './prompt/reprompt/shared';
 import type { RuntimeContext } from './core/runtime-context';
 import { referenceHandlers } from './prompt/reprompt/reference';
@@ -15,13 +18,7 @@ const handlers = { ...referenceHandlers, ...birthHandlers, ...divinationHandlers
 
 const requestSchema = createRepromptRequest(methodIds);
 type RepromptInput = import('zod').output<typeof repromptInput>;
-const VERIFIED_REBUILD_RENDER = Symbol('verifiedRebuildRender');
-type VerifiedRebuildHolder = {
-  [VERIFIED_REBUILD_RENDER]?: {
-    snapshot: string;
-    render: (options?: FortuneTimingOptions) => Promise<RepromptOutput>;
-  };
-};
+const verifiedMutableRequests = new WeakMap<RepromptInput, { snapshot: string; render: RebuildRender }>();
 
 interface PrepareRepromptOptions {
   context?: RuntimeContext;
@@ -29,24 +26,24 @@ interface PrepareRepromptOptions {
   maxBytes?: number;
 }
 
-export async function prepareReprompt(
+async function resolveReprompt(
   value: unknown,
-  enabled: readonly string[] = methodIds,
-  { context, remote, maxBytes }: PrepareRepromptOptions = {},
-): Promise<RepromptInput> {
+  enabled: readonly string[],
+  { context, remote, maxBytes }: PrepareRepromptOptions,
+): Promise<{ request: RepromptInput; render?: RebuildRender }> {
   const checked = requestSchema.safeParse(value);
   if (!checked.success) throw fromZodError(checked.error);
   const { repromptToken, ...request } = checked.data;
   let resolved: RepromptInput;
+  let render: RebuildRender | undefined;
   if (repromptToken !== undefined) {
     if (request.method && !enabled.includes(request.method)) throw unsupportedMethod();
-    let result: Awaited<ReturnType<typeof unpackRepromptToken>>;
-    let render: (() => Promise<{ text: string }>) | undefined;
+    let result: DecodedRepromptToken['result'];
     try {
-      result = await unpackRepromptToken(repromptToken, remote ? REMOTE_COMPACT_BYTES : maxBytes, { ...context, enabledMethods: enabled }, {
+      ({ result, render } = await readRepromptToken(repromptToken, remote ? REMOTE_COMPACT_BYTES : maxBytes, { ...context, enabledMethods: enabled }, {
         method: request.method, remote, question: request.question, prompt: request.prompt,
-        onVerified: (verified) => { render = verified; },
-      });
+        currentTime: request.currentTime,
+      }));
     } catch (cause) {
       if (cause instanceof DomainError || (remote && (
         cause instanceof RemoteInputStructureError || cause instanceof RemoteBudgetError || cause instanceof AssetLoadError
@@ -62,12 +59,6 @@ export async function prepareReprompt(
       throw fromZodError(decoded.error);
     }
     resolved = decoded.data;
-    if (render) {
-      Object.defineProperty(resolved, VERIFIED_REBUILD_RENDER, {
-        value: { render, snapshot: JSON.stringify(resolved) },
-        configurable: true,
-      });
-    }
   } else {
     // The request schema required both fields and already checked the saved result.
     const { method, result, ...options } = request;
@@ -76,34 +67,65 @@ export async function prepareReprompt(
   }
   if (!enabled.includes(resolved.method)) throw unsupportedMethod();
 
-  return resolved;
+  return { request: resolved, render };
+}
+
+export async function prepareReprompt(value: unknown, enabled: readonly string[] = methodIds, options: PrepareRepromptOptions = {}) {
+  const { request, render } = await resolveReprompt(value, enabled, options);
+  if (render) {
+    request.result.data = cloneJsonValue(request.result.data);
+    verifiedMutableRequests.set(request, { render, snapshot: JSON.stringify(request) });
+  }
+  return request;
 }
 
 export async function reprompt(value: unknown, context?: RuntimeContext, options?: FortuneTimingOptions) {
   const timingMode = resolveFortuneTimingMode(options?.timingMode);
-  return repromptPrepared(await prepareReprompt(value, context?.enabledMethods, { context }), context, { timingMode });
+  return renderRepromptRequest(value, context?.enabledMethods, { context }, { timingMode });
+}
+
+/** Resolve and consume the verified renderer without giving callers the intermediate result. */
+export async function renderRepromptRequest(
+  value: unknown, enabled: readonly string[] = methodIds, options: PrepareRepromptOptions = {}, timingOptions?: FortuneTimingOptions,
+) {
+  const { request, render } = await resolveReprompt(value, enabled, options);
+  const { context, remote } = options;
+  if (remote) checkRemoteRepromptBudget(request.method, request.result.data, request.prompt ?? request.result.promptOptions);
+  const execContext = remote ? remoteCalculationContext(request.method, context ?? {}) : context;
+  return renderPrepared(request, execContext, timingOptions, render);
 }
 
 export async function repromptPrepared(request: RepromptInput, context?: RuntimeContext, options?: FortuneTimingOptions) {
+  return renderPrepared(request, context, options);
+}
+
+async function renderPrepared(
+  request: RepromptInput, context: RuntimeContext | undefined, options?: FortuneTimingOptions, verifiedRender?: RebuildRender,
+) {
   const timingMode = resolveFortuneTimingMode(options?.timingMode);
   const data = request.result.data;
   const currentTime = request.currentTime ?? new Date().toISOString();
   const promptOptions = request.prompt ?? request.result.promptOptions;
   let rawPrompt: RepromptOutput;
   try {
-    const rebuilt = (request as VerifiedRebuildHolder)[VERIFIED_REBUILD_RENDER];
-    rawPrompt = rebuilt?.snapshot === JSON.stringify(request)
-      ? await rebuilt.render({ timingMode })
+    const rebuilt = verifiedMutableRequests.get(request);
+    const render = verifiedRender ?? (rebuilt?.snapshot === JSON.stringify(request) ? rebuilt?.render : undefined);
+    rawPrompt = render
+      ? await render({ timingMode })
       : await handlers[request.method]({ request, data, currentTime, promptOptions, context, timingMode });
   } catch (error) {
     throw interpretSnapshotError(error, request);
   }
-  const { promptMeta, ...promptBody } = rawPrompt;
+  const { promptMeta } = rawPrompt;
+  const doc = sourcePromptDocument(rawPrompt);
+  const promptBody = doc ? documentPrompt(doc) : (() => {
+    const { promptMeta: _meta, ...rest } = rawPrompt;
+    return rest;
+  })();
   const { prompt, outputLanguage: effectiveOutputLanguage } = finalizeMethodPrompt(request.method, promptBody, {
     question: request.question,
     inputSource: data.input,
     selectedMethod: data.selectedMethod,
-    referenceFallbackTime: request.currentTime ?? request.result.currentTime,
     promptOptions,
     outputLanguage: request.outputLanguage !== undefined ? request.outputLanguage : request.result.outputLanguage,
     ...(promptMeta !== undefined ? { promptMeta } : {}),

@@ -12,10 +12,10 @@ type LenormandData = MethodData<'lenormand'>;
 type LenormandRawCard = LenormandData['cards'][number];
 
 const layouts = new Map([
-  ['element', { areas: '', classes: 'md:grid-cols-2 md:max-w-xl' }],
-  ['five', { areas: 'l1 l2 l3 l4 l5', classes: 'md:[grid-template-areas:"._l4_."_"l1_l3_l5"_"._l2_."]' }],
-  ['relationship', { areas: 'you other bond hidden outcome', classes: 'md:[grid-template-areas:"._hidden_."_"you_bond_other"_"._outcome_."]' }],
-  ['decision', { areas: 'base a1 a2 b1 b2 advice', classes: 'md:[grid-template-areas:"._advice_."_"a2_._b2"_"a1_base_b1"]' }],
+  ['element', { areas: '', classes: '@[560px]:grid-cols-2 @[560px]:max-w-xl' }],
+  ['five', { areas: 'l1 l2 l3 l4 l5', classes: '@[560px]:[grid-template-areas:"._l4_."_"l1_l3_l5"_"._l2_."]' }],
+  ['relationship', { areas: 'you other bond hidden outcome', classes: '@[560px]:[grid-template-areas:"._hidden_."_"you_bond_other"_"._outcome_."]' }],
+  ['decision', { areas: 'base a1 a2 b1 b2 advice', classes: '@[560px]:[grid-template-areas:"._advice_."_"a2_._b2"_"a1_base_b1"]' }],
 ]);
 const readCard = (raw: LenormandRawCard) => ({
   name: asString(raw?.name) || '未知牌', id: asNumber(raw?.id), house: asString(raw?.house), position: asString(raw?.position),
@@ -53,14 +53,16 @@ function GrandTableau({ data, cards, title, drawMethod }: { data: LenormandData;
         {['左上', '右上', '左下', '右下'][corner]}<LenormandCardFace card={cards[index]} size="sm" />{cards[index].name}
       </button>)}
     </div></DetailSection>}
-    <PalaceGrid className={cn('cb-lenormand-gt-grid grid gap-0.5', eight ? 'grid-cols-8 cb-lenormand-eight' : 'grid-cols-9')}
-      aria-label="雷诺曼三十六宫大桌" slots={cards.map((_, index) => index)} slotKey={(index) => index} active={active} onSelect={select}
-      describe={(index) => {
-        const item = cards[index];
-        return { className: cn(tile, item.isPerson && 'border-primary', item.isHomeHouse && 'text-(--success-text)',
-          neighbors(item).some(({ isPerson }) => isPerson) && 'bg-ring-soft'),
-          content: <><small className="wrap-anywhere">{index + 1}·{item.house || '宫'}</small><strong>{item.name}</strong><small>#{item.id ?? '?'}</small></> };
-      }} />
+    <div className="ws-scroll-fade-x ws-scroll-fade-sm overflow-x-auto overscroll-x-contain">
+      <PalaceGrid className={cn('cb-lenormand-gt-grid grid min-w-[480px] gap-0.5', eight ? 'grid-cols-8 cb-lenormand-eight' : 'grid-cols-9')}
+        aria-label="雷诺曼三十六宫大桌" slots={cards.map((_, index) => index)} slotKey={(index) => index} active={active} onSelect={select}
+        describe={(index) => {
+          const item = cards[index];
+          return { className: cn(tile, item.isPerson && 'border-primary', item.isHomeHouse && 'text-(--success-text)',
+            neighbors(item).some(({ isPerson }) => isPerson) && 'bg-ring-soft'),
+            content: <><small className="wrap-anywhere">{index + 1}·{item.house || '宫'}</small><strong>{item.name}</strong><small>#{item.id ?? '?'}</small></> };
+        }} />
+    </div>
     {!!focus.length && <BoardTabs options={focus} active={active} onSelect={select} label="核心指示牌" />}
     <DetailSection title={`#${card.id ?? '?'} ${card.name}${card.house ? ` · 落${card.house}宫` : ''}${card.isHomeHouse ? '（归宫）' : ''}`}>
       <LenormandCardFace card={card} />

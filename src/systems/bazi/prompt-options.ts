@@ -1,3 +1,4 @@
+import { selectedSchools } from '../shared/school-selection';
 import tables from './data/prompt-options-tables.json';
 /** 主题是解读任务，不预设具体盘面结论。 */
 export const baziTopicIds = [
@@ -17,7 +18,7 @@ export function baziPromptTask(options: { topic?: Topic; schools?: School[] } | 
   const topicLine = topicId
     ? `【主题：${baziTopics[topicId].label}】\n核对重点：${baziTopics[topicId].focus}。${baziTopics[topicId].task}`
     : '';
-  const schools = [...new Set(options?.schools ?? [])].map((id) => `${baziSchools[id].label}：${baziSchools[id].task}`);
+  const schools = selectedSchools(options?.schools).map((id) => `${baziSchools[id].label}：${baziSchools[id].task}`);
   return [
     topicLine,
     schools.length ? `【解读口径】\n${schools.join('\n')}\n不同口径各自说明依据和差异。` : '',

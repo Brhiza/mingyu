@@ -1,6 +1,6 @@
 import mansions28Data from './mansions28-tables.json';
-import { SolarDay } from 'tyme4ts';
 import { freezeJsonValue } from '../../core/json-value';
+import { getProlepticGregorianSolarDay } from '../calendar';
 import { Astronomy } from '../astronomy/engine';
 import { getDayTwentyEightStar } from '../almanac/rules';
 import {
@@ -56,7 +56,7 @@ const mansionsByName: ReadonlyMap<string, TraditionalMansion> = new Map(
 );
 
 export function calculateDutyMansion28(date: { year: number; month: number; day: number }): TraditionalMansion {
-  const solarDay = SolarDay.fromYmd(date.year, date.month, date.day);
+  const solarDay = getProlepticGregorianSolarDay(date);
   const weekday = solarDay.getWeek().getIndex();
   const dayBranch = solarDay.getLunarDay().getSixtyCycle().getEarthBranch().getName();
   return mansionsByName.get(getDayTwentyEightStar(weekday, dayBranch).name)!;

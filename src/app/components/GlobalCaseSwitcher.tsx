@@ -10,7 +10,7 @@ const GlobalCaseMenu = React.lazy(() => import('../views/GlobalCaseMenu')
 export interface GlobalCaseSwitcherProps {
   cases: readonly PersonalCase[];
   activeCaseId: string | null;
-  variant: 'desktop' | 'mobile' | 'rail';
+  variant: 'desktop' | 'mobile';
   onSelectCase: (caseId: string | null) => void;
   onOpenManage: () => void;
   onNewCase: () => void;
@@ -18,7 +18,6 @@ export interface GlobalCaseSwitcherProps {
 
 const triggerStyle = {
   desktop: 'workspace-topbar-action-btn',
-  rail: 'workspace-rail-util-btn',
   mobile: 'h-8 max-w-27 rounded-lg border border-border bg-popover px-2 text-xs font-bold hover:border-ring',
 };
 
@@ -46,10 +45,8 @@ export function GlobalCaseSwitcher(props: GlobalCaseSwitcherProps) {
         {initial ? (
           <span className="global-case-avatar-mini grid size-5 shrink-0 place-items-center rounded-sm bg-ring-soft text-[11px] font-extrabold text-primary-strong" aria-hidden="true">{initial}</span>
         ) : <User className="size-3.5 shrink-0" aria-hidden="true" />}
-        {variant !== 'rail' && <>
-          <span className="truncate">{displayName}</span>
-          <ChevronDown className={cn('size-3 shrink-0 transition-transform', open && 'rotate-180')} aria-hidden="true" />
-        </>}
+        <span className="truncate">{displayName}</span>
+        <ChevronDown className={cn('size-3 shrink-0 transition-transform', open && 'rotate-180')} aria-hidden="true" />
       </button>
       {open && <ChunkErrorBoundary resetKey="case-switcher" onReset={close}>
         <React.Suspense fallback={null}>

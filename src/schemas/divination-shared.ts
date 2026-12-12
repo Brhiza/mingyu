@@ -1,8 +1,11 @@
 import { z } from 'zod';
 import { PROMPT_CATALOG as promptCatalog } from '../prompt/prompt-catalog';
-import { divinationPrompt, longitude, uniqueSchools } from './shared';
+import type { Method } from '../method-meta';
+import { classicsPromptFields, divinationPrompt, longitude, uniqueSchools } from './shared';
 
-export const optionalPrompt = z.strictObject(divinationPrompt).optional();
+export function optionalCastingPrompt<M extends Method>(method: M) {
+  return z.strictObject({ ...divinationPrompt, ...classicsPromptFields(method) }).optional();
+}
 export const castLongitude = longitude.optional().describe('真太阳时必填，经度东正西负。');
 export const sunTimeStandard = z.enum(['beijing', 'true-solar']).optional();
 export const solarLongitudeMessage = '真太阳时必须提供经度；北京时间不接受经度';
@@ -28,8 +31,8 @@ export function catalogSchoolIds<M extends CatalogMethodWithSchools>(method: M) 
   return Object.keys(entry.schools) as Array<keyof Extract<(typeof promptCatalog)[M], { schools: Record<string, unknown> }>['schools'] & string>;
 }
 
-export function castingPrompt<const T extends string>(schools: readonly T[]) {
-  return z.strictObject({ ...divinationPrompt, schools: uniqueSchools(schools).optional() });
+export function castingPrompt<M extends CatalogMethodWithSchools>(method: M) {
+  return z.strictObject({ ...divinationPrompt, ...classicsPromptFields(method), schools: uniqueSchools(catalogSchoolIds(method)).optional() });
 }
 
 export const pointOrRange = ({ range, divinationTime }: { range?: unknown; divinationTime?: string }) => !range || !divinationTime;

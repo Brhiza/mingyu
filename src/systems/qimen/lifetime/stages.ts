@@ -3,7 +3,7 @@ import config from '../data/lifetime-stages.json';
 import { fillText } from '../rule-text';
 import { evaluateQimenStagePalaceFacts } from './palace-facts';
 import { LunarYear, SolarDay, SolarTerm } from 'tyme4ts';
-import { createUtcTimestamp, getCivilDateTimeAtFixedOffset, getHistoricalTimezoneOffsetAt, resolveCivilTime, type CivilDateTimeParts } from '../../shared/civil-time';
+import { createUtcTimestamp, daysInGregorianMonth, formatCivilDateTime, getCivilDateTimeAtFixedOffset, getHistoricalTimezoneOffsetAt, pad2, resolveCivilTime, type CivilDateTimeParts } from '../../shared/civil-time';
 import { parseIsoTimestamp } from '../../shared/resolved-instant';
 import { getDunJiaStem } from '../layout';
 import { branchPalaces, hasTianPanStar } from '../palace';
@@ -53,7 +53,7 @@ export function locateQimenLifetimeStage<T extends LifetimeStage>(
   const offset = data.basis.timeZoneId
     ? getHistoricalTimezoneOffsetAt(new Date(timestamp), data.basis.timeZoneId)
     : data.basis.timezone;
-  const date = new Date(timestamp + offset * 3_600_000).toISOString().slice(0, 10);
+  const date = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(timestamp), offset)).slice(0, 10);
   return data.stages.find((stage) => isQimenLifetimeStageActive(stage, timestamp, date));
 }
 
@@ -66,13 +66,11 @@ export interface StageInput {
   policy: StagePolicy;
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
-const dateString = (year: number, month: number, day: number) => `${String(year).padStart(4, '0')}-${pad(month)}-${pad(day)}`;
+const dateString = (year: number, month: number, day: number) => `${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}`;
 function anniversary(date: CivilDateTimeParts, years: number) {
   const year = date.year + years;
   if (year < 1 || year > 9999) throw new RangeError('阶段日期超出支持的公历年份。');
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const last = date.month === 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].includes(date.month) ? 30 : 31;
+  const last = daysInGregorianMonth(year, date.month);
   return dateString(year, date.month, Math.min(date.day, last));
 }
 function dayBefore(date: string) {

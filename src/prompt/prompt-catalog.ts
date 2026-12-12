@@ -1,7 +1,6 @@
 import rawCatalog from './prompt-catalog.json';
 
 export type CatalogSubtopic = { id: string; label: string };
-export type CatalogSchool = { label: string; category: string };
 
 type RawCatalog = typeof rawCatalog;
 export type PromptCatalogMethod = keyof RawCatalog['methods'];

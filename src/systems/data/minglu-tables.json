@@ -1,5 +1,14 @@
 {
-  "compactOmissions": {"ziwei":["本命宫干四化","计算口径"],"bazhai":["八方六亲归宫与门主灶布局指引"]},
+  "compactOmissions": {
+    "bazi": ["本命神煞", "本命结构", "十神分布", "调候参考"],
+    "ziwei": ["本命宫干四化", "计算口径", "本命飞星四化闭环", "空宫借星、夹宫与核心自化核验", "格局叠合与成败制衡关系"],
+    "bazhai": ["八方六亲归宫与门主灶布局指引"],
+    "astrolabe": ["四轴与宫首", "十大星体分布", "十二宫宫主星与飞宫", "古典先天尊贵", "十大星体格局", "相位格局与能量制衡关系"],
+    "qizheng": ["吊照", "神煞", "十干化曜", "恩用仇难与星曜制衡关系"],
+    "vedic": ["八分盘吉点", "七曜六力与同九分同座"],
+    "human-design": ["四大生命回归", "黑/个性（意识）与红/设计（潜意识）13 星激活"],
+    "suyao": ["中国传统二十八星宿（演禽全宿）"]
+  },
   "emptyFocus": {"baziFocus":null,"ziweiFocus":null,"astrolabeFocus":null,"qizhengFocus":null,"qimenFocus":null,"bazhaiFocus":null,"vedicFocus":null,"suyaoFocus":null,"humanDesignFocus":null,"mayaFocus":null},
   "labels": {"year":"年","month":"月","day":"日","hour":"时"}
 }

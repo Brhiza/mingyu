@@ -14,6 +14,7 @@ export interface ExtraSchoolField {
   value: string;
   defaultValue: string;
   options: ReadonlyArray<{ value: string; label: string }>;
+  control?: 'select' | 'segmented';
   onChange: (next: string) => void;
 }
 
@@ -69,7 +70,12 @@ const BAZI_SCHOOL_KEYS = [
   'bazi.kongWangMode',
   'bazi.hongYanMode',
   'bazi.tongZiMode',
+  'bazi.deXiuMode',
+  'bazi.tianLuoMode',
+  'bazi.sanQiMode',
+  'bazi.guChenMode',
   'bazi.fortuneRule',
+  'bazi.earthRule',
   'bazi.mingGongMethod',
   'bazi.includeExtraPalaces',
 ] as const;
@@ -94,7 +100,14 @@ const ZIWEI_SCHOOL_KEYS = [
 ] as const;
 
 const QIZHENG_KEYS = ['qizheng.mingGongMethod', 'qizheng.nodeModel'] as const;
-const ASTRO_KEYS = ['astro.houseSystem', 'astro.termsMode', 'astro.lotOfFortuneMode'] as const;
+const ASTRO_KEYS = ['astro.houseSystem', 'astro.termsMode', 'astro.lotOfFortuneMode', 'astro.firdariaSchool', 'astro.includeAsteroids'] as const;
+const ASTRO_SYNASTRY_KEYS = ['astro.houseSystem', 'astro.termsMode', 'astro.lotOfFortuneMode'] as const;
+const MINGLU_ZIWEI_SCHOOL_KEYS = ZIWEI_SCHOOL_KEYS.filter((key) => key !== 'ziwei.includeTimeline');
+const MINGLU_ASTRO_KEYS = ['astro.houseSystem', 'astro.termsMode', 'astro.lotOfFortuneMode', 'astro.includeAsteroids'] as const;
+const VEDIC_KEYS = ['vedic.ayanamsa', 'vedic.nodeModel', 'vedic.perspective'] as const;
+const QIMEN_LIFETIME_KEYS = ['qimen.juMethod', 'qimenLifetime.method', 'qimenLifetime.stageModel'] as const;
+const SUYAO_KEYS = ['suyao.leapMonthPolicy', 'suyao.oxMergeRule'] as const;
+const HUMAN_DESIGN_KEYS = ['humanDesign.nodeModel'] as const;
 const LIUREN_KEYS = ['liuren.guiRenTable', 'liuren.dayNightMode', 'liuren.shehaiMode'] as const;
 const JINKOUJUE_KEYS = ['jinkoujue.guiRenTable', 'jinkoujue.dayNightMode'] as const;
 const LIUYAO_KEYS = ['liuyao.ziHourMode'] as const;
@@ -145,8 +158,15 @@ export function getMethodSchoolRuleSections(
       return buildSection('七政四余口径', QIZHENG_KEYS);
     case 'astrolabe':
     case 'astrolabe-range':
-    case 'astrolabe-synastry':
       return buildSection('西洋占星口径', ASTRO_KEYS);
+    case 'astrolabe-synastry':
+      return buildSection('西洋占星口径', ASTRO_SYNASTRY_KEYS);
+    case 'vedic':
+      return buildSection('印度占星口径', VEDIC_KEYS);
+    case 'suyao':
+      return buildSection('宿曜占星口径', SUYAO_KEYS);
+    case 'human-design':
+      return buildSection('人类图口径', HUMAN_DESIGN_KEYS);
     case 'qimen':
       return buildSection('奇门遁甲流派', [
         'casting.qimenDefaultMethod',
@@ -155,7 +175,7 @@ export function getMethodSchoolRuleSections(
         ...(rules?.casting.qimenDefaultMethod === 'feipan' ? ['qimen.feipanMode'] : []),
       ]);
     case 'qimen-lifetime':
-      return buildSection('奇门终身局口径', ['qimen.juMethod']);
+      return buildSection('奇门终身局口径', QIMEN_LIFETIME_KEYS);
     case 'liuren':
       return buildSection('大六壬流派', LIUREN_KEYS);
     case 'jinkoujue':
@@ -181,10 +201,11 @@ export function getMethodSchoolRuleSections(
     case 'minglu':
       return dedupeSections([
         ...getMethodSchoolRuleSections('bazi', { rules }),
-        ...getMethodSchoolRuleSections('ziwei', { rules }),
+        ...buildSection('历法与分界', ZIWEI_TIME_KEYS),
+        ...buildSection('安星与四化流派', MINGLU_ZIWEI_SCHOOL_KEYS),
         ...getMethodSchoolRuleSections('qizheng', { rules }),
-        ...getMethodSchoolRuleSections('qimen-lifetime', { rules }),
-        ...getMethodSchoolRuleSections('astrolabe', { rules }),
+        ...buildSection('奇门遁甲定局', ['qimen.juMethod']),
+        ...buildSection('西洋占星口径', MINGLU_ASTRO_KEYS),
       ]);
     case 'overview': {
       const selected = options?.selectedSystems ?? [];

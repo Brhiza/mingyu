@@ -182,11 +182,14 @@ export async function calculateFullHecan(
       timezone, ...(timeZoneId ? { timeZoneId } : {}) };
   };
 
+  const birthForSubsystems = useTrueSolar && birth.longitude === undefined && longitude !== undefined
+    ? { ...birth, longitude }
+    : birth;
   const adapters: Record<HecanSystemId, () => Promise<Pick<HecanComputedEntry, 'payload' | 'result'>>> = {
     bazi: async () => {
       const { baziIndependent } = await import('../bazi');
       const payload = {
-        question, birth, ...gender,
+        question, birth: birthForSubsystems, ...gender,
         ...(isExactClock && input.gender ? { referenceTime: refIso, ...(flowYear ? { timelineYear: flowYear } : {}) } : {}),
         prompt: promptOptions(),
       };
@@ -194,8 +197,14 @@ export async function calculateFullHecan(
     },
     ziwei: async () => {
       const { ziweiIndependent } = await import('../ziwei');
-      const payload = { question, birth, gender: input.gender!, referenceTime: refIso,
-        ...(input.ziweiRules ? { rules: input.ziweiRules } : {}), prompt: promptOptions() };
+      const payload = {
+        question,
+        birth: birthForSubsystems,
+        gender: input.gender!,
+        ...(isExactClock ? { referenceTime: refIso } : {}),
+        ...(input.ziweiRules ? { rules: input.ziweiRules } : {}),
+        prompt: promptOptions(),
+      };
       return { payload, result: await ziweiIndependent(payload) };
     },
     'qimen-lifetime': async () => {
@@ -212,17 +221,20 @@ export async function calculateFullHecan(
     astrolabe: async () => {
       const { astrolabeIndependent } = await import('../astrolabe');
       const techniques = [...tables.techniques] as NonNullable<NonNullable<Parameters<typeof astrolabeIndependent>[0]['flow']>['techniques']>;
-      const payload = { question, birth: astroBirth(true),
+      const payload = { question, currentTime: nowIso, birth: astroBirth(true),
         ...(skyReference ? { flow: { reference: skyReference, techniques } } : {}), prompt: promptOptions() };
       return { payload, result: await astrolabeIndependent(payload, context) };
     },
     qizheng: async () => {
-      const clock = civilBirth();
+      const { solarYmd, timezone, timeZoneId, civilClock } = resolveMeta();
       const { qizheng } = await import('../qizheng');
-      const { timezone, timeZoneId, ...dateTime } = clock;
+      const qzZone = civilClock?.timeZoneId ?? timeZoneId;
+      const qzOffset = civilClock?.timezone ?? timezone;
+      const { year, month, day, hour, minute, second } = civilClock ?? solarYmd;
       const payload = {
         question,
-        birth: { ...dateTime, latitude, longitude, timezone, ...(timeZoneId ? { timeZoneId } : {}),
+        birth: { year, month, day, hour: hour!, minute: minute!, second: second ?? 0, latitude, longitude, timezone: qzOffset,
+          ...(qzZone ? { timeZoneId: qzZone } : {}),
           ...(useTrueSolar ? { timeStandard: 'true-solar' as const } : {}) },
         ...(skyReference ? { ...gender, flow: skyReference } : {}),
         prompt: promptOptions(),
@@ -280,6 +292,7 @@ export async function calculateFullHecan(
     question: input.question,
     options: {
       flowYear,
+      referenceTime: refIso,
       includeClassics,
       promptPrefs: input.promptPrefs,
     },

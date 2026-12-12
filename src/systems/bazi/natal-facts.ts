@@ -96,7 +96,7 @@ export function buildNatalFacts(pillars: Pillars, commanderStem?: string) {
         .map((other) => ({ position: other, branch: pillars[other].zhi }));
       return root.hiddenStems.flatMap((hidden, index) => stemElements[hidden.stem] === stemElement ? [{
         position: rootPosition, branch: root.zhi, stem: hidden.stem, hiddenIndex: index,
-        hiddenRole: (['本气', '中气', '余气'] as const)[index], kind: hidden.stem === stem ? '本根' as const : '同气根' as const, clashSources,
+        hiddenRole: (['本气', '中气', '余气'] as const)[index], kind: index === 0 && hidden.stem === stem ? '本根' as const : '同气根' as const, clashSources,
       }] : []);
     });
     return { position, stem, tenGod: position === 'day' ? getTenStar(stem, stem) : tenGod,
@@ -121,5 +121,17 @@ export function buildNatalFacts(pillars: Pillars, commanderStem?: string) {
   }));
   return { relations, roots, tenGodDistribution, tenGodFamilies, exposedStems,
     limitation: '配对和透藏只反映原局结构；是否合化、冲根、作用成立或身强身弱，须另行分析。' };
+}
+
+/** 根据性别统一返回配偶星十神名称；性别未知时按入参决定返回全集或空。 */
+export function getSpouseTenGods(gender?: 'male' | 'female', includeAllIfUnknown = false): readonly string[] {
+  if (gender === 'male') return ['正财', '偏财'];
+  if (gender === 'female') return ['正官', '七杀'];
+  return includeAllIfUnknown ? ['正财', '偏财', '正官', '七杀'] : [];
+}
+
+/** 统一性别对应的八字乾坤造称谓。 */
+export function formatBaziGenderLabel(gender?: 'male' | 'female'): string {
+  return gender === 'male' ? '乾造（男）' : gender === 'female' ? '坤造（女）' : '';
 }
 

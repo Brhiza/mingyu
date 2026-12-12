@@ -1,9 +1,11 @@
 import { cn } from '../../../../lib/utils';
 import { getSixRelative } from '../../../../systems/ganzhi-foundation';
+import { useShenshaSortMode } from '../../../hooks/useWorkspacePreferences';
 import type { MethodData } from '../shared/method-types';
 import { BadgeList, DataTable, DetailList, DetailSections } from '../shared/BoardLayout';
 import { BoardHeader, BoardMetaGrid, BoardSection } from '../shared/BoardShell';
 import { BoardModalTrigger, TermChipsBar, TermTrigger } from '../shared/BoardPrimitives';
+import { sortShenshaItems } from '../shared/shensha-sort';
 import { asRecord, asString, strings, type BoardComponentProps } from '../shared/types';
 import { getWuxing } from '../shared/wuxing';
 import { TraditionalBoardShell, typedTraditionalChart, type SingleMethodData } from './TraditionalBoardShell';
@@ -35,6 +37,7 @@ function focusItems(items: readonly FocusItem[]) {
 }
 
 function DaLiurenChart({ data }: { data: DaLiurenData }) {
+  const shenshaSortMode = useShenshaSortMode();
   const gz = data?.ganzhi;
   const day = asString(gz?.day);
   const plate = Array.isArray(data?.heavenlyPlate) ? data.heavenlyPlate : [];
@@ -52,7 +55,10 @@ function DaLiurenChart({ data }: { data: DaLiurenData }) {
   const ground = asString(data?.noblemanGroundBranch);
   const voids = strings(data?.xunKong);
   const formation = strings(data?.guaTi);
-  const shenSha = strings(data?.shenShaSummary);
+  const shenSha = sortShenshaItems(strings(data?.shenShaSummary), {
+    getLabel: (label) => label,
+    mode: shenshaSortMode,
+  });
   const rawLessons = data?.evidenceAnalysis?.lessons;
   const sources = (Array.isArray(rawLessons) ? rawLessons : []).filter((item) => item?.isInitialSource === true);
   const focus = Array.isArray(data?.focusEvidence) ? data.focusEvidence : [];
@@ -70,7 +76,7 @@ function DaLiurenChart({ data }: { data: DaLiurenData }) {
       return asString(rec?.summary) ?? asString(rec?.title) ?? asString(rec?.name);
     }).filter(Boolean).join('；')],
   ];
-  const column = 'grid min-w-0 content-start justify-items-center gap-0.5 rounded border border-border bg-muted p-1 text-center text-xs wrap-anywhere max-[679px]:gap-0 max-[679px]:p-1 max-[679px]:text-[11px]';
+  const column = 'grid min-w-0 content-start justify-items-center gap-0.5 rounded border border-border bg-muted p-1 text-center text-xs wrap-anywhere @max-[480px]:gap-0 @max-[480px]:p-1 @max-[480px]:text-[11px]';
   return <>
     <BoardHeader title="大六壬课式" subtitle={formatGanzhi(gz)} badges={[
       { text: asString(data.dayNight) ?? '' }, { text: asString(data.transmissionRule) ?? '', tone: 'accent' },
@@ -80,7 +86,7 @@ function DaLiurenChart({ data }: { data: DaLiurenData }) {
       ['日干寄宫', asString(data.dayStemResidence)], ['贵人', noble && ground ? `${noble}（临地盘${ground}）` : noble],
       ['旬空', voids.join('、') || '无'], ['课体', (formation.length ? formation : strings(data.patternTags).slice(0, 4)).join('、')],
     ]} />
-    <div className="lr-script-panel grid gap-3 md:grid-cols-2 max-[679px]:gap-2">
+    <div className="lr-script-panel grid gap-3 @[540px]:grid-cols-2 @max-[480px]:gap-2">
       {!!plate.length && <div className="lr-script-plate grid grid-cols-4 grid-rows-4 gap-1" aria-label="大六壬天地盘十二宫">
         {ring.map(([branch, col, row]) => {
           const item = plate.find((entry) => entry.under === branch);
@@ -91,23 +97,23 @@ function DaLiurenChart({ data }: { data: DaLiurenData }) {
             (branch === hour || heaven === month || heaven === noble) && 'border-primary/50 bg-ring-soft',
             asRecord(item)?.isVoid === true && 'border-dashed', stage && 'ring-1 ring-primary/40')}>
             {god ? <TermTrigger label={god} query={god} fallback={{ category: '六壬' }} /> : <span>·</span>}
-            <strong className="font-serif text-base max-[679px]:text-sm" data-wuxing={getWuxing(heaven)}>{asString(asRecord(item)?.xunStem) ?? ''}{heaven}</strong>
+            <strong className="font-serif text-base @max-[480px]:text-sm" data-wuxing={getWuxing(heaven)}>{asString(asRecord(item)?.xunStem) ?? ''}{heaven}</strong>
             <small className="text-muted-foreground">{branch}</small>{stage && <em className="text-primary-strong">{stage.replace('传', '')}</em>}
           </div>;
         })}
-        <div className="col-start-2 col-end-4 row-start-2 row-end-4 grid content-center gap-1 rounded border border-border bg-muted p-2 text-center text-xs max-[679px]:p-1.5 max-[679px]:text-[11px]">
+        <div className="col-start-2 col-end-4 row-start-2 row-end-4 grid content-center gap-1 rounded border border-border bg-muted p-2 text-center text-xs @max-[480px]:p-1.5 @max-[480px]:text-[11px]">
           <span>天地盘</span><strong>{day}日 {asString(gz?.hour)}时</strong>
           {month && hour && <span>月将{month}加{hour} · {asString(data.dayNight) ?? '时段未知'}</span>}
           <small>{noble ? `贵人${noble}` : '贵人未标'}{ground && `临${ground}`} · {voids.length ? `空${voids.join('')}` : '无空'}</small>
         </div>
       </div>}
-      <div className="grid content-start gap-2 max-[679px]:gap-1.5">
+      <div className="grid content-start gap-2 @max-[480px]:gap-1.5">
         {!!lessons.length && <BoardSection title="四课"><div className="lr-lessons-cols grid grid-cols-4 gap-1">
           {lessons.map((lesson, index) => {
             const name = asString(lesson.name) ?? '课';
             const source = sources.some((item) => item.name === name);
             return <div key={index} className={cn(column, source && 'border-primary bg-ring-soft')}>
-              <span>{asString(lesson.god) ?? '—'}</span><strong className="font-serif text-lg max-[679px]:text-base">{asString(lesson.upper) ?? '—'}</strong>
+              <span>{asString(lesson.god) ?? '—'}</span><strong className="font-serif text-lg @max-[480px]:text-base">{asString(lesson.upper) ?? '—'}</strong>
               <b>{asString(lesson.lower) ?? '—'}</b><small>{name}{source && '·源'}</small>
               <small>{[asString(lesson.relation), asString(lesson.note)].filter(Boolean).join(' · ')}</small>
             </div>;
@@ -120,7 +126,7 @@ function DaLiurenChart({ data }: { data: DaLiurenData }) {
             const relative = getSixRelative(getWuxing(day?.[0]), element ?? getWuxing(branch));
             const stem = asString(asRecord(item)?.xunStem) ?? plateXunByBranch.get(branch) ?? '';
             return <div key={index} className={cn(column, item.isVoid === true && 'border-dashed')}>
-              <span>{asString(item.god) ?? '—'}</span><strong className="font-serif text-lg max-[679px]:text-base" data-wuxing={element}>{stem}{branch}</strong>
+              <span>{asString(item.god) ?? '—'}</span><strong className="font-serif text-lg @max-[480px]:text-base" data-wuxing={element}>{stem}{branch}</strong>
               <small>{[asString(item.stage) ?? '传', relative, item.isVoid === true && '空'].filter(Boolean).join('·')}</small>
               <small>{[asString(item.relation), element, asString(item.seasonState), asString(item.dayRelation)].filter(Boolean).join(' · ')}</small>
             </div>;
@@ -190,17 +196,24 @@ function JinkoujueChart({ data }: { data: JinkoujueData }) {
       ['月将', month && hour ? `${month}加${hour}` : month], ['贵人', asString(data?.noblemanBranch)],
       ['地分', asString(data?.diFenBranch)], ['旬空', strings(data?.xunKong).join('、') || '无'],
     ]} />
-    <DataTable aria-label="金口诀四位盘" className="jk-matrix text-left text-xs" rows={rows}
-      rowClassName={(row) => cn('border-b border-border', row.used && 'bg-ring-soft')} columns={[
-        { id: 'role', heading: '四位', rowHeader: true, cell: ({ name, used, void: empty }) => `${name}${used ? ' · 用' : ''}${empty ? ' · 空' : ''}` },
-        { id: 'ganzhi', heading: '干支', cell: ({ pos }) => <strong className="font-serif text-base" data-wuxing={asString(pos.element)}>
-          {[asString(pos.stem), asString(pos.branch)].join('') || '—'}</strong> },
-        { id: 'god', heading: '神将', cell: ({ pos }) => asString(pos.god) ? `乘${asString(pos.god)}` : asString(asRecord(pos)?.role) ?? '—' },
-        { id: 'element', heading: '五行', cell: ({ pos }) => [asString(pos.element), asString(pos.yinYang)].filter(Boolean).join(' · ') },
-        { id: 'state', heading: '旺衰', cell: ({ pos, void: empty }) => [asString(pos.seasonState), empty && '旬空',
-          strings(pos.support).length && `助：${strings(pos.support).join('/')}`,
-          strings(pos.constraints).length && `制：${strings(pos.constraints).join('/')}`].filter(Boolean).join(' · ') },
-      ]} />
+    <div className="ws-scroll-fade-x ws-scroll-fade-sm overflow-x-auto overscroll-x-contain">
+      <DataTable aria-label="金口诀四位盘" className="jk-matrix w-full text-left text-xs @max-[480px]:text-[11px]" rows={rows}
+        rowClassName={(row) => cn('border-b border-border', row.used && 'bg-ring-soft')} columns={[
+          { id: 'role', heading: '四位', rowHeader: true, cell: ({ name, used, void: empty }) => `${name}${used ? ' · 用' : ''}${empty ? ' · 空' : ''}` },
+          { id: 'ganzhi', heading: '干支', cell: ({ pos }) => <>
+            <strong className="font-serif text-base @max-[480px]:text-sm" data-wuxing={asString(pos.element)}>
+              {[asString(pos.stem), asString(pos.branch)].join('') || '—'}</strong>
+            <small className="block text-[10px] font-normal text-muted-foreground @[421px]:hidden">
+              {[asString(pos.element), asString(pos.yinYang)].filter(Boolean).join('')}
+            </small>
+          </> },
+          { id: 'god', heading: '神将', cell: ({ pos }) => asString(pos.god) ? `乘${asString(pos.god)}` : asString(asRecord(pos)?.role) ?? '—' },
+          { id: 'element', heading: '五行', headerClassName: '@max-[420px]:hidden', className: '@max-[420px]:hidden', cell: ({ pos }) => [asString(pos.element), asString(pos.yinYang)].filter(Boolean).join(' · ') },
+          { id: 'state', heading: '旺衰', cell: ({ pos, void: empty }) => [asString(pos.seasonState), empty && '旬空',
+            strings(pos.support).length && `助：${strings(pos.support).join('/')}`,
+            strings(pos.constraints).length && `制：${strings(pos.constraints).join('/')}`].filter(Boolean).join(' · ') },
+        ]} />
+    </div>
     {!!movements.length && <BoardSection title="五动三动"><BadgeList tagClassName="wb-badge-accent"
       tags={movements.map((item) => ({ text: `${[asString(item.category), asString(item.name)].filter(Boolean).join('·')}（${[item.from, item.relation, item.to].map(asString).join('')}）` }))} />
     </BoardSection>}

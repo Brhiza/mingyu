@@ -1,15 +1,16 @@
 import { loadGlobalRules } from '../../../web/web-settings';
 import { isBuiltinWebAiActive } from '../../../web/web-ai';
-import { resolveInitialPromptTier } from '../../../prompt/prompt-tiers';
+import { resolveInitialPromptTier, supportsPromptClassicsTier as supportsUiClassicsTier } from '../../../prompt/prompt-tiers';
 import { isSynastryRelationship } from '../../../systems/focus-presets';
 import { parseQuestionContext } from '../../../systems/question-context';
 import { getActiveCaseId, getPersonalCaseById } from '../../../web/workspace/cases-store';
 import { inferCompatibilityFlowFromQuestion } from '../../../web/workspace/chart-payloads';
 import { normalizeCompatSystems, readSavedCompatSystems, restoreMultiCompatData } from '../../../web/workspace/multi-compat';
 import { HECAN_SYSTEM_MAP, normalizeHecanSystems, readSavedHecanSystems, type MultiHecanData } from '../../../web/workspace/multi-hecan-meta';
-import { DEFAULT_SUPPLEMENTARY_VALUES } from '../../../web/workspace/supplementary-info';
-import { DEFAULT_RESULT_QUESTIONS, supportsUiClassicsTier, type ResultState } from './result-state';
-import type { ResultPublicationContext } from './result-contract';
+import { DEFAULT_SUPPLEMENTARY_VALUES, getCaseQuerentBackground } from '../../../web/workspace/supplementary-info';
+import { DEFAULT_RESULT_QUESTIONS, type ResultPublicationContext } from './result-contract';
+import { createDefaultResultAdvancedOptions } from './result-advanced-options';
+import type { ResultState } from './result-state';
 
 export function restoreHecanSnapshot(data: unknown): MultiHecanData | undefined {
   if (!data || typeof data !== 'object') return;
@@ -53,18 +54,33 @@ export function hydrateResultState(state: ResultState, ctx: ResultPublicationCon
   const preset = view?.syncYearsPreset;
   state.selectedSyncYearsPreset = preset && ['none', 'next3', 'next5', 'around5', 'next10'].includes(preset) ? preset : 'none';
   const reference = view?.referenceTime;
-  state.referenceTime = typeof reference === 'string' && Number.isFinite(Date.parse(reference))
-    ? reference : new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
+  state.referenceTime = typeof reference === 'string' && reference.trim() && Number.isFinite(Date.parse(reference))
+    ? reference : '';
+  state.defaultReferenceTime = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString().replace('.000Z', 'Z');
+  state.flowCurrentYear = new Date().getFullYear();
+  if (!ctx.restoredFromHistory) {
+    state.advancedOptions = createDefaultResultAdvancedOptions();
+  }
 
   const prompt = ctx.initialPayload?.prompt as { includeClassics?: unknown } | undefined;
   const rules = loadGlobalRules().prompt;
   const explicitClassics = typeof prompt?.includeClassics === 'boolean' ? prompt.includeClassics : undefined;
-  state.selectedTimingMode = rules.timingMode;
-  state.includeClassics = explicitClassics ?? rules.includeClassics;
+  const savedTimingMode = view?.timingMode;
+  state.selectedTimingMode = savedTimingMode === 'auto' || savedTimingMode === 'natal' || savedTimingMode === 'years'
+    || savedTimingMode === 'months' || savedTimingMode === 'days'
+    ? savedTimingMode : rules.timingMode;
+  state.selectedOutputLanguage = view?.outputLanguage
+    ?? (typeof ctx.initialResult?.outputLanguage === 'string' ? ctx.initialResult.outputLanguage : undefined)
+    ?? (typeof ctx.initialPayload?.outputLanguage === 'string' ? ctx.initialPayload.outputLanguage : undefined)
+    ?? rules.outputLanguage;
+  state.includeClassics = explicitClassics ?? (view?.promptDensityTier ? view.promptDensityTier === 'deep' : rules.includeClassics);
   const supportsClassics = supportsUiClassicsTier(ctx.activeMethod);
-  state.promptDensityTier = explicitClassics === undefined
-    ? resolveInitialPromptTier(rules, supportsClassics, isBuiltinWebAiActive())
-    : explicitClassics && supportsClassics ? 'deep' : 'standard';
+  const savedTier = view?.promptDensityTier;
+  state.promptDensityTier = explicitClassics !== undefined
+    ? (explicitClassics && supportsClassics ? 'deep' : 'standard')
+    : savedTier === 'brief' || savedTier === 'standard' || savedTier === 'deep'
+      ? (savedTier === 'deep' && !supportsClassics ? 'standard' : savedTier)
+      : resolveInitialPromptTier(rules, supportsClassics, isBuiltinWebAiActive());
 
   const originalQuestion = ctx.initialPayload?.question;
   const raw = ctx.question?.trim() || (typeof originalQuestion === 'string' ? originalQuestion.trim() : '');
@@ -75,12 +91,34 @@ export function hydrateResultState(state: ResultState, ctx: ResultPublicationCon
   state.supplementary = { ...DEFAULT_SUPPLEMENTARY_VALUES, ...state.hydrateSupplementaryFromQuestion(raw) };
 
   if (ctx.mode === 'divination') {
-    const caseId = getActiveCaseId();
-    const person = caseId ? getPersonalCaseById(caseId) : null;
-    if (person) {
-      state.supplementary.gender ||= person.gender === 'male' ? '男' : person.gender === 'female' ? '女' : '';
-      const year = Number.parseInt(person.year, 10);
-      if (!state.supplementary.birthYear && year >= 1800 && year <= 2200) state.supplementary.birthYear = String(year);
+    let savedBg: { gender?: '' | '男' | '女'; birthDate?: string; birthYear?: string } | undefined;
+    if (ctx.supplementaryInfo) {
+      try {
+        const parsed = JSON.parse(ctx.supplementaryInfo) as Record<string, unknown>;
+        if (parsed && typeof parsed === 'object') {
+          savedBg = {
+            gender: parsed.gender === '男' || parsed.gender === '女' ? parsed.gender : '',
+            birthDate: typeof parsed.birthDate === 'string' ? parsed.birthDate : '',
+            birthYear: typeof parsed.birthYear === 'string' ? parsed.birthYear : '',
+          };
+        }
+      } catch {
+        // Ignore malformed legacy supplementaryInfo strings.
+      }
+    }
+    if (savedBg) {
+      state.supplementary.gender ||= savedBg.gender ?? '';
+      state.supplementary.birthDate ||= savedBg.birthDate ?? '';
+      state.supplementary.birthYear ||= savedBg.birthYear ?? '';
+    } else if (!ctx.restoredFromHistory || ctx.caseId) {
+      const caseId = ctx.restoredFromHistory ? (ctx.caseId ?? null) : getActiveCaseId();
+      const person = caseId ? getPersonalCaseById(caseId) : null;
+      if (person) {
+        const bg = getCaseQuerentBackground(person);
+        state.supplementary.gender ||= bg.gender;
+        state.supplementary.birthDate ||= bg.birthDate;
+        state.supplementary.birthYear ||= bg.birthYear;
+      }
     }
   }
   const question = state.stripAppendixFromQuestion(raw);

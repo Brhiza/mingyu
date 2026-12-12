@@ -1,6 +1,5 @@
 import * as React from 'react';
 import { cn } from '../../../lib/utils';
-import { renderMarkdownContent } from '../../../web/web-report';
 
 export function toggleChipIntoText(current: string, chip: string): string {
   const trimmed = current.trim();
@@ -10,17 +9,6 @@ export function toggleChipIntoText(current: string, chip: string): string {
     return parts.filter((p) => p !== chip).join('、');
   }
   return `${trimmed}、${chip}`;
-}
-
-export function MarkdownMessage({ content }: { content: string }) {
-  const ref = React.useRef<HTMLDivElement>(null);
-  React.useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.replaceChildren();
-    renderMarkdownContent(el, content);
-  }, [content]);
-  return <div ref={ref} className="ai-message-body markdown-body" />;
 }
 
 export interface ClozeBlankProps {
@@ -77,12 +65,11 @@ export function ChipSuggestions({
   );
 
   return (
-    <div className="mt-2 grid grid-cols-2 gap-1.5 lg:flex lg:flex-wrap lg:items-center">
-      <span className="col-span-full text-[11.5px] font-medium text-[var(--text-muted)] lg:col-auto">快捷填入：</span>
-      {chips.map((chip, idx) => {
+    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      <span className="basis-full text-[11.5px] font-medium text-[var(--text-muted)] lg:basis-auto">快捷填入：</span>
+      {chips.map((chip) => {
         const isActive =
           mode === 'replace' ? value.trim() === chip : activeParts.includes(chip);
-        const isOddLast = chips.length % 2 === 1 && idx === chips.length - 1;
         return (
           <button
             key={chip}
@@ -95,8 +82,7 @@ export function ChipSuggestions({
               }
             }}
             className={cn(
-              'min-w-0 truncate rounded-full border px-2 py-1 text-[11.5px] text-center whitespace-nowrap transition-colors cursor-pointer lg:px-2.5 lg:py-0.5 lg:text-[12px]',
-              isOddLast && 'col-span-2 lg:col-auto',
+              'max-w-full truncate rounded-full border px-2.5 py-1 text-left text-[11.5px] whitespace-nowrap transition-colors cursor-pointer lg:py-0.5 lg:text-[12px]',
               isActive
                 ? 'border-[var(--accent-strong)] bg-[var(--state-selected-surface)] font-bold text-[var(--state-selected-text)]'
                 : 'border-[var(--border-soft)] bg-[var(--surface-soft)] font-medium text-[var(--text-secondary)] hover:border-[var(--border-contrast)] hover:text-[var(--text-strong)]',

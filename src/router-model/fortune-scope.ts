@@ -1,5 +1,5 @@
 import { addCivilDays as addDays } from '../systems/shared/fixed-offset-time';
-import { NEGATED_CLAUSE_RE, PILLAR_RE } from './features';
+import { NEGATED_CLAUSE_RE, PILLAR_RE } from './feature-query';
 import { resolveFortuneTimingMode, type FortuneTimingMode } from './fortune-timing-provider';
 import { getMultiTaskPredictor, type MultiTaskPrediction, type TimeIntentId } from './runtime-hook';
 import {
@@ -36,7 +36,7 @@ const MAX_YEAR = 2100;
 const MAX_RETURNED_YEARS = 6;
 const AGE_BOUNDS = { minYear: 1, maxYear: 100 };
 const DEFAULT_YEAR_RANGE = { minYear: MIN_YEAR, maxYear: MAX_YEAR };
-const RELATIVE_ANNUAL_TARGET = /(?:前年|去年)(?!\s*\d+\s*岁)|(?:明年|后年)(?=\s*的?\s*(?:全年|整体)?\s*(?:运势|年运|流年|财运|事业|感情|学业|健康))/g;
+const RELATIVE_ANNUAL_TARGET = /(?:前年|去年)(?!\s*\d+\s*岁)|(?:明年|后年)(?=\s*的?\s*(?:全年|整体)?\s*(?:运势|年运|流年|财运|事业|感情|学业|健康|适合|买房|卖房|置业|投资|理财|跳槽|换工作|结婚|创业|考试|搬家|签约|发展|机会|走势|怎么样))/g;
 
 function sortedUnique(numbers: number[]): number[] {
   return [...new Set(numbers)].sort((left, right) => left - right);
@@ -176,7 +176,14 @@ export function inferFortuneScope(
       );
     }
     const years = sortedUnique([...yearWindow(2), ...months.map(({ year }) => clampYear(year))]).slice(0, 3);
-    return scope('month-term', 'month', `近期流月窗（${months.length}个月）`, { years, months });
+    const hasQuarterSampling = !explicitMonths.length && seasonalMonths.length > 5 && /(?:年底前|年底|过年前|春节前)/.test(scopeText);
+    const hasFullNextYear = hasQuarterSampling && new Set(months.filter((m) => m.year > ref.year).map((m) => m.month)).size >= 10;
+    const reason = hasFullNextYear
+      ? `近期至次年连续全流月窗（共${months.length}个月）`
+      : hasQuarterSampling
+        ? `近期连续+次年跨季代表月窗（共${months.length}个采样月）`
+        : `近期流月窗（${months.length}个月）`;
+    return scope('month-term', 'month', reason, { years, months });
   }
 
   const ages = mentionedNumbers(scopeText, AGE_BOUNDS, true);
@@ -199,7 +206,18 @@ export function inferFortuneScope(
     });
   }
   const fallback = AUTO_WINDOWS.find(([pattern]) => pattern.test(scopeText));
-  if (fallback) return preset(fallback[1]);
+  if (fallback) {
+    const [focus, granularity, reason, yearsCount, monthsCount = 0, daysCount = 0] = fallback[1];
+    if (focus === 'short-term' && /(?:今年|本年|年底前)/.test(scopeText)) {
+      const monthsThroughWinter = Math.max(3, Math.min(6, 14 - ref.month));
+      return scope(focus, granularity, `近期流月与今明流年（${monthsThroughWinter}月+${yearsCount}年窗）`, {
+        years: yearWindow(yearsCount),
+        months: monthWindow(monthsThroughWinter),
+        dates: dayWindow(daysCount),
+      });
+    }
+    return preset(fallback[1]);
+  }
   const isStaticOrReverseNote = isFourPillarNote ||
     /(?:卦辞|爻辞|象传|彖传|原文|康熙字典|几画.*五行|五行.*几画|交节气|交节时间|对应公历)/.test(scopeText);
   const isTimelessNatalAsk =

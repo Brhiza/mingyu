@@ -1,11 +1,10 @@
-import { useState } from 'react';
 import { cn } from '../../../../lib/utils';
 import { formatHuangjiTableLabel } from '../../../../systems/prompt-format';
 import type { MethodData } from '../shared/method-types';
-import { BadgeList, BoardTabs, DetailList, PalaceGrid, TagList } from '../shared/BoardLayout';
+import { BadgeList, DetailList, PalaceGrid, TagList } from '../shared/BoardLayout';
 import { BoardHeader, BoardMetaGrid, BoardSection } from '../shared/BoardShell';
 import { BoardModalTrigger, MobileDetailSheet, useDetailSelection, TermChipsBar } from '../shared/BoardPrimitives';
-import { formatCandidateClock, asArray, asNumber, asRecord, asString, strings, records, type BoardComponentProps, type UnknownRecord } from '../shared/types';
+import { asArray, asNumber, asRecord, asString, strings, records, type BoardComponentProps, type UnknownRecord } from '../shared/types';
 import { TRIGRAM_LINES, YaoBars } from './HexagramSvg';
 import { TraditionalBoardShell, typedTraditionalChart, type SingleMethodData } from './TraditionalBoardShell';
 
@@ -118,11 +117,11 @@ function TaiyiChart({ data }: { data: TaiyiData }) {
       slots={slots} slotKey={([palace]) => palace} active={active}
       onSelect={([palace]) => select(palace)}
       describe={([palace, name, sym, dir]) => ({
-        className: cn('ty-palace flex min-h-20 min-w-0 cursor-pointer flex-col gap-1 rounded-lg border border-border bg-muted p-1.5 text-left text-xs sm:p-2.5',
+        className: cn('ty-palace flex min-h-20 min-w-0 cursor-pointer flex-col gap-1 rounded-lg border border-border bg-muted p-1.5 text-left text-xs @[520px]:p-2.5',
           'hover:border-primary aria-pressed:border-primary aria-pressed:bg-ring-soft aria-pressed:ring-1 aria-pressed:ring-primary',
           palace === main && 'border-primary/60', palace === 5 && 'bg-ring-soft/50'),
         content: <><strong>{sym}{palace}宫·{name}{dir}</strong><small>{gate(palace)}</small>
-          <BadgeList tagClassName="max-sm:px-1 max-sm:text-[0.65rem]" tags={tags(palace)} /></>,
+          <BadgeList tagClassName="@max-[520px]:px-1 @max-[520px]:text-[0.65rem]" tags={tags(palace)} /></>,
       })} />
     <MobileDetailSheet open={open} onClose={close} label="太乙宫位详情">
       <div className="ty-detail-card grid gap-2 rounded-xl border border-border bg-muted p-3">
@@ -135,7 +134,7 @@ function TaiyiChart({ data }: { data: TaiyiData }) {
         {tactic && active === main && <p className="wb-note-box">{tactic}</p>}
       </div>
     </MobileDetailSheet>
-    {!!gods.length && <BoardSection title="十六神方位"><TagList className="grid grid-cols-4 gap-1 sm:grid-cols-8"
+    {!!gods.length && <BoardSection title="十六神方位"><TagList className="grid grid-cols-4 gap-1 @[520px]:grid-cols-8"
       tagClassName="rounded border border-border bg-muted p-1 text-center text-xs" tags={gods.map((god) => {
         const branch = asString(god?.branch);
         const hits = roleMarkers.filter(([, , , position]) => branch && position === branch).map(([name]) => name);
@@ -179,17 +178,26 @@ function HuangjiHexCard({ label, node, annual }: { label: string; node?: Unknown
 function HuangjiReference({ reference }: { reference: UnknownRecord }) {
   const table = asString(reference.table) ?? '';
   const shi = asNumber(reference.shiIndex);
-  const rows = records(reference.rows).slice(0, 12);
+  const rows = records(reference.rows);
   const body = asRecord(reference.bodyCounts);
   const sound = !rows.length && table === 'sound-rhythm';
+  const branchNote = asString(reference.sourceBranchNote);
+  const pairings = sound ? records(reference.pairings) : [];
   return <>
     <BoardHeader title={asString(reference.title) ?? '皇极经世参考表'}
       subtitle={shi === undefined ? undefined : `经辰 ${shi} · ${asString(reference.branch) ?? ''}`}
       badges={[{ text: formatHuangjiTableLabel(table) || '参考表', tone: 'accent' }]} />
+    {branchNote && <p className="wb-note-box">{branchNote}</p>}
     {sound && <BoardMetaGrid items={[
       ['体用总目', body && `天体 ${asNumber(body.heavenlyBody) ?? '—'} · 地体 ${asNumber(body.earthlyBody) ?? '—'} · 天用声 ${asNumber(body.heavenlyUseSound) ?? '—'} · 地用音 ${asNumber(body.earthlyUseTone) ?? '—'}`],
       ['四声分类', strings(reference.soundCategories).join(' · ')], ['四音分类', strings(reference.toneCategories).join(' · ')],
     ]} />}
+    {pairings.length > 0 && <BoardSection title="四象配属">
+      <DetailList items={pairings.map((p) => ({
+        title: asString(p.image) ?? '四象',
+        description: `${asString(p.sound) ?? ''}/${asString(p.tone) ?? ''} · ${asString(p.element) ?? ''}`,
+      }))} />
+    </BoardSection>}
     <DetailList items={rows.length ? rows.map((row) => ({
       title: `第${asNumber(row.rowIndex) ?? '?'} · ${[asString(row.ganzhi), asString(row.historicalLabel)].filter(Boolean).join(' · ')}`,
       description: asString(row.sourceText),
@@ -209,8 +217,14 @@ function HuangjiChart({ data }: { data: HuangjiData }) {
   const chart = asRecord(raw.chart) ?? raw;
   const coords = asRecord(chart.position) ?? asRecord(chart.coordinates) ?? asRecord(raw.coordinates);
   const forecast = asRecord(chart.forecast) ?? asRecord(raw.forecast);
-  const timeHexagrams = asRecord(asRecord(chart.dateTimeForecast)?.hexagrams);
-  const sixDayHexagrams = asRecord(asRecord(chart.sixDayCycle)?.hexagrams);
+  const dtForecast = asRecord(chart.dateTimeForecast);
+  const sixDayCycle = asRecord(chart.sixDayCycle);
+  const timeHexagrams = asRecord(dtForecast?.hexagrams);
+  const sixDayHexagrams = asRecord(sixDayCycle?.hexagrams);
+  const dtCalendar = asRecord(dtForecast?.calendar);
+  const dtCivil = asRecord(dtForecast?.civilTime);
+  const sixAnchor = asRecord(sixDayCycle?.anchor);
+  const timeContext = asRecord(chart.timeContext);
   if (!coords && !forecast && !timeHexagrams && !sixDayHexagrams) return null;
   const progress = asRecord(chart.progress);
   const reading = asRecord(forecast?.reading);
@@ -229,7 +243,7 @@ function HuangjiChart({ data }: { data: HuangjiData }) {
       { text: branch ? `${branch}会` : '' }, { text: asString(trend?.phase) ?? '', tone: 'accent' },
       { text: asString(trend?.trendNature) ?? '', tone: 'good' }, { text: yang !== undefined && yin !== undefined ? `${yang}阳${yin}阴` : '' },
     ]} />
-    {coords && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+    {coords && <div className="grid grid-cols-2 gap-2 @[500px]:grid-cols-4">
       {([['元', 'yuan'], ['会', 'hui'], ['运', 'yun'], ['世', 'shi']] as const).map(([label, key]) => {
         const item = asRecord(coords[key]);
         if (!item) return null;
@@ -251,21 +265,29 @@ function HuangjiChart({ data }: { data: HuangjiData }) {
         </div>;
       })}
     </div>}
-    {hexagrams && <BoardSection title="值卦层级与卦变"><div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+    {hexagrams && <BoardSection title="值卦层级与卦变"><div className="grid grid-cols-2 gap-2 @[520px]:grid-cols-3">
       {[['governing', '统卦'], ['yun', '运卦'], ['sixtyYear', '六十年卦'], ['decade', '十年卦'], ['annual', '值年卦']].map(([key, label]) =>
         <HuangjiHexCard key={key} label={label} node={asRecord(hexagrams[key])} annual={key === 'annual'} />)}
     </div></BoardSection>}
-    {timeHexagrams && <BoardSection title="年月日时经纬卦"><div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+    {timeHexagrams && <BoardSection title="年月日时经纬卦"><div className="grid grid-cols-2 gap-2 @[520px]:grid-cols-3">
       {[['annual', '值年卦'], ['monthJing', '月经卦'], ['xunWei', '旬纬卦'], ['daily', '日卦'], ['hourJing', '时经卦']].map(([key, label]) =>
         <HuangjiHexCard key={key} label={label} node={asRecord(timeHexagrams[key])} annual={key === 'annual'} />)}
     </div></BoardSection>}
-    {sixDayHexagrams && <BoardSection title="六日逐爻卦"><div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+    {sixDayHexagrams && <BoardSection title="六日逐爻卦"><div className="grid grid-cols-2 gap-2 @[520px]:grid-cols-3">
       {[['jing', '经卦'], ['daily', '当日变卦'], ['hourly', '时变卦']].map(([key, label]) =>
         <HuangjiHexCard key={key} label={label} node={asRecord(sixDayHexagrams[key])} />)}
     </div></BoardSection>}
-    {related && <div className="grid grid-cols-3 gap-2">{[['mutual', '互卦'], ['opposite', '错卦'], ['reversed', '综卦']].map(([key, label]) =>
+    {related && <div className="grid grid-cols-2 gap-2 @[520px]:grid-cols-3">{[['mutual', '互卦'], ['opposite', '错卦'], ['reversed', '综卦']].map(([key, label]) =>
       <HuangjiHexCard key={key} label={label} node={asRecord(related[key])} />)}</div>}
-    <BoardMetaGrid items={[[ '值年重点', asString(reading?.annualFocus) ]]} />
+    <BoardMetaGrid items={[
+      ['年坐标与世序', asRecord(coords?.year) ? `第${asNumber(asRecord(coords?.year)?.indexInShi) ?? '?'}年/本世（本元第${asNumber(asRecord(coords?.year)?.indexInYuan) ?? '?'}年）` : undefined],
+      ['年月时分历象', dtCalendar ? `${asString(dtCalendar.activeSolarTerm) ?? ''}第${asNumber(dtCalendar.actualDayInSolarTerm) ?? '?'}日 · ${asString(dtCalendar.monthBranch) ?? ''}月 · ${asString(dtCalendar.hourRange) ?? ''}` : undefined],
+      ['起盘北京时间', asString(dtCivil?.dateTime)?.replace('T', ' ').slice(0, 19)],
+      ['六日历元信息', sixDayCycle ? `第 ${asNumber(sixDayCycle.dayOfCycle) ?? '?'} 日（经卦 ${asNumber(sixDayCycle.jingIndex) ?? '?'} · 日第${asNumber(sixDayCycle.dayLine) ?? '?'}爻 · 时第${asNumber(sixDayCycle.hourLine) ?? '?'}爻 · ${asString(sixDayCycle.hourRange) ?? ''}）` : undefined],
+      ['起算冬至 / 历元', asString(sixAnchor?.dateTime)?.replace('T', ' ').slice(0, 19)],
+      ['真太阳时校正', timeContext ? `经度 ${asNumber(timeContext.longitude) ?? ''}° · 合计 ${(asNumber(timeContext.totalCorrectionMinutes) ?? 0).toFixed(1)} 分钟` : undefined],
+      ['值年重点', asString(reading?.annualFocus)],
+    ]} />
     {(context || order || summary) && <BoardModalTrigger label="世运脉络与参断次序" title="皇极经世世运背景与参断次序"
       facts={[[ '世运背景', context ], [ '参断次序', order ], [ '世运概述', summary ]]} />}
   </>;
@@ -276,25 +298,7 @@ const charts = {
   'huangji-jingshi': typedTraditionalChart<'huangji-jingshi'>('皇极经世运势盘', HuangjiChart),
 };
 
-function RangeBoard({ method, data }: { method: string; data: UnknownRecord }) {
-  const [selected, setSelected] = useState(0);
-  const branches = records(data.branches);
-  const active = branches[selected] ? selected : 0;
-  if (!branches.length) return null;
-  return <>
-    <BoardSection title="起盘时段分支（北京时间，起点含、终点不含）">
-      <BoardTabs label="起盘时段分支" active={active} onSelect={setSelected} options={branches.map((branch, value) => ({
-        value,
-        label: `分支 ${value + 1} [${formatCandidateClock(branch.startTimestamp, 8, undefined, true)}, ${formatCandidateClock(branch.endTimestamp, 8, undefined, true)})`,
-      }))} />
-    </BoardSection>
-    <TraditionalBoardShell key={active} method={method} data={branches[active].chart} charts={charts} />
-  </>;
-}
-
 export function TaiyiBoard({ method, data }: BoardComponentProps) {
   const name = method === 'huangji' ? 'huangji-jingshi' : method;
-  const record = asRecord(data);
-  return record?.kind === 'range' ? <RangeBoard key={name} method={name} data={record} />
-    : <TraditionalBoardShell method={name} data={data} charts={charts} />;
+  return <TraditionalBoardShell method={name} data={data} charts={charts} />;
 }

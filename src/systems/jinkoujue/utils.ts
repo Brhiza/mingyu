@@ -104,7 +104,7 @@ export function formatJinkoujuePositionPromptText(
   const voidPart = voidTextOverride
     ?? (position.elementBasis === '人元干' ? '' : position.isVoid ? '旬空' : omitNonVoid ? '' : '不空');
   return [
-    `${position.name}${position.stem || ''}${position.branch}`,
+    `${position.name}${position.elementBasis === '人元干' ? position.stem || '' : `${position.stem || ''}${position.branch}`}`,
     position.god ? `乘${position.god}` : '',
     `${position.yinYang}${position.element}${includeElementBasis ? `（按${position.elementBasis}）` : ''}`,
     position.stemElement && position.elementBasis !== '人元干'
@@ -129,7 +129,7 @@ export function formatJinkoujueMainLine(
     : '未触发五动或三动';
   return [
     `阴阳发用：${yinYangRule}，取${usePositionText}为用`,
-    `四位：人元${renYuan.stem}${renYuan.branch}、贵神${guiShen.stem}${guiShen.branch}乘${guiShen.god}、将神${jiangShen.stem}${jiangShen.branch}、地分${diFen.branch}`,
+    `四位：人元${renYuan.stem}、贵神${guiShen.stem}${guiShen.branch}乘${guiShen.god}、将神${jiangShen.stem}${jiangShen.branch}、地分${diFen.branch}`,
     `动爻：${movementSummary}`,
   ].join('；');
 }
@@ -142,7 +142,7 @@ export function formatJinkoujueSummary(
   const { diFen, jiangShen, guiShen, renYuan } = positions;
   return [
     mainLine,
-    `四位：地分${diFen.branch}、将神${jiangShen.stem}${jiangShen.branch}、贵神${guiShen.stem}${guiShen.branch}乘${guiShen.god}、人元${renYuan.stem}${renYuan.branch}`,
+    `四位：地分${diFen.branch}、将神${jiangShen.stem}${jiangShen.branch}、贵神${guiShen.stem}${guiShen.branch}乘${guiShen.god}、人元${renYuan.stem}`,
     `空亡：${xunKong.join('、') || '无'}`,
   ].join('。');
 }

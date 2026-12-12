@@ -1,49 +1,17 @@
-import type { ReactNode } from 'react';
 import { cn } from '../../../../lib/utils';
 import { formatQimenXunHead, resolveCenterPalaceTarget } from '../../../../systems/qimen/layout';
 import { getQimenStemHarm, isQimenGateHarm, QIMEN_PALACE_ELEMENTS } from '../../../../systems/qimen/palace';
-import { LUOSHU_DIR_BY_EARTH, LUOSHU_GRID_ORDER, starTimeliness } from '../../../../systems/xuankong/rules';
-import { DetailList, DetailSections, PalaceGrid, TagList } from '../shared/BoardLayout';
+import { LUOSHU_DIR_BY_EARTH } from '../../../../systems/xuankong/rules';
+import { DetailList, TagList } from '../shared/BoardLayout';
 import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
-import { BoardHeader, BoardMetaGrid, BoardMiniCardGrid } from '../shared/BoardShell';
-import { BoardModalTrigger, MobileDetailSheet, useDetailSelection } from '../shared/BoardPrimitives';
-import { readFields, recordLabels, formatAge, formatGanzhi, joinText, asArray, asNumber, asRecord, asString, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
+import { BoardHeader, BoardMetaGrid } from '../shared/BoardShell';
+import { BoardModalTrigger } from '../shared/BoardPrimitives';
+import { readFields, formatGanzhi, joinText, asArray, asNumber, asRecord, asString, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
 import { TraditionalBoardShell } from './TraditionalBoardShell';
+import { LuoshuGrid, PALACE_SYMBOLS, cellRow } from './LuoshuGrid';
+import { QimenLifetime } from './QimenLifetime';
 
-const PALACE_SYMBOLS = ['', '☵', '☷', '☳', '☴', '☯', '☰', '☱', '☶', '☲'];
 const harmStyles = { 刑墓: 'text-sky-600', 击刑: 'text-purple-600', 入墓: 'text-orange-600', 门迫: 'text-destructive', '': '' };
-const cellRow = 'flex min-w-0 flex-wrap items-center justify-between gap-x-1';
-
-function indexed<T, K extends number | string>(items: readonly T[], key: (item: T) => K | undefined) {
-  return new Map(items.flatMap((item) => {
-    const id = key(item);
-    return id === undefined ? [] : [[id, item] as const];
-  }));
-}
-
-function LuoshuGrid<T>({ palaces, initial, label, detailLabel, cell, detail }: {
-  palaces: ReadonlyMap<number, T>; initial: number; label: string; detailLabel: string;
-  cell: (item: T, gong: number) => { content: ReactNode; className?: string }; detail: (item: T, gong: number) => ReactNode;
-}) {
-  const { selected, select, open, close } = useDetailSelection<number>();
-  const active = selected !== undefined && palaces.has(selected) ? selected : initial;
-  const current = palaces.get(active);
-  return <>
-    <PalaceGrid className="qm-grid grid w-full grid-cols-3 gap-1.5" aria-label={label}
-      slots={LUOSHU_GRID_ORDER} slotKey={(gong) => gong} active={active} onSelect={select} describe={(gong) => {
-        const item = palaces.get(gong);
-        const view = item === undefined ? { content: `${gong}宫` } : cell(item, gong);
-        return { disabled: item === undefined, content: view.content, className: cn(
-          'qm-palace flex min-h-24 min-w-0 flex-col justify-between gap-1 rounded-lg border border-border bg-muted p-1.5 text-left text-xs wrap-anywhere sm:p-2.5 max-[679px]:min-h-20 max-[679px]:gap-0.5 max-[679px]:p-1 max-[679px]:text-[11px]',
-          'enabled:cursor-pointer enabled:hover:border-primary aria-pressed:border-primary aria-pressed:bg-ring-soft aria-pressed:ring-1 aria-pressed:ring-primary',
-          gong === 5 && 'bg-ring-soft/50', view.className,
-        ) };
-      }} />
-    {current !== undefined && <MobileDetailSheet open={open} onClose={close} label={detailLabel}>
-      <div className="qm-detail-card grid gap-2 rounded-xl border border-border bg-muted p-3">{detail(current, active)}</div>
-    </MobileDetailSheet>}
-  </>;
-}
 
 function readQimenPalace(raw: UnknownRecord, gong: number, voids: Set<number | undefined>, horse?: number, fu?: string, shi?: string) {
   const heaven = asRecord(raw.tianPan);
@@ -179,159 +147,9 @@ function patternDetail(item: UnknownRecord) {
     tone: item.type === 'good' ? 'good' as const : item.type === 'bad' ? 'bad' as const : undefined };
 }
 
-const flowFields = [['yearStar', '年'], ['monthStar', '月'], ['dayStar', '日'], ['hourStar', '时']] as const;
-const flowStars = (palace?: UnknownRecord) => flowFields.flatMap(([key, label]) =>
-  asNumber(palace?.[key]) === undefined ? [] : [`${label}${asNumber(palace?.[key])}`]).join(' · ');
-
-function FlyingStarsChart({ data, residential = false }: { data: UnknownRecord; residential?: boolean }) {
-  const xuankong = residential ? asRecord(data.xuankong) : data;
-  const bazhai = asRecord(data.bazhai);
-  const agreements = records(data.agreements);
-  const advice = strings(data.advice);
-  const chart = records(xuankong?.charts)[0];
-  const person = records(bazhai?.persons)[0];
-  const house = records(bazhai?.houses)[0];
-  const comparison = records(bazhai?.comparisons)[0];
-  const byEarth = indexed(records(chart?.palaces), (item) => asNumber(item.earth));
-  const byDirection = indexed(records(comparison?.directions), (item) => asString(item.direction));
-  const byStar = indexed(records(records(bazhai?.mingPalaces)[0]?.starPalaces), (item) => asString(item.direction));
-  if (!byEarth.size && !(residential && (comparison || person))) return null;
-  const palaces = new Map(LUOSHU_GRID_ORDER.flatMap((earth) => {
-    const dir = LUOSHU_DIR_BY_EARTH[earth];
-    const xp = byEarth.get(earth);
-    const bz = byDirection.get(dir);
-    const star = byStar.get(dir);
-    return xp || bz || (residential && earth === 5) ? [[earth, { xp, bz, star }] as const] : [];
-  }));
-  const period = asRecord(chart?.period);
-  const yun = asNumber(period?.yun);
-  const evalYun = asNumber(chart?.evaluationYun) ?? yun;
-  const starTag = (star?: number) => (star && evalYun ? starTimeliness(star, evalYun) : '');
-  const sit = asString(chart?.sitMountain) ?? asString(house?.sitMountain);
-  const facing = asString(chart?.facingMountain) ?? asString(house?.facingMountain);
-  const formation = asString(chart?.formation);
-  const mode = asString(chart?.mode);
-  const arrival = asRecord(chart?.arrival);
-  const combinations = records(chart?.combinations);
-  const candidates = records(asRecord(chart?.castleGate)?.candidates);
-  const ming = asString(comparison?.mingGua) ?? asString(person?.gua);
-  const home = asString(comparison?.houseGua) ?? asString(house?.houseGua);
-  const match = asString(comparison?.match);
-  const label = residential ? '阳宅风水合参九宫格' : '玄空飞星九宫格';
-  const modalLabel = residential ? '城门诀与合参依据' : '城门诀与挨星格局';
-  const relevant = (xp?: UnknownRecord) => combinations.filter((item) => strings(item.palaces).includes(asString(xp?.key) ?? ''));
-  const comboItems = (items: UnknownRecord[]) => items.map((item) => ({ title: asString(item.name) ?? '挨星格局',
-    description: asString(item.note), tone: item.kind === 'auspicious' ? 'good' as const : 'bad' as const }));
-  return <>
-    <BoardHeader title={residential ? '阳宅风水 · 八宅玄空合参九宫盘' : `玄空飞星盘 · ${sit ? `${sit}山${facing ?? ''}向` : '九宫飞星'}`}
-      subtitle={[residential && sit && facing && `坐${sit}向${facing}`,
-        period && `${asString(period.yuan) ?? ''}${yun ?? ''}运（${asNumber(period.startYear) ?? ''}-${asNumber(period.endYear) ?? ''}）`,
-        asString(xuankong?.periodBoundary), residential && asNumber(person?.year) && `宅主 ${asNumber(person?.year)}年${person?.gender === 'female' ? '女' : person?.gender === 'male' ? '男' : ''}`]
-        .filter(Boolean).join(' · ')}
-      badges={[{ text: formation ?? '', tone: 'accent' }, { text: mode ?? '' },
-        { text: chart?.replacementApplied === true ? '已用替卦' : '', tone: 'warn' },
-        { text: ming ? `命卦 ${ming}·${asString(comparison?.mingGroup) ?? asString(person?.group) ?? ''}` : '', tone: 'accent' },
-        { text: home ? `宅卦 ${home}·${asString(comparison?.houseGroup) ?? ''}` : '' }, { text: match ?? '', tone: match === '同组' ? 'good' : 'warn' }]} />
-    {residential && !!(advice.length || agreements.length) && <p className="wb-note-box">{advice.length ? advice.join(' ')
-      : agreements.map((item) => [asString(item.title), asString(item.detail)].filter(Boolean).join('：')).join(' ')}</p>}
-    <LuoshuGrid palaces={palaces} initial={palaces.has(5) ? 5 : palaces.keys().next().value ?? 5} label={label}
-      detailLabel={residential ? '宫位八宅玄空合参详情' : '玄空宫位详情'}
-      cell={({ xp, bz, star }, earth) => {
-        const combo = relevant(xp)[0];
-        return { className: bz?.mingLuck === '吉' ? 'border-green-600/40' : bz?.mingLuck === '凶' ? 'border-destructive/40' : undefined,
-          content: <>
-            <strong>{PALACE_SYMBOLS[earth]} {LUOSHU_DIR_BY_EARTH[earth]}·{asString(bz?.gua) ?? asString(xp?.name) ?? ''}{earth}</strong>
-            {xp && <><span className={cellRow}>{(['mountain', 'water'] as const).map((field, index) => {
-              const value = asNumber(xp[field]);
-              return <b key={field} className={index ? 'text-primary-strong' : 'text-(--success-text)'}>
-                {index ? '向' : '山'}{value ?? '—'}<sup>{starTag(value)}</sup></b>;
-            })}</span><span>运{asNumber(xp.period) ?? earth}{flowStars(xp) && <> <small>{flowStars(xp)}</small></>}</span></>}
-            {earth === 5 && residential && <strong>命{ming ?? '—'} · 宅{home ?? '—'}</strong>}
-            {bz && <small>命{asString(bz.ming)}{asString(bz.mingLuck)} · 宅{asString(bz.house)}{asString(bz.houseLuck)}</small>}
-            {(star || combo) && <small className="text-muted-foreground">{asString(star?.relation) ?? asString(combo?.name)}</small>}
-          </> };
-      }}
-      detail={({ xp, bz, star }, earth) => <>
-        <strong>{PALACE_SYMBOLS[earth]} {LUOSHU_DIR_BY_EARTH[earth]} · 地盘{earth}</strong>
-        <BoardMetaGrid items={[
-          ['宅命合参', earth === 5 && residential ? [ming && `命卦${ming}`, home && `宅卦${home}`, match].filter(Boolean).join(' · ') : undefined],
-          ['八宅命卦游年', bz && `${asString(bz.ming) ?? '—'}（${asString(bz.mingLuck) ?? '—'}）`],
-          ['八宅宅卦游年', bz && `${asString(bz.house) ?? '—'}（${asString(bz.houseLuck) ?? '—'}）`],
-          ['星宫生克', [asString(star?.star), asString(star?.relation)].filter(Boolean).join(' · ')],
-          ['山星（丁星）', xp && `${asNumber(xp.mountain) ?? '—'} ${starTag(asNumber(xp.mountain))}`],
-          ['向星（财星）', xp && `${asNumber(xp.water) ?? '—'} ${starTag(asNumber(xp.water))}`],
-          ['运星', xp && String(asNumber(xp.period) ?? earth)], ['流转飞星', flowStars(xp)],
-        ]} />
-        <DetailList items={comboItems(relevant(xp))} />
-      </>} />
-    {!!(candidates.length || combinations.length || agreements.length) && <BoardModalTrigger label={modalLabel}
-      badge={`${candidates.length + combinations.length + agreements.length}项`}
-      renderContent={() => <DetailSections groups={[
-        ['八宅玄空同参要点', agreements.map((item) => ({
-          title: asString(item.title) ?? asString(item.direction),
-          description: asString(item.detail) ?? asString(item.summary),
-        }))],
-        ['城门诀推演', candidates.map((item) => ({
-          title: joinText([item.role, item.mountain, item.gongName]),
-          description: `运星${asNumber(item.yunStar) ?? ''}${asString(item.flyDirection) ?? ''} → 到星${asNumber(item.arrivalStar) ?? ''} · ${asString(item.status) ?? ''}`,
-        }))],
-        ['全盘挨星格局', comboItems(combinations)],
-      ]} />} />}
-  </>;
-}
-
-const lifetimeLayers = new Map([['tianPan', '天盘干'], ['diPan', '地盘干'], ['renPan', '人盘门'], ['baseGong', '本命落宫'], ['anGan', '暗干'], ['zhiFu', '值符'], ['zhiShi', '值使']]);
-const lifetimeTopics = new Map([['career', '事业官禄'], ['wealth', '资产财帛'], ['marriage', '婚恋配偶'], ['health', '身体疾厄'],
-  ['academic', '学业进修'], ['relocation', '居所差旅'], ['family', '原生家庭'], ['children', '晚辈后嗣'], ['partnership', '合伙合作']]);
-
-function QimenLifetime({ data, simple = false }: { data: UnknownRecord; simple?: boolean }) {
-  const luck = asRecord(asRecord(data.basis)?.decadalLuck);
-  const age = asRecord(luck?.startAge);
-  const [markers, topics, stages] = readFields(data, records, 'personalMarkers', 'topicCandidates', 'stages');
-  const start = asString(luck?.startDateTime);
-  const rule = [asString(luck?.rule), asString(luck?.mapping)].filter(Boolean).join(' · ');
-  const direction = asString(luck?.direction);
-  return <>
-    {!simple && <BoardMetaGrid items={[
-      ['终身大限顺逆', direction === 'forward' ? '顺行大运' : direction === 'backward' ? '逆行大运' : direction],
-      ['起运岁数 / 时间', [age && formatAge({
-        years: asNumber(age.years), months: asNumber(age.months), days: asNumber(age.days),
-      }),
-        start?.replace(/^(.{10})T(.{5}).*$/, '$1 $2')].filter(Boolean).join(' · ')],
-    ]} />}
-    <BoardMiniCardGrid title={`终身局大限阶段（共 ${stages.length} 阶）`} items={stages} describe={(stage) => {
-      const ageStart = asNumber(stage.ageStart);
-      const ageEnd = asNumber(stage.ageEnd);
-      return { title: (asString(stage.title) ?? `第${(asNumber(stage.stageIndex) ?? 0) + 1}阶`) +
-        (ageStart !== undefined && ageEnd !== undefined ? `（${ageStart}–${ageEnd}岁）` : ''),
-        badge: <small>{recordLabels(stage.dominantPalaces, 'name').join('·')}</small>,
-        range: asString(stage.stageTheme), note: [asString(stage.calendarStart), asString(stage.calendarEnd)].filter(Boolean).join(' ~ ') };
-    }} />
-    {!!(rule || markers.length || topics.length) && <BoardModalTrigger label="个人标记与用神落宫" title="终身局个人标记、用神落宫与行限口径"
-      renderContent={() => <>
-        {rule && <p className="wb-note-box">行限口径：{rule}</p>}
-        <DetailSections groups={[
-          ['终身局个人标记', markers.map((item) => ({
-            title: joinText([item.value, item.palaceName, lifetimeLayers.get(asString(item.layer) ?? '') ?? item.layer]),
-            description: asString(item.traditionalSignificance),
-          }))],
-          ['事项用神落宫', topics.map((item) => ({
-            title: asString(item.topicName) ?? asString(item.label) ?? lifetimeTopics.get(asString(item.topic) ?? '') ?? asString(item.topic),
-            description: joinText([
-              asArray(item.palaces).flatMap((palace) => asString(asRecord(palace)?.name) ?? asString(palace) ?? []).join('·'),
-              item.basis,
-            ], '：'),
-          }))],
-        ]} />
-      </>} />}
-  </>;
-}
-
 const charts = {
   qimen: { Chart: QimenChart, label: '奇门遁甲九宫盘' },
   'qimen-lifetime': { Chart: ({ data, personName }: { data: UnknownRecord; personName?: string }) => <QimenChart data={asRecord(data.baseChart) ?? data} lifetime={data} personName={personName} />, label: '奇门终身局九宫与运限盘' },
-  xuankong: { Chart: FlyingStarsChart, label: '玄空飞星盘' },
-  residential: { Chart: ({ data }: { data: UnknownRecord }) => <FlyingStarsChart data={data} residential />, label: '阳宅风水八宅玄空合参九宫盘' },
 };
 
 export function QimenBoard({ method, data, personName }: BoardComponentProps) {

@@ -8,6 +8,7 @@ import { bazhaiPalaces } from './bazhai/palaces';
 import { trigrams } from './trigrams';
 import numerology from './number-numerology.json';
 import { buildMethodSituationDigest } from './situation-digest';
+import { buildNumberEnergyTopicFocus } from './number-energy/topic-focus';
 
 type Input = z.infer<typeof numberEnergyInput>;
 type Source = Pick<Input, 'value' | 'purpose' | 'prompt'>;
@@ -120,6 +121,8 @@ export interface MagneticChainRelations {
   supportiveRatio: number;
   steadyRatio: number;
   challengingRatio: number;
+  positionWeightedScore: number;
+  tailVerdict: string;
   remedyLinks: MagneticRemedyLink[];
   unrescuedRiskSegments: MagneticUnrescuedRiskSegment[];
 }
@@ -133,33 +136,57 @@ export function analyzeMagneticChainRelations(data: Data): MagneticChainRelation
   const pct = (count: number) => (totalPairs > 0 ? Math.round((count / totalPairs) * 1000) / 10 : 0);
 
   const remedyLinks: MagneticRemedyLink[] = [];
+  const bridgeNote = (modifiers: ReadonlyArray<{ digit: 0 | 5 }>) => {
+    const zero = modifiers.some((m) => m.digit === 0) ? '（承接位含 0 隐藏，实效偏向隐性或偏弱）' : '';
+    const five = modifiers.some((m) => m.digit === 5) ? '（承接位含 5 凸显，转换势能更显）' : '';
+    return `${zero}${five}`;
+  };
+  const directRemedyRules: ReadonlyArray<{ from: string; to: string; effect: string }> = [
+    { from: '绝命', to: '天医', effect: '天医承接绝命，化决断投入为成果资源' },
+    { from: '绝命', to: '生气', effect: '生气缓和绝命起伏，转入外部协作机会' },
+    { from: '五鬼', to: '生气', effect: '生气疏导五鬼变动，转为灵活机会' },
+    { from: '五鬼', to: '天医', effect: '天医承接五鬼思维变化，转为实际成果' },
+    { from: '五鬼', to: '延年', effect: '延年定力约束五鬼起伏，强化执行落地' },
+    { from: '六煞', to: '延年', effect: '延年责任定力收束六煞人际情绪' },
+    { from: '六煞', to: '生气', effect: '生气开放气场缓和六煞情绪牵绊' },
+    { from: '祸害', to: '生气', effect: '生气缓和祸害口舌压力，转为协商沟通' },
+    { from: '祸害', to: '延年', effect: '延年专业执行收束祸害表达消耗' },
+  ];
   for (let i = 0; i < pairs.length - 1; i++) {
     const cur = pairs[i];
     const next = pairs[i + 1];
     const afterNext = pairs[i + 2];
-    const zeroWeakeningNote = '（承接位含 0 隐藏，实效偏向隐性或偏弱）';
-    const zeroNote = next.modifiers.some((m) => m.digit === 0) ? zeroWeakeningNote : '';
-    if (cur.name === '绝命' && next.name === '天医') {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '绝命→天医', spans: `${cur.span}→${next.span}`, effect: `天医承接绝命，化决断投入为成果资源${zeroNote}` });
-    } else if (cur.name === '绝命' && next.name === '生气') {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '绝命→生气', spans: `${cur.span}→${next.span}`, effect: `生气缓和绝命起伏，转入外部协作机会${zeroNote}` });
-    } else if (cur.name === '五鬼' && next.name === '生气' && (afterNext?.name === '天医' || afterNext?.name === '延年')) {
-      const chainZeroNote = afterNext.modifiers.some((m) => m.digit === 0) ? zeroWeakeningNote : zeroNote;
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 3, pattern: `五鬼→生气→${afterNext.name}`, spans: `${cur.span}→${next.span}→${afterNext.span}`, effect: `生气通关五鬼变动并落位${afterNext.name}${chainZeroNote}` });
-    } else if (cur.name === '五鬼' && next.name === '生气') {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '五鬼→生气', spans: `${cur.span}→${next.span}`, effect: `生气疏导五鬼变动，转为灵活机会${zeroNote}` });
-    } else if (cur.name === '五鬼' && next.name === '天医') {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '五鬼→天医', spans: `${cur.span}→${next.span}`, effect: `天医承接五鬼思维变化，转为实际成果${zeroNote}` });
-    } else if (cur.name === '五鬼' && next.name === '延年') {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '五鬼→延年', spans: `${cur.span}→${next.span}`, effect: `延年定力约束五鬼起伏，强化执行落地${zeroNote}` });
-    } else if (cur.name === '六煞' && next.name === '延年') {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '六煞→延年', spans: `${cur.span}→${next.span}`, effect: `延年责任定力收束六煞人际情绪${zeroNote}` });
-    } else if (cur.name === '六煞' && next.name === '生气') {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '六煞→生气', spans: `${cur.span}→${next.span}`, effect: `生气开放气场缓和六煞情绪牵绊${zeroNote}` });
-    } else if (cur.name === '祸害' && next.name === '生气') {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '祸害→生气', spans: `${cur.span}→${next.span}`, effect: `生气缓和祸害口舌压力，转为协商沟通${zeroNote}` });
-    } else if (cur.name === '祸害' && next.name === '延年') {
-      remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: '祸害→延年', spans: `${cur.span}→${next.span}`, effect: `延年专业执行收束祸害表达消耗${zeroNote}` });
+    const modNote = bridgeNote(next.modifiers);
+    if (cur.name === '五鬼' && next.name === '生气' && (afterNext?.name === '天医' || afterNext?.name === '延年')) {
+      const chainNote = bridgeNote([...next.modifiers, ...afterNext.modifiers]);
+      remedyLinks.push({ startIndex: i + 1, endIndex: i + 3, pattern: `五鬼→生气→${afterNext.name}`, spans: `${cur.span}→${next.span}→${afterNext.span}`, effect: `生气通关五鬼变动并落位${afterNext.name}${chainNote}` });
+    } else if (cur.nature === '考验' && next.name === '伏位') {
+      let k = i + 1;
+      while (k < pairs.length && pairs[k].name === '伏位') k++;
+      const target = pairs[k];
+      const rule = target ? directRemedyRules.find((r) => r.from === cur.name && r.to === target.name) : undefined;
+      if (rule && target) {
+        const bridgePairs = pairs.slice(i + 1, k);
+        const chainNote = bridgeNote([...bridgePairs.flatMap((p) => p.modifiers), ...target.modifiers]);
+        const bridgeLabel = bridgePairs.length > 1 ? `伏位(×${bridgePairs.length})` : '伏位';
+        const spanChain = [cur.span, ...bridgePairs.map((p) => p.span), target.span].join('→');
+        remedyLinks.push({ startIndex: i + 1, endIndex: k + 1, pattern: `${cur.name}→${bridgeLabel}→${target.name}`, spans: spanChain, effect: `经伏位蓄势延续后，${rule.effect}${chainNote}` });
+      }
+    } else {
+      const rule = directRemedyRules.find((r) => r.from === cur.name && r.to === next.name);
+      if (rule) {
+        remedyLinks.push({ startIndex: i + 1, endIndex: i + 2, pattern: `${cur.name}→${next.name}`, spans: `${cur.span}→${next.span}`, effect: `${rule.effect}${modNote}` });
+      }
+      if (cur.name === '绝命' && next.name === '天医' && afterNext?.name === '延年') {
+        const chainNote = bridgeNote([...next.modifiers, ...afterNext.modifiers]);
+        remedyLinks.push({ startIndex: i + 1, endIndex: i + 3, pattern: '绝命→天医→延年', spans: `${cur.span}→${next.span}→${afterNext.span}`, effect: `天医承接绝命并用延年守成，破局得财后稳住成果${chainNote}` });
+      } else if (cur.name === '祸害' && next.name === '生气' && afterNext?.name === '延年') {
+        const chainNote = bridgeNote([...next.modifiers, ...afterNext.modifiers]);
+        remedyLinks.push({ startIndex: i + 1, endIndex: i + 3, pattern: '祸害→生气→延年', spans: `${cur.span}→${next.span}→${afterNext.span}`, effect: `生气缓和祸害口舌并由延年落地执行${chainNote}` });
+      } else if (cur.name === '六煞' && next.name === '生气' && afterNext?.name === '延年') {
+        const chainNote = bridgeNote([...next.modifiers, ...afterNext.modifiers]);
+        remedyLinks.push({ startIndex: i + 1, endIndex: i + 3, pattern: '六煞→生气→延年', spans: `${cur.span}→${next.span}→${afterNext.span}`, effect: `生气疏导六煞情绪并由延年定力收束${chainNote}` });
+      }
     }
   }
 
@@ -175,8 +202,11 @@ export function analyzeMagneticChainRelations(data: Data): MagneticChainRelation
     const end = idx - 1;
     const length = end - start + 1;
     if (length >= 2) {
+      let afterIdx = end + 1;
+      while (afterIdx < pairs.length && pairs[afterIdx].name === '伏位') afterIdx++;
+      const nextEffective = pairs[afterIdx];
       const nextAfter = pairs[end + 1];
-      if (!nextAfter || nextAfter.nature !== '助益') {
+      if (!nextEffective || nextEffective.nature !== '助益') {
         unrescuedRiskSegments.push({
           startIndex: start + 1,
           endIndex: end + 1,
@@ -191,6 +221,29 @@ export function analyzeMagneticChainRelations(data: Data): MagneticChainRelation
     }
   }
 
+  // 数组位置权重衰减：首段 1.0、中段 1.5、末两段 2.5（尾号收敛影响力最大）；尾0隐化折减末段，尾5凸显强化末段
+  const tailMod = data.modifiers.at(-1);
+  const tailZeroFactor = tailMod?.placement === '尾部' && tailMod.digit === 0 ? 0.5 : 1;
+  const tailFiveFactor = tailMod?.placement === '尾部' && tailMod.digit === 5 ? 1.2 : 1;
+  let weightedScore = 0;
+  let weightSum = 0;
+  pairs.forEach((p, i) => {
+    const isLast = i === pairs.length - 1;
+    const baseW = i >= pairs.length - 2 ? 2.5 : i >= Math.floor(pairs.length / 2) ? 1.5 : 1.0;
+    const w = isLast ? baseW * tailZeroFactor * tailFiveFactor : baseW;
+    const baseVal = p.nature === '助益' ? 1 : p.nature === '考验' ? -1.2 : 0.2;
+    weightedScore += baseVal * w;
+    weightSum += w;
+  });
+  const positionWeightedScore = weightSum > 0 ? Math.round((weightedScore / weightSum) * 50 + 50) : 50;
+  const tailStar = pairs.at(-1);
+  const tailModTag = tailMod?.placement === '尾部'
+    ? (tailMod.digit === 0 ? '（尾0隐化/泄气）' : '（尾5凸显）')
+    : '';
+  const tailVerdict = tailStar
+    ? `尾组${tailStar.span}落${tailStar.name}(${tailStar.nature})${tailModTag}`
+    : '';
+
   return {
     totalPairs,
     supportiveCount,
@@ -199,18 +252,19 @@ export function analyzeMagneticChainRelations(data: Data): MagneticChainRelation
     supportiveRatio: pct(supportiveCount),
     steadyRatio: pct(steadyCount),
     challengingRatio: pct(challengingCount),
+    positionWeightedScore,
+    tailVerdict,
     remedyLinks,
     unrescuedRiskSegments,
   };
 }
 
-export function formatMagneticChainRelations(data: Data): string {
-  const rel = analyzeMagneticChainRelations(data);
+export function formatMagneticChainRelations(data: Data, rel = analyzeMagneticChainRelations(data)): string {
   if (rel.totalPairs === 0) {
     return '有效卦数不足，未形成磁场衔接与制化关系。';
   }
   const lines: string[] = [
-    `星性占比：共 ${rel.totalPairs} 组；助益星（天医/生气/延年）${rel.supportiveCount} 组（${rel.supportiveRatio}%）、守成星（伏位）${rel.steadyCount} 组（${rel.steadyRatio}%）、考验星（绝命/五鬼/六煞/祸害）${rel.challengingCount} 组（${rel.challengingRatio}%）。`,
+    `星性占比：共 ${rel.totalPairs} 组；助益星（天医/生气/延年）${rel.supportiveCount} 组（${rel.supportiveRatio}%）、守成星（伏位）${rel.steadyCount} 组（${rel.steadyRatio}%）、考验星（绝命/五鬼/六煞/祸害）${rel.challengingCount} 组（${rel.challengingRatio}%）；位置加权净分 ${rel.positionWeightedScore}/100（${rel.tailVerdict}）。`,
   ];
   if (rel.remedyLinks.length > 0) {
     lines.push(
@@ -218,8 +272,6 @@ export function formatMagneticChainRelations(data: Data): string {
         .map((item) => `第${item.startIndex}→${item.endIndex}组（${item.spans}）「${item.pattern}」（${item.effect}）`)
         .join('；')}。`,
     );
-  } else {
-    lines.push('制化衔接链：未检出顺化衔接链。');
   }
   if (rel.unrescuedRiskSegments.length > 0) {
     lines.push(
@@ -227,22 +279,10 @@ export function formatMagneticChainRelations(data: Data): string {
         .map((seg) => `第${seg.startIndex}–${seg.endIndex}组（${seg.spans.join('→')}：${seg.stars.join('→')}，连续${seg.length}组考验星，${seg.tailReason}）`)
         .join('；')}。`,
     );
-  } else {
-    lines.push('连续考验无吉星衔接风险段：未见连续考验风险段。');
   }
   return lines.join('\n');
 }
 
-function buildMagneticFlowSummary(data: Data): string {
-  if (!data.energyPairs.length) return '';
-  const first = data.energyPairs[0];
-  const last = data.energyPairs.at(-1)!;
-  const endsWithZero = data.energySequence.endsWith('0');
-  const tailNote = endsWithZero
-    ? `尾数以 0 收口（夹数口径视为尾位隐藏/空散），末组八星为${last.name}（${last.nature}）`
-    : `尾组收口落在「${last.span}」${last.name}（${last.nature}，主${last.keywords.join('、')}）`;
-  return `起首八星：「${first.span}」${first.name}（${first.nature}）；${tailNote}；整体配比：助益${data.magneticSummary.supportiveCount}组、守成${data.magneticSummary.steadyCount}组、考验${data.magneticSummary.challengingCount}组。`;
-}
 function render(data: Data, question: string, options: Input['prompt']) {
   const seenStars = new Set<string>();
   const pairs = data.energyPairs.map((item, index) => {
@@ -250,19 +290,43 @@ function render(data: Data, question: string, options: Input['prompt']) {
     seenStars.add(item.name);
     const spanLabel = item.span === item.pair ? item.pair : `${item.span} → ${item.pair}`;
     const desc = firstSeen ? `${item.keywords.join('、')}：${item.meaning}` : `同取${item.name}之象`;
-    return `${index + 1}. ${spanLabel}：${item.name}（${item.nature}）；序列第${item.start + 1}至${item.end + 1}位，原字「${item.sourceText}」；${item.trigramEvidence.explanation}${item.modifiers.length ? `夹数${item.modifiers.map((modifier) => `${modifier.digit}${modifier.effect}`).join('、')}；` : ''}${desc}`;
+    return `${index + 1}. ${spanLabel}：${item.name}（${item.nature}）${item.modifiers.length ? `；夹数${item.modifiers.map((modifier) => `${modifier.digit}${modifier.effect}`).join('、')}` : ''}；${desc}`;
   });
-  const flowSummary = buildMagneticFlowSummary(data);
-  const chainRelationsText = formatMagneticChainRelations(data);
-  const task = data.input.purpose === 'phone' ? '结合日常联系与号码辨识讨论。' : data.input.purpose === 'plate' ? '结合实际出行、辨识和审美讨论；驾驶安全以交通规则和实际情况为准。' : '结合用户说明的实际用途讨论。';
+  const chainRel = analyzeMagneticChainRelations(data);
+  const chainRelationsText = formatMagneticChainRelations(data, chainRel);
+  const topicFocus = buildNumberEnergyTopicFocus(data, chainRel, question);
   const digestLines = buildMethodSituationDigest('number-energy', data, question);
+  const consecutiveBridgeNotes = data.energyPairs
+    .filter((item) => item.modifiers.length >= 2)
+    .map((item) => {
+      const seq = item.modifiers.map((m) => m.digit).join('');
+      const cue = /^0+$/u.test(seq)
+        ? '连续 0 伏位隐伏延续（外显偏弱、转入内蓄）'
+        : /^5+$/u.test(seq)
+          ? '连续 5 叠加强化（显化力度倍增）'
+          : '0 与 5 交错桥接（先隐后显或先扬后藏，跨位缓冲）';
+      return `${item.span}（${item.name}）：含连续夹数「${seq}」，${cue}`;
+    });
+  const tailNote = data.energySequence.endsWith('0')
+    ? '；尾数以 0 收口（末位隐化/空散）'
+    : data.energySequence.endsWith('5')
+      ? '；尾数以 5 收口（末位凸显/外显）'
+      : '';
+  const numerologyText = data.primaryIndex === data.sumIndex
+    ? `主数${data.primaryIndex}：${data.primaryNumerology.poem}（${data.primaryNumerology.level}），${data.primaryNumerology.keywords}。`
+    : `主数${data.primaryIndex}：${data.primaryNumerology.poem}（${data.primaryNumerology.level}），${data.primaryNumerology.keywords}；数值和取数${data.sumIndex}：${data.sumNumerology.poem}（${data.sumNumerology.level}），${data.sumNumerology.keywords}。`;
+  const modifierLines = [
+    ...data.modifiers.map((item) => `序列第${item.position + 1}位（${item.placement}）：${item.digit}，${item.meaning}`),
+    ...consecutiveBridgeNotes.map((note) => `跨位桥接：${note}`),
+  ];
   const text = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【号码资料】\n类型：${labels[data.input.purpose]}；原文：${data.input.value}；归一：${data.normalized}；参与序列：${data.alphanumeric}。\n字母换算：${data.letterConversions.map((item) => `${item.letter}=${item.value}`).join('、') || '无'}；展开序列：${data.energySequence}。${data.excludedCharacters.length ? `\n未参与计算的标记：${data.excludedCharacters.join('、')}。` : ''}`,
-    `【八星配对】\n${pairs.join('\n') || '有效卦数不足，未形成八星配对。'}\n分布：${data.magneticDistribution.map((item) => `${item.name}${item.count}组`).join('、') || '无'}；连续段：${data.magneticSegments.map((item) => `${item.name}${item.span}（${item.pairCount}组）`).join(' → ') || '无'}。${flowSummary ? `\n${flowSummary}` : ''}`,
+    `【号码资料】\n类型：${labels[data.input.purpose]}；号码：${data.input.value}；有效序列：${data.energySequence}${data.letterConversions.length ? `（${data.letterConversions.map((item) => `${item.letter}=${item.value}`).join('、')}）` : ''}。`,
+    `【八星配对】\n${pairs.join('\n') || '有效卦数不足，未形成八星配对。'}${data.magneticSegments.length ? `\n连续段：${data.magneticSegments.map((item) => `${item.name}${item.span}（${item.pairCount}组）`).join(' → ')}${tailNote}。` : ''}`,
     `【磁场衔接与制化关系】\n${chainRelationsText}`,
-    `【0与5】\n${data.modifiers.map((item) => `序列第${item.position + 1}位：${item.digit}，${item.meaning}`).join('\n') || '无'}`,
-    `【数理取数】\n${data.formula}\n主数${data.primaryIndex}：${data.primaryNumerology.poem}（${data.primaryNumerology.level}），${data.primaryNumerology.keywords}；数值和取数${data.sumIndex}：${data.sumNumerology.poem}（${data.sumNumerology.level}），${data.sumNumerology.keywords}。`,
+    topicFocus,
+    modifierLines.length ? `【0与5】\n${modifierLines.join('\n')}` : '',
+    `【数理取数】\n${numerologyText}`,
     options?.subtopicId ? '【解读选择】\n号码能量；自定义范围。' : '', `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }

@@ -1,7 +1,7 @@
 import globalRuleOptions from './global-rule-options.json';
 import { warnDev } from '../lib/dev-log';
 import { asRecord } from '../lib/record-coerce';
-import { applyStorageChanges, storageChanges } from './browser-storage';
+import { applyStorageChanges, requireBrowserStorage, storageChanges } from './browser-storage';
 import { withSettingsWriteLock } from '../lib/settings-lock';
 export { withSettingsWriteLock };
 import {
@@ -80,7 +80,7 @@ type PresetPatch = Partial<Omit<PromptPresetDefinition['patch'], 'preset'>>;
 function promptPreset(
   id: PromptPresetDefinition['id'], label: string, desc: string, patch: PresetPatch = {},
 ): PromptPresetDefinition {
-  const { customFramework: _customFramework, ...defaults } = DEFAULT_GLOBAL_RULES.prompt;
+  const { customFramework: _customFramework, outputLanguage: _outputLanguage, ...defaults } = DEFAULT_GLOBAL_RULES.prompt;
   return { id, label, desc, patch: { ...defaults, preset: id, ...patch } };
 }
 
@@ -122,7 +122,7 @@ function mergeGroup(group: keyof GlobalRulesSettings, raw: unknown): Record<stri
     if (typeof value !== typeof defaults[key]) continue;
     const rule = rules[key];
     if (typeof value === 'string' && typeof rule === 'object' && !Object.hasOwn(rule, value)) continue;
-    if (typeof value === 'number' && (!Number.isFinite(value) || Math.abs(value) > (key === 'defaultPlaceLatitude' ? 90 : 180))) continue;
+    if (typeof value === 'number' && (!Number.isFinite(value) || Math.abs(value) > (key === 'defaultPlaceTimezone' ? 14 : key === 'defaultPlaceLatitude' ? 90 : 180))) continue;
     result[key] = value;
   }
   return result;
@@ -144,7 +144,7 @@ export function normalizeGlobalRules(value: unknown): GlobalRulesSettings {
 }
 
 function readGlobalRules() {
-  return normalizeGlobalRules(JSON.parse(localStorage.getItem(GLOBAL_RULES_STORAGE_KEY) ?? 'null'));
+  return normalizeGlobalRules(JSON.parse(requireBrowserStorage().getItem(GLOBAL_RULES_STORAGE_KEY) ?? 'null'));
 }
 
 export function loadGlobalRules(): GlobalRulesSettings {
@@ -156,9 +156,10 @@ export function loadGlobalRules(): GlobalRulesSettings {
 }
 
 export function saveGlobalRules(settings: GlobalRulesSettings): void {
+  const storage = requireBrowserStorage();
   const value = JSON.stringify(settings);
-  if (localStorage.getItem(GLOBAL_RULES_STORAGE_KEY) !== value) {
-    localStorage.setItem(GLOBAL_RULES_STORAGE_KEY, value);
+  if (storage.getItem(GLOBAL_RULES_STORAGE_KEY) !== value) {
+    storage.setItem(GLOBAL_RULES_STORAGE_KEY, value);
   }
   notifyGlobalRulesChanged(settings);
 }
@@ -175,7 +176,7 @@ export function patchGlobalTimeRules(patch: Partial<GlobalRulesSettings['time']>
 }
 
 export function persistSettingsBatch(entries: ReadonlyArray<readonly [string, string]>): void {
-  const storage = localStorage;
+  const storage = requireBrowserStorage();
   applyStorageChanges(storage, storageChanges(storage, entries), (errors, cause) => {
     if (errors.length) throw new AggregateError(errors, '设置恢复失败', { cause });
     throw cause;
@@ -192,7 +193,7 @@ type NestedRuleGroup = Exclude<keyof GlobalRulesSettings, 'prompt' | 'time' | 'c
 type PayloadFields = Record<string, unknown>;
 type PayloadRuleTarget =
   | { group: NestedRuleGroup; key: string; parent?: 'person1' | 'person2' }
-  | { key: string; read: (settings: GlobalRulesSettings, payload: PayloadFields) => string | boolean | undefined };
+  | { key: string; read: (settings: GlobalRulesSettings, payload: PayloadFields) => unknown };
 
 function readQimenJuMethod(settings: GlobalRulesSettings): 'zhirun' | undefined {
   return settings.qimen.juMethod === 'zhirun' ? 'zhirun' : undefined;
@@ -229,7 +230,20 @@ const PAYLOAD_RULE_TARGETS: Partial<Record<Method, readonly PayloadRuleTarget[]>
   qizheng: [{ group: 'qizheng', key: 'options' }],
   'qizheng-range': [{ group: 'qizheng', key: 'options' }],
   qimen: [{ group: 'qimen', key: 'qimen' }],
-  'qimen-lifetime': [{ key: 'juMethod', read: readQimenJuMethod }],
+  'qimen-lifetime': [
+    { key: 'juMethod', read: readQimenJuMethod },
+    { key: 'method', read: ({ qimenLifetime }) => qimenLifetime.method !== 'zhuanpan' ? qimenLifetime.method : undefined },
+    {
+      key: 'stagePolicy',
+      read: ({ qimenLifetime }) => {
+        const model = qimenLifetime.stageModel;
+        if (model === 'decadalGanzhi') return undefined;
+        return model === 'pillarFourLimits' || model === 'palaceWalk' || model === 'fushiAlternating'
+          ? { model }
+          : undefined;
+      },
+    },
+  ],
   liuren: [{ group: 'liuren', key: 'liuren' }],
   jinkoujue: [{ group: 'jinkoujue', key: 'jinkoujue' }],
   xuankong: [xuankongHourRule],
@@ -240,9 +254,13 @@ const PAYLOAD_RULE_TARGETS: Partial<Record<Method, readonly PayloadRuleTarget[]>
   astrolabe: [{ group: 'astro', key: 'options' }],
   'astrolabe-range': [{ group: 'astro', key: 'options' }],
   'astrolabe-synastry': [{ group: 'astro', key: 'options' }],
+  vedic: [{ group: 'vedic', key: 'options' }],
+  suyao: [{ group: 'suyao', key: 'options' }],
+  'human-design': [{ group: 'humanDesign', key: 'options' }],
 };
 
 function collectNestedRuleDiff(
+  method: Method,
   group: NestedRuleGroup,
   settings: GlobalRulesSettings,
   existing: PayloadFields,
@@ -252,6 +270,9 @@ function collectNestedRuleDiff(
     .filter(([key, fallback]) => current[key] !== fallback)
     .map(([key]) => [key, current[key]]));
   if (group === 'ziwei') delete diff.includeTimeline;
+  if (group === 'astro') delete diff.firdariaSchool;
+  if (group === 'vedic' && existing.__hasPartner !== true) delete diff.perspective;
+  if (method === 'astrolabe-synastry' && group === 'astro') delete diff.includeAsteroids;
   if (group === 'qimen') {
     if (existing.scope === 'month' || existing.scope === 'year') delete diff.juMethod;
     if (existing.method !== 'feipan') delete diff.feipanMode;
@@ -284,7 +305,9 @@ export function applyGlobalRulesToPayload(
     const { key } = target;
     if ('read' in target) {
       const value = target.read(settings, payload);
-      if (value !== undefined && payload[key] === undefined && value !== target.read(DEFAULT_GLOBAL_RULES, payload)) {
+      const canOverrideQimenStage = key === 'stagePolicy' && method === 'qimen-lifetime'
+        && asRecord(payload.stagePolicy)?.model === 'decadalGanzhi' && Object.keys(asRecord(payload.stagePolicy) ?? {}).length === 1;
+      if (value !== undefined && (payload[key] === undefined || canOverrideQimenStage) && value !== target.read(DEFAULT_GLOBAL_RULES, payload)) {
         patch[key] = value;
       }
       continue;
@@ -293,7 +316,12 @@ export function applyGlobalRulesToPayload(
     const container = target.parent ? asRecord(payload[target.parent]) : payload;
     if (!container) continue;
     const existing = asRecord(container[key]) ?? {};
-    const diff = collectNestedRuleDiff(target.group, settings, existing);
+    const diff = collectNestedRuleDiff(
+      method,
+      target.group,
+      settings,
+      target.group === 'vedic' ? { ...existing, __hasPartner: payload.birth2 !== undefined } : existing,
+    );
     if (!Object.keys(diff).length) continue;
     const merged = { ...diff, ...existing };
     if (target.parent) patch[target.parent] = { ...container, [key]: merged };
@@ -321,6 +349,18 @@ export function applyGlobalRulesToPayload(
     }
   }
 
+  const astroFirdariaSchool = settings.astro.firdariaSchool;
+  if ((method === 'astrolabe' || method === 'astrolabe-range') && astroFirdariaSchool !== DEFAULT_GLOBAL_RULES.astro.firdariaSchool) {
+    const flowObj = asRecord(payload.flow);
+    if (
+      flowObj
+      && flowObj.firdariaSchool === undefined
+      && (!Array.isArray(flowObj.techniques) || flowObj.techniques.includes('firdaria'))
+    ) {
+      patch.flow = { firdariaSchool: astroFirdariaSchool, ...flowObj };
+    }
+  }
+
   const astroTermsMode = settings.astro.termsMode;
   if (method === 'horary' && astroTermsMode !== DEFAULT_GLOBAL_RULES.astro.termsMode) {
     const horaryObj = asRecord(payload.horary) ?? {};
@@ -338,6 +378,15 @@ export function applyGlobalRulesToPayload(
   ) {
     const prompt = asRecord(payload.prompt) ?? {};
     patch.prompt = { includeClassics, ...prompt };
+  }
+
+  const outputLanguage = settings.prompt.outputLanguage;
+  if (
+    !isHuangjiReference
+    && outputLanguage !== DEFAULT_GLOBAL_RULES.prompt.outputLanguage
+    && payload.outputLanguage === undefined
+  ) {
+    patch.outputLanguage = outputLanguage;
   }
 
   return Object.keys(patch).length ? { ...payload, ...patch } : payload;

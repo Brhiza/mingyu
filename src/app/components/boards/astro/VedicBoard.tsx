@@ -8,6 +8,7 @@ import { AstroChoices, AstroSection, AstroTable, CHOICE, SPLIT } from './AstroLa
 import { readTypedAstroBoardData } from './board-utils';
 import { svgButton } from '../shared/WheelSvg';
 import { DashaCard, DoshaCard, GocharaCard, SavCard, SynastryCard } from './VedicSections';
+import { PanchangaCard, ShadbalaCard, VedicDeepDetailTriggers } from './VedicDeepCards';
 
 type VedicStyle = 'north' | 'south';
 type VedicVarga = 'D1' | 'D9' | 'D10';
@@ -171,6 +172,10 @@ export function VedicBoard({ method, data, result, personName }: BoardComponentP
   const sav = chart.ashtakavarga;
   const gochara = chart.gochara;
   const doshas = chart.doshas;
+  const rawRec = asRecord(chart);
+  const panchanga = asRecord(rawRec?.panchanga);
+  const shadbala = rawRec?.shadbala;
+  const grahaYuddha = rawRec?.grahaYuddha;
   const rawInput = asRecord(asRecord(chart)?.input);
   const name1 = asString(asRecord(rawInput?.birth)?.name)?.trim() || personName?.trim() || undefined;
   const name2 = asString(asRecord(rawInput?.birth2)?.name)?.trim() || undefined;
@@ -231,6 +236,8 @@ export function VedicBoard({ method, data, result, personName }: BoardComponentP
       </div>
     </div>
     {dashas && <DashaCard dashas={dashas} />}
+    {!simple && panchanga && <PanchangaCard data={panchanga} />}
+    {!simple && (shadbala || asArray(grahaYuddha).length > 0) && <ShadbalaCard shadbala={shadbala} grahaYuddha={grahaYuddha} />}
     {!simple && sav && <SavCard data={sav} />}
     {!simple && (gochara || doshas) && (
       <div className={SPLIT}>
@@ -239,6 +246,7 @@ export function VedicBoard({ method, data, result, personName }: BoardComponentP
       </div>
     )}
     <BoardDetailBar>
+      <VedicDeepDetailTriggers chart={chart} />
       <BoardModalTrigger label="九曜分盘与相位详情" title={`印度占星 ${available.join('/')} 与九曜相照详情`} badge={`${grahas.length}曜`}
         renderContent={() => <>
           <AstroTable rows={points} rowKey={(p) => p.key} columns={[

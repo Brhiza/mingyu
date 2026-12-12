@@ -1,5 +1,5 @@
 import catalog from './data/combo-directions-catalog.json';
-import { getXunHead } from '../ganzhi-foundation';
+import { getXunHead, LIUCHONG_MAP } from '../ganzhi-foundation';
 import { SIXTY_CYCLE_INDEX } from '../shared/ganzhi-constants';
 import { EARTHLY_BRANCHES as branches } from '../calendar';
 import { palaceForBranch, type QimenPalaceIndex } from './palace-index';
@@ -13,10 +13,6 @@ function getPalaceName(index: QimenPalaceIndex, gong: number) {
   return index.byGong[gong]?.name || `${gong}宫`;
 }
 const branchIndexes = new Map<string, number>(branches.map((branch, index) => [branch, index]));
-const oppositeBranches = new Map<string, string>(
-  branches.map((branch, index) => [branch, branches[(index + 6) % branches.length]]),
-);
-
 type MonthGeneralTargetLabels = {
   monthGeneral: string;
   labels: string[];
@@ -218,7 +214,7 @@ export function pushStrategicDirectionCombos(ctx: BoardComboContext, out: QimenP
   }
 
   const youDuBranch = ctx.dayStem ? youDuBranchByDayStem[ctx.dayStem] : undefined;
-  const luDuBranch = youDuBranch && oppositeBranches.get(youDuBranch);
+  const luDuBranch = youDuBranch && LIUCHONG_MAP[youDuBranch as keyof typeof LIUCHONG_MAP];
   const xunShouGanZhi = getXunShouGanZhi(ctx.activeGanZhi);
   const tianMuDiEr = xunShouGanZhi ? tianMuDiErByXun[xunShouGanZhi] : undefined;
   const guXu = xunShouGanZhi ? guXuByXun[xunShouGanZhi] : undefined;
@@ -282,7 +278,7 @@ export function pushStrategicDirectionCombos(ctx: BoardComboContext, out: QimenP
     out.push(emit('wuJiangDirection', [ctx.dayBranch, direction, getPalaceName(ctx.palaces, palace)], undefined, { palace }));
   }
   const xiongBranch = ctx.monthBranch ? xiongBranchByMonthBranch[ctx.monthBranch] : undefined;
-  const ciBranch = xiongBranch && oppositeBranches.get(xiongBranch);
+  const ciBranch = xiongBranch && LIUCHONG_MAP[xiongBranch as keyof typeof LIUCHONG_MAP];
   runDirectionRules(out, ['shiZhongJiangXing', 'xiongCiDirection'], {
     ctx, shiZhongHour: ctx.dayBranch && shiZhongJiangXingHourByDayBranch[ctx.dayBranch],
     xiongBranch, ciBranch, xiongPalace: place(xiongBranch), ciPalace: place(ciBranch),

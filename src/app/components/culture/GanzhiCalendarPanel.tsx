@@ -8,8 +8,10 @@ import { getDayBranchRelations, getDayDuty, getDayTaboos, getDayTwelveStar, getD
   getHourTwelveStar, getSolarDayNineStar,
 } from '../../../systems/almanac/rules';
 import { getSolarYmdHmsPillars } from '../../../systems/calendar';
-import { stepSixtyCycle } from '../../../systems/ganzhi-foundation';
+import { EARTHLY_BRANCHES, JIE_TERM_MONTH_INDEX, stepSixtyCycle } from '../../../systems/ganzhi-foundation';
 
+import { pad2 } from '../../../components/ui/date-picker-utils';
+import { SHICHEN_PICKER_OPTIONS, shiftYmdDays, toWallClockPartsFromDate } from '../../../web/global-time';
 import { cn } from '../../../lib/utils';
 
 interface CalendarTermItem {
@@ -26,21 +28,12 @@ type DayDetail = ReturnType<typeof buildDayDetail>;
 
 const WEEK_LABELS = [ '日', '一', '二', '三', '四', '五', '六'] as const;
 const HUANGDAO_STARS = new Set([ '青龙', '明堂', '天德', '玉堂', '司命', '金匮']);
-const JIE_TERM_NAMES = new Set([ '立春', '惊蛰', '清明', '立夏', '芒种', '小暑', '立秋', '白露', '寒露', '立冬', '大雪', '小寒']);
-const HOUR_RANGES = [ '00:00-01:00', '01:00-03:00', '03:00-05:00', '05:00-07:00', '07:00-09:00', '09:00-11:00', '11:00-13:00',
-  '13:00-15:00', '15:00-17:00', '17:00-19:00', '19:00-21:00', '21:00-23:00', '23:00-24:00',
-] as const;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const monthNav = 'workspace-ui-button is-secondary is-small inline-flex min-w-8 items-center justify-center px-2';
 
-const beijingClock = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', hour12: false,
-});
 export function getBeijingNowParts() {
-  const { year, month, day, hour, minute } = Object.fromEntries(
-    beijingClock.formatToParts(new Date()).map(({ type, value }) => [type, value]));
-  return { year: Number(year || 2026), dateStr: `${year}-${month}-${day}`, timeStr: `${hour === '24' ? '00' : hour}:${minute}` };
+  const p = toWallClockPartsFromDate(new Date(), 8);
+  return { year: p.year, dateStr: p.dateStr, timeStr: p.timeStr };
 }
 
 function parseDateParts(dateStr: string) {
@@ -48,18 +41,12 @@ function parseDateParts(dateStr: string) {
   return { year: year || 2026, month: month || 1, day: day || 1 };
 }
 
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
 function formatDateKey(y: number, m: number, d: number): string {
   return `${y}-${pad2(m)}-${pad2(d)}`;
 }
 
 function addDaysUtc(dateKey: string, delta: number): string {
-  const { year, month, day } = parseDateParts(dateKey);
-  const dt = new Date(Date.UTC(year, month - 1, day + delta));
-  return formatDateKey(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+  return shiftYmdDays(dateKey, delta);
 }
 
 function shiftMonthKey(monthKey: string, delta: number): string {
@@ -83,7 +70,7 @@ function collectYearSolarTerms(year: number): CalendarTermItem[] {
         const dateKey = formatDateKey(ty, tm, td);
         const timeText = `${pad2(st.getHour())}:${pad2(st.getMinute())}:${pad2(st.getSecond())}`;
         const name = term.getName();
-        const isJie = JIE_TERM_NAMES.has(name);
+        const isJie = Object.hasOwn(JIE_TERM_MONTH_INDEX, name);
         const beforePillars = getSolarYmdHmsPillars(ty, tm, td, 0, 0, 0);
         const afterPillars = getSolarYmdHmsPillars(ty, tm, td, 23, 59, 59);
         list.push({
@@ -134,11 +121,13 @@ function buildDayDetail(cell: CalendarCell) {
   } catch {}
 
   const hours = lunar.getHours().map((hour, index) => {
-    const branch = '子丑寅卯辰巳午未申酉戌亥子'[index] ?? '子';
+    const branch = [...EARTHLY_BRANCHES, '子'][index] ?? '子';
     const effectiveDayBranch = index === 12 ? stepSixtyCycle(dayGanzhi, 1)[1] : dayBranch;
     const twelveStar = getHourTwelveStar(effectiveDayBranch, branch);
+    const opt = SHICHEN_PICKER_OPTIONS[index];
+    const range = opt ? `${pad2(opt.startHour)}:00-${pad2(opt.endHour)}:00` : '';
     return { name: index === 0 ? '早子时' : index === 12 ? '晚子时' : `${branch}时`,
-      range: HOUR_RANGES[index] ?? '', ganzhi: hour.getSixtyCycle().getName(), twelveStar, fortune: fortuneFor(twelveStar),
+      range, ganzhi: hour.getSixtyCycle().getName(), twelveStar, fortune: fortuneFor(twelveStar),
     };
   });
 
@@ -260,7 +249,7 @@ export function GanzhiCalendarPanel({ selectedDate: externalDate, embedded = fal
         <span>节气标注· 节切月 / 中气不切月</span>
       </div>
 
-      <div className="grid items-start gap-3.5 @[830px]:grid-cols-[minmax(0,1.45fr)_minmax(285px,0.8fr)]">
+      <div className="grid items-start gap-3.5 @[620px]:grid-cols-[minmax(0,1.32fr)_minmax(244px,0.85fr)]">
         <section className="min-w-0" aria-label={`${year}年${month}月干支月历`}>
           <div className="mb-1 grid grid-cols-7 text-center text-xs font-bold text-muted-foreground" aria-hidden="true">
             {WEEK_LABELS.map((day, index) => <span className={index % 6 === 0 ? 'text-primary-deep' : ''} key={day}>{day}</span>)}
@@ -278,7 +267,7 @@ export function GanzhiCalendarPanel({ selectedDate: externalDate, embedded = fal
           </div>
         </section>
 
-        <section className="ganzhi-calendar-detail grid min-w-0 gap-3.5 rounded-xl bg-muted p-3.5">
+        <section className="ganzhi-calendar-detail @container grid min-w-0 gap-3.5 rounded-xl bg-muted p-3.5">
           <header className="flex flex-wrap items-start justify-between gap-2.5">
             <div className="text-xs text-content-secondary">
               <p>选中日期 · {detail.weekday}</p>
@@ -366,7 +355,7 @@ function CalendarDayDetails({ detail, lastBoundary, nextBoundary }: {
     <DayRecommendations title="吉神凶煞" recommend={['吉神', detail.luckyGods.slice(0, 12).join('、') || '—']}
       avoid={['凶煞', detail.unluckyGods.slice(0, 12).join('、') || '—']} />
     <CalendarSection title="十二时辰">
-      <div className="grid grid-cols-2 gap-1.5 min-[351px]:grid-cols-3">
+      <div className="grid grid-cols-2 gap-1.5 @[300px]:grid-cols-3">
         {detail.hours.map(({ name, range, ganzhi, twelveStar, fortune }) => (
           <div key={name} className="grid min-w-0 gap-0.5 rounded-md bg-card p-1.5 text-xs last:col-span-full">
             <strong className="text-foreground">{name} · {ganzhi}</strong>

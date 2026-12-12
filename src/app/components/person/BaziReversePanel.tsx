@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Button } from '../../../components/ui/index';
+import { Button, Checkbox } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
 import { decodeBaziReverseSource } from '../../../web/workspace/case-codec';
 import { applyGlobalRulesToPayload, loadGlobalRules } from '../../../web/web-settings';
@@ -66,6 +66,7 @@ export function BaziReversePanel({ source: rawSource, onSelect, onInvalidate }: 
     const year = Number(/^(\d{1,4})-/.exec(source?.intervalStart.trim() ?? '')?.[1]);
     return dynastyOptions.find(({ startYear, endYear }) => year >= startYear && year <= endYear) ?? dynastyOptions[0];
   });
+  const [applyChinaDst, setApplyChinaDst] = React.useState(false);
   const [active, setActive] = React.useState<Pillar>(() => fields.find((key) => pillars[key].length !== 2) ?? 'year');
   const [step, setStep] = React.useState<Step>('stem');
   const [search, setSearch] = React.useState<Search>({ status: 'idle' });
@@ -105,7 +106,13 @@ export function BaziReversePanel({ source: rawSource, onSelect, onInvalidate }: 
     try {
       const settings = loadGlobalRules();
       const { startYear, endYear } = dynasty;
-      const payload = applyGlobalRulesToPayload('bazi-reverse', { pillars: submitted, startYear, endYear }, false, settings);
+      const useChinaDst = applyChinaDst && startYear <= 1991 && endYear >= 1986;
+      const payload = applyGlobalRulesToPayload(
+        'bazi-reverse',
+        { pillars: submitted, startYear, endYear, ...(useChinaDst ? { applyChinaDst: true } : {}) },
+        false,
+        settings,
+      );
       const { data } = await runCalculateInBackground<{ data?: { candidates?: Candidate[]; candidateCount?: number } }>(
         'bazi-reverse', payload, { promptGuidance: settings.prompt },
       );
@@ -174,7 +181,7 @@ export function BaziReversePanel({ source: rawSource, onSelect, onInvalidate }: 
     ? EARTHLY_BRANCHES.filter((branch) => valid.includes(stem + branch))
     : HEAVENLY_STEMS.filter((option) => valid.some((cycle) => cycle[0] === option));
 
-  return <div className="bazi-reverse-input grid gap-2.5 rounded-[11px] border border-border bg-[var(--surface-elevated)] p-3" data-testid="bazi-reverse-input">
+  return <div className="bazi-reverse-input @container grid gap-2.5 rounded-[11px] border border-border bg-[var(--surface-elevated)] p-3" data-testid="bazi-reverse-input">
     <div className="bazi-reverse-board grid grid-cols-4 gap-1.5" data-testid="bazi-reverse-board">
       {fields.map((key) => <div key={key} className={cn('bazi-reverse-pillar grid gap-1 rounded-lg border border-border bg-card px-1.5 py-1.5 transition-colors',
         key === active && 'is-active-col border-border-contrast bg-[color-mix(in_srgb,var(--accent-soft)_55%,var(--surface-base))]', isLocked(key, pillars) && 'is-locked opacity-70')}>
@@ -207,13 +214,13 @@ export function BaziReversePanel({ source: rawSource, onSelect, onInvalidate }: 
           {fields.some((key) => pillars[key] || stems[key]) && <Button {...unstyledButton} className={pickerLink} onClick={clear}>清空</Button>}
         </div>
       </div>
-      {locked && required ? <div className="bazi-reverse-picker-locked flex items-center justify-between gap-2 rounded-md bg-muted px-2 py-1.5 text-[11px] text-muted-foreground max-[560px]:flex-col max-[560px]:items-start">
+      {locked && required ? <div className="bazi-reverse-picker-locked flex items-center justify-between gap-2 rounded-md bg-muted px-2 py-1.5 text-[11px] text-muted-foreground @max-[360px]:flex-col @max-[360px]:items-start">
         <span>{labels[active]}需根据{required.stem}{required.rule}确定，请先选定{requiredLabel}。</span>
         <Button {...unstyledButton} className="workspace-ui-button is-secondary is-small" onClick={() => {
           setActive(required.pillar);
           setStep(stems[required.pillar] && pillars[required.pillar].length !== 2 ? 'branch' : 'stem');
         }}>去选{requiredLabel}</Button>
-      </div> : <div className={cn('bazi-reverse-picker-grid grid gap-1', choosingBranch ? 'is-branch-grid grid-cols-6 max-[560px]:grid-cols-3' : 'is-stem-grid grid-cols-5')}>
+      </div> : <div className={cn('bazi-reverse-picker-grid grid gap-1', choosingBranch ? 'is-branch-grid grid-cols-3 @[360px]:grid-cols-6' : 'is-stem-grid grid-cols-5')}>
         {options.map((option) => {
           const element = choosingBranch ? BRANCH_WUXING[option as EarthlyBranch] : STEM_WUXING[option as HeavenlyStem];
           const selected = option === (choosingBranch ? pillars[active][1] : stem);
@@ -243,6 +250,12 @@ export function BaziReversePanel({ source: rawSource, onSelect, onInvalidate }: 
         </Button>)}
       </div>
     </div>
+    {dynasty.startYear <= 1991 && dynasty.endYear >= 1986 ? (
+      <div className="flex items-center">
+        <Checkbox id="bazi-reverse-china-dst" checked={applyChinaDst} label="标注 1986–1991 中国历史夏令时钟表范围"
+          onChange={(event) => { setApplyChinaDst(event.target.checked); invalidate(); }} />
+      </div>
+    ) : null}
     <Button {...unstyledButton} className="workspace-ui-button is-secondary is-medium" disabled={!ready || loading} onClick={() => void runSearch()}>
       {loading ? '查找中…' : '查找时段'}
     </Button>

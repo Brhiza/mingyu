@@ -5,7 +5,12 @@ import {
   vectorPlanToMarkers,
   type FloorPlanGeometryReport,
 } from './floor-plan-geometry';
-import { evaluateFloorPlanMarkers, type WorkbenchSnapshot } from './fengshui-engine';
+import {
+  buildComprehensiveFengShuiPrompt,
+  computeAnnualFengShuiSha,
+  evaluateFloorPlanMarkers,
+  type WorkbenchSnapshot,
+} from './fengshui-engine';
 import {
   FLOOR_MARKER_META,
   MAX_FLOOR_PLAN_MARKERS,
@@ -191,5 +196,23 @@ export function buildExportFloorPlanOptions(params: {
     markerReportMap: params.markerReportMap,
     ...(params.geometryReport ? { geometryReport: params.geometryReport } : {}),
     loadImage: loadHtmlImage,
+  };
+}
+
+export function computeFloorPlanOverlayDerived(profile: HouseProfile, snapshot: WorkbenchSnapshot) {
+  const palaceByDir = new Map(snapshot.palaces.map((palace) => [palace.direction, palace]));
+  const markerReports = evaluateFloorPlanMarkers(profile, snapshot);
+  const markerReportMap = new Map(markerReports.map((report) => [report.marker.id, report]));
+  const geometryReport = analyzeFloorPlanGeometry(profile, snapshot);
+  const flowYear = snapshot.rawResidentialResult.data.xuankong?.flow?.year.year ?? profile.flowYear;
+  const annualSha = computeAnnualFengShuiSha(flowYear);
+  const promptText = buildComprehensiveFengShuiPrompt(profile, snapshot, annualSha, markerReports);
+  return {
+    palaceByDir,
+    markerReports,
+    markerReportMap,
+    geometryReport,
+    annualSha,
+    promptText,
   };
 }

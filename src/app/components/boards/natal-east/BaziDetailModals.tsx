@@ -1,8 +1,10 @@
 import { formatClockLike } from '../../../../systems/prompt-format';
+import { useBoardDisplayPreferences } from '../../../hooks/useWorkspacePreferences';
 import { DetailList, DetailSection } from '../shared/BoardLayout';
 import { BoardDetailBar, BoardModalTrigger } from '../shared/BoardPrimitives';
 import { BoardClassicsTrigger } from '../shared/ClassicsCard';
 import { BoardMetaGrid } from '../shared/BoardShell';
+import { formatShenshaLabel, sortShenshaItems } from '../shared/shensha-sort';
 import { formatFortuneLayerLabel, getShenshaTone, type BaziChartPayload } from './bazi-data';
 import { BaziTerm } from './BaziPillarsTable';
 
@@ -21,7 +23,8 @@ function formatMinutes(value?: number) {
 export function BaziDetailModals({ payload, method, showClassics }: {
   payload: BaziChartPayload; method: string; showClassics: boolean;
 }) {
-  const { chart, located } = payload;
+  const { shenshaSortMode, shenshaLabelMode } = useBoardDisplayPreferences();
+  const { chart, located, dailyRange } = payload;
   const { basis, strength } = chart;
   const rules = chart.usefulGod?.matchedRules?.filter((rule) => rule.label || rule.description) ?? [];
   const roots = strength?.roots ?? [];
@@ -72,11 +75,23 @@ export function BaziDetailModals({ payload, method, showClassics }: {
         {commander.nextJie?.name && `至${commander.nextJie.name}`}
       </p>}
       {layers.map((layer) => <DetailSection title={`${formatFortuneLayerLabel(layer.id)} · ${layer.ganZhi}`} key={layer.id}>
-        <div className="wb-chip-wrap">{layer.entries?.map(({ name, target }, index) =>
-          <BaziTerm key={index} query={name} className={`wb-badge ${getShenshaTone(name)}`}
-            label={target ? `${name}(${target})` : name} />)}</div>
+        <div className="wb-chip-wrap">{sortShenshaItems(layer.entries ?? [], {
+          getLabel: ({ name }) => name,
+          mode: shenshaSortMode,
+        }).map(({ name, target }, index) => {
+          const displayName = formatShenshaLabel(name, shenshaLabelMode);
+          return <BaziTerm key={index} query={name} className={`wb-badge ${getShenshaTone(name)}`}
+            label={target ? `${displayName}(${target})` : displayName} />;
+        })}</div>
       </DetailSection>)}
       </>} />}
+    {dailyRange?.dates?.length ? <BoardModalTrigger label="流日区间" title={dailyRange.label ?? '手动流日区间'}
+      badge={`${dailyRange.dates.length}日`} renderContent={() => (
+        <DetailList items={dailyRange.dates!.map((d) => ({
+          title: `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`,
+          description: `${dailyRange.startDate ?? ''} 至 ${dailyRange.endDate ?? ''}`,
+        }))} />
+      )} /> : null}
     {showClassics && <BoardClassicsTrigger method={method} data={payload} />}
   </BoardDetailBar>;
 }

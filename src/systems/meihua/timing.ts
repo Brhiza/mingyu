@@ -42,13 +42,14 @@ export function estimateYingQi(params: Parameters<typeof estimateYingQiText>[0] 
   interTi: Trigram;
   interYong: Trigram;
   directionTiming?: { totalWithTime: number; timeZhiIndex: number };
+  tiSeasonState?: string;
 }) {
-  const { ti, yong, changedTi, changedYong, interTi, interYong, directionTiming } = params;
+  const { ti, yong, changedTi, changedYong, interTi, interYong, directionTiming, tiSeasonState } = params;
   const scale = '动事先验较近的时日，静事先验较远的月度；实际单位按事项期限核验';
   // 《梅花易数·先天后天论》：先天取卦气，后天方位用卦数加时数。
   const methodTriggers = directionTiming
     ? [{ kind: '方位数基数' as const, base: directionTiming.totalWithTime, scale, timeZhiIndex: directionTiming.timeZhiIndex,
-        condition: `物象卦数、方位卦数加时支序${directionTiming.timeZhiIndex}得${directionTiming.totalWithTime}。${scale}` }]
+        condition: `物象卦数、方位卦数加时支序${directionTiming.timeZhiIndex}得${directionTiming.totalWithTime}${tiSeasonState === '旺' || tiSeasonState === '相' ? `（体${tiSeasonState}折半参考约${Math.max(1, Math.round(directionTiming.totalWithTime / 2))}）` : tiSeasonState ? `（体${tiSeasonState}宜延展参考约${directionTiming.totalWithTime}–${directionTiming.totalWithTime * 2}）` : ''}。${scale}` }]
     : [...new Map([ti, yong, changedYong].map((gua) => [gua.name, gua])).values()].map(({ name, element }) => {
       const stems = HEAVENLY_STEMS.filter((stem) => STEM_WUXING[stem] === element);
       const branches = EARTHLY_BRANCHES.filter((branch) => BRANCH_WUXING[branch] === element);

@@ -14,6 +14,7 @@ import {
   Sparkles,
   Sun,
 } from 'lucide-react';
+import { formatGenderLabel } from '../../systems/shared/declarative';
 import { formatBirthTimeText, type PersonalCase } from '../../web/workspace/cases-store';
 import { subscribeDisplayThemeMode } from '../hooks/useWorkspacePreferences';
 import { getDisplayThemeMode, setDisplayThemeMode } from '../workspace-catalog';
@@ -140,7 +141,7 @@ export function MePage({
               </strong>
               {activeCase ? (
                 <Badge variant={activeCase.gender === 'male' ? 'outline' : 'accent'}>
-                  {activeCase.gender === 'male' ? '男' : '女'}
+                  {formatGenderLabel(activeCase.gender) || '女'}
                 </Badge>
               ) : null}
             </div>

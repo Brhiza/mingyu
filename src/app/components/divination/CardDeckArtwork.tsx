@@ -2,6 +2,7 @@ import * as React from 'react';
 import type { RuneDefinition } from '../../../systems/runes';
 import { getActiveSkinThemeFromDocument, getSkinBannerUrl, getSkinLenormandCardUrl, getSkinRuneCardUrl, getSkinTarotCardUrl } from '../../../web/remote-assets';
 import { useSkinArtwork } from '../../hooks/useSkinArtwork';
+import { numberedCardArtworkUrl } from '../shared/card-artwork-url';
 import type { DrawnCardItem } from './divination-shared';
 import { tarotArtCardClass } from './studio-classes';
 
@@ -47,7 +48,7 @@ export function CardArtFrame({
 export function TarotCardFace({ card, index }: { card: DrawnCardItem; index: number; }) {
   const skin = getActiveSkinThemeFromDocument();
   return <CardArtFrame className={tarotArtCardClass} imgClassName="tarot-art-deck-img"
-    src={(skin && getSkinTarotCardUrl(skin, index)) || numberedArt('tarot', index)} alt={card.name || '塔罗牌面'}
+    src={(skin && getSkinTarotCardUrl(skin, index)) || numberedCardArtworkUrl('tarot', index)} alt={card.name || '塔罗牌面'}
     title={card.name} subtitle={card.reversed ? '逆位' : '正位'} reversed={Boolean(card.reversed)} />;
 }
 
@@ -55,7 +56,7 @@ export function LenormandCardFace({ card, assetId }: { card: DrawnCardItem; asse
   const skin = getActiveSkinThemeFromDocument();
   return <CardArtFrame className="lenormand-art-card transition hover:-translate-y-0.5"
     imgClassName="lenormand-art-deck-img"
-    src={(skin && getSkinLenormandCardUrl(skin, assetId)) || numberedArt('lenormand', assetId)} alt={card.name || '雷诺曼牌面'} title={card.name} subtitle={`#${card.id}`} />;
+    src={(skin && getSkinLenormandCardUrl(skin, assetId)) || numberedCardArtworkUrl('lenormand', assetId)} alt={card.name || '雷诺曼牌面'} title={card.name} subtitle={`#${card.id}`} />;
 }
 
 export function RuneCardFace({ card, def, art }: {
@@ -71,7 +72,7 @@ export function RuneCardFace({ card, def, art }: {
   const zhShort = def?.nameZh.split('（')[0] ?? '';
 
   return <CardArtFrame className="rune-art-card" imgClassName="rune-art-deck-img"
-    src={(skin && getSkinRuneCardUrl(skin, number, runeId)) || numberedArt('runes', number)}
+    src={(skin && getSkinRuneCardUrl(skin, number, runeId)) || numberedCardArtworkUrl('runes', number)}
     alt={`${title} · ${zhShort || '卢恩符文'}`} title={title}
     subtitle={reversible ? (reversed ? `${zhShort} · 逆位` : zhShort) : `${zhShort} · 正向`} symbol={symbol}
     reversed={reversed} />;
@@ -115,8 +116,4 @@ export function CardStageBanner() {
       className={`card-stage-banner-img block w-full h-auto max-h-52.5 object-cover [object-position:center_22%] [transition:opacity_0.2s_ease] max-[680px]:max-h-42 ${isLoaded ? 'opacity-100 is-loaded' : 'opacity-0'}`}
       onLoad={() => setLoadedUrl(bannerUrl)} onError={() => setFailedUrl(bannerUrl)} />
   </div>;
-}
-
-function numberedArt(deck: string, number: number): string {
-  return `/cards/${deck}/${String(number).padStart(3, '0')}.webp`;
 }

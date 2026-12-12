@@ -53,7 +53,10 @@
 .ziwei-palace.is-scope-ming { @apply ring-1 ring-primary/40; }
 }
 @layer components.responsive {
-  @media (width < 899px) {
+  @media (width < 680px) {
     .ziwei-board-shell:not(.is-synastry-child) > .wb-header { display: none; }
+  }
+  @container (max-width: 500px) {
+    .bazi-pillars-table :is(th, td) { @apply px-0.5 py-1 text-[11px]; }
   }
 }

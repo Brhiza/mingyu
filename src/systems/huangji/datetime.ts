@@ -10,6 +10,7 @@ const MILLISECONDS_PER_DAY = 86_400_000;
 export interface HuangjiDerivedHexagram extends HuangjiHexagramSummary {
   derivedFrom?: string;
   changedLine?: number;
+  changedLineText?: string;
   sequenceOffset?: number;
   sequenceStart?: string;
 }
@@ -48,10 +49,13 @@ export interface HuangjiDateTimeForecast {
 
 export function changeLine(source: HuangjiHexagramSummary, line: number): HuangjiDerivedHexagram {
   assertHexagramLine(line);
+  const sourceHexagram = getHexagramByShortName(source.shortName);
+  const changedLineText = sourceHexagram.yaoCi?.[line - 1];
   return {
-    ...summarizeHexagram(flipHexagramLine(getHexagramByShortName(source.shortName), line)),
+    ...summarizeHexagram(flipHexagramLine(sourceHexagram, line)),
     derivedFrom: source.shortName,
     changedLine: line,
+    ...(changedLineText ? { changedLineText } : {}),
   };
 }
 

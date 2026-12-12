@@ -6,7 +6,7 @@
  * - 紫微流日：每 7–8 天一行，输出 M/D干支(落X宫·忌Y)，采用紫微运限引擎的流日宫位与化忌星
  */
 import { inputError } from '../core/domain-error-base';
-import { addCivilDays, BEIJING_TIMEZONE_HOURS, getUtcDateParts, shiftUtcTimestampByTimezone } from './shared/civil-time';
+import { addCivilDays, BEIJING_TIMEZONE_HOURS, civilDateTimeToUtcTimestamp, formatCivilDate, getUtcDateParts, shiftUtcTimestampByTimezone } from './shared/civil-time';
 import { getSixtyCycleName, isLiuchong } from './ganzhi-foundation';
 import type { BaziPillar, PillarName } from './bazi/pillars';
 import type { TargetDate } from '../router-model/fortune-scope';
@@ -25,15 +25,11 @@ export interface ResolvedDailyRange {
   anchorDate?: string;
 }
 
-const BASE_DAY_UTC = Date.UTC(2000, 0, 1); // 2000-01-01 = 戊午 (54)
+const BASE_DAY_UTC = civilDateTimeToUtcTimestamp({ year: 2000, month: 1, day: 1 }, 0); // 2000-01-01 = 戊午 (54)
 const MAX_RANGE_DAYS = 31;
 
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
 function formatYMD(d: TargetDate): string {
-  return `${d.year}-${pad2(d.month)}-${pad2(d.day)}`;
+  return formatCivilDate(d);
 }
 
 function parseYMD(str: string): TargetDate {
@@ -42,7 +38,7 @@ function parseYMD(str: string): TargetDate {
   const year = Number(m[1]);
   const month = Number(m[2]);
   const day = Number(m[3]);
-  const date = getUtcDateParts(new Date(Date.UTC(year, month - 1, day)));
+  const date = getUtcDateParts(new Date(civilDateTimeToUtcTimestamp({ year, month, day }, 0)));
   if (date.year !== year || date.month !== month || date.day !== day) {
     throw inputError(`不存在的公历日期：${str}`);
   }
@@ -54,7 +50,7 @@ function getBeijingCivilDate(timestamp: number): TargetDate {
 }
 
 export function getExactDayGanZhi(year: number, month: number, day: number): string {
-  const diffDays = Math.round((Date.UTC(year, month - 1, day) - BASE_DAY_UTC) / 86_400_000);
+  const diffDays = Math.round((civilDateTimeToUtcTimestamp({ year, month, day }, 0) - BASE_DAY_UTC) / 86_400_000);
   return getSixtyCycleName(54 + diffDays);
 }
 
@@ -81,6 +77,9 @@ export function resolveDailyRange(
     // preset === 'month'
     const year = input.year ?? anchor.year;
     const month = input.month ?? anchor.month;
+    if (!Number.isInteger(year) || year < 1 || year > 9999 || !Number.isInteger(month) || month < 1 || month > 12) {
+      throw inputError(`无效的整月流日参数：${year}年${month}月`);
+    }
     const lastDay = addCivilDays({ year, month: month + 1, day: 1 }, -1).day;
     const dates = Array.from({ length: lastDay }, (_, i) => ({ year, month, day: i + 1 }));
     return {
@@ -96,7 +95,7 @@ export function resolveDailyRange(
   const start = parseYMD(input.startDate);
   const end = parseYMD(input.endDate);
   const diff = Math.round(
-    (Date.UTC(end.year, end.month - 1, end.day) - Date.UTC(start.year, start.month - 1, start.day)) /
+    (civilDateTimeToUtcTimestamp(end, 0) - civilDateTimeToUtcTimestamp(start, 0)) /
       86_400_000,
   );
   if (diff < 0) {

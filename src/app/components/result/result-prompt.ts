@@ -3,7 +3,7 @@ import { formatFrameworkPromptBlock, generateChartFollowUps, recommendFrameworkF
 import { resolveAutoFrameworkForPrompt } from '../../../router-model/frameworks';
 import { mergeFrameworkIntoPrompt } from '../../../prompt/prompt-guidance';
 import { parsePromptDocument, prependSection, renderPromptDocument } from '../../../prompt/prompt-document';
-import { distillPromptForTier } from '../../../prompt/prompt-profile';
+import { distillPromptForTier, stripQuestionSectionFromPrompt } from '../../../prompt/prompt-profile';
 import { splitPromptQuestion } from '../../../prompt/prompt-question';
 import { parseQuestionContext } from '../../../systems/question-context';
 import { formatCaseSummary } from '../../../web/workspace/cases-store';
@@ -24,7 +24,7 @@ export function buildRepromptRequest(
     // The reprompt schema requires a non-empty string even without a custom question.
     question: question || NO_RESULT_QUESTION,
     result: { method, ...result },
-    ...(typeof payloadOutputLanguage === 'string' && !result.outputLanguage
+    ...(typeof payloadOutputLanguage === 'string'
       ? { outputLanguage: payloadOutputLanguage } : {}),
     ...(Object.keys(promptOptions).length > 0 ? { prompt: promptOptions } : {}),
   };
@@ -81,13 +81,13 @@ export function estimatePromptTokens(text: string): number {
 }
 
 export function stripDefaultResultQuestion(rawText: string): string {
-  const { body, questionSection } = splitPromptQuestion(rawText);
-  return questionSection.trim() === `【问题】\n${NO_RESULT_QUESTION}` ? body : rawText;
+  const { questionSection } = splitPromptQuestion(rawText);
+  return questionSection.trim() === `【问题】\n${NO_RESULT_QUESTION}` ? stripQuestionSectionFromPrompt(rawText) : rawText;
 }
 
 export function formatPromptForTier(rawText: string, tier: PromptDensityTier, questionDraft: string): string {
   if (!rawText) return '';
-  const text = questionDraft.trim() ? rawText : splitPromptQuestion(rawText).body;
+  const text = questionDraft.trim() ? rawText : stripQuestionSectionFromPrompt(rawText);
   return distillPromptForTier(text, tier);
 }
 

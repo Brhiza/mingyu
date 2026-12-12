@@ -4,6 +4,7 @@ import { TAROT_SPREAD_CATEGORIES } from '../../../systems/tarot-spreads-meta';
 import type { DrawnCardItem } from './divination-shared';
 import { drawNext } from '../../../interactive';
 import type { replaceManualCard } from './ManualCardSelector';
+import type { ExtraSchoolField } from '../../../web/method-school-rules';
 
 export type CardStudioMethod = 'tarot' | 'lenormand' | 'runes' | 'ziwei-cards' | 'yapai';
 export type CardDeckTheme = CardStudioMethod | 'oracle';
@@ -43,9 +44,10 @@ export type DeckStrategy = {
 
 export interface CardDrawStudioProps {
   method: CardStudioMethod; settings: DeckSettings;
-  renderControls?: (reset: () => void, className: string) => React.ReactNode;
+  buildExtraFields?: (reset: () => void) => readonly ExtraSchoolField[];
   showSubmitButton?: boolean;
   buildPayload: () => Record<string, unknown>;
   question?: string;
   onChangeQuestion?: (next: string) => void;
+  onOpenConnect?: () => void;
 }

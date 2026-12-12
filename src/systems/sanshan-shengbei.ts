@@ -4,6 +4,7 @@ import { bulletList, formatSections, indexBy, kvLine, matchRules, fillTemplate }
 import { isSnapshotTimestamp, makeSnapshotTimeBasis, verifySnapshotTime } from '../prompt/reprompt/snapshot-verifier';
 import { inputError } from '../core/domain-error-base';
 import { snapshotTampered } from '../core/snapshot-verify';
+import { sameJsonValue } from '../core/json-value';
 import type { z } from 'zod';
 import { resolvePromptSelection } from '../prompt/prompt-selection';
 import type { sanshanShengbeiInput } from '../schemas/index';
@@ -11,14 +12,14 @@ import { trueSolarTime } from './astronomy/true-solar';
 import {
   EARTHLY_BRANCHES,
   getProlepticGregorianDaySixtyCycle,
+  getSolarTermBoundaries,
   getSolarTermPillarsAt,
-  getUtcSolarTermTimestamp,
-  resolveActiveJieAt,
 } from './calendar';
 import { getCivilDateTimeAtFixedOffset } from './shared/civil-time';
 import { getHourSixtyCycle, JIE_TERM_MONTH_INDEX } from './ganzhi-foundation';
 import { randomContext } from './random';
 import { buildMethodSituationDigest } from './situation-digest';
+import { buildSanshanTopicFocus } from './oracle-topic-focus';
 
 type Input = z.infer<typeof sanshanShengbeiInput>;
 
@@ -95,14 +96,15 @@ function resolveTimeContext(timestamp: number, timeStandard: 'beijing' | 'true-s
   const { year, month, jieName } = getSolarTermPillarsAt(timestamp);
   const day = getProlepticGregorianDaySixtyCycle(dayClock);
   const ganzhi = { year, month, day, hour: getHourSixtyCycle(day, dayClock.hour) };
-  const { jie, beforeYear1XiaoHan } = resolveActiveJieAt(timestamp);
-  const nextJieTerm = beforeYear1XiaoHan ? jie : jie.next(2);
-  const nextJieWall = getCivilDateTimeAtFixedOffset(new Date(getUtcSolarTermTimestamp(nextJieTerm)));
+  const { active: activeTerm, next: nextTerm } = getSolarTermBoundaries(timestamp, 'all');
+  const currentTermName = activeTerm?.term.getName() ?? jieName;
+  const nextTermName = nextTerm?.term.getName() ?? '';
+  const nextJieWall = nextTerm ? getCivilDateTimeAtFixedOffset(new Date(nextTerm.utcTimestamp)) : dayClock;
   const nextJieDate = `${String(nextJieWall.year).padStart(4, '0')}-${String(nextJieWall.month).padStart(2, '0')}-${String(nextJieWall.day).padStart(2, '0')}`;
-  const jieMonthIndex = beforeYear1XiaoHan ? 10 : (JIE_TERM_MONTH_INDEX[jieName] ?? 0);
+  const jieMonthIndex = JIE_TERM_MONTH_INDEX[jieName] ?? 0;
 
   return {
-    ganzhi, solarTerm: { currentJie: jieName, jieMonthIndex, nextJieName: nextJieTerm.getName(), nextJieDate },
+    ganzhi, solarTerm: { currentJie: currentTermName, jieMonthIndex, nextJieName: nextTermName, nextJieDate },
   };
 }
 
@@ -137,7 +139,7 @@ function buildCoreData(params: {
   const { method, casts, recasts, timestamp, timeStandard, longitude } = params;
   const { ganzhi, solarTerm } = resolveTimeContext(timestamp, timeStandard, longitude);
   const slots = seats.map(({ slot, seat, deity, title, domain }, index): BeiCastDetail => ({
-    slot, seat, deity, title, domain, kind: casts[index], ...BEI_META[casts[index]],
+    slot, seat, deity, title, domain, kind: casts[index], ...structuredClone(BEI_META[casts[index]]),
     meaning: seats[index][`${casts[index]}Meaning`],
   })) as Four<BeiCastDetail>;
   const laughSlots = slots.filter(({ kind }) => kind === 'laugh').map(({ slot }) => slot);
@@ -206,7 +208,7 @@ function buildPrompt(data: SanshanShengbeiData, question: string, options: Input
   const selected = resolvePromptSelection('sanshan-shengbei', options);
   const { base, target, evolution, patrol, climate, timingClues } = data;
   const copy = reference.prompt;
-  const slotLines = bulletList(data.slots.map((s) => `${s.seat}（${s.domain}）：${s.label}（${reference.TRIT_SYMBOL[s.trit]}）`));
+  const slotLines = bulletList(data.slots.map((s) => `${s.seat}（${s.domain}）：${s.label}`));
   const recastLines = bulletList(evolution.recastTraces.map((t) => {
     const trace = t.labels.length === 1 && t.labels[0] === t.finalLabel
       ? t.finalLabel
@@ -217,33 +219,40 @@ function buildPrompt(data: SanshanShengbeiData, question: string, options: Input
   }));
   const targetSlots = seats.map(({ seat }, i) => `${seat.slice(0, 2)}${BEI_META[target.kinds[i]].label}`).join(' / ');
   const compare = patrol.changed ? `本局${patrol.base.name} → 之局${patrol.final.name}` : patrol.final.name;
+  const visibleMilestones = timingClues.milestones.filter((m) => !m.startsWith('衡平参考数'));
+  const solarWallTime = data.timeStandard === 'true-solar' && data.longitude !== undefined
+    ? new Date(trueSolarTime(new Date(data.timestamp), data.longitude).effectiveTimestamp + 480 * 60_000).toISOString().slice(0, 19).replace('T', ' ')
+    : undefined;
   return { text: formatSections([
-    { title: '排盘依据', lines: [copy.basis] },
     { title: '局势要点', lines: buildMethodSituationDigest('sanshan-shengbei', data, question) },
     { title: '时间与界石候', lines: [fillTemplate(copy.time, {
       clockTime: new Date(data.timestamp + 480 * 60_000).toISOString().slice(0, 19).replace('T', ' '),
       ...data.ganzhi,
-      clock: data.timeStandard === 'true-solar' ? `真太阳时 · 经度 ${data.longitude}°` : '北京时间',
+      clock: solarWallTime ? `真太阳时 · 经度 ${data.longitude}°（真太阳钟表 ${solarWallTime}）` : '北京时间',
       term: data.solarTerm.currentJie, ...climate,
     })] },
-    { title: '本局', lines: [fillTemplate(copy.base, {
-      ju: base.juNumber, name: base.tripod.name, pattern: base.tripod.pattern, balance: signed(base.balance),
-      sacred: base.sacredCount, laugh: base.laughCount, yin: base.yinCount,
-    }), ...slotLines, kvLine('三山象意', base.tripod.summary)] },
-    { title: '活眼与之局', lines: recastLines.length ? [
-      fillTemplate(copy.evolved, { mode: evolution.mode, trend: evolution.trend, delta: signed(evolution.trendDelta) }),
-      '复掷：', ...recastLines, fillTemplate(copy.target, {
-        ju: target.juNumber, slots: targetSlots, name: target.tripod.name, pattern: target.tripod.pattern, balance: signed(target.balance),
+    { title: '三山圣筶 · 局象与格局', lines: [
+      fillTemplate(copy.base, {
+        ju: base.juNumber, name: base.tripod.name, pattern: base.tripod.pattern, balance: signed(base.balance),
+        sacred: base.sacredCount, laugh: base.laughCount, yin: base.yinCount,
       }),
-    ] : ['界石铁局：四筶无笑杯，本之同局。'] },
-    { title: '特殊格局', lines: bulletList(data.formations.map(({ name, summary }) => kvLine(name, summary))) },
+      ...slotLines,
+      kvLine('三山象意', base.tripod.summary),
+      ...(recastLines.length ? [
+        fillTemplate(copy.evolved, { mode: evolution.mode, trend: evolution.trend, delta: signed(evolution.trendDelta) }),
+        '复掷：', ...recastLines, fillTemplate(copy.target, {
+          ju: target.juNumber, slots: targetSlots, name: target.tripod.name, pattern: target.tripod.pattern, balance: signed(target.balance),
+        }),
+      ] : ['界石铁局：四筶无笑杯，本之同局。']),
+      ...bulletList(data.formations.map(({ name, summary }) => kvLine(name, summary))),
+    ] },
     { title: '营盘与观察窗', lines: [
       kvLine('营盘', `${compare}（${patrol.final.stance}）—— ${patrol.final.summary}`),
-      kvLine('节奏与节点', `${timingClues.pace}；${timingClues.window}`), ...bulletList(timingClues.milestones),
+      kvLine('节奏与节点', `${timingClues.pace}；${timingClues.window}`), ...bulletList(visibleMilestones),
     ] },
+    { lines: [buildSanshanTopicFocus(data, question)] },
     { title: '解读选择', lines: [selected?.section] },
     { title: '文化典据', lines: [options?.includeClassics && copy.culture] },
-    { title: '任务', lines: [selected?.task] },
     { lines: [`【问题】\n${question}`] },
   ]) };
 }
@@ -369,15 +378,10 @@ export async function promptForSanshanShengbei(
     longitude: data.longitude,
   });
 
-  const matchesCore = (candidate: SanshanShengbeiData) => (
-    Boolean(data.base && data.target && data.patrol?.final && data.ganzhi) &&
-    data.base!.juNumber === candidate.base.juNumber &&
-    data.base!.tripodNumber === candidate.base.tripodNumber &&
-    data.target!.juNumber === candidate.target.juNumber &&
-    data.target!.tripodNumber === candidate.target.tripodNumber &&
-    data.patrol!.final.id === candidate.patrol.final.id &&
-    !Object.entries(candidate.ganzhi).some(([key, val]) => data.ganzhi?.[key as keyof SanshanShengbeiData['ganzhi']] !== val)
-  );
+  const matchesCore = (candidate: SanshanShengbeiData) => {
+    const { timeBasis: _ignoredTimeBasis, ...restData } = data;
+    return sameJsonValue(restData, candidate);
+  };
 
   if (!matchesCore(canonical)) throw snapshotTampered('局号、鼎势、营盘或时间资料与四筶记录不一致。');
 

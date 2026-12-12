@@ -1,6 +1,6 @@
 import { applyGlobalRulesToPayload, loadGlobalRules } from '../../../web/web-settings';
 import { listRepeatedCivilTimeOffsets, selectRepeatedCivilTimeOffset, toV2BirthPayload, validatePersonalCase } from '../../../web/workspace/case-birth';
-import { resolveCivilTime, type CivilTimeZoneInput } from '../../../systems/shared/civil-time';
+import { pad2, resolveCivilTime, type CivilTimeZoneInput } from '../../../systems/shared/civil-time';
 import { enrichPlaceCoordinates, ensureCaseLocationResolverLoaded, type PersonalCase } from '../../../web/workspace/cases-store';
 import { hasInvalidCaseTimeZone } from '../../../web/workspace/case-codec';
 
@@ -45,7 +45,6 @@ export function buildInitialRangeSeed(person?: Partial<PersonalCase>) {
   const endTotalMinutes = Math.min(23 * 60 + 59, hhNum * 60 + mmNum + 5);
   const endH = Math.floor(endTotalMinutes / 60);
   const endM = endTotalMinutes % 60;
-  const pad2 = (n: number) => String(n).padStart(2, '0');
   return {
     dateError,
     birthDate: dateError ? '' : `${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}`,

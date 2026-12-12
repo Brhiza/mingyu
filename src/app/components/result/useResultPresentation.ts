@@ -1,13 +1,14 @@
 import * as React from 'react';
 import { cn } from '../../../lib/utils';
-import { isWebAiConfigured, isWebAiEnabled } from '../../../web/web-ai';
-import { useIsMobileViewport } from '../shared/MobilePromptPanel';
-import { useWebAiSettings } from '../shared/useStreamingChartReading';
+import { isWebAiConfigured, isWebAiEnabled, subscribeWebAiConfig } from '../../../web/web-ai';
+import { useIsMobileViewport } from '../../hooks/useMediaQuery';
 import type { ResultSession } from './useResultCalculation';
+
+const readAiEnabled = () => isWebAiEnabled() && isWebAiConfigured();
 
 export function useResultPresentation(session: ResultSession, visible: boolean) {
   const phone = useIsMobileViewport();
-  const ai = useWebAiSettings(() => isWebAiEnabled() && isWebAiConfigured());
+  const ai = React.useSyncExternalStore(subscribeWebAiConfig, readAiEnabled, () => false);
   const { state } = session;
   const hecan = state.mode === 'personal' && state.activeMethod === 'bazi-ziwei';
   const minglu = state.mode !== 'divination' && state.activeMethod === 'minglu';

@@ -114,14 +114,16 @@ export function scoreCalendar({ scope, calendar, monthlyDays, yearlyMonths }: Sc
     const dayBranch = calendar.ganzhi.day[1] ?? '子';
     const monthBranch = calendar.ganzhi.month[1] ?? '寅';
     const dmRel = scoreDayMonthBranchRelation(dayBranch, monthBranch);
-    calDelta += dmRel.delta;
+    const dedupeDayMonthClash = officerClean === '破' && dmRel.delta < 0;
+    const effectiveDmDelta = dedupeDayMonthClash ? 0 : dmRel.delta;
+    calDelta += effectiveDmDelta;
     if (dmRel.relationLabel) {
       addFactor(
-        'almanac', `岁时月建「${dmRel.relationLabel}」`,
-        dmRel.delta, dmRel.delta > 0 ? 'positive' : 'caution',
+        'almanac', `岁时月建「${dmRel.relationLabel}${dedupeDayMonthClash ? '（归并破日计）' : ''}」`,
+        effectiveDmDelta, dedupeDayMonthClash ? 'neutral' : dmRel.delta > 0 ? 'positive' : 'caution',
         dmRel.delta > 0
           ? '日支与当月节令地支相合相助，顺势推进更容易拿结果。'
-          : '日支受月令相冲（月破气机），重大签约与变轨宜缓行。',
+          : '日支受月令相冲（月破气机，不与破日重复扣分），重大签约与变轨宜缓行。',
       );
     }
 
@@ -131,15 +133,15 @@ export function scoreCalendar({ scope, calendar, monthlyDays, yearlyMonths }: Sc
     calDelta += TABOO_MEAN_OFFSET;
     const tabooGods = calendar.gods.filter((g) => g.luck === '凶' && Object.hasOwn(TABOO_PENALTY, g.name));
     if (tabooGods.length > 0) {
-      const penalty = Math.max(
-        -7.5,
-        tabooGods.reduce((sum, g) => sum + (TABOO_PENALTY[g.name] ?? -2.0), 0),
-      );
+      const scoredTaboos = officerClean === '破' ? tabooGods.filter((g) => g.name !== '月破') : tabooGods;
+      const penalty = scoredTaboos.length
+        ? Math.max(-7.5, scoredTaboos.reduce((sum, g) => sum + (TABOO_PENALTY[g.name] ?? -2.0), 0))
+        : 0;
       calDelta += penalty;
-      applyEffect(state, effects.taboos);
+      if (scoredTaboos.length > 0) applyEffect(state, effects.taboos);
       addFactor(
-        'almanac', `民俗神煞提示（${tabooGods.map((g) => g.name).join('、')}）`,
-        penalty, 'caution',
+        'almanac', `民俗神煞提示（${tabooGods.map((g) => g.name).join('、')}${scoredTaboos.length < tabooGods.length ? '·月破归并破日不重扣' : ''}）`,
+        penalty, penalty < 0 ? 'caution' : 'neutral',
         '传统择日避忌临日，重大签约、大额支出或搬迁事宜建议谨慎或延后。',
       );
     }

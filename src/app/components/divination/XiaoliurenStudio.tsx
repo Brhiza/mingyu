@@ -2,7 +2,7 @@ import { ritualPrimaryButton } from './studio-classes';
 import { StudioButton } from './StudioButton';
 import * as React from 'react';
 import { randomContext } from '../../../systems/random';
-import { PageSchoolSettingsButton } from '../shared/PageSchoolSettingsButton';
+import { DivinationSettingsButton } from './DivinationSettingsButton';
 import { ChartField } from './ChartTimeControls';
 import { RitualStageShell } from './RitualStageShell';
 import { useFolkPreview } from './useFolkPreview';
@@ -26,7 +26,7 @@ export function XiaoliurenStudio({ mode, numbers, previewPayload, timeControl, s
   onChangeMode, onChangeNumbers,
 }: {
   mode: 'time' | 'numbers'; numbers: [string, string, string];
-  previewPayload: Record<string, unknown> | null; timeControl: React.ReactNode;
+  previewPayload: Record<string, unknown> | null; timeControl?: React.ReactNode;
   showSubmitButton?: boolean;
   onChangeMode: (next: 'time' | 'numbers') => void;
   onChangeNumbers: (next: [string, string, string]) => void;
@@ -89,12 +89,13 @@ export function XiaoliurenStudio({ mode, numbers, previewPayload, timeControl, s
 
   return <RitualStageShell showSubmitButton={showSubmitButton} submitLabel="掐指起课" actions={xlrActions}
     isComplete={Boolean(liveData)}
+    subHeader={timeControl ? <div className="mx-auto w-full max-w-[860px]">{timeControl}</div> : undefined}
     headerRight={<div className="flex w-full items-center justify-between gap-2 sm:w-auto">
       <ChartField labels={XIAOLIUREN_MODES} value={mode} onChange={(next) => {
         stopStepping();
         onChangeMode(next);
       }} />
-      <PageSchoolSettingsButton method="xiaoliuren" compact />
+      <DivinationSettingsButton method="xiaoliuren" />
     </div>}>
     <div className="xlr-workbench w-full grid grid-cols-[minmax(0,_1.08fr)_minmax(260px,_0.92fr)] items-center gap-6 max-[680px]:grid-cols-[minmax(0,_1fr)] max-[680px]:gap-3.5">
       <div className="xlr-palm-altar grid grid-cols-3 gap-2.5 w-full" aria-label="小六壬掌中六宫">
@@ -122,17 +123,13 @@ export function XiaoliurenStudio({ mode, numbers, previewPayload, timeControl, s
               {`${liveData.sequence.month.name} → ${liveData.sequence.day.name} → ${liveData.primary.name}`}
             </span>
             <span className="xlr-live-basis text-muted-foreground">
-              {mode === 'time'
-                ? `农历${liveData.isLeapMonth ? '闰' : ''}${liveData.lunarMonth}月${liveData.lunarDay}日 ${liveData.hourLabel}`
-                : `${numbers.join(' · ')} 取课`}
+              {`${numbers.join(' · ')} 取课`}
             </span>
           </div>
           <p className="xlr-live-verse m-0 font-serif text-[13px] leading-[1.65] text-content-secondary">{liveData.primary.verse}</p>
         </div> : null}
         <div className="xlr-control-pane flex flex-col items-start gap-2.5 max-[680px]:items-center max-[680px]:justify-items-center">
-          {mode === 'time' ? (
-            timeControl
-          ) : <RitualNumberFields maxLength={4} fields={tripleNumberFields(numbers,
+          <RitualNumberFields maxLength={4} fields={tripleNumberFields(numbers,
             ['初数（月）', '次数（日）', '末数（时）'], ['1', '2', '3'], onChangeNumbers)}
             onRandom={() => {
               const random = randomContext();
@@ -143,7 +140,7 @@ export function XiaoliurenStudio({ mode, numbers, previewPayload, timeControl, s
               const monthPalace = (month - 1) % 6;
               const dayPalace = (monthPalace + day - 1) % 6;
               triggerPalmStepping(monthPalace, dayPalace, (dayPalace + hour - 1) % 6);
-            }} />}
+            }} />
         </div>
       </div>
     </div>

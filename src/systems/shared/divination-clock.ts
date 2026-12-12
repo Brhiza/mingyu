@@ -1,4 +1,4 @@
-import { getProlepticGregorianDaySixtyCycle, getSolarYmdDaySixtyCycle } from '../calendar';
+import { getProlepticGregorianDaySixtyCycle } from '../calendar';
 import { getHourSixtyCycle } from '../ganzhi-foundation';
 import type { CivilDateTimeParts } from './civil-time';
 import { projectInstantToTrueSolarClock, trueSolarClockTimestamp } from './resolved-instant';
@@ -16,7 +16,7 @@ export interface TrueSolarTimeContext {
 
 /** 民用或真太阳时钟表下的日、时干支；23 时按本项目口径换日。 */
 export function civilDayHour(wall: Pick<CivilDateTimeParts, 'year' | 'month' | 'day' | 'hour'>) {
-  const day = getSolarYmdDaySixtyCycle(wall.year, wall.month, wall.day, wall.hour);
+  const day = getProlepticGregorianDaySixtyCycle(wall);
   return { day, hour: getHourSixtyCycle(day, wall.hour) };
 }
 

@@ -6,6 +6,7 @@ export function* scanDiscreteTimeSegments<State extends { key: string | number }
   end: number,
   at: (timestamp: number) => State,
 ) {
+  if (start >= end) return;
   const last = end - 1000;
   let segmentStart = start;
   let state = at(start);

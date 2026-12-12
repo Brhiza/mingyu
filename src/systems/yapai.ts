@@ -9,6 +9,8 @@ import { DomainError, inputError } from '../core/domain-error-base';
 import { parseIsoTimestamp } from './shared/fixed-offset-time';
 import { sameJsonValue } from '../core/json-value';
 import { buildMethodSituationDigest } from './situation-digest';
+import { buildYapaiTopicFocus } from './yapai/topic-focus';
+import { computeYapaiSnapshotIntegrity } from './yapai-integrity';
 import { YAPAI_SCHOOL_LABELS, YAPAI_SPREADS, YAPAI_TILES, type YapaiSpread, type YapaiTile } from './yapai-meta';
 
 export * from './yapai-meta';
@@ -69,7 +71,7 @@ function tripletCandidates(tiles: [YapaiTile, YapaiTile, YapaiTile]) {
   const lowRuns = Math.min(counts[1], counts[2], counts[3]);
   const highRuns = Math.min(counts[4], counts[5], counts[6]);
   if (lowRuns === 2) matches.push(result('yao-er-san'));
-  if (lowRuns + highRuns === 2) matches.push(result('ma-jun'));
+  if (highRuns > 0 && lowRuns + highRuns === 2) matches.push(result('ma-jun'));
   const pairs = [[a, b], [a, c], [b, c]] as const;
   if (pairs.some(([first, second]) => {
     const pair = pairKind(first, second);
@@ -210,74 +212,8 @@ function buildYapaiData(spread: YapaiSpread, tiles: YapaiTile[], timestamp: numb
 type YapaiSnapshot = ReturnType<typeof buildYapaiData>;
 export type YapaiData = YapaiSnapshot & { selectionMode: DrawMode; integrity: string };
 
-const SHA256_K = [
-  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-] as const;
-
-const SHA256_H0 = [
-  0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
-] as const;
-
-function sha256Hex(bytes: Uint8Array): string {
-  const bitLenHi = Math.floor((bytes.length * 8) / 0x1_0000_0000);
-  const bitLenLo = (bytes.length * 8) >>> 0;
-  const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
-  const padded = new Uint8Array(paddedLen);
-  padded.set(bytes);
-  padded[bytes.length] = 0x80;
-  const view = new DataView(padded.buffer);
-  view.setUint32(paddedLen - 8, bitLenHi, false);
-  view.setUint32(paddedLen - 4, bitLenLo, false);
-
-  const hash: number[] = [...SHA256_H0];
-  const w = new Uint32Array(64);
-  const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n));
-
-  for (let offset = 0; offset < paddedLen; offset += 64) {
-    for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4, false);
-    for (let i = 16; i < 64; i++) {
-      const s0 = rotr(w[i - 15]!, 7) ^ rotr(w[i - 15]!, 18) ^ (w[i - 15]! >>> 3);
-      const s1 = rotr(w[i - 2]!, 17) ^ rotr(w[i - 2]!, 19) ^ (w[i - 2]! >>> 10);
-      w[i] = (w[i - 16]! + s0 + w[i - 7]! + s1) | 0;
-    }
-    let [a, b, c, d, e, f, g, h] = hash;
-    for (let i = 0; i < 64; i++) {
-      const s1 = rotr(e!, 6) ^ rotr(e!, 11) ^ rotr(e!, 25);
-      const ch = (e! & f!) ^ (~e! & g!);
-      const t1 = (h! + s1 + ch + SHA256_K[i]! + w[i]!) | 0;
-      const s0 = rotr(a!, 2) ^ rotr(a!, 13) ^ rotr(a!, 22);
-      const maj = (a! & b!) ^ (a! & c!) ^ (b! & c!);
-      const t2 = (s0 + maj) | 0;
-      h = g; g = f; f = e; e = (d! + t1) | 0;
-      d = c; c = b; b = a; a = (t1 + t2) | 0;
-    }
-    hash[0] = (hash[0]! + a!) | 0;
-    hash[1] = (hash[1]! + b!) | 0;
-    hash[2] = (hash[2]! + c!) | 0;
-    hash[3] = (hash[3]! + d!) | 0;
-    hash[4] = (hash[4]! + e!) | 0;
-    hash[5] = (hash[5]! + f!) | 0;
-    hash[6] = (hash[6]! + g!) | 0;
-    hash[7] = (hash[7]! + h!) | 0;
-  }
-  return hash.map((word) => (word >>> 0).toString(16).padStart(8, '0')).join('');
-}
-
 async function snapshotIntegrity(data: YapaiSnapshot): Promise<string> {
-  const bytes = new TextEncoder().encode(JSON.stringify(data));
-  const subtle = globalThis.crypto?.subtle;
-  if (subtle && typeof subtle.digest === 'function') {
-    const digest = await subtle.digest('SHA-256', bytes);
-    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-  }
-  return sha256Hex(bytes);
+  return computeYapaiSnapshotIntegrity(data);
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -314,7 +250,6 @@ export async function verifySavedYapai(value: unknown, savedCurrentTime?: string
 }
 
 function describeClassical(classical: NonNullable<YapaiSnapshot['classical']>) {
-  if (!classical.rounds) return [];
   return [
     `有序三轮等级：${classical.rounds.map(({ round, openings, grade, zeroOpening }) =>
       `第${round}轮 ${openings} 开（${zeroOpening ? `零开，另行处理；常规分级${grade}` : grade}）`).join(' → ')}`,
@@ -327,13 +262,26 @@ function describeResult(result: Evaluation): string {
   return `${result.nameZh}（${result.totalPips} 点 · ${result.parity === 'even' ? '偶数' : '奇数'}）`;
 }
 
+export function summarizeYapaiTrend(data: YapaiSnapshot): string {
+  const wen = data.tiles.filter((tile) => tile.category === 'wen').length;
+  const wu = data.tiles.length - wen;
+  const groupPips = data.groups.map((g) => g.indices.reduce((sum, idx) => sum + (data.tiles[idx]?.totalPips ?? 0), 0));
+  const trend = groupPips.length >= 2
+    ? `三副点数 ${groupPips.join('→')}（${groupPips[groupPips.length - 1]! > groupPips[0]! ? '后势递增' : groupPips[groupPips.length - 1]! < groupPips[0]! ? '前高后敛' : '首尾持平'}）`
+    : '';
+  const totalRed = data.tiles.reduce((s, t) => s + t.redPips, 0);
+  const totalBlack = data.tiles.reduce((s, t) => s + t.blackPips, 0);
+  const pipTone = totalRed >= totalBlack ? `红${totalRed}黑${totalBlack}(偏明动)` : `红${totalRed}黑${totalBlack}(黑多沉潜宜稳)`;
+  return [`文${wen}武${wu}`, pipTone, trend].filter(Boolean).join('｜');
+}
+
 function renderYapaiPrompt(data: YapaiSnapshot, question: string, options: Input['prompt'], now: string) {
   const groups = data.groups.map(({ nameZh, roleZh, indices, result }) => {
     if (result.kind === 'round') {
       const orderedTiles = indices.map((index) => `${data.tiles[index].nameZh} #${data.tiles[index].id}`).join('、');
       const evidence = result.sets.map((set) => `第 ${set.positions.join('、')} 位（ID ${set.tileIds.join('、')}）：${set.nameZh}，${set.openings} 开。`);
       return [`${nameZh}｜${describeResult(result)}`, `牌序：${orderedTiles}`, ...evidence,
-        `未计开牌位：${result.unmatchedPositions.join('、') || '无'}。`].join('\n');
+        ...(result.unmatchedPositions.length ? [`未计开牌位：${result.unmatchedPositions.join('、')}。`] : [])].join('\n');
     }
     const lines = indices.map((index) => {
       const tile = data.tiles[index]!;
@@ -346,19 +294,20 @@ function renderYapaiPrompt(data: YapaiSnapshot, question: string, options: Input
           evaluateYapaiPair([data.tiles[left], data.tiles[right]]))).filter(({ pair }) => pair);
         return pairs.length ? [`副内配对：${pairs.map(({ nameZh }) => nameZh).join('、')}。`] : [];
       })();
-    return [`${nameZh} · ${roleZh}｜${describeResult(result)}`, ...lines, result.meaningZh, ...pairDetails].join('\n');
+    const meaningLine = result.meaningZh === '六面分布未成计开副型，宜审清条件再行动。' ? '' : result.meaningZh;
+    return [`${nameZh} · ${roleZh}｜${describeResult(result)}`, ...lines, meaningLine, ...pairDetails].filter(Boolean).join('\n');
   });
   const schoolSection = formatSchoolGuidance(options?.schools, YAPAI_SCHOOL_LABELS, {
     heading: '解读流派', basisLabel: '传统依据',
   });
   const digestLines = buildMethodSituationDigest('yapai', data, question);
+  const trendNote = summarizeYapaiTrend(data);
   return {
     text: [
-      `【牙牌神数】\n${data.spreadNameZh} · ${data.drawMethod} · 共 ${data.totalPips} 点（红 ${data.redPips}，黑 ${data.blackPips}）`,
       digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-      `【抽牌时间】\n${new Date(data.timestamp + 480 * 60_000).toISOString().slice(0, 19).replace('T', ' ')}（北京时间）`,
-      data.classical ? `【三轮开数】\n${describeClassical(data.classical).join('\n')}。${data.classical.rule}` : '',
-      groups.length ? `【三副牌面】\n${groups.join('\n\n')}` : '',
+      data.classical ? `【三轮开数】\n${describeClassical(data.classical).join('\n')}` : '',
+      groups.length ? `【三副牌面】\n${data.spreadNameZh} · 共 ${data.totalPips} 点（红 ${data.redPips}，黑 ${data.blackPips}）${trendNote ? `｜${trendNote}` : ''}\n\n${groups.join('\n\n')}` : '',
+      buildYapaiTopicFocus(data, question),
       schoolSection,
       `【问题】\n${question}`,
     ].filter(Boolean).join('\n\n'),

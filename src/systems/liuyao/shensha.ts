@@ -1,6 +1,6 @@
 import tables from './data/liuyao-data.json';
 import { EARTHLY_BRANCHES, getBranchIndex } from '../ganzhi-foundation';
-import { LU_SHEN, SANHE_SHENSHA, tianyiBranches, wenchangBranch, YANG_REN } from '../shared/shensha-tables';
+import { LU_SHEN, SANHE_SHENSHA, tianyiBranches, wenchangBranch, YANG_STEM_YANG_REN } from '../shared/shensha-tables';
 
 const MONTH_TIANXI_MAP: Record<string, string> = tables.MONTH_TIANXI_MAP;
 const sanheNames = tables.sanheNames as Record<keyof NonNullable<(typeof SANHE_SHENSHA)[string]>, string>;
@@ -52,7 +52,7 @@ export function calculateLiuyaoShensha(data: LiuyaoShenshaInput): LiuyaoShenshaE
   const guiren = dayStem === '辛' ? ['午', '寅'] : tianyiBranches(dayStem)?.split('');
   const singles: [string, string | undefined][] = [
     ['禄神', LU_SHEN[dayStem]],
-    ['羊刃', YANG_REN[dayStem]],
+    ['羊刃', YANG_STEM_YANG_REN[dayStem]],
     ['文昌', wenchangBranch(dayStem)],
     ...(sanhe ? (Object.entries(sanheNames) as [keyof typeof sanhe, string][]).map(([key, label]): [string, string] => [
       label, sanhe[key],
@@ -67,6 +67,13 @@ export function calculateLiuyaoShensha(data: LiuyaoShenshaInput): LiuyaoShenshaE
   ];
 }
 
-export function formatLiuyaoShenshaSummary(entries: readonly LiuyaoShenshaEntry[]): string {
-  return entries.map((entry) => entry.text).join('；');
+export function formatLiuyaoShenshaSummary(
+  entries: readonly LiuyaoShenshaEntry[],
+  options?: { onlyHits?: boolean },
+): string {
+  const list = options?.onlyHits ? entries.filter((entry) => entry.hits.length > 0) : entries;
+  if (!options?.onlyHits) return list.map((entry) => entry.text).join('；');
+  return list
+    .map((entry) => `${entry.label}${entry.branches.join('、')}［临${entry.hits.map((h) => h.replace(/^(\d+爻).*$/u, '$1')).join('/')}］`)
+    .join('；');
 }

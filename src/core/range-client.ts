@@ -5,8 +5,7 @@ import { inputError } from './domain-error-base';
 import { sameJsonValue } from './json-value';
 import type { RuntimeContext } from './runtime-context';
 
-import { mergeRangeMetrics } from './range-metrics';
-import { assertRangePage, type Branch, type RangeBranch, type RangeInput, type RangePage, type RangeSpec } from './range-page';
+import { assertRangePage, extendRangeBranch, type Branch, type RangeBranch, type RangeInput, type RangePage, type RangeSpec } from './range-page';
 export { assertRangePage } from './range-page';
 export { mergeRangeMetrics, validateBranchMetrics, validateRangeMetric, type RangeMetric } from './range-metrics';
 
@@ -23,8 +22,7 @@ function mergeBranch<B extends Branch>(first: B, second: B) {
   if (first.endIndex !== second.startIndex || first.fingerprint !== second.fingerprint) throw new Error('只有相邻的相同分支可以合并。');
   const keys = Object.keys(first.metrics).sort(), nextKeys = Object.keys(second.metrics).sort();
   if (!sameJsonValue(keys, nextKeys)) throw new Error('相邻分支的连续指标不一致。');
-  first.metrics = mergeRangeMetrics(first.metrics, second.metrics);
-  first.endIndex = second.endIndex; first.last = second.last;
+  extendRangeBranch(first, second.endIndex, second.last, second.metrics);
 }
 async function collectRangePages<I extends { range: { cursor?: number } }, D extends Page<Branch>>(
   input: I, fetchPage: (input: I, signal?: AbortSignal) => Promise<D>,
@@ -108,7 +106,6 @@ export function createRangeCollector<
       {
         question: input.question,
         inputSource: input,
-        referenceFallbackTime: currentTime,
         promptOptions: input.prompt,
         outputLanguage: input.outputLanguage,
         ...(spec.promptMeta ? { promptMeta: spec.promptMeta(data, input, options.timingMode) } : {}),

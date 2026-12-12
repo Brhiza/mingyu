@@ -1,4 +1,5 @@
 import type { GlobalRulesSettings } from '../../../web/web-settings';
+import { isQuotaExceededError } from '../../../web/browser-storage';
 
 const PLACE_FIELDS = ['defaultPlaceDisplayName', 'defaultPlaceLongitude', 'defaultPlaceLatitude'] as const;
 
@@ -62,7 +63,7 @@ export function settingsSaveError(error: unknown): string {
   if (error instanceof AggregateError) {
     return '保存设置失败，部分原设置无法恢复。请检查浏览器存储后重试。';
   }
-  return error instanceof Error && error.name === 'QuotaExceededError'
+  return isQuotaExceededError(error)
     ? '保存设置失败，浏览器存储空间不足。请释放空间后重试。'
     : '保存设置失败，请检查浏览器存储权限后重试。';
 }

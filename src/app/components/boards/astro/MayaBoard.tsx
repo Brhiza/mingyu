@@ -57,11 +57,13 @@ const ORACLE_SLOTS = [
 function WavespellCard({ wavespell }: { wavespell: NonNullable<MayaBoardData['wavespell']> }) {
   const day = Math.max(1, Math.min(13, typeof wavespell.day === 'number' ? wavespell.day : 1));
   return <AstroPanel aria-label="波符十三日进程" heading={<>波符进程 · {wavespell.nameZh ?? '波符'}</>} headClassName="maya-card-head" badge={<span className="board-chip is-accent">第 {day} / 13 天</span>}>
-    <div className="maya-wavespell-track grid grid-cols-13 gap-0.5" aria-label={`第${day}天`}>
-      {Array.from({ length: 13 }, (_, i) => i + 1).map((step) => (
-        <span key={step} aria-current={step === day ? 'step' : undefined}
-          className={`maya-wavespell-step${step < day ? ' is-passed' : step === day ? ' is-current' : ''} rounded bg-muted py-1 text-center text-xs tabular-nums`}>{step}</span>
-      ))}
+    <div className="ws-scroll-fade-x ws-scroll-fade-sm overflow-x-auto overscroll-x-contain">
+      <div className="maya-wavespell-track grid min-w-[360px] grid-cols-13 gap-0.5" aria-label={`第${day}天`}>
+        {Array.from({ length: 13 }, (_, i) => i + 1).map((step) => (
+          <span key={step} aria-current={step === day ? 'step' : undefined}
+            className={`maya-wavespell-step${step < day ? ' is-passed' : step === day ? ' is-current' : ''} rounded bg-muted py-1 text-center text-xs tabular-nums`}>{step}</span>
+        ))}
+      </div>
     </div>
   </AstroPanel>;
 }

@@ -1,8 +1,21 @@
 import type { Method } from '../../../method-meta';
+import type { PromptTier as PromptDensityTier } from '../../../prompt/prompt-tiers';
+import type { FortuneTimingMode } from '../../../router-model/fortune-scope';
 import type { SynastryRelationship } from '../../../systems/focus-presets';
 import type { PersonalCase } from '../../../web/workspace/cases-store';
 import type { CompatibilityChartTabId, SyncYearsPreset } from '../../../web/workspace/chart-payloads';
 import type { HistoryResultSnapshot } from '../../../web/workspace/divination-codec';
+import { ALL_DEFAULT_DIVINATION_QUESTIONS } from '../divination/divination-catalog';
+
+export const NO_RESULT_QUESTION = '未指定具体问题';
+
+export const DEFAULT_RESULT_QUESTIONS = new Set([
+  NO_RESULT_QUESTION,
+  '请综合解析当前盘面重点与应对建议。',
+  '请解析当前时刻的即时盘象与重点提示。',
+  '请分析这组号码的八星磁场分布与数理吉凶。',
+  ...ALL_DEFAULT_DIVINATION_QUESTIONS,
+]);
 
 export type ResultFollowUp = { label: string; question: string; reason?: string };
 
@@ -13,6 +26,9 @@ export interface ResultViewState {
   referenceTime?: string;
   relationship?: SynastryRelationship;
   selectedCompatSystems?: CompatibilityChartTabId[];
+  timingMode?: FortuneTimingMode;
+  promptDensityTier?: PromptDensityTier;
+  outputLanguage?: string;
 }
 
 export interface ResultPublicationContext extends ResultPageContext {
@@ -32,6 +48,9 @@ export interface ResultPageContext {
   viewState?: ResultViewState;
   recordId?: string;
   recordUpdatedAt?: string;
+  restoredFromHistory?: boolean;
+  caseId?: string | null;
+  supplementaryInfo?: string;
   question?: string;
   autoStartAi?: boolean;
   initialPayload?: Record<string, unknown>;

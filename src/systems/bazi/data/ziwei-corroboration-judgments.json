@@ -6,7 +6,7 @@
     "missingZiweiWithBaziHit": "{originIssue}，煞曜同参因输入不足无法比较；八字羊刃命中{baziEvidence}，仅保留单盘位置事实",
     "missingZiweiWithoutBaziHit": "{originIssue}，煞曜同参因输入不足无法比较；八字四柱也未命中羊刃位置",
     "corroborate": "［相互印证］八字羊刃见于{baziEvidence}且日主状态为{strengthStatus}；紫微{ziweiEvidence}（未见落陷或化忌），权柄相济作为待合参的结构主题。{conditions}",
-    "constrainedWithStrongMaster": "［冲突/制约］八字羊刃见于{baziEvidence}且日主{strengthStatus}，但紫微{constrainedEvidence}存在落陷或化忌制约，两盘存在刚烈发力与煞曜受制的冲突，不能认定为权柄相济或同向共振",
+    "constrainedWithStrongMaster": "［风险共振/失制警示］八字羊刃见于{baziEvidence}且日主{strengthStatus}，而紫微{constrainedEvidence}呈失势受困（煞曜失制而非受制约消解），双盘刚烈风险易呈偏激破耗，不能认定为权柄相济或良性同向",
     "constrainedWithWeakMaster": "［冲突/制约］八字羊刃见于{baziEvidence}且日主状态{strengthStatus}未达身强，同时紫微{constrainedEvidence}存在落陷或化忌制约，双盘均显承压冲突，不能认定为权柄相济",
     "weakMaster": "［冲突/制约］八字羊刃见于{baziEvidence}，紫微{ziweiEvidence}；两盘虽同见煞曜线索，但日主状态{strengthStatus}未满足身强条件，存在承压冲突，不能直接认定权柄相济",
     "baziOnly": "［互补/单盘线索］八字羊刃见于{baziEvidence}；紫微关键宫未记录目标煞曜，仅保留八字单盘位置事实，不据此推定跨盘一致或吉凶",
@@ -18,11 +18,11 @@
     "missingBaziWithZiweiHit": "紫微{ziweiEvidence}；{baziShenShaIssue}，无法核验天乙位置，因输入不足无法比较，仅保留紫微宫位与星曜线索",
     "missingBaziWithoutZiweiHit": "{baziShenShaIssue}，无法核验天乙位置；紫微关键宫也未记录目标贵人星",
     "missingZiweiWithBaziHit": "{originIssue}，贵人吉曜同参因输入不足无法比较；八字天乙位于{baziEvidence}，仅保留单盘位置线索",
-    "missingZiweiWithoutBaziHit": "{originIssue}，贵人吉曜同参因输入不足无法比较；八字四柱也未记录天乙位置",
+    "missingZiweiWithoutBaziHit": "{originIssue}，贵人吉曜同参因输入不足无法比较；八字原局四柱亦未见天乙贵人（按标准甲戊庚牛羊口径，非字段缺失）",
     "corroborate": "［相互印证］八字天乙位于{baziEvidence}；紫微{ziweiEvidence}（未见落陷或化忌），形成双盘贵人结构线索。{conditions}",
     "constrained": "［冲突/制约］八字天乙位于{baziEvidence}，但紫微{constrainedEvidence}存在落陷或化忌制约，助力条件存在冲突折损，不得直接认定为双盘贵人同向增力",
-    "baziOnly": "［互补/单盘线索］八字天乙位于{baziEvidence}；紫微关键宫未记录目标贵人星，仅保留八字单盘位置线索，作用范围与应期未定",
-    "ziweiOnly": "［互补/单盘线索］紫微{ziweiEvidence}；八字四柱未记录天乙，仅保留紫微单盘宫位与星曜线索，作用范围与应期未定",
+    "baziOnly": "［互补/单盘线索］八字天乙位于{baziEvidence}；紫微命/身/官/财核心宫未记录目标贵人星，仅保留八字单盘位置线索，作用范围与应期未定",
+    "ziweiOnly": "［互补/单盘线索］紫微{ziweiEvidence}；八字原局四柱未见天乙贵人（按标准甲戊庚牛羊口径，非字段缺失），仅保留紫微单盘宫位与星曜线索，作用范围与应期未定",
     "none": "本次资料未命中八字天乙或紫微关键宫贵人星；未命中只表示当前资料没有该项线索，不用于推出自力或吉凶"
   }
 }

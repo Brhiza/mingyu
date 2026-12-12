@@ -20,7 +20,7 @@ export { selectQizhengClassics } from './qizheng';
 export { selectTaiyiClassics } from './taiyi';
 export { selectWuyunClassics } from './wuyun';
 export {
-  XIAOLIUREN_REFERENCE_CLASSICS, XIAOLIUREN_YUXIAJI_EDITION, XIAOLIUREN_YUXIAJI_URL, selectXiaoliurenClassics,
+  XIAOLIUREN_REFERENCE_CLASSICS, XIAOLIUREN_YUXIAJI_EDITION, selectXiaoliurenClassics,
 } from './xiaoliuren';
 export { selectZiweiClassics } from './ziwei';
 export {

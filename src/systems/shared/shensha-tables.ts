@@ -1,4 +1,4 @@
-import { HEAVENLY_STEMS, SANHE_GROUPS } from '../ganzhi-foundation';
+import { EARTHLY_BRANCHES, HEAVENLY_STEMS, SANHE_GROUPS, assertBranch } from '../ganzhi-foundation';
 
 function stemTable(values: string): Readonly<Record<string, string>> {
   return Object.fromEntries(HEAVENLY_STEMS.map((stem, index) => [stem, values[index]]));
@@ -9,11 +9,13 @@ const tianyi: Readonly<Record<string, string>> = {
   己: '子申', 庚: '丑未', 辛: '寅午', 壬: '卯巳', 癸: '卯巳',
 };
 export function tianyiBranches(stem: string, variant: 'standard' | 'classical-geng-yinwu' = 'standard') {
-  return variant === 'classical-geng-yinwu' && stem === '庚' ? '寅午' : tianyi[stem];
+  if (variant === 'classical-geng-yinwu' && stem === '庚') return '寅午';
+  return Object.hasOwn(tianyi, stem) ? tianyi[stem] : undefined;
 }
 const wenchang = stemTable('巳午申酉申酉亥子寅卯');
 export function wenchangBranch(stem: string, variant: 'standard' | 'qizheng-xin-xu' = 'standard') {
-  return variant === 'qizheng-xin-xu' && stem === '辛' ? '戌' : wenchang[stem];
+  if (variant === 'qizheng-xin-xu' && stem === '辛') return '戌';
+  return Object.hasOwn(wenchang, stem) ? wenchang[stem] : undefined;
 }
 
 export const LU_SHEN = stemTable('寅卯巳午巳午申酉亥子');
@@ -79,7 +81,18 @@ export const SANHE_SHENSHA: Readonly<Partial<Record<string, TrineShensha>>> = Ob
 );
 
 export function getYiMa(branch: string): string {
-  const horse = SANHE_SHENSHA[branch]?.yima;
+  const safeBranch = assertBranch(branch);
+  const horse = SANHE_SHENSHA[safeBranch]?.yima;
   if (!horse) throw new Error('地支无效：' + branch);
   return horse;
+}
+
+export function hongluanBranch(yearBranch: string): string | undefined {
+  const yIdx = EARTHLY_BRANCHES.indexOf(yearBranch as (typeof EARTHLY_BRANCHES)[number]);
+  return yIdx >= 0 ? EARTHLY_BRANCHES[(3 - yIdx + 12) % 12] : undefined;
+}
+
+export function tianxiBranch(yearBranch: string): string | undefined {
+  const yIdx = EARTHLY_BRANCHES.indexOf(yearBranch as (typeof EARTHLY_BRANCHES)[number]);
+  return yIdx >= 0 ? EARTHLY_BRANCHES[(9 - yIdx + 12) % 12] : undefined;
 }

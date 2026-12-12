@@ -2,7 +2,6 @@ import * as React from 'react';
 import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody } from '../../../components/ui/index';
 import { extractReportSections, hasReportContent, loadReportDigest } from '../../../web/web-report';
 import { useWorkspaceDetailDismiss } from '../../contexts/WorkspaceModalContext';
-import { AgentMarkdown } from '../AgentMarkdown';
 import {
   BoardDetailTabsDialogBody,
   useBoardDetailCollectorEntries,
@@ -13,6 +12,7 @@ import type { ResultSession } from './useResultCalculation';
 type Board = NonNullable<ResultSession['state']['board']>;
 
 const REPORT_TAB_ID = '__report__';
+const AgentMarkdown = React.lazy(() => import('../AgentMarkdown').then(({ AgentMarkdown }) => ({ default: AgentMarkdown })));
 
 export function ResultReport({ board, question, inDialog }: { board: Board; question: string; inDialog: boolean }) {
   const collectedDetails = useBoardDetailCollectorEntries();
@@ -47,7 +47,9 @@ export function ResultReport({ board, question, inDialog }: { board: Board; ques
       {sections ? <div className="report-sections">{sections.map(({ id, title, markdown }, index) => (
         <article key={id ?? index} className="report-section" data-section-id={id}>
           <h3 className="report-section-title">{title}</h3>
-          <AgentMarkdown className="report-section-body" content={markdown} />
+          <React.Suspense fallback={<p className="report-section-body whitespace-pre-wrap">{markdown}</p>}>
+            <AgentMarkdown className="report-section-body" content={markdown} />
+          </React.Suspense>
         </article>
       ))}</div> : null}
     </div>

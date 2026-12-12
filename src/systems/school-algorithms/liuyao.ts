@@ -1,13 +1,14 @@
 import { selectLiuyaoUsefulLine } from '../liuyao/useful-line';
 import { classifyLiuyaoVoidStatus, isEffectiveLiuyaoMover } from '../liuyao/line-strength';
 import { isLiuchong } from '../liuyao/relations';
+import { collectLiuyaoInHexagramSanhe, collectLiuyaoPendingSanhe } from '../liuyao/sanhe';
 import type { analyzeLiuyaoEvidence } from '../liuyao/evidence';
 import { evaluateSchoolRules, clampScore, compareWuxing, BRANCH_ELEMENT, signals, schoolNotes } from './shared';
 
 type Line = {
   position: number; sixRelative: string; najiaDizhi: string; sixGod?: string; wuxing?: string;
   isWorld?: boolean; isResponse?: boolean; isChanging?: boolean; changeDirection?: string | null;
-  isHuaMu?: boolean; changeRelation?: string | null; changeRelations?: readonly string[]; seasonState?: string;
+  isHuaMu?: boolean; changeRelations?: readonly string[]; seasonState?: string;
   changedLifeStage?: string; changedYao?: { dizhi?: string; isVoid?: boolean } | null;
   isMonthBreak?: boolean; isDayBreak?: boolean; isDayClash?: boolean; isHiddenMove?: boolean; isVoid?: boolean;
 };
@@ -83,21 +84,78 @@ export function evaluateLiuyaoSchoolAlgorithms(
   const yuanYaos = yaos.filter((yao) => yao.sixRelative === yuanShenRel);
   const yuanActive = yuanYaos.some((yao) => isEffectiveLiuyaoMover(yao) || strong(yao));
   const jiActive = yaos.some((yao) => yao.sixRelative === jiShenRel && isEffectiveLiuyaoMover(yao));
+  const matchedFocusYaos = candidate
+    ? yaos.filter((yao) => candidate.references.some((ref) => ref.source === '本卦' && ref.position === yao.position))
+    : focusRelative
+      ? yaos.filter((yao) => yao.sixRelative === focusRelative)
+      : [];
+  const dualFocusNote = matchedFocusYaos.length >= 2 && mainYao
+    ? (() => {
+        const others = matchedFocusYaos.filter((yao) => yao.position !== mainYao.position);
+        const reason = mainYao.isChanging && !others.every((o) => o.isChanging)
+          ? '明动优先'
+          : mainYao.isHiddenMove && !others.some((o) => o.isChanging || o.isHiddenMove)
+            ? '暗动优先'
+            : !(mainYao.isVoid || broken(mainYao)) && others.some((o) => o.isVoid || broken(o))
+              ? '不空不破优先'
+              : mainYao.isWorld
+                ? '持世优先'
+                : '旺相优先';
+        const secText = others.map((o) => `第${o.position}爻${o.najiaDizhi}(${o.isChanging ? '动' : o.isVoid ? '空' : '静'})`).join('、');
+        return `用神两现主用：主取第${mainYao.position}爻${mainYao.najiaDizhi}（${reason}），兼现${secText}`;
+      })()
+    : '';
+  const activeMovers = yaos.filter((yao) => yao.isChanging || yao.isHiddenMove);
+  const inHexSanhe = activeMovers.length >= 2
+    ? collectLiuyaoInHexagramSanhe(activeMovers.map((yao) => ({
+        position: yao.position,
+        branch: yao.najiaDizhi,
+        changedBranch: yao.changedYao?.dizhi,
+        isVoid: yao.isVoid,
+        isBroken: broken(yao),
+        isTomb: yao.isHuaMu,
+        isChanging: Boolean(yao.isChanging),
+      })))
+    : [];
+  const pendingSanhe = activeMovers.length >= 2
+    ? collectLiuyaoPendingSanhe(activeMovers, monthBranch || undefined, dayBranch || undefined)
+    : [];
+  const sanheInHexNote = inHexSanhe.length ? `卦内三合：${inHexSanhe.map((item) => item.description).join('；')}` : '';
+  const sanhePendingNote = pendingSanhe.length ? `三合虚一待用：${pendingSanhe.map((item) => item.description).join('；')}` : '';
+  const sharedExtras = signals(dualFocusNote, sanheInHexNote, sanhePendingNote);
   const liuyaoTone = (score: number, prefix: string) => prefix + '·' + (score >= 70 ? '偏吉可成' : score >= 50 ? '平势待时' : '受制偏阻');
 
   return evaluateSchoolRules('liuyao', schools, 'huozhulin', {
     zengshanbuyi: () => {
+      const focusElem = focusYao ? phase(focusYao) : '';
+      const moveWeight = (yao: typeof yaos[number]) => {
+        if (yao.sixRelative === focusRelative || yao.sixRelative === yuanShenRel) return 1;
+        if (yao.sixRelative === jiShenRel) return -1;
+        if (focusElem) {
+          const rel = compareWuxing(phase(yao), focusElem);
+          if (rel === '主生客') return 0.8;
+          if (rel === '主克客') return -0.8;
+        }
+        return 0.4;
+      };
+      const moveDelta = Math.round(
+        goodMoves.reduce((sum, y) => sum + 9 * moveWeight(y), 0)
+        - badMoves.reduce((sum, y) => sum + 10 * moveWeight(y), 0)
+        + hiddenMoves.reduce((sum, y) => sum + 5 * moveWeight(y), 0),
+      );
       const score = clampScore(58 + (focusStrong ? 14 : 0) - (focusWeak ? 8 : 0) - (focusBroken ? 20 : 0)
         + (focusVoidStatus ? (focusVoidStatus === '假空' ? -4 : -14) : 0)
-        + goodMoves.length * 9 - badMoves.length * 10 + hiddenMoves.length * 5);
+        + moveDelta);
       const fav = signals(
         focusStrong && `用神${focusRel}(${focusYao?.najiaDizhi})得月日${focusYao?.seasonState}`,
         goodMoves.length && `动变进生(${goodMoves.length}爻)`,
         hiddenMoves.length && `旺相暗动(${hiddenMoves.map((y) => y.najiaDizhi).join('、')})`,
+        inHexSanhe.length && inHexSanhe[0]!.description,
       );
       const risk = signals(
         focusBroken && `用神${focusRel}逢月破/日破`, badMoves.length && `动变退克受制(${badMoves.length}爻)`,
         focusVoidStatus && `用神逢旬空(${focusVoidStatus === '假空' ? '假空待填实' : '偏真空'})`,
+        pendingSanhe.length && `三合缺${pendingSanhe[0]!.missingBranch}待填实(${pendingSanhe[0]!.group})`,
       );
       const keyConclusion = focusBroken
         ? `《增删》重月日破损：用神逢破且综合${score}分，难速成宜守避`
@@ -107,7 +165,7 @@ export function evaluateLiuyaoSchoolAlgorithms(
       const details = signals(focusYao?.seasonState, focusBroken && '逢破', focusYao?.isVoid && '旬空');
       const focusDetails = linePosition(focusYao) + (focusYao?.najiaDizhi ?? '') + details.map((item) => '·' + item).join('');
       return { focusLabel, focusDetails, goodMoves, badMoves, hiddenMoves, brokenYaos, keyConclusion,
-        stance: liuyaoTone(score, '增删旺衰动变'), fav, risk, score };
+        stance: liuyaoTone(score, '增删旺衰动变'), fav, risk, score, extra: sharedExtras };
     },
     bushizhengzong: () => {
       // 《卜筮正宗》：重六亲生克链条（用神/原神/忌神）与飞伏露藏
@@ -138,7 +196,7 @@ export function evaluateLiuyaoSchoolAlgorithms(
         focusRel, yuanShen: yuanShenRel || '无', yuanState: yuanActive ? '旺动得力' : yuanYaos.length ? '静弱' : '不上卦',
         jiShen: jiShenRel || '无', jiState: jiActive ? '发动克用' : '安静',
         hiddenFocus, flyingBranch: hiddenFocus?.underYao.najiaDizhi ?? '', hiddenEffect: hiddenFocus?.interactionEffect ?? '待引拔透出',
-        mainYao, keyConclusion, stance: liuyaoTone(score, '正宗原忌飞伏'), fav, risk, score,
+        mainYao, keyConclusion, stance: liuyaoTone(score, '正宗原忌飞伏'), fav, risk, score, extra: sharedExtras,
       };
     },
     huozhulin: () => {
@@ -149,13 +207,13 @@ export function evaluateLiuyaoSchoolAlgorithms(
       const relation = schoolNotes.worldResponse[compareWuxing(phase(shiYao), phase(yingYao))];
       const score = clampScore(56 + relation.score + (good ? 6 : 0) - (hard ? 6 : 0)
         - (shiYao?.isVoid ? 10 : 0) - (yingYao?.isVoid ? 5 : 0));
-      const fav = signals(relation.favor, good && `世临${shiGod}主吉象助力`);
+      const fav = signals(relation.favor, good && `世临${shiGod}主吉象助力`, inHexSanhe.length && inHexSanhe[0]!.description);
       const risk = signals(relation.risk, hard && `世临${shiGod}主变动/虚惊/阻滞`, shiYao?.isVoid && '世爻旬空（己方底气未实）');
       const shiYingText = relation.text;
       const keyConclusion = `《火珠林》重世应主客与六神：${shiYingText}${shiGod ? `、世临${shiGod}` : ''}，主客态势分${score}/100`;
       const describe = (yao?: Line) => linePosition(yao) + `(${yao?.najiaDizhi ?? ''}${yao?.sixGod ? '·' + yao.sixGod : ''})`;
       return { world: describe(shiYao), response: describe(yingYao), shiYingText, keyConclusion,
-        stance: liuyaoTone(score, '火珠林世应主客'), fav, risk, score };
+        stance: liuyaoTone(score, '火珠林世应主客'), fav, risk, score, extra: signals(sanheInHexNote, sanhePendingNote) };
     },
   });
 }

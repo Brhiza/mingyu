@@ -56,7 +56,7 @@ type DivinationMethod = {
 }[Method];
 type ParsedInput<M extends DivinationMethod> = ReturnType<DivinationSchemas[M]['parse']>;
 type ParsedPrompt<M extends DivinationMethod> = ReturnType<NonNullable<DivinationSchemas[M]['shape']['prompt']>['parse']>;
-type RangeMethod = 'qimen' | 'liuren' | 'jinkoujue' | 'liuyao' | 'taiyi';
+type RangeMethod = 'qimen' | 'liuren' | 'jinkoujue' | 'liuyao' | 'meihua' | 'xiaoliuren' | 'taiyi';
 
 function savedRange<M extends RangeMethod>(method: M, { data, request }: RepromptArgs, prompt: unknown, label: string): ParsedInput<M> {
   requireSavedInput(data, `${label}范围结果缺少原始输入。`);
@@ -76,7 +76,7 @@ function withOptions<M extends DivinationMethod, Engine>(
   };
 }
 
-type PointRangeMethod = 'qimen' | 'liuren' | 'jinkoujue' | 'liuyao';
+type PointRangeMethod = 'qimen' | 'liuren' | 'jinkoujue' | 'liuyao' | 'meihua' | 'xiaoliuren';
 
 function pointOrRangeHandler<M extends PointRangeMethod, Engine>(
   method: M,
@@ -135,9 +135,11 @@ export const divinationHandlers = {
     runPoint: (engine, { request, data, currentTime, context }, options) =>
       withPromptMeta(engine.promptForLiuyao(data, request.question, options, currentTime, context), engine.buildLiuyaoPromptMeta(false)),
   }),
-  meihua: withOptions('meihua', () => import('../../systems/meihua'), (engine, { request, data, currentTime, context }, options) => {
-    verifyPointSnapshotTime(request.result);
-    return engine.promptForMeihua(data, request.question, options, currentTime, context);
+  meihua: pointOrRangeHandler('meihua', '梅花', () => import('../../systems/meihua'), {
+    runRange: async (_engine, { data, currentTime, context }, input) =>
+      (await import('../../systems/meihua-range')).promptForMeihuaRange(data, input, currentTime, context),
+    runPoint: (engine, { request, data, currentTime, context }, options) =>
+      engine.promptForMeihua(data, request.question, options, currentTime, context),
   }),
   liuren: pointOrRangeHandler('liuren', '大六壬', () => import('../../systems/liuren'), {
     allowTrueSolar: true,
@@ -161,9 +163,11 @@ export const divinationHandlers = {
       engine.buildWuyunPromptMeta(),
     );
   },
-  xiaoliuren: withOptions('xiaoliuren', () => import('../../systems/xiaoliuren'), (engine, { request, data, currentTime }, options) => {
-    verifyPointSnapshotTime(request.result);
-    return engine.promptForXiaoliuren(data, request.question, options, currentTime);
+  xiaoliuren: pointOrRangeHandler('xiaoliuren', '小六壬', () => import('../../systems/xiaoliuren'), {
+    runRange: async (_engine, { data, currentTime }, input) =>
+      (await import('../../systems/xiaoliuren-range')).promptForXiaoliurenRange(data, input, currentTime),
+    runPoint: (engine, { request, data, currentTime }, options) =>
+      engine.promptForXiaoliuren(data, request.question, options, currentTime),
   }),
   tarot: withOptions('tarot', () => import('../../systems/tarot'), (engine, { request, data, currentTime }, options) =>
     engine.promptForTarot(data, request.question, options, currentTime, request.result.currentTime)),

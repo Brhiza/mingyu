@@ -1,10 +1,9 @@
 import tables from './meihua/data/prompt-data.json';
-import { bulletList, formatSections } from './shared/declarative';
+import { formatSections } from './shared/declarative';
 import { makeSnapshotTimeBasis } from '../prompt/reprompt/snapshot-verifier';
 import type { z } from 'zod';
 import { generateMeihuaChart } from './meihua/chart';
 import { analyzeMeihuaEvidence } from './meihua/evidence';
-import { findHexagramByTrigrams } from './meihua/hexagram';
 import { isKe, isSheng } from './calendar';
 import type { meihuaInput } from '../schemas/index';
 import type { RuntimeContext } from '../core/runtime-context';
@@ -22,6 +21,13 @@ import {
 } from './classics/index';
 import reference from './meihua-reference.json';
 import { buildMethodSituationDigest } from './situation-digest';
+import {
+  buildMeihuaExtendedImagery,
+  buildMeihuaPatternRelations,
+  consolidateMeihuaTiming,
+} from './meihua/pattern-relations';
+import { buildMeihuaTopicFocusBlock } from './meihua/topic-focus';
+export { buildMeihuaPatternRelations, consolidateMeihuaTiming } from './meihua/pattern-relations';
 
 type Input = z.infer<typeof meihuaInput>;
 type Options = Input['prompt'];
@@ -29,113 +35,7 @@ type Options = Input['prompt'];
 type MeihuaData = ReturnType<typeof generateMeihuaChart>;
 type Evidence = ReturnType<typeof analyzeMeihuaEvidence>;
 
-const trigramImagery: Record<string, string> = tables.trigramImagery;
-const reverseIndex: Partial<Record<number, number>> = tables.reverseIndex;
-
-function buildMeihuaExtendedImagery(data: MeihuaData): string {
-  const upIdx = data.calculation.upperTrigramIndex;
-  const lowIdx = data.calculation.lowerTrigramIndex;
-  const cuoHex =
-    upIdx && lowIdx ? findHexagramByTrigrams(9 - upIdx, 9 - lowIdx) : undefined;
-  const zongHex =
-    upIdx && lowIdx
-      ? findHexagramByTrigrams(reverseIndex[lowIdx] ?? lowIdx, reverseIndex[upIdx] ?? upIdx)
-      : undefined;
-
-  const activeTrigrams = new Set([
-    data.tiGua.name, data.yongGua.name, data.interHexagram.upper, data.interHexagram.lower,
-    data.changedHexagram.upper, data.changedHexagram.lower,
-  ]);
-
-  const lines = [
-    cuoHex && zongHex
-      ? `旁通与反观：主卦错卦（旁通卦）为${cuoHex.name}（${cuoHex.symbol}，表潜藏对立面或外境反转）；主卦综卦（反对卦）为${zongHex.name}（${zongHex.symbol}，表换位反观或事态一体两面）。`
-      : '',
-    `阶段总势：${data.analysis.timelineTrend.trend}——${data.analysis.timelineTrend.summary}`,
-    `月令体用衡定：${data.analysis.tiYongSeasonEvaluation}`,
-    `本局涉卦八卦万物属类类象：\n${bulletList(Array.from(activeTrigrams, (name) => trigramImagery[name])).join('\n')}`,
-  ].filter(Boolean);
-
-  return lines.join('\n');
-}
-
-type MeihuaRelationTone = 'support' | 'control' | 'drain';
-
-function classifyMeihuaToTi(otherElem: string, tiElem: string): { label: string; tone: MeihuaRelationTone } {
-  if (otherElem === tiElem) return { label: '比和', tone: 'support' };
-  if (isSheng(otherElem, tiElem)) return { label: '生体', tone: 'support' };
-  if (isKe(tiElem, otherElem)) return { label: '体克', tone: 'control' };
-  if (isKe(otherElem, tiElem)) return { label: '克体', tone: 'drain' };
-  return { label: '体生泄气', tone: 'drain' };
-}
-
-export function buildMeihuaPatternRelations(data: MeihuaData): string {
-  const tiElem = data.tiGua.element;
-  const startRel = classifyMeihuaToTi(data.yongGua.element, tiElem);
-  const interTiRel = classifyMeihuaToTi(data.interTiGua.element, tiElem);
-  const interYongRel = classifyMeihuaToTi(data.interYongGua.element, tiElem);
-  const endRel = classifyMeihuaToTi(data.changedYongGua.element, data.changedTiGua.element);
-
-  const startOk = startRel.tone !== 'drain';
-  const endOk = endRel.tone !== 'drain';
-  const midHasDrain = interTiRel.tone === 'drain' || interYongRel.tone === 'drain';
-  const midAllOk = !midHasDrain;
-
-  const trajectory = startOk && midAllOk && endOk ? '全程顺势'
-    : startOk && !endOk ? '先顺后阻'
-    : !startOk && endOk ? '先阻后通'
-    : !startOk && midHasDrain && !endOk ? '全程受制'
-    : '波动拉锯';
-
-  const stageLine = `- 三阶段体用轨迹：本卦${data.tiGua.name}（体/${tiElem}）与${data.yongGua.name}（用/${data.yongGua.element}）为${data.analysis.tiYongRelation} → 互卦体互${data.interTiGua.name}（${data.interTiGua.element}，${data.analysis.inter1Relation}）、用互${data.interYongGua.name}（${data.interYongGua.element}，${data.analysis.inter2Relation}） → 变卦${data.changedTiGua.name}（体/${data.changedTiGua.element}）与${data.changedYongGua.name}（用/${data.changedYongGua.element}）为${data.analysis.changedTiYongRelation}；走势定性：${trajectory}。`;
-
-  // 党众统计（主用、体互、用互、变用四位对体卦）
-  const partySlots = [
-    { role: '主用', gua: data.yongGua, rel: startRel },
-    { role: '体互', gua: data.interTiGua, rel: interTiRel },
-    { role: '用互', gua: data.interYongGua, rel: interYongRel },
-    { role: '变用', gua: data.changedYongGua, rel: endRel },
-  ];
-  const supportParty = partySlots.filter((s) => s.rel.tone === 'support');
-  const drainParty = partySlots.filter((s) => s.rel.tone === 'drain');
-  const controlParty = partySlots.filter((s) => s.rel.tone === 'control');
-  const fmtSlots = (items: typeof partySlots) =>
-    items.length ? items.map((s) => `${s.role}${s.gua.name}${s.gua.element}(${s.rel.label})`).join('、') : '无';
-
-  const partyBalance =
-    supportParty.length > drainParty.length
-      ? `体党占优（助体${supportParty.length}位 vs 克泄${drainParty.length}位）`
-      : drainParty.length > supportParty.length
-        ? `克泄党众偏重（克泄${drainParty.length}位 vs 助体${supportParty.length}位）`
-        : `体党与克泄势均（助体${supportParty.length}位 vs 克泄${drainParty.length}位）`;
-  const partyLine = `- 体用党众对比：${partyBalance}；助体党［${fmtSlots(supportParty)}］，克泄党［${fmtSlots(drainParty)}］${controlParty.length ? `，体克耗力［${fmtSlots(controlParty)}］` : ''}。`;
-
-  // 月令旺衰与体用制衡
-  const tiSeason = data.analysis.tiSeasonState;
-  const yongSeason = data.analysis.yongSeasonState;
-  const tiStrong = tiSeason === '旺' || tiSeason === '相';
-  const yongStrong = yongSeason === '旺' || yongSeason === '相';
-  const hasInterOrChangedDrain = midHasDrain || !endOk;
-
-  let seasonBalance: string;
-  if (tiStrong && (startRel.tone === 'drain' || hasInterOrChangedDrain)) {
-    seasonBalance = `体卦${data.tiGua.name}${tiElem}月令${tiSeason}（旺相），虽遇${startRel.tone === 'drain' ? '主卦' : ''}${hasInterOrChangedDrain ? '互变' : ''}克泄，但体旺足以抗克/承泄${!yongStrong && startRel.tone === 'drain' ? '，且用卦月令休囚死，克体之力偏轻' : ''}`;
-  } else if (!tiStrong && (startRel.tone === 'drain' || hasInterOrChangedDrain)) {
-    seasonBalance = `体卦${data.tiGua.name}${tiElem}月令${tiSeason}（休囚死），又遇${startRel.tone === 'drain' ? '主卦' : ''}${hasInterOrChangedDrain ? '互变' : ''}克泄，阻力与消耗明显加剧${yongStrong ? '，用卦月令旺相更增压力' : ''}`;
-  } else if (tiStrong && supportParty.length >= 2) {
-    seasonBalance = `体卦${data.tiGua.name}${tiElem}月令${tiSeason}（旺相），且互变多见生扶比和，体气充实、推力顺畅`;
-  } else if (!tiStrong && supportParty.length >= 2) {
-    seasonBalance = `体卦${data.tiGua.name}${tiElem}月令${tiSeason}（休囚死），但互变多见生扶比和可补体气，须待体卦旺相之期发力`;
-  } else {
-    seasonBalance = `体卦${data.tiGua.name}${tiElem}月令${tiSeason}、用卦${data.yongGua.name}${data.yongGua.element}月令${yongSeason}；${data.analysis.tiYongSeasonEvaluation}`;
-  }
-
-  const seasonLine = `- 月令旺衰与体用制衡：月建${data.analysis.monthBranch}（${data.analysis.monthElement}）；${seasonBalance}。`;
-
-  return [stageLine, partyLine, seasonLine].join('\n');
-}
-
-async function buildPrompt(data: MeihuaData, evidence: Evidence, question: string, options: Options, _now: string, context?: RuntimeContext) {
+async function buildPrompt(data: MeihuaData, evidence: Evidence, question: string, options: Options, _now: string, context?: RuntimeContext, includeQuestion = true) {
   const selection = resolvePromptSelection('meihua', options);
   const schools = formatSchoolGuidance(options?.schools, reference.schools, {
     multiNote: tables.promptText.multiSchool,
@@ -215,30 +115,51 @@ async function buildPrompt(data: MeihuaData, evidence: Evidence, question: strin
       )
     : '';
   const { timeContext } = data;
-  const clockStr = new Date(data.timestamp + 480 * 60_000).toISOString().slice(0, 19).replace('T', ' ');
+  const effectiveTs = timeContext
+    ? Math.floor((data.timestamp + timeContext.totalCorrectionMinutes * 60_000) / 1000) * 1000
+    : data.timestamp;
+  const clockStr = new Date(effectiveTs + 480 * 60_000).toISOString().slice(0, 19).replace('T', ' ');
   const timeStandardNote = timeContext ? `真太阳时(经度${timeContext.longitude}°)` : '北京时间';
   const digestLines = buildMethodSituationDigest('meihua', { ...data, evidenceAnalysis: evidence }, question);
-  const discrepancy = beijingLunarDateDiscrepancy(data.timestamp);
+  const discrepancy = beijingLunarDateDiscrepancy(effectiveTs);
   const calcSource = [
-    `起卦：${data.calculation.method}${data.calculation.number !== undefined ? `(${data.calculation.number})` : ''}`,
+    data.calculation.number !== undefined ? `报数(${data.calculation.number})` : '',
     data.calculation.soundCount !== undefined ? `声数${data.calculation.soundCount}` : '',
     data.calculation.characterText ? `文字「${data.calculation.characterText}」` : '',
   ].filter(Boolean).join('；');
   const patternRelations = buildMeihuaPatternRelations(data)
     .split('\n')
     .filter((line) => !line.startsWith('- 三阶段体用轨迹：'));
-  const timingLines = [...new Set([
-    ...evidence.timingFacts.map((item) => item.promptText),
-    ...evidence.candidateTriggers.map((item) => item.condition),
-  ])];
+  const timingSummary = consolidateMeihuaTiming(data, evidence, question);
+  const stageLines = evidence.stages.map((item) =>
+    options?.includeClassics
+      ? item.promptText
+      : item.promptText.replace(/；原动爻在[^）]+/, ''),
+  );
+  const counterLines = evidence.counterEvidenceFacts
+    .filter((item) => item.type !== '体用关系限制' && item.type !== '体卦月令限制')
+    .map((item) => item.promptText);
+  const lunarTimeMeta = data.calculation.methodKey === 'time' && data.calculation.month && data.calculation.day && data.calculation.timeZhi
+    ? (() => {
+        const base = (data.calculation.yearZhiIndex ?? 0) + data.calculation.month! + data.calculation.day!;
+        const total = base + (data.calculation.timeZhiIndex ?? 0);
+        return `农历${data.calculation.month}月${data.calculation.day}日 ${data.calculation.timeZhi}时；和数${base}/起卦总数${total}`;
+      })()
+    : '';
+  const extraCastParts = [lunarTimeMeta, calcSource].filter(Boolean).join('；');
+  const castBasis = `起卦依据：${data.calculation.method}（上卦数${data.calculation.upperTrigramIndex ?? '?'}、下卦数${data.calculation.lowerTrigramIndex ?? '?'}、第${data.movingYao.position}爻动）${extraCastParts ? `；${extraCastParts}` : ''}`;
+  const transitionLine = evidence.transitionFacts.length === 2 && evidence.transitionFacts.every((item) => item.status === '连续')
+    ? `主卦${evidence.transitionFacts[0]!.fromRelation} → 互卦${evidence.transitionFacts[0]!.toRelation} → 变卦${evidence.transitionFacts[1]!.toRelation}`
+    : evidence.transitionFacts.map((item) => item.promptText).join('；');
   const sections = [
     formatSections([{ title: '局势要点', lines: digestLines }]),
     `【时间】\n起卦：${clockStr}（${timeStandardNote}）；干支：${Object.values(data.ganzhi).join(' ')}`,
     discrepancy ? `【历法差异】\n${discrepancy}` : '',
-    `【取数与卦象】\n${calcSource}\n${evidence.hexagramStructureFacts.map((item) => item.promptText).join('；')}\n逐爻：${evidence.yaoStructureFacts.map((item) => item.promptText).join('；')}`,
-    `【体用与阶段】\n${evidence.stages.map((item) => item.promptText).join('\n')}\n演变：${evidence.transitionFacts.map((item) => item.promptText).join('；')}\n${patternRelations.join('\n')}\n${buildMeihuaExtendedImagery(data)}`,
-    evidence.counterEvidenceFacts.length ? `【反证】\n${evidence.counterEvidenceFacts.map((item) => item.promptText).join('；')}` : '',
-    timingLines.length ? `【应期条件】\n${timingLines.join('；')}` : '',
+    `【取数与卦象】\n${castBasis}\n${evidence.hexagramStructureFacts.map((item) => item.promptText).join('；')}\n逐爻：${evidence.yaoStructureFacts.map((item) => (options?.includeClassics ? item.promptText : item.promptText.replace(/爻([阴阳])\(([^)]+)\)/u, '$1$2'))).join(' ')}`,
+    `【体用与阶段】\n${stageLines.join('\n')}\n演变：${transitionLine}\n${patternRelations.join('\n')}\n${buildMeihuaExtendedImagery(data, options?.includeClassics, question)}`,
+    buildMeihuaTopicFocusBlock(data, question),
+    counterLines.length ? `【反证】\n${counterLines.join('；')}` : '',
+    timingSummary ? `【应期条件】\n${timingSummary}` : '',
     options?.includeClassics && evidence.traditionalFacts.length ? `【卦爻辞辅助资料】\n${evidence.traditionalFacts.map((item) => `${item.promptText}${item.originalText && !item.promptText.includes(item.originalText) ? `；原文：${item.originalText}` : ''}`).join('；')}` : '',
     selection ? `【解读选择】\n${selection.section}` : '',
     schools,
@@ -246,8 +167,7 @@ async function buildPrompt(data: MeihuaData, evidence: Evidence, question: strin
     classics,
     zhouyi ? `【周易彖象资料】\n${zhouyi}` : '',
     classicExcerpts,
-    selection?.task ? `【任务】\n${selection.task}` : '',
-    `【问题】\n${question}`,
+    includeQuestion ? `【问题】\n${question}` : '',
   ].filter(Boolean);
   const user = sections.join('\n\n');
   return { text: user };
@@ -286,13 +206,20 @@ function reconstruct(data: MeihuaData & { evidenceAnalysis?: unknown; pointSnaps
   return rebuilt;
 }
 
+export { generateMeihuaChart, analyzeMeihuaEvidence, buildPrompt as buildMeihuaPrompt, reconstruct as reconstructMeihua };
+export type { MeihuaData };
+
 export async function meihua(input: Input, now: string, context?: RuntimeContext) {
+  if (input.range) return (await import('./meihua-range')).calculateMeihuaRange(input, now, context);
   const data = generateMeihuaChart(new Date(input.divinationTime ?? now), input.meihua);
   const evidenceAnalysis = analyzeMeihuaEvidence(data);
+  const effectiveTs = data.timeContext
+    ? Math.floor((data.timestamp + data.timeContext.totalCorrectionMinutes * 60_000) / 1000) * 1000
+    : data.timestamp;
   return {
     timeBasis: makeSnapshotTimeBasis(now, input.divinationTime, '起盘时间无效。').timeBasis,
     data: { ...data, evidenceAnalysis },
-    summary: { title: '梅花易数起卦结果', tags: [`主卦：${data.originalName}`, `互卦：${data.interName}`, `变卦：${data.changedName}`], lines: [...evidenceAnalysis.stages.map((item) => item.promptText), ...(beijingLunarDateDiscrepancy(data.timestamp) ? [beijingLunarDateDiscrepancy(data.timestamp)!] : [])] },
+    summary: { title: '梅花易数起卦结果', tags: [`主卦：${data.originalName}`, `互卦：${data.interName}`, `变卦：${data.changedName}`], lines: [...evidenceAnalysis.stages.map((item) => item.promptText), ...(beijingLunarDateDiscrepancy(effectiveTs) ? [beijingLunarDateDiscrepancy(effectiveTs)!] : [])] },
     prompt: await buildPrompt(data, evidenceAnalysis, input.question, input.prompt, now, context),
   };
 }

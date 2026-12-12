@@ -2,6 +2,7 @@ import type { HistoryStoreOpsBridge } from './cases-store';
 import { decodeRecordRows } from '../browser-storage';
 import { toast } from '../../components/ui/toast';
 import { sameJsonValue } from '../../core/json-value';
+import { readDivinationResultSnapshot } from './history-result-codec';
 import { methodLabels } from '../../method-meta';
 import { HISTORY_RESULT_STORE, isHistoryTombstoneRow, type HistoryDbRecordShape, type HistoryTombstoneRow } from './history-db';
 import { DIVINATION_RECORDS_STORAGE_KEY, MAX_DIVINATION_RECORDS } from './case-codec';
@@ -35,7 +36,7 @@ export async function loadDivinationRecordResultWithStore(
     const entries = decodeStoredDivinationHistory(readLocalValue(DIVINATION_RECORDS_STORAGE_KEY));
     const local = entries.find(({ meta }) => meta.id === id);
     if (!local || (expectedUpdatedAt && local.meta.updatedAt !== expectedUpdatedAt)) return undefined;
-    return local.fullResult;
+    return readDivinationResultSnapshot(local.meta.method, local.fullResult);
   }
   await migrateLegacyLocalHistoryToDb();
   const stored = await readHistoryRecordWithResultFromDb<DivinationRecord>(id);
@@ -44,9 +45,9 @@ export async function loadDivinationRecordResultWithStore(
   if ((expectedUpdatedAt && current.updatedAt !== expectedUpdatedAt) || stored?.result === undefined) return undefined;
   const key = `${id}:${current.updatedAt}`;
   const cached = bridge.getCachedDivinationResult(key);
-  if (cached !== undefined) return cached;
-  bridge.cacheDivinationResultInMemory(key, stored.result);
-  return stored.result;
+  const result = readDivinationResultSnapshot(current.method, cached ?? stored.result);
+  if (result !== cached) bridge.cacheDivinationResultInMemory(key, result);
+  return result;
 }
 
 async function commitDivinationRecord(

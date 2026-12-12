@@ -2,7 +2,48 @@ import { inputError } from '../core/domain-error-base';
 import { sameJsonValue } from '../core/json-value';
 import { formatPromptQuestion } from '../prompt/prompt-question';
 import { divinationBoundaries, type TrueSolarClockBasis } from './divination-boundaries';
-import { formatCivilDateTime, getCivilDateTimeAtFixedOffset, parseIsoTimestamp } from './shared/fixed-offset-time';
+import { lunarDateDiscrepancy } from './birth-time';
+import { getProlepticGregorianSolarDay, getSolarTermName } from './calendar';
+import { formatBeijingDateTime, formatCivilDateTime, getCivilDateTimeAtFixedOffset, parseIsoTimestamp } from './shared/fixed-offset-time';
+
+export function buildDivinationRangeBackground(
+  timestamp: number,
+  wall: ReturnType<typeof getCivilDateTimeAtFixedOffset>,
+) {
+  const lunar = getProlepticGregorianSolarDay(wall).getLunarDay();
+  const month = lunar.getLunarMonth();
+  const lunarDateWarning = lunarDateDiscrepancy(wall);
+  return {
+    solar: { year: wall.year, month: wall.month, day: wall.day },
+    ...(lunarDateWarning ? { lunarDateWarning } : {}),
+    lunar: {
+      year: month.getYear(), month: month.getMonth(), day: lunar.getDay(),
+      monthName: month.getName(), dayName: lunar.getName(), isLeapMonth: month.isLeap(),
+    },
+    solarTerm: getSolarTermName(timestamp),
+  };
+}
+
+/** 对多分支占卜提示词正文按双换行分块去重：保留分支 1 完整块，第 2+ 分支省略与分支 1 完全相同的块。 */
+export function dedupeDivinationRangeBranches(branchBodies: readonly string[]): Array<{ body: string; omittedCount: number }> {
+  const baseBlocks = new Set<string>();
+  return branchBodies.map((body, index) => {
+    const blocks = body.split('\n\n').filter(Boolean);
+    if (index === 0) {
+      for (const block of blocks) baseBlocks.add(block);
+      return { body, omittedCount: 0 };
+    }
+    let omittedCount = 0;
+    const kept = blocks.filter((block) => {
+      if (baseBlocks.has(block)) {
+        omittedCount += 1;
+        return false;
+      }
+      return true;
+    });
+    return { body: kept.join('\n\n'), omittedCount };
+  });
+}
 
 type Range = { start: string; end: string; pillars?: Record<'year' | 'month' | 'day' | 'hour', string> };
 type ClockSettings = { timeStandard?: 'beijing' | 'civil' | 'true-solar'; longitude?: number; timezone?: number; timeZoneId?: string };
@@ -45,8 +86,8 @@ export async function partitionDivinationRange<T>(bounds: Bounds, settings: Cloc
     options.allowIanaOffsetSeconds,
   );
   if (options.extraCuts?.length) {
-    cuts.push(...options.extraCuts.filter((timestamp) => timestamp > bounds.start && timestamp < bounds.end && !cuts.includes(timestamp)));
-    cuts.sort((a, b) => a - b);
+    const merged = [...new Set([...cuts, ...options.extraCuts.filter((timestamp) => timestamp > bounds.start && timestamp < bounds.end)])].sort((a, b) => a - b);
+    cuts.splice(0, cuts.length, ...merged);
   }
   const branches: Segment<T>[] = [];
   let previousKey: string | undefined;
@@ -65,7 +106,17 @@ export async function partitionDivinationRange<T>(bounds: Bounds, settings: Cloc
 }
 
 export function formatBeijingRangeTimestamp(timestamp: number): string {
-  return `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(timestamp))).replace('T', ' ')}（北京时间）`;
+  return `${formatBeijingDateTime(new Date(timestamp))}（北京时间）`;
+}
+
+export function formatOffsetRangeTimestamp(timestamp: number, offsetMinutes = 480): string {
+  if (offsetMinutes === 480) return formatBeijingRangeTimestamp(timestamp);
+  const sign = offsetMinutes >= 0 ? '+' : '-';
+  const abs = Math.abs(offsetMinutes);
+  const hh = String(Math.floor(abs / 60)).padStart(2, '0');
+  const mm = String(abs % 60).padStart(2, '0');
+  const shifted = new Date(timestamp + offsetMinutes * 60_000).toISOString().slice(0, 19).replace('T', ' ');
+  return `${shifted}（UTC${sign}${hh}:${mm}）`;
 }
 
 export function describeRangeTimeStandard(settings: { timeStandard?: string; longitude?: number }): string {
@@ -101,9 +152,17 @@ export function renderDivinationRangePrompt<TBranch>(options: {
   taskLine: string;
   question: string;
   formatTimestamp?: (timestamp: number) => string;
+  dedupe?: boolean;
 }): { text: string } {
   const formatTimestamp = options.formatTimestamp ?? formatBeijingRangeTimestamp;
-  const sections = options.branches.map((branch, index) => `【分支 ${index + 1}】\n${options.renderBranch(branch, index, formatTimestamp)}`);
+  const rawBodies = options.branches.map((branch, index) => options.renderBranch(branch, index, formatTimestamp));
+  const deduped = options.dedupe === false
+    ? rawBodies.map((body) => ({ body, omittedCount: 0 }))
+    : dedupeDivinationRangeBranches(rawBodies);
+  const sections = deduped.map(({ body, omittedCount }, index) => {
+    const omitNote = omittedCount ? `（与分支 1 相同 ${omittedCount} 项已省，仅列差异）\n` : '';
+    return `【分支 ${index + 1}】\n${omitNote}${body}`;
+  });
   return {
     text: [
       `【时间范围】\n${formatTimestamp(options.startTimestamp)} 至 ${formatTimestamp(options.endTimestamp)}（起点含、终点不含）；${options.headerNote}`,

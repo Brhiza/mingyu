@@ -4,7 +4,28 @@ import {
   type CalcOptions, type Position, type XyzSource,
 } from 'caelus';
 import { embeddedData } from 'caelus/data-embedded';
+import { Astronomy } from '../astronomy/engine';
 import { signedDegreesDifference } from '../astronomy/circle-math';
+
+let embeddedEphemerisEpoch = 0;
+
+export function getEmbeddedEphemerisEpoch(): number {
+  return embeddedEphemerisEpoch;
+}
+
+const PLUTO_MEEUS_START_JDE = 2409542.5; // 1885-01-01 00:00 TT
+const PLUTO_MEEUS_END_JDE = 2488435.5;   // 2101-01-02 00:00 TT (retains full 2100 Caelus parity)
+const EPS0_J2000_FRAME = 84381.448 * ARCSEC;
+const SIN_EPS0 = Math.sin(EPS0_J2000_FRAME);
+const COS_EPS0 = Math.cos(EPS0_J2000_FRAME);
+
+function plutoHelioJ2000Ecliptic(jde: number): [x: number, y: number, z: number] {
+  const targetTt = jde - J2000;
+  let ut = targetTt;
+  for (let i = 0; i < 2; i++) ut -= new Astronomy.AstroTime(ut).tt - targetTt;
+  const v = Astronomy.HelioVector(Astronomy.Body.Pluto, new Astronomy.AstroTime(ut));
+  return [v.x, v.y * COS_EPS0 + v.z * SIN_EPS0, -v.y * SIN_EPS0 + v.z * COS_EPS0];
+}
 
 type Ecliptic = ReturnType<Engine['ecliptic']>;
 type Cartesian = [x: number, y: number, z: number];
@@ -265,7 +286,12 @@ export class EmbeddedEphemeris extends Engine {
         (!this.data.moonCheb && (body === 'moon' || body === 'true_node' || body === 'true_lilith'))) {
         point = this.apparentMoonPoint(body, jde, frame);
       } else if (body === 'pluto' && !this.data.chebPacks?.pluto) {
-        point = this.apparentOuterBody(jde, frame, (at) => eclipticToCartesian(plutoHeliocentric(this.data, at)));
+        const useCaelusPluto = jde >= PLUTO_MEEUS_START_JDE && jde < PLUTO_MEEUS_END_JDE;
+        point = this.apparentOuterBody(
+          jde,
+          frame,
+          useCaelusPluto ? (at) => eclipticToCartesian(plutoHeliocentric(this.data, at)) : plutoHelioJ2000Ecliptic,
+        );
       } else if (body === 'chiron' && this.data.chiron) {
         const series = this.chironSeries ??= new ChebSeries(this.data.chiron);
         point = this.apparentOuterBody(jde, frame, (at) => series.xyz(at));
@@ -344,6 +370,7 @@ export class EmbeddedEphemeris extends Engine {
     this.registeredSources.add(id);
     this.samples.clear();
     this.positionsByUt.clear();
+    embeddedEphemerisEpoch += 1;
     return super.registerSource(id, source);
   }
 }

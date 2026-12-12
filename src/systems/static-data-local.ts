@@ -6,6 +6,10 @@ export const localStaticDataset: StaticDatasetLoader = async (name) => {
       return (await import('../data/yilin.json')).default;
     case 'zhuge-signs':
       return (await import('./zhuge-signs.json')).default;
+    case 'zhuge-strokes':
+      return (await import('./zhuge-strokes.json')).default;
+    case 'zhuge-coins':
+      return (await import('./kongming-data.json')).default;
     case 'ssgw-data':
       return (await import('./ssgw-data.json')).default;
     case 'bazi-climate-rules':

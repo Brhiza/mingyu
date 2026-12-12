@@ -148,13 +148,15 @@ export function useWorkspaceCaseSelection(
     if (ephemeralSelfSeed) return ephemeralSelfSeed;
     const activePerson = getActiveOrTemporaryCase();
     const rules = loadGlobalRules();
-    if (activePerson.isTemporary && !activePerson.birthPlace && rules.time.defaultBirthUseTrueSolar) {
+    if (activePerson.isTemporary && !activePerson.birthPlace && (rules.time.defaultBirthUseTrueSolar || rules.time.defaultTimeRegion === 'overseas')) {
       return {
         ...activePerson,
-        useTrueSolarTime: true,
+        useTrueSolarTime: Boolean(rules.time.defaultBirthUseTrueSolar),
         birthPlace: rules.time.defaultPlaceDisplayName,
         longitude: rules.time.defaultPlaceLongitude,
         latitude: rules.time.defaultPlaceLatitude,
+        timezone: rules.time.defaultPlaceTimezone ?? 8,
+        ...(rules.time.defaultPlaceTimeZoneId ? { timeZoneId: rules.time.defaultPlaceTimeZoneId } : {}),
       };
     }
     return activePerson;

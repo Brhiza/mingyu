@@ -18,7 +18,10 @@ export function describeMountain(sitMountain: string) {
   return { sitMountain, facingMountain, houseGua };
 }
 
-export const degreeToSitting = (degree: number, reading?: string) => reading === 'facing' ? (degree + 180) % 360 : degree;
+export const degreeToSitting = (degree: number, reading?: string) => {
+  if (!Number.isFinite(degree) || degree < 0 || degree > 360) throw inputError('罗盘度数须在 0 至 360 度之间。');
+  return reading === 'facing' ? normalize(degree + 180) : normalize(degree);
+};
 export function mountainAt(degree: number) {
   if (!Number.isFinite(degree) || degree < 0 || degree > 360) throw inputError('罗盘度数须在 0 至 360 度之间。');
   const normalized = normalize(degree), index = Math.floor(normalize(normalized + 7.5) / 15);
@@ -51,8 +54,13 @@ export function measureSitDirection(input: { degree: number; northReference?: 'u
     extendsBeyondLowerPlate: maxDeviation > 4.5 + epsilon,
     whollyWithinSubstituteBand: minDeviation > 4.5 + epsilon && maxDeviation < 7.5 - epsilon,
   };
+  const TRIGRAM_BOUNDARIES = [22.5, 67.5, 112.5, 157.5, 202.5, 247.5, 292.5, 337.5];
+  const minTrigramDist = Math.min(...TRIGRAM_BOUNDARIES.map((b) => distance(corrected, b)));
+  const nearTrigramBoundary = minTrigramDist <= uncertainty + 3 + epsilon;
   const jianXiangWarning = jianXiang.reachesOuterBand
-    ? '读数或误差范围偏离山中线至少 6°，逼近 7.5° 分界（兼向或骑缝空亡边缘，建议实地复测；若实测跨八卦界线须防大空亡）。'
+    ? (nearTrigramBoundary
+        ? '读数或误差范围偏离山中线至少 6° 且逼近八卦界线（兼向或跨卦大空亡边缘，建议实地复测核定）。'
+        : '读数或误差范围偏离山中线至少 6°，逼近同卦二十四山 7.5° 分界（骑缝小空亡边缘，距八卦界线较远不涉大空亡，建议实地复测）。')
     : jianXiang.extendsBeyondLowerPlate
       ? '读数或误差范围偏离山中线超过 4.5°（常规下卦界外，部分玄空流派按兼向替卦起星论，请结合实地核定）。'
       : undefined;

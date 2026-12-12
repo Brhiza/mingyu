@@ -19,6 +19,14 @@ export function compilePatterns<Key extends string>(patterns: Record<Key, readon
   )) as Record<Key, RegExp>;
 }
 
+export type PatternRule<T> = readonly [result: T, pattern: RegExp, qualifier?: RegExp];
+export function compileRules<T extends string>(rows: readonly (string | string[])[][]): PatternRule<T>[] {
+  return rows.map(([result, pattern, qualifier]) => [
+    result as T, compilePattern(pattern as string[]),
+    Array.isArray(qualifier) ? compilePattern(qualifier) : undefined,
+  ]);
+}
+
 export function replaceChineseYears(text: string, includeShortYear = false): string {
   const replaceYear = (_: string, year: string) => {
     const digits = Array.from(year, (digit) => CHINESE_DIGITS[digit]).join('');

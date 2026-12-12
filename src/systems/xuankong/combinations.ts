@@ -1,4 +1,3 @@
-export type Formation = '旺山旺向' | '上山下水' | '双星到向' | '双星到坐';
 export type PalaceKey = 'kan' | 'gen' | 'zhen' | 'xun' | 'li' | 'kun' | 'dui' | 'qian' | 'center';
 export type CombinationKind = 'auspicious' | 'inauspicious';
 
@@ -85,7 +84,7 @@ function detectHeshi(palaces: readonly XuankongPalaceResult[], out: XuankongComb
   }
 }
 
-function detectFanFuYin(palaces: readonly XuankongPalaceResult[], out: XuankongCombination[]) {
+function detectFanFuYin(palaces: readonly XuankongPalaceResult[], out: XuankongCombination[], evaluationYun: number) {
   // 元旦盘是五入中顺飞；山向盘逐宫等于地盘为伏，等于对宫地盘为反。
   for (const plate of ['mountain', 'water'] as const) {
     const same = palaces.filter((p) => p[plate] === p.earth);
@@ -104,14 +103,14 @@ function detectFanFuYin(palaces: readonly XuankongPalaceResult[], out: XuankongC
         note: `${plateLabels[plate]}${condition}。${whole ? '以全盘格局论，须结合形峦与时令。' : '仅列各宫数值相合处，仍须核实形气。'}`,
       });
     }
-    const periodMatches = palaces.filter((p) => p[plate] === p.period);
-    if (periodMatches.length) {
+    const periodMatches = palaces.filter((p) => p[plate] === p.period && !(plate === 'water' && p.water === evaluationYun));
+    if (plate === 'water' && periodMatches.length) {
       const scope = periodMatches.length === 9 ? '全盘' : '单宫';
       out.push({
         name: `${scope}伏吟（${plateLabels[plate]}与运星）`, kind: 'inauspicious',
         ...(scope === '单宫' ? { palaces: periodMatches.map((p) => p.key) } : {}),
         evidence: { rule: 'period-same-palace', plate, scope, matches: periodMatches.map(toStars), source: '《沈氏玄空学》卷二〈论反吟伏吟〉祖绵按语' },
-        note: `${plateLabels[plate]}与运盘本宫同数，按祖绵以运盘为对照的伏吟例记录。`,
+        note: `${plateLabels[plate]}与运盘本宫同数，按祖绵以运盘为对照的伏吟例记录（当令旺星同数除外）。`,
       });
     }
   }
@@ -183,7 +182,7 @@ export function detectXuankongCombinations(
   const out: XuankongCombination[] = [];
   detectSanban(palaces, out);
   detectHeshi(palaces, out);
-  detectFanFuYin(palaces, out);
+  detectFanFuYin(palaces, out, evaluationYun);
   detectRuQiu(period, evaluationYun, center, palaces, out);
   detectDaJie(period, evaluationYun, formation, facingPalace, palaces, out);
   return out;

@@ -1,13 +1,16 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { calculateFortuneShensha } from '../../../../systems/bazi/fortune-shensha';
 import { pillarLabels, pillarPositions } from '../../../../systems/bazi/pillar-labels';
 import { buildPillarFact } from '../../../../systems/bazi/pillars';
 import { resolveBaziRules } from '../../../../systems/defaults';
 import { getYearSixtyCycle } from '../../../../systems/ganzhi-foundation';
+import type { TenGodDisplayMode } from '../../../../web/workspace/workspace-preferences';
+import { useBoardDisplayPreferences } from '../../../hooks/useWorkspacePreferences';
 import { BadgeList, BoardTabs, DataTable } from '../shared/BoardLayout';
 import { TermTrigger } from '../shared/BoardPrimitives';
+import { formatShenshaLabel, sortShenshaItems, sortShenshaNames } from '../shared/shensha-sort';
 import { getWuxing } from '../shared/wuxing';
-import { formatYear, getShenshaTone, groupShenshaByPosition, isPillar, toComparablePillar, type BaziPillarData } from './bazi-data';
+import { formatTenGod, formatYear, getShenshaTone, groupShenshaByPosition, isPillar, toComparablePillar, type BaziPillarData } from './bazi-data';
 import type { BaziFortune } from './BaziFortuneFlow';
 
 interface DisplayColumn {
@@ -33,32 +36,48 @@ export function BaziTerm({ label, query = label, className, wuxing }: {
 function columnTone(column: DisplayColumn) {
   return [
     column.isDay && 'bg-ring-soft',
-    column.isFortune && 'min-w-[76px] bg-[color-mix(in_srgb,var(--surface-soft)_56%,transparent)]',
+    column.isFortune && 'min-w-[54px] @[500px]:min-w-[76px] bg-[color-mix(in_srgb,var(--surface-soft)_56%,transparent)]',
     column.isFortuneStart && 'shadow-[inset_1px_0_color-mix(in_srgb,var(--accent)_34%,transparent)]',
   ].filter(Boolean).join(' ');
 }
 
-function PillarValue({ column }: { column: DisplayColumn }) {
+function PillarValue({ column, tenGodMode }: { column: DisplayColumn; tenGodMode: TenGodDisplayMode }) {
   const { pillar, isUnknown, isDay } = column;
+  const stemTenGod = pillar.tenGod;
+  const mainHiddenTenGod = pillar.hiddenStems?.[0]?.tenGod;
   return <div className={`grid justify-items-center gap-0.5 py-0.5 ${isUnknown ? 'opacity-70' : ''}`}>
-    {isUnknown ? <span className="text-xs">未定</span> : <BaziTerm label={pillar.tenGod ?? (isDay ? '日主' : '—')} className="text-xs" />}
+    {isUnknown
+      ? <span className="text-xs">未定</span>
+      : <BaziTerm
+          label={stemTenGod ? formatTenGod(stemTenGod, tenGodMode, 'table') : (isDay ? '日主' : '—')}
+          query={stemTenGod ?? (isDay ? '日主' : '—')}
+          className="text-xs"
+        />}
     {(isUnknown ? ['未', '知'] : [pillar.gan, pillar.zhi]).map((char, index) => isUnknown ? <span key={index} className="font-serif text-2xl">{char}</span> : <BaziTerm key={index}
       label={char} className="font-serif text-2xl font-bold" wuxing={getWuxing(index ? pillar.branchElement : pillar.stemElement) ?? getWuxing(char)} />)}
-    {isUnknown ? <span className="text-xs">三柱</span> : <BaziTerm label={pillar.hiddenStems?.[0]?.tenGod ?? '—'} className="text-xs text-muted-foreground" />}
+    {isUnknown
+      ? <span className="text-xs">三柱</span>
+      : <BaziTerm
+          label={mainHiddenTenGod ? formatTenGod(mainHiddenTenGod, tenGodMode, 'table') : '—'}
+          query={mainHiddenTenGod ?? '—'}
+          className="text-xs text-muted-foreground"
+        />}
   </div>;
 }
 
-function HiddenStems({ column, visibleStems }: { column: DisplayColumn; visibleStems: ReadonlySet<string> }) {
+function HiddenStems({ column, visibleStems, tenGodMode }: {
+  column: DisplayColumn; visibleStems: ReadonlySet<string>; tenGodMode: TenGodDisplayMode;
+}) {
   const hidden = column.isUnknown ? [] : column.pillar.hiddenStems ?? [];
   if (!hidden.length) return <span className="bazi-shensha-empty text-xs text-muted-foreground">{column.isUnknown ? '—' : '无'}</span>;
   return <div className="grid justify-items-center gap-1">
     {hidden.map(({ stem, tenGod }) => (
-      <div className="bazi-hidden-item grid grid-cols-[1.1rem_2.25rem_0.9rem] items-center justify-items-center gap-0.5 whitespace-nowrap max-sm:grid-cols-[1rem_2rem_0.75rem]" key={stem}>
+      <div className="bazi-hidden-item grid grid-cols-[1.1rem_2.25rem_0.9rem] items-center justify-items-center gap-0.5 whitespace-nowrap @max-[500px]:grid-cols-[0.95rem_1.85rem_0.7rem]" key={stem}>
         <BaziTerm label={stem} className="bazi-hidden-stem !px-0 font-serif font-bold" wuxing={getWuxing(stem)} />
-        <BaziTerm label={tenGod} className="bazi-hidden-god !px-0 text-xs text-muted-foreground" />
+        <BaziTerm label={formatTenGod(tenGod, tenGodMode, 'table')} query={tenGod} className="bazi-hidden-god !px-0 text-xs text-muted-foreground" />
         {visibleStems.has(stem)
           ? <span className="bazi-stem-revealed rounded bg-ring-soft px-0.5 text-[10px] font-bold text-primary-strong" title={`${stem}已透出至原局天干`}>透</span>
-          : <span className="inline-block size-3.5 max-sm:size-3" aria-hidden="true" />}
+          : <span className="inline-block size-3.5 @max-[480px]:size-3" aria-hidden="true" />}
       </div>
     ))}
   </div>;
@@ -67,12 +86,16 @@ function HiddenStems({ column, visibleStems }: { column: DisplayColumn; visibleS
 export function BaziPillarsTable({ flow, hideHour, tags = [], simple = false }: {
   flow: BaziFortune; hideHour: boolean; tags?: readonly string[]; simple?: boolean;
 }) {
-  const [mode, setMode] = useState<'natal' | 'cycle' | 'full'>('full');
+  const { shenshaSortMode, shenshaLabelMode, tenGodDisplayMode, baziDefaultColumns } = useBoardDisplayPreferences();
+  const [mode, setMode] = useState<'natal' | 'cycle' | 'full'>(baziDefaultColumns);
+  useEffect(() => {
+    setMode(baziDefaultColumns);
+  }, [baziDefaultColumns]);
   const { chart, located, activeCycle, inChildhood, annualPillar, selectedCycle, startAge,
     birthFlowYear, cycleStartYears, year, month, months, locatedDay, activeDay, activeHour,
     earthRule, rules, gender } = flow;
   const fortuneShenshaLayers = located?.shensha?.layers ?? [];
-  const shenshaByPos = groupShenshaByPosition(chart.shensha?.entries);
+  const shenshaByPos = groupShenshaByPosition(chart.shensha?.entries, shenshaSortMode);
   const displayColumns: DisplayColumn[] = pillarPositions.map((key) => {
     const isDay = key === 'day', isUnknown = key === 'hour' && hideHour;
     return { key, label: pillarLabels[key], pillar: chart.pillars[key], isDay, isUnknown,
@@ -141,7 +164,7 @@ export function BaziPillarsTable({ flow, hideHour, tags = [], simple = false }: 
     const fallback = fortuneShenshaLayers.find(({ id, ganZhi }) => layers.includes(id) && ganZhi === pillar.ganZhi)?.entries?.map(({ name }) => name) ?? [];
     displayColumns.push({
       key, label, caption, pillar,
-      shensha: computed ?? fallback,
+      shensha: sortShenshaNames(computed ?? fallback, shenshaSortMode),
       isFortune: true,
       isFortuneStart: displayColumns.length === pillarPositions.length,
     });
@@ -152,10 +175,12 @@ export function BaziPillarsTable({ flow, hideHour, tags = [], simple = false }: 
   const hasYearVoidMode = rules?.kongWangMode === 'day-and-year'
     || (chart.shensha?.entries ?? []).some((entry) => entry.name === '空亡' && entry.basis?.some((b) => b.pillar === 'year'));
   const yearVoid = hasYearVoidMode ? new Set(chart.pillars.year.voidBranches ?? []) : new Set<string>();
-  const globalShensha = !hideHour ? (chart.shensha?.global ?? []) : [];
+  const globalShensha = !hideHour
+    ? sortShenshaItems(chart.shensha?.global ?? [], { getLabel: (item) => item.name, mode: shenshaSortMode })
+    : [];
   const allRows: Array<{ label: string; topAlign?: boolean; cell: (column: DisplayColumn) => ReactNode }> = [
-    { label: '命式', cell: (column) => <PillarValue column={column} /> },
-    { label: '藏干', topAlign: true, cell: (column) => <HiddenStems column={column} visibleStems={visibleStems} /> },
+    { label: '命式', cell: (column) => <PillarValue column={column} tenGodMode={tenGodDisplayMode} /> },
+    { label: '藏干', topAlign: true, cell: (column) => <HiddenStems column={column} visibleStems={visibleStems} tenGodMode={tenGodDisplayMode} /> },
     ...([
       ['纳音', 'naYin'], ['自坐', 'selfLifeStage'], ['星运', 'lifeStage'],
     ] as const).map(([label, field]) => ({
@@ -174,7 +199,7 @@ export function BaziPillarsTable({ flow, hideHour, tags = [], simple = false }: 
     { label: '神煞', topAlign: true, cell: (column) => column.shensha.length ? (
       <div className="bazi-shensha-list grid justify-items-center gap-1">
         {column.shensha.map((name, index) =>
-          <BaziTerm label={name} key={`${name}-${index}`} className={`bazi-shensha-tag ${getShenshaTone(name)} wb-badge max-w-full !whitespace-normal`} />)}
+          <BaziTerm label={formatShenshaLabel(name, shenshaLabelMode)} query={name} key={`${name}-${index}`} className={`bazi-shensha-tag ${getShenshaTone(name)} wb-badge max-w-full !whitespace-normal`} />)}
       </div>
     ) : <span className="bazi-shensha-empty text-xs text-muted-foreground">{column.isFortune || column.isUnknown ? '—' : '无'}</span> },
   ];
@@ -184,8 +209,8 @@ export function BaziPillarsTable({ flow, hideHour, tags = [], simple = false }: 
   const displayTags = simple ? tags.slice(0, 2) : tags;
 
   return <>
-    {(displayTags.length > 0 || (!simple && flow.hasFortune)) && <div className="bazi-table-mode-bar flex items-center justify-between gap-2 max-[679px]:flex-wrap">
-      {displayTags.length > 0 ? <BadgeList className="ws-scroll-fade-x ws-scroll-fade-sm min-w-0 flex-1 flex-nowrap overflow-x-auto scrollbar-none empty:hidden" tags={displayTags} /> : <span className="bazi-table-mode-hint">{hasExtra ? mode === 'cycle' ? '四柱与大运' : '四柱与岁运' : '原局四柱'}</span>}
+    {(displayTags.length > 0 || (!simple && flow.hasFortune)) && <div className="bazi-table-mode-bar flex flex-wrap items-center justify-between gap-2 @[520px]:flex-nowrap">
+      {displayTags.length > 0 ? <BadgeList className="w-full min-w-0 flex-none flex-wrap empty:hidden @[520px]:w-auto @[520px]:flex-1 @[520px]:flex-nowrap @[520px]:overflow-x-auto @[520px]:scrollbar-none" tags={displayTags} /> : <span className="bazi-table-mode-hint">{hasExtra ? mode === 'cycle' ? '四柱与大运' : '四柱与岁运' : '原局四柱'}</span>}
       {!simple && flow.hasFortune && <BoardTabs className="shrink-0 flex-nowrap" label="盘面显示列切换" active={mode} onSelect={setMode} options={[
         { value: 'full', label: '含岁运' },
         ...(activeCycle || located?.cycle?.pillar ? [{ value: 'cycle' as const, label: '四柱与大运' }] : []),
@@ -199,7 +224,7 @@ export function BaziPillarsTable({ flow, hideHour, tags = [], simple = false }: 
           rows={rows} rowKey={({ label }) => label} rowClassName={({ topAlign }) => topAlign ? 'is-top-align' : undefined} columns={[
             { id: 'label', heading: '四柱', rowHeader: true, cell: ({ label }) => label },
             ...displayColumns.map((column) => ({
-              id: column.key, className: `min-w-14 ${columnTone(column)}`,
+              id: column.key, className: `min-w-11 @[500px]:min-w-14 ${columnTone(column)}`,
               heading: <>{column.label}<small className="block text-primary-strong">{column.caption ?? '\u00a0'}</small></>,
               cell: ({ cell }: typeof rows[number]) => cell(column),
             })),
@@ -210,7 +235,7 @@ export function BaziPillarsTable({ flow, hideHour, tags = [], simple = false }: 
       <div className="bazi-global-shensha mt-2 flex flex-wrap items-center gap-1.5 text-xs">
         <span className="text-muted-foreground">整局神煞：</span>
         {globalShensha.map((item, index) => (
-          <BaziTerm key={`${item.name}-${index}`} label={item.name}
+          <BaziTerm key={`${item.name}-${index}`} label={formatShenshaLabel(item.name, shenshaLabelMode)} query={item.name}
             className={`bazi-shensha-tag ${getShenshaTone(item.name)} wb-badge`} />
         ))}
       </div>

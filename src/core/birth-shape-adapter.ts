@@ -40,6 +40,23 @@ function applyEmbeddedClockOffset(out: Record<string, unknown>, timezone: number
   out.timezone = timezone;
 }
 
+function assertNoFlatClockConflict(
+  flat: ReturnType<typeof readFlatBirthClock>,
+  clockValues: { hour?: number; minute?: number; second?: number },
+  targetKind?: unknown,
+) {
+  const hasFlat = flat.hour !== undefined || flat.minute !== undefined || flat.second !== undefined;
+  if (!hasFlat) return;
+  if (targetKind === 'unknown' || targetKind === 'shichen') {
+    normalizationError('平铺时分秒字段与未知/时辰 clock 冲突。', 'clock');
+  }
+  for (const [key] of clockFields) {
+    if (flat[key] !== undefined && clockValues[key] !== undefined && flat[key] !== clockValues[key]) {
+      normalizationError(`平铺出生字段 ${key} 与 clock.${key} 冲突，请统一后重试。`, `clock.${key}`);
+    }
+  }
+}
+
 function normalizeNestedBirthClock(out: Record<string, unknown>) {
   const flat = readFlatBirthClock(out);
   if (out.clock === undefined) {
@@ -47,12 +64,19 @@ function normalizeNestedBirthClock(out: Record<string, unknown>) {
     if (clock) out.clock = { kind: 'exact', ...clock };
   } else if (typeof out.clock === 'string') {
     if (unknownClockText.test(out.clock.trim())) {
+      assertNoFlatClockConflict(flat, {}, 'unknown');
       out.clock = { kind: 'unknown' };
     } else {
       const parsedClock = parseClockString(out.clock);
       if (!parsedClock) normalizationError('出生时间格式无效。', 'clock');
       const { timezone, ...time } = parsedClock;
-      out.clock = { kind: 'exact', hour: time.hour, minute: time.minute, second: time.second ?? 0 };
+      assertNoFlatClockConflict(flat, time);
+      out.clock = {
+        kind: 'exact',
+        hour: time.hour,
+        minute: flat.minute ?? time.minute,
+        second: flat.second ?? time.second ?? 0,
+      };
       applyEmbeddedClockOffset(out, timezone);
     }
   } else if (isPlainRecord(out.clock)) {
@@ -63,10 +87,14 @@ function normalizeNestedBirthClock(out: Record<string, unknown>) {
       else c.kind = 'unknown';
     }
     if (c.kind === 'exact') {
-      const { hour, minute, second } = normalizeBirthAt('clock', () => readFlatBirthClock(c));
+      const parsed = normalizeBirthAt('clock', () => readFlatBirthClock(c));
+      assertNoFlatClockConflict(flat, parsed);
+      const hour = flat.hour ?? parsed.hour;
       if (hour !== undefined) c.hour = hour;
-      c.minute = minute ?? 0;
-      c.second = second ?? 0;
+      c.minute = flat.minute ?? parsed.minute ?? 0;
+      c.second = flat.second ?? parsed.second ?? 0;
+    } else {
+      assertNoFlatClockConflict(flat, {}, c.kind);
     }
     out.clock = c;
   }
@@ -99,7 +127,12 @@ function mergeFlatBirthClock(out: Record<string, unknown>, shape: Extract<BirthS
       normalizationError('出生时间 clock.kind 无效。', 'clock.kind');
     }
     for (const [key, max] of clockFields) {
-      if (out[key] === undefined) out[key] = normalizeBirthAt('clock', () => clockNumber(clock[key], key, max));
+      const clockVal = normalizeBirthAt('clock', () => clockNumber(clock[key], key, max));
+      const flatVal = clockNumber(out[key], key, max);
+      if (flatVal !== undefined && clockVal !== undefined && flatVal !== clockVal) {
+        normalizationError(`平铺出生字段 ${key} 与 clock.${key} 冲突，请统一后重试。`, `clock.${key}`);
+      }
+      if (out[key] === undefined) out[key] = clockVal;
     }
   } else if (typeof clock === 'string') {
     if (unknownClockText.test(clock.trim())) {
@@ -110,7 +143,11 @@ function mergeFlatBirthClock(out: Record<string, unknown>, shape: Extract<BirthS
     } else {
       const parsed = parseClockString(clock);
       if (!parsed) normalizationError(qimen ? '出生时间格式无效。' : '此方法需要有效的公历出生时间。', 'clock');
-      for (const [key] of clockFields) {
+      for (const [key, max] of clockFields) {
+        const flatVal = clockNumber(out[key], key, max);
+        if (flatVal !== undefined && parsed[key] !== undefined && flatVal !== parsed[key]) {
+          normalizationError(`平铺出生字段 ${key} 与 clock.${key} 冲突，请统一后重试。`, `clock.${key}`);
+        }
         if (out[key] === undefined) out[key] = parsed[key];
       }
       applyEmbeddedClockOffset(out, parsed.timezone);
@@ -172,7 +209,9 @@ export function parseLooseBirth(raw: unknown, opts: NormalizeToolInputOptions, s
     if (shape.kind === 'qimen' && parsed.hour === undefined) {
       normalizationError('奇门终身局需要精确的出生时分秒，日期字符串须包含具体时刻（如 "1990-05-15 10:30"）。', 'hour');
     }
-    raw = shape.kind === 'clock' && parsed.hour === undefined ? { ...parsed, clock: { kind: 'unknown' } } : parsed;
+    raw = (shape.kind === 'clock' || (shape.kind === 'astro' && shape.clockMode === 'allow-unknown')) && parsed.hour === undefined
+      ? { ...parsed, clock: { kind: 'unknown' } }
+      : parsed;
   }
   if (!isPlainRecord(raw)) return raw;
 
@@ -274,14 +313,17 @@ export function mergeDualPersonBirth(person: Record<string, unknown>, clockBirth
   const { birth, ...outer } = person;
   if (birth === undefined) {
     const { fields, embeddedTimezone } = explicitBirthFields(person);
-    if (embeddedTimezone !== undefined) {
+    if (embeddedTimezone !== undefined || (fields.timezone !== undefined && fields.timeZoneId !== undefined)) {
       liftFlatBirthClock(fields);
       validateBirthTimezone(fields, 'timezone');
     }
     return fields;
   }
   const parsed = typeof birth === 'string' ? normalizeBirthAt('birth', () => parseLooseDateTimeString(birth)) : birth;
-  if (!isPlainRecord(parsed)) return birth;
+  if (!isPlainRecord(parsed)) {
+    if (typeof birth === 'string') normalizationError('出生日期格式无效。', 'birth');
+    return birth;
+  }
   const { fields: inner, embeddedTimezone } = normalizeBirthAt('birth', () => explicitBirthFields(parsed));
   const { fields: outerFields, embeddedTimezone: outerTimezone } = explicitBirthFields(outer);
   if (inner.clock !== undefined || outerFields.clock !== undefined) {

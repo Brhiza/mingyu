@@ -6,7 +6,6 @@ export type ClassicProvenanceStatus = 'verified' | 'editorial' | 'unverified';
 
 export interface ClassicProvenance {
   status: ClassicProvenanceStatus;
-  sourceUrl?: string;
   edition?: string;
   note?: string;
 }
@@ -34,15 +33,12 @@ export interface ReferenceClassicEntry extends ClassicCitation {
   id?: string;
   summary: string;
   application?: string;
-  sourceUrl?: string;
 }
 
 export interface ReferenceClassicMatchResult { matched: boolean; matchedCondition?: string }
 export type ReferenceClassicMatcher = (entry: ReferenceClassicEntry) => boolean | ReferenceClassicMatchResult;
 export interface FormatClassicExcerptsOptions { showEmptyNote?: boolean; emptyNote?: string }
 
-const HTTP_URL_RE = /https?:\/\/[^\s)）]+/i;
-const STRICT_HTTP_URL_RE = /^https?:\/\/\S+$/i;
 const PENDING_MARKER_RE = /待考|出处待核|待核|未核验|出处不明|未知出处/u;
 const FABRICATED_SOURCE_RE =
   /扫描第\s*\d|影印第\s*\d|第\s*\d+\s*[—–\-~～]\s*\d+\s*页|第\s*\d+\s*页|\bpp?\.?\s*\d+\b|1946年本|大杂字万事不求人|协纪辨方书[·.\s]*卷十/iu;
@@ -52,15 +48,8 @@ const NON_VERBATIM_EDITION_RE =
 export const DEFAULT_EMPTY_CLASSICS_NOTE =
   '本次没有可核验的古籍原文；请仅依据实算盘面事实解读，严禁凭记忆补写或编造古籍原文、页码或版本。';
 
-function safeDecodeUri(value: string): string {
-  try { return decodeURI(value); } catch { return value; }
-}
-
 function resolveEditionText(excerpt: Pick<ClassicExcerpt, 'edition' | 'provenance'>): string {
-  const edition = excerpt.provenance?.edition?.trim() || excerpt.edition?.trim() || '';
-  const url = excerpt.provenance?.sourceUrl?.trim();
-  if (!url || edition.includes(url) || safeDecodeUri(edition).includes(safeDecodeUri(url))) return edition;
-  return [edition, url].filter(Boolean).join('；');
+  return excerpt.provenance?.edition?.trim() || excerpt.edition?.trim() || '';
 }
 
 function stripOuterEditorialQuotes(text: string): string {
@@ -83,15 +72,13 @@ export function resolveClassicProvenanceTier(excerpt: ClassicExcerpt): 'verbatim
   const quote = excerpt.quote?.trim();
   if (!excerpt.book?.trim() || !quote || !edition) return 'pending';
   const citation = [
-    excerpt.book.trim(), chapter, edition, excerpt.edition, provenance?.edition, provenance?.sourceUrl, provenance?.note,
+    excerpt.book.trim(), chapter, edition, excerpt.edition, provenance?.edition, provenance?.note,
   ].join(' ');
   if (hasInvalidSource(quote, edition, citation, provenance?.note)) return 'pending';
   if (textType === 'summary') return chapter && excerpt.condition?.trim() ? 'editorial' : 'pending';
   if (textType === 'paraphrase') return 'editorial';
   const sourceEdition = provenance?.edition?.trim() ?? '';
-  const sourceUrl = provenance?.sourceUrl?.trim() ?? '';
-  return provenance?.status === 'verified' && sourceEdition && !STRICT_HTTP_URL_RE.test(sourceEdition)
-    && STRICT_HTTP_URL_RE.test(sourceUrl)
+  return provenance?.status === 'verified' && sourceEdition
     && ![sourceEdition, edition, provenance.note ?? ''].some((text) => NON_VERBATIM_EDITION_RE.test(text))
     ? 'verbatim' : 'pending';
 }
@@ -116,12 +103,10 @@ export function isPublishableReferenceClassic(entry: ReferenceClassicEntry): boo
   const { provenance, textType } = entry;
   if (provenance?.status === 'unverified' || (textType !== 'summary' && textType !== 'paraphrase')) return false;
   const [book, chapter, summary, application] = [entry.book, entry.chapter, entry.summary, entry.application].map((s) => s?.trim());
-  const sourceUrl = provenance?.sourceUrl?.trim() || entry.sourceUrl?.trim() || '';
   const edition = provenance?.edition?.trim() || entry.edition?.trim() || '';
   if (!book || !chapter || !summary || !application) return false;
-  const citation = [book, chapter, edition, sourceUrl, provenance?.note].join(' ');
-  return (STRICT_HTTP_URL_RE.test(sourceUrl) || HTTP_URL_RE.test(edition))
-    && !hasInvalidSource(summary, edition, citation, provenance?.note);
+  const citation = [book, chapter, edition, provenance?.note].join(' ');
+  return !hasInvalidSource(summary, edition, citation, provenance?.note);
 }
 
 export function formatClassicExcerpts(
@@ -168,11 +153,9 @@ export function formatReferenceClassics(
     if (!(typeof outcome === 'boolean' ? outcome : outcome?.matched)) continue;
     const condition = (typeof outcome === 'object' && outcome?.matchedCondition?.trim()) || entry.application!.trim();
     const baseEdition = entry.provenance?.edition?.trim() || entry.edition?.trim();
-    const baseUrl = entry.provenance?.sourceUrl?.trim() || entry.sourceUrl?.trim();
-    const edition = [baseEdition, baseUrl && !baseEdition?.includes(baseUrl) ? baseUrl : undefined].filter(Boolean).join('；');
+    const edition = baseEdition || `《${entry.book.trim()}·${entry.chapter!.trim()}》`;
     const provenance: ClassicProvenance | undefined = entry.provenance && {
-      ...entry.provenance, status: 'editorial',
-      ...(baseUrl ? { sourceUrl: baseUrl } : {}), ...(baseEdition ? { edition: baseEdition } : {}),
+      ...entry.provenance, status: 'editorial', edition,
     };
     matchedExcerpts.push({
       book: entry.book.trim(), chapter: entry.chapter!.trim(), title: '', quote: entry.summary.trim(),

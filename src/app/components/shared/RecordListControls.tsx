@@ -56,7 +56,7 @@ export function RecordDeleteDialog<Item>({
   );
 }
 
-export const recordPageClass = 'mx-auto flex w-full min-w-0 max-w-[var(--workspace-canvas-form,760px)] flex-col gap-4 pb-10';
+export const recordPageClass = 'mx-auto flex w-full min-w-0 max-w-[var(--workspace-canvas-form,760px)] min-[720px]:max-lg:max-w-(--ws-canvas) flex-col gap-4 pb-10';
 export const recordCardClass = 'flex w-full min-w-0 flex-col gap-3 rounded-2xl border border-border bg-popover p-3.5 [box-shadow:var(--surface-highlight-inset),var(--shadow-card)] sm:gap-4 sm:p-5';
 
 export function RecordSearch({ value, onChange, placeholder }: {

@@ -1,4 +1,5 @@
-import { computeEffectiveScale, mapZScoreToScore, SCOPE_RHO, toTier } from '../calibration';
+import { computeEffectiveScale, isValidTwoCharGanZhi, mapZScoreToScore, SCOPE_RHO, toTier } from '../calibration';
+import { getBranchWuxing, getStemWuxing } from '../../ganzhi-foundation';
 import type { FortuneOverview } from '../types';
 import { createScoreState, type ScoringInput } from './state';
 import { scoreQimen } from './qimen';
@@ -45,9 +46,39 @@ export function buildFortuneOverview(input: ScoringInput): FortuneOverview {
   // 7. 跨模式标准差归一化 + 非对称映射产出总分（总分先行，不再被 avgDim 稀释）
   const effectiveScale = computeEffectiveScale(activeSigmas, SCOPE_RHO[scope]);
   const zScore = totalDelta / effectiveScale;
-  const overallScore = mapZScoreToScore(zScore, scope);
+  let overallScore = mapZScoreToScore(zScore, scope);
+  const hardTabooGods = scope === 'daily'
+    ? calendar.gods.filter((g) => g.luck === '凶' && (g.name === '十恶大败' || g.name === '杨公忌')).map((g) => g.name)
+    : [];
+  const tabooCap = hardTabooGods.length > 0
+    ? (zScore < 0 || hardTabooGods.length >= 2 || calendar.dayOfficer === '破' || calendar.dayOfficer === '闭' ? 58 : 69)
+    : undefined;
+  if (tabooCap !== undefined && overallScore > tabooCap) {
+    overallScore = tabooCap;
+    factors.push({
+      label: `大忌封顶（${hardTabooGods.join('、')}）`,
+      category: 'almanac',
+      impact: -4,
+      sentiment: 'caution',
+      detail: `${hardTabooGods.join('、')}临日主破财虚耗，总分封顶至${tabooCap}（不评顺遂/大吉）。`,
+    });
+  } else if (scope === 'daily' && calendar.dayOfficer === '破') {
+    const dayGz = isValidTwoCharGanZhi(bazi?.flowDayGanZhi) ? bazi.flowDayGanZhi : calendar.ganzhi.day;
+    const hasUnfavorableDayElement = Boolean(
+      bazi?.unfavorableWuxing?.length
+      && isValidTwoCharGanZhi(dayGz)
+      && (bazi.unfavorableWuxing.includes(getStemWuxing(dayGz[0]!)) || bazi.unfavorableWuxing.includes(getBranchWuxing(dayGz[1]!))),
+    );
+    const hasPersonalBreakRisk = Boolean(
+      bazi?.pillarHits?.some((h) => h.kind === 'clash' || h.kind === 'fuyin')
+      || (hasUnfavorableDayElement && baziScore.delta < 0),
+    );
+    const hasHardQimenGate = input.qimen?.zhiShi === '惊门' || input.qimen?.zhiShi === '死门';
+    const poCap = hasHardQimenGate && hasPersonalBreakRisk ? 58 : hasHardQimenGate ? 62 : 69;
+    if (overallScore > poCap) overallScore = poCap;
+  }
   const overallTier = toTier(overallScore);
-  const dimensionScores = buildDimensions(overallScore, state, Boolean(bazi), solarTermCare);
+  const dimensionScores = buildDimensions(overallScore, state, Boolean(bazi), solarTermCare, scope === 'daily' ? calendar.dayOfficer : '', Boolean(input.isMinor));
   const { archetype, headline, actionGuide } = buildGuidance(input, overallScore, dimensionScores, qimen, baziScore, calendarScore);
 
   return {

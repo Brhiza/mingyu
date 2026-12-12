@@ -1,5 +1,6 @@
 import tables from './data/annual-model.json';
 import { isKe, isSheng } from '../ganzhi-foundation';
+import { evaluateWuyunClimateProfile } from './climate-profile';
 import type {
   AnnualConformities,
   AnnualMovement,
@@ -14,12 +15,13 @@ function formatElementDirection(
   firstElement: WuyunElement,
   secondName: string,
   secondElement: WuyunElement,
+  concise = false,
 ): string {
   const first = `${firstName}（${firstElement}）`;
   const second = `${secondName}（${secondElement}）`;
   if (firstElement === secondElement) return `${first}与${second}同气`;
-  if (isSheng(firstElement, secondElement)) return `${first}生${second}，${second}泄${first}`;
-  if (isSheng(secondElement, firstElement)) return `${second}生${first}，${first}泄${second}`;
+  if (isSheng(firstElement, secondElement)) return concise ? `${first}生${second}` : `${first}生${second}，${second}泄${first}`;
+  if (isSheng(secondElement, firstElement)) return concise ? `${second}生${first}` : `${second}生${first}，${first}泄${second}`;
   return isKe(firstElement, secondElement) ? `${first}克${second}` : `${second}克${first}`;
 }
 
@@ -70,6 +72,7 @@ export function buildWuyunNarrative(params: {
   };
 }
 
+/** 保持原有完整格式输出，供 fortune 结构化数据等既有消费者复用，确保 result.data 不变。 */
 export function formatWuyunLiuqiFacts(result: WuyunLiuqiCalculation): string {
   const firstQiBoundary = result.qiSteps[0]?.boundaryTime;
   const lastQiBoundary = result.qiSteps.at(-1)?.boundaryTime;
@@ -85,7 +88,7 @@ export function formatWuyunLiuqiFacts(result: WuyunLiuqiCalculation): string {
     `司天：${result.sitian.name}`,
     `在泉：${result.zaiquan.name}`,
     `司天化令：${result.annualClassification.sitianTransformation}；南北政：${result.annualClassification.governance}`,
-    `年度五行作用：${formatElementDirection('中运', result.annualMovement.element, `司天${result.sitian.name}`, result.sitian.element)}${result.annualRelation.kind === '同气' ? '' : `（${result.annualRelation.kind}）`}；${formatElementDirection('中运', result.annualMovement.element, `在泉${result.zaiquan.name}`, result.zaiquan.element)}；${formatElementDirection(`司天${result.sitian.name}`, result.sitian.element, `在泉${result.zaiquan.name}`, result.zaiquan.element)}`,
+    `年度五行作用：${formatElementDirection('中运', result.annualMovement.element, `司天${result.sitian.name}`, result.sitian.element)}${result.annualRelation.kind === '同气' ? '' : `（${result.annualRelation.kind}）`}；${formatElementDirection('中运', result.annualMovement.element, `在泉${result.zaiquan.name}`, result.zaiquan.element)}；司天主岁半前、在泉主岁半后（分司上下半年，各自与岁运论生克，互不直接论生克）`,
     ...(result.annualConformities.names.length
       ? [`年度符会：${result.annualConformities.names.join('、')}`]
       : []),
@@ -96,14 +99,83 @@ export function formatWuyunLiuqiFacts(result: WuyunLiuqiCalculation): string {
         step.gregorianStart && step.gregorianEnd
           ? `；公历${step.gregorianStart}至${step.gregorianEnd}`
           : '';
-      return `${step.order}. ${step.label}（${step.periodRule}${dates}）：主运${step.hostMovement.toneName}(${step.hostMovement.element})、客运${step.guestMovement.toneName}(${step.guestMovement.element})${step.guestRole ? `（${step.guestRole}）` : ''}；主客${step.hostGuestRelation.kind}`;
+      return `${step.order}. ${step.label}（${step.periodRule}${dates}）：主运${step.hostMovement.toneName}(${step.hostMovement.element})、客运${step.guestMovement.toneName}(${step.guestMovement.element})${step.guestRole ? `（${step.guestRole}）` : ''}；主客关系：${step.hostGuestRelation.kind}`;
     }),
     '六步主客气（现代节气按北京时间交节参考）：',
     ...result.qiSteps.map((step, index) => {
       const boundary = step.boundaryTime;
       const dates = boundary ? `，${boundary.startBeijing}至${boundary.endBeijingExclusive}前` : '';
       const roleText = step.guestRole ?? interQiLabels[index];
-      return `${step.order}. ${step.label}（${step.solarTerms.join('、')}${dates}）：主气${step.hostQi.name}(${step.hostQi.element})、客气${step.guestQi.name}(${step.guestQi.element})${roleText ? `（${roleText}）` : ''}；主客${step.hostGuestRelation.kind}${step.hostGuestRelation.fireOrder ? `；二火加临：${step.hostGuestRelation.fireOrder}` : ''}`;
+      return `${step.order}. ${step.label}（${step.solarTerms.join('、')}${dates}）：主气${step.hostQi.name}(${step.hostQi.element})、客气${step.guestQi.name}(${step.guestQi.element})${roleText ? `（${roleText}）` : ''}；主客关系：${step.hostGuestRelation.kind}${step.hostGuestRelation.fireOrder ? `；二火加临：${step.hostGuestRelation.fireOrder}` : ''}`;
+    }),
+  ].join('\n');
+}
+
+/** 面向五运六气独立提示词的精简事实输出，去除重复起止、自白与正反生泄复读（不改动 formatWuyunLiuqiFacts）。 */
+export function formatWuyunLiuqiPromptFacts(result: WuyunLiuqiCalculation, question = ''): string {
+  const interQiLabels = ['在泉左间', '司天右间', undefined, '司天左间', '在泉右间', undefined] as const;
+  const conciseRegime = result.pathomechanism.summary
+    .replace('（按年干太过不及推得的基准）', '')
+    .replace('；平气核定：', '；')
+    .replace('，待结合交气日时与气候应期核定；平气成立时称', '，平气称');
+  const showGovernance = /脉|寸口|尺脉|南北政|诊脉/u.test(question);
+  return [
+    `年干支：${result.input.yearGanZhi}${result.input.year === undefined ? '' : `（公历 ${result.input.year} 年运气年度，大寒节令起至次年大寒前）`}`,
+    `岁运：${result.annualMovement.name}（${result.annualMovement.toneName}），${result.annualMovement.strength}（${result.annualMovement.yinYang}干）`,
+    `司天：${result.sitian.name}；在泉：${result.zaiquan.name}；司天化令：${result.annualClassification.sitianTransformation}${showGovernance ? `；南北政：${result.annualClassification.governance}` : ''}`,
+    `年度五行作用：${formatElementDirection('中运', result.annualMovement.element, `司天${result.sitian.name}`, result.sitian.element, true)}${result.annualRelation.kind === '同气' ? '' : `（${result.annualRelation.kind}）`}；${formatElementDirection('中运', result.annualMovement.element, `在泉${result.zaiquan.name}`, result.zaiquan.element, true)}；司天主岁半前、在泉主岁半后（分司上下半年，各自与岁运论生克，互不直接论生克）`,
+    ...(result.annualConformities.names.length
+      ? [`年度符会：${result.annualConformities.names.join('、')}`]
+      : []),
+    conciseRegime,
+    `司天病机参考：［《素问》古典气候病候文献］${result.pathomechanism.affectedZangFu} ${result.pathomechanism.climaticPathology}`,
+    (() => {
+      const MOVEMENT_PATHOLOGY: Record<string, Record<string, string>> = {
+        木: { 太过: '岁运木太过风气流行，脾土受邪，兼防肝木升发过亢', 不及: '岁运木不及燥气来乘，肝木条达失势，见胁痛吐泻偏性' },
+        火: { 太过: '岁运火太过炎暑流行，肺金受邪，宜护阴液清心润肺', 不及: '岁运火不及寒气乃行，心阳不足而见胸痛清冷偏性' },
+        土: { 太过: '岁运土太过雨湿流行，肾水受邪，重健脾化湿、顾护肾阳', 不及: '岁运土不及风气大行，脾运薄弱而防木乘土滞' },
+        金: { 太过: '岁运金太过燥气流行，肝木受邪，重柔肝润燥、防咽干喘咳', 不及: '岁运金不及炎火乃行，肺气易弱而见火烁津耗' },
+        水: { 太过: '岁运水太过寒气流行，寒邪伤及心火（《素问》称“邪害心火”），宜顾护心阳兼防寒湿，具体调养仍须依个体体质辨证', 不及: '岁运水不及湿气大行，肾气亏虚而兼寒湿留滞偏性' },
+      };
+      const ZAIQUAN_PATHOLOGY: Record<string, string> = {
+        厥阴风木: '下半年厥阴风木在泉，防风湿相搏与肝脾失调',
+        少阴君火: '下半年少阴君火在泉，防热淫心肺与冬令反温耗阴',
+        太阴湿土: '下半年太阴湿土在泉，防湿浊困脾与关节沉重',
+        少阳相火: '下半年少阳相火在泉，防相火浮越与冬藏耗散',
+        阳明燥金: '下半年阳明燥金在泉，主燥淫肺肠（咽干鼻燥便结）并燥金乘克肝木（见胁痛、善太息、口苦喜呕偏性）',
+        太阳寒水: '下半年太阳寒水在泉，主寒淫肾膀与阳气蛰藏受遏',
+      };
+      const mLine = MOVEMENT_PATHOLOGY[result.annualMovement.element]?.[result.annualMovement.strength] ?? '';
+      const zLine = ZAIQUAN_PATHOLOGY[result.zaiquan.name] ?? '';
+      const jointLine = (() => {
+        const el = result.annualMovement.element;
+        const sitEl = result.sitian.element;
+        const zaiName = result.zaiquan.name;
+        const profile = evaluateWuyunClimateProfile(el, result.annualMovement.strength, result.sitian.name, zaiName);
+        if (el === '水' && result.annualMovement.strength === '太过' && sitEl === '火') {
+          const zaiAdd = zaiName === '阳明燥金' ? '；下半年阳明燥金在泉主总趋势，其中四之气湿土偏重、五之气相火温燥、至终之气（小雪后）寒水叠燥金方构“寒燥叠加”（须分步防咽干咳喘、寒遏津燥）' : '';
+          const stepPhaseQual = result.qiSteps[0]?.guestQi.name === '太阳寒水' && Boolean(result.qiSteps[2]?.hostGuestRelation.fireOrder)
+            ? '（初之气双寒偏重、三之气二火并临暑热极亢，须分气辨寒热）'
+            : '';
+          return `气交合参：上半年水寒外束兼少阴君火/热淫于内，成“水火相争·寒包火（外寒内热）”复合病机${stepPhaseQual}，非单纯纯寒${zaiAdd}`;
+        }
+        return `气交合参：${profile.summary}`;
+      })();
+      return `${jointLine}。\n岁运与在泉病机参考：${[mLine, zLine].filter(Boolean).join('；')}。`;
+    })(),
+    '五步主客运（精要·依定气交节按古典步距推算，实历约70–76天/步；传统平气法约73日均分；注：依《素问》/《运气要诀》以主定客推演，初运客运恒取中运、二运起按太少相生顺推，岁运属水等年份初运与二运双太衔接属典籍正例，非排盘错位）：',
+    ...result.movementSteps.map((step) => {
+      const span = step.gregorianStart && step.gregorianEnd
+        ? `${step.gregorianStart}~${step.gregorianEnd}`
+        : step.periodRule;
+      return `${step.order}.${step.label}(${span}) 主${step.hostMovement.toneName}${step.hostMovement.element}/客${step.guestMovement.toneName}${step.guestMovement.element}${step.guestRole ? `[${step.guestRole}]` : ''}；主客关系：${step.hostGuestRelation.kind}`;
+    }),
+    '六步主客气（精要）：',
+    ...result.qiSteps.map((step, index) => {
+      const boundary = step.boundaryTime;
+      const dates = boundary ? `${boundary.startBeijing.slice(0, 10)}~${boundary.endBeijingExclusive.slice(0, 10)}交节前` : '';
+      const roleText = step.guestRole ?? interQiLabels[index];
+      return `${step.order}.${step.label}(${step.solarTerms.join('·')}${dates ? ` ${dates}` : ''}) 主${step.hostQi.name}/客${step.guestQi.name}${roleText ? `[${roleText}]` : ''}；主客关系：${step.hostGuestRelation.kind}${step.hostGuestRelation.fireOrder ? `(二火并临·${step.hostGuestRelation.fireOrder}，防暑热亢盛)` : ''}`;
     }),
   ].join('\n');
 }

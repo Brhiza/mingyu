@@ -38,7 +38,7 @@
     "rescue": "无特殊空破伏藏救应触发，按常规月日旺衰与动变直断",
     "support": "未见明显月日生扶或动变助益",
     "resistance": "未见明显忌神动克或空破退克阻力",
-    "timing": {"void":"用神/主轴{branch}逢空→待{branch}（填实）或{clash}（冲空）月/日","broken":"用神/主轴{branch}月破→待{combine}（合破）或{branch}（出月填实）月/日","combined":"用神/主轴{branch}逢合→待{clash}（合处逢冲）月/日引动","moving":"用神/主轴{branch}发动→重点看{branch}（逢值）或{combine}（逢合）月/日","static":"用神/主轴{branch}静守→重点看{branch}（值日/月）或{clash}（逢冲动起）"}
+    "timing": {"void":"用神/主轴{branch}旬空→待出旬{branch}填实或有力冲实({clash})月/日","broken":"用神/主轴{branch}月破→待{combine}（合破）或{branch}（出月填实）月/日","combined":"用神/主轴{branch}逢合→待{clash}（合处逢冲）月/日引动","moving":"用神{branch}发动→看{branch}(逢值)/{combine}(逢合)月/日","static":"用神/主轴{branch}静守→重点看{branch}（值日/月）或{clash}（逢冲动起）"}
   },
   "promptText": {"multiSchool":"多口径合参：分别依据各口径判断，再比较共同点、分歧与对应卦爻依据。","basis":"依八宫纳甲、六亲世应、月日旺衰与动变取证；用神须结合实际所问事项。","task":"围绕问题先定世应和用神候选，逐项核对月日、动变、空破、伏神及支持和反证；区分传统取义、现实事实和成立条件。","taskFinal":"应期只按已列触发条件讨论，不将爻位或空亡机械换算成确定日期。"}
 }

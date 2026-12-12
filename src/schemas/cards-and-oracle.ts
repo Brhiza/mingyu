@@ -3,10 +3,7 @@ import { LENORMAND_SPREAD_IDS } from '../systems/lenormand-spreads-meta';
 import { TAROT_SPREAD_IDS } from '../systems/tarot-spreads-meta';
 import { ZIWEI_CARD_COMBINATION_COUNT } from '../systems/ziwei-card-combinations';
 import { YAPAI_ROUND_SIZE, YAPAI_SPREAD_COUNTS } from '../systems/yapai-settings';
-import {
-  activeDeckMode, castingPrompt, castLongitude, catalogSchoolIds, deckSelection,
-  optionalPrompt, selectedDeckMode, solarLongitudeMessage, sunTimeStandard, threeSpread,
-} from './divination-shared';
+import { activeDeckMode, castingPrompt, castLongitude, deckSelection, optionalCastingPrompt, selectedDeckMode, solarLongitudeMessage, sunTimeStandard, threeSpread } from './divination-shared';
 import { integer, isoTime, requiredQuestionBase, uniqueSchools, validTrueSolarLongitude } from './shared';
 
 export const tarotInput = z.object({
@@ -19,7 +16,7 @@ export const tarotInput = z.object({
     selectionMode: selectedDeckMode,
   }).strict().refine(deckSelection('manualCards'), '指定选牌方式时必须提供牌面')
     .meta({ if: { required: ['selectionMode'] }, then: { required: ['manualCards'] } }).optional(),
-  prompt: castingPrompt(catalogSchoolIds('tarot')).optional(),
+  prompt: castingPrompt('tarot').optional(),
 }).strict().describe('塔罗占问：选择牌阵，可随机抽牌或按牌位提供已选牌号与正逆位。');
 
 export const lenormandInput = z.object({
@@ -33,7 +30,7 @@ export const lenormandInput = z.object({
     .refine(deckSelection('manualCardIds'), '指定选牌方式时必须提供牌面')
     .refine((value) => !value.grandTableauLayout || value.spread === 'grandTableau', '仅大桌牌阵可指定布局模式')
     .optional(),
-  prompt: castingPrompt(catalogSchoolIds('lenormand')).optional(),
+  prompt: castingPrompt('lenormand').optional(),
 }).strict().describe('雷诺曼占问：选择牌阵，可随机抽牌或按牌位提供已选牌号。');
 
 export const ssgwInput = z.object({
@@ -42,7 +39,7 @@ export const ssgwInput = z.object({
     method: z.enum(['random', 'manual']).optional(),
     number: integer(1, 92).optional(),
   }).strict().refine((value) => value.method === 'manual' ? value.number !== undefined : value.number === undefined, '指定签号须选择手工求签；随机求签不接受签号').optional(),
-  prompt: optionalPrompt,
+  prompt: optionalCastingPrompt('ssgw'),
 }).strict().describe('三山国王灵签：随机求签或输入 1 至 92 的指定签号，返回签文和解读提示词。');
 
 const beiKindSchema = z.enum(['sacred', 'laugh', 'yin']);
@@ -88,7 +85,7 @@ export const sanshanShengbeiInput = z.object({
       }
     }
   }).refine(validTrueSolarLongitude, solarLongitudeMessage).optional(),
-  prompt: optionalPrompt,
+  prompt: optionalCastingPrompt('sanshan-shengbei'),
 }).strict().describe('三山圣筶：以巾山、明山、独山、巡境四筶构成 81 巡境局，结合笑杯活眼复掷、营盘策略与界石候气交付结构化推演。');
 
 export const zhugeInput = z.object({
@@ -116,7 +113,7 @@ export const zhugeInput = z.object({
       ctx.addIssue({ code: 'custom', message: '五枚铜钱起卦不接受 text 或 numbers 参数' });
     }
   }),
-  prompt: optionalPrompt,
+  prompt: optionalCastingPrompt('zhuge'),
 }).strict().describe('诸葛神数：统一支持汉字三字、三数字取签（第 1–384 签）与五枚铜钱起卦（三十二课），切换 zhuge.method 即可。');
 
 export const runesInput = z.object({
@@ -134,6 +131,7 @@ export const runesInput = z.object({
   }).strict()
     .refine(threeSpread, 'threeMode 仅适用于三符阵。')
     .refine(deckSelection('manualRunes', true), '逐张抽取或手工录入时必须提供符文')
+    .refine((value) => !(value.orientationMode === 'historical-upright' && value.allowReversed === true), '历史无逆位口径不可同时启用 allowReversed')
     .optional(),
   prompt: z.object({
     schools: uniqueSchools(['elder-futhark', 'aettir']).optional(),

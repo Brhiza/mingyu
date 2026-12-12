@@ -22,14 +22,12 @@ export function PromptContextDrawer({
   onChange,
   open,
   onToggle,
-  compactInAi = false,
   action,
 }: {
   values: SupplementaryInfoValues;
   onChange: React.Dispatch<React.SetStateAction<SupplementaryInfoValues>>;
   open: boolean;
   onToggle: () => void;
-  compactInAi?: boolean;
   action?: React.ReactNode;
 }) {
   React.useEffect(() => {
@@ -40,7 +38,7 @@ export function PromptContextDrawer({
   }, []);
   const filledCount = countPromptContextFields(values);
   return (
-    <div className={cn('live-dock-guide-box', compactInAi && 'is-ai-compact')}>
+    <div className="live-dock-guide-box">
       <div className="live-dock-guide-row">
         <button
           type="button"
@@ -97,8 +95,13 @@ export function PromptContextDrawer({
           ] as const).map(([field, label, placeholder]) => (
             <label key={field} className="live-dock-guide-field">
               <span>{label}</span>
-              <input type="text" className="workspace-ui-control" placeholder={placeholder} value={values[field]}
-                onChange={(event) => onChange((prev) => ({ ...prev, [field]: event.target.value }))} />
+              <textarea
+                rows={2}
+                className="workspace-ui-control min-h-[60px] resize-y py-2 leading-relaxed"
+                placeholder={placeholder}
+                value={values[field]}
+                onChange={(event) => onChange((prev) => ({ ...prev, [field]: event.target.value }))}
+              />
             </label>
           ))}
 

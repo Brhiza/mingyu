@@ -1,8 +1,9 @@
+import { formatGenderLabel } from '../../systems/shared/declarative';
 import { sameJsonValue } from '../../core/json-value';
 import { DesktopFormAction, FormFallback } from './workspace-form-controls';
 import * as React from 'react';
 import { Settings } from 'lucide-react';
-import { Button, PageHeader, Select } from '../../components/ui/index';
+import { Button, PageHeader } from '../../components/ui/index';
 import { cn } from '../../lib/utils';
 import type { Method } from '../../method-meta';
 import {
@@ -10,15 +11,11 @@ import {
   type SynastryRelationship,
 } from '../../systems/focus-presets';
 import type { createBirthPlaceModal } from '../contexts/WorkspaceModalContext';
-import { formatFixedTimezoneOffset } from '../../systems/shared/civil-time';
 import {
   INVALID_CASE_TIME_ZONE_MESSAGE,
   listCaseBirthRepeatedOffsets,
   selectRepeatedCivilTimeOffset,
 } from '../../web/workspace/case-birth';
-import {
-  inspectPersonBirthCompleteness,
-} from '../../web/workspace/birth-completeness';
 import { saveTemporaryCase, type PersonalCase } from '../../web/workspace/cases-store';
 import type { PersonalChartTabId } from '../../web/workspace/chart-tabs';
 import { hasInvalidCaseTimeZone } from '../../web/workspace/case-codec';
@@ -140,18 +137,12 @@ export function ChartInputView({
     ? [{ role: 'self' as const, person: liveSelf }, { role: 'partner' as const, person: livePartner }]
     : [{ role: 'self' as const, person: liveSelf }];
   const invalidTimeZone = people.some(({ person }) => hasInvalidCaseTimeZone(person));
-  const completeness = people.map(({ person }) => inspectPersonBirthCompleteness(person));
   const selfOffsets = React.useMemo(() => listCaseBirthRepeatedOffsets(liveSelf), [liveSelf]);
   const partnerOffsets = React.useMemo(() => livePartner ? listCaseBirthRepeatedOffsets(livePartner) : [], [livePartner]);
   const offsetFields = people.map(({ role, person }) => {
     const offsets = role === 'self' ? selfOffsets : partnerOffsets;
     return { role, offsets, selected: selectRepeatedCivilTimeOffset(offsets, person?.timezone) };
   }).filter(({ offsets }) => offsets.length > 0);
-  const missing = [
-    completeness.some((info) => !info.hasDate) ? '出生日期' : '',
-    completeness.some((info) => !info.hasExactTime) ? '精准出生时间' : '',
-    completeness.some((info) => !info.hasBirthPlace) ? '出生地' : '',
-  ].filter(Boolean);
   const updatePeople = (state: { self: PersonalCase; partner?: PersonalCase }) => {
     setLiveSelf(state.self);
     if (state.self.isTemporary) saveTemporaryCase(state.self);
@@ -220,7 +211,7 @@ export function ChartInputView({
                   >
                     <span className="max-w-[96px] truncate">{item.name || '未命名'}</span>
                     <span className="text-[10.5px] text-[var(--text-muted)]">
-                      {item.gender === 'male' ? '男' : '女'}
+                      {formatGenderLabel(item.gender) || '女'}
                     </span>
                   </Button>
                 ))}
@@ -247,28 +238,6 @@ export function ChartInputView({
           </FormFallback>
 
           <div className="workspace-chart-actions-surface bg-transparent border-0 shadow-[none] pt-0.5 pr-0 pb-0 pl-0">
-            {personFormReady && offsetFields.map(({ role, offsets, selected }) => (
-              <label key={role} className="mb-2.5 grid gap-1 text-xs text-[var(--text-secondary)]">
-                {isCompatibilityMode ? (role === 'self' ? '命主一' : '命主二') : '出生时间'}夏令时回拨偏移
-                <Select
-                  value={selected ?? ''}
-                  onChange={(event) => {
-                    const workspace = personWorkspaceRef.current;
-                    const card = role === 'self' ? workspace?.selfCard : workspace?.partnerCard;
-                    if (!workspace || !card) return;
-                    const timezone = event.target.value ? Number(event.target.value) : undefined;
-                    card.updatePerson({ timezone });
-                  }}
-                >
-                  <option value="">选择回拨前或回拨后</option>
-                  {offsets.map((offset, index) => (
-                    <option key={offset} value={offset}>
-                      {index === 0 ? '回拨前' : '回拨后'} UTC{formatFixedTimezoneOffset(offset)}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-            ))}
             {isCompatibilityMode ? (
               <div
                 role="group"
@@ -293,11 +262,6 @@ export function ChartInputView({
                   );
                 })}
               </div>
-            ) : null}
-            {missing.length > 0 && !chartError ? (
-              <p className="mb-2.5 text-xs text-[var(--text-secondary)]">
-                待补充{missing.join('、')}。
-              </p>
             ) : null}
             {invalidTimeZone || chartError ? (
               <div className="workspace-ui-form-error">{invalidTimeZone ? INVALID_CASE_TIME_ZONE_MESSAGE : chartError}</div>

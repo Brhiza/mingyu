@@ -212,7 +212,6 @@ export async function resolveBoardClassicsData(
             name: asString(gt.name) ?? '',
             sourceTitle: asString(gt.sourceTitle) ?? '',
             sourceQuote: asString(gt.sourceQuote) ?? '',
-            sourceUrl: asString(gt.sourceUrl),
             sourceQuoteType: asString(gt.sourceQuoteType) as 'verbatim' | 'paraphrase' | 'pending' | undefined,
             sourceNote: asString(gt.sourceNote),
             matchedConditions: strings(gt.matchedConditions),

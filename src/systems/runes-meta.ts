@@ -4,6 +4,32 @@ export type RuneAett = 'freyr' | 'heimdall' | 'tyr';
 export type RuneSpreadType = 'single' | 'three' | 'five' | 'nine';
 export type ThreeSpreadMode = 'time' | 'situation';
 
+export function analyzeRunesAettsAndTension(drawn: readonly DrawnRune[]) {
+  const aettCounts: Record<RuneAett, number> = { freyr: 0, heimdall: 0, tyr: 0 };
+  const elems = new Set<string>();
+  let reversed = 0;
+  let symmetric = 0;
+  for (const d of drawn) {
+    aettCounts[d.rune.aett] += 1;
+    elems.add(d.rune.elementZh);
+    if (d.reversed) reversed += 1;
+    if (!d.rune.reversible) symmetric += 1;
+  }
+  const hasFire = elems.has('火') || elems.has('光/火');
+  const hasLight = elems.has('光/火');
+  const hasIceOrWater = elems.has('冰') || elems.has('水') || elems.has('冰/水');
+  const hasEarth = elems.has('土');
+  const hasAir = elems.has('风');
+  const interactions = [
+    hasFire && hasIceOrWater ? (hasLight ? '光火遇冰/水（火与冰水相激·破冰融滞或冷热交锋）' : '火遇冰/水相激（火与冰水相激·破旧冲刷或内耗）') : '',
+    hasFire && hasEarth ? '火土相承（行动力可落地沉淀）' : '',
+    hasAir && hasFire ? '风助火势（推进较速）' : '',
+    hasEarth && (elems.has('水') || elems.has('冰/水')) ? '水土相涵（稳固承载或易生泥滞）' : '',
+    hasAir && (elems.has('冰') || elems.has('冰/水')) ? '风冰凛冽（思绪清醒但偏冷峻）' : '',
+  ].filter(Boolean);
+  return { aettCounts, elems, reversed, symmetric, hasFire, hasIceOrWater, interactions };
+}
+
 export interface RuneDefinition {
   number: number;
   id: string;
@@ -46,18 +72,6 @@ export const RUNES_SCHOOL_LABELS = {
   },
 } as const;
 
-export const NON_REVERSIBLE_RUNE_IDS = new Set<string>([
-  'gebo',
-  'hagalaz',
-  'nauthiz',
-  'isa',
-  'jera',
-  'eihwaz',
-  'sowilo',
-  'ingwaz',
-  'dagaz',
-]);
-
 export const ELDER_FUTHARK_RUNES: readonly RuneDefinition[] = [
   { number: 1, id: 'fehu', symbol: 'ᚠ', nameOldNorse: 'Fehu', nameZh: '费胡（财富与牛群）', phonetic: 'f', aett: 'freyr', aettZh: '弗雷埃特（创造与物质）', element: 'fire', elementZh: '火', reversible: true, keywords: ['流动财富', '初始资源', '丰盛馈赠', '行动力'], uprightMeaning: '物质收获、资金流动顺畅、努力得偿所愿、新计划启动的能量储备。', reversedMeaning: '财务损耗、资源错配、贪执守财或进展受阻，需检查收支与投入回报。', merkstaveAdvisory: '警惕因短视或过度执着占有而导致资源停滞。' },
   { number: 2, id: 'uruz', symbol: 'ᚢ', nameOldNorse: 'Uruz', nameZh: '乌鲁兹（原牛之力）', phonetic: 'u', aett: 'freyr', aettZh: '弗雷埃特（创造与物质）', element: 'earth', elementZh: '土', reversible: true, keywords: ['原始生命力', '体魄健康', '意志韧性', '蜕变成形'], uprightMeaning: '充沛的体力与胆识、突破瓶颈、面对现实重塑新局面的野性力量。', reversedMeaning: '精力透支、意志消沉、错过契机或冲动蛮干导致体力耗损。', merkstaveAdvisory: '防精力分散与盲目硬碰硬，需休养生息重整力量。' },
@@ -88,6 +102,7 @@ export const ELDER_FUTHARK_RUNES: readonly RuneDefinition[] = [
 freezeJsonValue(ELDER_FUTHARK_RUNES);
 
 export const RUNE_MAP = new Map<string, RuneDefinition>(ELDER_FUTHARK_RUNES.map((r) => [r.id, r]));
+export const NON_REVERSIBLE_RUNE_IDS = new Set<string>(ELDER_FUTHARK_RUNES.filter((r) => !r.reversible).map((r) => r.id));
 
 export const RUNE_SPREADS: Record<
   RuneSpreadType,

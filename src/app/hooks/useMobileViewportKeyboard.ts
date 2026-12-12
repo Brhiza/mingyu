@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { useIsMobileViewport } from './useMediaQuery';
 
 export interface MobileKeyboardMetricsInput {
   layoutHeight: number;
@@ -82,11 +83,7 @@ export function useMobileViewportKeyboard(isInputFocused: boolean): {
   keyboardOpen: boolean;
   visibleHeight: number;
 } {
-  const [isMobileViewport, setIsMobileViewport] = React.useState<boolean>(() =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(max-width: 679px)').matches
-      : false,
-  );
+  const isMobileViewport = useIsMobileViewport();
 
   const baselineHeightRef = React.useRef<number>(
     typeof window !== 'undefined' ? window.innerHeight : 800,
@@ -98,15 +95,6 @@ export function useMobileViewportKeyboard(isInputFocused: boolean): {
   const [metrics, setMetrics] = React.useState<MobileKeyboardMetrics>(() =>
     readViewportMetrics(baselineHeightRef, lastWidthRef, isInputFocused),
   );
-
-  React.useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia('(max-width: 679px)');
-    const syncViewport = () => setIsMobileViewport(mq.matches);
-    syncViewport();
-    mq.addEventListener('change', syncViewport);
-    return () => mq.removeEventListener('change', syncViewport);
-  }, []);
 
   React.useEffect(() => {
     if (typeof window === 'undefined') return;

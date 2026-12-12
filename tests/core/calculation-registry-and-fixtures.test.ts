@@ -9,6 +9,8 @@ import { createServer } from '../../src/mcp';
 import worker from '../../src/worker';
 import { baziIndependentInput, methodIds, methodPromptSchema } from '../../src/schemas/index';
 import { NON_CLASSICS_METHODS } from '../../src/method-registry';
+import { getPromptCatalog } from '../../src/catalog';
+import { supportsPromptClassicsTier } from '../../src/prompt/prompt-tiers';
 import { normalizeAgentToolInput } from '../../src/core/tool-input-normalizer';
 import { PROMPT_CATALOG as promptCatalog } from '../../src/prompt/prompt-catalog';
 import { drawNext } from '../../src/interactive';
@@ -239,7 +241,9 @@ test('各命理体系提示词在提供性别等额外参数时明确带入，�
   assert.match(astroSyn.prompt.text, /小明（男）/);
 
   const tarotUpright = await calculate('tarot', { question: '测试', currentTime: time, tarot: { spread: 'three', reversalMode: 'upright-only' } });
-  assert.match(tarotUpright.prompt.text, /洗牌模式：仅正位（未启用逆位）/);
+  assert.equal(tarotUpright.data.cards.every((card: { reversed?: boolean }) => !card.reversed), true);
+  assert.equal(tarotUpright.prompt.text.includes('洗牌模式'), false);
+  assert.equal(tarotUpright.prompt.text.includes('（逆位）'), false);
 });
 
 test('雷诺曼 8 种牌阵、手工和交互输入可用于生成提示词', async () => {
@@ -421,7 +425,8 @@ test('本地 MCP stdio 进程提供工具并可调用', async () => {
   }
 });
 
-test('NON_CLASSICS_METHODS 与全部 48 项 methodPromptSchema 的 includeClassics 定义完全双向一致', () => {
+test('全部 48 项方法的古籍元数据、目录与输入 Schema 一致', () => {
+  const catalog = getPromptCatalog(methodIds);
   for (const method of methodIds) {
     const promptShape = methodPromptSchema(method)?.unwrap().shape;
     const hasIncludeClassics = Boolean(promptShape && 'includeClassics' in promptShape);
@@ -430,5 +435,7 @@ test('NON_CLASSICS_METHODS 与全部 48 项 methodPromptSchema 的 includeClassi
       hasIncludeClassics,
       `${method}: NON_CLASSICS_METHODS=${NON_CLASSICS_METHODS.has(method)} 与 schema=${hasIncludeClassics} 不一致`,
     );
+    assert.equal('includeClassics' in catalog[method], hasIncludeClassics, method);
+    assert.ok(!supportsPromptClassicsTier(method) || hasIncludeClassics, method);
   }
 });

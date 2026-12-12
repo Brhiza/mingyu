@@ -30,10 +30,6 @@ const SLOTS: ReadonlyArray<{ slot: 0 | 1 | 2 | 3; seat: string; role: string }> 
 
 const KIND_LABELS: Record<ShengbeiKind, string> = { sacred: '圣杯', laugh: '笑杯', yin: '阴杯' };
 
-export function isRecastComplete(casts: ReadonlyArray<ShengbeiKind | null>, recasts: ReadonlyArray<SanshanRecastItem>): boolean {
-  return casts.length === 4 && !casts.some((cast) => cast === null) && getPendingSanshanRecastSlot(casts, recasts) === null;
-}
-
 export function generateRandomSanshanCast(): {
   casts: [ShengbeiKind, ShengbeiKind, ShengbeiKind, ShengbeiKind]; recasts: SanshanRecastItem[];
   lastPair: readonly [ShengbeiFace, ShengbeiFace];
@@ -58,7 +54,7 @@ export function generateRandomSanshanCast(): {
 }
 
 export function SanshanShengbeiStudio({ mode, casts, recasts, lastPair, isThrowing,
-  showSubmitButton = false, buildPayload, question = '', onChangeQuestion, onChangeMode, onChangeCasts,
+  buildPayload, question = '', onChangeQuestion, onOpenConnect, onChangeMode, onChangeCasts,
   onChangeRecasts, onRequestInteractiveThrow, onRandomizeAll, onResetAll,
 }: SanshanShengbeiStudioProps) {
   const fourFilled = casts.length === 4 && casts.every((c) => c !== null);
@@ -153,7 +149,7 @@ export function SanshanShengbeiStudio({ mode, casts, recasts, lastPair, isThrowi
       onClick: mode === 'random' ? onRandomizeAll : onResetAll,
     }} resultBoard={<AltarBoard method="sanshan-shengbei" calc={calc} />}
     dock={<LiveStudioDock {...dock} calc={calc} method="sanshan-shengbei" question={question}
-      onChangeQuestion={onChangeQuestion} showArchiveSubmit={showSubmitButton} />}>
+      onChangeQuestion={onChangeQuestion} onOpenConnect={onOpenConnect} />}>
     {mode === 'interactive' ? <div className="ssgw-drawn-stage flex flex-col items-center gap-3.5 w-full">
       <div className="sssb-slot-strip grid grid-cols-4 gap-2.5 w-full max-w-165 mx-auto my-0 max-[641px]:grid-cols-2">
         {SLOTS.map(({ slot, seat, role }) => {

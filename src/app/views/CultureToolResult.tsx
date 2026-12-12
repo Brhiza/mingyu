@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { BookA, Inbox, Sparkles } from 'lucide-react';
 import { Button } from '../../components/ui/index';
 import { cn } from '../../lib/utils';
-import { NumberEnergyResult } from './NumberEnergyResult';
 import { WorkspaceSkeleton } from '../components/WorkspaceSkeleton';
 import type { CultureToolTabId } from '../components/culture/culture-types';
 
@@ -15,7 +14,7 @@ type NameAnalysis = {
   grids: Record<string, { num: number; wuxing: string; role: string; level: string; keywords: string }>;
   sancai: { combo: string; level: string; text: string };
 };
-const titles = { 'character-query': '字典结果', 'chinese-name': '综合结果', 'chinese-naming': '候选比较', 'number-energy': '磁场结果' };
+const titles = { 'character-query': '字典结果', 'chinese-name': '综合结果', 'chinese-naming': '候选比较' };
 const gridLabels: Record<string, string> = { tian: '天格', ren: '人格', di: '地格', wai: '外格', zong: '总格' };
 const characterGrid = 'culture-character-list mt-4 grid items-start gap-2 max-[700px]:grid-cols-1';
 const resultButton = 'grid cursor-pointer gap-1 rounded-xl border border-border bg-muted p-2.5';
@@ -70,12 +69,12 @@ function NameAnalysisCard({ analysis }: { analysis: NameAnalysis }) {
 }
 
 export function CultureToolResult({ isLoading, errorMsg, idleGuideMsg, resultData, activeTab, setHanziMode, setHanziText, executeAndRenderCard,
-  selectedCandidateIdx, setSelectedCandidateIdx, numberValue }: {
+  selectedCandidateIdx, setSelectedCandidateIdx }: {
   isLoading: boolean; errorMsg: string | null; idleGuideMsg: string | null; resultData: unknown;
   activeTab: CultureToolTabId;
   setHanziMode: (mode: 'text' | 'search') => void; setHanziText: (text: string) => void;
-  executeAndRenderCard: (mode?: 'text' | 'search', text?: string) => Promise<void>;
-  selectedCandidateIdx: number; setSelectedCandidateIdx: (index: number) => void; numberValue: string;
+  executeAndRenderCard: (mode?: 'text' | 'search', text?: string, offsetOverride?: number) => Promise<void>;
+  selectedCandidateIdx: number; setSelectedCandidateIdx: (index: number) => void;
 }) {
   if (isLoading) return <WorkspaceSkeleton variant="calendar" />;
   if (errorMsg) return <div className="culture-tools-error mb-3.5 rounded-xl border border-destructive/25 bg-destructive/10 px-4 py-3 text-destructive" role="alert">{errorMsg}</div>;
@@ -85,12 +84,17 @@ export function CultureToolResult({ isLoading, errorMsg, idleGuideMsg, resultDat
   let report: ReactNode;
   switch (activeTab) {
     case 'character-query': {
-      const { result } = resultData as { result?: { characters?: Array<{ char: string; detail?: Detail | null }>; items?: Character[] } };
+      const { result } = resultData as {
+        result?: {
+          characters?: Array<{ char: string; detail?: Detail | null }>;
+          items?: Character[]; total?: number; offset?: number; nextOffset?: number | null;
+        };
+      };
       report = <CharacterResult result={result} onLookup={(char) => {
         setHanziMode('text');
         setHanziText(char);
         void executeAndRenderCard('text', char);
-      }} />;
+      }} onPage={(nextOffset) => void executeAndRenderCard('search', undefined, nextOffset)} />;
       break;
     }
     case 'chinese-name': {
@@ -115,9 +119,6 @@ export function CultureToolResult({ isLoading, errorMsg, idleGuideMsg, resultDat
       </> : <EmptyResult icon={Sparkles} title="暂无候选名字" />;
       break;
     }
-    case 'number-energy':
-      report = <NumberEnergyResult data={resultData} value={numberValue} />;
-      break;
   }
   return <>
     <header className="culture-tools-section-heading mb-4"><h2 className="m-0 font-sans text-[15px] font-bold text-foreground">{titles[activeTab]}</h2></header>
@@ -125,9 +126,10 @@ export function CultureToolResult({ isLoading, errorMsg, idleGuideMsg, resultDat
   </>;
 }
 
-function CharacterResult({ result, onLookup }: {
-  result?: { characters?: Array<{ char: string; detail?: Detail | null }>; items?: Character[] };
+function CharacterResult({ result, onLookup, onPage }: {
+  result?: { characters?: Array<{ char: string; detail?: Detail | null }>; items?: Character[]; total?: number; offset?: number; nextOffset?: number | null };
   onLookup: (char: string) => void;
+  onPage: (offset: number) => void;
 }) {
   if (result?.characters) return <div className={cn(characterGrid, 'is-analysis grid-cols-2')}>
     {result.characters.map(({ char, detail }, index) => <CharacterCard key={index} char={char}
@@ -139,8 +141,23 @@ function CharacterResult({ result, onLookup }: {
       ] : []} />)}
   </div>;
   if (!result?.items) return null;
+  const total = result.total ?? result.items.length;
+  const offset = result.offset ?? 0;
+  const nextOffset = result.nextOffset ?? null;
+  const hasPrev = offset > 0;
+  const hasNext = nextOffset !== null;
   return <div className="culture-character-pool mt-6 border-t border-border pt-5">
-    <h3 className="mb-3 text-sm">符合条件的字（共 {result.items.length} 字，点击查看详情）</h3>
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <h3 className="m-0 text-sm">
+        符合条件的字（{total > 0 ? `第 ${offset + 1}–${offset + result.items.length} / 共 ${total} 字` : '共 0 字'}，点击查看详情）
+      </h3>
+      {(hasPrev || hasNext) && (
+        <div className="flex items-center gap-1.5">
+          <Button type="button" size="xs" variant="secondary" disabled={!hasPrev} onClick={() => onPage(Math.max(0, offset - 40))}>上一页</Button>
+          <Button type="button" size="xs" variant="secondary" disabled={!hasNext} onClick={() => hasNext && onPage(nextOffset)}>下一页</Button>
+        </div>
+      )}
+    </div>
     <div className="grid grid-cols-6 gap-2 max-[700px]:grid-cols-4">
       {result.items.map((item) => <Button key={item.char} type="button" variant={null} size={null}
         className={cn(resultButton, 'px-1')} title={item.definition ?? ''} onClick={() => onLookup(item.char)}>

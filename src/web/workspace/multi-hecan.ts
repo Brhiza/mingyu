@@ -9,6 +9,7 @@ import {
   HECAN_SYSTEM_MAP, getHecanSystemAvailability, hasPersonCoordinates, normalizeHecanSystems,
   type HecanComputedEntry, type HecanOmittedEntry, type HecanSystemId, type MultiHecanResult,
 } from './multi-hecan-meta';
+import { applyOutputLanguageToPrompt } from '../../core/output-language';
 import { applyGlobalRulesToPayload, loadGlobalRules } from '../web-settings';
 import { runCalculateInBackground, runRepromptInBackground } from '../../workers/calc-runner';
 import { INVALID_CASE_TIME_ZONE_MESSAGE, resolveCaseBirthClock } from './case-birth';
@@ -48,17 +49,30 @@ export function assembleMultiHecanResult(params: {
   question: string;
   options?: {
     flowYear?: number | null;
+    referenceTime?: string;
     includeClassics?: boolean;
+    outputLanguage?: string;
     promptPrefs?: HecanPromptPrefs;
   };
 }): MultiHecanResult {
   const { person, options } = params;
   const defaults = loadGlobalRules().prompt;
   const promptPrefs = options?.promptPrefs ?? { ...defaults, customFramework: defaults.customFramework.trim() };
-  return assembleFullHecanResult({
-    ...params, person: { gender: person.gender, birthSummaryLine: formatBirthSummaryLine(person) },
+  const { year, month, day, calendar, isLeapMonth } = person;
+  const built = assembleFullHecanResult({
+    ...params,
+    person: {
+      gender: person.gender,
+      birthSummaryLine: formatBirthSummaryLine(person),
+      birth: { year: Number(year), month: Number(month), day: Number(day), calendar, isLeapMonth },
+    },
     options: { ...options, promptPrefs },
   });
+  const lang = options?.outputLanguage ?? defaults.outputLanguage;
+  return {
+    ...built,
+    prompt: applyOutputLanguageToPrompt(built.prompt, lang, 'bazi-ziwei'),
+  };
 }
 
 const REPROMPT_REUSABLE_HECAN_SYSTEMS = new Set<HecanSystemId>([
@@ -76,7 +90,7 @@ export function buildHecanChartCacheKey(params: {
   missingLocationPolicy?: 'skip-coord-systems' | 'default-beijing';
 }): string {
   const meta = HECAN_SYSTEM_MAP.get(params.systemId);
-  const flowPart = meta?.supportsFlowYear ? String(params.flowYear ?? params.referenceTime ?? 'default') : 'na';
+  const flowPart = meta?.supportsFlowYear ? JSON.stringify([params.flowYear ?? null, params.referenceTime ?? null]) : 'na';
   const clsPart = Number(Boolean(params.includeClassics) && !NON_CLASSICS_METHODS.has(params.systemId));
   const locPart =
     params.systemId === 'astrolabe' || params.systemId === 'qizheng' || params.systemId === 'vedic'
@@ -118,6 +132,7 @@ export async function runMultiHecan(params: {
     flowYear?: number | null;
     referenceTime?: string;
     includeClassics?: boolean;
+    outputLanguage?: string;
     cache?: Map<string, HecanComputedEntry>;
     rulesSig?: string;
     applyGlobalRules?: boolean;
@@ -135,6 +150,7 @@ export async function runMultiHecan(params: {
   const cache = options?.cache;
   const applyRules = options?.applyGlobalRules !== false;
   const globalRules = loadGlobalRules();
+  const effectiveLang = options?.outputLanguage ?? globalRules.prompt.outputLanguage;
   const missingLocationPolicy =
     options?.missingLocationPolicy ?? globalRules.hecan.missingLocationPolicy;
   if (person.birthPlace?.trim() && !hasPersonCoordinates(person)) await ensureCaseLocationResolverLoaded();
@@ -195,6 +211,7 @@ export async function runMultiHecan(params: {
             method: systemId,
             result: reusableEntry.result,
             question,
+            ...(effectiveLang && effectiveLang !== 'zh-CN' ? { outputLanguage: effectiveLang } : {}),
             ...(promptOptions ? { prompt: promptOptions } : {}),
           },
           { promptGuidance },
@@ -221,9 +238,12 @@ export async function runMultiHecan(params: {
     const withRules = applyRules
       ? applyGlobalRulesToPayload(systemId, payload, supportsClassics) as Record<string, unknown>
       : payload;
-    const finalPayload = supportsClassics
+    const finalPayloadBase = supportsClassics
       ? { ...withRules, prompt: { ...asRecord(withRules.prompt), includeClassics } }
       : withRules;
+    const finalPayload: Record<string, unknown> = effectiveLang && effectiveLang !== 'zh-CN'
+      ? { ...finalPayloadBase, outputLanguage: effectiveLang }
+      : (() => { const { outputLanguage: _ol, ...rest } = finalPayloadBase; return rest; })();
     const result = await runCalculateInBackground(systemId, finalPayload, {
       promptGuidance,
     }) as HecanComputedEntry['result'];
@@ -239,7 +259,8 @@ export async function runMultiHecan(params: {
   }
 
   const result = assembleMultiHecanResult({
-    person: effectivePerson, selectedSystems, computedMap, omitted, question, options: { flowYear, includeClassics },
+    person: effectivePerson, selectedSystems, computedMap, omitted, question,
+    options: { flowYear, referenceTime: options?.referenceTime, includeClassics, outputLanguage: effectiveLang },
   });
 
   return { result, computedMap, omitted };

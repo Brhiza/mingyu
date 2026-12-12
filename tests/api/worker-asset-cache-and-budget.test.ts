@@ -111,6 +111,37 @@ test('scope 内后续分片缺项使用当前 invocation 的绑定', async () =>
   assert.deepEqual(paths, ['definitions-01.json']);
 });
 
+test('诸葛神数按起卦方式读取静态表，追问复用缓存，缺失分片可重试', async () => {
+  const paths = new Map(staticDataSpecs.map(({ fileName, relativePath }) => [fileName, relativePath]));
+  for (const [zhuge, expectedFiles] of [
+    [{ method: 'numbers', numbers: [1, 2, 3] }, ['zhuge-signs.json']],
+    [{ method: 'text', text: '天地人' }, ['zhuge-signs.json', 'zhuge-strokes.json']],
+    [{ method: 'coins', pattern: '●○●○●' }, ['zhuge-coins.json']],
+  ] as const) {
+    const requests: string[] = [];
+    let available = false;
+    const env = { ASSETS: { async fetch(request: Request) {
+      const file = new URL(request.url).pathname.split('/').at(-1)!;
+      requests.push(file);
+      if (!available || !paths.has(file)) return missing();
+      return new Response(await readFile(join(root, paths.get(file)!)), { headers: { 'content-type': 'application/json' } });
+    } } };
+    const input = { ...methodExamples.zhuge, zhuge };
+    assert.equal((await compute('zhuge', input, env)).status, 503);
+    assert.deepEqual(requests.splice(0).sort(), expectedFiles);
+    available = true;
+    const response = await compute('zhuge', input, env);
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual(requests.splice(0).sort(), expectedFiles);
+    const result = await response.json();
+    assert.equal(result.data.mode, zhuge.method);
+    available = false;
+    const followUp = await post('/api/prompt', { method: 'zhuge', result, question: '继续追问' }, env);
+    assert.equal(followUp.status, 200, await followUp.clone().text());
+    assert.deepEqual(requests, []);
+  }
+});
+
 test('普通 Node 入口优先采用显式字库和静态数据加载器', async () => {
   const { parseCharacterIndex } = await import('../../src/data/loaders/character-data');
   const index = await parseCharacterIndex(Response.json({ glyphs: glyphMap, records }));

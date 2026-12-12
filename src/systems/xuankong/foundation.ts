@@ -230,7 +230,7 @@ export function calculateXuanKongPlate(year: number, sitMountain: string, mode: 
     period.yun,
     plateFormation,
     facingPalace,
-    replacement ? palaces : palaceGrid,
+    palaces,
     evaluationYun ?? period.yun,
   );
 

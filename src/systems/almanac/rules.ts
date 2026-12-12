@@ -112,7 +112,7 @@ function getSolarDayNineStarAnchors(solarDay: SolarDay) {
   const anchorFor = (termYear: number, index: number) => {
     // Keep the almanac's tabulated day, including anchors outside SolarDay's
     // 1–9999 label range. Its Julian day and sixty-day cycle are continuous.
-    const termJd = getSolarTerm(termYear, index).getCursoryJulianDay() + JulianDay.J2000;
+    const termJd = getSolarTerm(termYear, index).getJulianDay().getDay();
     const day = Math.floor(termJd + 0.5);
     return day + stepsCloseToJiazi(getJulianDaySixtyCycleIndex(termJd));
   };

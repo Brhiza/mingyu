@@ -5,6 +5,7 @@ import type { Method } from '../../method-meta';
 import { webExamples } from '../../web/web-examples';
 import { Badge, Button, Card, Input, PageHeader, SegmentedTabs, toast } from '../../components/ui/index';
 import { buttonVariants } from '../../components/ui/button';
+import { useCopyFeedback } from '../hooks/useCopyFeedback';
 import { cn } from '../../lib/utils';
 
 const INTEGRATIONS = [
@@ -83,7 +84,7 @@ export function ConnectPage(_props: ConnectPageProps = {}) {
   const [showProbe, setShowProbe] = React.useState(false);
   const [token, setToken] = React.useState('');
   const [probeState, setProbeState] = React.useState<{ label: string; tone: 'outline' | 'good' | 'warn'; log: string; busy?: boolean }>();
-  const [copied, setCopied] = React.useState<string | null>(null);
+  const { copiedId: copied, copy: copyWithFeedback } = useCopyFeedback();
 
   const runProbe = async () => {
     setShowProbe(true);
@@ -116,12 +117,9 @@ export function ConnectPage(_props: ConnectPageProps = {}) {
 
   const copy = (id: string, label: string, action: string, content: string, primary = false) => (
     <Button size="xs" variant={primary ? 'primary' : 'secondary'} onClick={async () => {
-      try {
-        await navigator.clipboard.writeText(content);
-        setCopied(id);
+      if (await copyWithFeedback(id, content)) {
         toast.success(`已复制：${label}`);
-        window.setTimeout(() => setCopied(previous => previous === id ? null : previous), 1800);
-      } catch {
+      } else {
         toast.error(`无法自动复制「${label}」，请手动复制。`);
       }
     }}>

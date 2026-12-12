@@ -4,23 +4,25 @@ import { cn } from '../../../lib/utils';
 import { methodLabels } from '../../../method-meta';
 import { isCompatibilityChartMethod, isPersonalChartMethod } from '../../../web/workspace/chart-tabs';
 import { evaluateCompatMethodReadiness, evaluatePersonalMethodReadiness } from '../../../web/workspace/birth-completeness';
-import { inferInspirationMode } from '../../../web/workspace/supplementary-info';
 import type { MultiHecanData } from '../../../web/workspace/multi-hecan-meta';
 import { ChunkErrorBoundary, WorkspaceSkeleton } from '../WorkspaceSkeleton';
 import { ResultBoardHost } from './ResultBoardHost';
 import { ResultHecanConfigBar } from './ResultHecanConfigBar';
-import { ResultPromptDrawer } from './ResultPromptDrawer';
 import { ResultMobileDock, resultDockCopyClass } from '../shared/ResultMobileDock';
 import { ResultTabs } from './ResultTabs';
 import { ResultYearControls } from './ResultYearControls';
+import { ResultExportMenu } from './export-chart-report';
 import { preloadResultPageStyles } from './preload-result';
 import { useResultCalculation, type ResultSession } from './useResultCalculation';
 import { useResultPresentation } from './useResultPresentation';
 import { useResultPromptShare } from './useResultPromptShare';
 import type { ResultPageController, ResultPageOptions } from './result-state';
 
-const SingleChartAiPanel = React.lazy(() =>
-  import('../SingleChartAiPanel').then(({ SingleChartAiPanel }) => ({ default: SingleChartAiPanel })),
+const ResultAiAssistant = React.lazy(() =>
+  import('./ResultAiAssistant').then(({ ResultAiAssistant }) => ({ default: ResultAiAssistant })),
+);
+const ResultPromptDrawer = React.lazy(() =>
+  import('./ResultPromptDrawer').then(({ ResultPromptDrawer }) => ({ default: ResultPromptDrawer })),
 );
 
 function BirthCompleteness({ session, onEdit }: { session: ResultSession; onEdit: () => void }) {
@@ -88,9 +90,13 @@ export function ResultWorkbench({
   const { currentCtx, activeMethod, mode, contextKey, board, loading, error } = state;
   const [collapsed, setCollapsed] = React.useState(false);
   const [expanded, setExpanded] = React.useState(false);
+  const [openedAssistant, setOpenedAssistant] = React.useState('');
   const { phone, ai, hecan, minglu, dock, immersive } = presentation;
   const share = useResultPromptShare(loading || (state.promptError && !state.latestRawPromptText)
     ? '' : state.latestResult?.prompt?.text ?? '');
+  const assistantKey = `${contextKey}:${ai ? 'ai' : 'prompt'}`;
+  const autoStart = ai && (state.autoStartAiToken > 0 || state.autoStartAiPending);
+  const assistantOpen = immersive || autoStart || openedAssistant === assistantKey;
   const divination = mode === 'divination';
   const canSplit = !phone && !minglu && !hecan;
   const showExpanded = canSplit && ai && expanded;
@@ -105,8 +111,10 @@ export function ResultWorkbench({
     if (!ai) setExpanded(false);
   }, [ai]);
   React.useEffect(() => {
-    if (state.autoStartAiToken > 0 || state.autoStartAiPending) setCollapsed(false);
-  }, [state.autoStartAiToken, state.autoStartAiPending]);
+    if (!autoStart) return;
+    setCollapsed(false);
+    setOpenedAssistant(assistantKey);
+  }, [assistantKey, autoStart]);
   React.useEffect(() => {
     if (!showExpanded) return;
     const handle = (event: KeyboardEvent) => {
@@ -118,6 +126,7 @@ export function ResultWorkbench({
 
   function selectMobileAssistant(open: boolean) {
     if (open && !immersive) {
+      setOpenedAssistant(assistantKey);
       boardScrollYRef.current = window.scrollY;
       session.controller.setMobileAssistantOpen(true);
       window.scrollTo({ top: 0, behavior: 'instant' });
@@ -135,12 +144,17 @@ export function ResultWorkbench({
   const title = activeMethod === 'tarot' &&
     (currentCtx?.initialPayload?.tarot as { deckScope?: string } | undefined)?.deckScope === 'major'
     ? '大阿卡纳' : (methodLabels[activeMethod] ?? activeMethod);
-  const splitButton = canSplit ? (
-    <button type="button" className={cn('workspace-ui-button is-secondary is-small workspace-result-split-toggle-btn', showCollapsed && 'is-active')}
-      aria-pressed={!showCollapsed} onClick={() => { setExpanded(false); setCollapsed((value) => !value); }}>
-      {showCollapsed ? (ai ? '展开 AI 解读' : '展开提示词') : '收起侧栏'}
-    </button>
-  ) : null;
+  const splitButton = (
+    <>
+      <ResultExportMenu state={state} promptText={share.text} title={title} />
+      {canSplit ? (
+        <button type="button" className={cn('workspace-ui-button is-secondary is-small workspace-result-split-toggle-btn', showCollapsed && 'is-active')}
+          aria-pressed={!showCollapsed} onClick={() => { setExpanded(false); setCollapsed((value) => !value); }}>
+          {showCollapsed ? '展开侧栏' : '收起侧栏'}
+        </button>
+      ) : null}
+    </>
+  );
   const hecanData = board?.result.data as MultiHecanData | undefined;
   const chart = (
     <div className="v2-result-board-stack is-view-all" data-chart-view="all">
@@ -158,32 +172,28 @@ export function ResultWorkbench({
     </div>
   );
 
-  const assistant = ai ? (
-    <div className={cn('flex h-full min-h-0 flex-1 flex-col', divination && 'divination-ai-card mx-auto w-full')}>
-      <div className={cn('workspace-ai-layout is-answer-workbench mx-auto flex h-full min-h-0 w-full flex-1 flex-col', showExpanded ? 'max-w-[780px]' : 'max-w-[900px]')}>
-        <section className="workspace-ui-surface panel-ai-chat is-workspace-chat flex h-full min-h-0 flex-1 flex-col rounded-2xl border border-border bg-popover p-3 max-[680px]:border-0 max-[680px]:rounded-none max-[680px]:bg-transparent max-[680px]:p-0 max-[680px]:shadow-none">
-          <ChunkErrorBoundary resetKey="result-ai-reading">
-            <React.Suspense fallback={null}>
-              <SingleChartAiPanel key={state.contextKey} method={activeMethod}
-                recordId={currentCtx?.recordId}
-                mode={inferInspirationMode(activeMethod, mode === 'personal' ? undefined : mode)}
-                compatRelationship={mode === 'compatibility' ? state.compatRelationship : undefined}
-                prompt={share.text} followUps={state.latestFollowUps} onConfigure={onConfigureAi}
-                onBackToBoard={immersive ? () => selectMobileAssistant(false) : undefined}
-                copyPrompt={{ text: share.text, disabled: share.disabled, copied: share.copied, onCopy: () => void share.copy() }}
-                expandControl={canSplit ? { expanded: showExpanded, onToggle: () => setExpanded((value) => !value) } : undefined}
-                initialQuestion={state.questionDraft}
-                autoStartToken={state.autoStartAiToken}
-                autoStartPending={state.autoStartAiPending}
-                onAutoStartConsumed={session.consumeAutoStartAi} />
-            </React.Suspense>
-          </ChunkErrorBoundary>
-        </section>
-      </div>
+  const copyPrompt = {
+    text: share.text, disabled: share.disabled, copied: share.copied, onCopy: () => void share.copy(),
+  };
+  const assistant = minglu ? null : assistantOpen ? (
+    <ChunkErrorBoundary resetKey={assistantKey}>
+      <React.Suspense fallback={<WorkspaceSkeleton variant={ai ? 'chat' : 'form'} />}>
+        {ai ? <ResultAiAssistant session={session} copyPrompt={copyPrompt} onConfigure={onConfigureAi}
+          expanded={showExpanded} onExpandToggle={canSplit ? () => setExpanded((value) => !value) : undefined}
+          onBackToBoard={immersive ? () => selectMobileAssistant(false) : undefined} />
+          : <ResultPromptDrawer session={session} share={share} hidden={hideAssistant} />}
+      </React.Suspense>
+    </ChunkErrorBoundary>
+  ) : !hideAssistant && currentCtx ? (
+    <div className="flex flex-wrap items-center justify-end gap-2 py-2">
+      <button type="button" className="workspace-ui-button is-secondary is-small is-hero-copy" disabled={share.disabled} onClick={copyPrompt.onCopy}>
+        {share.copied ? '已复制' : '复制提示词'}
+      </button>
+      <button type="button" className="workspace-ui-button is-primary is-small" onClick={() => setOpenedAssistant(assistantKey)}>
+        {ai ? '打开 AI 解读' : '预览与编辑提示词'}
+      </button>
     </div>
-  ) : (
-    <ResultPromptDrawer session={session} share={share} hidden={false} />
-  );
+  ) : null;
 
   const stageFlags = cn(
     immersive && 'workspace-result-assistant-stage',

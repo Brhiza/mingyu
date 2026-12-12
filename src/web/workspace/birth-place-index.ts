@@ -27,6 +27,8 @@ export interface CascadeDistrictOption {
   provinceLabel: string;
   cityId: string;
   cityLabel: string;
+  continentId?: string;
+  continentLabel?: string;
   longitude: number;
   latitude: number;
   timezone?: number;
@@ -40,9 +42,17 @@ export interface CascadeCityOption {
   label: string;
   provinceId: string;
   provinceLabel: string;
+  continentId?: string;
+  continentLabel?: string;
   longitude: number;
   latitude: number;
   districts: readonly CascadeDistrictOption[];
+}
+
+export interface OverseasContinentGroup {
+  id: string;
+  label: string;
+  countries: readonly CascadeCityOption[];
 }
 
 export interface CascadeProvinceOption {
@@ -121,16 +131,20 @@ export function getBirthPlaceCascadeIndex(): CascadeIndex {
   const overseas = { provinceId: 'overseas', provinceLabel: '海外城市' };
   const cities = Array.from(byCountry, ([country, entries]): CascadeCityOption => {
     const id = `overseas__${country}`;
-    const districts = entries.map(({ name, longitude, latitude, timeZoneId, aliases }) => {
+    const continentLabel = entries[0]?.continent || '其他地区';
+    const continentId = `continent__${continentLabel}`;
+    const districts = entries.map(({ name, longitude, latitude, timeZoneId, aliases, continent }) => {
       const displayName = `${country} ${name}`;
+      const cLabel = continent || continentLabel;
       return indexDistrict({
         ...overseas, cityId: id, cityLabel: country, id: `${id}__${name}`,
+        continentId: `continent__${cLabel}`, continentLabel: cLabel,
         label: name, displayName, longitude, latitude, timeZoneId, isOverseas: true,
-        searchTerms: [overseas.provinceLabel, country, name, displayName, ...aliases].join('|').toLowerCase(),
+        searchTerms: [overseas.provinceLabel, cLabel, country, name, displayName, ...aliases].join('|').toLowerCase(),
       });
     });
     const { longitude, latitude } = entries[0];
-    return { ...overseas, id, label: country, longitude, latitude, districts };
+    return { ...overseas, continentId, continentLabel, id, label: country, longitude, latitude, districts };
   });
   provinces.push({ id: overseas.provinceId, label: overseas.provinceLabel, longitude: 139.6917, latitude: 35.6895, isOverseas: true, cities });
   return cachedCascadeIndex = { provinces, districtById, districtByDisplayName, allDistricts };
@@ -148,6 +162,31 @@ export function findCascadeDistrictByPlace(
     allDistricts.find(({ displayName }) => displayName.includes(trimmed) || trimmed.includes(displayName)) ?? null;
 }
 
+const CONTINENT_ORDER = ['亚洲', '欧洲', '北美洲', '南美洲', '大洋洲', '非洲'] as const;
+
+export function getOverseasContinentTree(): readonly OverseasContinentGroup[] {
+  const countries = getOverseasCountryOptions();
+  const byContinent = new Map<string, CascadeCityOption[]>();
+  for (const country of countries) {
+    const label = country.continentLabel || '其他地区';
+    const list = byContinent.get(label);
+    if (list) list.push(country);
+    else byContinent.set(label, [country]);
+  }
+  const ordered = CONTINENT_ORDER.filter((name) => byContinent.has(name));
+  const extra = Array.from(byContinent.keys()).filter((name) => !(CONTINENT_ORDER as readonly string[]).includes(name));
+  return [...ordered, ...extra].map((label) => ({
+    id: `continent__${label}`,
+    label,
+    countries: byContinent.get(label)!,
+  }));
+}
+
+export function getOverseasCountryOptions(): readonly CascadeCityOption[] {
+  const index = getBirthPlaceCascadeIndex();
+  return index.provinces.find((p) => p.id === 'overseas')?.cities ?? [];
+}
+
 export function buildSelectionFromDistrict(district: CascadeDistrictOption): BirthPlaceSelection {
   return {
     displayName: district.displayName,
@@ -163,4 +202,41 @@ export function buildSelectionFromDistrict(district: CascadeDistrictOption): Bir
     ...(district.timeZoneId ? { timeZoneId: district.timeZoneId } : {}),
     ...(district.isOverseas ? { isOverseas: true } : {}),
   };
+}
+
+const EARTH_RADIUS_KM = 6371;
+
+function toRadians(deg: number): number {
+  return (deg * Math.PI) / 180;
+}
+
+function haversineDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const dLat = toRadians(lat2 - lat1);
+  const dLon = toRadians(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * EARTH_RADIUS_KM * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+/**
+ * Find the closest district/city entry in the offline place cascade index for a given WGS-84 coordinate.
+ */
+export function findNearestCascadeDistrict(
+  latitude: number,
+  longitude: number,
+): { district: CascadeDistrictOption; distanceKm: number } | null {
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+  const { allDistricts } = getBirthPlaceCascadeIndex();
+  let best: CascadeDistrictOption | null = null;
+  let bestDistance = Infinity;
+  for (const district of allDistricts) {
+    const distance = haversineDistanceKm(latitude, longitude, district.latitude, district.longitude);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = district;
+    }
+  }
+  return best ? { district: best, distanceKm: bestDistance } : null;
 }

@@ -5,11 +5,10 @@ import type { ClassicExcerpt } from './types';
 export type ZiweiStarClassic = (typeof data.ziweiStarClassics)[keyof typeof data.ziweiStarClassics] & {
   type: '北斗' | '南斗' | '中天'; polarity: '阳' | '阴'; textType: 'verbatim' | 'paraphrase';
 };
-export type ZiweiFuClassic = (typeof data.ziweiFuClassics)[number];
 const stars = data.ziweiStarClassics as Record<string, ZiweiStarClassic>;
 const namedStars = Object.entries(stars);
 const fuMeta: Record<string, {
-  edition: string; school: string; sourceUrl?: string; provenanceNote?: string; counterCondition: string;
+  textType?: string; edition: string; school: string; provenanceNote?: string; counterCondition: string;
   variantNote?: string; verificationNote?: string;
 }> = data.ziweiFuMeta;
 export const ZIWEI_STAR_CLASSICS = structuredClone(stars);
@@ -50,7 +49,7 @@ export function selectZiweiClassics(
       : fact ? rule.exact : undefined;
     if (!condition) continue;
     const meta = fuMeta[entry.key];
-    if (meta?.sourceUrl) {
+    if (meta?.textType === 'verbatim') {
       results.push(classic('verifiedFu', {
         ...splitSourceBook(entry.sourceBook, false), entry, condition, meta,
         school: currentSchool ? (meta.school ?? '紫微斗数') + currentSchool : meta.school,

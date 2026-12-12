@@ -45,7 +45,7 @@ test('分页无遗漏，与逐秒单盘一致，可识别跨页相邻分支及�
   }
   const full = await calculate('qizheng-range', input);
   assert.equal(full.data.range.complete, true); assert.equal(full.data.branches.length, 2);
-  assert.match(full.prompt.text, /连续指标范围见结构化结果/);
+  assert.match(full.prompt.text, /【分支差异速览】/);
 });
 
 test('夏令时回拨按真实瞬时取偏移，真太阳时及非法输入明确处理', async () => {

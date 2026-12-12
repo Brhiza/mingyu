@@ -73,8 +73,10 @@ export function SettingsPromptTab({
             }} />
           <SettingsSelect {...fields.timingMode} id="gs-prompt-timingMode" value={prompt.timingMode}
             onChange={(value) => onUpdatePromptField('timingMode', value as FortuneTimingMode)} />
-          <SettingsSelect {...fields.replyStyle} id="gs-prompt-replyStyle" value={prompt.replyStyle} wide
+          <SettingsSelect {...fields.replyStyle} id="gs-prompt-replyStyle" value={prompt.replyStyle}
             onChange={(value) => onUpdatePromptField('replyStyle', value as PromptReplyStyle)} />
+          <SettingsSelect {...fields.outputLanguage} id="gs-prompt-outputLanguage" value={prompt.outputLanguage}
+            onChange={(value) => onUpdatePromptField('outputLanguage', value as GlobalRulesSettings['prompt']['outputLanguage'])} />
           {([
             ['enableContract', '启用《解读与交付契约》', '启用解读与交付契约'],
           ] as const).map(([key, label, ariaLabel]) => <SettingsToggle key={key} label={label}

@@ -4,7 +4,7 @@ import { createDivinationStore } from './cases-store-divination';
  * 工作台本地存储读写统一导出门面（拆分自原 cases-store）。
  * 拆分模块：`cases-store-shared`、`cases-store-personal`、`cases-store-compat`、`cases-store-divination`。
  */
-export { BIRTH_TIME_OPTIONS, MAX_DIVINATION_RECORDS, buildBirthText, caseRowId, createDefaultPersonalCase, decodeCompatibilityRecord, decodeHistoryInput, enrichPlaceCoordinates, ensureCaseLocationResolverLoaded, formatBirthTimeText, formatCaseLifeEventsForPrompt, formatCaseSummary, getBirthTimeDropdownOptions, getTimeIndexFromClock, getTrueSolarTimeHintLabel, normalizeCaseLifeEvents, normalizeTimeIndex, type BaziReversePillars, type BaziReverseSource, type BirthTimeDropdownOption, type CaseLifeEvent, type CompatibilityRecord, type PersonalCase, type ShichenOption, type TimeIndexValue } from './case-codec';
+export { BIRTH_TIME_OPTIONS, MAX_DIVINATION_RECORDS, buildBirthText, caseRowId, createDefaultPersonalCase, decodeCompatibilityRecord, decodeHistoryInput, enrichPlaceCoordinates, ensureCaseLocationResolverLoaded, formatBirthTimeText, formatCaseBirthSummary, formatCaseLifeEventsForPrompt, formatCaseSummary, getBirthTimeDropdownOptions, getTimeIndexFromClock, getTrueSolarTimeHintLabel, normalizeCaseLifeEvents, normalizeTimeIndex, type BaziReversePillars, type BaziReverseSource, type BirthTimeDropdownOption, type CaseLifeEvent, type CompatibilityRecord, type CompatibilityViewState, type PersonalCase, type ShichenOption, type TimeIndexValue } from './case-codec';
 export { extractSummaryTitleFromResult, hasRenderableDivinationResult, type DivinationRecord } from './divination-codec';
 
 export {
@@ -24,7 +24,7 @@ export {
 
 export {
   compatibilityRecordRevision, deleteCompatibilityRecord, getCompatibilityRecordById,
-  loadCompatibilityRecords, persistCompatibilityRecords, upsertCompatibilityRecord,
+  loadCompatibilityRecords, persistCompatibilityRecords, updateCompatibilityRecordViewState, upsertCompatibilityRecord,
 } from './cases-store-compat';
 
 export type { HistoryStoreOpsBridge } from './cases-store-divination';

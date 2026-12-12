@@ -1,7 +1,7 @@
 {
   "TEMPLE_OR_PROSPEROUS": ["庙","旺"],
   "FOUR_MALEFICS": ["擎羊","陀罗","火星","铃星"],
-  "VOID_STARS": ["空亡","旬空","天空","截空","截路","截路空亡"],
+  "VOID_STARS": ["空亡","旬空","截空","截路","截路空亡"],
   "KONG_JIE_STARS": ["地空","地劫"],
   "kindLabels": {"auspicious":"吉格","inauspicious":"凶格","neutral":"中性"},
   "FIRE_GREED_IDS": ["tan-huo-xiang-feng","huo-gui"],

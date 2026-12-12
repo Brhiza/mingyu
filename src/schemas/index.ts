@@ -1,23 +1,13 @@
 import { z } from 'zod';
 import { embeddedInputSchema, snapshotDataSchemas, whenMethod } from '../prompt/reprompt/contract';
 import { randomDivinationMethods } from '../core/random-methods';
-import { methodEnglishLabels, methodIds, methodLabels, type Method } from '../method-meta';
+import { methodEnglishLabels, methodIds, methodLabels, type Method, type MethodWithClassics, type MethodWithoutPromptOptions } from '../method-meta';
 import { isoTime, outputLanguage, requiredQuestion } from './shared';
-import {
-  zhouyiInput, calendarInput, instantInput, numberEnergyInput,
-  baziReverseInput, characterQueryInput, chineseNameInput, chineseNamingInput,
-} from './reference';
-import {
-  qizhengInput, qizhengRangeInput, ziweiIndependentInput, ziweiSynastryIndependentInput,
-  baziZiweiIndependentInput, astrolabeIndependentInput, astrolabeRangeInput,
-  astrolabeSynastryIndependentInput, vedicInput, suyaoInput, humanDesignInput, mayaInput, baziIndependentInput, baziSynastryIndependentInput, mingluInput, fortuneInput,
-} from './birth';
-import {
-  randomDivinationInput, liuyaoInput, liurenInput, jinkoujueInput, taiyiInput, wuyunInput,
-  huangjiInput, tarotInput, lenormandInput, xiaoliurenInput, ssgwInput, sanshanShengbeiInput,
-  zhugeInput, runesInput, ziweiCardsInput, yapaiInput, horaryInput, meihuaInput, qimenInput, qimenLifetimeInput,
-} from './divination';
+import { zhouyiInput, calendarInput, instantInput, numberEnergyInput, baziReverseInput, characterQueryInput, chineseNameInput, chineseNamingInput, } from './reference';
+import { qizhengInput, qizhengRangeInput, ziweiIndependentInput, ziweiSynastryIndependentInput, baziZiweiIndependentInput, astrolabeIndependentInput, astrolabeRangeInput, astrolabeSynastryIndependentInput, vedicInput, suyaoInput, humanDesignInput, mayaInput, baziIndependentInput, baziSynastryIndependentInput, mingluInput, fortuneInput, } from './birth';
+import { randomDivinationInput, liuyaoInput, liurenInput, jinkoujueInput, taiyiInput, wuyunInput, huangjiInput, tarotInput, lenormandInput, xiaoliurenInput, ssgwInput, sanshanShengbeiInput, zhugeInput, runesInput, ziweiCardsInput, yapaiInput, horaryInput, meihuaInput, qimenInput, qimenLifetimeInput, } from './divination';
 import { almanacInput, bazhaiInput, xuankongInput, residentialInput } from './fengshui';
+import { noPromptMessage } from '../core/method-capabilities';
 
 export { randomDivinationMethods } from '../core/random-methods';
 export {
@@ -92,6 +82,23 @@ type SchemaMetaDrift =
 const assertNoSchemaMetaDrift: SchemaMetaDrift extends never ? true : never = true;
 void assertNoSchemaMetaDrift;
 
+type SchemaWithClassics = {
+  [M in Method]: (typeof inputSchemas)[M]['shape'] extends { prompt: z.ZodOptional<infer S> }
+    ? S extends { shape: { includeClassics: z.ZodType } } ? M : never
+    : never
+}[Method];
+type ClassicsCapabilityDrift = Exclude<MethodWithClassics, SchemaWithClassics> | Exclude<SchemaWithClassics, MethodWithClassics>;
+const assertNoClassicsCapabilityDrift: ClassicsCapabilityDrift extends never ? true : never = true;
+void assertNoClassicsCapabilityDrift;
+
+type SchemaWithoutPrompt = {
+  [M in Exclude<Method, 'random-divination'>]: 'prompt' extends keyof (typeof inputSchemas)[M]['shape'] ? never : M
+}[Exclude<Method, 'random-divination'>];
+type PromptOptionsDrift =
+  | Exclude<MethodWithoutPromptOptions, SchemaWithoutPrompt> | Exclude<SchemaWithoutPrompt, MethodWithoutPromptOptions>;
+const assertNoPromptOptionsDrift: PromptOptionsDrift extends never ? true : never = true;
+void assertNoPromptOptionsDrift;
+
 const promptOptions = z.looseObject({}).optional();
 
 export function methodPromptSchema(method: Method) {
@@ -161,8 +168,6 @@ const repromptOptions = {
   outputLanguage,
 };
 
-import { NO_PROMPT_MESSAGES } from '../core/method-capabilities';
-
 function promptProperties(schema: object | false, method: Method) {
   return {
     properties: { prompt: schema, result: { properties: { method: { const: method } } } },
@@ -216,7 +221,7 @@ function checkRepromptSelection(value: RepromptSelection, ctx: z.RefinementCtx) 
     if (!checked.success) addPrefixedIssues(ctx, checked.error, path);
   } else {
     ctx.addIssue({ code: 'custom', path,
-      message: NO_PROMPT_MESSAGES[method as keyof typeof NO_PROMPT_MESSAGES] ?? '此方法不支持提示词选项。' });
+      message: noPromptMessage(method) });
   }
 }
 

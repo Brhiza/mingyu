@@ -1,10 +1,13 @@
-import { applyOutputLanguageToPrompt, normalizeOutputLanguage } from '../core/output-language';
+import { buildOutputLanguageDirective, normalizeOutputLanguage } from '../core/output-language';
 import { randomDivinationMethods } from '../core/random-methods';
 import type { RuntimeContext } from '../core/runtime-context';
-import { applyPromptGuidance, type PromptGuidanceOptions } from './prompt-guidance';
-import { applyPromptProfileToPrompt, resolveEffectivePromptProfile, type PromptProfile } from './prompt-profile';
+import { parsePromptDocument, renderPromptDocument, sourcePromptDocument } from './prompt-document';
+import { guidePromptDocument, type PromptGuidanceOptions } from './prompt-guidance';
+import { profilePromptDocument, sanitizeSourcePromptBody, resolveEffectivePromptProfile, type PromptProfile } from './prompt-profile';
 import { DEFAULT_PROMPT_META, type PromptMeta } from './prompt-meta';
-import type { Method } from '../schemas/index';
+import type { Method } from '../method-meta';
+import { PROFILE_PARSE_OPTIONS } from './prompt-role-sections';
+import { joinPromptQuestion, movePromptQuestionToEnd } from './prompt-question';
 
 export function finalizePrompt<T extends { text?: string; renderedOutputLanguage?: string } | undefined>(
   method: Method,
@@ -29,11 +32,29 @@ export function finalizePrompt<T extends { text?: string; renderedOutputLanguage
     promptOptions && typeof promptOptions === 'object' && !Array.isArray(promptOptions)
     && (promptOptions as { includeClassics?: unknown }).includeClassics === true,
   );
-  const guided = profile === 'agent' || profile === 'ultra-compact'
-    ? prompt
-    : applyPromptGuidance(method, prompt, question, guidance, meta);
-  const profiled = applyPromptProfileToPrompt(guided, profile, { includeClassics });
-  return applyOutputLanguageToPrompt(profiled, outputLanguage, method);
+  const source = sourcePromptDocument(prompt);
+  if (!source && (typeof prompt.text !== 'string' || !prompt.text.trim())) return prompt;
+  const parseOptions = profile === 'standard' || profile === 'audit' ? undefined : PROFILE_PARSE_OPTIONS;
+  const legacyText = source ? '' : (profile === 'agent'
+    ? prompt.text!
+    : movePromptQuestionToEnd(prompt, question ?? '').text!);
+  const doc = source ?? parsePromptDocument(legacyText, parseOptions);
+  const guided = profile === 'agent' ? doc : guidePromptDocument(method, doc, question ?? '', guidance, meta);
+  const profiled = profilePromptDocument(guided, profile, {
+    includeClassics, outputLanguage: outputLanguage ?? prompt.renderedOutputLanguage,
+  });
+  const directive = prompt.renderedOutputLanguage ? '' : buildOutputLanguageDirective(outputLanguage, method);
+  const text = renderPromptDocument(profiled, (body) => {
+    const cleaned = profile === 'standard' ? sanitizeSourcePromptBody(body) : body;
+    return directive ? joinPromptQuestion(cleaned, directive) : cleaned;
+  });
+  const metadata = directive ? { renderedOutputLanguage: outputLanguage } : {};
+  if (source) {
+    const { text: _rawText, ...properties } = Object.getOwnPropertyDescriptors(prompt);
+    return { ...Object.defineProperties({}, properties), text, ...metadata } as T;
+  }
+  if (!directive && text === prompt.text) return prompt;
+  return { ...prompt, ...metadata, text };
 }
 
 /** 统一计算、追问与范围收集器的子术数拆解、提示词后处理及输出语言归一化。 */
@@ -44,7 +65,6 @@ export function finalizeMethodPrompt<T extends { text?: string; renderedOutputLa
     question?: string;
     inputSource?: unknown;
     selectedMethod?: unknown;
-    referenceFallbackTime: string;
     promptOptions?: unknown;
     outputLanguage?: string;
     promptMeta?: PromptMeta;

@@ -1,5 +1,5 @@
 import { asRecord, asString } from '../../lib/record-coerce';
-import { canonicalRecordJson, decodeRecordRows, optionalString, parseJsonArray, pickStringFields } from '../browser-storage';
+import { canonicalRecordJson, decodeRecordRows, optionalString, parseJsonArray, pickStringFields, readSessionStorage } from '../browser-storage';
 import { isHistoryTombstoneRow } from './history-db';
 import { sameJsonValue } from '../../core/json-value';
 import { methodLabels, type Method } from '../../method-meta';
@@ -221,9 +221,9 @@ interface ResultSnapshotReference {
 }
 
 export function pruneHistoryResultSnapshots(shouldRemove: (snapshot: ResultSnapshotReference) => boolean): void {
-  if (typeof window === 'undefined') return;
+  const storage = readSessionStorage();
+  if (!storage) return;
   try {
-    const storage = window.sessionStorage;
     const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
     for (const key of keys) {
       if (!key || (key !== RESULT_SNAPSHOT_STORAGE_KEY && !key.startsWith(`${RESULT_SNAPSHOT_STORAGE_KEY}:`))) continue;

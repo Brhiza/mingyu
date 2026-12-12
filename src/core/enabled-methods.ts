@@ -1,6 +1,7 @@
 import { DomainError } from './domain-error';
 import { enabledRandomDivinationMethods } from './random-methods';
-import { inputSchemas, methodIds, type Method } from '../schemas/index';
+import { methodIds, type Method } from '../method-meta';
+import { inputSchemas } from '../schemas/index';
 import { randomDivinationSchema } from '../systems/random-divination';
 
 export function callableMethods(enabled: readonly Method[]): Method[] {

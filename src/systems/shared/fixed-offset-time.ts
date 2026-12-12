@@ -1,11 +1,12 @@
 import { inputError } from '../../core/domain-error-base';
+import { getHistoricalTimezoneOffsetAt } from './iana-zone';
 
 export interface CivilDateTimeParts { year: number; month: number; day: number; hour: number; minute: number; second: number }
 export interface CivilTimeZoneInput { timezone?: number; timeZoneId?: string }
 export type CivilDateParts = Pick<CivilDateTimeParts, 'year' | 'month' | 'day'>;
 export const HOUR_MS = 3_600_000;
 export const BEIJING_TIMEZONE_HOURS = 8;
-const pad = (value: number) => String(value).padStart(2, '0');
+export const pad2 = (value: number) => String(value).padStart(2, '0');
 
 export function createUtcTimestamp(year: number, monthIndex: number, day = 1, hour = 0, minute = 0, second = 0) {
   const date = new Date(0);
@@ -60,7 +61,7 @@ export function assertFixedTimezoneHours(value: number, label = 'timezone') {
 export function formatFixedTimezoneOffset(value: number) {
   assertFixedTimezoneHours(value);
   const total = Math.round(Math.abs(value) * 3600), hours = Math.floor(total / 3600), minutes = Math.floor(total % 3600 / 60), seconds = total % 60;
-  return `${value >= 0 ? '+' : '-'}${pad(hours)}:${pad(minutes)}${seconds ? `:${pad(seconds)}` : ''}`;
+  return `${value >= 0 ? '+' : '-'}${pad2(hours)}:${pad2(minutes)}${seconds ? `:${pad2(seconds)}` : ''}`;
 }
 
 /** 从 ISO-8601 字符串末尾提取偏移小时（支持 ±HH:MM、±HHMM、±HH:MM:SS 与 Z）。 */
@@ -91,8 +92,12 @@ export function parseIsoTimestamp(value: string): number {
   return Number.isFinite(baseMs) ? baseMs - (sign === '+' ? offsetMs : -offsetMs) : NaN;
 }
 
+export function formatCivilDate(value: CivilDateParts) {
+  return `${String(value.year).padStart(4, '0')}-${pad2(value.month)}-${pad2(value.day)}`;
+}
+
 export function formatCivilDateTime(value: CivilDateTimeParts) {
-  return `${String(value.year).padStart(4, '0')}-${pad(value.month)}-${pad(value.day)}T${pad(value.hour)}:${pad(value.minute)}:${pad(value.second)}`;
+  return `${formatCivilDate(value)}T${pad2(value.hour)}:${pad2(value.minute)}:${pad2(value.second)}`;
 }
 
 /** 返回公历指定年月的最大天数（外推格里历闰年规则）。 */
@@ -130,15 +135,17 @@ export function formatPromptInstant(
 ): string {
   const date = isoOrDate instanceof Date ? isoOrDate : new Date(parseIsoTimestamp(isoOrDate));
   if (Number.isNaN(date.getTime())) return String(isoOrDate);
-  const isNonBeijing = (opts?.timezone !== undefined && opts.timezone !== BEIJING_TIMEZONE_HOURS)
-    || (opts?.timeZoneId !== undefined && opts.timeZoneId !== 'Asia/Shanghai');
-  if (isNonBeijing) {
-    if (opts?.timezone !== undefined) {
-      const tz = opts.timeZoneId ?? `UTC${formatFixedTimezoneOffset(opts.timezone)}`;
-      return `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(date, opts.timezone)).replace('T', ' ')}（${tz}）`;
+  const timeZoneId = opts?.timeZoneId?.trim();
+  if (timeZoneId) {
+    const offset = getHistoricalTimezoneOffsetAt(date, timeZoneId);
+    if (timeZoneId === 'Asia/Shanghai' && offset === BEIJING_TIMEZONE_HOURS) {
+      return `北京时间 ${formatBeijingDateTime(date)}`;
     }
-    const utc = date.toISOString().replace('T', ' ').replace(/\.\d+Z$/u, '');
-    return opts?.timeZoneId ? `${utc} UTC（${opts.timeZoneId}）` : `${utc} UTC`;
+    return `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(date, offset)).replace('T', ' ')}（${timeZoneId}）`;
+  }
+  if (opts?.timezone !== undefined && opts.timezone !== BEIJING_TIMEZONE_HOURS) {
+    const tz = `UTC${formatFixedTimezoneOffset(opts.timezone)}`;
+    return `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(date, opts.timezone)).replace('T', ' ')}（${tz}）`;
   }
   return `北京时间 ${formatBeijingDateTime(date)}`;
 }

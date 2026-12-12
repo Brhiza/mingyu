@@ -35,6 +35,9 @@ export const TIANJIANG_ATTRIBUTES = ruleData.TIANJIANG_ATTRIBUTES as Record<
 export type LiurenGuiRenTable = 'jia-wu-geng-chou-wei' | 'jia-yang-wu-geng-niu';
 
 const REVERSE_GENERAL_GROUND_BRANCHES = new Set(catalog.REVERSE_GENERAL_GROUND_BRANCHES);
+export function isLiurenNoblemanReversed(noblemanGround: string): boolean {
+  return REVERSE_GENERAL_GROUND_BRANCHES.has(noblemanGround);
+}
 export const DAY_STEM_RESIDENCE_MAP: Record<string, string> = ruleData.DAY_STEM_RESIDENCE_MAP;
 
 function assertDayNight(value: string): asserts value is '昼占' | '夜占' {
@@ -109,7 +112,7 @@ export function buildHeavenlyPlate(args: {
   const offset = getBranchIndex(args.divinationBranch) - getBranchIndex(args.monthLeader);
   const nobleman = getBranchIndex(args.noblemanBranch);
   const noblemanGround = DIZHI[(nobleman + offset + size) % size];
-  const direction = REVERSE_GENERAL_GROUND_BRANCHES.has(noblemanGround) ? -1 : 1;
+  const direction = isLiurenNoblemanReversed(noblemanGround) ? -1 : 1;
   return DIZHI.map((under, index): LiurenPlateItem => {
     const heavenIndex = (index - offset + size) % size;
     const branch = DIZHI[heavenIndex];

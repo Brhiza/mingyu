@@ -1,3 +1,4 @@
+import { formatGenderLabel } from '../../../systems/shared/declarative';
 import { listenForPopoverDismiss } from '../shared/popover-dismiss';
 import * as React from 'react';
 import { Check, FolderOpen, FolderPlus, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
@@ -49,7 +50,7 @@ export function CaseListRows({
   );
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className={cn('grid grid-cols-1 gap-2', mode === 'page' && 'min-[720px]:max-lg:grid-cols-2')}>
       {items.map((record, index) => {
         const current = record.id === activeCaseId;
         const menuOpen = openMenuId === record.id;
@@ -69,14 +70,14 @@ export function CaseListRows({
         };
         return (
           <article key={record.id} className={cn(
-            'workspace-drawer-flat-row flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5 transition-colors hover:border-border-contrast',
+            'workspace-drawer-flat-row @container flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5 transition-colors hover:border-border-contrast',
             record.pinned && 'is-pinned border-border-contrast bg-accent',
           )}>
             <button type="button" onClick={select} className="grid min-h-11 min-w-0 flex-1 cursor-pointer content-center gap-1 text-left">
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                 <strong className="truncate text-sm text-foreground">{record.name}</strong>
                 {record.pinned && <Pin aria-label="已置顶" className="size-3 shrink-0 fill-current text-primary-strong" />}
-                <Badge variant={record.gender === 'male' ? 'outline' : 'accent'} className="px-1.5 py-0">{record.gender === 'male' ? '男' : '女'}</Badge>
+                <Badge variant={record.gender === 'male' ? 'outline' : 'accent'} className="px-1.5 py-0">{formatGenderLabel(record.gender) || '女'}</Badge>
                 {current && <Badge variant="good" className="px-1.5 py-0">当前</Badge>}
               </div>
               <span className="truncate text-xs text-muted-foreground">
@@ -84,7 +85,7 @@ export function CaseListRows({
               </span>
             </button>
             {picker && <Button variant="primary" size="xs" className="h-8 sm:h-7" onClick={select}>填入</Button>}
-            <div className="hidden shrink-0 items-center gap-1 sm:flex">
+            <div className="hidden shrink-0 items-center gap-1 @[430px]:flex">
               {setCurrent && <Button variant="ghost" size="xs" onClick={setCurrent}>设为当前</Button>}
               {actions.map(({ label, icon: Icon, run, style }) => (
                 <Button key={label} variant="ghost" size="icon" title={label} aria-label={label} onClick={run} className={style}>
@@ -92,7 +93,7 @@ export function CaseListRows({
                 </Button>
               ))}
             </div>
-            <div data-case-row-menu className="relative shrink-0 sm:hidden">
+            <div data-case-row-menu className="relative shrink-0 @[430px]:hidden">
               <Button variant="ghost" size="icon" data-testid={`case-more-${record.id}`} aria-label="更多操作"
                 aria-expanded={menuOpen} aria-haspopup="menu" onClick={() => setOpenMenuId(menuOpen ? null : record.id)}>
                 <MoreHorizontal className="size-4" />

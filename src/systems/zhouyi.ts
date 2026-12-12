@@ -5,7 +5,7 @@ import { getHexagramById, getRelatedHexagrams } from './huangji/hexagram';
 import { inputError } from '../core/domain-error-base';
 import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import type { PromptMeta } from '../prompt/prompt-meta';
-import { ensureZhouyiTextsLoaded, ensureZhouyiWingsLoaded, findHexagram, getAllWings, buildExcerpt, formatZhouyiSource, paginateZhouyiEntries, searchWings, source, sourceUrl, type Hexagram, type WingSearchParams } from './zhouyi-text';
+import { ensureZhouyiTextsLoaded, ensureZhouyiWingsLoaded, findHexagram, getAllWings, buildExcerpt, paginateZhouyiEntries, searchWings, selectZhouyiWingClassics, source, type Hexagram, type WingSearchParams, type ZhouyiWingEntry } from './zhouyi-text';
 
 type Input = z.infer<typeof zhouyiInput>;
 type Query = Input['query'];
@@ -29,7 +29,7 @@ async function calculate(query: Query, context?: RuntimeContext) {
     const record = findHexagram(query.id ?? query.name!, hexagrams);
     if (!record) throw inputError('未找到该卦；请提供六十四卦卦序、全名或简称。', 'query');
     const { sourceRevision, shortName, ...content } = structuredClone(record);
-    const hexagram = { ...content, shortName, yaos: query.line ? content.yaos.filter((line) => line.position === query.line) : content.yaos, sourceUrl: sourceUrl(record) };
+    const hexagram = { ...content, shortName, yaos: query.line ? content.yaos.filter((line) => line.position === query.line) : content.yaos };
     return { input: { query }, result: { kind: 'hexagram' as const, hexagram }, source: { ...source } };
   }
   if (query.kind === 'wings') {
@@ -43,7 +43,7 @@ async function calculate(query: Query, context?: RuntimeContext) {
       const excerpt = buildExcerpt(text, query.text, 20);
       return excerpt === undefined ? [] : [{ field, excerpt }];
     });
-    return matches.length ? [{ id: item.id, name: item.name, shortName: item.shortName, matches: matches.slice(0, 3), omittedMatches: Math.max(0, matches.length - 3), sourceUrl: sourceUrl(item) }] : [];
+    return matches.length ? [{ id: item.id, name: item.name, shortName: item.shortName, matches: matches.slice(0, 3), omittedMatches: Math.max(0, matches.length - 3) }] : [];
   });
   const page = paginateZhouyiEntries(entries, query.offset ?? 0, query.limit ?? 10);
   return { input: { query }, result: { kind: 'search' as const, ...page }, source: { ...source } };
@@ -54,7 +54,8 @@ function formatHexagramStructure(id: number): string {
   const h = getHexagramById(id);
   if (!h) return '';
   const { mutual: hu, opposite: cuo, reversed: zong } = getRelatedHexagrams(h);
-  return `卦体结构：上卦${h.upper}、下卦${h.lower}（${h.symbol}）；互卦：${hu?.name ?? '待考'}；错卦（旁通卦）：${cuo?.name ?? '待考'}；综卦（反对卦）：${zong?.name ?? '待考'}。`;
+  const huDetail = hu ? `${hu.name}（上互${hu.upper}3–5爻·下互${hu.lower}2–4爻；互辞：${hu.description}）` : '待考';
+  return `卦体结构：上卦${h.upper}、下卦${h.lower}（${h.symbol}）；互卦：${huDetail}；错卦（旁通卦）：${cuo?.name ?? '待考'}；综卦（反对卦）：${zong?.name ?? '待考'}。`;
 }
 
 function pageDescription(page: { offset: number; limit: number; items: readonly unknown[] }, unit: string): string {
@@ -64,27 +65,68 @@ function pageDescription(page: { offset: number; limit: number; items: readonly 
   return `${position}，上限 ${page.limit}`;
 }
 
-function render(data: Data, question: string) {
+function render(data: Data, question: string, wings?: readonly ZhouyiWingEntry[]) {
   let body: string;
   if (data.result.kind === 'hexagram') {
     const h = data.result.hexagram;
     const structLine = formatHexagramStructure(h.id);
+    const wantsShuogua = /(?:十翼|说卦|取象|类象|八卦|卦象)/u.test(question);
+    const meta = getHexagramById(h.id);
+    const shuoguaQuotes = wantsShuogua && meta && wings?.length
+      ? selectZhouyiWingClassics({
+          trigrams: [meta.upper, meta.lower],
+          edition: { hexagrams: [], wings },
+        })
+          .filter((item) => item.book === '周易·说卦传')
+          .map((item) => `《说卦传·${item.title}》：${item.quote}`)
+      : [];
     const lines = [
       `第${h.id}卦：${h.name}（简称：${h.shortName}）`,
       structLine,
+      ...(() => {
+        if (h.yaos.length !== 6) return [];
+        const isYang = (name: string) => name.includes('九');
+        const rightPos = h.yaos.filter((y) => (y.position % 2 === 1) === isYang(y.positionName)).map((y) => y.position);
+        const wrongPos = h.yaos.filter((y) => (y.position % 2 === 1) !== isYang(y.positionName)).map((y) => y.position);
+        const yaoMap = new Map(h.yaos.map((y) => [y.position, isYang(y.positionName)]));
+        const pairs = ([[1, 4], [2, 5], [3, 6]] as const)
+          .filter(([a, b]) => yaoMap.get(a) !== yaoMap.get(b))
+          .map(([a, b]) => `${a}-${b}`);
+        const middle2 = isYang(h.yaos[1]!.positionName) ? '二刚居中(未正)' : '二柔居中且正';
+        const middle5 = isYang(h.yaos[4]!.positionName) ? '五刚居中且正' : '五柔居中(未正)';
+        const qinBi: string[] = [];
+        const chengGang: string[] = [];
+        const shunCheng: string[] = [];
+        for (let pos = 1; pos < 6; pos++) {
+          const lowYang = yaoMap.get(pos);
+          const upYang = yaoMap.get(pos + 1);
+          if (lowYang !== upYang) {
+            qinBi.push(`${pos}-${pos + 1}`);
+            if (lowYang && !upYang) chengGang.push(`${pos + 1}乘${pos}刚`);
+            if (!lowYang && upYang) shunCheng.push(`${pos}承${pos + 1}阳`);
+          }
+        }
+        return [
+          `爻位校核：当位[${rightPos.join('、') || '无'}]｜失位[${wrongPos.join('、') || '无'}]｜得中[${middle2}，${middle5}]｜正应[${pairs.join('、') || '全不应'}]｜亲比[${qinBi.join('、') || '无'}]${shunCheng.length ? `｜顺承[${shunCheng.join('、')}]` : ''}${chengGang.length ? `｜乘刚警戒[${chengGang.join('、')}]` : ''}；变爻取舍（朱熹法）：0变看本卦辞，1变看动爻，2变看两动上爻，3变参本之两卦以本为主，4变看两静下爻，5变看唯一静爻，6变乾坤看用九六余看之卦。`,
+        ];
+      })(),
       `卦辞：${h.guaCi}`,
       `彖辞：${h.tuanCi}`,
       `大象：${h.daXiang}`,
       h.yongCi ? `用辞：${h.yongCi}` : '',
       h.wenYan ? `文言：${h.wenYan}` : '',
       ...h.yaos.map((y) => `${y.positionName}（第${y.position}爻）：${y.yaoCi}｜小象：${y.xiaoXiang}`),
+      ...shuoguaQuotes,
     ].filter(Boolean);
     body = lines.join('\n');
   } else if (data.result.kind === 'wings') {
     body = [
       `共匹配十翼 ${data.result.total} 篇（${pageDescription(data.result, '条')}）：`,
-      ...data.result.items.map((item) => `《${item.wing}·${item.chapter}》${item.title}：${item.text}`),
-      ...(data.result.total > data.result.items.length ? [`注：仅展示当前分页，不得据此断言全文仅此几篇或补写未展示篇章原文。`] : []),
+      ...data.result.items.map((item) => {
+        const heading = item.title.startsWith('《') ? item.title : `《${item.wing}·${item.chapter}》${item.title}`;
+        return `${heading}：${item.text}`;
+      }),
+      ...(data.result.total > data.result.items.length ? [`注：仅展示当前分页，不得据此断言全文仅此几篇。`] : []),
     ].join('\n\n');
   } else {
     body = [
@@ -93,10 +135,10 @@ function render(data: Data, question: string) {
         const omit = item.omittedMatches > 0 ? `（另有 ${item.omittedMatches} 处匹配未展开）` : '';
         return `第${item.id}卦 ${item.name}：${item.matches.map((m) => `［${m.field}］${m.excerpt}`).join('；')}${omit}`;
       }),
-      ...(data.result.total > data.result.items.length ? [`注：以上为分页摘要，不得据此断言《周易》全文仅此几处或补写未展示卦爻原文。`] : []),
+      ...(data.result.total > data.result.items.length ? [`注：以上为分页摘要，不得据此断言《周易》全文仅此几处。`] : []),
     ].join('\n');
   }
-  const text = [`【周易资料】\n${body}`, `【来源】\n${formatZhouyiSource(data.source)}`, `【问题】\n${question}`].join('\n\n');
+  const text = [`【周易资料】\n${body}\n版本：项目转录简体《周易》（未做异文校勘）。`, `【问题】\n${question}`].join('\n\n');
   return { text };
 }
 export function buildZhouyiPromptMeta(data: { result: { kind: string } }): PromptMeta {
@@ -109,16 +151,18 @@ export function buildZhouyiPromptMeta(data: { result: { kind: string } }): Promp
 export async function zhouyi(input: Input, context?: RuntimeContext) {
   const data = await calculate(input.query, context);
   const question = input.question?.trim() || '请解释这些周易经文。';
+  const wings = data.result.kind === 'hexagram' ? await ensureZhouyiWingsLoaded(context?.staticDataset) : undefined;
   const summaryLine =
     data.result.kind === 'hexagram'
       ? data.result.hexagram.name
       : data.result.kind === 'wings'
         ? `匹配十翼 ${data.result.total} 篇`
         : `匹配 ${data.result.total} 卦`;
-  return { data, summary: { title: '周易经文查询', lines: [summaryLine] }, prompt: render(data, question), promptMeta: buildZhouyiPromptMeta(data) };
+  return { data, summary: { title: '周易经文查询', lines: [summaryLine] }, prompt: render(data, question, wings), promptMeta: buildZhouyiPromptMeta(data) };
 }
 export async function promptForZhouyi(value: unknown, input: Input, question: string, context?: RuntimeContext) {
   const expected = await calculate(input.query, context);
   assertSavedSnapshotMatch(value, expected, '周易资料与保存的查询不一致。');
-  return render(expected, question);
+  const wings = expected.result.kind === 'hexagram' ? await ensureZhouyiWingsLoaded(context?.staticDataset) : undefined;
+  return render(expected, question, wings);
 }

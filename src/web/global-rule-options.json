@@ -17,6 +17,10 @@
       "tianGuanMode": {"standard": true, "jingji-variant": true},
       "hongYanMode": {"standard": true, "yi-shen": true, "year-and-day": true},
       "tongZiMode": {"standard": true, "hour-only": true, "strict-both": true},
+      "deXiuMode": {"single-stem": true, "strict": true},
+      "tianLuoMode": {"standard": true, "nayin": true, "any-pair": true},
+      "sanQiMode": {"standard": true, "strict-order": true, "any-order": true},
+      "guChenMode": {"year-only": true, "year-and-day": true},
       "commanderMode": {"standard": true, "yuanhai": true},
       "earthRule": {"follow-fire": true, "follow-water": true, "independent": true}
     },
@@ -71,7 +75,25 @@
         "vehlow": true
       },
       "termsMode": {"egyptian": true, "ptolemaic": true},
-      "lotOfFortuneMode": {"sect-reversed": true, "ptolemy-constant": true}
+      "lotOfFortuneMode": {"sect-reversed": true, "ptolemy-constant": true},
+      "firdariaSchool": {"al-biruni": true, "bonatti": true},
+      "includeAsteroids": false
+    },
+    "vedic": {
+      "ayanamsa": {"lahiri": true, "raman": true, "krishnamurti": true, "fagan_bradley": true, "yukteshwar": true},
+      "nodeModel": {"true": true, "mean": true},
+      "perspective": {"symmetric": true, "p1_as_groom": true, "p2_as_groom": true}
+    },
+    "qimenLifetime": {
+      "method": {"zhuanpan": true, "feipan": true},
+      "stageModel": {"decadalGanzhi": true, "pillarFourLimits": true, "palaceWalk": true, "fushiAlternating": true}
+    },
+    "suyao": {
+      "leapMonthPolicy": {"base_month": true, "split_15": true},
+      "oxMergeRule": {"nv": true, "dou": true}
+    },
+    "humanDesign": {
+      "nodeModel": {"true": true, "mean": true}
     },
     "prompt": {
       "preset": {"standard": true, "brief": true, "classics": true, "raw": true, "custom": true},
@@ -80,6 +102,7 @@
       "enableContract": true,
       "replyStyle": {"standard": true, "concise": true, "deep": true},
       "timingMode": {"auto": true, "natal": true, "years": true, "months": true, "days": true},
+      "outputLanguage": {"zh-CN": true, "zh-TW": true, "en": true, "ja": true, "ko": true, "vi": true},
       "customFramework": ""
     },
     "time": {
@@ -88,12 +111,15 @@
       "defaultPlaceDisplayName": "北京市 东城区",
       "defaultPlaceLongitude": 116.416,
       "defaultPlaceLatitude": 39.928,
+      "defaultPlaceTimezone": 8,
+      "defaultPlaceTimeZoneId": "",
+      "defaultTimeRegion": {"domestic": true, "overseas": true},
       "defaultBirthUseTrueSolar": false
     },
     "casting": {
       "preferManualMode": {"manual": true, "auto": true},
       "liuyaoDefaultMethod": {"time": true, "coins": true, "manual": true, "yarrow": true},
-      "meihuaDefaultMethod": {"time": true, "number": true, "character": true, "sound": true, "direction": true},
+      "meihuaDefaultMethod": {"time": true, "number": true, "character": true, "sound": true, "direction": true, "random": true},
       "jinkoujueDefaultMethod": {"time": true, "branch": true, "number": true, "random": true},
       "tarotDefaultDrawMode": {"random": true, "interactive": true, "manual": true},
       "tarotReversalMode": {"realistic": true, "balanced": true, "upright-only": true},

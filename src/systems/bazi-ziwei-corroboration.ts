@@ -1,36 +1,15 @@
 import { pillarLabels as PILLAR_NAMES, pillarPositions as PILLAR_ORDER } from './bazi/pillar-labels';
 import tables from './bazi/data/bazi-ziwei-corroboration-tables.json';
-import type { calculateBaziIndependentData } from './bazi';
-import { buildLocatedBaziDynamicTriggers } from './bazi/fortune';
-import { formatBaziDynamicTriggers } from './bazi/dynamic-triggers';
-import { buildThreeTierMutagenOverlay } from './ziwei-flying';
-import type { ZiweiExactData } from './ziwei';
-import { normalizeZiweiPalaceName } from './ziwei/index';
 /**
  * @file 八字与紫微斗数跨体系合参互证条件
  * @传统依据 《滴天髓》《紫微斗数全书》《星平会海》：
  * 1. 羊刃与擎羊、陀罗、火星、铃星等煞曜同参（刚烈权柄与制约条件）；
  * 2. 天乙贵人与左辅、右弼、天魁、天钺吉曜同参（外力提携与顺遂条件）。
  */
-import type { buildPatternEvidence } from './bazi/pattern-evidence';
-import type { BaziPillar } from './bazi/pillars';
-import type { buildDayMasterStrength } from './bazi/strength';
-import type { UsefulGodResult } from './bazi/useful-god';
-import type { ZiweiPattern, ZiweiPatternPalace } from './ziwei-patterns';
+import { normalizeZiweiPalaceName } from './ziwei/index';
 import {
   buildCorroborationConditionsAndJudgment,
   buildCrossSystemBalanceSignals,
-  type BaziBranchEvidence,
-  type BaziPillarKey,
-  type CorroborationCondition,
-  type CorroborationRelation,
-  type CrossSystemBalanceResult,
-  type FullBaziPatternInput,
-  type FullZiweiPatternInput,
-  type ZiweiStarEvidence,
-} from './bazi-ziwei-corroboration-format';
-
-export {
   formatBaziZiweiTiming,
   formatCorroborationSection,
   formatCrossSystemBalanceSection,
@@ -41,99 +20,44 @@ export {
   type CorroborationRelation,
   type CrossSystemBalanceResult,
   type CrossSystemSignalPair,
+  type FullBaziPatternInput,
+  type FullZiweiPatternInput,
   type ZiweiStarEvidence,
 } from './bazi-ziwei-corroboration-format';
+import { evaluateBaziZiweiTiming } from './bazi-ziwei-timing';
+import type {
+  BaziCorroborationInput,
+  BaziZiweiCorroborationResult,
+  GuiRenCorroborationResult,
+  ShaYaoCorroborationResult,
+  ZiweiCorroborationInput,
+  ZiweiCorroborationPalace,
+  ZiweiCorroborationScopeLayer,
+  ZiweiCorroborationStar,
+} from './bazi-ziwei-corroboration-types';
 
-export interface ShaYaoCorroborationResult {
-  hasBaziYangRen: boolean;
-  baziDayMasterStrength: string;
-  ziweiShaStars: string[];
-  baziYangRenPositions: BaziBranchEvidence[];
-  ziweiShaEvidence: ZiweiStarEvidence[];
-  effectConditions: CorroborationCondition[];
-  isHarmonized: boolean;
-  relation: CorroborationRelation;
-  judgment: string;
-  ziweiCheckStatus: 'checked' | 'origin-missing';
-}
-
-export interface GuiRenCorroborationResult {
-  hasBaziTianYi: boolean;
-  ziweiGuiStars: string[];
-  baziTianYiPositions: BaziBranchEvidence[];
-  ziweiGuiEvidence: ZiweiStarEvidence[];
-  effectConditions: CorroborationCondition[];
-  isDoubleBlessed: boolean;
-  relation: CorroborationRelation;
-  judgment: string;
-  ziweiCheckStatus: 'checked' | 'origin-missing';
-}
-
-export interface BaziZiweiCorroborationResult {
-  shaYao: ShaYaoCorroborationResult;
-  guiRen: GuiRenCorroborationResult;
-  crossSystemBalance: CrossSystemBalanceResult;
-  timing?: ReturnType<typeof evaluateBaziZiweiTiming>;
-  corroborationPoints: string[];
-  summary: string;
-}
-
-export interface BaziCorroborationInput {
-  pillars: Record<BaziPillarKey, { zhi: string } & Partial<BaziPillar>>;
-  shensha?: {
-    entries?: ReadonlyArray<{ name: string; position: BaziPillarKey; branch?: string }>;
-  } | null;
-  strength?: ({
-    status?: string;
-  } & Partial<ReturnType<typeof buildDayMasterStrength>>) | null;
-  patternOverview?: { pattern: string; source: string } | null;
-  ordinaryPattern?: { candidate: string } | null;
-  patternEvidence?: { decision?: Pick<NonNullable<ReturnType<typeof buildPatternEvidence>['decision']>, 'status' | 'reason'> | null } | null;
-  usefulGod?: UsefulGodResult | null;
-  isThreePillars?: boolean;
-}
-
-export interface ZiweiCorroborationStar {
-  name: string;
-  type: string;
-  scope?: string;
-  brightness?: string;
-  mutagen?: string;
-}
-
-export interface ZiweiCorroborationPalace {
-  index: number;
-  name: string;
-  earthlyBranch?: string;
-  isBodyPalace: boolean;
-  majorStars: readonly ZiweiCorroborationStar[];
-  minorStars: readonly ZiweiCorroborationStar[];
-  adjectiveStars: readonly ZiweiCorroborationStar[];
-}
-
-export interface ZiweiCorroborationScopeLayer {
-  index: number;
-  name: string;
-  mutagenPlacements?: readonly {
-    mutagen: string;
-    star: string;
-    targetIndex: number;
-    natalPalace?: string;
-  }[];
-}
-
-export interface ZiweiCorroborationInput {
-  natal?: {
-    palaces?: readonly ZiweiCorroborationPalace[];
-    patterns?: readonly ZiweiPattern[];
-  } | null;
-  reference?: {
-    localDateTime: string;
-    utcTimestamp?: number;
-    decadalPeriod?: { kind: 'childhood' | 'decadal'; range: [number, number] };
-    layers?: Partial<Record<'decadal' | 'yearly' | 'monthly' | 'daily' | 'hourly' | 'age', ZiweiCorroborationScopeLayer>>;
-  } | null;
-}
+export {
+  evaluateBaziZiweiTiming,
+  formatBaziZiweiTiming,
+  formatCorroborationSection,
+  formatCrossSystemBalanceSection,
+  type BaziBranchEvidence,
+  type BaziCorroborationInput,
+  type BaziPillarKey,
+  type BaziZiweiCorroborationResult,
+  type CorroborationCondition,
+  type CorroborationConditionStatus,
+  type CorroborationRelation,
+  type CrossSystemBalanceResult,
+  type CrossSystemSignalPair,
+  type GuiRenCorroborationResult,
+  type ShaYaoCorroborationResult,
+  type ZiweiCorroborationInput,
+  type ZiweiCorroborationPalace,
+  type ZiweiCorroborationScopeLayer,
+  type ZiweiCorroborationStar,
+  type ZiweiStarEvidence,
+};
 
 const STANDARD_PALACE_NAMES = new Set(tables.STANDARD_PALACE_NAMES);
 const SHA_KEY_PALACES = new Set(tables.SHA_KEY_PALACES);
@@ -398,47 +322,6 @@ export function evaluateCrossSystemBalance(
     dataStatus: baziReady && ziweiReady ? '双盘格局资料完整' : '部分格局资料缺项',
     ...signals,
     incomparable,
-  };
-}
-
-type BaziData = Awaited<ReturnType<typeof calculateBaziIndependentData>>;
-
-export function evaluateBaziZiweiTiming(
-  bazi: Pick<BaziData, 'chart' | 'located'>,
-  ziwei: Pick<ZiweiExactData, 'natal' | 'reference'>,
-) {
-  const { chart, located } = bazi;
-  const reference = ziwei.reference;
-  if (!chart || !located || reference?.utcTimestamp !== located.timestamp) return undefined;
-  const { favorableWuxing, unfavorableWuxing } = chart.usefulGod;
-  const condition = (element: string) => (favorableWuxing.includes(element) ? '喜' : unfavorableWuxing.includes(element) ? '忌' : '中性');
-  const active = ([['大运', located.cycle?.pillar], ['流年', located.year]] as const).flatMap(([layer, pillar]) =>
-    pillar ? [{ layer, ganzhi: pillar.ganZhi, stem: condition(pillar.stemElement), branch: condition(pillar.branchElement) }] : []);
-  const triggers = buildLocatedBaziDynamicTriggers(chart, located);
-  const triggerText = formatBaziDynamicTriggers(triggers, 1);
-  const decadalTierLabel = reference.decadalPeriod.kind === 'childhood' ? '童限' : '大限';
-  const overlay = buildThreeTierMutagenOverlay(
-    ziwei.natal.palaces,
-    reference.layers.decadal.mutagenPlacements,
-    reference.layers.yearly.mutagenPlacements,
-    decadalTierLabel,
-  ).filter((item) => item.kind === 'multi-lu' || item.kind === 'multi-ji');
-  const hasFavorable = active.some((layer) => layer.stem === '喜' || layer.branch === '喜');
-  const hasAdverse = active.some((layer) => layer.stem === '忌' || layer.branch === '忌')
-    || triggers.pillarPairs.some((item) => item.layer !== 'month' && item.fanyin);
-  const comparisons = overlay.map((item) => {
-    const isLu = item.kind === 'multi-lu';
-    const matches = isLu ? hasFavorable : hasAdverse;
-    const diverges = isLu ? hasAdverse : hasFavorable;
-    const relation = matches && diverges ? '喜忌并见' : matches ? '同向' : diverges ? '有张力' : '互补';
-    return { ...item, relation };
-  });
-  return {
-    timestamp: located.timestamp,
-    active,
-    triggerText,
-    comparisons,
-    boundary: tables.timingBoundary,
   };
 }
 

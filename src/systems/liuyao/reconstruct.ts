@@ -1,3 +1,4 @@
+import { decodeLiuyaoSnapshotData } from './snapshot-codec';
 import { assertSavedSnapshotMatch, snapshotTampered } from '../../core/snapshot-verify';
 import { castLiuyao, castYarrow, yarrowSamplingModels } from './cast';
 import { generateLiuyaoChart } from './chart';
@@ -54,6 +55,6 @@ export function reconstruct(data: LiuyaoData & { evidenceAnalysis?: unknown }) {
     timeCtx ? { timeStandard: 'true-solar', longitude: timeCtx.longitude } : undefined,
   );
   const { evidenceAnalysis: _cached, ...saved } = data;
-  assertSavedSnapshotMatch(saved, chart, '六爻卦盘与起卦记录不一致。');
+  assertSavedSnapshotMatch(decodeLiuyaoSnapshotData(saved), chart, '六爻卦盘与起卦记录不一致。');
   return { chart, cast };
 }

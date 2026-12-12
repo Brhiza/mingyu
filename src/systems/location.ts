@@ -31,6 +31,7 @@ interface ChinaLocationDataset {
 export interface OverseasCityInput {
   name: string;
   country: string;
+  continent?: string;
   aliases: readonly string[];
   timeZoneId: string;
   longitude: number;
@@ -65,7 +66,7 @@ function normalizeText(value: string): string {
   return value.trim().toLocaleLowerCase().replace(/[\s·,，/]+/g, '');
 }
 
-const REGION_SUFFIX_RE = /(特别行政区|维吾尔自治区|壮族自治区|回族自治区|自治区|省|市|区|县)$/;
+const REGION_SUFFIX_RE = /(特别行政区|维吾尔自治区|壮族自治区|回族自治区|自治区|自治州|地区|盟|林区|省|市|区|县)$/;
 
 function stripRegionSuffix(value: string): string {
   return value.trim().replace(REGION_SUFFIX_RE, '');
@@ -140,7 +141,7 @@ const SEARCH_INDEX: readonly IndexedLocation[] = (() => {
     }
   }
   for (const overseas of OVERSEAS_CITIES) {
-    index(toOverseasEntry(overseas), overseas.country, ...overseas.aliases);
+    index(toOverseasEntry(overseas), overseas.country, ...(overseas.continent ? [overseas.continent] : []), ...overseas.aliases);
   }
   return list;
 })();
@@ -186,7 +187,8 @@ export function getOverseasLocations(): LocationEntry[] {
 export function searchLocations(query: string, limit = 20): LocationEntry[] {
   const normalized = normalizeText(query);
   if (!normalized) return [];
-  const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 100);
+  const normalizedLimit = Number.isFinite(limit) ? Math.trunc(limit) : 20;
+  const safeLimit = Math.min(Math.max(normalizedLimit, 1), 100);
   const matches: Array<{ entry: LocationEntry; score: number }> = [];
   for (const item of SEARCH_INDEX) {
     const score = scoreMatch(item.terms, normalized);
@@ -201,13 +203,15 @@ export function searchLocations(query: string, limit = 20): LocationEntry[] {
   return matches.slice(0, safeLimit).map((item) => ({ ...item.entry }));
 }
 
-function matchOverseas(query: string): LocationEntry | null {
+function matchOverseas(query: string, country?: string): LocationEntry | null {
   const normalized = normalizeText(query);
   if (!normalized) return null;
+  const normalizedCountry = country ? normalizeText(country) : undefined;
   const found = OVERSEAS_CITIES.find(
     (item) =>
-      normalizeText(item.name) === normalized ||
-      item.aliases.some((alias) => normalizeText(alias) === normalized),
+      (!normalizedCountry || normalizeText(item.country) === normalizedCountry) &&
+      (normalizeText(item.name) === normalized ||
+        item.aliases.some((alias) => normalizeText(alias) === normalized)),
   );
   return found ? toOverseasEntry(found) : null;
 }
@@ -260,8 +264,7 @@ export function resolveLocationCoordinates(
   // 未传省名时，支持直接按海外城市名（或 国家 + 城市）查找
   if (!district) {
     if (!city) return matchOverseas(first);
-    const overseas = matchOverseas(city);
-    if (overseas && normalizeText(overseas.country) === normalizeText(first)) return overseas;
+    return matchOverseas(city, first);
   }
   return null;
 }

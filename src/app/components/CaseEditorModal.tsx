@@ -9,7 +9,6 @@ import {
 } from '../../web/workspace/cases-store';
 import { PersonFormCard } from './person/PersonFormCard';
 import type { PersonFormCardHandle } from './person/person-form-helpers';
-import { formatFixedTimezoneOffset } from '../../systems/shared/civil-time';
 import {
   listCaseBirthRepeatedOffsets,
   selectRepeatedCivilTimeOffset,
@@ -22,7 +21,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  Select,
 } from '../../components/ui/index';
 
 export interface CaseEditorModalProps {
@@ -115,26 +113,6 @@ export function CaseEditorModal({
               birthPlaceModal={birthPlaceModal}
               onChange={(next) => setLivePerson(next)}
             />
-          ) : null}
-          {open && repeatedOffsets.length > 0 ? (
-            <label className="grid gap-1 text-xs text-[var(--text-secondary)]">
-              出生时间夏令时回拨偏移
-              <Select
-                value={selectedRepeatedOffset ?? ''}
-                onChange={(event) => {
-                  const timezone = event.target.value ? Number(event.target.value) : undefined;
-                  cardRef.current?.updatePerson({ timezone });
-                  setLivePerson((prev) => ({ ...prev, timezone }));
-                }}
-              >
-                <option value="">选择回拨前或回拨后</option>
-                {repeatedOffsets.map((offset, index) => (
-                  <option key={offset} value={offset}>
-                    {index === 0 ? '回拨前' : '回拨后'} UTC{formatFixedTimezoneOffset(offset)}
-                  </option>
-                ))}
-              </Select>
-            </label>
           ) : null}
           {errorText ? (
             <div className="workspace-ui-form-error mt-3">{errorText}</div>

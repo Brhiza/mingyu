@@ -39,7 +39,7 @@ export function ResultHecanConfigBar({ person, selected, onChange, data, loading
   ];
 
   return (
-    <section className="py-3.5 px-4 rounded-[16px] border border-border bg-popover shadow-[var(--shadow-card)] workspace-ui-surface hecan-config-panel grid gap-3" aria-label="合参术数选择">
+    <section className="@container py-3.5 px-4 rounded-[16px] border border-border bg-popover shadow-[var(--shadow-card)] workspace-ui-surface hecan-config-panel grid gap-3" aria-label="合参术数选择">
       <div className="hecan-config-head flex items-center justify-between gap-2">
         <div className="hecan-config-title-group inline-flex items-center gap-2 min-w-0">
           <h3 className="m-0 text-[14.5px] font-extrabold text-foreground">
@@ -55,7 +55,7 @@ export function ResultHecanConfigBar({ person, selected, onChange, data, loading
           ) : null}
         </div>
       </div>
-      <div className="hecan-system-grid grid grid-cols-2 gap-2 min-[680px]:max-lg:grid-cols-4 min-[680px]:max-lg:gap-2 max-[679.01px]:grid-cols-2 max-[679.01px]:gap-1.5" role="group" aria-label="选择参与合参的术数">
+      <div className="hecan-system-grid grid grid-cols-1 gap-1.5 @[290px]:grid-cols-2 @[290px]:gap-2 max-[679.01px]:grid-cols-2 max-[679.01px]:gap-1.5" role="group" aria-label="选择参与合参的术数">
         {systems.map(({ id, label, available: enabled, reason, shortReason }) => {
           const checked = enabled && selected.includes(id);
           return (

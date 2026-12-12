@@ -2,10 +2,10 @@ import { inputError } from '../../core/domain-error-base';
 import tables from './chart-data.json';
 // 金口诀排盘：调用方保存最终地分，追问时按地分和时间核对，不记录随机过程。
 import {
-  EARTHLY_BRANCHES, HEAVENLY_STEMS, getBranchIndex, getBranchWuxing, getSeasonState, getStemWuxing,
+  EARTHLY_BRANCHES, getBranchIndex, getBranchWuxing, getSeasonState, getStemWuxing,
   isChong, isKe, isSheng, getVoidBranches, getDivinationTime, getMonthLeaderByZhongqi,
 } from '../calendar';
-import { VALID_WUXING } from '../ganzhi-foundation';
+import { getBranchYinYang, getStemYinYang, VALID_WUXING, WUXING } from '../ganzhi-foundation';
 import { formatJinkoujueMainLine, formatJinkoujueSummary, getJinkouPosition, relationPairs, getJinkouPositionRole, formatJinkoujuePositionPromptText, getJinkoujueElementRelation, getGuiShenOnDiFen, getJinkouNoblemanBranch, getYuanStemOnBranch } from './utils';
 import { resolveNoblemanDayNight, type NoblemanDayNightSettings, type SunlightAt } from '../nobleman-day-night';
 import { randomContext } from '../random';
@@ -17,22 +17,6 @@ function assertMethod(method: JinkoujueDivinationMethod): void {
   if (!Object.prototype.hasOwnProperty.call(METHOD_LABELS, method)) {
     throw inputError(`未知的金口诀起课方式: ${method}`, 'jinkoujue.method');
   }
-}
-
-function getStemYinYang(stem: string): JinkoujueYinYang {
-  const index = HEAVENLY_STEMS.indexOf(stem as (typeof HEAVENLY_STEMS)[number]);
-  if (index < 0) {
-    throw new Error(`无法识别天干“${stem}”的阴阳。`);
-  }
-  return index % 2 === 0 ? '阳' : '阴';
-}
-
-function getBranchYinYang(branch: string): JinkoujueYinYang {
-  const index = getBranchIndex(branch);
-  if (index < 0) {
-    throw new Error(`无法识别地支“${branch}”的阴阳。`);
-  }
-  return index % 2 === 0 ? '阳' : '阴';
 }
 
 function getJiangOnDiFen(monthLeader: string, hourBranch: string, diFenBranch: string) {
@@ -170,7 +154,7 @@ function buildMovements(positions: Positions): JinkoujueMovement[] {
 export function evaluateJinkoujueBihePoems(positions: Positions): string {
   const all = [positions.renYuan, positions.guiShen, positions.jiangShen, positions.diFen];
   const numerals = ['', '一', '二', '三', '四'];
-  return ['木', '火', '土', '金', '水']
+  return WUXING
     .flatMap((element) => {
       const members = all.filter((position) => position.element === element);
       return members.length >= 2

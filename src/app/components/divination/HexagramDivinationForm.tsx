@@ -6,21 +6,21 @@ import { RitualStageShell } from "./RitualStageShell";
 import { DivinationFormLayout } from './DivinationFormLayout';
 import { useDivinationFormFields, useDivinationSubmission, type DivinationFormOptions } from './useDivinationFormFields';
 import { LiveChartWorkbench, ManualCastStudio } from './DivinationMethodRenderer';
-import { PageSchoolSettingsButton } from '../shared/PageSchoolSettingsButton';
-import { ChartModeRow, ChartTimeControls } from './ChartTimeControls';
+import { DivinationSettingsButton } from './DivinationSettingsButton';
+import { buildLiveWorkbenchToolbarProps, renderLiveModeControl } from './ChartTimeControls';
 import { useRitualTimeout } from './useRitualTimeout';
-import { SettingsSection } from '../settings/SettingsFields';
-import { SegmentedControl } from '../../../components/ui/segmented-control';
 
-const LIUYAO_MODES = [
-  { value: 'time', label: '时间' }, { value: 'coins', label: '摇钱' },
-  { value: 'yarrow', label: '蓍草' }, { value: 'manual', label: '自选' },
-] as const;
+const LIUYAO_MODE_LABELS = {
+  time: '时间',
+  coins: '摇钱',
+  yarrow: '蓍草',
+  manual: '自选',
+} as const;
 
 export function HexagramDivinationForm(options: DivinationFormOptions) {
   const method = 'liuyao' as const;
   const fields = useDivinationFormFields(options);
-  const { globalPrefs, liveQuestion, setLiveQuestion, renderUnifiedTime, renderCompactTimeStepper, setFormError } = fields;
+  const { globalPrefs, liveQuestion, setLiveQuestion, setFormError } = fields;
   // 六爻状态
   const [liuyaoCastMode, setLiuyaoCastMode] = React.useState<'coins' | 'manual' | 'yarrow' | 'time'>(globalPrefs.casting.liuyaoDefaultMethod);
   const [liuyaoCoinThrows, setLiuyaoCoinThrows] = React.useState<CoinThrow[]>([]);
@@ -119,41 +119,34 @@ export function HexagramDivinationForm(options: DivinationFormOptions) {
     onUpdateYarrow: (next) => { reset(); setLiuyaoYarrowLines(next); },
   };
 
-  const renderSegmentedMode = (cancelYarrow?: () => void, fullWidth = false) => (
-    <SegmentedControl
-      size={fullWidth ? 'default' : 'sm'}
-      className={fullWidth ? 'w-full' : undefined}
-      value={liuyaoCastMode}
-      options={LIUYAO_MODES}
-      onChange={(mode) => {
-        if (mode !== liuyaoCastMode) cancelYarrow?.();
-        reset();
-        setLiuyaoCastMode(mode);
-      }}
-    />
-  );
-  const modeControl = (cancelYarrow?: () => void) => <ChartModeRow>
-    {renderSegmentedMode(cancelYarrow)}
-  </ChartModeRow>;
+  const createModeDescriptor = (cancelYarrow?: () => void) => ({
+    label: '起卦方式',
+    value: liuyaoCastMode,
+    labels: LIUYAO_MODE_LABELS,
+    onChange: (mode: keyof typeof LIUYAO_MODE_LABELS) => {
+      if (mode !== liuyaoCastMode) cancelYarrow?.();
+      reset();
+      setLiuyaoCastMode(mode);
+    },
+  });
   const renderContent = () => {
     if (liuyaoCastMode === 'time') {
+      const toolbarProps = buildLiveWorkbenchToolbarProps(fields, {
+        label: '起卦时间',
+        verb: '起卦',
+        clock: 'shichen',
+        mode: createModeDescriptor(),
+        supportRange: true,
+      });
       return <LiveChartWorkbench key={method} method="liuyao" payload={buildPayload()}
-        mobilePrimary={renderCompactTimeStepper('shichen')} question={liveQuestion}
-        mobileControls={
-          <SettingsSection title="起卦参数">
-            <div className="grid gap-1.5">
-              <span className="text-xs font-semibold text-content-secondary">起卦方式</span>
-              {renderSegmentedMode(undefined, true)}
-            </div>
-            {renderUnifiedTime('起卦时间', '起卦', false, 'shichen', 'sheet')}
-          </SettingsSection>
-        }
+        question={liveQuestion}
         onChangeQuestion={setLiveQuestion} onOpenConnect={onOpenConnect} showSubmitButton={showSubmit}
-        controls={<ChartTimeControls time={renderUnifiedTime('起卦时间', '起卦', false, 'shichen')}>{modeControl()}</ChartTimeControls>} />;
+        {...toolbarProps} />;
     }
     return <ManualCastStudio cast={liuyaoCast}>
       {(parts) => <RitualStageShell showSubmitButton={showSubmit} submitLabel="开始占卜" stepBar={parts.stepBar} actions={parts.actions} isComplete={parts.isComplete}
-        headerRight={<div className="flex w-full items-center justify-between gap-2 sm:w-auto">{modeControl(parts.cancelPendingYarrowCast)}<PageSchoolSettingsButton method="liuyao" compact /></div>}>
+        subHeader={<div className="mx-auto w-full max-w-[860px]">{fields.renderUnifiedTime('起卦时间', '起卦', true, undefined, 'inline', true)}</div>}
+        headerRight={<div className="flex w-full items-center justify-between gap-2 sm:w-auto">{renderLiveModeControl(createModeDescriptor(parts.cancelPendingYarrowCast), 'toolbar')}<DivinationSettingsButton method="liuyao" /></div>}>
         {liuyaoCastMode === 'manual' ? <div className="liuyao-ritual-single w-[min(100%,_580px)] grid gap-2.5">{parts.rightContent}</div> : <div className="liuyao-ritual-split grid grid-cols-[minmax(0,_1fr)_minmax(0,_1fr)] items-center gap-5 w-full max-[680px]:grid-cols-[minmax(0,_1fr)] max-[680px]:gap-3.5">
           <div className="liuyao-ritual-pane flex flex-col gap-3 min-w-0">{parts.leftExtra}</div>
           <div className="liuyao-ritual-pane flex flex-col gap-3 min-w-0">{parts.rightContent}</div>

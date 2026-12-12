@@ -1,25 +1,44 @@
 import copy from './suyao/suyao-interpretation.json';
 import suyaoDataTables from './suyao/suyao-tables.json';
 import { matchRules } from './shared/declarative';
-import { gregorianToJdn } from './shared/julian-day';
 import { timestampToJulianDay } from './astronomy/ephemeris';
-import { normalizeDegrees, normalizeLongitude } from './astronomy/circle-math';
+import { normalizeLongitude } from './astronomy/circle-math';
 import { nakshatraAt } from 'caelus';
-import { embeddedEphemeris } from './astrology/ephemeris';
+import { cloneJsonValue } from './shared/clone';
+import { remember } from './fortune/cache';
+import { embeddedEphemeris, getEmbeddedEphemerisEpoch } from './astrology/ephemeris';
 import { civilDateAtReference, parseIsoTimestamp, validateCivilDate } from './shared/civil-time';
-import { SolarDay } from 'tyme4ts';
 import type { z } from 'zod';
 import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import type { suyaoInput } from '../schemas/index';
 import { lunarDateDiscrepancy, resolveBirthClock } from './birth-time';
-import { TWENTY_EIGHT_STARS } from './ganzhi-foundation';
 import {
   calculateDutyMansion28,
   calculateMansion28Pair,
   calculateNatalMansions28,
 } from './suyao/mansions28';
 import { formatSuyaoClassics, renderSuyaoData } from './suyao/prompt';
+
+const JIUYAO_STARS = [
+  { star: '罗睺', luck: '重曜需慎', tip: '主口舌破耗与变动，宜守稳忌冒进' },
+  { star: '土曜', luck: '重曜需慎', tip: '主阻滞劳碌与家宅压力，重耐性调养' },
+  { star: '水曜', luck: '半吉', tip: '利文书求财与流动性，防小人口舌' },
+  { star: '金曜', luck: '半吉', tip: '利才艺名声与人缘，防财帛外泄与感情波折' },
+  { star: '日曜', luck: '吉', tip: '利事业贵人与决断推进，忌刚愎自用' },
+  { star: '火曜', luck: '重曜需慎', tip: '主躁急争执与血光损财，宜戒急制怒' },
+  { star: '计都', luck: '重曜需慎', tip: '主暗耗孤滞与隐忧，宜静修避暗箭' },
+  { star: '月曜', luck: '吉', tip: '利人缘贵人与柔和推进，防情绪起伏' },
+  { star: '木曜', luck: '上吉', tip: '吉星高照利升迁福德与贵人提携' },
+] as const;
+
+/** 计算宿曜九执（九曜）值年，按虚岁轮值（通用顺行序）。 */
+export function calculateJiuyaoYear(birthYear: number, targetYear: number) {
+  const nominalAge = targetYear - birthYear + 1;
+  if (!Number.isFinite(nominalAge) || nominalAge < 1) return null;
+  const entry = JIUYAO_STARS[(nominalAge - 1) % 9]!;
+  return { nominalAge, ...entry };
+}
 import {
   LUNAR_MONTH_MANSION_IDX,
   ROKUGAI_MAP,
@@ -31,24 +50,35 @@ import {
   getSuyaoYearMansion,
   isRyohanDay,
   merge28To27Index,
-  sanjiuDistance,
-  sanjiuRole,
-  stepRelations,
 } from './suyao/ryohan';
+import {
+  CHINESE_28_MANSIONS,
+  LUNAR_MONTH_DAY1_INDEX27,
+  SUYAO_27_MANSIONS,
+  computeSanjiuRelation,
+  dutyAt,
+  getLunarDayMansion,
+  type SanjiuPairRelation,
+} from './suyao/relations';
 
 export {
+  CHINESE_28_MANSIONS,
+  LUNAR_MONTH_DAY1_INDEX27,
   LUNAR_MONTH_MANSION_IDX,
   ROKUGAI_MAP,
   RYOHAN_LUNAR_MONTH_RULES,
   SANJIU_POLARITY_LABELS,
+  SUYAO_27_MANSIONS,
   calculateSuyaoMonthFlow,
   calculateSuyaoYearFlow,
+  computeSanjiuRelation,
   evaluateSanKuWithRyohan,
   formatSuyaoClassics,
   getSuyaoYearMansion,
   isRyohanDay,
   merge28To27Index,
   renderSuyaoData,
+  type SanjiuPairRelation,
 };
 
 export type SuyaoOxMergeRule = 'nv' | 'dou';
@@ -62,78 +92,20 @@ export interface SuyaoMansionInfo {
   name: string;
   fullName: string;
   quadrant: '东方苍龙' | '北方玄武' | '西方白虎' | '南方朱雀';
-  category7: '和善' | '安重' | '急速' | '轻燥' | '刚柔' | '毒害' | '猛恶';
+  category7: '和善' | '安重' | '急速' | '轻躁' | '刚柔' | '毒害' | '猛恶';
   imageMetaphor: string;
   nakshatraIndex: number;
   nakshatraSanskrit: string;
 }
 
-export const SUYAO_27_MANSIONS: readonly SuyaoMansionInfo[] = suyaoDataTables.SUYAO_27_MANSIONS as readonly SuyaoMansionInfo[];
-
-export const CHINESE_28_MANSIONS: readonly string[] = TWENTY_EIGHT_STARS;
-
-export const LUNAR_MONTH_DAY1_INDEX27: Record<number, number> = Object.fromEntries(
-  LUNAR_MONTH_MANSION_IDX.map((index, monthIndex) => [monthIndex + 1, index]),
-);
-
 const ryohanLimitation = '凌犯期固定表采用现代光晴堂（Koseido）历法，以农历月和朔日七曜查表。《宿曜经》所述的行星留位观测属另一口径。';
-
-const SEVEN_YAO_BY_WEEKDAY = suyaoDataTables.SEVEN_YAO_BY_WEEKDAY;
 
 const specialDayRules = suyaoDataTables.specialDays.map(({ mansions, ...produce }) => ({
   when: ({ weekday, mansion }: { weekday: number; mansion: number }) => mansions[weekday] === mansion,
   produce,
 }));
 
-const RELATION_NOTES: Record<SuyaoRelationType, string> = suyaoDataTables.RELATION_NOTES as Record<SuyaoRelationType, string>;
-
 export { gregorianToJdn } from './shared/julian-day';
-
-export interface SanjiuPairRelation {
-  stepDistance: number;
-  minDistance: number;
-  relationType: SuyaoRelationType;
-  distance: SuyaoDistance;
-  aSeesB: SanjiuRole;
-  bSeesA: SanjiuRole;
-  aRoleLabel: string;
-  bRoleLabel: string;
-  sanjiuCircle: 1 | 2 | 3;
-  directionSummary: string;
-  classicalNote: string;
-}
-
-export function computeSanjiuRelation(
-  indexA: number,
-  indexB: number,
-  nameA = '甲方',
-  nameB = '乙方',
-): SanjiuPairRelation {
-  const { stepDistance: d, minDistance, sanjiuCircle, distance } = sanjiuDistance(indexB - indexA);
-
-  const relationType = d === 9 || d === 18 ? '业胎' : stepRelations[d % 9] ?? '危成';
-  const aSeesB = sanjiuRole(d), bSeesA = sanjiuRole(normalizeDegrees(27 - d, 27));
-
-  const distPrefix = distance ?? '';
-  const directionSummary =
-    relationType === '命之星'
-      ? `${nameA}与${nameB}互为【命之星】（步距 d=0）`
-      : `${distPrefix}${relationType}：${nameA}看${nameB}为「${aSeesB}」（${nameB}是${aSeesB}方），${nameB}看${nameA}为「${bSeesA}」（${nameA}是${bSeesA}方）`;
-
-  return {
-    stepDistance: d,
-    minDistance,
-    relationType,
-    distance,
-    aSeesB,
-    bSeesA,
-    aRoleLabel: `${bSeesA}方`,
-    bRoleLabel: `${aSeesB}方`,
-    sanjiuCircle,
-    directionSummary,
-    classicalNote: RELATION_NOTES[relationType],
-  };
-}
 
 type Input = z.infer<typeof suyaoInput>;
 type PersonInput = Input['person1'];
@@ -158,39 +130,8 @@ function calculateSuyaoTiming(target: NonNullable<Input['targetDate']>, natalInd
     year: { ...calculateSuyaoYearFlow(lunarYear, natalIndex, yearOxMergeRule), oxMergeRule: yearOxMergeRule },
     month,
     day: {
-      lunarDay, mansion: lunarMansion, isRyohan,
+      lunarDay, mansion: { ...lunarMansion }, isRyohan,
       relation: evaluateSanKuWithRyohan(lunarMansion.index27 - natalIndex, isRyohan),
-    },
-  };
-}
-
-function getLunarDayMansion(date: { year: number; month: number; day: number }, leapMonthPolicy: SuyaoLeapMonthPolicy) {
-  const lunarDayObj = SolarDay.fromYmd(date.year, date.month, date.day).getLunarDay();
-  const rawMonth = lunarDayObj.getMonth();
-  const lunarDayNum = lunarDayObj.getDay();
-  const isLeapMonth = rawMonth < 0;
-  let effectiveMonth = Math.abs(rawMonth);
-  if (isLeapMonth && leapMonthPolicy === 'split_15' && lunarDayNum >= 16) {
-    effectiveMonth = effectiveMonth === 12 ? 1 : effectiveMonth + 1;
-  }
-
-  const day1Idx27 = LUNAR_MONTH_DAY1_INDEX27[effectiveMonth];
-  const lunarIdx27 = (day1Idx27 + lunarDayNum - 1) % 27;
-  const lunarMansion = SUYAO_27_MANSIONS[lunarIdx27];
-
-  return { lunarYear: lunarDayObj.getYear(), rawMonth, effectiveMonth, lunarDayNum, isLeapMonth, lunarIdx27, lunarMansion };
-}
-
-function dutyAt(date: { year: number; month: number; day: number }, oxMergeRule: SuyaoOxMergeRule) {
-  const jdn = gregorianToJdn(date.year, date.month, date.day);
-  const weekday = normalizeDegrees(jdn + 1, 7);
-  const index28 = normalizeDegrees(jdn + 11, 28);
-  const mergedIndex27 = merge28To27Index(index28, oxMergeRule);
-  return {
-    weekday: { index: weekday, ...SEVEN_YAO_BY_WEEKDAY[weekday] },
-    dutyMansion: {
-      index28, name28: `${CHINESE_28_MANSIONS[index28]}宿`, isOxMansion: index28 === 8,
-      mergedIndex27, mergedName27: SUYAO_27_MANSIONS[mergedIndex27].fullName,
     },
   };
 }
@@ -219,7 +160,7 @@ function calculateSingle(
 
   // 查表、值日与七曜按出生地的民用日期，恒星月亮按真实出生瞬时。
   const calendarDate = person;
-  const { rawMonth, effectiveMonth, lunarDayNum, isLeapMonth, lunarIdx27, lunarMansion } = getLunarDayMansion(calendarDate, leapMonthPolicy);
+  const { lunarYear, rawMonth, effectiveMonth, lunarDayNum, isLeapMonth, lunarIdx27, lunarMansion } = getLunarDayMansion(calendarDate, leapMonthPolicy);
 
   const engine = embeddedEphemeris;
   const jdUt = timestampToJulianDay(clock.utcTimestamp);
@@ -230,11 +171,11 @@ function calculateSingle(
   const moonSiderealLon = Number(normalizeLongitude(engine.longitude('moon', jdUt, { zodiac: 'sidereal:lahiri' })).toFixed(4));
 
   const dualCaliberMatch = lunarIdx27 === siderealIdx27;
+  const ringDiff = ((siderealIdx27 - lunarIdx27 + 13 + 27) % 27) - 13;
+  const ringDiffDesc = ringDiff > 0 ? `进${ringDiff}宿` : `退${Math.abs(ringDiff)}宿`;
   const mismatchReason = dualCaliberMatch
     ? null
-    : `农历查表宿为【${lunarMansion.fullName}】，天文恒星月亮真宿为【${siderealMeta.fullName}】（差${
-        (siderealIdx27 - lunarIdx27 + 27) % 27
-      }宿）。原因：《宿曜经》农历查表法按近点月均值推算，而真实月球运动存在中心差与农历置闰偏移。`;
+    : `农历查表宿为【${lunarMansion.fullName}】，天文恒星月亮真宿为【${siderealMeta.fullName}】（相差${Math.abs(ringDiff)}宿，真宿较查表${ringDiffDesc}）。原因：《宿曜经》农历查表法按恒星月与朔望月均值历表以农历月日定宿（遇置闰、大小月及初一跳宿产生累计偏移），加之古宿度与现代 Lahiri 恒星黄道岁差基准及月球椭圆轨道速度差，实际可差 1–4 宿（本例相差 ${Math.abs(ringDiff)} 宿）。`;
 
   const { weekday, dutyMansion } = dutyAt(calendarDate, oxMergeRule);
   const specialDayTags = matchRules({ weekday: weekday.index, mansion: lunarIdx27 }, specialDayRules)
@@ -246,6 +187,7 @@ function calculateSingle(
     clockProvided: person.hour !== undefined,
     utcDateTime: clock.utcDateTime,
     lunarDate: {
+      year: lunarYear,
       rawMonth,
       effectiveMonth,
       day: lunarDayNum,
@@ -266,10 +208,17 @@ function calculateSingle(
   return { data, calendarDate, mansions28: calculateNatalMansions28(calendarDate, clock.utcTimestamp) };
 }
 
+const suyaoNatalFacts = new Map<string, ReturnType<typeof calculateSingle>>();
+
+function readSuyaoNatal(...args: Parameters<typeof calculateSingle>) {
+  const key = JSON.stringify([getEmbeddedEphemerisEpoch(), ...args]);
+  return cloneJsonValue(remember(suyaoNatalFacts, key, 32, () => cloneJsonValue(calculateSingle(...args))));
+}
+
 function calculateTargetDayInfo(
   targetDate: NonNullable<Input['targetDate']>,
-  natalLunarIdx27: number,
-  natalSiderealIdx27: number,
+  person1: { name: string; lunarIdx27: number; siderealIdx27: number },
+  person2: { name: string; lunarIdx27: number; siderealIdx27: number } | null,
   oxMergeRule: SuyaoOxMergeRule,
   leapMonthPolicy: SuyaoLeapMonthPolicy,
 ) {
@@ -278,6 +227,8 @@ function calculateTargetDayInfo(
   const { weekday, dutyMansion } = dutyAt(targetDate, oxMergeRule);
   const specialDayTags = matchRules({ weekday: weekday.index, mansion: lunarIdx27 }, specialDayRules)
     .map(({ label }) => label);
+  const p1DutyLabel = '当日28宿演禽值日';
+  const p1CalLabel = '当日27宿历表日宿';
 
   return {
     date: dateString(targetDate),
@@ -285,8 +236,16 @@ function calculateTargetDayInfo(
     lunarMansion: { ...lunarMansion },
     dutyMansion,
     specialDayTags,
-    relationToLunarNatal: computeSanjiuRelation(natalLunarIdx27, dutyMansion.mergedIndex27, '本命(农历)', '当日值日'),
-    relationToSiderealNatal: computeSanjiuRelation(natalSiderealIdx27, dutyMansion.mergedIndex27, '本命(恒星)', '当日值日'),
+    relationToLunarNatal: computeSanjiuRelation(person1.lunarIdx27, dutyMansion.mergedIndex27, `${person1.name}(农历宿)`, p1DutyLabel),
+    relationToSiderealNatal: computeSanjiuRelation(person1.siderealIdx27, dutyMansion.mergedIndex27, `${person1.name}(恒星宿)`, p1DutyLabel),
+    calendarRelationToLunarNatal: computeSanjiuRelation(person1.lunarIdx27, lunarIdx27, `${person1.name}(农历宿)`, p1CalLabel),
+    ...(person2 ? {
+      partner: {
+        relationToLunarNatal: computeSanjiuRelation(person2.lunarIdx27, dutyMansion.mergedIndex27, `${person2.name}(农历宿)`, p1DutyLabel),
+        relationToSiderealNatal: computeSanjiuRelation(person2.siderealIdx27, dutyMansion.mergedIndex27, `${person2.name}(恒星宿)`, p1DutyLabel),
+        calendarRelationToLunarNatal: computeSanjiuRelation(person2.lunarIdx27, lunarIdx27, `${person2.name}(农历宿)`, p1CalLabel),
+      },
+    } : {}),
   };
 }
 
@@ -302,9 +261,9 @@ export async function calculateSuyaoData(source: Source, defaultDate: Date | str
   const leapMonthPolicy: SuyaoLeapMonthPolicy = input.options?.leapMonthPolicy ?? 'base_month';
   const oxMergeRule: SuyaoOxMergeRule = input.options?.oxMergeRule ?? 'nv';
 
-  const first = calculateSingle(input.person1, input.person2 ? '甲方' : '命主', leapMonthPolicy, oxMergeRule);
+  const first = readSuyaoNatal(input.person1, input.person2 ? '甲方' : '命主', leapMonthPolicy, oxMergeRule);
   const second = input.person2
-    ? calculateSingle(input.person2, '乙方', leapMonthPolicy, oxMergeRule)
+    ? readSuyaoNatal(input.person2, '乙方', leapMonthPolicy, oxMergeRule)
     : null;
   const person1 = first.data;
   const person2 = second?.data ?? null;
@@ -322,8 +281,8 @@ export async function calculateSuyaoData(source: Source, defaultDate: Date | str
   const targetDay = input.targetDate
     ? calculateTargetDayInfo(
         input.targetDate,
-        person1.lunarMansion.index27,
-        person1.siderealMansion.index27,
+        { name: person1.name, lunarIdx27: person1.lunarMansion.index27, siderealIdx27: person1.siderealMansion.index27 },
+        person2 ? { name: person2.name, lunarIdx27: person2.lunarMansion.index27, siderealIdx27: person2.siderealMansion.index27 } : null,
         oxMergeRule,
         leapMonthPolicy,
       )

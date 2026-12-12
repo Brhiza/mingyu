@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
 import { cn } from '../../lib/utils';
+import { readSessionStorage } from '../../web/browser-storage';
 
 export type WorkspaceSkeletonVariant = 'page' | 'form' | 'almanac' | 'calendar' | 'studio' | 'chat';
 
@@ -96,11 +97,13 @@ export function isChunkLoadError(error: unknown): boolean {
 
 export function triggerSafeChunkReload(): boolean {
   if (typeof window === 'undefined') return false;
+  const storage = readSessionStorage();
+  if (!storage) return false;
   try {
     const now = Date.now();
-    const last = Number(window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY) || '0');
+    const last = Number(storage.getItem(CHUNK_RELOAD_STORAGE_KEY) || '0');
     if (last > 0 && now - last < CHUNK_RELOAD_COOLDOWN_MS) return false;
-    window.sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, String(now));
+    storage.setItem(CHUNK_RELOAD_STORAGE_KEY, String(now));
     window.location.reload();
     return true;
   } catch {

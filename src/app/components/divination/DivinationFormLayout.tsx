@@ -4,8 +4,6 @@ import { cn } from '../../../lib/utils';
 import type { DivinationFormMethod } from '../../../web/workspace/chart-tabs';
 import { CARD_TABLE_METHODS, OPEN_STUDIO_METHODS, RITUAL_SELF_SUBMIT_METHODS } from './divination-form-helpers';
 
-const submitLabels = { almanac: '开始择日', 'random-divination': '开始占卜' };
-
 export function DivinationFormLayout({ method, liveTime = false, formError, showSubmit, onSubmit, children }: {
   method: DivinationFormMethod; liveTime?: boolean; formError: string | null; showSubmit: boolean;
   onSubmit: FormEventHandler<HTMLFormElement>; children?: ReactNode;
@@ -22,7 +20,7 @@ export function DivinationFormLayout({ method, liveTime = false, formError, show
   const actions = showSubmit && !selfSubmitting && <div className="workspace-ui-form-actions is-sticky-mobile flex justify-end border-t border-border pt-3.5 max-[680px]:justify-center">
     <Button type="submit" variant="primary" size="lg"
       className="min-w-44 w-full sm:w-auto">
-      {almanac || method === 'random-divination' ? submitLabels[method] : '测算阳宅风水'}
+      开始择日
     </Button>
   </div>;
 

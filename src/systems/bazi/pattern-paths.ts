@@ -60,16 +60,16 @@ export function buildPatternPaths(pillars: Pillars, pattern: string, source: str
     return { key, label, status, reason: `${first.label}：${first.status}；${second.label}：${second.status}${status === '不满足' && first.status === '满足' && second.status === '满足' ? '；两段未由同一柱位的中间干承接' : ''}`, pairs: status === '满足' ? pairs : [] };
   };
   const matched = new Map<string, Path>();
-  const requiredVisible: Readonly<Record<string, string>> = table.requireVisible ?? {};
+  const requiredVisible: Readonly<Record<string, string | undefined>> = table.requireVisible ?? {};
   for (const key of table.paths) {
     const spec = pathSpecs[key];
+    const visibility = requiredVisible[key] ?? (!('chain' in spec) ? spec.visible : undefined);
+    if (visibility && !hasVisible(godsFor(visibility))) continue;
     if ('chain' in spec) {
       const [first, second] = spec.chain.map((step) => matched.get(step)!);
       matched.set(key, chain(key, spec.label, first, second));
       continue;
     }
-    const visibility = requiredVisible[key] ?? spec.visible;
-    if (visibility && !hasVisible(godsFor(visibility))) continue;
     matched.set(key, path(key, spec.label, godsFor(spec.from), godsFor(spec.to)));
   }
   return [...matched.values()];

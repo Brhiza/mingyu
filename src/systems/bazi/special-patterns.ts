@@ -12,7 +12,8 @@ import rules from './data/special-pattern-rules.json';
  *
  * 原则：未命中不输出噪声；命中必同时给出「成立依据」与「破格/反证核查」，绝不乱扣大格帽子。
  */
-import { getStemWuxing, KE_MAP, SHENG_MAP } from '../ganzhi-foundation';
+import { getSanxingPairType, getStemWuxing, KE_MAP, SHENG_MAP } from '../ganzhi-foundation';
+import { LU_SHEN } from '../shared/shensha-tables';
 import { branchesClash } from './natal-facts';
 import type { BaziPillar, PillarName } from './pillars';
 import type { buildDayMasterStrength } from './strength';
@@ -35,7 +36,6 @@ export const JIN_SHEN_USEFUL_RULE = rules.jinShenUsefulRule as unknown as {
   readonly basis: "金神格以有效火根制金为成立条件，取火锻炼，忌水损火破制；其余五行随火势与岁运配合核定。";
 };
 
-const LU_BRANCH: Record<string, string> = rules.LU_BRANCH;
 const TWO_GOD_LABELS: Record<string, string> = rules.TWO_GOD_LABELS;
 const KUI_GANG_PILLARS = new Set(rules.KUI_GANG_PILLARS);
 
@@ -45,7 +45,7 @@ function getPairLabel(e1: string, e2: string): string {
 
 export function detectBaziSpecialPatterns(
   pillars: Pillars,
-  _strength?: ReturnType<typeof buildDayMasterStrength>,
+  strength?: ReturnType<typeof buildDayMasterStrength>,
 ): SpecialPatternMatch[] {
   const matches: SpecialPatternMatch[] = [];
   type PatternId = keyof typeof rules.patterns;
@@ -89,11 +89,20 @@ export function detectBaziSpecialPatterns(
       const breaking: string[] = [];
       if (!balanced) breaking.push(`两行明字比例偏斜（${e1}${c1} vs ${e2}${c2}），须防偏枯`);
       if (isKe && !balanced) breaking.push('相克两神失衡，岁运须防一方受克过甚');
+      const crossBranchClashes = isKe
+        ? POSITIONS.flatMap((p1, i) => POSITIONS.slice(i + 1).flatMap((p2) =>
+            branchesClash(pillars[p1].zhi, pillars[p2].zhi) && pillars[p1].branchElement !== pillars[p2].branchElement
+              ? [`${pillars[p1].zhi}${pillars[p2].zhi}冲`]
+              : []))
+        : [];
+      if (crossBranchClashes.length) {
+        breaking.push(`异行地支六冲交战（${[...new Set(crossBranchClashes)].join('、')}），两神激战难安`);
+      }
       add('liang-shen-cheng-xiang', breaking, {
         name: `两神成象格（${label}）`, basis: `四柱八字明字纯由${e1}（${c1}字）与${e2}（${c2}字）两行构成（${isSheng ? '相生流畅' : '相克制衡'}），无杂气混局`,
         guidance: isSheng
           ? '相生两神宜顺其秀气流通，岁运忌见克泄截断之五行'
-          : '相克两神宜通关调和或维持双方均势，忌一边倒破衡', status: balanced ? '条件成立' : '候补参考' });
+          : '相克两神宜通关调和或维持双方均势，忌一边倒破衡', status: !balanced ? '候补参考' : breaking.length ? '成中有破' : '条件成立' });
     }
   }
 
@@ -105,6 +114,8 @@ export function detectBaziSpecialPatterns(
     const hasWealth = visibleTenGods.some((g) => g === '正财' || g === '偏财');
     if (dayGz.startsWith('庚') && hasOfficer) breaking.push('庚日魁罡透官杀，易损制断锋芒');
     if (dayGz === '壬辰' && hasWealth) breaking.push('壬辰魁罡透财星，须防财破印比气势');
+    if (dayGz === '戊戌' && hasOfficer) breaking.push('戊戌魁罡透官杀木克身，易损制断锋芒');
+    if (dayGz === '戊戌' && hasWealth) breaking.push('戊戌魁罡透财星，须防财耗印比气势');
     if (hasClashWith(dayBranch, 'day')) breaking.push(`日支${dayBranch}见原局六冲，根基动摇`);
     add('kui-gang', breaking, { name: multiCount >= 2 ? `叠见魁罡格（共${multiCount}柱）` : '魁罡格', basis: `日柱${dayGz}坐魁罡${multiCount >= 2 ? `，且全盘共见${multiCount}柱魁罡` : ''}；主决断刚毅、掌权立威之象` });
   }
@@ -125,10 +136,17 @@ export function detectBaziSpecialPatterns(
     const waterBreaks = fireRoots.length > 0 && unbrokenFireRoots.length === 0 && !residualFireRoot
       || allBranches.filter((branch) => branch === '亥' || branch === '子').length >= 2
       || (waterRooted && !unbrokenFireRoots.includes('month') && unbrokenFireRoots.length < 2);
+    const isWeak = Boolean(strength && ['身弱', '偏弱', '极弱'].includes(strength.status));
+    const hasFireFormation = Boolean(strength?.formations.some((f) => f.established && f.element === '火'));
+    const summerWeakFireVeto = dayStem === '甲' && (monthFire || hasFireFormation) && isWeak;
     const breaking: string[] = [];
     if (!fireEffective) breaking.push(fireExposed || fireRoots.length ? '火透无有效根或火乡受冲，火制未得力' : '原局不见有效火制');
     if (waterBreaks) breaking.push('水得势或水火相冲，金神火制受破');
-    add('jin-shen', breaking, { basis: `${dayStem}日生于${hourGz}时入古法金神；${fireEffective ? (monthFire && unbrokenFireRoots.includes('month') ? '月令火乡有力' : '原局火有有效根气') : '火制未得力'}`, status: (fireExposed || fireRoots.length) && waterBreaks ? '成中有破' : fireEffective ? '条件成立' : '候补参考' });
+    if (summerWeakFireVeto) breaking.push('生于夏火旺月或原局火局过旺致日主身弱忌火，金神受焚，不以金神喜火论');
+    add('jin-shen', breaking, {
+      basis: `${dayStem}日生于${hourGz}时入古法金神；${summerWeakFireVeto ? '夏火过亢反焚金神' : fireEffective ? (monthFire && unbrokenFireRoots.includes('month') ? '月令火乡有力' : '原局火有有效根气') : '火制未得力'}`,
+      status: summerWeakFireVeto ? '成中有破' : (fireExposed || fireRoots.length) && waterBreaks ? '成中有破' : fireEffective ? '条件成立' : '候补参考',
+    });
   }
 
   // 4. 日德格
@@ -151,14 +169,17 @@ export function detectBaziSpecialPatterns(
   }
 
   // 6. 日禄归时格（专禄归禄）
-  const dayLu = LU_BRANCH[dayStem];
+  const dayLu = LU_SHEN[dayStem];
   if (dayLu && pillars.hour.zhi === dayLu) {
     const breaking: string[] = [];
     const hasOfficer = visibleTenGods.some((g) => g === '正官' || g === '七杀');
     if (hasOfficer) breaking.push('天干明透官杀，违背“青云得路，不喜官星”之归禄清格条件');
+    if (pillars.day.voidBranches.includes(dayLu)) breaking.push(`时支禄位${dayLu}落日空亡，归禄落空`);
+    const xingHits = (['year', 'month', 'day'] as const).filter((p) => Boolean(getSanxingPairType(pillars[p].zhi, dayLu)));
+    if (xingHits.length) breaking.push(`时支禄位${dayLu}逢原局相刑，清格受损`);
     if (hasClashWith(dayLu, 'hour')) breaking.push(`时支禄位${dayLu}遭六冲，归禄根基受扰`);
-    if (allBranches.filter((b) => b === dayLu).length >= 3) {
-      breaking.push(`地支叠见多${dayLu}禄，禄多反杂需食伤财星泄秀`);
+    if (allBranches.filter((b) => b === dayLu).length >= 2) {
+      breaking.push(`别柱重见${dayLu}禄（分禄），非专归时位`);
     }
     add('ri-lu-gui-shi', breaking, { basis: `${dayStem}日主临官禄位（${dayLu}）落于时支，主晚运归宿得力、自食其力成事` });
   }

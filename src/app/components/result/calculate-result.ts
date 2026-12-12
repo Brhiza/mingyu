@@ -16,6 +16,7 @@ import {
   isPersonalChartMethod, resolveSyncYearsRange, type CompatibilityChartTabId,
 } from '../../../web/workspace/chart-payloads';
 import { supportsClassicalReferences, type ResultState, type ResultPageContext } from './result-state';
+import { buildPersonalAdvancedPayloadOptions } from './result-advanced-options';
 
 export function waitForCalculation<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   let abort: () => void;
@@ -29,7 +30,7 @@ export function waitForCalculation<T>(work: Promise<T>, signal: AbortSignal): Pr
 
 export { buildPersonalChartPayload as buildPersonalResultPayload };
 
-const TIMING_SWITCH_METHODS = new Set<Method>(['bazi', 'ziwei', 'astrolabe', 'qizheng', 'qimen-lifetime']);
+const TIMING_SWITCH_METHODS = new Set<Method>(['bazi', 'ziwei', 'astrolabe', 'qizheng', 'qimen-lifetime', 'minglu']);
 
 export function supportsResultTimingMode(method: Method): boolean {
   return TIMING_SWITCH_METHODS.has(method);
@@ -77,7 +78,6 @@ export async function calculateMingluForCandidate(
     prompt: finalizeMethodPrompt('minglu', result.prompt, {
       question: input.question,
       inputSource: input,
-      referenceFallbackTime: currentTime,
       promptOptions: input.prompt,
       outputLanguage: requestedLanguage,
       ...(explicitPromptMeta !== undefined ? { promptMeta: explicitPromptMeta } : {}),
@@ -117,10 +117,19 @@ export async function calculateResult(
     const cache = state.compatSystemCache.clone();
     const { result } = await waitForCalculation(runMultiCompat({
       person1: person, person2: partner, selectedSystems, relationship, question,
-      options: { flowYear, syncYears, includeClassics, cache, referenceTime, retry },
+      options: {
+        flowYear, syncYears, includeClassics, outputLanguage: state.selectedOutputLanguage,
+        cache, referenceTime, retry,
+      },
     }), signal);
     state.compatSystemCache = cache;
-    return { payload: { question, selectedSystems, relationship, prompt: { includeClassics } }, result };
+    return {
+      payload: {
+        question, selectedSystems, relationship, prompt: { includeClassics },
+        ...(state.selectedOutputLanguage !== 'zh-CN' ? { outputLanguage: state.selectedOutputLanguage } : {}),
+      },
+      result,
+    };
   }
 
   if (state.isPersonalHecanMode(method) && person) {
@@ -130,12 +139,17 @@ export async function calculateResult(
     const { result, computedMap, omitted } = await waitForCalculation(runMultiHecan({
       person, selectedSystems, question,
       options: {
-        flowYear, referenceTime, includeClassics, cache, rulesSig: JSON.stringify(rules), applyGlobalRules: true,
+        flowYear, referenceTime, includeClassics, outputLanguage: state.selectedOutputLanguage,
+        cache,
+        rulesSig: JSON.stringify({ ...rules, outputLanguage: state.selectedOutputLanguage }),
+        applyGlobalRules: true,
       },
     }), signal);
     state.hecanSystemCache = cache;
     const payload: Record<string, unknown> = {
       question, selectedSystems, ...(flowYear ? { flowYear } : {}), prompt: { includeClassics },
+      ...(referenceTime ? { referenceTime } : {}),
+      ...(state.selectedOutputLanguage !== 'zh-CN' ? { outputLanguage: state.selectedOutputLanguage } : {}),
     };
     if (includeClassics) {
       payload.hecanSourcePrompts = Object.fromEntries(Object.entries(computedMap).map(
@@ -148,10 +162,20 @@ export async function calculateResult(
   preloadVisualBoardAssets(method);
   let rawPayload: Record<string, unknown>;
   if (ctx.mode === 'personal' && person && isPersonalChartMethod(method)) {
-    rawPayload = buildPersonalChartPayload(person, method, question, { flowYear, referenceTime });
+    const advanced = buildPersonalAdvancedPayloadOptions(method, state.advancedOptions);
+    rawPayload = buildPersonalChartPayload(person, method, question, {
+      flowYear,
+      referenceTime: referenceTime || undefined,
+      fallbackReferenceTime: state.defaultReferenceTime || undefined,
+      ...advanced,
+    });
   } else if (ctx.mode === 'compatibility' && person && partner && isCompatibilityChartMethod(method)) {
     rawPayload = buildCompatibilityChartPayload(person, partner, method, question, {
-      relationship, referenceTime, flowYear, syncYears,
+      relationship,
+      referenceTime: referenceTime || undefined,
+      fallbackReferenceTime: state.defaultReferenceTime || undefined,
+      flowYear,
+      syncYears,
     });
   } else {
     rawPayload = { ...ctx.initialPayload, ...(question ? { question } : {}) };

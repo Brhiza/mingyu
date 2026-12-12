@@ -1,5 +1,6 @@
 import type { Method } from '../method-meta';
 import { warnDev } from '../lib/dev-log';
+import { readSessionStorage } from '../web/browser-storage';
 import { readHistoryResultVersion, RESULT_SNAPSHOT_STORAGE_KEY, type HistoryResultSnapshot } from '../web/workspace/divination-codec';
 import type { ResultViewState } from './components/result/result-state';
 import { isRangeChartMethod, isWorkspaceMethod, type TopDomainId } from './workspace-catalog';
@@ -36,9 +37,9 @@ function resultSnapshotKey(entryId?: string): string {
 }
 
 export function saveResultSnapshot(snapshot: StoredResultSnapshot): void {
-  if (typeof window === 'undefined') return;
+  const storage = readSessionStorage();
+  if (!storage) return;
   try {
-    const storage = window.sessionStorage;
     const key = resultSnapshotKey(snapshot.entryId);
     const prefix = `${RESULT_SNAPSHOT_STORAGE_KEY}:`;
     const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index))
@@ -77,9 +78,9 @@ export function saveResultSnapshot(snapshot: StoredResultSnapshot): void {
 }
 
 export function loadResultSnapshot(entryId?: string): StoredResultSnapshot | null {
-  if (typeof window === 'undefined') return null;
+  const storage = readSessionStorage();
+  if (!storage) return null;
   try {
-    const storage = window.sessionStorage;
     const raw = storage.getItem(resultSnapshotKey(entryId)) ?? storage.getItem(RESULT_SNAPSHOT_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoredResultSnapshot>;

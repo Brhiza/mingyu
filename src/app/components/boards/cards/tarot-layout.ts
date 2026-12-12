@@ -41,14 +41,14 @@ export function getTarotSlotStyle(spreadType: string, idx: number) {
 }
 
 export const tarotGridClasses = new Map([
-  ['holyTriangle', 'md:grid-cols-2 md:max-w-[540px] md:[grid-template-areas:"top_top"_"left_right"] cb-tarot-holy-triangle'],
-  ['fourElements', 'md:[grid-template-areas:"._top_."_"left_center_right"_"._bottom_."]'],
-  ['love', 'md:[grid-template-areas:"._top_."_"left_center_right"_"._bottom_."]'],
-  ['decision', 'md:[grid-template-areas:"._advice_."_"a2_._b2"_"a1_base_b1"]'],
-  ['relationship', 'md:[grid-template-areas:"you1_core_other1"_"you2_outcome_other2"]'],
-  ['celtic', 'md:grid-cols-4 md:[grid-template-areas:"._p3_._p10"_"p5_p1_p6_p9"_"._p2_._p8"_"._p4_._p7"]'],
-  ['chakra', 'md:grid-cols-1 md:max-w-[420px]'],
-  ['horseshoe', 'md:grid-cols-4 md:[grid-template-areas:"h1_._._h7"_"h2_._._h6"_"h3_h4_h5_."]'],
-  ['hexagram', 'md:[grid-template-areas:"._s1_."_"s6_core_s2"_"s5_._s3"_"._s4_."]'],
-  ['year', 'md:grid-cols-4'], ['twelveHouses', 'md:grid-cols-4'],
+  ['holyTriangle', '@[560px]:grid-cols-2 @[560px]:max-w-[540px] @[560px]:[grid-template-areas:"top_top"_"left_right"] cb-tarot-holy-triangle'],
+  ['fourElements', '@[560px]:[grid-template-areas:"._top_."_"left_center_right"_"._bottom_."]'],
+  ['love', '@[560px]:[grid-template-areas:"._top_."_"left_center_right"_"._bottom_."]'],
+  ['decision', '@[560px]:[grid-template-areas:"._advice_."_"a2_._b2"_"a1_base_b1"]'],
+  ['relationship', '@[560px]:[grid-template-areas:"you1_core_other1"_"you2_outcome_other2"]'],
+  ['celtic', '@[560px]:grid-cols-4 @[560px]:[grid-template-areas:"._p3_._p10"_"p5_p1_p6_p9"_"._p2_._p8"_"._p4_._p7"]'],
+  ['chakra', '@[560px]:grid-cols-1 @[560px]:max-w-[420px]'],
+  ['horseshoe', '@[560px]:grid-cols-4 @[560px]:[grid-template-areas:"h1_._._h7"_"h2_._._h6"_"h3_h4_h5_."]'],
+  ['hexagram', '@[560px]:[grid-template-areas:"._s1_."_"s6_core_s2"_"s5_._s3"_"._s4_."]'],
+  ['year', '@[560px]:grid-cols-4'], ['twelveHouses', '@[560px]:grid-cols-4'],
 ]);

@@ -129,6 +129,8 @@ try {
     '命盘输入表单未渲染',
   );
   // 为依赖精准时分的紫微运限录入实际出生时间。
+  assert.equal(await clickByText('label', '精准时间与出生地'), true);
+  await waitFor(`Boolean(document.querySelector('button[aria-label="精准时分"]'))`, '精准出生时间模式未启用');
   await evaluate(`document.querySelector('button[aria-label="精准时分"]')?.click()`);
   await waitFor(
     `Boolean(document.querySelector('input[aria-label="选择精准出生时分快捷输入"]'))`,
@@ -142,11 +144,21 @@ try {
   await evaluate(`document.querySelector('input[aria-label="选择精准出生时分快捷输入"]')
     .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
   await waitFor(`Boolean(document.querySelector('button[data-time-value="14:30"]'))`, '精准时分未保存');
+  assert.equal(await clickByText('label', '真太阳时'), true);
   assert.equal(await clickByText('button', '开始排盘'), true);
   await waitFor(
     "Boolean(document.querySelector('.workspace-result-page-shell:not([hidden]) .board-view svg, .workspace-result-page-shell:not([hidden]) .board-view > *'))",
     '八字结果盘面未渲染',
   );
+  const openPromptEditor = async () => {
+    await waitFor("[...document.querySelectorAll('button')].some((b) => b.textContent === '预览与编辑提示词')", '提示词编辑入口未显示');
+    assert.equal(await clickByText('button', '预览与编辑提示词'), true);
+    await waitFor("[...document.querySelectorAll('button')].some((b) => !b.disabled && b.textContent.startsWith('预览提示词'))", '提示词预览入口未就绪');
+    assert.equal(await clickByText('button', '预览提示词'), true);
+    await waitFor("(document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').length > 40", '提示词未加载');
+  };
+  assert.equal(await evaluate("Boolean(document.querySelector('.workspace-prompt-preview-body pre'))"), false);
+  await openPromptEditor();
 
   const hasBazhaiInPersonalNav = await evaluate(`(() => {
     return [...document.querySelectorAll('.workspace-result-navigation button')].some((b) =>
@@ -161,7 +173,7 @@ try {
       .find((button) => button.textContent?.includes('紫微'));
     if (!next) return false;
     next.click();
-    return document.querySelector('.workspace-prompt-preview-body pre')?.textContent === '' &&
+    return !document.querySelector('.workspace-prompt-preview-body pre')?.textContent &&
       document.querySelector('button.is-hero-copy')?.disabled === true;
   })()`), true, '切盘时旧提示词和复制入口应同步失效');
   const yearTrigger = 'button[role="combobox"][aria-label="选择推运年份"]';
@@ -173,6 +185,17 @@ try {
       (document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').includes('2028')`,
     '切换流年年份后未更新 2028 岁运',
   );
+  await evaluate("[...document.querySelectorAll('summary')].find((item) => item.textContent.includes('高级推运与周期扫描')).click()");
+  const dailyRange = '[role="combobox"][aria-label="选择手动流日区间"]';
+  await waitFor(`Boolean(document.querySelector('${dailyRange}'))`, '展开后未加载高级推运设置');
+  await evaluate(`document.querySelector('${dailyRange}').click()`);
+  assert.equal(await clickByText('[role="listbox"] [role="option"]', '整周（7天）'), true);
+  const dateTrigger = 'button[aria-label="流日起始日期"]';
+  await waitFor(`Boolean(document.querySelector('${dateTrigger}'))`, '流日日期入口未显示');
+  assert.equal(await evaluate("performance.getEntriesByType('resource').some(({ name }) => name.includes('/date-field-dialog-'))"), false);
+  await evaluate(`document.querySelector('${dateTrigger}').click()`);
+  await waitFor("Boolean(document.querySelector('input[aria-label=\"流日起始日期快捷输入\"]'))", '点击后未加载日期选择器');
+  assert.equal(await clickByText('[role="dialog"] button', '取消'), true);
 
   // 3b. 双人合盘：合盘场景切换与分析侧重点联动验证
   assert.equal(await clickByText('.workspace-topbar-tab', '命盘排盘'), true);
@@ -183,6 +206,7 @@ try {
   );
   assert.equal(await clickByText('button', '事业合伙'), true);
   assert.equal(await clickByText('button', '开始合盘'), true);
+  await openPromptEditor();
   await waitFor(
     "Boolean(document.querySelector('.workspace-result-page-shell:not([hidden])') && !document.querySelector('.compat-overview-board-shell') && (document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').includes('【合伙重点】'))",
     '双人合盘默认未进入单盘或未使用事业合伙场景',
@@ -216,6 +240,7 @@ try {
     '出生范围扫描表单未就绪',
   );
   assert.equal(await clickByText('button', '开始扫描'), true);
+  await openPromptEditor();
   await waitFor(
     "Boolean(document.querySelector('.workspace-result-page-shell:not([hidden])') && (document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').length > 40)",
     '出生范围扫描结果未打开',
@@ -314,6 +339,7 @@ try {
   assert.equal(await clickByText('button', '一键连摇'), true);
   await waitFor("document.querySelector('.manual-progress-pill')?.textContent === '6 / 6'", '六爻未完成 6 爻连摇');
   assert.equal(await clickByText('button', '开始占卜'), true);
+  await openPromptEditor();
   await waitFor(
     "Boolean(document.querySelector('.workspace-result-page-shell:not([hidden])') && (document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').length > 40)",
     '六爻占卜结果未生成',
@@ -336,6 +362,7 @@ try {
   await openUtilitiesTab('万年历');
   await waitFor("Boolean(document.querySelector('.almanac-topic-grid'))", '择吉事项选择器未加载');
   assert.equal(await clickByText('button', '开始择日'), true);
+  await openPromptEditor();
   await waitFor(
     "Boolean(document.querySelector('.workspace-result-page-shell:not([hidden])') && (document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').length > 40)",
     '择吉日历结果未生成',
@@ -376,6 +403,7 @@ try {
     if (btn) btn.click();
   })()`);
   assert.equal(await clickByText('button', 'AI 解读'), true);
+  await openPromptEditor();
   await waitFor(
     "Boolean(document.querySelector('.workspace-result-page-shell:not([hidden])') && (document.querySelector('.workspace-prompt-preview-body pre')?.textContent ?? '').length > 40)",
     '阳宅风水结果未生成',

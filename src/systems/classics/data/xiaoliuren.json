@@ -1,6 +1,6 @@
 {
   "xiaoliurenReferenceClassics": [
-    {"id":"xiaoliuren-yuxiaji-recursion","book":"玉匣记","chapter":"杂占篇·李淳风六壬时课","summary":"篇中载通行六宫顺数起法：每从大安上起正月，月上起日，日上起时，以时落之宫推占。","application":"仅适用于采用通行掌诀（common）且按农历月、日、时起课的小六壬盘；隔宫起日口径（duoneng）与三数起课不归属本条。","sourceUrl":"https://zh.wikisource.org/zh-hans/%E7%8E%89%E5%8C%A3%E8%AE%B0","edition":"维基文库转录本，未据特定刻本校勘（https://zh.wikisource.org/zh-hans/%E7%8E%89%E5%8C%A3%E8%AE%B0）","textType":"summary","provenance":{"status":"editorial","sourceUrl":"https://zh.wikisource.org/zh-hans/%E7%8E%89%E5%8C%A3%E8%AE%B0","edition":"维基文库转录本，未据特定刻本校勘（https://zh.wikisource.org/zh-hans/%E7%8E%89%E5%8C%A3%E8%AE%B0）","note":"按维基文库公开转录本整理之起法提要，仅作传统简易占法文化参考。"},"school":"通行掌诀时间起课"}
+    {"id":"xiaoliuren-yuxiaji-recursion","book":"玉匣记","chapter":"杂占篇·李淳风六壬时课","summary":"篇中载通行六宫顺数起法：每从大安上起正月，月上起日，日上起时，以时落之宫推占。","application":"仅适用于采用通行掌诀（common）且按农历月、日、时起课的小六壬盘；隔宫起日口径（duoneng）与三数起课不归属本条。","edition":"维基文库转录本，未据特定刻本校勘","textType":"summary","provenance":{"status":"editorial","edition":"维基文库转录本，未据特定刻本校勘","note":"按维基文库公开转录本整理之起法提要，仅作传统简易占法文化参考。"},"school":"通行掌诀时间起课"}
   ],
   "xiaoliurenClassics": {
     "大安": {"name":"大安","wuxing":"木","auspice":"大吉","book":"玉匣记","chapter":"杂占篇·李淳风六壬时课","poem":"大安事事昌，求谋在神方，失物去不远，宅舍保安康，行人身未动，病者主无妨，将军回田野，仔细与推详。","modernAdvice":"传统歌诀以安定、守成为象意主题，仅供文化参考；联系所问事项核对已有安排及现实推进条件，不作现实必然结果承诺。","variantNote":"传世通俗抄本第二句常见异文作“求财在坤方”，本条按维基文库转录本直录。"},

@@ -5,8 +5,13 @@ export * from './circle-math';
 
 export * from '../shared/julian-day';
 
+/** 回归年标准天数（J2000 基准 365.24219 日）。 */
+export const TROPICAL_YEAR_DAYS = 365.24219;
+export const TROPICAL_YEAR_MS = TROPICAL_YEAR_DAYS * 86_400_000;
+
 /** Meeus/NOAA 太阳视黄经低阶公式；用于节气独立核验与交叉巡检，不取代主星历。 */
 export function apparentSunLongitudeMeeus(utcTimestamp: number): number {
+  if (!Number.isFinite(utcTimestamp)) throw new RangeError('太阳视黄经参考时间无效。');
   const julianDay = timestampToJulianDay(utcTimestamp);
   const t = (julianDay - J2000_JD) / 36525;
   const geometricMeanLongitude = normalizeDegrees(

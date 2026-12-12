@@ -1,9 +1,8 @@
-import { SolarTime } from 'tyme4ts';
 import type { z } from 'zod';
 import { applyBirthSolarCorrection, birthTimezoneMinutes, civilShichenHours, lunarToCivilDate, resolveBirthCivilDay } from './birth-time';
 import type { ziweiIndependentInput } from '../schemas/index';
-import { getCivilDateTimeAtFixedOffset } from './shared/civil-time';
-import { resolveActiveJie } from './calendar';
+import { formatCivilDate, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
+import { resolveActiveJieAt } from './calendar';
 import { termTimestamp } from './bazi/season';
 import { normalizeZiweiRules, type ZiweiEngineRules } from './ziwei/index';
 import { scanDiscreteTimeSegments } from './shared/time-segments';
@@ -11,7 +10,7 @@ import { inputError } from '../core/domain-error-base';
 
 type Birth = z.infer<typeof ziweiIndependentInput>['birth'];
 type Clock = ReturnType<typeof getCivilDateTimeAtFixedOffset>;
-const dateKey = (value: Pick<Clock, 'year' | 'month' | 'day'>) => `${value.year}-${String(value.month).padStart(2, '0')}-${String(value.day).padStart(2, '0')}`;
+const dateKey = (value: Pick<Clock, 'year' | 'month' | 'day'>) => formatCivilDate(value);
 const timeIndex = (hour: number) => hour === 23 ? 12 : Math.floor((hour + 1) / 2);
 
 /** 将指定当地日或民用时辰按时区、排盘日期及时辰分成半开整秒区间。 */
@@ -29,8 +28,7 @@ export async function ziweiBirthSegments(birth: Birth, rules: ZiweiEngineRules =
   if (window.endUtcMs - window.startUtcMs > 49 * 3_600_000) throw inputError('无法确定当地出生日期的完整时间范围。', 'birth');
   const exactCuts: number[] = [];
   if (rules.yearDivide === 'exact' || rules.horoscopeDivide === 'exact') {
-    const start = getCivilDateTimeAtFixedOffset(new Date(window.startUtcMs), 8);
-    const { jie } = resolveActiveJie(SolarTime.fromYmdHms(start.year, start.month, start.day, start.hour, start.minute, start.second));
+    const { jie } = resolveActiveJieAt(window.startUtcMs);
     for (let term = jie; ; term = term.next(2)) {
       const cutoff = termTimestamp(term);
       if (cutoff >= window.endUtcMs) break;

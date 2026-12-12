@@ -3,7 +3,9 @@ import { joinPromptQuestion, splitPromptQuestion } from '../prompt/prompt-questi
 import type { Method } from '../method-meta';
 import { getMethodTerminologyGroups, type TerminologyGroup } from './method-capabilities';
 
-export const OUTPUT_LANGUAGE_HEADER = '【Output Language / 输出语言】';
+import { promptSectionHeader } from '../prompt/prompt-section-ids';
+
+export const OUTPUT_LANGUAGE_HEADER = promptSectionHeader('output-language');
 
 const simplifiedAliases = new Set([
   'zh', 'zh-cn', 'zh-hans', 'zh-sg', 'cn', 'chs', 'chinese', 'simplified chinese', '简体中文', '简体', '中文',
@@ -46,7 +48,7 @@ function classifyLanguageBucket(normalized: string): LanguageBucket {
   return 'other';
 }
 
-function buildOutputLanguageDirective(outputLanguage: string | undefined, method: Method): string {
+export function buildOutputLanguageDirective(outputLanguage: string | undefined, method: Method): string {
   const normalized = normalizeOutputLanguage(outputLanguage);
   if (!normalized) return '';
   const bucket = classifyLanguageBucket(normalized);

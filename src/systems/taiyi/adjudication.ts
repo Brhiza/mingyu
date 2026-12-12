@@ -1,4 +1,6 @@
 import tables from './data/adjudication-data.json';
+import { isKe, isSheng } from '../ganzhi-foundation';
+import { TRIGRAM_ELEMENTS } from '../trigrams';
 import { TAIYI_GATE_PALACE_ORDER, TAIYI_EYE_RING, TAIYI_EYE_PRESSURE_BASIS, TAIYI_GUEST_EYE_HIT_BASIS, type TaiyiRuleConditions } from './conditions';
 
 const PALACE_RING = [...TAIYI_GATE_PALACE_ORDER];
@@ -89,20 +91,73 @@ export function evaluateTaiyiAdjudication(data: AdjudicationInput) {
     outcome = hostFavorable ? '主占优' : '客占优';
     reason = '一方两处和算且无所列格局阻滞';
   } else if (host.harmonized === guest.harmonized && host.clear === guest.clear) {
-    const countDifference = host.count - guest.count;
-    outcome = countDifference === 0 ? '同势' : countDifference > 0 ? '主占优' : '客占优';
-    reason = '所列和算与将目条件相同，依策数多寡比较';
+    const missingDiff = guest.missingThreePowers.length - host.missingThreePowers.length;
+    const severityScore = (facts: typeof host) =>
+      facts.constraints.reduce((acc, c) => acc + ((c.kind === '掩' || c.kind === '囚' || c.kind === '关') ? 4 : 2) * (c.left.includes('参将') ? 1 : 2), 0)
+      + facts.center.length * 4;
+    const sevDiff = severityScore(guest) - severityScore(host);
+    const pairDiff =
+      host.pairs.filter((p) => p.status === '和算').length
+      - guest.pairs.filter((p) => p.status === '和算').length;
+    if (missingDiff !== 0 || sevDiff !== 0 || pairDiff !== 0) {
+      const winnerSide = missingDiff !== 0 ? (missingDiff > 0 ? '主' : '客')
+        : sevDiff !== 0 ? (sevDiff > 0 ? '主' : '客')
+        : pairDiff > 0 ? '主' : '客';
+      outcome = winnerSide === '主' ? '主占优' : '客占优';
+      const diffs: string[] = [];
+      if (missingDiff !== 0) diffs.push(missingDiff > 0 ? '主方三才更全' : '客方三才更全');
+      if (sevDiff !== 0) diffs.push(sevDiff > 0 ? '客方格局掩囚或阻塞较重' : '主方格局掩囚或阻塞较重');
+      if (pairDiff !== 0) diffs.push(pairDiff > 0 ? '主方和算较优' : '客方和算较优');
+      reason = `${diffs.join('、')}，非条件相同`;
+    } else {
+      const countDifference = host.count - guest.count;
+      outcome = countDifference === 0 ? '同势' : countDifference > 0 ? '主占优' : '客占优';
+      reason = '所列和算与将目条件相同，依策数多寡比较';
+    }
   }
   const initiative = hostFavorable && guestFavorable && shared.threeGates && shared.fiveGenerals
     ? '俱善取先' : !hostFavorable && !guestFavorable && !shared.threeGates && !shared.fiveGenerals
       && !host.harmonized && !guest.harmonized ? '俱恶取后' : '先后待审';
-  return { host, guest, set: countProfile(data.setCount), shared, formations, outcome, reason, initiative, sources: [...SOURCES], ruleBasis: [TAIYI_EYE_PRESSURE_BASIS, TAIYI_GUEST_EYE_HIT_BASIS], limitation: LIMITATION };
+  const wcEl = TRIGRAM_ELEMENTS[data.wenChangPosition[0] ?? ''] ?? '';
+  const sjEl = TRIGRAM_ELEMENTS[data.shiJiPosition[0] ?? ''] ?? '';
+  const eyeClashNote = wcEl && sjEl
+    ? (isKe(wcEl, sjEl) ? `文昌(${wcEl})克始击(${sjEl})，主目制客目`
+      : isKe(sjEl, wcEl) ? `始击(${sjEl})克文昌(${wcEl})，客目制主目`
+      : isSheng(wcEl, sjEl) ? `文昌(${wcEl})生始击(${sjEl})，主泄于客`
+      : isSheng(sjEl, wcEl) ? `始击(${sjEl})生文昌(${wcEl})，客来助主` : '')
+    : '';
+  const finalReason = eyeClashNote ? `${reason}（二目五行：${eyeClashNote}）` : reason;
+  return { host, guest, set: countProfile(data.setCount), shared, formations, outcome, reason: finalReason, initiative, sources: [...SOURCES], ruleBasis: [TAIYI_EYE_PRESSURE_BASIS, TAIYI_GUEST_EYE_HIT_BASIS], limitation: LIMITATION };
 }
 
-export function formatTaiyiAdjudication(data: ReturnType<typeof evaluateTaiyiAdjudication>) {
-  const side = (label: string, facts: typeof data.host) =>
-    `${label}${facts.count}${facts.length}${facts.parity ?? ''}（${facts.pairs.map((pair) => `${pair.role}${pair.status}`).join('、')}${facts.missingThreePowers.length ? '，' + facts.missingThreePowers.join('、') : ''}）`;
-  const formations = data.formations.map((fact) => `${fact.left}${fact.eyePosition ?? fact.leftPalace}与${fact.right}${fact.targetPosition ?? fact.rightPalace}成${fact.classification}`);
-  if (data.shared.equalCountGuan) formations.push('主客同算成数齐关');
-  return `${side('主', data.host)}；${side('客', data.guest)}。传统比较为${data.outcome}（${data.reason}），${data.initiative}。${formations.length ? `格局：${formations.join('、')}。` : ''}${data.ruleBasis.join('')}${data.limitation}`;
+export function formatTaiyiAdjudication(
+  data: ReturnType<typeof evaluateTaiyiAdjudication>,
+  includeClassics = false,
+  options?: { omitFormations?: boolean },
+) {
+  const side = (label: string, facts: typeof data.host) => {
+    const pairsText = facts.pairs.map((pair) => {
+      const eyeName = pair.role.split('-')[0];
+      const sourceTag = eyeName === '太乙'
+        ? `太乙${pair.palace}宫(${pair.polarity})`
+        : `${eyeName}${pair.position ?? `${pair.palace}宫`}(${pair.polarity}位)`;
+      return `${sourceTag}-${label}算${facts.count}(${pair.countPolarity})${pair.status}`;
+    }).join('、');
+    return `${label}${facts.count}${facts.length}${facts.parity ?? ''}（${pairsText}${facts.missingThreePowers.length ? '，' + facts.missingThreePowers.join('、') : ''}）`;
+  };
+  const formationText = !options?.omitFormations && data.formations.length
+    ? `格象：${data.formations.map((item) => `${item.left}${item.classification}${item.right}`).join('、')}。`
+    : '';
+  const hasPressureOrHit = data.formations.some((item) => item.kind === '迫' || item.kind === '击');
+  const basisNote = includeClassics
+    ? `${data.ruleBasis.join('')}${data.limitation}`
+    : hasPressureOrHit
+      ? '（按“上目无迫”口径：始击邻位作击，文昌邻位作迫）'
+      : '';
+  const initiativeText = data.initiative === '俱恶取后'
+    ? '俱恶取后（主客皆受格象牵制，宜守正后发）'
+    : data.initiative === '先后待审'
+      ? `先后待审（${data.reason}）`
+      : data.initiative;
+  return `${side('主', data.host)}；${side('客', data.guest)}。${formationText}传统比较为${data.outcome}（${data.reason}），${initiativeText}。${basisNote}`;
 }

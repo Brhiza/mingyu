@@ -9,18 +9,45 @@ const palaces = new Map(
     .map(([name, profile]) => [normalizeZiweiPalaceName(name), profile]),
 );
 
-function formatZiweiPalaceLabel(palace: string): string {
+function formatZiweiPalaceLabel(palace: string, isMinor = false): string {
+  const normalized = normalizeZiweiPalaceName(palace);
+  if (isMinor && normalized === '夫妻') return '人际互动位';
   return palace.endsWith('宫') ? palace : `${palace}宫`;
 }
 
-export function scoreZiwei({ scope, ziwei }: ScoringInput, state: ScoreState) {
+const MINOR_PALACE_SCENES: Record<string, string> = {
+  夫妻: '同伴协作与长幼沟通',
+  兄弟: '手足同辈与校园协作',
+  财帛: '零花用度与日常节俭',
+  官禄: '学业节奏与课业表现',
+  田宅: '居家作息与家庭生活',
+  交友: '同伴协作与班级人脉',
+  父母: '师长沟通与课业规范',
+  子女: '兴趣创作与活力表达',
+};
+
+function resolveZiweiPalaceProfile(palace: string, isMinor = false) {
+  const normalized = normalizeZiweiPalaceName(palace);
+  const base = palaces.get(normalized);
+  if (!base) return undefined;
+  if (isMinor && Object.hasOwn(MINOR_PALACE_SCENES, normalized)) {
+    return { ...base, scene: MINOR_PALACE_SCENES[normalized]! };
+  }
+  return base;
+}
+
+export function scoreZiwei({ scope, ziwei, isMinor = false }: ScoringInput, state: ScoreState) {
   if (!ziwei) return;
   const { keywords, activeSigmas, addDimReason, pushDimPolar } = state;
   const addFactor = recordFactors(state, 'ziwei');
   const activePalace = ziwei[`${scope}Palace`], scopeName = reference.scopes[scope];
-  const parents = scope === 'daily' ? [...ziwei.monthlyMutagens, ...ziwei.yearlyMutagens]
-    : scope === 'monthly' ? ziwei.yearlyMutagens : [];
+  const decadalParents = ziwei.decadalMutagens ?? [];
+  const parents = scope === 'daily' ? [...decadalParents, ...ziwei.monthlyMutagens, ...ziwei.yearlyMutagens]
+    : scope === 'monthly' ? [...decadalParents, ...ziwei.yearlyMutagens] : decadalParents;
   const parentLuPalaces = new Set<string>(), parentJiPalaces = new Set<string>();
+  for (const { mutagen, targetPalace } of ziwei.natalMutagens ?? []) {
+    if (mutagen === '忌') parentJiPalaces.add(normalizeZiweiPalaceName(targetPalace));
+  }
   for (const { mutagen, targetPalace } of parents) {
     const palace = normalizeZiweiPalaceName(targetPalace);
     if (mutagen === '禄' || mutagen === '权') parentLuPalaces.add(palace);
@@ -30,8 +57,8 @@ export function scoreZiwei({ scope, ziwei }: ScoringInput, state: ScoreState) {
   state.totalDelta += result.delta;
   activeSigmas.push(scope === 'daily' ? 4.2 : scope === 'monthly' ? 3.8 : 3.5);
   if (activePalace) {
-    const activeLabel = formatZiweiPalaceLabel(activePalace);
-    const profile = palaces.get(normalizeZiweiPalaceName(activePalace));
+    const activeLabel = formatZiweiPalaceLabel(activePalace, isMinor);
+    const profile = resolveZiweiPalaceProfile(activePalace, isMinor);
     const score = result.palaceScore;
     if (profile) {
       const dimDelta = score < 0 ? -2.5 : 2.5;
@@ -49,8 +76,8 @@ export function scoreZiwei({ scope, ziwei }: ScoringInput, state: ScoreState) {
   for (const { mutagen, star, targetPalace: palace, impact, isResonanceJi, isResonanceLu } of result.mutagenDetails) {
     if (!Object.hasOwn(reference.mutagenRules, mutagen)) continue;
     const rule = reference.mutagenRules[mutagen as keyof typeof reference.mutagenRules];
-    const palaceLabel = formatZiweiPalaceLabel(palace);
-    const profile = palaces.get(normalizeZiweiPalaceName(palace));
+    const palaceLabel = formatZiweiPalaceLabel(palace, isMinor);
+    const profile = resolveZiweiPalaceProfile(palace, isMinor);
     const dim = profile?.dim ?? (mutagen === '忌' ? 'decision' : undefined);
     const values = { palace: palaceLabel, scene: profile?.scene ?? `${palaceLabel}事务` };
     if (dim) {
@@ -59,7 +86,8 @@ export function scoreZiwei({ scope, ziwei }: ScoringInput, state: ScoreState) {
       pushDimPolar(dims, rule.weight);
       addDimReason(dim, isResonanceJi ? 8 : rule.reasonWeight, fillTemplate(rule.reason, values), fillTemplate(rule.tip, values));
     }
-    if (mutagen === '禄') keywords.add(`化禄入${palace}`);
+    const safeKeywordPalace = isMinor && normalizeZiweiPalaceName(palace) === '夫妻' ? '人际互动' : palace;
+    if (mutagen === '禄') keywords.add(`化禄入${safeKeywordPalace}`);
     if (mutagen === '忌') keywords.add(`留意${palaceLabel}`);
     const suffix = (mutagen === '禄' && isResonanceLu) || isResonanceJi ? rule.suffix : '';
     const sentiment = mutagen === '忌'

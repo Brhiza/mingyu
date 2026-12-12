@@ -8,7 +8,7 @@ import { createRunesDraw, createYapaiDraw, createZiweiCardsDraw } from './divina
 import type { DrawnCardItem } from './divination-catalog';
 import { CardStudioForm } from './DivinationStudioForm';
 import { useDivinationFormFields, type DivinationFormOptions } from './useDivinationFormFields';
-import { renderTarotControls, renderLenormandControls, renderRuneControls, renderZiweiControls } from './card-deck-controls';
+import { buildTarotSettings, buildLenormandSettings, buildRuneSettings, buildZiweiSettings } from './card-deck-settings';
 
 type GetDrawTime<Spread> = (spread: Spread, cards: DrawnCardItem[]) => string | undefined;
 
@@ -44,9 +44,10 @@ export function TarotDivinationForm(options: DivinationFormOptions) {
 
   return <CardStudioForm fields={fields} options={options} methodState={methodState}
     settings={{ ...settings, majorOnly, drawOptions: { majorOnly, reversalMode: tarotReversalMode } }}
-    renderControls={(reset, className) => renderTarotControls({
-      tarotDeckScope, tarotDrawMode, tarotReversalMode, onChangeTarotDeckScope, onChangeTarotReversalMode,
-    }, reset, className)} />;
+    buildExtraFields={(reset) => buildTarotSettings({
+      tarotDeckScope, tarotDrawMode, tarotReversalMode, defaultReversalMode: casting.tarotReversalMode,
+      onChangeTarotDeckScope, onChangeTarotReversalMode,
+    }, reset)} />;
 }
 
 export function LenormandDivinationForm(options: DivinationFormOptions) {
@@ -65,9 +66,9 @@ export function LenormandDivinationForm(options: DivinationFormOptions) {
         if (id !== 'grandTableau') onChangeLenormandGrandTableauLayout('9x4');
       }
     }}
-    renderControls={(_reset, className) => renderLenormandControls({
+    buildExtraFields={() => buildLenormandSettings({
       lenormandSpreadId, lenormandGrandTableauLayout, onChangeLenormandGrandTableauLayout,
-    }, className)} />;
+    })} />;
 }
 
 export function RunesDivinationForm(options: DivinationFormOptions) {
@@ -97,9 +98,11 @@ export function RunesDivinationForm(options: DivinationFormOptions) {
       ...settings, threeMode: runesThreeMode,
       drawOptions: { threeMode: runesThreeMode, allowReversed: runesAllowReversed },
     }}
-    renderControls={(reset, className) => renderRuneControls({
-      runesSpread, runesDrawMode, runesThreeMode, runesAllowReversed, onChangeRunesThreeMode, onChangeRunesAllowReversed,
-    }, reset, className)} />;
+    buildExtraFields={(reset) => buildRuneSettings({
+      runesSpread, runesDrawMode, runesThreeMode, runesAllowReversed,
+      defaultAllowReversed: casting.runesOrientationMode !== 'historical-upright',
+      onChangeRunesThreeMode, onChangeRunesAllowReversed,
+    }, reset)} />;
 }
 
 const ziweiTimestamp: GetDrawTime<ZiweiCardSpread> = (spread, cards) => createZiweiCardsDraw(spread, cards).ziweiCardsDrawnAt;
@@ -110,23 +113,24 @@ export function ZiweiCardsDivinationForm(options: DivinationFormOptions) {
   const [ziweiCardsThreeMode, onChangeZiweiCardsThreeMode] = useState<ZiweiCardThreeMode>('time');
   const [ziweiCardsDeckScope, onChangeZiweiCardsDeckScope] = useState<ZiweiCardDeckScope>('full');
   const [ziweiCardsEnableSihua, onChangeZiweiCardsEnableSihua] = useState(true);
+  const [ziweiCardsSiHuaStem, onChangeZiweiCardsSiHuaStem] = useState('auto');
   const { drawnAt: ziweiCardsDrawnAt, settings } = useDeckDraw<ZiweiCardSpread>('three', 'random', ziweiTimestamp);
   const { spreadId: ziweiCardsSpread, mode: ziweiCardsDrawMode, drawn: ziweiCardsDrawnCards } = settings;
   const methodState = useMemo(() => ({
     method: 'ziwei-cards' as const, ziweiCardsSpread, ziweiCardsDrawnAt, ziweiCardsThreeMode,
-    ziweiCardsDeckScope, ziweiCardsEnableSihua, ziweiCardsDrawnCards, ziweiCardsDrawMode,
+    ziweiCardsDeckScope, ziweiCardsEnableSihua, ziweiCardsSiHuaStem, ziweiCardsDrawnCards, ziweiCardsDrawMode,
   }), [ziweiCardsSpread, ziweiCardsDrawnAt, ziweiCardsThreeMode,
-    ziweiCardsDeckScope, ziweiCardsEnableSihua, ziweiCardsDrawnCards, ziweiCardsDrawMode]);
+    ziweiCardsDeckScope, ziweiCardsEnableSihua, ziweiCardsSiHuaStem, ziweiCardsDrawnCards, ziweiCardsDrawMode]);
 
   return <CardStudioForm fields={fields} options={options} methodState={methodState}
     settings={{
       ...settings, majorOnly: ziweiCardsDeckScope === 'major', threeMode: ziweiCardsThreeMode,
       drawOptions: { ziweiDeckScope: ziweiCardsDeckScope, ziweiThreeMode: ziweiCardsThreeMode },
     }}
-    renderControls={(reset, className) => renderZiweiControls({
-      ziweiCardsDeckScope, ziweiCardsEnableSihua, ziweiCardsSpread, ziweiCardsThreeMode,
-      onChangeZiweiCardsDeckScope, onChangeZiweiCardsEnableSihua, onChangeZiweiCardsThreeMode,
-    }, reset, className)} />;
+    buildExtraFields={(reset) => buildZiweiSettings({
+      ziweiCardsDeckScope, ziweiCardsEnableSihua, ziweiCardsSiHuaStem, ziweiCardsSpread, ziweiCardsThreeMode,
+      onChangeZiweiCardsDeckScope, onChangeZiweiCardsEnableSihua, onChangeZiweiCardsSiHuaStem, onChangeZiweiCardsThreeMode,
+    }, reset)} />;
 }
 
 export function YapaiDivinationForm(options: DivinationFormOptions) {

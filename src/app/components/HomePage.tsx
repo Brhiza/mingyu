@@ -89,11 +89,11 @@ export function HomeFortuneBar({
       onPointerEnter={onPreload}
       onPointerDown={onPreload}
       onClick={onClick}
-      className={`home-desktop-fortune-bar group flex
+      className={`home-desktop-fortune-bar group flex flex-wrap min-[820px]:flex-nowrap
         home-fortune-gradient
         shadow-[var(--surface-highlight-inset),var(--shadow-card)]
         [transition:border-color_var(--motion-fast)_var(--ease-standard),_box-shadow_var(--motion-fast)_var(--ease-standard),_background-color_var(--motion-fast)_var(--ease-standard),_transform_var(--motion-fast)_var(--ease-standard)]
-        min-h-[48px] w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl border
+        min-h-[48px] w-full min-w-0 max-w-full items-center gap-x-3 gap-y-1.5 overflow-hidden rounded-2xl border
         border-[var(--border-soft)] px-4 py-2.5 text-left cursor-pointer
         hover:-translate-y-px hover:border-[var(--accent)] hover:shadow-[var(--surface-highlight-inset),var(--shadow-md)]
         active:translate-y-0 active:scale-[0.995]`}
@@ -112,10 +112,10 @@ export function HomeFortuneBar({
           </span>
         ) : null}
       </span>
-      <span title={headlineText} className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--text-primary)]">
+      <span title={headlineText} className="order-3 basis-full truncate text-[13px] font-medium text-[var(--text-primary)] min-[820px]:order-none min-[820px]:min-w-0 min-[820px]:flex-1 min-[820px]:basis-auto">
         {headlineText}
       </span>
-      <span className="flex shrink-0 items-center gap-2">
+      <span className="ml-auto flex shrink-0 items-center gap-2 min-[820px]:ml-0">
         {homeFortune ? (
           <>
             <span
@@ -174,15 +174,26 @@ export function HomePage({
     return () => window.clearTimeout(timer);
   }, []);
 
+  const foldableShortcuts = [
+    ...(activeCase && onOpenCaseChart ? [{
+      key: 'active-case',
+      label: `直排 · ${activeCase.name?.trim() || '当前档案'}`,
+      Icon: User,
+      open: () => onOpenCaseChart(activeCase),
+      featured: true,
+    }] : []),
+    ...mobileShortcuts.map((item, idx) => ({ ...item, key: `shortcut-${idx}` })),
+  ];
+
   return (
     <div
       className={cn(
         'workspace-home-page mx-auto w-full min-w-0 max-w-(--ws-canvas) py-0.5 min-[680px]:py-0 max-lg:content-start',
-        'min-h-[calc(100dvh-212px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] flex flex-col justify-center min-[680px]:min-h-[calc(100dvh-116px)] min-[680px]:justify-center',
+        'min-h-[calc(100dvh-212px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] flex flex-col justify-center min-[680px]:min-h-[calc(100dvh-116px)] min-[680px]:max-lg:min-h-[calc(100dvh-142px)] min-[680px]:justify-center',
       )}
     >
       <div
-        className="mx-auto grid w-full min-w-0 max-w-[780px] grid-cols-1 gap-3.5 pb-[124px] min-[680px]:gap-5 min-[680px]:pt-0 min-[680px]:pb-6"
+        className="mx-auto grid w-full min-w-0 max-w-[780px] min-[680px]:max-lg:max-w-[860px] grid-cols-1 gap-3.5 pb-[124px] min-[680px]:gap-5 min-[680px]:pt-0 min-[680px]:pb-6 min-[680px]:max-lg:pb-2"
       >
         {/* 1. 智能路由主输入框（保持首屏第一主角，端侧智能路由直达排盘） */}
         {agentChat ? (
@@ -193,7 +204,7 @@ export function HomePage({
           />
         ) : null}
 
-        {/* 2. 桌面与折叠屏：今日运势轻通栏 */}
+        {/* 2. 桌面与折叠屏：今日运势轻通栏 + 折叠屏单行直达条 */}
         <div className="hidden min-w-0 grid-cols-1 gap-3.5 min-[680px]:grid" data-testid="desktop-home-core">
           <HomeFortuneBar
             variant="desktop"
@@ -201,6 +212,32 @@ export function HomePage({
             activeCase={activeCase}
             onClick={() => onOpenCustomShortcutTarget('fortune')}
           />
+          <div
+            data-testid="foldable-home-shortcuts"
+            className={cn(
+              'hidden min-[680px]:grid lg:hidden gap-2.5',
+              foldableShortcuts.length >= 4 ? 'grid-cols-2 min-[760px]:grid-cols-4' : 'grid-cols-3',
+            )}
+          >
+            {foldableShortcuts.map(({ key, label, Icon, open, featured }) => (
+              <button
+                key={key}
+                type="button"
+                onClick={open}
+                className={cn(
+                  'flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-2xl border px-3 py-2 text-left text-[12.5px] font-bold transition-[border-color,background-color,transform] duration-150 active:scale-[0.985]',
+                  featured
+                    ? 'border-[var(--border-contrast)] bg-[var(--accent-surface)] text-[var(--accent-deep)] hover:bg-accent'
+                    : 'border-border bg-popover text-foreground hover:border-border-contrast hover:bg-hover',
+                )}
+              >
+                <span className={cn('grid size-7 shrink-0 place-items-center rounded-lg text-primary-strong', featured ? 'bg-ring-soft' : 'bg-muted')}>
+                  <Icon className="size-3.5" aria-hidden="true" />
+                </span>
+                <span className="truncate tabular-nums">{label}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* 3. 移动端：APP 启动台磁贴 + 一触直排当前档案胶囊 */}

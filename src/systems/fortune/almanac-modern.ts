@@ -114,12 +114,13 @@ export interface ModernActionGuideInput {
   wuyunMonthStepKind?: string | null;
   monthlyDays?: readonly MonthlyDaySlice[];
   yearlyMonths?: readonly YearlyMonthSlice[];
+  dimensions?: readonly import('./types').FortuneDimension[];
   seedKey: string;
 }
 
 export function buildModernActionGuide(input: ModernActionGuideInput) {
   const { scope, overallScore, calendar, qimen, bazi, ziwei, astrolabe, activeTenGod, tenGodTone = 'neutral',
-    wuyunRelation, wuyunMonthStepKind, monthlyDays, yearlyMonths, seedKey } = input;
+    wuyunRelation, wuyunMonthStepKind, monthlyDays, yearlyMonths, dimensions, seedKey } = input;
   const suitablePool: ActionCandidate[] = [];
   const cautionPool: ActionCandidate[] = [];
   const add = (actions?: ActionPair, scale = 1) => {
@@ -212,5 +213,24 @@ export function buildModernActionGuide(input: ModernActionGuideInput) {
   const suitable = selectDiversePool(suitableGroups, blockInSuitable, `${seedKey}:suit`, dailySuitFallbacks);
   const caution = selectDiversePool(cautionGroups, blockInCaution, `${seedKey}:caut`, dailyCautFallbacks);
 
-  return { suitable, caution };
+  const decisionScore = dimensions?.find((d) => d.id === 'decision')?.score;
+  const shouldSoftenDecisiveActions = isCautionTone
+    || (decisionScore !== undefined && decisionScore < 52)
+    || calendar.dayOfficer === '破'
+    || (calendar.dayOfficer === '闭' && cautionGroups.has('sign'));
+  const sanitizedSuitable = shouldSoftenDecisiveActions
+    ? [...new Set(suitable.map((item) => {
+        if (/立刻动手/u.test(item)) return '先复盘核对、暂缓开启新局';
+        if (!/敲定|拍板|签约|成交|立约|大额转账/u.test(item)) return item;
+        if (/协作/u.test(item)) return '跨组摸底核对条款';
+        if (/报价|催款|资产/u.test(item)) return '梳理账目核对明细';
+        return '整理书面备忘清单';
+      }))]
+    : suitable;
+  const sanitizedCaution = shouldSoftenDecisiveActions
+    ? [...new Set(caution.map((item) =>
+        (/等万事俱备拖延错过/u.test(item) ? '仓促拍板签约与盲目开启新局' : item)))]
+    : caution;
+
+  return { suitable: sanitizedSuitable, caution: sanitizedCaution };
 }

@@ -19,6 +19,7 @@ type BirthCoordinates = { latitude: number; longitude: number };
 export interface V2BaziBirthPayload extends BirthDate, BirthZone, BirthCalendar, BirthTimeStandard {
   clock: V2BirthClock;
   longitude?: number;
+  applyChinaDst?: boolean;
 }
 export interface V2AstroBirthPayload extends BirthDate, BirthTime, BirthZone, BirthCoordinates {
   name?: string;
@@ -30,6 +31,7 @@ export interface V2AstroBirthPayload extends BirthDate, BirthTime, BirthZone, Bi
 export interface V2QizhengBirthPayload extends BirthDate, BirthTime, BirthZone, BirthTimeStandard, BirthCoordinates {}
 export interface V2QimenLifetimeBirthPayload extends BirthDate, BirthTime, BirthZone, BirthCalendar, BirthTimeStandard {
   longitude?: number;
+  applyChinaDst?: boolean;
 }
 
 export type V2BirthPayload =
@@ -180,7 +182,7 @@ export function toV2BirthPayload(
     };
   }
 
-  const basis: Omit<V2BaziBirthPayload, 'year' | 'month' | 'day' | 'clock'> = {
+  const basis: Omit<V2BaziBirthPayload, 'year' | 'month' | 'day' | 'clock' | 'applyChinaDst'> = {
     calendar,
     ...(calendar === 'lunar' ? { leapMonth: isLeapMonth } : {}),
     ...zone,
@@ -189,5 +191,8 @@ export function toV2BirthPayload(
   if (method === 'qimen-lifetime') {
     return { year, month, day, hour, minute, second, ...basis };
   }
-  return { year, month, day, clock, ...basis };
+  return {
+    year, month, day, clock, ...basis,
+    ...(person.applyChinaDst && !zone.timeZoneId ? { applyChinaDst: true } : {}),
+  };
 }

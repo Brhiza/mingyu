@@ -1,17 +1,13 @@
 import * as React from 'react';
-import { Download, MapPin, Trash2 } from 'lucide-react';
-import { Badge, Button, Card, CopyButton, Input } from '../../../components/ui/index';
+import { Download, MapPin } from 'lucide-react';
+import { Button, Card, CopyButton } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
 import { ExternalAiShareButtons } from '../shared/ExternalAiShareButtons';
 import { CompassOverlaySvg } from './CompassOverlaySvg';
 import { FloorPlanGeometryPanel } from './FloorPlanGeometryPanel';
 import { FloorPlanSketchToolbar } from './FloorPlanSketchToolbar';
 import { FloorPlanVectorLayer, type VectorEditTool } from './FloorPlanVectorLayer';
-import { analyzeFloorPlanGeometry } from './floor-plan-geometry';
-import {
-  buildComprehensiveFengShuiPrompt, computeAnnualFengShuiSha, evaluateFloorPlanMarkers,
-  type WorkbenchSnapshot,
-} from './fengshui-engine';
+import { type WorkbenchSnapshot } from './fengshui-engine';
 import {
   FLOOR_MARKER_META, MAX_FLOOR_PLAN_MARKERS, addFloorPlanMarker, clampNumber,
   floorPlanImageId, loadFloorPlanImageBlob, type FloorMarkerKind, type FloorPlanMarker,
@@ -20,11 +16,12 @@ import {
 import { floorPlanCompassDiameter, floorPlanCompassRotation, floorPlanPointerHandlers, hasFloorPlanCompass, type DragTarget } from './floor-plan-layout';
 import { profileChip } from './fengshui-styles';
 import { FloorPlanCalibration, FloorPlanGrid, FloorPlanToolbar, FloorPlanUpload } from './FloorPlanControls';
+import { renderFloorPlanMarkerList } from './floor-plan-marker-list';
 import { saveFloorPlanImage, showFloorPlanImage, type UpdateHouseProfile } from './floor-plan-images';
 import {
   buildAlignTaijiResult, buildCompassMovePatch, buildCompassOverlayStyle, buildExportFloorPlanOptions,
   buildFloorPlanStageStyle, buildPlacedFloorMarker, buildTemplateApplyResult, buildVectorSyncMarkersResult,
-  getStagePointPct, runFloorPlanVisionRecognition,
+  computeFloorPlanOverlayDerived, getStagePointPct, runFloorPlanVisionRecognition,
 } from './floor-plan-overlay-actions';
 
 const fsMarkerPinClass = `fs-marker-pin absolute z-20 inline-flex -translate-1/2 cursor-grab touch-none select-none items-center gap-1 rounded-full border border-white px-2 py-0.5 text-xs font-bold text-white shadow-md`;
@@ -57,14 +54,13 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
   const compassRotation = floorPlanCompassRotation(fp);
   const renderedCompassSize = Math.max(80, floorPlanCompassDiameter(stageSize.width, stageSize.height, fp.compassSize));
 
-  const palaceByDir = React.useMemo(() => new Map(snapshot.palaces.map((p) => [p.direction, p])), [snapshot.palaces]);
-  const markerReports = React.useMemo(() => evaluateFloorPlanMarkers(profile, snapshot), [profile, snapshot]);
-  const markerReportMap = React.useMemo(() => new Map(markerReports.map((r) => [r.marker.id, r])), [markerReports]);
-  const geometryReport = React.useMemo(() => analyzeFloorPlanGeometry(profile, snapshot), [profile, snapshot]);
-  const flowYear = snapshot.rawResidentialResult.data.xuankong?.flow?.year.year ?? profile.flowYear;
-  const annualSha = React.useMemo(() => computeAnnualFengShuiSha(flowYear), [flowYear]);
-  const promptText = React.useMemo(() => buildComprehensiveFengShuiPrompt(profile, snapshot, annualSha, markerReports),
-    [profile, snapshot, annualSha, markerReports]);
+  const {
+    palaceByDir,
+    markerReports,
+    markerReportMap,
+    geometryReport,
+    promptText,
+  } = React.useMemo(() => computeFloorPlanOverlayDerived(profile, snapshot), [profile, snapshot]);
 
   React.useEffect(() => {
     const el = stageRef.current;
@@ -142,22 +138,43 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
     setMessage(synced.message);
   };
 
+  const mountedRef = React.useRef(true);
+  const visionGenRef = React.useRef(0);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      visionGenRef.current += 1;
+    };
+  }, []);
+  React.useEffect(() => {
+    visionGenRef.current += 1;
+  }, [imageUrl, profile.id]);
+
   const handleRunVision = async () => {
     if (!imageUrl || isRecognizing) return;
+    const generation = ++visionGenRef.current;
     setIsRecognizing(true);
     setMessage('正在端侧加载并识别户型轮廓与门窗…');
     try {
       const result = await runFloorPlanVisionRecognition(imageUrl, profile, snapshot);
+      if (!mountedRef.current || visionGenRef.current !== generation) return;
       if (result.patch) {
         setSelectedVectorId(null);
         setVectorTool('select');
         await updateFloorPlan(result.patch);
       }
-      setMessage(result.message);
+      if (mountedRef.current && visionGenRef.current === generation) {
+        setMessage(result.message);
+      }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '端侧户型识别失败，请重试。');
+      if (mountedRef.current && visionGenRef.current === generation) {
+        setMessage(error instanceof Error ? error.message : '端侧户型识别失败，请重试。');
+      }
     } finally {
-      setIsRecognizing(false);
+      if (mountedRef.current && visionGenRef.current === generation) {
+        setIsRecognizing(false);
+      }
     }
   };
 
@@ -271,26 +288,11 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
         }}
       />
     )}
-    {markerReports.length > 0 && <Card className="grid gap-2 p-3.5 text-xs">
-      <strong className="text-foreground">已标出房间的建议</strong>
-      {markerReports.map(({ marker, status, direction, mountain, summary }) => <div key={marker.id} className="flex justify-between gap-2 rounded-lg border border-border bg-muted p-2.5">
-        <div className="grid gap-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Input className="h-7 w-28 text-xs font-bold" value={marker.label}
-              onChange={(event) => patchMarker(marker.id, { label: event.target.value.slice(0, 20) })} />
-            <Badge variant={status === '宜' ? 'good' : status === '慎' ? 'warn' : 'default'}>{status === '慎' ? '需注意' : status}</Badge>
-            <span className="font-semibold text-foreground">
-              {direction === '待定' ? '待选上方朝向' : mountain === '中' ? '房子中心' : `${direction}方`}
-            </span>
-          </div>
-          <p className="text-content-secondary">{summary}</p>
-        </div>
-        <Button type="button" variant="ghost" size="xs" aria-label={`删除标点 ${marker.label}`}
-          onClick={() => updateMarkers((markers) => markers.filter(({ id }) => id !== marker.id))}>
-          <Trash2 className="size-3.5" />
-        </Button>
-      </div>)}
-    </Card>}
+    {renderFloorPlanMarkerList({
+      markerReports,
+      onPatchLabel: (id, label) => patchMarker(id, { label }),
+      onDeleteMarker: (id) => updateMarkers((markers) => markers.filter((m) => m.id !== id)),
+    })}
     <Card className="grid gap-2.5 p-3.5 text-xs">
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="secondary" size="sm" disabled={!canGenerate || isExporting} onClick={() => void handleExport()}>

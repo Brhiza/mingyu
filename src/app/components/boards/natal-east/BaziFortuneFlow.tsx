@@ -4,11 +4,14 @@ import {
   getShichenIndexForBeijingHour,
 } from '../../../../systems/bazi/flow-calendar';
 import { buildPillarFact } from '../../../../systems/bazi/pillars';
+import { formatCivilDate } from '../../../../systems/shared/fixed-offset-time';
 import { getHistoricalBeijingDateTimeParts, getSolarTermPillarsAt } from '../../../../systems/calendar';
 import { EARTHLY_BRANCHES, getYearMonthList, getYearSixtyCycle, type EarthRule } from '../../../../systems/ganzhi-foundation';
+import type { TenGodDisplayMode } from '../../../../web/workspace/workspace-preferences';
+import { useBoardDisplayPreferences } from '../../../hooks/useWorkspacePreferences';
 import { CycleStrip } from '../shared/CycleStrip';
 import { getWuxing } from '../shared/wuxing';
-import { formatApproxAgeText, formatTenGodAbbr, formatYear, type BaziChartPayload, type BaziShellOptions } from './bazi-data';
+import { formatApproxAgeText, formatTenGod, formatYear, type BaziChartPayload, type BaziShellOptions } from './bazi-data';
 
 type RowKey = 'dayun' | 'year' | 'month' | 'day' | 'hour';
 
@@ -20,9 +23,7 @@ interface Selection {
   hour: number;
 }
 
-function dateKey({ year, month, day }: { year: number; month: number; day: number }) {
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-}
+const dateKey = formatCivilDate;
 
 function getToday(timestamp: number) {
   const date = new Date(timestamp + 8 * 3600_000);
@@ -181,8 +182,8 @@ export function formatFlowHourChoice(label: string, range: string): {
   };
 }
 
-function FortuneRow({ id, label, items, dayStem, earthRule }: {
-  id: RowKey; label: string; items: FlowItem[]; dayStem: string; earthRule?: EarthRule;
+function FortuneRow({ id, label, items, dayStem, earthRule, tenGodMode }: {
+  id: RowKey; label: string; items: FlowItem[]; dayStem: string; earthRule?: EarthRule; tenGodMode: TenGodDisplayMode;
 }) {
   return <div className="bazi-fortune-row" data-row-key={id}>
     <div className="bazi-fortune-row-title">{label}</div>
@@ -199,7 +200,7 @@ function FortuneRow({ id, label, items, dayStem, earthRule }: {
           <span className="grid justify-items-center gap-0">{pairs.map(([char, element, tenGod], index) =>
             <span key={index} className="flex items-baseline gap-0.5 leading-tight">
               <span className="font-serif text-sm font-bold leading-tight" data-wuxing={element ?? (ganZhi ? getWuxing(char) : undefined)}>{char}</span>
-              {tenGod && <small className="text-[9.5px] leading-none text-muted-foreground">{formatTenGodAbbr(tenGod)}</small>}
+              {tenGod && <small className="whitespace-nowrap text-[9.5px] leading-none text-muted-foreground">{formatTenGod(tenGod, tenGodMode, 'strip')}</small>}
             </span>)}</span>
         </> };
       })} />
@@ -209,6 +210,7 @@ function FortuneRow({ id, label, items, dayStem, earthRule }: {
 export function BaziFortuneFlow({ flow, approximate, simple = false }: {
   flow: BaziFortune; approximate?: BaziShellOptions['approximateFortune']; simple?: boolean;
 }) {
+  const { tenGodDisplayMode } = useBoardDisplayPreferences();
   const { cycles, chart, located, yearRange, activeCycle, inChildhood, hasChildhood,
     birthFlowYear, cycleStartYears, selectedCycle, year, month, months, days, hours, activeDay, activeHour,
     today, select, reset, earthRule, startAge } = flow;
@@ -291,7 +293,7 @@ export function BaziFortuneFlow({ flow, approximate, simple = false }: {
       {(simple ? rows.filter((row) => row.id === 'dayun' || row.id === 'year') : rows)
         .filter(({ items }) => items.length)
         .map(({ id, label, items }) =>
-          <FortuneRow key={id} id={id} label={label} items={items} dayStem={chart.pillars.day.gan} earthRule={earthRule} />)}
+          <FortuneRow key={id} id={id} label={label} items={items} dayStem={chart.pillars.day.gan} earthRule={earthRule} tenGodMode={tenGodDisplayMode} />)}
     </div>
   </section>;
 }

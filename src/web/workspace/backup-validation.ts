@@ -7,12 +7,12 @@ import { ROUTER_METHOD_COUNTS_KEY, ROUTER_SETTINGS_STORAGE_KEY } from '../../rou
 import { DAILY_HEXAGRAM_STORAGE_KEY, FORTUNE_REPORT_STORAGE_KEY } from './fortune-storage';
 import {
   DISPLAY_THEME_MODE_STORAGE_KEY, DRAWER_PINNED_STORAGE_KEY,
+  isBaziColumnsMode, isShenshaLabelMode, isShenshaSortMode, isTenGodDisplayMode, isWuxingColorMode,
   VALID_REMOTE_SKIN_ID, WORKSPACE_PREFERENCES_STORAGE_KEY,
 } from './workspace-preferences';
 import {
-  EXTERNAL_AI_JUMP_STORAGE_KEY, isSafeExternalAppUrl,
-  isSafeExternalClientUrl, isSafeExternalWebUrl,
-} from '../external-ai-share';
+  decodeExternalAiQuickJumpSettings, EXTERNAL_AI_JUMP_STORAGE_KEY,
+} from '../external-ai-share-codec';
 import { isDivinationFormMethod, isPersonalChartMethod } from './chart-tabs';
 import { AGENT_ACTIVE_SESSION_KEY, AGENT_SESSIONS_STORAGE_KEY } from '../web-agent-storage';
 import { DEFAULT_GLOBAL_RULES, GLOBAL_RULES_STORAGE_KEY } from '../web-settings';
@@ -110,19 +110,13 @@ const STRUCTURED_SETTING_VALIDATORS: Readonly<Record<string, StructuredSettingVa
   [WORKSPACE_PREFERENCES_STORAGE_KEY]: (value) =>
     (value.theme === undefined || (typeof value.theme === 'string' && VALID_REMOTE_SKIN_ID.test(value.theme))) &&
     (value.defaultChartFeature === undefined || (typeof value.defaultChartFeature === 'string' && isPersonalChartMethod(value.defaultChartFeature))) &&
-    (value.defaultDivinationFeature === undefined || (typeof value.defaultDivinationFeature === 'string' && isDivinationFormMethod(value.defaultDivinationFeature))),
-  [EXTERNAL_AI_JUMP_STORAGE_KEY]: (value) =>
-    typeof value.enabled === 'boolean' && Array.isArray(value.clients) && value.clients.every((entry) => {
-      const client = asRecord(entry);
-      if (!client || typeof client.id !== 'string' || !client.id.trim() ||
-          typeof client.label !== 'string' || !client.label.trim() || typeof client.enabled !== 'boolean' ||
-          (client.builtIn !== undefined && typeof client.builtIn !== 'boolean')) return false;
-      const { appUrl, webUrl, url } = client;
-      return Boolean(appUrl || webUrl || url) &&
-        (appUrl === undefined || appUrl === '' || (typeof appUrl === 'string' && isSafeExternalAppUrl(appUrl))) &&
-        (webUrl === undefined || webUrl === '' || (typeof webUrl === 'string' && isSafeExternalWebUrl(webUrl))) &&
-        (url === undefined || (typeof url === 'string' && isSafeExternalClientUrl(url)));
-    }),
+    (value.defaultDivinationFeature === undefined || (typeof value.defaultDivinationFeature === 'string' && isDivinationFormMethod(value.defaultDivinationFeature))) &&
+    (value.shenshaSortMode === undefined || isShenshaSortMode(value.shenshaSortMode)) &&
+    (value.shenshaLabelMode === undefined || isShenshaLabelMode(value.shenshaLabelMode)) &&
+    (value.wuxingColorMode === undefined || isWuxingColorMode(value.wuxingColorMode)) &&
+    (value.tenGodDisplayMode === undefined || isTenGodDisplayMode(value.tenGodDisplayMode)) &&
+    (value.baziDefaultColumns === undefined || isBaziColumnsMode(value.baziDefaultColumns)),
+  [EXTERNAL_AI_JUMP_STORAGE_KEY]: (value) => decodeExternalAiQuickJumpSettings(value, true) !== null,
 };
 
 export function validateStructuredSetting(key: string, value: Record<string, unknown>): boolean {

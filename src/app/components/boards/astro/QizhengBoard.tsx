@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { qizhengStarName } from '../../../../systems/qizheng/tradition';
+import { useShenshaSortMode } from '../../../hooks/useWorkspacePreferences';
 import { BoardDetailBar, BoardModalTrigger } from '../shared/BoardPrimitives';
 import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
 import { BoardHeader, BoardSection, BoardShell } from '../shared/BoardShell';
 import { BoardClassicsTrigger } from '../shared/ClassicsCard';
 import { BadgeList } from '../shared/BoardLayout';
-import { asNumber, asString, formatPersonalBoardTitle, strings, type BoardComponentProps } from '../shared/types';
+import { sortShenshaItems } from '../shared/shensha-sort';
+import { asNumber, asRecord, asString, formatPersonalBoardTitle, records, strings, type BoardComponentProps } from '../shared/types';
 import { AstroTable, CHOICE } from './AstroLayout';
 import { readTypedAstroBoardData } from './board-utils';
 import { QizhengFortune } from './QizhengFortune';
@@ -15,6 +17,7 @@ export function QizhengBoard({ method, data, result, personName, showDensityTogg
   showDensityToggle?: boolean;
 }) {
   const [density] = useBoardDensity();
+  const shenshaSortMode = useShenshaSortMode();
   const simple = density === 'simple';
   const [selection, setSelection] = useState<QizhengSelection>(null);
   const chart = readTypedAstroBoardData<'qizheng'>({ method, data, result });
@@ -37,14 +40,28 @@ export function QizhengBoard({ method, data, result, personName, showDensityTogg
     `${row.direction === '上行' ? '日出' : '日没'} ${asString(row.localDateTime)?.slice(11, 16) ?? ''}`,
   ).join(' · ');
   const shensha = chart.shensha;
-  const shenshaStars = [...(Array.isArray(shensha?.stars) ? shensha.stars : []), ...(Array.isArray(shensha?.extendedStars) ? shensha.extendedStars : [])];
+  const rawShenshaStars = [...(Array.isArray(shensha?.stars) ? shensha.stars : []), ...(Array.isArray(shensha?.extendedStars) ? shensha.extendedStars : [])];
+  const shenshaStars = sortShenshaItems(rawShenshaStars, {
+    getLabel: (r) => `${asString(r.name) ?? ''}：${asString(r.value) ?? ''}`,
+    getName: (r) => asString(r.name) ?? '',
+    mode: shenshaSortMode,
+  });
+  const flowingPeriod = asRecord(asRecord(chart.flowing)?.period);
+  const periodEvents = records(flowingPeriod?.events);
   const aspects = Array.isArray(chart.aspects) ? chart.aspects : [];
   const patterns = (Array.isArray(chart.patterns) ? chart.patterns : []).filter((item) => asString(item?.name));
   const transforms = (Array.isArray(chart.tenStemTransforms?.transforms) ? chart.tenStemTransforms.transforms : []).filter((item) => asString(item?.role) && asString(item?.star));
-  const mingShenStars = shenshaStars.filter((item) => {
-    const value = asString(item.value);
-    return asString(item.name) && value && ((mingBranch && value.includes(mingBranch)) || (shenBranch && value.includes(shenBranch)));
-  });
+  const mingShenStars = sortShenshaItems(
+    rawShenshaStars.filter((item) => {
+      const value = asString(item.value);
+      return asString(item.name) && value && ((mingBranch && value.includes(mingBranch)) || (shenBranch && value.includes(shenBranch)));
+    }),
+    {
+      getLabel: (r) => `${asString(r.name) ?? ''}${asString(r.value) ?? ''}`,
+      getName: (r) => asString(r.name) ?? '',
+      mode: shenshaSortMode,
+    },
+  );
   const activeStar = selection && 'star' in selection ? selection.star : undefined;
   const activePalace = selection && 'palace' in selection ? selection.palace : undefined;
   const basis: Array<[string, string | undefined]> = [
@@ -114,6 +131,13 @@ export function QizhengBoard({ method, data, result, personName, showDensityTogg
               </BoardSection>}
             </>
           )} />
+      )}
+      {periodEvents.length > 0 && (
+        <BoardModalTrigger label="流曜周期事件" title="流曜周期关键天象事件" badge={`${periodEvents.length}条`}
+          facts={periodEvents.slice(0, 40).map((e) => [
+            asString(e.kind) ?? '事件',
+            asString(e.text) ?? `${asString(e.movingStar) ?? ''} ${asString(e.aspectType) ?? ''}`,
+          ] as [string, string])} />
       )}
       <BoardModalTrigger label="昼夜月相与宿度依据" title="七政四余天文昼夜、月相与恩用仇难依据"
         facts={basis} />

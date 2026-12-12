@@ -16,12 +16,10 @@
       },
       {"source": "(\\d{4}-\\d{2}-\\d{2})T(\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?)(?![\\d.Z+-])", "flags": "g", "replacement": "$1 $2"}
     ],
-    "timeDetails": [],
     "timePunctuation": [
       {"source": "\\s*[；;]+\\s*[。\\n]", "flags": "g", "replacement": "。"}, {"source": "^[；;，,\\s]+", "flags": "", "replacement": ""},
       {"source": "[；;，,\\s]+$", "flags": "", "replacement": ""}
     ],
-    "casting": [],
     "timezone": [
       {"source": "timeZoneId\\s*[：:]\\s*\"?Asia\\/Shanghai\"?", "flags": "gi", "replacement": "中国标准时区"},
       {"source": "\\bAsia\\/Shanghai\\b", "flags": "g", "replacement": "中国标准时区"}
@@ -38,6 +36,8 @@
       {"source": "（(满足|不满足)[，,]?\\s*(?:reference|candidate|override|baseline|fallback|参考)）", "flags": "gi", "replacement": "（$1）"},
       {"source": "规则（(满足|不满足)）[：:]", "flags": "g", "replacement": "（$1）："},
       {"source": "双人合盘需另用\\s*(?:bazi-synastry|八字合盘)[，,]?\\s*(?:仍有专业分析缺口。?)?", "flags": "gi", "replacement": ""},
+      {"source": "（(?:V2 聚合|普通月令取格候选)）", "flags": "g", "replacement": ""},
+      {"source": "条件层(有利|不利)", "flags": "g", "replacement": "$1"},
       {"source": "mode[：:]\\s*[a-z-]+", "flags": "gi", "replacement": ""}
     ],
     "explanations": [
@@ -46,7 +46,6 @@
       {"source": "[。；]?\\s*候选仅记录规则条件与资料缺口[^\\n]*", "flags": "g", "replacement": ""},
       {"source": "[。；]?\\s*病药与通关仅为所列模型的候选[^\\n]*", "flags": "g", "replacement": ""},
       {"source": "[。；]?\\s*仅为普通月令取格候选[^\\n]*", "flags": "g", "replacement": ""},
-      {"source": "；?\\s*依据[：:](?:主卦|原动爻|变卦)[^。\\n]+。?", "flags": "g", "replacement": ""},
       {"source": "；?\\s*未另指定用神时，以世爻为求测者主轴。?", "flags": "g", "replacement": ""},
       {"source": "范围\\s*\\d{4}-\\d{2}-\\d{2}[^\\n]+分日口径可能不同。", "flags": "g", "replacement": ""}
     ],
@@ -57,7 +56,6 @@
       {"source": "用于八字、姓名分析或起名的出生范围[：:]\\s*\\{[^\\n]+\\}\\n?", "flags": "g", "replacement": ""}
     ],
     "last": [
-      {"source": "；?\\s*仅按运盘计算旺星是否到位；实际可用性须结合水口、门路与实地形势核对。?", "flags": "g", "replacement": ""},
       {"source": "月相(新月|上弦|满月|下弦)（\\1）", "flags": "g", "replacement": "月相$1"},
       {"source": "四柱互动(?![：:])", "flags": "g", "replacement": "四柱互动："},
       {"source": "北京时间\\s*(\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}:\\d{2})（北京时间\\s*(UTC\\+08:00)）", "flags": "g", "replacement": "北京时间 $1（$2）"},

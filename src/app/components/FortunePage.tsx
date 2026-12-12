@@ -3,11 +3,14 @@ import * as React from 'react';
 import { OPEN_CASE_PICKER_EVENT } from '../workspace-events';
 import { AiMessageList } from './shared/AiReadingBlocks';
 import type { FortuneScope } from '../../systems/fortune/types';
-import { buildFortuneDecisionFlow } from '../../systems/fortune/reading-flow';
-import { buildDayPeriodRhythm, buildScenarioVerdicts, buildSevenDayBarPoints } from '../../systems/fortune/scenarios';
 import type { PersonalCase } from '../../web/workspace/cases-store';
-import { appendPromptContext } from './shared/PromptContextDrawer';
-import { resolveDailyHexagramGuidance } from '../../systems/daily-hexagram-guidance';
+import {
+  buildDailyHexagramPrompt,
+  computeFortuneDerivedViews,
+  isFortuneCurrentTarget,
+  resolveInitialFortuneCaseId,
+  stepFortuneTargetDate,
+} from './fortune/fortune-page-helpers';
 import { PageHeader, SegmentedTabs } from '../../components/ui/index';
 import { cn } from '../../lib/utils';
 import type { CaseFillTarget } from './CasesDrawer';
@@ -70,19 +73,14 @@ export function FortunePage({
     setTargetDate((previous) => ({ year, month: month ?? previous.month, day: day ?? previous.day }));
   };
 
-  const [selectedCaseId, setSelectedCaseId] = React.useState<string | null>(() => {
-    if (initialCaseId !== undefined) {
-      return initialCaseId && cases.some((c) => c.id === initialCaseId) ? initialCaseId : null;
-    }
-    return cases[0]?.id ?? null;
-  });
+  const [selectedCaseId, setSelectedCaseId] = React.useState<string | null>(
+    () => resolveInitialFortuneCaseId(cases, initialCaseId),
+  );
   const prevInitialCaseIdRef = React.useRef(initialCaseId);
   React.useEffect(() => {
     if (initialCaseId !== prevInitialCaseIdRef.current) {
       prevInitialCaseIdRef.current = initialCaseId;
-      setSelectedCaseId(
-        initialCaseId && cases.some((c) => c.id === initialCaseId) ? initialCaseId : null,
-      );
+      setSelectedCaseId(resolveInitialFortuneCaseId(cases, initialCaseId));
     }
   }, [initialCaseId, cases]);
   const [detailsModalOpen, setDetailsModalOpen] = React.useState(false);
@@ -122,53 +120,24 @@ export function FortunePage({
     }));
   }
 
-  const isCurrentTarget = targetYear === today.year
-    && (scope === 'yearly' || targetMonth === today.month)
-    && (scope !== 'daily' || targetDay === today.day);
+  const isCurrentTarget = isFortuneCurrentTarget(targetDate, today, scope);
 
-  const effectivePromptText = React.useMemo(() => {
-    if (!promptText || scope !== 'daily' || !isCurrentTarget || !dailyHexagram) {
-      return promptText;
-    }
-    const resolvedOriginal = resolveDailyHexagramGuidance(dailyHexagram.name);
-    const resolvedChanged =
-      dailyHexagram.changedName && dailyHexagram.changedName !== dailyHexagram.name
-        ? resolveDailyHexagramGuidance(dailyHexagram.changedName)
-        : null;
-    const movingPositions: number[] = [];
-    if (Array.isArray(dailyHexagram.yaoArray) && dailyHexagram.yaoArray.length === 6) {
-      dailyHexagram.yaoArray.forEach((v, idx) => {
-        if (v === 6 || v === 9) movingPositions.push(idx + 1);
-      });
-    }
-    const metaParts = [
-      `本卦：${resolvedOriginal?.name || dailyHexagram.name}`,
-      dailyHexagram.changedName ? `变卦：${dailyHexagram.changedName}` : '',
-      dailyHexagram.interName ? `互卦：${dailyHexagram.interName}` : '',
-      dailyHexagram.palaceName ? `卦宫：${dailyHexagram.palaceName}宫` : '',
-      movingPositions.length > 0 ? `动爻：第${movingPositions.join('、')}爻` : '静卦',
-    ].filter(Boolean);
-    const lines = ['【今日一卦 · 定心签】', metaParts.join(' · ')];
-    if (resolvedOriginal) {
-      lines.push(
-        `主题：${resolvedOriginal.guidance.theme}${resolvedChanged ? ` → 后续走向：${resolvedChanged.guidance.theme}` : ''}`,
-      );
-      lines.push(`今日心态：${resolvedOriginal.guidance.mindset}`);
-      lines.push(`处世分寸：${resolvedOriginal.guidance.stance}`);
-    }
-    lines.push('请将此卦象与心态分寸融入今日运势整体建议中，不必另起独立六爻长文。');
-    return appendPromptContext(promptText, lines.join('\n'));
-  }, [promptText, scope, isCurrentTarget, dailyHexagram]);
+  const effectivePromptText = React.useMemo(
+    () => buildDailyHexagramPrompt(promptText, scope, isCurrentTarget, dailyHexagram),
+    [promptText, scope, isCurrentTarget, dailyHexagram],
+  );
 
   const {
     aiReady, aiMessages, aiStreaming, aiStatus, followupDraft, setFollowupDraft, aiAbortRef, archiveKey, archivedReport, handleGenerateAiReport, handleClearAiReport, handleSendFollowup,
   } = useFortuneAiReport({ computeParams, cacheKey, effectivePromptText, onOpenConnect });
   const aiSectionRef = React.useRef<HTMLDivElement>(null);
   const consumedAutoAiRef = React.useRef(0);
-  const generateReportRef = React.useRef(handleGenerateAiReport);
-  generateReportRef.current = handleGenerateAiReport;
-  const aiMessagesLenRef = React.useRef(aiMessages.length);
-  aiMessagesLenRef.current = aiMessages.length;
+  const autoAiRuntimeRef = React.useRef({
+    generate: handleGenerateAiReport,
+    messagesLen: aiMessages.length,
+  });
+  autoAiRuntimeRef.current.generate = handleGenerateAiReport;
+  autoAiRuntimeRef.current.messagesLen = aiMessages.length;
   React.useEffect(() => {
     if (!autoStartAi || consumedAutoAiRef.current === autoStartAi.token || !aiReady || computing || !effectivePromptText) return;
     let cancelled = false;
@@ -177,8 +146,8 @@ export function FortunePage({
       consumedAutoAiRef.current = autoStartAi.token;
       onAutoStartAiConsumed?.(autoStartAi.token);
       aiSectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-      if (aiMessagesLenRef.current === 0) {
-        generateReportRef.current(autoStartAi.question);
+      if (autoAiRuntimeRef.current.messagesLen === 0) {
+        autoAiRuntimeRef.current.generate(autoStartAi.question);
       }
     });
     return () => { cancelled = true; };
@@ -186,31 +155,20 @@ export function FortunePage({
   React.useEffect(() => setMonthDayFilter('all'), [cacheKey]);
 
   const stepTarget = (delta: number) => {
-    const target = new Date(Date.UTC(
-      targetYear + (scope === 'yearly' ? delta : 0),
-      targetMonth - 1 + (scope === 'monthly' ? delta : 0),
-      scope === 'daily' ? targetDay + delta : 1,
-    ));
-    const year = target.getUTCFullYear();
-    if (year >= 1900 && year <= 2100) {
-      selectDate(year, scope === 'yearly' ? undefined : target.getUTCMonth() + 1,
-        scope === 'daily' ? target.getUTCDate() : undefined);
-    }
+    const stepped = stepFortuneTargetDate(targetDate, scope, delta);
+    if (stepped) selectDate(stepped.year, stepped.month, stepped.day);
   };
   const jumpToToday = () => setTargetDate(getTodayYmd());
   const openDetails = () => setDetailsModalOpen(true);
 
   const { overview, calendar } = fortuneData ?? {};
-  const scenarios = React.useMemo(() => fortuneData ? buildScenarioVerdicts(fortuneData) : [], [fortuneData]);
-  const dayPeriods = React.useMemo(() => scope === 'daily' && fortuneData?.timeline.hours
-    ? buildDayPeriodRhythm(fortuneData.timeline.hours) : [], [scope, fortuneData]);
-  const sevenDayBars = React.useMemo(() => scope === 'daily' && calendar
-    ? buildSevenDayBarPoints(calendar.year, calendar.month, calendar.day, fortuneData?.baziSummary) : [], [scope, calendar, fortuneData]);
-  const weeklyRhythm = React.useMemo(() => scope === 'monthly' && fortuneData
-    ? buildFortuneDecisionFlow(fortuneData, { isCurrentTarget }).rhythmCards : [], [scope, fortuneData, isCurrentTarget]);
+  const { scenarios, dayPeriods, sevenDayBars, weeklyRhythm } = React.useMemo(
+    () => computeFortuneDerivedViews(scope, fortuneData, isCurrentTarget),
+    [scope, fortuneData, isCurrentTarget],
+  );
 
   return (
-    <div className="workspace-ui-screen workspace-focused-page mx-auto grid w-full min-w-0 max-w-[var(--workspace-canvas-form,760px)] gap-3.5 pb-6 sm:gap-4 sm:pb-10">
+    <div className="workspace-ui-screen workspace-focused-page mx-auto grid w-full min-w-0 max-w-[var(--workspace-canvas-form,760px)] gap-3.5 pb-6 sm:gap-4 sm:pb-10 min-[760px]:max-lg:max-w-(--ws-canvas)">
       <PageHeader title="每日运势" activeTab={scope}
         tabs={[{ id: 'daily', label: '今日' }, { id: 'monthly', label: '本月' }, { id: 'yearly', label: '今年' }]}
         tabsAriaLabel="运势周期切换" onTabChange={setScope} />
@@ -231,45 +189,63 @@ export function FortunePage({
           </div>
         </>
       )}
-      {fortuneData && scenarios.length > 0 && (
-        <FortuneScenarioConsole scope={scope} calendar={fortuneData.calendar}
-          baziSummary={fortuneData.baziSummary} scenarios={scenarios}
-          hiddenOnMobile={mobileSection !== 'overview'}
-          onJumpDate={target => { setScope(target.scope); selectDate(target.year, target.month, target.day); }} />
-      )}
-      {fortuneData && (
-        <FortuneTimelineSection scope={scope} fortuneData={fortuneData} dayPeriods={dayPeriods} sevenDayBars={sevenDayBars}
-          weeklyRhythm={weeklyRhythm} todayStr={todayStr} hiddenOnMobile={mobileSection !== 'timeline'}
-          monthDayFilter={monthDayFilter} onChangeMonthDayFilter={setMonthDayFilter}
-          onSelectDay={(year, month, day) => { setScope('daily'); selectDate(year, month, day); }}
-          onSelectMonth={(year, month) => { selectDate(year, month); setScope('monthly'); }} />
-      )}
+      <div className="grid grid-cols-1 gap-3.5 sm:gap-4 min-[760px]:max-lg:grid-cols-[minmax(0,1.02fr)_minmax(0,0.98fr)] min-[760px]:max-lg:items-start">
+        {fortuneData && scenarios.length > 0 && (
+          <FortuneScenarioConsole scope={scope} calendar={fortuneData.calendar}
+            baziSummary={fortuneData.baziSummary} scenarios={scenarios}
+            hiddenOnMobile={mobileSection !== 'overview'}
+            className="min-[760px]:max-lg:col-start-1 min-[760px]:max-lg:row-start-1"
+            onJumpDate={target => { setScope(target.scope); selectDate(target.year, target.month, target.day); }} />
+        )}
+        {fortuneData && (
+          <FortuneTimelineSection scope={scope} fortuneData={fortuneData} dayPeriods={dayPeriods} sevenDayBars={sevenDayBars}
+            weeklyRhythm={weeklyRhythm} todayStr={todayStr} hiddenOnMobile={mobileSection !== 'timeline'}
+            className={scope === 'monthly' || scope === 'yearly'
+              ? 'min-[760px]:max-lg:col-span-full min-[760px]:max-lg:row-start-2'
+              : 'min-[760px]:max-lg:col-start-2 min-[760px]:max-lg:row-start-1 min-[760px]:max-lg:row-span-2'}
+            monthDayFilter={monthDayFilter} onChangeMonthDayFilter={setMonthDayFilter}
+            onSelectDay={(year, month, day) => { setScope('daily'); selectDate(year, month, day); }}
+            onSelectMonth={(year, month) => { selectDate(year, month); setScope('monthly'); }} />
+        )}
 
-      {/* 4. 每日一卦定心签（仅「今日」当天显示） */}
-      {scope === 'daily' && isCurrentTarget ? (
-        <div className={cn(mobileSection !== 'overview' && 'hidden min-[680px]:block')}>
-          <DailyHexagramCard
-            todayStr={todayStr}
-            todayLabel={`${today.month}月${today.day}日`}
-            onHexagramChange={setDailyHexagram}
-          />
-        </div>
-      ) : null}
-
-      {/* 5. 底部操作区：未启用 AI 时仅显示复制提示词；启用 AI 后再显示 AI 报告 */}
-      <div ref={aiSectionRef}>
-        <FortuneAiReportSection {...{ aiReady, computing, aiStatus, aiStreaming, aiMessages, followupDraft }}
-          promptText={effectivePromptText} onChangeFollowupDraft={setFollowupDraft} onGenerateReport={handleGenerateAiReport}
-          onStopStreaming={() => aiAbortRef.current?.abort()} onClearReport={handleClearAiReport} onSendFollowup={handleSendFollowup} />
-      </div>
-      {archivedReport?.messages.length ? (
-        <details key={archiveKey} className="rounded-2xl border border-border bg-card p-4 sm:p-5 [box-shadow:var(--surface-highlight-inset),var(--shadow-card)]">
-          <summary className="cursor-pointer text-sm font-semibold text-foreground">旧版 AI 运势报告（只读快照）</summary>
-          <div className="mt-3">
-            <AiMessageList messages={archivedReport.messages} />
+        {/* 4. 每日一卦定心签（仅「今日」当天显示） */}
+        {scope === 'daily' && isCurrentTarget ? (
+          <div className={cn(
+            'min-[760px]:max-lg:col-start-1 min-[760px]:max-lg:row-start-2',
+            mobileSection !== 'overview' && 'hidden min-[680px]:block',
+          )}>
+            <DailyHexagramCard
+              todayStr={todayStr}
+              todayLabel={`${today.month}月${today.day}日`}
+              onHexagramChange={setDailyHexagram}
+            />
           </div>
-        </details>
-      ) : null}
+        ) : null}
+
+        {/* 5. 底部操作区：未启用 AI 时仅显示复制提示词；启用 AI 后再显示 AI 报告 */}
+        <div
+          ref={aiSectionRef}
+          className={cn(
+            'grid gap-3.5 sm:gap-4',
+            scope === 'monthly' || scope === 'yearly'
+              ? 'min-[760px]:max-lg:col-start-2 min-[760px]:max-lg:row-start-1'
+              : 'min-[760px]:max-lg:col-span-full',
+          )}
+        >
+          <FortuneAiReportSection {...{ aiReady, computing, aiStatus, aiStreaming, aiMessages, followupDraft }}
+            promptText={effectivePromptText} onChangeFollowupDraft={setFollowupDraft} onGenerateReport={handleGenerateAiReport}
+            onStopStreaming={() => aiAbortRef.current?.abort()} onClearReport={handleClearAiReport} onSendFollowup={handleSendFollowup}
+            onConfigure={onOpenConnect} />
+          {archivedReport?.messages.length ? (
+            <details key={archiveKey} className="rounded-2xl border border-border bg-card p-4 sm:p-5 [box-shadow:var(--surface-highlight-inset),var(--shadow-card)]">
+              <summary className="cursor-pointer text-sm font-semibold text-foreground">旧版 AI 运势报告（只读快照）</summary>
+              <div className="mt-3">
+                <AiMessageList messages={archivedReport.messages} />
+              </div>
+            </details>
+          ) : null}
+        </div>
+      </div>
 
       {/* 详细原文与推演路径弹窗 */}
       <FortuneDetailsDialog

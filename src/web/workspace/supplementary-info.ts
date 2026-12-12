@@ -1,3 +1,4 @@
+import { formatGenderLabel } from '../../systems/shared/declarative';
 import {
   FENGSHUI_METHODS,
   MACRO_LUCK_METHODS,
@@ -5,10 +6,31 @@ import {
   REFERENCE_LOOKUP_METHODS,
   SYNASTRY_METHODS,
 } from '../../method-registry';
+import type { PersonalCase } from './case-codec';
 import type { InspirationContextMode, InspirationMethod } from './inspiration-library-data';
+
+export interface QuerentBackground {
+  gender: '' | '男' | '女';
+  birthDate: string;
+  birthYear: string;
+}
+
+export function getCaseQuerentBackground(person: PersonalCase | null): QuerentBackground {
+  if (!person) return { gender: '', birthDate: '', birthYear: '' };
+  const [year, month, day] = [person.year, person.month, person.day].map((value) => Number.parseInt(value, 10));
+  const validYear = year >= 1800 && year <= 2200;
+  const validDate = validYear && month >= 1 && month <= 12 && day >= 1 && day <= 31;
+  const gender = formatGenderLabel(person.gender);
+  return {
+    gender,
+    birthDate: validDate ? [year, month, day].map((value) => String(value).padStart(2, '0')).join('-') : '',
+    birthYear: validYear ? String(year) : '',
+  };
+}
 
 export type SupplementaryInfoValues = {
   gender: '' | '男' | '女';
+  birthDate?: string;
   birthYear: string;
   subjectRole: '' | '自己' | '伴侣对象' | '家人长辈' | '子女晚辈' | '职场合作方';
   lifeStageContext: string;
@@ -24,6 +46,7 @@ export type SupplementaryInfoValues = {
 
 export const DEFAULT_SUPPLEMENTARY_VALUES: SupplementaryInfoValues = {
   gender: '',
+  birthDate: '',
   birthYear: '',
   subjectRole: '',
   lifeStageContext: '',
@@ -90,7 +113,11 @@ export function formatSupplementaryAppendix(values: Partial<SupplementaryInfoVal
   const personMeta = [
     values.compatRelationshipLabel?.trim() ? `合盘场景：${values.compatRelationshipLabel.trim()}` : '',
     values.gender?.trim() ? `性别：${values.gender.trim()}` : '',
-    values.birthYear?.trim() ? `出生年：${values.birthYear.trim()}年` : '',
+    values.birthDate?.trim()
+      ? `出生日期：${values.birthDate.trim()}`
+      : values.birthYear?.trim()
+        ? `出生年：${values.birthYear.trim()}年`
+        : '',
     values.subjectRole?.trim() ? `所问对象：${values.subjectRole.trim()}` : '',
     values.lifeStageContext?.trim() ? `当前处境：${values.lifeStageContext.trim()}` : '',
     values.timeHorizon?.trim() ? `关注周期：${values.timeHorizon.trim()}` : '',

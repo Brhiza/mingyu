@@ -22,11 +22,6 @@ export function loadInspirationLibrary(): Promise<InspirationLibrary> {
   return import('../../web/workspace/inspiration-library-data');
 }
 
-export type QuestionInspirationFilter = {
-  label: string;
-  value: string;
-};
-
 export type QuestionInspirationItem = {
   id: string;
   label?: string;

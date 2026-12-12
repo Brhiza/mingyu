@@ -75,7 +75,7 @@ function BaziElementBalance({ chart, hideHour }: { chart: BaziChartPayload['char
   const summary = `${dominant}旺(${counts[dominant]}) · ${missing.length ? `缺${missing.join('、')}` : '五行俱全'}${godText && ` · 十神：${godText}`}`;
   return <DetailSection title="含藏干五行力量分布">
     <p className="wb-subtitle">{summary}</p>
-    <div className="grid grid-cols-5 gap-2 max-sm:grid-cols-2 max-sm:gap-x-3 max-sm:gap-y-1.5">{ELEMENTS.map((element) => {
+    <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 @[500px]:grid-cols-5 @[500px]:gap-2">{ELEMENTS.map((element) => {
       const percent = Math.round(weights[element] / total * 100);
       const tag = usefulGod?.favorableWuxing?.includes(element) ? '(喜)' : usefulGod?.unfavorableWuxing?.includes(element) ? '(忌)' : '';
       return <div className="min-w-0 text-xs" data-wuxing={element} key={element}>
@@ -99,7 +99,7 @@ export function BaziNatalDetails({ chart, hideHour, simple = false }: {
   return <>
     <BaziInsights chart={chart} simple={simple} />
     {!simple && <BaziElementBalance chart={chart} hideHour={hideHour} />}
-    {!simple && extras.some(([, pillar]) => pillar?.ganZhi) && <div className="grid grid-cols-4 gap-2 max-sm:grid-cols-2">
+    {!simple && extras.some(([, pillar]) => pillar?.ganZhi) && <div className="grid grid-cols-2 gap-2 @[500px]:grid-cols-4">
       {extras.map(([label, pillar]) => pillar?.ganZhi && <div className="rounded-md border border-border bg-muted p-2 text-center" key={label}>
         <BaziTerm label={label} className="text-xs font-bold" /> <small>{pillar.tenGod}</small>
         <div className="font-serif font-bold">

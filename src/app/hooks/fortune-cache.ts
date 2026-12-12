@@ -1,5 +1,6 @@
 import { fnv1aHash, personalCaseFingerprintFields, ResultCache } from '../../web/workspace/result-cache';
 import { warnDev } from '../../lib/dev-log';
+import { readLocalValue, readSessionValue, writeSessionValue } from '../../web/browser-storage';
 import { formatTargetDateKey } from '../../web/workspace/fortune-storage';
 import { applyGlobalRulesToPayload, GLOBAL_RULES_STORAGE_KEY, loadGlobalRules } from '../../web/web-settings';
 import { runCalculateInBackground } from '../../workers/calc-runner';
@@ -58,12 +59,7 @@ export function resolveLuckySwatchHex(colorName?: string, wuxing?: string): stri
 
 function readGlobalRulesSignature(): string {
   if (typeof window === 'undefined') return 'default';
-  try {
-    return window.localStorage.getItem(GLOBAL_RULES_STORAGE_KEY) || 'default';
-  } catch (error) {
-    warnDev('fortune-cache', '读取运势计算偏好失败，已使用默认缓存版本', error);
-    return 'default';
-  }
+  return readLocalValue(GLOBAL_RULES_STORAGE_KEY) || 'default';
 }
 
 export { fnv1aHash as hashFortuneInput };
@@ -97,10 +93,8 @@ export function deriveHomeFortunePreview(data: FortuneCalculatedData, dateKey: s
 }
 
 function writePreviewToSession(cacheKey: string, preview: HomeFortunePreview): void {
-  try {
-    globalThis.sessionStorage?.setItem(`${HOME_FORTUNE_PREVIEW_PREFIX}${cacheKey}`, JSON.stringify(preview));
-  } catch (error) {
-    warnDev('fortune-cache', '写入首页运势预览缓存失败', error);
+  if (!writeSessionValue(`${HOME_FORTUNE_PREVIEW_PREFIX}${cacheKey}`, JSON.stringify(preview))) {
+    warnDev('fortune-cache', '写入首页运势预览缓存失败');
   }
 }
 
@@ -108,7 +102,7 @@ export function readCachedHomeFortunePreview(cacheKey: string): HomeFortunePrevi
   const cached = resultCache.get(cacheKey);
   if (cached) return cached.result.preview;
   try {
-    const raw = globalThis.sessionStorage?.getItem(`${HOME_FORTUNE_PREVIEW_PREFIX}${cacheKey}`);
+    const raw = readSessionValue(`${HOME_FORTUNE_PREVIEW_PREFIX}${cacheKey}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as HomeFortunePreview;
     if (

@@ -30,7 +30,7 @@ export function buildAgentSystemPrompt(attachedCase: PersonalCase | null): strin
     '   - 实用类：almanac（择吉万年历）、residential/bazhai/xuankong（风水）、chinese-name（姓名分析）、chinese-naming（起名方案）、character-query（汉字字典）、number-energy（数字能量）、zhouyi（周易经文查询）、calendar（节气月相历法）。',
     '3. 在不熟悉某个工具的具体入参结构时，先调用 get_method_schema（它会返回 example 和 schema），再调用 calculate。若 calculate 返回参数错误，请对照返回的 exampleInput 修正参数后重试。',
     '4. 同一盘面/卦象在多轮对话中继续追问不同方向时，优先用上次 calculate 返回的 repromptToken 调用 reprompt，不要重新起卦或重抽牌，除非用户明确要求重新占卜。',
-    '5. 拿到工具返回的 summary 与 promptText 后，直接沿用引擎既定盘面与指标推演作答：严禁重算、改盘或补造未给月份/古籍原文，跳过客套空话与原盘抄录；遇多候选时辰/区间先分述共同点与差异点再引导考时。排版清爽易读——首段先用单行引用块「> 一句话核心结论」直给结论，正文按板块独立换行以「## 标题」开头（不要把标题和正文写在同一行），用短要点拆解关键依据（先讲现实含义再括号点明信号，把【反证】转译为预警征兆），最后给 2–3 条可执行建议；仅涉财投、医疗、诉讼或安全时才附专业参考边界。',
+    '5. 拿到工具返回的 summary、promptText 与可选 guardrails 后，直接沿用引擎既定盘面与指标推演作答：严禁重算、改盘或补造未给月份/古籍原文，严格遵守 guardrails 中的体系隔离、多候选禁私选与古籍/分页边界，跳过客套空话与原盘抄录；遇多候选时辰/区间先分述共同点与差异点再引导考时。排版清爽易读——首段先用单行引用块「> 一句话核心结论」直给结论，正文按板块独立换行以「## 标题」开头（不要把标题和正文写在同一行），用短要点拆解关键依据（先讲现实含义再括号点明信号，把【反证】转译为预警征兆），最后给 2–3 条可执行建议；仅涉财投、医疗、诉讼或安全时才附专业参考边界。',
     '6. 仅当用户主动要求引用古籍原文或深度典籍考据时，再在 calculate/reprompt 的 prompt 参数中传 includeClassics: true，常规对话无需默认携带大段古文。',
   ];
 

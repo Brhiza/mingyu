@@ -3,6 +3,6 @@
   "aspectScores": {"拱相":2.8,"六合":2,"刑相":-3.2,"冲相":-3.6},
   "benefic": ["木星","金星","太阳","月亮"],
   "malefic": ["土星","火星","天王","海王","冥王"],
-  "effects": [{"polarity":"good","aspects":["拱相","六合"],"dimScore":3,"impact":2.4,"sentiment":"positive","reason":"{topic}节奏对齐、推进更省力","detail":"星盘在「{topic}」形成和谐共振（紧密度 {strength}%），心境与节奏更易对齐。"},{"polarity":"tense","aspects":["刑相","冲相"],"dimScore":-3,"impact":-3,"sentiment":"caution","tip":"保持弹性少钻牛角尖","reason":"{topic}存在拉扯张力，宜放平心态","detail":"星盘在「{topic}」存在张力相位（紧密度 {strength}%），提示该议题需多一分耐心。"}],
+  "effects": [{"polarity":"good","aspects":["拱相","六合"],"dimScore":3,"impact":2.4,"sentiment":"positive","reason":"{topic}节奏对齐、推进更省力","detail":"星盘在「{topic}」形成和谐共振（{orbText}），心境与节奏更易对齐。"},{"polarity":"tense","aspects":["刑相","冲相"],"dimScore":-3,"impact":-3,"sentiment":"caution","tip":"保持弹性少钻牛角尖","reason":"{topic}存在拉扯张力，宜放平心态","detail":"星盘在「{topic}」存在张力相位（{orbText}），提示该议题需多一分耐心。"}],
   "sigmas": {"daily":3,"monthly":2.8,"yearly":2.5}
 }

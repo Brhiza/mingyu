@@ -58,9 +58,16 @@ export function checkChinaDst(
   minute = 0,
 ): ChinaDstCheckResult {
   const none: ChinaDstCheckResult = { inDst: false, offsetMinutes: 0, ambiguous: false, nonexistent: false };
-  if (!(CHINA_DST_YEARS as readonly number[]).includes(year)) return none;
+  if (
+    !(CHINA_DST_YEARS as readonly number[]).includes(year)
+    || !Number.isInteger(month) || month < 1 || month > 12
+    || !Number.isInteger(day) || day < 1 || day > 31
+    || !Number.isInteger(hour) || hour < 0 || hour > 23
+    || !Number.isInteger(minute) || minute < 0 || minute > 59
+  ) return none;
 
   const t = createUtcTimestamp(year, month - 1, day, hour, minute);
+  if (new Date(t).getUTCMonth() !== month - 1) return none;
   for (const { start, end } of CHINA_DST_RANGES) {
     if (start[0] !== year) continue;
     const startMs = createUtcTimestamp(start[0], start[1] - 1, start[2], start[3], 0);
@@ -82,15 +89,19 @@ export function checkChinaDst(
 }
 
 export const lunar2057Warning = '2057 年 9 月 28 日至 10 月 27 日的农历日期在当前历表与香港天文台预测中相差一天；新月接近午夜，相关排盘需按历表口径另行核对。';
-export const lunar2097Warning = '2097 年 8 月 7 日至 9 月 4 日的农历日期因朔日新月贴近东八区午夜（仅约 15 秒差值），不同历表对初一所属公历日可能相差一天；相关排盘需按历表口径另行核对。';
+export const lunar2089Warning = '2089 年 9 月 4 日的农历日期在当前历表与香港天文台预测中相差一天；新月接近午夜，相关排盘需按历表口径另行核对。';
+export const lunar2097Warning = '2097 年 8 月 7 日至 9 月 5 日的农历日期因朔日新月贴近东八区午夜（仅约 15 秒差值），不同历表对初一所属公历日可能相差一天；相关排盘需按历表口径另行核对。';
 export function isLunarDateDiscrepancyWarning(text: string): boolean {
-  return text === lunar2057Warning || text === lunar2097Warning;
+  return text === lunar2057Warning || text === lunar2089Warning || text === lunar2097Warning;
 }
 export function lunarDateDiscrepancy(date: Pick<CivilDateTimeParts, 'year' | 'month' | 'day'>) {
   if (date.year === 2057 && ((date.month === 9 && date.day >= 28) || (date.month === 10 && date.day <= 27))) {
     return lunar2057Warning;
   }
-  if (date.year === 2097 && ((date.month === 8 && date.day >= 7) || (date.month === 9 && date.day <= 4))) {
+  if (date.year === 2089 && date.month === 9 && date.day === 4) {
+    return lunar2089Warning;
+  }
+  if (date.year === 2097 && ((date.month === 8 && date.day >= 7) || (date.month === 9 && date.day <= 5))) {
     return lunar2097Warning;
   }
 }
@@ -137,8 +148,14 @@ export function isChinaHistoricalDstZone(timeZoneId?: string): boolean {
 }
 
 /** 1986–1991 中国历史夏令时期间（UTC+9），排盘基准统一归算回标准东八区（UTC+8）。 */
-export function normalizeChinaHistoricalDstOffset(timeZoneId: string | undefined, offsetHours: number): number {
-  return isChinaHistoricalDstZone(timeZoneId) && offsetHours === 9 ? 8 : offsetHours;
+export function normalizeChinaHistoricalDstOffset(
+  timeZoneId: string | undefined,
+  offsetHours: number,
+  utcTimestamp?: number,
+): number {
+  if (!isChinaHistoricalDstZone(timeZoneId) || offsetHours !== 9) return offsetHours;
+  if (utcTimestamp !== undefined && chinaDstCivilOffsetAt(utcTimestamp) !== 9) return offsetHours;
+  return 8;
 }
 
 export function birthTimezoneOrDefault(timezone?: number) {
@@ -165,7 +182,7 @@ export function resolveBirthCivilDay(
   const readOffset = zone ? createTimezoneOffsetReader(zone) : () => fixed!;
   const offsetAt = (timestamp: number) =>
     // Asia/Shanghai 在 1986–1991 历史夏令时期间民用表快 1 小时（UTC+9），排盘基准仍归算回标准东八区（UTC+8）。
-    normalizeChinaHistoricalDstOffset(zone, readOffset(timestamp));
+    normalizeChinaHistoricalDstOffset(zone, readOffset(timestamp), timestamp);
   if (!settings.applyChinaDst) return { ...window, offsetAt, civilOffsetAt: readOffset };
 
   const civilOffsetAt = chinaDstCivilOffsetAt;
@@ -206,7 +223,7 @@ export function resolveBirthClock(birth: BirthClock) {
     timezone: birth.timeZoneId || timezone === undefined ? timezone : birthTimezoneMinutes(timezone) / 60,
     timeZoneId: birth.timeZoneId,
   });
-  if (normalizeChinaHistoricalDstOffset(birth.timeZoneId, resolved.timezone) !== resolved.timezone) {
+  if (normalizeChinaHistoricalDstOffset(birth.timeZoneId, resolved.timezone, resolved.utcTimestamp) !== resolved.timezone) {
     return {
       ...resolved,
       ...beijingBirthClock(resolved.utcTimestamp),
@@ -226,6 +243,7 @@ export function resolveBirthClock(birth: BirthClock) {
   return {
     ...resolved,
     ...beijingBirthClock(utcTimestamp),
+    civilTimezone: 9,
     utcTimestamp,
     utcDateTime: new Date(utcTimestamp).toISOString(),
     usedChinaDstCorrection: true,

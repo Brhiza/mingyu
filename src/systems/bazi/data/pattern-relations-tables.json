@@ -17,6 +17,7 @@
     "special": "特殊格「{main}」顺势逻辑优先于常规扶抑；普通月令候选项「{ordinary}」仅作参照，喜忌以顺势护格（{favorable}）为纲。",
     "climate": "冬夏极候下调候与扶抑存在张力：先顾调候生态底盘，同时配合主格「{ordinary}」与扶抑喜用（{favorable}）协调取舍。",
     "unrescued": "普通格「{ordinary}」存在未全救之破格病灶：取用优先以「病药救应」为第一顺位（喜{favorable}），常规扶抑次之。",
-    "ordinary": "主格「{ordinary}」、旺衰（{strength}）与调候方向协调一致，以喜用[{favorable}]护格流通为主轴。"
+    "broken": "普通格「{ordinary}」当前呈「{decisionStatus}」（{decisionReason}）：须先顺应旺衰喜忌[{favorable}]{actionLabel}救应补偏。",
+    "ordinary": "主格「{ordinary}」、旺衰（{strength}）与调候方向协调一致，以喜用[{favorable}]{actionLabel}为主轴。"
   }
 }

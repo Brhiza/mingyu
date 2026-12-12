@@ -97,7 +97,19 @@ export function buildClimateCandidates(pillars: Pillars, strength: ReturnType<ty
 }
 
 export function summarizeClimate(value: ReturnType<typeof buildClimateCandidates>) {
-  const prefix = value.applicability === '普通格调候候选' ? '' : `${value.applicability}；`;
-  const list = value.candidates.map((item) => (item.status === '满足' ? item.label : `${item.label}（${item.status}）`)).join('、') || '未列候选';
-  return `${prefix}节气${value.currentJieqi ?? '按月令当季论'}；${list}`;
+  const isOrdinary = value.applicability === '普通格调候候选';
+  const prefix = isOrdinary ? '' : `${value.applicability}；`;
+  const list = value.candidates.map((item) => {
+    const cleanLabel = item.label
+      .replace(/规则$/u, '')
+      .replace(/贫贱/gu, '偏枯欠暖')
+      .replace(/下流/gu, '泄耗失调')
+      .replace(/奔流/gu, '冲击偏枯')
+      .replace(/常人/gu, '调候未齐')
+      .replace(/中流/gu, '调候一般')
+      .replace(/孤贫/gu, '清寒待助');
+    return item.status === '满足' ? cleanLabel : `${cleanLabel}（${item.status}）`;
+  }).join('、');
+  const suffix = list || (isOrdinary ? '按月令寒暖常规调衡' : '');
+  return `${prefix}节气${value.currentJieqi ?? '按月令当季论'}${suffix ? `；${suffix}` : ''}`;
 }

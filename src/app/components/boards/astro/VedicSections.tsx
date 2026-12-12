@@ -70,10 +70,30 @@ export function DashaCard({ dashas }: { dashas: VedicData['dashas'] }) {
     ?? periods[0];
   if (!antar) return null;
   const antarName = GRAHA_NAMES[antar.lord].zh;
+  const activeVim = dashas.active?.vimshottari as Record<string, unknown> | undefined;
+  const activeYogini = asRecord(dashas.active?.yogini);
+  const activeAshtottari = asRecord(dashas.active?.ashtottari);
+  const yoginiTimeline = records((dashas as unknown as { yoginiTimeline?: unknown }).yoginiTimeline);
+  const activeYoginiRow = yoginiTimeline.find((item) => item.isActive) ?? yoginiTimeline[0];
   const stats: Array<[string, string, string]> = [
     ['选中大运', `${maha.lordZh}大运`, `${maha.startYearMonth} 至 ${maha.endYearMonth}（${maha.years}年）`],
     ['选中中运', `${antarName}中运`, `${jdDate(antar.startJd)} 至 ${jdDate(antar.endJd)}`],
     ['中运时长', `${antar.years.toFixed(2)} 年`, antar.lord === currentLord ? '当前正在运行中' : ''],
+    ...(activeVim?.pratyantar ? [[
+      '当前细限（Pratyantar）',
+      `${asString(activeVim.pratyantar) ?? ''}${activeVim.sookshma ? ` / ${asString(activeVim.sookshma)}` : ''}`,
+      asString(activeVim.pratyantarPeriod) ?? '',
+    ] as [string, string, string]] : []),
+    ...(activeYogini ? [[
+      'Yogini 女神大运',
+      `${asString(activeYogini.maha) ?? asString(activeYoginiRow?.yogini) ?? ''}${activeYogini.antar ? ` / ${asString(activeYogini.antar)}` : ''}`,
+      asString(activeYogini.antarPeriod) ?? asString(activeYogini.mahaPeriod) ?? '',
+    ] as [string, string, string]] : []),
+    ...(activeAshtottari && activeAshtottari.applicable ? [[
+      'Ashtottari 108 运',
+      `${asString(activeAshtottari.maha) ?? ''}${activeAshtottari.antar ? ` / ${asString(activeAshtottari.antar)}` : ''}`,
+      asString(activeAshtottari.antarPeriod) ?? '',
+    ] as [string, string, string]] : []),
   ];
   const choice = (name: string, range: string, current: boolean) => <>
     <strong>{name}</strong><small className="text-muted-foreground">{range}</small>{current && <small>当前</small>}
@@ -101,11 +121,13 @@ export function SavCard({ data }: { data: VedicData['ashtakavarga'] }) {
   if (!Number.isFinite(data.grandTotal) || !hasHouseValues(data.savByHouse) ||
     !ASHTAKAVARGA_PLANETS.every((key) => hasHouseValues(data.bavByHouse?.[key]))) return null;
   const score = data.savByHouse[index];
-  return <AstroPanel aria-label="八分盘吉点" heading={<>八分盘吉点 · 总计 {data.grandTotal}</>} headClassName="vedic-card-head">
-    <div className="vedic-sav-grid grid grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] gap-1" role="group" aria-label="选择单星吉点宫位">
+  const shodhya = asRecord((data as unknown as Record<string, unknown>).shodhyaPinda);
+  const shodhyaTotal = shodhya && typeof shodhya.totalShodhyaPinda === 'number' ? shodhya.totalShodhyaPinda : undefined;
+  return <AstroPanel aria-label="八分盘吉点" heading={<>八分盘吉点 · 总计 {data.grandTotal}{shodhyaTotal !== undefined ? ` · Shodhya Pinda ${shodhyaTotal}` : ''}</>} headClassName="vedic-card-head">
+    <div className="vedic-sav-grid grid grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] gap-1" role="group" aria-label="选择单星吉点宫位">
       {data.savByHouse.map((value, i) => (
         <button type="button" key={i} aria-pressed={i === index} onClick={() => setIndex(i)}
-          className={`vedic-sav-btn is-${value >= 28 ? 'good' : value < 25 ? 'warn' : 'neutral'}${i === index ? ' is-selected' : ''} cursor-pointer rounded-md border border-border bg-muted px-2 py-1 text-xs hover:bg-hover aria-pressed:bg-ring-soft aria-pressed:border-border-contrast`}>
+          className={`vedic-sav-btn is-${value >= 28 ? 'good' : value < 25 ? 'warn' : 'neutral'}${i === index ? ' is-selected' : ''} cursor-pointer rounded-md border border-border bg-muted px-2 py-1 text-left text-xs tabular-nums whitespace-nowrap hover:bg-hover aria-pressed:bg-ring-soft aria-pressed:border-border-contrast`}>
           {i + 1}宫 · {value}点 · {SAV_GRADE_LABELS[gradeSavBindus(value)]}
         </button>
       ))}

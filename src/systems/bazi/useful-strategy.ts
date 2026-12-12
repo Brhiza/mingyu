@@ -34,18 +34,36 @@ export function buildUsefulStrategy(pillars: Pillars, strength: ReturnType<typeo
   const commanderApplied = !special && favorable.includes(commanderElement);
   if (commanderApplied) favorable = [commanderElement, ...favorable.filter((item) => item !== commanderElement)];
   const therapeuticCandidate = !special && strong && dayElement === '土' && '辰戌丑未'.includes(pillars.month.zhi) ? generates[dayElement] : null;
-  const extremeSeasonUrgent = (pillars.month.zhi === '丑' && favorable[0] === '火') || (pillars.month.zhi === '未' && favorable[0] === '水');
+  const natalBranchSet = new Set(positions.map((pos) => pillars[pos].zhi));
+  const siAbsorbedInMetal = ['巳', '酉', '丑'].every((b) => natalBranchSet.has(b))
+    && !positions.some((pos) => pillars[pos].stemElement === '火');
+  const hasAnyFireInNatal = positions.some((pos) => {
+    if (pillars[pos].stemElement === '火') return true;
+    if (siAbsorbedInMetal && pillars[pos].zhi === '巳') return false;
+    return pillars[pos].branchElement === '火'
+      || pillars[pos].hiddenStems.some((h) => stemElementOf(h.stem) === '火');
+  });
+  const coldNoFireUrgent = '亥子丑'.includes(pillars.month.zhi) && !hasAnyFireInNatal && favorable.includes('火');
+  const extremeSeasonUrgent = (pillars.month.zhi === '丑' && climate.favorable[0] === '火') || (pillars.month.zhi === '未' && climate.favorable[0] === '水') || coldNoFireUrgent;
   const therapeuticApplied = therapeuticCandidate !== null && favorable.includes(therapeuticCandidate) && !extremeSeasonUrgent;
   if (therapeuticApplied) favorable = [therapeuticCandidate!, ...favorable.filter((item) => item !== therapeuticCandidate)];
   const resource = Object.keys(generates).find((element) => generates[element] === dayElement)!;
+  const lackVisibleWarmFire = extremeSeasonUrgent && favorable.includes('火') && !['year', 'month', 'hour'].some((pos) => pillars[pos as PillarName].gan === '丙' || pillars[pos as PillarName].gan === '丁');
+  const strongDiseaseEl = lackVisibleWarmFire
+    ? '火'
+    : extremeSeasonUrgent && !favorable.includes(generates[dayElement])
+      ? favorable[0]!
+      : generates[dayElement];
   const disease = special
     ? { status: '不适用', reason: '特殊格以顺从旺势为主线，不套用常规扶抑病药' }
-    : !strong && !weak
-      ? { status: '候选', direction: '中和流通', element: favorable[0] ?? generates[dayElement], reason: '中和命局以疏通流通、调候寒暖及护持格局清纯为先，岁运偏枯再转扶抑' }
-      : {
-          status: '候选', direction: strong ? '身强泄化' : '身弱生扶', element: strong ? generates[dayElement] : resource,
-          reason: strong ? '核对食伤是否有根承泄、是否影响官杀与格局' : '核对印星根气及受财克制，并与比劫扶身比较',
-        };
+    : !strong && !weak && climate.unfavorable.length === 0
+      ? { status: '不适用', reason: '中和命局暂无明显偏枯病灶，宜随岁运偏颇再取调衡' }
+      : !strong && !weak
+        ? { status: '候选', direction: '中和流通', element: favorable[0] ?? generates[dayElement], reason: '中和命局以疏通流通、调候寒暖及护持格局清纯为先，岁运偏枯再转扶抑' }
+        : {
+            status: '候选', direction: strong ? '身强泄化' : '身弱生扶', element: strong ? strongDiseaseEl : resource,
+            reason: strong ? '核对食伤/调候是否有根承泄、是否影响官杀与格局' : '核对印星根气及受财克制，并与比劫扶身比较',
+          };
   const observed = positions.flatMap((position) => [
     { position, type: '天干' as const, value: pillars[position].gan, element: pillars[position].stemElement },
     { position, type: '地支本气' as const, value: pillars[position].zhi, element: pillars[position].branchElement },
@@ -74,5 +92,5 @@ export function formatUsefulStrategy(value: ReturnType<typeof buildUsefulStrateg
 }
 
 export function summarizeUsefulStrategy(value: ReturnType<typeof buildUsefulStrategy>) {
-  return `条件层有利${value.favorable.join('、') || '随运平衡'}、不利${value.unfavorable.join('、') || '随运避偏'}；病药${value.disease.status === '候选' ? `候选${value.disease.element}` : '不适用'}；通关${value.bridges.map((item) => `${item.elements.join('、')}候选${item.bridge}`).join('、') || '未见候选'}`;
+  return `条件层有利${value.favorable.join('、') || '随运平衡'}、不利${value.unfavorable.join('、') || '随运避偏'}；病药${value.disease.status === '候选' ? `候选${value.disease.element}` : '不适用'}；通关${value.bridges.map((item) => `${item.elements.join('')}相战候选${item.bridge}`).join('；') || '未见候选'}`;
 }

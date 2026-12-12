@@ -99,7 +99,7 @@ export function YapaiBoard({ data, result }: BoardComponentProps) {
           </li>)}</ul>
         </details>;
       })}
-    </> : <CardSpreadGrid className="cb-yapai-spread max-sm:grid-cols-1" count={groups.length}>
+    </> : <CardSpreadGrid className="cb-yapai-spread @max-[480px]:grid-cols-1" count={groups.length}>
       {groups.map(({ name, role, tiles: hand, item }, index) => {
         if (item.kind === 'round') return null;
         const label = item.nameZh ?? '';

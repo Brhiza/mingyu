@@ -1,5 +1,8 @@
+import * as React from 'react';
 import { MapPin } from 'lucide-react';
 import { Button, Switch } from '../../../components/ui/index';
+import { formatCoordPair } from '../../../web/browser-geolocation';
+import { formatUtcOffsetTag } from '../../../web/global-time';
 import type { BirthPlaceModalController } from '../../contexts/WorkspaceModalContext';
 import type { GlobalRulesSettings } from '../../../web/web-settings';
 
@@ -29,6 +32,9 @@ export interface SettingsTimeTabProps {
     displayName: string;
     longitude: number;
     latitude: number;
+    timezone?: number;
+    timeZoneId?: string;
+    isOverseas?: boolean;
   }) => void;
 }
 
@@ -62,9 +68,9 @@ export function SettingsTimeTab({
             <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
               <MapPin className="h-4 w-4 shrink-0 text-[var(--accent-strong)]" />
               <span>
-                {rulesDraft.time.defaultPlaceDisplayName}（东经{' '}
-                {rulesDraft.time.defaultPlaceLongitude.toFixed(2)}° · 北纬{' '}
-                {rulesDraft.time.defaultPlaceLatitude.toFixed(2)}°）
+                {rulesDraft.time.defaultPlaceDisplayName}（
+                {formatUtcOffsetTag(rulesDraft.time.defaultPlaceTimezone)}
+                {rulesDraft.time.defaultPlaceTimeZoneId ? ` · ${rulesDraft.time.defaultPlaceTimeZoneId}` : ''} · {formatCoordPair(rulesDraft.time.defaultPlaceLongitude, rulesDraft.time.defaultPlaceLatitude, 2)}）
               </span>
             </div>
             <Button
@@ -73,12 +79,13 @@ export function SettingsTimeTab({
               onClick={() => {
                 birthPlaceModal.open({
                   purpose: 'observer',
+                  initialRegion: rulesDraft.time.defaultTimeRegion,
                   initialPlace: rulesDraft.time.defaultPlaceDisplayName,
                   onConfirm: onUpdateDefaultPlace,
                 });
               }}
             >
-              选择城市
+              选择地区 / 定位
             </Button>
           </div>
         </div>

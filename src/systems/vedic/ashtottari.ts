@@ -1,13 +1,7 @@
 import { locateInCyclicIntervals, normalizeDegrees } from '../astronomy/circle-math';
 import { bracketedRoot, cyclicResidual } from '../astronomy/root-finder';
+import { NAKSHATRAS_27 } from './constants';
 
-const NAKSHATRAS = [
-  'Ashwini', 'Bharani', 'Krittika', 'Rohini', 'Mrigashira', 'Ardra',
-  'Punarvasu', 'Pushya', 'Ashlesha', 'Magha', 'Purva Phalguni', 'Uttara Phalguni',
-  'Hasta', 'Chitra', 'Swati', 'Vishakha', 'Anuradha', 'Jyeshtha',
-  'Mula', 'Purva Ashadha', 'Uttara Ashadha', 'Shravana', 'Dhanishta', 'Shatabhisha',
-  'Purva Bhadrapada', 'Uttara Bhadrapada', 'Revati',
-] as const;
 const NAK_SPAN = 360 / 27;
 
 export const ASHTOTTARI_ORDER = ['sun', 'moon', 'mars', 'mercury', 'saturn', 'jupiter', 'rahu', 'venus'] as const;
@@ -19,12 +13,20 @@ const groupStarts = [0, 4, 7, 11, 14, 18, 21, 25];
 // and the first fifteenth of Shravana. The neighboring intervals are shortened.
 const abhijitStart = 276 + 2 / 3;
 const abhijitEnd = 280 + NAK_SPAN / 15;
-const mansions: { name: string; start: number }[] = NAKSHATRAS.map((name, index) => ({ name, start: index === 21 ? abhijitEnd : index * 360 / 27 }));
+const mansions: { name: string; start: number }[] = NAKSHATRAS_27.map(({ sanskrit: name }, index) => ({ name, start: index === 21 ? abhijitEnd : index * 360 / 27 }));
 mansions.splice(21, 0, { name: 'Abhijit', start: abhijitStart });
 const starts = mansions.map(({ start }) => start);
 
-/** BPHS 46.17: Rahu outside the ascendant, in a kendra or trikona from its ruler. */
-export function isAshtottariApplicable(lagnaSign: number, lagnaLordSign: number, rahuSign: number): boolean {
+/** BPHS 46.17: Rahu outside the ascendant, in a kendra or trikona from its ruler, plus Krishna-day / Shukla-night paksha rule. */
+export function isAshtottariApplicable(
+  lagnaSign: number,
+  lagnaLordSign: number,
+  rahuSign: number,
+  pakshaOpts?: { isDay: boolean; waxing: boolean },
+): boolean {
+  if (pakshaOpts && !((!pakshaOpts.waxing && pakshaOpts.isDay) || (pakshaOpts.waxing && !pakshaOpts.isDay))) {
+    return false;
+  }
   const offset = normalizeDegrees(rahuSign - lagnaLordSign, 12);
   return lagnaSign !== rahuSign && [0, 3, 4, 6, 8, 9].includes(offset);
 }

@@ -14,6 +14,7 @@ import type { ziweiIndependent } from '../ziwei';
 import type { FortuneTimingMode } from '../../router-model/fortune-timing-provider';
 import { civilDateAtReference, createTimezoneOffsetReader, getCivilDateTimeAtFixedOffset, listCivilTimeCandidates } from '../shared/civil-time';
 import { isVedicEphemerisYear } from '../vedic/ephemeris-range';
+import { remember, rotatingChartLimit } from './cache-store';
 
 export type MingluInput = z.infer<typeof mingluInput>;
 export type MingluSource = Omit<MingluInput, 'question' | 'currentTime' | 'prompt'>;
@@ -81,6 +82,18 @@ export interface MingluSubsystemRunners {
   maya: (source: Parameters<typeof import('../maya')['maya']>[0], timingReference: string | undefined) => MingluMayaResult | Promise<MingluMayaResult>;
 }
 
+const recentExactBirthClocks = new Map<string, ReturnType<typeof resolveBirthClock>>();
+
+function readExactBirthClock(birth: MingluSource['birth']) {
+  if (birth?.clock.kind !== 'exact') return;
+  const key = JSON.stringify(birth);
+  const cached = recentExactBirthClocks.get(key);
+  if (cached) return cached;
+  const clock = resolveBirthClock({ ...birth, ...birth.clock });
+  remember(recentExactBirthClocks, key, clock, rotatingChartLimit);
+  return clock;
+}
+
 export async function calculateMinglu(
   source: MingluSource,
   question: string,
@@ -93,21 +106,30 @@ export async function calculateMinglu(
   const omitted: Array<{ system: string; reason: string }> = [];
   const { birth, gender, location, referenceTime, include } = source;
   const timingReference = referenceTime ?? currentTime;
+  const preResolvedBirth = readExactBirthClock(birth);
+  const currentTimestamp = currentTime ? Date.parse(currentTime) : NaN;
+  const candidateBaziRef = !referenceTime && Number.isFinite(currentTimestamp)
+    ? new Date(Math.floor(currentTimestamp / 1000) * 1000).toISOString().replace('.000Z', 'Z')
+    : referenceTime;
+  const candidateBaziRefTs = candidateBaziRef ? Date.parse(candidateBaziRef) : Number.NaN;
+  const baziReferenceTime = candidateBaziRef && (
+    !preResolvedBirth || (Number.isFinite(candidateBaziRefTs) && candidateBaziRefTs >= preResolvedBirth.utcTimestamp)
+  )
+    ? candidateBaziRef
+    : undefined;
   const baziInput = {
     question,
     birth,
     birthRange: source.birthRange,
     gender,
-    referenceTime,
+    referenceTime: baziReferenceTime,
     timelineYear: source.timelineYear,
     rules: source.baziRules,
   };
   const { baziResult, patternRelations } = await runners.bazi(baziInput, context, currentTime, timingMode, datasetId);
   const baziChart = baziResult.data.chart;
 
-  const resolved = baziChart?.basis.precision === 'exact' ? baziChart.basis
-    : birth?.clock?.kind === 'exact' ? resolveBirthClock({ ...birth, ...birth.clock })
-      : undefined;
+  const resolved = baziChart?.basis.precision === 'exact' ? baziChart.basis : preResolvedBirth;
   const localTime = resolved && getCivilDateTimeAtFixedOffset(new Date(resolved.utcTimestamp), resolved.timezone);
   const solarYmd = localTime
     ? { year: localTime.year, month: localTime.month, day: localTime.day }
@@ -312,6 +334,7 @@ export async function calculateMinglu(
 
   return {
     timingMode, chinaDstBasis, baziResult, baziQuestion: question, patternRelations, ziweiResult, bazhaiResult, qimenLifetimeResult, omitted,
+    topicChapterQuestion: question,
     vedicResult, suyaoResult, humanDesignResult, mayaResult,
     subsystemSources: { timingReference, currentTime },
     astrolabeResult: astrolabeResult && {

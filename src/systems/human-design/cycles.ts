@@ -16,14 +16,27 @@ import {
   type InnerAuthorityId,
 } from './constants';
 import type { PlanetaryActivation } from '../human-design';
-import { OUTER_START_MS, OUTER_END_MS, findOuterPlanetWindows } from '../astronomy/outer-planet-index';
+import { OUTER_START_MS, OUTER_END_MS } from '../astronomy/outer-planet-index';
+import { TROPICAL_YEAR_DAYS } from '../astronomy/ephemeris';
+import {
+  findExactLongitudePasses,
+  type LongitudeAt,
+  type PlanetaryReturnResult,
+  type ReturnBody,
+  type ReturnComputeStatus,
+  type ReturnPass,
+} from './return-passes';
 
-const TROPICAL_YEAR_DAYS = 365.24219;
-// Observed longitude roundoff near embedded-ephemeris stations, in degrees.
-// A sampled extremum inside this noise floor does not establish a sign.
-const STATION_ROUNDOFF = reference.stationRoundoff;
 
-export { mod360, signedAngleDiff };
+export {
+  findExactLongitudePasses,
+  mod360,
+  signedAngleDiff,
+  type PlanetaryReturnResult,
+  type ReturnBody,
+  type ReturnComputeStatus,
+  type ReturnPass,
+};
 
 function inEphemerisRange(ms: number): boolean {
   return ms >= OUTER_START_MS && ms <= OUTER_END_MS;
@@ -42,7 +55,7 @@ export function classifyChannelMembership(
 }
 
 export interface TransitChannelResult extends ChannelMeta {
-  kind: NonNullable<ReturnType<typeof classifyChannelMembership>>['kind'] | 'pureTransit';
+  kind: NonNullable<ReturnType<typeof classifyChannelMembership>>['kind'] | 'pureTransit' | 'reinforcement';
   natalGatesPresent: number[];
   transitGatesPresent: number[];
 }
@@ -87,7 +100,10 @@ export function calculateTransitOverlay(
     compareDefinitions(natalGates, mergedGates, deriveDefinition);
   const channels = CHANNELS.flatMap((channel): TransitChannelResult[] => {
     const members = classifyChannelMembership(channel, natalGates, transitGates);
-    return members ? [{ ...copyChannelMeta(channel), kind: members.kind, natalGatesPresent: members.first, transitGatesPresent: members.second }] : [];
+    if (!members) return [];
+    // 本命已完整拥有整条通道时，流日单星经过仅属本命通道触发/共振，绝非被流日「妥协」。
+    const kind = members.fullFirst && members.second.length === 1 ? 'reinforcement' : members.kind;
+    return [{ ...copyChannelMeta(channel), kind, natalGatesPresent: members.first, transitGatesPresent: members.second }];
   });
   const natalNewChannels = channels.filter(({ natalGatesPresent }) => natalGatesPresent.length < 2);
   const byKind = (expected: TransitChannelResult['kind']) => channels.filter(({ kind }) => kind === expected);
@@ -120,180 +136,6 @@ export function calculateTransitOverlay(
       transitingDefinedCenters.length ? `临时定义${transitingDefinedCenters.map((center) => CENTERS_META[center].nameZh).join('、')}` : '',
     ].filter(Boolean).join('；') || '类型、权威与中心定义保持一致',
   };
-}
-
-export type ReturnBody = 'sun' | 'saturn' | 'uranus' | 'chiron';
-export type ReturnComputeStatus = 'ok' | 'partial_range' | 'out_of_range' | 'not_found';
-
-export interface ReturnPass {
-  exactTimeUtc: string;
-  exactTimeMs: number;
-  longitude: number;
-  direction: 'direct' | 'retrograde' | 'stationary';
-}
-
-export interface PlanetaryReturnResult {
-  status: ReturnComputeStatus;
-  body: ReturnBody;
-  targetLongitude: number | null;
-  windowStartUtc: string;
-  windowEndUtc: string;
-  passes: ReturnPass[];
-  primaryPass: ReturnPass | null;
-}
-
-type LongitudeAt = (body: ReturnBody, utcMs: number) => number;
-
-type Sample = { time: number; difference: number };
-
-function refineCrossing(first: Sample, last: Sample, at: (time: number) => Sample) {
-  let left = first, right = last;
-  let previous = left, current = right;
-  for (let i = 0; right.time - left.time > 1; i++) {
-    const estimate = Math.round(current.time - current.difference * (current.time - previous.time) / (current.difference - previous.difference));
-    const next = estimate === current.time && i % 8 !== 7
-      ? current.time + (current.time === left.time ? 1 : -1)
-      : estimate > left.time && estimate < right.time && i % 8 !== 7
-        ? estimate
-        : Math.floor((left.time + right.time) / 2);
-    const sample = at(next);
-    if (sample.difference === 0) return sample;
-    if (Math.sign(sample.difference) === Math.sign(left.difference)) left = sample;
-    else right = sample;
-    previous = current;
-    current = sample;
-  }
-  return Math.abs(left.difference) <= Math.abs(right.difference) ? left : right;
-}
-
-function refineStation(start: number, end: number, at: (time: number) => Sample, isMaximum: boolean, seed?: number) {
-  // Parabolic interpolation of the exact longitude near a station. Fall back to a
-  // bracketed extremum search if the stationary point is close to a range endpoint.
-  if (seed !== undefined) {
-    let center = Math.round(seed);
-    let refined: Sample | undefined;
-    for (const radius of [7_200_000, 600_000, 30_000]) {
-      if (center - radius < start || center + radius > end) break;
-      const middle = at(center);
-      const before = at(center - radius).difference - middle.difference;
-      const after = at(center + radius).difference - middle.difference;
-      const curvature = before + after;
-      const shift = radius * (before - after) / (2 * curvature);
-      if (!Number.isFinite(shift) || Math.abs(shift) > radius || (curvature < 0) !== isMaximum) break;
-      center += Math.round(shift);
-      refined = at(center);
-    }
-    if (refined) return refined;
-  }
-  let left = start, right = end;
-  while (right - left > 1000) {
-    const a = Math.floor((2 * left + right) / 3), b = Math.ceil((left + 2 * right) / 3);
-    if ((at(a).difference < at(b).difference) === isMaximum) left = a;
-    else right = b;
-  }
-  return at(Math.round((left + right) / 2));
-}
-
-export function findExactLongitudePasses(
-  body: ReturnBody,
-  targetLon: number | null,
-  rawStartMs: number,
-  rawEndMs: number,
-  longitudeAt: LongitudeAt,
-  stepDays = body === 'sun' ? 0.5 : 1,
-  useOuterIndex = false,
-): PlanetaryReturnResult {
-  // The public return window is bounded by the generated 1900–2100 coverage.
-  // The embedded VSOP and Chiron packs both cover this whole window.
-  const start = Math.max(Math.ceil(rawStartMs), OUTER_START_MS);
-  const end = Math.min(Math.floor(rawEndMs), OUTER_END_MS);
-  const target = targetLon !== null && Number.isFinite(targetLon) ? mod360(targetLon) : null;
-  const result: PlanetaryReturnResult = {
-    body,
-    targetLongitude: target,
-    status: 'out_of_range',
-    windowStartUtc: new Date(start <= end ? start : rawStartMs).toISOString(),
-    windowEndUtc: new Date(start <= end ? end : rawEndMs).toISOString(),
-    passes: [],
-    primaryPass: null,
-  };
-  if (target === null || start > end) return result;
-
-  const at = (time: number): Sample => ({ time, difference: signedAngleDiff(longitudeAt(body, time), target) });
-  const addPass = ({ time, difference }: Sample, direction: ReturnPass['direction']) => {
-    if (result.passes.at(-1)?.exactTimeMs === time) return;
-    result.passes.push({ exactTimeUtc: new Date(time).toISOString(), exactTimeMs: time, longitude: mod360(target + difference), direction });
-  };
-  const crosses = (left: Sample, right: Sample) =>
-    left.difference * right.difference < 0 && Math.abs(left.difference - right.difference) < 180;
-  const scanMonotone = (left: Sample, right: Sample) => {
-    const direction = right.difference >= left.difference ? 'direct' : 'retrograde';
-    if (left.difference === 0) addPass(left, direction);
-    if (crosses(left, right)) {
-      addPass(refineCrossing(left, right, at), direction);
-    }
-    if (right.difference === 0) addPass(right, direction);
-  };
-  const scanSplit = (left: Sample, right: Sample, station: Sample) => {
-    const roundoff = useOuterIndex && body !== 'sun' ? STATION_ROUNDOFF[body] : 0;
-    const resolvedStationSign = Math.abs(station.difference) > roundoff;
-    const hasCrossing = resolvedStationSign && (crosses(left, station) || crosses(station, right));
-    if (!hasCrossing && Math.abs(station.difference) <= 2e-11) {
-      addPass(station, 'stationary');
-      return;
-    }
-    scanMonotone(left, station);
-    scanMonotone(station, right);
-  };
-
-  const scanWindow = (from: number, to: number) => {
-    const step = Math.max(1, Math.round(stepDays * MS_PER_DAY));
-    const slope = (time: number) => signedAngleDiff(
-      longitudeAt(body, Math.min(OUTER_END_MS, time + 1000)),
-      longitudeAt(body, Math.max(OUTER_START_MS, time - 1000)),
-    );
-    let left = at(from);
-    let leftSlope = body === 'sun' ? 1 : slope(from);
-    while (left.time < to) {
-      const right = at(Math.min(left.time + step, to));
-      const rightSlope = body === 'sun' ? 1 : slope(right.time);
-      if (leftSlope * rightSlope < 0 && Math.min(Math.abs(left.difference), Math.abs(right.difference)) < 10) {
-        scanSplit(left, right, refineStation(left.time, right.time, at, leftSlope > 0));
-      } else {
-        scanMonotone(left, right);
-      }
-      left = right;
-      leftSlope = rightSlope;
-    }
-    if (from === to) scanMonotone(left, left);
-  };
-
-  if (useOuterIndex && body !== 'sun') {
-    for (const { startMs, endMs, stationSeedMs: seed, scanRequired } of findOuterPlanetWindows(body, start, end, target)) {
-      if (scanRequired) {
-        scanWindow(startMs, endMs);
-        continue;
-      }
-      const left = at(startMs), right = at(endMs);
-      if (seed === null) {
-        scanMonotone(left, right);
-        continue;
-      }
-      const stationStart = Math.max(OUTER_START_MS, Math.floor(seed - 7_200_000));
-      const stationEnd = Math.min(OUTER_END_MS, Math.ceil(seed + 7_200_000));
-      const isMaximum = at(stationStart).difference < at(Math.round(seed)).difference;
-      const station = refineStation(Math.max(OUTER_START_MS, stationStart - 7_200_000),
-        Math.min(OUTER_END_MS, stationEnd + 7_200_000), at, isMaximum, seed);
-      if (station.time >= left.time && station.time <= right.time) scanSplit(left, right, station);
-      else scanMonotone(left, right);
-    }
-  } else {
-    scanWindow(start, end);
-  }
-
-  result.primaryPass = result.passes[0] ?? null;
-  result.status = start !== Math.ceil(rawStartMs) || end !== Math.floor(rawEndMs) ? 'partial_range' : result.primaryPass ? 'ok' : 'not_found';
-  return result;
 }
 
 // Saved V2 charts used the calendar-year window and this fixed sampling grid.
@@ -330,16 +172,16 @@ export function calculateLifeReturns(
     }
   };
   const sunLongitude = natalBodyLon('sun'), beforeBirth = referenceMs < natalMs;
-  const anniversaryAt = (year: number) => new Date(natalMs).setUTCFullYear(year);
-  const searchBirthday = (year: number) => {
-    const center = anniversaryAt(year);
+  const anniversaryAt = (y: number) => new Date(natalMs).setUTCFullYear(y);
+  const searchBirthday = (y: number) => {
+    const center = anniversaryAt(y);
     const end = center + 4 * MS_PER_DAY, start = Math.max(center - 4 * MS_PER_DAY, natalMs + 1);
     const result: PlanetaryReturnResult = beforeBirth || start > end ? {
       body: 'sun', targetLongitude: sunLongitude, status: 'not_found',
       windowStartUtc: new Date(start).toISOString(), windowEndUtc: new Date(Math.max(start, end)).toISOString(),
       passes: [], primaryPass: null,
     } : findExact('sun', sunLongitude, start, end, 8);
-    return { year, result, pass: result.primaryPass };
+    return { year: y, result, pass: result.primaryPass };
   };
   const designFor = (pass: ReturnPass | null) => pass && sunLongitude !== null ? findExact(
     'sun', sunLongitude - 88, pass.exactTimeMs - 95 * MS_PER_DAY, pass.exactTimeMs - 82 * MS_PER_DAY, 13,
@@ -439,11 +281,11 @@ export function calculateLifeReturns(
   } : null;
   const solarGates = new Set([...personality, ...design].map(({ gate }) => gate)), natalGates = new Set(gates);
   const composite = solarPass && deriveDefinition ? (() => {
-    const { natal, merged, newlyDefinedCenters, typeChanged, authorityChanged } =
+    const { natal: natalDef, merged, newlyDefinedCenters, typeChanged, authorityChanged } =
       compareDefinitions(natalGates, new Set([...natalGates, ...solarGates]), deriveDefinition);
     return {
       definedCenters: merged.definedCenters, newlyDefinedCenters, type: merged.typeId, typeChanged,
-      authority: merged.authorityId, authorityChanged, definition: merged.definitionId, definitionChanged: merged.definitionId !== natal.definitionId,
+      authority: merged.authorityId, authorityChanged, definition: merged.definitionId, definitionChanged: merged.definitionId !== natalDef.definitionId,
     };
   })() : null;
   const lunarNodesTheme = (['south_node', 'north_node'] as const).flatMap((node) => {

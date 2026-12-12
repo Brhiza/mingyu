@@ -9,6 +9,7 @@ export type { BirthPlaceSelection };
 export interface BirthPlaceModalOptions {
   purpose?: 'birth' | 'observer';
   backdropClassName?: string;
+  initialRegion?: 'domestic' | 'overseas';
   initialPlace?: string;
   initialDistrictId?: string;
   container?: HTMLElement;
@@ -175,14 +176,6 @@ export function useWorkspaceDetailDismiss(open: boolean, setOpen: (open: boolean
   }, [actions, open, setOpen]);
 }
 
-export function openTermModalSession(query: string, fallback?: TermModalFallback) {
-  mountedActions?.openTerm(query, fallback);
-}
-
-export function closeTermModalSession() {
-  mountedActions?.close('term');
-}
-
 export function closeWorkspacePortalModals() {
   mountedActions?.closeAll();
 }
@@ -209,13 +202,6 @@ export function createBirthPlaceModal(
   };
 }
 
-export function useBirthPlaceModal(): BirthPlaceModalController {
-  const actions = useWorkspaceModals();
-  const controller = React.useMemo(() => createBirthPlaceModal({}, () => actions), [actions]);
-  React.useEffect(() => controller.destroy, [controller]);
-  return controller;
-}
-
 export function openBirthPlaceModal(options: BirthPlaceModalOptions): BirthPlaceModalController {
   const controller = createBirthPlaceModal(options);
   controller.open();
@@ -227,11 +213,13 @@ export function openBirthPlaceModal(options: BirthPlaceModalOptions): BirthPlace
  */
 export function openPlacePickerModal(options: {
   title?: string;
+  initialRegion?: 'domestic' | 'overseas';
   currentDisplayName?: string;
   onSelect: (entry: LocationEntry) => void;
 }): void {
   openBirthPlaceModal({
     purpose: 'observer',
+    initialRegion: options.initialRegion,
     initialPlace: options.currentDisplayName,
     onConfirm: (selection) => {
       options.onSelect({

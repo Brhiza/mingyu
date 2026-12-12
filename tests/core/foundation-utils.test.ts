@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SolarTerm, DefaultChildLimitProvider, EarthBranch, HeavenStem, SixtyCycleYear, SolarDay, SolarTime, TwentyEightStar } from 'tyme4ts';
+import {
+  SolarTerm,
+  DefaultChildLimitProvider,
+  EarthBranch,
+  HeavenStem,
+  SixtyCycleYear,
+  SolarDay,
+  SolarTime,
+  TwentyEightStar,
+} from 'tyme4ts';
 import { calculate } from '../../src/core';
 import { evaluateAspectContact } from '../../src/systems/astrology/aspects';
 import { antipodalMidpoint } from '../../src/systems/astronomy/circle-math';
@@ -9,36 +18,11 @@ import * as calendar from '../../src/systems/calendar';
 import { classifyAlmanacGodSource } from '../../src/systems/almanac/gods';
 import { PROMPT_CATALOG } from '../../src/prompt/prompt-catalog';
 import { tarotInput, lenormandInput } from '../../src/schemas/divination';
-import { getElementRelation, getSixRelative, tryGetElementRelation, WUXING } from '../../src/systems/ganzhi-foundation';
-import { LENORMAND_SPREAD_IDS, LENORMAND_SPREAD_LIST } from '../../src/systems/lenormand-spreads-meta';
-import { lunarBirthToCivilDate, lunarYearForCivilDate } from '../../src/systems/lunar-birth-date';
-import { getLunarDayForSolarDate } from '../../src/systems/lunar-calendar';
-import { TAROT_SPREAD_IDS, TAROT_SPREAD_LIST } from '../../src/systems/tarot-spreads-meta';
-import { lunar2097Warning, lunarDateDiscrepancy, lunarToCivilDate } from '../../src/systems/birth-time';
 import {
-  UNIVERSAL_DEFAULTS,
-  resolveBaziRules,
-  resolveLiuyaoZiHourMode,
-  resolveQizhengOptions,
-  resolveXiaoliurenZiHourMode,
-  resolveXuankongMode,
-  resolveZiweiRules,
-} from '../../src/systems/defaults';
-import { calculateBaziPillars } from '../../src/systems/bazi/pillars';
-import { calculateDecadalTimeline } from '../../src/systems/luck';
-import {
-  getDailyDirections,
-  getDayBranchRelations,
-  getDayDuty,
-  getDayTaboos,
-  getDayTwelveStar,
-  getDayTwentyEightStar,
-  getFetusDayName,
-  getHourTaboos,
-  getHourTwelveStar,
-  getSolarDayNineStar,
-} from '../../src/systems/almanac/rules';
-import {
+  getElementRelation,
+  getSixRelative,
+  tryGetElementRelation,
+  WUXING,
   BRANCH_HIDDEN_STEMS,
   EARTHLY_BRANCHES,
   HEAVENLY_STEMS,
@@ -78,6 +62,38 @@ import {
   stepSixtyCycle,
   tallyWuxing,
 } from '../../src/systems/ganzhi-foundation';
+import { LENORMAND_SPREAD_IDS, LENORMAND_SPREAD_LIST } from '../../src/systems/lenormand-spreads-meta';
+import { lunarBirthToCivilDate, lunarYearForCivilDate } from '../../src/systems/lunar-birth-date';
+import { getLunarDayForSolarDate } from '../../src/systems/lunar-calendar';
+import { TAROT_SPREAD_IDS, TAROT_SPREAD_LIST } from '../../src/systems/tarot-spreads-meta';
+import { lunar2097Warning, lunarDateDiscrepancy, lunarToCivilDate } from '../../src/systems/birth-time';
+import {
+  UNIVERSAL_DEFAULTS,
+  resolveBaziRules,
+  resolveLiuyaoZiHourMode,
+  resolveQizhengOptions,
+  resolveXiaoliurenZiHourMode,
+  resolveXuankongMode,
+  resolveZiweiRules,
+} from '../../src/systems/defaults';
+import { calculateBaziPillars } from '../../src/systems/bazi/pillars';
+import { calculateDecadalTimeline } from '../../src/systems/luck';
+import {
+  getDailyDirections,
+  getDayBranchRelations,
+  getDayDuty,
+  getDayTaboos,
+  getDayTwelveStar,
+  getDayTwentyEightStar,
+  getFetusDayName,
+  getHourTaboos,
+  getHourTwelveStar,
+  getSolarDayNineStar,
+} from '../../src/systems/almanac/rules';
+import { setDefaultPromptGuidanceProvider } from '../../src/prompt/prompt-guidance';
+import { runCalculateInBackground } from '../../src/workers/calc-runner';
+import type { TestContext } from 'node:test';
+import { createClientId } from '../../src/lib/client-id';
 
 test('六十甲子、纳音五行与六旬空亡', () => {
   assert.equal(SIXTY_CYCLE.length, 60);
@@ -406,4 +422,83 @@ test('五行生克与六亲原语、农历轻量化换算、提示词目录及�
       );
     }
   }
+});
+
+test('runCalculateInBackground 在非 Worker 环境下计算四柱反推、命录与 agent 档位与 calculate 一致', async () => {
+  const reversePayload = {
+    pillars: { year: '庚午', month: '辛巳', day: '壬申', hour: '丁未' },
+    startYear: 1985,
+    endYear: 1995,
+    currentTime: '2026-06-15T04:00:00Z',
+  };
+  const directReverse = await calculate('bazi-reverse', reversePayload);
+  const bgReverse = await runCalculateInBackground('bazi-reverse', reversePayload);
+  assert.deepEqual(bgReverse, directReverse);
+
+  const mingluPayload = {
+    question: '事业运势如何',
+    gender: 'male' as const,
+    birth: {
+      year: 1990,
+      month: 5,
+      day: 15,
+      clock: { kind: 'exact' as const, hour: 14, minute: 30, second: 0 },
+      timezone: 8,
+    },
+    currentTime: '2026-06-15T04:00:00Z',
+  };
+  const baziPayload = {
+    ...mingluPayload,
+    question: '今年事业怎么看',
+  };
+  const previousWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {};
+  setDefaultPromptGuidanceProvider(() => ({ enableContract: true, replyStyle: 'concise' }));
+  try {
+    const directMinglu = await calculate('minglu', mingluPayload);
+    const bgMinglu = await runCalculateInBackground('minglu', mingluPayload, {
+      promptGuidance: { enableContract: true, replyStyle: 'concise' },
+    });
+    assert.deepEqual(bgMinglu, directMinglu);
+
+    const directAgent = await calculate('bazi', baziPayload, { promptProfile: 'agent' });
+    const bgAgent = await runCalculateInBackground('bazi', baziPayload, {
+      promptGuidance: { enableContract: true, replyStyle: 'concise' },
+      promptProfile: 'agent',
+    });
+    assert.deepEqual(bgAgent, directAgent);
+  } finally {
+    setDefaultPromptGuidanceProvider(null);
+    if (previousWindow === undefined) delete (globalThis as { window?: unknown }).window;
+    else (globalThis as { window?: unknown }).window = previousWindow;
+  }
+});
+
+test("非安全 HTTP 环境缺少 crypto.randomUUID 时使用随机字节或降级", (t: TestContext) => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  t.after(() => {
+    if (before) Object.defineProperty(globalThis, 'crypto', before);
+    else Reflect.deleteProperty(globalThis, 'crypto');
+  });
+
+  // 1. Plain HTTP origin: crypto.getRandomValues exists, crypto.randomUUID is undefined
+  Object.defineProperty(globalThis, 'crypto', {
+    configurable: true,
+    value: {
+      getRandomValues: (arr: Uint8Array) => {
+        for (let i = 0; i < arr.length; i++) arr[i] = (i * 37 + 13) & 0xff;
+        return arr;
+      },
+    },
+  });
+  const uuidLike = createClientId();
+  assert.match(uuidLike, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.match(createClientId('case'), /^case_[0-9a-f-]+$/);
+
+  // 2. Minimal environment without global crypto
+  Object.defineProperty(globalThis, 'crypto', { configurable: true, value: undefined });
+  const a = createClientId('turn');
+  const b = createClientId('turn');
+  assert.match(a, /^turn_[a-z0-9]+_[a-z0-9]+$/);
+  assert.notEqual(a, b);
 });

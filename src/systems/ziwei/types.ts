@@ -1,7 +1,6 @@
 export type HeavenlyStem = '甲' | '乙' | '丙' | '丁' | '戊' | '己' | '庚' | '辛' | '壬' | '癸';
 export type EarthlyBranch = '子' | '丑' | '寅' | '卯' | '辰' | '巳' | '午' | '未' | '申' | '酉' | '戌' | '亥';
 export type YinYang = '阳' | '阴';
-export type FiveElement = '木' | '火' | '土' | '金' | '水';
 export type FiveElementsClass = '水二局' | '木三局' | '金四局' | '土五局' | '火六局';
 export type Brightness = '庙' | '旺' | '得' | '利' | '平' | '不' | '陷' | '';
 export type Mutagen = '禄' | '权' | '科' | '忌';

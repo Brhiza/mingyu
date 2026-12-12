@@ -1,12 +1,5 @@
 import * as React from 'react';
-import type { useWorkspaceRouteState } from '../hooks/useWorkspaceRouteState';
-import type { useCasesStore } from '../hooks/useCasesStore';
-import type { useWorkspaceDialogs } from '../hooks/useWorkspaceDialogs';
-import type { useWorkspaceResultState } from '../hooks/useWorkspaceResultState';
-import type { useWorkspaceCaseSelection } from '../hooks/useWorkspaceCaseSelection';
-import type { useWorkspaceNavigation } from '../hooks/useWorkspaceNavigation';
-import type { useWorkspaceBrowserNavigation } from '../hooks/useWorkspaceBrowserNavigation';
-import type { useWorkspaceExecution } from '../hooks/useWorkspaceExecution';
+import { useWorkspace } from '../contexts/WorkspaceContext';
 
 const ChartInputView = React.lazy(() => import('./ChartInputView'));
 const DivinationInputView = React.lazy(() => import('./DivinationInputView'));
@@ -15,43 +8,8 @@ const TimeReversePage = React.lazy(() =>
   import('../components/TimeReversePage').then((m) => ({ default: m.TimeReversePage })),
 );
 
-export interface WorkspaceInputRoutesProps {
-  route: Pick<ReturnType<typeof useWorkspaceRouteState>,
-    'activeRoute' | 'preferredPersonalChartTab' | 'currentUtilityMainTab' | 'currentNameCharSubTab'
-    | 'compatibilityMethod' | 'isCompatibilityMode' | 'isRangeMode' | 'activeMethod'
-    | 'compatRelationship' | 'setCompatRelationship' | 'compatibilityEditSelf' | 'activeDivId'
-    | 'activeDivMethod' | 'currentAlmanacSubTab'
-  >;
-  casesStore: Pick<ReturnType<typeof useCasesStore>,
-    'personalCases'
-  >;
-  dialogs: Pick<ReturnType<typeof useWorkspaceDialogs>,
-    'openSettings' | 'partnerSeed' | 'rangeScanContext' | 'sharedPlaceModal'
-    | 'personWorkspaceRef' | 'personFormReady' | 'chartError' | 'setSettingsOpen'
-    | 'setDrawerFillTarget' | 'setDrawerTab' | 'setPartnerSeed' | 'setPersonFormReady'
-    | 'timeReverseContext' | 'divinationLatestPayloadRef' | 'customOracleRestorePayload' | 'almanacPreset'
-    | 'setAlmanacPreset'
-  >;
-  resultState: Pick<ReturnType<typeof useWorkspaceResultState>,
-    'resultOpenGeneration'
-  >;
-  selection: Pick<ReturnType<typeof useWorkspaceCaseSelection>,
-    'sortedCases' | 'seededPerson'
-  >;
-  navigation: Pick<ReturnType<typeof useWorkspaceNavigation>,
-    'navigateToRoute' | 'selectDivinationMethod' | 'navigateToUtilities'
-  >;
-  browser: Pick<ReturnType<typeof useWorkspaceBrowserNavigation>,
-    'handleMobileBack'
-  >;
-  execution: Pick<ReturnType<typeof useWorkspaceExecution>,
-    'handleRangeScanComplete' | 'handleOpenTimeReverse' | 'timeReverseTarget' | 'handleOpenRangeScan'
-    | 'handleOpenZhouyiResult' | 'openChartForCase' | 'handleChartSubmit' | 'handleApplyShichenFromReverse'
-    | 'executeDivination' | 'pendingDivinationQuestionRef'
-  >;
-}
-
-export function WorkspaceInputRoutes({ route, casesStore, dialogs, resultState, selection, navigation, browser, execution }: WorkspaceInputRoutesProps) {
+export function WorkspaceInputRoutes() {
+  const { route, casesStore, dialogs, resultState, selection, navigation, browser, execution } = useWorkspace();
   const {
     activeRoute, preferredPersonalChartTab, currentUtilityMainTab, currentNameCharSubTab,
     compatibilityMethod, isCompatibilityMode, isRangeMode, activeMethod,

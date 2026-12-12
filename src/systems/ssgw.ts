@@ -9,6 +9,7 @@ import { resolvePromptSelection } from '../prompt/prompt-selection';
 import type { StaticDatasetLoader } from '../data/loaders/static-data';
 import { randomContext } from './random';
 import { buildMethodSituationDigest } from './situation-digest';
+import { buildSsgwTopicFocus } from './oracle-topic-focus';
 import { loadStaticDataset } from './static-data-loader';
 
 type Input = z.infer<typeof ssgwInput>;
@@ -66,18 +67,16 @@ function buildPrompt(data: Data, question: string, options: Input['prompt'], now
   const details = detailEntries
     .filter(([key, value]) => !(key === '核心寓意' && coreMeaning && value.trim() === coreMeaning))
     .map(([key, value]) => `${key}：${value.trim()}`)
-    .join('；');
+    .join('\n');
   const digestLines = buildMethodSituationDigest('ssgw', data, question);
-  const clock = new Date(data.timestamp + 480 * 60_000).toISOString().slice(0, 19).replace('T', ' ');
   const sections = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【时间】\n求签：${clock}（北京时间）；干支：${Object.values(data.ganzhi).join(' ')}`,
-    `【签面】\n${/^第/u.test(data.title) ? data.title : `第${data.number}签：${data.title}`}\n签诗：${data.poem}`,
+    `【签面】\n第${data.number}签（${data.title}）｜占时干支：${Object.values(data.ganzhi).join(' ')}\n签诗：${data.poem}`,
     story ? `【典故辅助资料】\n${story}` : '',
     details ? `【分类解说辅助资料】\n${details}` : '',
+    buildSsgwTopicFocus(data, question),
     selected ? `【解读选择】\n${selected.section}` : '',
     options?.includeClassics ? '【来源说明】\n当前使用项目原有签谱资料；尚无经过独立核验的版本或典故出处，不补造经典出处。' : '',
-    selected?.task ? `【任务】\n${selected.task}` : '',
     `【问题】\n${question}`,
   ].filter(Boolean);
   const user = sections.join('\n\n');

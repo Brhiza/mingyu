@@ -1,19 +1,17 @@
 import { useState, type ReactNode } from 'react';
 import {
-  getSkinCardBackUrl,
   getSkinLenormandCardUrl,
-  getSkinRuneCardBackUrl,
   getSkinRuneCardUrl,
   getSkinTarotCardUrl,
-  getSkinZiweiCardBackUrl,
 } from '../../../../web/remote-assets';
 import tarotData from '../../../../systems/tarot-data.json';
 import lenormandData from '../../../../systems/lenormand-data.json';
 import { ELDER_FUTHARK_RUNES, RUNE_MAP } from '../../../../systems/runes';
 import { cn } from '../../../../lib/utils';
+import { numberedCardArtworkUrl } from '../../shared/card-artwork-url';
 import { useSkinArtwork, useSkinArtworkVersion } from '../../../hooks/useSkinArtwork';
 
-export { useSkinArtwork, useSkinArtworkVersion };
+export { numberedCardArtworkUrl, useSkinArtwork, useSkinArtworkVersion };
 
 export const SHARED_CARD_BACK_URL = '/cards/lenormand/back.webp';
 export const DEFAULT_RUNE_CARD_BACK_URL = '/cards/runes/back.webp';
@@ -68,9 +66,7 @@ const artworkFallback = 'grid size-full content-center gap-1 rounded-xl border b
 function validNumber(value: number | undefined, max: number): value is number {
   return value !== undefined && Number.isInteger(value) && value >= 1 && value <= max;
 }
-function numberedArtwork(deck: string, number: number) {
-  return `/cards/${deck}/${String(number).padStart(3, '0')}.webp`;
-}
+// numberedCardArtworkUrl imported and re-exported from shared/card-artwork-url
 
 function NamedFace({ deck, card, size = 'md', className }: CardFaceProps<NamedCard & { reversed?: boolean; isHomeHouse?: boolean }>
   & { deck: 'tarot' | 'lenormand' }) {
@@ -81,7 +77,7 @@ function NamedFace({ deck, card, size = 'md', className }: CardFaceProps<NamedCa
   const name = card.name || (tarot ? '塔罗牌' : '雷诺曼');
   const skinUrl = tarot ? getSkinTarotCardUrl : getSkinLenormandCardUrl;
   return <span data-card-art="" className={cn(artworkFrame, cardWidths[size], `${deck}-art-card`, className)}>
-    <DeckArtwork src={theme ? skinUrl(theme, index) : null} localSrc={numberedArtwork(deck, index)}
+    <DeckArtwork src={theme ? skinUrl(theme, index) : null} localSrc={numberedCardArtworkUrl(deck, index)}
       version={version} alt={name} className={cn(artworkImage, 'transition-transform', card.reversed && 'rotate-180')}
       fallback={<span className={artworkFallback}><strong>{name}</strong>{tarot ? (card.reversed ? '逆位' : '正位') : `#${index}`}</span>} />
   </span>;
@@ -121,7 +117,7 @@ export function RuneCardFace({ card, size = 'md', className }: CardFaceProps<Run
   const nameZh = (rune?.nameZh ?? card.name)?.split('（')[0];
   return <span data-card-art="" className={cn('rune-art-card', artworkFrame, cardWidths[size], className)}>
     <DeckArtwork src={theme ? getSkinRuneCardUrl(theme, number, rune?.id ?? card.id) : null}
-      localSrc={numberedArtwork('runes', number)} version={version} revealOnLoad
+      localSrc={numberedCardArtworkUrl('runes', number)} version={version} revealOnLoad
       className={cn(artworkImage, 'absolute inset-0 transition duration-200', reversed && 'rotate-180')}
       alt={[norseName, nameZh].filter(Boolean).join(' · ') || '卢恩符文牌面'}
       fallback={<span className={cn(artworkFallback, 'bg-linear-to-br from-ring-soft to-muted')}>
@@ -129,32 +125,4 @@ export function RuneCardFace({ card, size = 'md', className }: CardFaceProps<Run
         {norseName && <strong>{norseName}</strong>}{nameZh && <span>{nameZh}</span>}
       </span>} />
   </span>;
-}
-
-const backDecks = {
-  tarot: { label: '塔罗', skinUrl: getSkinCardBackUrl, localSrc: SHARED_CARD_BACK_URL },
-  lenormand: { label: '雷诺曼', skinUrl: getSkinCardBackUrl, localSrc: SHARED_CARD_BACK_URL },
-  runes: { label: '卢恩', skinUrl: getSkinRuneCardBackUrl, localSrc: DEFAULT_RUNE_CARD_BACK_URL },
-  'ziwei-cards': { label: '紫微牌', skinUrl: getSkinZiweiCardBackUrl, localSrc: getLocalZiweiArtworkUrl('back.webp') },
-  yapai: { label: '牙牌', skinUrl: null, localSrc: DEFAULT_YAPAI_CARD_BACK_URL },
-} as const;
-
-export function TarotCardBack({ label, sublabel, active, size = 'sm', deckTheme = 'tarot', onClick, className }: {
-  label?: string; sublabel?: string; active?: boolean; size?: 'sm' | 'md';
-  deckTheme?: keyof typeof backDecks; onClick?: () => void; className?: string;
-}) {
-  const { theme, version } = useSkinArtwork();
-  const deck = backDecks[deckTheme];
-  const alt = `${label || deck.label}牌背`;
-  const props = { 'data-card-back-size': size, className: cn('tarot-art-card-back', artworkFrame,
-    size === 'md' ? 'max-w-[136px]' : 'max-w-[106px]', active && 'ring-2 ring-primary', onClick && 'cursor-pointer', className) };
-  const content = <>
-    <DeckArtwork src={theme ? deck.skinUrl?.(theme) : null} localSrc={deck.localSrc} version={version}
-      className={cn('card-back-artwork', artworkImage)} alt={onClick ? '' : alt} fallback={<span className={artworkFallback}>{deck.label}</span>} />
-    {(label || sublabel) && <span className="absolute inset-x-0 bottom-0 grid bg-linear-to-t from-black/80 p-1 text-center text-xs text-white">
-      <strong>{label}</strong><small>{sublabel}</small>
-    </span>}
-  </>;
-  return onClick ? <button {...props} type="button" aria-label={alt} aria-pressed={active} onClick={onClick}>{content}</button>
-    : <div {...props}>{content}</div>;
 }

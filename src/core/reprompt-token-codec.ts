@@ -1,11 +1,13 @@
 import { readStreamWithLimit as readLimitedStream } from '../lib/limited-stream';
 import { DomainError } from './domain-error-base';
 import { RemoteBudgetError } from './worker-budget';
+import type { RebuildTimingMode } from './reprompt-rebuild';
 
 const TOKEN_PREFIX = 'mingyu:v2:d1:';
 const REBUILD_TOKEN_PREFIX = 'mingyu:v2:d2:';
 export const MAX_DECOMPRESSED_BYTES = 4 * 1024 * 1024;
 const encoder = new TextEncoder();
+export const REBUILD_DIGEST_PLACEHOLDER = '0'.repeat(43);
 
 export function isRebuildRepromptToken(token: string) {
   return token.startsWith(REBUILD_TOKEN_PREFIX);
@@ -49,6 +51,7 @@ async function deflateBytes(raw: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
   const cs = new CompressionStream('deflate-raw');
   const writer = cs.writable.getWriter();
   const writePromise = writer.write(raw).then(() => writer.close());
+  void writePromise.catch(() => undefined);
   const [compressed] = await Promise.all([readStreamWithLimit(cs.readable, MAX_DECOMPRESSED_BYTES), writePromise]);
   return compressed;
 }
@@ -72,6 +75,12 @@ async function inflateBytes(compressed: Uint8Array<ArrayBuffer>, maxBytes: numbe
 
 export async function encodeToken(bytes: Uint8Array<ArrayBuffer>, rebuild: boolean): Promise<string> {
   return `${rebuild ? REBUILD_TOKEN_PREFIX : TOKEN_PREFIX}${bytesToBase64Url(await deflateBytes(bytes))}`;
+}
+
+export function encodeRebuildToken(recipe: Uint8Array<ArrayBuffer>, digest: string): Promise<string> {
+  // The 43 ASCII digest bytes occupy the last JSON field, immediately before the closing quote and brace.
+  encoder.encodeInto(digest, recipe.subarray(recipe.length - REBUILD_DIGEST_PLACEHOLDER.length - 2));
+  return encodeToken(recipe, true);
 }
 
 export async function decodeToken(token: string, maxBytes: number): Promise<{ rebuild: boolean; parsed: unknown }> {
@@ -100,6 +109,9 @@ export async function decodeToken(token: string, maxBytes: number): Promise<{ re
   return { rebuild, parsed };
 }
 
-export async function fastSnapshotDigest(json: string, bytes = encoder.encode(json)): Promise<string> {
-  return bytesToBase64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+export async function digestRebuildSnapshot(json: string, timingMode?: RebuildTimingMode, bytes?: Uint8Array<ArrayBuffer>): Promise<string> {
+  // d2 appends timingMode after data. Reuse the base snapshot serialization used to select d1 or d2.
+  const input = timingMode === undefined ? bytes ?? encoder.encode(json)
+    : encoder.encode(`${json.slice(0, -1)},"timingMode":${JSON.stringify(timingMode)}}`);
+  return bytesToBase64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', input)));
 }

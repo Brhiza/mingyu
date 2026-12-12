@@ -1,11 +1,13 @@
 import { cardTableSplitClass, cardTableSurfaceClass, hideBoardForMobileAssistant, ritualPrimaryButton } from './studio-classes';
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { ScrollableCardDeckPanel } from './CardDeckFan';
 import { StudioButton } from './StudioButton';
-import { useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
 import { Button, Select } from '../../../components/ui/index';
 import { SegmentedControl } from '../../../components/ui/segmented-control';
+import { cn } from '../../../lib/utils';
+import type { Method } from '../../../method-meta';
+import { getMethodSchoolRuleSections, type ExtraSchoolField } from '../../../web/method-school-rules';
+import { DivinationSettingsButton } from './DivinationSettingsButton';
 import { CardCastingSteps } from './CastingStepBar';
 import { CardStageBanner } from './CardDeckArtwork';
 import type { DrawMode } from './card-draw-types';
@@ -16,33 +18,35 @@ const DRAW_MODES: readonly { value: DrawMode; label: string }[] = [
   { value: 'manual', label: '自选' },
 ];
 
-export function CardStudioToolbar({ mode, onChangeMode, spreadId, spreadName, spreadLabel, onChangeSpread, children, controls,
+export function CardStudioToolbar({ method, mode, onChangeMode, spreadId, spreadLabel, onChangeSpread, extraFields, children,
 }: {
+  method?: Method;
   mode: DrawMode;
   onChangeMode: (next: DrawMode) => void;
-  spreadId: string; spreadName: string; spreadLabel: string;
+  spreadId: string; spreadLabel: string;
   onChangeSpread: (next: string) => void;
+  extraFields?: readonly ExtraSchoolField[];
   children: ReactNode;
-  controls?: (className: string) => ReactNode;
 }) {
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const Arrow = mobileOpen ? ChevronUp : ChevronDown;
-  const collapsed = mobileOpen ? '' : ' is-mobile-collapsed';
+  const hasSettings = Boolean(extraFields?.length) || Boolean(method && getMethodSchoolRuleSections(method).length > 0);
   return <div className="card-table-toolbar mx-auto">
-    <div className="card-studio-config-bar flex items-center justify-between gap-2 rounded-xl border border-border bg-popover p-2 max-[680px]:grid">
-      <div className="card-studio-config-primary contents max-[680px]:flex max-[680px]:flex-nowrap max-[680px]:items-center max-[680px]:gap-1.5 max-[680px]:w-full max-[680px]:min-w-0">
-        <div className="card-studio-config-mode shrink-0 max-[680px]:flex-auto max-[680px]:min-w-0">
-          <SegmentedControl size="sm" value={mode} options={DRAW_MODES} onChange={onChangeMode} />
-        </div>
-        <StudioButton className="card-studio-mobile-toggle hidden max-[680px]:inline-flex h-8 min-h-8 min-w-0 max-w-2/5 items-center gap-1 rounded-[8px] border border-border bg-muted px-2.5 text-xs font-semibold text-primary-strong" aria-expanded={mobileOpen} onClick={() => setMobileOpen((open) => !open)}>
-          <span className="truncate">{spreadName}</span>
-          <Arrow className="h-3 w-3 shrink-0" aria-hidden="true" />
-        </StudioButton>
+    <div className="card-studio-config-bar flex items-center justify-between gap-2 rounded-xl border border-border bg-popover p-2 max-[680px]:flex-wrap max-[680px]:gap-1.5 max-[680px]:px-2 max-[680px]:py-1.5">
+      <div className="card-studio-config-mode shrink-0">
+        <SegmentedControl size="sm" value={mode} options={DRAW_MODES} onChange={onChangeMode} />
       </div>
-      <div className={`card-studio-config-select min-w-37.5 [flex:1_1_160px] max-[680px]:[flex-basis:auto] max-[680px]:w-full max-[680px]:min-w-0${collapsed}`}>
+      <div className={cn(
+        'card-studio-config-select min-w-37.5 [flex:1_1_160px] max-[680px]:min-w-0',
+        hasSettings ? 'max-[680px]:order-3 max-[680px]:basis-full' : 'max-[680px]:flex-1',
+      )}>
         <Select size="sm" aria-label={spreadLabel} value={spreadId} onValueChange={onChangeSpread}>{children}</Select>
       </div>
-      {controls?.(collapsed)}
+      {method && hasSettings ? (
+        <DivinationSettingsButton
+          method={method}
+          extraFields={extraFields}
+          className="max-[680px]:order-2"
+        />
+      ) : null}
     </div>
   </div>;
 }
@@ -51,7 +55,7 @@ export function CardResultHeader({ name, count, unit, action, disabled, onAction
   name: string; count: number; unit: string; action: string; disabled?: boolean;
   onAction: () => void;
 }) {
-  return <div className="card-table-surface-head flex w-full min-w-0 flex-wrap items-center justify-between gap-2">
+  return <div className="card-table-surface-head flex w-full min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-popover px-3 py-2">
     <div className="card-table-surface-meta inline-flex flex-wrap items-baseline gap-y-1.5 gap-x-2 min-w-0">
       <strong>{name}</strong>
       <span>{`已启 ${count} ${unit}`}</span>

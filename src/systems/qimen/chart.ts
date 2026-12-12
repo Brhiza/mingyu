@@ -1,12 +1,12 @@
 import catalog from './data/chart-catalog.json';
-import { getUtcDateTimeParts } from '../shared/fixed-offset-time';
+import { BEIJING_TIMEZONE_HOURS, getUtcDateTimeParts, shiftUtcTimestampByTimezone } from '../shared/civil-time';
 import { SANHE_SHENSHA } from '../shared/shensha-tables';
 // 时局计算及证据由 V2 维护；格局和天文证据仍使用旧模块。
 import type { QimenData, QimenScope } from './types';
 import { getClassicPatterns, type ClassicPattern, type PatternContext } from './classic-patterns';
 import type { QimenMethod, QimenCenterPalace, QimenFeipanMode } from './layout';
 import { getQimenJuShu, type QimenJuMethod, type QimenJuShuResult, type QimenTermClock } from './jushu';
-import { getDivinationTime, getSolarTermName, getVoidBranches } from '../calendar';
+import { getDivinationTime, getHistoricalBeijingDateTimeParts, getSolarTermName, getVoidBranches, isPreGregorianReformUtc } from '../calendar';
 import { getMonthQimenJuShu, getYearQimenJuShu } from './year-month';
 import { arrangeJiuGongGe, checkSpecialHourConditions, getDunJiaStem, getZhiFuZhiShiByGanZhi } from './layout';
 import { getQimenPatternTags, buildPatternDetails, buildPalaceInsights } from './patterns';
@@ -71,15 +71,20 @@ export function generateQimen(
   const reference = !referenceDate && timezoneOffsetMinutes === 480
     ? corrected : getDivinationTime(referenceDate ?? customDate);
   const ganzhi = { ...corrected.ganzhi, year: reference.ganzhi.year, month: reference.ganzhi.month };
-  const solar = getUtcDateTimeParts(new Date(timestamp + offsetMs));
-  const referenceSolar = getUtcDateTimeParts(new Date(reference.timestamp + 8 * 3_600_000));
+  const localBeijingEquivalent = shiftUtcTimestampByTimezone(timestamp, timezoneOffsetMinutes / 60 - BEIJING_TIMEZONE_HOURS);
+  const solar = isPreGregorianReformUtc(localBeijingEquivalent)
+    ? getHistoricalBeijingDateTimeParts(localBeijingEquivalent)
+    : getUtcDateTimeParts(new Date(timestamp + offsetMs));
+  const referenceSolar = isPreGregorianReformUtc(reference.timestamp)
+    ? getHistoricalBeijingDateTimeParts(reference.timestamp)
+    : getUtcDateTimeParts(new Date(reference.timestamp + 8 * 3_600_000));
   const jieQi = getSolarTermName(reference.timestamp);
   const activeGanZhi = ganzhi[scope];
   const isYearOrMonth = scope === 'year' || scope === 'month';
 
   const rawJushuResult = isYearOrMonth
     ? getPeriodJu(scope, ganzhi.year, ganzhi.month, solar.year, jieQi, juMethod)
-    : getQimenJuShu(solar, juMethod, referenceSolar, timezoneOffsetMinutes, timeZoneId, options?.termClock);
+    : getQimenJuShu(solar, juMethod, referenceSolar, timezoneOffsetMinutes, timeZoneId, options?.termClock, reference.timestamp);
   const jushuResult: QimenJuShuResult = scope === 'day'
     ? {
         ...rawJushuResult,
@@ -190,6 +195,7 @@ export function generateQimen(
     zhiShiLandingPalace,
     classicPatterns: classicPatternsRaw,
     voidBranches: yingQiVoidBranches,
+    ganzhi,
   });
 
   const patternCombos = detectQimenPatternCombos({

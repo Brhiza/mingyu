@@ -25,6 +25,7 @@ import {
   type GlobalRulesSettings,
   type PromptPresetId,
 } from '../../web/web-settings';
+import { isOverseasZone } from '../../web/global-time';
 import { warnDev } from '../../lib/dev-log';
 import { subscribeDisplayThemeMode, subscribeSavedWorkspacePreferences } from '../hooks/useWorkspacePreferences';
 import {
@@ -286,9 +287,19 @@ export function SettingsModal({
       onUpdateTimeRule={(key, value) => updateSectionField('time', key, value)}
       onUpdateCastingRule={(key, value) => updateSectionField('casting', key, value)}
       onApplyCastingPreset={(mode) => updateSection('casting', castingPreset(mode))}
-      onUpdateDefaultPlace={({ displayName, longitude, latitude }) => updateSection('time', {
-        defaultPlaceDisplayName: displayName, defaultPlaceLongitude: longitude, defaultPlaceLatitude: latitude,
-      })} />,
+      onUpdateDefaultPlace={({ displayName, longitude, latitude, timezone, timeZoneId, isOverseas }) => {
+        const nextOverseas = Boolean(isOverseas || isOverseasZone({ timezone, timeZoneId }));
+        updateSection('time', {
+          defaultTimeRegion: nextOverseas ? 'overseas' : 'domestic',
+          defaultPlaceDisplayName: displayName,
+          defaultPlaceLongitude: longitude,
+          defaultPlaceLatitude: latitude,
+          defaultPlaceTimezone: timezone ?? 8,
+          defaultPlaceTimeZoneId: timeZoneId ?? '',
+          defaultTimeStandard: 'true-solar',
+          defaultBirthUseTrueSolar: true,
+        });
+      }} />,
     'calendar-school': <SettingsSchoolTab rulesDraft={rulesDraft} onUpdateSectionField={updateSectionField} />,
     data: <SettingsDataSection open={open} hasRemoteAssets={hasRemoteAssets} onRulesRestored={syncRulesDraft}
       onInstallPwa={onInstallPwa && (() => { handleClose(); onInstallPwa(); })} />,

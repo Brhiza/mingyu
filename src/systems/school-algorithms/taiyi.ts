@@ -1,8 +1,10 @@
 import type { generateTaiyi } from '../taiyi/chart';
-import { evaluateSchoolRules } from './shared';
+import { evaluateSchoolRules, signals } from './shared';
 
+type TaiyiChart = ReturnType<typeof generateTaiyi>;
 export function evaluateTaiyiSchoolAlgorithms(
-  data: Pick<ReturnType<typeof generateTaiyi>, 'scope' | 'taiyiPalace' | 'adjudication' | 'conditions'>,
+  data: Pick<TaiyiChart, 'scope' | 'taiyiPalace' | 'adjudication' | 'conditions'>
+    & Partial<Pick<TaiyiChart, 'countNatures' | 'lordGeneral' | 'lordAssistant' | 'guestGeneral' | 'guestAssistant'>>,
   schools: readonly ('zhuke' | 'gongwei' | 'jisuan')[] | undefined,
 ) {
   if (!schools?.length) return [];
@@ -10,11 +12,18 @@ export function evaluateTaiyiSchoolAlgorithms(
   const { host, guest, set, outcome, reason, initiative, formations, shared } = data.adjudication;
   const profiles = [['主算', host], ['客算', guest], ['定算', set]] as const;
   const formationText = formations.map((f) => `${f.left}${f.eyePosition ?? f.leftPalace}与${f.right}${f.targetPosition ?? f.rightPalace}成${f.classification}`);
+  const sideDesc = (label: string, p: typeof host, nature?: string) =>
+    `${label}${p.count}(${p.length}${p.parity ?? ''}${nature ? `·${nature}` : ''}·${p.missingThreePowers.length ? p.missingThreePowers.join('/') : '三才俱足'})`;
+  const zhukeDetail = `主客算析：${sideDesc('主算', host, data.countNatures?.lord)} vs ${sideDesc('客算', guest, data.countNatures?.guest)}｜定算${set.count}(${set.length})；${shared.equalCountGuan ? '主客同算齐关；' : ''}长算取缓深入、短算取急浅为`;
+  const generalCenter = data.lordGeneral !== undefined && data.guestGeneral !== undefined
+    ? `四将落宫：主大将${data.lordGeneral}宫/参${data.lordAssistant}宫，客大将${data.guestGeneral}宫/参${data.guestAssistant}宫`
+    : '';
   return evaluateSchoolRules('taiyi', schools, 'jisuan', {
     zhuke: () => ({
       counts: profiles.map(([label, profile]) => `${label}${profile.count}（${profile.length}）`).join('、'),
       outcome, reason, initiative, relation: fiveGenerals.hostGuestElementRelation.relation, shared, formationText,
       hostClear: host.clear && host.harmonized, guestClear: guest.clear && guest.harmonized,
+      extra: signals(zhukeDetail, generalCenter),
     }),
     gongwei: () => ({
       data,
@@ -23,6 +32,7 @@ export function evaluateTaiyiSchoolAlgorithms(
       roles: threeGates.roles.map((r) => `${r.role}${r.palace}宫临${r.gate ?? '无门'}`).join('、'),
       launch: fiveGenerals.launched ? '发' : '不发', formations: formationText.join('、') || '将目未见所列格局',
       blocked: (fiveGenerals.blockedInCenterPalace ?? []).map((item) => item.role + '入中宫'),
+      extra: signals(generalCenter),
     }),
     jisuan: () => {
       const describe = (pair: (typeof yinYangHarmony.pairFacts)[number]) =>

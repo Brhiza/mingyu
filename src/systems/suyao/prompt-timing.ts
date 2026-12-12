@@ -1,0 +1,134 @@
+import type { LunarDay } from 'tyme4ts';
+import type { calculateSuyaoMonthEvidence, calculateSuyaoSiderealDayEvidence } from './timing-evidence';
+import suyaoDataTables from './suyao-tables.json';
+import { calculateJiuyaoYear } from '../suyao';
+import { evaluateSanKuWithRyohan, sanjiuRole } from './ryohan';
+import { type SuyaoData } from '../suyao';
+
+const LUNAR_MONTH_NAMES = suyaoDataTables.LUNAR_MONTH_NAMES;
+const SANJIU_POLARITY_LABELS = suyaoDataTables.SANJIU_POLARITY_LABELS;
+
+type SolarDay = ReturnType<LunarDay['getSolarDay']>;
+const dayLabel = (day: SolarDay): string =>
+  `${String(day.getMonth()).padStart(2, '0')}-${String(day.getDay()).padStart(2, '0')}`;
+const dateSpan = (span: readonly [SolarDay, SolarDay] | undefined): string =>
+  span ? `（公历 ${span.map((day) => `${day.getYear()}-${dayLabel(day)}`).join(' 至 ')}）` : '';
+
+export function formatSuyaoTiming(
+  data: SuyaoData,
+  monthEvidence: ReturnType<typeof calculateSuyaoMonthEvidence>,
+  siderealDay: ReturnType<typeof calculateSuyaoSiderealDayEvidence>,
+  hasMonthOrCollabScope: boolean,
+): string {
+  const describeRelation = (relation: SuyaoData['timing']['day']['relation']) =>
+    `${relation.relation} · ${relation.distanceTier ?? '—'} · ${SANJIU_POLARITY_LABELS[relation.polarity]}`;
+  const { year, month, day, referenceDate } = data.timing;
+  const displayMonth = month.rawLunarMonth ?? month.lunarMonth;
+  const shiftedNote = month.rawLunarMonth !== undefined && month.rawLunarMonth !== month.lunarMonth
+    ? `（宿曜按${LUNAR_MONTH_NAMES[month.lunarMonth - 1]}月起例）`
+    : '';
+  const lunarNatalIdx = data.person1.lunarMansion.index27;
+  const siderealNatalIdx = data.person1.siderealMansion.index27;
+  const bidirectional = (label: '流年' | '流月', relation: typeof year.relation) => {
+    const facingRole = relation.relation;
+    const natalRole = sanjiuRole(-relation.stepDistance);
+    return data.person2
+      ? `（主客视角：本命看${label}=${facingRole}[${label}作为${facingRole}方对己作用，即上列${label}三九]，${label}看本命=${natalRole}[本命所处${natalRole}位角色]）`
+      : `（本命看${label}=${facingRole}[即上列${label}三九定性]）`;
+  };
+  const lunarMonthGregorian = dateSpan(monthEvidence.monthSpan);
+  const ryohanGregorian = dateSpan(monthEvidence.ryohanSpan);
+  const daysUntilRyohan = month.ryohan ? month.ryohan.startLunarDay - day.lunarDay : 0;
+  const siderealTimingLine = siderealDay
+    ? (() => {
+        const { relation, mansion } = siderealDay;
+        const rokugaiTag = day.isRyohan && relation.rokugai ? `（六害·${relation.rokugai}：${relation.note ?? ''}）` : '';
+        return `- 恒星真宿（${data.person1.siderealMansion.fullName}）同源流日对照：真宿流日(${mansion?.fullName ?? ''})${describeRelation(relation)}${rokugaiTag}（注：恒星真宿仅作同源天文流日对照，不与农历查表流年/流月跨系相减）。`;
+      })()
+    : '';
+  const splitPhase = monthEvidence.splitLeapMonth ? (day.lunarDay < 16 ? '闰月上半月' : '闰月下半月') : '';
+  const intervalLabel = splitPhase || '本月';
+  const ryohanStatusTag = !month.ryohan
+    ? ''
+    : day.isRyohan
+      ? '处于历表凌犯期'
+      : daysUntilRyohan > 0
+        ? daysUntilRyohan <= 7
+          ? `尚未进入历表凌犯期（距起日尚余 ${daysUntilRyohan} 日，宜预留风控缓冲）`
+          : `参考日尚未进入历表凌犯期（距起日尚有 ${daysUntilRyohan} 日）`
+        : `在历表凌犯期之后（${intervalLabel}凌犯期已过）`;
+  const ryohanRokugaiDates: string[] = [];
+  const ryohanTurnGoodDates: string[] = [];
+  const ryohanTurnBadDates: string[] = [];
+  const nonRyohanCautionDates: string[] = [];
+  const nonRyohanGoodDates: string[] = [];
+  for (const { lunarDay, solarDay, relation, inRyohan, inReferenceInterval } of monthEvidence.dates) {
+    const tier = `${relation.distanceTier ?? ''}${relation.relation}`;
+    const prefix = `农历${displayMonth}月${lunarDay}日(${dayLabel(solarDay)}·`;
+    if (inReferenceInterval) {
+      if (relation.rokugai) {
+        ryohanRokugaiDates.push(`${prefix}${relation.rokugai}${relation.note ? `：${relation.note.replace(/。$/u, '')}` : ''})`);
+      } else if (relation.normalPolarity === 'auspicious') {
+        ryohanTurnBadDates.push(`${prefix}${tier}→转凶)`);
+      } else if (relation.normalPolarity === 'inauspicious') {
+        ryohanTurnGoodDates.push(`${prefix}${tier}→转吉)`);
+      }
+    } else if (!inRyohan && (relation.relation === '坏' || relation.relation === '命')) {
+      nonRyohanCautionDates.push(`${prefix}${tier})`);
+    } else if (!inRyohan && ['荣', '成', '亲', '友'].includes(relation.relation)) {
+      nonRyohanGoodDates.push(`${prefix}${tier})`);
+    }
+  }
+  const ryohanReversalBreakdown = [
+    ryohanTurnGoodDates.length ? `常凶转吉：${ryohanTurnGoodDates.slice(0, 6).join('、')}` : '',
+    ryohanTurnBadDates.length ? `常吉转凶：${ryohanTurnBadDates.slice(0, 6).join('、')}` : '',
+  ].filter(Boolean).join('；');
+  const monthHighRiskRyohanNote = month.ryohan && hasMonthOrCollabScope && day.lunarDay <= month.ryohan.endLunarDay
+    ? `- 本月${daysUntilRyohan <= 0 ? '正值' : '高危'}凌犯段提醒：${ryohanGregorian ? ryohanGregorian.replace(/^（|）$/gu, '') : `农历 ${month.ryohan.startLunarDay}–${month.ryohan.endLunarDay} 日`}期间常规吉凶逆转（常吉转凶、常凶转吉），惟命中六害日一律直作大凶严避（原凶不转吉、原吉亦直落大凶）${ryohanRokugaiDates.length ? `（其中命中六害具体日：${ryohanRokugaiDates.join('、')}）` : ''}${ryohanReversalBreakdown ? `；其余逆转逐日对照（${ryohanReversalBreakdown}）` : ''}，重要协作签约或关键节点推进宜前置避开或留足风控缓冲。`
+    : '';
+  const nonRyohanCautionNote = nonRyohanCautionDates.length
+    ? `- 本月非凌犯期慎用日（本命坏/命日，其中近坏/命日尤须留意）：${nonRyohanCautionDates.slice(0, 6).join('、')}，谨防强势冲撞或自我内耗。`
+    : '';
+  const nonRyohanGoodNote = nonRyohanGoodDates.length
+    ? `- 本月非凌犯期宜用吉宿日（荣/成/亲/友）：${nonRyohanGoodDates.slice(0, 8).join('、')}，利于合作签约、推进落地。`
+    : '';
+  const sameNamePeriods = siderealNatalIdx !== lunarNatalIdx
+    ? [
+        year.mansion.index27 === siderealNatalIdx ? '流年' : '',
+        month.mansion.index27 === siderealNatalIdx ? '流月' : '',
+        day.mansion.index27 === siderealNatalIdx ? '流日' : '',
+      ].filter(Boolean)
+    : [];
+  const crossNameGuardLine = sameNamePeriods.length
+    ? `- 跨系同名防呆：天文恒星真宿与历表${sameNamePeriods.join('/')}宿虽同名为「${data.person1.siderealMansion.name}」，但分属恒星黄道与农历查表不同坐标体系，严禁合论为“本命值年/月/日同宿”。`
+    : '';
+  return [
+    `【《宿曜经》二十七宿（含凌犯/流年流月${data.person2 ? ' · 以甲本命宿计' : ''}）】`,
+    `- 农历 ${year.lunarYear} 年值${year.mansion.fullName}，流年三九为${describeRelation(year.relation)}${bidirectional('流年', year.relation)}。`,
+    `- 本月按农历月计（参考日对应农历 ${month.isLeapMonth ? '闰' : ''}${displayMonth}月${shiftedNote}${lunarMonthGregorian}），值${month.mansion.fullName}，流月三九为${describeRelation(month.relation)}${bidirectional('流月', month.relation)}。`,
+    siderealTimingLine,
+    ...(crossNameGuardLine ? [crossNameGuardLine] : []),
+    `- ${data.person2 ? `甲方（${data.person1.name}）` : ''}${referenceDate.year}年${referenceDate.month}月${referenceDate.day}日历表日宿为${day.mansion.fullName}，${describeRelation(day.relation)}。`,
+    ...(data.person2 ? [
+      `- 乙方（${data.person2.name}）${referenceDate.year}年${referenceDate.month}月${referenceDate.day}日27宿历表日宿对照：${describeRelation(evaluateSanKuWithRyohan(day.mansion.index27 - data.person2.lunarMansion.index27, day.isRyohan))}。`,
+    ] : []),
+    month.ryohan
+      ? `- ${intervalLabel}历表凌犯期（七曜陵逼非天文日月星掩犯）为农历 ${month.ryohan.startLunarDay} 至 ${month.ryohan.endLunarDay} 日${ryohanGregorian}（注：凌犯逆转仅作用于流日三九，不逆转流月/流年三九）。${ryohanStatusTag}。`
+      : splitPhase ? `- 参考日所在的${splitPhase}查表无历表凌犯期。` : '- 本月朔日查表无历表凌犯期。',
+    monthEvidence.upcomingRyohanSpan
+      ? `- 闰月下半月按下一常月起例，另有历表凌犯期${dateSpan(monthEvidence.upcomingRyohanSpan)}。`
+      : '',
+    monthHighRiskRyohanNote,
+    nonRyohanGoodNote,
+    nonRyohanCautionNote,
+    day.relation.isReversed ? `- 凌犯判定：常规${SANJIU_POLARITY_LABELS[day.relation.normalPolarity]}，当日${SANJIU_POLARITY_LABELS[day.relation.polarity]}${day.relation.rokugai ? `，六害${day.relation.rokugai}，${day.relation.note}` : ''}。` : '',
+    ...(() => {
+      const jy1 = calculateJiuyaoYear(data.person1.lunarDate.year, year.lunarYear);
+      const jy2 = data.person2 ? calculateJiuyaoYear(data.person2.lunarDate.year, year.lunarYear) : null;
+      const lines: string[] = [];
+      if (jy1) lines.push(`- ${data.person2 ? `${data.person1.name}` : ''}虚岁${jy1.nominalAge}岁值${jy1.star}（${jy1.luck}：${jy1.tip}）；`);
+      if (jy2 && data.person2) lines.push(`- ${data.person2.name}虚岁${jy2.nominalAge}岁值${jy2.star}（${jy2.luck}：${jy2.tip}）。`);
+      return lines;
+    })(),
+  ].filter(Boolean).join('\n');
+}

@@ -13,19 +13,6 @@ import {
 const WebAiConfigForm = React.lazy(() => import('../WebAiConfigForm')
   .then(({ WebAiConfigForm }) => ({ default: WebAiConfigForm })));
 
-function splitClientUrls(client: Pick<ExternalAiClientConfig, 'appUrl' | 'webUrl' | 'url'>): {
-  appUrl: string;
-  webUrl: string;
-} {
-  const rawApp = typeof client.appUrl === 'string' ? client.appUrl.trim() : '';
-  const rawWeb = typeof client.webUrl === 'string' ? client.webUrl.trim() : '';
-  const legacyUrl = typeof client.url === 'string' ? client.url.trim() : '';
-  return {
-    appUrl: rawApp || (isSafeExternalAppUrl(legacyUrl) ? legacyUrl : ''),
-    webUrl: rawWeb || (isSafeExternalWebUrl(legacyUrl) ? legacyUrl : ''),
-  };
-}
-
 type ClientDraft = { label: string; appUrl: string; webUrl: string };
 
 function validateQuickJumpClientInputs(draft: ClientDraft) {
@@ -37,7 +24,7 @@ function validateQuickJumpClientInputs(draft: ClientDraft) {
     : appUrl && !isSafeExternalAppUrl(appUrl) ? 'APP 链接请使用应用协议（如 doubao://）'
     : webUrl && !isSafeExternalWebUrl(webUrl) ? '网页链接请以 https:// 开头'
     : undefined;
-  return { error, label: label.slice(0, 24), appUrl, webUrl, url: appUrl || webUrl };
+  return { error, label: label.slice(0, 24), appUrl, webUrl };
 }
 
 const emptyClient: ClientDraft = { label: '', appUrl: '', webUrl: '' };
@@ -180,7 +167,7 @@ export function SettingsAiTab({
           {quickJumpDraft.clients.map((client) => {
             const { id, label, enabled, builtIn } = client;
             const clientDraft = editing?.id === id ? editing.draft : null;
-            const { appUrl, webUrl } = splitClientUrls(client);
+            const { appUrl = '', webUrl = '' } = client;
             return <div key={id} className="grid gap-2 rounded-lg border border-border bg-card px-3 py-2">
               {clientDraft ? <div className="grid gap-2">
                 <ClientFields editing draft={clientDraft} onChange={(draft) => setEditing({ id, draft })}

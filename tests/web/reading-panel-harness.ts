@@ -111,7 +111,11 @@ export function mountSingleReading(t: TestContext, prompt: string) {
   return {
     dispose, view,
     start: () => button('ai-start'),
-    stop: () => button('ai-stop'),
+    stop() {
+      const composer = findProps(view(), (props) => props.stopId === 'ai-stop');
+      assert.ok(composer && composer.streaming && typeof composer.onStop === 'function', 'ai-stop');
+      composer.onStop();
+    },
     ask(question: string) {
       const composer = () => findProps(view(), (props) => props.inputId === 'ai-question')!;
       composer().onChange(question);

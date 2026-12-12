@@ -2,7 +2,7 @@ import { listenForPopoverDismiss } from '../components/shared/popover-dismiss';
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, Check, ChevronRight, Plus, Search, UserRoundX, X } from 'lucide-react';
-import { formatBirthTimeText, type PersonalCase } from '../../web/workspace/cases-store';
+import { formatCaseBirthSummary, type PersonalCase } from '../../web/workspace/cases-store';
 import { Button } from '../../components/ui/button';
 import { cn } from '../../lib/utils';
 import type { GlobalCaseSwitcherProps } from '../components/GlobalCaseSwitcher';
@@ -12,12 +12,7 @@ interface GlobalCaseMenuProps extends GlobalCaseSwitcherProps {
   onClose: () => void;
 }
 
-function caseDate(profile: PersonalCase) {
-  const calendar = profile.calendar === 'lunar' ? '农历' : '公历';
-  const date = profile.year && profile.month && profile.day
-    ? `${profile.year}-${String(profile.month).padStart(2, '0')}-${String(profile.day).padStart(2, '0')}` : '日期待补';
-  return `${calendar} ${date} · ${formatBirthTimeText(profile)}`;
-}
+const caseDate = formatCaseBirthSummary;
 
 export function GlobalCaseMenu({ cases, activeCaseId, variant, rootRef, onClose, onSelectCase, onOpenManage, onNewCase }: GlobalCaseMenuProps) {
   const [query, setQuery] = React.useState('');
@@ -35,7 +30,6 @@ export function GlobalCaseMenu({ cases, activeCaseId, variant, rootRef, onClose,
     <div ref={ref} role="menu" aria-label="全局档案切换菜单" className={cn(
       'global-case-menu ws-glass-chrome flex min-w-0 flex-col overflow-hidden border border-border [box-shadow:var(--surface-highlight-inset),var(--shadow-lg)]',
       variant === 'desktop' && 'ws-popover-in absolute top-full right-0 z-1200 mt-2 w-[min(300px,calc(100vw-20px))] rounded-xl',
-      variant === 'rail' && 'ws-popover-in is-rail-portal fixed bottom-3.5 left-19 z-1550 w-[min(300px,calc(100vw-92px))] rounded-xl',
       mobile && 'ws-sheet-up w-full max-h-[82dvh] rounded-t-3xl border-x-0 border-b-0 bg-popover',
     )}>
       {mobile && <div className="mx-auto mt-2 h-1 w-9 rounded-full bg-border-strong" aria-hidden="true" />}

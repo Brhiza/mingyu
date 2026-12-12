@@ -1,78 +1,39 @@
 import { fillTemplate } from './shared/declarative';
 import { formatPromptInstant } from './shared/fixed-offset-time';
 import tables from './bazi/data/bazi-ziwei-corroboration-tables.json';
-import balanceRules from './bazi/data/ziwei-balance-rules.json';
 import judgments from './bazi/data/ziwei-corroboration-judgments.json';
-import { buildPatternRelations } from './bazi/pattern-relations';
-import type { BaziPillar } from './bazi/pillars';
-import type { buildDayMasterStrength } from './bazi/strength';
-import type { UsefulGodResult } from './bazi/useful-god';
-import { normalizeZiweiPalaceName } from './ziwei/index';
-import { analyzeZiweiPatternRelations, type ZiweiPattern, type ZiweiPatternPalace } from './ziwei-patterns';
 import type {
-  BaziCorroborationInput,
+  BaziBranchEvidence,
+  BaziPillarKey,
   BaziZiweiCorroborationResult,
+  CorroborationCondition,
+  CorroborationConditionStatus,
+  CorroborationRelation,
+  CrossSystemBalanceResult,
+  CrossSystemSignalPair,
+  FullBaziPatternInput,
+  FullZiweiPatternInput,
   ZiweiCorroborationInput,
-  evaluateBaziZiweiTiming,
-} from './bazi-ziwei-corroboration';
+  ZiweiStarEvidence,
+} from './bazi-ziwei-corroboration-types';
+import { buildCrossSystemBalanceSignals } from './bazi-ziwei-balance';
+import type { evaluateBaziZiweiTiming } from './bazi-ziwei-timing';
 
-export type CorroborationConditionStatus = '满足' | '不满足' | '资料不足';
-
-export interface CorroborationCondition {
-  /** 条件稳定键，便于下游按条件过滤或追踪。 */
-  key: string;
-  status: CorroborationConditionStatus;
-  detail: string;
-}
-
-export type BaziPillarKey = 'year' | 'month' | 'day' | 'hour';
-
-export interface BaziBranchEvidence {
-  rule: '羊刃' | '天乙贵人';
-  pillar: BaziPillarKey;
-  pillarName: string;
-  branch: string;
-}
-
-export interface ZiweiStarEvidence {
-  name: string;
-  palaceIndex: number;
-  palaceName: string;
-  palaceRole: '命宫' | '身宫' | '关键宫';
-  kind: string;
-  scope?: string;
-  state: {
-    brightness?: string;
-    birthMutagen?: string;
-    horoscopeMutagen?: string;
-    activeScopeMutagen?: string;
-  };
-}
-
-export type CorroborationRelation =
-  | 'corroborate'
-  | 'complement'
-  | 'conflict'
-  | 'incomparable'
-  | 'none';
-
-export interface CrossSystemSignalPair {
-  topic: string;
-  baziSignal: string;
-  ziweiSignal: string;
-  condition: string;
-}
-
-export interface CrossSystemBalanceResult {
-  dataStatus: '双盘格局资料完整' | '部分格局资料缺项';
-  resonances: CrossSystemSignalPair[];
-  complements: CrossSystemSignalPair[];
-  tensions: CrossSystemSignalPair[];
-  incomparable: string[];
-}
+export {
+  buildCrossSystemBalanceSignals,
+  type BaziBranchEvidence,
+  type BaziPillarKey,
+  type CorroborationCondition,
+  type CorroborationConditionStatus,
+  type CorroborationRelation,
+  type CrossSystemBalanceResult,
+  type CrossSystemSignalPair,
+  type FullBaziPatternInput,
+  type FullZiweiPatternInput,
+  type ZiweiStarEvidence,
+};
 
 const AUXILIARY_STARS_WITHOUT_DEFAULT_BRIGHTNESS = new Set(tables.AUXILIARY_STARS_WITHOUT_DEFAULT_BRIGHTNESS);
-const KEY_MUTAGEN_PALACES = new Set(tables.KEY_MUTAGEN_PALACES);
 const SCOPE_LABELS: Record<'decadal' | 'yearly' | 'monthly' | 'daily' | 'hourly' | 'age', string> = tables.SCOPE_LABELS;
 
 function formatBaziEvidence(evidence: BaziBranchEvidence[]): string {
@@ -139,7 +100,11 @@ function buildOriginCondition(complete: boolean, present: boolean): Corroboratio
     : condition('ziwei.origin', '资料不足', 'missingOrigin', { origin: present ? '不完整' : '缺失' });
 }
 
+const SCOPE_SHA_STARS = new Set(['运羊', '运陀', '流羊', '流陀']);
+const SCOPE_GUI_STARS = new Set(['运魁', '运钺', '流魁', '流钺', '流鸾', '流喜']);
+
 function buildTimingCondition(
+  kind: 'sha' | 'gui',
   ziwei: ZiweiCorroborationInput,
   evidence: ZiweiStarEvidence[],
   hasOrigin: boolean,
@@ -178,6 +143,29 @@ function buildTimingCondition(
       hits.push(`${label}${item.star}化${item.mutagen}入${item.natalPalace ?? `第${item.targetIndex + 1}宫`}`);
     }
   }
+
+  const evidencePalaceSet = new Set(evidence.map((s) => s.palaceIndex));
+  const targetScopeStars = kind === 'sha' ? SCOPE_SHA_STARS : SCOPE_GUI_STARS;
+  const scopeEntries = [
+    ...(reference.horoscopeStars?.decadal ?? []),
+    ...(reference.horoscopeStars?.yearly ?? []),
+  ];
+  for (const entry of scopeEntries) {
+    if (!targetScopeStars.has(entry.name) || !evidencePalaceSet.has(entry.index)) continue;
+    if (kind === 'sha') adverse = true;
+    else positive = true;
+    hits.push(`${entry.name}叠${entry.natalPalace}(${entry.branch})`);
+  }
+  const relevantOverlayKinds = kind === 'sha'
+    ? new Set(['yang-tuo-ji-clamp', 'double-sha-clash', 'ji-clash-natal-decadal'])
+    : new Set(['double-lu', 'lu-ma-chariot']);
+  for (const ov of reference.horoscopeOverlays ?? []) {
+    if (!relevantOverlayKinds.has(ov.kind) || !evidencePalaceSet.has(ov.palaceIndex)) continue;
+    if (kind === 'sha') adverse = true;
+    else positive = true;
+    hits.push(`${ov.label}@${ov.natalPalace}`);
+  }
+
   if (adverse && !positive) return condition(key, '不满足', 'adverseTiming', { hits: hits.join('；') });
   if (hits.length) return condition(key, '满足', 'hitTiming', {
     hits: hits.join('；'),
@@ -238,7 +226,7 @@ export function buildCorroborationConditionsAndJudgment(params: {
           : `紫微关键宫未记录${rule.absentStars}。`,
     },
     buildStarStateCondition(`ziwei.${kind}-star-state`, ctx.ziweiEvidence, `紫微${rule.starLabel}`, ctx.completeOrigin, constrained),
-    buildTimingCondition(ziwei, ctx.ziweiEvidence, ctx.completeOrigin),
+    buildTimingCondition(kind, ziwei, ctx.ziweiEvidence, ctx.completeOrigin),
   );
 
   const prose = judgments[kind];
@@ -277,169 +265,41 @@ export function buildCorroborationConditionsAndJudgment(params: {
   };
 }
 
-type BalanceRule = keyof typeof balanceRules;
-function signal(rule: BalanceRule, baziSignal: string, ziweiSignal: string, detail?: string): CrossSystemSignalPair {
-  const { topic, condition: defaultCondition } = balanceRules[rule] as { topic: string; condition?: string };
-  return { topic, baziSignal, ziweiSignal, condition: detail ?? defaultCondition! };
-}
-
-export type FullBaziPatternInput = BaziCorroborationInput & {
-  pillars: Record<BaziPillarKey, BaziPillar>;
-  strength: ReturnType<typeof buildDayMasterStrength>;
-  patternOverview: { pattern: string; source: string };
-  ordinaryPattern: { candidate: string };
-  usefulGod: UsefulGodResult;
-};
-
-export type FullZiweiPatternInput = ZiweiCorroborationInput & {
-  natal: {
-    palaces: readonly ZiweiPatternPalace[];
-    patterns: readonly ZiweiPattern[];
-  };
-};
-
-export function buildCrossSystemBalanceSignals(
-  bazi: FullBaziPatternInput,
-  ziwei: FullZiweiPatternInput,
-  isStrong: (status: string) => boolean,
-): Pick<CrossSystemBalanceResult, 'resonances' | 'complements' | 'tensions'> {
-  const resonances: CrossSystemSignalPair[] = [];
-  const complements: CrossSystemSignalPair[] = [];
-  const tensions: CrossSystemSignalPair[] = [];
-
-  const bzRel = buildPatternRelations({
-    pillars: bazi.pillars,
-    strength: bazi.strength,
-    patternOverview: bazi.patternOverview,
-    ordinaryPattern: bazi.ordinaryPattern,
-    usefulGod: bazi.usefulGod,
-  });
-  const zwRel = analyzeZiweiPatternRelations(ziwei.natal.palaces, ziwei.natal.patterns);
-  const zwAuspicious = ziwei.natal.patterns.filter((p) => p.kind === 'auspicious');
-
-  const bzUnrescued = bzRel.conflictChains.filter((c) => c.rescueStatus !== '原局明透已救');
-  const bzHasSynergy = bzRel.synergies.length > 0;
-  const decision = bazi.patternEvidence?.decision;
-  const bzBroken = decision && ['破格', '轻度破格偏破', '破格有救意'].includes(decision.status);
-  const bzClean = !bzBroken && bzUnrescued.length === 0;
-  const zwHasSynergy = zwRel.synergies.length > 0 || (zwAuspicious.length > 0 && zwRel.damagedAuspicious.length === 0);
-  const zwUnrescued = zwRel.inauspiciousRescues.filter((r) => r.status === '原局无明救');
-  const zwHasDamage = zwRel.damagedAuspicious.length > 0 || zwUnrescued.length > 0;
-
-  const { primaryPattern } = bzRel;
-  const synergyNames = bzRel.synergies.slice(0, 2).map(({ name }) => name).join('、');
-  const auspiciousNames = zwAuspicious.slice(0, 2).map(({ name }) => name).join('、');
-  const baziConflicts = [
-    ...(bzBroken ? [`${primaryPattern}${decision.status}（${decision.reason}）`] : []),
-    ...bzUnrescued.slice(0, 2).map(({ conflict, rescueStatus }) => `${conflict}（${rescueStatus}）`),
-  ];
-  const remedyNeeded = bzUnrescued[0]?.remedyNeeded;
-  const ziweiDamage = (resonant: boolean) => [
-    ...zwRel.damagedAuspicious.slice(0, 1).map(({ patternName, breakers }) =>
-      `${patternName}${resonant ? '成中有破' : '受破'}（${breakers.slice(0, 2).join('、')}）`),
-    ...zwUnrescued.slice(0, 1).map(({ targetName }) => `${targetName}${resonant ? '原局无明救' : '无明救'}`),
-  ].join('；');
-  const ziweiSynergy = zwRel.synergies[0] ?? `吉格${auspiciousNames}未受破`;
-  const patternResonance = bzClean && bzHasSynergy && zwHasSynergy && !zwHasDamage;
-  const damageResonance = !bzClean && zwHasDamage;
-  if (patternResonance) {
-    resonances.push(signal('pure', bzHasSynergy ? `${primaryPattern}兼见${synergyNames}` : `${primaryPattern}清纯无破格病灶`,
-      zwRel.synergies[0] ?? `命中吉格${auspiciousNames}且未见煞忌破格`));
-  } else if (damageResonance) {
-    resonances.push(signal('unrescued', baziConflicts.join('；'), ziweiDamage(true),
-      `双盘均显原局结构阻力：八字须待岁运${remedyNeeded ? `补「${remedyNeeded}」` : '改善成格条件'}，紫微须待大限流年逢禄权科或辅弼救应`));
-  } else if (bzClean && zwHasDamage) {
-    tensions.push(signal('ziweiDamaged',
-      bzHasSynergy ? `${primaryPattern}兼${bzRel.synergies[0].name}` : `${primaryPattern}未见明显破格病灶`, ziweiDamage(false)));
-  } else if (!bzClean && zwHasSynergy && !zwHasDamage) {
-    const topic = bzHasSynergy ? '格局成败张力（八字协同与病灶并存 vs 紫微成格）' : '格局成败张力（八字带病 vs 紫微成格）';
-    tensions.push({
-      topic,
-      baziSignal: `${bzHasSynergy ? `兼见${bzRel.synergies[0].name}但` : ''}${baziConflicts.join('；')}`,
-      ziweiSignal: ziweiSynergy,
-      condition: `紫微星曜架构具备成格条件，但八字${remedyNeeded ? `原局病灶须待行运见「${remedyNeeded}」` : '须待岁运改善成格条件'}方能与紫微吉格同频落地`,
-    });
-  }
-
-  // 2. 生年四化落宫与八字喜忌/病药的交叉共振或张力（区分落陷/同宫化忌的伪纯吉化禄）
-  const cleanKeyLu: string[] = [];
-  const constrainedKeyLu: string[] = [];
-  const keyJi: string[] = [];
-  for (const palace of ziwei.natal.palaces) {
-    const norm = normalizeZiweiPalaceName(palace.name);
-    if (!KEY_MUTAGEN_PALACES.has(norm) && !palace.isBodyPalace) continue;
-    const palaceStars = [...palace.majorStars, ...palace.minorStars];
-    const hasSamePalaceJi = palaceStars.some((s) => s.mutagen === '忌');
-    for (const star of palaceStars) {
-      if (star.mutagen === '禄') {
-        const label = `${palace.name}${palace.isBodyPalace ? '(身)' : ''}${star.name}化禄`;
-        if (star.brightness === '陷' || hasSamePalaceJi) constrainedKeyLu.push(`${label}（陷或同宫忌）`);
-        else cleanKeyLu.push(label);
-      }
-      if (star.mutagen === '忌') keyJi.push(`${palace.name}${palace.isBodyPalace ? '(身)' : ''}${star.name}化忌`);
-    }
-  }
-  const { incrementStatus, useful, favorableWuxing } = bazi.usefulGod;
-  const favorable = favorableWuxing.join('、');
-  const usefulStable = `（喜${favorable || '中和'}），原局无未救破格`;
-  const cleanLuSignal = `关键宫见生年化禄：${cleanKeyLu.join('、')}`;
-  if (keyJi.length && !bzClean && !damageResonance) {
-    resonances.push(signal('jiAndBaziDamage', baziConflicts.join('；'), `关键宫生年化忌：${keyJi.join('、')}`));
-  } else if (keyJi.length && bzClean && incrementStatus !== '部分判定') {
-    tensions.push(signal('jiAndStableBazi', `用神裁定主用${useful}${usefulStable}`, `关键宫见生年化忌：${keyJi.join('、')}`));
-  }
-  if (constrainedKeyLu.length) {
-    tensions.push(signal('constrainedLu', `用神主用${useful}`, `关键宫见受制约化禄：${constrainedKeyLu.join('、')}`));
-  }
-  if (cleanKeyLu.length && !bzClean) {
-    tensions.push(signal('luAndBaziDamage', baziConflicts[0], cleanLuSignal));
-  }
-
-  // 3. 动静强弱张力（八字强弱 vs 紫微命宫空宫/落陷/杀破狼）
-  const soulPalace = ziwei.natal.palaces.find((p) => normalizeZiweiPalaceName(p.name) === '命');
-  const soulEmpty = Boolean(soulPalace && soulPalace.majorStars.length === 0);
-  const soulFallen = Boolean(soulPalace?.majorStars.some((s) => s.brightness === '陷'));
-  const hasShaPoLang = zwRel.hasShaPoLang;
-  const bzStrong = isStrong(bazi.strength.status);
-  const bzWeak = bazi.strength.status === '身弱' || bazi.strength.status === '偏弱' || bazi.strength.status === '极弱';
-  const isSpecialFollowPattern = ['从财格', '从杀格', '从儿格', '从势格'].includes(bazi.patternOverview.pattern);
-
-  if (bzStrong && (soulEmpty || soulFallen)) {
-    tensions.push(signal('strongAndEmpty', `日主${bazi.strength.status}，具备主动承压与向外发力条件`,
-      soulEmpty ? '命宫无主星（须借对宫迁移主星发挥）' : '命宫主星见落陷'));
-  } else if (bzWeak && !isSpecialFollowPattern && hasShaPoLang) {
-    const favorableText = favorable || '调衡五行';
-    tensions.push(signal('weakAndDynamic', `日主${bazi.strength.status}，原局承压带宽有限（喜${favorableText}）`,
-      '命宫三方成杀破狼变动架构', `紫微变动冲劲强，推进变革须以八字岁运见喜用（${favorableText}）生扶承接为前提`));
-  }
-
-  if (cleanKeyLu.length && bzClean && !keyJi.length && incrementStatus !== '部分判定') {
-    complements.push(signal('stableAndLu', `用神主用${useful}${usefulStable}`, cleanLuSignal));
-  }
-  if (bzHasSynergy && !zwHasSynergy && !zwHasDamage) {
-    complements.push(signal('baziSynergy', `${primaryPattern}兼见${synergyNames}`, '紫微未触特殊大格亦无明显破格煞忌'));
-  } else if (zwHasSynergy && !zwHasDamage && !bzHasSynergy && bzClean && !patternResonance) {
-    complements.push(signal('ziweiSynergy', `${primaryPattern}无明显病灶亦无叠加强协同`, ziweiSynergy));
-  }
-
-  return { resonances, complements, tensions };
-}
-
 export function formatBaziZiweiTiming(timing: NonNullable<ReturnType<typeof evaluateBaziZiweiTiming>>) {
+  const overlayLines = (timing.horoscopeComparisons ?? [])
+    .slice(0, 3)
+    .map((item) => `运限叠宫${item.label}·${item.relation}：${item.detail}`);
+  const starLine = timing.horoscopeStarHighlights?.length
+    ? `运曜流曜重点：${timing.horoscopeStarHighlights.join('、')}`
+    : '';
   return [
-    '同瞬岁运 ' + formatPromptInstant(new Date(timing.timestamp), { timezone: 8 }) + '：' + timing.active.map((item) =>
+    '同瞬岁运 ' + formatPromptInstant(new Date(timing.timestamp), { timezone: timing.timezone ?? 8, timeZoneId: timing.timeZoneId }) + '：' + timing.active.map((item) =>
       item.layer + item.ganzhi + '（干' + item.stem + '、支' + item.branch + '）').join('、'),
+    timing.baziDepthNote || '',
     timing.triggerText,
     ...timing.comparisons.map((item) => item.label + '·' + item.relation + '：' + item.detail),
+    ...overlayLines,
+    starLine,
     timing.boundary,
   ].filter(Boolean).join('\n');
 }
 
 /** 格式化为精简的跨盘互证提示段落。 */
-export function formatCorroborationSection(result: BaziZiweiCorroborationResult): string {
+export function formatCorroborationSection(
+  result: BaziZiweiCorroborationResult,
+  options?: { hasCompactTiming?: boolean },
+): string {
+  const relabelSingleCue = (text: string) => {
+    let out = text.replace(/^［互补\/单盘线索］/u, '［单盘独立线索］');
+    if (options?.hasCompactTiming) {
+      out = out.replace(/(?:[；。]\s*)?本次资料未列可定位的紫微运限日期，结构线索不能外推终身结论或固定应期。?/gu, '').trim();
+      if (out && !/[。！!]$/.test(out)) out += '。';
+    }
+    return out;
+  };
   return [
-    `煞曜同参（羊刃/擎羊陀罗火铃）：${result.shaYao.judgment}`,
-    `贵人同参（天乙贵人/辅弼魁钺）：${result.guiRen.judgment}`,
+    `煞曜同参（羊刃/擎羊陀罗火铃）：${relabelSingleCue(result.shaYao.judgment)}`,
+    `贵人同参（天乙贵人/辅弼魁钺）：${relabelSingleCue(result.guiRen.judgment)}`,
     ...(result.timing ? [formatBaziZiweiTiming(result.timing)] : []),
   ].join('\n');
 }
@@ -465,7 +325,9 @@ export function formatCrossSystemBalanceSection(
       : !options?.compact && empty ? [`- ［${label}］${empty}`] : [];
   });
   if (options?.compact) {
-    return lines.length ? lines.join('\n') : '- 跨盘共振、互补与张力均未触及显著阈值。';
+    return lines.length
+      ? lines.join('\n')
+      : `- 格局层跨盘共振、互补与张力均未触显著阈值${result.shaYao.relation === 'conflict' ? '（煞曜专条见上，未重计格局）' : ''}。`;
   }
   return [`资料状态：${bal.dataStatus}`, ...lines].join('\n');
 }

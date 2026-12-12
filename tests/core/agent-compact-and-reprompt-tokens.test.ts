@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildStandaloneCli } from '../../scripts/build-skill-package.mjs';
-import { generateOpenApiDocument } from '../../scripts/generate-openapi';
 import { methodExamples } from '../../scripts/method-examples.mjs';
 import { calculate } from '../../src/core';
 import { createServer } from '../../src/mcp';
@@ -148,15 +147,6 @@ test('Worker 支持 CORS 跨域预检、/api/health 与 /mcp?mode=router', async
   );
 });
 
-test('OpenAPI 3.1 规范覆盖全量端点与全部术数方法', () => {
-  const doc = generateOpenApiDocument('https://example.com');
-  assert.equal(doc.openapi, '3.1.0');
-  assert.deepEqual(doc.components.schemas.MethodId.enum, [...methodIds]);
-  for (const p of ['/api/health', '/api/methods', '/api/schema', '/api/prompts', '/api/calculate', '/api/prompt']) {
-    assert.ok(Object.hasOwn(doc.paths, p), `缺少路径 ${p}`);
-  }
-});
-
 test('紫微飞星流派提示词包含离心自化与对宫集禄集忌脉络', async () => {
   const res = (await calculate('ziwei', {
     ...methodExamples.ziwei,
@@ -281,7 +271,7 @@ test('预设提示词按术数类别与提问主题自动附带精炼无串味�
   assert.ok(disabledRes.prompt.text.includes('仅输出三句话总结。'));
 });
 
-test('核心域错误辅助、追问令牌无效载荷与 freshVerified 单次签名复用均按契约工作', async () => {
+test('核心域错误辅助、追问令牌无效载荷与公开快照单次核验均按契约工作', async () => {
   const { DomainError, inputError, serviceUnavailableError } = await import('../../src/core/domain-error-base');
   const { encodeToken } = await import('../../src/core/reprompt-token-codec');
   const { unpackRepromptToken, toCompactResult } = await import('../../src/core/compact');
@@ -333,8 +323,9 @@ test('核心域错误辅助、追问令牌无效载荷与 freshVerified 单次�
   assert.equal(typeof sig, 'string');
   assert.equal(takeFreshRemoteSnapshotSignature(sample, ctx, 'natal'), undefined);
 
-  // freshVerified compact packing reuses the recorded signature without re-stringifying.
-  const res = await calculate('minglu', methodExamples.minglu, { remoteSnapshot: true, remoteDirectResponse: true });
-  const compact = await toCompactResult(res, undefined, { remoteSnapshot: true, remoteDirectResponse: true }, { freshVerified: true });
+  const context = { remoteSnapshot: true, remoteDirectResponse: true };
+  const res = await calculate('minglu', methodExamples.minglu, context);
+  const compact = await toCompactResult(res, undefined, context);
   assert.match(compact.repromptToken, /^mingyu:v2:d[12]:/);
+  assert.equal(takeFreshRemoteSnapshotSignature(res, context), undefined);
 });

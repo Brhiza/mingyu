@@ -84,6 +84,23 @@ const planets: readonly [string, Body, string][] = [
   ['太阳', Astronomy.Body.Sun, '日'], ['太阴', Astronomy.Body.Moon, '月'], ['辰星(水)', Astronomy.Body.Mercury, '水'],
   ['太白(金)', Astronomy.Body.Venus, '金'], ['荧惑(火)', Astronomy.Body.Mars, '火'], ['岁星(木)', Astronomy.Body.Jupiter, '木'], ['镇星(土)', Astronomy.Body.Saturn, '土'],
 ];
+const MEAN_FIVE_PLANET_SPEED: Readonly<Record<string, number>> = {
+  水: 0.9856,
+  金: 0.9856,
+  火: 0.5240,
+  木: 0.0831,
+  土: 0.0335,
+};
+export type QizhengMotionState = '留' | '逆' | '迟' | '顺' | '疾';
+function classifyFivePlanetMotion(key: string, speedDegPerDay: number): QizhengMotionState {
+  const mean = MEAN_FIVE_PLANET_SPEED[key] ?? 0.5;
+  const ratio = Math.abs(speedDegPerDay) / mean;
+  if (ratio <= 0.05) return '留';
+  if (speedDegPerDay < 0) return '逆';
+  if (ratio < 0.75) return '迟';
+  if (ratio <= 1.25) return '顺';
+  return '疾';
+}
 function planetLongitude(body: Body, time: ReturnType<typeof MakeTime>) {
   return body === Astronomy.Body.Moon ? Astronomy.EclipticGeoMoon(time).lon : Astronomy.Ecliptic(Astronomy.GeoVector(body, time, true)).elon;
 }
@@ -91,23 +108,23 @@ function planetLongitude(body: Body, time: ReturnType<typeof MakeTime>) {
 /** 周期搜索只读取指定星曜的黄经，避免为每次求根重复计算所有星体与逆行状态。 */
 export function sampleLongitudes(timestamp: number, names: readonly string[], options?: { nodeModel?: 'true' | 'mean' }, moonAt?: typeof GeoMoon) {
   if (!Number.isFinite(timestamp)) throw inputError('星位计算时刻无效。', 'birth');
-  const wanted = new Set(names), result: Array<{ name: string; longitude: number }> = [];
+  const wanted = new Set(names), byName = new Map<string, number>();
   let time: ReturnType<typeof MakeTime> | undefined;
   for (const [name, body] of planets) if (wanted.has(name)) {
     time ??= MakeTime(new Date(timestamp));
-    result.push({ name, longitude: normalizeLongitude(planetLongitude(body, time)) });
+    byName.set(name, normalizeLongitude(planetLongitude(body, time)));
   }
   if (wanted.has('罗睺(火余)') || wanted.has('计都(土余)')) {
     const node = options?.nodeModel === 'mean'
       ? moshierMeanNodeLongitude(timestampToJulianDay(timestamp))
       : trueNodeLongitude(timestamp, moonAt);
-    if (wanted.has('罗睺(火余)')) result.push({ name: '罗睺(火余)', longitude: node });
-    if (wanted.has('计都(土余)')) result.push({ name: '计都(土余)', longitude: normalizeLongitude(node + 180) });
+    if (wanted.has('罗睺(火余)')) byName.set('罗睺(火余)', node);
+    if (wanted.has('计都(土余)')) byName.set('计都(土余)', normalizeLongitude(node + 180));
   }
-  if (wanted.has('月孛(水余)')) result.push({ name: '月孛(水余)', longitude: moshierMeanLilithLongitude(timestamp) });
-  if (wanted.has('紫炁(木余)')) result.push({ name: '紫炁(木余)', longitude: ziqiLongitude(timestamp) });
-  if (result.length !== wanted.size) throw new Error('周期采样包含未知星曜。');
-  return result;
+  if (wanted.has('月孛(水余)')) byName.set('月孛(水余)', moshierMeanLilithLongitude(timestamp));
+  if (wanted.has('紫炁(木余)')) byName.set('紫炁(木余)', ziqiLongitude(timestamp));
+  if (byName.size !== wanted.size) throw new Error('周期采样包含未知星曜。');
+  return names.map((name) => ({ name, longitude: byName.get(name)! }));
 }
 
 export function createPeriodLongitudeSampler() {
@@ -126,16 +143,7 @@ export function createPeriodLongitudeSampler() {
   return (timestamp: number, names: readonly string[]) => sampleLongitudes(timestamp, names, undefined, moonAt);
 }
 
-/** 七政使用现代星历；月交点（支持真交点与平均交点）、平均月孛和紫炁分别标记来源。 */
-export function positionsAt(timestamp: number, options?: { nodeModel?: 'true' | 'mean' }) {
-  if (!Number.isFinite(timestamp)) throw inputError('星位计算时刻无效。', 'birth');
-  const center = MakeTime(new Date(timestamp));
-  const before = MakeTime(new Date(timestamp - 432_000));
-  const after = MakeTime(new Date(timestamp + 432_000));
-  const regular = planets.map(([name, body, key]) => ({ name, kind: '七政' as const, key, longitude: normalizeLongitude(planetLongitude(body, center)),
-    retrograde: body === Astronomy.Body.Sun || body === Astronomy.Body.Moon ? false : signedAngle(planetLongitude(body, after), planetLongitude(body, before)) < 0,
-    source: 'Astronomy Engine 地心视黄经', precision: '现代天文计算' as const }));
-  const useMeanNode = options?.nodeModel === 'mean';
+function remaindersAt(timestamp: number, useMeanNode: boolean) {
   const lilith = moshierMeanLilithLongitude(timestamp);
   const node = useMeanNode
     ? moshierMeanNodeLongitude(timestampToJulianDay(timestamp))
@@ -143,13 +151,58 @@ export function positionsAt(timestamp: number, options?: { nodeModel?: 'true' | 
   const nodeRetrograde = useMeanNode
     ? true
     : signedAngle(trueNodeLongitude(timestamp + 432_000), trueNodeLongitude(timestamp - 432_000)) < 0;
-  const extra = [
+  return [
     { name: '罗睺(火余)', longitude: node, retrograde: nodeRetrograde, source: useMeanNode ? 'Moshier 平均月交点' : 'Astronomy Engine 真月交点', precision: '现代天文计算' as const },
     { name: '计都(土余)', longitude: normalizeLongitude(node + 180), retrograde: nodeRetrograde, source: useMeanNode ? '平均月交点对宫' : '真月交点对宫', precision: '现代天文计算' as const },
     { name: '月孛(水余)', longitude: lilith, retrograde: signedAngle(moshierMeanLilithLongitude(timestamp + 86_400_000), moshierMeanLilithLongitude(timestamp - 86_400_000)) < 0, source: 'Moshier 平均月孛模型', precision: '现代天文计算' as const },
     { name: '紫炁(木余)', longitude: ziqiLongitude(timestamp), retrograde: false, source: '《七政算内篇》紫炁均速模型', precision: '传统均速模型' as const },
   ].map((item) => ({ ...item, kind: '四余' as const, key: null }));
-  return [...regular, ...extra];
+}
+
+/** 仅计算年度慢星与四余（木、土、罗、计、孛、炁），供流年参考日采样复用，避免重复计算日月水金火。 */
+export function slowPositionsAt(timestamp: number, options?: { nodeModel?: 'true' | 'mean' }) {
+  if (!Number.isFinite(timestamp)) throw inputError('星位计算时刻无效。', 'birth');
+  const center = MakeTime(new Date(timestamp));
+  const before = MakeTime(new Date(timestamp - 432_000));
+  const after = MakeTime(new Date(timestamp + 432_000));
+  const regular = planets
+    .filter(([, body]) => body === Astronomy.Body.Jupiter || body === Astronomy.Body.Saturn)
+    .map(([name, body, key]) => {
+      const rawSpeed = signedAngle(planetLongitude(body, after), planetLongitude(body, before)) / 0.01;
+      const roundedSpeed = Number(rawSpeed.toFixed(4));
+      const speedDegPerDay = Object.is(roundedSpeed, -0) ? 0 : roundedSpeed;
+      return {
+        name, kind: '七政' as const, key, longitude: normalizeLongitude(planetLongitude(body, center)),
+        retrograde: rawSpeed < 0,
+        speedDegPerDay,
+        motionState: classifyFivePlanetMotion(key, speedDegPerDay),
+        source: 'Astronomy Engine 地心视黄经', precision: '现代天文计算' as const,
+      };
+    });
+  return [...regular, ...remaindersAt(timestamp, options?.nodeModel === 'mean')];
+}
+
+/** 七政使用现代星历；月交点（支持真交点与平均交点）、平均月孛和紫炁分别标记来源。 */
+export function positionsAt(timestamp: number, options?: { nodeModel?: 'true' | 'mean' }) {
+  if (!Number.isFinite(timestamp)) throw inputError('星位计算时刻无效。', 'birth');
+  const center = MakeTime(new Date(timestamp));
+  const before = MakeTime(new Date(timestamp - 432_000));
+  const after = MakeTime(new Date(timestamp + 432_000));
+  const regular = planets.map(([name, body, key]) => {
+    const isLuminary = body === Astronomy.Body.Sun || body === Astronomy.Body.Moon;
+    const rawSpeed = isLuminary ? undefined : signedAngle(planetLongitude(body, after), planetLongitude(body, before)) / 0.01;
+    const roundedSpeed = rawSpeed === undefined ? undefined : Number(rawSpeed.toFixed(4));
+    const speedDegPerDay = roundedSpeed !== undefined && Object.is(roundedSpeed, -0) ? 0 : roundedSpeed;
+    const retrograde = rawSpeed === undefined ? false : rawSpeed < 0;
+    const motionState = speedDegPerDay === undefined ? undefined : classifyFivePlanetMotion(key, speedDegPerDay);
+    return {
+      name, kind: '七政' as const, key, longitude: normalizeLongitude(planetLongitude(body, center)),
+      retrograde,
+      ...(speedDegPerDay !== undefined ? { speedDegPerDay, motionState } : {}),
+      source: 'Astronomy Engine 地心视黄经', precision: '现代天文计算' as const,
+    };
+  });
+  return [...regular, ...remaindersAt(timestamp, options?.nodeModel === 'mean')];
 }
 
 /** 计算出生地地平真上升点（Ascendant）视黄经。 */
@@ -164,7 +217,7 @@ export function ascendantLongitude(timestamp: number, latitude: number, longitud
   const phi = latitude * (Math.PI / 180);
   const x = Math.cos(phi) * Math.cos(ramc);
   const y = Math.cos(phi) * Math.sin(ramc) * Math.cos(eps) + Math.sin(phi) * Math.sin(eps);
-  if (Math.hypot(x, y) < 1e-12) throw new Error('黄道与地平重合，无法确定地平真上升点（ASC）。');
+  if (Math.hypot(x, y) < 1e-12) throw inputError('黄道与地平重合，无法确定地平真上升点（ASC）。', 'birth.latitude');
   const intersection = Math.atan2(x, -y);
   // Dot the equatorial intersection vector with the local east direction.
   const east = -Math.sin(ramc) * Math.cos(intersection) + Math.cos(ramc) * Math.sin(intersection) * Math.cos(eps);

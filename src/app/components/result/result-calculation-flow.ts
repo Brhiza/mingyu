@@ -1,4 +1,6 @@
 import type { Method } from '../../../method-meta';
+import { asRecord } from '../../../lib/record-coerce';
+import type { HecanPromptPrefs } from '../../../systems/hecan/index';
 import type { HecanSystemId } from '../../../web/workspace/multi-hecan-meta';
 import { resultInputKey } from '../../../web/workspace/result-cache';
 import { runRepromptInBackground } from '../../../workers/calc-runner';
@@ -24,7 +26,13 @@ export async function repromptResult(
       payload: nextPayload,
       result: assembleMultiHecanResult({
         person, selectedSystems: state.selectedHecanSystems, computedMap, omitted, question,
-        options: { flowYear: state.selectedFlowYear, includeClassics: state.includeClassics },
+        options: {
+          flowYear: state.selectedFlowYear,
+          referenceTime: state.referenceTime || (typeof payload.referenceTime === 'string' ? payload.referenceTime : undefined),
+          includeClassics: state.includeClassics,
+          outputLanguage: state.selectedOutputLanguage,
+          ...(asRecord(payload.promptPrefs) ? { promptPrefs: asRecord(payload.promptPrefs) as HecanPromptPrefs } : {}),
+        },
       }),
     };
   }
@@ -32,14 +40,26 @@ export async function repromptResult(
   if (method === 'minglu' || !chart.data) throw new Error('当前盘面无法更新提示词。');
   const promptOptions = buildRepromptOptions(method, draft, state.supplementary, state.includeClassics, chart.promptOptions);
   const request = buildResultPageRepromptRequest(
-    method, question, currentTime, { latestPayload: payload, latestResult: chart }, promptOptions,
+    method, question, currentTime,
+    { latestPayload: { ...payload, outputLanguage: state.selectedOutputLanguage }, latestResult: chart },
+    promptOptions,
   );
-  const { prompt } = await waitForCalculation(runRepromptInBackground<{ prompt?: { text: string } }>(request, {
+  const reprompted = await waitForCalculation(runRepromptInBackground<{ prompt?: { text: string }; outputLanguage?: string }>(request, {
     signal,
     timingMode: supportsResultTimingMode(method) ? state.selectedTimingMode : undefined,
   }), signal);
+  const { prompt, outputLanguage: effectiveLanguage } = reprompted;
   if (!prompt?.text.trim()) throw new Error('提示词为空。');
-  return { payload: nextPayload, result: { ...chart, currentTime, prompt } };
+  return {
+    payload: nextPayload,
+    result: {
+      ...chart,
+      currentTime,
+      prompt,
+      ...(effectiveLanguage ? { outputLanguage: effectiveLanguage } : { outputLanguage: undefined }),
+      ...(promptOptions !== undefined ? { promptOptions } : {}),
+    },
+  };
 }
 
 

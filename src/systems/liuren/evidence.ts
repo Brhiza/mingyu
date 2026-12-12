@@ -1,17 +1,18 @@
-import { kvLines, matchRules } from '../shared/declarative';
+import { kvLines } from '../shared/declarative';
 import descriptorData from './data/evidence-descriptors.json';
 import { analyzeLiurenBalance } from './balance';
 import type { LiurenChart } from './chart';
 import type { LiurenData } from './types';
 import { getVoidBranches } from '../calendar';
 import { formatLiurenOrdinaryStage, getLiurenOrdinaryCandidateStatusLabel } from './ordinary-adjudication';
-import { RULE_FACT_LIMITATION, COUNTER_FACT_LIMITATION, COUNTER_SUMMARY_LIMITATION, FOCUS_SUMMARY_LIMITATION } from './evidence-types';
-import type { LiurenLessonEvidence, LiurenTransmissionEvidence, LiurenTransmissionRuleFact, LiurenOrdinaryTransmissionCandidateFact, LiurenOrdinaryTransmissionStageFact, LiurenOrdinaryTransmissionAdjudicationFact, LiurenCounterEvidenceFact, LiurenCounterSummaryFact, LiurenFocusSummaryFact, LiurenEvidenceAnalysis } from './evidence-types';
-import { getLiurenRidingRelation, buildTraditionalFacts } from './evidence-tradition';
+import { RULE_FACT_LIMITATION, COUNTER_SUMMARY_LIMITATION, FOCUS_SUMMARY_LIMITATION } from './evidence-types';
+import type { LiurenLessonEvidence, LiurenTransmissionRuleFact, LiurenOrdinaryTransmissionCandidateFact, LiurenOrdinaryTransmissionStageFact, LiurenOrdinaryTransmissionAdjudicationFact, LiurenCounterSummaryFact, LiurenFocusSummaryFact, LiurenEvidenceAnalysis } from './evidence-types';
+import { buildTraditionalFacts } from './evidence-tradition';
 import { buildLessonEvidence, getInitialSourceLessonPositions, buildTransmissionEvidence, buildTransitionFacts } from './evidence-lesson-transmission';
 import { buildTimingFacts, buildFocusFacts } from './evidence-timing';
 import { buildCalculationFact, buildPlatePositionFacts, buildPlateCoverageFact } from './evidence-setup';
 import { buildSummaryFact, buildCalculationSteps, buildLimitationFacts } from './evidence-chain';
+import { buildLiurenCounterEvidenceFacts } from './evidence-counters';
 
 export { type LiurenRelationEvidenceFact, type LiurenLessonEvidence, type LiurenTransmissionEvidence, type LiurenTransitionFact, type LiurenTransmissionRuleFact, type LiurenOrdinaryTransmissionCandidateFact, type LiurenOrdinaryTransmissionStageFact, type LiurenOrdinaryTransmissionAdjudicationFact, type LiurenCounterEvidenceFact, type LiurenCounterSummaryFact, type LiurenTimingFact, type LiurenFocusFact, type LiurenFocusSummaryFact, type LiurenTraditionalFact, type LiurenCalculationFact, type LiurenPlateFact, type LiurenPlateCoverageFact, type LiurenEvidenceCalculationStep, type LiurenSummaryFact, type LiurenLimitationFact, type LiurenEvidenceAnalysis } from './evidence-types';
 export { getLiurenRidingRelation } from './evidence-tradition';
@@ -75,40 +76,6 @@ function buildOrdinaryTransmissionAdjudicationFact(
   };
 }
 
-/** Internal: data must come from generateLiurenChart, never from a caller. */
-function buildRelationCounters(
-  scope: LiurenCounterEvidenceFact['scope'],
-  items: readonly (LiurenLessonEvidence | LiurenTransmissionEvidence)[],
-): LiurenCounterEvidenceFact[] {
-  const counters: LiurenCounterEvidenceFact[] = [];
-  for (const item of items) {
-    for (const fact of item.relationFacts) {
-      if (fact.status !== '限制') continue;
-      counters.push({
-        key: `liuren:counter:${fact.key}`,
-        ownerKey: item.key,
-        scope,
-        basis: fact.basis,
-        detail: fact.value,
-        status: '已触发',
-        promptText: fact.promptText,
-        sources: [...fact.sources],
-        limitation: COUNTER_FACT_LIMITATION,
-      });
-    }
-  }
-  return counters;
-}
-
-const patternCounterRules = descriptorData.patternCounters.map(({ pattern, detail, promptText }) => ({
-  when: (data: LiurenData) => data.transmissionPattern === pattern,
-  produce: (): LiurenCounterEvidenceFact => ({
-    key: `liuren:counter:pattern:${pattern}`, ownerKey: 'liuren:transmission-rule',
-    scope: '三传', basis: '相邻传关系', detail, status: '已触发', promptText,
-    sources: [...descriptorData.sources.analyzeLiurenEvidence2], limitation: COUNTER_FACT_LIMITATION,
-  }),
-}));
-
 export function analyzeLiurenEvidence(data: LiurenChart): LiurenEvidenceAnalysis {
   const xunKong = data.xunKong ?? getVoidBranches(data.ganzhi.day);
   const initial = data.threeTransmissions[0];
@@ -159,29 +126,7 @@ export function analyzeLiurenEvidence(data: LiurenChart): LiurenEvidenceAnalysis
       ...transmissions.flatMap((item) => item.constraints),
     ]),
   );
-  const counterEvidenceFacts = [
-    ...buildRelationCounters('四课', lessons),
-    ...buildRelationCounters('三传', transmissions),
-  ];
-  const dayStemForCounter = data.ganzhi.day.charAt(0);
-  for (const item of data.threeTransmissions) {
-    if (item.stage !== '初传' && item.stage !== '末传') continue;
-    const riding = getLiurenRidingRelation(dayStemForCounter, item.branch);
-    if (riding.relation === '乘神克日') {
-      counterEvidenceFacts.push({
-        key: `liuren:counter:riding-ke-day:${item.stage}:${item.branch}`,
-        ownerKey: `liuren:transmission:${item.stage}:${item.branch}`,
-        scope: '三传',
-        basis: '日支关系',
-        detail: `${item.stage}${item.branch}（${riding.element}）克日干${dayStemForCounter}（${riding.dayElement}）`,
-        status: '已触发',
-        promptText: `${item.stage}${item.branch}乘${item.god}克日干${dayStemForCounter}（官鬼克身之象，须核对旺衰与是否空亡减力）`,
-        sources: [...descriptorData.sources.analyzeLiurenEvidence],
-        limitation: COUNTER_FACT_LIMITATION,
-      });
-    }
-  }
-  counterEvidenceFacts.push(...matchRules(data, patternCounterRules));
+  const counterEvidenceFacts = buildLiurenCounterEvidenceFacts(data, lessons, transmissions, xunKong);
   const counterSummaryFact: LiurenCounterSummaryFact = {
     key: 'liuren:counter-summary',
     status: counterEvidenceFacts.length ? '有明确反证' : '未见明确反证',

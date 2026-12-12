@@ -9,11 +9,13 @@ import type { runesInput } from '../schemas/index';
 import { randomContext } from './random';
 import { shuffleDeck } from './random-divination';
 import { buildMethodSituationDigest } from './situation-digest';
+import { buildRunesTopicFocus } from './runes/topic-focus';
 import {
   ELDER_FUTHARK_RUNES,
   RUNE_MAP,
   RUNE_SPREADS,
   RUNES_SCHOOL_LABELS,
+  analyzeRunesAettsAndTension,
   type DrawnRune,
   type RuneAett,
   type RuneDefinition,
@@ -128,13 +130,15 @@ export function calculateRunesData(
     }
   }
 
+  const timestamp = new Date(now).getTime();
+  if (!Number.isFinite(timestamp)) throw inputError('起占时间无效。', 'currentTime');
   return {
     spread,
     spreadNameZh: cfg.nameZh,
     ...(threeMode ? { threeMode } : {}),
     allowReversed,
     ...(orientationMode ? { orientationMode } : {}),
-    timestamp: new Date(now).getTime(),
+    timestamp,
     drawMethod,
     drawn,
     limitations: [...runeLimitations],
@@ -203,6 +207,43 @@ function verifyAndNormalizeSavedRunes(value: unknown, savedCurrentTime?: string)
   return expected;
 }
 
+export function analyzeRunesBalance(drawn: readonly DrawnRune[]): string {
+  const { aettCounts, reversed, symmetric, hasFire, hasIceOrWater, interactions } = analyzeRunesAettsAndTension(drawn);
+  const aettLabels = [
+    ['弗雷(行动资源)', aettCounts.freyr],
+    ['海姆达尔(骤变考验)', aettCounts.heimdall],
+    ['提尔(秩序抉择)', aettCounts.tyr],
+  ] as const;
+  const aettFocus = aettLabels
+    .filter(([, n]) => n >= Math.ceil(drawn.length / 2) && n > 0)
+    .map(([label, n]) => `${label}×${n}`);
+  const missingAetts = drawn.length >= 3
+    ? aettLabels.filter(([, n]) => n === 0).map(([label]) => label.split('(')[0]!)
+    : [];
+  const aettSummary = aettFocus.length
+    ? `埃特重心：${aettFocus.join('、')}${missingAetts.length ? `（缺${missingAetts.join('、')}）` : ''}`
+    : drawn.length >= 3 && missingAetts.length === 0
+      ? '三埃特齐备均衡'
+      : '埃特分布均衡';
+  const polarityNote = drawn.length > 1
+    ? (reversed === 0
+        ? (symmetric === drawn.length
+            ? `无逆位（${symmetric} 枚均对称不可逆）`
+            : symmetric > 0
+              ? `全正向（含对称不可逆 ${symmetric} 枚，不可仅凭无逆位断阻滞轻）`
+              : `全正向（阻力偏轻）`)
+        : `逆位 ${reversed}/${drawn.length}${symmetric ? `（含不可逆 ${symmetric} 枚）` : ''}`)
+    : (symmetric ? '对称不可逆符（已按正向定调并附默克位警戒）' : '');
+  const merkstaveCaution = symmetric > 0 && (reversed >= Math.ceil(drawn.length / 2) || (hasIceOrWater && hasFire))
+    ? '；邻位逆阻或克战较重，对称符文须参默克位警讯'
+    : '';
+  return [
+    aettSummary,
+    interactions.length ? `元素张力：${interactions.join('；')}` : '',
+    `${polarityNote}${merkstaveCaution}`,
+  ].filter(Boolean).join('；');
+}
+
 function renderRunesPrompt(data: RunesData, question: string, options: Input['prompt'], now: string) {
   const aettCounts: Record<RuneAett, number> = { freyr: 0, heimdall: 0, tyr: 0 };
   const elementCounts: Record<string, number> = {};
@@ -216,7 +257,7 @@ function renderRunesPrompt(data: RunesData, question: string, options: Input['pr
       [
         `- [${d.positionIndex}] ${d.positionName}（${d.positionRole}）`,
         `  符文：${d.rune.symbol} ${d.rune.nameOldNorse} · ${d.rune.nameZh} ｜ ${d.orientationLabel}`,
-        `  属性：${d.rune.aettZh} ｜ 元素：${d.rune.elementZh} ｜ 关键词：${d.rune.keywords.join('、')}`,
+        `  属性：${d.rune.aettZh.replace(/（[^）]*）/g, '')} ｜ 元素：${d.rune.elementZh} ｜ 关键词：${d.rune.keywords.join('、')}`,
         `  释义：${d.activeMeaning}${d.orientationNote ? `\n  附注：${d.orientationNote}` : ''}`,
       ].join('\n'),
     )
@@ -227,11 +268,13 @@ function renderRunesPrompt(data: RunesData, question: string, options: Input['pr
     basisLabel: '传统依据',
   });
   const digestLines = buildMethodSituationDigest('runes', data, question);
+  const spreadNote = `牌阵：${data.spreadNameZh}（共 ${data.drawn.length} 枚${data.allowReversed ? '，启用正逆位' : '，仅正位'}${data.orientationMode === 'historical-upright' ? '·历史无逆位口径' : ''}）`;
+  const balanceLine = analyzeRunesBalance(data.drawn);
 
   const text = [
-    `【古弗萨克卢恩符文（Elder Futhark 24符）】\n牌阵：${data.spreadNameZh}（共 ${data.drawn.length} 枚${data.allowReversed ? '，启用正逆位' : '，仅正位'}${data.orientationMode === 'historical-upright' ? '·历史无逆位口径' : ''}）；方式：${data.drawMethod}。`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【符阵结构与抽符明细】\n- 埃特分布：弗雷 ${aettCounts.freyr} / 海姆达尔 ${aettCounts.heimdall} / 提尔 ${aettCounts.tyr}\n- 元素分布：${Object.entries(elementCounts).map(([k, v]) => `${k}×${v}`).join('，')}\n${slotLines}`,
+    `【符阵结构与抽符明细】\n${spreadNote}\n- 埃特分布：弗雷 ${aettCounts.freyr} / 海姆达尔 ${aettCounts.heimdall} / 提尔 ${aettCounts.tyr}｜元素：${Object.entries(elementCounts).map(([k, v]) => `${k}×${v}`).join('，')}\n${balanceLine ? `- 符阵定性：${balanceLine}\n` : ''}${slotLines}`,
+    buildRunesTopicFocus(data, question),
     formatSchoolAlgorithmSection(evaluateRunesSchoolAlgorithms(data, options?.schools)),
     schoolSection,
     `【问题】\n${question}`,

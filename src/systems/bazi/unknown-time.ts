@@ -3,7 +3,7 @@ import { pillarPositions as keys } from './pillar-labels';
 import type { StaticDatasetLoader } from '../../data/loaders/static-data';
 import { applyBirthSolarCorrection, birthTimezoneMinutes, civilShichenHours, isBaziBirthRangeDuration, lunarToCivilDate, normalizeChinaHistoricalDstOffset, resolveBirthCivilDay } from '../birth-time';
 import { getSolarTermBoundaries, getSolarTermPillarsAt } from '../calendar';
-import { createTimezoneOffsetReader, getCivilDateTimeAtFixedOffset, type CivilDateTimeParts } from '../shared/civil-time';
+import { createTimezoneOffsetReader, formatCivilDate, getCivilDateTimeAtFixedOffset, type CivilDateTimeParts } from '../shared/civil-time';
 import { scanDiscreteTimeSegments } from '../shared/time-segments';
 import { buildPillarFact, resolveBaziDayHour, resolveBaziTermTimestamp, resolveBaziYearGanZhi, type BaziPillar, type BaziRules, type PillarName, type PillarNames } from './pillars';
 import { getMonthCommanderAt } from './season';
@@ -26,7 +26,7 @@ export interface UnknownBaziBirth {
   range?: { startTimestamp: number; endTimestamp: number };
 }
 const HOUR = 3_600_000;
-const dateKey = (p: Pick<CivilDateTimeParts, 'year' | 'month' | 'day'>) => `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+const dateKey = (p: Pick<CivilDateTimeParts, 'year' | 'month' | 'day'>) => formatCivilDate(p);
 
 /** 逐段定位四柱边界，供只需年日支与需要完整盘面的调用方共用。 */
 export async function resolveUnknownBaziSegments(birth: UnknownBaziBirth, rules = resolveBaziRules()) {
@@ -52,7 +52,7 @@ export async function resolveUnknownBaziSegments(birth: UnknownBaziBirth, rules 
   const end = birth.range?.endTimestamp ?? window!.endUtcMs;
   if (end <= start || end - start > 49 * HOUR) throw inputError('无法确定当地出生日期的完整时间范围。');
   const readOffset = zone ? createTimezoneOffsetReader(zone) : () => timezone;
-  const offsetAt = window?.offsetAt ?? ((timestamp: number) => normalizeChinaHistoricalDstOffset(zone, readOffset(timestamp)));
+  const offsetAt = window?.offsetAt ?? ((timestamp: number) => normalizeChinaHistoricalDstOffset(zone, readOffset(timestamp), timestamp));
   const civilOffsetAt = window?.civilOffsetAt ?? readOffset;
   const solarTime = birth.timeStandard === 'true-solar' ? (await import('../astronomy/true-solar')).trueSolarTime : undefined;
   if (birth.range && solarTime && end - start > 7_200_000
@@ -85,17 +85,17 @@ export async function resolveUnknownBaziSegments(birth: UnknownBaziBirth, rules 
     if (birth.range && (local.year < 1900 || local.year > 2100)) throw inputError('出生范围的当地年份须在 1900 至 2100 之间。');
     if (!birth.range && (local.year !== date.year || local.month !== date.month || local.day !== date.day
       || local.hour < windowStart || local.hour >= windowEnd || (zone && birth.timezone !== undefined && civilOffset !== timezone))) return { key: 'excluded', local };
-    const termTimestamp = resolveBaziTermTimestamp(timestamp, rules.solarTermMode);
+    const termTimestamp = resolveBaziTermTimestamp(timestamp, rules.solarTermMode, civilOffset, zone);
     const monthCommander = commanderAt(termTimestamp);
     const currentJieqi = termAt(termTimestamp);
     const lunarYearKey = rules.yearBoundary === 'lunar-new-year'
-      ? dateKey(getCivilDateTimeAtFixedOffset(new Date(termTimestamp), 8))
+      ? dateKey(getCivilDateTimeAtFixedOffset(new Date(termTimestamp), civilOffset))
       : '';
     const termKey = `${monthCommander.previousJie.timestamp}:${currentJieqi}:${lunarYearKey}`;
     let actual = termPillars.get(termKey);
     if (!actual) {
       const ganzhi = getSolarTermPillarsAt(termTimestamp);
-      actual = { year: resolveBaziYearGanZhi(termTimestamp, ganzhi.year, rules.yearBoundary), month: ganzhi.month };
+      actual = { year: resolveBaziYearGanZhi(termTimestamp, ganzhi.year, rules.yearBoundary, civilOffset), month: ganzhi.month };
       termPillars.set(termKey, actual);
     }
     const corrected = solarTime ? applyBirthSolarCorrection(solarTime(new Date(timestamp), birth.longitude!), offset).timestamp : timestamp;
@@ -110,7 +110,7 @@ export async function resolveUnknownBaziSegments(birth: UnknownBaziBirth, rules 
       hourPillars.set(hourKey, apparent);
     }
     const names: PillarNames = { ...apparent, ...actual };
-    return { key: `${civilOffset}:${keys.map((key) => names[key]).join(':')}:${monthCommander.startTimestamp}:${currentJieqi}`, timezone: civilOffset, local, names, monthCommander, currentJieqi };
+    return { key: `${civilOffset}:${keys.map((key) => names[key]).join(':')}:${monthCommander.startTimestamp}:${currentJieqi}`, timezone: civilOffset, termTimezone: offset, local, names, monthCommander, currentJieqi };
   };
   function* fixedClockSegments() {
     let segmentStart = start;
@@ -121,10 +121,11 @@ export async function resolveUnknownBaziSegments(birth: UnknownBaziBirth, rules 
       const hour = Math.floor((cursor + offsetMs) / HOUR);
       const nextShichen = (hour + (hour % 2 === 0 ? 1 : 2)) * HOUR - offsetMs;
       const nextMidnight = (Math.floor(hour / 24) + 1) * 24 * HOUR - offsetMs;
-      const nextBeijingDay = (Math.floor((cursor + 8 * HOUR) / (24 * HOUR)) + 1) * 24 * HOUR - 8 * HOUR;
-      const nextCalendar = !state.names ? Infinity : rules.solarTermMode === 'civil-day' ? nextBeijingDay
+      const termOffsetMs = (state.termTimezone ?? timezone) * HOUR;
+      const nextTermDay = (Math.floor((cursor + termOffsetMs) / (24 * HOUR)) + 1) * 24 * HOUR - termOffsetMs;
+      const nextCalendar = !state.names ? Infinity : rules.solarTermMode === 'civil-day' ? nextTermDay
         : Math.min(cachedTerm?.end ?? Infinity, state.monthCommander.endTimestamp,
-          rules.yearBoundary === 'lunar-new-year' ? nextBeijingDay : Infinity);
+          rules.yearBoundary === 'lunar-new-year' ? nextTermDay : Infinity);
       cursor = Math.min(nextShichen, nextMidnight, nextCalendar, end);
       if (cursor === end) {
         yield { startTimestamp: segmentStart, endTimestamp: end, state };
@@ -138,12 +139,12 @@ export async function resolveUnknownBaziSegments(birth: UnknownBaziBirth, rules 
       }
     }
   }
-  const states: Array<{ startTimestamp: number; endTimestamp: number; endExclusive: true; timezone: number; localStart: CivilDateTimeParts; names: PillarNames; monthCommander: ReturnType<typeof getMonthCommanderAt>; currentJieqi: string }> = [];
+  const states: Array<{ startTimestamp: number; endTimestamp: number; endExclusive: true; timezone: number; termTimezone: number; localStart: CivilDateTimeParts; names: PillarNames; monthCommander: ReturnType<typeof getMonthCommanderAt>; currentJieqi: string }> = [];
   let excludedSeconds = 0;
   const samples = !zone && !birth.applyChinaDst && !solarTime ? fixedClockSegments() : scanDiscreteTimeSegments(start, end, at);
   for (const { startTimestamp, endTimestamp, state } of samples) {
     if (state.names && state.monthCommander) {
-      states.push({ startTimestamp, endTimestamp, endExclusive: true, timezone: state.timezone,
+      states.push({ startTimestamp, endTimestamp, endExclusive: true, timezone: state.timezone, termTimezone: state.termTimezone!,
         localStart: state.local, names: state.names, monthCommander: state.monthCommander, currentJieqi: state.currentJieqi! });
     } else excludedSeconds += (endTimestamp - startTimestamp) / 1000;
   }
@@ -158,12 +159,14 @@ function ageScore(age: { years: number; months: number; days: number; hours: num
 }
 
 export function computeApproximateFortune(
-  segments: ReadonlyArray<{ startTimestamp: number; endTimestamp: number; pillars: Record<PillarName, BaziPillar> }>,
+  segments: ReadonlyArray<{ startTimestamp: number; endTimestamp: number; pillars: Record<PillarName, BaziPillar>; timezone?: number }>,
   gender: 'male' | 'female' | undefined,
   rules: Pick<BaziRules, 'fortuneRule' | 'earthRule' | 'solarTermMode'>,
+  timezoneOffset?: number,
 ) {
   if (!gender || !segments.length) return undefined;
   const firstPillar = segments[0]!.pillars;
+  const resolvedTimezone = timezoneOffset ?? segments[0]!.timezone ?? 8;
   const sameYearAndMonth = segments.every(
     (seg) => seg.pillars.year.ganZhi === firstPillar.year.ganZhi && seg.pillars.month.ganZhi === firstPillar.month.ganZhi,
   );
@@ -179,7 +182,7 @@ export function computeApproximateFortune(
   const timelines = windows.flatMap(({ startTimestamp, endTimestamp }) => [
     ...sampleDecadalTimelines(startTimestamp, endTimestamp, gender, {
       yearStem: firstPillar.year.gan, monthPillar: firstPillar.month.ganZhi,
-      fortuneRule: rules.fortuneRule, solarTermMode: rules.solarTermMode,
+      fortuneRule: rules.fortuneRule, solarTermMode: rules.solarTermMode, timezoneOffset: resolvedTimezone,
     }),
   ]);
   const startTimeline = timelines[0]!;
@@ -214,6 +217,32 @@ export function computeApproximateFortune(
   };
 }
 
+export function computeEpochApproximateFortunes(
+  segments: ReadonlyArray<{ startTimestamp: number; endTimestamp: number; timezone?: number; pillars: Record<PillarName, BaziPillar> }>,
+  gender: 'male' | 'female' | undefined,
+  rules: Pick<BaziRules, 'fortuneRule' | 'earthRule' | 'solarTermMode'>,
+  timezoneOffset?: number,
+) {
+  if (!gender || !segments.length) return undefined;
+  const groups = new Map<string, { yearGanZhi: string; monthGanZhi: string; segments: Array<(typeof segments)[number]> }>();
+  for (const seg of segments) {
+    const yearGanZhi = seg.pillars.year.ganZhi;
+    const monthGanZhi = seg.pillars.month.ganZhi;
+    const key = `${yearGanZhi}|${monthGanZhi}`;
+    const existing = groups.get(key);
+    if (existing) existing.segments.push(seg);
+    else groups.set(key, { yearGanZhi, monthGanZhi, segments: [seg] });
+  }
+  if (groups.size <= 1 || groups.size > 3) return undefined;
+  const result = [];
+  for (const { yearGanZhi, monthGanZhi, segments: groupSegs } of groups.values()) {
+    const fortune = computeApproximateFortune(groupSegs, gender, rules, timezoneOffset);
+    if (!fortune) return undefined;
+    result.push({ yearGanZhi, monthGanZhi, fortune });
+  }
+  return result;
+}
+
 export async function calculateUnknownBaziTime(birth: UnknownBaziBirth, gender?: 'male' | 'female', staticDataset?: StaticDatasetLoader, rules = resolveBaziRules(), prepared?: Awaited<ReturnType<typeof resolveUnknownBaziSegments>>) {
   const { source, states } = prepared ?? await resolveUnknownBaziSegments(birth, rules);
   const climateRules = await ensureClimateRulesLoaded(staticDataset);
@@ -238,7 +267,7 @@ export async function calculateUnknownBaziTime(birth: UnknownBaziBirth, gender?:
       day: dayPillar,
       hour: buildPillarFact(hour, dayGan, false, rules.earthRule),
     };
-    const { monthCommander, currentJieqi, names: _names, ...interval } = state;
+    const { monthCommander, currentJieqi, names: _names, termTimezone: _tt, ...interval } = state;
     const commander = monthCommander.stem;
     const { usefulBaseline, ...patterns } = buildNatalPatterns(pillars, commander, rules.patternMode);
     const patternEvidence = buildPatternEvidence(pillars, patterns.patternOverview, commander, patterns.strength.status);
@@ -255,7 +284,7 @@ export async function calculateUnknownBaziTime(birth: UnknownBaziBirth, gender?:
   const possibleMonthCommanders = [...new Set(segments.map((segment) => segment.monthCommander.stem))];
   const possibleStrengths = [...new Set(segments.map((segment) => segment.strength.status))];
   const possibleOrdinaryPatterns = [...new Set(segments.map((segment) => segment.ordinaryPattern.candidate))];
-  const approximateFortune = computeApproximateFortune(segments, gender, rules);
+  const approximateFortune = computeApproximateFortune(segments, gender, rules, states[0]?.termTimezone);
   return { input: birth, possibleStrengths, commonStrength: possibleStrengths.length === 1 ? possibleStrengths[0] : null, possibleOrdinaryPatterns, commonOrdinaryPattern: possibleOrdinaryPatterns.length === 1 ? possibleOrdinaryPatterns[0] : null, source, common, possible, possibleMonthCommanders, commonMonthCommander: possibleMonthCommanders.length === 1 ? possibleMonthCommanders[0] : null, segments,
     ...(approximateFortune ? { approximateFortune } : {}),
     limitation: '只比较所列实际时段的四柱与基础事实；起运时刻及依赖具体出生秒的分析仍须明确候选时刻。' };

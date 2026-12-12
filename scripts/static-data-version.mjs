@@ -3,18 +3,11 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { require as requireTypeScript } from 'tsx/cjs/api';
+import { staticDataSpecs, staticDataVersionFile } from '../src/data/static-data-manifest.mjs';
+
+export { staticDataSpecs };
 
 const { validateStaticDataset } = requireTypeScript('../src/data/loaders/static-data.ts', import.meta.url);
-
-export const staticDataSpecs = [
-  { name: 'yilin', fileName: 'yilin.json', relativePath: 'src/data/yilin.json' },
-  { name: 'zhuge-signs', fileName: 'zhuge-signs.json', relativePath: 'src/systems/zhuge-signs.json' },
-  { name: 'ssgw-data', fileName: 'ssgw-data.json', relativePath: 'src/systems/ssgw-data.json' },
-  { name: 'bazi-climate-rules', fileName: 'bazi-climate-rules.json', relativePath: 'src/systems/bazi/climate-rules.json' },
-  { name: 'bazi-climate-details', fileName: 'bazi-climate-details.json', relativePath: 'src/systems/bazi/climate-details.json' },
-  { name: 'zhouyi-texts', fileName: 'zhouyi-texts.json', relativePath: 'src/data/zhouyi/texts.json' },
-  { name: 'zhouyi-wings', fileName: 'zhouyi-wings.json', relativePath: 'src/data/zhouyi/wings.json' },
-];
 
 /** @param {string} rootDir */
 export function staticDataAssets(rootDir) {
@@ -33,7 +26,7 @@ export function staticDataAssets(rootDir) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
   const { version } = staticDataAssets(rootDir);
-  const versionPath = join(rootDir, 'src/data/static-data-version.json');
+  const versionPath = join(rootDir, staticDataVersionFile);
   if (process.argv[2] === '--write') {
     writeFileSync(versionPath, `${JSON.stringify({ version })}\n`, 'utf8');
     console.log(`静态典籍资源版本已更新：${version}`);

@@ -39,7 +39,7 @@ export function NinePalaceBoardTab({ snapshot }: { snapshot: WorkbenchSnapshot }
         <Badge variant="accent">{snapshot.formation}</Badge>
       </div>
     </div>
-    <div className="fs-board-split grid grid-cols-[minmax(0,_1.35fr)_minmax(260px,_0.95fr)] gap-3 items-start max-[961px]:grid-cols-[minmax(0,_1fr)]">
+    <div className="fs-board-split grid grid-cols-[minmax(0,_1.35fr)_minmax(260px,_0.95fr)] gap-3 items-start max-[719px]:grid-cols-[minmax(0,_1fr)]">
       <div className="fs-nine-grid grid grid-cols-3 gap-2" role="grid" aria-label="阳宅九宫总盘">
         {snapshot.palaces.map((p) => {
           const isSelected = p.earth === selectedEarth;

@@ -7,6 +7,7 @@ import { createClientId } from '../../../lib/client-id';
 import type { Method } from '../../../method-meta';
 import { mountains } from '../../../systems/compass';
 import type { PersonalCase } from '../../../web/workspace/cases-store';
+import { readLocalValue } from '../../../web/browser-storage';
 import { type AlmanacParticipantDraft } from '../divination/divination-shared';
 import { FloorPlanOverlayTab } from './FloorPlanOverlayTab';
 import { ResidentialReportView } from './ResidentialReportView';
@@ -70,7 +71,7 @@ export default function FengShuiWorkbench({ personalCases, onExecuteDivination, 
       const next = await commitHouseProfilesStore(update);
       if (next) {
         // Another tab can commit as soon as the lock is released.
-        const current = window.localStorage.getItem(PROFILES_STORAGE_KEY);
+        const current = readLocalValue(PROFILES_STORAGE_KEY);
         setStore(current === JSON.stringify(next) ? next : loadHouseProfilesStore());
         return true;
       }
@@ -163,6 +164,7 @@ export default function FengShuiWorkbench({ personalCases, onExecuteDivination, 
   return <div className="fengshui-workbench grid min-w-0 gap-3" data-testid="fengshui-workbench">
     {wizardStep === null ? <ResidentialReportView store={store} activeProfile={activeProfile} snapshot={snapshot} facingDegree={facingDegree} onSelectProfile={handleSelectProfile} onEditWizard={setWizardStep}
       onChangeFlowYear={(flowYear) => updateActiveProfile((prev) => ({ ...prev, flowGranularity: 'year', flowYear }))}
+      onChangeFlowConfig={(patch) => updateActiveProfile((prev) => ({ ...prev, ...patch }))}
       onOpenFloorPlanModal={openFloorPlan} onExecuteDivination={onExecuteDivination}
       onOpenAlmanacPreset={onOpenAlmanacPreset} /> : <div className="grid gap-3">
       <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">

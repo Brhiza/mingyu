@@ -22,16 +22,27 @@ export const MANSION_STARS: readonly QizhengMansionStar[] = mansionsData.MANSION
 
 
 
-/** 公共星历库旋转替代自维护岁差、章动矩阵；输入为实际 UTC。 */
+const AU_PER_DAY_SPEED_OF_LIGHT = 173.14463267424034;
+
+/** 公共星历库旋转替代自维护岁差、章动矩阵并补齐恒星周年光行差；输入为实际 UTC。 */
 export function mansionBoundaries(date: Date): QizhengMansionBoundary[] {
   if (!(date instanceof Date) || !Number.isFinite(date.getTime())) throw new Error('距星边界日期无效。');
   const year = date.getUTCFullYear(), start = Date.UTC(year, 0, 1), end = Date.UTC(year + 1, 0, 1);
   const decimalYear = year + (date.getTime() - start) / (end - start), years = decimalYear - 2000;
   const time = Astronomy.MakeTime(date), rotation = Astronomy.Rotation_EQJ_ECT(time);
+  const dt = 0.01;
+  const earthMinus = Astronomy.HelioVector(Astronomy.Body.Earth, time.AddDays(-dt));
+  const earthPlus = Astronomy.HelioVector(Astronomy.Body.Earth, time.AddDays(dt));
+  const bx = (earthPlus.x - earthMinus.x) / (2 * dt * AU_PER_DAY_SPEED_OF_LIGHT);
+  const by = (earthPlus.y - earthMinus.y) / (2 * dt * AU_PER_DAY_SPEED_OF_LIGHT);
+  const bz = (earthPlus.z - earthMinus.z) / (2 * dt * AU_PER_DAY_SPEED_OF_LIGHT);
   const boundaries = MANSION_STARS.map((star) => {
     const dec = (star.decJ2000Degrees + star.pmDecMasPerYear * years / 3_600_000) * Math.PI / 180;
     const ra = (star.raJ2000Degrees + star.pmRaMasPerYear * years / (3_600_000 * Math.cos(star.decJ2000Degrees * Math.PI / 180))) * Math.PI / 180;
-    const vector = new Astronomy.Vector(Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec), time);
+    const ux = Math.cos(dec) * Math.cos(ra), uy = Math.cos(dec) * Math.sin(ra), uz = Math.sin(dec);
+    const ax = ux + bx, ay = uy + by, az = uz + bz;
+    const len = Math.hypot(ax, ay, az);
+    const vector = new Astronomy.Vector(ax / len, ay / len, az / len, time);
     const ecliptic = Astronomy.RotateVector(rotation, vector);
     return { ...star, longitude: normalize(Math.atan2(ecliptic.y, ecliptic.x) * 180 / Math.PI), widthDegrees: 0 };
   }).sort((a, b) => a.longitude - b.longitude);

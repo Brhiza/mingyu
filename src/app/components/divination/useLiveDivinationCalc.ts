@@ -8,7 +8,7 @@ import { supportsPromptClassicsTier } from '../../../prompt/prompt-tiers';
 import { applyGlobalRulesToPayload, GLOBAL_RULES_CHANGED_EVENT, GLOBAL_RULES_STORAGE_KEY, loadGlobalRules } from '../../../web/web-settings';
 import { preloadVisualBoardAssets } from '../boards/shared/board-registry';
 import { preloadCalculateEngine, runCalculateInBackground } from '../../../workers/calc-runner';
-import type { PromptTier } from './LivePromptAiDock';
+import type { PromptTier } from '../LivePromptAiDock';
 import { currentLiveDivinationSnapshot, useAutoDivinationHistory, type LiveDivinationSnapshot } from './useAutoDivinationHistory';
 
 type Payload = Record<string, unknown>;
@@ -140,6 +140,9 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
   const currentKey = preview ? cacheKey : liveDivinationCacheKey(boardSignature, rules.prompt, effectiveTier, questionFor(question));
   const calculationKey = `${cacheKey}:${retryCount}`;
 
+  const skipCacheNonceRef = React.useRef(0);
+  const consumedSkipNonceRef = React.useRef(0);
+
   React.useLayoutEffect(() => {
     if (!enabled) {
       lastBoardSigRef.current = '';
@@ -149,7 +152,8 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
       return;
     }
 
-    const retrying = retryCount > 0;
+    const retrying = skipCacheNonceRef.current !== consumedSkipNonceRef.current;
+    if (retrying) consumedSkipNonceRef.current = skipCacheNonceRef.current;
     const boardChanged = lastBoardSigRef.current !== boardSignature || retrying;
     const cached = retrying ? undefined : calcCache.read(cacheKey);
     setProgress(cached ? 'idle' : (boardChanged || preview) ? 'board' : 'prompt');
@@ -191,7 +195,10 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
     enabled, generation, method, preview, retryCount, rules,
   ]);
 
-  const retry = React.useCallback(() => setRetryCount((count) => count + 1), []);
+  const retry = React.useCallback(() => {
+    skipCacheNonceRef.current += 1;
+    setRetryCount((count) => count + 1);
+  }, []);
   const current = currentLiveDivinationSnapshot(snapshot, boardSignature, `${currentKey}:${retryCount}`, enabled && !error);
   const { saveNow: saveHistoryNow, recordId } = useAutoDivinationHistory({
     enabled: Boolean(current) && !preview && autoSaveMode !== 'off',

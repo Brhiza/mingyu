@@ -47,14 +47,21 @@ type SolarTermMode = 'exact-instant' | 'civil-day' | undefined;
 const DAY_SECONDS = 86_400;
 const MONTH_SECONDS = 21_600;
 
-function startOfBeijingDay(timestamp: number) {
-  const p = chinaParts(timestamp);
-  return chinaTimestamp({ year: p.year, month: p.month, day: p.day, hour: 0, minute: 0, second: 0 });
+function dayPartsAtOffset(timestamp: number, timezoneOffset = 8) {
+  const d = new Date(timestamp + timezoneOffset * 3_600_000);
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
 }
 
-function endOfBeijingDay(timestamp: number) {
-  const p = chinaParts(timestamp);
-  return chinaTimestamp({ year: p.year, month: p.month, day: p.day, hour: 23, minute: 59, second: 59 });
+function startOfDayAtOffset(timestamp: number, timezoneOffset = 8) {
+  const offsetMs = timezoneOffset * 3_600_000;
+  const p = dayPartsAtOffset(timestamp, timezoneOffset);
+  return Date.UTC(p.year, p.month - 1, p.day, 0, 0, 0) - offsetMs;
+}
+
+function endOfDayAtOffset(timestamp: number, timezoneOffset = 8) {
+  const offsetMs = timezoneOffset * 3_600_000;
+  const p = dayPartsAtOffset(timestamp, timezoneOffset);
+  return Date.UTC(p.year, p.month - 1, p.day, 23, 59, 59) - offsetMs;
 }
 
 function getStartAge(birthTimestamp: number, termTimestamp: number, rule: FortuneRule, forward: boolean) {
@@ -84,15 +91,15 @@ export function* sampleDecadalTimelines(
   startTimestamp: number,
   endTimestamp: number,
   gender: 'male' | 'female',
-  overrides: { yearStem: string; monthPillar: string; fortuneRule?: FortuneRule; solarTermMode?: SolarTermMode },
+  overrides: { yearStem: string; monthPillar: string; fortuneRule?: FortuneRule; solarTermMode?: SolarTermMode; timezoneOffset?: number },
 ) {
-  const { yearStem, monthPillar, fortuneRule: rule, solarTermMode } = overrides;
+  const { yearStem, monthPillar, fortuneRule: rule, solarTermMode, timezoneOffset = 8 } = overrides;
   getSixtyCycleIndex(monthPillar);
   const forward = isForward(gender, yearStem);
   for (let cursor = startTimestamp; cursor < endTimestamp;) {
-    const lookupTs = solarTermMode === 'civil-day' ? endOfBeijingDay(cursor) : cursor;
+    const lookupTs = solarTermMode === 'civil-day' ? endOfDayAtOffset(cursor, timezoneOffset) : cursor;
     const { active, next } = getSolarTermBoundaries(lookupTs, 'jie');
-    const termEnd = next ? (solarTermMode === 'civil-day' ? startOfBeijingDay(next.utcTimestamp) : next.utcTimestamp) : Infinity;
+    const termEnd = next ? (solarTermMode === 'civil-day' ? startOfDayAtOffset(next.utcTimestamp, timezoneOffset) : next.utcTimestamp) : Infinity;
     const end = Math.min(termEnd, endTimestamp);
     const term = (forward ? next : active)!;
     const termInfo = { name: term.term.getName(), timestamp: term.utcTimestamp };
@@ -110,8 +117,9 @@ export function* sampleDecadalTimelines(
       const boundary = cut + Number(cut < termSecond);
       if (boundary > cutStart && boundary < endSecond) cuts.add(boundary);
     }
-    const wallDay = (second: number) => Math.floor((second + 28_800) / DAY_SECONDS);
-    const nextMidnight = (wallDay(startSecond) + 1) * DAY_SECONDS - 28_800;
+    const wallOffsetSeconds = timezoneOffset * 3600;
+    const wallDay = (second: number) => Math.floor((second + wallOffsetSeconds) / DAY_SECONDS);
+    const nextMidnight = (wallDay(startSecond) + 1) * DAY_SECONDS - wallOffsetSeconds;
     for (let cut = nextMidnight; cut < endSecond; cut += DAY_SECONDS) cuts.add(cut);
 
     const ordered = [...cuts].sort((a, b) => a - b);
@@ -127,7 +135,8 @@ export function* sampleDecadalTimelines(
       // Only entry into February 29 can reverse the ordering after adding years:
       // a non-leap destination year clamps that date back to February 28.
       const min = Math.min(atStart, atEnd), max = Math.max(atStart, atEnd);
-      for (let midnight = (wallDay(min) + 1) * DAY_SECONDS - 28_800; midnight <= max; midnight += DAY_SECONDS) {
+      const chinaDay = (second: number) => Math.floor((second + 28_800) / DAY_SECONDS);
+      for (let midnight = (chinaDay(min) + 1) * DAY_SECONDS - 28_800; midnight <= max; midnight += DAY_SECONDS) {
         const { month, day } = chinaParts(midnight * 1000);
         if (month !== 2 || day !== 29) continue;
         const offset = (midnight - atStart) / slope;
@@ -151,12 +160,12 @@ function isForward(gender: 'male' | 'female', yearStem: string) {
 export function calculateDecadalTimeline(
   birthTimestamp: number,
   gender: 'male' | 'female',
-  overrides?: { yearStem?: string; monthPillar?: string; fortuneRule?: 'exact-3days' | 'round-day'; solarTermMode?: 'exact-instant' | 'civil-day' },
+  overrides?: { yearStem?: string; monthPillar?: string; fortuneRule?: 'exact-3days' | 'round-day'; solarTermMode?: 'exact-instant' | 'civil-day'; timezoneOffset?: number },
 ) {
   if (!Number.isSafeInteger(birthTimestamp) || birthTimestamp % 1000 !== 0 || !Number.isFinite(new Date(birthTimestamp).getTime())) throw inputError('十年大运须提供整秒的有效出生瞬时。');
   if (gender !== 'male' && gender !== 'female') throw inputError('十年干支大运需要提供性别，以确定顺逆行。');
   const birth = chinaParts(birthTimestamp);
-  const lookupTs = overrides?.solarTermMode === 'civil-day' ? endOfBeijingDay(birthTimestamp) : birthTimestamp;
+  const lookupTs = overrides?.solarTermMode === 'civil-day' ? endOfDayAtOffset(birthTimestamp, overrides.timezoneOffset ?? 8) : birthTimestamp;
   const pillars = overrides?.yearStem === undefined || overrides.monthPillar === undefined
     ? getSolarTermPillarsAt(lookupTs)
     : undefined;

@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { readBrowserStorage } from '../../../../web/browser-storage';
 import { BoardTabs } from './BoardLayout';
 
 export type BoardDensity = 'simple' | 'detailed';
@@ -11,15 +12,7 @@ let storageListenerRegistered = false;
 
 function resolveStorage(explicit?: Storage | null): Storage | undefined {
   if (explicit !== undefined) return explicit ?? undefined;
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
-    if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis) {
-      return globalThis.localStorage;
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
+  return readBrowserStorage();
 }
 
 function ensureStorageListener(): void {
@@ -63,7 +56,7 @@ export function writeBoardDensity(next: BoardDensity, explicitStorage?: Storage 
   return persisted;
 }
 
-function subscribeBoardDensity(listener: () => void): () => void {
+export function subscribeBoardDensity(listener: () => void): () => void {
   ensureStorageListener();
   listeners.add(listener);
   return () => {

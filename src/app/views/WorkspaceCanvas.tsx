@@ -5,18 +5,8 @@ import { applyPwaUpdate } from '../../lib/pwa';
 import { cn } from '../../lib/utils';
 import { HomeFortuneBar, HomePage } from '../components/HomePage';
 import { ChunkErrorBoundary, WorkspaceSkeleton } from '../components/WorkspaceSkeleton';
+import { useWorkspace } from '../contexts/WorkspaceContext';
 import { preloadDomainAssets } from '../preload-scheduler';
-
-import type { useWorkspaceChat } from '../hooks/useWorkspaceChat';
-import type { useWorkspaceHistory } from '../hooks/useWorkspaceHistory';
-import type { useWorkspaceAgentNavigation } from '../hooks/useWorkspaceAgentNavigation';
-import type { useWorkspaceRouteState } from '../hooks/useWorkspaceRouteState';
-import type { useCasesStore } from '../hooks/useCasesStore';
-import type { useWorkspaceDialogs } from '../hooks/useWorkspaceDialogs';
-import type { useWorkspaceResultState } from '../hooks/useWorkspaceResultState';
-import type { useWorkspaceCaseSelection } from '../hooks/useWorkspaceCaseSelection';
-import type { useWorkspaceNavigation } from '../hooks/useWorkspaceNavigation';
-import type { WorkspaceInputRoutesProps } from './WorkspaceInputRoutes';
 
 const WorkspaceInputRoutes = React.lazy(() => import('./WorkspaceInputRoutes').then(({ WorkspaceInputRoutes }) => ({ default: WorkspaceInputRoutes })));
 const CasesPage = React.lazy(() => import('../components/CasesDrawer').then(({ CasesPage }) => ({ default: CasesPage })));
@@ -27,36 +17,16 @@ const FortunePage = React.lazy(() => import('../components/FortunePage').then(({
 const ToolsHubPage = React.lazy(() => import('../components/ToolsHubPage').then(({ ToolsHubPage }) => ({ default: ToolsHubPage })));
 const MePage = React.lazy(() => import('../components/MePage').then(({ MePage }) => ({ default: MePage })));
 
-interface WorkspaceCanvasProps extends WorkspaceInputRoutesProps {
-  route: WorkspaceInputRoutesProps['route'] & Pick<ReturnType<typeof useWorkspaceRouteState>,
-    'activeFeatureId' | 'activeDomainHint' | 'fortuneScope' | 'setFortuneScope'>;
-  casesStore: WorkspaceInputRoutesProps['casesStore'] & Pick<ReturnType<typeof useCasesStore>,
-    'divinationRecords' | 'compatibilityRecords'>;
-  dialogs: WorkspaceInputRoutesProps['dialogs'] & Pick<ReturnType<typeof useWorkspaceDialogs>,
-    'setCaseEditorState' | 'pwa' | 'handleInstallPwa'>;
-  chat: Pick<ReturnType<typeof useWorkspaceChat>,
-    'webAiReady' | 'activeAgentSession' | 'agentRunning' | 'agentStatusText' | 'handleAgentSendMessage' | 'handleAgentStop' | 'handleAgentNewChat' | 'agentSessions' | 'handleAgentSelectSession' | 'handleAgentDeleteSession' | 'handleAgentSelectAttachedCase'
-  >;
-  resultState: WorkspaceInputRoutesProps['resultState'] & Pick<ReturnType<typeof useWorkspaceResultState>, 'resultControllerReady'>;
-  selection: WorkspaceInputRoutesProps['selection'] & Pick<ReturnType<typeof useWorkspaceCaseSelection>,
-    'handleToggleCasePin' | 'handleDeleteCase' | 'activeStoreCaseId' | 'handleGlobalSelectCase' | 'homeFortunePreview' | 'selectedHomeCase'>;
-  navigation: WorkspaceInputRoutesProps['navigation'] & Pick<ReturnType<typeof useWorkspaceNavigation>,
-    'openCustomShortcutTarget' | 'homeVisitRevision'>;
-  history: Pick<ReturnType<typeof useWorkspaceHistory>,
-    'handleSelectHistoryDivination' | 'handleSelectHistoryCompatibility' | 'handleSelectHistoryChat' | 'handleDeleteHistoryRecord'
-  >;
-  agent: Pick<ReturnType<typeof useWorkspaceAgentNavigation>,
-    'handleOpenVisualResultFromAgent' | 'handleApplyLocalAgentRecommendation' | 'fortuneAutoAi' | 'consumeFortuneAutoAi'
-  >;
-  resultWorkbench: React.ReactNode;
-  resultMainClassName?: string;
-  openNewCase: () => void;
+interface WorkspaceCanvasProps {
   renderBrandSeal: (variant?: 'nav' | 'hero') => React.ReactNode;
 }
 
-export function WorkspaceCanvas({
-  route, casesStore, dialogs, chat, resultState, selection, navigation, browser, execution, history, agent, resultWorkbench, resultMainClassName, openNewCase, renderBrandSeal,
-}: WorkspaceCanvasProps) {
+export function WorkspaceCanvas({ renderBrandSeal }: WorkspaceCanvasProps) {
+  const {
+    route, casesStore, dialogs, chat, resultState, selection, navigation, browser, execution, history, agent, results,
+    openNewCase,
+  } = useWorkspace();
+  const { resultWorkbenchElement: resultWorkbench, resultMainClassName } = results;
   const {
     activeRoute, preferredPersonalChartTab, activeFeatureId, currentUtilityMainTab,
     currentNameCharSubTab, compatibilityMethod, activeDomainHint, fortuneScope,
@@ -132,7 +102,7 @@ export function WorkspaceCanvas({
       case 'divination-input':
       case 'utilities':
       case 'time-reverse':
-        return <WorkspaceInputRoutes {...{ route, casesStore, dialogs, resultState, selection, navigation, browser, execution }} />;
+        return <WorkspaceInputRoutes />;
       case 'chat':
         return activeAgentSession && <ChatPage {...chatProps} brandSeal={renderBrandSeal('hero')} sessions={agentSessions}
           activeSession={activeAgentSession} onSelectSession={handleAgentSelectSession} onDeleteSession={handleAgentDeleteSession}
@@ -181,11 +151,12 @@ export function WorkspaceCanvas({
         onPreload={() => preloadDomainAssets('fortune')} onClick={() => openCustomShortcutTarget('fortune')} />}
       <div className={cn(
         'workspace-page min-w-0 px-2 pt-1 pb-[calc(82px+env(safe-area-inset-bottom,0px))]',
-        'min-[680px]:px-4 min-[680px]:pt-3 min-[680px]:pb-7 lg:px-6 lg:pt-5 lg:pb-9',
+        'min-[680px]:pl-[max(12px,env(safe-area-inset-left,0px))] min-[680px]:pr-[max(12px,env(safe-area-inset-right,0px))] lg:px-6',
+        !result && !chatView && 'min-[680px]:pt-[max(10px,env(safe-area-inset-top,0px))] min-[680px]:pb-[calc(76px+env(safe-area-inset-bottom,0px))] lg:pt-5 lg:pb-9',
         home && 'max-[679px]:px-3 max-[679px]:pt-2.5 max-[679px]:pb-[calc(88px+env(safe-area-inset-bottom,0px))]',
         idleHome && 'max-[679px]:flex max-[679px]:min-h-0 max-[679px]:flex-auto max-[679px]:flex-col max-[679px]:overflow-hidden max-[679px]:pt-1.5 max-[679px]:pb-[calc(186px+env(safe-area-inset-bottom,0px))] [@media(max-width:679px)_and_(max-height:620px)]:overflow-y-auto',
-        result && 'max-[679px]:px-2.5 max-[679px]:pb-[calc(24px+env(safe-area-inset-bottom,0px))] max-[379px]:px-1.5',
-        chatView && 'min-[680px]:flex min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:flex-col min-[680px]:overflow-hidden min-[680px]:pb-3.5 lg:pt-3.5 lg:pb-4',
+        result && 'min-[680px]:pt-[max(6px,env(safe-area-inset-top,0px))] min-[680px]:pb-0 lg:pt-1.5 lg:pb-0 max-[679px]:px-2.5 max-[679px]:pb-[calc(24px+env(safe-area-inset-bottom,0px))] max-[379px]:px-1.5',
+        chatView && 'min-[680px]:flex min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:flex-col min-[680px]:overflow-hidden min-[680px]:pt-[max(10px,env(safe-area-inset-top,0px))] min-[680px]:pb-[max(12px,env(safe-area-inset-bottom,0px))] lg:pt-3.5 lg:pb-4',
       )}>
         <ChunkErrorBoundary resetKey={`${activeRoute}:${activeFeatureId}:${currentUtilityMainTab}:${currentNameCharSubTab}`}>
           <React.Suspense fallback={<WorkspaceSkeleton variant="page" />}>
@@ -205,7 +176,7 @@ export function WorkspaceCanvas({
           'workspace-global-footer mt-4 w-full shrink-0 px-3 pt-2 pb-0.5 text-center text-[11px] text-muted-foreground',
           result && 'hidden',
           (chatView || idleHome) && 'max-[679px]:hidden',
-          chatView && 'min-[680px]:mt-0 min-[680px]:pt-1 min-[680px]:pb-1.5',
+          chatView && 'min-[680px]:max-lg:hidden min-[680px]:mt-0 min-[680px]:pt-1 min-[680px]:pb-1.5',
         )} aria-label="免责声明">
           <span>传统文化数术与文化娱乐参考，不作为医疗、法律或重大决策依据</span>
           <span aria-hidden="true" className="mx-1.5 opacity-45">·</span>

@@ -1,11 +1,12 @@
 import { serviceUnavailableError } from '../core/domain-error-base';
+import { createSingleFlightCache } from '../data/loaders/json-asset';
 import {
   browserStaticDataset,
   type StaticDatasetLoader,
   type StaticDatasetName,
 } from '../data/loaders/static-data';
 
-const defaultStaticCache = new Map<StaticDatasetName, unknown>();
+const defaultStaticCache = createSingleFlightCache<StaticDatasetName, unknown>();
 
 /**
  * 按运行环境按需读取或拉取大型静态典籍与规则集：
@@ -21,19 +22,12 @@ export async function loadStaticDataset<T = unknown>(
   if (typeof __MINGYU_WORKER_ASSETS__ !== 'undefined' && __MINGYU_WORKER_ASSETS__) {
     throw serviceUnavailableError('静态典籍资源加载器未配置。');
   } else {
-    if (defaultStaticCache.has(name)) {
-      return defaultStaticCache.get(name) as T;
-    }
-
-    let loader: StaticDatasetLoader;
-    if (typeof __MINGYU_BROWSER_ASSETS__ !== 'undefined' && __MINGYU_BROWSER_ASSETS__) {
-      loader = browserStaticDataset;
-    } else {
-      loader = (await import('./static-data-local')).localStaticDataset;
-    }
-
-    const value = await loader(name);
-    defaultStaticCache.set(name, value);
-    return value as T;
+    return await defaultStaticCache.load(name, async () => {
+      const loader: StaticDatasetLoader =
+        typeof __MINGYU_BROWSER_ASSETS__ !== 'undefined' && __MINGYU_BROWSER_ASSETS__
+          ? browserStaticDataset
+          : (await import('./static-data-local')).localStaticDataset;
+      return loader(name);
+    }) as T;
   }
 }

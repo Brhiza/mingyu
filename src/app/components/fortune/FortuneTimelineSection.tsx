@@ -15,6 +15,7 @@ export interface FortuneTimelineSectionProps {
   weeklyRhythm: readonly FortuneRhythmCard[];
   todayStr: string;
   hiddenOnMobile: boolean;
+  className?: string;
   monthDayFilter: 'all' | '优选' | '慎用';
   onChangeMonthDayFilter: (filter: 'all' | '优选' | '慎用') => void;
   onSelectDay: (year: number, month: number, day: number) => void;
@@ -60,10 +61,10 @@ function ScoreBar({ score, tone, label, subtitle, title, current, onClick, narro
 }
 
 export function FortuneTimelineSection(props: FortuneTimelineSectionProps) {
-  const { scope, fortuneData, hiddenOnMobile } = props;
+  const { scope, fortuneData, hiddenOnMobile, className } = props;
   const timeline = fortuneData.timeline;
   return <Card data-testid="fortune-timeline-card"
-    className={cn('grid gap-4 p-4 sm:p-5', hiddenOnMobile && 'hidden min-[680px]:grid')}>
+    className={cn('@container grid gap-4 p-4 sm:p-5', hiddenOnMobile && 'hidden min-[680px]:grid', className)}>
     {scope === 'daily' && <DailyTimeline {...props} />}
     {scope === 'monthly' && timeline.days && <MonthlyTimeline {...props} days={timeline.days} />}
     {scope === 'yearly' && timeline.months && <YearlyTimeline {...props} months={timeline.months} />}
@@ -74,7 +75,7 @@ function DailyTimeline({ fortuneData: { timeline: { hours } }, dayPeriods, seven
   return <>
     {dayPeriods.length > 0 && <section className="grid gap-2">
       <TimelineHeading title="今日早午晚节律" />
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2 @[520px]:grid-cols-3">
         {dayPeriods.map((period) => <div key={period.key} className="grid gap-2 rounded-xl border border-border bg-popover p-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-baseline gap-1.5">
@@ -96,7 +97,7 @@ function DailyTimeline({ fortuneData: { timeline: { hours } }, dayPeriods, seven
     </section>}
     {sevenDayBars.length > 0 && <section className={cn('grid gap-2', divider)}>
       <TimelineHeading minor title="未来 7 天走势" />
-      <div className="grid grid-cols-7 gap-1 sm:gap-2">
+      <div className="grid grid-cols-7 gap-1 @[460px]:gap-2">
         {sevenDayBars.map((point) => <ScoreBar key={point.dateKey} score={point.score}
           tone={point.tone === 'good' || point.tone === 'caution' ? point.tone : 'steady'}
           label={point.title} subtitle={point.dateLabel} badge={point.status}
@@ -106,7 +107,7 @@ function DailyTimeline({ fortuneData: { timeline: { hours } }, dayPeriods, seven
     {hours && <CollapsibleSection title="全天分时段参考"
       meta={`偏顺 ${hours.filter((hour) => hour.rating === '吉').length} · 宜缓 ${hours.filter((hour) => hour.rating === '慎').length}`}
       expandLabel="展开全天" collapseLabel="收起" className="border-t border-border pt-2.5">
-      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-1.5 @[420px]:grid-cols-3 @[620px]:grid-cols-6">
         {hours.map(({ name, range, rating }, index) => {
           const trailing = index === hours.length - 1 && hours.length % 2 === 1;
           const [label, text] = hourInfo[rating as keyof typeof hourInfo] ?? hourInfo.平;
@@ -146,7 +147,7 @@ function MonthlyTimeline({ days, weeklyRhythm, monthDayFilter, onChangeMonthDayF
   return <>
     {weeklyRhythm.length > 0 && <section className="grid gap-2">
       <TimelineHeading title="本月分周节奏" />
-      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-1.5 @[520px]:grid-cols-5">
         {weeklyRhythm.map((week) => <div key={week.key} className={cn(tile, 'grid gap-1 p-2.5')}>
           <div className="flex items-center justify-between gap-1"><strong className="text-xs font-semibold text-foreground">{week.title}</strong>
             <Badge variant={trendBadgeVariant(week.status as '旺' | '平' | '谨')}>{week.status}</Badge>
@@ -204,7 +205,7 @@ function YearlyTimeline({ months, todayStr, onSelectMonth }: FortuneTimelineSect
   return (
     <section className="grid gap-2">
       <TimelineHeading title="全年各月走势" />
-      <div className="grid grid-cols-6 gap-1 sm:grid-cols-12 sm:gap-1.5">
+      <div className="grid grid-cols-6 gap-1 @[560px]:grid-cols-12 @[560px]:gap-1.5">
         {entries.map((entry) => <ScoreBar key={entry.monthIndex} label={entry.title} subtitle={entry.jieName}
           tone={entry.trend === '旺' ? 'good' : entry.trend === '谨' ? 'caution' : 'steady'} narrow
           title={`${entry.title}（${entry.jieName}后 · ${entry.score}分）`}

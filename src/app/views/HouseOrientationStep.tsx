@@ -150,28 +150,68 @@ export function HouseOrientationStep({
                 </Button>
 
                 {showProCalib ? (
-                  <div className="mt-2 grid grid-cols-2 gap-2 rounded-lg bg-[var(--surface-soft)] p-2.5">
-                    <Select
-                      value={activeProfile.northReference}
-                      onChange={(event) => {
-                        const northReference = event.currentTarget.value as HouseProfile['northReference'];
-                        void updateActiveProfile((prev) => ({ ...prev, northReference }));
-                      }}
-                    >
-                      <option value="true">真北（手机指南针默认）</option>
-                      <option value="magnetic">磁北（需填磁偏角）</option>
-                      <option value="unspecified">未声明基准</option>
-                    </Select>
-                    <Select
-                      value={activeProfile.xuankongMode}
-                      onChange={(event) => {
-                        const xuankongMode = event.currentTarget.value as HouseProfile['xuankongMode'];
-                        void updateActiveProfile((prev) => ({ ...prev, xuankongMode }));
-                      }}
-                    >
-                      <option value="下卦">常规下卦</option>
-                      <option value="替卦">兼向替卦</option>
-                    </Select>
+                  <div className="mt-2 grid gap-2 rounded-lg bg-[var(--surface-soft)] p-2.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <Select
+                        value={activeProfile.northReference}
+                        onChange={(event) => {
+                          const northReference = event.currentTarget.value as HouseProfile['northReference'];
+                          void updateActiveProfile((prev) => ({ ...prev, northReference }));
+                        }}
+                      >
+                        <option value="true">真北（手机指南针默认）</option>
+                        <option value="magnetic">磁北（需填磁偏角）</option>
+                        <option value="unspecified">未声明基准</option>
+                      </Select>
+                      <Select
+                        value={activeProfile.xuankongMode}
+                        onChange={(event) => {
+                          const xuankongMode = event.currentTarget.value as HouseProfile['xuankongMode'];
+                          void updateActiveProfile((prev) => ({ ...prev, xuankongMode }));
+                        }}
+                      >
+                        <option value="下卦">常规下卦</option>
+                        <option value="替卦">兼向替卦</option>
+                      </Select>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {activeProfile.northReference === 'magnetic' ? (
+                        <label className="grid gap-1 text-[11px] font-semibold text-content-secondary">
+                          <span>磁偏角（东正西负 °）</span>
+                          <Input
+                            type="number"
+                            min={-30}
+                            max={30}
+                            step={0.5}
+                            aria-label="磁偏角"
+                            value={String(activeProfile.magneticDeclination)}
+                            onChange={(event) => {
+                              const num = Number(event.target.value);
+                              if (!Number.isFinite(num)) return;
+                              const magneticDeclination = Math.min(30, Math.max(-30, num));
+                              void updateActiveProfile((prev) => ({ ...prev, magneticDeclination }));
+                            }}
+                          />
+                        </label>
+                      ) : null}
+                      <label className="grid gap-1 text-[11px] font-semibold text-content-secondary">
+                        <span>测量误差范围（±°）</span>
+                        <Input
+                          type="number"
+                          min={0}
+                          max={45}
+                          step={1}
+                          aria-label="测量误差范围"
+                          value={String(activeProfile.uncertaintyDegrees)}
+                          onChange={(event) => {
+                            const num = Number(event.target.value);
+                            if (!Number.isFinite(num)) return;
+                            const uncertaintyDegrees = Math.min(45, Math.max(0, Math.round(num)));
+                            void updateActiveProfile((prev) => ({ ...prev, uncertaintyDegrees }));
+                          }}
+                        />
+                      </label>
+                    </div>
                   </div>
                 ) : null}
               </div>
@@ -193,7 +233,7 @@ export function HouseOrientationStep({
                         degreeReading: 'facing',
                       }))
                     }
-                    className={cn('fs-simple-dir-btn', active && 'is-active')}
+                    className={cn('fs-simple-dir-btn justify-start px-3 text-left', active && 'is-active')}
                   >
                     {item.facingLabel}
                   </Button>

@@ -6,14 +6,20 @@ import tables from './data/annual-model.json';
 import { inputError } from '../../core/domain-error-base';
 import { getSolarTermBoundary, getSolarTermIndex } from '../calendar';
 import { addCivilDays, formatCivilDateTime, getCivilDateTimeAtFixedOffset, type CivilDateParts } from '../shared/civil-time';
-import { getStemMovement, getQiProfile, getBranchSitianZaiquan, getSuihuiBranchElement } from './annual-data';
+import { getStemMovement, getQiProfile, getBranchSitianZaiquan } from './annual-data';
 import { assertSixtyCycle, getYearSixtyCycle, isKe, isSheng } from '../ganzhi-foundation';
+import { ANNUAL_CONFORMITY_SOURCE_RECONCILIATION, buildAnnualConformities } from './conformities';
 import { evaluateWuyunLiuqiPathomechanism } from './pathomechanism';
-import { buildWuyunNarrative, formatWuyunLiuqiFacts } from './prompt';
+import { buildWuyunNarrative, formatWuyunLiuqiFacts, formatWuyunLiuqiPromptFacts } from './prompt';
+import {
+  evaluateWuyunDepressionsAndRevenge,
+  WUYUN_CHILD_OF,
+  WUYUN_DEPRESSION_RULES,
+  WUYUN_MOTHER_OF,
+  WUYUN_OVERCOME_BY,
+  WUYUN_OVERCOMES,
+} from './shengfu';
 import type {
-  AnnualConformities,
-  AnnualConformityFact,
-  AnnualConformityName,
   AnnualMovement,
   AnnualQiMovementRelation,
   AnnualQiMovementRelationKind,
@@ -32,7 +38,18 @@ import type {
 } from './types';
 
 export type * from './types';
-export { formatWuyunLiuqiFacts };
+export type { WuyunDepressionRevengeAnalysis, WuyunDepressionRule } from './shengfu';
+export {
+  ANNUAL_CONFORMITY_SOURCE_RECONCILIATION,
+  evaluateWuyunDepressionsAndRevenge,
+  formatWuyunLiuqiFacts,
+  formatWuyunLiuqiPromptFacts,
+  WUYUN_CHILD_OF,
+  WUYUN_DEPRESSION_RULES,
+  WUYUN_MOTHER_OF,
+  WUYUN_OVERCOME_BY,
+  WUYUN_OVERCOMES,
+};
 
 const CANONICAL_HOST_MOVEMENT_ORDER = tables.CANONICAL_HOST_MOVEMENT_ORDER as readonly WuyunElement[];
 const MOVEMENT_TONE = tables.MOVEMENT_TONE as Record<WuyunElement, WuyunTone>;
@@ -48,28 +65,16 @@ const HOST_QI_ORDER = tables.CANONICAL_HOST_QI_ORDER as readonly LiuqiName[];
 const GUEST_QI_ORDER = tables.CANONICAL_GUEST_QI_ORDER as readonly LiuqiName[];
 const QI_STEP_LABELS = tables.QI_STEP_LABELS as LiuqiStep['label'][];
 
-function padDatePart(value: number) {
-  return String(value).padStart(2, '0');
-}
+const padDatePart = (value: number) => String(value).padStart(2, '0');
+const formatCivilDate = (date: CivilDateParts) => `${date.year}-${padDatePart(date.month)}-${padDatePart(date.day)}`;
 
 function solarTermBoundary(year: number, name: string) {
   const index = getSolarTermIndex(name);
   if (index < 0) throw new Error(`五运六气缺少节气序号：${name}`);
   const { utcTimestamp: timestamp } = getSolarTermBoundary(year, index);
   const wall = getCivilDateTimeAtFixedOffset(new Date(timestamp));
-  const { year: civilYear, month, day } = wall;
-  return { date: { year: civilYear, month, day }, timestamp, beijing: formatCivilDateTime(wall).replace('T', ' ') };
+  return { date: { year: wall.year, month: wall.month, day: wall.day }, timestamp, beijing: formatCivilDateTime(wall).replace('T', ' ') };
 }
-
-function solarTermCivilDate(year: number, name: string) {
-  return solarTermBoundary(year, name).date;
-}
-
-function formatCivilDate(date: CivilDateParts) {
-  return `${date.year}-${padDatePart(date.month)}-${padDatePart(date.day)}`;
-}
-
-export const ANNUAL_CONFORMITY_SOURCE_RECONCILIATION = Object.freeze(tables.sourceReconciliation as AnnualConformities['sourceReconciliation']);
 
 function normalizeYear(year: number): number {
   if (!Number.isSafeInteger(year) || year < 1 || year > 9999) {
@@ -85,13 +90,10 @@ export function getWuyunLiuqiYearGanZhi(year: number): string {
 
 function resolveYearInput(input: WuyunLiuqiInput): WuyunLiuqiCalculation['input'] {
   const { year: inputYear, yearGanZhi: inputYearGanZhi } = input;
-  const hasYear = inputYear !== undefined;
-  const hasGanZhi = inputYearGanZhi !== undefined;
-  if (!hasYear && !hasGanZhi) {
+  if (inputYear === undefined && inputYearGanZhi === undefined) {
     throw inputError('必须提供 year 或 yearGanZhi。', 'wuyun');
   }
-
-  const year = hasYear ? normalizeYear(inputYear as number) : undefined;
+  const year = inputYear !== undefined ? normalizeYear(inputYear) : undefined;
   if (inputYearGanZhi !== undefined) {
     const yearGanZhi = inputYearGanZhi.trim();
     assertSixtyCycle(yearGanZhi, '年干支');
@@ -103,9 +105,7 @@ function resolveYearInput(input: WuyunLiuqiInput): WuyunLiuqiCalculation['input'
     }
     return { year, yearGanZhi, yearGanZhiSource: '明确年干支' };
   }
-
-  const yearGanZhi = getWuyunLiuqiYearGanZhi(year as number);
-  return { year, yearGanZhi, yearGanZhiSource: '公历年年中换算' };
+  return { year, yearGanZhi: getWuyunLiuqiYearGanZhi(year as number), yearGanZhiSource: '公历年年中换算' };
 }
 
 function hostGuestKind(host: WuyunElement, guest: WuyunElement): HostGuestRelationKind | undefined {
@@ -121,7 +121,9 @@ function buildAnnualRelation(movementElement: WuyunElement, sitianElement: Wuyun
   if (!relation) throw new Error(`无法判定中运${movementElement}与司天${sitianElement}的生克关系。`);
   const { kind, basis } = tables.annualRelation[relation];
   return {
-    kind: kind as AnnualQiMovementRelationKind, movementElement, sitianElement,
+    kind: kind as AnnualQiMovementRelationKind,
+    movementElement,
+    sitianElement,
     basis: fillTemplate(basis, { host: movementElement, guest: sitianElement }),
   };
 }
@@ -139,14 +141,9 @@ function buildQiRelation(host: LiuqiProfile, guest: LiuqiProfile): LiuqiStep['ho
   return buildHostGuestRelation(host.element, guest.element, '气');
 }
 
-function toToneStrength(strength: WuyunStrength): WuyunToneStrength {
-  return strength === '太过' ? '太' : '少';
-}
+const toToneStrength = (strength: WuyunStrength): WuyunToneStrength => (strength === '太过' ? '太' : '少');
 
-function movementProfile(
-  element: WuyunElement,
-  toneStrength: WuyunToneStrength,
-): WuyunMovementProfile {
+function movementProfile(element: WuyunElement, toneStrength: WuyunToneStrength): WuyunMovementProfile {
   const tone = MOVEMENT_TONE[element];
   return {
     element,
@@ -169,10 +166,7 @@ function buildMovementSteps(annualMovement: AnnualMovement, year?: number): Wuyu
   const annualToneStrength = annualMovement.toneStrength;
   const oppositeToneStrength: WuyunToneStrength = annualToneStrength === '太' ? '少' : '太';
   const hostMovements = CANONICAL_HOST_MOVEMENT_ORDER.map((element, index) =>
-    movementProfile(
-      element,
-      mod(index - annualIndex, 2) === 0 ? annualToneStrength : oppositeToneStrength,
-    ),
+    movementProfile(element, mod(index - annualIndex, 2) === 0 ? annualToneStrength : oppositeToneStrength),
   );
   const steps: WuyunMovementStep[] = MOVEMENT_STEP_LABELS.map((label, index) => {
     const boundary = MOVEMENT_BOUNDARIES[index];
@@ -183,8 +177,7 @@ function buildMovementSteps(annualMovement: AnnualMovement, year?: number): Wuyu
     if (!boundary || !hostMovement || !guestElement || !guestHostMatch) {
       throw new Error(`五步主客运数据缺失：第${index + 1}步`);
     }
-    const guestToneStrength = guestHostMatch.toneStrength;
-    const guestMovement = movementProfile(guestElement, guestToneStrength);
+    const guestMovement = movementProfile(guestElement, guestHostMatch.toneStrength);
     return {
       order: index + 1,
       label,
@@ -204,12 +197,9 @@ function buildMovementSteps(annualMovement: AnnualMovement, year?: number): Wuyu
 
   if (year !== undefined) {
     const starts = steps.map((step) =>
-      addCivilDays(
-        solarTermCivilDate(year, step.startBoundary.solarTerm),
-        step.startBoundary.offsetDays,
-      ),
+      addCivilDays(solarTermBoundary(year, step.startBoundary.solarTerm).date, step.startBoundary.offsetDays),
     );
-    const nextYearStart = addCivilDays(solarTermCivilDate(year + 1, '大寒'), 0);
+    const nextYearStart = addCivilDays(solarTermBoundary(year + 1, '大寒').date, 0);
     for (let index = 0; index < steps.length; index += 1) {
       const start = starts[index];
       const end = addCivilDays(index + 1 < starts.length ? starts[index + 1] : nextYearStart, -1);
@@ -219,51 +209,10 @@ function buildMovementSteps(annualMovement: AnnualMovement, year?: number): Wuyu
   }
 
   const firstGuest = steps[0]?.guestMovement;
-  if (
-    firstGuest?.element !== annualMovement.element ||
-    firstGuest.toneStrength !== annualMovement.toneStrength
-  ) {
+  if (firstGuest?.element !== annualMovement.element || firstGuest.toneStrength !== annualMovement.toneStrength) {
     throw new Error(`客运初运与中运不一致：${annualMovement.toneName}`);
   }
   return steps;
-}
-
-function buildAnnualConformities(
-  yearGanZhi: string,
-  movement: AnnualMovement,
-  sitian: LiuqiProfile,
-  zaiquan: LiuqiProfile,
-): AnnualConformities {
-  const branch = yearGanZhi[1];
-  const suihuiBranchElement = getSuihuiBranchElement(branch);
-  const tianfu = movement.element === sitian.element;
-  const suihui = suihuiBranchElement === movement.element;
-  const zaiquanMatches = movement.element === zaiquan.element;
-  const matches = {
-    tianfu, suihui, taiyiTianfu: tianfu && suihui,
-    tongTianfu: movement.yinYang === '阳' && zaiquanMatches,
-    tongSuihui: movement.yinYang === '阴' && zaiquanMatches,
-  };
-  const facts: AnnualConformityFact[] = tables.conformities.map(({ key, name, rule, basis }) => {
-    const matched = matches[key as keyof typeof matches];
-    return {
-      name: name as AnnualConformityName, matched, rule,
-      basis: fillTemplate(basis, {
-        name, branch, movement: movement.element, sitian: sitian.element,
-        zaiquan: zaiquan.element, yinYang: movement.yinYang,
-        sameQi: tianfu ? '两者同气' : '两者不同气',
-        position: suihuiBranchElement ? '本位五行为' + suihuiBranchElement : '不属于岁会所列本位',
-        aligns: suihui ? '相合' : '不相合', tianfu: tianfu ? '成立' : '不成立', suihui: suihui ? '成立' : '不成立',
-        applicable: matched ? '符合' : '不符合',
-      }),
-    };
-  });
-  return {
-    names: facts.filter(({ matched }) => matched).map(({ name }) => name),
-    ...matches,
-    facts,
-    sourceReconciliation: { ...ANNUAL_CONFORMITY_SOURCE_RECONCILIATION },
-  };
 }
 
 function buildQiSteps(sitianName: LiuqiName, year?: number): LiuqiStep[] {
@@ -323,9 +272,7 @@ function buildAnnualMovement(yearGanZhi: string): AnnualMovement {
   };
 }
 
-function buildAnnualClassification(
-  yearGanZhi: string,
-): WuyunLiuqiCalculation['annualClassification'] {
+function buildAnnualClassification(yearGanZhi: string): WuyunLiuqiCalculation['annualClassification'] {
   return {
     sitianTransformation: '寅午未酉戌亥'.includes(yearGanZhi[1]) ? '正化' : '对化',
     governance: yearGanZhi[0] === '甲' || yearGanZhi[0] === '己' ? '南政' : '北政',
@@ -343,10 +290,7 @@ export function calculateWuyunLiuqi(input: WuyunLiuqiInput): WuyunLiuqiCalculati
   const sitian = getQiProfile(pair[0]);
   const zaiquan = getQiProfile(pair[1]);
   // 全年末步延续至下一年大寒，公历日期因此最多支持到 2199 年。
-  const calendarYear =
-    resolved.year !== undefined && resolved.year >= 1900 && resolved.year <= 2199
-      ? resolved.year
-      : undefined;
+  const calendarYear = resolved.year !== undefined && resolved.year >= 1900 && resolved.year <= 2199 ? resolved.year : undefined;
   const movementSteps = buildMovementSteps(annualMovement, calendarYear);
   const qiSteps = buildQiSteps(pair[0], resolved.year === 1899 ? resolved.year : calendarYear);
   if (qiSteps[2].guestQi.name !== sitian.name || qiSteps[5].guestQi.name !== zaiquan.name) {
@@ -354,19 +298,9 @@ export function calculateWuyunLiuqi(input: WuyunLiuqiInput): WuyunLiuqiCalculati
   }
   const annualRelation = buildAnnualRelation(annualMovement.element, sitian.element);
   const annualClassification = buildAnnualClassification(resolved.yearGanZhi);
-  const annualConformities = buildAnnualConformities(
-    resolved.yearGanZhi,
-    annualMovement,
-    sitian,
-    zaiquan,
-  );
-
+  const annualConformities = buildAnnualConformities(resolved.yearGanZhi, annualMovement, sitian, zaiquan);
   const pathomechanism = evaluateWuyunLiuqiPathomechanism({
-    annualMovement,
-    sitian,
-    zaiquan,
-    yearGanZhi: resolved.yearGanZhi,
-    annualConformities,
+    annualMovement, sitian, zaiquan, yearGanZhi: resolved.yearGanZhi, annualConformities,
   });
 
   // 十干太少直替：客运从中运起，沿相生次序逐步交替太、少。
@@ -374,7 +308,7 @@ export function calculateWuyunLiuqi(input: WuyunLiuqiInput): WuyunLiuqiCalculati
     (guestMovement.toneStrength === annualMovement.toneStrength) !== (order % 2 === 1),
   ).map(({ order }) => order);
 
-  const calculation: WuyunLiuqiCalculation = {
+  return {
     input: resolved,
     calendarDateStatus: calendarYear === undefined ? '节令边界' : '公历日期已换算',
     annualMovement,
@@ -388,19 +322,9 @@ export function calculateWuyunLiuqi(input: WuyunLiuqiInput): WuyunLiuqiCalculati
     qiSteps,
     pathomechanism,
     ...buildWuyunNarrative({
-      yearGanZhi: resolved.yearGanZhi,
-      stem,
-      branch,
-      annualMovement,
-      sitian,
-      zaiquan,
-      annualRelation,
-      annualConformities,
-      guestMovementDivergentSteps,
+      yearGanZhi: resolved.yearGanZhi, stem, branch, annualMovement, sitian, zaiquan,
+      annualRelation, annualConformities, guestMovementDivergentSteps,
       sourceReconciliationHandling: ANNUAL_CONFORMITY_SOURCE_RECONCILIATION.handling,
     }),
   };
-
-  return calculation;
 }
-

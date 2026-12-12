@@ -12,7 +12,7 @@
   "palaceMeta": {
     "大安": {"deity":"青龙","element":"木","direction":"正东","yinYang":"阳","numbers":[1,5],"nature":"吉 · 稳安静止"},
     "留连": {"deity":"玄武","element":"土","direction":"西南/东北","yinYang":"阴","numbers":[2,8],"nature":"平迟 · 阻滞拖延"},
-    "速喜": {"deity":"朱雀","element":"火","direction":"正南","yinYang":"阳","numbers":[3,6],"nature":"吉 · 迅速喜临"},
+    "速喜": {"deity":"朱雀","element":"火","direction":"正南","yinYang":"阳","numbers":[3,6,9],"nature":"吉 · 迅速喜临"},
     "赤口": {"deity":"白虎","element":"金","direction":"正西","yinYang":"阴","numbers":[4,7],"nature":"凶 · 口舌争执"},
     "小吉": {"deity":"六合","element":"水","direction":"正北/西南","yinYang":"阳","numbers":[1,6],"nature":"吉 · 和合转畅"},
     "空亡": {"deity":"勾陈","element":"土","direction":"中央","yinYang":"阴","numbers":[5,10],"nature":"凶 · 落空无着"}

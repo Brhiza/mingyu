@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { FortuneCalculatedData } from '../../hooks/fortune-cache';
 import {
+  CopyButton,
   Dialog,
   DialogBody,
   DialogContent,
@@ -9,7 +10,6 @@ import {
   DialogTitle,
 } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
-import { PromptPreviewBox } from '../shared/PromptPreviewBox';
 
 export interface FortuneDetailsDialogProps {
   open: boolean;
@@ -212,7 +212,26 @@ export function FortuneDetailsDialog({
               </ul>
           </DetailSection>}
 
-          <PromptPreviewBox promptText={promptText} copyToastSuccess="已复制提示词" />
+          <DetailSection
+            title={
+              <div className="flex items-center justify-between gap-2">
+                <span>{promptText ? `完整 AI 提示词（约 ${promptText.length} 字）` : '完整 AI 提示词'}</span>
+                <CopyButton
+                  variant="secondary"
+                  size="xs"
+                  text={promptText}
+                  label="复制提示词"
+                  copiedLabel="已复制"
+                  toastSuccess="已复制提示词"
+                  disabled={!promptText}
+                />
+              </div>
+            }
+          >
+            <pre className="m-0 max-h-[260px] overflow-auto whitespace-pre-wrap break-words rounded-[12px] border border-[var(--border-soft)] bg-[var(--surface-soft)] p-3 font-sans text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
+              {promptText || '正在生成提示词…'}
+            </pre>
+          </DetailSection>
         </DialogBody>
       </DialogContent>
     </Dialog>

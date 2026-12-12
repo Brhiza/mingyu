@@ -13,10 +13,12 @@ import { CHANNELS, validateHumanDesignConstants, type CenterId, type ChannelMeta
 import {
   analyzeBodyGraphFromActivations,
   calculateHumanDesignData,
+  julianDayToUtcIso,
   longitudeToGateSubstructure,
   signedAngleDiff,
   solveDesignJulianDay,
 } from '../../src/systems/human-design';
+import { jdToUtcIso } from '../../src/systems/astronomy/ephemeris';
 
 function makeDummyActivations(
   overrides: Partial<Record<HdBodyKey, { gate: number; line: number; tone?: number }>>,
@@ -143,7 +145,7 @@ test('人类图：端到端 1990-05-15 北京排盘、reprompt 防篡改、Worke
   const saved = JSON.parse(JSON.stringify(result));
   const next = await reprompt({ method: 'human-design', result: saved, question: '适合怎样的工作环境？', currentTime: '2026-06-16T04:00:00Z' });
   assert.match(next.prompt.text, /适合怎样的工作环境？/);
-  assert.match(next.prompt.text, /参考时刻：2026-06-15 04:00:00.000/);
+  assert.match(next.prompt.text, /参考时刻：2026-06-15 12:00:00/);
 
   saved.data.personality[0].gate = 41;
   await assert.rejects(() => reprompt({ method: 'human-design', result: saved, question: '追问' }), /不一致/);
@@ -439,4 +441,11 @@ test('人类图：热路径变更参考日的平均 CPU 低于 5 ms', async () =
   const meanMs = (cpu.user + cpu.system) / (count * 1000);
   const meanCpuBudgetMs = process.env.CI ? 15 : 5;
   assert.ok(meanMs < meanCpuBudgetMs, `平均 CPU ${meanMs.toFixed(2)} ms`);
+});
+
+test('人类图保留午夜毫秒截顶及历史历法输出', () => {
+  const beforeMidnight = 2461218.5 - 2 ** -31;
+  assert.match(julianDayToUtcIso(beforeMidnight), /T23:59:59\.999Z$/);
+  assert.match(jdToUtcIso(beforeMidnight), /T00:00:00\.000Z$/);
+  assert.notEqual(julianDayToUtcIso(2299160), jdToUtcIso(2299160));
 });

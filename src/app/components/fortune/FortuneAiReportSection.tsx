@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Bot, Maximize2, Minimize2, Sparkles } from 'lucide-react';
+import { Bot, ChevronDown, ChevronUp, Maximize2, Minimize2, RotateCcw, Settings2, Sparkles } from 'lucide-react';
 import { Button, Card, CopyButton } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
 import {
@@ -23,6 +23,7 @@ export interface FortuneAiReportSectionProps {
   onStopStreaming: () => void;
   onClearReport: () => void;
   onSendFollowup: () => void;
+  onConfigure?: () => void;
 }
 
 export function FortuneAiReportSection({
@@ -38,8 +39,10 @@ export function FortuneAiReportSection({
   onStopStreaming,
   onClearReport,
   onSendFollowup,
+  onConfigure,
 }: FortuneAiReportSectionProps) {
   const [expanded, setExpanded] = React.useState(false);
+  const [promptOpen, setPromptOpen] = React.useState(false);
 
   React.useEffect(() => {
     if (!aiReady && expanded) setExpanded(false);
@@ -67,6 +70,29 @@ export function FortuneAiReportSection({
         />
 
         <ExternalAiShareButtons promptText={promptText} disabled={!promptText} size="xs" />
+
+        <div className="border-t border-border/70 pt-2">
+          <button
+            type="button"
+            disabled={!promptText}
+            aria-expanded={promptOpen}
+            onClick={() => setPromptOpen((prev) => !prev)}
+            className="flex w-full cursor-pointer items-center justify-between gap-2 text-xs font-semibold text-primary-strong disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <span className="inline-flex items-center gap-1">
+              {promptOpen ? <ChevronUp className="size-3.5" aria-hidden="true" /> : <ChevronDown className="size-3.5" aria-hidden="true" />}
+              <span>{promptOpen ? '收起提示词' : '预览提示词'}</span>
+            </span>
+            {promptText ? (
+              <small className="text-[11.5px] font-normal tabular-nums text-muted-foreground">{`${promptText.length} 字`}</small>
+            ) : null}
+          </button>
+          {promptOpen && promptText ? (
+            <pre className="mt-2 max-h-72 overflow-auto rounded-xl border border-border bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">
+              {promptText}
+            </pre>
+          ) : null}
+        </div>
       </Card>
     );
   }
@@ -98,11 +124,30 @@ export function FortuneAiReportSection({
           </div>
 
           <div className="flex items-center gap-1.5">
+            {aiMessages.length > 0 && !aiStreaming ? (
+              <>
+                <Button variant="ghost" size="xs" disabled={!promptText || computing} title="重新解读" onClick={onGenerateReport}>
+                  <RotateCcw className="size-3.5" aria-hidden="true" />
+                  <span>重解</span>
+                </Button>
+                <Button variant="ghost" size="xs" onClick={onClearReport}>
+                  <span>清空</span>
+                </Button>
+              </>
+            ) : null}
             <CopyButton variant="ghost" size="xs" text={promptText} label="复制提示词" copiedLabel="已复制"
               toastSuccess="已复制提示词" disabled={!promptText} />
-            {aiMessages.length > 0 && !aiStreaming ? (
-              <Button variant="ghost" size="xs" onClick={onClearReport}>
-                <span>清空</span>
+            {onConfigure ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-7"
+                aria-label="配置 AI"
+                title="配置 AI"
+                onClick={onConfigure}
+              >
+                <Settings2 className="size-3.5" aria-hidden="true" />
               </Button>
             ) : null}
             <Button
@@ -123,7 +168,7 @@ export function FortuneAiReportSection({
         </div>
 
         {aiMessages.length === 0 ? (
-          <div className={cn('flex flex-wrap items-center gap-2', expanded && 'flex-1 content-start')}>
+          <div className={cn('flex flex-wrap items-center gap-2', expanded && 'flex-1 flex-col items-start justify-end')}>
             <button
               type="button"
               disabled={!promptText || computing || aiStreaming}

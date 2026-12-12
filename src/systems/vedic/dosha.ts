@@ -5,7 +5,7 @@ import { parseIsoTimestamp } from '../shared/fixed-offset-time';
 import type { Zodiac } from 'caelus';
 import { embeddedEphemeris } from '../astrology/ephemeris';
 import { ASHTAKAVARGA_PLANETS, type calculateAshtakavarga } from './ashtakavarga';
-import { GRAHA_DIGNITY_RULES, KENDRAS, RASHIS, type GrahaKey, type NodeModel } from './constants';
+import { GRAHA_DIGNITY_RULES, GRAHA_NAMES, KENDRAS, RASHIS, type GrahaKey, type NodeModel } from './constants';
 import { normalizeVedicReferenceTime } from './ephemeris-range';
 
 type NatalGrahas = Record<GrahaKey, { signIndex: number; lon: number; isCombust?: boolean }>;
@@ -49,7 +49,7 @@ export function relativeHouse(sign: number, fromSign: number): number {
   return (sign - fromSign + 12) % 12 + 1;
 }
 
-function evaluateManglik(grahas: NatalGrahas, lagnaSign: number, includeHouse2: boolean): ManglikResult {
+export function evaluateManglik(grahas: NatalGrahas, lagnaSign: number, includeHouse2: boolean): ManglikResult {
   const { mars, moon, venus, jupiter, saturn } = grahas;
   const marsSign = mars.signIndex;
   const refs = { lagna: lagnaSign, moon: moon.signIndex, venus: venus.signIndex };
@@ -165,7 +165,40 @@ export function evaluateVedicDoshas(grahas: NatalGrahas, lagnaSign: number, incl
 
 const SADE_SATI_PHASES = { 12: 'rising', 1: 'peak', 2: 'setting' } as const;
 const DHAIYA_TYPES = { 4: 'kantaka_shani', 8: 'ashtama_shani' } as const;
-const JUPITER_VEDHA = { 2: 12, 5: 4, 7: 3, 9: 10, 11: 8 } as const;
+const ALL_GRAHAS: readonly GrahaKey[] = ['sun', 'moon', 'mars', 'mercury', 'jupiter', 'venus', 'saturn', 'rahu', 'ketu'];
+export const GOCHARA_VEDHA_TABLES = doshaData.GOCHARA_VEDHA_TABLES as Readonly<Record<GrahaKey, Readonly<Partial<Record<number, number>>>>>;
+export const VEDHA_MUTUAL_EXEMPTIONS: Readonly<Record<GrahaKey, readonly GrahaKey[]>> = {
+  sun: ['saturn', 'moon'],
+  moon: ['sun', 'mercury'],
+  mars: [],
+  mercury: ['moon'],
+  jupiter: [],
+  venus: [],
+  saturn: ['sun'],
+  rahu: ['ketu'],
+  ketu: ['rahu'],
+};
+
+export interface GocharaGrahaTransit {
+  key: GrahaKey;
+  zhName: string;
+  lon: number;
+  signIndex: number;
+  signZh: string;
+  houseFromMoon: number;
+  houseFromLagna: number;
+  beneficHousesFromMoon: readonly number[];
+  isBeneficFromMoon: boolean;
+  vedhaHouse: number | null;
+  vedhaActive: boolean;
+  vedhaPlanets: GrahaKey[];
+  exemptPlanets: readonly GrahaKey[];
+  outlook: 'benefic' | 'mixed' | 'challenging';
+  effectiveOutlook: 'benefic' | 'mixed' | 'challenging';
+  bavBindus?: number;
+  savBindus?: number;
+  weight?: 'supportive' | 'neutral' | 'weak';
+}
 
 export const SADE_SATI_LABELS = doshaData.SADE_SATI_LABELS;
 export const DHAIYA_LABELS = doshaData.DHAIYA_LABELS;
@@ -202,16 +235,17 @@ export function evaluateGochara(
       bavBindus, savBindus, weight,
     } as const;
   };
+  const transitSign = (body: GrahaKey) => signOf(transitLon(body));
+  const transitMoonHouse = (body: GrahaKey) => relativeHouse(transitSign(body), moonSign);
+
   const saturn = describeTransit('saturn');
   const jupiter = describeTransit('jupiter');
   const sadeSatiPhase = SADE_SATI_PHASES[saturn.houseFromMoon as keyof typeof SADE_SATI_PHASES] ?? null;
   const dhaiyaType = DHAIYA_TYPES[saturn.houseFromMoon as keyof typeof DHAIYA_TYPES] ?? null;
-  const vedhaHouse = JUPITER_VEDHA[jupiter.houseFromMoon as keyof typeof JUPITER_VEDHA] ?? null;
-  // 日土与月水的互不阻滞例外只适用于这些行星互相阻滞，木星不在例外之列。
-  const vedhaPlanets = vedhaHouse === null ? [] : ([...ASHTAKAVARGA_PLANETS, 'rahu', 'ketu'] as const)
-    .filter((planet) => planet !== 'jupiter' && relativeHouse(
-      planet === 'saturn' ? saturn.signIndex : signOf(transitLon(planet)), moonSign,
-    ) === vedhaHouse);
+  const jupiterVedhaTable = GOCHARA_VEDHA_TABLES.jupiter;
+  const vedhaHouse = jupiterVedhaTable[jupiter.houseFromMoon] ?? null;
+  const vedhaPlanets = vedhaHouse === null ? [] : ALL_GRAHAS
+    .filter((planet) => planet !== 'jupiter' && !VEDHA_MUTUAL_EXEMPTIONS.jupiter.includes(planet) && transitMoonHouse(planet) === vedhaHouse);
   const jupiterOutlook = vedhaHouse !== null ? 'benefic'
     : [6, 8, 12].includes(jupiter.houseFromMoon) ? 'challenging' : 'mixed';
 
@@ -224,9 +258,51 @@ export function evaluateGochara(
   const antarLord = options.antarKey ?? null;
   const beneficFromMoon = SATURN_BENEFIC_HOUSES.includes(saturn.houseFromMoon);
   const saturnVedhaHouse = SATURN_VEDHA[saturn.houseFromMoon] ?? null;
-  const saturnVedhaPlanets = saturnVedhaHouse === null ? [] : ([...ASHTAKAVARGA_PLANETS, 'rahu', 'ketu'] as const)
-    .filter((planet) => planet !== 'saturn' && planet !== 'sun' &&
-      relativeHouse(signOf(transitLon(planet)), moonSign) === saturnVedhaHouse);
+  const saturnVedhaPlanets = saturnVedhaHouse === null ? [] : ALL_GRAHAS
+    .filter((planet) => planet !== 'saturn' && !VEDHA_MUTUAL_EXEMPTIONS.saturn.includes(planet) && transitMoonHouse(planet) === saturnVedhaHouse);
+
+  const planets = {} as Record<GrahaKey, GocharaGrahaTransit>;
+  for (const key of ALL_GRAHAS) {
+    const lon = transitLon(key);
+    const signIndex = signOf(lon);
+    const houseFromMoon = relativeHouse(signIndex, moonSign);
+    const houseFromLagna = relativeHouse(signIndex, lagnaSign);
+    const table = GOCHARA_VEDHA_TABLES[key];
+    const beneficHousesFromMoon = Object.keys(table).map(Number);
+    const pVedhaHouse = table[houseFromMoon] ?? null;
+    const isBeneficFromMoon = pVedhaHouse !== null;
+    const exemptPlanets = [...VEDHA_MUTUAL_EXEMPTIONS[key]];
+    const pVedhaPlanets = pVedhaHouse === null ? [] : ALL_GRAHAS
+      .filter((other) => other !== key && !exemptPlanets.includes(other) && transitMoonHouse(other) === pVedhaHouse);
+    const pVedhaActive = pVedhaPlanets.length > 0;
+    const outlook: GocharaGrahaTransit['outlook'] = isBeneficFromMoon
+      ? 'benefic'
+      : [6, 8, 12].includes(houseFromMoon) ? 'challenging' : 'mixed';
+    const isAshta = key !== 'rahu' && key !== 'ketu';
+    const bavBindus = isAshta ? ashtakavarga.bavBySign[key][signIndex] : undefined;
+    const savBindus = isAshta ? ashtakavarga.savBySign[signIndex] : undefined;
+    const weight = bavBindus !== undefined && savBindus !== undefined
+      ? (bavBindus <= 2 ? 'weak' : bavBindus >= 4 && savBindus >= 28 ? 'supportive' : 'neutral')
+      : undefined;
+    planets[key] = {
+      key,
+      zhName: GRAHA_NAMES[key].zh,
+      lon,
+      signIndex,
+      signZh: RASHIS[signIndex].zhCN,
+      houseFromMoon,
+      houseFromLagna,
+      beneficHousesFromMoon,
+      isBeneficFromMoon,
+      vedhaHouse: pVedhaHouse,
+      vedhaActive: pVedhaActive,
+      vedhaPlanets: pVedhaPlanets,
+      exemptPlanets,
+      outlook,
+      effectiveOutlook: pVedhaActive ? 'mixed' : outlook,
+      ...(bavBindus !== undefined ? { bavBindus, savBindus, weight } : {}),
+    };
+  }
   const activatedTarget = (signIndex: number) => {
     const aspectFromSaturn = relativeHouse(signIndex, saturn.signIndex);
     const aspectFromJupiter = relativeHouse(signIndex, jupiter.signIndex);
@@ -258,6 +334,7 @@ export function evaluateGochara(
       vedhaKind: saturnVedhaHouse === null ? null : beneficFromMoon ? 'obstruction' : 'reverse',
     },
     jupiter: { ...jupiter, outlook: jupiterOutlook, effectiveOutlook, vedhaHouse, vedhaActive, vedhaPlanets },
+    planets,
     nodes: { rahu: nodalPlacement('rahu'), ketu: nodalPlacement('ketu') },
     dasha: { lord: dashaLord, aspectFromJupiter, natalActivation, doubleTransit, dashaTransitSynergy, antarLord, doubleTransitTargets },
   } as const;

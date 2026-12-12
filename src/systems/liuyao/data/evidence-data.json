@@ -9,12 +9,21 @@
   "relativeCandidates": {
     "shiye": [{"label": "事业用神", "relative": "官鬼", "reason": "事业工作以官鬼为用神。"}, {"label": "文书辅证", "relative": "父母", "reason": "父母爻作为文书、单位与消息辅证。"}],
     "caifu": [{"label": "财运用神", "relative": "妻财", "reason": "财运交易以妻财为用神。"}, {"label": "财源辅证", "relative": "子孙", "reason": "子孙爻作为财源与经营能力辅证。"}],
-    "guaishen": [{"label": "怪异事项候选", "relative": "官鬼", "reason": "仅按传统取官鬼为候选，不能据此证明超自然原因。"}]
+    "guaishen": [{"label": "怪异事项候选", "relative": "官鬼", "reason": "仅按传统取官鬼为候选，不能据此证明超自然原因。"}],
+    "litigation": [{"label": "官非用神", "relative": "官鬼", "reason": "官非讼诉以官鬼为官司对手/公门压力主参。"}, {"label": "文书证据", "relative": "父母", "reason": "父母爻作为合同、诉状与裁决文书辅证。"}],
+    "academic": [{"label": "学业用神", "relative": "父母", "reason": "学业考评与证书以父母为用神。"}, {"label": "官禄辅证", "relative": "官鬼", "reason": "官鬼爻作为录取、考核门槛与名次辅证。"}],
+    "house": [{"label": "家宅用神", "relative": "父母", "reason": "家宅屋宇与签约置业以父母为用神。"}, {"label": "资财辅证", "relative": "妻财", "reason": "妻财爻作为置业资金、装修支出与收益辅证。"}],
+    "lost": [{"label": "失物用神", "relative": "妻财", "reason": "失物财物以妻财为用神。"}, {"label": "线索辅证", "relative": "子孙", "reason": "子孙/父母爻作为寻获线索与文书线索。"}],
+    "travel": [{"label": "车船文书", "relative": "父母", "reason": "父母爻为车船、证件与行程文书辅证。"}, {"label": "旅途平安", "relative": "子孙", "reason": "子孙爻为出行平安与解忧辅证。"}],
+    "family": [{"label": "长辈父母", "relative": "父母", "reason": "父母爻为家中长辈与庇护主参。"}, {"label": "子女晚辈", "relative": "子孙", "reason": "子孙爻为子女晚辈与家门和乐主参。"}, {"label": "手足同辈", "relative": "兄弟", "reason": "兄弟爻为兄弟姐妹与平辈亲属辅证。"}],
+    "social": [{"label": "同辈人际", "relative": "兄弟", "reason": "兄弟爻为人际同辈、合作与竞争主参。"}, {"label": "贵人压力", "relative": "官鬼", "reason": "官鬼爻为上级、官方助力或是非压力辅证。"}, {"label": "人际资源", "relative": "妻财", "reason": "妻财爻为合作资源与利益往来辅证。"}]
   },
   "roleCandidates": {
     "guaishen": [["isWorld", "求测者主轴", "仍须先检查世爻状态与现实因素。"]],
     "ganqing": [["isWorld", "关系我方", "感情关系以世爻为我方。"], ["isResponse", "关系对方", "感情关系以应爻为对方。"]],
-    "general": [["isWorld", "通用主轴", "未另指定用神时，以世爻为求测者主轴。"], ["isResponse", "应爻辅轴", "应爻用于观察对方与外部条件。"]]
+    "travel": [["isWorld", "世爻主轴", "出行以世爻为求测者自身主轴。"], ["isResponse", "应爻辅轴", "应爻为目的地与旅途外境条件。"]],
+    "decision": [["isWorld", "我方方案", "抉择以世爻为我方现有或主选方案。"], ["isResponse", "彼方方案", "抉择以应爻为外部或备选方案。"]],
+    "general": [["isWorld", "世爻", "未另指定用神时，以世爻为求测者主轴。"], ["isResponse", "应爻辅轴", "应爻用于观察对方与外部条件。"]]
   },
   "limitations": [
     "逐爻与伏神事实只记录纳甲、六亲、六神、世应、月日、空破墓及动变条件；资料缺失时不得补造爻位或伏神，资料完整也不单独证明现实吉凶",
@@ -64,7 +73,7 @@
   "lineCoverageText": {"完整":"六爻资料完整覆盖初爻至上爻，可逐爻核验","缺少爻位":"六爻资料缺少第{missing}爻，不得补造缺失爻内容","爻位异常":"六爻位置异常：重复{duplicate}；越界{invalid}"},
   "hiddenCoverageText": {"有伏神":"当前记录{count}条伏神与飞神配对事实","无伏神":"当前结果明确记录伏神数组为空，不补造伏神","字段缺失":"旧结果未提供伏神字段，不能据此断定无伏神，也不得反推伏神位置"},
   "structure": {"hexagram":{"key":"hexagram-relation","kind":"整卦六合六冲","sources":["主卦与变卦六支六合、六冲完整性核验"]},"fanfu":{"kind":"反吟伏吟","sources":["主卦与变卦内外卦纳甲地支反吟伏吟核验"]},"special":{"kind":"特殊卦象","sources":["六爻动静数量、乾坤用爻与特殊卦象核验"]},"chaotic":{"key":"chaotic","kind":"特殊卦象","sources":["动爻数量与乱动条件核验"]},"day":{"key":"sanhe-day","kind":"日辰三合","sources":["当前动爻、变爻与日支三合成员完整性核验"]},"month":{"key":"sanhe-month","kind":"月建三合","sources":["当前动爻、变爻与月支三合成员完整性核验"]},"hexagramSanhe":{"key":"sanhe-hexagram","kind":"卦内三合","sources":["当前卦内动爻、暗动爻及变爻三合成员完整性核验"]},"chaoticDefault":"当前卦象标记为乱动结构"},
-  "textReplacements": [["事势增强","传统上视为合局条件较集中"],["事体不虚","传统上可作为事项线索"],["主(?!(?:卦|轴|证|判|要|动|客))","传统类象提示"],["必然","可能"],["必定","较可能"]],
+  "textReplacements": [["事势增强","传统上视为合局条件较集中"],["事体不虚","传统上可作为事项线索"],["(?<!为)主(?!(?:卦|轴|证|判|要|动|客))","传统类象提示"],["必然","可能"],["必定","较可能"]],
   "generation": {"time":{"label":"时间起卦","source":"项目时间戳确定性模拟规则","detail":"按起卦时间戳确定性模拟三钱得到六爻值{yaos}；未实摇铜钱，也不是按年月日时取数的传统起法"},"manual":{"label":"手工录入六爻值","source":"调用方手工录入的六个爻值","detail":"手工爻值为{yaos}"},"coins":{"label":"三钱起卦","recordedSource":"调用方提供的逐爻三钱结果","simulatedSource":"程序随机模拟的逐爻三钱结果","recordedDetail":"三钱结果由调用方提供，服务无法证明线下投掷来源","simulatedDetail":"三钱结果由程序随机模拟，并非线下实摇","line":"第{position}爻{coins}={total}（{name}）","names":{"6":"老阴","7":"少阳","8":"少阴","9":"老阳"}},"yarrow":{"mixed":"手工与程序模拟混合蓍草分堆","recorded":"调用方提供的蓍草分堆","simulated":"程序随机模拟蓍草分堆","source":"《周易衍义》揲蓍十八变与分堆记录","header":"分堆方式：{model}","line":"第{position}爻：{changes}，爻值{value}","change":"第{turn}变{initial}策，左{left}右{right}，右挂一，左余{leftRemainder}右余{rightRemainder}，去{removed}余{remaining}"},"source":"六爻起卦方式与原始爻值结果"},
   "lineText": {
     "supportFlags": {"isWorld":"临世","isResponse":"临应","isChanging":"发动","isHiddenMove":"暗动"},

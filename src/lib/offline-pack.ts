@@ -5,6 +5,7 @@ import {
 import { isStructuredDataShardPath, isValidDataShard, matchesQizhengShardDigest } from '../data/loaders/data-shard-validation';
 import { warnDev } from './dev-log';
 import { withDeadline, waitFor } from './abort';
+import { isQuotaExceededError } from './storage-quota';
 
 const manifestUrl = '/pwa-offline-manifest.json';
 const shellCacheName = (version: string) => `mingyu-v2-static-${version}`;
@@ -88,7 +89,7 @@ export async function downloadOfflinePack(
         if (signal.aborted) return;
         result.failed++;
         log(error);
-        if (error instanceof DOMException && error.name === 'QuotaExceededError') {
+        if (isQuotaExceededError(error)) {
           batch.abort();
           options?.onQuotaExceeded?.();
         }

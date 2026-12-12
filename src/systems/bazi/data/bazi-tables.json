@@ -20,8 +20,12 @@
     "tianGuanMode": {"label": "天官","options": "common"},
     "hongYanMode": {"label": "红艳","options": "common"},
     "tongZiMode": {"label": "童子","options": "common"},
+    "deXiuMode": {"label": "德秀","options": "common"},
+    "tianLuoMode": {"label": "天罗地网","options": "common"},
+    "sanQiMode": {"label": "三奇","options": "common"},
+    "guChenMode": {"label": "孤辰寡宿","options": "common"},
     "commanderMode": {"label": "司令","options": "common"},
     "earthRule": {"label": "土行长生","options": "earth"}
   },
-  "optionalLabels": {"earth": {"follow-fire": "土随火行","follow-water": "土随水行","follow-wood": "土随木行","independent": "五行顺行（不分阴阳）"},"common": {"standard": "通行","classic": "古法","all-stems": "十干均论","yang-only": "仅论阳干","yang-stems": "仅论阳干","all-stems-guandai": "十干带冠带","year-and-day": "年日并查","day-only": "仅以日柱起例","year-only": "仅以年柱起例","nayin": "纳音","stem-changsheng": "天干长生","zheng-xuetang": "正学堂","nayin-and-stem": "纳音兼天干","classical-geng-yinwu": "古诀甲戊丑未庚辛寅午","jingji-variant": "五行精纪别本","yi-shen": "古诀乙见申","hour-only": "仅查时支","strict-both": "季月纳音同中","yuanhai": "渊海","day-stem": "日干","ziping": "子平","traditional": "古法","expanded": "扩展","branch": "地支","season": "季月"}}
+  "optionalLabels": {"earth": {"follow-fire": "土随火行","follow-water": "土随水行","follow-wood": "土随木行","independent": "五行顺行（不分阴阳）"},"common": {"standard": "通行","classic": "古法","all-stems": "十干均论","yang-only": "仅论阳干","yang-stems": "仅论阳干","all-stems-guandai": "十干带冠带","year-and-day": "年日并查","day-only": "仅以日柱起例","year-only": "仅以年柱起例","nayin": "纳音","stem-changsheng": "天干长生","zheng-xuetang": "正学堂","nayin-and-stem": "纳音兼天干","classical-geng-yinwu": "古诀甲戊丑未庚辛寅午","jingji-variant": "五行精纪别本","yi-shen": "古诀乙见申","hour-only": "仅查时支","strict-both": "季月纳音同中","single-stem": "单干查表","strict": "德秀同见","any-pair": "四柱任意互见","strict-order": "古本严序","any-order": "不限顺序","yuanhai": "渊海","day-stem": "日干","ziping": "子平","traditional": "古法","expanded": "扩展","branch": "地支","season": "季月"}}
 }

@@ -1,5 +1,7 @@
 import { inputError } from '../../core/domain-error-base';
 
+export const DELTA_T_VALID_YEAR_RANGE = [1899, 2201] as const;
+
 /** NASA/Espenak–Meeus 分段估算 TT−UT1 秒数。 */
 export function estimateDeltaTSeconds(decimalYear: number) {
   if (!Number.isFinite(decimalYear) || decimalYear < 1899 || decimalYear >= 2202) {

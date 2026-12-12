@@ -1,4 +1,6 @@
+import { pad2 } from '../../components/ui/date-picker-utils';
 import { isReadingMessageList, type ReadingMessage } from '../../lib/reading-messages';
+import { readBrowserStorage, readLocalValue, requireBrowserStorage, writeBrowserValue } from '../browser-storage';
 import type { FortuneScope } from '../../systems/fortune/types';
 import { withSettingsWriteLock } from '../web-settings';
 
@@ -22,7 +24,7 @@ export interface SavedDailyHexagramRecord {
 export function readTodayDailyHexagram(todayStr: string): SavedDailyHexagramRecord | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(DAILY_HEXAGRAM_STORAGE_KEY);
+    const raw = readLocalValue(DAILY_HEXAGRAM_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedDailyHexagramRecord> | null;
     if (
@@ -50,12 +52,7 @@ export function readTodayDailyHexagram(todayStr: string): SavedDailyHexagramReco
 }
 
 export function writeTodayDailyHexagram(record: SavedDailyHexagramRecord): boolean {
-  try {
-    window.localStorage.setItem(DAILY_HEXAGRAM_STORAGE_KEY, JSON.stringify(record));
-    return true;
-  } catch {
-    return false;
-  }
+  return writeBrowserValue(DAILY_HEXAGRAM_STORAGE_KEY, JSON.stringify(record));
 }
 
 export interface SavedFortuneReportEntry {
@@ -64,9 +61,7 @@ export interface SavedFortuneReportEntry {
   updatedAt: number;
 }
 
-export function pad2(n: number): string {
-  return String(n).padStart(2, '0');
-}
+export { pad2 };
 
 export function formatTargetDateKey(scope: FortuneScope, year: number, month: number, day: number): string {
   if (scope === 'daily') return `${year}-${pad2(month)}-${pad2(day)}`;
@@ -118,7 +113,7 @@ export function mergeFortuneReports(
 
 export function readSavedFortuneReports(storage?: Storage): Record<string, SavedFortuneReportEntry> {
   try {
-    const target = storage ?? (typeof window === 'undefined' ? undefined : window.localStorage);
+    const target = storage ?? readBrowserStorage();
     const raw = target?.getItem(FORTUNE_REPORT_STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
@@ -133,7 +128,7 @@ function updateStoredFortuneReports(
 ): boolean | Promise<boolean> {
   const write = () => {
     try {
-      const storage = window.localStorage;
+      const storage = requireBrowserStorage();
       const raw = storage.getItem(FORTUNE_REPORT_STORAGE_KEY);
       const parsed = raw === null ? {} : JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;

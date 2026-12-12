@@ -31,7 +31,6 @@ const calendar = () => import('./CalendarDivinationForms');
 const cards = () => import('./CardDivinationForms');
 const sanshan = () => import('./SanshanDivinationForms');
 const almanac = () => import('./AlmanacDivinationForm');
-const other = () => import('./OtherDivinationForms');
 
 const forms = {
   'liuyao': formFrom('HexagramDivinationForm', hexagram),
@@ -53,17 +52,13 @@ const forms = {
   'ssgw': formFrom('SsgwDivinationForm', sanshan),
   'sanshan-shengbei': formFrom('ShengbeiDivinationForm', sanshan),
   'almanac': formFrom('AlmanacDivinationForm', almanac),
-  'random-divination': formFrom('RandomDivinationForm', other),
 };
-
-const HouseForm = React.lazy(async () => ({ default: (await other()).ResidentialDivinationForm }));
 
 export function DivinationFormPanel({ method, ...options }: DivinationFormPanelProps) {
   const question = typeof options.initialPayload?.question === 'string' ? options.initialPayload.question : undefined;
-  const house = method === 'residential' || method === 'bazhai' || method === 'xuankong';
-  const Form = house ? null : forms[method];
+  const Form = forms[method];
   return <React.Suspense fallback={<DivinationStudioFallback question={question} />}>
-    {Form ? <Form key={method} {...options} /> : house && <HouseForm key={method} method={method} {...options} />}
+    <Form key={method} {...options} />
   </React.Suspense>;
 }
 

@@ -1,6 +1,7 @@
 import catalog from './data/balance-catalog.json';
 import { matchRules, type DeclarativeRule } from '../shared/declarative';
-import { getVoidBranches, isKe, isSheng } from '../calendar';
+import { getVoidBranches, isChong, isKe, isSheng } from '../calendar';
+import { isLiuhai } from '../ganzhi-foundation';
 import { DIZHI, getGanZhiWuxing, getUnderByUpper } from './plate';
 import { getLiurenGuaTiFacts } from './transmission';
 import { getLiurenNetRules } from './shensha';
@@ -54,12 +55,23 @@ export function analyzeLiurenBalance(data: BalanceInput) {
   const [initial, middle, final] = stages;
   const rule = data.transmissionRule ?? '';
   const steps = [branchStep(initial.branch, middle.branch), branchStep(middle.branch, final.branch)];
+  const reverseStep2Label = ['寅', '巳', '申', '亥'].includes(initial.branch)
+    ? '逆隔二（玄胎/四孟）'
+    : ['子', '卯', '午', '酉'].includes(initial.branch)
+      ? '逆隔二（四仲）'
+      : '逆隔二（四季）';
   const direction = steps.every((n) => n === 0) ? '三传同支'
     : steps.every((n) => n === 1) ? '连茹进'
     : steps.every((n) => n === 11) ? '连茹退'
     : initial.branch === final.branch ? '回到初传'
-    : steps[0] === steps[1] && steps[0] < 6 ? '顺隔'
-    : steps[0] === steps[1] && steps[0] > 6 ? '逆隔' : '交错';
+    : steps[0] === steps[1] && steps[0] === 2 ? '顺间传'
+    : steps[0] === steps[1] && steps[0] === 3 ? '顺隔二（四孟/仲/季）'
+    : steps[0] === steps[1] && steps[0] === 4 ? '三合顺传'
+    : steps[0] === steps[1] && steps[0] === 5 ? '顺隔四'
+    : steps[0] === steps[1] && steps[0] === 10 ? '逆间传'
+    : steps[0] === steps[1] && steps[0] === 9 ? reverseStep2Label
+    : steps[0] === steps[1] && steps[0] === 8 ? '三合逆传'
+    : steps[0] === steps[1] && steps[0] === 7 ? '逆隔四' : '交错';
   const changes = {
     direction, steps,
     initialToMiddle: relation(initial.branch, middle.branch),
@@ -108,16 +120,48 @@ export function analyzeLiurenBalance(data: BalanceInput) {
   };
 }
 
-export function formatLiurenBalance(data: ReturnType<typeof analyzeLiurenBalance>) {
+export function formatLiurenBalance(
+  data: ReturnType<typeof analyzeLiurenBalance>,
+  options?: { compact?: boolean; question?: string },
+) {
   const describe = (from: string, to: string, link: ReturnType<typeof relation>) =>
     link === '比和' ? `${from}与${to}比和` : link === '被生' ? `${to}生${from}` : link === '被克' ? `${to}克${from}` : `${from}${link}${to}`;
+  const formatVoid = (status: string) =>
+    status === '空上乘空' ? '天盘旬空兼地盘陷空' : status === '旬空' ? '天盘旬空' : status === '陷空' ? '坐地盘陷空（天盘不空）' : '实';
   const { changes } = data;
+  const isCareerOffer = /(?:求职|面试|定岗|晋升|升职|考公|录用|offer|薪资|薪酬|谈薪|待遇)/iu.test(options?.question ?? '');
+  const middleInfo = data.stages[1];
+  const initialInfo = data.stages[0];
+  const finalInfo = data.stages[2];
+  const HAI_SET_FN = isLiuhai;
+  const hasSevereMediationBreak = Boolean(
+    (initialInfo && finalInfo && isChong(initialInfo.branch, finalInfo.branch))
+    || (initialInfo && finalInfo && HAI_SET_FN(initialInfo.branch, finalInfo.branch))
+    || (middleInfo && finalInfo && HAI_SET_FN(middleInfo.branch, finalInfo.branch))
+    || (initialInfo && middleInfo && HAI_SET_FN(initialInfo.branch, middleInfo.branch))
+    || initialInfo?.voidStatus === '陷空'
+    || initialInfo?.voidStatus === '空上乘空'
+    || (middleInfo?.seasonState && ['囚', '死'].includes(middleInfo.seasonState)),
+  );
+  const middleMediates = changes.middleToFinal === '被生'
+    && changes.initialToMiddle === '被生'
+    && !data.stages[1]?.heavenVoid
+    && !hasSevereMediationBreak;
   return [
-    `发用${describe(data.initial.branch, '日干' + data.dayStem, data.initial.stemRelation)}；末传${describe(data.final.branch, '日干' + data.dayStem, data.final.stemRelation)}。`,
+    ...(options?.compact ? [] : [
+      `发用${describe(data.initial.branch, '日干' + data.dayStem, data.initial.stemRelation)}；末传${describe(data.final.branch, '日干' + data.dayStem, data.final.stemRelation)}。`,
+    ]),
     `初末进退为${changes.direction}，${describe('初传', '中传', changes.initialToMiddle)}、${describe('中传', '末传', changes.middleToFinal)}、${describe('初传', '末传', changes.initialToFinal)}。`,
-    data.stages.map((item) => `${item.stage}${item.branch}坐${item.ground}（${item.voidStatus}）`).join('、') + '。',
-    ...data.restraints.map((item) => `${item.stage}${item.branch}克制发用${data.initial.branch}（月令${item.seasonState ?? '未定'}、${item.voidStatus}），列为制鬼条件。`),
+    ...(options?.compact ? [] : [
+      data.stages.map((item) => `${item.stage}${item.branch}坐${item.ground}（${formatVoid(item.voidStatus)}）`).join('、') + '。',
+    ]),
+    ...data.restraints.map((item) => isCareerOffer
+      ? (middleMediates && middleInfo
+          ? `末传${item.branch}虽克发用官鬼${data.initial.branch}，但中传${middleInfo.branch}（月令${middleInfo.seasonState ?? '未定'}、${formatVoid(middleInfo.voidStatus)}）得末传生而复生初传（递生通关化克为生，非直克剥官）。`
+          : `${item.stage}${item.branch}克制发用官鬼${data.initial.branch}（月令${item.seasonState ?? '未定'}、${formatVoid(item.voidStatus)}；求职问官忌子孙克官，防剥官/offer受阻）。`)
+      : (middleMediates && middleInfo
+          ? `末传${item.branch}虽克发用${data.initial.branch}，然中传${middleInfo.branch}得末传生而复生初传（递生通关化克为生）。`
+          : `${item.stage}${item.branch}克制发用${data.initial.branch}（月令${item.seasonState ?? '未定'}、${formatVoid(item.voidStatus)}），列为制鬼条件。`)),
     ...data.checks.map((check) => `${check.name}（${check.conditions.join('、')}）：${check.reading}。`),
-    data.limitation,
   ].join('\n');
 }

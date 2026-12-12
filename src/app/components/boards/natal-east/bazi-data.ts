@@ -4,8 +4,12 @@ import type { UsefulGodResult } from '../../../../systems/bazi/useful-god';
 import type { CivilDateTimeParts } from '../../../../systems/shared/fixed-offset-time';
 import type { BaziPillar, BaziRules, PillarName } from '../../../../systems/bazi/pillars';
 import type { EarthRule } from '../../../../systems/ganzhi-foundation';
+import type { ShenshaSortMode, TenGodDisplayMode } from '../../../../web/workspace/workspace-preferences';
+import { getShenshaTone, sortShenshaNames } from '../shared/shensha-sort';
 import { asRecord, formatCandidateClock, unwrapBoardData } from '../shared/types';
 import { getWuxing } from '../shared/wuxing';
+
+export { getShenshaTone };
 
 interface BaziStrength {
   status?: string;
@@ -80,27 +84,10 @@ export interface BaziChartPayload {
     }> };
   } | null;
   timeline?: { year?: Partial<Pick<BaziPillarData, PillarIdentity | 'tenGod'>> };
+  dailyRange?: { startDate?: string; endDate?: string; daysCount?: number; label?: string; dates?: Array<{ year: number; month: number; day: number }> };
 }
 
 export type PillarKey = PillarName;
-
-const LUCKY_SHENSHA = new Set(`天乙贵人 天官贵人 太极贵人 文昌贵人 福星贵人 国印贵人 金舆
-天厨贵人 禄神 暗禄 天德贵人 天德合 月德贵人 月德合
-天医 学堂 词馆 德秀贵人 红鸾 天喜
-龙德 紫微 福德 天赦日 三奇贵人 拱禄 将星
-十灵日 六秀日 日德 日贵 进神`.split(/\s+/));
-
-const UNLUCKY_SHENSHA = new Set(`羊刃 飞刃 流霞 亡神 劫煞 灾煞 岁煞
-六厄 孤辰 寡宿 丧门 官符 岁破 白虎
-吊客 病符 披麻 血刃 勾绞煞 天罗地网 童子煞
-隔角煞 铁扫帚 阴差阳错 孤鸾煞 九丑 十恶大败 四废日
-天转 地转 八专 元辰 空亡`.split(/\s+/));
-
-export function getShenshaTone(name: string): 'is-lucky' | 'is-unlucky' | 'is-neutral' {
-  if (LUCKY_SHENSHA.has(name)) return 'is-lucky';
-  if (UNLUCKY_SHENSHA.has(name)) return 'is-unlucky';
-  return 'is-neutral';
-}
 
 export function isPillar(value: unknown): value is BaziPillarData {
   const record = asRecord(value);
@@ -214,6 +201,18 @@ export function formatTenGodAbbr(god?: string): string {
   return TEN_GOD_ABBR_MAP[god] ?? god;
 }
 
+export function formatTenGod(
+  god?: string,
+  mode: TenGodDisplayMode = 'auto',
+  context: 'table' | 'strip' = 'table',
+): string {
+  if (!god) return '';
+  if (mode === 'abbr' || (mode === 'auto' && context === 'strip')) {
+    return formatTenGodAbbr(god);
+  }
+  return god;
+}
+
 export function formatFortuneLayerLabel(id?: string): string {
   if (!id) return '';
   return FORTUNE_LAYER_LABELS[id] ?? id;
@@ -234,7 +233,10 @@ export function toComparablePillar(p: BaziPillarData): BaziPillar {
   };
 }
 
-export function groupShenshaByPosition(entries: BaziShenshaEntry[] | undefined): Record<PillarKey, string[]> {
+export function groupShenshaByPosition(
+  entries: BaziShenshaEntry[] | undefined,
+  mode: ShenshaSortMode = 'tone-length',
+): Record<PillarKey, string[]> {
   const map: Record<PillarKey, string[]> = { year: [], month: [], day: [], hour: [] };
   if (!entries?.length) return map;
   for (const entry of entries) {
@@ -242,6 +244,9 @@ export function groupShenshaByPosition(entries: BaziShenshaEntry[] | undefined):
     if (bucket && entry.name && !bucket.includes(entry.name)) {
       bucket.push(entry.name);
     }
+  }
+  for (const key of ['year', 'month', 'day', 'hour'] as const) {
+    map[key] = sortShenshaNames(map[key], mode);
   }
   return map;
 }

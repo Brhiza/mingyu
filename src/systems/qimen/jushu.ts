@@ -77,16 +77,19 @@ export function getQimenJuShu(
   offsetMinutes = 480,
   timeZoneId?: string,
   termClock?: QimenTermClock,
+  referenceTimestamp?: number,
 ): QimenJuShuResult {
   if (juMethod !== 'chaibu' && juMethod !== 'zhirun' && juMethod !== 'maoshan') throw new Error(`未知的奇门定局方法：${String(juMethod)}。`);
   const time = solarTimeFromCivilParts(solar);
   const today = qimenDay(time);
   const dayOfTerm = (term: SolarTerm) => termDay(term, offsetMinutes, timeZoneId, termClock);
-  const timestamp = reference
-    ? beijingSolarTimeToUtcTimestamp(solarTimeFromCivilParts(reference))
-    : offsetMinutes === 480 && !timeZoneId
-      ? beijingSolarTimeToUtcTimestamp(time)
-      : historicalBeijingLabelToUtcTimestamp(civilDateTimeToUtcTimestamp(solar, offsetMinutes / 60));
+  const timestamp = referenceTimestamp !== undefined
+    ? referenceTimestamp
+    : reference
+      ? beijingSolarTimeToUtcTimestamp(solarTimeFromCivilParts(reference))
+      : offsetMinutes === 480 && !timeZoneId
+        ? beijingSolarTimeToUtcTimestamp(time)
+        : historicalBeijingLabelToUtcTimestamp(civilDateTimeToUtcTimestamp(solar, offsetMinutes / 60));
   const { active } = getSolarTermBoundaries(timestamp);
   if (!active) throw new Error('历表无法定位占时之前已交的节气。');
   const actualTerm = active.term;

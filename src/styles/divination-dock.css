@@ -1,0 +1,96 @@
+@layer components.base {
+  .divination-group-shell { @apply grid min-w-0 gap-3 max-[680px]:gap-2; }
+  .divination-group-stage { @apply w-full min-w-0; }
+  :is(.card-table-split, .ssgw-altar-split, .live-chart-split) { grid-template-columns: minmax(0, 1fr); @apply gap-3; }
+  .divination-sub-nav { @apply border-b border-border; }
+  .divination-sub-track {
+    @apply flex w-full items-center justify-center gap-1.5 overflow-x-auto [scrollbar-width:none] max-[680px]:justify-start max-[680px]:gap-0.5;
+  }
+  .divination-sub-tab {
+    @apply relative shrink-0 cursor-pointer whitespace-nowrap px-3.5 pt-1.5 pb-2 text-sm font-semibold text-muted-foreground hover:text-foreground max-[680px]:grow max-[680px]:px-2 max-[680px]:text-xs;
+  }
+  .divination-sub-tab.is-active {
+    @apply font-bold text-primary-strong after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary-strong;
+  }
+  .divination-sub-nav[data-count='2'] .divination-sub-tab { @apply max-[680px]:basis-0; }
+  .live-dock-guide-box { @apply grid gap-2; }
+  .live-dock-guide-drawer { @apply grid gap-2.5 pt-2; }
+  .live-dock-guide-pills-row { @apply grid gap-1.5; }
+  .live-dock-guide-row-label { @apply text-xs font-medium text-muted-foreground; }
+  .live-dock-guide-row, .live-dock-guide-pill-group, .live-dock-guide-footer {
+    @apply flex flex-wrap items-center gap-2;
+  }
+  .live-dock-guide-row, .live-dock-guide-footer { @apply justify-between; }
+  .live-dock-guide-trigger, .live-dock-guide-pill {
+    @apply cursor-pointer rounded-lg border border-border bg-muted px-2.5 py-1 text-xs transition-colors hover:border-border-contrast hover:bg-hover;
+  }
+  .live-dock-guide-pill { @apply min-h-7.5 rounded-full; }
+  .live-dock-guide-trigger { @apply inline-flex min-h-8 items-center gap-2 whitespace-nowrap; }
+  .live-dock-guide-trigger-main, .live-dock-guide-trigger-action { @apply inline-flex items-center gap-1 whitespace-nowrap; }
+  .live-dock-guide-pill.is-active { @apply border-primary text-primary-strong; }
+  .live-dock-guide-field { @apply grid min-w-0 gap-1 text-xs; }
+  .live-dock-guide-field > span { @apply text-xs font-medium text-muted-foreground; }
+  .live-dock-guide-field .workspace-ui-control { @apply min-h-9 text-[13px]; }
+
+  .divination-prompt-dock .live-dock-ai-msg:not(.ai-report-article) { @apply grid gap-1.5 py-1.5 wrap-anywhere; }
+  .divination-prompt-dock .live-dock-ai-msg.ai-report-article { @apply flex flex-col gap-2.5 py-0 wrap-anywhere; }
+  .divination-prompt-dock .live-dock-ai-msg.is-user { max-width: 85%; justify-self: flex-end; @apply rounded-2xl rounded-br-sm border border-border-contrast bg-accent/80 px-3.5 py-2 text-[13.5px] leading-[1.55] text-foreground; }
+  .divination-prompt-dock .live-dock-backdrop {
+    @apply fixed inset-0;
+    z-index: 1590;
+    @apply bg-scrim;
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+  .divination-prompt-dock .live-dock-bg-bar { @apply grid gap-1.5; }
+  .divination-prompt-dock .live-dock-date-input.ui-date-field-wrap { @apply w-auto flex-none; }
+  .divination-prompt-dock .live-dock-date-input .ui-date-trigger { @apply h-7 min-h-7 w-auto rounded-md py-0 text-xs; }
+  .divination-prompt-dock .live-dock-bg-clear {
+    @apply inline-flex h-7 cursor-pointer items-center rounded-md border border-transparent px-1.5 text-xs whitespace-nowrap text-muted-foreground transition-colors hover:bg-hover hover:text-foreground;
+  }
+  .divination-prompt-dock .live-dock-chat-thread { @apply grid min-h-0 flex-1; align-content: flex-start; @apply gap-2.5 overflow-y-auto overscroll-contain; }
+  .divination-prompt-dock .live-dock-prompt-pre {
+    @apply max-h-105 overflow-auto rounded-lg bg-muted p-2.5 font-mono text-xs wrap-anywhere whitespace-pre-wrap;
+  }
+  .divination-prompt-dock .live-dock-question-textarea { @apply w-full resize-y; }
+  .divination-prompt-dock .live-prompt-dock { @apply grid min-w-0 gap-2; }
+  .divination-prompt-dock .live-prompt-dock.is-chat-mode { @apply flex min-h-0 flex-col overflow-hidden; }
+  .divination-prompt-dock .live-prompt-dock.is-expanded {
+    @apply fixed rounded-2xl border border-border bg-popover p-4 shadow-lg;
+    top: 12px;
+    bottom: 12px;
+    height: calc(100dvh - 24px);
+    left: calc(1 / 2 * 100%);
+    z-index: 1600;
+    width: min(880px, calc(100vw - 24px));
+    translate: -50% 0;
+  }
+  .divination-prompt-dock .live-prompt-dock.is-expanded :is(.ai-chat-headbar, .live-dock-chat-thread, .ai-starter-bar, .ai-followup-suggestions, .live-dock-chat-composer, .live-dock-status, .live-dock-stale-bar) {
+    width: min(760px, 100%);
+    margin-inline: auto;
+  }
+  .divination-prompt-dock :is(.live-dock-expand-btn, .live-dock-inspiration-btn, .live-dock-starter-btn) {
+    @apply bg-ring-soft text-primary-deep;
+  }
+  .divination-prompt-dock :is(.live-dock-expand-btn, .live-dock-inspiration-btn, .live-dock-starter-btn, .live-dock-preview-toggle, .live-dock-bg-toggle) {
+    @apply inline-flex items-center gap-1 whitespace-nowrap;
+  }
+  .divination-prompt-dock :is(.live-dock-head, .live-dock-footer, .live-dock-stale-bar) { @apply flex items-center justify-between gap-2; }
+  .divination-prompt-dock .live-dock-head { @apply flex-wrap gap-y-1.5; }
+  .divination-prompt-dock :is(.live-dock-preview-toggle, .live-dock-bg-toggle, .live-dock-inline-link) {
+    @apply cursor-pointer text-xs text-primary-strong;
+  }
+  .divination-prompt-dock :is(.live-dock-tier-pill, .live-dock-gender-pill).is-active { @apply bg-popover text-primary-strong; }
+  .divination-prompt-dock :is(.live-dock-tier-pill, .live-dock-expand-btn, .live-dock-starter-btn, .live-dock-inspiration-btn) {
+    @apply cursor-pointer rounded-md px-2 py-1 text-xs;
+  }
+  .divination-prompt-dock .live-dock-gender-pill {
+    @apply inline-flex h-6 cursor-pointer items-center justify-center rounded-md px-2 py-0 text-xs leading-none;
+  }
+  .divination-prompt-dock .live-dock-tier-pills { @apply inline-flex rounded-md bg-muted p-0.5; }
+  .divination-prompt-dock .live-dock-gender-group { @apply inline-flex h-7 items-center rounded-md bg-muted p-0.5; }
+  .divination-prompt-dock :is(.live-dock-title-group, .live-dock-head-right, .live-dock-bg-row) {
+    @apply flex flex-wrap items-center gap-1.5;
+  }
+  .divination-prompt-dock :is(.live-dock-tok-pill, .live-dock-status, .live-dock-chat-empty) { @apply text-xs text-muted-foreground; }
+}

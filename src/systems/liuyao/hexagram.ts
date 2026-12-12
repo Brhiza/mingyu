@@ -76,7 +76,7 @@ export function collectSanxingInBranches(
   for (const group of mutualGroups) {
     const present = group.filter((branch) => uniqueBranches.includes(branch));
     if (
-      present.length >= 2 &&
+      present.length === group.length &&
       present.some((branch, index) =>
         present.slice(index + 1).some((other) => isSanxing(branch, other)),
       )

@@ -109,11 +109,45 @@ export function scoreQimen({ scope, qimen }: ScoringInput, state: ScoreState) {
   const centered = goodPatternCount - badPatternCount - profile.patternMean;
   const balance = clampRange(centered * 0.9, -4, 4) * profile.pattern;
   qimenDelta += balance;
+  let badEmitted = false;
   if (good && centered >= 1.5) {
     keywords.add(good);
     addPattern(good, 'favorable', Math.round(Math.max(0.8, balance) * 10) / 10);
   } else if (bad && centered <= -1.5) {
     addPattern(bad, 'caution', Math.round(Math.min(-0.8, balance) * 10) / 10);
+    badEmitted = true;
+  }
+  if (bad && /(?:戊入墓|青龙逃走|大格|白虎猖狂|朱雀投江)/u.test(bad)) {
+    pushDimPolar({ wealth: -3.5 }, 0.9);
+    if (!badEmitted) {
+      addFactor(`奇门主煞「${bad}」（${qimen.topBadPatternPalace ?? '核心宫位'}）`, -2.0, 'caution', '凶格临核心事务或资财宫位，签约进财与重大决策谨防条款阻滞或隐性损耗。');
+    }
+  }
+
+  const tags = qimen.patternTags ?? [];
+  const hasDoorFuyin = tags.some((t) => t.includes('门伏吟'));
+  const hasStarFuyin = tags.some((t) => t.includes('星伏吟'));
+  const hasFuyin = hasDoorFuyin || hasStarFuyin || tags.some((t) => t.includes('伏吟'));
+  const hasDoorFanyin = tags.some((t) => t.includes('门反吟'));
+  const hasStarFanyin = tags.some((t) => t.includes('星反吟'));
+  const hasFanyin = hasDoorFanyin || hasStarFanyin || tags.some((t) => t.includes('反吟'));
+  if (hasFuyin) {
+    qimenDelta -= 2.2;
+    pushDimPolar({ career: -3, decision: -2.5 }, 0.9);
+    keywords.add('奇门伏吟');
+    const fuyinLabel = hasDoorFuyin && hasStarFuyin ? '奇门星门全伏吟停滞'
+      : hasDoorFuyin ? '奇门八门伏吟停滞'
+      : hasStarFuyin ? '奇门九星伏吟停滞'
+      : '奇门伏吟停滞';
+    addFactor(fuyinLabel, -2.2, 'caution', '伏吟主停滞迟缓、旧事重复，宜守成待变而不宜强求速成。');
+  } else if (hasFanyin) {
+    qimenDelta -= 1.0;
+    keywords.add('奇门反吟');
+    const fanyinLabel = hasDoorFanyin && hasStarFanyin ? '奇门星门全反吟反复'
+      : hasDoorFanyin ? '奇门八门反吟反复'
+      : hasStarFanyin ? '奇门九星反吟反复'
+      : '奇门反吟反复';
+    addFactor(fanyinLabel, -1.0, 'caution', '反吟主事多反复、变动牵扯，决策宜留缓冲、少做不可逆押注。');
   }
 
   state.totalDelta += qimenDelta;

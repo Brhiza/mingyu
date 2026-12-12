@@ -105,7 +105,7 @@ export async function checkBazi(request, catalog) {
   assert.match(transformHttp.json.prompt.text, /丁壬化木格/);
   const alteredTransform = structuredClone(transformHttp.json); alteredTransform.data.chart.transformation.status = '成化';
   assert.equal((await request('/api/prompt', { method: 'bazi', result: alteredTransform, question: '追问' })).status, 400);
-  const quzhiInput = { ...baziInput, birth: { year: 1980, month: 1, day: 3, clock: { kind: 'exact', hour: 6, minute: 0, second: 0 }, timezone: 8 } };
+  const quzhiInput = { ...baziInput, birth: { year: 1983, month: 3, day: 28, clock: { kind: 'exact', hour: 14, minute: 0, second: 0 }, timezone: 8 } };
   const quzhiHttp = await request('/api/calculate', { method: 'bazi', input: quzhiInput });
   const quzhiMcp = await request('/mcp', { jsonrpc: '2.0', id: 152, method: 'tools/call', params: { name: 'bazi', arguments: quzhiInput } });
   assert.equal(quzhiHttp.status, 200);
@@ -152,13 +152,14 @@ export async function checkBazi(request, catalog) {
   const dualGenderInput = { ...methodExamples['bazi-synastry'], person1: { ...methodExamples['bazi-synastry'].person1, gender: 'female' } };
   const dualGender = await request('/api/calculate', { method: 'bazi-synastry', input: dualGenderInput });
   assert.equal(dualGender.status, 200); assert.equal(dualGender.json.data.charts.person1.shensha.included.length, 71); assert.equal(dualGender.json.data.charts.person2.shensha.included.length, 69);
-  assert.match(dualGender.json.prompt.text, /元辰、铁扫帚因未提供性别未计算/);
+  assert.match(dualGender.json.data.charts.person2.shensha.limitation, /元辰、铁扫帚因未提供性别未计算/);
   const dualGenderMcp = await request('/mcp', { jsonrpc: '2.0', id: 181, method: 'tools/call', params: { name: 'bazi-synastry', arguments: dualGenderInput } });
   assert.deepEqual(dualGenderMcp.json.result.structuredContent.data, dualGender.json.data);
   const dualInput = { ...methodExamples['bazi-synastry'], currentTime: '2025-01-01T00:00:00Z' };
   const dualHttp = await request('/api/calculate', { method: 'bazi-synastry', input: dualInput });
   const dualMcp = await request('/mcp', { jsonrpc: '2.0', id: 18, method: 'tools/call', params: { name: 'bazi-synastry', arguments: dualInput } });
-  assert.match(dualHttp.json.prompt.text, /【双方本命神煞】[\s\S]*元辰、铁扫帚因未提供性别未计算/);
+  assert.match(dualHttp.json.prompt.text, /【双方本命神煞】/);
+  assert.match(dualHttp.json.data.charts.person2.shensha.limitation, /元辰、铁扫帚因未提供性别未计算/);
   assert.equal(dualHttp.status, 200);
   assert.deepEqual(dualMcp.json.result.structuredContent.data, dualHttp.json.data);
   assert.equal(dualHttp.json.data.compatibility.comparisons.length, 16);

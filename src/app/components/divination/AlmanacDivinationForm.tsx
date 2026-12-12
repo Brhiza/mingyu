@@ -12,6 +12,8 @@ export function AlmanacDivinationForm(options: DivinationFormOptions) {
     almanacTopic: 'move', almanacCustomKeyword: '', almanacStartDate: dateStr,
     almanacEndDate: addDaysToDateStr(dateStr, 6), almanacWeekendPref: 'any',
     almanacTimePrefs: [], almanacParticipants: [],
+    almanacIncludeBaziMatch: false, almanacIncludeMoonPhase: false,
+    almanacPaged: false, almanacPageOffset: 0,
   }));
   const appliedPresetNonce = React.useRef(0);
   React.useEffect(() => {
@@ -28,9 +30,15 @@ export function AlmanacDivinationForm(options: DivinationFormOptions) {
     <AlmanacForm topic={state.almanacTopic} customKeyword={state.almanacCustomKeyword}
       startDate={state.almanacStartDate} endDate={state.almanacEndDate} nowDateStr={dateStr}
       weekendPref={state.almanacWeekendPref} timePrefs={state.almanacTimePrefs} participants={state.almanacParticipants}
+      includeBaziMatch={Boolean(state.almanacIncludeBaziMatch)} includeMoonPhase={Boolean(state.almanacIncludeMoonPhase)}
+      paged={Boolean(state.almanacPaged)} pageOffset={state.almanacPageOffset ?? 0}
       onChangeTopic={field('almanacTopic')} onChangeCustomKeyword={field('almanacCustomKeyword')}
-      onChangeStartDate={field('almanacStartDate')} onChangeEndDate={field('almanacEndDate')}
+      onChangeStartDate={(next) => patch({ almanacStartDate: next, almanacPageOffset: 0 })}
+      onChangeEndDate={(next) => patch({ almanacEndDate: next, almanacPageOffset: 0 })}
       onChangeWeekendPref={field('almanacWeekendPref')} onChangeTimePrefs={field('almanacTimePrefs')}
+      onChangeIncludeBaziMatch={field('almanacIncludeBaziMatch')} onChangeIncludeMoonPhase={field('almanacIncludeMoonPhase')}
+      onChangePaged={(next) => patch({ almanacPaged: next, almanacPageOffset: 0 })}
+      onChangePageOffset={field('almanacPageOffset')}
       onChangeParticipants={field('almanacParticipants')} />
   </DivinationFormLayout>;
 }

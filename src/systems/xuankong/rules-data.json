@@ -41,6 +41,7 @@
   },
   "DOUBLE_STAR_META": {
     "14": {"label":"一四同宫（文昌科名）","kind":"good"},
+    "49": {"label":"四九木火通明（文昌喜庆・岁木生旺火）","kind":"good"},
     "16": {"label":"一六共宗（水天官贵）","kind":"good"},
     "23": {"label":"二三斗牛煞（口舌争执）","kind":"bad","remedy":"宜暖光/红色点缀泄木生土","residentialLabel":"二三斗牛煞","remedyElement":"火"},
     "25": {"label":"二五交加（病符重煞）","kind":"bad","remedy":"宜铜铃/金属/白色静置泄土，忌红黄火土与动土","residentialLabel":"二五交加","highRisk":true},
@@ -58,6 +59,7 @@
     "86": {"label":"八六同宫（地产功名）","kind":"good"},
     "89": {"label":"八九相生（婚喜庆典）","kind":"good"},
     "95": {"label":"九五相聚（廉贞烈火顽疾）","kind":"bad","remedy":"严忌红火动土，宜金属器物静泄土气","residentialLabel":"九五毒煞","highRisk":true},
+    "94": {"label":"九四木火通明（旺火文昌・岁木生扶）","kind":"good"},
     "97": {"label":"九七合辙（祝融火煞）","kind":"bad","remedy":"宜陶瓷/米黄色土气泄火生金","residentialLabel":"九七火煞","remedyElement":"土"},
     "98": {"label":"九八辅弼（添丁进财）","kind":"good"}
   },

@@ -4,11 +4,10 @@
     "chapter": "卷一·昼夜阵营与行星尊贵",
     "title": "昼夜盘与行星配置",
     "textType": "paraphrase",
-    "edition": "Claudius Ptolemy《Tetrabiblos》Book I 昼夜阵营与尊贵规则编者提要（公版底本参考 https://penelope.uchicago.edu/Thayer/E/Roman/Texts/Ptolemy/Tetrabiblos/home.html ，非逐字译文）",
+    "edition": "Claudius Ptolemy《Tetrabiblos》Book I 昼夜阵营与尊贵规则编者提要（非逐字译文）",
     "provenance": {
       "status": "editorial",
       "edition": "Claudius Ptolemy《Tetrabiblos》Book I 昼夜阵营与尊贵规则编者提要（非逐字译文）",
-      "sourceUrl": "https://penelope.uchicago.edu/Thayer/E/Roman/Texts/Ptolemy/Tetrabiblos/home.html",
       "note": "仅概括传统昼夜阵营（Sect）与尊贵体系法则，非英文或希腊文逐字直引。"
     },
     "school": "传统古典 / 希腊古典占星",
@@ -39,11 +38,10 @@
     "chapter": "卷一·第20–21章·界（Terms）",
     "title": "埃及界与托勒密界分歧",
     "textType": "paraphrase",
-    "edition": "Claudius Ptolemy《Tetrabiblos》Book I.20-21 界表分歧提要（参考 https://penelope.uchicago.edu/Thayer/E/Roman/Texts/Ptolemy/Tetrabiblos/home.html ，非逐字译文）",
+    "edition": "Claudius Ptolemy《Tetrabiblos》Book I.20-21 界表分歧提要（非逐字译文）",
     "provenance": {
       "status": "editorial",
       "edition": "Claudius Ptolemy《Tetrabiblos》Book I.20-21 界表分歧提要（非逐字译文）",
-      "sourceUrl": "https://penelope.uchicago.edu/Thayer/E/Roman/Texts/Ptolemy/Tetrabiblos/home.html",
       "note": "概括埃及界与托勒密界在主星度数划分上的流派差异。"
     },
     "school": "希腊古典 / 文艺复兴古典",
@@ -57,11 +55,10 @@
     "chapter": "卷三·第10章·福点公式",
     "title": "福点昼夜翻转与恒常公式分歧",
     "textType": "paraphrase",
-    "edition": "Claudius Ptolemy《Tetrabiblos》Book III.10 与希腊主流福点公式对照提要（参考 https://penelope.uchicago.edu/Thayer/E/Roman/Texts/Ptolemy/Tetrabiblos/home.html ）",
+    "edition": "Claudius Ptolemy《Tetrabiblos》Book III.10 与希腊主流福点公式对照提要",
     "provenance": {
       "status": "editorial",
       "edition": "Claudius Ptolemy《Tetrabiblos》Book III.10 与希腊主流福点公式对照提要（非逐字译文）",
-      "sourceUrl": "https://penelope.uchicago.edu/Thayer/E/Roman/Texts/Ptolemy/Tetrabiblos/home.html",
       "note": "概括昼夜翻转公式与托勒密恒常公式的算法分歧。"
     },
     "school": "希腊古典占星",

@@ -53,8 +53,9 @@ function formatHuangjiReferenceText(result: ReturnType<typeof query>): string {
   const sourceLines = sourcesList.map(
     (s) => `${s.title}（${s.edition}，修订版 ${s.revision}）`,
   );
+  const tableLabel = formatHuangjiTableLabel(result.table);
   const lines: string[] = [
-    `表名：${result.title}（${formatHuangjiTableLabel(result.table)}）`,
+    `表名：${result.title}${tableLabel === result.title ? '' : `（${tableLabel}）`}`,
     `资料出处：${sourceLines.join('；')}`,
   ];
 
@@ -91,9 +92,6 @@ function formatHuangjiReferenceText(result: ReturnType<typeof query>): string {
     );
   }
 
-  if (result.limitations.length) {
-    lines.push(`资料限制：${result.limitations.join('；')}`);
-  }
   return lines.join('\n');
 }
 

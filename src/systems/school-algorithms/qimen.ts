@@ -1,7 +1,9 @@
+import { LIUHE_MAP, type EarthlyBranch } from '../ganzhi-foundation';
 import { getDunJiaStem } from '../qimen/layout';
 import { analyzeQimenPatternRelations } from '../qimen/patterns';
 import { QIMEN_PALACE_ELEMENTS, hasTianPanStar, hasTianPanStem, inspectQimenPalaceObstructions } from '../qimen/palace';
 import type { QimenData, QimenJiuGongGe } from '../qimen/types';
+import { getTongzongDayQimenJuShu } from '../qimen/year-month';
 import { evaluateSchoolRules, clampScore, compareWuxing, signals, schoolNotes, renderNote } from './shared';
 
 const QIMEN_GOOD_DOORS = new Set(['开门', '休门', '生门']);
@@ -90,10 +92,40 @@ export function evaluateQimenSchoolAlgorithms(
   const outcomeVerdict = renderNote(verdict, { flags: uniqueFlags.slice(0, 4).join('、'), warnings: warnings.join('、') });
 
   const horseLabel = data.horseStar ? data.horseStar.name + '(' + data.horseStar.branch + ')' : '无';
+  const monthBranch = data.ganzhi?.month?.[1];
+  const dayBranch = data.ganzhi?.day?.[1];
+  const voidBranchesList = data.voidBranches ?? [];
+  const heVoidBranches = [...new Set(
+    voidBranchesList
+      .filter((b): b is EarthlyBranch => Object.hasOwn(LIUHE_MAP, b))
+      .map((b) => LIUHE_MAP[b]),
+  )];
+  const activeHeVoid = heVoidBranches.filter((b) => b === monthBranch || b === dayBranch);
+  const heVoidNote = voidBranchesList.length && heVoidBranches.length
+    ? activeHeVoid.length
+      ? `六合解空：旬空(${voidBranchesList.join('、')})已值${activeHeVoid.map((b) => `${b === monthBranch ? '月' : ''}${b === dayBranch ? '日' : ''}${b}`).join('、')}六合暂解（仍候填实）`
+      : `六合解空：旬空(${voidBranchesList.join('、')})可候六合支(${heVoidBranches.join('、')})暂解（仍候填实）`
+    : '';
+  const tongzongDayNote = scope === 'day' && typeof data.timestamp === 'number' && Number.isFinite(data.timestamp)
+    ? (() => {
+        const bj = new Date(data.timestamp + (data.timezoneOffsetMinutes ?? 480) * 60_000);
+        const tz = getTongzongDayQimenJuShu({
+          year: bj.getUTCFullYear(),
+          month: bj.getUTCMonth() + 1,
+          day: bj.getUTCDate(),
+          hour: bj.getUTCHours(),
+          minute: bj.getUTCMinutes(),
+          second: bj.getUTCSeconds(),
+        });
+        const sameJu = tz.isYangDun === data.isYangDun && tz.juShu === data.juShu;
+        return `《统宗》日家对照：${tz.solstice}后${tz.cycleStartDayGanZhi}起${tz.yuan}${tz.isYangDun ? '阳遁' : '阴遁'}${tz.juShu}局（第${tz.daysIntoCycle}日；正盘${data.isYangDun ? '阳遁' : '阴遁'}${data.juShu}局·${sameJu ? '双口径同局' : '双口径异局参看'}）`;
+      })()
+    : '';
 
   const hasFlag = (tag: string) => uniqueFlags.some((flag) => flag.includes(tag));
   const timingHints = signals(
-    hasFlag('旬空') && notes.timing.void, hasFlag('入墓') && notes.timing.tomb,
+    hasFlag('旬空') && notes.timing.void,
+    hasFlag('入墓') && notes.timing.tomb,
     (hasFlag('门迫') || hasFlag('击刑')) && notes.timing.obstruction,
     horseLabel !== '无' && renderNote(notes.timing.horse, { horseLabel }),
   );
@@ -125,6 +157,7 @@ export function evaluateQimenSchoolAlgorithms(
     zfZsBonus > 0 && zfZsDesc, !uniqueFlags.length && '关键宫无门迫击刑入墓空亡',
   );
   const dun = data.isYangDun ? '阳遁' : '阴遁';
+  const schoolExtra = signals(heVoidNote, tongzongDayNote);
   const common = { methodLabel, dun, data, horseLabel, dayHourDesc, outcomeVerdict, timing: timingHints.join('；') };
   const pairFavorableLabel = isHourScope ? '日时关系向我' : `${hostLabel}与值使生比向我`;
   const pairRiskLabel = isHourScope ? '时干宫克泄日干宫' : `值使宫克泄${hostLabel}宫`;
@@ -135,13 +168,15 @@ export function evaluateQimenSchoolAlgorithms(
       heaven: zhiFuPalace?.tianPan.stem ?? '', earth: zhiFuPalace?.diPan.stem ?? '', god: zhiFuPalace?.shenPan.god ?? '',
       fuObstructions: zfFlags.length ? '·' + zfFlags.join('/') : '', shiObstructions: zsFlags.join('/') || '无迫刑空墓',
       voidBranches: data.voidBranches?.join('、') || '无', stance: tone(gongweiScore, panStyleTag + '宫位核验'),
-      qimenFav, uniqueFlags, gongweiScore, panStyleTag, totalPenalty, verdict: outcomeVerdict.replace(/^成败裁定：/, ''),
+      qimenFav: activeHeVoid.length ? [...qimenFav, `六合解空(${activeHeVoid.join('、')})暂解`] : qimenFav,
+      extra: schoolExtra,
+      uniqueFlags, gongweiScore, panStyleTag, totalPenalty, verdict: outcomeVerdict.replace(/^成败裁定：/, ''),
     }),
     geju: () => {
       const names = (patterns: typeof goodPatterns) => patterns.slice(0, 4).map((pattern) => pattern.name);
       const good = names(goodPatterns), bad = names(badPatterns);
       return {
-        ...common, good, bad, goodNames: good.join('、') || '无', badNames: bad.join('、') || '无',
+        ...common, extra: [] as string[], good, bad, goodNames: good.join('、') || '无', badNames: bad.join('、') || '无',
         obstructions: uniqueFlags.join('、') || (isHourScope ? '日干/时干/值使未见门迫、击刑、入墓或旬空' : `${hostLabel}/值使未见门迫、击刑、入墓或旬空`),
         stance: tone(gejuScore, '格局净值'), uniqueFlags, globalConstraints, gejuScore, gejuPatternBonus,
         rescues: rescues.slice(0, 3).map((item) => item.palaceName + '救应：' + item.rescueFactors.join('、')),
@@ -150,7 +185,7 @@ export function evaluateQimenSchoolAlgorithms(
       };
     },
     zhuke: () => ({
-      ...common, zfZsDesc, initiative: data.isYangDun ? '阳遁利客先动' : '阴遁利主后发',
+      ...common, extra: schoolExtra, zfZsDesc, initiative: data.isYangDun ? '阳遁利客先动' : '阴遁利主后发',
       balance: zhukeScore >= 65 ? '主客顺协' : zhukeScore >= 48 ? '主客拉锯' : '主客受制',
       dayFavorable: dayHourBonus > 0, chiefsFavorable: zfZsBonus > 0, dayRisk: dayHourBonus < 0, chiefsRisk: zfZsBonus < 0,
       pairFavorableLabel, pairRiskLabel,

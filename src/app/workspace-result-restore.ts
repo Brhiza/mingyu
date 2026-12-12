@@ -66,9 +66,11 @@ export function buildCompatibilityRestoreContext(
   record: CompatibilityRecord,
   method: CompatibilityChartTabId = isCompatibilityChartMethod(record.method) ? record.method : 'bazi-synastry',
 ): Parameters<ResultPageController['openWithContext']>[0] {
-  const savedRelationship = decodeHistoryInput(record.inputJson).relationship;
+  const saved = decodeHistoryInput(record.inputJson);
+  const savedRelationship = saved.relationship;
   const relationship = record.relationship ??
     (typeof savedRelationship === 'string' && isSynastryRelationship(savedRelationship) ? savedRelationship : undefined);
+  const recordView = record.viewState;
   return {
     mode: 'compatibility',
     recordUpdatedAt: record.updatedAt,
@@ -77,6 +79,7 @@ export function buildCompatibilityRestoreContext(
     partner: record.person2,
     question: record.question,
     compatibilityRelationship: relationship,
+    ...(recordView ? { viewState: recordView as ResultPublicationContext['viewState'] } : {}),
   };
 }
 
@@ -168,7 +171,9 @@ export async function restoreResultFromLocationAction(
         ? parsed.method
         : isCompatibilityChartMethod(compatRec.method) ? compatRec.method : 'bazi-synastry';
       const latestContext = buildCompatibilityRestoreContext(compatRec, tab);
-      const viewState = matchesSnapshot ? snapshot.viewState : undefined;
+      const viewState = matchesSnapshot && snapshot.viewState
+        ? { ...latestContext.viewState, ...snapshot.viewState }
+        : latestContext.viewState;
       await open({
         ...latestContext,
         recordId: compatRec.id,
@@ -200,7 +205,17 @@ export async function restoreResultFromLocationAction(
       const initialResult = await readSavedDivinationResult(divRec);
       if (!deps.isCurrent()) return;
       if (initialResult) {
-        await open({ mode, activeMethod: method, question: divRec.question, recordId: divRec.id, initialPayload: payload, initialResult }, {
+        await open({
+          mode,
+          activeMethod: method,
+          question: divRec.question,
+          recordId: divRec.id,
+          restoredFromHistory: true,
+          caseId: divRec.caseId ?? null,
+          supplementaryInfo: divRec.supplementaryInfo,
+          initialPayload: payload,
+          initialResult,
+        }, {
           mode, recordId: divRec.id, featureId: parsed.featureId, domainHint: parsed.domainHint,
         });
         return;

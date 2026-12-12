@@ -50,18 +50,11 @@ export function decodeBaziReverseSource(raw: unknown): BaziReverseSource | null 
         (endExclusive !== undefined && endExclusive !== true) ||
         (timezone !== undefined && timezone !== 8 && timezone !== 'Asia/Shanghai') ||
         (offsetHours !== undefined && offsetHours !== 8)) return null;
-    // V1 labeled its fixed Beijing offset with the IANA name.
-    return timezone === 'Asia/Shanghai' ? { ...value, timezone: 8 } : value as BaziReverseSource;
+    const { offsetHours: _legacyOffset, ...source } = value;
+    return timezone === 'Asia/Shanghai' || offsetHours === 8 ? { ...source, timezone: 8 } : source as BaziReverseSource;
   } catch {
     return null;
   }
-}
-
-export function readCaseReverseSources(obj: Record<string, unknown>, input: Record<string, unknown>): unknown[] {
-  const sources = obj === input
-    ? [obj.reverseSource, obj.birthReverseSource]
-    : [obj.reverseSource, input.reverseSource, obj.birthReverseSource, input.birthReverseSource];
-  return sources.filter((value) => value != null && (typeof value !== 'string' || value.trim()));
 }
 
 export interface TimeReverseBirthRange {

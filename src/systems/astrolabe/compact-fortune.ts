@@ -1,49 +1,28 @@
-import astrolabeDataTables from './astrolabe-tables.json';
 import { type FortuneTimingMode } from '../../router-model/fortune-timing-provider';
-import { shortestArcDegrees, zodiacSignIndex } from '../astronomy/circle-math';
-import { WESTERN_SIGNS_ZH as signs, WESTERN_PLANET_NAMES_ZH, TRADITIONAL_RULER_BY_SIGN, CLASSICAL_EXALTATION_BY_SIGN, astroDignityLabels as dignityLabels } from '../astrology/constants';
+import { zodiacSignIndex } from '../astronomy/circle-math';
+import { WESTERN_SIGNS_ZH as signs } from '../astrology/constants';
 import { anniversaryAt, calendarProfectionAge, profectionCivilClock } from '../astrology/advanced';
 import { inferFortuneScope, type TargetDate, type TargetMonth } from '../../router-model/fortune-scope';
-import { BEIJING_TIMEZONE_HOURS, HOUR_MS, parseIsoTimestamp } from '../shared/fixed-offset-time';
+import { BEIJING_TIMEZONE_HOURS, formatCivilDate, HOUR_MS, parseIsoTimestamp } from '../shared/fixed-offset-time';
 import type { AstrolabeIndependentData } from '../astrolabe';
+import { classicalRulers, findNatalHouseByCusps, formatPointDignityAndSolar, houseDomains } from './compact-basics';
+import { buildExtendedSolarReturnAnchors } from './compact-solar-return';
+import { buildLightweightOuterTransitSection } from './compact-transit';
 
-const modernRulers: Record<number, string> = astrolabeDataTables.modernRulers;
-export const classicalRulers = TRADITIONAL_RULER_BY_SIGN.map((id, index) => {
-  const modernId = modernRulers[index];
-  return { id, name: WESTERN_PLANET_NAMES_ZH[id], modernId, modernName: WESTERN_PLANET_NAMES_ZH[modernId] };
-});
-export const houseDomains = astrolabeDataTables.houseDomains;
-const signDignityRulers = TRADITIONAL_RULER_BY_SIGN.map((domicile, sign) => {
-  const opposite = (sign + 6) % 12;
-  return {
-    domicile, exaltation: CLASSICAL_EXALTATION_BY_SIGN[sign],
-    detriment: TRADITIONAL_RULER_BY_SIGN[opposite], fall: CLASSICAL_EXALTATION_BY_SIGN[opposite],
-  };
-});
-const solarConditionBodies = new Set(['moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn']);
-
-export function formatPointDignityAndSolar(point: AstrolabeIndependentData['points'][number], sunLon: number): string {
-  const tags: string[] = [];
-  if (point.retrograde) tags.push('逆行');
-  const signIndex = zodiacSignIndex(point.longitude);
-  const rulers = signDignityRulers[signIndex];
-  for (const kind of ['domicile', 'exaltation', 'detriment', 'fall'] as const) {
-    if (rulers[kind] === point.id) tags.push(dignityLabels[kind]);
-  }
-  if (solarConditionBodies.has(point.id)) {
-    const dist = shortestArcDegrees(point.longitude, sunLon);
-    if (dist <= 17 / 60) tags.push('日核（Cazimi）');
-    else if (dist <= 8.5 && signIndex === zodiacSignIndex(sunLon)) tags.push('焦伤');
-    else if (dist <= 17) tags.push('日光下');
-  }
-  return tags.length ? `（${tags.join('、')}）` : '';
-}
+export {
+  buildExtendedSolarReturnAnchors,
+  buildLightweightOuterTransitSection,
+  classicalRulers,
+  formatPointDignityAndSolar,
+  houseDomains,
+};
 
 export function buildAstrolabeCompactProfection(
   data: AstrolabeIndependentData,
-  question: string,
+  question = '',
   referenceTime?: string,
   timingMode?: FortuneTimingMode,
+  hasAutoTransit = false,
 ): string {
   const birth = data.input.birth;
   const birthYear = birth.year;
@@ -63,7 +42,7 @@ export function buildAstrolabeCompactProfection(
     question.matchAll(/\b(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})\b/gi),
     ([raw, rawYmd]) => ({ rawYmd, ts: parseIsoTimestamp(raw) }),
   ).filter((item) => Number.isFinite(item.ts));
-  const dateKey = ({ year, month, day }: TargetDate) => `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const dateKey = (d: TargetDate) => formatCivilDate(d);
 
   const dates = scope.anchorDate ? [scope.anchorDate] : scope.focus === 'full-month-days' ? [] : scope.dates;
   // A single explicit month has one lead-in month.
@@ -112,8 +91,35 @@ export function buildAstrolabeCompactProfection(
         birthday: new Date(civil.toWall(anniversary)).toISOString().slice(0, 19), afterBirthday: last,
       }) };
     }
-    if (current && year === scope.referenceYear) return { year, ...current };
+    if (current && year === scope.referenceYear) {
+      const anniversary = year === birthYear ? natalTs : civil.fromWall(anniversaryAt(natalWall, year));
+      if (refTs !== undefined && refTs < anniversary && (birth.month >= 10 || scope.explicitYears.includes(year) || year === focusYear || (!focusMonth && scope.years.includes(year)))) {
+        const afterBirthday = atAge(ageAt(anniversary + 60_000));
+        if (afterBirthday.age !== current.age) {
+          return {
+            year,
+            ...current,
+            birthday: new Date(civil.toWall(anniversary)).toISOString().slice(0, 19),
+            afterBirthday,
+          };
+        }
+      }
+      return { year, ...current };
+    }
     if (flowTarget?.year === year) return flowTarget;
+    const anniversary = year === birthYear ? natalTs : civil.fromWall(anniversaryAt(natalWall, year));
+    const afterAge = atAge(ageAt(anniversary + 60_000));
+    if (year > birthYear && (birth.month >= 10 || scope.explicitYears.includes(year) || year === focusYear || (!focusMonth && scope.years.includes(year)))) {
+      const beforeAge = atAge(Math.max(0, afterAge.age - 1));
+      if (beforeAge.age !== afterAge.age) {
+        return {
+          year,
+          ...beforeAge,
+          birthday: new Date(civil.toWall(anniversary)).toISOString().slice(0, 19),
+          afterBirthday: afterAge,
+        };
+      }
+    }
     const timestamp = civil.fromWall(anniversaryAt(refWall ?? natalWall, year));
     return { year, ...atAge(ageAt(timestamp)) };
   };
@@ -124,11 +130,28 @@ export function buildAstrolabeCompactProfection(
   const chainLine = `小限年运：${entries
     .map((e) => {
       const isCurrentYear = e.year === scope.referenceYear;
-      const change = e.birthday && e.afterBirthday && e.age !== e.afterBirthday.age ? ` → ${describe(e.afterBirthday)}` : '';
-      return `${e.year}(${isCurrentYear && current ? describe(current) : `${describe(e)}${change}`}${isCurrentYear ? '·当前' : ''})`;
+      const change = e.birthday && e.afterBirthday && e.age !== e.afterBirthday.age
+        ? `${e.birthday.slice(5, 10)}起 → ${describe(e.afterBirthday)}`
+        : '';
+      if (isCurrentYear && current) {
+        return `${e.year}(${describe(current)}·当前)${change ? `[${change}]` : ''}`;
+      }
+      return `${e.year}(${describe(e)}${change ? `｜${change}` : ''}${isCurrentYear ? '·当前' : ''})`;
     })
     .join('｜')}`;
-  const boundaries = entries.flatMap((e) => e.birthday ? [`生日切换（出生地当地时间）：${e.birthday} 起为${describe(e.afterBirthday!)}。`] : []);
+  const boundaryCandidates = entries.filter((e) => e.birthday);
+  const explicitMonthBirthdays = months.length
+    ? boundaryCandidates.filter((e) => months.some((m) => m.year === e.year))
+    : [];
+  const chosenBoundary = explicitMonthBirthdays.length
+    ? explicitMonthBirthdays
+    : (() => {
+        const picked = boundaryCandidates.find((e) => e.year === scope.referenceYear)
+          ?? boundaryCandidates.find((e) => e.year === focusYear)
+          ?? boundaryCandidates[0];
+        return picked ? [picked] : [];
+      })();
+  const boundaries = chosenBoundary.map((e) => `生日切换（出生地当地时间）：${e.birthday} 起为${describe(e.afterBirthday!)}。`);
   const isTargetDate = (target: TargetDate | TargetMonth): target is TargetDate => 'day' in target;
   const targets = scope.focus === 'short-term' ? [] : dates.length ? dates : months;
   const seenInstants = new Set<number>();
@@ -157,14 +180,34 @@ export function buildAstrolabeCompactProfection(
   const flowIsFocus = sameYearFlow && !dates[0] && !focusMonth && !scope.explicitYears[0];
   const focus = flowIsFocus ? sameYearFlow : entries.find((e) => e.year === focusYear) ?? entries[0]!;
   const sunLon = data.points.find((p) => p.id === 'sun')?.longitude ?? 0;
+  const isMinor = current ? current.age < 16 : scope.referenceYear < birthYear + 16;
+  const effectiveDomains = isMinor
+    ? houseDomains.map((d, i) => (i === 4 ? '创造·兴趣' : i === 6 ? '合作·人际' : d))
+    : houseDomains;
   const describeRuler = (entry: ReturnType<typeof atAge>) => {
     const rulerPt = data.points.find((p) => p.id === entry.ruler.id);
     const dignity = rulerPt ? formatPointDignityAndSolar(rulerPt, sunLon).replace(/^（|）$/g, '') : '';
-    const ruler = rulerPt ? `${entry.ruler.name}(本命${rulerPt.sign}第${rulerPt.house}宫${dignity ? `·${dignity}` : ''})` : entry.ruler.name;
-    return `${ruler}，引动${entry.houseNum}宫${houseDomains[entry.houseNum - 1]}`;
+    const wsHouse = rulerPt ? ((zodiacSignIndex(rulerPt.longitude) - ascSignIndex + 12) % 12) + 1 : undefined;
+    const houseNote = rulerPt && data.basis.houseSystem !== 'whole_sign' && wsHouse !== undefined
+      ? `四分仪第${rulerPt.house}宫/整宫第${wsHouse}宫`
+      : rulerPt ? `第${rulerPt.house}宫` : '';
+    const ruler = rulerPt ? `${entry.ruler.name}(本命${rulerPt.sign}${houseNote}${dignity ? `·${dignity}` : ''})` : entry.ruler.name;
+    let wholeSignTag = '';
+    if (data.basis.houseSystem !== 'whole_sign') {
+      const cuspHouses = data.houses.filter((h) => h.sign === entry.sign).map((h) => h.house);
+      const placidusMap = cuspHouses.length
+        ? `对应四分仪第${cuspHouses.join('/')}宫首`
+        : (() => {
+            const signIdx = signs.indexOf(entry.sign);
+            const holder = signIdx >= 0 ? findNatalHouseByCusps(data.houses, signIdx * 30 + 15) : undefined;
+            return holder ? `被劫夺于四分仪第${holder}宫内` : '勿混四分仪本命宫';
+          })();
+      wholeSignTag = `整宫制第${entry.houseNum}宫(${entry.sign}·${placidusMap}，勿混四分仪本命宫)，`;
+    }
+    return `${ruler}，引动${entry.houseNum}宫（${wholeSignTag}${effectiveDomains[entry.houseNum - 1]}）`;
   };
 
-  let flowNote = '未附行运快照，仅按本命小限年主定位';
+  let flowNote = hasAutoTransit ? '轻量外行星行运见【推运参考】' : '未附行运快照，仅按本命小限年主定位';
   if (data.flow?.transit) {
     const topAspects = [...data.flow.transit.aspects]
       .sort((a, b) => a.deviation - b.deviation)
@@ -175,11 +218,15 @@ export function buildAstrolabeCompactProfection(
     flowNote = '推运快照见下方明细';
   }
 
+  const switchRule = `每年${String(birth.month).padStart(2, '0')}-${String(birth.day).padStart(2, '0')}换限`;
   const focusLabel = flowIsFocus ? '推运目标'
     : current && focus.year === scope.referenceYear ? '当前'
     : focus.birthday && focus.age !== focus.afterBirthday?.age ? '生日前'
     : focus.year !== scope.referenceYear ? `${focus.year}年目标` : '当前';
-  const detailLine = `${focusLabel}年主：${describeRuler(focusLabel === '当前' && current ? current : focus)}；${flowNote}`;
+  const detailLine = `${focusLabel}年主：${describeRuler(focusLabel === '当前' && current ? current : focus)}（${switchRule}）；${flowNote}`;
+  const afterTargetLine = focus.birthday && focus.afterBirthday && focus.age !== focus.afterBirthday.age && focus.year !== scope.referenceYear
+    ? `${focus.year}年生日后年主：${describeRuler(focus.afterBirthday)}`
+    : undefined;
   const currentLine = current && focusLabel !== '当前' ? `当前年主：${describeRuler(current)}` : undefined;
   const flowMatchesQuestion = sameYearFlow && flowWall && datedEntries.some(({ target, entry, instant }) =>
     instant !== undefined ? instant === flowTs
@@ -188,5 +235,5 @@ export function buildAstrolabeCompactProfection(
   const flowLine = sameYearFlow && flowWall && !flowMatchesQuestion
     ? `推运目标：${flowWall.toISOString().slice(0, 19).replace('T', ' ')}（当地）${describe(sameYearFlow)}`
     : undefined;
-  return [chainLine, ...boundaries, ...questionTargetLines, flowLine, currentLine, detailLine].filter(Boolean).join('\n');
+  return [chainLine, ...boundaries, ...questionTargetLines, flowLine, currentLine, detailLine, afterTargetLine].filter(Boolean).join('\n');
 }

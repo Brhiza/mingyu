@@ -69,7 +69,7 @@ function NameAnalysis({ analysis }: { analysis: NameAnalysisData }) {
         ['喜用五行补益', preferred.length ? `喜${preferred.join('、')}${matches.length ? `（命中${matches.join('、')}）` : ''}` : undefined],
       ]} />
     </BoardSection>}
-    {!!items.length && <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">{items.map(({ key, label, item }) => <div className={panel} key={key}>
+    {!!items.length && <div className="grid grid-cols-2 gap-2 @[520px]:grid-cols-5">{items.map(({ key, label, item }) => <div className={panel} key={key}>
       <strong>{joinText([label, item.role])}</strong><b className="text-base" data-wuxing={asString(item.wuxing)}>{asNumber(item.num) ?? '—'} {asString(item.wuxing)}</b>
       <div><Badge tone={asString(item.level)?.includes('凶') ? 'warn' : 'good'}>{asString(item.level)}</Badge></div>
       <span>{asString(item.poem)}</span><small>{asString(item.keywords)}</small>

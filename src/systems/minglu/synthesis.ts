@@ -4,9 +4,10 @@ import { indexBy } from '../shared/declarative';
 import { asStr } from '../hecan/read-chart';
 import { QIZHENG_PALACE_RULERS, qizhengStarName } from '../qizheng/tradition';
 import { indexAstrolabeNatal } from '../shared/natal-summary';
-import { baziZiweiThemes } from '../bazi-ziwei';
 import { describeQimenLifetimeTiming } from '../qimen-lifetime';
-import { parseIsoTimestamp } from '../shared/fixed-offset-time';
+import { lunarToCivilDate } from '../birth-time';
+import { civilDateAtReference, parseIsoTimestamp } from '../shared/civil-time';
+import { resolveIsMinor } from '../minor-guard';
 import { collectZiweiMajorStars } from '../ziwei';
 import { evaluateHecanCorroborations } from '../hecan/corroboration';
 import {
@@ -21,6 +22,7 @@ import {
 import type { HecanComputedEntry, HecanSystemId } from '../hecan/meta';
 import { selectMingluGlossary, type MingluGlossaryEntry } from '../minglu-glossary';
 import { chapters, topicLabels, type MingluComputed, type MingluInput } from './chart-cache';
+import { buildMingluBaseTimingFocus, buildMingluExplicitTopicDimension } from './topic-synthesis';
 
 const directions: Record<string, { include?: string; exclude?: string[]; includeAny?: string[] }> = rules.directionRules;
 function dirMatchesWuxing(direction: string, wuxing: string): boolean {
@@ -44,11 +46,42 @@ type SynthesisFocus = Partial<Record<keyof typeof emptyFocus, string | null>>;
 const synthesisDimension = (id: string, label: string, focus: SynthesisFocus) =>
   ({ id, label, ...emptyFocus, ...focus });
 
+export function resolveMingluSubjectAge(computed: MingluComputed, question = ''): { age: number | null; isMinor: boolean } {
+  const refIso = computed.subsystemSources.timingReference ?? computed.subsystemSources.currentTime;
+  if (!refIso || !Number.isFinite(parseIsoTimestamp(refIso))) {
+    return { age: null, isMinor: resolveIsMinor({ question }) };
+  }
+  const birth = computed.baziResult.data.input?.birth;
+  const tzOpt = birth?.timeZoneId
+    ? { timeZoneId: birth.timeZoneId }
+    : { timezone: birth?.timezone ?? 8 };
+  const ref = civilDateAtReference(refIso, tzOpt, 8);
+  let birthYmd: { year: number; month: number; day: number } | null = null;
+  if (birth?.calendar === 'lunar') {
+    const civil = lunarToCivilDate(birth.year, birth.month, birth.day, birth.leapMonth);
+    birthYmd = { year: civil.year, month: civil.month, day: civil.day };
+  } else if (birth) {
+    birthYmd = { year: birth.year, month: birth.month, day: birth.day };
+  } else {
+    const localMatch = computed.baziResult.data.chart?.basis.localDateTime?.match(/^(-?\d+)-(\d{2})-(\d{2})/u);
+    if (localMatch) {
+      birthYmd = { year: Number(localMatch[1]), month: Number(localMatch[2]), day: Number(localMatch[3]) };
+    }
+  }
+  if (!birthYmd) return { age: null, isMinor: resolveIsMinor({ question }) };
+  let age = ref.year - birthYmd.year;
+  if (ref.month < birthYmd.month || (ref.month === birthYmd.month && ref.day < birthYmd.day)) age -= 1;
+  age = Math.max(0, age);
+  return { age, isMinor: resolveIsMinor({ birth: birthYmd, ref, question }) };
+}
+
 export function buildCrossSynthesis(
   computed: MingluComputed,
   topic: NonNullable<NonNullable<MingluInput['prompt']>['topic']>,
   depth: ReturnType<typeof extractMingluDepth>,
+  question = '',
 ) {
+  const { isMinor } = resolveMingluSubjectAge(computed, question);
   const baziChart = computed.baziResult.data.chart;
   const ziweiData = computed.ziweiResult?.data;
   const ziweiExact = ziweiData && !('unknown' in ziweiData) ? ziweiData : null;
@@ -86,70 +119,103 @@ export function buildCrossSynthesis(
     if (!palace) return [];
     const ruler = QIZHENG_PALACE_RULERS[palace.signBranch];
     const rulerStar = qizhengStarByName.get(qizhengStarName(ruler));
-    const describe = (star: typeof qizhengData.stars[number]) => star.name + star.xiu + '宿' + star.xiuDegree.toFixed(2) + '°';
-    const occupants = qizhengData.stars.filter((star) => star.palace === name).map(describe);
+    const occupants = qizhengData.stars.filter((star) => star.palace === name).map((star) => star.name);
     return [name + '（' + palace.signBranch + '宫）主' + ruler
-      + (rulerStar ? '落' + rulerStar.palace + '·' + describe(rulerStar) : '')
-      + '，守宫' + (occupants.join('、') || '无曜')];
+      + (rulerStar ? '落' + rulerStar.palace : '')
+      + '·守宫' + (occupants.join('、') || '无')];
   }).join('；') : null;
-  const astroFlow = astroData?.flow;
-  const annual = astroFlow?.profection?.status === 'calculated' ? astroFlow.profection.annual : null;
-  const solarReturn = astroFlow?.solarReturn?.status === 'calculated' ? astroFlow.solarReturn.previousUtcDateTime : null;
-  const transit = astroFlow?.transit?.aspects[0];
-  const baziTiming = timingFor('bazi');
-  const timing = synthesisDimension('timing', rules.synthesisLabels['timing'], {
-    baziFocus: baziTiming,
-    ziweiFocus: timingFor('ziwei'),
-    astrolabeFocus: joinHecanAnchors(
-      annual && `年小限第${annual.house}宫${annual.signZh}·年主${annual.lordZh}`,
-      solarReturn && `当前太阳返照 ${solarReturn}`,
-      transit && `${transit.movingName}${transit.label}本命${transit.natalName}`,
-    ) || null,
-    qizhengFocus: depth.qizheng.limit || null,
-    qimenFocus: qimenData ? describeQimenLifetimeTiming(qimenData, parseIsoTimestamp(computed.subsystemSources.timingReference ?? '')) : null,
-    vedicFocus: depth.vedic.transit ? timingFor('vedic') : null,
-    suyaoFocus: depth.suyao.timing || null,
-    humanDesignFocus: joinHecanAnchors(depth.humanDesign.returns, depth.humanDesign.transit) || null,
-    mayaFocus: joinHecanAnchors(depth.maya.annual, depth.maya.castle) || null,
+  const timing = synthesisDimension('timing', rules.synthesisLabels['timing'], buildMingluBaseTimingFocus(computed, depth, timingFor));
+  const topicDimension = buildMingluExplicitTopicDimension(computed, topic, depth, isMinor, timing);
+  const mergedTiming = topic === 'timing' && topicDimension
+    ? {
+        ...timing,
+        ...Object.fromEntries(Object.entries(topicDimension).filter(([, value]) => value !== null)),
+        id: 'timing',
+        label: topicDimension.label,
+      }
+    : timing;
+  const timingFields = [mergedTiming.baziFocus, mergedTiming.ziweiFocus, mergedTiming.astrolabeFocus, mergedTiming.qizhengFocus, mergedTiming.qimenFocus, mergedTiming.vedicFocus].filter((v): v is string => Boolean(v));
+  const posTimingCount = timingFields.filter((v) => /喜用|禄|科|合|顺|旺|助/.test(v) && !/无|期外/.test(v)).length;
+  const negTimingCount = timingFields.filter((v) => /忌|冲|克|破|迫|刑|空|煞/.test(v)).length;
+  if (mergedTiming.baziFocus && timingFields.length >= 2) {
+    mergedTiming.baziFocus = `${mergedTiming.baziFocus}［多盘共振：${posTimingCount}顺/${negTimingCount}压］`;
+  }
+  const hasTiming = topic === 'timing' || (Object.keys(emptyFocus) as (keyof SynthesisFocus)[]).some((key) => timing[key]);
+  const dstHouseWarn = '';
+  const careerWealthDim = synthesisDimension('career-wealth', isMinor ? '学业志向与日常用度' : rules.synthesisLabels['career-wealth'], {
+    baziFocus: baziChart
+      ? `月${baziChart.pillars.month.ganZhi}(${baziChart.pillars.month.tenGod})、时${baziChart.pillars.hour.ganZhi}(${baziChart.pillars.hour.tenGod})；喜${baziChart.usefulGod.favorableWuxing.join('') || '待定'}${baziChart.usefulGod.unfavorableWuxing.length ? `·忌${baziChart.usefulGod.unfavorableWuxing.join('')}` : ''}`
+      : '需先确定出生时辰以核对时柱与最终用神落位',
+    ziweiFocus: ziweiExact
+      ? `官禄（${ziweiMajorStars('官禄')}）、财帛（${ziweiMajorStars('财帛')}）`
+      : null,
+    astrolabeFocus: astroData
+      ? `天顶${asStr(astroAngles.get('mc')?.sign)}；10宫:${astroHouseStars(10) || '无'}·9宫:${astroHouseStars(9) || '无'}·2宫:${astroHouseStars(2) || '无'}`
+      : null,
+    qizhengFocus: qizhengData ? qizhengPalaces(['官禄', '财帛']) : null,
+    qimenFocus: qimenData?.stages ? `终身局分 ${qimenData.stages.length} 阶段` : null,
+    bazhaiFocus: bazhaiData && bazhaiData.houses?.length
+      ? `生气方：${bazhaiData.mingPalaces.map((m) => m.palaces.find((p) => p.label === '生气')?.direction ?? '').join('/')}；延年方：${bazhaiData.mingPalaces.map((m) => m.palaces.find((p) => p.label === '延年')?.direction ?? '').join('/')}`
+      : null,
+    vedicFocus: vedicData
+      ? `灵魂星${vedicData.atmakaraka.zhName}（D1 第${vedicData.atmakaraka.houseD1}宫）`
+      : null,
+    mayaFocus: mayaData ? `${mayaData.wavespell.nameZh.endsWith('波符') ? mayaData.wavespell.nameZh : `${mayaData.wavespell.nameZh}波符`}第${mayaData.wavespell.day}天` : null,
   });
-
-  const topicDimension = topic === 'family' || topic === 'health' ? (() => {
-    const theme = topic === 'family' ? baziZiweiThemes.find(({ id }) => id === 'family')! : baziZiweiThemes.find(({ id }) => id === 'wellbeing')!;
-    const labels = tables.labels;
-    const pillars = baziChart && theme.pillars.map((position) => {
-      const { ganZhi, tenGod, hiddenStems } = baziChart.pillars[position];
-      return `${labels[position]}柱${ganZhi}（${tenGod}；藏${hiddenStems.map(({ stem, tenGod: god }) => stem + god).join('、')}）`;
-    }).join('、');
-    const ziweiFocus = ziweiExact && theme.palaces.map((name) => {
-      const palace = ziweiPalaces.get(name);
-      if (!palace) return '';
-      const stars = palace.majorStars.map(({ name: starName, brightness }) => starName + (brightness ?? '')).join('、');
-      const palaceLabel = name.endsWith('宫') ? name : `${name}宫`;
-      return `${palaceLabel}${palace.earthlyBranch}（${stars || '借对宫'}）`;
-    }).filter(Boolean).join('、');
-    return synthesisDimension(topic, topicLabels[topic], {
-      baziFocus: baziChart && joinHecanAnchors(
-        pillars,
-        topic === 'health' ? `月令${baziChart.pillars.month.zhi}、日主${baziChart.strength.status}；调候取向${baziChart.climateDecision.referenceOrder.join('、') || '未列'}` : null,
-      ),
-      ziweiFocus,
-      qizhengFocus: qizhengPalaces(topic === 'family' ? ['父母', '兄弟', '男女', '田宅'] : ['疾厄', '福德']),
-    });
-  })() : null;
-  const hasTiming = (Object.keys(emptyFocus) as (keyof SynthesisFocus)[]).some((key) => timing[key]);
+  const relationshipsDim = synthesisDimension('relationships', isMinor ? '同伴协作与长幼沟通' : rules.synthesisLabels['relationships'], {
+    baziFocus: baziChart
+      ? (() => {
+          if (isMinor) {
+            return `日支人际互动位${baziChart.pillars.day.zhi}（藏${baziChart.pillars.day.hiddenStems.map((h) => `${h.stem}${h.tenGod}`).join('、')}）`;
+          }
+          const spouseGodSet = computed.baziResult.data.input?.gender === 'female'
+            ? new Set(['正官', '七杀'])
+            : computed.baziResult.data.input?.gender === 'male'
+              ? new Set(['正财', '偏财'])
+              : null;
+          const hasSpouseStar = spouseGodSet
+            ? (['year', 'month', 'day', 'hour'] as const).some((pos) => {
+                const p = baziChart.pillars[pos];
+                return (pos !== 'day' && spouseGodSet.has(p.tenGod)) || p.hiddenStems.some((h) => spouseGodSet.has(h.tenGod));
+              })
+            : true;
+          const missingNote = spouseGodSet && !hasSpouseStar
+            ? `；${computed.baziResult.data.input?.gender === 'female' ? '夫星（官杀）' : '财星（妻星）'}原局明暗皆缺`
+            : '';
+          return `日支夫妻宫${baziChart.pillars.day.zhi}（藏${baziChart.pillars.day.hiddenStems.map((h) => `${h.stem}${h.tenGod}`).join('、')}）${missingNote}`;
+        })()
+      : `日支候选：${computed.baziResult.data.unknown?.possible.day.map((gz) => gz[1]).join('、') ?? '跨日界多候选'}`,
+    ziweiFocus: ziweiExact
+      ? (isMinor
+        ? `人际互动位（${ziweiMajorStars('夫妻')}）、福德宫（${ziweiMajorStars('福德')}）`
+        : `夫妻宫（${ziweiMajorStars('夫妻')}）、福德宫（${ziweiMajorStars('福德')}）`)
+      : null,
+    astrolabeFocus: astroData
+      ? `下降点${asStr(astroAngles.get('desc')?.sign)}；金星${asStr(astroPoints.get('venus')?.sign)}（第${String(astroPoints.get('venus')?.house ?? '')}宫）、第7宫星体：${astroHouseStars(7) || '无'}`
+      : null,
+    qizhengFocus: isMinor
+      ? qizhengPalaces(['妻妾'])?.replace(/妻妾/gu, '人际互动位') ?? null
+      : qizhengPalaces(['妻妾']),
+    vedicFocus: vedicData ? joinHecanAnchors(`D9升${vedicData.lagna.d9SignZh.replace(/座/u, '')}·金${vedicData.grahas.venus.d9SignZh.replace(/座/u, '')}`, !isMinor ? depth.vedic.dosha : null) : null,
+    suyaoFocus: depth.suyao.natal ? depth.suyao.natal.replace(/^二十八宿演禽本命值日宿/u, '演禽') : null,
+    humanDesignFocus: humanDesignData
+      ? `${humanDesignData.profile.code}·${humanDesignData.definition.nameZh}·${humanDesignData.definedChannels.length}通道`
+      : null,
+  });
+  const extraTopicDim = (topic === 'family' || topic === 'health') && topicDimension ? [topicDimension] : [];
   const dimensions = [
     synthesisDimension('temperament', rules.synthesisLabels['temperament'], {
       baziFocus: baziChart
-        ? `日主${baziChart.pillars.day.gan}${baziChart.pillars.day.stemElement}（旺衰${baziChart.strength.status}，格局${baziChart.patternOverview.pattern}，主用${baziChart.usefulGod.useful}）`
+        ? `日主${baziChart.pillars.day.gan}${baziChart.pillars.day.stemElement}·${baziChart.strength.status}·${baziChart.patternOverview.pattern}·用${baziChart.usefulGod.useful}`
         : '出生时段未定（见各候选四柱与用神方向）',
       ziweiFocus: ziweiExact
-        ? `命宫${ziweiExact.natal.soulBranch}（${ziweiMajorStars('命宫', '无主星')}）、身宫${ziweiExact.natal.bodyBranch}、${ziweiExact.natal.fiveElementsClass}`
+        ? `命${ziweiExact.natal.soulBranch}（${ziweiMajorStars('命宫', '无主星')}）·身${ziweiExact.natal.bodyBranch}·${ziweiExact.natal.fiveElementsClass}`
         : null,
       astrolabeFocus: astroData
-        ? `太阳${asStr(astroPoints.get('sun')?.sign)}、月亮${asStr(astroPoints.get('moon')?.sign)}、上升${asStr(astroAngles.get('asc')?.sign)}；四元素分布${astroData.distributions.elements.map((e) => `${e.label}${e.members.length}`).join('/')}`
+        ? `日${asStr(astroPoints.get('sun')?.sign)}·月${asStr(astroPoints.get('moon')?.sign)}·升${asStr(astroAngles.get('asc')?.sign)}${dstHouseWarn}（${astroData.distributions.elements.map((e) => `${e.label}${e.members.length}`).join('/')}）`
         : null,
       qizhengFocus: qizhengData
-        ? `命宫${qizhengPalaceByName.get('命宫')?.signBranch ?? ''}宫（命主${qizhengData.mingZhu}，度主${qizhengData.mingDu.duZhu}）`
+        ? `命宫${qizhengPalaceByName.get('命宫')?.signBranch ?? ''}宫（命主${qizhengData.mingZhu}，度主${qizhengData.mingDu.duZhu}）${dstHouseWarn}`
         : null,
       qimenFocus: qimenData?.baseChart
         ? `${qimenData.baseChart.isYangDun ? '阳遁' : '阴遁'}${qimenData.baseChart.juShu}局（值符${qimenData.baseChart.zhiFu}、值使${qimenData.baseChart.zhiShi}）`
@@ -158,69 +224,34 @@ export function buildCrossSynthesis(
         ? `命卦${bazhaiData.mingPalaces.map((m) => `${m.gua}卦`).join(' / ')}`
         : null,
       vedicFocus: vedicData
-        ? joinHecanAnchors(`恒星黄道上升${vedicData.lagna.signZh}、本命月宿${vedicData.dashas.birthMoonNakshatra.suyaoZh}`, depth.vedic.sav)
+        ? `升${vedicData.lagna.signZh.replace(/座/u, '')}·月宿${vedicData.dashas.birthMoonNakshatra.suyaoZh}`
         : null,
       suyaoFocus: suyaoData
-        ? `农历宿${suyaoData.lunarMansion.fullName}${suyaoData.clockProvided ? `、天文真宿${suyaoData.siderealMansion.fullName}` : ''}`
+        ? `农历${suyaoData.lunarMansion.fullName}${suyaoData.clockProvided ? `·真宿${suyaoData.siderealMansion.fullName}` : ''}`
         : null,
       humanDesignFocus: humanDesignData
-        ? `${humanDesignData.type.nameZh} · 策略${humanDesignData.type.strategyZh} · ${humanDesignData.authority.nameZh}`
+        ? `${humanDesignData.type.nameZh} · ${humanDesignData.type.strategyZh.replace(/（Wait for the Invitation）/gu, '')} · ${humanDesignData.authority.nameZh.replace(/（太阳神经丛）/gu, '')}`
         : null,
       mayaFocus: mayaData ? `Kin ${mayaData.kin} ${mayaData.fullName}` : null,
     }),
-    synthesisDimension('career-wealth', rules.synthesisLabels['career-wealth'], {
-      baziFocus: baziChart
-        ? `月柱${baziChart.pillars.month.ganZhi}（${baziChart.pillars.month.tenGod}）、时柱${baziChart.pillars.hour.ganZhi}（${baziChart.pillars.hour.tenGod}）；喜用五行${baziChart.usefulGod.favorableWuxing.join('、') || '待定'}`
-        : '需先确定出生时辰以核对时柱与最终用神落位',
-      ziweiFocus: ziweiExact
-        ? `官禄宫（${ziweiMajorStars('官禄')}）、财帛宫（${ziweiMajorStars('财帛')}）`
-        : null,
-      astrolabeFocus: astroData
-        ? `天顶${asStr(astroAngles.get('mc')?.sign)}；第10宫星体：${astroHouseStars(10) || '无'}；第2宫星体：${astroHouseStars(2) || '无'}`
-        : null,
-      qizhengFocus: qizhengData ? joinHecanAnchors(qizhengPalaces(['官禄', '财帛']), depth.qizheng.patterns) : null,
-      qimenFocus: qimenData?.stages ? `终身局分 ${qimenData.stages.length} 个阶段（详见奇门终身局分节）` : null,
-      bazhaiFocus: bazhaiData
-        ? `生气方：${bazhaiData.mingPalaces.map((m) => m.palaces.find((p) => p.label === '生气')?.direction ?? '').join('/')}；延年方：${bazhaiData.mingPalaces.map((m) => m.palaces.find((p) => p.label === '延年')?.direction ?? '').join('/')}`
-        : null,
-      vedicFocus: vedicData
-        ? joinHecanAnchors(`灵魂星${vedicData.atmakaraka.zhName}（D1 第${vedicData.atmakaraka.houseD1}宫），参考达莎大运`, depth.vedic.career)
-        : null,
-      mayaFocus: mayaData ? `${mayaData.wavespell.nameZh}波符第${mayaData.wavespell.day}天` : null,
-    }),
-    synthesisDimension('relationships', rules.synthesisLabels['relationships'], {
-      baziFocus: baziChart
-        ? `日支夫妻宫${baziChart.pillars.day.zhi}（藏${baziChart.pillars.day.hiddenStems.map((h) => `${h.stem}${h.tenGod}`).join('、')}）`
-        : `日支候选：${computed.baziResult.data.unknown?.possible.day.map((gz) => gz[1]).join('、') ?? '跨日界多候选'}`,
-      ziweiFocus: ziweiExact
-        ? `夫妻宫（${ziweiMajorStars('夫妻')}）、福德宫（${ziweiMajorStars('福德')}）`
-        : null,
-      astrolabeFocus: astroData
-        ? `下降点${asStr(astroAngles.get('desc')?.sign)}；金星${asStr(astroPoints.get('venus')?.sign)}（第${String(astroPoints.get('venus')?.house ?? '')}宫）、第7宫星体：${astroHouseStars(7) || '无'}`
-        : null,
-      qizhengFocus: qizhengPalaces(['妻妾']),
-      vedicFocus: vedicData ? joinHecanAnchors(`D9 上升${vedicData.lagna.d9SignZh}、金星${vedicData.grahas.venus.d9SignZh}`, depth.vedic.relationship, depth.vedic.dosha) : null,
-      suyaoFocus: depth.suyao.natal || null,
-      humanDesignFocus: humanDesignData
-        ? `人生角色${humanDesignData.profile.code}、${humanDesignData.definition.nameZh}、${humanDesignData.definedChannels.length} 条通道`
-        : null,
-    }),
-    ...(topicDimension ? [topicDimension] : []),
-    ...(hasTiming ? [timing] : []),
+    (topic === 'career' || topic === 'wealth') && topicDimension ? topicDimension : careerWealthDim,
+    topic === 'relationships' && topicDimension ? topicDimension : relationshipsDim,
+    ...extraTopicDim,
+    ...(hasTiming ? [mergedTiming] : []),
   ];
 
   const directionConflicts: string[] = [];
   if (baziChart && bazhaiData) {
     const unfavorable = baziChart.usefulGod.unfavorableWuxing;
-    const favorable = baziChart.usefulGod.favorableWuxing;
     for (const m of bazhaiData.mingPalaces) {
       const goodDirs = m.palaces.filter((p) => p.label === '生气' || p.label === '延年' || p.label === '天医');
       for (const p of goodDirs) {
         const hitUnfavorable = unfavorable.filter((el) => dirMatchesWuxing(p.direction, el));
         if (hitUnfavorable.length > 0) {
           directionConflicts.push(
-            `八宅${m.gua}卦「${p.label}」吉方在${p.direction}，与八字忌神「${hitUnfavorable.join('、')}」方位重叠；权衡边界：八字定行业/材质/人事主线，八宅仅作宅内动静参考，宜优先选用与八字喜用（${favorable.join('、') || '中和'}）一致的其它吉方`,
+            `八宅${m.gua}卦「${p.label}」吉方（${p.direction}）属宅内命卦空间理气，八字五行忌「${hitUnfavorable.join('、')}」属命局平衡参数，二者分属不同范式、无共同量纲，严禁以八字五行喜忌否决或改选八宅吉方`,
           );
+          break;
         }
       }
     }

@@ -69,22 +69,16 @@ export function ExternalAiShareButtons({
     else if (res === 'failed') flash('分享失败');
   };
 
-  const shareGridClass =
-    totalItems === 1 ? 'grid-cols-1'
-    : totalItems === 3 || totalItems === 6 || totalItems === 9 ? 'grid-cols-3'
-    : totalItems === 5 || totalItems === 7 ? 'grid-cols-6 external-ai-share-grid-split'
-    : 'grid-cols-2';
-
   return (
-    <div className="external-ai-share-wrap [container-type:inline-size] w-full min-w-0">
-      <div className={`external-ai-share-grid grid ${shareGridClass} gap-1.5 w-full min-w-0`} data-count={totalItems}>
+    <div className="external-ai-share-wrap w-full min-w-0">
+      <div className="external-ai-share-grid flex flex-wrap items-center justify-start gap-1.5 w-full min-w-0" data-count={totalItems}>
         {visibleClients.map((client) => (
           <Button
             key={client.id}
             type="button"
             variant="secondary"
             size={size}
-            className="w-full min-w-0 justify-center px-2"
+            className="max-w-full min-w-0 justify-start px-2.5 text-left"
             disabled={disabled || !promptText.trim()}
             onClick={() => void handleClient(client)}
           >
@@ -97,7 +91,7 @@ export function ExternalAiShareButtons({
             type="button"
             variant="secondary"
             size={size}
-            className="w-full min-w-0 justify-center px-2"
+            className="max-w-full min-w-0 justify-start px-2.5 text-left"
             disabled={disabled || !promptText.trim()}
             onClick={() => void handleShare()}
           >
@@ -107,12 +101,12 @@ export function ExternalAiShareButtons({
         ) : null}
       </div>
       {webFallback && !disabled && promptText.trim() ? (
-        <a className="text-center text-xs underline" href={webFallback} target="_blank" rel="noopener noreferrer">
+        <a className="mt-1.5 inline-block text-left text-xs underline" href={webFallback} target="_blank" rel="noopener noreferrer">
           打开网页版
         </a>
       ) : null}
       {status ? (
-        <span className="mt-1.5 block text-center text-[11px] text-[var(--text-muted)]">
+        <span className="mt-1.5 block text-left text-[11px] text-[var(--text-muted)]">
           {status}
         </span>
       ) : null}

@@ -46,7 +46,7 @@ export function buildPatternEvidence(pillars: Pillars, pattern: ReturnType<typeo
 
 export function formatPatternEvidence(data: ReturnType<typeof buildPatternEvidence>, includeLimitation = true) {
   const visible = data.visible.map((item) => `${labels[item.position]}${item.stem}${item.tenGod}（${item.rootType}${item.monthControlled ? `，受月支本气${item.controller}克` : ''}${item.harmony.length ? '，存在合绊' : ''}，${item.effective ? '可用' : item.harmony.length ? '合绊受阻' : item.monthControlled ? '受月令克制减力' : '无可用强根'}）`);
-  const gate = data.monthGate ? `${data.monthGate.target}月令条件${data.monthGate.status}；月支藏干${data.monthGate.monthHiddenStems.join('、') || '无'}；司权${data.monthGate.commanderStem}${data.monthGate.commanderGod}${data.monthGate.commanderMatches ? '符合' : '不符'}。` : data.decision ? `${data.decision.target}月令条件${data.decision.monthGate}。` : '当前格局不适用普通格神月令门槛。';
+  const gate = data.monthGate ? `${data.monthGate.target}月令条件${data.monthGate.status}；月支藏干${data.monthGate.monthHiddenStems.join('、') || `无${data.monthGate.target}`}；司权${data.monthGate.commanderStem}${data.monthGate.commanderGod}${data.monthGate.commanderMatches ? '符合' : '不符'}。` : data.decision ? `${data.decision.target}月令条件${data.decision.monthGate}。` : '当前格局不适用普通格神月令门槛。';
   const formatPath = (path: ReturnType<typeof buildPatternPaths>[number]) => {
     if (path.pairs.length) {
       return `${path.label}：${path.status}（${path.pairs.map(({ source, via, target }) => `${labels[source.position]}${source.stem}→${via ? `${labels[via.position]}${via.stem}→` : ''}${labels[target.position]}${target.stem}`).join('、')}）`;
@@ -60,7 +60,10 @@ export function formatPatternEvidence(data: ReturnType<typeof buildPatternEviden
   const paths = data.paths.map(formatPath);
   const decision = data.decision ? (() => {
     const d = data.decision;
-    const reasonPart = d.reason && !d.reason.includes(d.targetCondition) ? `（${d.reason}）` : '';
+    const cleanReason = d.reason
+      ? d.reason.replace(/（([^）]+)）(?=[^）]*$)/u, '，$1').replace(/[（(]([^）)]+)[）)]/gu, '，$1')
+      : '';
+    const reasonPart = cleanReason && !cleanReason.includes(d.targetCondition) ? `（${cleanReason}）` : '';
     const targetPart = d.status.includes(d.targetCondition) ? '' : `；格神条件${d.targetCondition}`;
     const wealthPart = d.wealthBearing ? `；身承财条件${d.wealthBearing === '满足' ? '满足' : '偏弱待扶'}` : '';
     const breakersPart = d.breakers.map((item) => `${item.label}：${item.status}，救应${item.repairStatus}`).join('；');

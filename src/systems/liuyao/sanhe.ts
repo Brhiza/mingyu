@@ -15,6 +15,8 @@ export interface LiuyaoSanheEntry {
   isTomb?: boolean;
   isExternalTomb?: boolean;
   dongMuPositions?: readonly number[];
+  changedIsVoid?: boolean;
+  changedIsBroken?: boolean;
 }
 
 export interface LiuyaoSanheResult {
@@ -22,6 +24,13 @@ export interface LiuyaoSanheResult {
   members: string[];
   description: string;
 }
+
+const TOMB_AND_CLASH_BY_BRANCH: Record<string, { tomb: string; clash: string }> = {
+  寅: { tomb: '未', clash: '丑' }, 卯: { tomb: '未', clash: '丑' },
+  巳: { tomb: '戌', clash: '辰' }, 午: { tomb: '戌', clash: '辰' },
+  申: { tomb: '丑', clash: '未' }, 酉: { tomb: '丑', clash: '未' },
+  亥: { tomb: '辰', clash: '戌' }, 子: { tomb: '辰', clash: '戌' },
+};
 
 function describeFormation(
   detail: string, ready: string, { group, members }: typeof groups[number],
@@ -41,7 +50,16 @@ function describeFormation(
           : Boolean(entry.isTomb);
         return [
           ...(entry.isVoid || entry.isBroken ? [`待${entry.branch}填实`] : []),
-          ...(tomb ? [`待${entry.branch}冲墓`] : []),
+          ...(entry.changedIsVoid ? [`变爻化空待填`] : []),
+          ...(entry.changedIsBroken ? [`变爻化破待合`] : []),
+          ...(tomb
+            ? [
+                (() => {
+                  const tc = TOMB_AND_CLASH_BY_BRANCH[entry.branch];
+                  return tc ? `待${entry.branch}冲墓(${tc.clash}冲${tc.tomb}墓)` : `待${entry.branch}冲墓`;
+                })(),
+              ]
+            : []),
         ];
       }))];
     });
@@ -145,4 +163,45 @@ export function collectLiuyaoInHexagramSanhe(activeYaos: readonly ActiveYao[]): 
 export function getLiuyaoInHexagramSanhe(activeYaos: readonly ActiveYao[]): LiuyaoSanheResult | null {
   const first = collectLiuyaoInHexagramSanhe(activeYaos)[0];
   return first ? { group: first.group, members: first.members, description: first.description } : null;
+}
+
+export type LiuyaoPendingSanhe = {
+  group: string;
+  members: string[];
+  presentBranches: [string, string];
+  missingBranch: string;
+  positions: [number, number];
+  description: string;
+};
+
+/** 三合局虚一待用：卦中两动（或暗动）爻具三合二支，缺一支待日月或流年太岁填实成局。 */
+export function collectLiuyaoPendingSanhe(
+  activeYaos: readonly { position: number; najiaDizhi: string }[],
+  monthBranch?: string,
+  dayBranch?: string,
+): LiuyaoPendingSanhe[] {
+  const byBranch = new Map<string, number>();
+  for (const yao of activeYaos) {
+    if (!byBranch.has(yao.najiaDizhi)) byBranch.set(yao.najiaDizhi, yao.position);
+  }
+  const results: LiuyaoPendingSanhe[] = [];
+  for (const { group, members } of groups) {
+    const present = members.filter((b) => byBranch.has(b));
+    if (present.length !== 2) continue;
+    const missingBranch = members.find((b) => !byBranch.has(b));
+    if (!missingBranch || missingBranch === monthBranch || missingBranch === dayBranch) continue;
+    const p1 = byBranch.get(present[0])!;
+    const p2 = byBranch.get(present[1])!;
+    if (p1 === p2) continue;
+    const positions: [number, number] = p1 < p2 ? [p1, p2] : [p2, p1];
+    results.push({
+      group,
+      members: [...members],
+      presentBranches: [present[0], present[1]],
+      missingBranch,
+      positions,
+      description: `第${positions[0]}、${positions[1]}爻(${present.join('')})缺${missingBranch}成三合${group}（虚一待用）`,
+    });
+  }
+  return results;
 }

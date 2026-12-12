@@ -1,7 +1,16 @@
-import { RUNE_SPREADS, type ThreeSpreadMode } from '../../../systems/runes-meta';
-import { ZIWEI_CARD_SPREADS, type ZiweiCardThreeMode } from '../../../systems/ziwei-cards-meta';
-import { YAPAI_SPREADS, type YapaiSpread } from '../../../systems/yapai-meta';
+import type { ThreeSpreadMode } from '../../../systems/runes-meta';
+import type { ZiweiCardThreeMode } from '../../../systems/ziwei-cards-meta';
+import type { YapaiSpread } from '../../../systems/yapai-meta';
 import type { DivinationFormMethod } from '../../../web/workspace/chart-tabs';
+import {
+  SHICHEN_PICKER_OPTIONS,
+  shiftYmdDays,
+  toOffsetIsoFromDate,
+  toWallClockPartsFromDate,
+} from '../../../web/global-time';
+import { RUNE_SPREADS } from '../../../systems/runes-meta';
+import { ZIWEI_CARD_SPREADS } from '../../../systems/ziwei-cards-meta';
+import { YAPAI_SPREADS } from '../../../systems/yapai-meta';
 
 export type DrawnCardItem = {
   id: number; name: string; position: string; reversed?: boolean; reversible?: boolean; runeId?: string; cardId?: string; symbol?: string;
@@ -33,7 +42,8 @@ export const MEIHUA_OBJECTS: ReadonlyArray<{ value: string; label: string; glyph
   { value: 'earth', label: '大地 · 坤', glyph: '☷' },
 ];
 
-export const BRANCHES = ['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'] as const;
+import { EARTHLY_BRANCHES } from '../../../systems/shared/ganzhi-constants';
+export const BRANCHES = EARTHLY_BRANCHES;
 
 export const ALMANAC_TOPICS: ReadonlyArray<{ value: string; label: string; desc: string }> = [
   { value: 'marriage', label: '嫁娶订婚', desc: '领证、婚礼、纳采问名' },
@@ -48,13 +58,13 @@ export const ALMANAC_TOPICS: ReadonlyArray<{ value: string; label: string; desc:
   { value: 'custom', label: '自定义事项', desc: '输入特定黄历宜忌词' },
 ];
 
-const shichenHour = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
+const hh00 = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
 export const SHICHEN_OPTIONS = [
-  { value: '', label: '时辰不详' }, { value: '0', label: '早子时 (00:00–01:00)' },
-  ...BRANCHES.slice(1).map((branch, index) => ({
-    value: String(index + 1), label: `${branch}时 (${shichenHour(2 * index + 1)}–${shichenHour(2 * index + 3)})`,
+  { value: '', label: '时辰不详' },
+  ...SHICHEN_PICKER_OPTIONS.map((item, idx) => ({
+    value: item.value,
+    label: `${idx === 0 || idx === 12 ? `${item.shortLabel}时` : item.shortLabel} (${hh00(item.startHour)}–${hh00(item.endHour)})`,
   })),
-  { value: '12', label: '晚子时 (23:00–24:00)' },
 ];
 
 export { TAROT_SPREAD_LIST, TAROT_SPREAD_CATEGORIES } from '../../../systems/tarot-spreads-meta';
@@ -80,41 +90,20 @@ export const YAPAI_SPREAD_LIST = (Object.keys(YAPAI_SPREADS) as YapaiSpread[]).m
 });
 
 export function addDaysToDateStr(dateStr: string, days: number): string {
-  const d = new Date(`${dateStr}T00:00:00Z`);
-  if (!Number.isFinite(d.getTime())) return dateStr;
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
+  return shiftYmdDays(dateStr, days);
 }
 
-const pad2 = (value: number) => String(value).padStart(2, '0');
 export function toBeijingPartsFromDate(date: Date) {
-  const beijing = new Date(date.getTime() + 8 * 3_600_000);
-  const year = beijing.getUTCFullYear(), month = beijing.getUTCMonth() + 1, day = beijing.getUTCDate();
-  const hour = beijing.getUTCHours(), minute = beijing.getUTCMinutes();
-  return {
-    year, month, day, hour, minute,
-    dateStr: `${year}-${pad2(month)}-${pad2(day)}`, timeStr: `${pad2(hour)}:${pad2(minute)}`,
-  };
+  return toWallClockPartsFromDate(date, 8);
 }
 
 export function toBeijingIsoFromDate(date: Date): string {
-  const safe = Number.isFinite(date.getTime()) ? date : new Date();
-  const { year, month, day, timeStr } = toBeijingPartsFromDate(safe);
-  return `${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}T${timeStr}:${pad2(safe.getUTCSeconds())}+08:00`;
-}
-
-export function toBeijingIso(dateStr: string, timeStr: string): string {
-  const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr : toBeijingIsoFromDate(new Date()).slice(0, 10);
-  const timeParts = timeStr.split(':');
-  const hh = (timeParts[0] || '12').padStart(2, '0');
-  const mm = (timeParts[1] || '00').padStart(2, '0');
-  return `${cleanDate}T${hh}:${mm}:00+08:00`;
+  return toOffsetIsoFromDate(date, 8);
 }
 
 const HOUSE_QUESTION = '这套住宅的坐向格局与居住人是否相合，布局上需要注意什么？';
 export const DEFAULT_DIVINATION_FALLBACK_QUESTION = '这件事接下来的走向如何，我当下该如何应对？';
 const DEFAULT_QUESTIONS: Partial<Record<DivinationFormMethod, string>> = {
-  bazhai: HOUSE_QUESTION, xuankong: HOUSE_QUESTION, residential: HOUSE_QUESTION,
   almanac: '请筛选近期适合办理此事的黄道吉日与吉时。',
   'wuyun-liuqi': '这一年的五运六气气候节律与日常调养重点是什么？',
   'huangji-jingshi': '这一阶段的元会运世值年卦象与大势主线如何理解？',
@@ -126,6 +115,7 @@ const DEFAULT_QUESTIONS: Partial<Record<DivinationFormMethod, string>> = {
 };
 export const ALL_DEFAULT_DIVINATION_QUESTIONS = [
   DEFAULT_DIVINATION_FALLBACK_QUESTION,
+  HOUSE_QUESTION,
   ...Object.values(DEFAULT_QUESTIONS).filter((item): item is string => typeof item === 'string'),
 ] as const;
 export function getDefaultQuestionForMethod(method: DivinationFormMethod): string {

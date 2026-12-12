@@ -7,9 +7,13 @@ import { extractBirthProfiles, type ExtractedBirthResult } from './birth-extract
 import { inferFortuneScope, inferSemanticTimeIntent, type FortuneScope, type SemanticTimeIntentResult } from './fortune-scope';
 import { scoreDomain, scoreFramework, type DetectedDomainResult, type RecommendedFrameworkResult } from './frameworks';
 import type { MethodRecommendation, RouterResult } from './index';
-import { detectExplicitDivinationIntent, METHOD_LABELS, NATAL_METHODS, normalizeQuery, type MethodId, type RouterInput } from './features';
+import { detectExplicitDivinationIntent } from './feature-intents';
+import { METHOD_LABELS, NATAL_METHODS, type MethodId, type RouterInput } from './feature-methods';
+import { normalizeQuery } from './feature-query';
 import { EXCLUDED_ROUTER_METHODS, loadLocalRouterSettings } from './local-preferences';
 import { getMultiTaskPredictor } from './runtime-hook';
+
+export { extractSubstantiveQuestion } from './feature-intents';
 
 export { formatFrameworkPromptBlock, generateChartFollowUps, type ChartFollowUpSuggestion } from './chart-assistant';
 

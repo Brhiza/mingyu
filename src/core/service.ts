@@ -1,16 +1,15 @@
-import { calculate } from '../calculate';
-import { prepareReprompt, repromptPrepared } from '../reprompt';
+import { calculateValidated } from '../calculate';
+import { renderRepromptRequest } from '../reprompt';
 import { methodIds, type Method } from '../schemas/index';
 import type { FortuneTimingOptions } from '../router-model/fortune-timing-provider';
-import { toCompactResult } from './compact';
-import { unsupportedMethod } from './domain-error';
+import { compactCalculationResult } from './compact';
+import { inputError, unsupportedMethod } from './domain-error';
+import { normalizeOutputLanguage } from './output-language';
 import { enabledInputSchema } from './enabled-methods';
 import type { RuntimeContext } from './runtime-context';
-import type { CompactableCalculationResult } from './snapshot-envelope';
 import { normalizeAgentToolInput } from './tool-input-normalizer';
 type AgentNormalizerOptions = Parameters<typeof normalizeAgentToolInput>[2];
 import {
-  checkRemoteRepromptBudget,
   prepareRemoteCalculationInput,
   REMOTE_COMPACT_BYTES,
   remoteCalculationContext,
@@ -46,6 +45,10 @@ async function runCalculate(options: ExecuteCalculateOptions, keepFullResult: bo
   } = options;
   if (!enabled.includes(method)) throw unsupportedMethod();
   const isRecordInput = Boolean(input) && typeof input === 'object' && !Array.isArray(input);
+  if (outputLanguage !== undefined && isRecordInput && input.outputLanguage !== undefined
+    && normalizeOutputLanguage(input.outputLanguage) !== normalizeOutputLanguage(outputLanguage)) {
+    throw inputError('顶层 outputLanguage 与 input.outputLanguage 不一致。', 'outputLanguage');
+  }
   const withLanguage = outputLanguage !== undefined && isRecordInput && input.outputLanguage === undefined
     ? { ...input, outputLanguage }
     : input;
@@ -54,7 +57,7 @@ async function runCalculate(options: ExecuteCalculateOptions, keepFullResult: bo
     : withLanguage;
   const { parse } = enabledInputSchema(method, enabled);
   const parsed = remote
-    ? prepareRemoteCalculationInput(method, candidate, parse, responseMode)
+    ? prepareRemoteCalculationInput<ReturnType<typeof parse>>(method, candidate, parse, responseMode)
     : parse(candidate);
   const ephemeralCompact = !keepFullResult && responseMode === 'compact';
   const baseContext: RuntimeContext = remote
@@ -69,10 +72,10 @@ async function runCalculate(options: ExecuteCalculateOptions, keepFullResult: bo
         enabledMethods: enabled,
         ...(ephemeralCompact ? { ephemeralCompactData: true } : {}),
       };
-  const fullResult = await calculate(method, parsed, baseContext, timingOptions) as CompactableCalculationResult;
+  const fullResult = await calculateValidated(method, parsed, baseContext, timingOptions);
   const response = responseMode !== 'compact'
     ? fullResult
-    : await toCompactResult(fullResult, remote ? REMOTE_COMPACT_BYTES : undefined, baseContext, { freshVerified: true });
+    : await compactCalculationResult(fullResult, remote ? REMOTE_COMPACT_BYTES : undefined, baseContext);
   return { response, fullResult };
 }
 
@@ -95,10 +98,5 @@ export interface ExecuteRepromptOptions {
 export async function executeReprompt(options: ExecuteRepromptOptions) {
   const { request, enabled = methodIds, context, remote = false, timingOptions } = options;
   const runtimeContext: RuntimeContext = { ...context, enabledMethods: enabled };
-  const prepared = await prepareReprompt(request, enabled, { context: runtimeContext, remote });
-  if (remote) {
-    checkRemoteRepromptBudget(prepared.method, prepared.result.data, prepared.prompt ?? prepared.result.promptOptions);
-  }
-  const execContext = remote ? remoteCalculationContext(prepared.method, runtimeContext) : runtimeContext;
-  return repromptPrepared(prepared, execContext, timingOptions);
+  return renderRepromptRequest(request, enabled, { context: runtimeContext, remote }, timingOptions);
 }

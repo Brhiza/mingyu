@@ -1,4 +1,5 @@
 import { isReadingMessageList, type ReadingMessage } from '../../lib/reading-messages';
+import { isQuotaExceededError, requireBrowserStorage } from '../browser-storage';
 import { withSettingsWriteLock } from '../../lib/settings-lock';
 
 export interface StoredSingleReading {
@@ -29,18 +30,12 @@ function parseStoredSingleReadingRows(raw: string | null): unknown[] {
 }
 
 function readStoredSingleReadingRows(): unknown[] {
-  return parseStoredSingleReadingRows(window.localStorage.getItem(SINGLE_READINGS_STORAGE_KEY));
+  return parseStoredSingleReadingRows(requireBrowserStorage().getItem(SINGLE_READINGS_STORAGE_KEY));
 }
 
 export function loadStoredSingleReadings(): StoredSingleReading[] {
   try { return decodeSingleReadings(readStoredSingleReadingRows()); }
   catch { return []; }
-}
-
-function isQuotaExceededError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const err = error as { name?: unknown; code?: unknown };
-  return err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22 || err.code === 1014;
 }
 
 function evictOldestReadingRow(rows: StoredSingleReading[]): StoredSingleReading[] {
@@ -58,19 +53,20 @@ function evictOldestReadingRow(rows: StoredSingleReading[]): StoredSingleReading
 }
 
 function applySingleReadingChange(update: (rows: StoredSingleReading[]) => StoredSingleReading[]): boolean {
+  const storage = requireBrowserStorage();
   for (let attempt = 0; attempt < 2; attempt++) {
-    const rawBefore = window.localStorage.getItem(SINGLE_READINGS_STORAGE_KEY);
+    const rawBefore = storage.getItem(SINGLE_READINGS_STORAGE_KEY);
     const rawRows = parseStoredSingleReadingRows(rawBefore);
     const preservedUnknown = rawRows.filter((item) => !isStoredSingleReading(item));
     let candidateRows = update(decodeSingleReadings(rawRows));
-    if (window.localStorage.getItem(SINGLE_READINGS_STORAGE_KEY) !== rawBefore) {
+    if (storage.getItem(SINGLE_READINGS_STORAGE_KEY) !== rawBefore) {
       if (attempt === 0) continue;
       return false;
     }
     while (true) {
       const next = [...preservedUnknown, ...candidateRows];
       try {
-        window.localStorage.setItem(SINGLE_READINGS_STORAGE_KEY, JSON.stringify(next));
+        storage.setItem(SINGLE_READINGS_STORAGE_KEY, JSON.stringify(next));
         return true;
       } catch (error) {
         if (isQuotaExceededError(error) && candidateRows.length > 1) {

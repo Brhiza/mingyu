@@ -8,28 +8,19 @@ import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-ver
 import { getProlepticGregorianSolarDay, getSolarTermBoundaries, getSolarTermName } from './calendar';
 import { getCivilDateTimeAtFixedOffset, parseIsoTimestamp } from './shared/civil-time';
 import { lunarDateDiscrepancy } from './birth-time';
-import { assertRangePillars, parseDivinationRange, partitionDivinationRange } from './divination-range';
+import { assertRangePillars, buildDivinationRangeBackground, dedupeDivinationRangeBranches, formatOffsetRangeTimestamp, parseDivinationRange, partitionDivinationRange } from './divination-range';
 import { castLiuyao, yarrowSamplingModels } from './liuyao/cast';
 import { projectTrueSolarClock } from './shared/divination-clock';
 import { buildLiuyaoPromptMeta, buildPrompt, calculateLiuyaoChart, evidenceForQuestion, liuyaoTimeOptions, reconstruct } from './liuyao';
 import type { LiuyaoData } from './liuyao/types';
+import { decodeLiuyaoSnapshotData } from './liuyao/snapshot-codec';
 
 type Input = z.infer<typeof liuyaoInput>;
 type Cast = ReturnType<typeof castLiuyao>;
 type Settings = NonNullable<Input['liuyao']>;
 type Range = NonNullable<Input['range']>;
 
-function background(
-  timestamp: number,
-  wall: ReturnType<typeof getCivilDateTimeAtFixedOffset>,
-) {
-  const lunar = getProlepticGregorianSolarDay(wall).getLunarDay();
-  const month = lunar.getLunarMonth();
-  const lunarDateWarning = lunarDateDiscrepancy(wall);
-  return { solar: { year: wall.year, month: wall.month, day: wall.day }, ...(lunarDateWarning ? { lunarDateWarning } : {}),
-    lunar: { year: month.getYear(), month: month.getMonth(), day: lunar.getDay(), monthName: month.getName(), dayName: lunar.getName(), isLeapMonth: month.isLeap() },
-    solarTerm: getSolarTermName(timestamp) };
-}
+const background = buildDivinationRangeBackground;
 
 function checkCast(start: number, settings: Settings, cast: Cast) {
   const method = settings.method ?? (settings.yaos !== undefined ? 'manual' : 'time');
@@ -98,14 +89,20 @@ async function generate(
 type Result = Awaited<ReturnType<typeof generate>>;
 
 async function render(result: Result, question: string, options: Input['prompt'], now: string, context?: RuntimeContext) {
-  const format = (time: number) => new Date(time).toISOString();
+  const format = (time: number) => formatOffsetRangeTimestamp(time, result.source.timezoneOffsetMinutes);
   const method = result.branches[0].data.generation?.method;
   const origin = method === 'time' ? '时间起卦以整个范围的起点取数一次；起点只是取数代表，不代表已确定实际起卦时刻。' : '本次只起一卦，所有时间分支共用同一卦象及起卦记录。';
-  const sections = await Promise.all(result.branches.map(async (branch, index) => {
-    const { solar, lunar, solarTerm } = branch.background;
+  const rawPrompts = await Promise.all(result.branches.map(async (branch) => {
     const evidence = branch.data.evidenceAnalysis;
-    return `【分支 ${index + 1}】\n${format(branch.startTimestamp)} 至 ${format(branch.endTimestamp)}（起点含、终点不含）；盘面时间为该分支的代表时刻。\n历法背景：公历 ${solar.year}-${solar.month}-${solar.day}；农历 ${lunar.year} 年${lunar.monthName}${lunar.dayName}；节气 ${solarTerm}。${branch.background.lunarDateWarning ? `\n${branch.background.lunarDateWarning}` : ''}\n${(await buildPrompt(branch.data, evidence, question, options, now, '分支代表时刻', context, false)).text}`;
+    return (await buildPrompt(branch.data, evidence, question, options, now, '分支代表时刻', context, false)).text;
   }));
+  const dedupedPrompts = dedupeDivinationRangeBranches(rawPrompts);
+  const sections = result.branches.map((branch, index) => {
+    const { solar, lunar, solarTerm } = branch.background;
+    const { body, omittedCount } = dedupedPrompts[index]!;
+    const omitNote = omittedCount ? `（与分支 1 相同 ${omittedCount} 项已省，仅列差异）` : '';
+    return `【分支 ${index + 1}】\n${format(branch.startTimestamp)} 至 ${format(branch.endTimestamp)}（起点含、终点不含）；盘面时间为该分支的代表时刻。${omitNote}\n历法背景：公历 ${solar.year}-${solar.month}-${solar.day}；农历 ${lunar.year} 年${lunar.monthName}${lunar.dayName}；节气 ${solarTerm}。${branch.background.lunarDateWarning ? `\n${branch.background.lunarDateWarning}` : ''}${body ? `\n${body}` : ''}`;
+  });
   const text = [`【起卦时间范围】\n${format(result.source.startTimestamp)} 至 ${format(result.source.endTimestamp)}（起点含、终点不含）；时区偏移 ${result.source.timezoneOffsetMinutes} 分钟。${origin}`, ...sections,
     '【范围解读要求】\n分别说明各分支的共同点与差异，不能假定具体时刻或给候选分支赋予概率。',
     formatPromptQuestion(question)].join('\n\n');
@@ -133,6 +130,6 @@ export async function promptForLiuyaoRange(value: unknown, input: Input, now: st
   if (first.timestamp !== parseIsoTimestamp(input.range.start)) throw snapshotTampered('六爻范围起卦代表时间与范围不一致。');
   const settings = input.liuyao ?? {};
   const expected = await generate(input.range, settings, input.question, input.prompt, cast);
-  assertSavedSnapshotMatch(withoutEvidence(saved), withoutEvidence(expected), '六爻范围结果与原始输入不一致。');
+  assertSavedSnapshotMatch(decodeLiuyaoSnapshotData(withoutEvidence(saved)), withoutEvidence(expected), '六爻范围结果与原始输入不一致。');
   return render(expected, input.question, input.prompt, now, context);
 }

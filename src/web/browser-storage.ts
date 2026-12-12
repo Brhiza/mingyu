@@ -1,10 +1,65 @@
 import { asRecord } from '../lib/record-coerce';
+export { isQuotaExceededError } from '../lib/storage-quota';
 
 export function readBrowserStorage(): Storage | undefined {
   try {
+    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
     return globalThis.localStorage;
   } catch {
     return undefined;
+  }
+}
+
+export function requireBrowserStorage(): Storage {
+  const storage = typeof window !== 'undefined' && 'localStorage' in window
+    ? window.localStorage
+    : globalThis.localStorage;
+  if (!storage) throw new Error('浏览器本地存储不可用。');
+  return storage;
+}
+
+export function writeBrowserValue(
+  key: string,
+  value: string | null,
+  storage = readBrowserStorage(),
+): boolean {
+  if (!storage) return false;
+  try {
+    setStorageValue(storage, key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function readSessionStorage(): Storage | undefined {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) return window.sessionStorage;
+    return globalThis.sessionStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+export function readSessionValue(key: string, storage = readSessionStorage()): string | null {
+  try {
+    return storage?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeSessionValue(
+  key: string,
+  value: string | null,
+  storage = readSessionStorage(),
+): boolean {
+  if (!storage) return false;
+  try {
+    setStorageValue(storage, key, value);
+    return true;
+  } catch {
+    return false;
   }
 }
 

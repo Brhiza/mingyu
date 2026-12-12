@@ -4,7 +4,7 @@ import { warnDev } from '../../lib/dev-log';
 import type { ValidatePersonalCaseOptions } from './case-birth-validation';
 import {
   ACTIVE_CASE_ID_STORAGE_KEY, MAX_PERSONAL_CASES, PERSONAL_CASES_STORAGE_KEY, TEMPORARY_CASE_STORAGE_KEY,
-  caseRowId, comparePersonalCaseRetention, createDefaultPersonalCase, decodePersonalCase,
+  caseRowId, comparePersonalCaseRetention, createDefaultPersonalCase, decodePersonalCase, encodePersonalCase,
   parseJsonArray, rankPersonalCaseRows, type PersonalCase,
 } from './case-codec';
 import { pruneHistoryResultSnapshots } from './divination-codec';
@@ -54,9 +54,10 @@ function readPersonalCasesForWrite() {
   try {
     const raw = readLocalValueStrict(PERSONAL_CASES_STORAGE_KEY, storage);
     const rows = parsePersonalCaseRowsStrict(raw);
-    const { rows: folded, legacyKeys } = foldLegacyPersonalCaseKeys(rows, storage, {}, raw);
-    const cases = rankPersonalCaseRows(folded).flatMap(({ person }) => person ?? []);
-    return { storage, raw, cases, legacyKeys };
+    const { rows: folded, legacyKeys } = foldLegacyPersonalCaseKeys(rows, storage, { retainInvalidLegacyRows: true }, raw);
+    const ranked = rankPersonalCaseRows(folded);
+    const cases = ranked.flatMap(({ person }) => person ?? []);
+    return { storage, raw, cases, storedRows: folded, legacyKeys };
   } catch (error) {
     failCaseWrite('读取本地档案失败，请检查浏览器存储状态后重试。', error);
   }
@@ -65,10 +66,10 @@ function readPersonalCasesForWrite() {
 export function loadPersonalCases(): PersonalCase[] {
   const storage = getHistoryLocalStorage();
   const raw = readStorage(PERSONAL_CASES_STORAGE_KEY, storage);
-  const parsed = parseJsonArray(raw) ?? [];
-  const { rows: folded, legacyKeys } = foldLegacyPersonalCaseKeys(parsed, storage, undefined, raw);
+  const parsed = parseJsonArray(raw);
+  const { rows: folded, legacyKeys } = foldLegacyPersonalCaseKeys(parsed ?? [], storage, undefined, raw);
   const ranked = rankPersonalCaseRows(folded).slice(0, MAX_PERSONAL_CASES);
-  if (legacyKeys.length && storage) {
+  if (parsed && legacyKeys.length && storage) {
     try {
       writePersonalCaseRows(ranked.map(({ row }) => row), storage, raw, { legacyKeys });
     } catch (error) {
@@ -104,7 +105,8 @@ export function writePersonalCaseRows(
       });
       if (hasProtectedOverflow) throw new PersonalCaseCapacityError(PERSONAL_CASE_CAPACITY_ERROR);
     }
-    const committedRows = ranked.slice(0, MAX_PERSONAL_CASES).map(({ row }) => row);
+    const committedRows = ranked.slice(0, MAX_PERSONAL_CASES).map(({ row, person }) =>
+      person && decodePersonalCase(row, true) ? encodePersonalCase(person) : row);
     storage.setItem(PERSONAL_CASES_STORAGE_KEY, JSON.stringify(committedRows));
     removeLegacyKeys(storage, options?.legacyKeys ?? []);
     const removedIds = new Set(options?.deletedIds);
@@ -131,12 +133,20 @@ function persistPersonalCases(
   expectedRaw?: string | null,
   explicitlyDeletedId?: string,
   legacyKeys?: readonly string[],
+  storedRows: readonly unknown[] = [],
 ): void {
   const changedIds = new Set(changed.map(({ id }) => id));
   const deletedIds = new Set(evicted.map(({ id }) => id));
   if (explicitlyDeletedId) deletedIds.add(explicitlyDeletedId);
   try {
-    if (writePersonalCaseRows(rows, storage, expectedRaw, { changedIds, deletedIds, legacyKeys })) return;
+    const next = new Map<string, unknown>(rows.map((person) => [person.id, person]));
+    const retained = storedRows.filter((row) => {
+      const id = caseRowId(row);
+      if (changedIds.has(id) || deletedIds.has(id) || decodePersonalCase(row, true)) return false;
+      next.delete(id);
+      return true;
+    });
+    if (writePersonalCaseRows([...next.values(), ...retained], storage, expectedRaw, { changedIds, deletedIds, legacyKeys })) return;
   } catch (cause) {
     if (cause instanceof CaseRevisionChangedError || cause instanceof PersonalCaseConflictError) throw cause;
     if (cause instanceof PersonalCaseWriteError) failCaseWrite(cause.message);
@@ -245,7 +255,7 @@ export function trySaveTemporaryCase(draft: Partial<PersonalCase>): { person: Pe
   const normalized = createDefaultPersonalCase({
     ...existing, ...draft, id: 'temporary', isTemporary: true, updatedAt: nextCaseVersion(existing?.updatedAt),
   });
-  const persisted = writeLocalJson(TEMPORARY_CASE_STORAGE_KEY, normalized);
+  const persisted = writeLocalJson(TEMPORARY_CASE_STORAGE_KEY, encodePersonalCase(normalized));
   if (!persisted) warnDev('cases-store', '临时档案未能写入浏览器存储');
   return { person: normalized, persisted };
 }
@@ -284,7 +294,7 @@ export function savePersonalCaseTargets(
     drafts, id: existingId && existingId !== 'temporary' ? existingId : undefined,
   }));
   return retryCaseWrite(() => {
-    const { storage, raw, cases, legacyKeys } = readPersonalCasesForWrite();
+    const { storage, raw, cases, storedRows, legacyKeys } = readPersonalCasesForWrite();
     const retained = cases.slice(0, MAX_PERSONAL_CASES);
     const byId = new Map(retained.map((person) => [person.id, person]));
     if (changes.some(({ id }) => id && !byId.has(id))) throw new PersonalCaseConflictError(PERSONAL_CASE_DELETED_ERROR);
@@ -297,7 +307,7 @@ export function savePersonalCaseTargets(
     const next = sortPersonalCases([...saved, ...cases.filter(({ id }) => !savedIds.has(id))]);
     const evicted = next.slice(MAX_PERSONAL_CASES);
     if (evicted.some(({ id }) => savedIds.has(id))) failCaseWrite(PERSONAL_CASE_CAPACITY_ERROR);
-    persistPersonalCases(next.slice(0, MAX_PERSONAL_CASES), saved, evicted, storage, raw, undefined, legacyKeys);
+    persistPersonalCases(next.slice(0, MAX_PERSONAL_CASES), saved, evicted, storage, raw, undefined, legacyKeys, storedRows);
     if (evicted.length) toast.info(`档案最多保留 ${MAX_PERSONAL_CASES} 条，已移除最久未使用的档案。`);
     emitStoreChange();
     return saved;
@@ -316,7 +326,7 @@ export function upsertPersonalCase(input: Partial<PersonalCase>, existingId?: st
 
 export function togglePersonalCasePin(id: string): PersonalCase[] {
   return retryCaseWrite(() => {
-    const { storage, raw, cases, legacyKeys } = readPersonalCasesForWrite();
+    const { storage, raw, cases, storedRows, legacyKeys } = readPersonalCasesForWrite();
     const currentList = cases.slice(0, MAX_PERSONAL_CASES);
     const current = currentList.find((item) => item.id === id);
     if (!current) failCaseWrite(PERSONAL_CASE_DELETED_ERROR);
@@ -327,7 +337,7 @@ export function togglePersonalCasePin(id: string): PersonalCase[] {
       updatedAt: nextCaseVersion(current.updatedAt),
     };
     const next = currentList.map((item) => item.id === id ? pinned : item);
-    persistPersonalCases(next, [pinned], [], storage, raw, undefined, legacyKeys);
+    persistPersonalCases(next, [pinned], [], storage, raw, undefined, legacyKeys, storedRows);
     emitStoreChange();
     return loadPersonalCases();
   });
@@ -335,7 +345,7 @@ export function togglePersonalCasePin(id: string): PersonalCase[] {
 
 export function deletePersonalCase(id: string): PersonalCase[] {
   retryCaseWrite(() => {
-    const { storage, raw, cases, legacyKeys } = readPersonalCasesForWrite();
+    const { storage, raw, cases, storedRows, legacyKeys } = readPersonalCasesForWrite();
     const explicitlyDeleted = cases.slice(0, MAX_PERSONAL_CASES).some((item) => item.id === id);
     const remaining = explicitlyDeleted ? cases.filter((item) => item.id !== id) : cases;
     persistPersonalCases(
@@ -346,6 +356,7 @@ export function deletePersonalCase(id: string): PersonalCase[] {
       raw,
       explicitlyDeleted ? id : undefined,
       legacyKeys,
+      storedRows,
     );
   });
   if (readStorage(ACTIVE_CASE_ID_STORAGE_KEY) === id) removeStorage(ACTIVE_CASE_ID_STORAGE_KEY);

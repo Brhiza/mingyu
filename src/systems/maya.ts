@@ -1,11 +1,14 @@
+import { cloneJsonValue } from './shared/clone';
+import { remember } from './fortune/cache';
 import reference from './data/maya-reference.json';
-import { civilDateAtReference, parseIsoTimestamp } from './shared/civil-time';
+import { civilDateAtReference, createUtcTimestamp, parseIsoTimestamp } from './shared/civil-time';
 import type { z } from 'zod';
 import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import { inputError } from '../core/domain-error-base';
 import { formatSchoolGuidance } from '../prompt/prompt-selection';
 import type { mayaInput } from '../schemas/index';
 import { buildMethodSituationDigest } from './situation-digest';
+import { buildMayaTopicFocusBlock } from './maya/topic-focus';
 
 import { bulletList, formatSections, kvLine, matchRules, fillTemplate, mod } from './shared/declarative';
 
@@ -71,6 +74,9 @@ const wavespellIndex = (kin: number) => Math.floor((kin - 1) / 13);
 const dateKey = ({ year, month, day }: CivilDate) => year * 10_000 + month * 100 + day;
 
 function validateYmd({ year, month, day }: CivilDate) {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) {
+    throw inputError(`公历日期须为整数：${year}-${month}-${day}`, 'birth');
+  }
   const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
   const maxDay = month === 2 && leap ? 29 : reference.DAYS_IN_MONTH[month - 1];
   if (month < 1 || month > 12 || day < 1 || day > maxDay) throw inputError(`公历日期不存在：${year}-${month}-${day}`, 'birth');
@@ -83,13 +89,44 @@ const noLeapDayNumber = (date: CivilDate) =>
 const anchor = noLeapDayNumber({ year: 1987, month: 7, day: 26 });
 const kinForDate = (date: CivilDate) => mod(33 + (noLeapDayNumber(date) - anchor), 260) + 1;
 
+/** 古典玛雅长历法标准 GMT 584283 相关常数（13.0.0.0.0 = 4 Ahau = JDN 584283）。 */
+export const MAYA_GMT_CORRELATION = 584283;
+const UNIX_EPOCH_JDN = 2_440_588;
+
+/** 计算公历日期在古典长历法（GMT 584283）下的长纪历与古典卓尔金（不跳过闰日）。 */
+export function calculateClassicalLongCount(date: CivilDate) {
+  const formattedDate = validateYmd(date);
+  const jdn = Math.floor(createUtcTimestamp(date.year, date.month - 1, date.day) / 86_400_000) + UNIX_EPOCH_JDN;
+  const daysSinceCreation = jdn - MAYA_GMT_CORRELATION;
+  const baktun = Math.floor(daysSinceCreation / 144_000);
+  const remAfterBaktun = mod(daysSinceCreation, 144_000);
+  const katun = Math.floor(remAfterBaktun / 7_200);
+  const remAfterKatun = remAfterBaktun % 7_200;
+  const tun = Math.floor(remAfterKatun / 360);
+  const remAfterTun = remAfterKatun % 360;
+  const winal = Math.floor(remAfterTun / 20);
+  const kinUnit = remAfterTun % 20;
+  const tzolkinTone = mod(3 + daysSinceCreation, 13) + 1;
+  const tzolkinSeal = mod(19 + daysSinceCreation, 20) + 1;
+  const tzolkin = buildKinNode(kinFromToneAndSeal(tzolkinTone, tzolkinSeal));
+  return {
+    date: formattedDate,
+    jdn,
+    gmtCorrelation: MAYA_GMT_CORRELATION,
+    daysSinceCreation,
+    longCount: [baktun, katun, tun, winal, kinUnit] as const,
+    longCountText: `${baktun}.${katun}.${tun}.${winal}.${kinUnit}`,
+    tzolkin,
+  };
+}
+
 export function kinFromToneAndSeal(toneId: number, sealId: number): number {
   return (40 * mod(toneId - 1, 13) + 221 * mod(sealId - 1, 20)) % 260 + 1;
 }
 
 export function buildKinNode(kin: number): KinNode {
   const normalized = mod(kin - 1, 260) + 1;
-  const tone = GALACTIC_TONES[(normalized - 1) % 13], seal = SOLAR_SEALS[(normalized - 1) % 20];
+  const tone = structuredClone(GALACTIC_TONES[(normalized - 1) % 13]), seal = structuredClone(SOLAR_SEALS[(normalized - 1) % 20]);
   return {
     kin: normalized, tone, seal,
     fullName: `${tone.nameZh}${seal.nameZh}`, fullNameAlt: `${seal.colorZh}${tone.nameZh}${seal.shortZh}`,
@@ -180,10 +217,16 @@ function compositeWith(first: KinNode, partner: Source['person1']) {
   const partnerDate = validateYmd(partner);
   const { kin: partnerKin, natalKinCandidates: partnerNatalKinCandidates } = natalKin(partner);
   const second = buildKinNode(partnerKin), composite = buildKinNode(first.kin + partnerKin);
+  const compositeOracle = oracleFor(composite);
+  const cWaveIdx = wavespellIndex(composite.kin) + 1;
+  const cWaveSeal = SOLAR_SEALS[((cWaveIdx - 1) * 13) % 20]!;
+  const compositeWavespell = `${cWaveSeal.nameZh}波符`;
   const copy = reference.relationHints;
   const relationshipHints = matchRules({ first, second }, [
     { when: ({ first, second }) => first.kin === second.kin, produce: copy.same },
     { when: ({ first, second }) => first.tone.id === second.tone.id, produce: fillTemplate(copy.tone, { tone: first.tone.nameZh }) },
+    { when: ({ first, second }) => first.tone.id + second.tone.id === 14, produce: `调性和 14（${first.tone.nameZh}×${second.tone.nameZh}磁性对偶互补）` },
+    { when: ({ first, second }) => wavespellIndex(first.kin) === wavespellIndex(second.kin), produce: '同属一条波符主旋律共鸣' },
     { when: ({ first, second }) => first.seal.id === analogOf(second.seal.id), produce: copy.analog },
     { when: ({ first, second }) => first.seal.id === antipodeOf(second.seal.id), produce: copy.antipode },
     { when: ({ first, second }) => first.kin + second.kin === 261, produce: copy.occult },
@@ -194,7 +237,7 @@ function compositeWith(first: KinNode, partner: Source['person1']) {
   return {
     partnerDate, partnerName: partner.name?.trim() || '乙方', partnerKin, partnerFullName: second.fullName,
     ...(partnerNatalKinCandidates ? { partnerNatalKinCandidates } : {}),
-    compositeKin: composite.kin, compositeNode: composite, relationshipHints,
+    compositeKin: composite.kin, compositeNode: composite, compositeOracle, compositeWavespell, relationshipHints,
   };
 }
 
@@ -203,41 +246,63 @@ const candidateNote = (copy: string, candidates: readonly { kin: number }[]) => 
 });
 const joinKin = ({ kin, fullName }: KinNode) => `${kin} ${fullName}`;
 
-export function calculateMayaData(source: Source, defaultDate: Date | string = new Date()) {
-  const { person1, person2, targetDate, prompt } = source;
-  const input = { person1, ...(person2 ? { person2 } : {}), ...(targetDate ? { targetDate } : {}), ...(prompt ? { prompt } : {}) };
+const MAYA_CELL_ACTIONS = ['输入', '储存', '转化', '输出', '矩阵'] as const;
+
+function calculateMayaNatalFacts(person1: Source['person1'], person2?: Source['person2']) {
   const inputDate = validateYmd(person1);
   const { kin, natalKinCandidates } = natalKin(person1);
   const { seal, tone, ...destiny } = buildKinNode(kin);
   const index = wavespellIndex(kin) + 1, startKin = (index - 1) * 13 + 1;
-  const waveSeal = SOLAR_SEALS[(startKin - 1) % 20];
+  const waveSeal = structuredClone(SOLAR_SEALS[(startKin - 1) % 20]);
   const wavespell: WavespellInfo = {
     index, startKin, endKin: startKin + 12, seal: waveSeal, day: tone.id,
     nameZh: `${waveSeal.nameZh}波符`, nameEn: `${waveSeal.nameEn} Wavespell`,
   };
   const oracle = oracleFor({ ...destiny, seal, tone }), guidance = oracle.guide.seal;
-  const target = targetDate ?? civilDateAtReference(defaultDate, person1);
   const composite = person2 ? compositeWith(oracle.destiny, person2) : undefined;
   const leap = isLeapDay(person1), isGap = GAP_KIN_SET.has(kin);
+  const cellAction = MAYA_CELL_ACTIONS[Math.floor((seal.id - 1) / 4)] ?? '输入与转化';
   return {
-    input, mode: composite ? 'synastry' as const : 'single' as const, person1Name: person1.name?.trim() || '命主',
-    inputDate, ...destiny, seal, tone, ...(natalKinCandidates ? { natalKinCandidates } : {}),
-    isGap, isMysticColumn: kin >= 121 && kin <= 140, isLeapDay: leap,
-    hunabKuNote: !leap ? null : natalKinCandidates ? candidateNote(reference.unknownBirth, natalKinCandidates)
-      : `0.0 Hunab Ku 闰日，按当地出生钟点取${person1.hour! < 12 ? '二月二十八日' : '三月一日'}的本命印记 Kin ${kin}。`,
-    wavespell, oracle, thirteenMoon: thirteenMoonDate(person1), castle: CASTLES[Math.floor((kin - 1) / 52)],
-    earthFamilyZh: reference.earthFamilies[(seal.id - 1) % 5], composite,
+    head: {
+      mode: composite ? 'synastry' as const : 'single' as const, person1Name: person1.name?.trim() || '命主',
+      inputDate, ...destiny, seal, tone, ...(natalKinCandidates ? { natalKinCandidates } : {}),
+      isGap, isMysticColumn: kin >= 121 && kin <= 140, isLeapDay: leap,
+      hunabKuNote: !leap ? null : natalKinCandidates ? candidateNote(reference.unknownBirth, natalKinCandidates)
+        : `0.0 Hunab Ku 闰日，按当地出生钟点取${person1.hour! < 12 ? '二月二十八日' : '三月一日'}的本命印记 Kin ${kin}。`,
+      wavespell, oracle, thirteenMoon: thirteenMoonDate(person1), castle: CASTLES[Math.floor((kin - 1) / 52)],
+      earthFamilyZh: reference.earthFamilies[(seal.id - 1) % 5], composite,
+    },
+    classicalLongCount: calculateClassicalLongCount(person1),
+    affirmationZh: fillTemplate(reference.affirmation, {
+      sealAction: seal.actionZh, toneAction: tone.actionZh, toneEssence: tone.essenceZh, sealEssence: seal.essenceZh,
+      tone: tone.nameZh, tonePower: tone.powerZh, sealPower: seal.powerZh, cellAction,
+      guide: guidance.id === seal.id ? '我被我双倍的自身力量所指引。' : `我被「${guidance.powerZh}」（${guidance.nameZh}）的力量所指引。`,
+      gap: isGap ? ' 我是星系激活门（GAP），请进入我。' : '',
+    }),
+  };
+}
+
+const mayaNatalFacts = new Map<string, ReturnType<typeof calculateMayaNatalFacts>>();
+
+export function calculateMayaData(source: Source, defaultDate: Date | string = new Date()) {
+  const { person1, person2, targetDate, prompt } = source;
+  const input = { person1, ...(person2 ? { person2 } : {}), ...(targetDate ? { targetDate } : {}), ...(prompt ? { prompt } : {}) };
+  const { head, classicalLongCount, affirmationZh } = cloneJsonValue(remember(
+    mayaNatalFacts, JSON.stringify([person1, person2]), 32, () => cloneJsonValue(calculateMayaNatalFacts(person1, person2)),
+  ));
+  const { kin, natalKinCandidates } = head;
+  const target = targetDate ?? civilDateAtReference(defaultDate, person1);
+  return {
+    input,
+    ...head,
     personalYear: calculatePersonalMayaYear(person1, kin, target),
     ...(natalKinCandidates ? { personalYearCandidates: natalKinCandidates.map(({ timeOfDay, kin }) => ({
       timeOfDay, personalYear: calculatePersonalMayaYear(person1, kin, target),
     })) } : {}),
     dailyTransit: calculateDailyMayaTransit(kin, target),
-    affirmationZh: fillTemplate(reference.affirmation, {
-      sealAction: seal.actionZh, toneAction: tone.actionZh, toneEssence: tone.essenceZh, sealEssence: seal.essenceZh,
-      tone: tone.nameZh, tonePower: tone.powerZh, sealPower: seal.powerZh,
-      guide: guidance.id === seal.id ? '我被我双倍的自身力量所指引。' : `我被「${guidance.powerZh}」（${guidance.nameZh}）的力量所指引。`,
-      gap: isGap ? ' 我是星系激活门（GAP），请进入我。' : '',
-    }),
+    classicalLongCount,
+    targetClassicalLongCount: calculateClassicalLongCount(target),
+    affirmationZh,
     limitations: [...reference.limitations],
   };
 }
@@ -246,23 +311,48 @@ export type MayaData = ReturnType<typeof calculateMayaData>;
 const oracleLabels = Object.entries(reference.oracleLabels) as [keyof DreamspellOracle, string][];
 const annualLabels = Object.entries(reference.oracleAnnualLabels) as [keyof DreamspellOracle, string][];
 
+function mayaSyncNote(natal: Pick<KinNode, 'kin' | 'seal' | 'tone'>, other: KinNode, label: string): string {
+  const matches: string[] = [];
+  if (wavespellIndex(other.kin) === wavespellIndex(natal.kin)) matches.push('同波符');
+  if (other.tone.id === natal.tone.id) matches.push(`同${natal.tone.nameZh}调性`);
+  if (other.seal.id === natal.seal.id) matches.push('同图腾');
+  else if (other.seal.color === natal.seal.color) matches.push(`同${natal.seal.directionZh}色系`);
+  if (other.seal.id === analogOf(natal.seal.id)) matches.push('支持位共振');
+  if (other.seal.id === antipodeOf(natal.seal.id)) matches.push('挑战位张力');
+  if (other.kin + natal.kin === 261) matches.push('隐藏推动共振');
+  return `${label}与本命：${matches.length ? matches.join('、') : '常规跨能量共时'}`;
+}
+
 export function renderMayaPrompt(data: MayaData, question: string, options?: Input['prompt']) {
   const { seal, tone, wavespell, castle, thirteenMoon, oracle, composite, dailyTransit: transit, personalYear: annual } = data;
   const school = formatSchoolGuidance(options?.schools, MAYA_SCHOOL_LABELS, { heading: '解读流派', basisLabel: '历法依据' });
-  const formatAnnual = (year: MayaData['personalYear']) => year.status === 'active' ? fillTemplate(reference.annual, {
-    ...year.anchorDate, castleName: year.cycle.castleName, castleTheme: year.cycle.castleTheme,
-    yearInWavespell13: year.cycle.yearInWavespell13, kin: year.personalYearKin, fullName: year.node.fullName,
-    leap: year.isHunabKuBirth ? `（二月二十九日出生按${year.anchorDate.month === 3 ? '三月一日' : '二月二十八日'}换年）` : '',
-    returnYear: year.cycle.isGalacticReturnYear ? '，银河回归年' : '', wavespell: year.wavespellSeal.nameZh,
-    oracle: annualLabels.map(([key, label]) => `${label} ${joinKin(year.oracle[key])}`).join('｜'),
-  }) : '目标日期早于出生日期，个人流年尚未开始。';
+  const formatAnnual = (year: MayaData['personalYear'], natal: Pick<KinNode, 'kin' | 'seal' | 'tone'>) => year.status === 'active'
+    ? `${fillTemplate(reference.annual, {
+      ...year.anchorDate, castleName: year.cycle.castleName, castleTheme: year.cycle.castleTheme,
+      yearInWavespell13: year.cycle.yearInWavespell13, kin: year.personalYearKin, fullName: year.node.fullName,
+      leap: year.isHunabKuBirth ? `（二月二十九日出生按${year.anchorDate.month === 3 ? '三月一日' : '二月二十八日'}换年）` : '',
+      returnYear: year.cycle.isGalacticReturnYear ? '，银河回归年' : '', wavespell: year.wavespellSeal.nameZh,
+      oracle: annualLabels.map(([key, label]) => `${label} ${joinKin(year.oracle[key])}`).join('｜'),
+    })}\n${mayaSyncNote(natal, year.node, '流年主印记')}`
+    : '目标日期早于出生日期，个人流年尚未开始。';
   const annualLines = annual.status === 'active' && data.personalYearCandidates
-    ? data.personalYearCandidates.map(({ timeOfDay, personalYear }) => `${timeOfDay === 'before-noon' ? '午前' : '正午起'}候选\n${formatAnnual(personalYear)}`)
-    : [formatAnnual(annual)];
+    ? data.personalYearCandidates.map(({ timeOfDay, personalYear }) => {
+        const kin = data.natalKinCandidates?.find((candidate) => candidate.timeOfDay === timeOfDay)?.kin ?? data.kin;
+        return `${timeOfDay === 'before-noon' ? '午前' : '正午起'}候选\n${formatAnnual(personalYear, kin === data.kin ? data : buildKinNode(kin))}`;
+      })
+    : [formatAnnual(annual, data)];
   const partnerNote = composite?.partnerNatalKinCandidates ? candidateNote(reference.unknownPartner, composite.partnerNatalKinCandidates) : '';
+  const transitText = transit
+    ? `${fillTemplate(reference.transit, {
+      date: transit.date, leap: transit.isHunabKuDay ? '（闰日沿用二月二十八日印记）' : '',
+      dayKin: transit.dayKin, dayName: transit.dayNode.fullName, compositeKin: transit.compositeKin, compositeName: transit.compositeNode.fullName,
+      yearBearerStartYear: transit.yearBearerStartYear, yearBearerKin: transit.yearBearerKin, yearBearerName: transit.yearBearerName,
+    })}\n${mayaSyncNote(data, transit.dayNode, '流日印记')}`
+    : '';
   return { text: formatSections([
-    { title: '玛雅 Dreamspell 13月亮卓尔金历', lines: [`${data.person1Name} · 公历 ${data.inputDate}${data.isLeapDay ? '（0.0 Hunab Ku 闰日）' : ''}`] },
+    { title: '玛雅 13 月亮卓尔金历', lines: [`${data.person1Name} · 公历 ${data.inputDate}${data.isLeapDay ? '（0.0 闰日）' : ''}`] },
     { title: '局势要点', lines: buildMethodSituationDigest('maya', data, question) },
+    { lines: [buildMayaTopicFocusBlock(data, question)] },
     { title: '主印记与 13 月亮定位', lines: [fillTemplate(reference.natal, {
       kin: data.kin, fullName: data.fullName, fullNameAlt: data.fullNameAlt, fullNameEn: data.fullNameEn,
       candidate: data.natalKinCandidates ? '午前候选 ' : '',
@@ -270,9 +360,12 @@ export function renderMayaPrompt(data: MayaData, question: string, options?: Inp
       toneId: tone.id, tone: tone.nameZh, toneEn: tone.nameEn, toneWords: tone.keywords.join('、'),
       gap: data.isGap ? '★ 星系激活门（GAP/黑Kin）' : '常规 Kin', mystic: data.isMysticColumn ? ' ｜ 中央神秘脊柱' : '',
       wavespell: wavespell.nameZh, startKin: wavespell.startKin, endKin: wavespell.endKin, day: wavespell.day,
-      castle: castle.nameZh, courtZh: castle.courtZh, themeZh: castle.themeZh, earthFamilyZh: data.earthFamilyZh,
+      castle: castle.nameZh, courtZh: castle.courtZh, themeZh: castle.themeZh, earthFamilyZh: data.earthFamilyZh.replace(/（[A-Za-z][^）]*）/g, ''),
       labelZh: thirteenMoon.labelZh, yearBearerKin: thirteenMoon.yearBearerKin, yearBearerName: thirteenMoon.yearBearerName,
     })] },
+    { title: '古典长历(GMT584283)', lines: [
+      `出生 ${data.classicalLongCount.longCountText}(Kin ${data.classicalLongCount.tzolkin.kin})；参考 ${data.targetClassicalLongCount.longCountText}(Kin ${data.targetClassicalLongCount.tzolkin.kin})`,
+    ] },
     { title: '五方神谕（Oracle）', lines: bulletList([
       ...oracleLabels.map(([key, label]) => kvLine(label, `Kin ${joinKin(oracle[key])}`)),
       kvLine('共时祈祷词', data.affirmationZh),
@@ -280,14 +373,12 @@ export function renderMayaPrompt(data: MayaData, question: string, options?: Inp
     ]) },
     { title: '双人合盘 Kin', lines: composite ? bulletList([
       `${composite.partnerName}（${composite.partnerDate}）：Kin ${composite.partnerKin} ${composite.partnerFullName}${partnerNote}`,
-      kvLine('合盘印记', `Kin ${joinKin(composite.compositeNode)}`), kvLine('合盘关系特征', composite.relationshipHints.join('；')),
+      kvLine('合盘印记', `Kin ${joinKin(composite.compositeNode)}（${composite.compositeWavespell} 第${composite.compositeNode.tone.id}天）`),
+      kvLine('合盘神谕', `支持 Kin ${joinKin(composite.compositeOracle.analog)}｜挑战 Kin ${joinKin(composite.compositeOracle.antipode)}｜指引 Kin ${joinKin(composite.compositeOracle.guide)}｜隐藏推动 Kin ${joinKin(composite.compositeOracle.occult)}`),
+      kvLine('合盘关系特征', composite.relationshipHints.join('；')),
     ]) : [] },
     { title: '个人流年与五十二年四城堡', lines: annualLines },
-    { title: '每日过境合盘', lines: [transit && fillTemplate(reference.transit, {
-      date: transit.date, leap: transit.isHunabKuDay ? '（闰日沿用二月二十八日印记）' : '',
-      dayKin: transit.dayKin, dayName: transit.dayNode.fullName, compositeKin: transit.compositeKin, compositeName: transit.compositeNode.fullName,
-      yearBearerStartYear: transit.yearBearerStartYear, yearBearerKin: transit.yearBearerKin, yearBearerName: transit.yearBearerName,
-    })] },
+    { title: '每日过境合盘', lines: [transitText] },
     { lines: [school] },
     { lines: [`【问题】\n${question}`] },
   ]) };

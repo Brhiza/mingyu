@@ -1,7 +1,6 @@
 import birthReadinessNotes from './birth-readiness-notes.json';
-import { loadGlobalRules } from '../web-settings';
 import { hasExactBirthTime, resolveCaseBirthClock, resolveCaseCoordinateAccuracy } from './case-birth';
-import { enrichPlaceCoordinates, type PersonalCase } from './case-codec';
+import { type PersonalCase } from './case-codec';
 import type { CompatibilityChartTabId, PersonalChartTabId } from './chart-tabs';
 
 export interface PersonBirthCompleteness {
@@ -144,14 +143,8 @@ export function evaluatePersonalMethodReadiness(
               : '未填出生时间：八字暂按前三柱未知时辰分支兼容展示，补齐时辰可得完整命盘。',
         };
       }
-      if (method === 'minglu' && person?.useTrueSolarTime && info.hasExactTime) {
-        if (enrichPlaceCoordinates(person).longitude !== undefined) return preciseReadiness();
-        if (loadGlobalRules().hecan.missingLocationPolicy === 'skip-coord-systems') {
-          return { status: 'limited', missing: ['birthPlace'], bannerText: '真太阳时需要出生地经度。' };
-        }
-      }
       if (person?.useTrueSolarTime && !info.hasBirthPlace) {
-        return estimatedReadiness(['birthPlace'], '已勾选真太阳时但未填出生地，暂按北京经度排盘，补齐出生地更精准。');
+        return { status: 'limited', missing: ['birthPlace'], bannerText: '已开启真太阳时，请先补充出生地。' };
       }
       return preciseReadiness();
 

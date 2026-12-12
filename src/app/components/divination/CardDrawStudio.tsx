@@ -56,7 +56,7 @@ function CardDeckLoader(props: CardDrawStudioProps) {
 }
 
 function LoadedCardDrawStudio(props: CardDrawStudioProps & { deck: CardDeck }) {
-  const { method, deck, showSubmitButton = false, question = '', onChangeQuestion } = props;
+  const { method, deck, question = '', onChangeQuestion, onOpenConnect } = props;
   const { strategy, currentSpreadId, currentMode, currentSpread, spreads, unitLabel, previewLimit,
     roundSize, backUrl, drawn, deckForManual, deckCount, hasCompleteSpread, nextPositionName,
     isBatchDrawing, isShufflingCards, pickedFanIndices, focusedFanIndex, setFocusedFanIndex, shuffleSeed, clearCardTimers, changeMode, changeSpread, updateDrawnCards, triggerDrawNext,
@@ -74,8 +74,9 @@ function LoadedCardDrawStudio(props: CardDrawStudioProps & { deck: CardDeck }) {
     updateDrawnCards([]);
   };
   const configToolbar = (
-    <CardStudioToolbar mode={currentMode} spreadId={currentSpreadId} spreadName={currentSpread.name}
+    <CardStudioToolbar method={method} mode={currentMode} spreadId={currentSpreadId}
       spreadLabel={`选择${strategy.name}牌阵`}
+      extraFields={props.buildExtraFields?.(resetDraw)}
       onChangeMode={(next) => {
         resetDraw();
         changeMode(next);
@@ -83,7 +84,7 @@ function LoadedCardDrawStudio(props: CardDrawStudioProps & { deck: CardDeck }) {
       onChangeSpread={(next) => {
         resetDraw();
         changeSpread(next);
-      }} controls={(className) => props.renderControls?.(resetDraw, className)}>
+      }}>
       {strategy.categories ? strategy.categories.map((category) => <optgroup key={category.id} label={category.label}>
         {category.spreadIds.map((id) => {
           const spread = spreads.find((item) => item.id === id);
@@ -97,7 +98,7 @@ function LoadedCardDrawStudio(props: CardDrawStudioProps & { deck: CardDeck }) {
     {configToolbar}
     {hasCompleteSpread && <CardTableResult dock={<LiveStudioDock calc={calc} method={method} question={question}
       onChangeQuestion={onChangeQuestion} promptTier={promptTier} onChangePromptTier={setPromptTier}
-      showArchiveSubmit={showSubmitButton} />}>
+      onOpenConnect={onOpenConnect} />}>
       {currentMode === 'manual' ? <ManualCardSelector drawn={drawn} spread={currentSpread} deck={deckForManual}
         strategy={strategy} roundSize={roundSize} renderFace={renderCardFace} onChange={updateDrawnCards} /> :
         <div className={`${cardTableSurfaceClass} is-revealed is-board-hosted`}>

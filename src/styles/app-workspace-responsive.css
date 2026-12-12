@@ -1,0 +1,218 @@
+@layer components.base {
+  :root {
+    --workspace-canvas-wide: var(--ws-canvas);
+    --workspace-canvas-mid: var(--ws-canvas);
+    --workspace-canvas-form: 760px;
+    --workspace-radius-card: 16px;
+    --workspace-radius-control: 9px;
+    --workspace-card-pad: 16px;
+  }
+  #v2-workspace-root .workspace-focused-page, #v2-workspace-root .workspace-divination-page { @apply w-[min(var(--ws-canvas),_100%)] max-w-[min(var(--ws-canvas),_100%)] mx-auto box-border; }
+  #v2-workspace-root .workspace-focused-page.workspace-calendar-page { @apply w-[min(var(--ws-canvas),_100%)] max-w-[min(var(--ws-canvas),_100%)] mx-auto justify-self-center; }
+  #v2-workspace-root .workspace-divination-page .divination-form-card { @apply w-full max-w-full min-w-0 mx-0 box-border; }
+  #v2-workspace-root .workspace-focused-page.workspace-culture-page > .culture-tools-page { @apply p-0 grid gap-3.5; }
+  #v2-workspace-root .workspace-culture-page .workspace-ui-page-header { @apply hidden; }
+  #v2-workspace-root .ganzhi-calendar-surface, #v2-workspace-root .workspace-calendar-page > .workspace-ui-form-surface { @apply w-full max-w-full; }
+  .workspace-topbar-action-btn {
+    @apply min-h-9 py-0 px-3 border border-[transparent] rounded-[10px] bg-transparent text-muted-foreground [font:inherit] text-[13px] font-bold cursor-pointer;
+    transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
+  }
+  .workspace-topbar-action-btn:hover { @apply bg-hover text-foreground; }
+  .workspace-topbar-action-btn.is-active { @apply bg-[var(--state-selected-surface)] text-accent-foreground; }
+  .workspace-ui-page-header { @apply min-w-0 max-w-full box-border m-0 p-0 min-h-9 flex items-center justify-between gap-3 flex-wrap; }
+  .ws-page-header { @apply flex items-center justify-between [gap:12px_16px] flex-wrap w-full min-w-0 min-h-10 m-0 p-0 border-0 bg-transparent shadow-[none]; }
+  .ws-page-title, .workspace-ui-page-header h1 { @apply m-0 font-sans text-[21px] sm:text-[22px] font-semibold leading-[1.25] tracking-[-0.02em] text-foreground; }
+  .ws-page-tabs { @apply flex-initial max-w-full overflow-x-auto scrollbar-none box-border; }
+  .ws-sub-pills:not(.workspace-ui-tabs) { @apply flex items-center flex-wrap gap-1.5 w-full min-w-0 -mt-1 mr-0 mb-3.5 ml-0 p-0; }
+  .ws-sub-pills.workspace-ui-tabs { @apply -mt-1 mr-0 mb-3.5 ml-0; }
+  .workspace-divination-page { @apply block; }
+  .workspace-divination-page > .ws-page-header + .divination-form-card, .workspace-divination-page > .ws-sub-pills + .divination-form-card { @apply mt-0; }
+  .workspace-focused-page.workspace-divination-page:not(.is-timing-domain) { @apply grid gap-2.5; }
+  .workspace-right-drawer-close { @apply w-8.5 h-8.5 border-0 rounded-[10px] bg-[var(--surface-muted)] text-content-secondary text-[20px] leading-[1] cursor-pointer grid place-items-center; }
+  .workspace-right-drawer-close:hover { @apply bg-hover text-foreground; }
+  .minglu-dossier-main { @apply w-full min-w-0; }
+  .culture-tools-tabbar { @apply grid gap-2.5; }
+  .ganzhi-calendar-panel { @apply grid gap-3 min-w-0; }
+  .culture-tools-field select::picker-icon { display: none; }
+  .culture-tools-field select::-ms-expand { display: none; }
+  .culture-grid-list { @apply grid grid-cols-5 [gap:7px] my-4 mx-0; }
+  .culture-grid-list.is-solar-terms { @apply grid-cols-4 gap-2 mt-1.5 mr-0 mb-0.5 ml-0; }
+  .culture-grid-list.is-solar-terms > div { @apply py-2.5 [padding-inline:11px]; }
+  .culture-grid-list.is-solar-terms > div span, .culture-grid-list.is-solar-terms > div p { @apply tabular-nums; }
+  .culture-grid-list > div { @apply grid gap-0.5 p-2.5 rounded-[11px] bg-[var(--surface-muted)]; }
+  .culture-grid-list > div span, .culture-grid-list > div small, .culture-grid-list > div p { @apply text-muted-foreground text-[10px]; }
+  .culture-grid-list > div strong { @apply text-primary-strong text-[20px]; }
+  .culture-grid-list > div p { @apply mt-1 mr-0 mb-0 ml-0; }
+  .culture-number-distribution > div > span[data-nature='助益'] { @apply border-[color-mix(in_srgb,_#4c8f68_28%,_var(--border-soft))]; }
+  .culture-number-distribution > div > span[data-nature='考验'] { @apply border-[color-mix(in_srgb,_#a76a4b_25%,_var(--border-soft))]; }
+  @media (max-width: 1023px) {
+    #v2-workspace-root .ws-page-title, #v2-workspace-root .workspace-ui-page-header h1 { @apply text-[19px] whitespace-nowrap; }
+    #v2-workspace-root .ws-sub-pills {
+      @apply -mt-0.5 mr-0 mb-2 ml-0 flex-nowrap overflow-x-auto pr-4.5 scrollbar-none;
+      -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent);
+      @apply [mask-image:linear-gradient(90deg,_#000_calc(100%_-_20px),_transparent)];
+    }
+    #v2-workspace-root .ws-sub-pills:not(.workspace-ui-tabs) { @apply pb-0.5; }
+    #v2-workspace-root .ws-sub-pills::-webkit-scrollbar { @apply hidden; }
+    #v2-workspace-root .workspace-divination-page .workspace-ui-form-actions { @apply justify-center w-full; }
+    #v2-workspace-root .workspace-divination-page .workspace-ui-form-actions .workspace-ui-button.is-primary, #v2-workspace-root .workspace-input-page .workspace-ui-form-actions .workspace-ui-button.is-primary { @apply w-[min(100%,_360px)] mx-auto justify-center; }
+    .culture-grid-list { @apply grid-cols-3; }
+    .culture-grid-list.is-solar-terms { @apply grid-cols-2; }
+  }
+  @media (min-width: 641px) and (max-width: 900px) and (min-height: 521px) {
+    .panel { @apply p-4 rounded-[20px]; }
+  }
+  @media (min-width: 680px) and (max-width: 1023px) {
+    html { scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+    #v2-workspace-root .ws-page-header { min-height: 32px; gap: 8px 12px; }
+    #v2-workspace-root .ws-page-title, #v2-workspace-root .workspace-ui-page-header h1 { font-size: 18px; }
+    .workspace-shell:has(.wb-detail-sheet.is-open) .workspace-duo-dock,
+    body.has-workspace-dialog .workspace-duo-dock { pointer-events: none; opacity: 0; }
+    .workspace-ui-form-actions.is-sticky-mobile { @apply static justify-center pt-2 bg-transparent [backdrop-filter:none]; }
+  }
+  @media (max-width: 679px) {
+    .workspace-ui-segmented { @apply flex-nowrap gap-0.5 overflow-x-auto scrollbar-none; }
+    .workspace-ui-segmented-indicator { @apply hidden; }
+    .workspace-ui-segmented-item, .workspace-ui-segmented-option { @apply [flex:1_0_auto] py-1 px-2 text-[12px]; }
+    .workspace-ui-segmented-item.is-active, .workspace-ui-segmented-option.is-active { @apply bg-accent text-accent-foreground shadow-[none]; }
+    #v2-workspace-root .ws-page-header { @apply items-center justify-end [gap:4px_8px] min-h-0 mb-1; }
+    #v2-workspace-root .ws-page-header-title-block { @apply hidden; }
+    #v2-workspace-root .ws-page-header-tabs-wrap { @apply [flex:1_1_100%]; }
+    #v2-workspace-root .ws-page-tabs { @apply w-full; }
+    .divination-panel-shell { @apply p-0 m-0 border-0 rounded-none bg-transparent shadow-[none] w-full max-w-full; }
+    .workspace-ui-tabs { @apply [padding:3px] rounded-[10px]; }
+    .workspace-ui-tab { @apply min-h-7.5 py-1 px-2.5 text-[12px]; }
+    .workspace-ui-surface, .workspace-ui-form-surface { @apply p-3 gap-2.5 rounded-xl shadow-[none]; }
+    .workspace-ui-surface.is-plain { @apply p-0 rounded-none; }
+    .workspace-ui-form-body { @apply gap-2; }
+    .workspace-ui-field > label,
+    .workspace-ui-field > div:first-child > label,
+    .workspace-ui-field > span:first-child,
+    label.workspace-ui-field > span:first-child { @apply text-xs [margin-bottom:3px]; }
+    #v2-workspace-root .workspace-input-page .workspace-ui-form-actions .workspace-ui-button.is-primary, .workspace-input-page .workspace-ui-form-actions .workspace-ui-button.is-block { @apply w-full min-w-0 min-h-10 mx-auto justify-center px-4.5; }
+    .workspace-ui-form-actions.is-sticky-mobile { @apply sticky z-30 [bottom:calc(56px_+_env(safe-area-inset-bottom,_0px))] mt-1.5 -mr-1 -mb-1 -ml-1 py-2.5 px-1 bg-[color-mix(in_srgb,_var(--surface-page)_94%,_transparent)] [backdrop-filter:blur(14px)]; }
+    #v2-workspace-root button, #v2-workspace-root a, #v2-workspace-root [role='button'] { @apply [-webkit-tap-highlight-color:transparent]; }
+  }
+  @media (max-width: 640px), (max-width: 900px) and (max-height: 520px) {
+    * {
+      @apply scrollbar-none;
+      -ms-overflow-style: none;
+    }
+    *::-webkit-scrollbar { @apply w-0 h-0 hidden; }
+    .page-shell:not(.workspace-result-page-shell) { @apply pt-2.5 pr-2.5 pb-6 pl-2.5 overflow-x-hidden; }
+    .person-info-form { @apply gap-3; }
+    .form-row-flex { @apply gap-2.5 grid-cols-2; }
+    .form-item > label { @apply mb-1 text-xs; }
+    .form-input { @apply min-h-9 h-9 [padding-block:7px] [padding-inline:11px] text-[13px]; }
+    .panel { @apply rounded-2xl; }
+  }
+  @media (max-width: 520px) {
+    .workspace-ui-form-row.is-two-column { @apply grid-cols-2 gap-2; }
+    .workspace-ui-control:not(.is-compact) { @apply min-h-9 [padding-block:7px]; }
+    :is(input, textarea).workspace-ui-control:not(.is-compact) { @apply text-[16px]; }
+    .workspace-ui-button.is-large { @apply min-h-10; }
+    .workspace-ui-button.is-small { @apply min-h-8; }
+    .workspace-ui-segmented:not(.is-compact) { @apply min-h-9; }
+    .workspace-ui-segmented:not(.is-compact) .workspace-ui-segmented-item { @apply min-h-7.5; }
+  }
+}
+[hidden] { display: none !important; }
+
+@layer components.base {
+  .workspace-skeleton-seal { box-shadow: inset 0 0 0 4px var(--surface-base), inset 0 0 0 5px color-mix(in srgb, var(--border-contrast) 45%, transparent), var(--shadow-card); }
+  .home-fortune-gradient { background: linear-gradient(90deg, color-mix(in srgb, var(--accent-soft) 36%, var(--surface-elevated-strong)), var(--surface-elevated-strong) 44%); }
+  .ui-picker-column { mask-image: linear-gradient(transparent, #000 24% 76%, transparent); }
+  .ui-picker-column + .ui-picker-column { border-inline-start: 1px solid color-mix(in srgb, var(--border-soft) 65%, transparent); }
+  .workspace-topbar-brand .workspace-brand-seal { width: 34px; height: 34px; }
+  .workspace-mobile-brand-btn .workspace-brand-seal { width: 28px; height: 28px; }
+  .case-editor-body .workspace-ui-form-surface { padding: 0; border: 0; box-shadow: none; }
+  .workspace-input-page { max-width: var(--ws-canvas, 1040px); }
+  .workspace-input-page .workspace-ui-page { width: 100%; max-width: 100%; min-width: 0; margin-inline: 0; }
+}
+
+@layer components.responsive {
+  @media (min-width: 680px) and (max-width: 1023px) {
+    .workspace-ui-tab { padding-inline: 9px; font-size: 12.5px; }
+  }
+  @media (max-width: 1023px) {
+    .workspace-input-page .workspace-ui-form-actions { width: 100%; justify-content: center; }
+  }
+  @media (max-width: 679px) {
+    .workspace-main:not(.is-home):has(.workspace-input-page) .workspace-page { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+    .workspace-input-page .workspace-ui-form-surface { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+    .workspace-input-page .workspace-ui-form-actions.is-sticky-mobile { position: static; margin: 0; padding: 7px 0 0; background: transparent; backdrop-filter: none; }
+  }
+}
+
+@layer utilities {
+  @media (max-width: 679px) {
+    .workspace-main.is-home-idle .workspace-home-page { display: flex; flex: auto; flex-direction: column; justify-content: center; min-height: 0; height: 100%; }
+    .workspace-main.is-home-idle .workspace-home-page > div { padding-bottom: 0; }
+    html.is-mobile-keyboard-open #v2-workspace-root :is(.mobile-home-fortune-strip, .workspace-mobile-bottombar, [data-testid="mobile-home-shortcuts"]) { display: none; }
+    html.is-mobile-keyboard-open #v2-workspace-root .workspace-home-page > div { padding-block: 4px 12px; }
+    #v2-workspace-root .ws-page-header:not(:has(.ws-page-header-tabs-wrap)):not(:has(.ws-page-header-actions > :not(.ws-desktop-only-action))) { display: none; }
+    #v2-workspace-root .workspace-home-page > div > .ws-page-header { margin-bottom: 0; }
+    .workspace-divination-page .person-form-card-heading { display: none; }
+    html.is-mobile-keyboard-open .workspace-main.is-home-idle .workspace-page { @apply [padding-bottom:calc(116px_+_env(safe-area-inset-bottom,_0px))]; }
+    .workspace-main:not(.is-home):has(.workspace-divination-page) .workspace-page, .workspace-main:not(.is-home):has(.live-divination-mobile-dock) .workspace-page { @apply [padding-bottom:calc(136px_+_env(safe-area-inset-bottom,_0px))]; }
+    .workspace-shell.is-mobile-bottombar-hidden .workspace-main:not(.is-home):has(.workspace-divination-page) .workspace-page, .workspace-shell.is-mobile-bottombar-hidden .workspace-main:not(.is-home):has(.live-divination-mobile-dock) .workspace-page { @apply [padding-bottom:calc(88px_+_env(safe-area-inset-bottom,_0px))]; }
+    .workspace-main:not(.is-home):has(.workspace-divination-page.is-card-table-page):not(:has(.live-divination-mobile-dock)) .workspace-page, .workspace-main:not(.is-home):has(.workspace-divination-page.is-ssgw-altar-page):not(:has(.live-divination-mobile-dock)) .workspace-page { @apply [padding-bottom:calc(68px_+_env(safe-area-inset-bottom,_0px))]; }
+    .workspace-shell.is-mobile-bottombar-hidden .workspace-main:not(.is-home):has(.workspace-divination-page.is-card-table-page):not(:has(.live-divination-mobile-dock)) .workspace-page, .workspace-shell.is-mobile-bottombar-hidden .workspace-main:not(.is-home):has(.workspace-divination-page.is-ssgw-altar-page):not(:has(.live-divination-mobile-dock)) .workspace-page { @apply [padding-bottom:calc(20px_+_env(safe-area-inset-bottom,_0px))]; }
+    .workspace-main:not(.is-home):has(.live-prompt-dock.is-chat-mode.is-mobile-active) .workspace-page { @apply pt-0 px-3 [padding-bottom:env(safe-area-inset-bottom,_0px)]; }
+    .workspace-shell.is-mobile-bottombar-hidden .workspace-main:not(.is-home):has(.live-prompt-dock.is-chat-mode.is-mobile-active) .workspace-page { @apply pt-0 px-3 pb-0; }
+    html.is-mobile-keyboard-open .workspace-main:not(.is-home):has(.live-prompt-dock.is-chat-mode.is-mobile-active) .workspace-page { @apply pb-3; }
+    #v2-workspace-root .ritual-stage-actions.is-mobile-action-dock, #v2-workspace-root .workspace-divination-page .workspace-ui-form-actions.is-sticky-mobile {
+      @apply fixed left-0 right-0 [bottom:calc(52px_+_env(safe-area-inset-bottom,_0px))] z-880 flex flex-nowrap items-center justify-center gap-2 w-full m-0 py-2 px-3 [border-top:1px_solid_var(--border-soft)] bg-[color-mix(in_srgb,_var(--surface-elevated-strong)_94%,_transparent)] [backdrop-filter:blur(14px)];
+      -webkit-backdrop-filter: blur(14px);
+      @apply shadow-[0_-6px_20px_rgba(24,_18,_14,_0.06)];
+    }
+    #v2-workspace-root .workspace-shell.is-mobile-bottombar-hidden .ritual-stage-actions.is-mobile-action-dock, #v2-workspace-root .workspace-shell.is-mobile-bottombar-hidden .workspace-divination-page .workspace-ui-form-actions.is-sticky-mobile { @apply bottom-0 [padding-bottom:calc(8px_+_env(safe-area-inset-bottom,_0px))]; }
+    html.is-mobile-keyboard-open #v2-workspace-root .ritual-stage-actions.is-mobile-action-dock, html.is-mobile-keyboard-open #v2-workspace-root .workspace-divination-page .workspace-ui-form-actions.is-sticky-mobile {
+      @apply static pt-2 pr-0 pb-0 pl-0 border-t-0 bg-transparent [backdrop-filter:none];
+      -webkit-backdrop-filter: none;
+      @apply shadow-[none];
+    }
+    #v2-workspace-root .ritual-stage-actions.is-mobile-action-dock > .is-primary, #v2-workspace-root .workspace-divination-page .workspace-ui-form-actions.is-sticky-mobile > .is-primary { @apply [flex:1_1_0] w-auto min-w-0 max-w-none min-h-10.5 px-3.5 justify-center whitespace-nowrap; }
+    #v2-workspace-root .ritual-stage-actions.is-mobile-action-dock > :not(.is-primary) { @apply flex-none w-auto min-w-0 min-h-10.5 px-3 whitespace-nowrap; }
+    .workspace-shell:has(.live-prompt-dock.is-expanded) .live-divination-mobile-dock { @apply pointer-events-none opacity-0; }
+    #v2-workspace-root .workspace-shell.is-mobile-bottombar-hidden .live-divination-mobile-dock { @apply bottom-0 [padding-bottom:calc(8px_+_env(safe-area-inset-bottom,_0px))]; }
+    html.is-mobile-keyboard-open #v2-workspace-root .live-divination-mobile-dock { display: none; }
+    #v2-workspace-root .live-prompt-dock.is-mobile-dock-managed.is-mobile-hidden,
+    #v2-workspace-root .has-mobile-assistant:has(.live-prompt-dock.is-mobile-active) > :is(.card-table-main-col, .live-chart-board-col, .ssgw-altar-result-col),
+    #v2-workspace-root .live-chart-workbench:has(.live-prompt-dock.is-mobile-active) > .live-chart-toolbar,
+    #v2-workspace-root .live-chart-workbench:has(.live-prompt-dock.is-mobile-active) > .ritual-sanctuary-head,
+    #v2-workspace-root .card-table-app:has(.live-prompt-dock.is-mobile-active) > .card-table-toolbar,
+    #v2-workspace-root .ssgw-altar-app:has(.live-prompt-dock.is-mobile-active) > .ssgw-altar-toolbar,
+    #v2-workspace-root .workspace-divination-page:has(.live-prompt-dock.is-chat-mode.is-mobile-active) > :is(.ws-sub-pills, .ws-page-header),
+    #v2-workspace-root .workspace-divination-page:has(.live-prompt-dock.is-chat-mode.is-mobile-active) > .divination-group-shell > .divination-sub-nav,
+    #v2-workspace-root .workspace-shell:has(.live-prompt-dock.is-chat-mode.is-mobile-active) :is(.workspace-mobile-header, .workspace-mobile-bottombar, .live-divination-mobile-dock),
+    #v2-workspace-root .workspace-shell.is-chat-view .workspace-mobile-header,
+    #v2-workspace-root .live-prompt-dock.is-mobile-active:not(.is-chat-mode) .live-dock-actions,
+    #v2-workspace-root .live-prompt-dock.is-mobile-active .live-dock-expand-btn { @apply hidden; }
+    #v2-workspace-root .live-prompt-dock.is-mobile-active { @apply pt-1 pr-0 pb-0 pl-0 border-0 rounded-none bg-transparent shadow-[none]; }
+    #v2-workspace-root .live-prompt-dock.is-chat-mode.is-mobile-active {
+      @apply fixed inset-0 z-860 flex flex-col gap-0 overflow-hidden p-0;
+      background: var(--surface-page);
+    }
+    #v2-workspace-root :is(.workspace-result-assistant-stage.is-ai-stage, .live-prompt-dock.is-chat-mode.is-mobile-active) .ai-chat-headbar {
+      @apply ws-glass-chrome border-b border-border;
+      height: calc(46px + env(safe-area-inset-top, 0px));
+      min-height: calc(46px + env(safe-area-inset-top, 0px));
+      padding: env(safe-area-inset-top, 0px) max(12px, env(safe-area-inset-right, 0px)) 0 max(12px, env(safe-area-inset-left, 0px));
+    }
+    #v2-workspace-root :is(.workspace-result-assistant-stage.is-ai-stage, .live-prompt-dock.is-chat-mode.is-mobile-active) .ai-chat-body {
+      padding: 8px max(12px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+    }
+    html.is-mobile-keyboard-open #v2-workspace-root :is(.workspace-result-assistant-stage.is-ai-stage, .live-prompt-dock.is-chat-mode.is-mobile-active) .ai-chat-body {
+      padding-bottom: 8px;
+    }
+    #v2-workspace-root .live-prompt-dock.is-chat-mode.is-mobile-active .live-dock-chat-thread { @apply [flex:1_1_0] min-h-0 max-h-none overflow-y-auto overscroll-contain; }
+    .workspace-main:has(.live-prompt-dock.is-chat-mode.is-mobile-active) .workspace-global-footer { @apply hidden; }
+  }
+  @media (max-width: 679px) and (max-height: 620px) {
+    .workspace-main.is-home-idle .workspace-home-page { justify-content: flex-start; }
+  }
+  .workspace-shell:has(.wb-detail-sheet.is-open) :is(.workspace-result-mobile-dock, .workspace-mobile-bottombar, .workspace-duo-dock) { pointer-events: none; opacity: 0; }
+  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+}

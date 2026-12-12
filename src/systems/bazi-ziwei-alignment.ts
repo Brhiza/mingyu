@@ -138,9 +138,9 @@ export function alignBaziZiweiCharts<TSource extends BaziZiweiRangeSource = Bazi
         reason: '八字与紫微出生瞬时不一致。',
       };
     }
-    const baziStandard = bazi.chart.basis?.timeStandard ?? bazi.chart.input?.timeStandard ?? bazi.input?.birth?.timeStandard;
-    const ziweiStandard = ziwei.basis.timeStandard ?? ziwei.input?.birth?.timeStandard;
-    if (baziStandard && ziweiStandard && baziStandard !== ziweiStandard) {
+    const baziStandard = bazi.chart.basis?.timeStandard ?? bazi.chart.input?.timeStandard ?? bazi.input?.birth?.timeStandard ?? 'civil';
+    const ziweiStandard = ziwei.basis.timeStandard ?? ziwei.input?.birth?.timeStandard ?? 'civil';
+    if (baziStandard !== ziweiStandard) {
       return {
         kind: 'incompatible',
         code: 'exact-timestamp-mismatch',
@@ -149,7 +149,7 @@ export function alignBaziZiweiCharts<TSource extends BaziZiweiRangeSource = Bazi
     }
     const baziLongitude = bazi.chart.basis?.longitude ?? bazi.chart.input?.longitude ?? bazi.input?.birth?.longitude;
     const ziweiLongitude = ziwei.basis.longitude ?? ziwei.input?.birth?.longitude;
-    if ((baziStandard ?? ziweiStandard) === 'true-solar' && baziLongitude !== undefined && ziweiLongitude !== undefined && baziLongitude !== ziweiLongitude) {
+    if (baziStandard === 'true-solar' && (baziLongitude === undefined || ziweiLongitude === undefined || baziLongitude !== ziweiLongitude)) {
       return {
         kind: 'incompatible',
         code: 'exact-timestamp-mismatch',
@@ -249,7 +249,8 @@ export function alignBaziZiweiCharts<TSource extends BaziZiweiRangeSource = Bazi
  */
 export function assertAlignedBaziZiweiCharts<TSource extends BaziZiweiRangeSource = BaziZiweiRangeSource>(
   bazi: {
-    chart?: { basis?: { utcTimestamp?: number } } | null;
+    input?: { birth?: BirthTimeStandard };
+    chart?: { basis?: { utcTimestamp?: number } & BirthTimeStandard; input?: BirthTimeStandard } | null;
     unknown?: { source: TSource; segments: readonly BaziZiweiIntervalSegment[] } | null;
   },
   ziwei: ZiweiAlignmentLike,

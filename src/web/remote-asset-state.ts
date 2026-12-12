@@ -1,5 +1,5 @@
 import { ASSET_ORIGIN } from '../brand-config';
-import { readJsonRecord, readLocalValue } from './browser-storage';
+import { readJsonRecord, readLocalValue, writeBrowserValue } from './browser-storage';
 import {
   ASSET_CACHE_NAME,
   buildRemoteSkinCssText,
@@ -202,9 +202,7 @@ export async function loadAssetManifest(
     if (!isCurrent()) return assetSources.get(origin)?.manifest ?? null;
     storeManifest(state, manifest);
     if (fromNetwork && !useDevLocal) {
-      try {
-        localStorage.setItem(REMOTE_MANIFEST_CACHE_PREFIX + origin, JSON.stringify(manifest));
-      } catch {}
+      writeBrowserValue(REMOTE_MANIFEST_CACHE_PREFIX + origin, JSON.stringify(manifest));
     }
     if (origin === getAssetOrigin()) {
       applyRemoteSkinStyles(manifest.skins ?? []);

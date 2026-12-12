@@ -17,7 +17,7 @@
     "lastVoid":"末传{branch}落空，主虎头蛇尾或收口落空，须防尾段变数",
     "outcomes": {
       "客生主":{"score":14,"text":"末传{branch}({moElem})生扶日干{dayStem}({dayStemElem})，终局向我得助"},
-      "比和":{"score":14,"text":"末传{branch}({moElem})生扶日干{dayStem}({dayStemElem})，终局向我得助"},
+      "比和":{"score":14,"text":"末传{branch}({moElem})与日干{dayStem}({dayStemElem})比和，终局同气相助"},
       "客克主":{"score":-14,"text":"末传{branch}({moElem})克制日干{dayStem}({dayStemElem})，终局承压宜早留退路"},
       "主克客":{"score":6,"text":"日干克末传{branch}，终局可凭主动把控收束"},
       "主生客":{"score":-4,"text":"日干生末传{branch}，终局偏重持续投入与耗力"},

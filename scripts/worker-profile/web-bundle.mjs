@@ -29,12 +29,33 @@ export function collectStaticManifestDeps(manifest, entryKey, seen = new Set()) 
 export function checkResultPageClosure(manifest) {
   const key = resolveDynamicManifestEntry(manifest, 'src/app/components/result/ResultWorkbench.tsx');
   const deps = [...collectStaticManifestDeps(manifest, key)];
-  for (const forbidden of ['vendor-zod', 'location', 'local-agent', 'multi-hecan', 'situation-digest']) {
+  for (const forbidden of ['vendor-zod', 'location', 'local-agent', 'multi-hecan', 'situation-digest',
+    'ResultAiAssistant', 'ResultPromptDrawer', 'ResultAdvancedControls', 'date-field-dialog', 'date-picker-', 'SingleChartAiPanel']) {
     assert.ok(
       !deps.some((dep) => dep.includes(forbidden) || manifest[dep].file.includes(forbidden)),
       `ResultWorkbench.tsx 不应静态依赖 ${forbidden}：${deps.join(', ')}`,
     );
   }
+  return deps;
+}
+
+function closureFiles(manifest, depKeys) {
+  return new Set([...depKeys].flatMap((dep) => [manifest[dep].file, ...manifest[dep].css ?? []]));
+}
+
+async function measureFiles(root, files) {
+  let raw = 0;
+  let gzip = 0;
+  for (const relPath of files) {
+    const contents = await readFile(join(root, 'dist', relPath));
+    raw += contents.length;
+    gzip += gzipSync(contents).length;
+  }
+  return { raw, gzip };
+}
+
+function reportSize(label, files, { raw, gzip }) {
+  console.log(`${label}：${files.size} 个文件，${(raw / 1024).toFixed(1)} KiB raw / ${(gzip / 1024).toFixed(1)} KiB gzip`);
 }
 
 export async function checkWebBundle(root) {
@@ -58,11 +79,10 @@ export async function checkWebBundle(root) {
     !entryStaticImports.some((imp) => /(?:^|[_/])(?:calculate|reprompt)-/.test(imp)),
     `首屏入口不应静态打入 calculate/reprompt：${entryStaticImports.join(', ')}`,
   );
-  const homeClosureFiles = new Set();
-  for (const key of collectStaticManifestDeps(manifest, 'index.html')) {
-    const entry = manifest[key];
-    if (entry?.file) homeClosureFiles.add(entry.file);
-    for (const cssFile of entry?.css ?? []) homeClosureFiles.add(cssFile);
+  const homeDeps = collectStaticManifestDeps(manifest, 'index.html');
+  const homeClosureFiles = closureFiles(manifest, homeDeps);
+  for (const forbidden of ['ResultWorkbench', 'FoldableDuoDock', 'offline-pack', 'app-ai-report']) {
+    assert.ok(![...homeDeps, ...homeClosureFiles].some((entry) => entry.includes(forbidden)), `首页不应静态依赖 ${forbidden}`);
   }
   for (const name of ['vendor-astronomy-engine', 'vendor-caelus']) {
     const file = builtAssetFiles.find((entry) => entry.startsWith(`${name}-`) && entry.endsWith('.js'));
@@ -70,24 +90,22 @@ export async function checkWebBundle(root) {
     assert.ok(!homeClosureFiles.has(`assets/${file}`), `首页静态闭包不应加载 ${file}`);
     assert.ok((await stat(join(root, 'dist/assets', file))).size < 500_000, `天文分片超过 500 kB：${file}`);
   }
-  let homeClosureRawBytes = 0;
-  let homeClosureGzipBytes = 0;
-  for (const relPath of homeClosureFiles) {
-    const buf = await readFile(join(root, 'dist', relPath));
-    homeClosureRawBytes += buf.length;
-    homeClosureGzipBytes += gzipSync(buf).length;
-  }
-  console.log(
-    `首页静态闭包：${homeClosureFiles.size} 个文件，${(homeClosureRawBytes / 1024).toFixed(1)} KiB raw / ${(homeClosureGzipBytes / 1024).toFixed(1)} KiB gzip`,
+  const home = await measureFiles(root, homeClosureFiles);
+  reportSize('首页静态闭包', homeClosureFiles, home);
+  assert.ok(
+    home.raw > 0 && home.raw < 1400 * 1024,
+    `首页静态闭包原始体积超出红线（${(home.raw / 1024).toFixed(1)} KiB >= 1400 KiB）`,
   );
   assert.ok(
-    homeClosureRawBytes > 0 && homeClosureRawBytes < 1400 * 1024,
-    `首页静态闭包原始体积超出红线（${(homeClosureRawBytes / 1024).toFixed(1)} KiB >= 1400 KiB）`,
+    home.gzip > 0 && home.gzip <= 235 * 1024,
+    `首页静态闭包 gzip 体积超出预算（${(home.gzip / 1024).toFixed(1)} KiB > 235 KiB）`,
   );
-  assert.ok(
-    homeClosureGzipBytes > 0 && homeClosureGzipBytes <= 275 * 1024,
-    `首页静态闭包 gzip 体积超出红线（${(homeClosureGzipBytes / 1024).toFixed(1)} KiB > 275 KiB）`,
-  );
+  const idleEntry = resolveDynamicManifestEntry(manifest, 'src/app/views/WorkspaceInputRoutes.tsx');
+  const idleDeps = collectStaticManifestDeps(manifest, idleEntry);
+  const idleFiles = new Set([...closureFiles(manifest, idleDeps)].filter((file) => !homeClosureFiles.has(file)));
+  const idle = await measureFiles(root, idleFiles);
+  reportSize('首页空闲预取增量', idleFiles, idle);
+  assert.ok(idleFiles.size <= 1 && idle.raw <= 32 * 1024 && idle.gzip <= 12 * 1024, '首页空闲预取最多新增 1 个文件、32 KiB raw / 12 KiB gzip');
   for (const chunkBase of ['huangji-tables', 'zhuge', 'ssgw', 'pillars']) {
     const matched = builtAssetFiles.filter((name) => name.startsWith(`${chunkBase}-`) && name.endsWith('.js'));
     assert.equal(matched.length, 1, `构建目录中 ${chunkBase} 应仅有 1 份按需分片，不应主包/Worker 重复打包（当前：${matched.join(', ')}）`);
@@ -100,7 +118,8 @@ export async function checkWebBundle(root) {
       `独立网页缺少 ${method} (${name}) 按需分片`,
     );
   }
-  checkResultPageClosure(manifest);
+  const resultFiles = new Set([...homeClosureFiles, ...closureFiles(manifest, checkResultPageClosure(manifest))]);
+  reportSize('结果页静态闭包（含壳）', resultFiles, await measureFiles(root, resultFiles));
   return { manifest, homeClosureFiles };
 }
 

@@ -255,9 +255,12 @@ export function evaluatePalaceFiveTwoSha(
     if (stars.month === 2) riskLabels.push('流月二黑叠临');
     if (pair?.kind === 'bad') riskLabels.push(pair.label);
   } else {
+    if (stars.month === 5) riskLabels.push('月五黄');
+    if (stars.day === 5) riskLabels.push('日五黄');
     if (stars.mountain === 2 && yun !== 2 && yun !== 9) riskLabels.push('山二黑');
     if (stars.water === 2 && yun !== 2 && yun !== 9) riskLabels.push('向二黑');
-    if (stars.year === 2 && yun !== 9) riskLabels.push('年二黑');
+    if (stars.year === 2) riskLabels.push('年二黑');
+    if (stars.month === 2) riskLabels.push('月二黑');
   }
   return { pair, hasFive, hasTwo, riskLabels };
 }

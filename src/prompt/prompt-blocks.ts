@@ -9,10 +9,18 @@ export interface ParsePromptBlocksOptions {
   inlineRootHeaderPattern?: RegExp;
 }
 
+function matchInlineRootPattern(pattern: RegExp | undefined, header: string): boolean {
+  if (!pattern) return false;
+  pattern.lastIndex = 0;
+  return pattern.test(header);
+}
+
+const defaultInlineHeader = /^(【[^】\n]{1,18}】)(.+)$/;
+
 /** Parse Chinese `【...】` sections (standalone or inline headings) into structured block records. */
 export function parsePromptBlocks(rawText: string, options: ParsePromptBlocksOptions = {}): PromptBlock[] {
   const maxInlineHeaderLength = options.maxInlineHeaderLength ?? 18;
-  const inlineRegex = new RegExp(`^(【[^】\\n]{1,${maxInlineHeaderLength}}】)(.+)$`);
+  const inlineRegex = maxInlineHeaderLength === 18 ? defaultInlineHeader : new RegExp(`^(【[^】\\n]{1,${maxInlineHeaderLength}}】)(.+)$`);
   const normalized = rawText.replace(/\r\n/g, '\n').trim();
   const blocks: Array<{ header: string; lines: string[] }> = [];
 
@@ -26,8 +34,10 @@ export function parsePromptBlocks(rawText: string, options: ParsePromptBlocksOpt
       inlineHeading &&
       !/^[，。；：、）】》]/.test(inlineHeading[2]!.trim()) &&
       (blocks.length === 0 ||
-        blocks[blocks.length - 1]!.lines.length === 0 ||
-        Boolean(options.inlineRootHeaderPattern?.test(inlineHeading[1]!)))
+        (blocks[blocks.length - 1]!.lines.length === 0 &&
+          (!blocks[blocks.length - 1]!.header ||
+            /^【[一二三四五六七八九十]+、/.test(blocks[blocks.length - 1]!.header))) ||
+        matchInlineRootPattern(options.inlineRootHeaderPattern, inlineHeading[1]!))
     ) {
       blocks.push({ header: inlineHeading[1]!, lines: [inlineHeading[2]!.trim()] });
     } else if (blocks.length === 0) {
@@ -44,9 +54,13 @@ export function parsePromptBlocks(rawText: string, options: ParsePromptBlocksOpt
   }));
 }
 
+export function renderPromptBlock({ header, body }: Pick<PromptBlock, 'header' | 'body'>): string {
+  return header && body ? `${header}\n${body}` : header || body;
+}
+
 export function renderPromptBlocks(blocks: readonly Pick<PromptBlock, 'header' | 'body'>[]): string {
   return blocks
-    .map(({ header, body }) => (header ? (body ? `${header}\n${body}` : header) : body))
+    .map(renderPromptBlock)
     .filter(Boolean)
     .join('\n\n');
 }

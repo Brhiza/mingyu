@@ -1,0 +1,195 @@
+@layer components.responsive {
+  @media (hover: hover) {
+    .mh-sound-gong:hover { transform: scale(1.03); }
+  }
+  @media (width < 680px) {
+    .tarot-arc-fan-card.is-focused { transform: translateX(-50%) translateY(-20px) rotate(0deg) scale(1.07); }
+    .manual-bronze-coin.is-photo { @apply h-15 w-15; }
+    .manual-bronze-coin-img { @apply h-14.5 w-14.5; }
+    .manual-coin-tray { @apply min-h-29.5 rounded-xl px-2 py-2.5; }
+    .zg-coin-disc, .zg-coin-disc img { @apply h-12 w-12; }
+    .divination-prompt-dock .live-prompt-dock.is-mobile-hidden { @apply hidden; }
+    .mh-sound-gong { @apply h-23 w-23; }
+    .yarrow-single-reed.is-preview-gap { @apply ml-1.5; }
+    .live-chart-mobile-bar .workspace-ui-control { @apply h-8 min-h-8 w-16 px-1.5 py-0 text-xs; }
+    .live-chart-mobile-bar .live-chart-year-inline { @apply min-w-0 flex-nowrap gap-1; }
+    .live-chart-mobile-bar .live-chart-year-inline button { @apply h-8 min-h-8 px-2 py-0 text-xs whitespace-nowrap; }
+  }
+  @media (width >= 680px) {
+    .divination-prompt-dock .live-divination-mobile-dock { @apply hidden; }
+    .divination-prompt-dock .live-prompt-dock { @apply rounded-xl border border-border bg-popover p-3; }
+  }
+  @media (width >= 680px) and (width < 64rem) {
+    :is(.card-table-split, .ssgw-altar-split).is-complete,
+    .live-chart-split {
+      grid-template-columns: minmax(0, 1fr) minmax(216px, 232px);
+      gap: 10px;
+    }
+    :is(.card-table-split, .ssgw-altar-split).is-complete:has(.live-prompt-dock.is-chat-mode),
+    .live-chart-split:has(.live-prompt-dock.is-chat-mode) {
+      grid-template-columns: minmax(0, 0.90fr) minmax(366px, 1.10fr);
+      gap: 10px;
+    }
+    .card-table-split.is-complete .card-table-surface { @apply w-full; }
+  }
+  @media (width >= 820px) and (width < 64rem) {
+    :is(.card-table-split, .ssgw-altar-split).is-complete,
+    .live-chart-split {
+      grid-template-columns: minmax(0, 1fr) minmax(228px, 248px);
+      gap: 12px;
+    }
+    :is(.card-table-split, .ssgw-altar-split).is-complete:has(.live-prompt-dock.is-chat-mode),
+    .live-chart-split:has(.live-prompt-dock.is-chat-mode) {
+      grid-template-columns: minmax(0, 0.88fr) minmax(398px, 1.12fr);
+      gap: 12px;
+    }
+  }
+  @media (width >= 64rem) {
+    .divination-prompt-dock .live-prompt-dock:not(.is-expanded) { @apply sticky top-17; }
+    .divination-prompt-dock .live-prompt-dock.is-chat-mode:not(.is-expanded) {
+      height: calc(100dvh - 208px);
+      min-height: 420px;
+    }
+    .workspace-divination-page:is(.is-card-table-page, .is-ssgw-altar-page) .divination-prompt-dock .live-prompt-dock.is-chat-mode:not(.is-expanded) {
+      height: calc(100dvh - 252px);
+      min-height: 400px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tarot-arc-fan-card-inner.is-blooming { animation: none; }
+    .ssgw-cup-altar.is-throwing .ssgw-bei-cup { animation: none; }
+    .zg-coin-tray.is-tossing .zg-coin-disc { animation: none; }
+  }
+  @media (width >= 1024px) {
+    :is(.card-table-split, .ssgw-altar-split).is-complete { grid-template-columns: minmax(0, 1fr) minmax(300px, 336px); @apply gap-4; }
+    :is(.card-table-split, .ssgw-altar-split).is-complete:has(.live-prompt-dock.is-chat-mode) {
+      grid-template-columns: minmax(0, 1.08fr) minmax(460px, 1.04fr);
+      @apply gap-4;
+    }
+    .card-table-split.is-complete .card-table-surface { @apply w-full; }
+    .live-chart-split { grid-template-columns: minmax(0, 1fr) minmax(300px, 336px); }
+  }
+  @media (width >= 64rem) {
+    .live-chart-split:has(.live-prompt-dock.is-chat-mode) { grid-template-columns: minmax(0, 1.08fr) minmax(460px, 1.04fr); }
+  }
+}
+
+@layer utilities {
+  @media (min-width: 680px) and (max-width: 1023px) {
+    .workspace-shell:has(.live-chart-split, .card-table-split.is-complete, .ssgw-altar-split.is-complete) {
+      height: 100dvh;
+      overflow: hidden;
+    }
+    .workspace-shell:has(.live-chart-split, .card-table-split.is-complete, .ssgw-altar-split.is-complete) .workspace-body-split {
+      align-items: stretch;
+      overflow: hidden;
+    }
+    .workspace-shell:has(.live-chart-split, .card-table-split.is-complete, .ssgw-altar-split.is-complete) :is(
+      .workspace-main,
+      .workspace-page,
+      .workspace-page > div:not([hidden]),
+      .workspace-divination-page,
+      .divination-group-shell,
+      .divination-group-stage,
+      .divination-workspace-shell,
+      .divination-form-panel,
+      .divination-form-card,
+      .divination-flow-workbench,
+      .live-chart-workbench,
+      .card-table-app.is-revealed,
+      .ssgw-altar-app.is-revealed
+    ) {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 0%;
+      min-height: 0;
+      height: 100%;
+      overflow: hidden;
+    }
+    .workspace-shell:has(.live-chart-split, .card-table-split.is-complete, .ssgw-altar-split.is-complete) .workspace-page {
+      padding-top: max(8px, env(safe-area-inset-top, 0px));
+      padding-bottom: 0;
+    }
+    .workspace-shell:has(.live-chart-split, .card-table-split.is-complete, .ssgw-altar-split.is-complete) :is(
+      .workspace-divination-page,
+      .divination-group-shell,
+      .live-chart-workbench,
+      .card-table-app.is-revealed,
+      .ssgw-altar-app.is-revealed
+    ) {
+      gap: 8px;
+    }
+    .workspace-shell:has(.live-chart-split, .card-table-split.is-complete, .ssgw-altar-split.is-complete) :is(
+      .ws-sub-pills,
+      .divination-sub-nav,
+      .live-chart-toolbar,
+      .card-table-toolbar,
+      .ssgw-altar-toolbar,
+      .ritual-sanctuary-head
+    ) {
+      flex: 0 0 auto;
+    }
+    .workspace-shell:has(.live-chart-split, .card-table-split.is-complete, .ssgw-altar-split.is-complete) .workspace-global-footer {
+      display: none;
+    }
+    .workspace-shell:has(.live-chart-split, .card-table-split.is-complete, .ssgw-altar-split.is-complete) :is(
+      .live-chart-split,
+      .card-table-split.is-complete,
+      .ssgw-altar-split.is-complete
+    ) {
+      flex: 1 1 0%;
+      height: 100%;
+      min-height: 0;
+      display: grid;
+      grid-template-rows: minmax(0, 1fr);
+      align-items: stretch;
+      overflow: hidden;
+    }
+    .workspace-shell:has(.live-chart-split, .card-table-split.is-complete, .ssgw-altar-split.is-complete) :is(
+      .live-chart-board-col,
+      .card-table-main-col,
+      .ssgw-altar-result-col
+    ) {
+      height: 100%;
+      max-height: 100%;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      align-content: start;
+      padding-bottom: max(20px, env(safe-area-inset-bottom, 0px));
+      container-type: inline-size;
+    }
+    .workspace-shell:has(.live-chart-split, .card-table-split.is-complete, .ssgw-altar-split.is-complete) .divination-prompt-dock .live-prompt-dock.is-chat-mode:not(.is-expanded) {
+      position: static;
+      height: calc(100% - 68px - env(safe-area-inset-bottom, 0px));
+      max-height: calc(100% - 68px - env(safe-area-inset-bottom, 0px));
+      min-height: 0;
+      align-self: start;
+    }
+    .workspace-shell:has(.live-chart-split, .card-table-split.is-complete, .ssgw-altar-split.is-complete) .divination-prompt-dock .live-prompt-dock:not(.is-chat-mode):not(.is-expanded) {
+      position: static;
+      height: auto;
+      max-height: calc(100% - 68px - env(safe-area-inset-bottom, 0px));
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      align-self: start;
+    }
+    html[data-duo-dock-minimized='true'] .workspace-shell:has(.live-chart-split, .card-table-split.is-complete, .ssgw-altar-split.is-complete) .divination-prompt-dock .live-prompt-dock.is-chat-mode:not(.is-expanded) {
+      height: calc(100% - 64px - env(safe-area-inset-bottom, 0px));
+      max-height: calc(100% - 64px - env(safe-area-inset-bottom, 0px));
+    }
+    html[data-duo-dock-minimized='true'] .workspace-shell:has(.live-chart-split, .card-table-split.is-complete, .ssgw-altar-split.is-complete) .divination-prompt-dock .live-prompt-dock:not(.is-chat-mode):not(.is-expanded) {
+      max-height: calc(100% - 64px - env(safe-area-inset-bottom, 0px));
+    }
+    .live-chart-controls .workspace-ui-segmented.is-compact { @apply h-7.5 min-h-7.5; }
+    .live-chart-controls .workspace-ui-segmented.is-compact .workspace-ui-segmented-item { @apply px-1.5; }
+    .live-chart-controls .utb-now-chip { @apply h-7.5 px-1.5; }
+    .live-chart-controls .utb-clock-group > button:not(.utb-now-chip) { @apply size-7; }
+    .live-chart-toolbar > .divination-settings-btn { @apply h-7.5 min-h-7.5 px-2; }
+  }
+  @media (min-width: 680px) {
+    .live-chart-controls :is(.unified-time-block, .unified-time-controls) { display: contents; }
+  }
+}

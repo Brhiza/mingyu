@@ -2,7 +2,7 @@ import { METHOD_META } from '../method-meta';
 import chartSuggestions from './chart-suggestions.json';
 import { asArray, asNumber, asRecord, type UnknownRecord } from '../lib/record-coerce';
 import { getBeijingYear } from '../systems/shared/fixed-offset-time';
-import { normalizeQuery } from './features';
+import { normalizeQuery } from './feature-query';
 import { cosineSimilarity, getSemanticEmbedder } from './runtime-hook';
 import type { Method } from '../method-meta';
 import type { SynastryRelationship } from '../systems/focus-presets';

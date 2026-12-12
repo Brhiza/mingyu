@@ -96,7 +96,15 @@ export function assessClimateRule(rule: ClimateRule, context: ClimateContext) {
       continue;
     }
     if (key === 'minCompanionVisibleCount' || key === 'maxCompanionVisibleCount') {
-      check(['dayStem', 'visibleStems'], () => { const day = context.dayStem!, stems = context.visibleStems!, count = Math.max(stems.filter((s) => stemElementOf(s) === stemElementOf(day)).length - (stems.includes(day) ? 1 : 0), 0); return key.startsWith('min') ? count >= (raw as number) : count <= (raw as number); }); continue;
+      check(['dayStem', 'visibleStems'], () => {
+        const day = context.dayStem!;
+        const dayEl = stemElementOf(day);
+        const count = context.visibleStemSources
+          ? context.visibleStemSources.filter(({ pillar, stem }) => pillar !== 'day' && stemElementOf(stem) === dayEl).length
+          : Math.max(context.visibleStems!.filter((s) => stemElementOf(s) === dayEl).length - (context.visibleStems!.includes(day) ? 1 : 0), 0);
+        return key.startsWith('min') ? count >= (raw as number) : count <= (raw as number);
+      });
+      continue;
     }
     const countMatch = /^(min|max)(VisibleStem|HiddenStem|StemTotal|Wuxing|TenGodCategoryVisibleDistinct|TenGodCategoryTotalDistinct|TenGodCategoryVisible|TenGodCategoryHidden|TenGodCategoryTotal)Counts$/.exec(key);
     if (countMatch) {

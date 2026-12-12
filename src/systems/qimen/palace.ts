@@ -2,15 +2,19 @@ import catalog from './data/palace-catalog.json';
 import { isKe, type EarthlyBranch } from '../ganzhi-foundation';
 import type { QimenJiuGongGe } from './types';
 
-type TianPanPalace = { tianPan: { star: string; stem?: string; companionStar?: string; companionStem?: string } };
+type TianPanPalace = { tianPan: { star?: string; stem?: string; companionStar?: string; companionStem?: string } };
 
 export const QIMEN_PALACE_ELEMENTS: Record<number, string> = catalog.QIMEN_PALACE_ELEMENTS;
+export const branchPalaces: Record<string, number> = catalog.branchPalaces;
 export const QIMEN_PUNISHMENTS: Record<string, number> = catalog.QIMEN_PUNISHMENTS;
 
 export const palaceStars = catalog.palaceStars;
 export const doorPalaces: Record<string, number> = catalog.doorPalaces;
 export const doorElements: Record<string, string> = catalog.doorElements;
-export const branchPalaces: Record<string, number> = catalog.branchPalaces;
+export const QIMEN_INNER_GONGS: ReadonlySet<number> = new Set([1, 8, 3, 4]);
+export const HOME_DOOR_BY_GONG: Readonly<Record<number, string>> = {
+  1: '休门', 2: '死门', 3: '伤门', 4: '杜门', 6: '开门', 7: '惊门', 8: '生门', 9: '景门',
+};
 export const stemTombs: Record<string, { branch: EarthlyBranch; palace: number }> = catalog.stemTombs as Record<string, { branch: EarthlyBranch; palace: number }>;
 
 export function hasTianPanStar(palace: TianPanPalace, star: string) {
@@ -57,10 +61,14 @@ export function isQimenGateHarm(door: string | undefined, gong: number): boolean
   return Boolean(doorElement && isKe(doorElement, QIMEN_PALACE_ELEMENTS[gong]));
 }
 
-export function inspectQimenPalaceObstructions(palace: QimenJiuGongGe) {
+export function inspectQimenPalaceObstructions(palace: {
+  gong: number;
+  tianPan: { star?: string; stem?: string; companionStar?: string; companionStem?: string };
+  renPan?: { door?: string };
+}) {
   const stems = getTianPanStems(palace);
   return {
-    doorPressure: isQimenGateHarm(palace.renPan.door, palace.gong),
+    doorPressure: isQimenGateHarm(palace.renPan?.door, palace.gong),
     punishments: stems.filter((stem) => QIMEN_PUNISHMENTS[stem] === palace.gong),
     tombs: stems.flatMap((stem) => {
       const tomb = stemTombs[stem];

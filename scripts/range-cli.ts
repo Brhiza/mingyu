@@ -59,7 +59,6 @@ export async function runRangeCli<I extends RangeInput, D extends RangeData>(ada
           {
             question: input.question,
             inputSource: input,
-            referenceFallbackTime: currentTime,
             promptOptions,
             outputLanguage: input.outputLanguage,
             promptMeta: adapter.promptMeta(result.data),

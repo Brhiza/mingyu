@@ -84,7 +84,7 @@ function mapSolarYearToLogicalDay(
     yearLengthMilliseconds - 1,
   );
   const logicalPosition =
-    (boundedElapsedMilliseconds / yearLengthMilliseconds) * HUANGJI_LOGICAL_DAYS;
+    (boundedElapsedMilliseconds * HUANGJI_LOGICAL_DAYS) / yearLengthMilliseconds;
   const logicalElapsedDays = Math.min(HUANGJI_LOGICAL_DAYS - 1, Math.floor(logicalPosition));
   return {
     logicalPosition,

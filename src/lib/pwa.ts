@@ -1,13 +1,20 @@
-import { createOfflinePackManager, downloadOfflinePack as rawDownloadOfflinePack } from './offline-pack';
 import { withDeadline } from './abort';
 import { toast } from '../components/ui/toast';
 import { warnDev } from './dev-log';
-export { fetchOfflineManifest, hasControlledOfflineShell, inspectOfflinePackStatus } from './offline-pack';
-export function downloadOfflinePack(
-  ...args: Parameters<typeof rawDownloadOfflinePack>
-): ReturnType<typeof rawDownloadOfflinePack> {
+type OfflinePackModule = typeof import('./offline-pack');
+const loadOfflinePack = () => import('./offline-pack');
+export async function fetchOfflineManifest(...args: Parameters<OfflinePackModule['fetchOfflineManifest']>) {
+  return (await loadOfflinePack()).fetchOfflineManifest(...args);
+}
+export async function hasControlledOfflineShell(...args: Parameters<OfflinePackModule['hasControlledOfflineShell']>) {
+  return (await loadOfflinePack()).hasControlledOfflineShell(...args);
+}
+export async function inspectOfflinePackStatus(...args: Parameters<OfflinePackModule['inspectOfflinePackStatus']>) {
+  return (await loadOfflinePack()).inspectOfflinePackStatus(...args);
+}
+export async function downloadOfflinePack(...args: Parameters<OfflinePackModule['downloadOfflinePack']>) {
   const [manifest, scope, onProgress, options] = args;
-  return rawDownloadOfflinePack(manifest, scope, onProgress, {
+  return (await loadOfflinePack()).downloadOfflinePack(manifest, scope, onProgress, {
     onQuotaExceeded: () => toast.error('浏览器存储空间已满，离线下载已暂停。'),
     ...options,
   });
@@ -203,7 +210,9 @@ export function initPwaLifecycle({ isProd }: { isProd: boolean }): void {
   });
   const sw = isProd ? workers() : undefined;
   if (!sw) return;
-  const scheduleWarmup = () => window.setTimeout(() => void prepareOfflinePack(false), online() ? 4000 : 0);
+  const scheduleWarmup = () => {
+    if (standalone() || snapshot.isStandalone) window.setTimeout(() => void prepareOfflinePack(false), 4000);
+  };
   sw.addEventListener('controllerchange', () => {
     if (applyingWorker && sw.controller === applyingWorker) {
       applyingWorker = undefined;
@@ -285,11 +294,31 @@ export async function getStorageUsageEstimate(): Promise<{ usageBytes: number; q
     return { usageBytes: usage, quotaBytes: quota, persisted };
   } catch (error) { log(error); return null; }
 }
-const { abortWarmup, prepareOfflinePack, clearOfflinePackCache } = createOfflinePackManager({
-  workers, online, standalone, connection, shouldAllowAutoOfflineWarm, updateSnapshot,
-  onQuotaExceeded: () => toast.error('浏览器存储空间已满，离线下载已暂停。'),
-});
-export { prepareOfflinePack, clearOfflinePackCache };
+let offlinePackManager: ReturnType<OfflinePackModule['createOfflinePackManager']> | undefined;
+
+async function getOfflinePackManager() {
+  const { createOfflinePackManager } = await loadOfflinePack();
+  return offlinePackManager ??= createOfflinePackManager({
+    workers, online, standalone, connection, shouldAllowAutoOfflineWarm, updateSnapshot,
+    onQuotaExceeded: () => toast.error('浏览器存储空间已满，离线下载已暂停。'),
+  });
+}
+
+const abortWarmup = () => offlinePackManager?.abortWarmup();
+
+export async function prepareOfflinePack(manual = true) {
+  if (!manual && (!(standalone() || snapshot.isStandalone) || !online())) return;
+  try {
+    await (await getOfflinePackManager()).prepareOfflinePack(manual);
+  } catch (error) {
+    log(error);
+    updateSnapshot({ offlinePhase: 'paused', offlinePercent: 0 });
+  }
+}
+
+export async function clearOfflinePackCache(...args: Parameters<NonNullable<typeof offlinePackManager>['clearOfflinePackCache']>) {
+  return (await getOfflinePackManager()).clearOfflinePackCache(...args);
+}
 
 export function subscribeServiceWorkerControllerChange(
   listener: () => void,

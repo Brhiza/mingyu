@@ -4,7 +4,6 @@ import { createClassicMatcher, lookupClassic } from './selectors';
 import type { ClassicExcerpt, ReferenceClassicEntry } from './types';
 
 const classic = createClassicMatcher('xiaoliuren');
-export const XIAOLIUREN_YUXIAJI_URL = excerpts.xiaoliuren.palace.provenance.sourceUrl;
 export const XIAOLIUREN_YUXIAJI_EDITION = excerpts.xiaoliuren.palace.edition;
 export const XIAOLIUREN_REFERENCE_CLASSICS = data.xiaoliurenReferenceClassics as readonly ReferenceClassicEntry[];
 const palaces: Record<string, { variantNote?: string }> = data.xiaoliurenClassics;

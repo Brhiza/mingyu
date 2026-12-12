@@ -4,11 +4,19 @@ import type { FortuneDimension } from '../types';
 import type { ScoreState } from './state';
 import { DIM_IDS } from './state';
 
+const MINOR_DIM_LABELS: Partial<Record<DimId, string>> = {
+  career: '学业成长',
+  wealth: '日常用度',
+  relationship: '同伴人际',
+};
+
 export function buildDimensions(
   overallScore: number,
   state: ScoreState,
   hasBazi: boolean,
   solarTermCare?: string,
+  dayOfficer?: string,
+  isMinor = false,
 ) {
   const { dimPolar, dimReasons } = state;
   // 8. 五维正交分化 + 一致性护栏（保证单日极差 >= 14 且与总分逻辑协调）
@@ -27,15 +35,28 @@ export function buildDimensions(
   const sDelta = Math.sqrt(sqSum / 5);
   const effectiveDimScale = Math.max(sDelta * 1.15, hasBazi ? 4.2 : 3.0);
 
-  const capUp = Math.min(96, overallScore < 62 ? Math.min(73, overallScore + 13) : overallScore + 14);
-  const capDown = Math.max(36, overallScore >= 84 ? Math.max(68, overallScore - 14) : overallScore - 15);
+  const capUp = Math.min(
+    96,
+    dayOfficer === '破'
+      ? (overallScore < 60 ? Math.min(60, overallScore + 4) : overallScore < 62 ? Math.min(64, overallScore + 8) : Math.min(69, Math.max(overallScore, 66)))
+      : overallScore < 62
+        ? Math.min(73, overallScore + 13)
+        : overallScore + 14,
+  );
+  const capDown = Math.min(capUp, Math.max(
+    36,
+    overallScore >= 84
+      ? Math.max(68, overallScore - 14)
+      : (dayOfficer === '破' && overallScore < 60 ? overallScore - 5 : overallScore - 15),
+  ));
   const calcDimScore = (id: DimId) => {
     const offset = 13.5 * Math.tanh(deltas[id] / effectiveDimScale);
     return Math.round(clampRange(overallScore + offset, capDown, capUp));
   };
 
   const rawDims = DIM_IDS.map((id) => {
-    const { label, summary, tip } = copy[id];
+    const { label: baseLabel, summary, tip } = copy[id];
+    const label = (isMinor && MINOR_DIM_LABELS[id]) || baseLabel;
     return {
       id, label, score: calcDimScore(id),
       fallbackSummary: (score: number) => summary[score >= 78 ? 0 : score >= 62 ? 1 : 2],

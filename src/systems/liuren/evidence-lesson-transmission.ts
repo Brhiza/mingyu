@@ -2,7 +2,7 @@ import catalog from './data/evidence-lesson-transmission-catalog.json';
 import descriptorData from './data/evidence-descriptors.json';
 import type { LiurenData, LiurenLesson, LiurenTransmission } from './types';
 import { isKe } from '../calendar';
-import { getGanZhiWuxing } from './plate';
+import { getGanZhiWuxing, isBranchKe } from './plate';
 import { RELATION_FACT_LIMITATION, LESSON_FACT_LIMITATION, TRANSMISSION_FACT_LIMITATION, TRANSITION_FACT_LIMITATION } from './evidence-types';
 import type { LiurenRelationEvidenceFact, LiurenLessonEvidence, LiurenTransmissionEvidence, LiurenTransitionFact } from './evidence-types';
 
@@ -68,25 +68,31 @@ export function buildLessonEvidence(
 ): LiurenLessonEvidence {
   const { name, upper, lower, relation, god } = lesson;
   const key = `liuren:lesson:${index + 1}:${name}`;
+  const isDayControlsUpper = index === 0 && isBranchKe(lower, upper);
+  const isFirstLessonYuanShou = index === 0 && isInitialSource && isBranchKe(upper, lower);
+  const isExemptFirstKe = isDayControlsUpper || isFirstLessonYuanShou;
   const relationFacts = [relationFact(
     key, '四课', 'relation', '上下神关系', relation,
     `${name}${upper}临${lower}，上下神关系${relation}`,
     ['日干寄宫、日支与天地盘逐课推导', '五行生克与地支关系'],
+    isExemptFirstKe ? '中性' : undefined,
   )];
   const constraints: string[] = [];
   let voidText = '';
+  const lessonOrdinal = ['第一课', '第二课', '第三课', '第四课'][index] ?? name;
   for (const { position, label } of lessonPositions) {
     const branch = lesson[position];
     if (!xunKong.includes(branch)) continue;
     const value = `${label}${branch}空亡`;
     constraints.push(value);
     voidText += `（${label}空亡）`;
+    const godNote = position === 'upper' ? `(乘${god})` : '';
     relationFacts.push(relationFact(
       key, '四课', `void:${position}`, '旬空', value,
-      `${name}${label}${branch}落日柱旬空`, [`日柱旬空与四课${label}核验`], '限制',
+      `${lessonOrdinal}${label}「${branch}」落日柱旬空${godNote}`, [`日柱旬空与四课${label}核验`], '限制',
     ));
   }
-  if (relation.includes('克')) constraints.push(`${relation}形成牵制`);
+  if (relation.includes('克') && !isExemptFirstKe) constraints.push(`${relation}形成牵制`);
   return {
     ...lesson,
     key,
@@ -158,15 +164,17 @@ export function buildTransmissionEvidence(
   const stageBranch = item.stage + item.branch;
   const relationFacts = transmissionRelationRules.map((rule) => {
     const value = rule.field === 'relation' ? item.relation : item[rule.field] ?? rule.fallback!;
+    const relPrefix = index === 0 && rule.field === 'relation' ? '定传关系' : rule.prefix;
     return relationFact(
-      key, '三传', rule.key, rule.basis, value, stageBranch + rule.prefix + value, [rule.source],
+      key, '三传', rule.key, rule.basis, value, stageBranch + relPrefix + value, [rule.source],
     );
   });
   relationFacts.push(relationFact(
     key, '三传', 'void', '旬空', normalized.isVoid ? '空亡' : '不空',
-    `${stageBranch}${normalized.isVoid ? '落日柱旬空' : '不在日柱旬空内'}`,
+    `${item.stage}「${item.branch}」${normalized.isVoid ? '落日柱旬空' : '不在日柱旬空内'}`,
     ['日柱旬空与三传地支逐项核验'],
   ));
+  const prevRelText = index === 0 ? `定传：${item.relation}` : `与前位关系${item.relation}`;
   return {
     ...normalized,
     key,
@@ -175,7 +183,7 @@ export function buildTransmissionEvidence(
     support: transmissionSupport(normalized),
     constraints: transmissionConstraints(normalized),
     relationFacts,
-    promptText: `${formattedTransmission}；与前位关系${item.relation}；与日支关系${item.dayRelation || '未列'}`,
+    promptText: `${formattedTransmission}；${prevRelText}；与日支关系${item.dayRelation || '未列'}`,
     sources: [...descriptorData.sources.transmissionEvidence],
     limitation: TRANSMISSION_FACT_LIMITATION,
   };

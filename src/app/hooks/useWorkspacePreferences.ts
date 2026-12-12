@@ -1,13 +1,16 @@
 import * as React from 'react';
 import { warnDev } from '../../lib/dev-log';
+import { requireBrowserStorage } from '../../web/browser-storage';
 import {
   getAssetOrigin, getSkinLogoUrl, hydrateCachedRemoteSkins, loadAssetManifest, packageIdForSkinTheme,
   warmAssetPackageInBackground,
 } from '../../web/remote-assets';
 import {
-  applyStoredDisplayThemeMode, applyWorkspaceTheme, BACKUP_SETTINGS_RESTORED_EVENT, DISPLAY_THEME_MODE_STORAGE_KEY,
-  initSavedDisplayThemeMode, readWorkspacePreferences, syncDocumentThemeColor, THEME_CHANGED_EVENT,
-  WORKSPACE_PREFERENCES_STORAGE_KEY, type WorkspacePreferences,
+  applyStoredDisplayThemeMode, applyWorkspaceTheme, applyWuxingColorMode, BACKUP_SETTINGS_RESTORED_EVENT,
+  DEFAULT_WORKSPACE_PREFERENCES, DISPLAY_THEME_MODE_STORAGE_KEY, initSavedDisplayThemeMode, readWorkspacePreferences,
+  syncDocumentThemeColor, THEME_CHANGED_EVENT, WORKSPACE_PREFERENCES_STORAGE_KEY,
+  type BaziColumnsMode, type ShenshaLabelMode, type ShenshaSortMode, type TenGodDisplayMode,
+  type WorkspacePreferences, type WuxingColorMode,
 } from '../workspace-catalog';
 import { subscribeSkinAssets } from './useSkinArtwork';
 
@@ -18,8 +21,8 @@ export function subscribeSavedWorkspacePreferences(
   const sync = (restored: boolean) => {
     // Theme previews emit the same event as saves and imports. Only storage changes are committed.
     const next = readWorkspacePreferences();
-    if (!restored && next.theme === saved.theme && next.defaultChartFeature === saved.defaultChartFeature &&
-        next.defaultDivinationFeature === saved.defaultDivinationFeature) return;
+    const unchanged = (Object.keys(next) as Array<keyof WorkspacePreferences>).every((key) => next[key] === saved[key]);
+    if (!restored && unchanged) return;
     const previous = saved;
     saved = next;
     onChange(next, previous, restored);
@@ -51,7 +54,7 @@ export function subscribeDisplayThemeMode(onChange: () => void) {
     let saved = event.newValue;
     try {
       if (event.storageArea) {
-        if (event.storageArea !== window.localStorage) return;
+        if (event.storageArea !== requireBrowserStorage()) return;
         saved = event.storageArea.getItem(DISPLAY_THEME_MODE_STORAGE_KEY);
       }
     } catch (error) {
@@ -80,6 +83,7 @@ export function useWorkspacePreferences() {
     initSavedDisplayThemeMode();
     hydrateCachedRemoteSkins();
     const prefs = readWorkspacePreferences();
+    applyWuxingColorMode(prefs.wuxingColorMode);
     applyWorkspaceTheme(prefs.theme);
     return prefs;
   });
@@ -111,6 +115,9 @@ export function useWorkspacePreferences() {
   React.useLayoutEffect(() => subscribeDisplayThemeMode(syncDocumentThemeColor), []);
   React.useLayoutEffect(() => subscribeSavedWorkspacePreferences((next, previous) => {
     setPreferences(next);
+    if (next.wuxingColorMode !== previous.wuxingColorMode) {
+      applyWuxingColorMode(next.wuxingColorMode);
+    }
     if (next.theme !== previous.theme && (document.documentElement.getAttribute('data-accent-theme') || 'blossom') !== next.theme) {
       applyWorkspaceTheme(next.theme);
     }
@@ -142,4 +149,39 @@ export function useWorkspacePreferences() {
     preferences, showSkinLogo, skinLogoUrl, logoLoaded, setLoadedLogoUrl, setFailedLogoUrl,
     setPreferences,
   };
+}
+
+export interface BoardDisplayPreferences {
+  shenshaSortMode: ShenshaSortMode;
+  shenshaLabelMode: ShenshaLabelMode;
+  wuxingColorMode: WuxingColorMode;
+  tenGodDisplayMode: TenGodDisplayMode;
+  baziDefaultColumns: BaziColumnsMode;
+}
+
+function pickBoardDisplayPreferences(prefs: WorkspacePreferences): BoardDisplayPreferences {
+  return {
+    shenshaSortMode: prefs.shenshaSortMode,
+    shenshaLabelMode: prefs.shenshaLabelMode,
+    wuxingColorMode: prefs.wuxingColorMode,
+    tenGodDisplayMode: prefs.tenGodDisplayMode,
+    baziDefaultColumns: prefs.baziDefaultColumns,
+  };
+}
+
+export function useBoardDisplayPreferences(): BoardDisplayPreferences {
+  const [prefs, setPrefs] = React.useState<BoardDisplayPreferences>(() => pickBoardDisplayPreferences(
+    typeof window === 'undefined' ? DEFAULT_WORKSPACE_PREFERENCES : readWorkspacePreferences(),
+  ));
+  React.useEffect(() => {
+    setPrefs(pickBoardDisplayPreferences(readWorkspacePreferences()));
+    return subscribeSavedWorkspacePreferences((next) => {
+      setPrefs(pickBoardDisplayPreferences(next));
+    });
+  }, []);
+  return prefs;
+}
+
+export function useShenshaSortMode(): ShenshaSortMode {
+  return useBoardDisplayPreferences().shenshaSortMode;
 }

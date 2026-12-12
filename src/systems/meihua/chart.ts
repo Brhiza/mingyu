@@ -4,6 +4,7 @@ import type { MeihuaSettings } from './types';
 import { renderNote } from '../school-algorithms/shared';
 import { createLunarDateReader } from '../lunar-calendar';
 import { trueSolarTime } from '../astronomy/true-solar';
+import { getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
 import { buildTrueSolarTimeContext } from '../shared/divination-clock';
 import {
   getDivinationTime,
@@ -12,7 +13,7 @@ import {
   getBranchWuxing,
   getSeasonState,
 } from '../calendar';
-import { VALID_WUXING, tryGetElementRelation } from '../ganzhi-foundation';
+import { VALID_WUXING, stepSixtyCycle, tryGetElementRelation } from '../ganzhi-foundation';
 import { trigrams } from './trigrams';
 import { findHexagramByTrigrams, resolveTiYongByMovingYao } from './hexagram';
 import { estimateYingQiText } from './timing';
@@ -188,7 +189,7 @@ export function generateMeihuaChart(date: Date, settings?: MeihuaSettings, saved
   const effectiveDiv = correction
     ? getDivinationTime(new Date(correction.effectiveTimestamp))
     : actualDiv;
-  const ganzhi = correction
+  const baseGanzhi = correction
     ? {
         year: actualDiv.ganzhi.year,
         month: actualDiv.ganzhi.month,
@@ -196,7 +197,17 @@ export function generateMeihuaChart(date: Date, settings?: MeihuaSettings, saved
         hour: effectiveDiv.ganzhi.hour,
       }
     : actualDiv.ganzhi;
-  const solarDay = getHistoricalBeijingSolarDayAt(effectiveDiv.timestamp);
+  const ziHourMode = settings?.ziHourMode ?? '23:00';
+  const effectiveWall = getCivilDateTimeAtFixedOffset(new Date(effectiveDiv.timestamp), 8);
+  const isLateZi = effectiveWall.hour === 23;
+  // getDivinationTime 已在 23 时将 day 顺推至次日；00:00 口径需退回当日日柱。
+  const ganzhi = isLateZi && ziHourMode === '00:00'
+    ? { ...baseGanzhi, day: stepSixtyCycle(baseGanzhi.day, -1) }
+    : baseGanzhi;
+  const dayTimestamp = isLateZi && ziHourMode === '23:00'
+    ? effectiveDiv.timestamp + 86_400_000
+    : effectiveDiv.timestamp;
+  const solarDay = getHistoricalBeijingSolarDayAt(dayTimestamp);
   const readLunarDate = createLunarDateReader();
   const lunarMonth = Math.abs(readLunarDate(solarDay).signedMonth);
   const timeInfo = { jieQi: getSolarTermName(timestamp) };

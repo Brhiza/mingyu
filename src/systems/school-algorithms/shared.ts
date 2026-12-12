@@ -1,6 +1,7 @@
 import definitions from './definitions.json';
 import { BRANCH_WUXING, isKe, isSheng, STEM_WUXING } from '../ganzhi-foundation';
 import { getPath } from '../shared/declarative';
+import { selectedSchools } from '../shared/school-selection';
 
 export interface SchoolVerdictSignals {
   favorableElements?: readonly string[];
@@ -58,13 +59,22 @@ function buildSchoolResult({ label, ruleFocus, findings, structuredVerdict }: De
   } };
 }
 
+export function evaluateSelectedSchools<Id extends string, Evidence>(
+  schools: readonly Id[] | undefined,
+  fallback: Id,
+  evaluate: Record<Id, () => Evidence>,
+  format: (id: Id, evidence: Evidence) => Omit<SchoolAlgorithmEvaluation, 'school'>,
+): SchoolAlgorithmEvaluation[] {
+  return selectedSchools(schools).map((school) => {
+    const id = Object.hasOwn(evaluate, school) ? school : fallback;
+    return { school, ...format(id, evaluate[id]()) };
+  });
+}
+
 export function evaluateSchoolRules<Id extends string>(
   system: keyof typeof definitions, schools: readonly Id[] | undefined, fallback: Id, evaluate: Record<Id, () => Facts>,
 ): SchoolAlgorithmEvaluation[] {
-  return [...new Set(schools ?? [])].map((school) => {
-    const selected = Object.hasOwn(evaluate, school) ? school : fallback;
-    return { school, ...buildSchoolResult(catalog[system][selected], evaluate[selected]()) };
-  });
+  return evaluateSelectedSchools(schools, fallback, evaluate, (id, facts) => buildSchoolResult(catalog[system][id], facts));
 }
 
 export function clampScore(value: number, min = 10, max = 98): number {
@@ -89,4 +99,4 @@ export const signals = (...items: Array<string | false | number | undefined>): s
 function interpolate(template: string, lookup: (path: string) => unknown): string {
   return template.replace(/\{([\w.]+)\}/g, (_, path) => String(lookup(path)));
 }
-export const renderNote = (template: string, facts: Facts): string => interpolate(template, (key) => facts[key]);
+export const renderNote = (template: string, facts: Facts): string => interpolate(template, (path) => getPath(facts, path));

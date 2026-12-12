@@ -173,7 +173,7 @@ export function DailyHexagramCard({ todayStr, todayLabel, onHexagramChange }: Da
       : null;
 
   const guidance = resolvedOriginal?.guidance;
-  return <Card data-testid="daily-hexagram-card" className="grid gap-3 p-4 sm:p-5">
+  return <Card data-testid="daily-hexagram-card" className="@container grid gap-3 p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <strong className="text-[15px] font-semibold tracking-[-0.015em] text-foreground">每日一卦</strong>
@@ -198,7 +198,7 @@ export function DailyHexagramCard({ todayStr, todayLabel, onHexagramChange }: Da
         <p className="m-0 text-xs font-medium text-content-secondary">
           {resolvedChanged ? `眼下「${guidance.theme}」 → 后续「${resolvedChanged.guidance.theme}」` : '基调稳固，今天守住这一条心法即可'}
         </p>
-        <div className="grid gap-2 text-xs sm:grid-cols-2">
+        <div className="grid gap-2 text-xs @[420px]:grid-cols-2">
           {[
             { label: '心态', text: guidance.mindset, color: 'bg-ring-soft text-primary-deep' },
             { label: '分寸', text: guidance.stance, color: 'bg-muted text-content-secondary' },

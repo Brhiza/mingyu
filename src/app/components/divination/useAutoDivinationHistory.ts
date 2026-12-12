@@ -1,6 +1,7 @@
 import * as React from 'react';
 import type { Method } from '../../../method-meta';
-import { saveDivinationRecord } from '../../../web/workspace/cases-store';
+import * as casesStore from '../../../web/workspace/cases-store';
+import { getCaseQuerentBackground } from '../../../web/workspace/supplementary-info';
 
 export interface RestoredDivinationRef {
   boardSignature: string; recordId: string; question?: string;
@@ -84,13 +85,19 @@ export function useAutoDivinationHistory(options: UseAutoDivinationHistoryOption
         const { draw, question, inputJson, result, methodLabel } = next;
         const saved = draw.saved;
         if (saved?.question === question && saved.inputJson === inputJson) continue;
-        const record = await saveDivinationRecord({
+        const activeCaseId = saved ? undefined : casesStore.getActiveCaseId?.();
+        const activeCase = activeCaseId ? casesStore.getPersonalCaseById?.(activeCaseId) ?? null : null;
+        const record = await casesStore.saveDivinationRecord({
           ...(saved ? { id: saved.recordId, requireExisting: true } : {}),
           type: 'divination',
           method: draw.method,
           ...(methodLabel ? { methodLabel } : {}),
           question,
-          caseId: null,
+          ...(!saved ? {
+            caseId: activeCase?.id ?? null,
+            ...(activeCase?.name ? { caseName: activeCase.name } : {}),
+            ...(activeCase ? { supplementaryInfo: JSON.stringify(getCaseQuerentBackground(activeCase)) } : {}),
+          } : {}),
           inputJson,
           result,
         });

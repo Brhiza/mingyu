@@ -67,6 +67,7 @@ export function getAlmanacDayGods(monthGanZhi: string, dayGanZhi: string): Alman
     阳破阴冲: (monthIndex === 5 && dayGanZhi === '癸丑') || (monthIndex === 11 && dayGanZhi === '丁未'),
     八专: reference.eightSpecial.includes(dayGanZhi),
     重日: '巳亥'.includes(dayBranch),
+    // 四离交由下方精确节气前一日补算；阳错阴冲/成日/解除在基础表为噪声占位或建除冲突项，显式屏蔽。
     四离: false, 阳错阴冲: false, 成日: false, 解除: false,
     孤辰: reference.solitude[monthIndex].includes(dayGanZhi),
   });

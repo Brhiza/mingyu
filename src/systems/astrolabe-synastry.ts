@@ -1,25 +1,22 @@
-import { indexBy, kvLines } from './shared/declarative';
+import { indexBy } from './shared/declarative';
 import astrolabeSynastryData from './astrolabe/astrolabe-synastry-tables.json';
 import { selectAnnualSyncAspects } from './astrolabe/annual-sync';
-import { antipodalMidpoint, areAntipodal } from './astronomy/circle-math';
+import { antipodalMidpoint, areAntipodal, shortestArcDegrees } from './astronomy/circle-math';
 import { findMatchingAspectRule, toZodiacSignPosition } from './astrology/aspects';
 import { normalizeLongitude as norm, timestampToJulianDay } from './astronomy/ephemeris';
 import { WESTERN_SIGNS_ZH as signs, WESTERN_PLANETS, CLASSICAL_PLANETS,
   TRADITIONAL_RULER_BY_SIGN as rulers, CLASSICAL_EXALTATION_BY_SIGN as exaltations } from './astrology/constants';
-import { formatPromptInstant, parseIsoTimestamp } from './shared/fixed-offset-time';
+import { parseIsoTimestamp } from './shared/fixed-offset-time';
 import type { z } from 'zod';
 import type { astrolabeSynastryIndependentInput } from '../schemas/index';
 import type { RuntimeContext } from '../core/runtime-context';
 import { inputError } from '../core/domain-error-base';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
-import { calculateAstrolabeIndependentData, formatAstrolabeClassics, movingPositionsAt } from './astrolabe';
+import { calculateAstrolabeIndependentData, movingPositionsAt } from './astrolabe';
 import { houseAt } from './astrology/geometry';
 import { calculateDavisonChart, calculateMarksCharts } from './astrology/advanced';
-import { parseQuestionContext } from './question-context';
-import { buildMethodSituationDigest } from './situation-digest';
-import type { SynastryRelationship } from './focus-presets';
-import { formatAstroChartWarnings, formatAstroHouseSystem } from './prompt-format';
+import { renderAstrolabeSynastryPrompt } from './astrolabe/synastry-prompt';
 
 type Input = z.infer<typeof astrolabeSynastryIndependentInput>;
 type Source = Pick<Input, 'person1' | 'person2' | 'referenceTime' | 'syncYears' | 'options' | 'prompt'>;
@@ -39,12 +36,14 @@ type AspectOrbs = Partial<Record<(typeof rules)[number]['id'], number>>;
 
 const circularMidpoint = (lon1: number, lon2: number) => antipodalMidpoint(lon1, lon2, 1e-9);
 const signPosition = (longitude: number) => toZodiacSignPosition(longitude, signs);
-type Chart = Awaited<ReturnType<typeof calculateAstrolabeIndependentData>>;
-function selectedPoints(chart: Chart, ids: PointId[]) {
+export type AstrolabeChart = Awaited<ReturnType<typeof calculateAstrolabeIndependentData>>;
+export function getSynastrySelectedPoints(chart: AstrolabeChart, ids: PointId[]) {
   const all = [...chart.points, ...chart.derived, ...chart.angles];
   // Use chart order for deterministic cross-chart comparisons, irrespective of input selection order.
   return all.filter((item) => ids.includes(item.id as PointId));
 }
+type Chart = AstrolabeChart;
+const selectedPoints = getSynastrySelectedPoints;
 type Point = ReturnType<typeof selectedPoints>[number];
 function overlay(owner: Chart, ownerId: 'person1' | 'person2', visitor: Point[]) {
   return visitor.map((point) => {
@@ -88,11 +87,17 @@ function buildCompositeChart(person1: Chart, person2: Chart, p1: Point[], p2: Po
   const compositeAsc = axisLongitudes.get('asc')!;
   const cusps = Array.from({ length: 12 }, (_, index) => norm(compositeAsc + index * 30));
   const houses = cusps.map((lon, index) => ({ house: index + 1, ...signPosition(lon) }));
+  const sun1 = person1.points.find((p) => p.id === 'sun')?.longitude;
+  const sun2 = person2.points.find((p) => p.id === 'sun')?.longitude;
+  const compositeSunLon = sun1 !== undefined && sun2 !== undefined ? circularMidpoint(sun1, sun2) : undefined;
   const p2ById = indexBy(p2, ({ id }) => id);
   const points = p1.map((first) => {
     const second = p2ById.get(first.id);
     if (!second) throw new Error(`组合盘缺少对应点位：${first.id}`);
-    const midLon = (axisLongitudes.get(first.id)) ?? circularMidpoint(first.longitude, second.longitude);
+    let midLon = axisLongitudes.get(first.id) ?? circularMidpoint(first.longitude, second.longitude);
+    if ((first.id === 'mercury' || first.id === 'venus') && compositeSunLon !== undefined && shortestArcDegrees(midLon, compositeSunLon) > 90) {
+      midLon = norm(midLon + 180);
+    }
     const house = houseAt(midLon, cusps);
     return { id: first.id, name: first.name, ...signPosition(midLon), house };
   });
@@ -170,16 +175,24 @@ async function calculateData(source: Source, context?: RuntimeContext) {
   const overlays = input.options?.includeHouseOverlays === false ? [] : [...overlay(person1, 'person1', p2), ...overlay(person2, 'person2', p1)];
   const classical1 = p1.filter((p) => seven.has(p.id as PointId)), classical2 = p2.filter((p) => seven.has(p.id as PointId));
   const mutualPairs = new Set<string>();
-  const receptions: Array<{ type: 'mutual' | 'reception'; person1Point: string; person2Point: string; person1Name: string; person2Name: string; sign1: string; sign2: string; receiver?: 'person1' | 'person2'; dignity?: string[]; aspect?: string }> = [];
+  const receptions: Array<{ type: 'mutual' | 'reception'; mutualType?: 'domicile' | 'exaltation' | 'mixed'; person1Point: string; person2Point: string; person1Name: string; person2Name: string; sign1: string; sign2: string; receiver?: 'person1' | 'person2'; dignity?: string[]; aspect?: string }> = [];
   for (const a of classical1) for (const b of classical2) {
-    if (a.id !== b.id && rulers[a.signIndex] === b.id && rulers[b.signIndex] === a.id) {
+    if (a.id === b.id) continue;
+    const aHostsB = rulers[a.signIndex] === b.id ? 'domicile' : exaltations[a.signIndex] === b.id ? 'exaltation' : null;
+    const bHostsA = rulers[b.signIndex] === a.id ? 'domicile' : exaltations[b.signIndex] === a.id ? 'exaltation' : null;
+    if (aHostsB && bHostsA) {
+      const mutualType = aHostsB === 'domicile' && bHostsA === 'domicile'
+        ? 'domicile'
+        : aHostsB === 'exaltation' && bHostsA === 'exaltation'
+          ? 'exaltation'
+          : 'mixed';
       mutualPairs.add(`${a.id}:${b.id}`);
-      receptions.push({ type: 'mutual', person1Point: a.id, person2Point: b.id, person1Name: a.name, person2Name: b.name, sign1: a.sign, sign2: b.sign });
+      receptions.push({ type: 'mutual', mutualType, person1Point: a.id, person2Point: b.id, person1Name: a.name, person2Name: b.name, sign1: a.sign, sign2: b.sign });
     }
   }
   for (const aspect of matched) {
     const a = classical1.find((point) => point.id === aspect.person1Point), b = classical2.find((point) => point.id === aspect.person2Point);
-    if (!a || !b || mutualPairs.has(`${a.id}:${b.id}`)) continue;
+    if (!a || !b || a.id === b.id || mutualPairs.has(`${a.id}:${b.id}`)) continue;
     const dignity1 = [rulers[b.signIndex] === a.id ? '入庙' : '', exaltations[b.signIndex] === a.id ? '曜升' : ''].filter(Boolean);
     const dignity2 = [rulers[a.signIndex] === b.id ? '入庙' : '', exaltations[a.signIndex] === b.id ? '曜升' : ''].filter(Boolean);
     const base = { type: 'reception' as const, person1Point: a.id, person2Point: b.id, person1Name: a.name, person2Name: b.name, sign1: a.sign, sign2: b.sign, aspect: aspect.label };
@@ -230,7 +243,7 @@ async function calculateData(source: Source, context?: RuntimeContext) {
       const all2 = matchTransitPoints(moving, p2, transitOrb);
       const person2Bodies = new Set(all2.map((hit) => hit.transitBody));
       const sharedIds = new Set(all1.map((hit) => hit.transitBody).filter((id) => person2Bodies.has(id)));
-      const sharedBodies = [...sharedIds].map((id) => moving.find((point) => point.id === id)!.name);
+      const sharedBodies = moving.filter((point) => sharedIds.has(point.id)).map((point) => point.name);
       return { year, sharedBodies, toPerson1: selectAnnualSyncAspects(all1, sharedBodies, 8), toPerson2: selectAnnualSyncAspects(all2, sharedBodies, 8) };
     });
     return {
@@ -241,7 +254,7 @@ async function calculateData(source: Source, context?: RuntimeContext) {
       limitation: '多年行运同步按每年公历6月15日外行星（木土天海冥及北交）对双方本命点的几何相位（容许度 3°）采样，不代表具体日度事件。',
     };
   })() : undefined;
-  return { input, charts: { person1, person2 }, settings: { points: ids, houseSystem, includeAsteroids,
+  return { input, charts: { person1, person2 }, settings: { points: [...ids], houseSystem, includeAsteroids,
     aspectOrbs: aspectOrbsMap, maxAspects: limit, includeHouseOverlays: input.options?.includeHouseOverlays !== false, includeComposite, includeDavison, includeMarks },
     aspects, overlays, receptions, ...(composite ? { composite } : {}), ...(davison ? { davison } : {}), ...(marks ? { marks } : {}), ...(transits ? { transits } : {}), ...(annualSync ? { annualSync } : {}), counts: { selectedPoints1: p1.length, selectedPoints2: p2.length, evaluatedPairs: p1.length * p2.length,
       matchedAspects: matched.length, returnedAspects: aspects.length, omittedAspects: matched.length - aspects.length, overlays: overlays.length },
@@ -252,196 +265,9 @@ async function calculateData(source: Source, context?: RuntimeContext) {
       ...(matched.length > limit ? [`跨盘相位共 ${matched.length} 条，仅返回前 ${limit} 条（当前相位上限为 ${limit}，最高可设 200）。`] : []),
       ...new Set([...person1.limitations, ...person2.limitations])] };
 }
-type Data = Awaited<ReturnType<typeof calculateData>>;
-
-function formatAnnualAspects(aspects: ReturnType<typeof matchTransitPoints>, sharedBodies: string[]) {
-  return selectAnnualSyncAspects(aspects, sharedBodies, 4)
-    .map((aspect) => `${aspect.transitName}${aspect.label}${aspect.natalName}`).join('、') || '无紧密相位';
-}
-
-function buildSynastryPatternRelations(data: Data, label1: string, label2: string): string {
-  const coreIds = new Set(['sun', 'moon', 'mercury', 'venus', 'mars', 'asc', 'desc', 'mc', 'ic']);
-  const pressureIds = new Set(['saturn', 'mars', 'pluto', 'uranus', 'neptune']);
-  const conjunctions = data.aspects.filter((a) => a.type === 'conjunction');
-  const softAspects = data.aspects.filter((a) => a.type === 'trine' || a.type === 'sextile');
-  const hardAspects = data.aspects.filter((a) => a.type === 'square' || a.type === 'opposition');
-  const lines: string[] = [];
-
-  lines.push(
-    `跨盘相位总览：当前返回 ${data.aspects.length} 条相位中，合相（能量聚焦）${conjunctions.length} 条、和谐相位（拱/六合吸引力）${softAspects.length} 条、困难相位（刑/冲磨合点）${hardAspects.length} 条。`,
-  );
-
-  // 1. 和谐吸引力与核心合相
-  const attractive = [...conjunctions, ...softAspects]
-    .filter((a) => coreIds.has(a.person1Point) || coreIds.has(a.person2Point))
-    .sort((a, b) => {
-      const aBoth = (coreIds.has(a.person1Point) && coreIds.has(a.person2Point)) ? 1 : 0;
-      const bBoth = (coreIds.has(b.person1Point) && coreIds.has(b.person2Point)) ? 1 : 0;
-      return bBoth - aBoth || a.orbRatio - b.orbRatio;
-    })
-    .slice(0, 6);
-  lines.push(
-    `和谐相位吸引力与共振轴：${attractive.map((a) => `${label1}${a.person1Name}${a.label}${label2}${a.person2Name}（偏差${a.deviation.toFixed(2)}°）`).join('；') || '所选点位中未见核心星体/四轴的和谐或合相共振'}。`,
-  );
-
-  // 2. 困难相位磨合点与缓冲制衡
-  const receptionMap = new Set<string>();
-  for (const r of data.receptions) {
-    receptionMap.add(`${r.person1Point}:${r.person2Point}`);
-  }
-  const frictions = hardAspects
-    .filter((a) => coreIds.has(a.person1Point) || coreIds.has(a.person2Point))
-    .sort((a, b) => {
-      const aPress = (pressureIds.has(a.person1Point) || pressureIds.has(a.person2Point)) ? 1 : 0;
-      const bPress = (pressureIds.has(b.person1Point) || pressureIds.has(b.person2Point)) ? 1 : 0;
-      return bPress - aPress || a.orbRatio - b.orbRatio;
-    })
-    .slice(0, 6);
-  const outletBodies = new Set(['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn']);
-  if (frictions.length) {
-    const frictionNotes = frictions.map((a) => {
-      const hasRec = receptionMap.has(`${a.person1Point}:${a.person2Point}`);
-      const p1Soft = softAspects.find(
-        (s) => s.person1Point === a.person1Point && s.person2Point !== a.person2Point && outletBodies.has(s.person2Point),
-      );
-      const p2Soft = softAspects.find(
-        (s) => s.person2Point === a.person2Point && s.person1Point !== a.person1Point && outletBodies.has(s.person1Point),
-      );
-      const buffers = [
-        hasRec ? '有传统接纳/互溶缓和' : '',
-        p1Soft ? `${label1}${a.person1Name}另与${label2}${p1Soft.person2Name}成${p1Soft.label}出口` : '',
-        p2Soft ? `${label2}${a.person2Name}另与${label1}${p2Soft.person1Name}成${p2Soft.label}出口` : '',
-      ].filter(Boolean);
-      return `${label1}${a.person1Name}${a.label}${label2}${a.person2Name}（偏差${a.deviation.toFixed(2)}°${buffers.length ? `；缓冲：${buffers.join('，')}` : '；无直接跨盘和谐出口或接纳缓冲'}）`;
-    });
-    lines.push(`困难相位磨合点与缓冲：${frictionNotes.join('；')}。`);
-  } else {
-    lines.push('困难相位磨合点与缓冲：当前返回相位中未见核心星体/四轴的刑相或冲相。');
-  }
-
-  // 3. 双方十大星体元素互补与同频制衡
-  const e1 = data.charts.person1.distributions.elements;
-  const e2 = data.charts.person2.distributions.elements;
-  const complements: string[] = [];
-  const resonances: string[] = [];
-  for (let i = 0; i < e1.length; i++) {
-    const c1 = e1[i].members.length, c2 = e2[i].members.length, elem = e1[i].label;
-    if (c1 >= 3 && c2 >= 3) resonances.push(`${elem}象同频（${label1} ${c1}星 / ${label2} ${c2}星）`);
-    else if (c1 <= 1 && c2 >= 3) complements.push(`${label1}${elem}象薄弱（${c1}星）由${label2}${elem}象（${c2}星）互补`);
-    else if (c2 <= 1 && c1 >= 3) complements.push(`${label2}${elem}象薄弱（${c2}星）由${label1}${elem}象（${c1}星）互补`);
-  }
-  lines.push(
-    `双方元素制衡：${[...resonances, ...complements].join('；') || '双方四元素分布均较平缓，无极端同频或单边互补'}。`,
-  );
-
-  return lines.join('\n');
-}
-
-function render(data: Data, question: string, options?: Input['prompt']) {
-  const name1 = data.input.person1.name?.trim() || '第一人', name2 = data.input.person2.name?.trim() || '第二人';
-  const label1 = name1 === name2 ? `第一人${name1}` : name1, label2 = name1 === name2 ? `第二人${name2}` : name2;
-  const aspects = data.aspects.map((a) => `${label1}${a.person1Name}与${label2}${a.person2Name}${a.label}（偏差${a.deviation.toFixed(2)}°）`).join('；');
-
-  const fallsIn = (visitor: 'person1' | 'person2') =>
-    data.overlays.filter((o) => o.visitor === visitor).map(({ pointName, house }) => `${pointName}落第${house}宫`).join('、');
-  const overlays = kvLines([[`${label1}落${label2}宫位`, fallsIn('person1')], [`${label2}落${label1}宫位`, fallsIn('person2')]]).join('\n');
-  const receptions = data.receptions.map((r) => r.type === 'mutual'
-    ? `${label1}${r.person1Name}落${r.sign1}，${label2}${r.person2Name}落${r.sign2}：守护互容`
-    : `${r.receiver === 'person1' ? label1 + r.person1Name : label2 + r.person2Name}以${r.dignity?.join('、')}接纳${r.receiver === 'person1' ? label2 + r.person2Name : label1 + r.person1Name}，伴随${r.aspect}`).join('\n');
-  const compositeText = data.composite
-    ? `【组合中点盘】\n中点上升：${data.composite.ascendant.sign}${data.composite.ascendant.degreeInSign.toFixed(2)}°（${data.composite.model}）\n中点星位：${data.composite.points.map((pt) => `${pt.name}${pt.sign}${pt.degreeInSign.toFixed(2)}°（第${pt.house}宫）`).join('；')}\n组合盘内部相位（前 ${data.composite.aspects.length}/${data.composite.totalAspects} 条）：\n${data.composite.aspects.map((a) => `${a.point1Name}与${a.point2Name}${a.label}（偏差${a.deviation.toFixed(3)}°）`).join('；') || '无命中相位'}`
-    : '';
-  const formatDerivedBlock = (heading: string, chart: NonNullable<Data['davison']>) =>
-    `【${heading}】\n时空点：${formatPromptInstant(chart.utcDateTime)}，坐标(${Number(chart.coordinates.latitude).toFixed(2)}°, ${Number(chart.coordinates.longitude).toFixed(2)}°)${chart.coordinates.warning ? `（${chart.coordinates.warning}）` : ''}${chart.ascendant && chart.mc && chart.houseSystem ? `；${formatAstroHouseSystem(chart.houseSystem)}宫位${chart.houseSystemFallbackReason ? `（${chart.houseSystemFallbackReason}）` : ''}，ASC ${chart.ascendant.sign}${chart.ascendant.degreeInSign}°｜MC ${chart.mc.sign}${chart.mc.degreeInSign}°` : `；${chart.axisDegeneracyReason}`}\n落座与宫位：${chart.points.map((pt) => `${pt.name}${pt.sign}${pt.degreeInSign}°${pt.house === undefined ? '' : `(第${pt.house}宫)`}${pt.retrograde ? '逆' : ''}`).join('；')}\n紧密相位：${chart.tightAspects.slice(0, 8).map((a) => `${a.point1Name}与${a.point2Name}${a.label}(${a.deviation}°)`).join('；') || '无'}`;
-  const davisonText = data.davison ? formatDerivedBlock('时空盘（Davison）', data.davison) : '';
-  const marksText = data.marks
-    ? `${formatDerivedBlock(`马克思盘（${label1}对${label2}）`, data.marks.person1ToPerson2)}\n\n${formatDerivedBlock(`马克思盘（${label2}对${label1}）`, data.marks.person2ToPerson1)}`
-    : '';
-  const transitText = data.transits
-    ? `【双人行运合参（Transit）】\n参考时刻：${formatPromptInstant(data.transits.referenceTime, { timezone: data.charts.person1.basis.timezone, timeZoneId: data.input.person1.timeZoneId })}（容许度 ${data.transits.transitOrb}°）\n流年对${label1}本命：${data.transits.toPerson1.map((t) => `流年${t.transitName}${t.label}本命${t.natalName}（偏差${t.deviation.toFixed(2)}°）`).join('；') || '无紧密相位'}\n流年对${label2}本命：${data.transits.toPerson2.map((t) => `流年${t.transitName}${t.label}本命${t.natalName}（偏差${t.deviation.toFixed(2)}°）`).join('；') || '无紧密相位'}`
-    : '';
-  const schools = options?.schools?.map((school) => ({ modern: '现代占星：结合双方本命位置、组合中点盘和跨盘相位讨论互动。', traditional: '传统占星：核对已列守护互容及伴随相位的接纳。', hellenistic: '希腊古典：兼顾双方昼夜盘阵营与本命定位星互容互动。', timing: data.transits ? '时机：结合已列双人流年行运相位讨论阶段议题。' : '时机：本次未提供参考时刻计算动态运限，不推断具体应期。' })[school]).join('\n');
-  const natal = (chart: Chart) => selectedPoints(chart, data.settings.points).map((point) => `${point.name}${point.sign}${point.degreeInSign.toFixed(2)}°，第${point.house}宫`).join('；');
-  const astroScenarioMap: Record<SynastryRelationship, { label: string; focus: string }> = {
-    general: {
-      label: '通用综合',
-      focus: '不限具体关系标签，综合考察双方太阳、月亮、水星、金星、火星及上升/中天轴线的跨盘相位、互容与落宫，全面呈现性格吸引力、思维沟通与日常摩擦重点。',
-    },
-    marriage: {
-      label: '恋爱合婚',
-      focus: '优先考察双方金星、火星、月亮、太阳与第七宫/第五宫的互容落点与合拱刑冲，评估情感吸引力、情绪共振与长久磨合点。',
-    },
-    career: {
-      label: '事业合伙',
-      focus: '优先考察双方水星、木星、土星、中天（MC）与第十宫/第二宫/第十一宫的相位与落宫，分析沟通协作、信用稳固度与资源分工边界。',
-    },
-    workplace: {
-      label: '上下级/同事',
-      focus: '优先考察双方水星、火星、土星与第六宫/第十宫/第十一宫互动，分析工作节奏、职责配合、权威压力与汇报默契。',
-    },
-    friendship: {
-      label: '友人知己',
-      focus: '优先考察水星、金星、木星与第十一宫/第三宫互动，评估三观交流频率与互相支持感。',
-    },
-    children: {
-      label: '亲子育儿',
-      focus: '优先考察月亮、太阳、水星与第五宫/第四宫互动及土星课题，理解情绪安全感表达与教养沟通节奏。',
-    },
-    parents: {
-      label: '父母长辈',
-      focus: '优先考察月亮、土星与第四宫/第十宫落点，区分代际习惯、界限尊重与照顾沟通方式。',
-    },
-    siblings: {
-      label: '同胞手足',
-      focus: '优先考察水星、月亮与第三宫/第四宫互动，评估日常沟通风格与协作默契。',
-    },
-    mentor: {
-      label: '师生导学',
-      focus: '优先考察木星、土星、水星与第九宫/第十宫互动，评估知识传承契合度、指引吸收与严松尺度。',
-    },
-    inlaws: {
-      label: '姻亲长辈',
-      focus: '优先考察月亮、土星、金星与第四宫/第七宫/第十宫互动，识别家庭观念差异与长幼边界感。',
-    },
-  };
-  const rel = parseQuestionContext(question).synastryRelationship ?? 'general';
-  const scenario = astroScenarioMap[rel];
-  const syncText = data.annualSync
-    ? [
-        `【多年外行星行运同步（${data.annualSync.startYear}–${data.annualSync.endYear}）】`,
-        ...data.annualSync.years.map((item) =>
-          `${item.year}年（同引动：${item.sharedBodies.join('、') || '无'}）：对${label1}[${formatAnnualAspects(item.toPerson1, item.sharedBodies)}]；对${label2}[${formatAnnualAspects(item.toPerson2, item.sharedBodies)}]。`,
-        ),
-        data.annualSync.limitation,
-      ].join('\n')
-    : '';
-  const situationLines = buildMethodSituationDigest('astrolabe-synastry', data, question);
-  const g1 = data.input.person1.gender === 'male' ? '（男）' : data.input.person1.gender === 'female' ? '（女）' : '';
-  const g2 = data.input.person2.gender === 'male' ? '（男）' : data.input.person2.gender === 'female' ? '（女）' : '';
-  const w1 = formatAstroChartWarnings(data.charts.person1.warnings);
-  const w2 = formatAstroChartWarnings(data.charts.person2.warnings);
-  const modeSuffix = [
-    data.input.options?.termsMode === 'ptolemaic' ? '托勒密界' : '',
-    data.input.options?.lotOfFortuneMode === 'ptolemy-constant' ? '恒定昼式福点' : '',
-  ].filter(Boolean).join('；');
-  const text = [`【西洋星盘双人合盘】\n${label1}${g1} ${formatPromptInstant(data.charts.person1.basis.utcDateTime, { timezone: data.charts.person1.basis.timezone, timeZoneId: data.input.person1.timeZoneId })}，${formatAstroHouseSystem(data.charts.person1.basis.houseSystem)}宫位；${label2}${g2} ${formatPromptInstant(data.charts.person2.basis.utcDateTime, { timezone: data.charts.person2.basis.timezone, timeZoneId: data.input.person2.timeZoneId })}，${formatAstroHouseSystem(data.charts.person2.basis.houseSystem)}宫位${modeSuffix ? `（${modeSuffix}）` : ''}。`,
-    situationLines.length ? `【局势要点】\n${situationLines.join('\n')}` : '',
-    `【双方本命计算点】\n${label1}：${natal(data.charts.person1)}\n${label2}：${natal(data.charts.person2)}`,
-    `【跨盘相位】\n${aspects || '未命中所选主要相位。'}\n共命中 ${data.counts.matchedAspects} 条，返回 ${data.counts.returnedAspects} 条。`,
-    `【双向落宫】\n${data.settings.includeHouseOverlays ? overlays || '没有可用落宫。' : '未启用。'}`,
-    `【传统接纳与互容】\n${receptions || '所选计算点未见守护互容或伴随相位的入庙、曜升接纳。'}`,
-    `【相位格局与能量制衡关系】\n${buildSynastryPatternRelations(data, label1, label2)}`,
-    compositeText,
-    davisonText,
-    marksText,
-    transitText,
-    syncText,
-    schools ? `【流派】\n${schools}` : '', formatAstrolabeClassics(options?.includeClassics),
-    rel !== 'general' ? `【${scenario.label}重点】\n${scenario.focus}` : '',
-    w1.length || w2.length ? `【星历提醒】\n${label1}：${w1.length ? w1.join('；') : '无'}；${label2}：${w2.length ? w2.join('；') : '无'}` : '',
-    `【问题】\n${question}`].filter(Boolean).join('\n\n');
-  return { text };
-}
+export type AstrolabeSynastryData = Awaited<ReturnType<typeof calculateData>>;
+type Data = AstrolabeSynastryData;
+const render = renderAstrolabeSynastryPrompt;
 export function buildAstrolabeSynastryPromptMeta(data: Data): PromptMeta {
   return {
     uncertainTime: false,
@@ -463,4 +289,79 @@ export async function promptForSavedAstrolabeSynastryIndependent(data: unknown, 
   const expected = await calculateData(source, context);
   assertSavedSnapshotMatch(data, expected, '西洋星盘双人合盘与保存的出生资料不一致。', 1e-9);
   return { ...render(expected, question, options), promptMeta: buildAstrolabeSynastryPromptMeta(expected) };
+}
+
+const SCORE_PERSONAL_SET = new Set(['sun', 'moon', 'mercury', 'venus', 'mars', 'asc', 'desc', 'mc', 'ic']);
+
+/** 计算西占双人合盘三维量化得分（情感共鸣 / 沟通默契 / 长期稳定）及综合契合度。 */
+export function scoreAstrolabeSynastry(
+  aspects: readonly { person1Point: string; person2Point: string; type: string; orbRatio: number }[],
+  receptions: readonly { type: 'mutual' | 'reception'; mutualType?: 'domicile' | 'exaltation' | 'mixed' }[],
+) {
+  let emotion = 60;
+  let communication = 60;
+  let stability = 60;
+  for (const a of aspects) {
+    const decay = Math.max(0.25, 1 - a.orbRatio * 0.6);
+    const bothPersonal = SCORE_PERSONAL_SET.has(a.person1Point) && SCORE_PERSONAL_SET.has(a.person2Point);
+    const weight = bothPersonal ? 5 : 2.5;
+    const isSoft = a.type === 'conjunction' || a.type === 'trine' || a.type === 'sextile';
+    const delta = (isSoft ? 1 : -0.85) * weight * decay;
+    const pair = `${a.person1Point}:${a.person2Point}`;
+    if (/moon|venus/.test(pair)) emotion += delta;
+    if (/mercury|asc|mc/.test(pair)) communication += delta;
+    if (/saturn|sun|jupiter|juno/.test(pair)) stability += delta;
+  }
+  const mutualBonus = receptions.reduce(
+    (sum, r) => sum + (r.type !== 'mutual' ? 0 : r.mutualType === 'domicile' || !r.mutualType ? 4 : 2.5),
+    0,
+  );
+  const clamp = (n: number) => Math.max(25, Math.min(98, Math.round(n + mutualBonus)));
+  const e = clamp(emotion);
+  const c = clamp(communication);
+  const s = clamp(stability);
+  const overall = Math.round((e + c + s) / 3);
+  return { emotion: e, communication: c, stability: s, overall };
+}
+
+/** 从组合中点盘相位列表识别大三角与T三角格局。 */
+export function detectCompositePatterns(
+  aspects: readonly { point1Name: string; point2Name: string; type: string }[],
+): string[] {
+  const byType = (t: string) => {
+    const adj = new Map<string, Set<string>>();
+    for (const a of aspects) {
+      if (a.type !== t) continue;
+      if (!adj.has(a.point1Name)) adj.set(a.point1Name, new Set());
+      if (!adj.has(a.point2Name)) adj.set(a.point2Name, new Set());
+      adj.get(a.point1Name)!.add(a.point2Name);
+      adj.get(a.point2Name)!.add(a.point1Name);
+    }
+    return adj;
+  };
+  const trines = byType('trine');
+  const squares = byType('square');
+  const oppositions = byType('opposition');
+  const patterns: string[] = [];
+  const pts = [...new Set(aspects.flatMap((a) => [a.point1Name, a.point2Name]))];
+  const seen = new Set<string>();
+  for (let i = 0; i < pts.length; i++) {
+    for (let j = i + 1; j < pts.length; j++) {
+      for (let k = j + 1; k < pts.length; k++) {
+        const [a, b, c] = [pts[i]!, pts[j]!, pts[k]!];
+        if (trines.get(a)?.has(b) && trines.get(b)?.has(c) && trines.get(a)?.has(c)) {
+          const key = `GT:${[a, b, c].sort().join(',')}`;
+          if (!seen.has(key)) { seen.add(key); patterns.push(`大三角(${a}/${b}/${c})`); }
+        }
+        const pairs = [[a, b, c], [b, c, a], [a, c, b]] as const;
+        for (const [o1, o2, apex] of pairs) {
+          if (oppositions.get(o1)?.has(o2) && squares.get(apex)?.has(o1) && squares.get(apex)?.has(o2)) {
+            const key = `TS:${[o1, o2].sort().join(',')}:${apex}`;
+            if (!seen.has(key)) { seen.add(key); patterns.push(`T三角(顶点${apex}刑冲${o1}-${o2})`); }
+          }
+        }
+      }
+    }
+  }
+  return patterns.slice(0, 4);
 }

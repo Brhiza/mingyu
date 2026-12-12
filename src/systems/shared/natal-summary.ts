@@ -1,4 +1,4 @@
-import { asArr, asRec, asStr, names, records } from '../hecan/read-chart';
+import { asArr, asRec, asStr, records } from '../hecan/read-chart';
 import { resolveOppositePalace } from '../ziwei/index';
 
 export function formatZiweiPalaceSummaryFromRecords(

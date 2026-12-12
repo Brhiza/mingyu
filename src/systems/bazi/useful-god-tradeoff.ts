@@ -3,12 +3,14 @@ import tables from './data/useful-god-tables.json';
 import rules from './data/useful-conditions.json';
 import mediationDefinitions from './data/mediation-rules.json';
 import { matchRules, fillTemplate } from '../shared/declarative';
+import { isStemHe } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 import type { buildDayMasterStrength } from './strength';
 import type { summarizePattern } from './pattern';
 import type { buildPatternEvidence } from './pattern-evidence';
 import type { buildClimateCandidates } from './climate';
 import type { resolveClimate } from './climate-decision';
+import type { buildTransformation } from './transformation';
 
 type Pillars = Record<PillarName, BaziPillar>;
 type Strength = ReturnType<typeof buildDayMasterStrength>;
@@ -66,6 +68,9 @@ type MediationGroup = 'wealth' | 'resource' | 'companion' | 'officer' | 'killer'
 interface MediationContext {
   groups: Record<MediationGroup, { visibleCount: number; entries: { label: string }[] }>;
   isWeak: boolean;
+  isStrong: boolean;
+  favorableWuxing: string[];
+  unfavorableWuxing: string[];
   elements: TradeoffElementRoles & { dmWuxing: string };
 }
 interface MediationRuleSpec {
@@ -74,6 +79,7 @@ interface MediationRuleSpec {
   right: MediationGroup;
   remedies: [string, string];
   weakRemedies?: [string, string];
+  strongSealAvoidRemedies?: [string, string];
 }
 
 const mediationRules = (mediationDefinitions as MediationRuleSpec[]).map((rule) => ({
@@ -87,11 +93,24 @@ const mediationRules = (mediationDefinitions as MediationRuleSpec[]).map((rule) 
   },
   produce(context: MediationContext): MediationPath {
     const left = context.groups[rule.left], right = context.groups[rule.right];
-    const remedies = context.isWeak && rule.weakRemedies ? rule.weakRemedies : rule.remedies;
+    const sealIsAvoid = !context.favorableWuxing.includes(context.elements.resource)
+      && context.unfavorableWuxing.includes(context.elements.resource);
+    const officerIsNotFav = !context.favorableWuxing.includes(context.elements.officer)
+      || context.unfavorableWuxing.includes(context.elements.officer);
+    const remedies = context.isStrong && sealIsAvoid && officerIsNotFav && rule.strongSealAvoidRemedies
+      ? (rule.conflictType === '财印相战' && context.favorableWuxing[0] === context.elements.output
+          ? [rule.strongSealAvoidRemedies[1]!, rule.strongSealAvoidRemedies[0]!]
+          : rule.strongSealAvoidRemedies)
+      : context.isWeak && rule.weakRemedies
+        ? rule.weakRemedies
+        : rule.remedies;
+    const explicitSeverity = left.visibleCount > 0 && right.visibleCount > 0;
+    const leftShown = left.entries.slice(0, 2);
+    const rightShown = right.entries.slice(0, 2);
     return {
       conflictType: rule.conflictType,
-      severity: left.visibleCount > 0 && right.visibleCount > 0 ? '显性明透' : '干支暗战',
-      involved: [...left.entries.slice(0, 2), ...right.entries.slice(0, 2)].map((entry) => entry.label),
+      severity: explicitSeverity ? '显性明透' : '干支暗战',
+      involved: [...leftShown, ...rightShown].map((entry) => entry.label),
       primaryRemedy: fillTemplate(remedies[0], context.elements),
       alternativeRemedy: fillTemplate(remedies[1], context.elements),
     };
@@ -104,11 +123,15 @@ function detectMediationPaths(
   elements: TradeoffElementRoles,
   strengthStatus: string,
   isSpecial: boolean,
+  favorableWuxing: string[],
+  unfavorableWuxing: string[],
 ): MediationPath[] {
   if (isSpecial) return [];
   const isWeak = rules.weakStatuses.includes(strengthStatus);
+  const isStrong = rules.strongStatuses.includes(strengthStatus);
   const visibleEntries = PILLAR_ORDER.filter((p) => p !== 'day').map((p) => ({
     pillar: p,
+    stem: pillars[p].gan,
     label: `${PILLAR_LABELS[p].slice(0, 1)}干${pillars[p].gan}(${pillars[p].tenGod})`,
     tenGod: pillars[p].tenGod,
   }));
@@ -124,6 +147,7 @@ function detectMediationPaths(
 
   const group = (gods: ReadonlySet<string>) => ({
     visibleCount: visibleEntries.filter((entry) => gods.has(entry.tenGod)).length,
+    visibleEntries: visibleEntries.filter((entry) => gods.has(entry.tenGod)),
     entries: allEntries.filter((entry) => gods.has(entry.tenGod)),
   });
   const groups = {
@@ -131,7 +155,39 @@ function detectMediationPaths(
     officer: group(new Set(['正官'])), killer: group(new Set(['七杀'])), hurting: group(new Set(['伤官'])),
     indirectResource: group(new Set(['偏印'])), food: group(new Set(['食神'])),
   };
-  return matchRules({ groups, isWeak, elements: { ...elements, dmWuxing } }, mediationRules);
+  const paths = matchRules({ groups, isWeak, isStrong, favorableWuxing, unfavorableWuxing, elements: { ...elements, dmWuxing } }, mediationRules);
+  const visWealthStems = visibleEntries.filter((e) => WEALTH_TEN_GODS.has(e.tenGod));
+  const visResourceStems = visibleEntries.filter((e) => RESOURCE_TEN_GODS.has(e.tenGod));
+  const combinedPairs = visWealthStems.flatMap((w) =>
+    visResourceStems.filter((r) => isStemHe(w.stem, r.stem)).map((r) => `${w.stem}${r.stem}合`));
+  if (combinedPairs.length) {
+    const PAIR_RESULT: Record<string, string> = { 甲己: '土', 己甲: '土', 乙庚: '金', 庚乙: '金', 丙辛: '水', 辛丙: '水', 丁壬: '木', 壬丁: '木', 戊癸: '火', 癸戊: '火' };
+    const outputTransformsHe = visWealthStems.some((w) =>
+      visResourceStems.some((r) => isStemHe(w.stem, r.stem) && PAIR_RESULT[`${w.stem}${r.stem}`] === elements.output));
+    const resourceMainAvoid = unfavorableWuxing[0] === elements.resource || unfavorableWuxing.includes(elements.resource);
+    const outputHePhrase = outputTransformsHe
+      ? (resourceMainAvoid ? '顺引合化为用（合绊牵制忌印，非冲开释忌）' : '顺引合化（或待岁运冲开合绊后再以财制印）')
+      : '化合解绊（待岁运冲开合绊后再以财制印）';
+    const strongWealthFavSealAvoid = isStrong && unfavorableWuxing.includes(elements.resource) && favorableWuxing.includes(elements.wealth);
+    return paths.map((p) => (p.conflictType === '财印相战'
+      ? strongWealthFavSealAvoid
+        ? {
+            ...p,
+            primaryRemedy: `原局财印明透${combinedPairs.join('、')}（贪合减克/合绊牵制），优先以食伤（${elements.output}）泄秀生财、${outputHePhrase}，严忌官杀（${elements.officer}）泄财生印助病`,
+            alternativeRemedy: unfavorableWuxing.includes(elements.officer)
+              ? `严禁以忌神官杀（${elements.officer}）通关，亦忌比劫（${dmWuxing}）夺财护印，合绊未解前唯借食伤泄秀生财疏通`
+              : `忌比劫（${dmWuxing}）夺财护印，合绊未解前宜先借食伤疏通、不宜单靠官杀通关`,
+          }
+        : {
+            ...p,
+            primaryRemedy: `原局财印明透${combinedPairs.join('、')}（贪合减克/合绊牵制），须先辨合化与岁运冲开再论制衡，忌盲目以财制印`,
+            ...(favorableWuxing[0] === elements.output
+              ? { alternativeRemedy: `优先以食伤（${elements.output}）泄秀生财、${outputHePhrase}，严忌官杀（${elements.officer}）泄财生印助病` }
+              : {}),
+          }
+      : p));
+  }
+  return paths;
 }
 
 export function strengthBias(strength: Strength) {
@@ -145,6 +201,7 @@ export interface UsefulGodTradeoffInput {
   strength: Strength;
   patternOverview: PatternOverview;
   patternEvidence: PatternEvidence;
+  transformation?: ReturnType<typeof buildTransformation>;
   climate: Climate;
   climateDecision: ClimateDecision;
 }
@@ -156,14 +213,14 @@ export function buildUsefulGodTradeoffAnalysis(
   elements: TradeoffElementRoles,
   isSpecial: boolean,
 ): UsefulGodTradeoffAnalysis {
-  const { pillars, strength, patternOverview, patternEvidence, climate, climateDecision } = input;
+  const { pillars, strength, patternOverview, patternEvidence, transformation, climate, climateDecision } = input;
   const scenarioTags: string[] = [];
   const baseFav = base.favorable;
   const baseUnfav = base.unfavorable;
 
   const climateRequestedElements = unique([
     ...climateDecision.referenceOrder,
-    ...climate.candidates.filter((candidate) => candidate.status === '满足' || candidate.mode === 'reference')
+    ...climate.candidates.filter((candidate) => candidate.status === '满足')
       .flatMap(({ favorableOrder, usefulElement }) => [...favorableOrder, usefulElement]).filter(Boolean),
   ]);
   const primaryClimate = climateRequestedElements[0];
@@ -173,7 +230,7 @@ export function buildUsefulGodTradeoffAnalysis(
     : conflict ? (seasonalRule(pillars.month.zhi) ? 'urgentConflict' : 'mildConflict')
     : baseFav.includes(primaryClimate) ? 'aligned' : strength.status === '中和' ? 'balanced' : 'default';
   const tradeoff = rules.climateTradeoffs[tradeoffId];
-  const favorable = baseFav.slice(0, 2).join('、');
+  const favorable = baseFav.join('、');
   const values: Record<string, string> = {
     pattern: patternOverview.pattern, branch: pillars.month.zhi, season: strength.month.season,
     strength: strength.status, requested: climateRequestedElements.join('、'), primary: primaryClimate,
@@ -232,13 +289,34 @@ export function buildUsefulGodTradeoffAnalysis(
   const edge = mayFollow ? mixed ? 'mixed' : 'pure' : nearFollow ? 'near' : undefined;
   if (edge) {
     const copy = tables.followEdge[edge];
-    followEdgeAssessment = { kind: copy.kind as NonNullable<typeof followEdgeAssessment>['kind'],
+    const hasRoot = strength.roots.some((root) => root.actionable);
+    const fortuneSwitchRule = edge === 'near' && !hasRoot
+      ? '若岁运合去或克伤原局唯一印比，易滑向假从势；若岁运得根生扶，则仍按普通扶抑取用，须随岁运动态辨真假'
+      : copy.fortuneSwitchRule;
+    followEdgeAssessment = {
+      kind: copy.kind as NonNullable<typeof followEdgeAssessment>['kind'],
       summary: fillTemplate(copy.summary, { pattern: patternOverview.pattern, mixed, strength: strength.status }),
-      fortuneSwitchRule: copy.fortuneSwitchRule };
+      fortuneSwitchRule,
+    };
     if (edge !== 'pure') scenarioTags.push('真假从格边缘');
   }
 
-  const mediationPaths = detectMediationPaths(pillars, dmWuxing, elements, strength.status, isSpecial);
+  const isFakeTransform = patternOverview.source !== '五合化气条件模型' && transformation?.status === '假化（合而不化偏化气）';
+  const fakeTransformNote = isFakeTransform && transformation
+    ? `兼呈${transformation.pattern}假化偏化气（${transformation.pending.join('；')}），岁运引化得气可从真化，否则仍还原正格扶抑`
+    : '';
+  if (isFakeTransform && transformation) {
+    if (!followEdgeAssessment) {
+      followEdgeAssessment = {
+        kind: '假从/从格边缘',
+        summary: `虽未真化，但${transformation.pattern}呈假化偏化气（${transformation.pending.join('；')}）`,
+        fortuneSwitchRule: `岁运逢${transformation.element}旺地引化且无冲克阻化时可从真化气论；若逢克化神或助原日干强根之运，则还原按原日主正格扶抑取用`,
+      };
+    }
+    scenarioTags.push('真假从格边缘', '假化偏化气');
+  }
+
+  const mediationPaths = detectMediationPaths(pillars, dmWuxing, elements, strength.status, isSpecial, baseFav, baseUnfav);
   const patternBroken = !isSpecial && patternEvidence.decision?.status === '破格';
   const synthesisParts = [
     climateVsBalance.status === '冲突' ? `调候与扶抑有张力：${climateVsBalance.priorityAdvice}`
@@ -246,6 +324,7 @@ export function buildUsefulGodTradeoffAnalysis(
     neutralGuidance?.tendencyNote,
     followEdgeAssessment && followEdgeAssessment.kind !== '真从纯格'
       ? `${followEdgeAssessment.kind}：${followEdgeAssessment.summary}` : '',
+    fakeTransformNote,
     mediationPaths.length ? `原局见${mediationPaths.map(({ conflictType, severity }) => `${conflictType}(${severity})`).join('、')}，病药宜${mediationPaths[0].primaryRemedy}` : '',
     patternBroken ? '普通格局现破格迹象，须先救应格神再议常规扶抑' : '',
   ].filter(Boolean);

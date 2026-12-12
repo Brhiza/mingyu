@@ -23,9 +23,15 @@ export interface FortuneQimenSummary extends Record<'juLabel' | 'zhiFu' | 'zhiSh
   goodPatternCount: number;
   badPatternCount: number;
   topGoodPattern?: string;
+  topGoodPatternPalace?: string;
   topBadPattern?: string;
+  topBadPatternPalace?: string;
+  patternTags?: string[];
   goodDirection?: string;
   avoidDirection?: string;
+  avoidPalaceSummary?: string;
+  avoidDirections?: string[];
+  criticalAvoidDirections?: string[];
   horseDirection?: string;
   lunarPhase?: string;
   seasonRelation?: string;
@@ -174,17 +180,22 @@ type MutagenPlacement = { mutagen: string; star: string; targetPalace: string };
 type ZiweiLayer = 'yearly' | 'monthly' | 'daily';
 export interface PersonalZiweiSummary extends Partial<Record<`${ZiweiLayer}Palace`, string>>, Record<`${ZiweiLayer}Mutagens`, MutagenPlacement[]> {
   natalMingPalace: string;
+  natalMutagens?: MutagenPlacement[];
+  decadalPalace?: string;
+  decadalMutagens?: MutagenPlacement[];
 }
 
 export interface PersonalAstrolabeSummary {
   sunSign: string;
   moonSign: string;
   ascSign: string;
+  transitMoonSummary?: string;
   topAspects: Array<{
     movingName: string;
     aspectLabel: string;
     natalName: string;
     strength: number;
+    orb?: number;
     phase: string | null;
   }>;
   solarReturnHighlights?: string[];

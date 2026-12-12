@@ -173,11 +173,12 @@ export function AgentChatComposer({
           : undefined
       }
       className={cn(
-        isHomeHero &&
-          cn(
-            'fixed inset-x-0 z-40 px-3 bg-gradient-to-t from-[var(--surface-base)] via-[var(--surface-base)]/95 to-transparent min-[680px]:static min-[680px]:inset-auto min-[680px]:z-auto min-[680px]:bg-none min-[680px]:p-0',
-            isMobileViewport && keyboardOpen ? 'py-1.5' : 'pt-2 pb-2.5',
-          ),
+        isHomeHero
+          ? cn(
+              'fixed inset-x-0 z-40 px-3 bg-gradient-to-t from-[var(--surface-base)] via-[var(--surface-base)]/95 to-transparent min-[680px]:static min-[680px]:inset-auto min-[680px]:z-auto min-[680px]:bg-none min-[680px]:p-0',
+              isMobileViewport && keyboardOpen ? 'py-1.5' : 'pt-2 pb-2.5',
+            )
+          : 'min-[680px]:max-lg:pr-[58px]',
       )}
     >
       <div

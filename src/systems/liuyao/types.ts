@@ -1,5 +1,6 @@
 import type { LiuyaoInHexagramSanheResult } from './sanhe';
 import type { castYarrow } from './cast';
+import type { LiuyaoFullChangeRelation } from './change';
 
 export interface BaseGanZhi {
   year: string;
@@ -40,10 +41,8 @@ export interface LiuyaoYaoDetail extends BaseYaoDetail, LiuyaoLineIdentity {
   isHiddenMove?: boolean;
   seasonState?: '旺' | '相' | '休' | '囚' | '死' | '平';
   changeDirection?: '化进神' | '化退神' | null;
-  /** 旧版单值字段：变爻空亡时仍优先返回“化空”，新代码应读取 changeRelations。 */
-  changeRelation?: LiuyaoChangeRelation | null;
   /** 动变五行/冲关系与化空可以并见，按原关系在前、化空在后保存。 */
-  changeRelations?: LiuyaoChangeRelation[];
+  changeRelations?: LiuyaoFullChangeRelation[];
   changedYao?: {
     dizhi: string;
     wuxing: string;

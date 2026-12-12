@@ -1,9 +1,5 @@
 import { z } from 'zod';
-import {
-  civilDate, civilTimeZones, hasBirthZone, includeClassics, integer, isoTime, latitude, longitude,
-  optionalGender, optionalName, optionalSecondClock, requiredQuestionBase, syncYearsSchema, targetDateSchema,
-  uniqueArray, uniqueSchools, wholeSecondIso,
-} from './shared';
+import { civilDate, civilTimeZones, hasBirthZone, classicsPromptFields, integer, isoTime, latitude, longitude, optionalGender, optionalName, optionalSecondClock, requiredQuestionBase, syncYearsSchema, targetDateSchema, uniqueArray, uniqueSchools, wholeSecondIso, } from './shared';
 import { isVedicEphemerisYear, VEDIC_EPHEMERIS_RANGE } from '../systems/vedic/ephemeris-range';
 
 const astroBirth = z.object({
@@ -37,7 +33,7 @@ export const astrolabeIndependentInput = z.object({
       z.object({ kind: z.literal('day'), year: integer(1900, 2100), month: integer(1, 12), day: integer(1, 31) }).strict(),
     ]),
     techniques: uniqueArray(
-      z.array(z.enum(['transit', 'solar-return', 'secondary', 'solar-arc', 'profection', 'zodiacal-releasing', 'astrocartography', 'firdaria'])).min(1).max(8),
+      z.array(z.enum(['transit', 'solar-return', 'secondary', 'tertiary', 'solar-arc', 'profection', 'zodiacal-releasing', 'astrocartography', 'firdaria'])).min(1).max(9),
       '推运方法不能重复。',
     ).optional(),
     firdariaSchool: z.enum(['al-biruni', 'bonatti']).optional().describe('法达星限流派。仅在选择法达星限或省略推运方法时可指定。'),
@@ -58,7 +54,7 @@ export const astrolabeIndependentInput = z.object({
       then: { properties: { techniques: { contains: { const: 'firdaria' } } } },
     })
     .optional(),
-  prompt: z.object({ topic: astroTopics.optional(), schools: astroSchools, eventDetail: z.enum(['summary', 'full']).optional(), includeClassics }).strict().optional(),
+  prompt: z.object({ topic: astroTopics.optional(), schools: astroSchools, eventDetail: z.enum(['summary', 'full']).optional(), ...classicsPromptFields('astrolabe') }).strict().optional(),
 }).strict().describe('独立西洋星盘预览：本命与指定参考时点的行运、返照、次限和太阳弧。');
 
 export const astrolabeRangeInput = z.object({
@@ -94,7 +90,7 @@ export const astrolabeSynastryIndependentInput = z.object({
     includeMarks: z.boolean().optional().describe('是否计算双方各自对彼此的马克思盘（Marks Chart）；默认开启。'),
     maxAspects: integer(1, 200).optional(),
   }).strict().optional(),
-  prompt: z.object({ schools: astroSchools, includeClassics }).strict().optional(),
+  prompt: z.object({ schools: astroSchools, ...classicsPromptFields('astrolabe-synastry') }).strict().optional(),
 }).strict().describe('独立西洋双盘：五种跨盘相位、双向落宫、传统入庙互溶与接纳、组合中点盘、时空盘、马克思盘及可选双人行运合参。');
 
 const vedicSchools = uniqueSchools(['parashari', 'kp', 'jaimini', 'timing']).optional();
@@ -118,7 +114,7 @@ const vedicInputShape = {
   prompt: z.object({
     topic: astroTopics.optional(),
     schools: vedicSchools,
-    includeClassics,
+    ...classicsPromptFields('vedic'),
   }).strict().optional(),
 };
 
@@ -131,7 +127,7 @@ const suyaoPerson = z.object({
   minute: integer(0, 59).optional(),
   second: integer(0, 59).optional(),
   ...civilTimeZones,
-}).strict();
+}).strict().refine((value) => (value.minute === undefined && value.second === undefined) || value.hour !== undefined, '提供出生分钟或秒数时必须同时提供小时。');
 
 const suyaoSchools = uniqueSchools(['lunar', 'sidereal', 'synastry']).optional();
 
@@ -147,7 +143,7 @@ export const suyaoInput = z.object({
   }).strict().optional(),
   prompt: z.object({
     schools: suyaoSchools,
-    includeClassics,
+    ...classicsPromptFields('suyao'),
   }).strict().optional(),
 }).strict().describe('宿曜占星（《宿曜经》二十七宿）：支持单人双口径对照（农历查表 vs 恒星真宿）、值日宿与双人三九秘法（安坏/荣亲/危成/友衰/业胎）。');
 

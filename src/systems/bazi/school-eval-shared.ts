@@ -13,6 +13,7 @@ import type { BaziPatternMode } from './pattern';
 import type { baziSchoolIds } from './prompt-options';
 import type { SchoolStructuredVerdict, SchoolVerdictSignals } from '../school-algorithms/shared';
 import type { UsefulGodTradeoffAnalysis } from './useful-god';
+import type { StorehouseProfile, UsefulGodClarityProfile } from './useful-god-analysis';
 
 export type BaziSchoolId = (typeof baziSchoolIds)[number];
 export type SchoolVerdict = {
@@ -55,6 +56,15 @@ export interface BaziChartForSchoolEval {
   };
   ordinaryPattern: { candidate: string; source: string; selectedStem: string };
   patternOverview: { pattern: string; source: string; mode?: BaziPatternMode };
+  transformation?: {
+    status: string;
+    dayStem: string;
+    partner: string;
+    partnerPosition: PillarName;
+    adjacent: boolean;
+    element: string;
+    pattern: string;
+  } | null;
   patternEvidence?: {
     decision?: {
       status: string;
@@ -66,6 +76,19 @@ export interface BaziChartForSchoolEval {
     currentJieqi?: string | null;
     candidates: Array<{ label: string; status: string; mode: string; usefulElement?: string; favorableOrder?: string[] }>;
   };
+  extraPalaces?: {
+    mingGong?: { ganZhi: string; tenGod: string; stemElement?: string; branchElement?: string };
+    shenGong?: { ganZhi: string; tenGod: string };
+    taiYuan?: { ganZhi: string; tenGod: string };
+    taiXi?: { ganZhi: string; tenGod: string };
+    mingGongCalibers?: {
+      method: 'traditional' | 'solar-position' | 'ziwei-sync';
+      traditional: { ganZhi: string; tenGod: string; stemElement?: string; branchElement?: string };
+      solarPosition: { ganZhi: string; tenGod: string; stemElement?: string; branchElement?: string };
+      ziweiSync: { ganZhi: string; tenGod: string; stemElement?: string; branchElement?: string };
+      ziweiSyncShenGong: { ganZhi: string; tenGod: string };
+    };
+  };
   usefulGod: {
     useful: string;
     avoid?: string;
@@ -73,7 +96,49 @@ export interface BaziChartForSchoolEval {
     favorableWuxing: string[];
     unfavorableWuxing: string[];
     incrementStatus: string;
+    clarityProfile?: UsefulGodClarityProfile;
+    storehouseProfile?: StorehouseProfile;
     tradeoffAnalysis?: UsefulGodTradeoffAnalysis;
+  };
+}
+
+const CALIBER_LABELS = {
+  traditional: '古法卯宫',
+  'solar-position': '过宫按中气',
+  'ziwei-sync': '紫微农历同步',
+} as const;
+
+export function summarizeMingGongCalibers(chart: BaziChartForSchoolEval) {
+  const cal = chart.extraPalaces?.mingGongCalibers;
+  if (!cal) return null;
+  const active = cal.method === 'solar-position'
+    ? cal.solarPosition
+    : cal.method === 'ziwei-sync'
+      ? cal.ziweiSync
+      : cal.traditional;
+  const activeLabel = CALIBER_LABELS[cal.method];
+  const favSet = new Set(chart.usefulGod.favorableWuxing);
+  const unfavSet = new Set(chart.usefulGod.unfavorableWuxing);
+  const stemEl = active.stemElement || (active.ganZhi ? STEM_WUXING[active.ganZhi[0] as keyof typeof STEM_WUXING] : '');
+  const branchEl = active.branchElement || (active.ganZhi ? BRANCH_WUXING[active.ganZhi[1] as keyof typeof BRANCH_WUXING] : '');
+  const alignsFav = Boolean((stemEl && favSet.has(stemEl)) || (branchEl && favSet.has(branchEl)));
+  const hitsUnfav = Boolean((stemEl && unfavSet.has(stemEl)) && (!branchEl || unfavSet.has(branchEl)));
+  const extras = [
+    chart.extraPalaces?.taiYuan ? `胎元${chart.extraPalaces.taiYuan.ganZhi}(${chart.extraPalaces.taiYuan.tenGod})` : '',
+    chart.extraPalaces?.taiXi ? `胎息${chart.extraPalaces.taiXi.ganZhi}(${chart.extraPalaces.taiXi.tenGod})` : '',
+  ].filter(Boolean).join('、');
+  const allSame = cal.traditional.ganZhi === cal.solarPosition.ganZhi && cal.traditional.ganZhi === cal.ziweiSync.ganZhi;
+  const caliberDiff = allSame
+    ? `三口径同落${cal.traditional.ganZhi}(${cal.traditional.tenGod})`
+    : `古法${cal.traditional.ganZhi}(${cal.traditional.tenGod})／过宫${cal.solarPosition.ganZhi}(${cal.solarPosition.tenGod})／紫微同步命${cal.ziweiSync.ganZhi}(${cal.ziweiSync.tenGod})·身${cal.ziweiSyncShenGong.ganZhi}`;
+  const toneNote = alignsFav ? '，与当前喜用五行相呼应' : hitsUnfav ? '，干支偏临忌神宜防暗耗' : '';
+  return {
+    activeLabel,
+    active,
+    alignsFav,
+    hitsUnfav,
+    allSame,
+    summary: `当前「${activeLabel}」命宫${active.ganZhi}(${active.tenGod})；${caliberDiff}${extras ? `；${extras}` : ''}${toneNote}`,
   };
 }
 

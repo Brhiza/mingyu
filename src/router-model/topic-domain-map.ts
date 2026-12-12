@@ -51,19 +51,6 @@ export const TOPIC_TO_DOMAIN: Readonly<Record<TopicId, DomainId>> = {
   decision: 'general',
 };
 
-export const DOMAIN_TO_TOPIC: Readonly<Record<DomainId, TopicId>> = {
-  career: 'shiye',
-  wealth: 'caifu',
-  love: 'ganqing',
-  family: 'family',
-  study: 'academic',
-  health: 'guaishen',
-  travel: 'travel',
-  dispute: 'litigation',
-  lost_and_misc: 'lost',
-  general: 'general',
-};
-
 export type LiuyaoTopicCategory =
   | 'wealth'
   | 'career'

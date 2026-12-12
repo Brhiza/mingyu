@@ -14,7 +14,7 @@ export function Dialog({
 
 let mountedDialogContents = 0;
 
-function DialogBodyLock() {
+export function DialogBodyLock() {
   React.useLayoutEffect(() => {
     const body = typeof document === 'undefined' ? null : document.body;
     if (!body) return;

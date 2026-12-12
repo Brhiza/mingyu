@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { getDefaultPromptTier, type PromptTier } from './LivePromptAiDock';
+import { getDefaultPromptTier, type PromptTier } from '../LivePromptAiDock';
 import { useLiveDivinationCalc } from './useLiveDivinationCalc';
 import type { DrawnCardItem } from './divination-shared';
 import { drawNext } from '../../../interactive';

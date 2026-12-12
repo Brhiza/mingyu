@@ -11,7 +11,7 @@ import { isKe, isSheng } from '../ganzhi-foundation';
 export interface WuyunLiuqiPathomechanismResult {
   /** 年度资料不足以确认实际气候是否为平气。 */
   isPingQi: null;
-  pingQiType: '具平气条件' | '平气待定';
+  pingQiType: '具平气条件' | '不具平气条件';
   pingQiConditions: string[];
   movementRegime: string;
   pingQiBasis: string;
@@ -75,12 +75,14 @@ export function evaluateWuyunLiuqiPathomechanism(params: {
   }
   const names = MOVEMENT_REGIMES[annualMovement.element];
   const movementRegime = `${names[annualMovement.strength === '太过' ? 0 : 1]}之纪`;
-  const pingQiType = pingQiConditions.length ? '具平气条件' : '平气待定';
-  const pingQiBasis = `${yearGanZhi}${annualMovement.element}运${annualMovement.strength}，按年干推得${movementRegime}为基准${pingQiConditions.length ? `；${pingQiConditions.join('；')}` : ''}。平气成立时称${names[2]}之纪，仍须结合交气日时干德符及气候应期核定。`;
+  const pingQiType = pingQiConditions.length ? '具平气条件' : '不具平气条件';
+  const pingQiBasis = `${yearGanZhi}${annualMovement.element}运${annualMovement.strength}，按年干推得${movementRegime}为基准${pingQiConditions.length ? `；${pingQiConditions.join('；')}。平气成立时称${names[2]}之纪，仍须结合交气日时干德符及气候应期核定。` : `；年层无抑运或助运条件，不按${names[2]}（平气）论。`}`;
 
   const pathology = SITIAN_PATHOLOGY[sitian.name];
 
-  const summary = `岁运纪：${movementRegime}（按年干太过不及推得的基准）${pingQiConditions.length ? `；平气参考条件：${pingQiConditions.join('；')}` : ''}；平气核定：${pingQiType}，待结合交气日时与气候应期核定；平气成立时称${names[2]}之纪`;
+  const summary = pingQiConditions.length
+    ? `岁运纪：${movementRegime}（按年干太过不及推得的基准）；平气参考条件：${pingQiConditions.join('；')}；平气核定：${pingQiType}，待结合交气日时与气候应期核定；平气成立时称${names[2]}之纪`
+    : `岁运纪：${movementRegime}（按年干太过不及推得的基准）；平气核定：不具平气条件（年层无抑运/助运条件，不作${names[2]}之纪论）`;
 
   return {
     isPingQi: null,

@@ -59,8 +59,8 @@ export function decideOrdinaryPattern(pillars: Pillars, pattern: string, source:
   let activeBreakers = breakers;
   if (!monthGate) { status = '平常'; reason = '月令及司权未满足当前格局条件'; }
   else if (isLu || isBlade || target === '比肩' || target === '劫财') {
-    status = pathsStatus(isBlade ? ['官杀制比劫'] : ['官杀制比劫', '食伤泄秀', '财星承禄劫']);
-    reason = isBlade ? '按官杀驾刃路径核对' : '按官杀制身、食伤泄秀或财星承载路径核对';
+    status = pathsStatus(isBlade ? ['官杀制比劫', '食伤泄秀'] : ['官杀制比劫', '食伤泄秀', '财星承禄劫']);
+    reason = isBlade ? '按官杀驾刃或食伤泄秀路径核对' : '按官杀制身、食伤泄秀或财星承载路径核对';
   } else if (targetCondition !== '满足') {
     status = targetCondition === '暗藏待透' ? '格神暗藏待透' : '破格'; reason = `格神条件${targetCondition}`;
   } else if (target === '七杀') {

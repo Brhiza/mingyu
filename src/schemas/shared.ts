@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { supportsClassicalReferences, type Method, type MethodWithClassics } from '../method-meta';
 import { parseWholeSecondIso } from '../core/whole-second-iso';
 import { isBaziBirthRangeDuration } from '../systems/birth-time';
 
@@ -16,7 +17,12 @@ export const hasBirthZone = ({ timezone, timeZoneId }: { timezone?: number; time
 export const gender = z.enum(['male', 'female']);
 export const optionalGender = gender.optional();
 export const optionalName = z.string().trim().min(1).max(100).optional();
-export const includeClassics = z.boolean().optional();
+const includeClassics = z.boolean().optional();
+
+export function classicsPromptFields<M extends Method>(method: M): M extends MethodWithClassics ? { includeClassics: typeof includeClassics } : {};
+export function classicsPromptFields(method: Method) {
+  return supportsClassicalReferences(method) ? { includeClassics } : {};
+}
 export const detailMode = z.enum(['compact', 'full']).optional();
 
 export const isoTime = z.iso.datetime({ offset: true });
@@ -54,7 +60,6 @@ export const divinationPrompt = {
   topicId: z.string().optional().describe('主题 ID；需符合该术数的提示词目录。'),
   subtopicId: z.string().optional().describe('子主题 ID，需属于所选主题。'),
   scope: z.string().optional().describe('解读范围 ID，需符合该术数的提示词目录。'),
-  includeClassics: z.boolean().optional(),
 };
 
 export const divinationRange = z.object({

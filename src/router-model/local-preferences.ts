@@ -2,7 +2,7 @@ import { createSettingsWriteLock } from '../lib/settings-lock';
 const withSettingsWriteLock = createSettingsWriteLock();
 import { methodIds, methodLabels } from '../method-meta';
 import { NATAL_METHODS, ROUTER_CATEGORY_LABELS, ROUTER_METHOD_TRAITS,
-  type MethodId, type RouterMethodCategoryId, type TraditionPref } from './features';
+  type MethodId, type RouterMethodCategoryId, type TraditionPref } from './feature-methods';
 
 export const ROUTER_METHOD_COUNTS_KEY = 'mingyu.v2.router.userMethodPrefs';
 export const ROUTER_SETTINGS_STORAGE_KEY = 'mingyu.v2.router.settings';
@@ -74,7 +74,10 @@ export function loadLocalRouterSettings(): LocalRouterSettings {
         traditionPref: 'any', preferenceWeight: 'mild', learnFromHistory: true };
     }
     const raw = window.localStorage.getItem(ROUTER_SETTINGS_STORAGE_KEY);
-    const parsed = (raw && JSON.parse(raw) as Partial<LocalRouterSettings> | null) || {};
+    const rawParsed = raw ? JSON.parse(raw) as unknown : null;
+    const parsed = rawParsed && typeof rawParsed === 'object' && !Array.isArray(rawParsed)
+      ? rawParsed as Partial<LocalRouterSettings>
+      : {};
     const { disabledMethods, traditionPref, preferenceWeight, learnFromHistory } = parsed;
     return {
       ...routerDefaults(parsed),
@@ -99,7 +102,8 @@ export function loadLocalRouterPreferences(): LocalRouterPreferences {
   try {
     const raw = typeof window === 'undefined' ? null : window.localStorage?.getItem(ROUTER_METHOD_COUNTS_KEY);
     const parsed = raw ? JSON.parse(raw) as Partial<LocalRouterPreferences> | null : null;
-    return parsed?.counts && typeof parsed.counts === 'object'
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      && parsed.counts && typeof parsed.counts === 'object' && !Array.isArray(parsed.counts)
       ? { counts: parsed.counts, updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '' }
       : empty;
   } catch {

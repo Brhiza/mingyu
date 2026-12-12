@@ -1,14 +1,8 @@
-import { METHOD_FAMILY, METHOD_META, methodIds, type Method, type MethodCategoryId, type MethodFamily, type MethodMetadata } from './method-meta';
+import { METHOD_FAMILY, METHOD_META, methodIds, type Method, type MethodCategoryId, type MethodFamily } from './method-meta';
 
 export { METHOD_FAMILY, METHOD_META, type MethodCategoryId, type MethodFamily, type MethodMetadata } from './method-meta';
 
-export type MethodWith<K extends keyof MethodMetadata, Value = unknown> = {
-  [M in Method]: (typeof METHOD_META)[M] extends Record<K, Value> ? M : never;
-}[Method];
-
-export function methodsWith<K extends keyof MethodMetadata>(key: K): MethodWith<K>[] {
-  return methodIds.filter((id): id is MethodWith<K> => key in METHOD_META[id]);
-}
+export { methodsWith, NON_CLASSICS_METHODS, type MethodWith } from './method-meta';
 
 export interface MethodCategoryGroup {
   id: MethodCategoryId;
@@ -66,12 +60,6 @@ function methodsIn(...families: MethodFamily[]): ReadonlySet<Method> {
     familyEntries.filter(([, assigned]) => assigned === family).map(([method]) => method),
   ));
 }
-
-/** 明确不支持古籍经典片段附带（includeClassics）的方法集合 */
-export const NON_CLASSICS_METHODS = methodsIn(
-  'random-divination', 'naming', 'number-energy', 'instant',
-  'calendar', 'character-query', 'bazi-reverse', 'zhouyi', 'human-design', 'maya', 'runes', 'chinese-cards',
-);
 
 /** 已有专属交付格式、不自动叠套通用算命框架的方法集合 */
 export const AUTO_SKIP_FRAMEWORK_METHODS = methodsIn(

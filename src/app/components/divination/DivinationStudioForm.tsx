@@ -1,10 +1,14 @@
 import type { ComponentProps, ReactNode } from 'react';
 import type { ExtraSchoolField } from '../../../web/method-school-rules';
-import { SettingsSection } from '../settings/SettingsFields';
 import { DivinationFormLayout } from './DivinationFormLayout';
 import { CardDrawStudio, LiveChartWorkbench } from './DivinationMethodRenderer';
-import { ChartTimeControls, type TimeStep } from './ChartTimeControls';
-import type { DivinationMethodState } from './divination-form-helpers';
+import {
+  buildLiveWorkbenchToolbarProps,
+  type LiveModeDescriptor,
+  type LiveYearDescriptor,
+  type TimeStep,
+} from './ChartTimeControls';
+import { supportsDivinationRange, type DivinationMethodState } from './divination-form-helpers';
 import { useDivinationSubmission, type DivinationFormOptions, type useDivinationFormFields } from './useDivinationFormFields';
 
 type CardProps = ComponentProps<typeof CardDrawStudio>;
@@ -16,47 +20,32 @@ interface StudioFormContext<Method extends DivinationMethodState['method']> {
 }
 
 export function CardStudioForm({ fields, options, methodState, ...props }:
-  StudioFormContext<CardProps['method']> & Pick<CardProps, 'settings' | 'renderControls'>
+  StudioFormContext<CardProps['method']> & Pick<CardProps, 'settings' | 'buildExtraFields'>
 ) {
-  const { buildPayload, handleSubmit, showSubmit } = useDivinationSubmission(fields, options, methodState);
+  const { buildPayload, onOpenConnect, handleSubmit, showSubmit } = useDivinationSubmission(fields, options, methodState);
   return <DivinationFormLayout method={methodState.method} formError={fields.formError} onSubmit={handleSubmit} showSubmit={showSubmit}>
-    <CardDrawStudio {...props} method={methodState.method} showSubmitButton={showSubmit} buildPayload={buildPayload} question={fields.liveQuestion} onChangeQuestion={fields.setLiveQuestion} />
+    <CardDrawStudio {...props} method={methodState.method} showSubmitButton={showSubmit} buildPayload={buildPayload} question={fields.liveQuestion} onChangeQuestion={fields.setLiveQuestion} onOpenConnect={onOpenConnect} />
   </DivinationFormLayout>;
 }
 
 type LiveFormMethod = Extract<DivinationMethodState['method'], ChartProps['method']>;
 
-export function LiveStudioForm({ fields, options, methodState, children, modeLabel, mobileModeControl, mobileYear,
-  clock = 'shichen', verb = '排盘', label = '起局时间', year, extraSchoolFields,
+export function LiveStudioForm<Value extends string = string>({ fields, options, methodState, mode, year,
+  timeSlot, timeSlotLabel, clock = 'shichen', verb = '排盘', label = '起局时间', extraSchoolFields,
 }: StudioFormContext<LiveFormMethod> & {
-  children?: ReactNode; modeLabel?: string; mobileModeControl?: ReactNode; mobileYear?: ReactNode;
-  clock?: TimeStep; verb?: string; label?: string; year?: ReactNode;
+  mode?: LiveModeDescriptor<Value>;
+  year?: LiveYearDescriptor | null;
+  timeSlot?: ReactNode;
+  timeSlotLabel?: string;
+  clock?: TimeStep; verb?: string; label?: string;
   extraSchoolFields?: readonly ExtraSchoolField[];
 }) {
   const { method } = methodState;
+  const supportRange = supportsDivinationRange(methodState);
   const { buildPayload, onOpenConnect, handleSubmit, showSubmit } = useDivinationSubmission(fields, options, methodState);
-  const timeControl = year ?? fields.renderUnifiedTime(label, verb, false, clock);
-  const mobileControls = (mobileModeControl || !year) ? (
-    <SettingsSection title={`${verb}参数`}>
-      {mobileModeControl ? (
-        <div className="grid gap-1.5">
-          {modeLabel ? <span className="text-xs font-semibold text-content-secondary">{modeLabel}</span> : null}
-          {mobileModeControl}
-        </div>
-      ) : null}
-      {year ? (
-        <div className="grid gap-1.5">
-          <span className="text-xs font-semibold text-content-secondary">{`${verb}年份`}</span>
-          {mobileYear ?? year}
-        </div>
-      ) : fields.renderUnifiedTime(label, verb, false, clock, 'sheet')}
-    </SettingsSection>
-  ) : undefined;
+  const toolbarProps = buildLiveWorkbenchToolbarProps(fields, { mode, year, timeSlot, timeSlotLabel, clock, verb, label, supportRange });
   return <DivinationFormLayout method={method} formError={fields.formError} onSubmit={handleSubmit} showSubmit={showSubmit} liveTime>
     <LiveChartWorkbench key={method} method={method} payload={buildPayload()} question={fields.liveQuestion} onChangeQuestion={fields.setLiveQuestion} onOpenConnect={onOpenConnect}
-      showSubmitButton={showSubmit} mobilePrimary={year ?? fields.renderCompactTimeStepper(clock)}
-      mobileControls={mobileControls}
-      extraSchoolFields={extraSchoolFields} hasExtraControls={Boolean(children || !year)}
-      controls={children ? <ChartTimeControls time={timeControl}>{children}</ChartTimeControls> : timeControl} />
+      showSubmitButton={showSubmit} extraSchoolFields={extraSchoolFields} {...toolbarProps} />
   </DivinationFormLayout>;
 }

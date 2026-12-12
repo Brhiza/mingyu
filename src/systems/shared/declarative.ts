@@ -85,6 +85,11 @@ export function substituteSynastryNames(text: string, persons: { person1: string
   return text.replace(/第一人|第二人/g, (token) => (token === '第一人' ? persons.person1 : persons.person2));
 }
 
+/** Canonical gender label ('男' / '女' / ''). */
+export function formatGenderLabel(gender?: string): '' | '男' | '女' {
+  return gender === 'male' ? '男' : gender === 'female' ? '女' : '';
+}
+
 /** Canonical reprompt fallback: preserve saved prompt preferences except opt-in classics. */
 export function repromptFallbackOptions<T extends { includeClassics?: boolean }>(
   savedPrompt: T | undefined,

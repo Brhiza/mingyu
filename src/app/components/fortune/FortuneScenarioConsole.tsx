@@ -25,6 +25,7 @@ export interface FortuneScenarioConsoleProps {
   baziSummary?: MinimalBaziDayContext | null;
   scenarios: readonly FortuneScenarioVerdict[];
   hiddenOnMobile: boolean;
+  className?: string;
   onJumpDate: (target: { scope: 'daily' | 'monthly'; year: number; month: number; day?: number }) => void;
 }
 
@@ -34,6 +35,7 @@ export function FortuneScenarioConsole({
   baziSummary,
   scenarios,
   hiddenOnMobile,
+  className,
   onJumpDate,
 }: FortuneScenarioConsoleProps) {
   const defaultKey = React.useMemo<ScenarioKey>(
@@ -71,7 +73,7 @@ export function FortuneScenarioConsole({
   ];
 
   return <Card data-testid="fortune-scenario-console"
-    className={cn('grid gap-3.5 p-4 sm:gap-4 sm:p-5', hiddenOnMobile && 'hidden min-[680px]:grid')}>
+    className={cn('@container grid gap-3.5 p-4 sm:gap-4 sm:p-5', hiddenOnMobile && 'hidden min-[680px]:grid', className)}>
     <h2 className="m-0 text-[16px] font-semibold tracking-[-0.015em] text-foreground">分场景建议</h2>
     <div role="tablist" aria-label="生活场景切换" className="grid grid-cols-5 gap-1.5">
       {scenarios.map((item) => {
@@ -79,14 +81,14 @@ export function FortuneScenarioConsole({
         const dot = item.tone === 'good' || item.tone === 'caution' ? toneColors[item.tone] : toneColors.neutral;
         return <button key={item.key} type="button" role="tab" aria-selected={selected} onClick={() => setSelectedKey(item.key)}
           className={cn(
-            'flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[10px] border px-1.5 py-1.5 text-center transition-colors sm:flex-row sm:justify-between sm:gap-1.5 sm:px-2.5 sm:py-2',
+            'flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[10px] border px-1.5 py-1.5 text-center transition-colors @[480px]:flex-row @[480px]:justify-between @[480px]:gap-1.5 @[480px]:px-2.5 @[480px]:py-2',
             selected ? 'border-primary/45 bg-accent shadow-xs' : 'border-border bg-popover hover:border-border-contrast',
           )}>
-          <span className="flex min-w-0 items-center gap-1 sm:gap-1.5">
-            <span className={cn('size-1.5 shrink-0 rounded-full sm:size-2', dot)} aria-hidden="true" />
+          <span className="flex min-w-0 items-center gap-1 @[480px]:gap-1.5">
+            <span className={cn('size-1.5 shrink-0 rounded-full @[480px]:size-2', dot)} aria-hidden="true" />
             <strong className={cn('truncate text-xs font-medium', selected ? 'font-semibold text-accent-foreground' : 'text-foreground')}>
-              <span className="sm:hidden">{SCENARIO_SHORT_LABELS[item.key] ?? item.label}</span>
-              <span className="hidden sm:inline">{item.label}</span>
+              <span className="@[480px]:hidden">{SCENARIO_SHORT_LABELS[item.key] ?? item.label}</span>
+              <span className="hidden @[480px]:inline">{item.label}</span>
             </strong>
           </span>
           <span className={cn('font-mono text-[11px] font-semibold tabular-nums', selected ? 'text-primary-strong' : 'text-muted-foreground')}>
@@ -108,7 +110,7 @@ export function FortuneScenarioConsole({
         <span className="font-mono text-[13px] font-semibold text-primary-strong tabular-nums">{active.score} 分</span>
       </div>
       <p className="m-0 text-[13px] leading-[1.6] text-card-foreground">{active.reason}</p>
-      <div className="grid grid-cols-1 gap-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2 @[520px]:grid-cols-3">
         {tips.map(({ label, text, background, accent }) => <div key={label}
           className={cn('flex items-start gap-2 rounded-[10px] border px-3 py-2.5', background)}>
           <span className={cn('mt-0.5 shrink-0 rounded-[6px] px-1.5 py-0.5 text-[11px] font-semibold', accent)}>{label}</span>
@@ -140,7 +142,7 @@ export function FortuneScenarioConsole({
             避开 {fourteenDayPicks.avoidDay.label}（{fourteenDayPicks.avoidDay.score}分）
           </button>}
         </div>
-        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-1.5 @[460px]:grid-cols-3">
           {fourteenDayPicks.bestDays.map((pick) => <button key={pick.dateKey} type="button" onClick={() => jumpToDay(pick)}
             className="flex cursor-pointer items-center justify-between gap-2 rounded-[8px] border border-(--success-text)/25 bg-(--success-text)/5 px-2.5 py-2 text-left transition-colors hover:border-primary-strong">
             <div className="grid min-w-0 gap-0.5">

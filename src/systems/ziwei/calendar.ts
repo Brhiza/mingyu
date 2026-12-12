@@ -39,7 +39,7 @@ export function fixIndex(index: number, max = 12): number {
 }
 
 export function formatSolarDate(date: SimpleSolarDate): string {
-  return `${date.year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;
+  return `${String(date.year).padStart(4, '0')}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;
 }
 
 export function parseSolarDate(dateStr: string): SimpleSolarDate {
@@ -193,4 +193,20 @@ export function fixLunarMonthIndex(
   const lunar = solarToLunarInfo(date);
   const offset = resolveLeapMonthOffset(lunar, timeIndex, mode);
   return fixIndex(lunar.lunarMonth - 1 + offset);
+}
+
+/**
+ * 子年斗君（以子宫 index=10 起正月逆数至生月，再顺数至生时）：
+ * 给定流年太岁宫位 `yearlyIndex` 后，流年正月（当年斗君）落宫 = `yearlyIndex - (birthMonth - 1) + birthHourBranchIdx`。
+ */
+export function resolveZiYearDoujunIndex(birthAdjustedMonth: number, birthHourBranchIdx: number): number {
+  return fixIndex(10 - (birthAdjustedMonth - 1) + birthHourBranchIdx);
+}
+
+export function resolveFlowYearDoujunIndex(
+  yearlyIndex: number,
+  birthAdjustedMonth: number,
+  birthHourBranchIdx: number,
+): number {
+  return fixIndex(yearlyIndex - birthAdjustedMonth + birthHourBranchIdx + 1);
 }

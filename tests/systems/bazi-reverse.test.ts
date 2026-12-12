@@ -6,9 +6,16 @@ import { SolarTerm } from 'tyme4ts';
 import { calculate, reprompt } from '../../src/core';
 import { createServer } from '../../src/mcp';
 import { searchBaziDates } from '../../src/systems/bazi-reverse';
-import { getDivinationTime } from '../../src/systems/calendar';
+import { getDivinationTime, getHistoricalBeijingDateTimeParts } from '../../src/systems/calendar';
 import { createUtcTimestamp } from '../../src/systems/shared/civil-time';
 import worker from '../../src/worker';
+import {
+  buildTimeReversePrompt,
+  computeTimeReverseCandidates,
+  countFilledTimeReverseClues,
+  createEmptyTimeReverseDraft,
+  hasValidBirthDateForCandidates,
+} from '../../src/web/workspace/time-reverse';
 
 const positions = ['year', 'month', 'day', 'hour'] as const;
 const known = { year: '甲辰', month: '丙寅', day: '戊戌', hour: '庚申' };
@@ -124,4 +131,129 @@ test('支持按历史朝代年份范围（公元 1 年至 2099 年）反推四�
   const oct1582 = await calculate('bazi-reverse', { pillars: { year: '壬午', month: '庚戌', day: '甲戌', hour: '庚午' }, startYear: 1582, endYear: 1582 });
   assert.equal(oct1582.data.candidateCount, 1);
   assert.equal(oct1582.data.candidates[0].start, '1582-10-15T11:00:00+08:00');
+});
+
+test('四柱反推保留 1500 年儒略历闰日（1500-02-29）标签，不再经公历 Date 进位为 3 月 1 日', async () => {
+  const input = {
+    question: '反推 1500 年闰日四柱',
+    pillars: { year: '庚申', month: '己卯', day: '乙酉', hour: '壬午' },
+    startYear: 1500,
+    endYear: 1500,
+  };
+  const result = await calculate('bazi-reverse', input);
+  const data = result.data as {
+    candidates: Array<{
+      start: string;
+      end: string;
+      startTimestamp: number;
+      endTimestamp: number;
+      calendarLabels?: { start: string; end: string };
+      transferLimitation?: string;
+      birthRange?: { start: string; end: string };
+    }>;
+  };
+  assert.equal(data.candidates.length, 1);
+  const candidate = data.candidates[0]!;
+  assert.equal(candidate.start, '1500-02-29T11:00:00+08:00');
+  assert.equal(candidate.end, '1500-02-29T13:00:00+08:00');
+  assert.equal(candidate.birthRange, undefined);
+  assert.deepEqual(candidate.calendarLabels, { start: 'julian', end: 'julian' });
+  assert.match(candidate.transferLimitation ?? '', /不可直接转排/);
+
+  assert.deepEqual(getHistoricalBeijingDateTimeParts(candidate.startTimestamp), {
+    year: 1500,
+    month: 2,
+    day: 29,
+    hour: 11,
+    minute: 0,
+    second: 0,
+  });
+
+  const followed = await reprompt({ method: 'bazi-reverse', result, question: '追问闰日详情' });
+  assert.match(followed.prompt.text, /1500-02-29 11:00:00\+08:00 至 1500-02-29 13:00:00\+08:00/);
+
+  const tampered = JSON.parse(JSON.stringify(result)) as { data: typeof data };
+  tampered.data.candidates[0]!.start = '1500-03-01T11:00:00+08:00';
+  await assert.rejects(() => reprompt({ method: 'bazi-reverse', result: tampered, question: '追问' }), /不一致/);
+});
+
+test('时辰逆推：全空状态可正常创建草稿并生成有效提示词（所有项非必填）', () => {
+  const draft = createEmptyTimeReverseDraft();
+  assert.equal(countFilledTimeReverseClues(draft), 0);
+  assert.equal(hasValidBirthDateForCandidates(draft.known), false);
+
+  const prompt = buildTimeReversePrompt(draft, null);
+  assert.match(prompt, /任务角色与目标/);
+  assert.match(prompt, /暂未提供明确出生年月日与地点/);
+  assert.match(prompt, /最可能的 1–3 个候选时辰排序/);
+  assert.doesNotMatch(prompt, /本地排盘十二时辰候选对照/);
+});
+
+test('时辰逆推：从命例回填已知信息并输出已填填空项', () => {
+  const draft = createEmptyTimeReverseDraft({
+    name: '测试命主',
+    gender: 'female',
+    calendar: 'solar',
+    year: '1996',
+    month: '8',
+    day: '15',
+    birthPlace: '四川省 成都市 武侯区',
+    longitude: 104.06,
+    latitude: 30.67,
+  });
+  draft.known.fuzzyTimeSlot = '上午（约 07:00–11:00）';
+  draft.profile.bodyBuild = '高挑偏瘦';
+  draft.profile.firstImpression = '温和稳重';
+  draft.milestones.studyWhen = '2014年';
+  draft.milestones.studyResult = '高考发挥超常';
+  draft.milestones.customMilestones.push({
+    id: 'm1',
+    when: '2022年',
+    event: '换城市独居工作',
+    impact: '独立性大幅提升',
+  });
+
+  assert.ok(countFilledTimeReverseClues(draft) >= 6);
+  assert.equal(hasValidBirthDateForCandidates(draft.known), true);
+
+  const prompt = buildTimeReversePrompt(draft, null);
+  assert.match(prompt, /性别：女/);
+  assert.match(prompt, /公历 1996年8月15日/);
+  assert.match(prompt, /上午（约 07:00–11:00）/);
+  assert.match(prompt, /高挑偏瘦/);
+  assert.match(prompt, /2014年.*高考发挥超常/);
+  assert.match(prompt, /2022年.*换城市独居工作/);
+  assert.doesNotMatch(prompt, /明显破财/);
+});
+
+test('时辰逆推：有效出生日期可自动算出十二时辰八字与紫微候选对照', async () => {
+  const draft = createEmptyTimeReverseDraft({
+    gender: 'male',
+    calendar: 'solar',
+    year: '1995',
+    month: '5',
+    day: '20',
+  });
+
+  const candidates = await computeTimeReverseCandidates(draft.known);
+  assert.ok(candidates);
+  assert.ok(candidates.candidates.length >= 12);
+  assert.ok(candidates.candidates[0]!.hourPillar.length === 2);
+  assert.match(candidates.candidates[0]!.ziweiNote, /命宫/);
+
+  const prompt = buildTimeReversePrompt(draft, candidates);
+  assert.match(prompt, /本地排盘十二时辰候选对照/);
+  assert.match(prompt, /早子时/);
+});
+
+test('时辰逆推：不完整或无效日期不报错且不阻塞', async () => {
+  const draft = createEmptyTimeReverseDraft({
+    calendar: 'solar',
+    year: '1995',
+    month: '2',
+    day: '30',
+  });
+  assert.equal(hasValidBirthDateForCandidates(draft.known), false);
+  const candidates = await computeTimeReverseCandidates(draft.known);
+  assert.equal(candidates, null);
 });

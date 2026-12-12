@@ -12,7 +12,7 @@ type ShengbeiData = MethodData<'sanshan-shengbei'>;
 function SlipPaper({ brand, title, subtitle, seal, muted, children, footer }: {
   brand: string; title: string; subtitle?: string; seal?: string; muted?: boolean; children: ReactNode; footer?: string;
 }) {
-  return <article className="ssgw-slip-paper grid gap-3 rounded-xl border-4 border-double border-border-contrast bg-linear-to-br from-ring-soft to-muted p-3 font-serif sm:p-5">
+  return <article className="ssgw-slip-paper @container grid gap-3 rounded-xl border-4 border-double border-border-contrast bg-linear-to-br from-ring-soft to-muted p-3 font-serif @[480px]:p-5">
     <header className="flex items-start justify-between gap-2">
       <BoardHeader title={brand} subtitle={subtitle} />
       {seal && <strong className={`shrink-0 rotate-[-5deg] rounded border-4 border-double p-1 text-sm ${muted ? 'text-muted-foreground' : 'text-primary-strong'}`}>{seal}</strong>}
@@ -140,12 +140,12 @@ function ShengbeiBoard({ data }: { data: ShengbeiData }) {
       subtitle={asString(evolution?.mode)} seal={asString(patrol.name) ?? '文营'} muted={patrol.id === 'anmiao'}
       footer={colophon(data, draw === 'manual' ? '录入真筶' : draw === 'interactive' ? '亲掷四筶' : '随机起局',
         asString(timing?.window) ?? asString(data.solarTerm?.currentJie))}>
-      <div className="sssb-board-slots grid grid-cols-2 gap-2 sm:grid-cols-4">{slots.map((slot, index) => {
+      <div className="sssb-board-slots grid grid-cols-2 gap-2 @[500px]:grid-cols-4">{slots.map((slot, index) => {
         const kind = slot?.kind === 'laugh' || slot?.kind === 'yin' ? slot.kind : 'sacred';
         const trace = traces.find((item) => asNumber(item?.slot) === asNumber(slot?.slot));
         const labels = strings(trace?.labels);
         const replay = labels.length ? `复：${labels.join('→')}` : asString(trace?.finalLabel);
-        return <div key={index} className="grid justify-items-center gap-1 rounded-lg border border-border bg-popover p-2 text-sm">
+        return <div key={index} className="flex flex-col items-center justify-between gap-1 rounded-lg border border-border bg-popover px-2.5 py-2 text-center text-xs">
           <strong>{asString(slot?.seat)}</strong><small>{asString(slot?.domain)}</small>
           <div className="flex" aria-hidden="true">{cupFaces[kind].map((face, side) =>
             <DeckArtwork key={side} localSrc={`/divination-assets/ritual/shengbei-${face}.webp`} className="size-8 object-contain" alt="" />)}</div>

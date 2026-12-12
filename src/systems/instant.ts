@@ -10,7 +10,7 @@ import { formatNatalFlying } from './ziwei-flying';
 import { formatZiweiStarLabel } from './ziwei';
 import { astroDignityLabels } from './astrology/constants';
 import { buildMethodSituationDigest } from './situation-digest';
-import { formatAstroChartWarnings, formatAstroHouseSystem } from './prompt-format';
+import { formatAstroChartWarnings, formatAstroHouseSystem, formatBeijingTimestamp } from './prompt-format';
 import { summarizeUsefulStrategy } from './bazi/useful-strategy';
 import { normalizeFixedOffsetMinutes as timezoneOffsetMinutes } from './shared/resolved-instant';
 import { correctBirthClock, lunarDateDiscrepancy, resolveBirthClock } from './birth-time';
@@ -71,17 +71,17 @@ async function neutralZiwei(birth: Birth, algorithm: Input['ziweiAlgorithm']) {
   const wall = getCivilDateTimeAtFixedOffset(new Date(corrected.timestamp), resolved.timezone);
   const rules = normalizeZiweiRules({ algorithm });
   const originalIndex = wall.hour === 23 ? 12 : Math.floor((wall.hour + 1) / 2);
-  const { effectiveDate, effectiveTimeIndex: effectiveIndex } = resolveZiweiEffectiveCalendar(
+  const { effectiveDate } = resolveZiweiEffectiveCalendar(
     { year: wall.year, month: wall.month, day: wall.day },
     originalIndex,
     rules.dayDivide,
   );
   const chart = buildZiweiAstrolabe({
-    solarDate: effectiveDate,
-    timeIndex: effectiveIndex,
+    solarDate: { year: wall.year, month: wall.month, day: wall.day },
+    timeIndex: originalIndex,
     gender: 'neutral',
     rules,
-    solarTermMoment: { year: wall.year, month: wall.month, day: wall.day, hour: wall.hour, minute: wall.minute, second: wall.second },
+    solarTermTimestamp: resolved.utcTimestamp,
   });
   const palaces = buildNatalPalaceBaseRecords(chart.palaces, rules.mutagenSchool);
   const warning = lunarDateDiscrepancy(effectiveDate);
@@ -148,9 +148,17 @@ function render(data: Data, question: string) {
     const aspects = chart.aspects.map((a) => `${names[a.first]}与${names[a.second]}${a.name}，偏差${a.deviation.toFixed(2)}°`).join('；') || '未命中所列相位';
     const patterns = chart.patterns.map((p) => `${p.label}（${p.members.map((m) => m.name).join('、')}）`).join('；') || '未见所列格局';
     const warnings = formatAstroChartWarnings(chart.warnings);
-    return `${points}\n${formatAstroHouseSystem(chart.basis.houseSystem)}宫位制：${houses}\n相位：${aspects}\n星体格局：${patterns}\n星历提醒：${warnings.length ? warnings.join('；') : '无'}。${chart.limitations.join('；')}`;
+    const filteredLimits = chart.limitations.filter((item) =>
+      item !== '未提供推运参考时间，当前只计算本命盘。'
+      && item !== '默认未计算谷神、智神、婚神和灶神；如需查看可在小行星选项中开启。'
+      && !item.startsWith('出生时间范围')
+      && !item.startsWith('本命相位')
+      && !item.startsWith('元素、模式')
+      && !item.startsWith('出生地坐标'));
+    const astroNotes = [...warnings, ...filteredLimits];
+    return `${points}\n${formatAstroHouseSystem(chart.basis.houseSystem)}宫位制：${houses}\n相位：${aspects}\n星体格局：${patterns}${astroNotes.length ? `\n星历提醒：${astroNotes.join('；')}` : ''}`;
   })() : '';
-  const qizheng = data.qizheng ? `${data.qizheng.stars.map((s) => `${s.name} 黄经${s.longitude.toFixed(4)}° ${s.xiu}宿${s.xiuDegree.toFixed(4)}° ${s.palace} ${s.dignity}${'retrograde' in s && s.retrograde ? ' 逆行' : ''}`).join('\n')}\n十二宫：${data.qizheng.twelvePalaces.map((p) => `${p.palace}${p.signBranch}`).join('、')}\n吊照：${data.qizheng.aspects.map((a) => `${a.star1}与${a.star2}${a.type}（偏差${a.orb}°）`).join('；') || '未命中所列相位'}\n神煞：${data.qizheng.shensha.stars.map((s) => `${s.name}${s.value}`).join('、')}。\n恩难仇用：${data.qizheng.enNan.sect}，命宫主宰星${data.qizheng.enNan.mingZhu}；恩${data.qizheng.enNan.enStars.join('、')}、难${data.qizheng.enNan.nanStars.join('、')}、仇${data.qizheng.enNan.chouStars.join('、')}、用${data.qizheng.enNan.yongStars.join('、')}。\n月相：${data.qizheng.moonPhase.eightPhaseName}，照明约${(data.qizheng.moonPhase.illuminationFraction * 100).toFixed(1)}%；太阳高度${data.qizheng.illumination.sun.geometricAltitudeDegrees.toFixed(2)}°。\n${data.qizheng.mansionModel.limitation}` : '';
+  const qizheng = data.qizheng ? `${data.qizheng.stars.map((s) => `${s.name} 黄经${s.longitude.toFixed(4)}° ${s.xiu}宿${s.xiuDegree.toFixed(4)}° ${s.palace} ${s.dignity}${'retrograde' in s && s.retrograde ? ' 逆行' : ''}`).join('\n')}\n十二宫：${data.qizheng.twelvePalaces.map((p) => `${p.palace}${p.signBranch}`).join('、')}\n吊照：${data.qizheng.aspects.map((a) => `${a.star1}与${a.star2}${a.type}（偏差${a.orb}°）`).join('；') || '未命中所列相位'}\n神煞：${data.qizheng.shensha.stars.map((s) => `${s.name}${s.value}`).join('、')}。\n恩难仇用：${data.qizheng.enNan.sect}，命宫主宰星${data.qizheng.enNan.mingZhu}；恩${data.qizheng.enNan.enStars.join('、')}、难${data.qizheng.enNan.nanStars.join('、')}、仇${data.qizheng.enNan.chouStars.join('、')}、用${data.qizheng.enNan.yongStars.join('、')}。\n月相：${data.qizheng.moonPhase.eightPhaseName}，照明约${(data.qizheng.moonPhase.illuminationFraction * 100).toFixed(1)}%${data.qizheng.moonPhase.trueMoonAgeDays !== undefined ? `，真实月龄${data.qizheng.moonPhase.trueMoonAgeDays.toFixed(2)}日（近似${data.qizheng.moonPhase.approximateMoonAgeDays.toFixed(2)}日）` : ''}` : '';
   const solarUse = {
     bazi: '四柱日时按真太阳时，年月交节按真实瞬时确定。',
     ziwei: '紫微排盘使用校正后的钟表，晚子换日另依所选规则。',
@@ -163,10 +171,18 @@ function render(data: Data, question: string) {
     ? data.limitation.split(/(?<=[。；])\s*/u).filter((s) => /香港天文台|历表|相差一天/u.test(s)).join('')
     : '';
   const timeHeader = data.basis.clockSource === 'beijing'
-    ? `起盘：北京时间 ${data.basis.localDateTime.replace('T', ' ')}（真实瞬时 ${data.basis.utcDateTime}）`
-    : `起盘 UTC ${data.basis.utcDateTime}；观测地民用时间 ${data.basis.localDateTime.replace('T', ' ')} UTC${data.basis.timezone >= 0 ? '+' : ''}${data.basis.timezone}`;
+    ? `起盘：北京时间 ${formatBeijingTimestamp(data.basis.utcDateTime)}`
+    : `起盘：观测地民用时间 ${data.basis.localDateTime.replace('T', ' ')} UTC${data.basis.timezone >= 0 ? '+' : ''}${data.basis.timezone}`;
   const text = [`【${labels[data.input.type]}即时盘】\n${timeHeader}。${data.basis.trueSolarDateTime ? `真太阳时钟表 ${data.basis.trueSolarDateTime}；${solarUse}` : ''}`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
+    data.bazi && data.ziwei ? (() => {
+      const favEls = data.bazi.usefulStrategy?.favorable ?? [];
+      const wuxingMatch = data.ziwei.fiveElementsClass.match(/[木火土金水]/u)?.[0] ?? '';
+      const lifePalace = data.ziwei.palaces.find((p) => p.name === '命宫');
+      const jiStar = data.ziwei.palaces.flatMap((p) => [...p.majorStars, ...p.minorStars].filter((s) => s.mutagen === '忌').map((s) => `${s.name}@${p.name}`)).slice(0, 2);
+      const bureauFit = wuxingMatch && favEls.length ? (favEls.includes(wuxingMatch) ? `紫微${data.ziwei.fiveElementsClass}顺应八字喜用(${favEls.join('、')})` : `紫微${data.ziwei.fiveElementsClass}非八字主喜用(${favEls.join('、')})`) : '';
+      return `【双盘即时互证】\n${[bureauFit, lifePalace ? `命宫${lifePalace.earthlyBranch}${lifePalace.majorStars.length ? `(${lifePalace.majorStars.map((s) => s.name).join('、')})` : '(空宫借对)'}` : '', jiStar.length ? `生年化忌：${jiStar.join('、')}` : ''].filter(Boolean).join('；')}。`;
+    })() : '',
     calendarWarnings ? `【历法差异】\n${calendarWarnings}` : '',
     pillars ? `【即时四柱】\n${pillars}\n【四柱条件证据】\n${baziEvidence}` : '', ziwei ? `【即时紫微】\n${ziwei}` : '', astro ? `【即时星位】\n${astro}` : '', qizheng ? `【即时七政星位】\n${qizheng}` : '',
     `【问题】\n${question}`].filter(Boolean).join('\n\n');

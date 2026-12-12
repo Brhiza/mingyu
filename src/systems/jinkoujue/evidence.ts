@@ -106,7 +106,7 @@ export function analyzeJinkoujueEvidence(data: JinkoujueData) {
   }));
   const labels = {
     diFen: `地分${diFen.branch}`, jiangShen: `将神${jiangShen.stem || ''}${jiangShen.branch}`,
-    guiShen: `贵神${guiShen.god || ''}${guiShen.branch}`, renYuan: `人元${renYuan.stem || ''}${renYuan.branch}`,
+    guiShen: `贵神${guiShen.god || ''}${guiShen.branch}`, renYuan: `人元${renYuan.stem || ''}`,
   };
   const relations = pairs.map(({ id, from, to, relation }): JinkoujueRelationFact => ({
     key: `jinkoujue:relation:${id}`, status: '中性', from: labels[from], to: labels[to], relation,

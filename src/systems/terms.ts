@@ -112,7 +112,7 @@ export function lookupMetaphysicsTerm(
   const cleaned = raw.replace(/[[\]【】()（）:：\s]/g, '').replace(/^(伏|身|主|副|见|缺)/, '');
   if (!cleaned) return undefined;
 
-  const stemOrBranch = ganzhi[cleaned];
+  const stemOrBranch = Object.hasOwn(ganzhi, cleaned) ? ganzhi[cleaned] : undefined;
   if (stemOrBranch && (!category || ['八字', '通论', '神煞'].includes(category))) {
     const found = METAPHYSICS_TERMS.find((term) => term.term === stemOrBranch || term.term === cleaned);
     if (found) return found;
@@ -135,5 +135,7 @@ export function searchMetaphysicsTerms(
   const results = query ? pool.filter((item) => [
     item.term, item.summary, item.detail, item.classicRef, ...(item.aliases ?? []), ...(item.tags ?? []),
   ].some((text) => text?.toLowerCase().includes(query))) : pool;
-  return options.limit === undefined ? results : results.slice(0, Math.max(0, options.limit));
+  return options.limit !== undefined && Number.isFinite(options.limit)
+    ? results.slice(0, Math.max(0, Math.trunc(options.limit)))
+    : results;
 }

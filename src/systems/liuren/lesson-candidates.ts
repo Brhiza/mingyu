@@ -11,7 +11,6 @@ const yangBranches = new Set(ruleData.yangBranches);
 const bazhuanDays = new Set(ruleData.bazhuanDays);
 const branchOrder: string[] = [...DIZHI];
 const branchClassRank: Record<string, number> = ruleData.branchClassRank;
-const VALID_WUXING = new Set(catalog.VALID_WUXING);
 
 export function isYangStem(stem: string) { return yangStems.has(stem); }
 export function isBazhuanDay({ dayStem, dayBranch }: ResolveTransmissionContext) {
@@ -153,7 +152,7 @@ function resolveMultipleCandidatePlan(
   const { preferred, finalists, firstPool, classFirst, preferredUpper } = rankHarmCandidates(plan.sheHaiCandidates, context);
   const initial = (preferred ?? finalists[0]).candidate.lesson.upper;
   const name = `${prefix}涉害`;
-  // 《六壬大全·涉害课》以涉害同深而取刚日干上、柔日支上为缀瑕。
+  // 《六壬大全·涉害课》以涉害同深且孟仲季仍未分出时，取刚日干上、柔日支上为缀瑕。
   const tied = classFirst ? finalists : firstPool;
   return { initial, rule: `${name}法`, tag: directionTag ?? name,
     ...(!prefix && tied.length > 1 && initial === preferredUpper ? { subPattern: '缀瑕' as const } : {}),

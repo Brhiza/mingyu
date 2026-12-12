@@ -5,8 +5,6 @@ export interface SegmentedOption<T extends string | number | boolean> {
   value: T;
 }
 
-export type UiSegmentedOption<T extends string | number | boolean> = SegmentedOption<T>;
-
 /**
  * 复用 `.workspace-ui-segmented` 视觉滑动样式的轻量纯 React 分段选择器。
  */

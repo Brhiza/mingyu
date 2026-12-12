@@ -47,6 +47,9 @@ function buildFuyinBranches(initial: string, yiKeUpper: string, sanKeUpper: stri
   // 初传自刑时，中传取日辰另一侧；这条规则同样适用于乙、癸日有克发用。
   if (middle === initial) {
     middle = initial === yiKeUpper ? sanKeUpper : yiKeUpper;
+    if (middle === initial) {
+      middle = (LIUCHONG_MAP as Record<string, string>)[initial];
+    }
   }
 
   let final = getPunishment(middle);

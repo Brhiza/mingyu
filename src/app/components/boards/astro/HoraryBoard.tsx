@@ -5,7 +5,7 @@ import { TermTrigger } from '../shared/BoardPrimitives';
 import { BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
 import { angularDiff, toWheelPoint, ZodiacHouseWheelLayer, ZODIAC_WHEEL, svgButton } from '../shared/WheelSvg';
 import { DetailList, KvGrid } from '../shared/BoardLayout';
-import { AstroSection, AstroTable } from './AstroLayout';
+import { AstroSection, AstroTable, formatUtcZh } from './AstroLayout';
 import type { MethodData } from '../shared/method-types';
 import { type BoardComponentProps } from '../shared/types';
 import { ASTRO_PLANET_GLYPHS, readTypedAstroBoardData } from './board-utils';
@@ -17,13 +17,6 @@ type HoraryMoonStep = NonNullable<HoraryChartData['moonFlow']>['lastAspect'];
 const SOLAR_CONDITION_ZH: Record<string, string> = { cazimi: '日心合相', combust: '灼伤', under_beams: '日光掩蔽' };
 const ASPECT_ZH: Record<string, string> = { conjunction: '合相', sextile: '六合', sextitle: '六合', square: '四分相', trine: '三合', opposition: '对冲' };
 const PHASE_ZH: Record<string, string> = { applying: '入相', separating: '出相', exact: '正相' };
-
-function formatUtcZh(raw?: string): string {
-  if (!raw) return '—';
-  const m = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
-  if (!m) return raw;
-  return `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}（世界时）`;
-}
 
 function moonStep(step?: HoraryMoonStep | null) {
   if (!step) return '无';
@@ -188,7 +181,7 @@ export function HoraryBoard({ method, data, result }: BoardComponentProps) {
           )} />
         </AstroSection>
         <AstroSection title="古典七星落位与尊贵">
-          <AstroTable className="horary-planet-table grid gap-1 text-xs" aria-label="古典七星落位与尊贵表"
+          <AstroTable className="horary-planet-table text-xs" aria-label="古典七星落位与尊贵表"
             rows={CLASSICAL_PLANETS.flatMap((key) => {
               const st = planets[key as keyof typeof planets];
               return st ? [[key, st] as const] : [];
@@ -201,9 +194,9 @@ export function HoraryBoard({ method, data, result }: BoardComponentProps) {
               ['先天 / 后天尊贵', ([, st]) => st.dignities?.length ? `${st.dignities.join(' · ')}（${st.dignityBreakdown?.total ?? 0}分）` : `${st.dignityBreakdown?.total ?? 0}分`],
             ]} />
         </AstroSection>
-        <div className="horary-terms grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
+        <div className="horary-terms flex flex-wrap gap-1.5">
           {['日生夜生', '映点与反映点', '灼伤与日光掩蔽', '互容与接纳'].map((label) => (
-            <TermTrigger key={label} label={label} query={label} className="justify-center" fallback={{ category: '西占与星曜' }} />
+            <TermTrigger key={label} label={label} query={label} fallback={{ category: '西占与星曜' }} />
           ))}
         </div>
       </div>

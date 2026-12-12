@@ -64,3 +64,15 @@ export function formatDomainErrorBody(
   const { code, status, message, path, issues } = toDomainError(error, options);
   return { error: message, code, status, message, ...(path !== undefined ? { path } : {}), ...(issues ? { issues } : {}) };
 }
+
+/** Domain details remain the same inside JSON-RPC's protocol error envelope. */
+export function formatDomainRpcError(error: unknown, rpcMessage?: string) {
+  const data = formatDomainErrorBody(error);
+  const code = data.code === 'INVALID_JSON' ? -32700
+    : data.code === 'INTERNAL_ERROR' ? -32603
+    : data.status === 400 ? -32602 : -32000;
+  const message = rpcMessage ?? (
+    code === -32700 ? 'Parse error' : code === -32603 ? 'Internal server error' : data.message
+  );
+  return { code, message, data };
+}

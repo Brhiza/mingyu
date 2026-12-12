@@ -83,7 +83,7 @@ export function QizhengFortune({ chart, twelvePalaces, simple = false }: {
         </> }))} />
     </div>)}
     <p className="wb-note-box text-xs" aria-live="polite">
-      {birthYear + age - 1}年 · 虚岁{age} · {minor.basis}{minor.signBranch}{minor.palace} · 限度{selectedLimit.limitXiu}{selectedLimit.limitXiuDegree.toFixed(1)}° · {qizhengStarName(selectedLimit.limitDuZhu) ?? selectedLimit.limitDuZhu}
+      {birthYear + age - 1}年 · 虚岁{age}岁 · {minor.basis}{minor.signBranch}{minor.palace} · 限度{selectedLimit.limitXiu}{selectedLimit.limitXiuDegree.toFixed(1)}° · {qizhengStarName(selectedLimit.limitDuZhu) ?? selectedLimit.limitDuZhu}
     </p>
   </section>;
 }

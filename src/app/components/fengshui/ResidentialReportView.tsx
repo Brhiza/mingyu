@@ -5,7 +5,8 @@ import {
   AlertTriangle, BedDouble, BookOpen, CalendarDays, ChevronDown, ChevronLeft, ChevronRight,
   ChevronUp, Compass, DoorOpen, Hammer, Home, PencilLine, Sparkles,
 } from 'lucide-react';
-import { Badge, Button, Card, Input } from '../../../components/ui/index';
+import { Badge, Button, Card, DateField, Input, Select } from '../../../components/ui/index';
+import { SegmentedControl } from '../../../components/ui/segmented-control';
 import { FengShuiFactRows } from './FengShuiFactRows';
 import { cn } from '../../../lib/utils';
 import type { Method } from '../../../method-meta';
@@ -53,13 +54,14 @@ export interface ResidentialReportViewProps {
   onSelectProfile: (id: string) => void;
   onEditWizard: (step: 1 | 2 | 3) => void;
   onChangeFlowYear: (year: number) => void;
+  onChangeFlowConfig?: (patch: Partial<Pick<HouseProfile, 'flowGranularity' | 'flowYear' | 'flowDate' | 'flowHour'>>) => void;
   onOpenFloorPlanModal: () => void;
   onExecuteDivination: (method: Method, payload: Record<string, unknown>) => Promise<void> | void;
   onOpenAlmanacPreset: (topic: 'move' | 'renovation', participants: AlmanacParticipantDraft[]) => void;
 }
 
 export function ResidentialReportView({ store, activeProfile, snapshot, facingDegree, onSelectProfile,
-  onEditWizard, onChangeFlowYear, onOpenFloorPlanModal, onExecuteDivination, onOpenAlmanacPreset,
+  onEditWizard, onChangeFlowYear, onChangeFlowConfig, onOpenFloorPlanModal, onExecuteDivination, onOpenAlmanacPreset,
 }: ResidentialReportViewProps) {
   const [selectedMonth, setSelectedMonth] = React.useState<number>(() => new Date().getMonth() + 1);
   const [showMonthlyTable, setShowMonthlyTable] = React.useState(false);
@@ -142,7 +144,7 @@ export function ResidentialReportView({ store, activeProfile, snapshot, facingDe
     </EditableReportSection>}
     <Card className="grid gap-3 p-3.5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <Button type="button" variant="secondary" size="xs" aria-label="上一年"
             onClick={() => onChangeFlowYear(Math.max(1900, annual.year - 1))}>
             <ChevronLeft className="size-3.5" />
@@ -157,6 +159,56 @@ export function ResidentialReportView({ store, activeProfile, snapshot, facingDe
             <ChevronRight className="size-3.5" />
           </Button>
           <strong className="text-sm font-extrabold text-foreground">{annual.year}年（{annual.ganZhi}）动土与旺位</strong>
+          {onChangeFlowConfig ? (
+            <SegmentedControl<'year' | 'date'>
+              value={activeProfile.flowGranularity}
+              options={[{ value: 'year', label: '流年' }, { value: 'date', label: '流日流时' }]}
+              onChange={(flowGranularity) => {
+                const yearNum = Number.parseInt((activeProfile.flowDate || '').slice(0, 4), 10);
+                onChangeFlowConfig({
+                  flowGranularity,
+                  ...(flowGranularity === 'date' && Number.isInteger(yearNum) && yearNum >= 1900 && yearNum <= 2100
+                    ? { flowYear: yearNum }
+                    : {}),
+                });
+              }}
+            />
+          ) : null}
+          {onChangeFlowConfig && activeProfile.flowGranularity === 'date' ? (
+            <>
+              <DateField
+                compact
+                showTodayAction
+                title="流日日期"
+                ariaLabel="流日日期"
+                className="w-auto min-w-36"
+                value={activeProfile.flowDate}
+                onChange={(flowDate) => {
+                  if (!flowDate) return;
+                  const yearNum = Number.parseInt(flowDate.slice(0, 4), 10);
+                  onChangeFlowConfig({
+                    flowGranularity: 'date',
+                    flowDate,
+                    ...(Number.isInteger(yearNum) && yearNum >= 1900 && yearNum <= 2100 ? { flowYear: yearNum } : {}),
+                  });
+                }}
+              />
+              <Select
+                aria-label="流时小时"
+                className="w-auto min-w-22"
+                value={activeProfile.flowHour === undefined ? '' : String(activeProfile.flowHour)}
+                onChange={(event) => {
+                  const raw = event.target.value;
+                  onChangeFlowConfig({ flowHour: raw === '' ? undefined : Number(raw) });
+                }}
+              >
+                <option value="">不限时辰</option>
+                {Array.from({ length: 24 }, (_, hour) => (
+                  <option key={hour} value={hour}>{`${String(hour).padStart(2, '0')}时`}</option>
+                ))}
+              </Select>
+            </>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {([['move', Home, '搬家择吉'], ['renovation', Hammer, '装修择吉']] as const).map(([topic, Icon, label]) => <IconLabelButton icon={Icon} iconClassName="size-3.5" key={topic} variant="secondary" size="xs"
@@ -201,9 +253,9 @@ function MonthlyPalaces({ annual, snapshot, month, onMonthChange }: {
   const plate = annual.monthlyPlates.find((plate) => plate.month === month) ?? annual.monthlyPlates[0]!;
   return <div className="mt-2.5 grid gap-2.5">
     <div className="fs-month-strip grid grid-cols-6 gap-1.5 max-[680px]:grid-cols-4">
-      {annual.monthlyPlates.map(({ month: value, monthBranch, fiveEarth }) => <button key={value} type="button" onClick={() => onMonthChange(value)}
+      {annual.monthlyPlates.map(({ month: value, monthBranch, fiveEarth, yearPlate }) => <button key={value} type="button" onClick={() => onMonthChange(value)}
         className={cn('fs-month-btn flex cursor-pointer flex-col items-center gap-0.5 rounded-lg border border-border bg-popover px-1 py-1.5 text-xs', month === value && 'is-active')}>
-        <strong>{`${value}月(${monthBranch})`}</strong>
+        <strong>{`${value}月(${monthBranch}${yearPlate.year !== annual.year ? `·${yearPlate.year}年盘` : ''})`}</strong>
         <span className="text-[10px] text-muted-foreground">{`五黄:${LUOSHU_DIR_BY_EARTH[fiveEarth]}`}</span>
       </button>)}
     </div>

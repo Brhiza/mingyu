@@ -1,5 +1,9 @@
 {
   "time": {
+    "defaultTimeRegion": { "label": "默认时区归属", "options": [
+      {"value": "domestic", "label": "国内（UTC+8）"},
+      {"value": "overseas", "label": "国外（按地点/自选时区）"}
+    ] },
     "defaultDivinationTimeMode": { "label": "占卜默认时间", "options": [
       {"value": "current", "label": "此刻"},
       {"value": "custom", "label": "自定"}
@@ -21,7 +25,8 @@
       {"value": "time", "label": "时间"},
       {"value": "character", "label": "测字"},
       {"value": "sound", "label": "声音"},
-      {"value": "direction", "label": "物象"}
+      {"value": "direction", "label": "物象"},
+      {"value": "random", "label": "随机"}
     ] },
     "jinkoujueDefaultMethod": { "label": "金口诀", "options": [
       {"value": "time", "label": "时间"},

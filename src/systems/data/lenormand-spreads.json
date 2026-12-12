@@ -1,7 +1,7 @@
 [
   {"id":"single","name":"单牌线索","cardCount":1,"positions":["核心线索"]},
   {"id":"three","name":"三牌事件线","cardCount":3,"positions":["起因","现状","走向"]},
-  {"id":"five","name":"五牌十字阵","cardCount":5,"positions":["过去背景","当前处境","隐藏因素","外在助力","最终走向"]},
+  {"id":"five","name":"五牌线性阵","cardCount":5,"positions":["过去背景","当前处境","隐藏因素","外在助力","最终走向"]},
   {"id":"relationship","name":"关系牌阵","cardCount":5,"positions":["你的状态","对方状态","关系纽带","隐藏因素","后续走向"]},
   {"id":"decision","name":"选择牌阵","cardCount":6,"positions":["当前处境","选择A","选择A走向","选择B","选择B走向","关键建议"]},
   {"id":"nine","name":"九宫牌阵","cardCount":9,"positions":["左上","上方","右上","左侧","核心","右侧","左下","下方","右下"]},

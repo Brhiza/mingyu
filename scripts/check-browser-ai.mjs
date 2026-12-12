@@ -229,6 +229,9 @@ try {
     '命盘输入表单未就绪',
   );
   assert.equal(await clickByText('button', '开始排盘'), true);
+  await waitFor("[...document.querySelectorAll('button')].some((b) => b.textContent === '打开 AI 解读')", '结果页 AI 解读入口未显示');
+  assert.equal(await evaluate("Boolean(document.querySelector('#ai-start'))"), false);
+  assert.equal(await clickByText('button', '打开 AI 解读'), true);
   await waitFor("Boolean(document.querySelector('#ai-start') && !document.querySelector('#ai-start').disabled)", '结果页 AI 面板未就绪');
 
   await evaluate("document.querySelector('#ai-start').click()");

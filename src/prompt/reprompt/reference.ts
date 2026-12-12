@@ -1,11 +1,11 @@
 import { DomainError } from '../../core/domain-error';
-import { NO_PROMPT_MESSAGES } from '../../core/method-capabilities';
+import { noPromptMessage } from '../../core/method-capabilities';
 import type { RuntimeContext } from '../../core/runtime-context';
+import type { MethodWithoutPromptOptions } from '../../method-meta';
 import { inputSchemas, type Method } from '../../schemas/index';
 import { requireSavedInput, rejectPromptOptions, withPromptMeta, type RepromptHandler, type RepromptOutput } from './shared';
 
 type PromptedReferenceMethod = 'chinese-name' | 'chinese-naming' | 'number-energy' | 'almanac' | 'residential' | 'xuankong' | 'bazhai';
-type PromptlessReferenceMethod = 'zhouyi' | 'calendar' | 'bazi-reverse' | 'character-query' | 'instant';
 
 function savedReferenceHandler<M extends PromptedReferenceMethod>(
   method: M,
@@ -27,10 +27,9 @@ function savedReferenceHandler<M extends PromptedReferenceMethod>(
   };
 }
 
-function promptlessReferenceHandler<M extends PromptlessReferenceMethod>(
+function promptlessReferenceHandler<M extends MethodWithoutPromptOptions>(
   method: M,
   missingMessage: string | null,
-  rejectMessage: string,
   buildInput: (data: Record<string, unknown>, question: string) => unknown,
   run: (
     data: Record<string, unknown>,
@@ -41,7 +40,7 @@ function promptlessReferenceHandler<M extends PromptlessReferenceMethod>(
 ): RepromptHandler {
   return async ({ request, data, promptOptions, context }) => {
     if (missingMessage) requireSavedInput(data, missingMessage);
-    rejectPromptOptions(promptOptions, rejectMessage);
+    rejectPromptOptions(promptOptions, noPromptMessage(method));
     const saved = inputSchemas[method].parse(buildInput(data, request.question)) as ReturnType<(typeof inputSchemas)[M]['parse']>;
     return run(data, saved, request.question, context);
   };
@@ -58,15 +57,15 @@ function chineseNameHandler<M extends 'chinese-name' | 'chinese-naming'>(
 }
 
 export const referenceHandlers = {
-  'zhouyi': promptlessReferenceHandler('zhouyi', '周易结果缺少查询资料。', NO_PROMPT_MESSAGES.zhouyi, (data) => data.input, async (data, saved, question, context) => {
+  'zhouyi': promptlessReferenceHandler('zhouyi', '周易结果缺少查询资料。', (data) => data.input, async (data, saved, question, context) => {
     const mod = await import('../../systems/zhouyi');
     return withPromptMeta(mod.promptForZhouyi(data, saved, question, context), mod.buildZhouyiPromptMeta(data as Parameters<typeof mod.buildZhouyiPromptMeta>[0]));
   }),
-  'calendar': promptlessReferenceHandler('calendar', '历法结果缺少输入资料。', NO_PROMPT_MESSAGES.calendar, (data) => data.input, async (data, saved, question) => {
+  'calendar': promptlessReferenceHandler('calendar', '历法结果缺少输入资料。', (data) => data.input, async (data, saved, question) => {
     const mod = await import('../../systems/calendar-tool');
     return withPromptMeta(mod.promptForCalendar(data, saved, question), mod.buildCalendarToolPromptMeta());
   }),
-  'bazi-reverse': promptlessReferenceHandler('bazi-reverse', '四柱反推结果缺少输入资料。', NO_PROMPT_MESSAGES['bazi-reverse'], (data) => data.input, async (data, saved, question) =>
+  'bazi-reverse': promptlessReferenceHandler('bazi-reverse', '四柱反推结果缺少输入资料。', (data) => data.input, async (data, saved, question) =>
     (await import('../../systems/bazi-reverse')).promptForBaziReverse(data, saved, question)),
   'chinese-name': chineseNameHandler('chinese-name', async (data, source, question, options, context) => {
     const mod = await import('../../systems/chinese-name');
@@ -82,7 +81,7 @@ export const referenceHandlers = {
       mod.buildChineseNamingPromptMeta(data as Parameters<typeof mod.buildChineseNamingPromptMeta>[0]),
     );
   }),
-  'character-query': promptlessReferenceHandler('character-query', null, NO_PROMPT_MESSAGES['character-query'], (data, question) => ({ query: data.query, question }), async (data, saved, question, context) => {
+  'character-query': promptlessReferenceHandler('character-query', null, (data, question) => ({ query: data.query, question }), async (data, saved, question, context) => {
     const mod = await import('../../systems/character-query');
     return withPromptMeta(
       mod.promptForSavedCharacterQuery(data, saved.query, question, context?.characterShard, context?.characterIndex),
@@ -91,7 +90,7 @@ export const referenceHandlers = {
   }),
   'number-energy': savedReferenceHandler('number-energy', '数字能量结果缺少号码资料。', async (data, saved, question, options) =>
     (await import('../../systems/number-energy')).promptForSavedNumberEnergy(data, saved, question, options)),
-  'instant': promptlessReferenceHandler('instant', '即时盘缺少起盘资料。', NO_PROMPT_MESSAGES.instant, (data, question) => ({ ...data.input as object, question }), async (data, saved, question, context) => {
+  'instant': promptlessReferenceHandler('instant', '即时盘缺少起盘资料。', (data, question) => ({ ...data.input as object, question }), async (data, saved, question, context) => {
     const mod = await import('../../systems/instant');
     return withPromptMeta(mod.promptForSavedInstant(data, saved, question, context), mod.buildInstantPromptMeta());
   }),

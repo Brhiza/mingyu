@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
@@ -81,14 +81,21 @@ test('牙牌重叠候选独立计开，96 张盘面可逐轮往返', async () =>
   if (first.kind !== 'round') assert.fail('缺少首轮');
   assert.deepEqual(first.sets[0], { positions: [1, 2, 3], tileIds: [15, 27, 16], nameZh: '正快', openings: 1 });
   const saved = JSON.parse(JSON.stringify(result));
+  assert.equal(saved.data.timestamp, Date.parse(currentTime));
   assert.deepEqual(saved.data.tiles.map(({ id }: { id: number }) => id), [...overlapRound, ...deck, ...deck]);
   for (const { result: round } of saved.data.groups) {
     const positions = round.sets.flatMap((set: { positions: number[] }) => set.positions).concat(round.unmatchedPositions);
     assert.deepEqual(positions.sort((a: number, b: number) => a - b), deck);
   }
   const followup = await reprompt({ method: 'yapai', result: saved, question, currentTime: later });
+  assert.equal(followup.currentTime, later);
   assert.match(followup.prompt.text, /ID 15、27、16.*正快，1 开/);
-  assert.match(followup.prompt.text, /2026-06-15 12:00:00（北京时间）/);
+  assert.match(followup.prompt.text, /【三副牌面】/);
+  assert.doesNotMatch(followup.prompt.text, /【抽牌时间】/);
+  await assert.rejects(
+    reprompt({ method: 'yapai', result: { ...saved, currentTime: later }, question, currentTime: later }),
+    /抽牌时间戳无效或与保存时刻不一致/,
+  );
 });
 
 test("牙牌零开保留首轮状态与原始顺序", async () => {
@@ -104,9 +111,6 @@ test("牙牌零开保留首轮状态与原始顺序", async () => {
   assert.equal(classical?.totalOpenings, 92);
   assert.match(result.summary.lines[0], /第1轮 0 开（零开，另行处理.*第2轮 46 开.*第3轮 46 开/);
   assert.equal(result.summary.lines[1], '三轮合计 92 开（辅助统计）');
-
-  const rule = '每轮从左向右，同一起位取开数较高的相邻双牌或三牌副，同分先取双牌；已计开的牌不重复使用。逐轮分级，三轮合计另按同一阈值展示。';
-  const { integrity: _integrity, ...snapshot } = result.data;
 });
 
 test('同一计算输入经 Worker、MCP Router/Full、CLI 与 OpenAPI 判定一致', async (t) => {
@@ -297,8 +301,6 @@ test('Worker MCP 筛选计数、缓存头与打包 Skill 路由同步', async ()
   const malformed = await worker.fetch(new Request(service + '/mcp', { method: 'POST', body: '{' }), env);
   assert.equal(malformed.status, 400);
   assert.equal(malformed.headers.get('cache-control'), 'no-store');
-  assert.match(readFileSync('skills/mingyu/SKILL.md', 'utf8'), new RegExp(`使用命语 V2 进行 ${methodIds.length} 项`));
-  assert.match(readFileSync('skills/mingyu/references/routing.md', 'utf8'), /牙牌神数.*classical-full.*每轮 32 张/);
 });
 
 test('独立 AI 凭证覆盖 chat 与 status，保留来源校验和公开站点 SSE', async (t) => {

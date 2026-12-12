@@ -183,7 +183,12 @@ function matchPair(rule: PairRule, context: PatternContext): PatternMatch | null
   if (!left || !right || (rule.body && left.index === right.index)) return null;
   const [first, second] = rule.stars;
   if (!(hasStar(left, first) && hasStar(right, second)) && !(hasStar(left, second) && hasStar(right, first))) return null;
-  const conditions = [rule.condition];
+  const leftHasFirst = hasStar(left, first) && hasStar(right, second);
+  const leftStar = leftHasFirst ? first : second;
+  const rightStar = leftHasFirst ? second : first;
+  const conditions = rule.palaces
+    ? [`${left.name}宫见${leftStar}、${right.name}宫见${rightStar}`]
+    : [rule.condition];
   if (rule.palaces) {
     const rank = ['寅', '申'].includes(soul.earthlyBranch) ? '寅申上格' : '别宫次格';
     conditions.unshift(`命宫在${soul.earthlyBranch}宫（${rank}）`);
@@ -224,9 +229,13 @@ const customDetectors: Record<string, PatternDetector> = {
     return { palaces: [palace], stars, conditions: [`${stars.join('、')}以“陷”亮度守${palace.name}`] };
   },
   'yang-tuo-jia-ji': (context) => {
-    for (const name of ['命宫', '财帛', '官禄', '夫妻', '福德', '迁移', '田宅']) {
-      const palace = name === '命宫' ? context.soulPalace : getPalaceByName(context, name);
-      if (!palace) continue;
+    const body = context.palaces.find((palace) => palace.isBodyPalace);
+    const candidates = uniquePalaces([
+      ...['命宫', '财帛', '官禄', '夫妻', '福德', '迁移', '田宅'].map((name) =>
+        name === '命宫' ? context.soulPalace : getPalaceByName(context, name)).filter(isPalace),
+      ...(body ? [body] : []),
+    ]);
+    for (const palace of candidates) {
       const huaJi = getBirthMutagenStars(palace, ['忌']);
       const flanks = huaJi.length && getFlankingMatch(context, palace, '擎羊', '陀罗');
       if (flanks) return {
@@ -254,6 +263,7 @@ const customDetectors: Record<string, PatternDetector> = {
       if (!greed || !fire) continue;
       if (greed.index === context.soulPalace.index && fire.index === context.soulPalace.index) continue;
       if (group.some((palace) => ['擎羊', '陀罗', '铃星'].some((star) => hasStar(palace, star)))) continue;
+      if ([target, greed, fire].some((palace) => KONG_JIE_STARS.some((star) => hasStar(palace, star)))) continue;
       const label = target.index === context.soulPalace.index ? '命宫' : `身宫（${target.name}）`;
       const condition = greed.index === target.index || fire.index === target.index
         ? greed.index === fire.index
@@ -261,7 +271,7 @@ const customDetectors: Record<string, PatternDetector> = {
           : `贪狼、火星于${label}及三方会照`
         : `贪狼、火星从${label}同一组三方会照`;
       return { palaces: [target, greed, fire], stars: ['贪狼', '火星'],
-        conditions: [condition, `${label}三个会照宫位不见擎羊、陀罗、铃星`] };
+        conditions: [condition, `${label}三个会照宫位不见擎羊、陀罗、铃星，且主会宫位未见地空、地劫`] };
     }
     return null;
   },

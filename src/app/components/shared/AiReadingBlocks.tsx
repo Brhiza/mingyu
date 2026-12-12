@@ -24,7 +24,7 @@ export function AiFollowUpSuggestions({ items, onSelect }: {
 }) {
   if (!items.length) return null;
   return (
-    <div className="mb-1.5 flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar" aria-label="快捷追问建议">
+    <div className="ai-followup-suggestions flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar" aria-label="快捷追问建议">
       {items.slice(0, 4).map(({ label, question, reason }) => (
         <Button key={question} type="button" variant="secondary" size="xs"
           className="h-7 shrink-0 rounded-full px-2.5 text-[11.5px] whitespace-nowrap"
@@ -213,7 +213,7 @@ export interface AiFollowupComposerProps {
 }
 
 /**
- * 通用 AI 追问输入框：单行自适应增高、Enter 发送 / Shift+Enter 换行、输入法组词保护与停止按钮切换。
+ * 通用 AI 追问输入框：两层全宽多行自适应增高、Enter 发送 / Shift+Enter 换行、输入法组词保护与停止按钮切换。
  */
 export function AiFollowupComposer({
   value,
@@ -224,7 +224,7 @@ export function AiFollowupComposer({
   sendDisabled = false,
   ariaLabel = '向 AI 提问',
   placeholder = '继续追问，Enter 发送…',
-  rows = 1,
+  rows = 2,
   variant = 'card',
   stopPropagationOnEnter = false,
   leftAction,
@@ -243,7 +243,7 @@ export function AiFollowupComposer({
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [value]);
 
   const actionButton = streaming && showStop ? (
@@ -291,12 +291,11 @@ export function AiFollowupComposer({
   return (
     <div
       className={cn(
-        'flex shrink-0 items-end gap-1.5 rounded-2xl border border-border bg-card px-2 py-1.5 transition-colors focus-within:border-primary-strong',
+        'flex shrink-0 flex-col gap-1.5 rounded-2xl border border-border bg-card px-3 pt-2.5 pb-2 transition-colors focus-within:border-primary-strong',
         isResult && 'ai-followup-composer',
         isDock && 'live-dock-chat-composer',
       )}
     >
-      {leftAction ? <div className="flex shrink-0 items-center self-end">{leftAction}</div> : null}
       <textarea
         ref={textareaRef}
         id={inputId}
@@ -306,7 +305,7 @@ export function AiFollowupComposer({
         placeholder={placeholder}
         disabled={inputDisabled || (streaming && !isResult)}
         className={cn(
-          'min-h-8 max-h-30 flex-1 resize-none border-0 bg-transparent px-1.5 py-1.5 text-[14px] max-[679px]:text-[16px] leading-[1.45] text-foreground placeholder:text-muted-foreground outline-none',
+          'w-full min-h-[52px] max-h-40 resize-none border-0 bg-transparent px-0 py-0 text-[14px] max-[679px]:text-[16px] leading-[1.5] text-foreground placeholder:text-muted-foreground outline-none',
           isDock && 'live-dock-chat-input',
         )}
         onChange={(e) => onChange(e.currentTarget.value)}
@@ -318,8 +317,11 @@ export function AiFollowupComposer({
           }
         }}
       />
-      <div className={cn('flex shrink-0 items-center self-end', isDock && 'live-dock-chat-send')}>
-        {actionButton}
+      <div className="flex items-center justify-between gap-2">
+        {leftAction ? <div className="flex shrink-0 items-center">{leftAction}</div> : <div />}
+        <div className={cn('flex shrink-0 items-center', isDock && 'live-dock-chat-send')}>
+          {actionButton}
+        </div>
       </div>
     </div>
   );

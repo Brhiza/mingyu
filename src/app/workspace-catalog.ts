@@ -9,11 +9,14 @@ import { applyGlobalRulesToPayload, loadGlobalRules } from '../web/web-settings'
 
 export {
   BACKUP_SETTINGS_RESTORED_EVENT, THEME_CHANGED_EVENT,
-  type ColorThemeId, type WorkspaceThemeId, type WorkspacePreferences, COLOR_THEME_DEFINITIONS, WORKSPACE_THEME_DEFINITIONS,
-  applyWorkspaceTheme, syncDocumentThemeColor, getDisplayThemeMode, setDisplayThemeMode, initSavedDisplayThemeMode,
+  type BaziColumnsMode, type ColorThemeId, type ShenshaLabelMode, type ShenshaSortMode,
+  type TenGodDisplayMode, type WorkspaceThemeId, type WorkspacePreferences, type WuxingColorMode,
+  COLOR_THEME_DEFINITIONS, WORKSPACE_THEME_DEFINITIONS,
+  applyWorkspaceTheme, applyWuxingColorMode, syncDocumentThemeColor, getDisplayThemeMode, setDisplayThemeMode, initSavedDisplayThemeMode,
   applyStoredDisplayThemeMode, DISPLAY_THEME_MODE_STORAGE_KEY, DRAWER_PINNED_STORAGE_KEY,
   WORKSPACE_PREFERENCES_STORAGE_KEY, DEFAULT_WORKSPACE_PREFERENCES,
-  isWorkspaceThemeId, readWorkspacePreferences, saveWorkspacePreferences, readDrawerPinned, saveDrawerPinned,
+  isBaziColumnsMode, isShenshaLabelMode, isShenshaSortMode, isTenGodDisplayMode, isWorkspaceThemeId, isWuxingColorMode,
+  readWorkspacePreferences, saveWorkspacePreferences, readDrawerPinned, saveDrawerPinned,
 } from './workspace-preferences';
 
 export type TopDomainId = 'home' | 'fortune' | 'chat' | 'personal-chart' | 'divination' | 'tools' | 'utilities'

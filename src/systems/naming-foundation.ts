@@ -8,11 +8,74 @@ import type { CharacterDetail } from './characters';
 import type { CharacterIndexLoader, CharacterShardLoader } from '../data/loaders/character-data';
 import type { StaticDatasetLoader } from '../data/loaders/static-data';
 import { characterDetails } from './characters';
+import { formatBeijingWindow } from './prompt-format';
 import { formatPromptInstant, parseIsoTimestamp } from './shared/fixed-offset-time';
 import numerology from './number-numerology.json';
 import shuli81 from '../data/characters/shuli-81.json';
 import sancaiData from '../data/characters/sancai.json';
 import surnameReadings from '../data/characters/surname-readings.json';
+import {
+  baseNameReading,
+  detectToneCategory,
+  evaluatePhoneticsAndForm,
+  extractNamingDefinition,
+  firstNameReading,
+  nameReading,
+} from './naming-phonetics';
+
+export {
+  allNameReadings,
+  baseNameReading,
+  detectToneCategory,
+  evaluatePhoneticsAndForm,
+  extractNamingDefinition,
+  firstNameReading,
+  nameReading,
+} from './naming-phonetics';
+
+const numerologyIndex = (value: number) => value > 81 ? (value - 2) % 80 + 1 : value - 1;
+
+/** 多字测字辅助计算：总康熙笔画 81 数理、逐字五行生克链与同偏旁检测。 */
+export function summarizeMultiCharNumerology(
+  items: ReadonlyArray<{ char: string; kangxiStrokes: number; wuxing?: string | null; radical?: string | null }>,
+): string {
+  if (items.length < 2) return '';
+  const totalStrokes = items.reduce((sum, item) => sum + item.kangxiStrokes, 0);
+  const idx = numerologyIndex(totalStrokes) + 1;
+  const entry = numeral[idx - 1] as { level?: string; title?: string; fortune?: string } | undefined;
+  const shuliText = entry ? `总康熙笔画 ${totalStrokes} 画（81数理第${idx}数·${entry.level ?? entry.fortune ?? ''}${entry.title ? `「${entry.title}」` : ''}）` : `总康熙笔画 ${totalStrokes} 画`;
+  const wxPairs: string[] = [];
+  for (let i = 0; i < items.length - 1; i++) {
+    const a = items[i]!;
+    const b = items[i + 1]!;
+    if (!a.wuxing || !b.wuxing) continue;
+    const rel = a.wuxing === b.wuxing
+      ? '比和'
+      : generates[a.wuxing] === b.wuxing
+        ? '相生'
+        : generates[b.wuxing] === a.wuxing
+          ? '被生'
+          : controls[a.wuxing] === b.wuxing
+            ? '相克'
+            : controls[b.wuxing] === a.wuxing
+              ? '被克'
+              : '中和';
+    wxPairs.push(`${a.char}(${a.wuxing})→${b.char}(${b.wuxing})[${rel}]`);
+  }
+  const radCounts = new Map<string, string[]>();
+  for (const item of items) {
+    if (!item.radical) continue;
+    const list = radCounts.get(item.radical) ?? [];
+    list.push(item.char);
+    radCounts.set(item.radical, list);
+  }
+  const dupRadicals = [...radCounts.entries()].filter(([, cs]) => cs.length >= 2).map(([rad, cs]) => `${cs.join('')}同「${rad}」旁`);
+  return [
+    shuliText,
+    wxPairs.length ? `逐字五行流转：${wxPairs.join('、')}` : '',
+    dupRadicals.length ? `部首呼应：${dupRadicals.join('、')}` : '',
+  ].filter(Boolean).join('；');
+}
 
 type Birth = z.infer<typeof chineseNameInput>['birth'];
 type BirthRange = z.infer<typeof chineseNameInput>['birthRange'];
@@ -57,17 +120,17 @@ export function splitSurname(fullName: string, explicitLength?: 1 | 2) {
 const levelScores: Record<string, number> = tables.levelScores;
 
 function fiveGridOperands(s: readonly number[], g: readonly number[]) {
+  const waiOperands = [...(s.length === 1 ? [1] : s.slice(0, -1)), ...(g.length === 1 ? [1] : g.slice(1))];
   return [
     { key: 'tian', name: '天格', operands: s.length === 1 ? [s[0], 1] : s, rule: s.length === 1 ? '单姓笔画加一' : '复姓两字笔画相加' },
     { key: 'ren', name: '人格', operands: [s.at(-1)!, g[0]], rule: '姓氏末字与名字首字笔画相加' },
-    { key: 'di', name: '地格', operands: g.length === 1 ? [g[0], 1] : g, rule: g.length === 1 ? '单字名笔画加一' : '名字两字笔画相加' },
-    { key: 'wai', name: '外格', operands: [s.length === 1 ? 1 : s[0], g.length === 1 ? 1 : g.at(-1)!], rule: '取姓氏外侧与名字外侧笔画，单姓或单字名一侧以一补位' },
+    { key: 'di', name: '地格', operands: g.length === 1 ? [g[0], 1] : g, rule: g.length === 1 ? '单字名笔画加一' : g.length === 2 ? '名字两字笔画相加' : '名字笔画相加' },
+    { key: 'wai', name: '外格', operands: waiOperands, rule: s.length <= 2 && g.length <= 2 ? '取姓氏外侧与名字外侧笔画，单姓或单字名一侧以一补位' : '取总格减去人格后的外围笔画，单姓或单字名一侧以一补位' },
     { key: 'zong', name: '总格', operands: [...s, ...g], rule: '姓名全部汉字笔画相加' },
   ] as const;
 }
 
 const sumStrokes = (operands: readonly number[]) => operands.reduce((sum, n) => sum + n, 0);
-const numerologyIndex = (value: number) => value > 81 ? (value - 1) % 80 : value - 1;
 
 const gridLevels = numeral.map(({ level }) => levelScores[level] ?? 0);
 const gridScore = (num: number) => gridLevels[numerologyIndex(num)] ?? 0;
@@ -194,71 +257,97 @@ export function nameStructure(surname: string, given: string, map: Record<string
     conditionalElementMatches: givenChars.filter((char) => map[char].wuxing && conditional.includes(map[char].wuxing!)) };
 }
 
-export function firstNameReading(pinyin?: string): string {
-  return pinyin?.split(/[,，、/\s]+/)[0] ?? '';
-}
-
-export function nameReading(item: ReturnType<typeof nameStructure>['chars'][number]) {
-  return 'surnameReading' in item && typeof item.surnameReading === 'string' ? item.surnameReading : item.pinyin;
-}
-
-export function baseNameReading(pinyin: string): string {
-  return pinyin.toLowerCase().replace(/[üǖǘǚǜ]/gu, 'v').normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '').replace(/v/g, 'ü');
-}
-
-export function detectToneCategory(pinyin?: string): '平' | '仄' | '待考' {
-  const first = firstNameReading(pinyin);
-  if (/[āēīōūǖáéíóúǘ]/u.test(first)) return '平';
-  if (/[ǎěǐǒǔǚàèìòùǜ]/u.test(first)) return '仄';
-  return '待考';
-}
-
 export function nameCharacterFacts(
   item: ReturnType<typeof nameStructure>['chars'][number],
   options?: { concise?: boolean },
 ) {
   const reading = nameReading(item);
-  const maxDefs = options?.concise ? 2 : 4;
-  const conciseDef = (item.definition ? item.definition.split('；').slice(0, maxDefs).join('；') : '待考').replace(/。；/g, '。');
-  return `${item.isSurname ? '姓' : '名'}字「${item.char}」：${item.pinyin ?? '读音待考'}${'surnameReading' in item && item.surnameReading ? `（姓氏读音参考${item.surnameReading}）` : ''}，声调属${detectToneCategory(reading)}，部首「${item.radical ?? '待考'}」，${item.structure ?? '结构待考'}结构，姓名学康熙${item.kangxiStrokes}画，五行${item.wuxing ?? '待考'}；字义：${conciseDef}${item.readingNote ? `\n音义说明：${item.readingNote}` : ''}${item.strokeNote ? `\n笔画说明：${item.strokeNote}` : ''}`;
+  const rawFullDef = item.definition ? item.definition.replace(/^（[\u4e00-\u9fff]{1,4}）；\s*/u, '') : '';
+  const defText = options?.concise
+    ? extractNamingDefinition(item.definition, Boolean(item.isSurname))
+    : (rawFullDef ? rawFullDef.split('；').slice(0, 4).join('；') : '待考').replace(/。；/g, '。');
+  const strokeSummary = `简${item.simplifiedStrokes ?? item.kangxiStrokes}画/康熙${item.kangxiStrokes}画`;
+  const glossPart = options?.concise && item.isSurname ? '' : `；义：${defText}`;
+  return `${item.isSurname ? '姓' : '名'}字「${item.char}」：${item.pinyin ?? '读音待考'}${'surnameReading' in item && item.surnameReading ? `（姓氏读音${item.surnameReading}）` : ''}，${detectToneCategory(reading)}，部首「${item.radical ?? '待考'}」，${item.structure ?? '待考'}，${strokeSummary}，五行${item.wuxing ?? '待考'}${glossPart}${item.readingNote ? `\n音义说明：${item.readingNote}` : ''}${item.strokeNote ? `\n笔画说明：${item.strokeNote}` : ''}`;
 }
-export function nameFacts(analysis: ReturnType<typeof nameStructure>, includeCharacters = true) {
-  const tones = analysis.chars.map((c) => detectToneCategory(nameReading(c)));
-  const tonePattern = tones.join('–');
-  const allSameTone = tones.every((t) => t !== '待考' && t === tones[0]);
-  const toneNote = allSameTone ? '（全名平仄单一，诵读略显平直）' : tones.includes('平') && tones.includes('仄') ? '（平仄相间，声律富于抑扬变化）' : '';
+export function nameFacts(
+  analysis: ReturnType<typeof nameStructure>,
+  includeCharacters = true,
+  options?: { seenSancai?: Set<string> },
+) {
+  const pf = evaluatePhoneticsAndForm(analysis.chars);
   const structures = analysis.chars.map((c) => c.structure ?? '待考').join('–');
   const gridsLine = includeCharacters
-    ? analysis.gridDerivations.map((item) => { const grid = analysis.grids[item.key]; return `${item.name}：${item.expression}（${grid.role}，${item.rule}），${grid.wuxing}；${grid.poem}（${grid.level}），${grid.keywords}。`; }).join('\n')
-    : `${analysis.gridDerivations.map((item) => { const grid = analysis.grids[item.key]; return `${item.name}：${item.expression}（${grid.wuxing}，${grid.poem}·${grid.level}，${grid.keywords}）`; }).join('；')}。`;
-  const elemMatchLine = includeCharacters || analysis.elementMatches.length || analysis.conditionalElementMatches.length
-    ? `所选五行对应字：${analysis.elementMatches.join('、') || '无'}；条件方向对应字：${analysis.conditionalElementMatches.join('、') || '无'}。`
+    ? analysis.gridDerivations.map((item) => { const grid = analysis.grids[item.key]; return `${item.name}：${grid.num}（${grid.role}·${grid.wuxing}·${grid.poem}·${grid.level}），${grid.keywords}。`; }).join('\n')
+    : `康熙五格：${analysis.gridDerivations.map((item) => { const grid = analysis.grids[item.key]; return `${item.name}${grid.num}（${grid.wuxing}·${grid.level}）`; }).join('；')}。`;
+  const hasAnyElementGoal = analysis.preferredElements.length > 0 || analysis.conditionalPreferredElements.length > 0 || analysis.elementMatches.length > 0 || analysis.conditionalElementMatches.length > 0;
+  const elemMatchLine = hasAnyElementGoal
+    ? `所选五行对应字：${analysis.elementMatches.join('、') || '无'}${analysis.conditionalPreferredElements.length || analysis.conditionalElementMatches.length ? `；条件方向对应字：${analysis.conditionalElementMatches.join('、') || '无'}` : ''}。`
     : '';
-  return [`姓名：${analysis.surname}${analysis.given}（音律平仄：${tonePattern}${toneNote}；字形结构：${structures}）。`,
+  const combo = analysis.sancaiEvidence.combo;
+  const firstSancai = !options?.seenSancai || !options.seenSancai.has(combo);
+  options?.seenSancai?.add(combo);
+  const sancaiDesc = firstSancai ? `${analysis.sancai.level}：${analysis.sancai.text}` : `${analysis.sancai.level}·释义同前`;
+  const soundTag = pf.soundWarnings.length ? pf.soundWarnings.join('/') : pf.tones.includes('平') && pf.tones.includes('仄') ? '平仄错落' : '音律协和';
+  const formTag = pf.formWarnings.length ? `·${pf.formWarnings.join('/')}` : '';
+  return [includeCharacters ? `姓名：${analysis.surname}${analysis.given}` : `姓名：${analysis.surname}${analysis.given}（平仄${pf.tonePattern}·${soundTag}；简体${pf.simplifiedTotal}画${formTag}；结构${structures}）。`,
     ...(includeCharacters ? analysis.chars.map((c) => nameCharacterFacts(c)) : []),
     gridsLine,
-    `三才：${analysis.sancaiEvidence.combo}；成功运（${analysis.sancaiEvidence.relations[0].explanation}）、基础运（${analysis.sancaiEvidence.relations[1].explanation}）。${analysis.sancai.level}：${analysis.sancai.text}`,
+    `三才：${combo}（${sancaiDesc}）`,
     elemMatchLine].filter(Boolean).join('\n');
 }
 
 export function birthFacts(context: Awaited<ReturnType<typeof birthForNaming>>) {
   if (!context) return '未提供出生资料，不推断四柱或喜用。';
   const birth = context.input, range = context.rangeInput;
+  const formatTz = (tz: number) => `UTC${tz >= 0 ? '+' : ''}${tz}`;
   const timeBasis = context.timeBasis.kind === 'exact' ? (() => {
     const clock = context.timeBasis.calculationClock, pad = (value: number) => String(value).padStart(2, '0');
     const corrected = `${clock.year}-${pad(clock.month)}-${pad(clock.day)} ${pad(clock.hour)}:${pad(clock.minute)}:${pad(clock.second)}`;
     const solar = context.timeBasis.trueSolar;
     const instantText = formatPromptInstant(new Date(context.timeBasis.utcTimestamp), { timezone: birth?.timezone, timeZoneId: birth?.timeZoneId });
-    return `出生瞬时 ${instantText}；排盘钟表 ${corrected}${solar ? `；经度修正${solar.longitudeCorrectionMinutes.toFixed(2)}分钟，均时差修正${solar.equationOfTimeMinutes.toFixed(2)}分钟，合计${solar.totalCorrectionMinutes.toFixed(2)}分钟` : ''}。`;
+    return solar
+      ? `出生瞬时 ${instantText}；排盘钟表 ${corrected}（经度修正${solar.longitudeCorrectionMinutes.toFixed(2)}分钟，均时差修正${solar.equationOfTimeMinutes.toFixed(2)}分钟，合计${solar.totalCorrectionMinutes.toFixed(2)}分钟）。`
+      : `出生瞬时 ${instantText}。`;
   })() : `${context.timeBasis.kind === 'range' ? `当地公历日 ${context.timeBasis.solarDate}；` : ''}真实范围 ${formatPromptInstant(new Date(context.timeBasis.startTimestamp), { timezone: birth?.timezone ?? range?.timezone, timeZoneId: birth?.timeZoneId ?? range?.timeZoneId })} 至 ${formatPromptInstant(new Date(context.timeBasis.endTimestamp), { timezone: birth?.timezone ?? range?.timezone, timeZoneId: birth?.timeZoneId ?? range?.timeZoneId })}（终点不含）；排除${context.timeBasis.excludedSeconds}秒。`;
   const clock = birth?.clock;
-  const clockText = !clock ? '' : clock.kind === 'exact' ? `${String(clock.hour).padStart(2, '0')}:${String(clock.minute).padStart(2, '0')}:${String(clock.second).padStart(2, '0')}` : clock.kind === 'shichen' ? `当地时辰索引${clock.index}` : '时辰未知';
-  const record = birth ? `出生记录：${birth.calendar === 'lunar' ? `农历${birth.leapMonth ? '闰' : ''}` : '公历'}${birth.year}-${birth.month}-${birth.day} ${clockText}；${birth.timeZoneId ? `时区 ${birth.timeZoneId}${birth.timezone !== undefined ? `，UTC${birth.timezone}` : ''}` : `UTC${birth.timezone ?? 8}`}；${birth.timeStandard === 'true-solar' ? `真太阳时，经度${birth.longitude}°` : '当地民用时'}。`
-    : `出生范围：${range!.start} 至 ${range!.end}（起点含、终点不含）；${range!.timeZoneId ? `时区 ${range!.timeZoneId}` : `UTC${range!.timezone ?? 8}`}；${range!.timeStandard === 'true-solar' ? `真太阳时，经度${range!.longitude}°` : '当地民用时'}。${range!.pillars ? `四柱来源：${positionsForRange(range!.pillars)}；已核对所有分段。` : ''}`;
+  const clockText = !clock ? '' : clock.kind === 'exact' ? `${String(clock.hour).padStart(2, '0')}:${String(clock.minute).padStart(2, '0')}:${String(clock.second).padStart(2, '0')}` : clock.kind === 'shichen' ? `当地时辰（${clock.index}）` : '时辰未知';
+  const rangeWindowLabel = range ? (formatBeijingWindow(range.start, range.end) ?? `${range.start} 至 ${range.end}`) : '';
+  const record = birth ? `出生记录：${birth.calendar === 'lunar' ? `农历${birth.leapMonth ? '闰' : ''}` : '公历'}${birth.year}-${birth.month}-${birth.day} ${clockText}；${birth.timeZoneId ? `${birth.timeZoneId}${birth.timezone !== undefined ? `，${formatTz(birth.timezone)}` : ''}` : formatTz(birth.timezone ?? 8)}；${birth.timeStandard === 'true-solar' ? `真太阳时，经度${birth.longitude}°` : '当地民用时'}。`
+    : `出生范围：${rangeWindowLabel}（起点含、终点不含）；${range!.timeZoneId ? `时区 ${range!.timeZoneId}` : formatTz(range!.timezone ?? 8)}；${range!.timeStandard === 'true-solar' ? `真太阳时，经度${range!.longitude}°` : '当地民用时'}。${range!.pillars ? `四柱来源：${positionsForRange(range!.pillars)}；已核对所有分段。` : ''}`;
+  const mergedSegments: Array<typeof context.segments[number] & { key: string; hourPillars: string[] }> = [];
+  for (const item of context.segments) {
+    const key = JSON.stringify([
+      item.timezone,
+      item.pillars.slice(0, 3),
+      item.strength,
+      item.pattern,
+      item.favorable,
+      item.rule,
+      item.usefulGod.status,
+      item.usefulGod.useful,
+      item.usefulGod.favorable,
+      item.usefulGod.unfavorable,
+    ]);
+    const prev = mergedSegments.at(-1);
+    if (prev && prev.end && item.start && prev.end === item.start && prev.key === key) {
+      prev.end = item.end;
+      prev.hourPillars.push(item.pillars[3]!);
+    } else {
+      mergedSegments.push({ ...item, key, hourPillars: [item.pillars[3]!] });
+    }
+  }
   return [`${record}\n${timeBasis}`,
     `出生取向：${context.precision === 'exact' ? '精确出生' : '出生时段候选'}；共同方向${context.stableFavorable.join('、') || '随候选分化'}；仅部分候选方向${context.conditionalFavorable.join('、') || '无'}；用神裁定共同喜用${context.stableUsefulGod.join('、') || '随候选动态调衡'}${context.conditionalUsefulGod.length ? `，条件喜用${context.conditionalUsefulGod.join('、')}` : ''}。`,
-    ...context.segments.map((item) => `${item.start ? `${item.start} 至 ${item.end}（终点不含）` : '精确出生'}，UTC${item.timezone >= 0 ? '+' : ''}${item.timezone}：${item.pillars.join(' ')}；旺衰${item.strength}；格局${item.pattern}；基础方向${item.favorable.join('、') || '中和随运调衡'}（${item.rule}）；用神裁定${item.usefulGod.status}（主用${item.usefulGod.useful}、喜${item.usefulGod.favorable.join('、') || '中和平衡'}、忌${item.usefulGod.unfavorable.join('、') || '偏颇过盛'}）。`), context.limitation].join('\n');
+    ...mergedSegments.map((item) => {
+      const windowLabel = item.start && item.end
+        ? `${formatBeijingWindow(item.start, item.end) ?? `${item.start} 至 ${item.end}`}（东八区，终点不含）`
+        : '精确出生';
+      const pillarLabel = item.hourPillars.length === 1
+        ? item.pillars.join(' ')
+        : `${item.pillars.slice(0, 3).join(' ')}（${item.hourPillars.length}个同质时辰：${item.hourPillars.join('、')}）`;
+      return `${windowLabel}，${formatTz(item.timezone)}：${pillarLabel}；旺衰${item.strength}；格局${item.pattern}；基础方向${item.favorable.join('、') || '中和随运调衡'}（${item.rule}）；用神裁定${item.usefulGod.status}（主用${item.usefulGod.useful}、喜${item.usefulGod.favorable.join('、') || '中和平衡'}、忌${item.usefulGod.unfavorable.join('、') || '偏颇过盛'}）。`;
+    })].join('\n');
 }
 
 function positionsForRange(pillars: NonNullable<NonNullable<BirthRange>['pillars']>) {

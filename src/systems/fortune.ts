@@ -9,8 +9,8 @@ import type { fortuneInput } from '../schemas/birth';
 import { resolveBirthClock } from './birth-time';
 import type { ZiweiMonthlySample } from './ziwei';
 import { chinaParts } from './luck';
-import { daysInGregorianMonth, parseIsoTimestamp } from './shared/fixed-offset-time';
-import { getFortuneCalendar, getMonthlyWuyunStep, getYearlyWuyun } from './fortune/calendar';
+import { daysInGregorianMonth, pad2, parseIsoTimestamp } from './shared/fixed-offset-time';
+import { getFortuneCalendar, getMonthlyWuyunStep, getYearlyWuyun, resolveFortuneSubjectAge } from './fortune/calendar';
 import { buildFortuneSections, buildSectionsAndPrompt } from './fortune/prompt';
 import { buildFortuneOverview } from './fortune/scoring';
 import {
@@ -33,7 +33,6 @@ export type FortuneSource = Omit<Input, 'question' | 'prompt'>;
 export type FortunePromptOptions = Input['prompt'];
 
 const SCOPE_LABELS: Record<FortuneScope, string> = reference.SCOPE_LABELS;
-const pad2 = (n: number) => String(n).padStart(2, '0');
 
 function resolveTargetDate(
   scope: FortuneScope,
@@ -82,6 +81,10 @@ async function computeFortune(
 
   const hasCase = Boolean(source.birth || source.birthRange);
   const omitted: Array<{ system: string; reason: string }> = [];
+  const resolvedBirthForAge = source.birth?.clock.kind === 'exact'
+    ? resolveBirthClock({ ...source.birth, ...source.birth.clock })
+    : undefined;
+  const { isMinor } = resolveFortuneSubjectAge(source, { year: anchorYear, month, day }, resolvedBirthForAge);
 
   let baziSummary: PersonalBaziSummary | null = null;
   let ziweiSummary: PersonalZiweiSummary | null = null;
@@ -93,9 +96,7 @@ async function computeFortune(
 
   if (hasCase) {
     const birth = source.birth;
-    const resolvedBirth = birth?.clock.kind === 'exact'
-      ? resolveBirthClock({ ...birth, ...birth.clock })
-      : undefined;
+    const resolvedBirth = resolvedBirthForAge;
     const canAttachExactRef = resolvedBirth !== undefined && source.gender !== undefined;
     const useReferenceTime = canAttachExactRef && anchorTs >= resolvedBirth.utcTimestamp;
     if (canAttachExactRef && !useReferenceTime) omitted.push({ system: '流运大运对比', reason: reference.omissions.beforeBirth });
@@ -125,6 +126,7 @@ async function computeFortune(
   const overview = buildFortuneOverview({
     scope,
     calendar,
+    isMinor,
     qimen: qimenSummary,
     bazi: baziSummary,
     ziwei: ziweiSummary,

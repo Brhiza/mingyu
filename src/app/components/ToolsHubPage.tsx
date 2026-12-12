@@ -57,7 +57,7 @@ export function ToolsHubPage({ onOpenShortcut }: ToolsHubPageProps) {
           <h2 className="m-0 px-0.5 text-[12px] font-bold tracking-[0.04em] text-[var(--text-muted)]">
             {group.label}
           </h2>
-          <div className={`${toolGroupGrid} sm:grid-cols-3 md:grid-cols-4`}>
+          <div className={`${toolGroupGrid} sm:grid-cols-3 min-[900px]:grid-cols-4`}>
             {group.items.map((item) => (
               <ToolTileButton
                 key={item.id}

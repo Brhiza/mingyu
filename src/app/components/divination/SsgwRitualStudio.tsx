@@ -85,8 +85,8 @@ function LotCylinder({ shaking, busy, onShake, onComplete }: {
     <button type="button" disabled={busy} onClick={onShake} aria-label={shaking ? '正在摇签' : '点击签筒摇签'}
       className="ssgw-cylinder-trigger grid cursor-pointer place-items-center rounded-xl bg-ring-soft p-2 disabled:cursor-default">
       {failed ? <img src={POSTER} alt="三山国王灵签签筒" draggable={false}
-        className={`ssgw-cylinder-video h-40 w-48 object-contain ${shaking ? 'motion-safe:animate-[sign-video-pulse_0.36s_ease-in-out_infinite_alternate]' : ''}`} /> : <video key={shaking ? 'playing' : 'idle'} ref={video} poster={POSTER} muted playsInline preload="auto" aria-label="三山国王灵签抽签动画"
-          className="ssgw-cylinder-video h-40 w-48 object-contain" onError={() => setFailed(true)}>
+        className={`ssgw-cylinder-video h-40 w-48 object-contain min-[680px]:max-lg:h-32 ${shaking ? 'motion-safe:animate-[sign-video-pulse_0.36s_ease-in-out_infinite_alternate]' : ''}`} /> : <video key={shaking ? 'playing' : 'idle'} ref={video} poster={POSTER} muted playsInline preload="auto" aria-label="三山国王灵签抽签动画"
+          className="ssgw-cylinder-video h-40 w-48 object-contain min-[680px]:max-lg:h-32" onError={() => setFailed(true)}>
         <source src="/divination-assets/ritual/fortune-shake.webm" type="video/webm" />
       </video>}
     </button>
@@ -98,7 +98,7 @@ const CUP_MESSAGES = { sacred: '圣杯已定', yin: '阴杯 · 此签未契，�
 const CUP_TONE = { sacred: 'text-primary-strong', yin: 'text-content-secondary', laugh: 'text-[var(--secondary-strong)]' };
 
 export function SsgwRitualStudio({ mode, candidateNumber, confirmed, beiMessage, beiPair, beiHistory, isShaking, isThrowingCups,
-  showSubmitButton = false, buildPayload, question = '', onChangeQuestion, onChangeMode,
+  buildPayload, question = '', onChangeQuestion, onOpenConnect, onChangeMode,
   onChangeManualNumber, onRequestShake, onShakeComplete, onRequestThrow, onRandomDraw,
 }: SsgwRitualStudioProps) {
   const parsed = Number.parseInt(candidateNumber, 10);
@@ -152,12 +152,12 @@ export function SsgwRitualStudio({ mode, candidateNumber, confirmed, beiMessage,
       {manualControls(true)}
     </div>}
     resultBoard={<AltarBoard method="ssgw" calc={calc} fallback={number === undefined ? null : <LotPlaque number={number} />} />}
-    dock={<LiveStudioDock {...dock} calc={calc} method="ssgw" question={question} onChangeQuestion={onChangeQuestion} showArchiveSubmit={showSubmitButton} />}>
+    dock={<LiveStudioDock {...dock} calc={calc} method="ssgw" question={question} onChangeQuestion={onChangeQuestion} onOpenConnect={onOpenConnect} />}>
     {manual ? <div className="ssgw-manual-box grid justify-items-center gap-3">
       <strong className="text-sm text-foreground">请输入 1–92 签号</strong>
       {manualControls(false)}
     </div> : !interactive ? <div className="ssgw-random-stage grid justify-items-center gap-3">
-      <img src={POSTER} className="h-40 w-48 object-contain" alt="" draggable={false} />
+      <img src={POSTER} className="h-40 w-48 object-contain min-[680px]:max-lg:h-32" alt="" draggable={false} />
       <strong className="font-serif text-sm text-foreground">九十二签 · 随机抽签</strong>
     </div> : !hasLot || number === undefined ? <LotCylinder shaking={isShaking} busy={busy} onShake={onRequestShake} onComplete={onShakeComplete} /> : <div className="ssgw-drawn-stage grid w-full justify-items-center gap-3.5">
       <LotPlaque number={number} />

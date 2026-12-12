@@ -296,8 +296,8 @@ export function analyzeMeihuaEvidence(data: MeihuaData) {
       stage: 'origin',
       type: '体用关系限制',
       status: '已触发',
-      detail: `体用党众失衡：克泄体卦${drainSlots.length}位（${drainSlots.map((s) => `${s.role}${s.gua.name}${s.gua.element}`).join('、')}）对比助体${supportSlots.length}位；${mitigation}`,
-      promptText: `体用党众反证：克泄党${drainSlots.length}位（${drainSlots.map((s) => `${s.role}${s.gua.name}`).join('、')}）多于或压制助体党${supportSlots.length}位，${mitigation}`,
+      detail: `体用生扶失衡：克泄体卦${drainSlots.length}位（${drainSlots.map((s) => `${s.role}${s.gua.name}${s.gua.element}`).join('、')}）对比助体${supportSlots.length}位；${mitigation}`,
+      promptText: `体用生扶反证：克泄侧${drainSlots.length}位（${drainSlots.map((s) => `${s.role}${s.gua.name}`).join('、')}）多于或压制生扶侧${supportSlots.length}位，${mitigation}`,
       ...evidenceText('counterEvidence', "partyBalance"),
     });
   }

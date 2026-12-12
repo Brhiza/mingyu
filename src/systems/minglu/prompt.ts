@@ -1,132 +1,66 @@
-import tables from '../data/minglu-tables.json';
+import { createPromptDocument, documentPrompt, promptSectionsFromCopy } from '../../prompt/prompt-document';
 import rules from '../data/minglu-copy.json';
-import { bulletList, formatSections, kvLines } from '../shared/declarative';
+import { bulletList, kvLines } from '../shared/declarative';
 import { formatCorroborationSection, formatCrossSystemBalanceSection } from '../bazi-ziwei-corroboration';
-import { parsePromptBlocks, renderPromptBlocks } from '../../prompt/prompt-blocks';
-import { splitPromptQuestion } from '../../prompt/prompt-question';
-import { getOppositeSeasonBranch } from '../ganzhi-foundation';
-import { renderAstrolabeIndependentData } from '../astrolabe';
-import { BAZI_COMPACT_TIMING_HEADING, selectBaziNatalClassics } from '../bazi';
-import { formatPatternRelations } from '../bazi/pattern-relations';
-import { renderQizhengData } from '../qizheng';
-import { selectZiweiClassicsForPalaces } from '../ziwei';
+import { parseQuestionContext, type QuestionTopic } from '../question-context';
+import { BAZI_COMPACT_TIMING_HEADING } from '../bazi';
+import { baziCompactTimingUsesDefaultWindow } from '../bazi/render';
+import { formatCivilDate } from '../shared/fixed-offset-time';
+import { formatBaziGenderLabel } from '../bazi/natal-facts';
 import type { FortuneTimingMode } from '../../router-model/fortune-timing-provider';
 import { formatPairedCorroborationSection } from '../hecan/corroboration';
 import { buildMethodSituationDigest } from '../situation-digest';
-import { dedupeExcerpts, formatClassicExcerpts, selectBazhaiClassics } from '../classics/index';
-import {
-  chapterIds,
-  chapters,
-  copyMingluComputed,
-  mingluBaziTiming,
-  retimeMingluBazi,
-  topicLabels,
-  withMingluQuestion,
-  type ChapterId,
-  type MingluComputed,
-  type MingluInput,
-  type MingluPromptOptions,
-  type MingluSource,
-} from './chart-cache';
-import { buildCrossSynthesis, collectMatchedGlossary, extractMingluDepth } from './synthesis';
+import { chapters, copyMingluComputed, mingluBaziTiming, topicLabels, withMingluQuestion, type MingluComputed, type MingluInput, type MingluPromptOptions, type MingluSource, } from './chart-cache';
+import { buildAnchorInfoText, buildMingluClassics, buildSections, buildSouthernHemisphereNote, computeBirthClockSplitNotice, mingluChapterSections, mingluPromptChapter, } from './chapter-trimmer';
+import { buildCrossSynthesis, collectMatchedGlossary, extractMingluDepth, resolveMingluSubjectAge, } from './synthesis';
+import { buildCompactTimingText } from './timing-digest';
+import { buildMingluQuestionTopicLens } from './topic-synthesis';
 
-type ChapterRenderer = (
-  computed: MingluComputed, question: string, baziTimingQuestion: string, full: boolean,
-) => string | undefined;
-
-const chapterAdapters: Partial<Record<ChapterId, ChapterRenderer>> = {
-  bazi: (c, _q, timingQuestion, full) => full && timingQuestion !== c.baziQuestion
-    ? retimeMingluBazi(c, timingQuestion) : c.baziResult.prompt.text,
-  astrolabe: ({ astrolabeResult: result, baziQuestion, subsystemSources, timingMode }, question, _timing, full) => {
-    if (!result) return;
-    const { currentTime: referenceTime } = subsystemSources;
-    return full && question !== baziQuestion && referenceTime && !result.data.flow
-      ? renderAstrolabeIndependentData(result.data, question, undefined, { referenceTime, timingMode }).text
-      : result.prompt.text;
-  },
-  qizheng: ({ qizhengResult: result, baziQuestion, subsystemSources, timingMode }, question, _timing, full) => {
-    if (!result) return;
-    const { currentTime } = subsystemSources;
-    return full && question !== baziQuestion && currentTime && !result.data.flowing
-      ? renderQizhengData(result.data, question, undefined, currentTime, timingMode).text
-      : result.prompt.text;
-  },
-};
-
-const compactOmissions: Partial<Record<ChapterId, readonly string[]>> = tables.compactOmissions;
 const focusLabels = Object.entries(rules.focusLabels) as [keyof typeof rules.focusLabels, string][];
 
-function buildSections(computed: MingluComputed, detailMode: 'compact' | 'full',
-  baziTimingQuestion = computed.baziQuestion, question = computed.baziQuestion) {
-  const full = detailMode === 'full';
-  return chapterIds.flatMap((id) => {
-    const chapter = chapters[id];
-    const adapt = chapterAdapters[id];
-    const result = computed[chapter.result];
-    const text = adapt ? adapt(computed, question, baziTimingQuestion, full) : result?.prompt.text;
-    if (text === undefined) return [];
-    const blocks = parsePromptBlocks(splitPromptQuestion(text).body).filter((block) =>
-      !/^【(?:局势要点|任务|限制与任务|限制|问题)】$/u.test(block.header)
-      && !(id === 'bazhai' && /未提供住宅坐山|缺少住宅方向/u.test(block.body))
-      && (full || !compactOmissions[id]?.includes(block.header.slice(1, -1))));
-    let markdown = renderPromptBlocks((full ? blocks : blocks.slice(0, 4)).map((block, index) => {
-      const header = chapter.heading && block.header === `【${chapter.heading}】` ? `【${chapter.overview}】` : block.header;
-      let body = block.body;
-      if (!full && id !== 'bazi' && index === 0) {
-        body = body
-          .replace(/(?:^|\n)(?:性别：[^；\n]*；|称谓：[^；\n]*；)?(?:出生|当地公历)[：:\s][^\n。；]*[；。]\s*/gu, '\n')
-          .replace(/^(?:性别|出生)[：:\s][^\n]+(?:\n|$)/gmu, '')
-          .trim() || body;
-      }
-      if (!full && id === 'ziwei') {
-        body = body
-          .replace(/；四圈［[^］]*］/gu, '')
-          .replace(/；大限(?:9[5-9]|1\d\d)–\d+岁/gu, '');
-      }
-      return { ...block, header, body };
-    }));
-    if (id === 'bazi' && !full && computed.patternRelations && !markdown.includes('【格局组合与互制关系】')) {
-      markdown += `\n\n【格局组合与互制关系】\n${formatPatternRelations(computed.patternRelations, { compact: true })}`;
-    }
-    return [{ id, title: chapter.title, markdown }];
-  });
-}
-
 const recentMingluRenders = new WeakMap<MingluComputed, {
-  optionsKey: string; prepared: ReturnType<typeof prepareMingluRender>;
+  optionsKey: string;
+  prepared: ReturnType<typeof prepareMingluRender>;
 }>();
-const recentMingluFollowups = new WeakMap<MingluComputed, { key: string; text: string }>();
+const recentMingluFollowups = new WeakMap<MingluComputed, { key: string; prompt: { text: string } }>();
 
 export function prepareMingluRender(
   source: MingluSource,
   computed: MingluComputed,
   question: string,
   options?: MingluInput['prompt'],
-  sections = buildSections(computed, options?.detailMode ?? 'compact', question, question),
+  providedSections?: ReturnType<typeof buildSections>,
 ) {
   const detailMode = options?.detailMode ?? 'compact';
   const topic = options?.topic ?? 'overview';
+  const { age, isMinor } = resolveMingluSubjectAge(computed, question);
+  const birthClockSplitNotice = computeBirthClockSplitNotice(source, computed);
+  const sections = providedSections ?? buildSections(
+    computed,
+    detailMode,
+    question,
+    question,
+    Boolean(birthClockSplitNotice),
+    isMinor,
+  );
   const savedTiming = detailMode === 'full' && computed.baziResult.data.fortune
-    ? sections[0].markdown.split('\n\n').find((block) => block.startsWith(`${BAZI_COMPACT_TIMING_HEADING}\n`)) ?? ''
+    ? mingluChapterSections(sections[0]).find(({ id }) => id === 'bazi-timing-summary')?.body ?? ''
     : undefined;
-  const baziTimingQuestion = savedTiming !== undefined && savedTiming !== mingluBaziTiming(computed, '') ? question : undefined;
+  const defaultBaziWindow = !providedSections && savedTiming !== undefined && baziCompactTimingUsesDefaultWindow(
+    computed.baziResult.data, question, computed.subsystemSources.currentTime, computed.timingMode,
+  );
+  const baziTimingQuestion = savedTiming !== undefined && !defaultBaziWindow
+    && savedTiming !== mingluBaziTiming(computed, '').slice(BAZI_COMPACT_TIMING_HEADING.length + 1) ? question : undefined;
   const omittedText = computed.omitted.map((item) => `- **${item.system}**：${item.reason}`).join('\n');
   const depth = extractMingluDepth(computed);
-  const crossSynthesis = buildCrossSynthesis(computed, topic, depth);
+  const crossSynthesis = buildCrossSynthesis(computed, topic, depth, question);
   const matchedGlossary = collectMatchedGlossary(computed, depth);
   const markdown = [
     '# 命录综合资料',
     ...sections.map((section) => `## ${section.title}\n\n${section.markdown}`),
     ...(omittedText ? [`## 未计算项目与原因\n\n${omittedText}`] : []),
   ].join('\n\n');
-  const southernHemisphereNote = source.location && source.location.latitude < 0
-    ? (() => {
-        const baziChart = computed.baziResult.data.chart;
-        const monthBranch = baziChart?.pillars.month.zhi;
-        const mirrorBranch = monthBranch ? getOppositeSeasonBranch(monthBranch) : null;
-        return `出生地位于南半球（纬度 ${source.location.latitude}°）：八字主盘仍按全球统一节气（太阳黄经）起${monthBranch ? `${monthBranch}月` : '月令'}；若按南半球寒暖季节反推调候派参看，对应季节月令约为${mirrorBranch ? `${mirrorBranch}月` : '对冲六合节令'}，仅作流派对照附注。`;
-      })()
-    : undefined;
+  const southernHemisphereNote = buildSouthernHemisphereNote(source, computed);
   const data = {
     input: source,
     ...(computed.timingMode !== 'auto' ? { timingMode: computed.timingMode } : {}),
@@ -151,96 +85,150 @@ export function prepareMingluRender(
     markdown,
     ...(baziTimingQuestion !== undefined ? { baziTimingQuestion } : {}),
   };
+
   const renderPrompt = () => {
     const { baziZiweiAlignment, baziZiweiCorroboration, directionConflicts } = crossSynthesis;
     const alignmentReason = baziZiweiAlignment?.kind === 'incompatible'
-      ? `${baziZiweiAlignment.reason}（不可强行并盘互证）` : rules.unconfirmedAlignment;
+      ? `${baziZiweiAlignment.reason}（不可强行并盘互证）`
+      : rules.unconfirmedAlignment;
     const otherSystems = sections.filter(({ id }) => id !== 'bazi' && id !== 'ziwei').map(({ id }) => chapters[id].summary).join('、');
+    const compactUnpaired = otherSystems
+      ? (detailMode === 'full'
+        ? rules.unpairedBoundary.replace('{systems}', otherSystems)
+        : '- 独立体系：与八字/紫微无共同量纲（无法比较/依据不足），不跨盘合分。')
+      : '';
+    const compactHousingBoundary = computed.bazhaiResult && !source.house
+      ? (detailMode === 'full'
+        ? `${rules.housingBoundary} 八宅方位边界：仅用于住宅/办公室内局部朝向与功能区排布，不得外推套用于海外国家、洲际出海或跨城地理选址。`
+        : '- 八宅资料边界：未填坐山仅列命卦，限室内朝向禁跨城出海。')
+      : computed.bazhaiResult
+        ? (detailMode === 'full'
+          ? '- 八宅方位边界：仅用于住宅/办公室内局部朝向与功能区排布，不得外推套用于海外国家、洲际出海或跨城地理选址。'
+          : '- 八宅资料边界：限室内朝向禁跨城出海。')
+        : '';
+    const parsedQuestion = topic === 'overview' ? parseQuestionContext(question) : undefined;
+    const questionTopicLens = parsedQuestion
+      ? buildMingluQuestionTopicLens(computed, question, isMinor, detailMode, parsedQuestion.inferredTopic, parsedQuestion.allTopics)
+      : '';
+    const formatDirectionConflict = (conflict: string) => detailMode !== 'full' && questionTopicLens
+      ? conflict.replace(/属宅内命卦空间理气，/u, '属宅理气，').replace(/属命局平衡参数，二者分属不同范式、无共同量纲，/u, '属命局，无共同量纲，')
+      : conflict;
     const boundaryNotes = [
       !baziZiweiCorroboration && computed.ziweiResult && `- 八字×紫微互证边界：${alignmentReason}`,
-      otherSystems && rules.unpairedBoundary.replace('{systems}', otherSystems),
-      computed.bazhaiResult && !source.house && rules.housingBoundary,
-      ...directionConflicts.slice(0, 3).map((conflict) => `- 跨体系方位权衡提示：${conflict}。`),
+      compactUnpaired,
+      compactHousingBoundary,
+      ...directionConflicts.slice(0, 3).map((conflict) => `- 跨体系方位权衡提示：${formatDirectionConflict(conflict)}。`),
     ].filter(Boolean);
+
+    const compactTimingText = buildCompactTimingText(computed, question, detailMode, topic, isMinor);
     const synthesisText = [
       `【跨体系同题合参对照（${crossSynthesis.topicLabel}）】`,
-      ...crossSynthesis.dimensions.map((dim) => [
-        `- **${dim.label}**：`,
-        `  - 八字：${dim.baziFocus}`,
-        ...bulletList(kvLines(focusLabels.map(([key, label]) => [label, dim[key]])), '  - '),
-      ].join('\n')),
+      ...crossSynthesis.dimensions.map((dim) => {
+        const skipWindowDup = detailMode !== 'full' && Boolean(compactTimingText) && dim.id === 'timing';
+        const items = [
+          !skipWindowDup && dim.baziFocus ? (detailMode !== 'full' ? `八字(${dim.baziFocus})` : `八字：${dim.baziFocus}`) : '',
+          ...kvLines(focusLabels
+            .filter(([key]) => !(skipWindowDup && (key === 'ziweiFocus' || key === 'astrolabeFocus')))
+            .map(([key, label]) => [label, dim[key]])),
+        ].filter(Boolean);
+        return detailMode !== 'full'
+          ? `- ${dim.label}：${items.join('；')}`
+          : [`- **${dim.label}**：`, ...bulletList(items, '  - ')].join('\n');
+      }),
+      ...(compactTimingText ? [compactTimingText] : []),
       ...(crossSynthesis.baziZiweiCorroboration
         ? [
             '【八字×紫微专用结构化互证（同确切出生时刻）】',
-            formatCorroborationSection(crossSynthesis.baziZiweiCorroboration),
+            formatCorroborationSection(crossSynthesis.baziZiweiCorroboration, { hasCompactTiming: Boolean(compactTimingText) }),
             formatCrossSystemBalanceSection(crossSynthesis.baziZiweiCorroboration, { compact: detailMode !== 'full' }),
           ]
         : []),
       ...(crossSynthesis.pairedCorroborations.length
-        ? ['【同源互证】', ...crossSynthesis.pairedCorroborations.map(formatPairedCorroborationSection)]
+        ? ['【同源互证】', ...crossSynthesis.pairedCorroborations.map((pair) => formatPairedCorroborationSection(pair, { compact: detailMode !== 'full' }))]
         : []),
       ...boundaryNotes,
     ].join('\n');
+
     const glossaryText = detailMode === 'full' && matchedGlossary.length
       ? `【盘面命中核心术语释义（共 ${matchedGlossary.length} 条）】\n${matchedGlossary.map((g) => `- **${g.term}**（${g.category}）：${g.shortDesc}`).join('\n')}`
       : '';
-    const classics = options?.includeClassics
-      ? (() => {
-          const baziData = computed.baziResult.data;
-          const baziExcerpts = baziData.chart ? selectBaziNatalClassics(baziData.chart)
-            : baziData.unknown?.segments.flatMap((segment) => selectBaziNatalClassics(segment, { isUnknownTime: true })) ?? [];
-          const ziweiData = computed.ziweiResult?.data;
-          const ziweiExcerpts = !ziweiData
-            ? []
-            : 'unknown' in ziweiData
-              ? ziweiData.unknown.candidates.flatMap((c) =>
-                  selectZiweiClassicsForPalaces(c.chart.natal.palaces, { isUnknownTime: true }),
-                )
-              : selectZiweiClassicsForPalaces(ziweiData.natal.palaces, { isUnknownTime: false });
-          const bazhaiData = computed.bazhaiResult?.data;
-          const bazhaiExcerpts = bazhaiData
-            ? selectBazhaiClassics(
-                bazhaiData.housePalaces.length
-                  ? bazhaiData.housePalaces.flatMap((p) =>
-                      p.starPalaces
-                        .filter((x) => x.label === '生气' || x.label === '延年' || x.label === '绝命')
-                        .map((x) => x.label),
-                    )
-                  : bazhaiData.mingPalaces.flatMap((p) =>
-                      p.palaces.filter((x) => x.label === '生气' || x.label === '天医' || x.label === '绝命').map((x) => x.label),
-                    ),
-              )
-            : [];
-          return formatClassicExcerpts(
-            dedupeExcerpts([...baziExcerpts, ...ziweiExcerpts, ...bazhaiExcerpts]),
-            '典籍片段',
-            { showEmptyNote: true },
-          );
-        })()
-      : '';
+    const classics = options?.includeClassics ? buildMingluClassics(computed) : '';
     const digestLines = buildMethodSituationDigest('minglu', {
       bazi: computed.baziResult.data,
       ziwei: computed.ziweiResult?.data ?? null,
       astrolabe: computed.astrolabeResult?.data ?? null,
       baziZiweiCorroboration: crossSynthesis.baziZiweiCorroboration,
     }, question);
-    const promptText = formatSections([
-      { title: '命录综合资料（V2 聚合）', lines: [
-        `${source.gender === 'male' ? '性别：乾造（男）；' : source.gender === 'female' ? '性别：坤造（女）；' : ''}主题：${topicLabels[topic]}；详略：${detailMode === 'full' ? '完整' : '精简'}。`,
+
+    const birthChart = computed.baziResult.data.chart;
+    const birthClockText = birthChart
+      ? birthChart.basis.localDateTime.replace('T', ' ').slice(0, 16)
+      : source.birth
+        ? formatCivilDate(source.birth)
+        : '';
+    const anchorInfoText = buildAnchorInfoText(source, computed, age, isMinor);
+    const locationMeta = source.location
+      ? `；${source.location.locationName ?? ''}(${source.location.longitude.toFixed(1)}E,${source.location.latitude.toFixed(1)}N)`
+      : '';
+    const inferredFocusMap: Partial<Record<QuestionTopic, string>> = isMinor
+      ? {
+          shiye: '学业志向',
+          caifu: '日常用度',
+          ganqing: '同伴人际',
+          guaishen: '健康调养',
+          academic: '学业考运',
+          house: '家宅环境',
+          travel: '出行迁移',
+          litigation: '是非规矩',
+          family: '家庭六亲',
+          social: '同伴协作',
+          decision: '成长抉择',
+        }
+      : {
+          shiye: '事业发展',
+          caifu: '财运积蓄',
+          ganqing: '感情婚恋',
+          guaishen: '健康调养',
+          academic: '学业考运',
+          house: '家宅环境',
+          travel: '出行迁移',
+          litigation: '官非是非',
+          family: '家庭六亲',
+          social: '人际协作',
+          decision: '抉择取舍',
+        };
+    const inferredTopics = parsedQuestion
+      ? (parsedQuestion.allTopics ?? []).map((t) => inferredFocusMap[t]).filter(Boolean)
+      : [];
+    const focusLines = topic !== 'overview'
+      ? [`围绕「${topicLabels[topic]}」核对已计算体系，未计算项目不补造。`]
+      : questionTopicLens
+        ? (detailMode === 'full' && inferredTopics.length
+            ? [`围绕问事焦点「${inferredTopics.join('＋')}」对照各体系，未计算项目不补造。`, questionTopicLens]
+            : [questionTopicLens])
+        : inferredTopics.length
+          ? [`围绕问事焦点「${inferredTopics.join('＋')}」对照各体系，未计算项目不补造。`]
+          : [];
+
+    const sources = promptSectionsFromCopy([
+      { id: 'minglu-overview', title: '命录综合资料（V2 聚合）', lines: [
+        `${source.gender === 'male' || source.gender === 'female' ? `性别：${formatBaziGenderLabel(source.gender)}；` : ''}${birthClockText ? `出生：${birthClockText}` : ''}${locationMeta}${anchorInfoText}；主题：${topicLabels[topic]}${detailMode === 'full' ? '；详略：完整' : ''}。`,
       ] },
-      { title: '局势要点', lines: digestLines },
+      { id: 'situation', title: '局势要点', lines: digestLines },
       { title: '南半球节令对照说明', lines: [southernHemisphereNote] },
-      { title: '出生时间校正', lines: [computed.chinaDstBasis &&
-        `统一按中国历史夏令时回拨一小时，排盘钟表 ${computed.chinaDstBasis.localDateTime}。`] },
+      { title: '出生时间校正', lines: [
+        computed.chinaDstBasis && `统一按中国历史夏令时回拨一小时，排盘钟表 ${computed.chinaDstBasis.localDateTime}。`,
+        birthClockSplitNotice,
+      ].filter(Boolean) as string[] },
       { lines: [synthesisText] },
-      ...sections.map(({ title, markdown }) => ({ lines: [`【${title}】\n${markdown}`] })),
-      { title: '未计算项目与原因', lines: [omittedText] },
+    ]);
+    const tail = promptSectionsFromCopy([
+      { id: 'minglu-omissions', title: '未计算项目与原因', lines: [omittedText] },
       { lines: [glossaryText] },
       { lines: [classics] },
-      { title: '重点', lines: topic !== 'overview' ? [`围绕「${topicLabels[topic]}」核对已计算体系，未计算项目不补造。`] : [] },
-      { title: '问题', lines: [question] },
+      { id: 'minglu-focus', title: '重点', lines: focusLines },
     ]);
-    return { text: promptText };
+    return documentPrompt(createPromptDocument([...sources, ...sections.flatMap(mingluPromptChapter), ...tail], question || undefined));
   };
   return { data, renderPrompt };
 }
@@ -252,7 +240,7 @@ export function renderMingluPrompt(...args: Parameters<typeof prepareMingluRende
 
 export async function renderMingluFollowup(source: MingluSource, computed: MingluComputed,
   question: string, options: MingluInput['prompt'], currentTime: string, timingMode?: FortuneTimingMode) {
-  const followup = await withMingluQuestion(computed, question, currentTime, timingMode);
+  const followup = await withMingluQuestion(computed, question, currentTime, timingMode, options?.detailMode === 'full');
   return prepareMingluRender(source, followup, question, options).renderPrompt();
 }
 
@@ -262,8 +250,8 @@ export function preparePrivateMinglu(source: MingluSource, computed: MingluCompu
   if (cached?.optionsKey === optionsKey) return cached.prepared;
   const stableOptions = options && copyMingluComputed(options);
   const result = prepareMingluRender(copyMingluComputed(source), computed, computed.baziQuestion, stableOptions);
-  let text: string | undefined;
-  const prepared = { data: result.data, renderPrompt: () => ({ text: text ??= result.renderPrompt().text }) };
+  let prompt: { text: string } | undefined;
+  const prepared = { data: result.data, renderPrompt: () => prompt ??= result.renderPrompt() };
   recentMingluRenders.set(computed, { optionsKey, prepared });
   return prepared;
 }
@@ -272,11 +260,11 @@ export async function renderPrivateMingluFollowup(source: MingluSource, computed
   options: MingluPromptOptions, currentTime: string, timingMode: FortuneTimingMode) {
   const key = JSON.stringify([question, options, currentTime, timingMode]);
   const cached = recentMingluFollowups.get(computed);
-  if (cached?.key === key) return { text: cached.text };
+  if (cached?.key === key) return cached.prompt;
   const stableOptions = options && copyMingluComputed(options);
-  const { text } = await renderMingluFollowup(copyMingluComputed(source), computed, question, stableOptions, currentTime, timingMode);
-  recentMingluFollowups.set(computed, { key, text });
-  return { text };
+  const prompt = await renderMingluFollowup(copyMingluComputed(source), computed, question, stableOptions, currentTime, timingMode);
+  recentMingluFollowups.set(computed, { key, prompt });
+  return prompt;
 }
 
 export type MingluRendered = ReturnType<typeof renderMingluPrompt>;

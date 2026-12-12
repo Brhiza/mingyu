@@ -1,11 +1,44 @@
 import * as React from 'react';
 import { createBirthPlaceModal, type BirthPlaceModalController, type BirthPlaceSelection } from '../../contexts/WorkspaceModalContext';
-import { BIRTH_TIME_OPTIONS, getBirthTimeDropdownOptions, getTrueSolarTimeHintLabel, setActiveCaseId, savePersonalCase, type PersonalCase, type PersonalCaseSaveDraft } from '../../../web/workspace/cases-store';
-import { validatePersonalCase } from '../../../web/workspace/case-birth';
+import { getBirthTimeDropdownOptions, getTrueSolarTimeHintLabel, setActiveCaseId, savePersonalCase, type PersonalCase, type PersonalCaseSaveDraft } from '../../../web/workspace/cases-store';
+import { listCaseBirthRepeatedOffsets, selectRepeatedCivilTimeOffset, validatePersonalCase } from '../../../web/workspace/case-birth';
+import { isOverseasZone } from '../../../web/global-time';
+import { loadGlobalRules, patchGlobalTimeRules } from '../../../web/web-settings';
 import { type SegmentedOption } from '../../../components/ui/segmented-control';
 import { buildBirthWheelColumns } from './birth-wheel-columns';
-import { copyPersonDraft, deriveInputMode, emptyBirthClock, makeBirthClockPatch, normalizeInitialPerson, openingCaseSnapshot, openCasePickerModal, type PersonFormCardHandle, type PersonInputMode } from './person-form-helpers';
+import { copyPersonDraft, deriveInputMode, makeBirthClockPatch, normalizeInitialPerson, openingCaseSnapshot, openCasePickerModal, resolveClockFromTimeIndex, type PersonFormCardHandle, type PersonInputMode } from './person-form-helpers';
 import type { PersonFormCardProps } from './PersonFormCard';
+
+export function applyBirthPlaceSelection(previous: PersonalCase, selection: BirthPlaceSelection): PersonalCase {
+  const timeZoneId = selection.timeZoneId || undefined;
+  const { displayName: birthPlace, provinceId, provinceName, cityId, cityName, districtId, districtName, longitude, latitude } = selection;
+  const timezone = timeZoneId
+    ? timeZoneId === previous.timeZoneId ? previous.timezone : undefined
+    : selection.timezone ?? (previous.timeZoneId ? undefined : previous.timezone);
+  const clockPatch = previous.birthHour === '' || previous.birthMinute === ''
+    ? (() => {
+        const { hour, minute } = resolveClockFromTimeIndex(previous.timeIndex);
+        return makeBirthClockPatch(hour, minute);
+      })()
+    : {};
+  return {
+    ...previous,
+    ...clockPatch,
+    birthPlace,
+    provinceId,
+    provinceName,
+    cityId,
+    cityName,
+    districtId,
+    districtName,
+    longitude,
+    latitude,
+    timezone,
+    timeZoneId,
+    useTrueSolarTime: true,
+    ...(timeZoneId ? { applyChinaDst: undefined } : {}),
+  };
+}
 
 export function usePersonFormCard({
   role = 'self', initialCase, forcePreciseBirthPlace = false, allowUnknownTime = true, allowPillarsMode = true,
@@ -15,9 +48,9 @@ export function usePersonFormCard({
   const [person, setPersonState] = React.useState(() => normalizeInitialPerson(initialCase, forcePrecise));
   const [inputMode, setInputModeState] = React.useState(() => deriveInputMode(person));
   const [saveToCase, setSaveToCaseState] = React.useState(defaultSaveToCase);
+  const [preciseMode, setPreciseMode] = React.useState(() => hasPreciseBirthFields(person, forcePrecise));
   const [wheelOpen, setWheelOpen] = React.useState(false);
   const [personRevision, setPersonRevision] = React.useState(0);
-  const [manualDateMode, setManualDateMode] = React.useState(false);
   const [wheelDraft, setWheelDraft] = React.useState<string[]>([]);
   const [wheelQuickText, setWheelQuickText] = React.useState('');
 
@@ -78,7 +111,7 @@ export function usePersonFormCard({
     }
     if (emitChange && previous.timeReverseBirthRange && nextPerson.timeReverseBirthRange === previous.timeReverseBirthRange &&
         (['year', 'month', 'day', 'calendar', 'isLeapMonth', 'birthHour', 'birthMinute', 'birthSecond',
-          'timeIndex', 'birthTimeKind', 'birthPlace', 'timezone', 'timeZoneId', 'longitude', 'latitude',
+          'timeIndex', 'birthTimeKind', 'birthPlace', 'timezone', 'timeZoneId', 'applyChinaDst', 'longitude', 'latitude',
           'useTrueSolarTime', 'reverseSource'] as const).some((key) => nextPerson[key] !== previous[key])) {
       nextPerson = { ...nextPerson, timeReverseBirthRange: undefined,
         birthTimeKind: nextPerson.birthTimeKind === 'candidate-midpoint' ? undefined : nextPerson.birthTimeKind };
@@ -95,6 +128,7 @@ export function usePersonFormCard({
   const replacePerson = (next: Partial<PersonalCase>, emitChange = false) => {
     const replacement = normalizeInitialPerson(next, forcePrecise);
     loadedCaseRef.current = openingCaseSnapshot(next, replacement);
+    setPreciseMode(hasPreciseBirthFields(replacement, forcePrecise));
     commitPerson(replacement, deriveInputMode(replacement), saveToCaseRef.current, false);
     setPersonRevision((value) => value + 1);
     if (emitChange) onChange?.(replacement, { inputMode: inputModeRef.current, saveToCase: saveToCaseRef.current });
@@ -149,19 +183,30 @@ export function usePersonFormCard({
   };
 
   const handleOpenPlaceModal = () => {
+    const savedTime = typeof localStorage !== 'undefined' ? loadGlobalRules().time : null;
+    const isPersonOverseas = isOverseasZone({ timeZoneId: personRef.current.timeZoneId, timezone: personRef.current.timezone });
     getPlaceModal().open({
       purpose: 'birth',
-      initialPlace: personRef.current.birthPlace,
+      initialRegion: isPersonOverseas ? 'overseas' : (savedTime?.defaultTimeRegion ?? 'domestic'),
+      initialPlace: personRef.current.birthPlace || savedTime?.defaultPlaceDisplayName,
       initialDistrictId: personRef.current.districtId,
       onConfirm: (selection: BirthPlaceSelection) => {
         const previous = personRef.current;
         const timeZoneId = selection.timeZoneId || undefined;
-        const { displayName: birthPlace, provinceId, provinceName, cityId, cityName, districtId, districtName, longitude, latitude } = selection;
-        const timezone = timeZoneId
-          ? timeZoneId === previous.timeZoneId ? previous.timezone : undefined
-          : selection.timezone ?? (previous.timeZoneId ? undefined : previous.timezone);
-        commitPerson({ ...previous, birthPlace, provinceId, provinceName, cityId, cityName, districtId,
-          districtName, longitude, latitude, timezone, timeZoneId });
+        if (typeof localStorage !== 'undefined') {
+          const overseas = Boolean(selection.isOverseas || isOverseasZone({ timezone: selection.timezone, timeZoneId }));
+          void patchGlobalTimeRules({
+            defaultTimeRegion: overseas ? 'overseas' : 'domestic',
+            defaultPlaceDisplayName: selection.displayName,
+            defaultPlaceLongitude: selection.longitude,
+            defaultPlaceLatitude: selection.latitude,
+            defaultPlaceTimezone: selection.timezone ?? 8,
+            defaultPlaceTimeZoneId: timeZoneId ?? '',
+            defaultTimeStandard: 'true-solar',
+            defaultBirthUseTrueSolar: true,
+          });
+        }
+        commitPerson(applyBirthPlaceSelection(previous, selection));
       },
     });
   };
@@ -174,57 +219,53 @@ export function usePersonFormCard({
 
   const isLunar = person.calendar === 'lunar';
   const useTrueSolarTime = forcePrecise || Boolean(person.useTrueSolarTime);
+  const effectivePreciseMode = forcePrecise || preciseMode;
   const trueSolarHint = getTrueSolarTimeHintLabel(person.birthHour, person.birthMinute);
   const dropdownOptions = getBirthTimeDropdownOptions(allowUnknownTime);
   const candidateMidpoint = person.birthTimeKind === 'candidate-midpoint';
-  const birthTimeLabel = candidateMidpoint ? '候选区间中点（估算）' : '精准时分（选填）';
+  const birthTimeLabel = candidateMidpoint ? '候选区间中点（估算）' : '精准时分';
   const currentTimeSelectValue = String(person.timeIndex);
+  const repeatedOffsets = React.useMemo(() => listCaseBirthRepeatedOffsets(person), [person]);
+  const selectedRepeatedOffset = selectRepeatedCivilTimeOffset(repeatedOffsets, person.timezone);
   const openBirthWheelPicker = () => {
-    const date = [
+    setWheelDraft([
       String(Math.min(2100, Math.max(1900, Number(person.year) || 1995))),
       String(Math.min(12, Math.max(1, Number(person.month) || 1))),
       String(Math.min(31, Math.max(1, Number(person.day) || 1))),
-    ];
-    const time = useTrueSolarTime
-      ? [(person.birthHour || '12').padStart(2, '0'), (person.birthMinute || '00').padStart(2, '0')]
-      : [currentTimeSelectValue || '6'];
-    setWheelDraft([...date, ...time]);
+    ]);
     setWheelQuickText('');
     setWheelOpen(true);
   };
 
   const confirmWheelPicker = (picked: string[]) => {
-    const [year = '1995', month = '1', day = '1', fourth = '6', fifth = '00'] = picked;
-    const base = { ...stripReverse(personRef.current), year, month, day };
-    if (useTrueSolarTime) {
-      commitPerson({ ...base, ...makeBirthClockPatch(fourth.padStart(2, '0'), fifth.padStart(2, '0')) });
-    } else {
-      const timeIndex = fourth === 'unknown' || fourth === '' ? fourth : Number(fourth);
-      commitPerson({ ...base, ...emptyBirthClock, timeIndex });
-    }
+    const [year = '1995', month = '1', day = '1'] = picked;
+    commitPerson({ ...stripReverse(personRef.current), year, month, day });
     setWheelOpen(false);
   };
-  const wheelColumns = buildBirthWheelColumns(person, wheelDraft, isLunar, useTrueSolarTime, allowUnknownTime);
+  const wheelColumns = buildBirthWheelColumns(person, wheelDraft, isLunar);
 
-  function formatWheelTime() {
-    if (useTrueSolarTime || candidateMidpoint) {
-      return person.birthHour !== '' && person.birthMinute !== ''
-        ? `${person.birthHour.padStart(2, '0')}:${person.birthMinute.padStart(2, '0')}${candidateMidpoint ? '（中点估算）' : ''}`
-        : '精准时间';
-    }
-    if (person.timeIndex === 'unknown') return '未知时辰';
-    if (person.timeIndex === '') return '选择时辰';
-    return BIRTH_TIME_OPTIONS[Number(person.timeIndex)]?.label ?? '选择时辰';
-  }
-
-  const mobileDateDisplay = `${isLunar ? (person.isLeapMonth ? '农历闰' : '农历') : '公历'} ${
+  const birthDateDisplay = `${isLunar ? (person.isLeapMonth ? '农历闰' : '农历') : '公历'} ${
     person.year || '----'
   }-${String(person.month || '').padStart(2, '0') || '--'}-${
     String(person.day || '').padStart(2, '0') || '--'
-  } · ${formatWheelTime()}`;
+  }`;
 
   const surfaceClasses = ['workspace-ui-form-surface', role === 'partner' && 'is-second-person', className].filter(Boolean).join(' ');
   return {
-    surfaceClasses, handleOpenPickerDialog, person, commitPerson, personRef, inputMode, modeOptions, personRevision, isLunar, stripReverse, setManualDateMode, manualDateMode, openBirthWheelPicker, mobileDateDisplay, birthTimeLabel, candidateMidpoint, trueSolarHint, useTrueSolarTime, currentTimeSelectValue, dropdownOptions, handleOpenPlaceModal, forcePrecise, getDraft, saveToCase, inputModeRef, wheelOpen, wheelColumns, wheelDraft, wheelQuickText, setWheelQuickText, setWheelDraft, confirmWheelPicker, setWheelOpen,
+    surfaceClasses, handleOpenPickerDialog, person, commitPerson, personRef, inputMode, modeOptions, personRevision, isLunar, stripReverse, openBirthWheelPicker, birthDateDisplay, birthTimeLabel, candidateMidpoint, trueSolarHint, useTrueSolarTime, preciseMode: effectivePreciseMode, setPreciseMode, currentTimeSelectValue, dropdownOptions, repeatedOffsets, selectedRepeatedOffset, handleOpenPlaceModal, forcePrecise, getDraft, saveToCase, inputModeRef, wheelOpen, wheelColumns, wheelDraft, wheelQuickText, setWheelQuickText, setWheelDraft, confirmWheelPicker, setWheelOpen,
   };
+}
+
+export function hasPreciseBirthFields(person: Partial<PersonalCase>, forcePrecise = false): boolean {
+  return Boolean(
+    forcePrecise
+    || person.useTrueSolarTime
+    || (String(person.birthHour ?? '').trim() !== '' && String(person.birthMinute ?? '').trim() !== '')
+    || String(person.birthPlace ?? '').trim() !== ''
+    || String(person.timeZoneId ?? '').trim() !== ''
+    || Number.isFinite(person.longitude)
+    || Number.isFinite(person.latitude)
+    || person.timeReverseBirthRange
+    || person.birthTimeKind === 'candidate-midpoint',
+  );
 }

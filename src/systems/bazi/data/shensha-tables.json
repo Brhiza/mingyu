@@ -37,7 +37,7 @@
   "solitary": {"孤辰": "寅巳申亥","寡宿": "戌丑辰未"},
   "naiYinTongZi": {"金": "午卯","木": "午卯","水": "酉戌","火": "酉戌","土": "辰巳"},
   "dayHourRules": [{"name": "金神","pillars": ["乙丑","己巳","癸酉"],"natalOnly": false},{"name": "进神","pillars": ["甲子","甲午","己卯","己酉"],"natalOnly": true}],
-  "threeWonders": ["甲戊庚","乙丙丁","壬癸辛"],
+  "threeWonders": {"strict": ["甲戊庚","乙丙丁","壬癸辛"],"standard": ["甲戊庚","乙丙丁","壬癸辛","辛壬癸"]},
   "ruleCopy": {
     "yangRenMode": {"yang-only": "羊刃仅取五阳干（阴干不取羊刃飞刃）","all-stems-guandai": "羊刃阳干取帝旺、阴干顺取冠带位","all-stems": "羊刃兼取阴干"},
     "kongWangMode": {"day-and-year": "空亡同时采用年柱与日柱旬空","day": "空亡仅采用日柱旬空"},
@@ -46,7 +46,11 @@
     "tianYiMode": {"classical-geng-yinwu": "天乙贵人采用古诀甲戊丑未、庚辛寅午"},
     "tianGuanMode": {"jingji-variant": "天官贵人采用《五行精纪》别本口诀（丁酉戊丑）"},
     "hongYanMode": {"yi-shen": "红艳煞采用古诀甲午乙申","year-and-day": "红艳煞年干日干同查"},
-    "tongZiMode": {"hour-only": "童子煞仅查时支","strict-both": "童子煞须季节与年纳音口诀同中"}
+    "tongZiMode": {"hour-only": "童子煞仅查时支","strict-both": "童子煞须季节与年纳音口诀同中"},
+    "deXiuMode": {"strict": "德秀贵人采用古法严论（须德与完整秀对同见）"},
+    "tianLuoMode": {"nayin": "天罗地网按《三命通会》年柱纳音查（火命见戌亥、水土命见辰巳）","any-pair": "天罗地网按四柱任意地支戌亥/辰巳互见查"},
+    "sanQiMode": {"strict-order": "三奇贵人仅按古本顺排（甲戊庚/乙丙丁/壬癸辛）","any-order": "三奇贵人不限顺逆与隔位（三干同见即中）"},
+    "guChenMode": {"year-and-day": "孤辰寡宿按年支与日支同查"}
   },
   "earthRuleCopy": "十二长生起例沿用盘内土行设置，禄神、暗禄与纳音条目采用固定口诀",
   "genderDependent": ["元辰","铁扫帚"],

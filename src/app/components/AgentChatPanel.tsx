@@ -5,33 +5,27 @@ import { Bot, Sparkles } from 'lucide-react';
 import type { PersonalCase } from '../../web/workspace/cases-store';
 import { BUILTIN_AI_BASE_URL } from '../../ai';
 import type { AgentChatSession, AgentToolTrace } from '../../web/web-agent';
-import { activateWebAiProfile, getActiveWebAiProfileId, isChatAgentConfigured, isWebAiConfigured, isWebAiEnabled, loadWebAiProfiles, readWebAiConfig, subscribeWebAiConfig, type AiConfigProfile } from '../../web/web-ai';
-import type { ExtractedBirthProfile, ExtractedStructuredInputs, PartnerBirthHint } from '../../router-model/birth-extractor';
-import type { MethodId } from '../../router-model/index';
-import type { SynastryRelationship } from '../../systems/focus-presets';
+import {
+  activateWebAiProfile,
+  getActiveWebAiProfileId,
+  isChatAgentConfigured,
+  loadWebAiProfiles,
+  readWebAiConfig,
+  subscribeWebAiConfig,
+  type AiConfigProfile,
+} from '../../web/web-ai';
 import { cn } from '../../lib/utils';
-import { useMobileViewportKeyboard } from '../hooks/useMobileViewportKeyboard';
+import { useAgentChatViewport } from '../hooks/useAgentChatViewport';
+import { useCopyFeedback } from '../hooks/useCopyFeedback';
 import { AgentChatComposer } from '../views/AgentChatComposer';
+import { resolveLocalAgentSubmission, type LocalAgentApplyPayload } from '../views/agent-chat-local-router';
+
+export type { LocalAgentApplyPayload };
 
 const AgentChatMessages = React.lazy(() => import('../views/AgentChatMessages')
   .then(({ AgentChatMessages }) => ({ default: AgentChatMessages })));
 const Select = React.lazy(() => import('../../components/ui/select')
   .then(({ Select }) => ({ default: Select })));
-
-export interface LocalAgentApplyPayload {
-  method: MethodId;
-  query: string;
-  rawQuery?: string;
-  profiles: ExtractedBirthProfile[];
-  isTwoPerson: boolean;
-  relationship?: SynastryRelationship;
-  partnerHint?: PartnerBirthHint;
-  structured: ExtractedStructuredInputs;
-  attachedCaseId?: string | null;
-  explicitYear?: number;
-  fortuneScope?: 'daily' | 'monthly' | 'yearly';
-  autoStartAi?: boolean;
-}
 
 export interface AgentChatPanelProps {
   variant: 'home-hero' | 'full-page';
@@ -72,18 +66,15 @@ export function AgentChatPanel({
   const [draft, setDraft] = React.useState('');
   const [isLocalRouting, setIsLocalRouting] = React.useState(false);
   const [localRoutingNotice, setLocalRoutingNotice] = React.useState('');
-  const [copiedMsgId, setCopiedMsgId] = React.useState<string | null>(null);
+  const { copiedId: copiedMsgId, copy: handleCopy } = useCopyFeedback();
   const [profiles, setProfiles] = React.useState<AiConfigProfile[]>(() => loadWebAiProfiles());
   const [activeProfileId, setActiveProfileId] = React.useState<string | null>(() => getActiveWebAiProfileId());
-  const scrollRef = React.useRef<HTMLDivElement>(null);
-  const nearBottomRef = React.useRef(true);
+  const [composerFocused, setComposerFocused] = React.useState(false);
   const mountedRef = React.useRef(true);
+
   React.useEffect(() => () => {
     mountedRef.current = false;
   }, []);
-  const [composerFocused, setComposerFocused] = React.useState(false);
-  const { isMobileViewport, visualBottomY, keyboardOpen } =
-    useMobileViewportKeyboard(composerFocused);
 
   React.useEffect(() => {
     const sync = () => {
@@ -93,28 +84,32 @@ export function AgentChatPanel({
     return subscribeWebAiConfig(sync);
   }, []);
 
-  const aiConfig = readWebAiConfig();
-  const isBuiltinMode = aiConfig.baseUrl.trim() === BUILTIN_AI_BASE_URL;
-  const configured = isChatAgentConfigured(aiConfig);
-  const isHomeHero = variant === 'home-hero';
-  const useLocalRouter =
-    isHomeHero && Boolean(onApplyLocalAgentRecommendation);
-  const hasMessages = !isHomeHero && session.messages.length > 0;
-  const canInteract = useLocalRouter || configured;
-
   React.useEffect(() => {
     setDraft('');
     setLocalRoutingNotice('');
   }, [session.id]);
 
-  React.useLayoutEffect(() => {
-    nearBottomRef.current = true;
-  }, [session.id]);
+  const aiConfig = readWebAiConfig();
+  const isBuiltinMode = aiConfig.baseUrl.trim() === BUILTIN_AI_BASE_URL;
+  const configured = isChatAgentConfigured(aiConfig);
+  const isHomeHero = variant === 'home-hero';
+  const useLocalRouter = isHomeHero && Boolean(onApplyLocalAgentRecommendation);
+  const hasMessages = !isHomeHero && session.messages.length > 0;
+  const canInteract = useLocalRouter || configured;
 
-  React.useEffect(() => {
-    const el = scrollRef.current;
-    if (el && nearBottomRef.current) el.scrollTop = el.scrollHeight;
-  }, [session.id, session.messages, statusText]);
+  const { scrollRef, nearBottomRef, composerRef, isMobileViewport, visualBottomY, keyboardOpen } =
+    useAgentChatViewport({
+      sessionId: session.id,
+      messages: session.messages,
+      statusText,
+      isHomeHero,
+      hasMessages,
+      canInteract,
+      isRunning,
+      isLocalRouting,
+      focusKey,
+      composerFocused,
+    });
 
   const handleSubmit = async (textOverride?: string) => {
     const content = (textOverride ?? draft).trim();
@@ -124,42 +119,15 @@ export function AgentChatPanel({
       setIsLocalRouting(true);
       setLocalRoutingNotice('');
       try {
-        const [{ runLocalAgentPlan }, { extractSubstantiveQuestion }] = await Promise.all([
-          import('../../router-model/local-agent'),
-          import('../../router-model/features'),
-        ]);
-        const plan = await runLocalAgentPlan(content);
+        const result = await resolveLocalAgentSubmission(content, session.attachedCaseId, aiConfig);
         if (!mountedRef.current) return;
-        const extracted = plan.analysis.extractedBirth;
-        const method = plan.routing.recommendations[0]?.method;
-        if (!method) {
-          setLocalRoutingNotice(plan.routing.noRecommendationReason ?? '未匹配到可用术数。');
+        if (!result.ok) {
+          setLocalRoutingNotice(result.notice);
           return;
         }
-
         if (!textOverride) setDraft('');
-        if (composerRef.current) {
-          composerRef.current.style.height = '';
-        }
-        const aiReady = isWebAiEnabled() && isWebAiConfigured(aiConfig);
-        const explicitYear = plan.analysis.fortuneScope.explicitYears[0];
-        const fortuneScope = /本月|这个月|月运|流月/.test(content)
-          ? 'monthly'
-          : (/今年|明年|年运|流年/.test(content) || explicitYear !== undefined ? 'yearly' : 'daily');
-        await onApplyLocalAgentRecommendation({
-          method,
-          query: extractSubstantiveQuestion(plan.query),
-          rawQuery: content,
-          profiles: extracted.profiles,
-          isTwoPerson: extracted.isTwoPerson,
-          relationship: extracted.relationship,
-          ...(extracted.partnerHint && { partnerHint: extracted.partnerHint }),
-          structured: extracted.structured,
-          attachedCaseId: session.attachedCaseId,
-          explicitYear,
-          fortuneScope,
-          autoStartAi: aiReady,
-        });
+        if (composerRef.current) composerRef.current.style.height = '';
+        await onApplyLocalAgentRecommendation(result.payload);
       } finally {
         if (mountedRef.current) setIsLocalRouting(false);
       }
@@ -170,47 +138,6 @@ export function AgentChatPanel({
     if (!textOverride) setDraft('');
     onSendMessage(content);
   };
-
-  const handleCopy = async (id: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedMsgId(id);
-      window.setTimeout(() => {
-        setCopiedMsgId((cur) => (cur === id ? null : cur));
-      }, 1800);
-    } catch {}
-  };
-
-  const prevMsgCountRef = React.useRef(session.messages.length);
-  const composerRef = React.useRef<HTMLTextAreaElement | null>(null);
-
-  React.useEffect(() => {
-    if (isMobileViewport || !isHomeHero || !canInteract || isRunning || isLocalRouting) return;
-    const id = window.requestAnimationFrame(() => {
-      composerRef.current?.focus({ preventScroll: true });
-    });
-    return () => window.cancelAnimationFrame(id);
-  }, [isMobileViewport, isHomeHero, canInteract, isRunning, isLocalRouting, focusKey]);
-
-  React.useEffect(() => {
-    if (!isHomeHero || hasMessages || !isMobileViewport || !keyboardOpen) return;
-    const rafId = window.requestAnimationFrame(() => {
-      if (window.scrollY > 0) {
-        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-      }
-    });
-    return () => window.cancelAnimationFrame(rafId);
-  }, [isHomeHero, hasMessages, isMobileViewport, keyboardOpen]);
-
-  React.useEffect(() => {
-    const prevCount = prevMsgCountRef.current;
-    prevMsgCountRef.current = session.messages.length;
-    if (!isHomeHero || window.innerWidth >= 680) return;
-    if (nearBottomRef.current && session.messages.length > prevCount) {
-      const container = scrollRef.current;
-      container?.lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-    }
-  }, [isHomeHero, session.messages.length]);
 
   const hasHero = isHomeHero && !hasMessages;
   const HeroIcon = useLocalRouter ? Sparkles : Bot;

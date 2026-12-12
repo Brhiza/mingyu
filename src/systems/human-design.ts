@@ -1,6 +1,7 @@
 import reference from './human-design/data/human-design-reference.json';
 import type { Engine } from 'caelus';
 import { remember } from './fortune/cache';
+import { cloneJsonValue } from './shared/clone';
 
 import { embeddedEphemeris } from './astrology/ephemeris';
 import { julianDayToUtcIso, julianDayToLocalIso, timestampToJulianDay } from './shared/julian-day';
@@ -58,7 +59,6 @@ export {
 };
 
 type PhysicalBody = Exclude<HdBodyKey, 'earth' | 'north_node' | 'south_node'>;
-export type CaelusBody = PhysicalBody | 'chiron' | 'mean_node' | 'true_node';
 
 // Ephemeris values are shared by natal charts, yearly returns and repeated transits.
 const returnLongitudeCache: Record<ReturnBody, Map<number, number>> = {
@@ -118,6 +118,8 @@ function computeThirteenActivations(engine: Engine, jdUt: number, nodeType: Node
   return activations.map((activation) => ({ ...activation }));
 }
 
+export { renderHumanDesignPrompt };
+
 type Input = z.infer<typeof humanDesignInput>;
 type Source = Pick<Input, 'birth' | 'birth2' | 'referenceTime' | 'options' | 'prompt'>;
 
@@ -172,7 +174,7 @@ async function computeSingleHumanDesign(birth: Input['birth'], nodeModel: 'true'
   if (cached) {
     singleHumanDesignCache.delete(cacheKey);
     singleHumanDesignCache.set(cacheKey, cached);
-    return structuredClone(cached);
+    return cloneJsonValue(cached);
   }
 
   const corrected = await correctBirthClock(clock, resolved);
@@ -216,7 +218,7 @@ async function computeSingleHumanDesign(birth: Input['birth'], nodeModel: 'true'
   };
   if (singleHumanDesignCache.size >= 32) singleHumanDesignCache.delete(singleHumanDesignCache.keys().next().value!);
   singleHumanDesignCache.set(cacheKey, computed);
-  return structuredClone(computed);
+  return cloneJsonValue(computed);
 }
 
 type SingleHdChart = Awaited<ReturnType<typeof computeSingleHumanDesign>>;
@@ -234,11 +236,13 @@ function buildCompositeHumanDesign(
     electromagnetic: [], companionship: [], dominance: [], compromise: [],
   };
   const combinedDefinedCenterSet = new Set<CenterId>();
+  const combinedChannels: (typeof CHANNELS)[number][] = [];
 
   for (const ch of CHANNELS) {
     const members = classifyChannelMembership(ch, gates1, gates2);
     if (!members) continue;
     const { first: person1Gates, second: person2Gates, kind, fullFirst } = members;
+    combinedChannels.push(ch);
     for (const center of ch.centers) combinedDefinedCenterSet.add(center);
     const { id, nameZh, nameEn, gates, centers } = copyChannelMeta(ch);
     categories[kind].push({
@@ -259,6 +263,20 @@ function buildCompositeHumanDesign(
   const centerRatio = `${combinedDefinedCenters.length}-${combinedOpenCenters.length}`;
   const ratioLabels: Record<string, string> = reference.ratioLabels;
 
+  const COMPOSITE_TYPE_LABELS = {
+    reflector: '合图反映型',
+    manifestingGenerator: '合图显示生产型',
+    generator: '合图生产型',
+    manifestor: '合图显示型',
+    projector: '合图投射型',
+  } as const;
+  const compositeType = COMPOSITE_TYPE_LABELS[deriveBodyGraphDefinition(combinedChannels).typeId];
+  const profileHarmony = p1.profile.code === p2.profile.code
+    ? '同频人生角色'
+    : p1.profile.personalitySunLine === p2.profile.personalitySunLine
+      ? '同意识视角角色'
+      : '互补角色张力';
+
   return {
     person1Name,
     person2Name,
@@ -276,7 +294,7 @@ function buildCompositeHumanDesign(
       design: p2.design,
     },
     centerRatio,
-    centerRatioLabelZh: `${centerRatio} ${ratioLabels[centerRatio] ?? '各自自由'}`,
+    centerRatioLabelZh: `${centerRatio} ${ratioLabels[centerRatio] ?? '各自自由'}（${compositeType}·${profileHarmony}）`,
     combinedDefinedCenters,
     combinedOpenCenters,
     newlyDefinedCenters,

@@ -1,5 +1,4 @@
-import { NON_CLASSICS_METHODS } from '../method-registry';
-import type { Method } from '../schemas/index';
+import { METHOD_META, type Method } from '../method-meta';
 
 export type PromptTier = 'brief' | 'standard' | 'deep';
 
@@ -15,25 +14,12 @@ export const PROMPT_TIER_OPTIONS: readonly PromptTierOption[] = [
   { id: 'deep', label: '典籍', hint: '附精选已核验古籍依据并按专业详尽结构解读' },
 ];
 
-const METHODS_WITHOUT_UI_CLASSICS_TIER = new Set<Method>([
-  'tarot',
-  'lenormand',
-  'ssgw',
-  'sanshan-shengbei',
-  'zhuge',
-  'runes',
-  'ziwei-cards',
-  'yapai',
-]);
+export { supportsClassicalReferences } from '../method-meta';
 
-/** 判断某术数在引擎侧是否支持附带古籍/经典依据。 */
-export function supportsClassicalReferences(method: Method): boolean {
-  return !NON_CLASSICS_METHODS.has(method);
-}
-
-/** 判断某术数在前端三档提示词切换中是否应开放「典籍」档位。 */
+/** 判断某术数是否开放「典籍」档位。 */
 export function supportsPromptClassicsTier(method: Method): boolean {
-  return supportsClassicalReferences(method) && !METHODS_WITHOUT_UI_CLASSICS_TIER.has(method);
+  const metadata = METHOD_META[method];
+  return 'classics' in metadata && metadata.classics === 'tier';
 }
 
 /** 根据当前方法是否支持典籍档，返回可见的三档（或两档）选项列表。 */

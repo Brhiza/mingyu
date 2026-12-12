@@ -12,6 +12,12 @@ import type { AgentChatSession } from '../../web/web-agent';
 import { Badge, Button, Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/index';
 import { cn } from '../../lib/utils';
 import { AgentChatPanel, type AgentChatPanelProps } from './AgentChatPanel';
+import {
+  MOBILE_TOPBAR_CHROME_CLASS,
+  MOBILE_TOPBAR_LEFT_CLASS,
+  MOBILE_TOPBAR_TITLE_CLASS,
+  MobileBackButton,
+} from './shared/MobileTopBar';
 
 export interface ChatPageProps extends Pick<AgentChatPanelProps,
   'cases' | 'isRunning' | 'statusText' | 'brandSeal' | 'onNewChat' | 'onSendMessage' | 'onStop' |
@@ -101,8 +107,26 @@ export function ChatPage({ sessions, activeSession, onSelectSession, onDeleteSes
   );
 
   return (
-    <div className="mx-auto flex h-[calc(var(--mobile-visual-height,100dvh)-64px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] min-h-[220px] w-full max-w-[var(--ws-canvas,1120px)] flex-col gap-3 min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:flex-1">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="mx-auto flex w-full max-w-[var(--ws-canvas,1120px)] flex-col max-[679px]:fixed max-[679px]:inset-0 max-[679px]:z-860 max-[679px]:h-[var(--mobile-visual-height,100dvh)] max-[679px]:gap-0 max-[679px]:overflow-hidden max-[679px]:bg-[var(--surface-page)] min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:flex-1 min-[680px]:gap-3">
+      <header className={cn('chat-page-mobile-header min-[680px]:hidden', MOBILE_TOPBAR_CHROME_CLASS)}>
+        <div className={MOBILE_TOPBAR_LEFT_CLASS}>
+          {onBack ? <MobileBackButton ariaLabel="返回上一页" onClick={onBack} /> : null}
+          <strong className={MOBILE_TOPBAR_TITLE_CLASS}>AI 对话</strong>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            variant="secondary"
+            size="xs"
+            onClick={() => setMobileSessionsOpen(true)}
+          >
+            <MessageSquare className="h-3.5 w-3.5" />
+            <span>会话 ({nonEmptyCount || sessions.length})</span>
+          </Button>
+          <IconLabelButton icon={MessageSquarePlus} variant="primary" size="xs" disabled={isRunning}
+            onClick={onNewChat}>新对话</IconLabelButton>
+        </div>
+      </header>
+      <div className="hidden min-[680px]:flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           {onBack ? (
             <IconLabelButton icon={ArrowLeft} variant="secondary" size="xs" onClick={onBack}>返回</IconLabelButton>
@@ -137,7 +161,7 @@ export function ChatPage({ sessions, activeSession, onSelectSession, onDeleteSes
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 gap-3.5">
+      <div className="flex min-h-0 flex-1 gap-3.5 max-[679px]:pt-2 max-[679px]:pl-[max(12px,env(safe-area-inset-left,0px))] max-[679px]:pr-[max(12px,env(safe-area-inset-right,0px))] max-[679px]:pb-[max(8px,env(safe-area-inset-bottom,0px))]">
         {sidebarOpen ? (
           <aside
             aria-label="历史对话列表"

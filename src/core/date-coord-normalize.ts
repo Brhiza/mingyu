@@ -15,7 +15,8 @@ export function normalizeCoordinate(value: unknown, axis: 'latitude' | 'longitud
   if (typeof value !== 'number' && !(typeof value === 'string' && value.trim())) return undefined;
   const coordinate = Number(value);
   const limit = axis === 'latitude' ? 90 : 180;
-  return Number.isFinite(coordinate) && Math.abs(coordinate) <= limit ? coordinate : undefined;
+  if (!Number.isFinite(coordinate) || Math.abs(coordinate) > limit) return undefined;
+  return coordinate === 0 ? 0 : coordinate;
 }
 
 export function normalizeTimeZone(
@@ -24,11 +25,15 @@ export function normalizeTimeZone(
 ): { timeZoneId: string; timezone?: number } | { timezone: number } {
   const timeZoneId = value.timeZoneId?.trim();
   if (timeZoneId) {
-    const timezone = value.disambiguationOffset;
-    return timezone === undefined ? { timeZoneId } : { timeZoneId, timezone };
+    const disambiguation = value.disambiguationOffset;
+    if (typeof disambiguation === 'number' && Number.isFinite(disambiguation) && disambiguation >= -12 && disambiguation <= 14) {
+      return { timeZoneId, timezone: disambiguation === 0 ? 0 : disambiguation };
+    }
+    return { timeZoneId };
   }
   const offset = value.timezone;
-  return { timezone: typeof offset === 'number' && offset >= -12 && offset <= 14 ? offset : fallback };
+  const validOffset = typeof offset === 'number' && Number.isFinite(offset) && offset >= -12 && offset <= 14 ? offset : fallback;
+  return { timezone: validOffset === 0 ? 0 : validOffset };
 }
 
 export { parseStrictYmdHm as normalizeCivilClock } from './clock-parser';

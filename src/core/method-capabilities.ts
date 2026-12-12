@@ -1,13 +1,19 @@
-import { METHOD_FAMILY, type Method } from '../method-meta';
+import { METHOD_FAMILY, type Method, type MethodWithoutPromptOptions } from '../method-meta';
 
-/** 不接受 `prompt` 选项的纯查询/即时盘术数及统一报错文案。 */
-export const NO_PROMPT_MESSAGES = {
+export { NON_CLASSICS_METHODS, supportsClassicalReferences } from '../method-meta';
+
+const noPromptMessages = {
   zhouyi: '周易经文查询不支持提示词选项。',
   calendar: '历法资料不支持提示词选项。',
   'bazi-reverse': '四柱反推不支持提示词选项。',
   'character-query': '汉字查询不支持提示词选项。',
   instant: '即时盘不支持提示词选项。',
-} as const satisfies Partial<Record<Method, string>>;
+} satisfies Record<MethodWithoutPromptOptions, string>;
+
+export function noPromptMessage(method: Method): string {
+  const messages: Partial<Record<Method, string>> = noPromptMessages;
+  return messages[method] ?? '此方法不支持提示词选项。';
+}
 
 /** 精简模式下超过字节阈值后采用“参数重建 + 摘要核验”（d2）的术数。 */
 const REBUILD_METHODS = ['bazi-ziwei', 'minglu'] as const satisfies readonly Method[];

@@ -14,7 +14,7 @@ import { randomContext } from '../../../systems/random';
 import { shuffleDeck } from '../../../systems/random-divination';
 import { CardSpreadSlots } from './CardSpreadBoard';
 import { CardArtFrame } from './CardDeckArtwork';
-import { getDefaultPromptTier, LivePromptAiDock, type PromptTier } from './LivePromptAiDock';
+import { getDefaultPromptTier, LivePromptAiDock, type PromptTier } from '../LivePromptAiDock';
 import { LabeledSelect } from './divination-shared';
 import { useAutoDivinationHistory } from './useAutoDivinationHistory';
 import { pickAvailableCardSlot, waitForCardBatch, useCardDrawSession } from './card-batch';
@@ -153,7 +153,7 @@ export function CustomOraclePanel({ restorePayload = null, onOpenConnect }: Cust
   };
 
   const toolbar = (
-    <CardStudioToolbar mode={mode} spreadId={spreadId} spreadName={spread.name} spreadLabel="选择时月神谕牌阵"
+    <CardStudioToolbar mode={mode} spreadId={spreadId} spreadLabel="选择时月神谕牌阵"
       onChangeMode={(next) => {
         resetDraw();
         setMode(next);

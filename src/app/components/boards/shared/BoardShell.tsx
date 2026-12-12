@@ -14,7 +14,7 @@ export function BoardShell({ ariaLabel, className, children }: BoardShellProps) 
   return (
     <section
       className={cn(
-        'wb-shell flex flex-col gap-3 rounded-2xl border border-border bg-(--surface-elevated) p-4 sm:p-5 [box-shadow:var(--surface-highlight-inset),var(--shadow-card)]',
+        'wb-shell @container flex flex-col gap-2 rounded-2xl border border-border bg-(--surface-elevated) p-3 @[540px]:gap-3 @[540px]:p-4 @[680px]:p-5 [box-shadow:var(--surface-highlight-inset),var(--shadow-card)]',
         'max-[1023px]:w-full max-[1023px]:min-w-0 max-[1023px]:max-w-full',
         'max-[679px]:gap-1.5 max-[679px]:rounded-none max-[679px]:border-0 max-[679px]:border-b',
         'max-[679px]:bg-transparent max-[679px]:px-0 max-[679px]:pt-1 max-[679px]:pb-2 max-[679px]:shadow-none',
@@ -56,7 +56,7 @@ export function BoardHeader({
       className="wb-badges"
       tagClassName={cn(
         'wb-badge rounded-none border-0 bg-transparent p-0 text-[0.8125rem]/[1.45]',
-        'max-[679px]:p-0 max-[679px]:text-[0.68rem]',
+        '@max-[480px]:p-0 @max-[480px]:text-[0.68rem]',
       )}
       tags={visibleBadges.map(({ text, tone = 'neutral' }, index) => ({
         key: `${text}-${index}`,
@@ -69,11 +69,11 @@ export function BoardHeader({
     return (
       <div className={cn(
         'wb-header flex flex-col gap-1.5 border-b border-[color-mix(in_srgb,var(--border-soft)_75%,transparent)] pb-2',
-        'max-[679px]:gap-1 max-[679px]:pb-1.5',
+        '@max-[480px]:gap-1 @max-[480px]:pb-1.5',
       )}>
         <div className="flex items-start justify-between gap-2.5">
           <div className="wb-header-main flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-            <h3 className="wb-title max-[679px]:text-[1.02rem]/[1.3]">{title}</h3>
+            <h3 className="wb-title @max-[480px]:text-[1.02rem]/[1.3]">{title}</h3>
             {subtitle && <p className="wb-subtitle m-0">{subtitle}</p>}
           </div>
           <div className="shrink-0">{action}</div>
@@ -86,10 +86,10 @@ export function BoardHeader({
     <div className={cn(
       'wb-header flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1.5 border-b border-[color-mix(in_srgb,var(--border-soft)_75%,transparent)] pb-2',
       'max-[1023px]:min-w-0 max-[1023px]:max-w-full max-[1023px]:flex-col max-[1023px]:items-stretch max-[1023px]:gap-1.5',
-      'max-[679px]:gap-1 max-[679px]:pb-1.5',
+      '@max-[480px]:gap-1 @max-[480px]:pb-1.5',
     )}>
       <div className="wb-header-main flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-        <h3 className="wb-title max-[679px]:text-[1.02rem]/[1.3]">{title}</h3>
+        <h3 className="wb-title @max-[480px]:text-[1.02rem]/[1.3]">{title}</h3>
         {subtitle && <p className="wb-subtitle m-0">{subtitle}</p>}
       </div>
       {badgeRow}
@@ -140,7 +140,7 @@ export function BoardMetaGrid({ items }: { items: BoardFacts }) {
 
   return (
     <KvGrid
-      className={cn('wb-meta-grid m-0 grid items-stretch max-[679px]:items-start in-[.wb-info-modal-body]:items-start', layout)}
+      className={cn('wb-meta-grid m-0 grid items-stretch @max-[480px]:items-start in-[.wb-info-modal-body]:items-start', layout)}
       rowClassName={cn(
         'wb-meta-item min-w-0 bg-[color-mix(in_srgb,var(--surface-soft)_72%,transparent)]',
         'in-[.wb-info-modal-body]:bg-muted',
@@ -172,14 +172,14 @@ export function BoardMiniCardGrid<T>({ items, describe, title }: {
   if (title !== undefined && !items.length) return null;
   const grid = (
     <div className={cn(
-      'al-hours-grid grid grid-cols-[repeat(auto-fit,minmax(min(100%,164px),1fr))] gap-2 max-[679px]:gap-1.5',
-      'in-[.wb-info-modal-body]:grid-cols-2 max-[680px]:in-[.wb-info-modal-body]:grid-cols-1',
+      'al-hours-grid grid grid-cols-[repeat(auto-fit,minmax(min(100%,164px),1fr))] gap-2 @max-[480px]:gap-1.5',
+      'in-[.wb-info-modal-body]:grid-cols-2 max-[679px]:in-[.wb-info-modal-body]:grid-cols-1',
     )}>
       {items.map((item, idx) => {
         const { title, tone, badge, range, note, compact } = describe(item, idx);
         return (
           <div key={idx} className={cn(
-            'al-hour-card flex min-w-0 flex-col gap-[3px] rounded-md border bg-muted px-2.5 py-2 max-[679px]:px-2 max-[679px]:py-1.5',
+            'al-hour-card flex min-w-0 flex-col gap-[3px] rounded-md border bg-muted px-2.5 py-2 @max-[480px]:px-2 @max-[480px]:py-1.5',
             'in-[.wb-info-modal-body]:rounded-[10px] in-[.wb-info-modal-body]:px-3 in-[.wb-info-modal-body]:py-2.5',
             tone && `is-${tone}`,
             tone === 'good' && 'in-[.wb-info-modal-body]:border-l-[3px] in-[.wb-info-modal-body]:border-l-[#2b7a53]',

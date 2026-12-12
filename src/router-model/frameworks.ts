@@ -49,8 +49,8 @@ const FRAMEWORK_CONTENT = frameworkContent.frameworks as unknown as Record<Frame
 export const PROMPT_FRAMEWORKS = Object.fromEntries(FRAMEWORK_IDS.map((id) => {
   const [name, summary, sections] = FRAMEWORK_CONTENT[id];
   const template = [
-    '按以下 ### 小标题与短要点输出（每段 ≤3 句、重点加粗，先讲大白话结论再括号附信号）：',
-    ...sections.map(([heading, instruction]) => `### ${heading}\n- ${instruction}`),
+    '按以下 ## 板块标题与短要点输出（每段 ≤3 句、重点加粗，先讲大白话结论再括号附信号）：',
+    ...sections.map(([heading, instruction]) => `## ${heading}\n- ${instruction}`),
   ].join('\n');
   return [id, { id, name, summary, template }];
 })) as Record<FrameworkId, PromptFrameworkDef>;

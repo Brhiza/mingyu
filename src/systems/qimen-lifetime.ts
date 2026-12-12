@@ -1,15 +1,21 @@
+import { formatGenderLabel } from './shared/declarative';
 import { formatQimenReference } from './qimen/prompt-reference';
 import { qimenFactsSection } from './qimen/prompt-facts';
 import { type FortuneTimingMode, type FortuneTimingOptions } from '../router-model/fortune-timing-provider';
-import { isQimenLifetimeStageActive, locateQimenLifetimeStage } from './qimen/lifetime/stages';
-import { evaluateQimenStagePalaceFacts } from './qimen/lifetime/palace-facts';
+import { locateQimenLifetimeStage } from './qimen/lifetime/stages';
 import type { z } from 'zod';
 import type { qimenLifetimeInput } from '../schemas/index';
 import { inputError } from '../core/domain-error-base';
 import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import { calculateLifetime, resolveLifetimeBirth, type LifetimeInput } from './qimen/lifetime/chart';
-import { lifetimeCivilMonthRange, resolveLifetimeFlowYear, splitLifetimeFlowYears } from './qimen/lifetime/dynamic';
+import { resolveLifetimeFlowYear } from './qimen/lifetime/dynamic';
+import {
+  buildCompactQimenFortuneBlock,
+  buildCompactStageRelationsNote,
+  buildLifetimeFocusCrossRelations,
+  filterLifetimeTopicsForQuestion,
+} from './qimen/lifetime/prompt-sections';
 import { formatQimenPatternRelations } from './qimen/patterns';
 import {
   formatClassicExcerpts,
@@ -17,13 +23,11 @@ import {
 } from './classics/index';
 import reference from './qimen-reference.json';
 import { buildMethodSituationDigest } from './situation-digest';
-import { inferFortuneScope } from '../router-model/fortune-scope';
-import { getYearSixtyCycle, isKe } from './ganzhi-foundation';
-import { getHistoricalTimezoneOffsetAt, parseIsoTimestamp } from './shared/civil-time';
-import { generateQimen } from './qimen/chart';
-import { buildDecadalLifetimeStages } from './qimen/lifetime/decadal';
+import { refineQimenCandidateRelations } from './situation-digest/qimen';
+import { isKe } from './ganzhi-foundation';
 import { getDunJiaStem } from './qimen/layout';
 import { branchPalaces, QIMEN_PUNISHMENTS, doorElements, getTianPanStems, hasTianPanStar, hasTianPanStem, stemTombs } from './qimen/palace';
+import { formatCivilDateTime, getCivilDateTimeAtFixedOffset, getHistoricalTimezoneOffsetAt } from './shared/civil-time';
 
 type Input = z.infer<typeof qimenLifetimeInput>;
 export type QimenLifetimeData = Awaited<ReturnType<typeof calculateLifetime>>;
@@ -34,7 +38,11 @@ type Options = Input['prompt'];
 
 export function describeQimenLifetimeTiming(data: Data, timestamp: number): string | null {
   if (!Number.isFinite(timestamp) || timestamp < data.basis.birthTimestamp) return null;
-  const year = new Date(timestamp + 8 * 3_600_000).getUTCFullYear();
+  const offset = data.basis.timeZoneId
+    ? getHistoricalTimezoneOffsetAt(new Date(timestamp), data.basis.timeZoneId)
+    : data.basis.timezone;
+  const year = getCivilDateTimeAtFixedOffset(new Date(timestamp), offset).year;
+  if (year < 1900 || year > 2200) throw inputError('奇门终身局流年查询仅支持 1900 至 2200 年。', 'referenceTime');
   const { ganzhi: ganZhi } = resolveLifetimeFlowYear(timestamp, year);
   const stem = getDunJiaStem(ganZhi);
   const stage = locateQimenLifetimeStage(data, timestamp);
@@ -48,126 +56,6 @@ export function describeQimenLifetimeTiming(data: Data, timestamp: number): stri
   ].filter(Boolean).join('；') || null;
 }
 
-function buildCompactQimenFortuneBlock(
-  data: Data,
-  stages: Data['stages'],
-  question: string,
-  now: string,
-  timingMode?: FortuneTimingMode,
-): string {
-  if (!stages.length || !data.baseChart.jiuGongGe.length) return '';
-
-  const parsedNow = parseIsoTimestamp(now);
-  const refTs = Number.isFinite(parsedNow) ? parsedNow : Date.now();
-  const offset = data.basis.timeZoneId
-    ? getHistoricalTimezoneOffsetAt(new Date(refTs), data.basis.timeZoneId)
-    : data.basis.timezone;
-  const refDate = new Date(refTs + Math.round(offset * 3_600_000));
-  const refYear = refDate.getUTCFullYear();
-  const refDateStr = refDate.toISOString().slice(0, 10);
-  const birthYear = Number(data.basis.localDateTime.slice(0, 4));
-  const currentStageIndex = stages.find((stage) => isQimenLifetimeStageActive(stage, refTs, refDateStr))?.stageIndex;
-
-  const maxStages = 8;
-  const visibleStages = stages.length <= maxStages
-    ? stages
-    : (() => {
-        const curPos = stages.findIndex((s) => s.stageIndex === currentStageIndex);
-        if (curPos < 0 || curPos < maxStages) return stages.slice(0, maxStages);
-        const start = Math.min(stages.length - maxStages, Math.max(0, curPos - maxStages + 2));
-        return stages.slice(start, start + maxStages);
-      })();
-
-  const stageLine = visibleStages
-    .map((stage) => {
-      const label = stage.title.replace(/大运$/, '');
-      const isCurrent = stage.stageIndex === currentStageIndex;
-      return `${label}(${stage.ageStart}-${stage.ageEnd}${isCurrent ? '·当前' : ''})`;
-    })
-    .join('｜');
-
-  const fortuneScope = inferFortuneScope(question, refYear, {
-    year: refYear, month: refDate.getUTCMonth() + 1, day: refDate.getUTCDate(),
-  }, Number.isFinite(birthYear) ? birthYear : undefined, timingMode);
-  if (fortuneScope.granularity === 'natal') return '';
-  const voidSet = new Set((data.baseChart.voidPalaces ?? []).map((v) => v.palace));
-  const palaces = data.baseChart.jiuGongGe;
-
-  // Start the annual window at the requested day for relative day questions.
-  const firstRequestedDay = fortuneScope.anchorDate ?? fortuneScope.dates[0];
-  const years = firstRequestedDay && firstRequestedDay.year !== refYear
-    && fortuneScope.focus === 'day-term'
-    ? [...new Set(fortuneScope.years.map((year) => Math.min(2100, Math.max(1900, firstRequestedDay.year + year - refYear))))]
-    : fortuneScope.years;
-  const context = { timezone: data.basis.timezone, timeZoneId: data.basis.timeZoneId };
-  const selectedDates = fortuneScope.anchorDate ? [fortuneScope.anchorDate] : fortuneScope.dates;
-  const dateRanges = selectedDates.filter(({ year }) => year >= 1900 && year <= 2200).map(({ year, month, day }) => {
-    const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    return { startDate: date, endDate: date };
-  });
-  if (!selectedDates.length) {
-    dateRanges.push(...fortuneScope.months.filter(({ year }) => year >= 1900 && year <= 2200)
-      .map(({ year, month }) => lifetimeCivilMonthRange(year, month)));
-  }
-  if (!data.input.periodRange && !dateRanges.length && years.includes(refYear) &&
-      !fortuneScope.explicitYears.includes(refYear) && resolveLifetimeFlowYear(refTs, refYear).flowYear < refYear) {
-    dateRanges.push({ startDate: `${refYear}-01-01`, endDate: `${refYear}-12-31` });
-  }
-  const intervals: ReturnType<typeof splitLifetimeFlowYears> = [];
-  const ranges = data.input.periodRange ? [data.input.periodRange] : dateRanges;
-  for (const range of ranges) {
-    for (const interval of splitLifetimeFlowYears(range, context)) {
-      const previous = intervals.at(-1);
-      if (previous?.endTimestamp === interval.startTimestamp && previous.year === interval.year && previous.flowYear === interval.flowYear) {
-        previous.endTimestamp = interval.endTimestamp;
-      } else {
-        intervals.push(interval);
-      }
-    }
-  }
-  const timedYears = new Set(intervals.map((interval) => interval.year));
-  const annualRows = intervals.map(({ year, phase, ganzhi, startTimestamp, endTimestamp }) => ({
-    label: `${year}年${phase}（${ganzhi}）`,
-    ganzhi,
-    interval: `［${new Date(startTimestamp).toISOString()} 至 ${new Date(endTimestamp).toISOString()}，起点含、终点不含］`,
-  }));
-  if (!data.input.periodRange) {
-    for (const year of years) {
-      if (timedYears.has(year)) continue;
-      const { flowYear, ganzhi } = year === refYear && !fortuneScope.explicitYears.includes(year)
-        ? resolveLifetimeFlowYear(refTs, refYear)
-        : { flowYear: year, ganzhi: getYearSixtyCycle(year) };
-      annualRows.push({ label: `${flowYear}${ganzhi}`, ganzhi, interval: '' });
-    }
-  }
-  const yearLine = annualRows
-    .map(({ label, ganzhi: ganZhi, interval }) => {
-      const rawStem = ganZhi[0];
-      const lookupStem = rawStem === '甲' ? getDunJiaStem(ganZhi) : rawStem;
-      const stemLabel = rawStem === '甲' ? `天盘甲遁${lookupStem}` : `天盘${lookupStem}`;
-      const palace =
-        palaces.find((p) => p.gong !== 5 && hasTianPanStem(p, lookupStem)) ??
-        palaces.find((p) => hasTianPanStem(p, lookupStem));
-      if (!palace) return `${label}(${stemLabel}未落宫)${interval}`;
-
-      const door = palace.renPan.door || '';
-      const star =
-        palace.tianPan.companionStem === lookupStem && palace.tianPan.companionStar
-          ? palace.tianPan.companionStar
-          : palace.tianPan.star || '';
-      const flags: string[] = [];
-      if (voidSet.has(palace.gong)) flags.push('空亡');
-      if (door && doorElements[door] && isKe(doorElements[door], palace.element)) flags.push('门迫');
-      if (QIMEN_PUNISHMENTS[lookupStem] === palace.gong) flags.push('击刑');
-      if (stemTombs[lookupStem]?.palace === palace.gong) flags.push('入墓');
-      const detail = [`${door}${star}`, ...(flags.length ? [flags.join('/')] : [])].filter(Boolean).join('·');
-      return `${label}(${stemLabel}落${palace.name}${detail ? `·${detail}` : ''})${interval}`;
-    })
-    .join('｜');
-
-  return `【阶段运限与流年落宫（压平精要）】\n阶段：${stageLine}\n流年：${yearLine}`;
-}
-
 export function renderQimenLifetime(data: Data, question: string, options: Options, now: string, timingMode?: FortuneTimingMode) {
   const evidence = data.baseChart.evidenceAnalysis;
   if (!evidence) throw new Error('终身局缺少本命盘证据。');
@@ -179,17 +67,53 @@ export function renderQimenLifetime(data: Data, question: string, options: Optio
   const stages = scope !== 'stage' && !isFullDetail
     ? rawStages.filter((stage, idx) => idx < 9 && stage.ageStart <= 87)
     : rawStages;
+  const formatBasisTime = (ts: number) => {
+    const offset = data.basis.timeZoneId
+      ? getHistoricalTimezoneOffsetAt(new Date(ts), data.basis.timeZoneId)
+      : data.basis.timezone;
+    return formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(ts), offset)).replace('T', ' ');
+  };
   const dynamic = scope === 'natal' ? [] : (data.dynamicFacts ?? []).filter((fact) => !selectedStage || fact.stageIndices.includes(selectedStage.stageIndex));
-  const dynamicText = dynamic.map((fact) => {
+  const dailySummaryByYear = new Map<string, string[]>();
+  const nonDailyDynamicText: string[] = [];
+  for (const fact of dynamic) {
     const dates = selectedStage ? fact.dates?.filter((date) => date.stageIndices.includes(selectedStage.stageIndex)) : fact.dates;
-    const when = fact.interval ? `${new Date(fact.interval.startTimestamp).toISOString()} 至 ${new Date(fact.interval.endTimestamp).toISOString()}（起点含、终点不含）` : fact.dateTime ? `当地交节：${fact.dateTime}；实际瞬时 ${new Date(fact.timestamp!).toISOString()}` : '';
+    if (!isFullDetail && fact.kind === 'daily' && dates?.length) {
+      const yearMatch = /^(\d+年)(.+)$/u.exec(fact.label);
+      const yearKey = yearMatch?.[1] ?? '日支';
+      const relLabel = yearMatch?.[2] ?? fact.label;
+      const list = dailySummaryByYear.get(yearKey) ?? [];
+      list.push(`${relLabel}${dates.length}日`);
+      dailySummaryByYear.set(yearKey, list);
+      continue;
+    }
+    const when = fact.interval
+      ? `${formatBasisTime(fact.interval.startTimestamp)} 至 ${formatBasisTime(fact.interval.endTimestamp)}（起点含、终点不含）`
+      : fact.dateTime
+        ? `当地交节：${fact.dateTime.replace('T', ' ')}`
+        : '';
     const dateDetails = dates?.length ? options?.detailMode === 'full'
       ? `命中日期（当地公历日）：${dates.map((date) => `${date.date} ${date.ganzhi}［阶段${date.stageIndices.join('、') || '无'}］`).join('；')}`
-      : `命中 ${dates.length} 个当地公历日，首日 ${dates[0].date}，末日 ${dates[dates.length - 1].date}；完整日期见结构化结果，可使用 full 输出。`
+      : `命中 ${dates.length} 个当地公历日（${dates[0].date} 至 ${dates[dates.length - 1].date}）`
       : '';
-    return [`${fact.label}｜涉及阶段 ${fact.stageIndices.join('、') || '未落入已列阶段'}${when ? `｜${when}` : ''}`, ...fact.details,
-      fact.supports.length ? `支持：${fact.supports.join('；')}` : '', fact.constraints.length ? `制约：${fact.constraints.join('；')}` : '', dateDetails].filter(Boolean).join('\n');
-  });
+    const supportsText = fact.supports.length
+      ? `支持${!isFullDetail && fact.kind === 'annual' ? '（依流年值年盘）' : ''}：${fact.supports.join('；')}`
+      : '';
+    const constraintsText = fact.constraints.length
+      ? `制约${!isFullDetail && fact.kind === 'annual' ? '（依流年值年盘）' : ''}：${fact.constraints.join('；')}`
+      : '';
+    nonDailyDynamicText.push([
+      `${fact.label}｜涉及阶段 ${fact.stageIndices.join('、') || '未落入已列阶段'}${when ? `｜${when}` : ''}`,
+      ...fact.details,
+      supportsText,
+      constraintsText,
+      dateDetails,
+    ].filter(Boolean).join('\n'));
+  }
+  const dailySummaryText = [...dailySummaryByYear.entries()].map(
+    ([yearKey, items]) => `${yearKey}日支统计（当地公历日）：${items.join('、')}（完整逐日请追问详盘）。`,
+  );
+  const dynamicText = [...nonDailyDynamicText, ...dailySummaryText];
   const stageLimitations = [...new Set(stages.flatMap((stage) => stage.limitations))];
   const stageText = stages.map((stage) => {
     const precise = 'startDateTime' in stage && typeof stage.startDateTime === 'string' && 'endDateTimeExclusive' in stage && typeof stage.endDateTimeExclusive === 'string'
@@ -198,45 +122,85 @@ export function renderQimenLifetime(data: Data, question: string, options: Optio
         : `${stage.startDateTime.slice(0, 4)}–${stage.endDateTimeExclusive.slice(0, 4)}年`
       : `日期：${stage.calendarStart} 至 ${stage.calendarEnd}（含两端）`;
     const isDecadal = data.basis.stagePolicy.model === 'decadalGanzhi';
-    const compactFacts = isFullDetail
-      ? undefined
-      : evaluateQimenStagePalaceFacts(
-          data.baseChart,
-          stage.dominantPalaces.map((p) => p.palace),
-          'ganzhi' in stage && typeof stage.ganzhi === 'string' ? stage.ganzhi : undefined,
-          { compact: true },
-        );
-    const supports = isFullDetail ? stage.supportFacts : compactFacts!.supportFacts;
-    const constraints = isFullDetail ? stage.constraintFacts : compactFacts!.constraintFacts;
     if (!isFullDetail) {
-      const assoc = stage.associatedMarkers.join('、') || `主导宫：${stage.dominantPalaces.map((p) => p.name).join('、') || '无'}`;
+      const compactMarkers = stage.associatedMarkers
+        .map((m) => m
+          .replace(/^运干([^：]+)：天盘(.+)$/u, '天$2')
+          .replace(/^运干([^：]+)：地盘(.+)$/u, '地$2')
+          .replace(/^运支([^：]+)：后天卦宫(.+)$/u, '支$2')
+          .replace(/宫(?=$|（)/gu, ''))
+        .join('/');
+      const assoc = compactMarkers || `主${stage.dominantPalaces.map((p) => p.name).join('、') || '无'}`;
       return [
         `${stage.stageIndex}｜${stage.title}（${stage.ageStart}–${stage.ageEnd}岁，${precise}）：${assoc}`,
         !isDecadal && stage.stageTheme ? stage.stageTheme : '',
-        supports.length ? `支持：${supports.join('、')}` : '',
-        constraints.length ? `制约：${constraints.join('、')}` : '',
       ].filter(Boolean).join('；');
     }
     return [`${stage.stageIndex}｜${stage.title}｜${stage.ageStart}–${stage.ageEnd}岁｜${precise}`,
       `主导宫：${stage.dominantPalaces.map((p) => p.name).join('、') || '无'}；关联：${stage.associatedMarkers.join('、') || '无'}`,
       stage.stageTheme,
-      supports.length ? `支持：${supports.join('；')}` : '',
-      constraints.length ? `制约：${constraints.join('；')}` : ''].filter(Boolean).join('\n');
+      stage.supportFacts.length ? `支持：${stage.supportFacts.join('；')}` : '',
+      stage.constraintFacts.length ? `制约：${stage.constraintFacts.join('；')}` : ''].filter(Boolean).join('\n');
   });
-  const topicText = data.topicCandidates.map((topic) => [
-    `${topic.topicName}：主宫 ${topic.primaryPalaces.join('、') || '无'}；辅宫 ${topic.secondaryPalaces.join('、') || '无'}${isFullDetail || options?.includeClassics ? `。${topic.basis}` : '。'}`,
+  const visibleTopics = !isFullDetail && !options?.includeClassics && !data.input.topics?.length
+    ? filterLifetimeTopicsForQuestion(data.topicCandidates, question)
+    : data.topicCandidates;
+  const topicText = visibleTopics.map((topic) => [
+    isFullDetail || options?.includeClassics
+      ? `${topic.topicName}：主宫 ${topic.primaryPalaces.join('、') || '无'}；辅宫 ${topic.secondaryPalaces.join('、') || '无'}。${topic.basis}`
+      : `${topic.topicName}：主${topic.primaryPalaces.join('、') || '无'}/辅${topic.secondaryPalaces.join('、') || '无'}`,
     ...(isFullDetail ? topic.patternSummary : []),
-    ...(topic.alternatives?.map((item) => `${item.rule === 'male' ? '男取法' : '女取法'}：主宫 ${item.primaryPalaces.join('、') || '无'}；辅宫 ${item.secondaryPalaces.join('、') || '无'}`) ?? []),
+    ...(topic.alternatives?.map((item) => `${item.rule === 'male' ? '男取法' : '女取法'}：主${item.primaryPalaces.join('、') || '无'}/辅${item.secondaryPalaces.join('、') || '无'}`) ?? []),
   ].join('\n'));
   const concisePatterns = isFullDetail
     ? [...new Set(evidence.patternFacts.filter((fact) => fact.kind !== '复合格局').map((fact) => fact.promptText))]
     : data.baseChart.patternTags?.length
       ? [`全局格局标签：${data.baseChart.patternTags.join('、')}`]
       : [];
-  const patternRelationsText = formatQimenPatternRelations(data.baseChart);
+  const focalGongs = new Set<number>();
+  {
+    const chart = data.baseChart;
+    for (const cycle of [chart.ganzhi.day, chart.ganzhi.year, chart.ganzhi.hour]) {
+      const stem = cycle ? getDunJiaStem(cycle) : '';
+      const p = stem ? chart.jiuGongGe.find((g) => g.gong !== 5 && hasTianPanStem(g, stem)) : undefined;
+      if (p) focalGongs.add(p.gong);
+    }
+    for (const p of chart.jiuGongGe) {
+      if (p.gong !== 5 && (hasTianPanStar(p, chart.zhiFu) || p.renPan.door === chart.zhiShi)) focalGongs.add(p.gong);
+    }
+    if (selectedStage) {
+      for (const dom of selectedStage.dominantPalaces) {
+        if (dom.palace !== 5) focalGongs.add(dom.palace);
+      }
+    }
+  }
+  const patternRelationsText = formatQimenPatternRelations(data.baseChart, { compact: !isFullDetail && !options?.includeClassics });
+  const refinedRelations = [
+    ...refineQimenCandidateRelations(data.baseChart.jiuGongGe, data.baseChart.ganzhi, evidence.relations),
+    ...buildLifetimeFocusCrossRelations(data.baseChart, visibleTopics, evidence.relations),
+  ];
   const filteredCounters = evidence.counterEvidenceFacts
-    .map((fact) => fact.promptText.replace(/。、/g, '。'))
+    .filter((fact) => isFullDetail || !focalGongs.size || focalGongs.has(fact.gong))
+    .map((fact) =>
+      fact.promptText
+        .replace(/。、/g, '。')
+        .replace(/同宫，宜防阻力、口舌或反复。/gu, '、')
+        .replace(/：、/g, '：')
+        .replace(/、$/u, ''),
+    )
     .filter((text) => isFullDetail || !/同宫，宜防阻力、口舌或反复。$/u.test(text));
+  const personalMarkerText = isFullDetail
+    ? data.personalMarkers.map((marker) => `${marker.palaceName}：${marker.traditionalSignificance}`).join('\n')
+    : (() => {
+        const byPalace = new Map<string, string[]>();
+        for (const marker of data.personalMarkers) {
+          const short = (marker.traditionalSignificance.split('：')[0] ?? marker.traditionalSignificance).replace(/落宫/gu, '');
+          const list = byPalace.get(marker.palaceName);
+          if (list) list.push(short);
+          else byPalace.set(marker.palaceName, [short]);
+        }
+        return [...byPalace.entries()].map(([palaceName, roles]) => `${palaceName}：${roles.join('、')}`).join('\n');
+      })();
   const schools = [...new Set(options?.schools ?? [])].map((id) => `${reference.schools[id].label}：${reference.schools[id].task}\n依据：${reference.schools[id].basis}`);
   const classics = options?.includeClassics ? formatQimenReference(data.baseChart, true) : '';
   const classicExcerpts = options?.includeClassics
@@ -300,23 +264,25 @@ export function renderQimenLifetime(data: Data, question: string, options: Optio
     : '';
   const localClock = new Date(data.baseChart.timestamp + data.basis.timezone * 3_600_000).toISOString().slice(0, 19);
   const digest = buildMethodSituationDigest('qimen-lifetime', data, question);
+  const setupLine = qimenFactsSection(data.baseChart, evidence, 'setup').replace(/^【起局与规则】\n/, '');
+  const { block: compactFortuneBlock, refDateStr } = buildCompactQimenFortuneBlock(data, stages, question, now, timingMode);
+  const stageRelationsNote = !isFullDetail ? buildCompactStageRelationsNote(data, stages, visibleTopics, question) : '';
   const sections = [
-    data.birthRange ? `【出生时间范围】\n完整范围：${new Date(data.birthRange.startTimestamp).toISOString()} 至 ${new Date(data.birthRange.endTimestamp).toISOString()}（起点含、终点不含）。本次仅计算第 ${data.birthRange.index + 1} 个候选秒，共 ${data.birthRange.totalSamples} 个；候选实际时刻：${new Date(data.birthRange.timestamp).toISOString()}。${data.birthRange.nextIndex === null ? '已到最后一个候选秒。' : `下一候选索引：${data.birthRange.nextIndex}。`} 每个候选秒可能产生不同盘面和交运时刻，不把本次结果当作整个出生区间的确定结论。` : '',
-    `${isFullDetail ? '【奇门终身局基础盘】' : '【命主资料】'}\n${data.input.name ? `称谓：${data.input.name}；` : ''}${data.input.gender === 'male' ? '性别：男；' : data.input.gender === 'female' ? '性别：女；' : ''}当地公历：${data.basis.localDateTime.replace('T', ' ')}（${data.basis.timeZoneId ?? `UTC${data.basis.timezone >= 0 ? '+' : ''}${data.basis.timezone}`}）${data.basis.timeStandard === 'true-solar' ? `｜真太阳时：${localClock.replace('T', ' ')}（经度 ${data.basis.longitude}°）` : ''}（年月依交节瞬时，日时依${data.basis.timeStandard === 'true-solar' ? '真太阳时' : '当地民用时'}）。`,
+    data.birthRange ? `【出生时间范围】\n完整范围：${formatBasisTime(data.birthRange.startTimestamp)} 至 ${formatBasisTime(data.birthRange.endTimestamp)}（起点含、终点不含）。本次仅计算第 ${data.birthRange.index + 1} 个候选秒，共 ${data.birthRange.totalSamples} 个；候选实际时刻：${formatBasisTime(data.birthRange.timestamp)}。${data.birthRange.nextIndex === null ? '已到最后一个候选秒。' : `下一候选索引：${data.birthRange.nextIndex}。`} 每个候选秒可能产生不同盘面和交运时刻，不把本次结果当作整个出生区间的确定结论。` : '',
+    `${isFullDetail ? '【奇门终身局基础盘】' : '【命主资料】'}\n${data.input.name ? `称谓：${data.input.name}；` : ''}${formatGenderLabel(data.input.gender) ? `性别：${formatGenderLabel(data.input.gender)}；` : ''}当地公历：${data.basis.localDateTime.replace('T', ' ')}（${data.basis.timeZoneId ?? `UTC${data.basis.timezone >= 0 ? '+' : ''}${data.basis.timezone}`}）${data.basis.timeStandard === 'true-solar' ? `｜真太阳时：${localClock.replace('T', ' ')}（经度 ${data.basis.longitude}°）` : ''}｜推算基准：${refDateStr}。${!isFullDetail && setupLine ? `\n${setupLine}` : ''}`,
     digest.length ? `【局势要点】\n${digest.join('\n')}` : '',
     data.baseChart.seasonality?.lunarDateWarning ? `【历法差异】\n${data.baseChart.seasonality.lunarDateWarning}` : '',
-    qimenFactsSection(data.baseChart, evidence, 'setup'),
-    qimenFactsSection(data.baseChart, evidence, 'board'),
+    isFullDetail ? qimenFactsSection(data.baseChart, evidence, 'setup') : '',
+    qimenFactsSection(data.baseChart, evidence, 'board', undefined, isFullDetail ? undefined : { focalGongs, compact: !options?.includeClassics }),
     concisePatterns.length ? `【盘面格局】\n${concisePatterns.join('\n')}` : '',
-    `【格局叠加与吉凶制衡关系】\n${patternRelationsText}`,
-    evidence.relations.length ? `【候选宫间关系】\n${evidence.relations.map((fact) => fact.promptText).join('；')}` : '',
+    `【格局叠加与吉凶制衡关系】\n${patternRelationsText}${refinedRelations.length ? `\n候选宫生克：${refinedRelations.join('；')}` : ''}`,
     filteredCounters.length ? `【反证】\n${filteredCounters.join('；')}` : '',
-    `【个人标记】\n${data.personalMarkers.map((marker) => `${marker.palaceName}：${marker.traditionalSignificance}`).join('\n')}`,
+    `【个人标记】\n${personalMarkerText}`,
     topicText.length ? `【人生主题候选宫】\n${topicText.join('\n')}` : '',
     stages.length
-      ? `【阶段运限】\n模型：${STAGE_MODEL_NAMES[data.basis.stagePolicy.model] ?? data.basis.stagePolicy.model}${isFullDetail ? `；${data.basis.decadalLuck ? `${data.basis.decadalLuck.rule}\n${data.basis.decadalLuck.mapping}` : '阶段为所选模型的时间划分。'}\n${stageText.join('\n\n')}${stageLimitations.length ? `\n${stageLimitations.join('\n')}` : ''}` : `${data.basis.decadalLuck ? '（八字交节起运）' : ''}\n${stageText.join('\n')}`}`
+      ? `【阶段运限】\n模型：${STAGE_MODEL_NAMES[data.basis.stagePolicy.model] ?? data.basis.stagePolicy.model}${isFullDetail ? `；${data.basis.decadalLuck ? `${data.basis.decadalLuck.rule}\n${data.basis.decadalLuck.mapping}` : '阶段为所选模型的时间划分。'}\n${stageText.join('\n\n')}${stageLimitations.length ? `\n${stageLimitations.join('\n')}` : ''}` : `${data.basis.decadalLuck ? '（八字交节起运）' : ''}\n${stageText.join('\n')}${stageRelationsNote ? `\n${stageRelationsNote}` : ''}`}`
       : '',
-    buildCompactQimenFortuneBlock(data, stages, question, now, timingMode),
+    compactFortuneBlock,
     data.input.periodRange && scope !== 'natal' ? `【动态时间事实】\n扫描当地公历日 ${data.input.periodRange.startDate} 至 ${data.input.periodRange.endDate}（含两端）；流年按立春准确分界，月建按交节瞬时定位，日支仅为日期级关系。${selectedStage ? '仅列与所选阶段相交的事实。' : ''}\n${dynamicText.length ? dynamicText.join('\n\n') : '所选范围内没有匹配的动态事实。'}` : '',
     schools.length ? `【解读口径】\n${schools.join('\n')}` : '', classics, classicExcerpts,
     `【问题】\n${question}`,

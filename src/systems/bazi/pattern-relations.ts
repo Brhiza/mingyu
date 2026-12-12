@@ -1,7 +1,7 @@
 import { pillarPositions as POSITIONS, shortPillarLabels as LABELS } from './pillar-labels';
 import tables from './data/pattern-relations-tables.json';
 import conflicts from './data/pattern-conflicts.json';
-import { kvLines, matchRules, type DeclarativeRule, fillTemplate } from '../shared/declarative';
+import { matchRules, type DeclarativeRule, fillTemplate } from '../shared/declarative';
 /**
  * 八字格局组合、互制与成败救应关系引擎
  *
@@ -32,7 +32,7 @@ export interface PatternConflictChain {
   conflict: string;
   target: string;
   remedyNeeded: string;
-  rescueStatus: '原局明透已救' | '地支暗藏待引' | '原局无救（破格待运补药）';
+  rescueStatus: '原局明透已救' | '原局遥透微救（待运补药）' | '地支暗藏待引' | '原局无救（破格待运补药）';
   evidence: string;
 }
 
@@ -43,6 +43,7 @@ export interface PatternRelationsResult {
   conflictChains: PatternConflictChain[];
   specialPatterns: SpecialPatternMatch[];
   layerPriority: string;
+  coReadingNote?: string;
 }
 
 interface GodOccurrence {
@@ -88,6 +89,9 @@ interface SynergyContext {
   primary: string;
   ordinary: string;
   isStrong: boolean;
+  outputIsFav: boolean;
+  sealIsUnfav: boolean;
+  wealthOfficerBothUnfav: boolean;
   hasHurt: boolean;
   hasFood: boolean;
   hasKiller: boolean;
@@ -108,7 +112,8 @@ interface SynergyContext {
 const synergyRules: readonly DeclarativeRule<SynergyContext, PatternSynergy>[] = [
   { when: ({ primary, hasOutput }) => /曲直格|炎上格|稼穑格|从革格|润下格|专旺格/.test(primary) && hasOutput,
     produce: ({ primary, output }) => synergy('output', { primary, output }) },
-  { when: ({ hasHurt, seal }) => hasHurt && Boolean(seal),
+  { when: ({ hasHurt, seal, isStrong, outputIsFav, sealIsUnfav }) =>
+      hasHurt && Boolean(seal) && !(isStrong && outputIsFav && sealIsUnfav),
     produce: ({ ordinary, hurt, seal, wealth }) => synergy('hurtingResource', { hurt, seal, wealth }, {
       relation: ordinary.includes(synergyCopy.hurtingResource.primaryGod) ? '成格协同' : '兼格互济',
       condition: wealth ? synergyCopy.hurtingResource.withWealth : undefined,
@@ -127,7 +132,8 @@ const synergyRules: readonly DeclarativeRule<SynergyContext, PatternSynergy>[] =
     produce: ({ food, killer, exposedXiao }) => synergy('foodControlsKiller', { food, killer }, {
       condition: exposedXiao ? synergyCopy.foodControlsKiller.withXiao : undefined,
     }) },
-  { when: ({ hasOfficer, hasWealthPattern, wealth }) => hasOfficer && (hasWealthPattern || Boolean(wealth)),
+  { when: ({ hasOfficer, hasWealthPattern, wealth, isStrong, wealthOfficerBothUnfav }) =>
+      hasOfficer && (hasWealthPattern || Boolean(wealth)) && !(!isStrong && wealthOfficerBothUnfav),
     produce: ({ ordinary, wealth, officer, exposedHurt, isStrong }) => synergy('wealthOfficer', {
       wealth: wealth || ordinary, officer,
     }, { condition: exposedHurt ? synergyCopy.wealthOfficer.withHurt : isStrong ? synergyCopy.wealthOfficer.strong : undefined }) },
@@ -143,6 +149,7 @@ export function buildPatternRelations(input: {
   patternOverview: { pattern: string; source: string };
   ordinaryPattern: { candidate: string; rule?: OrdinaryPatternRule; companionPatterns?: Array<{ pattern: string; stem: string; isCommander: boolean }> };
   usefulGod: UsefulGodResult;
+  patternEvidence?: { decision?: { status?: string; reason?: string } | null } | null;
 }): PatternRelationsResult {
   const { pillars, strength, patternOverview, ordinaryPattern, usefulGod } = input;
   const all = collectGods(pillars);
@@ -189,13 +196,21 @@ export function buildPatternRelations(input: {
     conflictChains.push({ conflict, target, remedyNeeded, rescueStatus, evidence });
   };
 
+  const favGodSet = new Set(usefulGod.favorable ?? []);
+  const unfavGodSet = new Set(usefulGod.unfavorable ?? []);
+  const outputIsFav = favGodSet.has('食神') || favGodSet.has('伤官');
+  const sealIsUnfav = unfavGodSet.has('正印') || unfavGodSet.has('偏印');
+  const wealthOfficerBothUnfav = (unfavGodSet.has('正财') || unfavGodSet.has('偏财'))
+    && (unfavGodSet.has('正官') || unfavGodSet.has('七杀'));
+
   if (!isSpecial && mainPat === ordPat) {
     for (const { pattern, stem, isCommander } of ordinaryPattern.companionPatterns ?? []) {
       synergies.push(synergy('companion', { pattern, stem, commander: isCommander ? '且司权' : '' }));
     }
   }
   synergies.push(...matchRules({
-    primary: mainPat, ordinary: ordPat, isStrong, hasHurt, hasFood, hasKiller, hasOfficer,
+    primary: mainPat, ordinary: ordPat, isStrong, outputIsFav, sealIsUnfav, wealthOfficerBothUnfav,
+    hasHurt, hasFood, hasKiller, hasOfficer,
     hasWealthPattern: ordinaryRule === '正财' || ordinaryRule === '偏财',
     hasOutput: visOutput.length > 0, exposedHurt: visHurt.length > 0, exposedXiao: visXiao.length > 0,
     wealth: fmtOcc(visWealth), seal, exposedSeal: fmtOcc(visSeal), hurt, food, killer, officer,
@@ -223,9 +238,25 @@ export function buildPatternRelations(input: {
 
   const monthGod = pillars.month.hiddenStems[0]?.tenGod;
   if (!isSpecial && (visXiao.length || monthGod === '偏印') && hasFood) {
-    addConflict('unseatingFood', `${fmtOcc(visXiao) || '月令偏印'}克制${food}`, visWealth.length > 0, allWealth.length > 0,
-      visWealth.length ? `明透${fmtOcc(visWealth)}制枭护食`
-        : allWealth.length ? `仅${fmtOcc(allWealth, 2)}暗藏未透，救应力弱` : '全盘无财星制枭');
+    const foodOnYear = visFood.some((f) => f.pos === 'year') && !visFood.some((f) => f.pos === 'month' || f.pos === 'hour');
+    const yearMonthCombined = STEM_COMBINE_PAIR[pillars.year.gan] === pillars.month.gan;
+    const wealthOnlyHour = visWealth.length > 0 && visWealth.every((w) => w.pos === 'hour');
+    const dayControlsHourWealth = pillars.day.stemElement !== '' && visWealth.some((w) => w.pos === 'hour' && ['正财', '偏财'].includes(w.tenGod));
+    const positionalBlocked = foodOnYear && wealthOnlyHour && (yearMonthCombined || dayControlsHourWealth);
+    if (positionalBlocked) {
+      const { conflict, remedyNeeded } = conflicts.unseatingFood;
+      conflictChains.push({
+        conflict,
+        target: `${fmtOcc(visXiao) || '月令偏印'}克制${food}`,
+        remedyNeeded,
+        rescueStatus: '原局遥透微救（待运补药）',
+        evidence: `${fmtOcc(visWealth)}隔日主遥制且年${pillars.year.gan}受月${pillars.month.gan}${yearMonthCombined ? '近合' : '贴克'}，救应力弱待岁运补药`,
+      });
+    } else {
+      addConflict('unseatingFood', `${fmtOcc(visXiao) || '月令偏印'}克制${food}`, visWealth.length > 0, allWealth.length > 0,
+        visWealth.length ? `明透${fmtOcc(visWealth)}制枭护食`
+          : allWealth.length ? `仅${fmtOcc(allWealth, 2)}暗藏未透，救应力弱` : '全盘无财星制枭');
+    }
   }
   const metalWaterShangGuanExempt = pillars.day.stemElement === '金' && pillars.month.branchElement === '水';
   if (!isSpecial && !metalWaterShangGuanExempt && hasHurt && hasOfficer) {
@@ -248,14 +279,38 @@ export function buildPatternRelations(input: {
             : '原局缺明透比劫或官杀护印');
   }
 
+  const climateAppliedPrimary = usefulGod.primaryReason === '调候'
+    || usefulGod.primaryReason === '中和调候'
+    || Boolean(usefulGod.conditionalFavorableStems?.length);
+  const decisionStatus = input.patternEvidence?.decision?.status;
+  const decisionReason = input.patternEvidence?.decision?.reason ?? '';
+  const isBrokenDecision = decisionStatus === '破格' || decisionStatus === '平常';
+  const malevolentControl = ['七杀格', '偏印格', '伤官格', '杂气七杀格', '杂气偏印格', '杂气伤官格', '月刃格', '劫财格'].includes(ordPat);
+  const patternGod = ordPat.replace(/^杂气/, '').replace(/格$/, '');
+  const patternGodIsFav = (usefulGod.favorable ?? []).includes(patternGod);
+  const actionLabel = isBrokenDecision || (malevolentControl && !patternGodIsFav) ? '制化流通' : '护格流通';
   const priority = mainPat === '金神格' && patternOverview.source === '外格优先条件模型' ? 'jinShen'
-    : isSpecial ? 'special' : usefulGod.tradeoffAnalysis?.synthesis?.includes('冬夏急候先顾调候') ? 'climate'
-    : conflictChains.some((chain) => chain.rescueStatus !== '原局明透已救') ? 'unrescued' : 'ordinary';
+    : isSpecial ? 'special'
+    : climateAppliedPrimary && usefulGod.tradeoffAnalysis?.synthesis?.includes('冬夏急候先顾调候') ? 'climate'
+    : conflictChains.some((chain) => chain.rescueStatus !== '原局明透已救') ? 'unrescued'
+    : isBrokenDecision ? 'broken'
+    : 'ordinary';
   const layerPriority = fillTemplate(tables.priority[priority], {
     main: mainPat, ordinary: ordPat, favorable: usefulGod.favorableWuxing.join('、'), strength: strength.status,
+    actionLabel,
+    decisionStatus: decisionStatus ?? '待核',
+    decisionReason,
   });
 
   const specialPatterns = detectBaziSpecialPatterns(pillars, strength);
+  const oppositeSealInStems = !isSpecial
+    && (ordPat.includes('正印') || ordPat.includes('偏印'))
+    && (monthGod === '正印' || monthGod === '偏印')
+    ? visSeal.find((s) => s.tenGod !== monthGod)
+    : undefined;
+  const coReadingNote = oppositeSealInStems
+    ? `月令${pillars.month.zhi}依本气定格为${ordPat}（按月令本气取格，不因浅深人元司权覆写），${fmtOcc([oppositeSealInStems])}同五行异阴阳透出；两象兼参、不互判矛盾`
+    : undefined;
 
   return {
     primaryPattern: mainPat,
@@ -264,25 +319,8 @@ export function buildPatternRelations(input: {
     conflictChains,
     specialPatterns,
     layerPriority,
+    ...(coReadingNote ? { coReadingNote } : {}),
   };
 }
 
-export function formatPatternRelations(
-  res: PatternRelationsResult,
-  options?: { compact?: boolean },
-): string {
-  const synergies = res.synergies.map(({ name, relation, evidence, condition }) =>
-    `「${name}」[${relation}]（${evidence}；成立/维持条件：${condition}）`);
-  const specials = res.specialPatterns.map(({ name, breakingFactors, status, basis, guidance }) => {
-    const broken = breakingFactors.length ? `，破格：${breakingFactors.join('、')}` : '';
-    return options?.compact ? `${name}（${status}${broken}）` : `${name}（${status}；${basis}${broken}；要点：${guidance}）`;
-  });
-  const chains = res.conflictChains.map(({ conflict, target, remedyNeeded, rescueStatus, evidence }) =>
-    `「${conflict}」→ 病灶：${target}｜需药：${remedyNeeded}｜状态：${rescueStatus}（${evidence}）`);
-  const details = kvLines([
-    ['格局协同与兼带关系', synergies.length ? synergies.join('；') : options?.compact ? undefined : '以单一主格清纯运作，未见显著兼格叠加。'],
-    ['兼带外象与特格核验', specials.length ? `${specials.join('；')}。` : undefined],
-    ['破格因子与救应链', chains.length ? chains.join('；') : options?.compact ? undefined : '原局未见显著破格交战链条，格局气机相对清顺。'],
-  ]);
-  return [`主格定位：${res.primaryPattern}（来源：${res.primarySource}）`, `层级优先级：${res.layerPriority}`, ...details].join('\n');
-}
+export { buildClimateUrgencyNote, formatPatternRelations } from './pattern-relation-summary';

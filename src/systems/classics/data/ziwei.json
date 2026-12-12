@@ -35,20 +35,97 @@
     {"key":"kong_wang_priority","title":"空亡轻重次序","sourceBook":"紫微斗数全书·谈星要论","originalVerse":"看身安命，禄马不落空亡，天空截空最紧，旬空次之。","modernMeaning":"盘面遇空亡须分天空（地空）、截路空亡与旬空轻重，尤以禄存与天马逢截空天空折损明显，旬空尚可待出空或对宫救应。"}
   ],
   "ziweiFuMeta": {
-    "zi_fu_tong_gong": {"textType":"paraphrase","edition":"综括明·罗洪先《紫微斗数全书·卷一·太微赋》辅弼佐君要义（https://zh.wikisource.org/zh-hans/%E7%B4%AB%E5%BE%AE%E6%96%97%E6%95%B0%E5%85%A8%E4%B9%A6/%E5%8D%B7%E4%B8%80，非逐字原文）","provenanceNote":"编者据《太微赋》要义改写，非古籍逐字原文。","school":"紫微三合/全书派","counterCondition":"须实核紫微、天府是否同宫（寅申）或三方会照左辅、右弼，并核对空劫煞忌破格条件。"},
-    "chang_qu_jia_ming": {"textType":"paraphrase","edition":"综括明·罗洪先《紫微斗数全书·卷一·太微赋》（https://zh.wikisource.org/zh-hans/%E7%B4%AB%E5%BE%AE%E6%96%97%E6%95%B0%E5%85%A8%E4%B9%A6/%E5%8D%B7%E4%B8%80，非逐字原文）","provenanceNote":"维基文库卷一《太微赋》原文作「文曲武曲，为人多学多能」，本条按昌曲/辅弼通行规则释义。","school":"紫微三合/全书派","variantNote":"卷一《太微赋》作「文曲武曲」，同卷《谈星要论》另作「文昌武曲」；本条已明确归类为编者释义。","counterCondition":"若昌曲或辅弼落陷、化忌或同宫遇地空地劫羊陀，须减折论断，不可单见吉星直断。"},
+    "zi_fu_tong_gong": {"textType":"paraphrase","edition":"综括明·罗洪先《紫微斗数全书·卷一·太微赋》辅弼佐君要义（非逐字原文）","provenanceNote":"编者据《太微赋》要义改写，非古籍逐字原文。","school":"紫微三合/全书派","counterCondition":"须实核紫微、天府是否同宫（寅申）或三方会照左辅、右弼，并核对空劫煞忌破格条件。"},
+    "chang_qu_jia_ming": {"textType":"paraphrase","edition":"综括明·罗洪先《紫微斗数全书·卷一·太微赋》（非逐字原文）","provenanceNote":"维基文库卷一《太微赋》原文作「文曲武曲，为人多学多能」，本条按昌曲/辅弼通行规则释义。","school":"紫微三合/全书派","variantNote":"卷一《太微赋》作「文曲武曲」，同卷《谈星要论》另作「文昌武曲」；本条已明确归类为编者释义。","counterCondition":"若昌曲或辅弼落陷、化忌或同宫遇地空地劫羊陀，须减折论断，不可单见吉星直断。"},
     "huo_tan_heng_fa": {"textType":"paraphrase","edition":"紫微三合/中州派火贪、铃贪组合通行规则释义（非古籍原文，原典逐字出处未校定）","provenanceNote":"已移除后世拟托七言四句；此处仅保留现代规则释义，不作《骨髓赋》原文引用。","school":"紫微三合/中州派","counterCondition":"火贪/铃贪须贪狼与火星或铃星同宫（或严核三方会照），且忌化忌、空劫同宫破格；单盘散见不成格。"},
     "yang_tuo_jia_ji": {"textType":"paraphrase","edition":"综括《紫微斗数全书·卷三·擎羊》羊陀夹忌成格要义（非古籍逐字原文）","provenanceNote":"编者据《紫微斗数全书·卷三·擎羊》传统格局要义整理，非逐字原文。","school":"紫微三合/飞星派","counterCondition":"须实核禄存（或焦点宫）同宫确见化忌且左右邻宫为擎羊、陀罗所夹；仅有禄存而无化忌不构成羊陀夹忌。"},
-    "lu_ma_jiao_chi": {"textType":"verbatim","sourceUrl":"https://zh.wikisource.org/zh-hans/%E7%B4%AB%E5%BE%AE%E6%96%97%E6%95%B0%E5%85%A8%E4%B9%A6/%E5%8D%B7%E4%B8%80","edition":"明·罗洪先《紫微斗数全书·卷一·太微赋》（维基文库公开转录本，简体转写未逐字校勘刻本）","school":"紫微三合/全书派","counterCondition":"禄马交驰须核对禄存/化禄与天马是否落旬空、截空或遭火铃羊陀化忌冲破；日月反背亦须并查昼夜生时与左右辅佐。"},
-    "kong_wang_priority": {"textType":"verbatim","sourceUrl":"https://zh.wikisource.org/zh-hans/%E7%B4%AB%E5%BE%AE%E6%96%97%E6%95%B0%E5%85%A8%E4%B9%A6/%E5%8D%B7%E4%B8%89","edition":"明·罗洪先《紫微斗数全书·卷三·谈星要论》（维基文库公开转录本，简体转写未逐字校勘刻本）","school":"紫微三合/全书派","counterCondition":"截空兼分正空与傍空、旬空亦分阳干阳空与阴干阴空；若大限流年禄权科扶起或出空填实，并非一概废用。"}
+    "lu_ma_jiao_chi": {"textType":"verbatim","edition":"明·罗洪先《紫微斗数全书·卷一·太微赋》（维基文库公开转录本，简体转写未逐字校勘刻本）","school":"紫微三合/全书派","counterCondition":"禄马交驰须核对禄存/化禄与天马是否落旬空、截空或遭火铃羊陀化忌冲破；日月反背亦须并查昼夜生时与左右辅佐。"},
+    "kong_wang_priority": {"textType":"verbatim","edition":"明·罗洪先《紫微斗数全书·卷三·谈星要论》（维基文库公开转录本，简体转写未逐字校勘刻本）","school":"紫微三合/全书派","counterCondition":"截空兼分正空与傍空、旬空亦分阳干阳空与阴干阴空；若大限流年禄权科扶起或出空填实，并非一概废用。"}
   },
   "starCounters": {"unknown":"当前出生时辰未定，各候选盘星曜落宫不同，须先定盘再论庙旺与四化煞曜制衡。","exact":"星曜吉凶须结合本宫亮度（庙旺得利陷）、生年与宫干四化、三方四正煞吉及大限流年叠宫合参。"},
   "fuMatches": {
-    "zi_fu_tong_gong": {"flag":"hasZiFuSamePalace","exact":"实盘同宫见紫微、天府","fallback":[{"stars":["紫微","天府"],"condition":"焦点宫星曜见紫微、天府（须核实是否同宫及辅弼会照）"}]},
-    "chang_qu_jia_ming": {"flag":"hasChangQuOrFuBiFocus","exact":"命身三方或焦点宫见昌曲/辅弼成对会照","fallback":[{"stars":["文昌","文曲"],"condition":"命盘见文昌、文曲"},{"stars":["左辅","右弼"],"condition":"命盘见左辅、右弼"}]},
-    "huo_tan_heng_fa": {"flag":"hasHuoTanSamePalace","exact":"实盘同宫见贪狼并火星/铃星","fallback":[{"stars":["贪狼","火星"],"condition":"焦点宫星曜见贪狼并火星/铃星（须核实是否同宫且无化忌空劫破格）"},{"stars":["贪狼","铃星"],"condition":"焦点宫星曜见贪狼并火星/铃星（须核实是否同宫且无化忌空劫破格）"}]},
-    "yang_tuo_jia_ji": {"flag":"hasYangTuoJiaJi","exact":"实盘焦点宫或禄存宫逢化忌且受擎羊、陀罗夹持","fallback":[{"stars":["擎羊","陀罗"],"condition":"焦点宫同见擎羊、陀罗（须实核是否夹化忌）"}]},
-    "lu_ma_jiao_chi": {"flag":"hasLuMaFocus","exact":"命身三方或焦点宫见禄存/化禄与天马交会","fallback":[{"stars":["禄存"],"condition":"焦点宫见禄存（须核对天马会照及空亡冲破）"}]},
-    "kong_wang_priority": {"flag":"hasVoidStarFocus","exact":"焦点宫见地空/天空、截空或旬空星曜","fallback":[]}
+    "zi_fu_tong_gong": {
+      "flag": "hasZiFuSamePalace",
+      "exact": "实盘同宫见紫微、天府",
+      "fallback": [
+        {
+          "stars": [
+            "紫微",
+            "天府"
+          ],
+          "condition": "焦点宫星曜见紫微、天府（须核实是否同宫及辅弼会照）"
+        }
+      ]
+    },
+    "chang_qu_jia_ming": {
+      "flag": "hasChangQuOrFuBiFocus",
+      "exact": "命身三方或焦点宫见昌曲/辅弼成对会照",
+      "fallback": [
+        {
+          "stars": [
+            "文昌",
+            "文曲"
+          ],
+          "condition": "命盘见文昌、文曲"
+        },
+        {
+          "stars": [
+            "左辅",
+            "右弼"
+          ],
+          "condition": "命盘见左辅、右弼"
+        }
+      ]
+    },
+    "huo_tan_heng_fa": {
+      "flag": "hasHuoTanSamePalace",
+      "exact": "实盘同宫见贪狼并火星/铃星",
+      "fallback": [
+        {
+          "stars": [
+            "贪狼",
+            "火星"
+          ],
+          "condition": "焦点宫星曜见贪狼并火星/铃星（须核实是否同宫且无化忌空劫破格）"
+        },
+        {
+          "stars": [
+            "贪狼",
+            "铃星"
+          ],
+          "condition": "焦点宫星曜见贪狼并火星/铃星（须核实是否同宫且无化忌空劫破格）"
+        }
+      ]
+    },
+    "yang_tuo_jia_ji": {
+      "flag": "hasYangTuoJiaJi",
+      "exact": "实盘焦点宫或禄存宫逢化忌且受擎羊、陀罗夹持",
+      "fallback": [
+        {
+          "stars": [
+            "擎羊",
+            "陀罗"
+          ],
+          "condition": "焦点宫同见擎羊、陀罗（须实核是否夹化忌）"
+        }
+      ]
+    },
+    "lu_ma_jiao_chi": {
+      "flag": "hasLuMaFocus",
+      "exact": "命身三方或焦点宫见禄存/化禄与天马交会",
+      "fallback": [
+        {
+          "stars": [
+            "禄存"
+          ],
+          "condition": "焦点宫见禄存（须核对天马会照及空亡冲破）"
+        }
+      ]
+    },
+    "kong_wang_priority": {
+      "flag": "hasVoidStarFocus",
+      "exact": "焦点宫见地空/天空、截空或旬空星曜",
+      "fallback": []
+    }
   }
 }

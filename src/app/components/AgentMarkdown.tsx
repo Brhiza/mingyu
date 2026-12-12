@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { renderMarkdownContent } from '../../web/markdown-renderer';
 import { cn } from '../../lib/utils';
+import { warnDev } from '../../lib/dev-log';
 
 const STREAM_RENDER_INTERVAL_MS = 75;
 const MAX_REPORT_SECTIONS = 10;
@@ -74,6 +75,11 @@ export function AgentMarkdown({
   contentRef,
   onSectionsChange,
 }: AgentMarkdownProps) {
+  React.useEffect(() => {
+    if ((import.meta as ImportMeta & { env?: unknown }).env) void import('../../styles/app-ai-report.css').catch((error) => {
+      warnDev('agent-markdown', '报告样式加载失败', error);
+    });
+  }, []);
   const containerRef = React.useRef<HTMLDivElement>(null);
   const latestContentRef = React.useRef(content);
   const onSectionsChangeRef = React.useRef(onSectionsChange);

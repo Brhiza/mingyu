@@ -1,6 +1,9 @@
+import { parseIsoTimestamp } from '../systems/shared/fixed-offset-time';
+
 /** Parse ISO times without letting Date.parse truncate nonzero fractional seconds. */
 export function parseWholeSecondIso(value: string): number {
-  if (/\.\d*[1-9]\d*(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return NaN;
-  const timestamp = Date.parse(value);
+  const trimmed = value.trim();
+  if (/\.\d*[1-9]\d*(?:$|Z|[+-])/i.test(trimmed)) return NaN;
+  const timestamp = parseIsoTimestamp(trimmed);
   return timestamp % 1000 === 0 ? timestamp : NaN;
 }

@@ -1,7 +1,7 @@
 import { pillarLabels } from './pillar-labels';
 import tables from './data/fortune-shensha-tables.json';
 import type { BaziPillar, PillarName } from './pillars';
-import { calculateBaziShensha, type BaziShenshaOptions } from './shensha';
+import { calculateBaziShensha, RARE_BAZI_SHENSHA_IN_COMPACT, ROMANTIC_BAZI_SHENSHA, type BaziShenshaOptions } from './shensha';
 
 type Pillars = Record<PillarName, BaziPillar>;
 type Layer = { id: 'dayun' | 'year' | 'month' | 'day' | 'hour'; pillar: BaziPillar };
@@ -28,9 +28,16 @@ export function formatFortuneShensha(
   layers: readonly Layer['id'][],
   includeBasis = false,
   includeRuleAndLimitation = true,
+  commonOnly = false,
+  excludeRomantic = false,
 ) {
   const selected = value.layers.filter((layer) => layers.includes(layer.id));
   if (!selected.length) return '';
-  const text = selected.map((layer) => `${layerLabels[layer.id]}${layer.ganZhi}：${layer.entries.map((item) => `${item.target}${item.name}${includeBasis ? `（${item.basis.map((basis) => `${pillarLabels[basis.pillar]}${basis.kind}${basis.value}查${basis.target}`).join('、')}）` : ''}`).join('；') || '所列规则未命中'}`).join('\n');
+  const text = selected.map((layer) => {
+    const visible = layer.entries.filter((item) =>
+      (!commonOnly || !RARE_BAZI_SHENSHA_IN_COMPACT.has(item.name))
+      && (!excludeRomantic || !ROMANTIC_BAZI_SHENSHA.has(item.name)));
+    return `${layerLabels[layer.id]}${layer.ganZhi}：${visible.map((item) => `${item.target}${item.name}${includeBasis ? `（${item.basis.map((basis) => `${pillarLabels[basis.pillar]}${basis.kind}${basis.value}查${basis.target}`).join('、')}）` : ''}`).join('；') || '常用神煞未命中'}`;
+  }).join('\n');
   return includeRuleAndLimitation ? `${text}\n${value.rule}\n${value.limitation}` : text;
 }

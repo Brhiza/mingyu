@@ -103,13 +103,21 @@ export function SubPillBar<T extends string = string>({
 
   React.useEffect(() => {
     const el = listRef.current;
-    if (!el || el.scrollWidth <= el.clientWidth) return;
-    const activeBtn = el.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (!activeBtn) return;
-    el.scrollLeft = Math.max(
-      0,
-      activeBtn.offsetLeft - el.clientWidth / 2 + activeBtn.clientWidth / 2,
-    );
+    if (!el) return;
+    const centerActiveTab = () => {
+      if (el.scrollWidth <= el.clientWidth) return;
+      const activeBtn = el.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (!activeBtn) return;
+      el.scrollLeft = Math.max(
+        0,
+        activeBtn.offsetLeft - el.clientWidth / 2 + activeBtn.clientWidth / 2,
+      );
+    };
+    centerActiveTab();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(centerActiveTab);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [value, items.length]);
 
   return (
@@ -121,7 +129,7 @@ export function SubPillBar<T extends string = string>({
         'ws-sub-pills',
         isSecondary
           ? 'flex w-fit max-w-full min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar lg:flex-wrap lg:overflow-visible mt-0 mb-2 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-1 sm:mb-3'
-          : 'workspace-ui-tabs mt-0 mb-1 min-[680px]:mb-0 lg:flex-wrap lg:overflow-visible',
+          : 'workspace-ui-tabs mt-0 mb-1 min-[680px]:mb-0 overflow-x-auto no-scrollbar lg:flex-wrap lg:overflow-visible',
         className,
       )}
     >

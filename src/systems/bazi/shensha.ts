@@ -1,7 +1,7 @@
 import { pillarPositions as positions } from './pillar-labels';
 import tables from './data/shensha-tables.json';
 import specialPatternRules from './data/special-pattern-rules.json';
-import { GUO_YIN, LU_SHEN as lu, MONTH_TIAN_DE, SANHE_SHENSHA, tianyiBranches, wenchangBranch, YANG_REN_GUANDAI } from '../shared/shensha-tables';
+import { GUO_YIN, LU_SHEN as lu, MONTH_TIAN_DE, SANHE_SHENSHA, tianyiBranches, wenchangBranch } from '../shared/shensha-tables';
 import { EARTHLY_BRANCHES, HEAVENLY_STEMS, TIAN_GAN_HE, type HeavenlyStem, getLifeStage, type EarthRule } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 
@@ -35,8 +35,9 @@ const { yearBranchOffsets, trineRules, academyRules } = tables;
 const stemRules = Object.entries(tables.stemRules) as [keyof typeof tables.stemRules, string][];
 const solitaryRules = Object.entries(tables.solitary);
 const genderDependent = new Set(tables.genderDependent);
-const optionalCopy = Object.entries(tables.ruleCopy).slice(2) as
-  [keyof BaziShenshaOptions, Record<string, string>][];
+const optionalCopy = Object.entries(tables.ruleCopy).filter(
+  ([key]) => key !== 'yangRenMode' && key !== 'kongWangMode',
+) as [keyof BaziShenshaOptions, Record<string, string>][];
 const natalDayRules = Object.entries(dayRules);
 const natalSeasonalRules = Object.entries(seasonalRules);
 const net: Record<string, string> = tables.net;
@@ -51,6 +52,10 @@ export type BaziTianYiMode = 'standard' | 'classical-geng-yinwu';
 export type BaziTianGuanMode = 'standard' | 'jingji-variant';
 export type BaziHongYanMode = 'standard' | 'yi-shen' | 'year-and-day';
 export type BaziTongZiMode = 'standard' | 'hour-only' | 'strict-both';
+export type BaziDeXiuMode = 'single-stem' | 'strict';
+export type BaziTianLuoMode = 'standard' | 'nayin' | 'any-pair';
+export type BaziSanQiMode = 'standard' | 'strict-order' | 'any-order';
+export type BaziGuChenMode = 'year-only' | 'year-and-day';
 
 
 export interface BaziShenshaOptions {
@@ -63,6 +68,10 @@ export interface BaziShenshaOptions {
   tianGuanMode?: BaziTianGuanMode;
   hongYanMode?: BaziHongYanMode;
   tongZiMode?: BaziTongZiMode;
+  deXiuMode?: BaziDeXiuMode;
+  tianLuoMode?: BaziTianLuoMode;
+  sanQiMode?: BaziSanQiMode;
+  guChenMode?: BaziGuChenMode;
 }
 /** 只列已迁移的查法，并保留命中位置、目标干支和起例。 */
 export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female', target?: BaziPillar, options?: BaziShenshaOptions) {
@@ -96,10 +105,15 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
   const hongYanMode = options?.hongYanMode ?? 'standard';
   const hongyanTable = hongYanMode === 'yi-shen' ? hongyanYiShen : hongyan;
   const tongZiMode = options?.tongZiMode ?? 'standard';
+  const deXiuMode = options?.deXiuMode ?? 'single-stem';
+  const tianLuoMode = options?.tianLuoMode ?? 'standard';
+  const sanQiMode = options?.sanQiMode ?? 'standard';
+  const guChenMode = options?.guChenMode ?? 'year-only';
+  const guChenPillars: readonly ('year' | 'day')[] = guChenMode === 'year-and-day' ? ['year', 'day'] : ['year'];
   const tianGuanTable = tianGuanMode === 'jingji-variant' ? tianguanJingji : tianguan;
   const stemLookups: Record<string, (stem: string) => string> = {
-    tianyi: (stem) => tianyiBranches(stem, tianYiMode), tianguan: (stem) => tianGuanTable[stem],
-    taiji: (stem) => taiji[stem], wenchang: wenchangBranch, fuxing: (stem) => fuxing[stem],
+    tianyi: (stem) => tianyiBranches(stem, tianYiMode) ?? '', tianguan: (stem) => tianGuanTable[stem],
+    taiji: (stem) => taiji[stem], wenchang: (stem) => wenchangBranch(stem) ?? '', fuxing: (stem) => fuxing[stem],
     guoYin: (stem) => GUO_YIN[stem], jinyu: (stem) => jinyu[stem], tianchu: (stem) => tianchu[stem],
   };
   const offset = (branch: string, amount: number) => branches[(branches.indexOf(branch) + amount + 12) % 12];
@@ -111,13 +125,18 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
   const season = tables.seasonalBranch.findIndex((item) => item.includes(pillars.month.zhi));
   if (season < 0) throw new Error('神煞月令地支无效。');
   const deXiuRule = tables.deXiu.find(({ month }) => month.includes(pillars.month.zhi))!;
-  const deXiuPool = new Set(target
-    ? [...positions.map((p) => pillars[p].gan), target.gan]
-    : positions.map((p) => pillars[p].gan));
-  const hasDe = [...deXiuRule.de].some((stem) => deXiuPool.has(stem));
-  const matchedXiuPairs = deXiuRule.xiuPairs.filter((pair) => deXiuPool.has(pair[0]) && deXiuPool.has(pair[1]));
-  const deXiuActive = hasDe && matchedXiuPairs.length > 0;
-  const activeDeXiuStems = deXiuActive ? new Set([...deXiuRule.de, ...matchedXiuPairs.join('')]) : null;
+  let activeDeXiuStems: Set<string> | null;
+  if (deXiuMode === 'single-stem') {
+    activeDeXiuStems = new Set([...deXiuRule.de, ...deXiuRule.xiuPairs.join('')]);
+  } else {
+    const deXiuPool = new Set(target
+      ? [...positions.map((p) => pillars[p].gan), target.gan]
+      : positions.map((p) => pillars[p].gan));
+    const hasDe = [...deXiuRule.de].some((stem) => deXiuPool.has(stem));
+    const matchedXiuPairs = deXiuRule.xiuPairs.filter((pair) => deXiuPool.has(pair[0]) && deXiuPool.has(pair[1]));
+    const deXiuActive = hasDe && matchedXiuPairs.length > 0;
+    activeDeXiuStems = deXiuActive ? new Set([...deXiuRule.de, ...matchedXiuPairs.join('')]) : null;
+  }
   for (const position of target ? ['hour' as const] : positions) {
     const { zhi: branch, gan, ganZhi } = target ?? pillars[position];
     const add = (name: Name, targetKind: '干' | '支' | '柱', basis: Basis[]) => {
@@ -146,8 +165,13 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
     const y = branches.indexOf(pillars.year.zhi);
     add('红鸾', '支', yearBranch(branches[(3 - y + 12) % 12], true));
     add('天喜', '支', yearBranch(branches[(9 - y + 12) % 12], true));
-    const yearSeason = tables.seasons.findIndex((value) => value.includes(pillars.year.zhi));
-    for (const [name, branches] of solitaryRules) add(name, '支', yearBranch(branches[yearSeason]));
+    for (const [name, seasonBranches] of solitaryRules) {
+      add(name, '支', guChenPillars.flatMap((pillar) => {
+        const idx = tables.seasons.findIndex((value) => value.includes(pillars[pillar].zhi));
+        const targetBranch = seasonBranches[idx];
+        return targetBranch === branch ? [{ pillar, kind: '支' as const, value: pillars[pillar].zhi, target: targetBranch }] : [];
+      }));
+    }
     for (const { name, distance, excludeYear } of yearBranchOffsets) {
       add(name, '支', yearBranch(offset(pillars.year.zhi, distance), excludeYear));
     }
@@ -197,7 +221,16 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
     if (!target && position === 'hour' && (offset(pillars.day.zhi, 2) === branch || offset(pillars.day.zhi, -2) === branch)) {
       add('隔角煞', '支', [{ pillar: 'day', kind: '支', value: pillars.day.zhi, target: branch }]);
     }
-    add('天罗地网', '支', basePillars.flatMap((pillar) => pillar !== position && net[pillars[pillar].zhi] === branch ? [{ pillar, kind: '支' as const, value: pillars[pillar].zhi, target: branch }] : []));
+    const tianLuoBasis: Basis[] = tianLuoMode === 'nayin'
+      ? ((nayinElement === '火' ? '戌亥' : nayinElement === '水' || nayinElement === '土' ? '辰巳' : '').includes(branch)
+        ? [{ pillar: 'year', kind: '纳音', value: pillars.year.naYin, target: branch }]
+        : [])
+      : (target ? (tianLuoMode === 'any-pair' ? positions.filter((p) => p !== 'hour') : basePillars) : tianLuoMode === 'any-pair' ? positions : basePillars).flatMap((pillar) =>
+        (target && tianLuoMode === 'any-pair' ? true : pillar !== position) && net[pillars[pillar].zhi] === branch
+          ? [{ pillar, kind: '支' as const, value: pillars[pillar].zhi, target: branch }]
+          : [],
+      );
+    add('天罗地网', '支', tianLuoBasis);
     const checkTongZi = tongZiMode === 'hour-only' ? position === 'hour' : (position === 'day' || position === 'hour');
     if (checkTongZi) {
       const seasonal = season % 2 === 0 ? '寅子' : '卯未辰';
@@ -225,11 +258,25 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
   const global: Array<{ name: '三奇贵人' | '拱禄'; basis: Basis[] }> = [];
   if (!target) {
     const heavenly = positions.map((position) => pillars[position].gan).join('');
-    for (const sequence of tables.threeWonders) {
-      const index = heavenly.indexOf(sequence);
-      if (index >= 0) {
-        global.push({ name: '三奇贵人', basis: positions.slice(index, index + 3).map((pillar) => ({ pillar, kind: '干', value: pillars[pillar].gan, target: sequence })) });
-        break;
+    if (sanQiMode === 'any-order') {
+      for (const sequence of tables.threeWonders.strict) {
+        if ([...sequence].every((stem) => heavenly.includes(stem))) {
+          global.push({
+            name: '三奇贵人',
+            basis: positions.filter((pillar) => sequence.includes(pillars[pillar].gan))
+              .map((pillar) => ({ pillar, kind: '干', value: pillars[pillar].gan, target: sequence })),
+          });
+          break;
+        }
+      }
+    } else {
+      const sequences = sanQiMode === 'strict-order' ? tables.threeWonders.strict : tables.threeWonders.standard;
+      for (const sequence of sequences) {
+        const index = heavenly.indexOf(sequence);
+        if (index >= 0) {
+          global.push({ name: '三奇贵人', basis: positions.slice(index, index + 3).map((pillar) => ({ pillar, kind: '干', value: pillars[pillar].gan, target: sequence })) });
+          break;
+        }
       }
     }
     const arch = specialPatternRules.GONG_LU_RULES.find(({ day, hour }) => day === pillars.day.ganZhi && hour === pillars.hour.ganZhi);
@@ -249,12 +296,32 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
   return { included, unavailable, entries, global, rule: `按列出的年干、日干、年支、日支、月支、年纳音或日柱查找；三奇与拱禄单列为整局组合；将星华盖排除相同起例柱，红鸾天喜、灾煞岁煞、六厄及太岁十二神排除年柱，${yangRenRuleText}；${kongWangRuleText}${extraRuleSuffix}；元辰按年干阴阳及性别查年支顺数五位或七位，铁扫帚按年支三合及性别查月支。`,
     limitation: `仅列${included.length}项本命神煞${gender ? '' : '（元辰、铁扫帚因未提供性别未计算）'}，不含其他流派口径或岁运神煞；神煞为传统旁证，不可单凭命中推断现实结果。` };
 }
-export function formatBaziShenshaHits(value: ReturnType<typeof calculateBaziShensha>, includeBasis = false, emptyText = '所列查法均未命中。') {
+export const RARE_BAZI_SHENSHA_IN_COMPACT = new Set([
+  '暗禄', '流霞', '披麻', '隔角煞', '词馆', '血刃', '勾绞煞',
+  '吊客', '丧门', '官符', '病符', '飞刃', '铁扫帚',
+]);
+
+export const ROMANTIC_BAZI_SHENSHA = new Set(['桃花', '红鸾', '天喜', '红艳煞']);
+
+export function formatBaziShenshaHits(
+  value: ReturnType<typeof calculateBaziShensha>,
+  includeBasis = false,
+  emptyText = '所列查法均未命中。',
+  options?: {
+    commonOnly?: boolean;
+    excludeRomantic?: boolean;
+    pillars?: Partial<Record<PillarName, { ganZhi: string }>>;
+  },
+) {
   const labels: Record<PillarName, string> = tables.labels;
+  const visibleEntries = value.entries.filter((item) =>
+    (!options?.commonOnly || !RARE_BAZI_SHENSHA_IN_COMPACT.has(item.name))
+    && (!options?.excludeRomantic || !ROMANTIC_BAZI_SHENSHA.has(item.name)));
   if (!includeBasis) {
     const grouped = new Map<string, string[]>();
-    for (const item of value.entries) {
-      const key = `${labels[item.position]}${item.target}`;
+    for (const item of visibleEntries) {
+      const pillarGz = options?.pillars?.[item.position]?.ganZhi;
+      const key = pillarGz ? `${labels[item.position]}${pillarGz}` : `${labels[item.position]}${item.target}`;
       const list = grouped.get(key) ?? [];
       if (!list.includes(item.name)) list.push(item.name);
       grouped.set(key, list);
@@ -264,7 +331,15 @@ export function formatBaziShenshaHits(value: ReturnType<typeof calculateBaziShen
     return [...entries, ...global].join('；') || emptyText;
   }
   const basisText = (basis: Basis[], showTarget: boolean) => basis.map((item) => `${labels[item.pillar]}${item.kind}${item.value}${showTarget ? `查${item.target}` : ''}`).join('、');
-  const entries = value.entries.map((item) => `${labels[item.position]}${item.target}：${item.name}（${basisText(item.basis, true)}）`);
+  const grouped = new Map<string, string[]>();
+  for (const item of visibleEntries) {
+    const pillarGz = options?.pillars?.[item.position]?.ganZhi;
+    const key = pillarGz ? `${labels[item.position]}${pillarGz}` : labels[item.position];
+    const list = grouped.get(key) ?? [];
+    list.push(`${item.name}（${basisText(item.basis, true)}）`);
+    grouped.set(key, list);
+  }
+  const entries = [...grouped.entries()].map(([key, items]) => `${key}：${items.join('、')}`);
   const global = value.global.map((item) => `整局：${item.name}（${basisText(item.basis, false)}）`);
   return [...entries, ...global].join('；') || emptyText;
 }

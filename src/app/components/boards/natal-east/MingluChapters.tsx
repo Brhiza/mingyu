@@ -4,7 +4,9 @@ import { pillarLabels as PILLARS, pillarPositions } from '../../../../systems/ba
 import { partitionBaziShensha } from '../../../../systems/bazi/shensha';
 import { formatAstroHouseSystem } from '../../../../systems/prompt-format';
 import { tallyWuxing, WUXING } from '../../../../systems/ganzhi-foundation';
+import type { ShenshaLabelMode, ShenshaSortMode } from '../../../../web/workspace/workspace-preferences';
 import { BadgeList, DetailSection, KvGrid, TagList } from '../shared/BoardLayout';
+import { formatShenshaLabel, getShenshaTone, sortShenshaItems } from '../shared/shensha-sort';
 import { asRecord, formatAge, unwrapBoardData } from '../shared/types';
 import { getWuxing } from '../shared/wuxing';
 import { formatYear } from './bazi-data';
@@ -86,7 +88,11 @@ export function MingluChapterBody({ chapter }: { chapter: Chapter }) {
   </div>;
 }
 
-function baziChapters(bazi: MingluData['bazi']): Chapter[] {
+function baziChapters(
+  bazi: MingluData['bazi'],
+  shenshaSortMode: ShenshaSortMode = 'tone-length',
+  shenshaLabelMode: ShenshaLabelMode = 'full',
+): Chapter[] {
   const { chart, keys, unknownTime } = resolveBaziChart(bazi);
   if (!chart) return [];
   const unknown = bazi.unknown;
@@ -180,14 +186,20 @@ function baziChapters(bazi: MingluData['bazi']): Chapter[] {
     labels.add(PILLARS[position]);
     positions.set(name, labels);
   }
-  const cards = [...positions].map(([title, labels]) => ({ title, tags: [...labels] }));
+  const cards = sortShenshaItems(
+    [...positions].map(([title, labels]) => ({ title, tags: [...labels] })),
+    { getLabel: ({ title }) => title, mode: shenshaSortMode },
+  );
   return [
     { id: 'minglu-sec-pillars', title: unknownTime ? '三柱命盘' : '四柱命盘', notices, cards: pillars,
       columns: 'grid grid-cols-2 gap-2 sm:grid-cols-4' },
     { id: 'minglu-sec-wuxing', title: '五行格局与大运', cards: structure },
     { id: 'minglu-sec-shensha', title: '吉神凶煞', cards,
       body: <TagList className="flex flex-wrap gap-2" tagClassName="minglu-shensha-pill wb-badge"
-        tags={cards.map(({ title, tags }) => ({ text: `${title} · ${tags.join('·')}` }))} /> },
+        tags={cards.map(({ title, tags }) => ({
+          text: `${formatShenshaLabel(title, shenshaLabelMode)} · ${tags.join('·')}`,
+          className: getShenshaTone(title),
+        }))} /> },
   ];
 }
 
@@ -240,7 +252,7 @@ function systemChapters({ astrolabe, qizheng, qimenLifetime, vedic, suyao, human
         ['命主与度主', `${qizheng.mingZhu} / ${ming.duZhu}`],
         ['恩用仇难', (['en', 'yong', 'chou', 'nan'] as const).map((key, i) =>
           `${'恩用仇难'[i]} ${qizheng.enNan[`${key}Stars`].join('、')}`).join(' · ')],
-        ['实测洞微大限', limit && `${limit.signBranch}宫${limit.palace} · ${qizheng.timeLords!.nominalAge}虚岁`],
+        ['实测洞微大限', limit && `${limit.signBranch}宫${limit.palace} · 虚岁${qizheng.timeLords!.nominalAge}岁`],
       ] },
       qimenLifetime && base && ju && { title: '奇门终身局', tags: [ju], facts: [
         ['值符 / 值使', `${base.zhiFu} / ${base.zhiShi}`], ['奇门空亡', base.voidPalaces?.map(({ palace }) => `${palace}宫`).join('、')],
@@ -315,9 +327,13 @@ function glossaryChapter(data: MingluData): Chapter {
       </details>)}</div> };
 }
 
-export function buildMingluChapters(data: MingluData): Chapter[] {
+export function buildMingluChapters(
+  data: MingluData,
+  shenshaSortMode: ShenshaSortMode = 'tone-length',
+  shenshaLabelMode: ShenshaLabelMode = 'full',
+): Chapter[] {
   return [
-    ...baziChapters(data.bazi), ...(data.ziwei ? [ziweiChapter(data.ziwei)] : []),
+    ...baziChapters(data.bazi, shenshaSortMode, shenshaLabelMode), ...(data.ziwei ? [ziweiChapter(data.ziwei)] : []),
     ...systemChapters(data), corroborationChapter(data), glossaryChapter(data),
   ].filter(({ cards, notices }) => cards.length || notices?.length);
 }

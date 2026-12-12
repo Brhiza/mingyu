@@ -2,6 +2,7 @@ import catalog from './data/classic-patterns-catalog.json';
 import type { QimenJiuGongGe } from './types';
 import { indexQimenPalaces, palaceForStemPair, type QimenPalaceIndex } from './palace-index';
 import { isKe, isSheng } from '../calendar';
+import { STEM_WUXING, type HeavenlyStem } from '../ganzhi-foundation';
 import { getDunJiaStem } from './layout';
 import { QIMEN_PUNISHMENTS, doorElements, stemTombs, getTianPanStemForStar, getTianPanStems } from './palace';
 import { getNamedStemPairPattern } from './stem-pairs';
@@ -32,7 +33,7 @@ const xunHeads = new Set(catalog.xunHeads);
 const jiaGods = new Set(catalog.jiaGods);
 const controlStems = new Set(catalog.controlStems);
 const thingStems = new Set(catalog.thingStems);
-const punishmentGongs: Record<string, number> = { ...QIMEN_PUNISHMENTS, 甲: 3 };
+const punishmentGongs: Record<string, number> = { ...QIMEN_PUNISHMENTS };
 const threeQi = new Map(Object.entries(rules.threeQiRules));
 const zhaByGod = new Map(Object.entries(rules.sanZhaGodConfig));
 const aidByStems = new Map([...threeQi].flatMap(([qi, rule]) => rule.aids.map(([stem, xunShou], index) => {
@@ -130,9 +131,10 @@ function collectPalacePatterns(palaces: QimenJiuGongGe[]) {
     for (const heaven of stems) {
       const qi = threeQi.get(heaven);
       const aid = aidByStems.get(heaven + earth);
-      if (qi && aid) {
+      const named = earth ? getNamedStemPairPattern(heaven, earth) : undefined;
+      if (qi && aid && named?.type !== 'bad') {
         const label = `${qi.name}得使`;
-        board.deShi.push(pattern(qi.aidKey, label, 'good', fillText(rules.text.deShi, [heaven, earth, aid.xunHeads, name, label]), gong));
+        board.deShi.push(pattern(qi.aidKey, label, 'good', fillText(rules.text.deShi, [heaven, earth, aid.xunShou, name, label]), gong));
         if (goodDoor) board.deShi.push({ key: `pattern:deShiPlusGoodDoor:${gong}:${heaven}`, name: `${label}临吉门`, tone: 'good',
           summary: fillText(rules.text.deShiPlusGoodDoor, [label, door]), palace: gong });
       }
@@ -150,7 +152,6 @@ function collectPalacePatterns(palaces: QimenJiuGongGe[]) {
       const tomb = stemTombs[heaven];
       if (!qi && tomb?.palace === gong) board.stemTombs.push({ key: `pattern:ruMu:${heaven}:${gong}:tian`, name: `${heaven}入墓`, tone: 'bad',
         summary: fillText(rules.text.stemTomb, [heaven, name, tomb.branch]), palace: gong });
-      const named = earth && getNamedStemPairPattern(heaven, earth);
       if (named) board.stemPairs.push(pattern(`stemPair:${heaven}_${earth}`, named.name, named.type, fillText(rules.text.stemPair, [heaven, earth, name, named.summary]), gong));
     }
   }
@@ -204,10 +205,18 @@ export function getClassicPatterns(ctx: PatternContext, index = indexQimenPalace
   if (fu) {
     const qi = fu.diPan.stem;
     const aid = aidByStems.get(qi + (fuStem || ''));
-    if (aid) {
+    const clashPair = fuStem && qi ? getNamedStemPairPattern(fuStem, qi) : undefined;
+    const isInstrumentClashQi = Boolean(
+      clashPair?.type === 'bad'
+      && fuStem
+      && fuStem in STEM_WUXING
+      && qi in STEM_WUXING
+      && isKe(STEM_WUXING[fuStem as HeavenlyStem], STEM_WUXING[qi as HeavenlyStem]),
+    );
+    if (aid && !isInstrumentClashQi) {
       const bonus = auspiciousDoors.has(fu.renPan.door) ? `同宫又得${fu.renPan.door}，更利。` : '';
       out.push(described('sanQiYouLiuYi', fu.gong,
-        [aid.xunShou, fuStem || '', qi, fu.name, aid.rule.name, aid.otherXunShou, aid.otherStem, bonus], `sanQiYouLiuYi:${qi}`));
+        [aid.xunShou, fuStem || '', qi, fu.name, aid.rule.name, aid.xunShou, fuStem || '', bonus], `sanQiYouLiuYi:${qi}`));
     }
   }
   out.push(...board.zha, ...board.jia);

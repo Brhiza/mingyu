@@ -1,0 +1,169 @@
+import type { AiMessage } from '../ai';
+import { DomainError } from '../core/domain-error-base';
+import { isJsonObject } from '../lib/ai-completion-tool-data';
+
+export interface BuiltinAiEnvironment {
+  AI_BUILTIN_ENABLED?: string;
+  AI_API_KEY?: string;
+  AI_ACCESS_TOKEN?: string;
+  AI_REQUIRE_TOKEN?: string;
+  AI_ALLOW_INSECURE_HTTP?: string;
+  AI_BASE_URL?: string;
+  AI_API_TYPE?: string;
+  AI_MODEL?: string;
+  AI_FALLBACK_MODEL?: string;
+  AI_STREAM_MODE?: string;
+  AI_MAX_TOKENS?: string;
+  AI_TEMPERATURE?: string;
+  AI_SYSTEM_PROMPT?: string;
+  AI_TRUSTED_ORIGINS?: string;
+}
+
+const DEFAULT_AI_MAX_TOKENS = 4096;
+const AI_MAX_TOKENS_HARD_LIMIT = 32_768;
+const DEFAULT_SMALL_MODEL_TEMPERATURE = 0.35;
+
+export type BuiltinStreamMode = 'stream' | 'fallback-stream' | 'non-stream';
+
+export function resolveBuiltinModels(env: BuiltinAiEnvironment): string[] {
+  const primary = env.AI_MODEL?.trim() || 'deepseek-flash';
+  const fallbacks = (env.AI_FALLBACK_MODEL ?? '')
+    .split(',')
+    .map((model) => model.trim())
+    .filter(Boolean);
+  const seen = new Set<string>([primary]);
+  const candidates = [primary];
+  for (const fallback of fallbacks) {
+    if (seen.has(fallback)) continue;
+    seen.add(fallback);
+    candidates.push(fallback);
+  }
+  return candidates;
+}
+
+export function resolveBuiltinStreamMode(configured: string | undefined): BuiltinStreamMode {
+  const trimmed = configured?.trim().toLowerCase();
+  if (!trimmed) return 'stream';
+  if (trimmed === 'stream' || trimmed === 'fallback-stream' || trimmed === 'non-stream') return trimmed;
+  throw new DomainError('INTERNAL_ERROR', 'AI_STREAM_MODE 配置无效，仅支持 stream、fallback-stream 或 non-stream。');
+}
+
+export function hasValidJsonCompletion(payload: unknown): payload is Record<string, unknown> {
+  if (!isJsonObject(payload) || payload.error) return false;
+  const choices = payload.choices;
+  if (!Array.isArray(choices) || choices.length === 0) return false;
+  const first = choices[0];
+  if (!isJsonObject(first) || !isJsonObject(first.message)) return false;
+  return typeof first.message.content === 'string' && first.message.content.trim().length > 0;
+}
+
+function normalizeTrustedAiOrigin(pattern: string): string | undefined {
+  if (pattern === '*' || pattern === 'null') return pattern;
+  const match = /^(https?:\/\/)(\*\.)?([^/\\?#@\s*]+)\/*$/i.exec(pattern);
+  if (!match) return;
+  const [, scheme, wildcard, host] = match;
+  try {
+    const url = new URL(scheme + host);
+    if (!wildcard) return url.origin;
+    if (url.protocol === 'https:' && !url.port) return `https://*.${url.hostname}`;
+  } catch {
+    return;
+  }
+}
+
+export function parseHttpOrigin(origin: string): URL | undefined {
+  try {
+    const source = new URL(origin);
+    if (source.origin === origin && ['http:', 'https:'].includes(source.protocol)) return source;
+  } catch {}
+}
+
+function isOriginAllowedForBuiltinAi(request: Request, patterns: readonly (string | undefined)[], tokenValidated: boolean): boolean {
+  if (patterns.length === 0) return tokenValidated;
+  // Browsers omit Origin on same-origin GET. Fetch Metadata identifies that
+  // status request without granting originless cross-site POSTs access.
+  const origin = request.headers.get('origin')?.trim() ||
+    (request.method === 'GET' && request.headers.get('sec-fetch-site') === 'same-origin' ? new URL(request.url).origin : undefined);
+  if (!origin) return tokenValidated;
+  if (origin === 'null') return patterns.includes('null');
+  const source = parseHttpOrigin(origin);
+  if (!source) return false;
+  return patterns.includes(origin) || patterns.includes('*') || (source.protocol === 'https:' && !source.port && patterns.some((pattern) =>
+    pattern?.startsWith('https://*.') && source.hostname.endsWith(pattern.slice('https://*'.length))));
+}
+
+export function isBuiltinAiConfigured(env: BuiltinAiEnvironment) {
+  return env.AI_BUILTIN_ENABLED?.trim().toLowerCase() === 'true' && Boolean(env.AI_API_KEY?.trim());
+}
+
+export function resolveBuiltinChatUrl(baseUrl: string, allowInsecureHttp: boolean): string {
+  let url: URL;
+  try { url = new URL(baseUrl.trim() || 'https://api.deepseek.com/v1'); }
+  catch { throw new DomainError('INTERNAL_ERROR', '内置 AI 模型接口地址无效。'); }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new DomainError('INTERNAL_ERROR', '内置 AI 模型接口地址须为不含账号、查询参数或片段的 HTTP(S) 地址。');
+  }
+  if (url.protocol === 'http:' && !allowInsecureHttp && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+    throw new DomainError('INTERNAL_ERROR', '内置 AI 上游必须使用 HTTPS。');
+  }
+  const path = url.pathname.replace(/\/+$/, '');
+  url.pathname = path.endsWith('/chat/completions') ? path : `${path}/chat/completions`;
+  return url.toString();
+}
+
+export function builtinAiAvailability(request: Request, env: BuiltinAiEnvironment, tokenValidated: boolean) {
+  const configured = isBuiltinAiConfigured(env);
+  const apiType = env.AI_API_TYPE?.trim().toLowerCase() || 'chat';
+  const rawOrigins = env.AI_TRUSTED_ORIGINS?.split(',').map((origin) => origin.trim()).filter(Boolean) ?? [];
+  const origins = rawOrigins.map(normalizeTrustedAiOrigin);
+  const invalidOriginIndex = origins.findIndex((origin) => origin === undefined);
+  const error = !configured
+    ? new DomainError('FORBIDDEN', '站内内置 AI 未开启，请在设置中配置自己的模型接口或使用复制提示词。')
+    : invalidOriginIndex >= 0
+      ? new DomainError('INTERNAL_ERROR', `AI_TRUSTED_ORIGINS 配置格式无效（${rawOrigins[invalidOriginIndex]}），请使用完整的 http(s):// 来源。`)
+      : !isOriginAllowedForBuiltinAi(request, origins, tokenValidated)
+        ? new DomainError('FORBIDDEN', origins.length
+          ? '当前来源未被允许调用站内内置 AI。'
+          : '站内内置 AI 需要配置受信任来源或有效的访问令牌。')
+        : !['chat', 'chat/completions', 'openai'].includes(apiType)
+          ? new DomainError('NOT_IMPLEMENTED', '内置 AI 目前仅支持 Chat Completions 流式接口。')
+          : undefined;
+  if (error) return { configured, error };
+  try {
+    return { configured, upstreamUrl: resolveBuiltinChatUrl(env.AI_BASE_URL ?? '', env.AI_ALLOW_INSECURE_HTTP === 'true') };
+  } catch (err) {
+    if (!(err instanceof DomainError)) throw err;
+    return { configured, error: err };
+  }
+}
+
+export function builtinMaxTokens(requested: unknown, configured: string | undefined): number {
+  const cap = Number(configured);
+  const limit = Number.isSafeInteger(cap) && cap > 0 ? Math.min(cap, AI_MAX_TOKENS_HARD_LIMIT) : DEFAULT_AI_MAX_TOKENS;
+  if (requested === undefined) return limit;
+  if (typeof requested !== 'number' || !Number.isSafeInteger(requested) || requested < 1) {
+    throw new DomainError('INPUT_VALIDATION_ERROR', 'max_tokens 须为正整数。', { path: 'max_tokens' });
+  }
+  return Math.min(requested, limit);
+}
+
+export function builtinTemperature(configured: string | undefined, model: string): number | undefined {
+  const trimmed = configured?.trim();
+  if (!trimmed) return /(?:flash-lite|gemma)/i.test(model) ? DEFAULT_SMALL_MODEL_TEMPERATURE : undefined;
+  if (/^(?:off|default)$/i.test(trimmed)) return undefined;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 2) {
+    throw new DomainError('INTERNAL_ERROR', 'AI_TEMPERATURE 配置无效，请填写 0 到 2 之间的数值。');
+  }
+  return parsed;
+}
+
+export function mergeLeadingSystemMessages(messages: readonly AiMessage[]): AiMessage[] {
+  let split = 0;
+  while (messages[split]?.role === 'system') split++;
+  if (split <= 1) return [...messages];
+  return [
+    { role: 'system', content: messages.slice(0, split).map((message) => message.content).join('\n\n') },
+    ...messages.slice(split),
+  ];
+}

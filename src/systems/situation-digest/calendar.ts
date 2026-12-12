@@ -1,20 +1,67 @@
 import rules from './field-rules.json';
 import { digestFields, extractDigest, textField } from './fields';
 import type { DigestRecord } from './types';
+import {
+  partitionAlmanacSecondaryDays,
+  resolveAlmanacFocusSearchTerms,
+  type AlmanacDayLike,
+} from '../almanac/adjudication';
+import {
+  evaluateWuyunDepressionsAndRevenge,
+  type WuyunDepressionRevengeAnalysis,
+} from '../wuyun/shengfu';
 
 type Name = { name?: string };
 type Hexagram = { hexagram?: Name };
-export function digestAlmanac(rec: DigestRecord): string[] {
+export function digestAlmanac(rec: DigestRecord, question = ''): string[] {
   const picks = rec.recommendations as { preferredDays?: Array<{ date?: string; dayOfficer?: string; bestHours?: Name[] }>;
-    secondaryDays?: unknown[]; cautionDays?: unknown[] } | undefined;
+    secondaryDays?: Array<{ date: string }>; cautionDays?: unknown[] } | undefined;
   if (!picks) return [];
   const pref = picks.preferredDays ?? [];
+  const daysList = Array.isArray(rec.days) ? (rec.days as AlmanacDayLike[]) : [];
+  const daysByDate = new Map(daysList.map((d) => [d.date, d] as const));
+  const topicLabel = typeof rec.topicLabel === 'string' ? rec.topicLabel : '';
+  const { extraSearchTerms } = resolveAlmanacFocusSearchTerms(topicLabel, question);
+  const { normalSecondary, emergencySecondary } = partitionAlmanacSecondaryDays(
+    picks.secondaryDays ?? [],
+    daysByDate,
+    extraSearchTerms,
+  );
   const top = pref.slice(0, 3).map(({ date, dayOfficer, bestHours }) =>
     `${date}(${dayOfficer}日${bestHours?.[0]?.name ? `·${bestHours[0].name}` : ''})`).join('；');
-  return digestFields([['择吉筛选', `优选 ${pref.length} 天、次选 ${picks.secondaryDays?.length ?? 0} 天、慎用 ${picks.cautionDays?.length ?? 0} 天${top ? `；首选：${top}` : ''}。`]]);
+  const secText = emergencySecondary.length
+    ? `次选 ${normalSecondary.length} 天（另应急兜底 ${emergencySecondary.length} 天）`
+    : `次选 ${normalSecondary.length} 天`;
+  return digestFields([['择吉筛选', `优选 ${pref.length} 天、${secText}、慎用 ${picks.cautionDays?.length ?? 0} 天${top ? `；首选：${top}` : ''}。`]]);
 }
 
-export const digestWuyunLiuqi = (rec: DigestRecord): string[] => extractDigest(rec, rules.wuyun);
+export function digestWuyunLiuqi(rec: DigestRecord): string[] {
+  const chart = (rec.chart as DigestRecord | undefined) ?? rec;
+  const base = extractDigest(chart, rules.wuyun);
+  let analysis = rec.depressionRevenge as WuyunDepressionRevengeAnalysis | undefined;
+  if (!analysis && chart.annualMovement && chart.sitian && chart.zaiquan && chart.annualRelation && chart.movementSteps && chart.qiSteps) {
+    try {
+      analysis = evaluateWuyunDepressionsAndRevenge(
+        chart as unknown as Parameters<typeof evaluateWuyunDepressionsAndRevenge>[0],
+      );
+    } catch {
+      analysis = undefined;
+    }
+  }
+  if (!analysis) return base;
+  const { shengFu, depression } = analysis;
+  const sfDesc = shengFu.strength === '太过'
+    ? `乘所胜${shengFu.excessOvercomesElement}，极亢防子气${shengFu.revengeElement}复`
+    : `胜气${shengFu.victoryElement}来乘，子气${shengFu.revengeElement}必复`;
+  const steps = shengFu.revengeQiSteps.length ? `（潜在复气客气见第${shengFu.revengeQiSteps.join('、')}之气，须胜甚方动）` : '';
+  const triggers = depression.depressionTriggers.length ? `；触发：${depression.depressionTriggers.join('；')}` : '';
+  return [
+    ...base,
+    ...digestFields([
+      ['五郁胜复', `胜复：${sfDesc}${steps}；治则「${depression.rule.treatmentPrinciple}」${triggers}。`],
+    ]),
+  ];
+}
 
 export function digestHuangjiJingshi(rec: DigestRecord): string[] {
   const forecast = rec.forecast as { hexagrams?: { annual?: Name & { ganzhi?: string }; decade?: Hexagram;
@@ -66,5 +113,20 @@ export function digestInstant(rec: DigestRecord): string[] {
 }
 
 export function digestMaya(rec: DigestRecord): string[] {
-  return typeof rec.kin === 'number' && rec.kin && textField(rec.fullName) ? extractDigest(rec, rules.maya) : [];
+  if (typeof rec.kin !== 'number' || !rec.kin || !textField(rec.fullName)) return [];
+  const base = extractDigest(rec, rules.maya);
+  const py = rec.personalYear as { status?: string; personalYearKin?: number; node?: { fullName?: string } } | undefined;
+  const comp = rec.composite as { relationshipHints?: string[] } | undefined;
+  const tags = [
+    rec.isGap ? '星系激活门(GAP)' : '',
+    rec.isMysticColumn ? '中央神秘脊柱' : '',
+    py?.status === 'active' && py.personalYearKin ? `流年 Kin ${py.personalYearKin} ${py.node?.fullName ?? ''}` : '',
+    comp?.relationshipHints?.[0]?.replace(/[。.]+\s*$/u, '') ?? '',
+  ].filter(Boolean);
+  return [
+    ...base,
+    ...digestFields([
+      ['共时特征', tags.length > 0 && `${tags.join('；')}。`],
+    ]),
+  ];
 }

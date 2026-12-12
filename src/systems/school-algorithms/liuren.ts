@@ -1,8 +1,51 @@
-import { LIUHE_MAP, LIUCHONG_MAP, type EarthlyBranch } from '../ganzhi-foundation';
+import { EARTHLY_BRANCHES, LIUHE_MAP, LIUCHONG_MAP, SANXING_MAP, type EarthlyBranch } from '../ganzhi-foundation';
 import { evaluateSchoolRules, clampScore, compareWuxing, BRANCH_ELEMENT, STEM_ELEMENT, signals, schoolNotes, renderNote } from './shared';
 
 const LIUREN_AUSPICIOUS_GODS = new Set(['贵人', '青龙', '六合', '太常', '太阴', '天后']);
 const LIUREN_CHALLENGE_GODS = new Set(['白虎', '玄武', '螣蛇', '腾蛇', '朱雀', '勾陈', '天空']);
+
+const EQUAL_STEP_LABELS: Record<number, string> = {
+  0: '同支独足(步长0)',
+  1: '顺进连茹(步长+1)',
+  11: '逆退连茹(步长-1)',
+  2: '顺间传(步长+2)',
+  10: '逆间传(步长-2)',
+  4: '三合顺转(步长+4)',
+  8: '三合逆转(步长-4)',
+  6: '返吟对冲往复(步长6)',
+};
+
+function describeTransmissionSteps(transmissions: ReadonlyArray<{ branch: string }>): string {
+  if (transmissions.length !== 3) return '';
+  const [c, z, m] = transmissions;
+  const i1 = EARTHLY_BRANCHES.indexOf(c!.branch as EarthlyBranch);
+  const i2 = EARTHLY_BRANCHES.indexOf(z!.branch as EarthlyBranch);
+  const i3 = EARTHLY_BRANCHES.indexOf(m!.branch as EarthlyBranch);
+  if (i1 < 0 || i2 < 0 || i3 < 0) return '';
+  const s1 = (i2 - i1 + 12) % 12;
+  const s2 = (i3 - i2 + 12) % 12;
+  const label = s1 === s2 ? (EQUAL_STEP_LABELS[s1] ?? `等步递传(步长${s1})`) : `非等步递传(步长${s1}/${s2})`;
+  return `三传步长：${c!.branch}→${z!.branch}→${m!.branch}·${label}`;
+}
+
+function describeFuyinTurnClash(
+  rule: string | undefined,
+  pattern: string | undefined,
+  transmissions: ReadonlyArray<{ branch: string }>,
+): string {
+  if (pattern !== '伏吟' && !rule?.includes('伏吟')) return '';
+  if (transmissions.length !== 3) return '';
+  const [chu, zhong, mo] = transmissions.map((t) => t.branch);
+  const chuSelf = (SANXING_MAP as Record<string, string>)[chu!] === chu;
+  const zhongToMoClash = (LIUCHONG_MAP as Record<string, string>)[zhong!] === mo;
+  const chuToZhongClash = (LIUCHONG_MAP as Record<string, string>)[chu!] === zhong;
+  const parts = signals(
+    chuSelf ? `初传${chu}自刑借他课` : `初传${chu}依三刑递传`,
+    zhongToMoClash && `中传${zhong}转冲末传${mo}（伏吟转冲）`,
+    !zhongToMoClash && chuToZhongClash && `初传${chu}转冲中传${zhong}（伏吟转冲）`,
+  );
+  return `伏吟转冲核验：${parts.join('，')}`;
+}
 
 export function evaluateLiurenSchoolAlgorithms(
   data: {
@@ -63,6 +106,9 @@ export function evaluateLiurenSchoolAlgorithms(
     goodTrans.length && `三传吉将：${goodTrans.join('、')}`, forward && '三传顺生递进');
   const liurenRisk = signals(moVoid && `末传${mo?.branch ?? ''}落旬空`, chuVoid && `初传${chu?.branch ?? ''}落旬空`,
     resists && `末传${mo?.branch ?? ''}克制日干`, badTrans.length && `三传凶将：${badTrans.join('、')}`);
+  const stepNote = describeTransmissionSteps(transmissions);
+  const fuyinNote = describeFuyinTurnClash(data.transmissionRule, data.transmissionPattern, transmissions);
+  const ketiExtras = signals(stepNote, fuyinNote);
 
   return evaluateSchoolRules('liuren', schools, 'leishen', {
     keti: () => ({
@@ -71,7 +117,7 @@ export function evaluateLiurenSchoolAlgorithms(
       threeTransmissions: transmissions.map((t) =>
         `${t.branch}(${t.god}${t.relative ? '·' + t.relative : ''}${voidSet.has(t.branch) ? '·空' : ''})`).join(' → '),
       transmissionFlow, guaTi: data.guaTi?.join('、'), verdictLine, liurenFav, liurenRisk, ketiScore,
-      stance: liurenTone(ketiScore, '三传走势'),
+      stance: liurenTone(ketiScore, '三传走势'), extra: ketiExtras,
     }),
     bifafu: () => ({
       firstBranch: chu?.branch ?? '', lastBranch: mo?.branch ?? '',
@@ -81,6 +127,7 @@ export function evaluateLiurenSchoolAlgorithms(
       support: lessonInteraction.includes('支上生干上') || lessonInteraction.includes('比和'),
       opposition: lessonInteraction.includes('六冲'), pressure: lessonInteraction.includes('支上克干上'),
       liurenFav: liurenFav.slice(0, 1), liurenRisk: liurenRisk.slice(0, 2), keyConclusion: lessonInteraction || verdictLine,
+      extra: ketiExtras,
     }),
     leishen: () => ({
       data, noble, noblemanBranch: data.noblemanBranch ?? '未列', voidBranches: data.xunKong?.join('、') || '无',

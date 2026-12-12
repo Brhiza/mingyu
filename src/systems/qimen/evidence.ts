@@ -107,10 +107,24 @@ function collectEvidence(data: QimenData, index: QimenPalaceIndex): QimenEvidenc
   const focalOtherCandidates = candidates
     .slice(1)
     .filter((c) => c.sources.some((s) => s !== '盘面洞察' && s !== '经典格局'));
+  const primaryTags = primary ? primary.sources.filter((s) => s !== '盘面洞察' && s !== '经典格局') : [];
   const relations = primary
     ? focalOtherCandidates.map((candidate): QimenPalaceRelationEvidence => {
         const relation = describeRelation(primary.palace, candidate.palace);
         const focalTags = candidate.sources.filter((s) => s !== '盘面洞察' && s !== '经典格局');
+        const fromTagged = `${primary.name}${primaryTags.length ? `[${primaryTags.join('、')}]` : ''}(${primary.palace.element})`;
+        const toTagged = `${candidate.name}${focalTags.length ? `[${focalTags.join('、')}]` : ''}(${candidate.palace.element})`;
+        const dualMeaning = relation.relation === '比和'
+          ? `${fromTagged}与${toTagged}同属${primary.palace.element}，可作同类并行证据`
+          : relation.relation === '前宫生后宫'
+            ? `${fromTagged}生${toTagged}`
+            : relation.relation === '后宫生前宫'
+              ? `${toTagged}生${fromTagged}`
+              : relation.relation === '前宫克后宫'
+                ? `${fromTagged}克${toTagged}`
+                : relation.relation === '后宫克前宫'
+                  ? `${toTagged}克${fromTagged}`
+                  : `${fromTagged}与${toTagged}未形成显性生克，按各自宫内星门神仪直断`;
         return {
           key: `qimen:relation:${primary.gong}:${candidate.gong}`,
           fromPalaceFactKey: primary.palaceFactKey,
@@ -120,7 +134,7 @@ function collectEvidence(data: QimenData, index: QimenPalaceIndex): QimenEvidenc
           from: primary.name,
           to: candidate.name,
           ...relation,
-          promptText: `${relation.meaning}${focalTags.length ? `（${focalTags.join('、')}）` : ''}`,
+          promptText: dualMeaning,
           sources: [...descriptorData.sources.relations],
           limitation: RELATION_FACT_LIMITATION,
         };

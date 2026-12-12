@@ -1,6 +1,6 @@
 import reference from '../data/score-bazi-reference.json';
 import baziData from '../data/scoring-bazi.json';
-import { getBranchWuxing, getStemWuxing } from '../../ganzhi-foundation';
+import { getBranchWuxing, getStemWuxing, isKe, isLiuchong, isLiupo, isLiuhe } from '../../ganzhi-foundation';
 import {
   CHANGSHENG_ZERO_SCORE,
   clampRange,
@@ -26,10 +26,10 @@ const shensha = reference.shensha.map(({ pattern, score, effect }) => ({
   pattern: new RegExp(pattern), score, effect: effects[effect as keyof typeof effects],
 }));
 
-export function scoreBazi({ scope, bazi }: ScoringInput, state: ScoreState) {
+export function scoreBazi({ scope, calendar, bazi }: ScoringInput, state: ScoreState) {
   const { keywords, activeSigmas, addDimReason, pushDimPolar } = state;
   const addFactor = recordFactors(state, 'bazi');
-  if (!bazi) return { personalHeadline: undefined, activeTenGodTone: 'neutral' as MatchTone };
+  if (!bazi) return { personalHeadline: undefined, activeTenGodTone: 'neutral' as MatchTone, delta: 0 };
   const layer = scope === 'daily' ? 'day' : scope === 'monthly' ? 'month' : 'year';
   const activePillar = { day: bazi.flowDayGanZhi, month: bazi.flowMonthGanZhi, year: bazi.flowYearGanZhi }[layer];
   const activeTenGod = bazi.flowTenGods[layer], scopeName = { day: '流日', month: '流月', year: '流年' }[layer];
@@ -39,7 +39,7 @@ export function scoreBazi({ scope, bazi }: ScoringInput, state: ScoreState) {
   let personalHeadline: string | undefined;
   let activeTenGodTone: MatchTone = 'neutral';
   let baziDelta = wx.delta;
-  if (Math.abs(wx.delta) >= 0.4) {
+  if (wx.overallTone !== 'neutral' && Math.abs(wx.delta) >= 0.4) {
     const pos = wx.delta > 0;
     const stemEl = getStemWuxing(activePillar[0] ?? '甲');
     const branchEl = getBranchWuxing(activePillar[1] ?? '子');
@@ -52,27 +52,60 @@ export function scoreBazi({ scope, bazi }: ScoringInput, state: ScoreState) {
     );
   }
 
+  const hits = bazi.pillarHits ?? [];
+  const clashCount = hits.filter((h) => h.kind === 'clash').length;
+  const punishCount = hits.filter((h) => h.kind === 'punish').length;
+  const fuyinCount = hits.filter((h) => h.kind === 'fuyin').length;
+  const isFlowMonthDayChong = scope === 'daily'
+    && isValidTwoCharGanZhi(activePillar)
+    && isValidTwoCharGanZhi(bazi.flowMonthGanZhi)
+    && isLiuchong(activePillar[1]!, bazi.flowMonthGanZhi[1]!);
+  const activeStemEl = isFlowMonthDayChong ? getStemWuxing(activePillar[0]!) : '';
+  const monthStemEl = isFlowMonthDayChong ? getStemWuxing(bazi.flowMonthGanZhi[0]!) : '';
+  const isMonthBreakTKDC = isFlowMonthDayChong && Boolean(activeStemEl && monthStemEl && (isKe(activeStemEl, monthStemEl) || isKe(monthStemEl, activeStemEl)));
+  let natalPoCount = 0;
+  if (scope === 'daily' && isValidTwoCharGanZhi(activePillar) && bazi.natalPillars) {
+    for (const layer of ['month', 'day'] as const) {
+      const ngz = bazi.natalPillars[layer];
+      if (isValidTwoCharGanZhi(ngz) && !isLiuhe(activePillar[1]!, ngz[1]!) && isLiupo(activePillar[1]!, ngz[1]!)) {
+        natalPoCount++;
+      }
+    }
+  }
+  const hasYangRenHit = bazi.shenshaHits.some((s) => s.includes('羊刃'));
+  const hasSevereTurbulence = clashCount >= 2 || punishCount >= 2 || (clashCount >= 1 && (punishCount >= 1 || hasYangRenHit))
+    || (calendar.dayOfficer === '破' && (fuyinCount >= 1 || isFlowMonthDayChong || natalPoCount >= 1));
+
   const tgProfile = activeTenGod ? TEN_GOD_PROFILES[activeTenGod] : undefined;
   if (activeTenGod && tgProfile) {
-    const toneKey: MatchTone = wx.stemTone !== 'neutral' ? wx.stemTone : wx.overallTone;
+    const rawTone: MatchTone = wx.stemTone !== 'neutral' ? wx.stemTone : wx.overallTone;
+    const toneKey: MatchTone = hasSevereTurbulence
+      ? (rawTone === 'fav' ? 'neutral' : 'unfav')
+      : rawTone;
     activeTenGodTone = toneKey;
     const tgScore = scoreTenGodWithTone(activeTenGod, toneKey);
     const picked = tgProfile[toneKey];
     baziDelta += tgScore;
-    personalHeadline = picked.headline;
+    personalHeadline = hasSevereTurbulence && activeTenGod === '正印'
+      ? '地支冲刑激荡偏强，主事虽有护持亦防根基波动、外稳内急'
+      : picked.headline;
     pushDimPolar(picked.dims, 1.0);
     for (const [k, delta] of Object.entries(picked.dims) as Array<[DimId, number]>) {
       addDimReason(k, Math.abs(delta) + 4, picked.detail, picked.tip);
     }
     keywords.add(`${activeTenGod}·${picked.tag}`);
+    const unfavVerb = /^(?:正印|偏印)$/u.test(activeTenGod) ? '偏滞'
+      : /^(?:比肩|劫财)$/u.test(activeTenGod) ? '偏争'
+      : /^(?:食神|伤官)$/u.test(activeTenGod) ? '偏泄'
+      : /^(?:正官|七杀)$/u.test(activeTenGod) ? '偏压'
+      : '偏耗';
     addFactor(
-      `${scopeName}十神「${activeTenGod}」${toneKey === 'fav' ? '得用' : toneKey === 'unfav' ? '偏耗' : '主事'}`,
+      `${scopeName}十神「${activeTenGod}」${toneKey === 'fav' ? '得用' : toneKey === 'unfav' ? unfavVerb : '主事'}`,
       tgScore, tgScore >= 1.5 ? 'positive' : tgScore <= -1.5 ? 'caution' : 'neutral',
       picked.detail,
     );
   }
 
-  const hits = bazi.pillarHits ?? [];
   for (const hit of hits) {
     if (hit.kind === 'clash') {
       const isCoreLayer = hit.layer === 'day' || hit.layer === 'month';
@@ -115,6 +148,23 @@ export function scoreBazi({ scope, bazi }: ScoringInput, state: ScoreState) {
       }
     }
   }
+  if (isFlowMonthDayChong) {
+    const poDelta = isMonthBreakTKDC ? -2.8 : -1.8;
+    baziDelta += poDelta;
+    applyEffect(state, effects.tensePalace);
+    pushDimPolar({ career: -3.5, wealth: -3.5, decision: -3 }, 1.0);
+    keywords.add('月破对冲');
+    addFactor(
+      isMonthBreakTKDC ? `流日「${activePillar}」与流月「${bazi.flowMonthGanZhi}」天克地冲（月破）` : `流日「${activePillar}」六冲流月「${bazi.flowMonthGanZhi}」（月破）`,
+      poDelta, 'caution', '日令与月令正冲激荡，重要决定与合作推进须格外稳慎防变。',
+    );
+  }
+  if (natalPoCount > 0) {
+    const poHitDelta = -1.6 * Math.min(2, natalPoCount);
+    baziDelta += poHitDelta;
+    applyEffect(state, effects.tensePalace);
+    addFactor(`流日与原局核心宫位呈相破（${natalPoCount}处）`, poHitDelta, 'caution', '相破主暗耗细节摩擦，签约与沟通宜逐项留痕核对。');
+  }
 
   if (bazi.activeChangSheng) {
     const csDelta = CHANGSHENG_ZERO_SCORE[bazi.activeChangSheng] ?? 0;
@@ -132,6 +182,25 @@ export function scoreBazi({ scope, bazi }: ScoringInput, state: ScoreState) {
     addFactor(`${scopeName}落入日柱旬空`, -1.8, 'caution', '旬空主虚实落差，适合构思、调研或做轻试水，重要承诺需见实锤再定。');
   } else {
     baziDelta += 0.33;
+  }
+
+  const dayunGz = bazi.dayunGanZhi ?? undefined;
+  const isSuiYunBingLin = Boolean(dayunGz && isValidTwoCharGanZhi(dayunGz) && dayunGz === bazi.flowYearGanZhi);
+  const tripleSelfPunishBranches = (() => {
+    const SELF_ZHI = ['辰', '午', '酉', '亥'];
+    const allBranches = [
+      ...(bazi.natalPillars ? (['year', 'month', 'day', 'hour'] as const).map((p) => bazi.natalPillars![p]?.[1]).filter(Boolean) : []),
+      ...(isValidTwoCharGanZhi(dayunGz) ? [dayunGz![1]!] : []),
+      ...(isValidTwoCharGanZhi(bazi.flowYearGanZhi) ? [bazi.flowYearGanZhi[1]!] : []),
+    ];
+    return SELF_ZHI.filter((z) => allBranches.filter((b) => b === z).length >= 3);
+  })();
+  if (isSuiYunBingLin || tripleSelfPunishBranches.length) {
+    baziDelta -= 1.2;
+    const notes: string[] = [];
+    if (isSuiYunBingLin) notes.push(`岁运并临（大运流年同值${dayunGz}）`);
+    if (tripleSelfPunishBranches.length) notes.push(`原局叠岁运构成三${tripleSelfPunishBranches.join('/')}自刑`);
+    addFactor(notes.join(' · '), -1.2, 'caution', '岁运叠见同干支或三自刑易放大内心内耗与旧症重演，重要决策宜减负慢行。');
   }
 
   const monthWx = scope === 'daily' ? wxScore(bazi.flowMonthGanZhi).delta : 0;
@@ -192,5 +261,5 @@ export function scoreBazi({ scope, bazi }: ScoringInput, state: ScoreState) {
   if (isUnknownHour) baziDelta *= 1.1;
   activeSigmas.push(reference.sigmas[scope][Number(isUnknownHour)]);
   state.totalDelta += baziDelta;
-  return { personalHeadline, activeTenGodTone };
+  return { personalHeadline, activeTenGodTone, delta: baziDelta };
 }

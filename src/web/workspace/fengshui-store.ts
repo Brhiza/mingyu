@@ -2,7 +2,7 @@ import { normalizeYear } from '../../core/date-coord-normalize';
 import { createClientId } from '../../lib/client-id';
 import { warnDev } from '../../lib/dev-log';
 import { mountains, mountainTrigram } from '../../systems/compass';
-import { onStorageChange } from '../browser-storage';
+import { onStorageChange, requireBrowserStorage } from '../browser-storage';
 import { withSettingsWriteLock } from '../web-settings';
 import { deleteFloorPlanImageBlob, loadFloorPlanImageBlob } from './floor-plan-persistence';
 import { BACKUP_SETTINGS_RESTORED_EVENT } from './workspace-preferences';
@@ -268,7 +268,7 @@ export function decodeHouseProfilesStore(value: unknown): HouseProfilesStore | n
 export function loadHouseProfilesStore(): HouseProfilesStore {
   let readFailed = false;
   try {
-    const raw = globalThis.window?.localStorage.getItem(PROFILES_STORAGE_KEY);
+    const raw = typeof window !== 'undefined' ? requireBrowserStorage().getItem(PROFILES_STORAGE_KEY) : undefined;
     if (raw != null) {
       const decoded = decodeHouseProfilesStore(JSON.parse(raw));
       if (decoded) return decoded;
@@ -298,7 +298,7 @@ export function subscribeHouseProfilesStore(onChange: (store: HouseProfilesStore
 export function saveHouseProfilesStore(store: HouseProfilesStore): boolean {
   if (store.readFailed) return false;
   try {
-    window.localStorage.setItem(PROFILES_STORAGE_KEY, JSON.stringify(store));
+    requireBrowserStorage().setItem(PROFILES_STORAGE_KEY, JSON.stringify(store));
     return true;
   } catch (error) {
     warnDev('fengshui-store', '保存风水方案失败', error);

@@ -1,6 +1,5 @@
 import { clampScore, compareWuxing, evaluateSchoolRules, renderNote, schoolNotes, signals } from './shared';
-
-const elements: Record<string, string> = { 乾: '金', 兑: '金', 离: '火', 震: '木', 巽: '木', 坎: '水', 艮: '土', 坤: '土' };
+import { TRIGRAM_ELEMENTS as elements } from '../trigrams';
 type Trigram = { name: string; element: string };
 type Hexagram = { upper: string; lower: string };
 
@@ -9,8 +8,9 @@ export function evaluateMeihuaSchoolAlgorithms(
     originalName: string; interName: string; changedName: string; tiGua: Trigram; yongGua: Trigram;
     movingYao: { position: number; text?: string }; interHexagram?: Hexagram; changedHexagram?: Hexagram;
     yaosDetail?: ReadonlyArray<{ position: number; yaoType: '阴' | '阳' }>;
-    analysis: { tiYongRaw: string; tiSeasonState?: string; tiYongSeasonEvaluation?: string;
-      timelineTrend?: { trend: string; summary: string } };
+    analysis: { tiYongRaw: string; tiSeasonState?: string; yongSeasonState?: string; tiYongSeasonEvaluation?: string;
+      timelineTrend?: { trend: string; summary: string }; yingQi?: readonly string[] };
+    evidenceAnalysis?: { candidateTriggers?: ReadonlyArray<{ kind: string; condition?: string }> };
   },
   schools: readonly ('tiyong' | 'xiangshu' | 'yaoci')[] | undefined,
 ) {
@@ -54,12 +54,22 @@ export function evaluateMeihuaSchoolAlgorithms(
   const meihuaRisk = signals(start.tone === '阻' && `主卦用克体受制（${tiYongRaw}）`,
     end.tone === '阻' && `变卦终局克体（${label}）`, weak && `体卦失令（${season}）`);
   const transitionTag = delta > 8 ? '先抑后扬' : delta < -8 ? '先扬后抑' : '全程平推';
+  const yongSeasonNote = analysis.yongSeasonState ? `用卦${yongGua.name}月令${analysis.yongSeasonState}` : '';
+  const triggerSummary = data.evidenceAnalysis?.candidateTriggers?.slice(0, 3).map((t) => t.kind).join('、');
+  const tiyongExtras = signals(
+    yongSeasonNote && `体用旺衰对照：体${season ?? '未定'} vs ${yongSeasonNote}`,
+    triggerSummary && `应期触发因子：${triggerSummary}`,
+  );
+  const xiangshuExtras = signals(
+    analysis.timelineTrend?.summary && `三段演化：${analysis.timelineTrend.summary}`,
+  );
 
   return evaluateSchoolRules('meihua', schools, 'yaoci', {
     tiyong: () => ({
       data, tiElem, yongElem, interSummary, changedSummary, stageVerdict, meihuaFav, meihuaRisk, tiyongScore,
       seasonNote: season ? `·月令${season}` : '', trendNote: timelineTrend ? `（阶段总势：${timelineTrend.trend}）` : '',
       stance: tone(tiyongScore, '体用三段生克'), baseStageScore: start.score, interStageScore: middleScore, changedStageScore: end.score,
+      extra: tiyongExtras,
     }),
     xiangshu: () => ({
       data, interSummary, stageVerdict, transitionTag, xiangshuScore, interStageScore: middleScore,
@@ -67,6 +77,7 @@ export function evaluateMeihuaSchoolAlgorithms(
       stance: tone(xiangshuScore, `象数演进(${transitionTag})`),
       middleFavorable: middleScore >= 65, improves: delta > 0, middleRisk: middleScore < 45, declines: delta < 0,
       meihuaFav: meihuaFav.slice(0, 2), meihuaRisk: meihuaRisk.slice(0, 2), initiative: upperMoves ? '外境先动' : '内因先动',
+      extra: xiangshuExtras,
     }),
     yaoci: () => ({
       data, yaoStageHint, changedSummary, stageVerdict, stance: tone(yaociScore, `第${position}爻动变`),

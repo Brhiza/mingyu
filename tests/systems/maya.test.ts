@@ -28,6 +28,26 @@ test('Dreamspell 闰日出生按本命选用的替代日期换流年', () => {
   assert.equal(birthDay.personalYear.cycle.age, 0);
 });
 
+test('闰日时刻未知时，两段流年对照分别与午前和正午的精确本命一致', () => {
+  const birth = { year: 2024, month: 2, day: 29 };
+  const targetDate = { year: 2025, month: 2, day: 28 };
+  const textFor = (hour?: number) => renderMayaPrompt(calculateMayaData({
+    person1: hour === undefined ? birth : { ...birth, hour },
+    targetDate,
+  }), '看个人流年').text;
+  const comparison = /流年主印记与本命：[^\n]+/gu;
+  const morning = textFor(11).match(comparison)?.[0];
+  const noon = textFor(12).match(comparison)?.[0];
+  assert.ok(morning && noon);
+  assert.notEqual(morning, noon);
+  assert.match(noon, /同波符.*同.*调性.*同图腾/u);
+  const candidates = textFor();
+  const [beforeNoon, fromNoon] = candidates.split('正午起候选\n');
+  assert.match(beforeNoon, /午前候选/u);
+  assert.deepEqual(beforeNoon.match(comparison), [morning]);
+  assert.deepEqual(fromNoon?.match(comparison), [noon]);
+});
+
 test('玛雅历：Dreamspell 黄金锚点、2/29 闰日不递增、无时间之日与 52 GAP', () => {
   assert.equal(GAP_KIN_LIST.length, 52);
   assert.equal(GAP_KIN_SET.size, 52);

@@ -4,12 +4,13 @@ import type { DigestRecord } from './types';
 
 export function digestChineseName(rec: DigestRecord): string[] {
   const relations = rec.relations as { sancaiFlow?: string; toneSummary?: string; homophones?: string[];
-    charFavorableHits?: string[]; charAvoidHits?: string[] } | undefined;
-  const { sancaiFlow, toneSummary, homophones, charFavorableHits, charAvoidHits } = relations ?? {};
+    charFavorableHits?: string[]; charAvoidHits?: string[]; charConditionalAvoidHits?: string[] } | undefined;
+  const { sancaiFlow, toneSummary, homophones, charFavorableHits, charAvoidHits, charConditionalAvoidHits } = relations ?? {};
   const joined = (label: string, items?: string[]) => items?.length ? label + items.join('、') : '';
+  const avoidAll = charAvoidHits?.length ? charAvoidHits : charConditionalAvoidHits;
   return extractDigest({
     analysis: rec.analysis, relations, flow: sancaiFlow ? `（${sancaiFlow}）` : '', tone: toneSummary ? '；平仄：' + toneSummary : '',
-    homophones: joined('见', homophones) || '无冲突', fav: joined('；补喜用：', charFavorableHits), avoid: joined('；涉忌神：', charAvoidHits),
+    homophones: joined('见', homophones) || '无冲突', fav: joined('；补喜用：', charFavorableHits), avoid: joined('；涉忌神：', avoidAll),
   }, rules.chineseName);
 }
 

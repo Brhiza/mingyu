@@ -172,7 +172,6 @@ export function getLiurenGuaTiFacts(context: LiurenGuaTiContext): LiurenGuaTiFac
             branches: [...new Set(match.branches)],
             matchedConditions: match.matchedConditions,
             sourceTitle: rule.sourceTitle,
-            sourceUrl: rule.sourceUrl,
             sourceQuote: rule.sourceQuote,
             sourceQuoteType: rule.sourceQuoteType ?? 'paraphrase',
             ...(rule.sourceNote ? { sourceNote: rule.sourceNote } : {}),

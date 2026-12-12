@@ -71,8 +71,8 @@ export function ResultTabs({ session, actions, hidden, onBack, onSwitchPerson }:
             className="workspace-result-person-badge inline-flex max-w-52 cursor-pointer items-center gap-1.5 overflow-hidden rounded-full border border-border bg-muted px-2.5 py-1 text-xs font-semibold transition-colors hover:border-border-contrast hover:bg-accent hover:text-accent-foreground max-lg:px-2"
             onClick={onBack}>
             <Users size={13} className="shrink-0" aria-hidden="true" />
-            <span className="hidden min-w-0 truncate lg:inline">{person?.name || '命主一'} × {currentCtx?.partner?.name || '命主二'}</span>
-            <span className="whitespace-nowrap lg:hidden">修改资料</span>
+            <span className="hidden min-w-0 truncate min-[820px]:inline">{person?.name || '命主一'} × {currentCtx?.partner?.name || '命主二'}</span>
+            <span className="whitespace-nowrap min-[820px]:hidden">修改资料</span>
           </button>
         ) : !person && onSwitchPerson ? (
           <button type="button" className="workspace-ui-button is-secondary is-small workspace-result-switch-case-btn min-[680px]:max-lg:min-h-7.5"

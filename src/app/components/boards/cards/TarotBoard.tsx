@@ -72,8 +72,8 @@ export function TarotBoard({ data }: { data: TarotData }) {
           </CardDetailButton>;
         })}
       </div>
-      {cards.length >= 7 && <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">{cards.map((card, index) =>
-        <CardDetailButton key={index} detail={card.detail}>{card.position} · {card.name} · {card.badge.text}</CardDetailButton>)}</div>}
+      {cards.length >= 7 && <div className="grid grid-cols-1 gap-1 @[460px]:grid-cols-2 @[640px]:grid-cols-3">{cards.map((card, index) =>
+        <CardDetailButton key={index} detail={card.detail} className="board-term-trigger w-full min-w-0 truncate text-left">{card.position} · {card.name} · {card.badge.text}</CardDetailButton>)}</div>}
     </> : <CardSpreadGrid count={cards.length} className={tarotGridClasses.get(spread)}>
       {cards.map((card, index) => {
         const { roleHint, gridArea, chakraColor } = getTarotSlotStyle(spread, index);

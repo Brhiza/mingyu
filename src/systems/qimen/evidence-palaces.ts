@@ -223,7 +223,7 @@ export function buildPalaceFact(
     `${palace.name}（${palace.direction}，五行${palace.element}）：天盘干${formatTianPanStems(palace) || '无干'}，九星${formatTianPanStars(palace) || '无星'}，地盘${palace.diPan.stem || '无干'}，人盘${palace.renPan.door || '无门'}，神盘${palace.shenPan.god || '无神'}`,
     ...kvLines([['干克应', evidence.stemRelations.join('；')], ['格局', evidence.patterns.join('、')]]),
     evidence.isVoid ? `空亡${voidBranches.join('、') || '命中'}` : '',
-    evidence.hasHorse ? `马星（支${data.horseStar?.sourceBranch || '未列'}）` : '',
+    evidence.hasHorse ? `马星${data.horseStar?.branch ?? ''}（${data.horseStar?.sourceBranch || '未列'}支起）` : '',
     focalSources.length ? `焦点：${focalSources.join('、')}` : '',
   ]
     .filter(Boolean)

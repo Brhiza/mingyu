@@ -1,5 +1,6 @@
 import birthPatterns from './birth-patterns.json';
-import { getBeijingYear } from '../systems/shared/fixed-offset-time';
+import { getBeijingYear, pad2 } from '../systems/shared/fixed-offset-time';
+import { formatGenderLabel } from '../systems/shared/declarative';
 import { EARTHLY_BRANCHES } from '../systems/shared/ganzhi-constants';
 
 import type { SynastryRelationship } from '../systems/focus-presets';
@@ -279,10 +280,6 @@ function findDateHits(rawText: string): RawDateHit[] {
   return hits.sort((a, b) => a.start - b.start);
 }
 
-function pad(number: number): string {
-  return String(number).padStart(2, '0');
-}
-
 const APPROXIMATE_TIME_LABELS = { range: '约略时段', invalid: '出生时间无效', unknown: '时辰待定' };
 function formatProfileSummary(
   fields: Pick<
@@ -291,19 +288,19 @@ function formatProfileSummary(
   >,
   roleIndex?: number,
 ): string {
-  const genderLabel = fields.gender === 'male' ? '男' : fields.gender === 'female' ? '女' : '性别待定';
+  const genderLabel = formatGenderLabel(fields.gender) || '性别待定';
   const role = roleIndex === undefined ? undefined : fields.gender ? `${genderLabel}方` : roleIndex === 0 ? '命主一' : '命主二';
   const name = fields.name ?? role;
   const calendar = fields.calendarType === 'solar' ? '公历' : fields.isLeapMonth ? '农历闰' : '农历';
-  const dateLabel = `${calendar} ${fields.year}-${pad(fields.month)}-${pad(fields.day)}`;
-  const timeLabel = fields.timeKind === 'exact' ? `${pad(fields.hour!)}:${pad(fields.minute!)}` :
+  const dateLabel = `${calendar} ${fields.year}-${pad2(fields.month)}-${pad2(fields.day)}`;
+  const timeLabel = fields.timeKind === 'exact' ? `${pad2(fields.hour!)}:${pad2(fields.minute!)}` :
     APPROXIMATE_TIME_LABELS[fields.timeKind];
   return [name, genderLabel, dateLabel, timeLabel, fields.birthPlace].filter(Boolean).join(' · ');
 }
 
 function birthProfile(date: BirthDate, before: string, after: string, roleIndex?: number): ExtractedBirthProfile {
   const gender = detectGender(before) ?? detectGender(after);
-  const genderLabel = gender === 'male' ? '男' : gender === 'female' ? '女' : '性别待定';
+  const genderLabel = formatGenderLabel(gender) || '性别待定';
   const role = roleIndex === undefined ? undefined : gender ? `${genderLabel}方` : roleIndex === 0 ? '命主一' : '命主二';
   const name = detectExplicitName(before) ?? detectExplicitName(after) ?? role;
   const clock = detectTime(after);

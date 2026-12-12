@@ -10,17 +10,17 @@ import {
   getDayTwentyEightStar,
   getSolarDayNineStar,
 } from '../almanac/rules';
+import { lunarToCivilDate, resolveBirthClock } from '../birth-time';
 import { getSolarYmdHmsPillars } from '../calendar';
 import { getNayin } from '../ganzhi-foundation';
+import { chinaParts } from '../luck';
+import { pad2, parseIsoTimestamp } from '../shared/fixed-offset-time';
 import { calculateWuyunLiuqi, findLiuqiStepAt, formatWuyunLiuqiFacts } from '../wuyun/index';
+import type { FortuneSource } from '../fortune';
 import { remember } from './cache';
 import type { FortuneCalendarContext } from './types';
 
 const WEEKDAYS = reference.WEEKDAYS;
-
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
-}
 
 const HIGH_WEIGHT_GOOD_GODS = new Set(reference.HIGH_WEIGHT_GOOD_GODS);
 
@@ -121,4 +121,31 @@ const yearlyWuyun = new Map<number, ReturnType<typeof buildYearlyWuyun>>();
 
 export function getYearlyWuyun(year: number) {
   return remember(yearlyWuyun, year, 16, () => buildYearlyWuyun(year));
+}
+
+export function resolveFortuneSubjectAge(
+  source: Pick<FortuneSource, 'birth' | 'birthRange'>,
+  anchor: { year: number; month: number; day: number },
+  resolvedBirth?: ReturnType<typeof resolveBirthClock>,
+): { subjectAge: number | null; isMinor: boolean } {
+  const birthYmd = (() => {
+    const resolved = resolvedBirth ?? (source.birth?.clock.kind === 'exact'
+      ? resolveBirthClock({ ...source.birth, ...source.birth.clock })
+      : undefined);
+    if (resolved) return resolved.localTime;
+    if (source.birth) {
+      return source.birth.calendar === 'lunar'
+        ? lunarToCivilDate(source.birth.year, source.birth.month, source.birth.day, source.birth.leapMonth)
+        : { year: source.birth.year, month: source.birth.month, day: source.birth.day };
+    }
+    if (source.birthRange) {
+      const startTs = parseIsoTimestamp(source.birthRange.start);
+      if (Number.isFinite(startTs)) return chinaParts(startTs);
+    }
+    return undefined;
+  })();
+  const subjectAge = birthYmd && anchor.year >= birthYmd.year
+    ? Math.max(0, anchor.year - birthYmd.year - (anchor.month < birthYmd.month || (anchor.month === birthYmd.month && anchor.day < birthYmd.day) ? 1 : 0))
+    : null;
+  return { subjectAge, isMinor: subjectAge !== null && subjectAge < 16 };
 }

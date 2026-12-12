@@ -2,7 +2,8 @@ import { toast } from '../../components/ui/toast';
 import type { AsyncGenerationToken } from '../../lib/async-generation';
 import type { Method } from '../../method-meta';
 import { runCalculateInBackground } from '../../workers/calc-runner';
-import { saveDivinationRecord } from '../../web/workspace/cases-store';
+import { getActiveCaseId, getPersonalCaseById, saveDivinationRecord } from '../../web/workspace/cases-store';
+import { getCaseQuerentBackground } from '../../web/workspace/supplementary-info';
 import { applyGlobalRulesToPayload, loadGlobalRules } from '../../web/web-settings';
 import type { useWorkspaceNavigation } from './useWorkspaceNavigation';
 import type { useWorkspaceResultState } from './useWorkspaceResultState';
@@ -39,11 +40,15 @@ export async function executeWorkspaceDivination(
     };
     if (!isCurrent()) return;
     const q = typeof payload.question === 'string' ? payload.question : '';
+    const activeCaseId = getActiveCaseId();
+    const activeCase = activeCaseId ? getPersonalCaseById(activeCaseId) : null;
     const savedDiv = await saveDivinationRecord({
       type: 'divination',
       method,
       question: q,
-      caseId: null,
+      caseId: activeCase?.id ?? null,
+      ...(activeCase?.name ? { caseName: activeCase.name } : {}),
+      ...(activeCase ? { supplementaryInfo: JSON.stringify(getCaseQuerentBackground(activeCase)) } : {}),
       inputJson: JSON.stringify(payload),
       result: res,
     });

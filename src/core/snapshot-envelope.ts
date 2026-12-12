@@ -66,13 +66,10 @@ export function consumeFreshRemoteSnapshot(
   context?: RuntimeContext,
   timingMode?: string,
 ): boolean {
-  const recorded = freshRemoteSnapshots.get(result);
-  if (!recorded) return false;
-  freshRemoteSnapshots.delete(result);
-  return recorded.signature === signature && recorded.context === context && recorded.timingMode === timingMode;
+  return takeFreshRemoteSnapshotSignature(result, context, timingMode) === signature;
 }
 
-/** 一次性取出刚计算产出的远程结果签名，供确认结果未经外部触碰的 freshVerified 精简路径复用、避免二次序列化。 */
+/** 消费与原计算上下文、时序模式绑定的签名，供调用方可变结果的精简路径核验。 */
 export function takeFreshRemoteSnapshotSignature(
   result: CompactableCalculationResult,
   context?: RuntimeContext,

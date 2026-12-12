@@ -1,35 +1,19 @@
-import { buildLiurenPatternRelations, buildLiurenGanZhiAndKeyAnchors } from './liuren/prompt-relations';
-import ruleData from './liuren/prompt-topics.json';
 export { buildLiurenPatternRelations } from './liuren/prompt-relations';
-import { formatPromptQuestion } from '../prompt/prompt-question';
+export { buildLiurenChainVerdict } from './liuren/prompt';
+import { buildLiurenPrompt, type LiurenResult } from './liuren/prompt';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import { makeSnapshotTimeBasis } from '../prompt/reprompt/snapshot-verifier';
-import { formatLiurenBalance } from './liuren/balance';
 import type { z } from 'zod';
 import type { liurenInput } from '../schemas/index';
-import type { LiurenData } from './liuren/types';
-import { analyzeLiurenEvidence, type LiurenEvidenceAnalysis } from './liuren/evidence';
-import { generateLiurenChart, type LiurenChart } from './liuren/chart';
-import { buildLiurenTemplateText } from './liuren-template';
+import { analyzeLiurenEvidence } from './liuren/evidence';
+import { generateLiurenChart } from './liuren/chart';
 import { sameJsonValue } from '../core/json-value';
 import { snapshotTampered } from '../core/snapshot-verify';
-import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
-import { evaluateLiurenSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
-import {
-  formatClassicExcerpts,
-  formatReferenceClassics,
-  selectLiurenClassics,
-  type ReferenceClassicEntry,
-} from './classics/index';
-import reference from './liuren-reference.json';
-import { buildLiurenLifeYearSection, buildMethodSituationDigest } from './situation-digest';
-import { parseQuestionContext } from './question-context';
 import { noblemanDayNightRange, readNoblemanDayNightBasis, type SunlightAt } from './nobleman-day-night';
-import { formatDivinationTimeSection, resolveTrueSolarDivinationClock } from './shared/divination-clock';
+import { resolveTrueSolarDivinationClock } from './shared/divination-clock';
 import { assertRangePillars, describeRangeTimeStandard, matchesDivinationRangeSnapshot, parseDivinationRange, partitionDivinationRange, renderDivinationRangePrompt, withoutCachedEvidence } from './divination-range';
 
 type Input = z.infer<typeof liurenInput>;
-type LiurenResult = LiurenData & Pick<LiurenChart, 'shenShaFacts'> & { evidenceAnalysis: LiurenEvidenceAnalysis };
 
 
 async function generateLiuren(date: Date, settings: Settings = {}, sunlight?: SunlightAt): Promise<LiurenResult> {
@@ -37,158 +21,6 @@ async function generateLiuren(date: Date, settings: Settings = {}, sunlight?: Su
   const chart = generateLiurenChart(solar ? solar.effectiveDate : date, solar ? date : undefined, { ...settings, sunlight });
   if (solar) chart.timeContext = solar.timeContext;
   return { ...chart, evidenceAnalysis: analyzeLiurenEvidence(chart) };
-}
-
-const LIUREN_TOPIC_CLASS_GODS: Record<
-  string,
-  { label: string; generals: readonly string[]; tip: string }
-> = ruleData.LIUREN_TOPIC_CLASS_GODS;
-
-function buildLiurenQuestionClassGodLine(question: string, data: LiurenResult): string {
-  const ctx = parseQuestionContext(question);
-  const spec = LIUREN_TOPIC_CLASS_GODS[ctx.inferredTopic];
-  if (!spec) return '';
-  const hits: string[] = [];
-  for (const general of spec.generals) {
-    const inTrans = data.threeTransmissions.find((t) => t.god === general);
-    if (inTrans) {
-      hits.push(`${general}乘${inTrans.branch}入${inTrans.stage}${inTrans.isVoid ? '（旬空）' : ''}`);
-      continue;
-    }
-    const inPlate = data.heavenlyPlate.find((p) => p.god === general);
-    if (inPlate) {
-      hits.push(`${general}乘${inPlate.branch}临地盘${inPlate.under}${data.xunKong?.includes(inPlate.branch) ? '（旬空）' : ''}`);
-    }
-  }
-  if (!hits.length) return '';
-  return `- 问事类神自动定位（${spec.label}）：${hits.join('；')}（${spec.tip}）。`;
-}
-
-function buildPrompt(data: LiurenResult, question: string, options: Input['prompt'], now: string, includeQuestion = true) {
-  const evidence = data.evidenceAnalysis!;
-  const selection = resolvePromptSelection('liuren', options);
-  const schoolText = formatSchoolGuidance(options?.schools, reference.schools);
-  const schoolAlgorithmsText = formatSchoolAlgorithmSection(evaluateLiurenSchoolAlgorithms(data, options?.schools));
-  const classics = options?.includeClassics
-    ? formatReferenceClassics(
-        reference.classics as readonly ReferenceClassicEntry[],
-        (entry) => {
-          if (entry.id === 'liuren-generals-and-relations') {
-            const matched = Boolean(
-              data.heavenlyPlate.length === 12
-                && data.fourLessons.length === 4
-                && data.threeTransmissions.length === 3,
-            );
-            return {
-              matched,
-              matchedCondition: `大六壬天地盘 12 位、四课与三传排布完整（日柱 ${data.ganzhi.day}，月将 ${data.monthLeader}）`,
-            };
-          }
-          if (entry.id === 'liuren-nine-methods-transmissions') {
-            const matched = Boolean(
-              data.fourLessons.length === 4
-                && data.threeTransmissions.length === 3
-                && Boolean(data.transmissionRule),
-            );
-            return {
-              matched,
-              matchedCondition: `本次取传规则实测为“${data.transmissionRule ?? ''}”，三传 ${data.threeTransmissions.map((t) => `${t.branch}(${t.god})`).join('→')}`,
-            };
-          }
-          return false;
-        },
-        '经典依据',
-      )
-    : '';
-  const classicExcerpts = options?.includeClassics
-    ? formatClassicExcerpts(
-        selectLiurenClassics({
-          transmissionRule: data.transmissionRule,
-          generals: [
-            ...data.threeTransmissions.map((item) => item.god),
-            ...data.fourLessons.map((item) => item.god),
-          ],
-          lessonPatterns: [
-            ...(data.guaTi ?? []),
-            ...(data.patternTags ?? []),
-            ...(data.transmissionPattern ? [data.transmissionPattern] : []),
-          ],
-          guaTiFacts: data.guaTiFacts,
-          schools: options.schools?.map((s) => reference.schools[s]?.label ?? s),
-        }),
-        '典籍片段',
-        { showEmptyNote: true },
-      )
-    : '';
-  const traditional = evidence.traditionalFacts.filter((item) => item.kind !== '神煞');
-  const shensha = evidence.traditionalFacts.filter((item) => item.kind === '神煞');
-  const formatFact = (item: typeof traditional[number]) => `${item.promptText}${item.originalText && !item.promptText.includes(item.originalText) ? `；参考资料：${item.originalText}` : ''}`;
-  const formatTraditionalSection = () => {
-    if (!traditional.length) return '';
-    const patternTagHits: string[] = [];
-    const restLines: string[] = [];
-    for (const item of traditional) {
-      if (!options?.includeClassics && item.kind === '天将乘神') continue;
-      const m = /^盘面命中“([^”]+)”结构标签。$/u.exec(item.promptText);
-      if (m) {
-        patternTagHits.push(m[1]);
-      } else if (item.kind === '天将属性' && item.name && !item.promptText.startsWith(item.name)) {
-        restLines.push(`${item.name}：${item.promptText}`);
-      } else {
-        restLines.push(options?.includeClassics ? formatFact(item) : item.promptText);
-      }
-    }
-    return [
-      patternTagHits.length ? `结构标签：${patternTagHits.join('、')}。` : '',
-      ...restLines,
-    ]
-      .filter(Boolean)
-      .join('\n');
-  };
-  const showAdjudicationTrace =
-    Boolean(options?.includeClassics) ||
-    !/^(?:元首|重审)/u.test(data.transmissionRule ?? '');
-  const plateCompact = [
-    evidence.plateFacts.slice(0, 6).join('；'),
-    evidence.plateFacts.slice(6, 12).join('；'),
-  ]
-    .filter(Boolean)
-    .join('\n');
-  const timingCompact = evidence.timingFacts
-    .filter((item) => item.type !== '期限边界')
-    .map((item) => item.promptText);
-  const lifeYearSection = buildLiurenLifeYearSection(
-    question,
-    data.timestamp,
-    data.heavenlyPlate.map(({ under, branch, god }) => ({ groundBranch: under, heavenBranch: branch, god })),
-    data.xunKong ?? [],
-  );
-  const digestLines = buildMethodSituationDigest('liuren', data, question);
-  const user = [
-    digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    lifeYearSection,
-    formatDivinationTimeSection({ timestamp: data.timestamp, timeContext: data.timeContext, now }),
-    `【起课】\n${evidence.calculationFacts.join('；')}`,
-    `【天地盘】\n${plateCompact}`,
-    `【四课取传】\n${evidence.lessons.map((item) => item.promptText).join('；')}\n${buildLiurenGanZhiAndKeyAnchors(data)}\n${evidence.transmissionRuleFact.promptText}${showAdjudicationTrace ? `\n${evidence.ordinaryTransmissionAdjudicationFact.promptText}` : ''}`,
-    `【三传与推进】\n${evidence.transmissions.map((item) => item.promptText).join('\n')}`,
-    `【三传制衡判据】\n${formatLiurenBalance(evidence.transmissionBalance)}${options?.includeClassics ? `\n典据：${evidence.transmissionBalance.sources.join('、')}。` : ''}`,
-    `【课传组合与干支制衡关系】\n${[buildLiurenPatternRelations(data), buildLiurenQuestionClassGodLine(question, data)].filter(Boolean).join('\n')}`,
-    evidence.counterEvidenceFacts.length ? `【反证】\n${evidence.counterEvidenceFacts.map((item) => item.promptText).join('；')}` : '',
-    timingCompact.length ? `【应期条件】\n${timingCompact.join('；')}` : '',
-    evidence.focusFacts.length ? `【类神焦点】\n${evidence.focusFacts.map((item) => item.promptText).join('\n')}` : '',
-    shensha.length ? `【神煞】\n${options?.includeClassics ? shensha.map(formatFact).join('\n') : shensha.map((item) => item.originalText || item.promptText).join('、')}` : '',
-    traditional.length ? `【课体及传统规则】\n${formatTraditionalSection()}` : '',
-    `【断课模板】\n${buildLiurenTemplateText(options?.liurenTemplate ?? 'general', data)}`,
-    selection ? `【解读选择】\n${selection.section}` : '',
-    schoolText,
-    schoolAlgorithmsText,
-    classics,
-    classicExcerpts,
-    selection?.task ? `【任务】\n${selection.task}` : '',
-    includeQuestion ? formatPromptQuestion(question) : '',
-  ].filter(Boolean).join('\n\n');
-  return { text: user };
 }
 
 type RangeInput = NonNullable<Input['range']>;
@@ -221,7 +53,7 @@ function rangePrompt(range: LiurenRange, question: string, options: Input['promp
     endTimestamp: range.source.endTimestamp,
     headerNote: `按${describeRangeTimeStandard(range.input.liuren)}计算日时，按实际起课时刻计算节气与月将。`,
     branches: range.branches,
-    renderBranch: (branch, _index, format) => `${format(branch.startTimestamp)} 至 ${format(branch.endTimestamp)}（起点含、终点不含）；以下课盘时间为该分支起点的代表时刻。\n${buildPrompt(branch.data, question, options, now, false).text}`,
+    renderBranch: (branch, _index, format) => `${format(branch.startTimestamp)} 至 ${format(branch.endTimestamp)}（起点含、终点不含）；以下课盘时间为该分支起点的代表时刻。\n${buildLiurenPrompt(branch.data, question, options, now, false).text}`,
     taskLine: '分别比较各分支的共同点和差异，结论须标明适用时间段；不能把某一分支起点当作确定起课时刻。',
     question,
   });
@@ -266,7 +98,7 @@ export async function liuren(input: Input, now: string) {
     timeBasis: makeSnapshotTimeBasis(now, input.divinationTime, '起盘时间无效。').timeBasis,
     data,
     summary: { title: '大六壬排盘', tags: [`月将：${data.monthLeader}`, `发用：${data.transmissionRule}`, `三传：${data.threeTransmissions.map((item) => item.branch).join('→')}`], lines: evidence.calculationFacts },
-    prompt: buildPrompt(data, input.question, input.prompt, now),
+    prompt: buildLiurenPrompt(data, input.question, input.prompt, now),
     promptMeta: buildLiurenPromptMeta(false),
   };
 }
@@ -294,5 +126,5 @@ export async function promptForLiuren(value: unknown, question: string, options:
     withoutCachedEvidence(chart as unknown as Record<string, unknown>),
     withoutCachedEvidence(rebuilt as unknown as Record<string, unknown>),
   )) throw snapshotTampered('大六壬课盘与起课时间不一致。');
-  return buildPrompt(rebuilt, question, options, now);
+  return buildLiurenPrompt(rebuilt, question, options, now);
 }

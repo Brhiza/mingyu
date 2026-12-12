@@ -1,8 +1,8 @@
 import astrolabeFlowData from './astrolabe/astrolabe-flow-tables.json';
-import { normalizeLongitude as norm, zodiacSignIndex } from './astronomy/circle-math';
-import { DAY_MS as dayMs, UNIX_EPOCH_JD as epoch, jdToUtcIso as iso, julianDayToTimestamp, timestampToJulianDay } from './astronomy/ephemeris';
+import { signedDegreesDifference, normalizeLongitude as norm, zodiacSignIndex } from './astronomy/circle-math';
+import { DAY_MS as dayMs, TROPICAL_YEAR_DAYS, UNIX_EPOCH_JD as epoch, jdToUtcIso as iso, julianDayToTimestamp, timestampToJulianDay } from './astronomy/ephemeris';
 import { WESTERN_PLANETS as main, WESTERN_SIGNS_ZH, WESTERN_PLANET_NAMES_ZH as labels } from './astrology/constants';
-import { isDayChart, mod, solarReturn, type HouseSystem } from 'caelus';
+import { DEG, isDayChart, jdTT, mod, trueObliquity, type HouseSystem } from 'caelus';
 import { inputError } from '../core/domain-error-base';
 import { embeddedEphemeris, refineStationMotion } from './astrology/ephemeris';
 import type { z } from 'zod';
@@ -10,12 +10,29 @@ import type { astrolabeIndependentInput } from '../schemas/index';
 import { parseIsoTimestamp, resolveCivilTime } from './shared/civil-time';
 import { evaluateAspectContact } from './astrology/aspects';
 import { chartAxesAt, houseAt, westernChartAt } from './astrology/geometry';
-import { calculateFirdaria, DEFAULT_FIRDARIA_SCHOOL } from './astrology/firdaria';
+import { calculateFirdaria, calculateFirdariaTimeline, DEFAULT_FIRDARIA_SCHOOL } from './astrology/firdaria';
+import {
+  buildSolarReturnChartsResult,
+  returnAngles,
+  solarReturnsNearReference,
+  solarReturnTimestamp,
+} from './astrolabe/solar-return-flow';
 import {
   calculateAstroProfection,
   calculateAstroZodiacalReleasing,
   calculateAstrocartographySummary,
+  calculateZodiacalReleasingSchedule,
+  computeLoosingOfBondTimeline,
 } from './astrology/advanced';
+
+export {
+  calculateAstroProfection,
+  calculateAstroZodiacalReleasing,
+  calculateFirdaria,
+  calculateFirdariaTimeline,
+  calculateZodiacalReleasingSchedule,
+  computeLoosingOfBondTimeline,
+};
 
 type Input = z.infer<typeof astrolabeIndependentInput>;
 export type AstrolabeFlow = NonNullable<Input['flow']>;
@@ -49,81 +66,6 @@ export type AstrolabeFlowCache = {
   transits: Map<number, Position[]>;
 };
 
-const solarReturnByBirthday = new Map<string, number>();
-type CachedSolarReturnChart = {
-  utcDateTime: string;
-  julianDay: number;
-  houseSystem: HouseSystem | null;
-  houseSystemRequested: HouseSystem;
-  points: Array<{ id: string; name: string; longitude: number; house: number | undefined; speed: number; retrograde: boolean }>;
-  angles: ReturnType<typeof returnAngles>;
-  houses: number[];
-  internalAspects: ReturnType<typeof aspects>;
-  rawMeridian?: { mc: number; ic: number };
-  warnings: Array<ReturnType<typeof westernChartAt>['warnings'][number]>;
-  axisStatus?: 'degenerate';
-  axisDegeneracyReason?: string;
-  houseFallbackReason?: string;
-};
-const solarReturnChartCache = new Map<string, CachedSolarReturnChart>();
-const solarReturnTimestamp = (jd: number) => Math.round(julianDayToTimestamp(jd));
-
-function solarReturnsNearReference(natalJd: number, referenceJd: number) {
-  const start = Math.max(natalJd - 1 / 86400, referenceJd - 370), end = referenceJd + 370;
-  const birth = new Date(Math.round(julianDayToTimestamp(natalJd)));
-  const firstYear = new Date((start - epoch - 5) * dayMs).getUTCFullYear();
-  const lastYear = new Date((end - epoch + 5) * dayMs).getUTCFullYear();
-  const target = engine.longitude('sun', natalJd);
-  const residual = (jd: number) => mod(engine.longitude('sun', jd) - target + 180, 360) - 180;
-  const verified: number[] = [];
-  for (let year = firstYear; year <= lastYear; year++) {
-    const birthday = new Date(birth);
-    birthday.setUTCFullYear(year);
-    const center = birthday.getTime() / dayMs + epoch;
-    // Keep Caelus' original one-day grid so its bisection yields the same JD.
-    const left = start + Math.floor(center - 5 - start), right = start + Math.ceil(center + 5 - start);
-    if (right < start || left > end) continue;
-    const a = residual(left), b = residual(right);
-    if (!(a < 0 && b > 0 && b - a < 180)) return solarReturn(engine, natalJd, start, end);
-    const clippedLeft = Math.max(start, left);
-    const steps = Math.floor(Math.min(right, end) - clippedLeft);
-    if (steps < 1) continue;
-    let lower = 0, upper = steps;
-    let low = clippedLeft === left ? a : residual(clippedLeft);
-    let high = clippedLeft + steps === right ? b : residual(clippedLeft + steps);
-    // In this short window the Sun moves forward across the target. Find the
-    // same pair of one-day samples as Caelus before passing it the bracket.
-    while (low < 0 && high > 0 && upper - lower > 1) {
-      const offset = Math.floor((lower + upper) / 2);
-      const value = residual(clippedLeft + offset);
-      if (value < 0) {
-        lower = offset;
-        low = value;
-      } else {
-        upper = offset;
-        high = value;
-      }
-    }
-    if (low < 0 && high > 0) {
-      const first = clippedLeft + lower, last = clippedLeft + upper;
-      const key = `${natalJd}:${year}`;
-      const cached = solarReturnByBirthday.get(key);
-      // Caelus' 45 bisections reduce the bracket to adjacent representable
-      // JDs. A shifted reference preserves the root inside a valid bracket.
-      if (cached !== undefined && cached > first && cached < last) {
-        verified.push(cached);
-      } else {
-        const [hit] = solarReturn(engine, natalJd, first, last);
-        if (hit === undefined) continue;
-        if (solarReturnByBirthday.size >= 256) solarReturnByBirthday.delete(solarReturnByBirthday.keys().next().value!);
-        solarReturnByBirthday.set(key, hit);
-        verified.push(hit);
-      }
-    }
-  }
-  return verified.length ? verified : solarReturn(engine, natalJd, start, end);
-}
-
 function aspects(moving: Position[], natal: Position[], orbFor: (point: Position, base: number, angle: number) => number, minimumStrength: number, phases: boolean) {
   const matches: Array<{
     moving: string; movingName: string; natal: string; natalName: string; type: (typeof rules)[number]['type'];
@@ -131,7 +73,8 @@ function aspects(moving: Position[], natal: Position[], orbFor: (point: Position
     phase: 'exact' | 'applying' | 'separating' | 'unknown' | null;
   }> = [];
   for (const a of moving) {
-    const speed = -(a.speed ?? 0);
+    const rawSpeed = a.speed ?? 0;
+    const speed = -rawSpeed;
     for (const b of natal) {
       for (const rule of rules) {
         const allowedOrb = orbFor(a, rule.orb, rule.angle);
@@ -150,22 +93,129 @@ function aspects(moving: Position[], natal: Position[], orbFor: (point: Position
 function houseFor(natal: Natal, longitude: number) {
   return houseAt(longitude, natal.houses.map((house) => house.longitude));
 }
-function returnAngles(chart: ReturnType<typeof westernChartAt> | null) {
-  if (!chart) return [];
+
+function progressedSolarArcAngles(natalJd: number, progressedJd: number, latitude: number, longitude: number, houseSystem?: string) {
+  const { axes, degeneracyReason } = chartAxesAt(engine, natalJd, latitude, longitude);
+  if (!axes || degeneracyReason) return [];
+  const natalSunRa = engine.position('sun', natalJd).ra;
+  const progSunRa = engine.position('sun', progressedJd).ra;
+  const arcRaDeg = signedDegreesDifference(progSunRa, natalSunRa);
+  const armc = norm(axes[2] / DEG + arcRaDeg) * DEG;
+  const eps = trueObliquity(engine.data, jdTT(progressedJd));
+  const phi = latitude * DEG;
+  let mc = mod(Math.atan2(Math.sin(armc), Math.cos(armc) * Math.cos(eps)), 2 * Math.PI);
+  if (houseSystem === 'regiomontanus' || houseSystem === 'campanus' || houseSystem === 'polich_page') {
+    const decMc = Math.asin(Math.max(-1, Math.min(1, Math.sin(eps) * Math.sin(mc))));
+    if (Math.cos(phi - decMc) < 0) mc = mod(mc + Math.PI, 2 * Math.PI);
+  }
+  const x = Math.cos(phi) * Math.cos(armc);
+  const y = Math.cos(phi) * Math.sin(armc) * Math.cos(eps) + Math.sin(phi) * Math.sin(eps);
+  let asc = Math.atan2(x, -y);
+  const east = -Math.sin(armc) * Math.cos(asc) + Math.cos(armc) * Math.sin(asc) * Math.cos(eps);
+  if (east < 0) asc += Math.PI;
+  asc = mod(asc, 2 * Math.PI);
+  const ascDeg = norm(asc / DEG);
+  const mcDeg = norm(mc / DEG);
   return [
-    { id: 'asc', name: '上升', longitude: chart.angles.asc },
-    { id: 'desc', name: '下降', longitude: norm(chart.angles.asc + 180) },
-    { id: 'mc', name: '天顶', longitude: chart.angles.mc },
-    { id: 'ic', name: '天底', longitude: chart.angles.ic },
+    { id: 'asc', name: '上升', longitude: ascDeg },
+    { id: 'desc', name: '下降', longitude: norm(ascDeg + 180) },
+    { id: 'mc', name: '天顶', longitude: mcDeg },
+    { id: 'ic', name: '天底', longitude: norm(mcDeg + 180) },
   ];
 }
 
-export function calculateAstrolabeFlowHighlights(flow: Flow, birth: Input['birth'], natalJd: number, natalPoints: Position[]) {
+export const TROPICAL_LUNAR_MONTH_DAYS = 27.321582;
+
+/**
+ * 三限（Tertiary Progressions，Troinski 1日 = 1回归太阴月 27.321582日）底层计算。
+ * 纯函数，无破坏性扩展；覆盖十大星体、真北交点、推进四轴及对本命交角相位。
+ */
+export function calculateTertiaryProgressions(
+  natalJd: number,
+  referenceJd: number,
+  latitude: number,
+  longitude: number,
+  natalPoints: Position[],
+  houseSystem: Parameters<typeof westernChartAt>[4]['houseSystem'] = 'placidus',
+) {
+  if (referenceJd < natalJd) return { status: 'not-applicable' as const, reason: '参考时刻早于出生瞬时。' };
+  const elapsedDays = referenceJd - natalJd;
+  const lunarMonthsElapsed = elapsedDays / TROPICAL_LUNAR_MONTH_DAYS;
+  const progressedJd = natalJd + lunarMonthsElapsed;
+  const points = pointsAt(progressedJd, [...main, 'true_node']);
+  const { degeneracyReason } = chartAxesAt(engine, progressedJd, latitude, longitude);
+  const chart = degeneracyReason ? null : westernChartAt(engine, progressedJd, latitude, longitude, { houseSystem, aspects: {} });
+  const angles = returnAngles(chart);
+  const angleSet = new Set(['asc', 'desc', 'mc', 'ic']);
+  return {
+    status: 'calculated' as const,
+    lunarMonthLengthDays: TROPICAL_LUNAR_MONTH_DAYS,
+    lunarMonthsElapsed,
+    progressedJd,
+    progressedUtcDateTime: iso(progressedJd),
+    points,
+    angles,
+    aspects: aspects([...points, ...angles], natalPoints, (point) => point.id === 'moon' || angleSet.has(point.id) ? 1 : 0.5, 0, false),
+  };
+}
+
+export function calculateAstrolabeFlowHighlights(
+  flow: Flow,
+  birth: Input['birth'],
+  natalJd: number,
+  natalPoints: Position[],
+  natalCusps?: readonly number[],
+) {
   const referenceTimestamp = atReference(flow, birth).timestamp;
   const referenceJd = timestampToJulianDay(referenceTimestamp);
-  const topAspects = aspects(pointsAt(referenceJd, ids), natalPoints, (_, base) => base, 35, true).slice(0, 6)
-    .map((a) => ({ movingName: a.movingName, aspectLabel: a.label, natalName: a.natalName, strength: Math.round(a.strength), phase: a.phase }));
-  if (!flow.techniques?.includes('solar-return') || referenceJd < natalJd) return { topAspects };
+  const dailyIds = ['moon', 'sun', 'mercury', 'venus', 'mars', 'jupiter', 'saturn'];
+  const activeIds = flow.reference.kind === 'day' ? dailyIds : ids;
+  const sampledPoints = pointsAt(referenceJd, activeIds);
+  const rawAspectsAll = aspects(sampledPoints, natalPoints, (_, base) => base, 35, true);
+  const rawAspects = flow.reference.kind === 'day'
+    ? rawAspectsAll.filter((a) => (a.moving !== 'jupiter' && a.moving !== 'saturn') || a.deviation <= 2.0)
+    : rawAspectsAll;
+  const dedupedAspects: typeof rawAspects = [];
+  const seenNodeAxis = new Set<string>();
+  for (const a of rawAspects) {
+    if (a.natal === 'true_node' || a.natal === 'south_node') {
+      const axisKey = `${a.moving}:${a.angle === 90 ? 90 : 0}`;
+      if (a.angle === 90) {
+        if (seenNodeAxis.has(axisKey)) continue;
+        seenNodeAxis.add(axisKey);
+        dedupedAspects.push({ ...a, natalName: '南北交点轴线' });
+        continue;
+      }
+      if (a.natal === 'south_node' && seenNodeAxis.has(axisKey)) continue;
+      seenNodeAxis.add(axisKey);
+    }
+    dedupedAspects.push(a);
+  }
+  const pickedList: typeof dedupedAspects = [];
+  const addPick = (item?: (typeof dedupedAspects)[number]) => {
+    if (item && !pickedList.includes(item)) pickedList.push(item);
+  };
+  addPick(dedupedAspects.find((a) => a.moving === 'moon'));
+  addPick(dedupedAspects.find((a) => (a.moving === 'saturn' || a.moving === 'jupiter') && a.deviation <= 2.0));
+  for (const lum of dedupedAspects.filter((a) => a.moving === 'sun' || a.moving === 'moon' || a.natal === 'sun' || a.natal === 'moon')) {
+    if (pickedList.length < 7) addPick(lum);
+  }
+  for (const a of dedupedAspects) {
+    if (pickedList.length < 7) addPick(a);
+  }
+  const picked = pickedList;
+  const topAspects = picked
+    .map((a) => ({ movingName: a.movingName, aspectLabel: a.label, natalName: a.natalName, strength: Math.round(a.strength), orb: Math.round(a.deviation * 10) / 10, phase: a.phase }));
+  const transitMoon = sampledPoints.find((p) => p.id === 'moon') ?? pointsAt(referenceJd, ['moon'])[0]!;
+  const transitSun = sampledPoints.find((p) => p.id === 'sun') ?? pointsAt(referenceJd, ['sun'])[0]!;
+  const elong = ((transitMoon.longitude - transitSun.longitude) % 360 + 360) % 360;
+  const lunationTag = Math.abs(elong - 180) <= 15 ? '·近满月' : (elong <= 15 || elong >= 345) ? '·近新月' : '';
+  const moonSign = WESTERN_SIGNS_ZH[zodiacSignIndex(transitMoon.longitude)] ?? '';
+  const moonHouse = natalCusps?.length === 12 ? houseAt(transitMoon.longitude, [...natalCusps]) : null;
+  const transitMoonSummary = flow.reference.kind === 'instant'
+    ? `${moonSign}${moonHouse ? `（本命第${moonHouse}宫${lunationTag}）` : lunationTag ? `（${lunationTag.slice(1)}）` : ''}`
+    : `${moonSign}${moonHouse ? `（本命第${moonHouse}宫${lunationTag}·12:00采样）` : `（12:00采样${lunationTag}）`}`;
+  if (!flow.techniques?.includes('solar-return') || referenceJd < natalJd) return { transitMoonSummary, topAspects };
   const hits = solarReturnsNearReference(natalJd, referenceJd);
   if (!hits.length) throw new Error('未找到参考时刻附近的太阳返照。');
   const jd = hits.filter((hit) => solarReturnTimestamp(hit) <= referenceTimestamp).at(-1) ?? hits[0];
@@ -179,7 +229,7 @@ export function calculateAstrolabeFlowHighlights(flow: Flow, birth: Input['birth
   points.push(...returnAngles(chart));
   const solarReturnHighlights = aspects(points, natalPoints, (_, _orb, angle) => returnOrbs[angle], 0, false)
     .slice(0, 4).map((x) => `返照${x.movingName}${x.label}本命${x.natalName}`);
-  return { topAspects, solarReturnHighlights };
+  return { transitMoonSummary, topAspects, solarReturnHighlights };
 }
 
 export async function calculateAstrolabeFlow(flow: Flow, birth: Input['birth'], natal: Natal, cache?: AstrolabeFlowCache) {
@@ -189,10 +239,18 @@ export async function calculateAstrolabeFlow(flow: Flow, birth: Input['birth'], 
   const allNatals = [...natal.points.filter((point) => (main as readonly string[]).includes(point.id)), ...natal.angles];
   const beforeBirth = referenceJd < natalJd;
   const natalTimestamp = parseIsoTimestamp(natal.basis.utcDateTime);
-  const age = (reference.timestamp - natalTimestamp) / (365.2425 * dayMs);
+  const age = (reference.timestamp - natalTimestamp) / (TROPICAL_YEAR_DAYS * dayMs);
   const progressedTimestamp = new Date(natalTimestamp + age * dayMs).getTime();
   const progressedJd = progressedTimestamp / dayMs + epoch;
-  const progressed = !beforeBirth && (selected.includes('secondary') || selected.includes('solar-arc')) ? pointsAt(progressedJd, ['sun', 'moon', 'mercury', 'venus', 'mars']) : [];
+  const progressed = !beforeBirth && selected.includes('secondary')
+    ? pointsAt(progressedJd, [...main])
+    : !beforeBirth && selected.includes('solar-arc')
+      ? pointsAt(progressedJd, ['sun'])
+      : [];
+  const natalHouseSystem = natal.basis.requestedHouseSystem ?? natal.basis.houseSystem;
+  const progressedAngles = !beforeBirth && selected.includes('secondary')
+    ? progressedSolarArcAngles(natalJd, progressedJd, birth.latitude, birth.longitude, natalHouseSystem)
+    : [];
   let transitPoints: Array<Position & { natalHouse: number }> = [];
   if (selected.includes('transit')) {
     let sampled = cache?.transits.get(referenceJd);
@@ -206,10 +264,14 @@ export async function calculateAstrolabeFlow(flow: Flow, birth: Input['birth'], 
     return { status: 'calculated' as const, ...calculate() };
   }
   const progress = () => ({ ageYears: age, progressedUtcDateTime: new Date(progressedTimestamp).toISOString() });
+  const secondaryAngleIds = new Set(['asc', 'desc', 'mc', 'ic']);
   const secondary = technique('secondary', () => ({
-    ...progress(), points: progressed, yearLengthDays: 365.2425,
-    aspects: aspects(progressed, natalPoints, (point) => point.id === 'moon' ? 1 : 0.5, 0, false),
+    ...progress(), points: progressed, angles: progressedAngles, yearLengthDays: TROPICAL_YEAR_DAYS,
+    aspects: aspects([...progressed, ...progressedAngles], natalPoints, (point) => point.id === 'moon' || secondaryAngleIds.has(point.id) ? 1 : 0.5, 0, false),
   }));
+  const tertiary = technique('tertiary', () => calculateTertiaryProgressions(
+    natalJd, referenceJd, birth.latitude, birth.longitude, natalPoints, natalHouseSystem,
+  ));
   const solarArc = technique('solar-arc', () => {
     const sun = natal.points.find((point) => point.id === 'sun')!;
     const arcDegrees = norm(progressed.find((point) => point.id === 'sun')!.longitude - sun.longitude);
@@ -221,69 +283,34 @@ export async function calculateAstrolabeFlow(flow: Flow, birth: Input['birth'], 
     });
     return { ...progress(), arcDegrees, points, aspects: aspects(points, natalPoints, () => 1, 0, false) };
   });
-  const returns = technique('solar-return', () => {
-    const hits = solarReturnsNearReference(natalJd, referenceJd).sort((a, b) => a - b);
-    // Classify each event at the same millisecond published by jdToUtcIso.
-    const nextIndex = hits.findIndex((jd) => solarReturnTimestamp(jd) > reference.timestamp);
-    const previous = (nextIndex < 0 ? hits.at(-1) : hits[nextIndex - 1]) ?? null;
-    const next = hits[nextIndex] ?? null;
-    if (previous === null && next === null) throw new Error('未找到参考时刻附近的太阳返照。');
-    const location = flow.solarReturnLocation ?? { latitude: birth.latitude, longitude: birth.longitude };
-    const chartDates = [previous, next].filter((jd) => jd !== null);
-    const charts = chartDates.map((jd) => {
-      const houseSystemRequested = natal.basis.requestedHouseSystem ?? natal.basis.houseSystem;
-      const chartKey = JSON.stringify([jd, houseSystemRequested, location.latitude, location.longitude]);
-      let base = solarReturnChartCache.get(chartKey);
-      if (base) {
-        solarReturnChartCache.delete(chartKey);
-        solarReturnChartCache.set(chartKey, base);
-      } else {
-        const { degeneracyReason } = chartAxesAt(engine, jd, location.latitude, location.longitude);
-        const chart = degeneracyReason ? null : westernChartAt(engine, jd, location.latitude, location.longitude, { houseSystem: houseSystemRequested, aspects: {} });
-        const points = main.map((id) => {
-          const chartPoint = chart?.bodies[id];
-          const point = chartPoint ?? refineStationMotion(engine.position(id, jd), engine, id, jd);
-          return { id, name: labels[id], longitude: point.lon, house: chartPoint?.house, speed: point.speed, retrograde: point.retrograde };
-        });
-        const angles = returnAngles(chart);
-        const all = [...points, ...angles];
-        const internalAspects = all.flatMap((point, index) => index < points.length ? aspects([point], all.slice(index + 1), (_, _orb, angle) => returnOrbs[angle], 0, false) : []);
-        base = {
-          utcDateTime: iso(jd), julianDay: jd, houseSystem: chart?.houseSystem ?? null, houseSystemRequested: chart?.houseSystemRequested ?? houseSystemRequested,
-          points, angles, houses: chart?.cusps ?? [], internalAspects,
-          ...(chart?.rawMeridian ? { rawMeridian: { ...chart.rawMeridian } } : {}),
-          warnings: chart?.warnings.map((warning) => warning.kind === 'outside_validated_range'
-            ? { ...warning, validated: { ...warning.validated } } : { ...warning }) ?? [],
-          ...(degeneracyReason ? { axisStatus: 'degenerate' as const, axisDegeneracyReason: degeneracyReason } : {}),
-          ...(chart?.fallbackReason ? { houseFallbackReason: chart.fallbackReason } : {}),
-        };
-        if (solarReturnChartCache.size >= 64) solarReturnChartCache.delete(solarReturnChartCache.keys().next().value!);
-        solarReturnChartCache.set(chartKey, base);
-      }
-      const points = base.points.map((point) => ({ ...point }));
-      const angles = base.angles.map((angle) => ({ ...angle }));
-      const all = [...points, ...angles];
-      return {
-        utcDateTime: base.utcDateTime, julianDay: base.julianDay, houseSystem: base.houseSystem, houseSystemRequested: base.houseSystemRequested,
-        points, angles, houses: [...base.houses], internalAspects: base.internalAspects.map((aspect) => ({ ...aspect })),
-        ...(base.rawMeridian ? { rawMeridian: { ...base.rawMeridian } } : {}),
-        natalAspects: aspects(all, natalPoints, (_, _orb, angle) => returnOrbs[angle], 0, false),
-        warnings: base.warnings.map((warning) => warning.kind === 'outside_validated_range'
-          ? { ...warning, validated: { ...warning.validated } } : { ...warning }),
-        ...(base.axisStatus ? { axisStatus: base.axisStatus, axisDegeneracyReason: base.axisDegeneracyReason } : {}),
-        ...(base.houseFallbackReason ? { houseFallbackReason: base.houseFallbackReason } : {}),
-      };
-    });
-    return { previousUtcDateTime: previous === null ? null : iso(previous), nextUtcDateTime: next === null ? null : iso(next), charts,
-      location: { ...location, meaning: flow.solarReturnLocation ? '指定地点' : '出生地' } };
-  });
+  const returns = technique('solar-return', () => buildSolarReturnChartsResult({
+    natalJd,
+    referenceJd,
+    referenceTimestamp: reference.timestamp,
+    houseSystemRequested: natal.basis.requestedHouseSystem ?? natal.basis.houseSystem,
+    location: flow.solarReturnLocation ?? { latitude: birth.latitude, longitude: birth.longitude },
+    hasCustomLocation: Boolean(flow.solarReturnLocation),
+    natalPoints,
+    returnOrbs,
+    aspectsFn: aspects,
+  }));
   const period = flow.period
     ? await import('./astrolabe-period').then(({ scanAstrolabePeriod }) => scanAstrolabePeriod(flow.period!, birth, natal))
     : null;
   const profection = technique('profection', () =>
     calculateAstroProfection(natalJd, referenceJd, birth.latitude, birth.longitude, 'tropical', engine, natal.placements, birth));
-  const zodiacalReleasing = technique('zodiacal-releasing', () =>
-    calculateAstroZodiacalReleasing(
+  const zodiacalReleasing = technique('zodiacal-releasing', () => {
+    const fortunePt = natal.derived.find((d) => d.id === 'fortune');
+    const spiritPt = natal.derived.find((d) => d.id === 'spirit');
+    const precomputedLots =
+      typeof natal.basis.dayChart === 'boolean' && fortunePt && spiritPt
+        ? {
+            dayChart: natal.basis.dayChart,
+            fortuneSignIndex: zodiacSignIndex(fortunePt.longitude),
+            spiritSignIndex: zodiacSignIndex(spiritPt.longitude),
+          }
+        : undefined;
+    return calculateAstroZodiacalReleasing(
       natalJd,
       referenceJd,
       birth.latitude,
@@ -291,7 +318,9 @@ export async function calculateAstrolabeFlow(flow: Flow, birth: Input['birth'], 
       'tropical',
       engine,
       natal.input?.options?.lotOfFortuneMode ?? 'sect-reversed',
-    ));
+      precomputedLots,
+    );
+  });
   const astrocartographyReport = selected.includes('astrocartography')
     ? {
         status: 'calculated' as const,
@@ -304,6 +333,7 @@ export async function calculateAstrolabeFlow(flow: Flow, birth: Input['birth'], 
     transit,
     solarReturn: returns,
     secondary,
+    tertiary,
     solarArc,
     ...(selected.includes('firdaria') ? {
       firdaria: calculateFirdaria(natal.basis.utcDateTime, reference.utcDateTime,

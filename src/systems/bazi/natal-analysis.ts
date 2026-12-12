@@ -6,7 +6,7 @@ import { buildOrdinaryPattern, summarizePattern, type BaziPatternMode } from './
 import type { BaziPillar, PillarName } from './pillars';
 import { buildQuzhi } from './quzhi';
 import { detectBaziSpecialPatterns } from './special-patterns';
-import { buildDayMasterStrength } from './strength';
+import { applyTransformationToStrength, buildDayMasterStrength } from './strength';
 import { buildTransformation } from './transformation';
 import { buildUsefulBaseline } from './useful-baseline';
 import { buildUsefulStrategy } from './useful-strategy';
@@ -14,9 +14,10 @@ import { buildUsefulStrategy } from './useful-strategy';
 type Pillars = Record<PillarName, BaziPillar>;
 
 export function buildNatalPatterns(pillars: Pillars, commander: string, patternMode: BaziPatternMode) {
-  const strength = buildDayMasterStrength(pillars, commander);
+  const baseStrength = buildDayMasterStrength(pillars, commander);
   const ordinaryPattern = buildOrdinaryPattern(pillars, commander);
-  const transformation = buildTransformation(pillars, strength);
+  const transformation = buildTransformation(pillars, baseStrength);
+  const strength = applyTransformationToStrength(baseStrength, transformation);
   const quzhi = buildQuzhi(pillars);
   const conger = buildCongEr(pillars, strength, commander);
   const extreme = buildExtremePattern(pillars, strength, commander, quzhi, conger);

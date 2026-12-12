@@ -1,5 +1,8 @@
 import { asRecord } from '../lib/record-coerce';
-import { decodeToken, encodeToken, fastSnapshotDigest, MAX_DECOMPRESSED_BYTES } from './reprompt-token-codec';
+import { cloneJsonValue } from '../systems/shared/clone';
+import {
+  decodeToken, digestRebuildSnapshot, encodeRebuildToken, encodeToken, MAX_DECOMPRESSED_BYTES, REBUILD_DIGEST_PLACEHOLDER,
+} from './reprompt-token-codec';
 export { isRebuildRepromptToken, readStreamWithLimit } from './reprompt-token-codec';
 import { RemoteBudgetError, checkRemoteJsonStructure, checkRemoteMingluCompactBudget } from './worker-budget';
 import { staticDataVersion } from '../data/loaders/static-data';
@@ -9,7 +12,7 @@ import { DERIVED_EVIDENCE_CHART_KEY, isRebuildMethod } from './method-capabiliti
 import type { Method } from '../method-meta';
 import { sameJsonValue } from './json-value';
 import {
-  buildRebuildDigestPayload, consumeFreshRemoteSnapshot, repromptSnapshot, takeFreshRemoteSnapshotSignature,
+  buildRebuildDigestPayload, consumeFreshRemoteSnapshot, repromptSnapshot,
   type CompactableCalculationResult,
 } from './snapshot-envelope';
 import { getDefaultFortuneTimingModeProvider } from '../router-model/fortune-timing-provider';
@@ -18,7 +21,7 @@ export type { CompactableCalculationResult };
 
 import {
   REBUILD_VERSION, isRebuildTimingMode, rebuildSnapshot, verifyRebuildToken,
-  type RebuildTimingMode, type TokenRequest,
+  type DecodedRepromptToken, type RebuildRender, type RebuildTimingMode, type TokenRequest,
 } from './reprompt-rebuild';
 
 const REBUILD_THRESHOLD_BYTES = 32 * 1024;
@@ -41,27 +44,16 @@ function packSnapshot(
   result: CompactableCalculationResult,
   maxBytes: number,
   context?: RuntimeContext,
-  freshVerified = false,
   allowFresh = false,
 ): Promise<string> {
   try {
     const snapshot = repromptSnapshot(result);
     const savedTimingMode = asRecord(result.data)?.timingMode;
-    const activeMode = result.method === 'minglu'
-      ? (isRebuildTimingMode(savedTimingMode) ? savedTimingMode : getDefaultFortuneTimingModeProvider()?.() ?? 'auto')
-      : 'auto';
-    const timingMode = activeMode === 'auto' ? undefined : activeMode;
-    const recordedFreshSignature = freshVerified && allowFresh
-      ? takeFreshRemoteSnapshotSignature(result, context, timingMode)
-      : undefined;
-    const signature = recordedFreshSignature ?? JSON.stringify(snapshot);
-    const consumedFresh = recordedFreshSignature !== undefined
-      || (allowFresh && consumeFreshRemoteSnapshot(result, signature, context, timingMode));
-    if ((freshVerified || consumedFresh) && (result.method === 'bazi-ziwei' || result.method === 'minglu')) {
-      if (result.method === 'minglu' && context?.remoteDirectResponse === true) {
-        checkRemoteMingluCompactBudget(result.data.input, result.promptOptions);
-      }
-      return encodeRepromptToken(snapshot, signature, maxBytes, context, timingMode, true);
+    const timingMode = rebuildTimingMode(result.method, savedTimingMode);
+    const signature = JSON.stringify(snapshot);
+    if (allowFresh && consumeFreshRemoteSnapshot(result, signature, context, timingMode) && isRebuildMethod(result.method)) {
+      checkFreshCompactBudget(result, context);
+      return encodeRepromptToken(snapshot, maxBytes, context, timingMode, true, signature);
     }
     const pending = pendingTokens.get(result) ?? new Map<number, Set<PendingToken>>();
     const entries = pending.get(maxBytes) ?? new Set<PendingToken>();
@@ -74,7 +66,7 @@ function packSnapshot(
       signature,
       context,
       timingMode,
-      promise: encodeRepromptToken(snapshot, signature, maxBytes, context, timingMode).finally(() => {
+      promise: encodeRepromptToken(snapshot, maxBytes, context, timingMode, false, signature).finally(() => {
         if (!entries.delete(entry) || entries.size !== 0) return;
         pending.delete(maxBytes);
         if (pending.size === 0) pendingTokens.delete(result);
@@ -90,6 +82,18 @@ function packSnapshot(
     return entry.promise;
   } catch (error) {
     return Promise.reject(error);
+  }
+}
+
+function rebuildTimingMode(method: string, saved: unknown): RebuildTimingMode | undefined {
+  if (method !== 'minglu') return undefined;
+  const mode = isRebuildTimingMode(saved) ? saved : getDefaultFortuneTimingModeProvider()?.();
+  return mode === 'auto' ? undefined : mode;
+}
+
+function checkFreshCompactBudget(result: CompactableCalculationResult, context?: RuntimeContext) {
+  if (result.method === 'minglu' && context?.remoteDirectResponse === true) {
+    checkRemoteMingluCompactBudget(result.data.input, result.promptOptions);
   }
 }
 
@@ -109,12 +113,13 @@ function withoutDerivedEvidence(method: string, data: Record<string, unknown>): 
 }
 
 async function encodeRepromptToken(
-  snapshot: ReturnType<typeof repromptSnapshot>, signature: string, maxBytes: number, context?: RuntimeContext,
-  timingMode?: RebuildTimingMode, fresh = false,
+  snapshot: ReturnType<typeof repromptSnapshot>, maxBytes: number, context: RuntimeContext | undefined,
+  timingMode: RebuildTimingMode | undefined, fresh: boolean, signature?: string,
 ): Promise<string> {
   const { method, data, snapshotQuestion } = snapshot;
   const tokenData = withoutDerivedEvidence(method, data);
-  const json = tokenData === data ? signature : JSON.stringify({ ...snapshot, data: tokenData });
+  const json = (tokenData === data ? signature : undefined) ??
+    JSON.stringify(tokenData === data ? snapshot : { ...snapshot, data: tokenData });
   const rebuildLimit = Math.min(REBUILD_THRESHOLD_BYTES, maxBytes);
   // UTF-8 cannot be shorter than the UTF-16 string length.
   let bytes = json.length <= rebuildLimit ? encoder.encode(json) : undefined;
@@ -127,16 +132,15 @@ async function encodeRepromptToken(
     const timing = timingMode === undefined ? {} : { timingMode };
     const recipe = { ...savedEnvelope, ...timing, input: savedInput, rebuildVersion: REBUILD_VERSION, staticDataVersion };
     // SHA-256 is always 43 base64url characters. Check the final size before rebuilding.
-    if (encoder.encode(JSON.stringify({ ...recipe, digest: '0'.repeat(43) })).byteLength <= maxBytes) {
+    const recipeBytes = encoder.encode(JSON.stringify({ ...recipe, digest: REBUILD_DIGEST_PLACEHOLDER }));
+    if (recipeBytes.byteLength <= maxBytes) {
       const rebuilt = fresh ? savedData : await rebuildSnapshot(
         method, savedInput, savedEnvelope.currentTime, savedEnvelope.promptOptions, savedEnvelope.snapshotQuestion, context, timingMode,
       );
       if (fresh || sameJsonValue(savedData, rebuilt)) {
-        const digest = fresh && timingMode === undefined
-          ? await fastSnapshotDigest(json, bytes)
-          : await fastSnapshotDigest(JSON.stringify({ ...buildRebuildDigestPayload(savedEnvelope, rebuilt), ...timing }));
-        const payload = encoder.encode(JSON.stringify({ ...recipe, digest }));
-        return encodeToken(payload, true);
+        const digestJson = fresh ? json : JSON.stringify(buildRebuildDigestPayload(savedEnvelope, rebuilt));
+        const digest = await digestRebuildSnapshot(digestJson, timingMode, fresh ? bytes : undefined);
+        return encodeRebuildToken(recipeBytes, digest);
       }
     }
     if (json.length > maxBytes || (bytes ??= encoder.encode(json)).byteLength > maxBytes) {
@@ -150,18 +154,9 @@ async function encodeRepromptToken(
   return encodeToken(raw, false);
 }
 
-/** 解压并校验精简追问令牌，恢复完整结果对象供 reprompt 使用。 */
-export async function unpackRepromptToken(token: string, maxBytes = MAX_DECOMPRESSED_BYTES, context?: RuntimeContext, request?: TokenRequest): Promise<{
-  version: string;
-  method: string;
-  currentTime: string;
-  data: Record<string, unknown>;
-  timeBasis?: unknown;
-  pointTimeInput?: unknown;
-  promptOptions?: unknown;
-  outputLanguage?: string;
-  snapshotQuestion?: string;
-}> {
+/** Internal decoder. The rebuilt data may share state with its verified renderer. */
+export async function readRepromptToken(token: string, maxBytes = MAX_DECOMPRESSED_BYTES, context?: RuntimeContext,
+  request?: TokenRequest): Promise<DecodedRepromptToken> {
   const { rebuild, parsed } = await decodeToken(token, maxBytes);
   if (request?.remote) checkRemoteJsonStructure(parsed, rebuild ? undefined : 'root');
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -178,9 +173,18 @@ export async function unpackRepromptToken(token: string, maxBytes = MAX_DECOMPRE
     if (!asRecord(record.data)) {
       throw new DomainError('REPROMPT_TOKEN_INVALID', '追问令牌缺少必要盘面字段。', { path: 'repromptToken' });
     }
-    return record as { version: string; method: string; currentTime: string; data: Record<string, unknown> };
+    return { result: record as DecodedRepromptToken['result'] };
   }
   return verifyRebuildToken(record, context, request);
+}
+
+/** 解压并校验精简追问令牌，恢复调用方可修改的完整结果对象。 */
+export async function unpackRepromptToken(token: string, maxBytes?: number, context?: RuntimeContext,
+  request?: TokenRequest & { onVerified: (render: RebuildRender) => void }) {
+  const { result, render } = await readRepromptToken(token, maxBytes, context, request);
+  if (!render) return result;
+  request?.onVerified(render);
+  return { ...result, data: cloneJsonValue(result.data) };
 }
 
 function compactPagination(result: CompactableCalculationResult) {
@@ -211,14 +215,8 @@ function compactPagination(result: CompactableCalculationResult) {
   return Object.keys(pagination).length ? { pagination: structuredClone(pagination) } : {};
 }
 
-/** 将完整计算结果转为省流量、低 Token 的精简响应（保留 summary、prompt 与 repromptToken）。 */
-export async function toCompactResult(
-  result: CompactableCalculationResult,
-  maxBytes?: number,
-  context?: RuntimeContext,
-  options?: { freshVerified?: boolean },
-) {
-  const compact = {
+function compactFields(result: CompactableCalculationResult) {
+  return {
     version: result.version,
     method: result.method,
     currentTime: result.currentTime,
@@ -228,6 +226,21 @@ export async function toCompactResult(
     ...(result.promptOptions !== undefined ? { promptOptions: structuredClone(result.promptOptions) } : {}),
     ...(result.outputLanguage !== undefined ? { outputLanguage: result.outputLanguage } : {}),
   };
-  const repromptToken = await packSnapshot(result, maxBytes ?? MAX_DECOMPRESSED_BYTES, context, options?.freshVerified === true, true);
+}
+
+/** 将调用方持有的完整计算结果转为精简响应。 */
+export async function toCompactResult(result: CompactableCalculationResult, maxBytes?: number, context?: RuntimeContext) {
+  const compact = compactFields(result);
+  const repromptToken = await packSnapshot(result, maxBytes ?? MAX_DECOMPRESSED_BYTES, context, true);
+  return { ...compact, repromptToken };
+}
+
+/** Internal handoff before any caller receives the full result. */
+export async function compactCalculationResult(result: CompactableCalculationResult, maxBytes = MAX_DECOMPRESSED_BYTES, context?: RuntimeContext) {
+  const compact = compactFields(result);
+  checkFreshCompactBudget(result, context);
+  const snapshot = repromptSnapshot(result);
+  const timingMode = rebuildTimingMode(snapshot.method, asRecord(snapshot.data)?.timingMode);
+  const repromptToken = await encodeRepromptToken(snapshot, maxBytes, context, timingMode, true);
   return { ...compact, repromptToken };
 }

@@ -7,7 +7,7 @@ import { makeSnapshotTimeBasis } from '../prompt/reprompt/snapshot-verifier';
 import { SolarTime } from 'tyme4ts';
 import { trueSolarTime } from './astronomy/true-solar';
 import { buildTrueSolarTimeContext } from './shared/divination-clock';
-import { getProlepticGregorianDaySixtyCycle, getSolarTermPillarsAt } from './calendar';
+import { getProlepticGregorianDaySixtyCycle, getSeasonState, getSolarTermPillarsAt, getVoidBranches } from './calendar';
 import { BRANCH_WUXING, getHourSixtyCycle, tryGetElementRelation } from './ganzhi-foundation';
 import { getLunarDayAt } from './lunar-calendar';
 import { getCivilDateTimeAtFixedOffset, shiftUtcTimestampByTimezone } from './shared/civil-time';
@@ -15,6 +15,7 @@ import type { z } from 'zod';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
 import { evaluateXiaoliurenSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
 import { buildMethodSituationDigest } from './situation-digest';
+import { buildXiaoliurenTopicFocusBlock } from './xiaoliuren/topic-focus';
 import { XIAOLIUREN_REFERENCE_CLASSICS, selectXiaoliurenClassics } from './classics/xiaoliuren';
 import { formatClassicExcerpts, formatReferenceClassics } from './classics/types';
 import { beijingLunarDateDiscrepancy } from './birth-time';
@@ -32,7 +33,7 @@ type PalaceMetaEntry = {
   element: string;
   direction: string;
   yinYang: string;
-  numbers: [number, number];
+   numbers: readonly number[];
   nature: string;
 };
 type Data = ReturnType<typeof createData>;
@@ -105,7 +106,7 @@ export function analyzeXiaoliurenRelations(params: {
 
   const lines = [
     `三宫递进走势：初宫${params.month}（${mVal}）→中宫${params.day}（${dVal}）→末宫${params.hour}（${hVal}），走势定性：${trend}；阴阳配比：${yinYangBalance}${repeats.length ? `；重宫：${repeats.join('、')}` : ''}。`,
-    `三宫五行传递：${chainFlow}；初→中：${monthToDay}；中→末：${dayToHour}；初↔末照应：${monthToHour}。`,
+    `五行生克：${chainFlow}；初→中：${monthToDay}；中→末：${dayToHour}；初↔末照应：${monthToHour}。`,
     `体用制衡：${tiYongCode}（${tiYongDetail}）；初/中宫对末宫（体）生扶：${innerSupporters.join('、') || '无'}；克制：${innerRestrainers.join('、') || '无'}。`,
   ];
 
@@ -141,6 +142,9 @@ function createData(instant: Date, rule: Rule, settings?: NonNullable<Input['xia
   const ziHourMode = resolveXiaoliurenZiHourMode(settings?.ziHourMode);
   const leapMonthMode = settings?.leapMonthMode ?? 'same';
   const numbers = settings?.numbers;
+  if (numbers && numbers.some((n) => !Number.isInteger(n) || n < 1)) {
+    throw inputError('三数起课须提供三个正整数。', 'xiaoliuren.numbers');
+  }
   const useTrueSolar =
     settings?.timeStandard === 'true-solar' && settings.longitude !== undefined;
   const correction = useTrueSolar ? trueSolarTime(instant, settings.longitude!) : undefined;
@@ -183,7 +187,7 @@ function createData(instant: Date, rule: Rule, settings?: NonNullable<Input['xia
     dayBoundary, leapMonthRule,
   };
   return {
-    rule, ruleLabel: rule === 'duoneng' ? '隔宫起日（duoneng）' : '通行掌诀',
+    rule, ruleLabel: rule === 'duoneng' ? '隔宫起日（《多能鄙事》口径）' : '通行掌诀',
     method: numbers ? ('numbers' as const) : ('time' as const),
     methodLabel: numbers ? '三数起课' : '时间起课',
     timestamp: instant.getTime(),
@@ -234,9 +238,9 @@ function createData(instant: Date, rule: Rule, settings?: NonNullable<Input['xia
         limitations: [
           '月宫（初/起因）和日宫（中/过程）反映顺数轨迹，时宫（末/结果）是本次主占得宫。',
           `${dayBoundary}，${leapMonthRule}；晚子时干按次日日干起子。`,
-          '通行掌诀与隔宫起日（duoneng）起日口径不同，不能混用。',
+          '通行掌诀与隔宫起日（《多能鄙事》口径）起日口径不同，不能混用。',
           '歌诀与三宫体用生克为传统分类模型，应结合问题选取句义，不能直接当作现实必然事件。',
-          ...(beijingLunarDateDiscrepancy(instant.getTime()) ? [beijingLunarDateDiscrepancy(instant.getTime())!] : []),
+          ...(beijingLunarDateDiscrepancy(effectiveTimestamp) ? [beijingLunarDateDiscrepancy(effectiveTimestamp)!] : []),
         ],
         interpretationOrder: [...copy.interpretationOrder],
       };
@@ -244,12 +248,18 @@ function createData(instant: Date, rule: Rule, settings?: NonNullable<Input['xia
   };
 }
 
+export { createData as createXiaoliurenData, buildPrompt as buildXiaoliurenPrompt };
+export type { Data as XiaoliurenData };
+
 export function calculateXiaoliuren(input: Input, now: string) {
   const data = createData(new Date(input.divinationTime ?? now), input.xiaoliuren?.rule ?? 'common', input.xiaoliuren);
+  const effectiveTs = data.timeContext
+    ? Math.floor((data.timestamp + data.timeContext.totalCorrectionMinutes * 60_000) / 1000) * 1000
+    : data.timestamp;
   const summary = {
     title: '小六壬起课结果',
     tags: [`起课口径：${data.ruleLabel}`, `占得宫：${data.primary.name}`, `时辰：${data.hourLabel}`],
-    lines: [`顺数轨迹：月宫${data.sequence.month.name}；日宫${data.sequence.day.name}；时宫${data.primary.name}`, `${data.calculation.dayBoundary}；${data.calculation.leapMonthRule}`, ...(beijingLunarDateDiscrepancy(data.timestamp) ? [beijingLunarDateDiscrepancy(data.timestamp)!] : [])],
+    lines: [`顺数轨迹：月宫${data.sequence.month.name}；日宫${data.sequence.day.name}；时宫${data.primary.name}`, `${data.calculation.dayBoundary}；${data.calculation.leapMonthRule}`, ...(beijingLunarDateDiscrepancy(effectiveTs) ? [beijingLunarDateDiscrepancy(effectiveTs)!] : [])],
   };
   return { timeBasis: makeSnapshotTimeBasis(now, input.divinationTime, '起盘时间无效。').timeBasis, data, summary, prompt: buildPrompt(data, input.question, input.prompt, now) };
 }
@@ -281,7 +291,7 @@ export function promptForXiaoliuren(value: unknown, question: string, options: I
   return buildPrompt(canonical, question, options, now);
 }
 
-function buildPrompt(data: Data, question: string, options: Input['prompt'], now: string) {
+function buildPrompt(data: Data, question: string, options: Input['prompt'], now: string, includeQuestion = true) {
   const selection = resolvePromptSelection('xiaoliuren', options);
   const schools = formatSchoolGuidance(options?.schools, schoolGuidance, {
     heading: '断法',
@@ -309,24 +319,41 @@ function buildPrompt(data: Data, question: string, options: Input['prompt'], now
   const classicExcerpts = options?.includeClassics
     ? formatClassicExcerpts(selectXiaoliurenClassics(data.primary.name), '典籍片段', { showEmptyNote: true })
     : '';
+  const mDetail = data.evidenceAnalysis.palaceDetails.month;
   const hDetail = data.evidenceAnalysis.palaceDetails.hour;
+  const dDetail = data.evidenceAnalysis.palaceDetails.day;
   const sanGong = data.evidenceAnalysis.sanGongAnalysis;
+  const hourBranch = data.ganzhi.hour.slice(-1);
+  const monthBranch = data.ganzhi.month.slice(-1);
+  const dayVoids = getVoidBranches(data.ganzhi.day);
+  const hourSeason = getSeasonState(hDetail.element, monthBranch);
+  const relAnalysis = analyzeXiaoliurenRelations({
+    month: data.sequence.month.name as PalaceName,
+    day: data.sequence.day.name as PalaceName,
+    hour: data.primary.name as PalaceName,
+    hourBranch,
+  });
   const methodNote = data.numbers ? `起课方式：三数起课（${data.numbers.join('、')}）；` : '';
   const digestLines = buildMethodSituationDigest('xiaoliuren', data, question);
-  const clock = new Date(data.timestamp + 480 * 60_000).toISOString().slice(0, 19).replace('T', ' ');
+  const solarNote = data.timeContext ? `真太阳时·经度${data.timeContext.longitude}°；` : '';
+  const midPalaceLine = data.sequence.day.name !== data.primary.name
+    ? `过程宫（日宫${data.sequence.day.name}）：${dDetail.nature}（${data.sequence.day.verse.split('，').slice(0, 2).join('，')}）。`
+    : '';
+  const voidSeasonLine = `时空旺衰与旬空：${monthBranch}月${data.primary.name}(${hDetail.element})月令${hourSeason}；${dayVoids.includes(hourBranch) ? `用支${hourBranch}时落日旬空（${dayVoids.join('、')}空）` : `日旬空${dayVoids.join('、') || '无'}，用支${hourBranch}不空`}。`;
   const sections = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【时间】\n起课：${clock}（${data.timeContext ? `真太阳时·经度${data.timeContext.longitude}°` : '北京时间'}）`,
-    `【占卜资料】\n${methodNote}起课口径：${data.rule === 'duoneng' ? '隔宫起日递推（duoneng）' : '通行掌诀'}；农历${data.isLeapMonth ? '闰' : ''}${data.lunarMonth}月${data.lunarDay}日，${data.hourLabel}；干支：${Object.values(data.ganzhi).join(' ')}。\n月宫（初/起因）：${data.sequence.month.name}（${data.evidenceAnalysis.palaceDetails.month.deity}、${data.evidenceAnalysis.palaceDetails.month.element}）；日宫（中/过程）：${data.sequence.day.name}（${data.evidenceAnalysis.palaceDetails.day.deity}、${data.evidenceAnalysis.palaceDetails.day.element}）；时宫（末/主占）：${data.primary.name}（${hDetail.deity}、${hDetail.direction}、${hDetail.yinYang}${hDetail.element}、成数 ${hDetail.numbers.join('/')}）。\n累积顺数：${data.evidenceAnalysis.steps.map(({ stage, count }) => `${stage}${count}步`).join('、')}。\n掌诀：${data.primary.verse}`,
-    `【三宫与体用生克】\n${sanGong.combinationSummary}\n体用关系：${sanGong.tiYongRelation}。`,
-    beijingLunarDateDiscrepancy(data.timestamp) ? `【历法差异】\n${beijingLunarDateDiscrepancy(data.timestamp)}` : '',
+    `【占卜资料】\n${methodNote}${solarNote}起课口径：${data.rule === 'duoneng' ? '隔宫起日递推（《多能鄙事》口径）' : '通行掌诀'}；农历${data.isLeapMonth ? '闰' : ''}${data.lunarMonth}月${data.lunarDay}日，${data.hourLabel}；干支：${Object.values(data.ganzhi).join(' ')}。\n月宫（初/起因）：${data.sequence.month.name}（${mDetail.deity}·${mDetail.direction}·${mDetail.yinYang}${mDetail.element}）；日宫（中/过程）：${data.sequence.day.name}（${dDetail.deity}·${dDetail.direction}·${dDetail.yinYang}${dDetail.element}）；时宫（末/主占）：${data.primary.name}（${hDetail.deity}、${hDetail.direction}、${hDetail.yinYang}${hDetail.element}、成数 ${hDetail.numbers.join('/')}）。\n掌诀：${data.primary.verse}`,
+    `【三宫与体用生克】\n${relAnalysis.text}\n${voidSeasonLine}${midPalaceLine ? `\n${midPalaceLine}` : ''}`,
+    buildXiaoliurenTopicFocusBlock(data, question),
+    beijingLunarDateDiscrepancy(data.timeContext ? Math.floor((data.timestamp + data.timeContext.totalCorrectionMinutes * 60_000) / 1000) * 1000 : data.timestamp)
+      ? `【历法差异】\n${beijingLunarDateDiscrepancy(data.timeContext ? Math.floor((data.timestamp + data.timeContext.totalCorrectionMinutes * 60_000) / 1000) * 1000 : data.timestamp)}`
+      : '',
     selection ? `【解读选择】\n${selection.section}` : '',
     formatSchoolAlgorithmSection(evaluateXiaoliurenSchoolAlgorithms(data, options?.schools)),
     schools,
     classics,
     classicExcerpts,
-    selection?.task ? `【任务】\n${selection.task}` : '',
-    `【问题】\n${question}`,
+    includeQuestion ? `【问题】\n${question}` : '',
   ].filter(Boolean);
   const user = sections.join('\n\n');
   return { text: user };

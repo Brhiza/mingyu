@@ -1,3 +1,4 @@
+import { documentPrompt, sourcePromptDocument } from '../prompt-document';
 import type { FortuneTimingMode } from '../../router-model/fortune-timing-provider';
 import { z, ZodError } from 'zod';
 import { DomainError, fromZodError } from '../../core/domain-error';
@@ -14,7 +15,9 @@ export async function withPromptMeta(
   prompt: Promise<{ text: string }> | { text: string },
   promptMeta: PromptMeta,
 ): Promise<RepromptOutput> {
-  return { ...(await prompt), promptMeta };
+  const resolved = await prompt;
+  const doc = sourcePromptDocument(resolved);
+  return doc ? documentPrompt(doc, { promptMeta }) : { ...resolved, promptMeta };
 }
 
 export function requireSavedInput(data: Record<string, unknown>, message: string): asserts data is Record<string, unknown> & { input: Record<string, unknown> } {

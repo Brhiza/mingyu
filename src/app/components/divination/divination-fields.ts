@@ -10,9 +10,10 @@ type Triple = [string, string, string];
 type TimeScope = 'hour' | 'day' | 'month' | 'year';
 
 interface SharedDivinationState {
-  question?: string; nowYear: number; timeMode: 'current' | 'custom'; customDate: string;
-  customTime: string; liveNowDate: Date; useTrueSolar: boolean; placeLatitude: number;
-  placeLongitude: number;
+  question?: string; nowYear: number; timeMode: 'current' | 'custom' | 'range'; customDate: string;
+  customTime: string; rangeEndDate?: string; rangeEndTime?: string; liveNowDate: Date;
+  useTrueSolar: boolean; placeLatitude: number; placeLongitude: number;
+  placeTimezone?: number; placeTimeZoneId?: string;
 }
 
 export interface MethodFields {
@@ -21,8 +22,10 @@ export interface MethodFields {
     liuyaoManualYaos: Array<6 | 7 | 8 | 9>; liuyaoYarrowLines: DayangLineResult[];
   };
   'meihua': {
-    meihuaCastMode: 'time' | 'number' | 'character' | 'sound' | 'direction'; meihuaNumber: string;
-    meihuaCharText: string; meihuaSoundCount: string; meihuaDirection: string; meihuaObjectType: string;
+    meihuaCastMode: 'time' | 'number' | 'character' | 'sound' | 'direction' | 'random'; meihuaNumber: string;
+    meihuaCharText: string; meihuaCharLeft?: string; meihuaCharRight?: string;
+    meihuaCharStrokes?: string[]; meihuaCharTones?: Array<number | null>;
+    meihuaSoundCount: string; meihuaDirection: string; meihuaObjectType: string;
   };
   'qimen': { qimenMethod: 'zhuanpan' | 'feipan'; qimenScope: TimeScope; };
   'liuren': { liurenGuiRenTable: 'jia-wu-geng-chou-wei' | 'jia-yang-wu-geng-niu' };
@@ -34,8 +37,11 @@ export interface MethodFields {
   'xiaoliuren': {
     xiaoliurenMode: 'time' | 'numbers'; xiaoliurenNumbers: Triple; xiaoliurenRule: 'common' | 'duoneng';
   };
-  'huangji-jingshi': { huangjiMode: 'year' | 'datetime' | 'six-day'; huangjiYear: string; };
-  'wuyun-liuqi': { wuyunYear: string };
+  'huangji-jingshi': {
+    huangjiMode: 'year' | 'datetime' | 'six-day' | 'reference'; huangjiYear: string;
+    huangjiRefTable?: 'sound-rhythm' | 'animal-plant' | 'historical-era'; huangjiShiIndex?: string;
+  };
+  'wuyun-liuqi': { wuyunYear: string; wuyunMode?: 'year' | 'ganzhi'; wuyunGanZhi?: string };
   'runes': {
     runesThreeMode: 'time' | 'situation'; runesSpread: 'single' | 'three' | 'five' | 'nine';
     runesDrawMode: DrawMode; runesAllowReversed: boolean; runesDrawnCards: DrawnCardItem[];
@@ -44,7 +50,7 @@ export interface MethodFields {
   'ziwei-cards': {
     ziweiCardsSpread: ZiweiCardSpread; ziweiCardsDrawnAt?: string;
     ziweiCardsThreeMode: ZiweiCardThreeMode; ziweiCardsDeckScope: ZiweiCardDeckScope;
-    ziweiCardsEnableSihua: boolean; ziweiCardsDrawnCards: DrawnCardItem[]; ziweiCardsDrawMode: DrawMode;
+    ziweiCardsEnableSihua: boolean; ziweiCardsSiHuaStem?: string; ziweiCardsDrawnCards: DrawnCardItem[]; ziweiCardsDrawMode: DrawMode;
   };
   'yapai': {
     yapaiSpread: YapaiSpread; yapaiDrawnCards: DrawnCardItem[]; yapaiDrawnAt?: string;
@@ -68,30 +74,24 @@ export interface MethodFields {
     sssbCasts: Array<ShengbeiKind | null>; sssbRecasts: SanshanRecastItem[];
     sssbMode: 'interactive' | 'manual' | 'random';
   };
-  'random-divination': Record<never, never>;
   'almanac': {
     almanacParticipants: AlmanacParticipantDraft[]; almanacTopic: string; almanacCustomKeyword: string;
     almanacStartDate: string; almanacEndDate: string; almanacWeekendPref: 'any' | 'prefer' | 'avoid';
     almanacTimePrefs: Array<'work-hours' | 'morning' | 'afternoon'>;
+    almanacIncludeBaziMatch?: boolean; almanacIncludeMoonPhase?: boolean;
+    almanacPaged?: boolean; almanacPageOffset?: number;
   };
 }
 
-interface FengShuiFields {
-  fengshuiPersonYear: string; fengshuiOrientationKind: 'mountain' | 'degree';
-  fengshuiSitMountain: string; fengshuiDegree: number; fengshuiPersonGender: 'male' | 'female';
-  fengshuiConstructionYear: number; fengshuiMode: '下卦' | '替卦'; fengshuiFlowYear: number;
-}
-
-export type FengShuiFormMethod = 'bazhai' | 'xuankong' | 'residential';
 type StandaloneFormMethod = keyof MethodFields;
 type IntersectFields<Fields> = (Fields extends unknown ? (fields: Fields) => void : never) extends
   (fields: infer All) => void ? All : never;
 
-export type DivinationFormStateSnapshot = SharedDivinationState & FengShuiFields &
+export type DivinationFormStateSnapshot = SharedDivinationState &
   IntersectFields<MethodFields[StandaloneFormMethod]> & { method: DivinationFormMethod };
 
 export type DivinationMethodState = {
   [Method in StandaloneFormMethod]: { method: Method } & MethodFields[Method];
-}[StandaloneFormMethod] | ({ method: FengShuiFormMethod } & FengShuiFields);
+}[StandaloneFormMethod];
 
 export type ActiveDivinationState = SharedDivinationState & DivinationMethodState;

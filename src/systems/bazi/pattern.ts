@@ -1,5 +1,6 @@
 import { LU_SHEN as lu, YANG_STEM_YANG_REN as blade } from '../shared/shensha-tables';
 import { getTenStar, TEN_STAR_NAMES, type TenStarName } from '../ganzhi-foundation';
+import { stemElementOf } from './natal-facts';
 import type { BaziPillar, PillarName } from './pillars';
 import type { buildTransformation } from './transformation';
 import type { buildQuzhi } from './quzhi';
@@ -41,12 +42,16 @@ export function buildOrdinaryPattern(pillars: Pillars, commanderStem: string) {
   let pattern: string, source: string, selectedStem: string;
   if (lu[day] === branch) { pattern = '建禄格'; source = '月支禄位'; selectedStem = principal.stem; }
   else if (blade[day] === branch) { pattern = '月刃格'; source = '月支刃位'; selectedStem = principal.stem; }
-  else if (principal.tenGod === '劫财') { pattern = '劫财格'; source = '月支本气'; selectedStem = principal.stem; }
+  else if (!isStorage && principal.tenGod === '劫财') { pattern = '劫财格'; source = '月支本气'; selectedStem = principal.stem; }
   else if (companionPatterns.length) { pattern = '正财格'; source = '月令甲丙并透，财主官兼'; selectedStem = '甲'; }
   else if (exposures(commanderStem).length && commanderGod !== '比肩' && commanderGod !== '劫财') { pattern = patternFor(commanderGod); source = '司权透干'; selectedStem = commanderStem; }
   else if (prioritized) { pattern = `${isStorage && prioritized.stem !== commanderStem ? '杂气' : ''}${prioritized.tenGod}格`; source = '月支藏干透干'; selectedStem = prioritized.stem; }
-  else if (commanderGod !== '比肩' && commanderGod !== '劫财') { pattern = patternFor(commanderGod); source = '司权'; selectedStem = commanderStem; }
-  else { pattern = patternFor(principal.tenGod); source = '月支本气'; selectedStem = principal.stem; }
+  else if (commanderGod !== '比肩' && commanderGod !== '劫财' && stemElementOf(commanderStem) === stemElementOf(principal.stem)) { pattern = patternFor(commanderGod); source = '司权'; selectedStem = commanderStem; }
+  else {
+    pattern = isStorage && (principal.tenGod === '比肩' || principal.tenGod === '劫财') ? '月令杂气土旺（未透他格）' : patternFor(principal.tenGod);
+    source = '月支本气';
+    selectedStem = principal.stem;
+  }
   const rule: OrdinaryPatternRule = lu[day] === branch ? 'jian-lu' : blade[day] === branch ? 'month-blade' : tenGod(selectedStem);
   return { candidate: pattern, rule, source, selectedStem, dayMaster: day, monthBranch: branch,
     monthPrincipal: { stem: principal.stem, tenGod: principal.tenGod, rule: principalRule, pattern: patternFor(principal.tenGod) },

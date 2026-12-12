@@ -7,7 +7,7 @@ export function bracketedRoot(
   sample: Sample, left: number, right: number, timeTolerance: number,
   before = sample(left), after = sample(right),
 ): number | null {
-  if (right < left || !(timeTolerance > 0)) return null;
+  if (!Number.isFinite(left) || !Number.isFinite(right) || right < left || !(timeTolerance > 0)) return null;
   if (!Number.isFinite(before) || !Number.isFinite(after)) return null;
   if (before === 0) return after === 0 ? null : left;
   if (after === 0) return right;
@@ -29,6 +29,9 @@ export function secantCandidate(
   sample: Sample, left: number, right: number, before: number, after: number,
   iterations: number, tolerance: number,
 ) {
+  if (!Number.isFinite(left) || !Number.isFinite(right) || !Number.isFinite(before) || !Number.isFinite(after) || !(iterations > 0) || !(tolerance > 0)) {
+    return undefined;
+  }
   let previous = left, current = right;
   let previousValue = before, value = after;
   for (let i = 0; i < iterations; i++) {

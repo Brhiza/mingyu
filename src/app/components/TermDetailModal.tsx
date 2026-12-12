@@ -31,7 +31,6 @@ export function TermDetailModal({ session }: { session: TermModalSession }) {
   const [hexLookup, setHexLookup] = React.useState<{
     query: string;
     hexagram?: Hexagram;
-    sourceUrl?: string;
   } | null>(null);
 
   React.useEffect(() => {
@@ -50,7 +49,6 @@ export function TermDetailModal({ session }: { session: TermModalSession }) {
         setHexLookup({
           query: targetQuery,
           hexagram: matched,
-          sourceUrl: matched ? mod.sourceUrl(matched) : undefined,
         });
       } catch {
         if (!cancelled) {
@@ -130,7 +128,6 @@ export function TermDetailModal({ session }: { session: TermModalSession }) {
             </div>
             <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
               <span>维基文库校订版《周易》经文（仅作当前卦象参考）</span>
-              <a href={match?.sourceUrl} target="_blank" rel="noreferrer noopener" className="underline hover:text-primary-strong">查看校勘版本</a>
             </div>
           </>}
           {showFallback && <>
