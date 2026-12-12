@@ -734,21 +734,27 @@ describe("minglu determinism and budget", () => {
   test('Minglu full results and replays retain their serialized baselines across clocks and timing modes', async (t) => {
     const cases = [
       ['compact', 'auto', '2026-06-15T04:00:00.001Z', undefined, '今年事业如何',
-        '3102184ecdef961021d2c10f1c305e9424768c112bbfd16763c230c0d3f556a3', 'e625643be23abaee8c747ae6c84963e658758c007a735d9cb58708cc81ca8b33'],
+        'af50db74800d45b5f3903ea1ac9f97a8cdfe51f99792a01616303ce1907447c4', 'e625643be23abaee8c747ae6c84963e658758c007a735d9cb58708cc81ca8b33'],
       ['compact', 'natal', '2026-06-15T04:00:00.017Z', undefined, '未来三年事业规划',
-        '386a6b465a6ad76cfe8da7a7d674a85e56592802a39031b7162c6db518e6d888', '8bf3568b341c29e08d8e23072b18020ee2b02382d8bc3e704ff0efc78b8de382'],
+        '8417f7efe6968766cf2114e679f5568e09a7f9136780914b3efb25ab5717503f', '8bf3568b341c29e08d8e23072b18020ee2b02382d8bc3e704ff0efc78b8de382'],
       ['full', 'auto', '2026-06-15T04:00:01Z', '2026-06-15T04:00:00Z', '未来三年事业规划',
-        '53548d8ac48568323648fed426a78c98b7b46e664587398dbe87d31d81c3b358', '55a93fa079b075bcf1eb45e8cf411db8058802c09a3dc3d56176d055c4a129c3'],
+        'c6c5fd6cdce36f1e98cc2516db4e134c80f5a97f84370c6e5f28ec282ad16db0', '55a93fa079b075bcf1eb45e8cf411db8058802c09a3dc3d56176d055c4a129c3'],
       ['compact', 'days', '2026-06-15T04:00:02Z', '2027-03-18T04:05:08Z', '2028年和2030年事业如何',
-        '239af57cf9d08235119419bdf5fb5171a155a6cd982b0f0945e8c33efdab5eb7', 'd9c3dd6a966cc2ab6b7425f7fd423fda2ee2c9a5928b63c927043a63ce112c32'],
+        'b24518d7b6df2f06a9522645d15bee8c175d704b3c34d14dd251fc72bfa356fd', 'd9c3dd6a966cc2ab6b7425f7fd423fda2ee2c9a5928b63c927043a63ce112c32'],
     ] as const;
     const input = { birth: { ...birth, month: 5, timezone: undefined, timeZoneId: 'Asia/Shanghai', clock: { ...birth.clock, hour: 14, minute: 30 } },
       location: { latitude: 31.2, longitude: 121.5 }, gender: 'female', include: { all: true } };
-    const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+    const rawHash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+    // Round non-integer floats to 8 decimal places so 1-ULP libm trig differences between x86_64 and ARM64 do not break cross-platform baselines.
+    const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value, (_key, item) => (
+      typeof item === 'number' && Number.isFinite(item) && !Number.isInteger(item) ? Number(item.toFixed(8)) : item
+    ))).digest('hex');
     const cpuUsage = process.threadCpuUsage ?? process.cpuUsage;
     const calculationSamples: number[] = [];
     const replaySamples: number[] = [];
     for (const [detailMode, timingMode, clock, referenceTime, question, initialHash, replayHash] of cases) {
+      let firstRawResultHash: string | undefined;
+      let firstRawReplayHash: string | undefined;
       for (let i = 0; i < 9; i++) {
         const startCalculation = cpuUsage();
         const result = await calculate('minglu', { ...input, question, currentTime: clock, referenceTime, prompt: { detailMode } }, undefined, { timingMode });
@@ -756,6 +762,12 @@ describe("minglu determinism and budget", () => {
         const startReplay = cpuUsage();
         const replay = await reprompt({ method: 'minglu', result, question: '未来三年和2030年事业如何', currentTime: '2029-04-15T04:00:00Z' }, undefined, { timingMode });
         const replayCpu = cpuUsage(startReplay);
+        const currentRawResultHash = rawHash(result);
+        const currentRawReplayHash = rawHash(replay);
+        firstRawResultHash ??= currentRawResultHash;
+        firstRawReplayHash ??= currentRawReplayHash;
+        assert.equal(currentRawResultHash, firstRawResultHash);
+        assert.equal(currentRawReplayHash, firstRawReplayHash);
         assert.equal(hash(result), initialHash);
         assert.equal(hash(replay), replayHash);
         if (i) {
