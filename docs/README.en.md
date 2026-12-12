@@ -120,9 +120,10 @@ POST https://sydf.cc/api/prompt
 
 ---
 
-## 🚀 Cloudflare Workers Deploy & Local Development
+## 🚀 Deploy & Local Development
 
 - **One-Click Cloudflare Workers Deploy (Free Tier)**: [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu) (set `ENABLED_METHODS` in [wrangler.jsonc](../wrangler.jsonc), optional `ACCESS_TOKEN` secret, and `VITE_*` branding variables — see [Customization Guide](./CUSTOMIZATION.md)).
+- **Deploy the web workbench on Floo**: [Floo](https://getfloo.com) is a platform where your agent builds and runs production web apps (hosting, Postgres, auth, scheduled jobs, and storage, managed through MCP). Build the static site with `pnpm install --frozen-lockfile && pnpm build:web` (output in `dist/`), connect your agent to Floo's remote MCP server at `https://api.getfloo.com/mcp` (OAuth, or `Authorization: Bearer` with your Floo API key in the `FLOO_KEY` environment variable), and ask it to deploy `dist/` as a static web app on Floo with unknown paths falling back to `index.html` for SPA routing. The workbench calculates locally in the browser, so static hosting covers it fully; note that the HTTP API (`/api`) and remote MCP (`/mcp`) endpoints are currently served by the Cloudflare Workers entry (`src/worker.ts` / `wrangler.jsonc`) and are not part of the static deploy, so use the one-click deploy above if you need them. See the [Floo MCP docs](https://getfloo.com/docs/guides/mcp).
 - **Local Setup** (Node.js `>=22.15.0`, `pnpm 11.25.0`): `pnpm install --frozen-lockfile && pnpm dev`; full verification: `pnpm check:all`.
 - **Examples & Docs**: [Customization Guide](./CUSTOMIZATION.md) · [Node.js client](../examples/http-client.mjs) · [Python client](../examples/http_client.py) · [Agent Skill](../skills/mingyu/SKILL.md)
 
