@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { after, test, describe } from 'node:test';
+import { test, describe } from 'node:test';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
 import { z } from 'zod';
 import { generateApiDocsHtml, generateApiDocsMarkdown } from '../../scripts/generate-api-docs';
@@ -22,28 +21,18 @@ import { localStaticDataset } from '../../src/systems/static-data-local';
 import { runAgentTurn } from '../../src/web/web-agent';
 import { fetchBuiltinAiStatus } from '../../src/web/web-ai';
 import { REMOTE_COMPACT_BYTES } from '../../src/core/worker-budget';
+import { runCli as runCliRunner } from '../../src/cli-runner';
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { buildStandaloneCli } from '../../scripts/build-skill-package.mjs';
-
-let cliDirectory: string | undefined;
-after(() => {
-  if (cliDirectory) rmSync(cliDirectory, { recursive: true, force: true });
-});
-
-function runCli(args: string[], input?: string) {
-  if (!cliDirectory) {
-    cliDirectory = mkdtempSync(join(tmpdir(), 'mingyu-protocol-cli-'));
-    writeFileSync(join(cliDirectory, 'mingyu.mjs'), buildStandaloneCli(fileURLToPath(new URL('../..', import.meta.url))));
-  }
-  const result = spawnSync(process.execPath, [join(cliDirectory, 'mingyu.mjs'), ...args], {
-    input, encoding: 'utf8', env: { ...process.env, ENABLED_METHODS: '' }, timeout: 30_000,
+async function runCli(args: string[], input?: string) {
+  let stdout = '';
+  let stderr = '';
+  const status = await runCliRunner(args, {
+    stdinText: input ?? '',
+    env: { ...process.env, ENABLED_METHODS: '' },
+    stdout: (chunk) => { stdout += chunk; },
+    stderr: (chunk) => { stderr += chunk; },
   });
-  assert.ifError(result.error);
-  return result;
+  return { status, stdout, stderr };
 }
 
 describe("protocol response parity", () => {
@@ -72,8 +61,8 @@ describe("protocol response parity", () => {
     return domainErrorBodySchema.parse(rpc.result.structuredContent);
   }
 
-  function cli(args: string[], payload: unknown) {
-    const result = runCli(args, JSON.stringify(payload));
+  async function cli(args: string[], payload: unknown) {
+    const result = await runCli(args, JSON.stringify(payload));
     assert.equal(result.status, 1, result.stdout || result.stderr);
     return domainErrorBodySchema.parse(JSON.parse(result.stderr));
   }
@@ -131,7 +120,7 @@ describe("protocol response parity", () => {
     assert.equal(http.path, 'question');
     assert.deepEqual(sharedFields(await mcp('calculate', request, 'router')), sharedFields(http));
     assert.deepEqual(sharedFields(await mcp('tarot', input, 'full')), sharedFields(http));
-    assert.deepEqual(sharedFields(cli(['calculate', 'tarot'], input)), sharedFields(http));
+    assert.deepEqual(sharedFields(await cli(['calculate', 'tarot'], input)), sharedFields(http));
 
     const restricted = await post('/api/calculate', request, { ...env, ACCESS_TOKEN: 'private-token' });
     assert.equal(restricted.status, 401);
@@ -164,7 +153,7 @@ describe("protocol response parity", () => {
       assert.deepEqual(sharedFields(await mcp('reprompt', payload, 'full')), sharedFields(http));
       assert.deepEqual(sharedFields(await mcp('reprompt', payload, 'router')), sharedFields(http));
       if (code === 'REPROMPT_SNAPSHOT_TAMPERED' || (code === 'REPROMPT_TOKEN_INVALID' && 'repromptToken' in payload && payload.repromptToken)) {
-        assert.deepEqual(sharedFields(cli(['reprompt'], payload)), sharedFields(http));
+        assert.deepEqual(sharedFields(await cli(['reprompt'], payload)), sharedFields(http));
       }
     }
   });
@@ -211,21 +200,21 @@ describe("protocol response parity", () => {
       assert.equal(mcpResult.isError, true);
       assert.equal(mcpResult.structuredContent.code, code);
       assert.equal(mcpResult.structuredContent.path, path);
-      const command = cli(payload, '--method', method);
+      const command = await cli(payload, '--method', method);
       assert.equal(command.status, 1, command.stdout);
       assert.equal(command.stdout, '');
       const error = JSON.parse(command.stderr);
       assert.deepEqual({ code: error.code, path: error.path }, { code, path });
     }
-    const omitted = cli({ repromptToken, ...options });
+    const omitted = await cli({ repromptToken, ...options });
     assert.equal(omitted.status, 0, omitted.stderr);
     assert.equal(JSON.parse(omitted.stdout).method, method);
-    const conflicting = cli({ result, ...options, method }, '--method', 'tarot');
+    const conflicting = await cli({ result, ...options, method }, '--method', 'tarot');
     assert.equal(conflicting.status, 1);
     assert.equal(JSON.parse(conflicting.stderr).code, 'REPROMPT_METHOD_MISMATCH');
   });
 
-  test('CLI rejects conflicting repeated scalar values and accepts identical repeats', () => {
+  test('CLI rejects conflicting repeated scalar values and accepts identical repeats', async () => {
     const cli = (...args: string[]) => runCli(args);
     const conflicts = [
       { args: ['calculate', '--method', 'tarot', '--method=xiaoliuren'], error: /--method 重复提供且值不一致/ },
@@ -234,41 +223,41 @@ describe("protocol response parity", () => {
       { args: ['calculate', 'tarot', '--lang', 'en', '--output-language=ja'], error: /--lang 与 --output-language 的值不一致/ },
     ];
     for (const { args, error } of conflicts) {
-      const result = cli(...args);
+      const result = await cli(...args);
       assert.equal(result.status, 1, result.stderr);
       assert.equal(result.stdout, '');
       assert.match(JSON.parse(result.stderr).message, error);
     }
-    const identical = cli('--method=tarot', 'schema', '--method', 'tarot', '--pretty', '--pretty=true');
+    const identical = await cli('--method=tarot', 'schema', '--method', 'tarot', '--pretty', '--pretty=true');
     assert.equal(identical.status, 0, identical.stderr);
     assert.deepEqual(Object.keys(JSON.parse(identical.stdout).methods), ['tarot']);
   });
 
-  test('CLI 可接受等价语言别名，并拒绝计算和追问中的冲突', () => {
+  test('CLI 可接受等价语言别名，并拒绝计算和追问中的冲突', async () => {
     const cli = (...args: string[]) => runCli(args);
     const input = (fields: object) => JSON.stringify({ question, currentTime, ...fields });
     assert.throws(() => normalizeAgentToolInput('tarot', { lang: 'zh-CN', language: 'en' }), /语言参数冲突/);
-    const bad = cli('calculate', 'tarot', '--lang', 'en', '--input', input({
+    const bad = await cli('calculate', 'tarot', '--lang', 'en', '--input', input({
       ...methodExamples.tarot, outputLanguage: 'en', lang: 'English', language: 'ja',
     }));
     assert.equal(bad.status, 1, bad.stdout);
     assert.match(bad.stderr, /语言参数冲突/);
-    const equivalent = cli('calculate', 'tarot', '--lang', 'eng', '--input', input({
+    const equivalent = await cli('calculate', 'tarot', '--lang', 'eng', '--input', input({
       ...methodExamples.tarot, outputLanguage: 'en', lang: 'English', language: 'eng',
     }));
     assert.equal(equivalent.status, 0, equivalent.stderr);
     const result = JSON.parse(equivalent.stdout);
     assert.equal(result.outputLanguage, 'en');
-    const followup = cli('reprompt', 'tarot', '--lang', 'ja', '--input', input({ result, outputLanguage: 'Japanese' }));
+    const followup = await cli('reprompt', 'tarot', '--lang', 'ja', '--input', input({ result, outputLanguage: 'Japanese' }));
     assert.equal(followup.status, 0, followup.stderr);
     assert.equal(JSON.parse(followup.stdout).outputLanguage, 'ja');
-    const conflict = cli('reprompt', 'tarot', '--lang', 'en', '--input', input({ result, outputLanguage: 'English', lang: 'ja' }));
+    const conflict = await cli('reprompt', 'tarot', '--lang', 'en', '--input', input({ result, outputLanguage: 'English', lang: 'ja' }));
     assert.equal(conflict.status, 1, conflict.stdout);
     assert.match(conflict.stderr, /语言参数冲突/);
   });
 
-  test('CLI 在读取 JSON 前检查 --output 的参数', () => {
-    const bad = runCli(['calculate', 'tarot', '--input', '{bad-json}', '--output']);
+  test('CLI 在读取 JSON 前检查 --output 的参数', async () => {
+    const bad = await runCli(['calculate', 'tarot', '--input', '{bad-json}', '--output']);
     assert.equal(bad.status, 1);
     assert.match(bad.stderr, /--output 缺少参数值/);
     assert.equal(bad.stdout, '');
@@ -284,7 +273,7 @@ describe("protocol response parity", () => {
     const result = (await mcp.json()).result;
     assert.match(result.structuredContent?.prompt.text, /继续/);
     const schema = await worker.fetch(new Request(origin + '/api/schema'), narrowed).then((res) => res.json());
-    const cli = runCli(['schema', 'tarot']);
+    const cli = await runCli(['schema', 'tarot']);
     assert.equal(cli.status, 0, cli.stderr);
     assert.deepEqual(JSON.parse(cli.stdout).reprompt, schema.reprompt);
     assert.ok(schema.reprompt.properties.repromptToken);
@@ -333,7 +322,7 @@ describe("protocol response parity", () => {
     }), env);
     const http = await request('/api/calculate');
     const rpc = await request('/mcp');
-    const cliResult = runCli(['calculate', 'tarot'], malformed);
+    const cliResult = await runCli(['calculate', 'tarot'], malformed);
     assert.equal(cliResult.status, 1);
     assert.equal(http.status, 400);
     assert.equal(rpc.status, http.status);
@@ -537,13 +526,13 @@ describe("cross transport validation", () => {
     assert.deepEqual(normalizeAgentToolInput('bazi', { question, birth: { ...flatBirth, clock: { kind: 'unknown' } } }).birth.clock, { kind: 'unknown' });
     const cli = (...args: string[]) => runCli(args);
     for (const args of [['--bogus'], ['calculate', 'astrolabe', JSON.stringify(input), 'extra']]) {
-      assert.equal(cli(...args).status, 1, args.join(' '));
+      assert.equal((await cli(...args)).status, 1, args.join(' '));
     }
-    assert.equal(cli('--help').status, 0);
-    const invalid = cli('calculate', '--method', 'astrolabe', JSON.stringify({ question, birth: flatBirth }));
+    assert.equal((await cli('--help')).status, 0);
+    const invalid = await cli('calculate', '--method', 'astrolabe', JSON.stringify({ question, birth: flatBirth }));
     assert.equal(invalid.status, 1);
     assert.equal(JSON.parse(invalid.stderr).path, 'birth.hour');
-    const valid = cli('calculate', '--method', 'astrolabe', JSON.stringify(input));
+    const valid = await cli('calculate', '--method', 'astrolabe', JSON.stringify(input));
     assert.equal(valid.status, 0, valid.stderr);
     assert.equal(JSON.parse(valid.stdout).method, 'astrolabe');
   });

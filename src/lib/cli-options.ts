@@ -114,13 +114,18 @@ async function readStdinText(): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-export async function resolveJsonInput(flags: ParsedArgs['flags'], positionalJson?: string): Promise<unknown> {
+export async function resolveJsonInput(
+  flags: ParsedArgs['flags'],
+  positionalJson?: string,
+  stdinText?: string,
+): Promise<unknown> {
+  const readStdin = async () => (stdinText !== undefined ? stdinText : readStdinText());
   const inputFile = flagString(flags, 'input-file');
   if (inputFile) return JSON.parse(await readFile(inputFile, 'utf8'));
   const inline = flagString(flags, 'input') ?? positionalJson;
-  if (inline !== undefined) return JSON.parse(inline === '-' ? await readStdinText() : inline);
-  if (flagBool(flags, 'stdin') || !process.stdin.isTTY) {
-    const text = (await readStdinText()).trim();
+  if (inline !== undefined) return JSON.parse(inline === '-' ? await readStdin() : inline);
+  if (flagBool(flags, 'stdin') || stdinText !== undefined || !process.stdin.isTTY) {
+    const text = (await readStdin()).trim();
     if (text) return JSON.parse(text);
   }
   throw new DomainError('INPUT_VALIDATION_ERROR', '缺少 JSON 输入，请使用 --input \'...\'、--input-file <路径> 或标准输入传入。', { path: 'input' });

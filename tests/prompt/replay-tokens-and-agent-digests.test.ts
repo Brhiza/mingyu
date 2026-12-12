@@ -13,6 +13,7 @@ import {
 } from '../../src/ai';
 import { packRepromptToken, unpackRepromptToken, type CompactableCalculationResult } from '../../src/core/compact';
 import { calculate, reprompt } from '../../src/core';
+import { runCli } from '../../src/cli-runner';
 import { type StaticDatasetName } from '../../src/data/loaders/static-data';
 import { localStaticDataset } from '../../src/systems/static-data-local';
 import { buildMethodSituationDigest } from '../../src/systems/situation-digest';
@@ -264,11 +265,16 @@ describe("replay tokens and agent digests", () => {
     assert.equal(invalid.status, 1);
     assert.match(invalid.stderr, /random-divination 需要同时包含候选术数/);
     for (const [restriction, expected] of [['tarot,liuren', ['tarot']], ['random-divination,liuren', []]] as const) {
-      const cli = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
-        'globalThis.__MINGYU_CLI_METHODS__ = ["random-divination", "tarot"]; process.argv = [process.execPath, "src/cli.ts", "methods"]; await import("./src/cli.ts");'],
-      { env: { ...process.env, ENABLED_METHODS: restriction }, encoding: 'utf8' });
-      assert.equal(cli.status, 0, cli.stderr);
-      assert.deepEqual(JSON.parse(cli.stdout).methods, expected);
+      let stdout = '';
+      let stderr = '';
+      const status = await runCli(['methods'], {
+        availableMethods: ['random-divination', 'tarot'],
+        env: { ...process.env, ENABLED_METHODS: restriction },
+        stdout: (chunk) => { stdout += chunk; },
+        stderr: (chunk) => { stderr += chunk; },
+      });
+      assert.equal(status, 0, stderr);
+      assert.deepEqual(JSON.parse(stdout).methods, expected);
     }
   });
 

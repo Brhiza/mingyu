@@ -1,17 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import test, { after } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import test from 'node:test';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
-import { buildStandaloneCli } from '../../scripts/build-skill-package.mjs';
 import { generateOpenApiDocument } from '../../scripts/generate-openapi';
 import { methodExamples } from '../../scripts/method-examples.mjs';
 import { calculate, reprompt, type Method } from '../../src/core';
 import { methodIds } from '../../src/schemas/index';
 import worker from '../../src/worker';
+import { runCli } from '../../src/cli-runner';
 
 const currentTime = '2026-06-15T04:00:00.000Z';
 const question = '请分析已记录的资料';
@@ -43,27 +38,17 @@ async function mcp(mode: 'router' | 'full', name: string, args: unknown) {
   return body.result;
 }
 
-let cliDirectory: string | undefined;
-after(() => {
-  if (cliDirectory) rmSync(cliDirectory, { recursive: true, force: true });
-});
-
-function cli(args: string[], input?: unknown) {
-  const sourceCli = process.env.MINGYU_TEST_SOURCE_CLI === '1';
-  if (!sourceCli && !cliDirectory) {
-    cliDirectory = mkdtempSync(join(tmpdir(), 'mingyu-goal-cards-cli-'));
-    writeFileSync(join(cliDirectory, 'mingyu.mjs'), buildStandaloneCli(fileURLToPath(new URL('../..', import.meta.url))));
-  }
-  const entry = sourceCli
-    ? ['--import', 'tsx', fileURLToPath(new URL('../../src/cli.ts', import.meta.url))]
-    : [join(cliDirectory!, 'mingyu.mjs')];
-  const result = spawnSync(process.execPath, [...entry, ...args], {
-    input: input === undefined ? '' : JSON.stringify(input), encoding: 'utf8',
-    env: { ...process.env, ENABLED_METHODS: '' }, timeout: 45_000,
+async function cli(args: string[], input?: unknown) {
+  let stdout = '';
+  let stderr = '';
+  const status = await runCli(args, {
+    stdinText: input === undefined ? '' : JSON.stringify(input),
+    env: { ...process.env, ENABLED_METHODS: '' },
+    stdout: (chunk) => { stdout += chunk; },
+    stderr: (chunk) => { stderr += chunk; },
   });
-  assert.ifError(result.error);
-  assert.ok(result.status === 0 || result.status === 1, result.stderr);
-  return { status: result.status, output: JSON.parse(result.status === 0 ? result.stdout : result.stderr) };
+  assert.ok(status === 0 || status === 1, stderr);
+  return { status, output: JSON.parse(status === 0 ? stdout : stderr) };
 }
 
 const deck = Array.from({ length: 32 }, (_, i) => i + 1);
@@ -135,7 +120,7 @@ test('同一计算输入经 Worker、MCP Router/Full、CLI 与 OpenAPI 判定一
       mcp('router', 'calculate', { method, input, responseMode: 'full' }),
       mcp('full', method, input),
     ]);
-    const local = cli(['calculate', method], input);
+    const local = await cli(['calculate', method], input);
     assert.equal(local.status, valid ? 0 : 1);
     assert.equal(router.isError === true, !valid);
     assert.equal(full.isError === true, !valid);
@@ -166,7 +151,7 @@ test('紧凑令牌与完整盘追问跨端一致，空令牌和双来源均被�
     assert.equal(http.headers.get('cache-control'), 'no-store');
     const router = await mcp('router', 'reprompt', payload);
     const direct = await mcp('full', 'reprompt', payload);
-    const local = cli(['reprompt'], payload);
+    const local = await cli(['reprompt'], payload);
     assert.equal(local.status, valid ? 0 : 1);
     assert.equal(router.isError === true, !valid);
     assert.equal(direct.isError === true, !valid);
@@ -182,10 +167,10 @@ test('紧凑令牌与完整盘追问跨端一致，空令牌和双来源均被�
   assert.equal((await post('/api/prompt', mismatch)).status, 400);
   assert.equal((await mcp('router', 'reprompt', mismatch)).isError, true);
   assert.equal((await mcp('full', 'reprompt', mismatch)).isError, true);
-  assert.match(cli(['reprompt', '--method', 'lenormand'], token).output.error, /令牌.*术数不一致/);
-  assert.match(cli(['reprompt', '--result', JSON.stringify(result), '--token', token.repromptToken, '--question', question]).output.error, /来源冲突/);
-  assert.match(cli(['reprompt', '--question', '覆盖问题'], token).output.error, /question.*一致/);
-  const local = cli(['reprompt', 'tarot', '--question', question], { repromptToken: token.repromptToken, currentTime: later });
+  assert.match((await cli(['reprompt', '--method', 'lenormand'], token)).output.error, /令牌.*术数不一致/);
+  assert.match((await cli(['reprompt', '--result', JSON.stringify(result), '--token', token.repromptToken, '--question', question])).output.error, /来源冲突/);
+  assert.match((await cli(['reprompt', '--question', '覆盖问题'], token)).output.error, /question.*一致/);
+  const local = await cli(['reprompt', 'tarot', '--question', question], { repromptToken: token.repromptToken, currentTime: later });
   assert.equal(local.status, 0);
   assert.match(local.output.prompt.text, new RegExp(question));
 });

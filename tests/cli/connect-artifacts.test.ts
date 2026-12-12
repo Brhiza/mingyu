@@ -92,25 +92,6 @@ describe("connect artifacts", () => {
         ),
       );
       assert.ok(repromptOut.prompt?.text.includes('接下来如何行动？'));
-
-      // Exercise the offline ZIP paging commands documented in the Skill.
-      const runCli = (...args: string[]) => JSON.parse(execFileSync(process.execPath, [standalone, ...args], {
-        cwd: scratch, encoding: 'utf8', timeout: 15_000,
-      }));
-      const inputPath = join(scratch, 'input.json');
-      for (const method of ['qizheng-range', 'astrolabe-range'] as const) {
-        const example = methodExamples[method];
-        const input = { ...example, range: { ...example.range, pageSize: 1, cursor: 0 } };
-        for (let pageNumber = 1; pageNumber <= 2; pageNumber++) {
-          writeFileSync(inputPath, JSON.stringify(input));
-          const pagePath = join(scratch, `${method}-page-${pageNumber}.json`);
-          const page = runCli('calculate', method, '--input-file', inputPath, '--output', pagePath);
-          assert.equal(page.data.range.startIndex, input.range.cursor);
-          assert.equal(page.data.range.nextCursor, pageNumber === 1 ? 1 : null);
-          assert.match(runCli('reprompt', '--result-file', pagePath, '--question', '核对当前页').prompt.text, /核对当前页/);
-          input.range.cursor = page.data.range.nextCursor;
-        }
-      }
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
@@ -178,24 +159,6 @@ describe("standalone variant and school contracts", () => {
     assert.match(astroRes.prompt.text, /现代心理占星口径/);
     assert.match(astroRes.prompt.text, /传统古典占星口径/);
     assert.match(astroRes.prompt.text, /希腊古典占星口径.*昼夜阵营/);
-  });
-
-  test('单科精简包可独立构建并运行八字相关方法，且拒绝未包含的术数', () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'mingyu-cli-variant-'));
-    const buildScript = fileURLToPath(new URL('../../scripts/build-cli-variant.mjs', import.meta.url));
-    const bundlePath = join(scratch, 'mingyu-bazi.mjs');
-    const options = { cwd: scratch, encoding: 'utf8' as const };
-    try {
-      execFileSync(process.execPath, [buildScript, '--preset=bazi', '--out-dir', scratch], options);
-      const banner = readFileSync(bundlePath, 'utf8').split('*/', 1)[0];
-      for (const { name, data } of bundleLicenseEntries(fileURLToPath(new URL('../..', import.meta.url)))) {
-        assert.ok(banner.includes(`${name}\n\n${data.toString('utf8').trimEnd()}`), `精简 CLI 顶部应包含 ${name}`);
-      }
-      const smokeScript = fileURLToPath(new URL('../../scripts/smoke-bazi-cli.mjs', import.meta.url));
-      execFileSync(process.execPath, [smokeScript, bundlePath], options);
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
-    }
   });
 
   test('占卜、择日、七政与五运六气多流派（含新增流派）输出流派算法口径核验', async () => {

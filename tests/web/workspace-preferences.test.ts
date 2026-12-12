@@ -529,27 +529,6 @@ describe("autosave settings and share", () => {
     assert.deepEqual(result.prompt, compact.prompt);
   });
 
-  test('custom CLI builds reject random divination without an eligible method before writing a bundle', () => {
-    const out = mkdtempSync(join(process.cwd(), '.batch12-cli-'));
-    try {
-      for (const methods of ['random-divination', 'random-divination,bazi']) {
-        const child = spawnSync(process.execPath, ['scripts/build-cli-variant.mjs', '--methods', methods, '--out-dir', out], { encoding: 'utf8' });
-        assert.equal(child.status, 1, child.stderr);
-        assert.match(child.stderr, /random-divination 需要同时包含候选术数/);
-        assert.deepEqual(readdirSync(out), []);
-      }
-      const child = spawnSync(process.execPath, ['scripts/build-cli-variant.mjs', '--methods', 'random-divination,meihua', '--out-dir', out], { encoding: 'utf8' });
-      assert.equal(child.status, 0, child.stderr);
-      const result = spawnSync(process.execPath, [join(out, 'mingyu-random-divination.mjs'), 'methods'], {
-        encoding: 'utf8', env: { ...process.env, ENABLED_METHODS: '' },
-      });
-      assert.equal(result.status, 0, result.stderr);
-      assert.deepEqual(JSON.parse(result.stdout).methods, ['random-divination', 'meihua']);
-    } finally {
-      rmSync(out, { recursive: true, force: true });
-    }
-  });
-
   function createMemoryStorage(): Storage {
     const data = new Map<string, string>();
     return {

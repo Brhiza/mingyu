@@ -1,20 +1,17 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { buildStandaloneCli } from '../../scripts/build-skill-package.mjs';
 import { methodExamples } from '../../scripts/method-examples.mjs';
 import { calculate } from '../../src/core';
 import { createServer } from '../../src/mcp';
 import { methodIds } from '../../src/schemas/index';
 import worker from '../../src/worker';
+import { runCli } from '../../src/cli-runner';
 
-const rootDir = fileURLToPath(new URL('../..', import.meta.url));
 const assets = { fetch: async () => new Response('public assets') };
 
 test('HTTP compact 模式通过 repromptToken 大幅减小体积并支持无损追问', async () => {
@@ -157,33 +154,30 @@ test('紫微飞星流派提示词包含离心自化与对宫集禄集忌脉络',
   assert.match(res.prompt.text, /多宫集忌焦点/);
 });
 
-test('本地 CLI 支持 --compact 与 --token 无损追问', () => {
+test('本地 CLI 支持 --compact 与 --token 无损追问', async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'mingyu-cli-compact-'));
   try {
-    const standalone = join(scratch, 'mingyu.mjs');
-    writeFileSync(standalone, buildStandaloneCli(rootDir));
     const fullPath = join(scratch, 'full.json');
-
-    const compactOut = JSON.parse(
-      execFileSync(
-        process.execPath,
-        [standalone, 'calculate', 'qimen', '--input', JSON.stringify(methodExamples.qimen), '--output', fullPath, '--compact'],
-        { cwd: scratch, encoding: 'utf8' },
-      ),
-    ) as { data?: unknown; repromptToken: string; prompt: { text: string } };
+    let stdout = '';
+    const calcStatus = await runCli(
+      ['calculate', 'qimen', '--input', JSON.stringify(methodExamples.qimen), '--output', fullPath, '--compact'],
+      { stdout: (chunk) => { stdout += chunk; } },
+    );
+    assert.equal(calcStatus, 0);
+    const compactOut = JSON.parse(stdout) as { data?: unknown; repromptToken: string; prompt: { text: string } };
 
     assert.equal('data' in compactOut, false);
     assert.ok(compactOut.repromptToken.startsWith('mingyu:v2:d1:'));
     const savedFull = JSON.parse(readFileSync(fullPath, 'utf8')) as { data: unknown };
     assert.ok(savedFull.data);
 
-    const tokenFollow = JSON.parse(
-      execFileSync(
-        process.execPath,
-        [standalone, 'reprompt', '--token', compactOut.repromptToken, '--question', '方位吉凶如何？'],
-        { cwd: scratch, encoding: 'utf8' },
-      ),
-    ) as { prompt: { text: string } };
+    let followStdout = '';
+    const followStatus = await runCli(
+      ['reprompt', '--token', compactOut.repromptToken, '--question', '方位吉凶如何？'],
+      { stdout: (chunk) => { followStdout += chunk; } },
+    );
+    assert.equal(followStatus, 0);
+    const tokenFollow = JSON.parse(followStdout) as { prompt: { text: string } };
     assert.ok(tokenFollow.prompt.text.includes('方位吉凶如何？'));
     assert.equal(tokenFollow.prompt.text.split('【解读与交付契约】').length - 1, 1, '追问提示词应只附带一次解读与交付契约');
   } finally {
