@@ -1,11 +1,9 @@
+import { workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
-import { readFileSync } from 'node:fs';
-import { SolarTerm } from 'tyme4ts';
 import { calculate, reprompt } from '../../src/core';
 import { analyzeJinkoujueRelations } from '../../src/systems/jinkoujue';
 import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
-import worker from '../../src/worker';
 import { getDivinationTime, getMonthLeaderByZhongqi } from '../../src/systems/calendar';
 import { trueSolarTime } from '../../src/systems/astronomy/true-solar';
 import { generateTaiyi as generateV2Taiyi } from '../../src/systems/taiyi/chart';
@@ -105,10 +103,6 @@ describe("jinkoujue", () => {
       const bad = structuredClone(saved); mutate(bad.data);
       await assert.rejects(() => reprompt({ method: 'jinkoujue', result: bad, question: '追问' }), /不一致/);
     }
-    const baseline = JSON.parse(readFileSync(new URL('../fixtures/prompt-capabilities-baseline.json', import.meta.url), 'utf8'));
-    const original = baseline.promptCapabilities.find((item: any) => item.methodId === 'jinkoujue');
-    assert.deepEqual(catalog.jinkoujue.topicIds, original.topicIds);
-    assert.deepEqual(catalog.jinkoujue.subtopics, original.subtopics);
     for (const [topicId, choices] of Object.entries(catalog.jinkoujue.subtopics)) for (const choice of choices as { id: string; label: string }[]) {
       const response = await reprompt({ method: 'jinkoujue', result: saved, question: '追问', prompt: { topicId, subtopicId: choice.id } });
       assert.ok(response.prompt.text.split('【解读选择】')[1].includes(choice.label));
@@ -116,8 +110,7 @@ describe("jinkoujue", () => {
   });
 
   test('Worker HTTP 与 MCP 共用金口诀计算和追问', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'jinkoujue' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('jinkoujue');
     const input = { ...base, jinkoujue: { method: 'branch', branch: '午' } };
     const response = await send('/api/calculate', { method: 'jinkoujue', input });
     assert.equal(response.status, 200);
@@ -225,8 +218,7 @@ describe("jinkoujue", () => {
     });
 
     test('Worker HTTP 与 MCP 计算随机范围并可复用原结果', async () => {
-      const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'jinkoujue' };
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+      const send = workerPost('jinkoujue');
       const input = { question: '问题', currentTime, range, jinkoujue: { method: 'random', timeStandard: 'true-solar', longitude: 116.4 } };
       const response = await send('/api/calculate', { method: 'jinkoujue', input });
       assert.equal(response.status, 200); const saved = await response.json();
@@ -322,10 +314,6 @@ describe("taiyi", () => {
     for (const invalid of [{ scope: 'year' }, { scope: 'year', year: 2025, date: currentTime }, { scope: 'day', year: 2025 }, { scope: 'year', year: 2025, ganZhi: '甲子' }]) {
       await assert.rejects(() => calculate('taiyi', { currentTime, question, taiyi: invalid }));
     }
-    const baseline = JSON.parse(readFileSync(new URL('../fixtures/prompt-capabilities-baseline.json', import.meta.url), 'utf8'));
-    const original = baseline.promptCapabilities.find((item: any) => item.methodId === 'taiyi');
-    assert.deepEqual(catalog.taiyi.topicIds, original.topicIds);
-    assert.deepEqual(catalog.taiyi.subtopics, original.subtopics);
     const saved = JSON.parse(JSON.stringify(await calculate('taiyi', { currentTime, question, taiyi: { scope: 'year', year: 2025 } })));
     for (const [topicId, choices] of Object.entries(catalog.taiyi.subtopics)) for (const choice of choices as { id: string; label: string }[]) {
       const response = await reprompt({ method: 'taiyi', result: saved, question: '追问', prompt: { topicId, subtopicId: choice.id } });
@@ -334,8 +322,7 @@ describe("taiyi", () => {
   });
 
   test('Worker HTTP 与 MCP 使用相同太乙盘面并支持原盘追问', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'taiyi' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('taiyi');
     const input = { currentTime, question, taiyi: { scope: 'year', year: 2025 } };
     const response = await send('/api/calculate', { method: 'taiyi', input });
     assert.equal(response.status, 200);

@@ -5,18 +5,22 @@ import { renderNote } from '../school-algorithms/shared';
 import { createLunarDateReader } from '../lunar-calendar';
 import { trueSolarTime } from '../astronomy/true-solar';
 import { getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
-import { buildTrueSolarTimeContext } from '../shared/divination-clock';
+import { flipLine, mutualLines } from '../shared/hexagram-lines';
+import { buildTrueSolarTimeContext, divinationLunarDayTimestamp } from '../shared/divination-clock';
 import {
   getDivinationTime,
   getHistoricalBeijingSolarDayAt,
+  getNoonGregorianDaySixtyCycle,
   getSolarTermName,
   getBranchWuxing,
   getSeasonState,
 } from '../calendar';
-import { VALID_WUXING, stepSixtyCycle, tryGetElementRelation } from '../ganzhi-foundation';
-import { trigrams } from './trigrams';
+import { VALID_WUXING, tryGetElementRelation } from '../ganzhi-foundation';
+import { dayHourFromCivilDay } from '../shared/day-cycle';
+import { findTrigramByBottomUpLines, trigrams } from '../trigrams';
 import { findHexagramByTrigrams, resolveTiYongByMovingYao } from './hexagram';
 import { estimateYingQiText } from './timing';
+import { phaseEffective } from './phase-slots';
 import { resolveTimeMethod, resolveNumberMethod, resolveSoundMethod, resolveCharacterMethod, resolveDirectionMethod, resolveRandomMethod, type MeihuaMethodResult } from './methods';
 
 const seasonalTerms = referenceData.seasonalTerms;
@@ -52,11 +56,9 @@ function tiYongDirection(yongElement: string, tiElement: string) {
   if (!VALID_WUXING.has(yongElement) || !VALID_WUXING.has(tiElement)) {
     throw new Error(`梅花易数体用五行无效：用${yongElement || '空'}、体${tiElement || '空'}。`);
   }
-  return elementRelationDirection(yongElement, tiElement);
-}
-
-function getTiYongRelation(yongElement: string, tiElement: string): string {
-  return tiYongLabels[tiYongDirection(yongElement, tiElement)];
+  const direction = elementRelationDirection(yongElement, tiElement);
+  if (direction === 'mixed') throw new Error('无法判定梅花体用关系。');
+  return direction;
 }
 
 function chartRelation(relation: string, yong: string, ti: string) {
@@ -103,59 +105,67 @@ export function getMeihuaTiYongSeasonEvaluation(
 /**
  * 依据《梅花易数》“用为始，互为中，变为终”的事态三阶段演化趋势机
  */
-export function evaluateMeihuaTimelineTrend(params: {
+interface TimelineElements {
   tiElement: string;
   originalYongElement: string;
   interTiElement: string;
   interYongElement: string;
   changedYongElement: string;
-  changedTiElement?: string;
-}): {
-  trend: '先难后易' | '先顺后阻' | '始末顺畅' | '始终受制' | '中途多阻' | '未形成单向走势';
-  summary: string;
-} {
-  const {
-    tiElement,
-    originalYongElement,
-    interTiElement,
-    interYongElement,
-    changedYongElement,
-    changedTiElement = tiElement,
-  } = params;
-
-  const start = tiYongDirection(originalYongElement, tiElement);
-  const interTi = interRelationToOriginalTi('体互', interTiElement, tiElement);
-  const interYong = interRelationToOriginalTi('用互', interYongElement, tiElement);
-  const end = tiYongDirection(changedYongElement, changedTiElement);
-  const favorable = (direction: ReturnType<typeof elementRelationDirection>) =>
-    direction === 'generates' || direction === 'equal' || direction === 'controlled-by';
-  const difficult = (direction: ReturnType<typeof elementRelationDirection>) =>
-    direction === 'controls' || direction === 'generated-by';
-  const startFavorable = favorable(start), endFavorable = favorable(end);
-  const startDifficult = difficult(start), endDifficult = difficult(end);
-  const midFavorable = favorable(interTi.direction) && favorable(interYong.direction);
-  const midDifficult = difficult(interTi.direction) || difficult(interYong.direction);
-  const summary = `主卦用/体：${tiYongLabels[start]}；互卦：${interTi.label}、${interYong.label}；变卦用/体：${tiYongLabels[end]}`;
-
-  const trend = startDifficult && endFavorable ? '先难后易'
-    : startFavorable && endDifficult ? '先顺后阻'
-    : startFavorable && endFavorable && midFavorable ? '始末顺畅'
-    : startDifficult && endDifficult && midDifficult ? '始终受制'
-    : midDifficult ? '中途多阻' : '未形成单向走势';
-  return { trend, summary };
+  changedTiElement: string;
 }
+
+const phaseRelations = {
+  equal: { label: '比和', tone: 'support' },
+  generates: { label: '生体', tone: 'support' },
+  'controlled-by': { label: '体克', tone: 'control' },
+  controls: { label: '克体', tone: 'drain' },
+  'generated-by': { label: '体生泄气', tone: 'drain' },
+} as const;
+
+/** 体克用独立计数。终局有制用之力须同时得令且助体不少于克泄。 */
+export function chartTimeline(elements: TimelineElements, tiSeason: string, monthBranch: string) {
+  const { tiElement: ti, originalYongElement, interTiElement, interYongElement, changedYongElement, changedTiElement } = elements;
+  const start = tiYongDirection(originalYongElement, ti);
+  const interTi = interRelationToOriginalTi('体互', interTiElement, ti);
+  const interYong = interRelationToOriginalTi('用互', interYongElement, ti);
+  const end = tiYongDirection(changedYongElement, changedTiElement);
+  const startRel = phaseRelations[start], endRel = phaseRelations[end];
+  const interTiRel = phaseRelations[interTi.direction], interYongRel = phaseRelations[interYong.direction];
+  const slots = [startRel, interTiRel, interYongRel, endRel];
+  const supportCount = slots.filter(s => s.tone === 'support').length;
+  const drainCount = slots.filter(s => s.tone === 'drain').length;
+  const controlCount = slots.length - supportCount - drainCount;
+  const tiStrong = tiSeason === '旺' || tiSeason === '相';
+  const changedYongSeason = getSeasonState(changedYongElement, monthBranch);
+  const startOk = phaseEffective(startRel, tiStrong);
+  const midHasDrain = interTiRel.tone === 'drain' || interYongRel.tone === 'drain';
+  const midStrained = !phaseEffective(interTiRel, tiStrong) || !phaseEffective(interYongRel, tiStrong);
+  const endEffectiveOk = phaseEffective(endRel, tiStrong && supportCount >= drainCount);
+  const trend = startOk && !midStrained && endEffectiveOk ? '全程顺势'
+    : endRel.tone === 'control' && !endEffectiveOk ? (startOk ? '先顺后耗' : '先阻后耗')
+    : startOk && !endEffectiveOk ? '先顺后阻'
+    : !startOk && endEffectiveOk ? '先阻后通'
+    : !startOk && midStrained ? '全程受制' : '波动拉锯';
+  const timelineTrend = {
+    trend,
+    summary: `主卦用/体：${tiYongLabels[start]}；互卦：${interTi.label}、${interYong.label}；变卦用/体：${tiYongLabels[end]}`,
+    balance: { startRel, interTiRel, interYongRel, endRel, supportCount, drainCount, controlCount,
+      tiStrong, changedYongSeason, startOk, midHasDrain, midStrained, endEffectiveOk },
+  };
+  return {
+    tiYongRaw: tiYongLabels[start],
+    inter1Relation: interTi.label,
+    inter2Relation: interYong.label,
+    changedRelation: chartRelation(tiYongLabels[end], changedYongElement, changedTiElement),
+    timelineTrend,
+  };
+}
+export type MeihuaTimeline = ReturnType<typeof chartTimeline>['timelineTrend'];
 
 type Trigram = (typeof trigrams)[number];
 
-const trigramsByLines = new Map(Object.entries(trigrams).map(([index, trigram]) => [
-  trigram.lines.join(''), { index: Number(index), trigram },
-]));
-
-function findTrigramByBottomUpLines(lines: number[]) {
-  return trigramsByLines.get(lines.join(''));
-}
-
-function composeHexagram(lower: number[], upper: number[], kind: '互卦' | '变卦') {
+function composeHexagram(lines: number[], kind: '互卦' | '变卦') {
+  const lower = lines.slice(0, 3), upper = lines.slice(3, 6);
   const lowerResult = findTrigramByBottomUpLines(lower);
   const upperResult = findTrigramByBottomUpLines(upper);
   if (!lowerResult || !upperResult) {
@@ -186,27 +196,13 @@ export function generateMeihuaChart(date: Date, settings?: MeihuaSettings, saved
   const useTrueSolar =
     settings?.timeStandard === 'true-solar' && settings.longitude !== undefined;
   const correction = useTrueSolar ? trueSolarTime(date, settings.longitude!) : undefined;
-  const effectiveDiv = correction
-    ? getDivinationTime(new Date(correction.effectiveTimestamp))
-    : actualDiv;
-  const baseGanzhi = correction
-    ? {
-        year: actualDiv.ganzhi.year,
-        month: actualDiv.ganzhi.month,
-        day: effectiveDiv.ganzhi.day,
-        hour: effectiveDiv.ganzhi.hour,
-      }
-    : actualDiv.ganzhi;
   const ziHourMode = settings?.ziHourMode ?? '23:00';
-  const effectiveWall = getCivilDateTimeAtFixedOffset(new Date(effectiveDiv.timestamp), 8);
-  const isLateZi = effectiveWall.hour === 23;
-  // getDivinationTime 已在 23 时将 day 顺推至次日；00:00 口径需退回当日日柱。
-  const ganzhi = isLateZi && ziHourMode === '00:00'
-    ? { ...baseGanzhi, day: stepSixtyCycle(baseGanzhi.day, -1) }
-    : baseGanzhi;
-  const dayTimestamp = isLateZi && ziHourMode === '23:00'
-    ? effectiveDiv.timestamp + 86_400_000
-    : effectiveDiv.timestamp;
+  const effectiveTime = correction ? new Date(correction.effectiveTimestamp) : date;
+  const wall = getCivilDateTimeAtFixedOffset(effectiveTime, 8);
+  const ganzhi = correction || (wall.hour === 23 && ziHourMode === '00:00')
+    ? { ...actualDiv.ganzhi, ...dayHourFromCivilDay(getNoonGregorianDaySixtyCycle(wall.year, wall.month, wall.day), wall.hour, ziHourMode, 'next-day') }
+    : actualDiv.ganzhi;
+  const dayTimestamp = divinationLunarDayTimestamp(effectiveTime.getTime(), ziHourMode);
   const solarDay = getHistoricalBeijingSolarDayAt(dayTimestamp);
   const readLunarDate = createLunarDateReader();
   const lunarMonth = Math.abs(readLunarDate(solarDay).signedMonth);
@@ -243,6 +239,7 @@ export function generateMeihuaChart(date: Date, settings?: MeihuaSettings, saved
 
   const { upperTrigramIndex, lowerTrigramIndex, movingYaoIndex, calculation } = methodResult;
   calculation.timezoneOffsetMinutes = 480;
+  calculation.ziHourMode = ziHourMode;
   if (correction) {
     calculation.timeStandard = 'true-solar';
     calculation.longitude = correction.longitude;
@@ -257,16 +254,15 @@ export function generateMeihuaChart(date: Date, settings?: MeihuaSettings, saved
   const mainHexagram = findHexagramByTrigrams(upperTrigramIndex, lowerTrigramIndex);
 
   const mainLines = [...lowerTrigram.lines, ...upperTrigram.lines];
-  const changedLines = [...mainLines];
-  changedLines[movingYaoIndex - 1] = 1 - changedLines[movingYaoIndex - 1];
+  const changedLines = flipLine(mainLines, movingYaoIndex);
 
   // 《梅花易数》卷一《互卦起例》载“乾坤无互，互其变卦”：主卦为纯乾或纯坤时，改取变卦中间四爻。
   const mutualSourceLines =
     upperTrigramIndex === lowerTrigramIndex && (upperTrigramIndex === 1 || upperTrigramIndex === 8)
       ? changedLines
       : mainLines;
-  const inter = composeHexagram(mutualSourceLines.slice(1, 4), mutualSourceLines.slice(2, 5), '互卦');
-  const changed = composeHexagram(changedLines.slice(0, 3), changedLines.slice(3, 6), '变卦');
+  const inter = composeHexagram(mutualLines(mutualSourceLines), '互卦');
+  const changed = composeHexagram(changedLines, '变卦');
 
   // 定体用之法，以动爻为准：动爻所在的经卦为“用”，静止的另一经卦为“体”。
   // 动爻在四、五、上爻时，上卦为用、下卦为体；反之则下卦为用、上卦为体。
@@ -298,8 +294,14 @@ export function generateMeihuaChart(date: Date, settings?: MeihuaSettings, saved
   const tiSeasonState = getSeasonState(tiGua.element, monthBranch);
   const yongSeasonState = getSeasonState(yongGua.element, monthBranch);
   const season = seasonByTerm.get(timeInfo.jieQi) ?? seasonByMonth(lunarMonth);
-  const tiYongRaw = getTiYongRelation(yongGua.element, tiGua.element);
-  const changedRelation = chartRelation(getTiYongRelation(changedYong.element, changedTi.element), changedYong.element, changedTi.element);
+  const { tiYongRaw, changedRelation, inter1Relation, inter2Relation, timelineTrend } = chartTimeline({
+    tiElement: tiGua.element,
+    originalYongElement: yongGua.element,
+    interTiElement: interTiGua.element,
+    interYongElement: interYongGua.element,
+    changedYongElement: changedYong.element,
+    changedTiElement: changedTi.element,
+  }, tiSeasonState, monthBranch);
 
   return {
     originalName: mainHexagram.name,
@@ -333,20 +335,12 @@ export function generateMeihuaChart(date: Date, settings?: MeihuaSettings, saved
       tiSeasonState,
       yongSeasonState,
       // 体互最紧、用互次之，二者分别与原体核验，不把上下互的位置写反。
-      inter1Relation: interRelationToOriginalTi('体互', interTiGua.element, tiGua.element).label,
-      inter2Relation: interRelationToOriginalTi('用互', interYongGua.element, tiGua.element).label,
-      changedRelation,
+      inter1Relation,
+      inter2Relation,
       changedTiYongRelation: changedRelation,
       tiYongRaw,
       tiYongSeasonEvaluation: getMeihuaTiYongSeasonEvaluation(tiYongRaw, tiSeasonState, yongSeasonState),
-      timelineTrend: evaluateMeihuaTimelineTrend({
-        tiElement: tiGua.element,
-        originalYongElement: yongGua.element,
-        interTiElement: interTiGua.element,
-        interYongElement: interYongGua.element,
-        changedYongElement: changedYong.element,
-        changedTiElement: changedTi.element,
-      }),
+      timelineTrend,
       yingQi: estimateYingQiText({
         movingYaoIndex,
         tiElement: tiGua.element,

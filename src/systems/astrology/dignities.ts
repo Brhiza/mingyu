@@ -1,4 +1,5 @@
 import dignitiesData from './dignities-tables.json';
+import { MAJOR_ASPECT_TYPES } from './natal-aspects';
 import { normalizeDegrees, shortestArcDegrees, signedDegreesDifference, zodiacSignIndex } from '../astronomy/circle-math';
 import type { PLANETARY_HOUR_DAY_NIGHT_BASIS } from './planetary-hour';
 
@@ -32,19 +33,30 @@ export const CLASSICAL_DIGNITY_SCORING = Object.freeze({
   almutenHourWeight: 6,
 } as const);
 
+const SIGN_DIGNITIES = DOMICILES.map((domicile, sign) => {
+  const opposite = (sign + 6) % 12;
+  return Object.freeze({
+    domicile, exaltation: EXALTATIONS[sign],
+    detriment: DOMICILES[opposite], fall: EXALTATIONS[opposite],
+  });
+});
+
+export function classicalSignDignities(sign: number) {
+  return SIGN_DIGNITIES[sign];
+}
+
 export function classicalRulersAt(longitude: number, dayChart: boolean, termsMode: TermsMode = 'egyptian') {
   const lon = normalizeDegrees(longitude);
-  const sign = zodiacSignIndex(lon), opposite = (sign + 6) % 12;
+  const sign = zodiacSignIndex(lon);
+  const { domicile, exaltation, detriment, fall } = classicalSignDignities(sign);
   const degree = lon - sign * 30;
   const terms = termsMode === 'ptolemaic' ? PTOLEMAIC_TERMS : EGYPTIAN_TERMS;
   return {
-    domicile: DOMICILES[sign],
-    exaltation: EXALTATIONS[sign],
+    domicile, exaltation,
     triplicity: TRIPLICITIES[sign % 4][dayChart ? 0 : 1],
     term: terms[sign].find(({ end }) => degree < end)!.planet,
     face: FACE_SEQUENCE[Math.floor(lon / 10) % FACE_SEQUENCE.length],
-    detriment: DOMICILES[opposite],
-    fall: EXALTATIONS[opposite],
+    detriment, fall,
   };
 }
 
@@ -58,20 +70,23 @@ export const COMBUST_DEG = 8.5;
 export const UNDER_BEAMS_DEG = 17;
 export const DIURNAL_SECT_PLANETS = new Set<ClassicalPlanet>(['sun', 'jupiter', 'saturn']);
 
+/** 西占七曜日照状态。仅焦伤要求与太阳同座，日核优先。 */
+export function classicalSolarCondition(planet: string, longitude: number, sunLongitude: number): 'cazimi' | 'combust' | 'under_beams' | null {
+  if (planet === 'sun' || !(CLASSICAL_PLANETS as readonly string[]).includes(planet)) return null;
+  const sunDist = shortestArcDegrees(longitude, sunLongitude);
+  if (sunDist <= CAZIMI_DEG) return 'cazimi';
+  if (sunDist <= COMBUST_DEG && zodiacSignIndex(longitude) === zodiacSignIndex(sunLongitude)) return 'combust';
+  return sunDist <= UNDER_BEAMS_DEG ? 'under_beams' : null;
+}
+
 export function evaluateClassicalSolarAndSectState(
   planet: ClassicalPlanet,
   longitude: number,
   sunLongitude: number,
   dayChart: boolean,
   mercuryLongitude?: number,
-): { solarCondition: 'cazimi' | 'combust' | 'under_beams' | null; inSect: boolean } {
-  let solarCondition: 'cazimi' | 'combust' | 'under_beams' | null = null;
-  if (planet !== 'sun') {
-    const sunDist = shortestArcDegrees(longitude, sunLongitude);
-    if (sunDist <= CAZIMI_DEG) solarCondition = 'cazimi';
-    else if (sunDist <= COMBUST_DEG && zodiacSignIndex(longitude) === zodiacSignIndex(sunLongitude)) solarCondition = 'combust';
-    else if (sunDist <= UNDER_BEAMS_DEG) solarCondition = 'under_beams';
-  }
+): { solarCondition: ReturnType<typeof classicalSolarCondition>; inSect: boolean } {
+  const solarCondition = classicalSolarCondition(planet, longitude, sunLongitude);
   const mercuryElongation = signedDegreesDifference(mercuryLongitude ?? longitude, sunLongitude);
   const inSect = planet === 'mercury'
     ? mercuryElongation !== 0 && (mercuryElongation < 0) === dayChart
@@ -97,7 +112,6 @@ export function scoreClassicalDignity(
 export type ReceptionDignity = 'domicile' | 'exaltation' | 'triplicity' | 'term' | 'face';
 const majorReceptionDignities = ['domicile', 'exaltation'] as const;
 const allReceptionDignities = ['domicile', 'exaltation', 'triplicity', 'term', 'face'] as const;
-const majorAspects = new Set(['conjunction', 'sextile', 'square', 'trine', 'opposition']);
 
 export interface ClassicalReceptionOptions {
   dayChart?: boolean;
@@ -125,7 +139,7 @@ export function calculateClassicalReceptions(
       ...activeDignities.filter((kind) => receivedByFirst.includes(kind) && receivedBySecond.includes(kind)),
       ...(receivedByFirst.some((a) => receivedBySecond.some((b) => a !== b)) ? ['mixed' as const] : []),
     ] : [];
-    const aspect = aspects.find((a) => majorAspects.has(a.type) &&
+    const aspect = aspects.find((a) => MAJOR_ASPECT_TYPES.has(a.type) &&
       ((a.first === first.id && a.second === second.id) || (a.first === second.id && a.second === first.id)));
     return [{ first: first.id, second: second.id, mutual, mutualTypes, directions, hasAspect: !!aspect, aspect: aspect?.type ?? null }];
   }));

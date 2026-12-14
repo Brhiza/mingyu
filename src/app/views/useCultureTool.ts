@@ -1,9 +1,10 @@
 import { createAsyncGeneration } from '../../lib/async-generation';
 import * as React from 'react';
-import { loadGlobalRules } from '../../web/web-settings';
+import { applyGlobalRulesToPayload, loadGlobalRules } from '../../web/web-settings';
+import { supportsClassicalReferences } from '../../method-meta';
 import { toV2BirthPayload } from '../../web/workspace/case-birth';
 import { getPersonalCaseById, loadPersonalCases, onCasesStoreChange, type PersonalCase } from '../../web/workspace/cases-store';
-import { timeReverseRangePayload } from '../../web/workspace/case-codec';
+import { caseReverseRange, timeReverseRangePayload } from '../../web/workspace/case-reverse-codec';
 import { runCalculateInBackground } from '../../workers/calc-runner';
 import type { CultureToolTabId } from '../components/culture/culture-types';
 import type { CultureToolsPanelProps } from '../components/CultureToolsPanel';
@@ -67,10 +68,12 @@ const initialDraft: CultureDraft = {
 
 function namingBirthFields(birthCaseId: string, method: 'chinese-name' | 'chinese-naming') {
   const person = birthCaseId ? getPersonalCaseById(birthCaseId) : null;
-  if (!person) return {};
-  if (person.timeReverseBirthRange) {
-    return { birthRange: timeReverseRangePayload(person.timeReverseBirthRange) };
+  if (!person) return birthCaseId ? { birthIssue: '所选出生档案不存在，请重新选择。' } : {};
+  if (person.reverseSource && (person.timeReverseBirthRange || !person.reverseSource.rules)) {
+    return { birthIssue: '四柱候选来源冲突或缺少反推口径，请重新反推并选择区间。' };
   }
+  const range = caseReverseRange(person);
+  if (range) return { birthRange: timeReverseRangePayload(range) };
   return { birth: toV2BirthPayload(person, { method }) };
 }
 
@@ -135,6 +138,7 @@ function buildPayload(method: CultureToolTabId, draft: CultureDraft, mode = draf
 }
 
 function guideMessage(method: CultureToolTabId, payload: ReturnType<typeof buildPayload>) {
+  if ('birthIssue' in payload && payload.birthIssue) return payload.birthIssue;
   if (method === 'character-query' && payload.query?.kind === 'text' && !('text' in payload.query && payload.query.text)) {
     return '请先在左侧输入 1–20 个要解析的汉字。';
   }
@@ -190,17 +194,19 @@ export function useCultureTool(activeTab: CultureToolTabId, { onChange, onResult
       return;
     }
     submittedKey.current = keyFor(payload);
-    onChange?.(activeTab, payload);
+    const settings = loadGlobalRules();
+    const request = applyGlobalRulesToPayload(activeTab, payload, supportsClassicalReferences(activeTab), settings) as Record<string, unknown>;
+    onChange?.(activeTab, request);
     setReport({ ...emptyReport, isLoading: true });
     try {
       if (activeTab === 'chinese-name' && (!('fullName' in payload) || payload.fullName.length < 2)) {
         throw new Error('请输入至少 2 个汉字的完整姓名。');
       }
-      const result = await runCalculateInBackground<{ data?: unknown }>(activeTab, payload, {
-        promptGuidance: loadGlobalRules().prompt,
+      const result = await runCalculateInBackground<{ data?: unknown }>(activeTab, request, {
+        promptGuidance: settings.prompt,
       });
       if (!requestGeneration.isCurrent(generation)) return;
-      onResult?.(activeTab, payload, result);
+      onResult?.(activeTab, request, result);
       setSelectedCandidateIdx(0);
       setReport({ ...emptyReport, resultData: result.data ?? null });
     } catch (error) {

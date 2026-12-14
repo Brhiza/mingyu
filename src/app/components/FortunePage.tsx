@@ -174,7 +174,7 @@ export function FortunePage({
         tabsAriaLabel="运势周期切换" onTabChange={setScope} />
 
       <FortuneQuickNav {...{ scope, targetYear, targetMonth, targetDay, today, isCurrentTarget, computing, selectedCase }}
-        baziSummary={fortuneData?.baziSummary}
+        baziSummary={fortuneData?.timelineNatal ?? fortuneData?.baziSummary}
         onSelectDate={selectDate} onSelectMonth={selectDate} onSelectYear={selectDate} onStepTarget={stepTarget}
         onJumpToday={jumpToToday} onOpenCasePicker={handleOpenCasePicker} onClearCase={() => selectCase(null)} />
 
@@ -192,7 +192,7 @@ export function FortunePage({
       <div className="grid grid-cols-1 gap-3.5 sm:gap-4 min-[760px]:max-lg:grid-cols-[minmax(0,1.02fr)_minmax(0,0.98fr)] min-[760px]:max-lg:items-start">
         {fortuneData && scenarios.length > 0 && (
           <FortuneScenarioConsole scope={scope} calendar={fortuneData.calendar}
-            baziSummary={fortuneData.baziSummary} scenarios={scenarios}
+            baziSummary={fortuneData.timelineNatal ?? fortuneData.baziSummary} scenarios={scenarios}
             hiddenOnMobile={mobileSection !== 'overview'}
             className="min-[760px]:max-lg:col-start-1 min-[760px]:max-lg:row-start-1"
             onJumpDate={target => { setScope(target.scope); selectDate(target.year, target.month, target.day); }} />

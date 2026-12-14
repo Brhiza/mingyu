@@ -7,7 +7,8 @@ import {
   WESTERN_PLANET_NAMES_ZH as PLANET_ZH,
   type ClassicalPlanet,
 } from '../astrology/constants';
-import { classicalRulersAt, type TermsMode } from '../astrology/dignities';
+import type { TermsMode } from '../astrology/dignities';
+import { horaryRulersAt } from './radicality-dignity';
 import {
   DEFAULT_HORARY_ORBS,
   evaluateReceptionBetween,
@@ -18,7 +19,6 @@ import {
   type MoonAspectScanItem,
   type MutualReceptionResult,
   type PlanetHoraryStatus,
-  type PlanetPositions,
   type ReceptionDetail,
   type RulersByPlanet,
   type StrictureItem,
@@ -26,15 +26,17 @@ import {
 
 export type RenderableHoraryMoonItem = Omit<MoonAspectScanItem, 'julianDay'> & { julianDay?: number };
 export interface RenderableHoraryData {
-  input?: { horary?: { termsMode?: TermsMode } };
+  solarProjection?: string[];
+  input?: { horary?: { termsMode?: TermsMode; aspectOrbs?: Partial<typeof DEFAULT_HORARY_ORBS>; timeZoneId?: string; timezone?: number } };
+  planetaryHour?: { kind: string; hour: number; ruler: string; dayRuler: string; start: number; end: number } | null;
   utcIso: string;
   location: { lat: number; lon: number };
   houseSystem: HoraryHouseSystem | null;
   houseSystemFallbackReason?: string;
   axisDegeneracyReason?: string;
   sect: 'day' | 'night';
-  asc: { formattedDeg: string; viaCombusta: boolean; lord: ClassicalPlanet | null } | null;
-  mc: { formattedDeg: string } | null;
+  asc: { lon?: number; formattedDeg: string; viaCombusta: boolean; lord: ClassicalPlanet | null } | null;
+  mc: { lon?: number; formattedDeg: string } | null;
   cusps?: number[];
   quesitedHouse?: number;
   querentLord: ClassicalPlanet | null;
@@ -62,6 +64,19 @@ export interface RenderableHoraryData {
   limitations: string[];
 }
 
+// 核心三组优先用未舍入黄经算出的结果，空值也保留。其余星对使用同一套容许度。
+export function horaryAspectLookup(data: RenderableHoraryData) {
+  const orbs = { ...DEFAULT_HORARY_ORBS, ...data.input?.horary?.aspectOrbs };
+  return (a: ClassicalPlanet, b: ClassicalPlanet) => {
+    const pair = (x: ClassicalPlanet | null, y: ClassicalPlanet | null) =>
+      (a === x && b === y) || (a === y && b === x);
+    if (pair(data.querentLord, data.quesitedLord)) return data.significatorAspects.querentToQuesited;
+    if (pair('moon', data.quesitedLord)) return data.significatorAspects.moonToQuesited;
+    if (pair('moon', data.querentLord)) return data.significatorAspects.moonToQuerent;
+    return queryPairAspect(a, b, data.planets, orbs);
+  };
+}
+
 export function buildSignificatorReceptionLines(data: RenderableHoraryData, question = ''): string[] {
   if (!data.planets) return [];
   const roleGroups = new Map<ClassicalPlanet, string[]>();
@@ -83,13 +98,11 @@ export function buildSignificatorReceptionLines(data: RenderableHoraryData, ques
       addRole(`${h}宫主`, ruler);
     }
   }
-  const positions = Object.fromEntries(CLASSICAL_PLANETS.map((pl) => [pl, { lon: data.planets[pl].lon, speed: data.planets[pl].speed }])) as PlanetPositions;
+  const aspectFor = horaryAspectLookup(data);
   const termsMode = data.input?.horary?.termsMode ?? 'egyptian';
   const daySect = data.sect === 'day';
-  const rulersMap = Object.fromEntries(CLASSICAL_PLANETS.map((pl) => {
-    const b = classicalRulersAt(data.planets[pl].lon, daySect, termsMode);
-    return [pl, data.planets[pl].signIndex % 4 === 3 ? { ...b, triplicity: 'mars' as ClassicalPlanet } : b];
-  })) as RulersByPlanet;
+  const rulersMap = Object.fromEntries(CLASSICAL_PLANETS.map((pl) =>
+    [pl, horaryRulersAt(data.planets[pl].lon, daySect, termsMode)])) as RulersByPlanet;
 
   // 合并单向接纳权重大项（含三分/界），避免独立大段重复
   const mutualKeys = new Set(data.mutualReceptions.map((m) => [m.planetA, m.planetB].sort().join(':')));
@@ -127,7 +140,7 @@ export function buildSignificatorReceptionLines(data: RenderableHoraryData, ques
     const det = TRADITIONAL_RULER_BY_SIGN[opp];
     const fall = CLASSICAL_EXALTATION_BY_SIGN[opp];
     const others = sigPlanets.filter((x) => x !== p);
-    const hasAsp = (o: ClassicalPlanet) => Boolean(queryPairAspect(p, o, positions, DEFAULT_HORARY_ORBS));
+    const hasAsp = (o: ClassicalPlanet) => Boolean(aspectFor(p, o));
     const aspectHint = (o: ClassicalPlanet) => {
       const ost = data.planets[o];
       if (!ost || hasAsp(o)) return '';
@@ -144,7 +157,8 @@ export function buildSignificatorReceptionLines(data: RenderableHoraryData, ques
       && (isCoreSig || hasAsp(o)));
     const acceptHosts = [...new Set([...others.filter((o) => o === dom || o === ex || allowTerm(o) || recMap?.has(o)), ...extraHosts])];
     const pos = acceptHosts.map((o) => {
-      const dLabel = o === dom ? (hasAsp(o) ? '入庙' : '庙') : o === ex ? (hasAsp(o) ? '曜升' : '旺') : o === termRuler ? '界' : '三分';
+      const dLabel = o === dom ? (hasAsp(o) ? '入庙' : '庙') : o === ex ? (hasAsp(o) ? '曜升' : '旺') : o === termRuler ? '界'
+        : recMap?.get(o)?.dignitiesHeld.includes('triplicity') ? '三分' : '面';
       return hasAsp(o)
         ? `受${PLANET_ZH[o]}${dLabel}接纳`
         : `单向落位于${PLANET_ZH[o]}${dLabel}位${aspectHint(o)}`;

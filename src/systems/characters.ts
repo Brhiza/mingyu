@@ -137,6 +137,8 @@ export async function searchCharacters(
   const dict = await loadCharacterDictionary(loadIndex);
   const pinyin = normalizePinyin(filter.pinyin ?? ''), offset = filter.offset ?? 0, limit = filter.limit ?? 50;
   const { strokes, strokesMin, strokesMax, wuxing, radical, commonOnly = true } = filter;
+  if (filter.pinyin && !/^[a-z]+$/.test(pinyin)) throw inputError('拼音前缀须包含拼音字母，可使用声调或数字调号。', 'query.pinyin');
+  if (strokes !== undefined && (strokes < (strokesMin ?? 1) || strokes > (strokesMax ?? 64))) throw inputError('指定笔画数不在筛选范围内。', 'query.strokes');
   const selected: number[] = [];
   let total = 0;
   for (const id of dict.searchOrder) {

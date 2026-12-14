@@ -66,8 +66,8 @@ export type EvaluatedLinkDir = {
   hasHardSha: boolean;
   hasFireRisk: boolean;
   hasFlowSha: boolean;
-  trueGate: boolean;
-  fakeGate: boolean;
+  gatePriority: boolean;
+  gateLabel: string;
   zlRole: string;
   annualTags: string[];
   tier: 'safe' | 'conflict' | 'avoid';

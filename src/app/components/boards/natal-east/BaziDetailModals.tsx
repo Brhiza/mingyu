@@ -1,4 +1,5 @@
 import { formatClockLike } from '../../../../systems/prompt-format';
+import { baziDailyToken } from '../../../../systems/daily-range';
 import { useBoardDisplayPreferences } from '../../../hooks/useWorkspacePreferences';
 import { DetailList, DetailSection } from '../shared/BoardLayout';
 import { BoardDetailBar, BoardModalTrigger } from '../shared/BoardPrimitives';
@@ -89,7 +90,7 @@ export function BaziDetailModals({ payload, method, showClassics }: {
       badge={`${dailyRange.dates.length}日`} renderContent={() => (
         <DetailList items={dailyRange.dates!.map((d) => ({
           title: `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`,
-          description: `${dailyRange.startDate ?? ''} 至 ${dailyRange.endDate ?? ''}`,
+          description: `北京时（含起不含止） · ${baziDailyToken(d, payload.dailyContext?.pillars ?? [chart.pillars], payload.dailyContext?.validFrom ?? basis?.utcTimestamp, payload.input?.rules)}`,
         }))} />
       )} /> : null}
     {showClassics && <BoardClassicsTrigger method={method} data={payload} />}

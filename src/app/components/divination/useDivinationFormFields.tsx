@@ -2,12 +2,12 @@ import type { MethodFields } from './divination-fields';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarClock, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { Input } from '../../../components/ui/index';
-import { shiftDateTimeByMinutes } from '../../../components/ui/date-picker-utils';
+import { divinationTimeError, validateDivinationRangeWindow } from './divination-form-validation';
 import { cn } from '../../../lib/utils';
 import { toast } from '../../../components/ui/toast';
 import { normalizeCoordinate } from '../../../core/date-coord-normalize';
 import {
-  formatUtcOffsetTag,
+  formatUtcOffsetTag, shiftZonedClock,
   isOverseasZone,
   resolveGlobalZoneOffset,
   resolveGlobalZoneOffsetAtDate,
@@ -50,22 +50,6 @@ const adjustTime: Record<TimeStep, (date: Date, delta: number) => number> = {
   year: (date, delta) => date.setUTCFullYear(date.getUTCFullYear() + delta),
 };
 
-function shiftBeijingParts(dateStr: string, timeStr: string, deltaMinutes: number) {
-  const shifted = shiftDateTimeByMinutes(dateStr, timeStr, deltaMinutes);
-  return { dateStr: shifted.date, timeStr: shifted.time };
-}
-
-function isValidRangePair(startDate: string, startTime: string, endDate: string, endTime: string): boolean {
-  const [sy, sm, sd] = startDate.split('-').map(Number);
-  const [sh, smin] = startTime.split(':').map(Number);
-  const [ey, em, ed] = endDate.split('-').map(Number);
-  const [eh, emin] = endTime.split(':').map(Number);
-  if (!sy || !sm || !sd || !ey || !em || !ed) return false;
-  const startMs = Date.UTC(sy, sm - 1, sd, sh || 0, smin || 0);
-  const endMs = Date.UTC(ey, em - 1, ed, eh || 0, emin || 0);
-  return endMs > startMs && endMs - startMs <= 7_200_000;
-}
-
 export function useDivinationFormFields({ initialPayload = {} }: DivinationFormOptions) {
   const [globalPrefs] = useState(loadGlobalRules);
   const [liveNowDate, setLiveNowDate] = useState(() => new Date());
@@ -85,8 +69,10 @@ export function useDivinationFormFields({ initialPayload = {} }: DivinationFormO
   const nowParts = useMemo(() => toWallClockPartsFromDate(liveNowDate, liveOffset), [liveNowDate, liveOffset]);
   const [customDate, setCustomDate] = useState(nowParts.dateStr);
   const [customTime, setCustomTime] = useState(nowParts.timeStr);
-  const [rangeEndDate, setRangeEndDate] = useState(() => shiftBeijingParts(nowParts.dateStr, nowParts.timeStr, 60).dateStr);
-  const [rangeEndTime, setRangeEndTime] = useState(() => shiftBeijingParts(nowParts.dateStr, nowParts.timeStr, 60).timeStr);
+  const [initialEnd] = useState(() => shiftZonedClock(nowParts.dateStr, nowParts.timeStr, 60, { ...place, timezone: liveOffset }));
+  const [rangeEndDate, setRangeEndDate] = useState(initialEnd.date);
+  const [rangeEndTime, setRangeEndTime] = useState(initialEnd.time);
+  const [rangeEndOffset, setRangeEndOffset] = useState<number | undefined>(initialEnd.offset);
   const [useTrueSolar, setUseTrueSolar] = useState(globalPrefs.time.defaultTimeStandard === 'true-solar');
   const initialQuestion = typeof initialPayload.question === 'string' ? initialPayload.question : '';
   const [liveQuestion, setLiveQuestion] = useState(initialQuestion);
@@ -109,14 +95,16 @@ export function useDivinationFormFields({ initialPayload = {} }: DivinationFormO
         setCustomDate(startD);
         setCustomTime(startT);
       }
-      if (!isValidRangePair(startD, startT, rangeEndDate, rangeEndTime)) {
-        const nextEnd = shiftBeijingParts(startD, startT, 60);
-        setRangeEndDate(nextEnd.dateStr);
-        setRangeEndTime(nextEnd.timeStr);
+      const zone = { ...place, timezone: current ? liveOffset : place.timezone, rangeEndOffset };
+      if (validateDivinationRangeWindow(startD, startT, rangeEndDate, rangeEndTime, zone)) {
+        const nextEnd = shiftZonedClock(startD, startT, 60, zone);
+        setRangeEndDate(nextEnd.date);
+        setRangeEndTime(nextEnd.time);
+        setRangeEndOffset(nextEnd.offset);
       }
     }
     setTimeMode(nextMode);
-  }, [timeMode, nowParts.dateStr, nowParts.timeStr, customDate, customTime, rangeEndDate, rangeEndTime]);
+  }, [timeMode, nowParts.dateStr, nowParts.timeStr, customDate, customTime, rangeEndDate, rangeEndTime, rangeEndOffset, place, current, liveOffset]);
 
   const handleSelectCustomMoment = useCallback((nextDate: string, nextTime: string) => {
     setFormError(null);
@@ -182,6 +170,7 @@ export function useDivinationFormFields({ initialPayload = {} }: DivinationFormO
 
   const sharedModalProps = {
     useTrueSolar,
+    rangeEndOffset, onChangeRangeEndOffset: setRangeEndOffset,
     placeDisplayName: place.name,
     placeLongitude: place.longitude,
     placeLatitude: place.latitude,
@@ -297,8 +286,8 @@ export function useDivinationFormFields({ initialPayload = {} }: DivinationFormO
 
   const { latitude: placeLatitude, longitude: placeLongitude, timezone: placeTimezone, timeZoneId: placeTimeZoneId } = place;
   const time = useMemo(() => ({
-    nowYear: nowParts.year, timeMode, customDate, customTime, rangeEndDate, rangeEndTime, liveNowDate, useTrueSolar, placeLatitude, placeLongitude, placeTimezone, placeTimeZoneId,
-  }), [nowParts.year, timeMode, customDate, customTime, rangeEndDate, rangeEndTime, liveNowDate, useTrueSolar, placeLatitude, placeLongitude, placeTimezone, placeTimeZoneId]);
+    nowYear: nowParts.year, timeMode, customDate, customTime, rangeEndDate, rangeEndTime, rangeEndOffset, liveNowDate, useTrueSolar, placeLatitude, placeLongitude, placeTimezone, placeTimeZoneId,
+  }), [nowParts.year, timeMode, customDate, customTime, rangeEndDate, rangeEndTime, rangeEndOffset, liveNowDate, useTrueSolar, placeLatitude, placeLongitude, placeTimezone, placeTimeZoneId]);
   return {
     globalPrefs, nowParts, liveQuestion, setLiveQuestion, formError, setFormError,
     renderUnifiedTime, renderCompactTimeStepper, renderInlineYearStepper, time,
@@ -310,8 +299,16 @@ export function useDivinationSubmission(fields: ReturnType<typeof useDivinationF
   const { liveQuestion, time, setFormError } = fields;
   const question = OPEN_STUDIO_METHODS.has(methodState.method) ? liveQuestion : undefined;
   const snapshot = useMemo(() => ({ ...time, ...methodState, question }), [time, methodState, question]);
-  const buildPayload = useCallback(() => buildDivinationPayload(snapshot), [snapshot]);
-  useEffect(() => { onChange?.(buildPayload()); }, [buildPayload, onChange]);
+  const clockError = useMemo(() => divinationTimeError(snapshot), [snapshot]);
+  const buildPayload = useCallback(() => clockError ? { clockError } : buildDivinationPayload(snapshot), [snapshot, clockError]);
+  useEffect(() => {
+    if (!clockError) {
+      onChange?.(buildPayload());
+      return;
+    }
+    setFormError(clockError);
+    return () => setFormError(previous => previous === clockError ? null : previous);
+  }, [buildPayload, onChange, clockError, setFormError]);
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     const error = validateDivinationFormInput(snapshot);

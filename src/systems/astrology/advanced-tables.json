@@ -12,12 +12,5 @@
     {"nameZh":"洛杉矶","lat":34.0522,"lonEast":-118.2437},
     {"nameZh":"旧金山","lat":37.7749,"lonEast":-122.4194},
     {"nameZh":"悉尼","lat":-33.8688,"lonEast":151.2093}
-  ],
-  "SYNASTRY_ASPECT_RULES": [
-    {"type":"conjunction","label":"合相","angle":0,"orb":8},
-    {"type":"sextile","label":"六合","angle":60,"orb":4},
-    {"type":"square","label":"刑相","angle":90,"orb":6},
-    {"type":"trine","label":"拱相","angle":120,"orb":6},
-    {"type":"opposition","label":"冲相","angle":180,"orb":8}
   ]
 }

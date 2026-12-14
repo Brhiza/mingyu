@@ -1,3 +1,6 @@
+import { lazy, Suspense } from 'react';
+import { isNoblemanReversed } from '../../../../systems/nobleman-direction';
+import { noblemanBasisText } from '../../../../systems/nobleman-prompt';
 import { cn } from '../../../../lib/utils';
 import { getSixRelative } from '../../../../systems/ganzhi-foundation';
 import { useShenshaSortMode } from '../../../hooks/useWorkspacePreferences';
@@ -9,6 +12,8 @@ import { sortShenshaItems } from '../shared/shensha-sort';
 import { asRecord, asString, strings, type BoardComponentProps } from '../shared/types';
 import { getWuxing } from '../shared/wuxing';
 import { TraditionalBoardShell, typedTraditionalChart, type SingleMethodData } from './TraditionalBoardShell';
+
+const BifaDetails = lazy(() => import('./LiurenBifaDetails'));
 
 type DaLiurenData = SingleMethodData<'liuren'>;
 type JinkoujueData = SingleMethodData<'jinkoujue'>;
@@ -69,6 +74,7 @@ function DaLiurenChart({ data }: { data: DaLiurenData }) {
   const rawAdjudication = asRecord(adjudication);
   const classicalRules = Array.isArray(data?.classicalRules) ? data.classicalRules : [];
   const extra: Array<[string, string | undefined]> = [
+    ['起贵与涉害', noblemanBasisText(data, data.dayNightRule, data.shehaiMode ?? 'depth')],
     ['应期与旺衰线索', strings(data?.timingEvidence).join(' · ')],
     ['宗门取传裁决', asString(adjudication?.summary) ?? [asString(rawAdjudication?.verdict), asString(rawAdjudication?.reason)].filter(Boolean).join(' · ')],
     ['传统法则提示', classicalRules.map((item) => {
@@ -83,7 +89,7 @@ function DaLiurenChart({ data }: { data: DaLiurenData }) {
       { text: asString(data.transmissionPattern) ?? '', tone: 'good' }, { text: month && hour ? `月将${month}加${hour}` : '' },
     ]} />
     <BoardMetaGrid items={[
-      ['日干寄宫', asString(data.dayStemResidence)], ['贵人', noble && ground ? `${noble}（临地盘${ground}）` : noble],
+      ['日干寄宫', asString(data.dayStemResidence)], ['贵人', noble && ground ? `${noble}（临地盘${ground}）·天将${isNoblemanReversed(ground) ? '逆行' : '顺行'}` : noble],
       ['旬空', voids.join('、') || '无'], ['课体', (formation.length ? formation : strings(data.patternTags).slice(0, 4)).join('、')],
     ]} />
     <div className="lr-script-panel grid gap-3 @[540px]:grid-cols-2 @max-[480px]:gap-2">
@@ -137,6 +143,10 @@ function DaLiurenChart({ data }: { data: DaLiurenData }) {
     {!!shenSha.length && <BoardSection title={`神煞摘要（${shenSha.length}项）`}>
       <TermChipsBar items={shenSha.map((label) => ({ label, query: label.split(/[：:（(]/u)[0]?.trim() || label }))} category="神煞" />
     </BoardSection>}
+    {plate.length === 12 && lessons.length === 4 && transmissions.length === 3 && (
+      <BoardModalTrigger label="查《毕法赋》盘内条件" title="《六壬大全》卷九、十 · 毕法选条"
+        renderContent={() => <Suspense fallback={<p>正在核对课传…</p>}><BifaDetails data={data} /></Suspense>} />
+    )}
     {(summary || focus.length || facts.length || gods.length || extra.some(([, value]) => value)) ? <BoardModalTrigger
       label="取传依据与课体详析" title="大六壬取传依据与课体详析" badge={focus.length + facts.length ? `${focus.length + facts.length}项` : undefined}
       renderContent={() => <>
@@ -171,6 +181,7 @@ function JinkoujueChart({ data }: { data: JinkoujueData }) {
   if (!set) return null;
   const use = data?.yinYangUse;
   const calculation = data?.calculation;
+  const fourVoid = data?.evidenceAnalysis?.fourGreatVoid;
   const month = asString(data?.monthLeader);
   const hour = asString(data?.divinationBranch);
   const relations = data?.relations;
@@ -178,6 +189,7 @@ function JinkoujueChart({ data }: { data: JinkoujueData }) {
   const focus = Array.isArray(data?.focusEvidence) ? data.focusEvidence : [];
   const main = asString(data?.mainLine);
   const rules: Array<[string, string | undefined]> = [
+    ['起贵规则', noblemanBasisText(data, calculation?.dayNightRule)],
     ['遁干 / 贵神规则', [asString(calculation?.yuanDunRule), asString(calculation?.noblemanDirection)].filter(Boolean).join(' · ')],
     ['排课口径', asString(use?.rule)], ['比和合断诗诀', asString(data?.bihePoem)],
   ];
@@ -193,8 +205,11 @@ function JinkoujueChart({ data }: { data: JinkoujueData }) {
       { text: use?.usePosition ? `用${asString(use.usePosition)}${use.isVoid === true ? '（空）' : ''}` : '', tone: use?.isVoid === true ? 'warn' : 'good' },
     ]} />
     <BoardMetaGrid items={[
-      ['月将', month && hour ? `${month}加${hour}` : month], ['贵人', asString(data?.noblemanBranch)],
+      ['月将', month && hour ? `${month}加${hour}` : month], ['贵人', [asString(data?.noblemanBranch), asString(calculation?.noblemanDirection)].filter(Boolean).join('·')],
       ['地分', asString(data?.diFenBranch)], ['旬空', strings(data?.xunKong).join('、') || '无'],
+      ['四大空亡', fourVoid?.voidElement
+        ? `${fourVoid.voidElement}空 · ${fourVoid.positions.filter(p => p.isVoid).map(p => p.name).join('、') || '四位未涉'}`
+        : fourVoid ? '本旬无四大空亡' : undefined],
     ]} />
     <div className="ws-scroll-fade-x ws-scroll-fade-sm overflow-x-auto overscroll-x-contain">
       <DataTable aria-label="金口诀四位盘" className="jk-matrix w-full text-left text-xs @max-[480px]:text-[11px]" rows={rows}
@@ -202,12 +217,16 @@ function JinkoujueChart({ data }: { data: JinkoujueData }) {
           { id: 'role', heading: '四位', rowHeader: true, cell: ({ name, used, void: empty }) => `${name}${used ? ' · 用' : ''}${empty ? ' · 空' : ''}` },
           { id: 'ganzhi', heading: '干支', cell: ({ pos }) => <>
             <strong className="font-serif text-base @max-[480px]:text-sm" data-wuxing={asString(pos.element)}>
-              {[asString(pos.stem), asString(pos.branch)].join('') || '—'}</strong>
+              {pos.elementBasis === '人元干' ? asString(pos.stem) : [asString(pos.stem), asString(pos.branch)].join('') || '—'}</strong>
             <small className="block text-[10px] font-normal text-muted-foreground @[421px]:hidden">
               {[asString(pos.element), asString(pos.yinYang)].filter(Boolean).join('')}
             </small>
           </> },
-          { id: 'god', heading: '神将', cell: ({ pos }) => asString(pos.god) ? `乘${asString(pos.god)}` : asString(asRecord(pos)?.role) ?? '—' },
+          { id: 'god', heading: '神将', cell: ({ pos }) => asString(pos.god) ? <>
+            乘{asString(pos.god)}
+            <small className="block text-[10px] text-muted-foreground">本属{pos.branch}{pos.element}
+              {pos.stem && pos.stemElement && ` · 遁干${pos.stem}${pos.stemElement}`}</small>
+          </> : asString(asRecord(pos)?.role) ?? '—' },
           { id: 'element', heading: '五行', headerClassName: '@max-[420px]:hidden', className: '@max-[420px]:hidden', cell: ({ pos }) => [asString(pos.element), asString(pos.yinYang)].filter(Boolean).join(' · ') },
           { id: 'state', heading: '旺衰', cell: ({ pos, void: empty }) => [asString(pos.seasonState), empty && '旬空',
             strings(pos.support).length && `助：${strings(pos.support).join('/')}`,

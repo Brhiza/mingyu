@@ -179,9 +179,12 @@ export function buildTaiyiEvidence(data: TaiyiEvidenceInput): TaiyiEvidenceAnaly
     Math.ceil(entryYears / 60) !== ji || positiveOneBased(accumulatedValue, 72) !== bureau) {
     throw new Error('太乙积数、360周期余数、数段或局数计算链不一致。');
   }
+  if (data.scope === 'year' ? !Number.isSafeInteger(data.year) || !!data.dateTime : !data.dateTime || data.year !== undefined) {
+    throw new Error('太乙年计需公历年号，月、日、时计需实际起局钟表。');
+  }
   const calculationChain = [
     data.scope === 'year'
-      ? `${scopeLabel}以${data.dateTime.split('-')[0]}年及本计干支${data.ganZhi}作为时间输入`
+      ? `${scopeLabel}以${data.year}年及本计干支${data.ganZhi}作为时间输入`
       : `${scopeLabel}以${data.dateTime}及本计干支${data.ganZhi}作为时间输入${data.termReferenceDateTime ? `，节气与年月干支参照实际占时${data.termReferenceDateTime}` : ''}`,
     `按${scopeLabel}独立规则得到${data.accumulatedLabel}${data.accumulatedValue}，折算360周期余数${data.entryYears}`,
     `360周期余数${data.entryYears}分别落在第${data.yuan}个72数段、第${data.ji}个60数段；数段不冒充已统一口径的元纪`,

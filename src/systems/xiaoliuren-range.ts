@@ -1,12 +1,11 @@
 import type { z } from 'zod';
 import type { xiaoliurenInput } from '../schemas/index';
 import { formatPromptQuestion } from '../prompt/prompt-question';
-import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
-import { getProlepticGregorianSolarDay, getSolarTermBoundaries, getSolarTermName } from './calendar';
+import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
+import { getSolarTermBoundaries } from './calendar';
 import { getCivilDateTimeAtFixedOffset } from './shared/civil-time';
-import { lunarDateDiscrepancy } from './birth-time';
 import { assertRangePillars, buildDivinationRangeBackground, dedupeDivinationRangeBranches, formatOffsetRangeTimestamp, parseDivinationRange, partitionDivinationRange } from './divination-range';
-import { projectTrueSolarClock } from './shared/divination-clock';
+import { divinationLunarDayTimestamp, effectiveDivinationTimestamp } from './shared/divination-clock';
 import { buildXiaoliurenPrompt, createXiaoliurenData, type XiaoliurenData } from './xiaoliuren';
 
 type Input = z.infer<typeof xiaoliurenInput>;
@@ -15,7 +14,7 @@ type Range = NonNullable<Input['range']>;
 
 const background = buildDivinationRangeBackground;
 
-async function generate(range: Range, settings: Settings, question: string) {
+async function generate(range: Range, settings: Settings) {
   const bounds = parseDivinationRange(range, '小六壬');
   const rule = settings.rule ?? 'common';
   const timeOptions = settings.timeStandard === 'true-solar' && typeof settings.longitude === 'number'
@@ -30,10 +29,10 @@ async function generate(range: Range, settings: Settings, question: string) {
     label: '小六壬',
     calculate: (timestamp) => {
       const chart = createXiaoliurenData(new Date(timestamp), rule, settings);
-      const wall = chart.timeContext
-        ? projectTrueSolarClock(chart.timestamp, chart.timeContext.longitude, chart.timeContext.equationOfTimeMinutes)
-        : getCivilDateTimeAtFixedOffset(new Date(timestamp), 8);
-      return { chart, background: background(timestamp, wall) };
+      const clock = effectiveDivinationTimestamp(chart);
+      const day = divinationLunarDayTimestamp(clock, settings.ziHourMode ?? '00:00');
+      return { chart, background: background(timestamp,
+        getCivilDateTimeAtFixedOffset(new Date(clock), 8), getCivilDateTimeAtFixedOffset(new Date(day), 8)) };
     },
     fingerprint: ({ chart, background: facts }) => {
       const { timestamp: _timestamp, timeContext: _context, ...rest } = chart;
@@ -53,7 +52,6 @@ async function generate(range: Range, settings: Settings, question: string) {
     source: { startTimestamp: bounds.start, endTimestamp: bounds.end, endExclusive: true as const, timezoneOffsetMinutes: 480 },
     status: branches.length === 1 ? 'stable' as const : 'conditional' as const,
     branches,
-    question,
   };
 }
 
@@ -68,7 +66,7 @@ function render(result: Result, question: string, options: Input['prompt'], now:
     const { solar, lunar, solarTerm } = branch.background;
     const { body, omittedCount } = dedupedPrompts[index]!;
     const omitNote = omittedCount ? `（与分支 1 相同 ${omittedCount} 项已省，仅列差异）` : '';
-    return `【分支 ${index + 1}】\n${format(branch.startTimestamp)} 至 ${format(branch.endTimestamp)}（起点含、终点不含）；盘面时间为该分支的代表时刻。${omitNote}\n历法背景：公历 ${solar.year}-${solar.month}-${solar.day}；农历 ${lunar.year} 年${lunar.monthName}${lunar.dayName}；节气 ${solarTerm}。${branch.background.lunarDateWarning ? `\n${branch.background.lunarDateWarning}` : ''}${body ? `\n${body}` : ''}`;
+    return `【分支 ${index + 1}】\n${format(branch.startTimestamp)} 至 ${format(branch.endTimestamp)}（起点含、终点不含）；盘面时间为该分支的代表时刻。${omitNote}\n历法背景：公历 ${solar.year}-${solar.month}-${solar.day}；按${branch.data.ziHourMode ?? '00:00'}换日，农历 ${lunar.year} 年${lunar.monthName}${lunar.dayName}；节气 ${solarTerm}。${branch.background.lunarDateWarning ? `\n${branch.background.lunarDateWarning}` : ''}${body ? `\n${body}` : ''}`;
   });
   const text = [
     `【起课时间范围】\n${format(result.source.startTimestamp)} 至 ${format(result.source.endTimestamp)}（起点含、终点不含）；时区偏移 ${result.source.timezoneOffsetMinutes} 分钟。`,
@@ -81,7 +79,7 @@ function render(result: Result, question: string, options: Input['prompt'], now:
 
 export async function calculateXiaoliurenRange(input: Input, now: string) {
   const settings = input.xiaoliuren ?? {};
-  const { question: _q, ...result } = await generate(input.range!, settings, input.question);
+  const result = await generate(input.range!, settings);
   const first = result.branches[0].data;
   return {
     data: result,
@@ -93,18 +91,13 @@ export async function calculateXiaoliurenRange(input: Input, now: string) {
         `${result.branches.length} 个候选时段（起点含、终点不含）`,
       ],
     },
-    prompt: render({ ...result, question: input.question }, input.question, input.prompt, now),
+    promptMeta: { uncertainTime: true },
+    prompt: render(result, input.question, input.prompt, now),
   };
 }
 
 export async function promptForXiaoliurenRange(value: unknown, input: Input, now: string) {
-  const saved = value as Partial<Omit<Result, 'question'>> | undefined;
-  const settings = input.xiaoliuren ?? {};
-  const expected = await generate(input.range!, settings, input.question);
-  if (!saved || saved.kind !== 'range' || !Array.isArray(saved.branches) || saved.branches.length !== expected.branches.length) {
-    throw snapshotTampered('小六壬范围盘面与起课范围不一致。');
-  }
-  const { question: _q, ...expectedSnapshot } = expected;
-  assertSavedSnapshotMatch(saved, expectedSnapshot, '小六壬范围盘面或分支信息与原起课不一致。');
+  const expected = await generate(input.range!, input.xiaoliuren ?? {});
+  assertSavedSnapshotMatch(value, expected, '小六壬范围盘面或分支信息与原起课不一致。');
   return render(expected, input.question, input.prompt, now);
 }

@@ -57,9 +57,6 @@
   .workspace-ui-button.is-ghost { @apply border-transparent text-muted-foreground; }
   .workspace-ui-button.is-small { @apply min-h-8 h-8 px-3 rounded-[8px] text-xs font-medium; }
   .workspace-ui-button.is-medium { @apply min-h-9 h-9; }
-  .workspace-ui-button.is-large { @apply min-h-10 h-10 px-5 rounded-[10px] text-sm font-semibold; }
-  .workspace-ui-button.is-block { @apply w-full; }
-  .workspace-ui-button.is-large.is-block { @apply w-full max-w-85 mx-auto; }
   #v2-workspace-root input:not([type='checkbox']):not([type='radio']):not([type='range']), #v2-workspace-root select, #v2-workspace-root textarea { @apply rounded-[9px]; }
   .workspace-ui-control { @apply w-full min-w-0 min-h-9 h-9 box-border [padding-block:7px] px-3 border border-border rounded-[9px] [outline:none] [-webkit-appearance:none] [-moz-appearance:none] [appearance:none] bg-card text-foreground [font:inherit] text-[13px] font-normal leading-[1.45] [transition:border-color_0.16s_ease,_box-shadow_0.16s_ease,_background_0.16s_ease]; }
   .workspace-ui-control::placeholder { @apply text-subtle-foreground; }
@@ -83,9 +80,6 @@
   .form-row-flex, .workspace-ui-form-surface .form-row-flex { @apply grid min-w-0 grid-cols-2 gap-3; }
   .form-item, .workspace-ui-form-surface .form-item { @apply flex min-w-0 flex-col gap-1.5; }
   .form-item > label, .workspace-ui-form-surface .form-item > label { @apply m-0 text-xs font-semibold text-foreground; }
-  .form-input, .workspace-ui-form-surface .form-input { @apply w-full box-border appearance-none min-h-9 h-9 py-1.5 px-3 border border-border rounded-[9px] bg-card text-foreground text-[13px] font-normal shadow-none [transition:border-color_0.16s_ease,_box-shadow_0.16s_ease]; }
-  .form-input::placeholder { @apply text-subtle-foreground; }
-  .form-input:focus, .workspace-ui-form-surface .form-input:focus { @apply [outline:none] border-border-contrast bg-popover shadow-[0_0_0_3px_var(--accent-surface)]; }
   .unified-time-block { @apply grid w-full justify-items-center gap-2; }
   .workspace-ui-segmented { @apply relative min-w-0 h-9 min-h-9 flex [padding:3px] border-0 rounded-[10px] bg-[var(--state-idle-surface)] overflow-x-auto scrollbar-none; }
   .workspace-ui-segmented.is-compact { @apply h-8 min-h-8 rounded-[9px]; }

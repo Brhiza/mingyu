@@ -6,7 +6,7 @@ import { getPendingSanshanRecastSlot } from './ritual-rng';
 import { resolveGlobalZoneOffset, toOffsetIso } from '../../../web/global-time';
 import { LENORMAND_SPREAD_LIST, TAROT_SPREAD_LIST } from './divination-catalog';
 
-import { selectSpread, runesSpreadInfo, requiredDraw } from './divination-form-draws';
+import { selectSpread, runesSpreadInfo, requiredDraw, nonemptyId } from './divination-form-draws';
 
 const RANGE_CAPABLE_METHODS = new Set<DivinationFormMethod>([
   'liuyao', 'meihua', 'xiaoliuren', 'qimen', 'liuren', 'jinkoujue', 'taiyi', 'huangji-jingshi',
@@ -23,27 +23,35 @@ export function supportsDivinationRange(
 
 export function validateDivinationRangeWindow(
   startDate: string, startTime: string, endDate?: string, endTime?: string,
-  zone?: { timeZoneId?: string; timezone?: number },
+  zone?: { timeZoneId?: string; timezone?: number; rangeEndOffset?: number },
 ): string | null {
   if (!endDate || !endTime) return '请选择时段范围的结束时刻（起始后 2 小时内）。';
-  const startOffset = resolveGlobalZoneOffset(startDate, startTime, zone, zone?.timezone).offsetHours;
-  const endOffset = resolveGlobalZoneOffset(endDate, endTime, zone, zone?.timezone).offsetHours;
-  const startMs = Date.parse(toOffsetIso(startDate, startTime, startOffset));
-  const endMs = Date.parse(toOffsetIso(endDate, endTime, endOffset));
+  const start = resolveGlobalZoneOffset(startDate, startTime, zone, zone?.timezone);
+  const end = resolveGlobalZoneOffset(endDate, endTime, zone, zone?.rangeEndOffset ?? zone?.timezone);
+  if (start.error || end.error) return start.error ?? end.error!;
+  const startMs = Date.parse(toOffsetIso(startDate, startTime, start.offsetHours));
+  const endMs = Date.parse(toOffsetIso(endDate, endTime, end.offsetHours));
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs || endMs - startMs > 7_200_000) {
     return '时段范围起占的结束时刻须晚于起始时刻，且区间不超过 2 小时。';
   }
   return null;
 }
 
-export function validateDivinationFormInput(s: ActiveDivinationState | DivinationFormStateSnapshot): string | null {
+export function divinationTimeError(s: ActiveDivinationState | DivinationFormStateSnapshot): string | null {
+  // 与组装载荷时的取时条件一致，旧草稿可能使用 now 或省略模式。
+  if (s.timeMode !== 'custom' && s.timeMode !== 'range') return null;
+  const zone = { timeZoneId: s.placeTimeZoneId, timezone: s.placeTimezone, rangeEndOffset: s.rangeEndOffset };
   if (s.timeMode === 'range' && supportsDivinationRange(s)) {
-    const rangeErr = validateDivinationRangeWindow(s.customDate, s.customTime, s.rangeEndDate, s.rangeEndTime, {
-      timeZoneId: s.placeTimeZoneId,
-      timezone: s.placeTimezone,
-    });
-    if (rangeErr) return rangeErr;
+    return validateDivinationRangeWindow(s.customDate, s.customTime, s.rangeEndDate, s.rangeEndTime, zone);
   }
+  if (!supportsDivinationRange(s) && !['horary', 'ssgw', 'sanshan-shengbei', 'ziwei-cards'].includes(s.method)
+      && !(s.method === 'huangji-jingshi' && s.huangjiMode === 'six-day')) return null;
+  return resolveGlobalZoneOffset(s.customDate, s.customTime, zone, s.placeTimezone).error ?? null;
+}
+
+export function validateDivinationFormInput(s: ActiveDivinationState | DivinationFormStateSnapshot): string | null {
+  const clockError = divinationTimeError(s);
+  if (clockError) return clockError;
   switch (s.method) {
     case 'liuyao':
       if (s.liuyaoCastMode === 'coins' && s.liuyaoCoinThrows.length < 6) return '请先摇满六爻，或点击「一键连摇」完成起卦。';
@@ -99,13 +107,13 @@ export function validateDivinationFormInput(s: ActiveDivinationState | Divinatio
     case 'lenormand':
       return requiredDraw(s.lenormandDrawMode, s.lenormandDrawnCards, selectSpread(LENORMAND_SPREAD_LIST, s.lenormandSpreadId).cardCount);
     case 'runes':
+      if (s.runesDrawnCards.some(card => !nonemptyId(card.runeId))) return '符文编号缺失，请重新选取。';
       return requiredDraw(s.runesDrawMode, s.runesDrawnCards,
         runesSpreadInfo(s.runesSpread, s.runesThreeMode).cardCount, '枚符文后，再继续查看解读。');
     case 'ziwei-cards':
-      if (s.ziweiCardsDrawMode !== 'interactive') return null;
+      if (s.ziweiCardsDrawnCards.some(card => !nonemptyId(card.cardId))) return '星曜编号缺失，请重新选取。';
       return requiredDraw(s.ziweiCardsDrawMode, s.ziweiCardsDrawnCards, ZIWEI_CARD_SPREADS[s.ziweiCardsSpread].count, '张牌后，再继续查看解读。');
     case 'yapai':
-      if (s.yapaiDrawMode !== 'interactive') return null;
       return requiredDraw(s.yapaiDrawMode, s.yapaiDrawnCards, YAPAI_SPREADS[s.yapaiSpread].count, '张牌后，再继续查看解读。');
     case 'ssgw': {
       if (s.ssgwMode === 'interactive' && !s.ssgwConfirmed) return '请先摇动签筒并掷得圣杯确认，再点击「开始占卜」。';

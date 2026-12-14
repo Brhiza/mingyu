@@ -2,7 +2,7 @@
  * 先天圆图阴阳半周与值年卦爻数。
  * 《朱子语类》卷六十四：复至乾为阳，姤至坤为阴；内卦震离兑乾与巽坎艮坤分列两边。
  */
-import { getHexagramById, shortHexagramName } from './hexagram';
+import { getHexagramById, shortHexagramName, toBottomUpLines } from './hexagram';
 import type { HuangjiStandardForecast } from './standard';
 
 export interface HuangjiEraTrendResult {
@@ -28,10 +28,10 @@ export function evaluateHuangjiEraTrend(forecast: HuangjiStandardForecast): Huan
   )
     throw new Error('值年卦名称与卦画资料不一致。');
 
-  const yangLineCount = [...hexagram.binarySymbol].filter((line) => line === '1').length;
+  const lines = toBottomUpLines(hexagram.binarySymbol);
+  const yangLineCount = lines.filter((line) => line === '1').length;
   const yinLineCount = 6 - yangLineCount;
-  // binarySymbol先上卦后下卦，每个经卦自下而上；第4位为重卦初爻。
-  const yangHalf = hexagram.binarySymbol[3] === '1';
+  const yangHalf = lines[0] === '1';
   const half = yangHalf ? '复至乾的阳半周' : '姤至坤的阴半周';
   let phase: HuangjiEraTrendResult['phase'];
   let trendNature: string;

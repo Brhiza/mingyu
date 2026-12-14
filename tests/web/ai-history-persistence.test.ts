@@ -1,3 +1,5 @@
+import { setGlobal, createMemoryStorage } from '../fixtures/browser';
+import { createHookRunner, findProps } from './react-harness';
 import assert from 'node:assert/strict';
 import { describe, it, type TestContext, test } from 'node:test';
 import {
@@ -26,38 +28,10 @@ import { renderMarkdownContent } from '../../src/web/markdown-renderer';
 
 describe("ai history persistence", () => {
   function installMemoryBrowser(t: TestContext) {
-    const map = new Map<string, string>();
-    const storage = {
-      get length() { return map.size; },
-      clear() { map.clear(); },
-      getItem(key: string) { return map.get(key) ?? null; },
-      key(index: number) { return [...map.keys()][index] ?? null; },
-      removeItem(key: string) { map.delete(key); },
-      setItem(key: string, value: string) { map.set(key, String(value)); },
-    };
-    const prevWindow = (globalThis as { window?: unknown }).window;
-    const fakeWindow = {
-      localStorage: storage,
-      addEventListener() {},
-      removeEventListener() {},
-      dispatchEvent() { return true; },
-      setTimeout,
-      clearTimeout,
-      URL,
-    };
-    (globalThis as { window?: unknown }).window = fakeWindow;
-    const prevRaf = globalThis.requestAnimationFrame;
-    const prevCancelRaf = globalThis.cancelAnimationFrame;
-    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) =>
-      setTimeout(() => cb(Date.now()), 0) as unknown as number) as typeof requestAnimationFrame;
-    globalThis.cancelAnimationFrame = ((id: number) =>
-      clearTimeout(id as unknown as ReturnType<typeof setTimeout>)) as typeof cancelAnimationFrame;
-    t.after(() => {
-      if (prevWindow === undefined) delete (globalThis as { window?: unknown }).window;
-      else (globalThis as { window?: unknown }).window = prevWindow;
-      globalThis.requestAnimationFrame = prevRaf;
-      globalThis.cancelAnimationFrame = prevCancelRaf;
-    });
+    const storage = createMemoryStorage();
+    setGlobal(t, 'window', Object.assign(new EventTarget(), { localStorage: storage, setTimeout, clearTimeout, URL }));
+    setGlobal(t, 'requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0));
+    setGlobal(t, 'cancelAnimationFrame', clearTimeout);
     return storage;
   }
 
@@ -68,19 +42,6 @@ describe("ai history persistence", () => {
       await new Promise((r) => setTimeout(r, 10));
     }
     assert.fail('waitFor timed out');
-  }
-
-  function findProps(tree: unknown, match: (props: Record<string, any>) => boolean): Record<string, any> | undefined {
-    if (Array.isArray(tree)) {
-      for (const child of tree) {
-        const found = findProps(child, match);
-        if (found) return found;
-      }
-    } else if (tree && typeof tree === 'object' && 'props' in tree) {
-      const props = (tree as { props: Record<string, any> }).props;
-      return match(props) ? props : findProps(props.children, match);
-    }
-    return undefined;
   }
 
   function createControlledSseStream() {
@@ -1046,67 +1007,6 @@ describe("ai report rendering", () => {
       else (globalThis as { document?: unknown }).document = prevDoc;
     });
     return doc;
-  }
-
-  function createHookRunner() {
-    const slots: any[] = [];
-    const pending: Array<() => void> = [];
-    const cleanups = new Map<number, () => void>();
-    let cursor = 0;
-    function useMemo<T>(fn: () => T, deps?: readonly unknown[]) {
-      const index = cursor++;
-      const previous = slots[index];
-      if (previous && deps && deps.length === previous.deps?.length && deps.every((d, i) => Object.is(d, previous.deps[i]))) {
-        return previous.value as T;
-      }
-      const value = fn();
-      slots[index] = { deps, value };
-      return value;
-    }
-    function useEffect(effect: () => (() => void) | void, deps?: readonly unknown[]) {
-      const index = cursor;
-      useMemo(() => pending.push(() => {
-        cleanups.get(index)?.();
-        const dispose = effect();
-        if (dispose) cleanups.set(index, dispose);
-        else cleanups.delete(index);
-      }), deps);
-    }
-    const hooks = {
-      useEffect,
-      useLayoutEffect: useEffect,
-      useMemo,
-      useCallback: <T>(fn: T, deps?: readonly unknown[]) => useMemo(() => fn, deps),
-      useRef: <T>(current: T) => useMemo(() => ({ current }), []),
-      useState<T>(initial: T | (() => T)) {
-        const index = cursor++;
-        if (!(index in slots)) slots[index] = typeof initial === 'function' ? (initial as () => T)() : initial;
-        return [slots[index], (next: T | ((cur: T) => T)) => {
-          slots[index] = typeof next === 'function' ? (next as (cur: T) => T)(slots[index]) : next;
-        }];
-      },
-    };
-    const dispatcher = (React as unknown as { __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: { H: unknown } })
-      .__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
-    return {
-      render<T>(fn: () => T) {
-        cursor = 0;
-        const prev = dispatcher.H;
-        dispatcher.H = hooks;
-        try {
-          const tree = fn();
-          for (const run of pending.splice(0)) run();
-          return tree;
-        } finally {
-          dispatcher.H = prev;
-        }
-      },
-      dispose() {
-        for (const cleanup of cleanups.values()) cleanup();
-        slots.length = 0;
-        cleanups.clear();
-      },
-    };
   }
 
   function collectTags(node: MockElement): string[] {

@@ -1,3 +1,4 @@
+import { instantChoiceForQuestion, instantTileId } from './instant-choices';
 import type * as React from 'react';
 import type { Method } from '../method-meta';
 import type { SynastryRelationship } from '../systems/focus-presets';
@@ -60,6 +61,10 @@ export async function applyLocalAgentRecommendationAction(
   if (deps.pendingChartAutoAiRef) deps.pendingChartAutoAiRef.current = false;
   if (deps.pendingDivinationQuestionRef) deps.pendingDivinationQuestionRef.current = null;
   const autoStartAi = Boolean(payload.autoStartAi);
+  if (payload.method === 'instant') {
+    await deps.quickExecuteHomeTile(instantTileId(instantChoiceForQuestion(qText)), qText, undefined, { autoStartAi });
+    return;
+  }
   const explicitYear = typeof payload.explicitYear === 'number' && Number.isInteger(payload.explicitYear) &&
     payload.explicitYear >= 1900 && payload.explicitYear <= 2100 ? payload.explicitYear : undefined;
 
@@ -199,7 +204,7 @@ export async function openVisualResultFromAgentAction(
   await deps.openResult({
     mode: 'divination',
     activeMethod: targetMethod,
-    question: trace.question,
+    question: restored.question,
     initialPayload: restored.payload,
     initialResult: restored.result,
   });

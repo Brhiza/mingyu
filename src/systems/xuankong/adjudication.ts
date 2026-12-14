@@ -51,7 +51,8 @@ function appendPalaceRemedyHints(
   isOfficePrompt: boolean,
   remedyHints: Set<string>,
 ) {
-  if (p.yearStar === 3 && (p.earth === 7 || p.earth === 6)) {
+  const avoidFireAndWater = hasFive || hasFlowTwo || hasNatalTwoDanger;
+  if (!avoidFireAndWater && p.yearStar === 3 && (p.earth === 7 || p.earth === 6)) {
     const hasEightEarth = p.mountain === 8 || p.water === 8;
     const hasNineFire = yun === 9 && (p.mountain === 9 || p.water === 9);
     remedyHints.add(hasNineFire
@@ -60,7 +61,7 @@ function appendPalaceRemedyHints(
         ? `仅限【${gongLabel}】年3三碧是非临${p.name}金兼8土：宜少量暖光/红紫微火点缀泄3木生8土（借土护兑金，严忌静水/黑蓝生木助三八木克土，忌烈火直克兑金与高大绿植利器）`
         : `仅限【${gongLabel}】年3三碧是非临${p.name}金：宜静水/黑蓝通关（金生水、水生木）化解金木相战，忌红火直克${p.name}金与高大绿植、利器`);
   }
-  if (((p.yearStar === 4 && (p.mountain === 7 || p.water === 7)) || (p.yearStar === 7 && (p.mountain === 4 || p.water === 4)) || (mStar === 4 && (p.mountain === 7 || p.water === 7)) || (mStar === 7 && (p.mountain === 4 || p.water === 4))) && !hasFive && !hasFlowTwo) {
+  if (((p.yearStar === 4 && (p.mountain === 7 || p.water === 7)) || (p.yearStar === 7 && (p.mountain === 4 || p.water === 4)) || (mStar === 4 && (p.mountain === 7 || p.water === 7)) || (mStar === 7 && (p.mountain === 4 || p.water === 4))) && !avoidFireAndWater) {
     const hasTimelyNine = yun === 9 && (p.mountain === 9 || p.water === 9);
     remedyHints.add(hasTimelyNine
       ? `仅限【${gongLabel}】四七金木相战兼当令9紫旺火（${p.mountain === 9 ? '山9' : '向9'}）：严忌见水扑当令9紫火（七赤金勿以水泄），亦忌添绿木/绿植助火燥烈与金木相战，宜借洁净留白与极轻量米黄/暖白温和润土泄火护金`
@@ -79,7 +80,7 @@ function appendPalaceRemedyHints(
       remedyHints.add(`仅限【${gongLabel}】${dispPairLabel}（兼见${hasFive && (hasFlowTwo || hasNatalTwoDanger) ? '五黄与二黑土煞' : hasFive ? '五黄土煞' : '二黑病符土煞'}）：改以静金泄土并避红黄火动，禁用土助煞`);
     } else if (pair.remedyElement === '土' && p.earth === 8 && (yun === 2 || yun === 9)) {
       remedyHints.add(`仅限【${gongLabel}】${dispPairLabel}：艮宫自带土气已具通关底色，仅宜保持洁净明亮，忌添厚重土石与动土`);
-    } else if (pair.remedyElement === '土' && (hasFourNineInPalace || p.mountain === 9 || p.water === 9)) {
+    } else if (pair.remedyElement === '土' && yun === 9 && (hasFourNineInPalace || p.mountain === 9 || p.water === 9)) {
       remedyHints.add(`仅限【${gongLabel}】${dispPairLabel}（${hasFourNineInPalace ? '兼见当令九紫/四九木火通明' : '兼见当令九紫'}）：仅宜极轻量温和陶土/米黄点缀轻度通关泄火生金，忌大土厚重压泄旺火，勿扩散至二五宫`);
     } else if (pair.remedyElement === '土' && yun === 9) {
       remedyHints.add(`仅限【${gongLabel}】${dispPairLabel}：${formatPairLabel(`${p.mountain}${p.water}`, DOUBLE_STAR_REMEDY_GUIDANCE[pair.remedyElement].xuankong, isOfficePrompt)}（限本宫点缀，切勿移入九紫/四九旺宫或二五土煞宫）`);
@@ -141,8 +142,12 @@ export function buildXuankongPatternRelations(
     const centerPalace = chart.palaces.find((cp) => cp.earth === 5);
     const centerCleanGood = centerPalace ? (() => {
       const cPair = DOUBLE_STAR_META[`${centerPalace.mountain}${centerPalace.water}`];
-      const cHasSha = centerPalace.mountain === 5 || centerPalace.water === 5 || centerPalace.yearStar === 5 || centerPalace.yearStar === 2;
-      return !cHasSha && (cPair?.kind === 'good' || isGoodStarTime(starTimeliness(centerPalace.mountain, yun)) || isGoodStarTime(starTimeliness(centerPalace.water, yun)));
+      const { hasFive, hasTwo } = evaluatePalaceFiveTwoSha({
+        mountain: centerPalace.mountain, water: centerPalace.water, year: centerPalace.yearStar,
+        month: showMonthFlow ? centerPalace.monthStar : undefined, day: showDayFlow ? centerPalace.dayStar : undefined,
+      }, yun, 'short', { ignoreNineYunNatal: true });
+      const cHasSha = hasFive || hasTwo;
+      return !cHasSha && cPair?.kind !== 'bad' && (cPair?.kind === 'good' || isGoodStarTime(starTimeliness(centerPalace.mountain, yun)) || isGoodStarTime(starTimeliness(centerPalace.water, yun)));
     })() : false;
     lines.push(`${prefix}旺生吉位：${thriving.join('、') || (centerCleanGood && centerPalace ? `外八宫无纯净旺生吉位（仅中宫山${centerPalace.mountain}向${centerPalace.water}${centerPalace.yearStar ? `·年${centerPalace.yearStar}` : ''}无五二重煞，宜作开阔中堂枢纽）` : '无纯净旺生吉位')}。`);
     if (woundedThriving.length) lines.push(`${prefix}旺星带煞位（须先化煞，勿作纯吉）：${woundedThriving.join('、')}。`);

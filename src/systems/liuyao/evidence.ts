@@ -1,11 +1,12 @@
 import tables from './data/evidence-data.json';
 import { indexLiuyaoLines } from './line-index';
+import { adjudicateHiddenSpirits } from './hidden-spirit-verdict';
 import type { LiuyaoChart } from './chart';
 import type { LiuyaoData } from './types';
-import { isKe, isSheng } from './relations';
+import { godElements } from './god-roles';
 import { evidenceText } from './evidence-text';
 import {
-  buildReferences, buildLineFacts, buildHiddenSpiritFacts,
+  buildReferences, buildHiddenSpiritFacts,
   buildLineCoverageFact, buildHiddenSpiritCoverageFact,
 } from './line-evidence';
 import { buildLiuyaoSchoolAlgorithms } from './school-evidence';
@@ -27,13 +28,6 @@ export type * from './evidence-types';
 export { conditionLiuyaoTraditionalText };
 
 const traditionalRelativeImages: Readonly<Record<string, string>> = tables.TRADITIONAL_RELATIVE_IMAGES;
-
-const generatingElement = new Map(tables.ELEMENTS.flatMap((element) =>
-  tables.ELEMENTS.filter((target) => isSheng(element, target)).map((target) => [target, element] as const),
-));
-const controllingElement = new Map(tables.ELEMENTS.flatMap((element) =>
-  tables.ELEMENTS.filter((target) => isKe(element, target)).map((target) => [target, element] as const),
-));
 
 type CandidateSpec = { label: string; reason: string; position?: number; relative?: string };
 const relativeCandidates: Partial<Record<LiuyaoEvidenceTopic, readonly CandidateSpec[]>> = tables.relativeCandidates;
@@ -62,14 +56,25 @@ function candidateSpecs(
     const line = lines[role];
     return line ? [{ label, position: line.position, reason }] : [];
   });
+  if (options.questionFocus === null) return roleSpecs;
+  if (options.questionFocus?.skipDefaultCandidates) {
+    const { relative, label, reason } = options.questionFocus;
+    return [{ relative, label, reason }, ...roleSpecs];
+  }
   const specs: CandidateSpec[] = topic === 'travel'
     ? [...roleSpecs, ...(fixed ?? [])]
     : [...(fixed ?? []), ...roleSpecs];
   if (!fixed && topic !== 'ganqing') {
     specs.push(...data.yaosDetail.filter((line) => line.isChanging && !line.isWorld && !line.isResponse)
-      .slice(0, 2).map(({ position }) => ({
+      .map(({ position }) => ({
         label: `动爻触发第${position}爻`, position, reason: '动爻作为事件变化触发点，并回扣世应主线。',
       })));
+  }
+  if (options.questionFocus) {
+    const focus = options.questionFocus;
+    const match = specs.find(candidate => candidate.relative === focus.relative);
+    return [{ ...focus, label: match?.label ?? focus.label },
+      ...specs.filter(candidate => candidate !== match && candidate.label !== focus.label)];
   }
   return specs;
 }
@@ -79,9 +84,9 @@ export function analyzeLiuyaoEvidence(data: LiuyaoChart, options: LiuyaoEvidence
   const monthBranch = data.ganzhi.month.charAt(1);
   const dayBranch = data.ganzhi.day.charAt(1);
   const lines = indexLiuyaoLines(data.yaosDetail);
-  const { visible, hidden, activeYaos } = buildReferences(data, monthBranch, dayBranch, lines.byPosition);
+  const hiddenSpiritVerdicts = adjudicateHiddenSpirits(data);
+  const { visible, hidden, activeYaos, lineFacts } = buildReferences(data, monthBranch, dayBranch, lines.byPosition, hiddenSpiritVerdicts);
   const references = [...visible, ...hidden];
-  const lineFacts = buildLineFacts(data, monthBranch, dayBranch, visible);
   const hiddenSpiritFacts = buildHiddenSpiritFacts(data, hidden);
   const lineCoverageFact = buildLineCoverageFact(lineFacts);
   const hiddenSpiritCoverageFact = buildHiddenSpiritCoverageFact(data, hiddenSpiritFacts);
@@ -124,7 +129,7 @@ export function analyzeLiuyaoEvidence(data: LiuyaoChart, options: LiuyaoEvidence
   // 世应只是人物与外部条件的爻位；怪异题的官鬼也只是类象候选。
   // 只有明确指定六亲，或事项主题已给出可取的六亲时，才建立用神五行链。
   const hasUsefulGodBasis =
-    Boolean(options.usefulGodRelative) || (topic !== 'general' && topic !== 'guaishen');
+    Boolean(options.usefulGodRelative || options.questionFocus) || (options.questionFocus !== null && topic !== 'general' && topic !== 'guaishen');
   const selectedCandidate =
     hasUsefulGodBasis && candidates[0]?.references.length ? candidates[0] : null;
   const selectionFact: LiuyaoUsefulGodSelectionFact = {
@@ -153,9 +158,7 @@ export function analyzeLiuyaoEvidence(data: LiuyaoChart, options: LiuyaoEvidence
     ...evidenceText('usefulGodSelection'),
   };
   const usefulElement = selectedCandidate?.references[0]?.wuxing ?? '';
-  const sourceElement = generatingElement.get(usefulElement) ?? '';
-  const tabooElement = controllingElement.get(usefulElement) ?? '';
-  const enemyElement = generatingElement.get(tabooElement) ?? '';
+  const { source: sourceElement, taboo: tabooElement, enemy: enemyElement } = godElements(usefulElement);
   const chainSpecs: Array<[LiuyaoGodRole, string, string]> = usefulElement
     ? [
         ['用神', usefulElement, '本次用神五行'],
@@ -239,8 +242,7 @@ export function analyzeLiuyaoEvidence(data: LiuyaoChart, options: LiuyaoEvidence
   return {
     key: 'liuyao:evidence' as const, status: '已计算' as const, topic, monthBranch, dayBranch,
     candidates, selectedCandidate, godChain, traditionalSymbols, structureFacts, lineCoverageFact,
-    lineFacts, hiddenSpiritCoverageFact, hiddenSpiritFacts, selectionFact, generationFact,
-    guaShenAll: data.guaShenAll.map((match) => ({ ...match })),
+    lineFacts, hiddenSpiritCoverageFact, hiddenSpiritFacts, hiddenSpiritVerdicts, selectionFact, generationFact,
     timingFacts, timingSummaryFact, counterEvidenceFacts, counterSummaryFact,
     ...(schoolAlgorithms.length ? { schoolAlgorithms } : {}),
     calculationSteps: steps,

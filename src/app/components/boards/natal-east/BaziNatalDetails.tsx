@@ -4,6 +4,7 @@ import { BoardMiniCardGrid } from '../shared/BoardShell';
 import { getWuxing } from '../shared/wuxing';
 import type { BaziChartPayload } from './bazi-data';
 import { BaziTerm } from './BaziPillarsTable';
+import { mingGongLabels } from '../../../../systems/bazi/rule-summary';
 
 const ELEMENTS: readonly Wuxing[] = WUXING;
 const TEN_GOD_GROUP: Record<string, string> = {
@@ -97,9 +98,10 @@ export function BaziNatalDetails({ chart, hideHour, simple = false }: {
     ['身宫', extraPalaces?.shenGong], ['胎息', extraPalaces?.taiXi],
   ] as const;
   return <>
-    <BaziInsights chart={chart} simple={simple} />
+    {!hideHour && <BaziInsights chart={chart} simple={simple} />}
     {!simple && <BaziElementBalance chart={chart} hideHour={hideHour} />}
     {!simple && extras.some(([, pillar]) => pillar?.ganZhi) && <div className="grid grid-cols-2 gap-2 @[500px]:grid-cols-4">
+      {extraPalaces?.mingGongCalibers && <div className="col-span-full text-xs text-muted-foreground">命宫取法 · {mingGongLabels[extraPalaces.mingGongCalibers.method]}</div>}
       {extras.map(([label, pillar]) => pillar?.ganZhi && <div className="rounded-md border border-border bg-muted p-2 text-center" key={label}>
         <BaziTerm label={label} className="text-xs font-bold" /> <small>{pillar.tenGod}</small>
         <div className="font-serif font-bold">

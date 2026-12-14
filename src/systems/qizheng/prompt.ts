@@ -1,5 +1,9 @@
+import { solarContactText } from './solar-state';
+import { aspectOrbText, qizhengMotionText } from './degree-text';
+import { comparisonText } from '../shared/comparison-text';
+import { lunarNodeLabel } from '../shared/sky-rule-labels';
 import { createPromptDocument, documentPrompt, promptSectionsFromCopy } from '../../prompt/prompt-document';
-import copy from './qizheng-interpretation.json';
+import { QIZHENG_SIGN_BRANCHES as signs } from './sign-order';
 import qizhengData from './qizheng-tables.json';
 import { formatGenderLabel, kvLine } from '../shared/declarative';
 import type { FortuneTimingMode } from '../../router-model/fortune-timing-provider';
@@ -7,9 +11,10 @@ import type { z } from 'zod';
 import type { qizhengInput } from '../../schemas/index';
 import { DomainError } from '../../core/domain-error-base';
 import { civilDateAtReference } from '../shared/civil-time';
-import { formatCivilDate, formatPromptInstant } from '../shared/fixed-offset-time';
+import { formatSkyInstant } from '../shared/sky-clock';
+import { formatCivilDate } from '../shared/fixed-offset-time';
 import { resolveOffsetAtInstant } from '../shared/resolved-instant';
-import { angularSeparation } from '../astrology/aspects';
+import { resolveFlowWindow } from './flow-time';
 import { timeLords } from './time-lords';
 import { getAlternateNobleNote, qizhengStarName } from './tradition';
 import { renderQizhengStarMeanings } from './star-meanings';
@@ -20,6 +25,7 @@ import { formatClassicExcerpts, selectQizhengClassics } from '../classics/index'
 import type { QizhengData } from '../qizheng';
 import { buildQizhengCoreRulers, buildQizhengPatternRelations, fmtCrossSafeAspect, formatQizhengClock, formatTenStemTransformTag, qizhengUpgradeHighlights, resolveDuRelToMing, } from './prompt-relations';
 import { buildQizhengCompactFortune, buildQizhengFlowAndLimits, isNodeOppositionPair, } from './prompt-flow';
+import { extraSextileFacts } from './transit-evidence';
 import { buildQizhengFocusSection, computeQizhengDstAdvisory } from './prompt-focus-render';
 import { buildQizhengTopicFocusBlock, detectQizhengMinor } from './topic-focus';
 import { sanitizeMinorRomanceWording } from '../minor-guard';
@@ -34,14 +40,23 @@ type Star = Data['stars'][number];
 
 const qizhengSchools: Record<'guolao' | 'qintang', SchoolGuidanceEntry> =
   qizhengData.qizhengSchools as Record<'guolao' | 'qintang', SchoolGuidanceEntry>;
-const signs = [...copy.signOrder];
 const patternGrades = qizhengData.patternGrades;
 
-export function renderQizhengData(data: Data, question: string, options: Input['prompt'], referenceTime?: string, timingMode?: FortuneTimingMode) {
-  return documentPrompt(buildQizhengPromptDocument(data, question, options, referenceTime, timingMode));
+function formatQizhengSchools(data: Data, schools: NonNullable<Input['prompt']>['schools']) {
+  const rows = evaluateQizhengSchoolAlgorithms(data, schools);
+  if (rows.length < 2) return formatSchoolAlgorithmSection(rows);
+  const shared = rows[0].findings.filter(line => rows.every(r => r.findings.includes(line)));
+  return formatSchoolAlgorithmSection(rows.map(row => ({
+    ...row, findings: row.findings.filter(line => !shared.includes(line)),
+  })), shared.length ? '两派共用实证：' + shared.join('；') : undefined);
 }
 
-export function buildQizhengPromptDocument(data: Data, question: string, options: Input['prompt'], referenceTime?: string, timingMode?: FortuneTimingMode, includeDigest = true) {
+export function renderQizhengData(data: Data, question: string, options: Input['prompt'], referenceTime?: string, timingMode?: FortuneTimingMode, presentation: 'standalone' | 'embedded' = 'standalone') {
+  return documentPrompt(buildQizhengPromptDocument(data, question, options, referenceTime, timingMode, true, presentation));
+}
+
+export function buildQizhengPromptDocument(data: Data, question: string, options: Input['prompt'], referenceTime?: string, timingMode?: FortuneTimingMode, includeDigest = true,
+  presentation: 'standalone' | 'embedded' = 'standalone') {
   const scope = options?.scope ?? (data.flowing ? 'full' : 'natal');
   if (scope !== 'natal' && !data.flowing) throw new DomainError('INPUT_VALIDATION_ERROR', '所选流曜范围需要原始流曜时点。', { path: 'prompt' });
   if (options?.eventDetail && (scope === 'natal' || !data.flowing?.period)) throw new DomainError('INPUT_VALIDATION_ERROR', '事件明细需要启用周期扫描并选择流曜范围。', { path: 'prompt' });
@@ -53,36 +68,20 @@ export function buildQizhengPromptDocument(data: Data, question: string, options
   const detailedStars = Boolean(options?.includeStarMeanings);
   const fmtStarDig = (star: Star) => (star.dignity && star.dignity !== '—' ? star.dignity : '余奴');
   const widthByXiu = new Map(data.mansionBoundaries.map((b) => [b.mansion, b.widthDegrees]));
-  const sunStar = data.stars.find((s) => s.name === '太阳');
-  const solarObscuredSet = new Set(['水星', '金星', '火星', '木星', '土星', '辰星(水)', '太白(金)', '荧惑(火)', '岁星(木)', '镇星(土)']);
   const natalStarSignByName = new Map(data.stars.map((s) => [s.name, s.signIndex]));
 
   const starLines = data.stars.map((star) => {
     const width = widthByXiu.get(star.xiu);
-    const nearEdge = star.xiuDegree <= 0.5 || (width !== undefined && width - star.xiuDegree <= 0.5);
-    const sunSep = sunStar && solarObscuredSet.has(star.name) ? angularSeparation(star.longitude, sunStar.longitude) : undefined;
-    const sunHideTag = sunSep !== undefined && sunSep <= 5
-      ? `${sunSep <= 3 ? '·太阳伏日/焦伤' : '·近伏日'}(${sunSep.toFixed(2)}°${(qizhengStarName(star.name) ?? star.name) === (qizhengStarName(data.mingZhu) ?? data.mingZhu) ? '·伤命主' : ''})`
-      : '';
-    const motionTag = (star as Star & { motionState?: string }).motionState;
-    const fmtRetro = (s: Star) => s.retrograde === undefined
-      ? ''
-      : s.retrograde
-        ? (motionTag === '留' ? '，逆留' : '，逆行')
-        : (s.name.startsWith('罗睺') || s.name.startsWith('计都'))
-          ? '，常逆（真交点瞬时微顺）'
-          : motionTag === '留'
-            ? '，顺留'
-            : (motionTag === '疾' || motionTag === '迟')
-              ? `，顺行(${motionTag})`
-              : '，顺行';
-    const compactMotion = star.retrograde
-      ? (motionTag === '留' ? '·逆留' : '·逆')
-      : ((motionTag === '留' || motionTag === '疾' || motionTag === '迟') ? `·${motionTag}` : '');
+    const nearEdge = star.nearMansionEdge;
+    const contact = solarContactText(star, 2, 'natal');
+    const sunHideTag = contact ? `·${contact}${star.solarState === '伏日焦伤'
+      && qizhengStarName(star.name) === qizhengStarName(data.mingZhu) ? '·伤命主' : ''}` : '';
+    const motion = qizhengMotionText(star, detailedStars);
+    const motionTag = motion ? (detailedStars ? '，' : '·') + motion : '';
     if (detailedStars) {
-      return `${star.name}：黄经${star.longitude.toFixed(2)}°，${star.xiu}宿${star.xiuDegree.toFixed(2)}°${width !== undefined ? `/全宽${width.toFixed(2)}°` : ''}${nearEdge ? '（近宿界）' : ''}、${star.signBranch}宫、${star.palace}，${fmtStarDig(star)}${fmtRetro(star)}${sunHideTag}`;
+      return `${star.name}：黄经${star.longitude.toFixed(2)}°，${star.xiu}宿${star.xiuDegree.toFixed(2)}°${width !== undefined ? `/全宽${width.toFixed(2)}°` : ''}${nearEdge ? '（近宿界）' : ''}、${star.signBranch}宫、${star.palace}，${fmtStarDig(star)}${motionTag}${sunHideTag}`;
     }
-    return `${star.name}：${star.xiu}宿${star.xiuDegree.toFixed(1)}°${width !== undefined ? `/${width.toFixed(1)}°` : ''}${nearEdge ? '(近宿界)' : ''}·${star.signBranch}宫(${star.palace})，${fmtStarDig(star)}${compactMotion}${sunHideTag}`;
+    return `${star.name}：${star.xiu}宿${star.xiuDegree.toFixed(1)}°${width !== undefined ? `/${width.toFixed(1)}°` : ''}${nearEdge ? '(近宿界)' : ''}·${star.signBranch}宫(${star.palace})，${fmtStarDig(star)}${motionTag}${sunHideTag}`;
   });
 
   const enNanCoreSet = new Set([data.mingZhu, data.mingDu.duZhu, '太阳', '太阴', ...data.enNan.enStars, ...data.enNan.nanStars]);
@@ -94,11 +93,13 @@ export function buildQizhengPromptDocument(data: Data, question: string, options
     ...visibleAspects.map((aspect) => {
       const aspLabel = fmtCrossSafeAspect(aspect.type, natalStarSignByName.get(aspect.star1), natalStarSignByName.get(aspect.star2), aspect.closeness);
       return detailedStars
-        ? `${aspect.star1}与${aspect.star2}${aspLabel}（夹角${aspect.actualAngle.toFixed(1)}°、偏差${aspect.orb.toFixed(2)}°、${aspect.closeness}）`
-        : `${aspect.star1}-${aspect.star2}${aspLabel}(${aspect.orb.toFixed(1)}°·${aspect.closeness})`;
+        ? `${aspect.star1}与${aspect.star2}${aspLabel}（夹角${comparisonText(aspect.actualAngle, 1, aspect.exactAngle)}°、偏差${aspectOrbText(aspect.orb, aspect.allowedOrb)}°、${aspect.closeness}）`
+        : `${aspect.star1}-${aspect.star2}${aspLabel}(${aspectOrbText(aspect.orb, aspect.allowedOrb, 1)}°·${aspect.closeness})`;
     }),
     ...(!detailedStars && filteredAspects.length > visibleAspects.length ? [`（共${filteredAspects.length}条，列紧密及核心恩难命度${visibleAspects.length}条）`] : []),
   ];
+  const extra = extraSextileFacts(data.aspects, detailedStars);
+  if (extra) relationLines.push(extra);
   const aspectBlockLines = relationLines.length > 4
     ? relationLines.map((l) => `- ${l}`)
     : [relationLines.join('；') || '未命中所列相位。'];
@@ -116,22 +117,23 @@ export function buildQizhengPromptDocument(data: Data, question: string, options
   const flowing = scope !== 'natal' ? data.flowing : null;
   const rawLimits = flowing || !data.flowing ? data.timeLords : null;
   const parsedRefTs = referenceTime && Number.isFinite(Date.parse(referenceTime)) ? Date.parse(referenceTime) : undefined;
-  const refCivilForLimits = parsedRefTs ? civilDateAtReference(referenceTime!, data.input.birth, 8) : undefined;
+  const refCivilForLimits = parsedRefTs !== undefined ? civilDateAtReference(referenceTime!, data.input.birth, 8) : undefined;
   const isYearlyAtRef = Boolean(
-    flowing?.time.kind === 'year' && rawLimits && parsedRefTs && refCivilForLimits?.year === flowing.time.flowYear
-    && parsedRefTs >= data.basis.utcTimestamp,
+    flowing?.time.kind === 'year' && parsedRefTs !== undefined
+    && parsedRefTs >= flowing.time.timestamp && parsedRefTs >= data.basis.utcTimestamp
+    && parsedRefTs < resolveFlowWindow({ kind: 'year', year: flowing.time.flowYear }, data.input.birth, flowing.time).endUtcMs,
   );
   const lichunLimits = rawLimits;
   const refLimits = isYearlyAtRef
     ? timeLords({
         gender: data.input.gender,
         birthYear: data.input.birth.year,
-        flowYear: flowing!.time.flowYear!,
+        flowYear: refCivilForLimits!.year,
         birthTimestamp: data.basis.utcTimestamp,
         flowTimestamp: parsedRefTs!,
         palaces: data.twelvePalaces,
         birthTimezone: data.basis.civilTimezone ?? data.basis.timezone,
-        flowTimezone: parsedRefTs
+        flowTimezone: parsedRefTs !== undefined
           ? resolveOffsetAtInstant(parsedRefTs, data.input.birth)
           : data.input.birth.timezone,
         timeZoneId: data.input.birth.timeZoneId,
@@ -140,23 +142,23 @@ export function buildQizhengPromptDocument(data: Data, question: string, options
       })
     : null;
   const limits = refLimits ?? lichunLimits;
-  const minorAdvanceNote = lichunLimits && refLimits && refLimits.currentMinorLimit.signBranch !== lichunLimits.currentMinorLimit.signBranch
+  const minorAdvanceNote = !lichunLimits && refLimits ? '立春快照早于出生，仅作星位背景，不据此推算出生前行限。'
+    : lichunLimits && refLimits && refLimits.currentMinorLimit.signBranch !== lichunLimits.currentMinorLimit.signBranch
     ? `（参考日已过本年生日，当期实龄小限推进至${refLimits.currentMinorLimit.signBranch}宫${refLimits.currentMinorLimit.palace}·${refLimits.currentMinorLimit.completedAge}周岁）`
     : '';
   const measuredLimit = limits?.currentMajorLimit ?? null;
-  const compactFortune = options?.scope === 'natal' || (flowing && !limits)
-    ? ''
-    : buildQizhengCompactFortune(data, question, flowing, limits, referenceTime, timingMode, isYearlyAtRef);
-
   const refYmd = referenceTime && Number.isFinite(Date.parse(referenceTime))
     ? civilDateAtReference(referenceTime, data.input.birth, 8)
     : undefined;
   const refDateStr = refYmd ? formatCivilDate(refYmd) : '';
 
-  const { refSlowSample, flowTextWithAnchor, limitText, eventText } = buildQizhengFlowAndLimits({
-    data, flowing, limits, measuredLimit, minorAdvanceNote, compactFortune,
+  const { refSlowSample, flowTextWithAnchor, limitText, eventText, rawFlowTransits } = buildQizhengFlowAndLimits({
+    data, flowing, limits, measuredLimit, minorAdvanceNote,
     isYearlyAtRef, parsedRefTs, refDateStr, options, detailedStars, fmtStarDig, natalStarSignByName,
   });
+  const compactFortune = options?.scope === 'natal'
+    ? ''
+    : buildQizhengCompactFortune(data, question, flowing, limits, referenceTime, timingMode, isYearlyAtRef, rawFlowTransits);
 
   const duRelToMing = resolveDuRelToMing(data.mingZhu, data.mingDu.duZhu);
   const transformText = `节气年干${data.tenStemTransforms.yearStem}。\n${data.tenStemTransforms.transforms.map((item) => {
@@ -208,12 +210,15 @@ export function buildQizhengPromptDocument(data: Data, question: string, options
     data, question, options, scope, flowing, limits, refSlowStars: refSlowSample?.stars,
   });
   const digestLines = includeDigest ? [...buildMethodSituationDigest('qizheng', data, question), ...qizhengUpgradeHighlights(data, measuredLimit, Boolean(flowing))] : [];
+  const nodeLabel = presentation === 'standalone' && lunarNodeLabel(data.input.options?.nodeModel);
   const mingMethod = data.mingDu.method === '太阳同度立命' ? '太阳同度立命度' : '地平真上升点立命度';
   const birthBasisOpts = { timezone: data.basis.timezone, timeZoneId: data.input.birth.timeZoneId };
   const isBeijingBirth = data.input.birth.timeZoneId === 'Asia/Shanghai' || (!data.input.birth.timeZoneId && data.basis.timezone === 8);
+  const localBirth = presentation === 'standalone' && !isBeijingBirth && birthBasisOpts.timeZoneId
+    ? '；出生地 ' + formatSkyInstant(data.basis.utcDateTime, birthBasisOpts) : '';
   const birthTimeText = isBeijingBirth
-    ? `出生 ${formatPromptInstant(data.basis.utcDateTime, birthBasisOpts)}`
-    : `出生瞬时协调世界时${formatQizhengClock(data.basis.utcDateTime)}；时区偏移${data.basis.timezone >= 0 ? '+' : ''}${data.basis.timezone}`;
+    ? `出生 ${formatSkyInstant(data.basis.utcDateTime, birthBasisOpts)}`
+    : `出生瞬时协调世界时${formatQizhengClock(data.basis.utcDateTime)}；时区偏移${data.basis.timezone >= 0 ? '+' : ''}${data.basis.timezone}${localBirth}`;
   const dstAdvisory = computeQizhengDstAdvisory(data);
   const genderLabel = formatGenderLabel(data.input.gender);
 
@@ -237,7 +242,7 @@ export function buildQizhengPromptDocument(data: Data, question: string, options
 
   const sections = promptSectionsFromCopy([
     { id: 'situation', title: '局势要点', lines: digestLines },
-    { id: 'qizheng-natal', title: '七政四余本命', lines: [`${genderLabel ? `${kvLine('性别', genderLabel)}；` : ''}${birthTimeText}；宫位取${data.basis.palaceTimeStandard === 'true-solar' ? '真太阳时' : '民用时间'}${refDateStr ? `；参考日 ${refDateStr}` : ''}。${dstAdvisory}\n命宫${signs[data.mingGong]}，身宫${signs[data.shenGong]}，命主${data.mingZhu}；${mingMethod}：${data.mingDu.xiu}宿${data.mingDu.xiuDegree.toFixed(2)}°${mingDuSpanNote}（度主${data.mingDu.duZhu}）。${moonAgeNote}\n${buildQizhengCoreRulers(data, focusResult.coreRulerPalaces, detailedStars, Boolean(options?.includeStarMeanings || options?.includeClassics))}`] },
+    { id: 'qizheng-natal', title: '七政四余本命', lines: [`${genderLabel ? `${kvLine('性别', genderLabel)}；` : ''}${birthTimeText}；宫位取${data.basis.palaceTimeStandard === 'true-solar' ? '真太阳时' : '民用时间'}${refDateStr ? `；参考日 ${refDateStr}` : ''}${nodeLabel ? `；罗计取${nodeLabel}` : ''}。${dstAdvisory}\n命宫${signs[data.mingGong]}，身宫${signs[data.shenGong]}，命主${data.mingZhu}；${mingMethod}：${data.mingDu.xiu}宿${data.mingDu.xiuDegree.toFixed(2)}°${mingDuSpanNote}（度主${data.mingDu.duZhu}）。${moonAgeNote}\n${buildQizhengCoreRulers(data, focusResult.coreRulerPalaces, detailedStars, Boolean(options?.includeStarMeanings || options?.includeClassics))}`] },
     { id: 'qizheng-stars', title: '十一星', lines: starLines },
     { lines: [detailedStars ? renderQizhengStarMeanings(data.stars) : ''] },
     { id: 'qizheng-aspects', title: '吊照', lines: aspectBlockLines },
@@ -248,12 +253,12 @@ export function buildQizhengPromptDocument(data: Data, question: string, options
       `${enNan.sect}（${enNan.sectSummary}），命主${enNan.mingZhu}${enNan.mingZhu === enNan.mingElement ? '' : `(${enNan.mingElement})`}；恩${enNan.enStars.join('、')}，难${enNan.nanStars.join('、')}，仇${enNan.chouStars.join('、')}，用${enNan.yongStars.join('、')}。`,
       buildQizhengPatternRelations(data),
     ] },
-    { lines: [buildQizhengTopicFocusBlock(data, question, limits)] },
+    { lines: [buildQizhengTopicFocusBlock(data, question, limits, rawFlowTransits)] },
     { lines: [compactFortune ? `【行限与流年小限（压平精要）】\n${compactFortune}` : ''] },
     { lines: [flowTextWithAnchor] },
     { lines: [limitText] },
     { lines: [eventText] },
-    { lines: [formatSchoolAlgorithmSection(evaluateQizhengSchoolAlgorithms({ ...data, timeLords: limits }, options?.schools))] },
+    { lines: [formatQizhengSchools({ ...data, timeLords: limits }, options?.schools)] },
     { lines: [formatSchoolGuidance(options?.schools, qizhengSchools)] },
     { lines: [options?.includeClassics
       ? formatClassicExcerpts(

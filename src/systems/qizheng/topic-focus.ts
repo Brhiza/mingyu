@@ -1,3 +1,4 @@
+import { solarContactLabel } from './solar-state';
 import {
   isGenericOverviewOnly,
   parseQuestionContext,
@@ -10,7 +11,6 @@ import type { QizhengData } from '../qizheng';
 import { isNodeOppositionPair } from './prompt-compact-fortune';
 import {
   QIZHENG_PALACE_RULERS,
-  qizhengAngularDistance,
   qizhengBranchOffset,
   qizhengStarName,
   transformRelation,
@@ -72,8 +72,6 @@ const FALLBACK_TOPIC_RULES: ReadonlyArray<readonly [QizhengTopicKey, RegExp]> = 
 const LITIGATION_RE = /(?:官司|诉讼|词讼|仲裁|打官司|维权|法院|律师|起诉|官非)/u;
 const SOCIAL_OVERRIDE_RE = /(?:人际|贵人|朋友|人脉|小鞋|小人|相处|口碑|是非)/u;
 const CAREER_ANCHOR_RE = /(?:升职|跳槽|求职|面试|创业|签单|晋升|裁员|转行|业绩|项目|签约|合同|工作|事业|业务|老板|offer|薪资)/iu;
-const SOLAR_FIVE = new Set(['水星', '金星', '火星', '木星', '土星']);
-const SLOW_ANNUAL = new Set(['木星', '土星', '罗睺', '计都', '紫炁', '月孛']);
 const REMAINDER_SET = new Set(['紫炁', '月孛', '罗睺', '计都']);
 
 function normalizeQizhengSemantic(question: string): string {
@@ -165,18 +163,15 @@ function rulerRelationLabel(canonical: string, data: QizhengData): string {
   return `对命${mRole}/命度${dRole}`;
 }
 
-function starStatusTags(star: Star, sunLon: number | undefined, data: QizhengData, palaceRuler?: string): string[] {
+function starStatusTags(star: Star, data: QizhengData, palaceRuler?: string): string[] {
   const canonical = qizhengStarName(star.name) ?? star.name;
   const tags: string[] = [star.dignity && star.dignity !== '—' ? star.dignity : '余奴'];
   const motion = (star as Star & { motionState?: string }).motionState;
   if (star.retrograde) tags.push(canonical === '罗睺' || canonical === '计都' ? '常逆' : motion === '留' ? '逆留' : '逆');
   else if (motion === '留') tags.push('顺留');
 
-  if (SOLAR_FIVE.has(canonical)) {
-    const sep = star.sunSeparationDeg ?? (sunLon !== undefined ? qizhengAngularDistance(star.longitude, sunLon) : undefined);
-    if (sep !== undefined && sep <= 3) tags.push('伏日焦伤');
-    else if (sep !== undefined && sep <= 5) tags.push('近伏日');
-  }
+  const solar = solarContactLabel(star);
+  if (solar) tags.push(solar);
   if (canonical === '紫炁') {
     const tItem = data.tenStemTransforms.transforms.find((t) => t.star === canonical);
     tags.push(tItem?.remainderOffends || data.enNan.yuNuStars.includes(canonical) ? '紫炁祥瑞(不作凶犯)' : '紫炁祥瑞');
@@ -227,6 +222,7 @@ function describeLimitsContact(
   limits: NonNullable<QizhengData['timeLords']>,
   targetPalaces: readonly Palace[],
   primaryRuler: string,
+  visibleTransits: QizhengData['aspects'],
 ): string {
   const primary = targetPalaces[0]!;
   const major = limits.currentMajorLimit ?? limits.dongweiStandard?.activeLimit;
@@ -259,10 +255,7 @@ function describeLimitsContact(
     }).filter(Boolean);
     const minorRel = minorMaster === primaryRuler ? '同主' : safeTransformRel(primaryRuler, minorMaster);
     const annualHit = limits.annualPalace ? branchRelLabel(limits.annualPalace.signBranch, primary.signBranch) : '';
-    const isYearFlow = data.flowing?.time.kind === 'year';
-    const flowHit = data.flowing?.transits.find((t) =>
-      t.type !== '六合' && !isNodeOppositionPair(t.star1, t.star2) && t.orb <= 3
-      && (!isYearFlow || SLOW_ANNUAL.has(qizhengStarName(t.star1.replace(/^流曜/u, '')) ?? ''))
+    const flowHit = visibleTransits.find((t) => t.orb <= 3
       && (qizhengStarName(t.star2.replace(/^本命/u, '')) ?? '') === primaryRuler);
     parts.push(`小限飞星${minor.signBranch}宫${minor.palace}(主${minorMaster}${minorRel ? `·${minorRel}` : ''})：${minorHits.join('·') || '旁宫'}${annualHit ? `｜太岁${limits.annualBranch}${annualHit}${primary.palace}` : ''}${flowHit ? `｜${flowHit.star1}${flowHit.type}${primary.palace}主` : ''}`);
   }
@@ -279,7 +272,6 @@ function summarizeQizhengTargets(
   data: QizhengData,
   targetPalaces: readonly Palace[],
   starByCanonical: ReadonlyMap<string, Star>,
-  sunLon: number | undefined,
 ) {
   const rulerItems: string[] = [];
   const occupantItems: string[] = [];
@@ -291,12 +283,12 @@ function summarizeQizhengTargets(
     if (!primaryRuler) primaryRuler = rulerCanonical;
     const rulerStar = starByCanonical.get(rulerCanonical);
     rulerItems.push(rulerStar
-      ? `${palace.palace}${palace.signBranch}宫主${rulerCanonical}飞${rulerStar.palace}[${starStatusTags(rulerStar, sunLon, data).join('·')}·${rulerRelationLabel(rulerCanonical, data)}]`
+      ? `${palace.palace}${palace.signBranch}宫主${rulerCanonical}飞${rulerStar.palace}[${starStatusTags(rulerStar, data).join('·')}·${rulerRelationLabel(rulerCanonical, data)}]`
       : `${palace.palace}${palace.signBranch}宫主${rulerCanonical}`);
 
     const starText = data.stars
       .filter((s) => s.palace === palace.palace || s.signIndex === palace.signIndex)
-      .map((s) => `${s.name}[${starStatusTags(s, sunLon, data, rulerCanonical).join('·')}]`)
+      .map((s) => `${s.name}[${starStatusTags(s, data, rulerCanonical).join('·')}]`)
       .join('、') || '无驻星';
     occupantItems.push(`${palace.palace}(${starText})`);
   }
@@ -307,6 +299,7 @@ export function buildQizhengTopicFocusBlock(
   data: QizhengData,
   question: string,
   limits?: QizhengData['timeLords'] | null,
+  visibleTransits: QizhengData['aspects'] = [],
 ): string {
   const topics = resolveQizhengTopicFocuses(question);
   const topic = topics[0];
@@ -319,15 +312,14 @@ export function buildQizhengTopicFocusBlock(
   if (!targetPalaces.length) return '';
 
   const starByCanonical = new Map(data.stars.map((s) => [qizhengStarName(s.name) ?? s.name, s]));
-  const sunLon = starByCanonical.get('太阳')?.longitude;
-  const { rulerItems, occupantItems, primaryRuler } = summarizeQizhengTargets(data, targetPalaces, starByCanonical, sunLon);
+  const { rulerItems, occupantItems, primaryRuler } = summarizeQizhengTargets(data, targetPalaces, starByCanonical);
 
   const lines = [
     `【七政占事专轴·${spec.label}】`,
     `宫主定位：${rulerItems.join('；')}。${spec.note ?? ''}`,
     `宫星化曜：${occupantItems.join('；')}｜${describePalaceTransforms(data, targetPalaces)}。`,
   ];
-  const limitLine = limits ? describeLimitsContact(data, limits, targetPalaces, primaryRuler) : '';
+  const limitLine = limits ? describeLimitsContact(data, limits, targetPalaces, primaryRuler, visibleTransits) : '';
   if (limitLine) lines.push(limitLine);
 
   const secondaryTopic = topics[1];
@@ -340,7 +332,7 @@ export function buildQizhengTopicFocusBlock(
         .map((name) => palaceByName.get(name))
         .filter((p): p is Palace => Boolean(p));
       if (secPalaces.length) {
-        const sec = summarizeQizhengTargets(data, secPalaces, starByCanonical, sunLon);
+        const sec = summarizeQizhengTargets(data, secPalaces, starByCanonical);
         lines[1] = `${lines[1]}｜兼看专轴·${secSpec.label}：${sec.rulerItems.join('；')}·${sec.occupantItems.join('；')}。${secSpec.note ?? ''}`;
       } else {
         lines[1] = `${lines[1]}｜兼看专轴·${secSpec.label}（同涉${secSpec.palaces.join('/')}宫，详参上列宫主与化曜）。${secSpec.note ?? ''}`;

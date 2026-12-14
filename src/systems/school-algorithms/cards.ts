@@ -1,6 +1,11 @@
+import { analyzeGrandTableauGeometry, indexToCoord, type GrandTableauGeometry, type GrandTableauLayout } from '../lenormand/tableau';
+import { goldenDawnEvidence, tarotClusterEvidence, tarotElementalEvidence, tarotOrder } from '../tarot/school-evidence';
+import { decisionAdvice, decisionArms, decisionCore } from '../shared/decision-spread';
 import tarotEvidence from '../data/tarot-evidence.json';
 import tarotCopy from '../data/tarot-interpretation.json';
-import { analyzeRunesAettsAndTension, type RuneAett } from '../runes-meta';
+import { analyzeRunesAettsAndTension, NON_REVERSIBLE_RUNE_IDS } from '../runes-meta';
+import type { TarotSpreadId } from '../tarot-spreads-meta';
+import { formatTarotLinks, TAROT_SPREAD_TOPOLOGY } from '../tarot/topology';
 import { evaluateSchoolRules, signals } from './shared';
 
 const majorElementLabelById = new Map<number, string>(
@@ -20,8 +25,8 @@ const MISSING_ELEMENT_CUES: Record<string, string> = {
 
 type Card = { id: number; name: string; position: string };
 export function evaluateTarotSchoolAlgorithms(
-  data: { spreadName: string; cards: Array<Card & { reversed: boolean; element: string }> },
-  schools: readonly ('rws' | 'yuansu' | 'narrative' | 'marseille')[] | undefined,
+  data: { spreadName: string; spreadType?: TarotSpreadId; cards: Array<Card & { reversed: boolean; element: string }> },
+  schools: readonly ('rws' | 'yuansu' | 'narrative' | 'marseille' | 'golden-dawn')[] | undefined,
 ) {
   const { cards } = data;
   const majorCards = cards.filter((card) => card.id <= 22);
@@ -53,57 +58,55 @@ export function evaluateTarotSchoolAlgorithms(
     : '大牌占比：0/0';
   const elementSummary = Object.entries(elementCounts).map(([name, count]) => `${name}${count}张`).join('、');
   const tarotExtras = signals(ratioLine, blankNote);
+  const narrativeLine = () => {
+    const format = (card: typeof cards[number]) => card.name + (card.reversed ? '逆' : '');
+    const decision = data.spreadType ? data.spreadType === 'decision' : cards.some((c) => c.position === '选择A');
+    if (decision && cards.length === 6) {
+      const arms = decisionArms.map(({ letter, pair }) =>
+        `${letter}分支[${pair.map((i) => format(cards[i]!)).join(' → ')}]`);
+      return `现状[${format(cards[decisionCore]!)}] ｜ ${arms.join(' vs ')} ｜ 建议[${format(cards[decisionAdvice]!)}]`;
+    }
+    const labels = cards.map((card) => `${card.position}[${format(card)}]`);
+    return data.spreadType && TAROT_SPREAD_TOPOLOGY[data.spreadType]
+      ? formatTarotLinks(data.spreadType, labels) : labels.join(' → ');
+  };
   return evaluateSchoolRules('tarot', schools, 'marseille', {
-    rws: () => ({ data, majorCount, reversedCount: cards.filter((card) => card.reversed).length, extra: tarotExtras }),
-    yuansu: () => ({ findings: elementSummary || '无显性四元素占比（以主牌核心象义参断）', extra: tarotExtras }),
-    narrative: () => ({
-      cards: cards.some((c) => c.position === '选择A') && cards.length === 6
-        ? `现状[${cards[0]!.name}${cards[0]!.reversed ? '逆' : ''}] ｜ A分支[${cards[1]!.name}${cards[1]!.reversed ? '逆' : ''} → ${cards[2]!.name}${cards[2]!.reversed ? '逆' : ''}] vs B分支[${cards[3]!.name}${cards[3]!.reversed ? '逆' : ''} → ${cards[4]!.name}${cards[4]!.reversed ? '逆' : ''}] ｜ 建议[${cards[5]!.name}${cards[5]!.reversed ? '逆' : ''}]`
-        : cards.map((card) => `${card.position}[${card.name}${card.reversed ? '逆' : ''}]`).join(' → '),
-      extra: signals(ratioLine),
-    }),
-    marseille: () => ({ majorCount, data, findings: cards.length - majorCount, extra: [blankNote] }),
+    rws: () => ({ data, majorCount, reversedCount: cards.filter((card) => card.reversed).length, extra: [...tarotOrder(cards, 'rws'), ...tarotExtras] }),
+    yuansu: () => ({ findings: elementSummary || '无显性四元素占比（以主牌核心象义参断）', extra: [...tarotExtras, tarotElementalEvidence(cards, data.spreadType), tarotClusterEvidence(cards)] }),
+    narrative: () => ({ cards: narrativeLine(), extra: signals(ratioLine) }),
+    marseille: () => ({ majorCount, data, findings: cards.length - majorCount, extra: tarotOrder(cards, 'marseille', data.spreadType) }),
+    'golden-dawn': () => ({ extra: goldenDawnEvidence(cards, data.spreadType) }),
   });
 }
 
 export function evaluateLenormandSchoolAlgorithms(
-  data: { spreadType: string; cards: Array<Card & { house?: string; row?: number; column?: number }> }, combinationsCount: number,
+  data: {
+    spreadType: string; cards: Array<Card & { house?: string; row?: number; column?: number }>;
+    focusIds?: readonly number[];
+    geometry?: GrandTableauGeometry;
+    grandTableauLayout?: GrandTableauLayout;
+    combinations?: readonly { card1: string; card2: string; source: string }[];
+  }, combinationsCount: number,
   schools: readonly ('combination' | 'eventline' | 'significator')[] | undefined,
 ) {
   const { cards, spreadType } = data;
+  const tableauLayout = data.geometry?.layout ?? data.grandTableauLayout ?? (cards[8]?.row === 2 ? '8x4+4' : '9x4');
   let centerLine = '';
   let houseChainLine = '';
   if (spreadType === 'grandTableau' && cards.length === 36) {
-    const layout = cards[8]?.row === 2 ? '8x4+4' : '9x4';
-    const centerIndices = layout === '8x4+4' ? [11, 12, 19, 20] : [13, 22];
-    const centerNames = centerIndices.map((i) => cards[i]?.name).filter(Boolean).join('、');
-    centerLine = `大桌中心定调（${layout}）：${centerNames}`;
+    const { layout, centerIndices, houseChains } = data.geometry ??
+      analyzeGrandTableauGeometry(cards, tableauLayout, data.focusIds);
+    centerLine = `大桌中心定调（${layout}）：${centerIndices.map(i => cards[i]!.name).join('、')}`;
     const seen = new Set<string>();
     const chains: string[] = [];
-    for (const startId of [28, 29, 31, 32, 33]) {
-      const startHouseName = cards[startId - 1]?.house ?? `第${startId}宫`;
-      const cycle: Array<{ houseId: number; cardName: string }> = [];
-      const visited = new Set<number>();
-      let cur = startId;
-      while (!visited.has(cur) && cycle.length < 36) {
-        visited.add(cur);
-        const resident = cards[cur - 1];
-        if (!resident) break;
-        cycle.push({ houseId: cur, cardName: resident.name });
-        cur = resident.id;
-      }
-      if (!cycle.length) continue;
-      const isHome = cycle.length === 1 && cards[startId - 1]?.id === startId;
-      const sig = cycle.map((s) => s.houseId).sort((a, b) => a - b).join(',');
-      if (seen.has(sig) && cycle.length > 1) continue;
-      seen.add(sig);
-      chains.push(
-        isHome
-          ? `第${startId}宫(${startHouseName})自闭环`
-          : `${startHouseName}→${cycle.slice(0, 4).map((s) => s.cardName).join('→')}${cycle.length > 4 ? '…' : ''}(${cycle.length}步闭环)`,
-      );
+    for (const { startHouseId, startHouseName, cycle, isHome } of houseChains) {
+      const signature = cycle.map(s => s.houseId).sort((a, b) => a - b).join(',');
+      if (seen.has(signature)) continue;
+      seen.add(signature);
+      chains.push(isHome ? `第${startHouseId}宫(${startHouseName})自闭环`
+        : `${startHouseName}→${cycle.slice(0, 4).map(s => s.cardName).join('→')}${cycle.length > 4 ? '…' : ''}(${cycle.length}步闭环)`);
     }
-    if (chains.length) houseChainLine = `闭环宫位链：${chains.slice(0, 3).join('；')}`;
+    if (chains.length) houseChainLine = `闭环宫位链：${chains.slice(0, 3).join('；')}${chains.length > 3 ? `（共${chains.length}环，列前3环）` : ''}`;
   } else if (spreadType === 'nine' && cards.length >= 5) {
     centerLine = `九宫中心牌：${cards[4]!.name}(#${cards[4]!.id})`;
   } else if (cards.length >= 3 && cards.length % 2 === 1) {
@@ -112,12 +115,37 @@ export function evaluateLenormandSchoolAlgorithms(
   }
   const extra = signals(centerLine, houseChainLine);
 
+  const fmt = (card: Card) => `${card.name}(#${card.id})`;
   return evaluateSchoolRules('lenormand', schools, 'significator', {
-    combination: () => ({ combinationsCount, extra }),
-    eventline: () => ({ cards: cards.map((card) => `${card.name}(#${card.id})`).join(' → '), extra }),
+    combination: () => {
+      const fixed = data.combinations?.filter(c => c.source === '固定组合');
+      return { combinationsCount, extra: signals(
+        fixed && `固定组合${fixed.length}组，其他合读${combinationsCount - fixed.length}组`,
+        fixed?.length && `固定组合${fixed.length > 4 ? '取前4组' : ''}：${fixed.slice(0, 4).map(c => c.card1 + '＋' + c.card2).join('、')}`,
+        ...extra,
+      ) };
+    },
+    eventline: () => {
+      if (spreadType === 'decision') {
+        const arms = decisionArms.map(({ letter, pair }) =>
+          `${letter}线 ${[decisionCore, ...pair, decisionAdvice].map(j => fmt(cards[j]!)).join(' → ')}`);
+        return { cards: arms.join('；'), extra };
+      }
+      if (spreadType === 'nine' || spreadType === 'grandTableau') {
+        const rows = new Map<number, string[]>();
+        for (const [i, card] of cards.entries()) {
+          const row = card.row ?? (spreadType === 'nine' ? Math.floor(i / 3) : indexToCoord(i, tableauLayout).row) + 1;
+          if (!rows.has(row)) rows.set(row, []);
+          rows.get(row)!.push(fmt(card));
+        }
+        return { cards: [...rows].map(([row, line]) => `第${row}行 ${line.join(' → ')}`).join('；'), extra };
+      }
+      return { cards: cards.map(fmt).join(' → '), extra };
+    },
     significator: () => {
-      const sig = cards.find((card) => card.id === 28 || card.id === 29);
-      return { sig, findings: sig?.house ? `（${sig.house}宫）` : '', extra };
+      const targets = cards.filter(c => c.id === 28 || c.id === 29 || data.focusIds?.includes(c.id));
+      const locations = targets.map(c => `${fmt(c)}在${c.position}${c.house && !c.position.includes(`${c.house}宫`) ? `（${c.house}宫）` : ''}`);
+      return { findings: locations.length ? `指示牌落位：${locations.join('、')}` : '未见人物或所问主题牌，不代设主角', extra };
     },
   });
 }
@@ -126,6 +154,7 @@ export function evaluateRunesSchoolAlgorithms(
   data: {
     spreadNameZh: string;
     allowReversed: boolean;
+    orientationMode?: 'modern-reversal' | 'historical-upright';
     drawn: Array<{
       positionName: string;
       reversed: boolean;
@@ -135,27 +164,20 @@ export function evaluateRunesSchoolAlgorithms(
   schools: readonly ('elder-futhark' | 'aettir')[] | undefined,
 ) {
   if (!schools?.length) return [];
-  const { aettCounts, reversed: reversedCount, symmetric: symmetricCount, interactions } = analyzeRunesAettsAndTension(
-    data.drawn.map((item) => ({
-      ...item,
-      rune: { ...item.rune, aett: item.rune.aett as RuneAett },
-    })) as unknown as Parameters<typeof analyzeRunesAettsAndTension>[0],
-  );
-  const elementCounts: Record<string, number> = {};
-  for (const item of data.drawn) {
-    elementCounts[item.rune.elementZh] = (elementCounts[item.rune.elementZh] ?? 0) + 1;
-  }
+  const { aettCounts, aettSummary: majority, elementCounts, reversed: reversedCount, symmetric: symmetricCount, interactions } = analyzeRunesAettsAndTension(data.drawn);
   const interactionLine = interactions.length ? `元素与光火交互：${interactions.join('；')}` : '';
-  const spreadSummary = `${data.spreadNameZh}（${data.drawn.map((d) => `${d.positionName}:${d.rune.symbol}${d.rune.nameOldNorse}`).join(' / ')}）`;
+  const spreadSummary = `${data.spreadNameZh}（${data.drawn.map((d) => `${d.positionName}:${d.rune.symbol}${d.rune.nameOldNorse}·${d.rune.reversible ? d.reversed ? '逆位' : '正位' : '对称正向'}`).join(' / ')}）`;
   const orientationSummary = data.allowReversed
-    ? `现代正逆位模式（当前逆位 ${reversedCount} 枚；9 枚几何对称符强制正向）`
-    : '历史抛撒/仅正位模式（无单符逆位，依古符诗双刃语义参断）';
-  const symmetricSummary = `含几何对称无逆位符 ${symmetricCount}/${data.drawn.length} 枚；已严守历史体系剔除 1982 年空白符`;
+    ? `现代正逆位模式（当前逆位 ${reversedCount} 枚；${NON_REVERSIBLE_RUNE_IDS.size} 枚几何对称符强制正向）`
+    : data.orientationMode === 'historical-upright'
+      ? '历史抛撒/仅正位模式（无单符逆位，依古符诗双刃语义参断）'
+      : '仅正位模式（本次未启用逆位）';
+  const symmetricSummary = `含几何对称无逆位符 ${symmetricCount}/${data.drawn.length} 枚；使用 24 符，不含空白符`;
   const aettSummary = `三埃特重心：弗雷(物质创造)${aettCounts.freyr} / 海姆达尔(宿命淬炼)${aettCounts.heimdall} / 提尔(群体秩序)${aettCounts.tyr}`;
   const elementSummary = `自然元素：${Object.entries(elementCounts).map(([k, v]) => `${k}×${v}`).join('、')}`;
 
   return evaluateSchoolRules('runes', schools, 'elder-futhark', {
     'elder-futhark': () => ({ spreadSummary, orientationSummary, symmetricSummary, extra: signals(interactionLine) }),
-    aettir: () => ({ aettSummary, elementSummary, orientationSummary, extra: signals(interactionLine) }),
+    aettir: () => ({ aettSummary, elementSummary, orientationSummary, extra: signals(majority, interactionLine) }),
   });
 }

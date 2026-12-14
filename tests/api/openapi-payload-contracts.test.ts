@@ -3,7 +3,6 @@ import { test, describe } from 'node:test';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
 import { generateOpenApiDocument } from '../../scripts/generate-openapi';
 import { methodExamples } from '../../scripts/method-examples.mjs';
-import { calculate } from '../../src/core';
 import { methodIds } from '../../src/schemas/index';
 import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';

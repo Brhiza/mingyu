@@ -3,8 +3,9 @@ import data from './data/scenarios.json';
 export const weekdays: readonly string[] = data.weekdays;
 
 export function isAwakeHour(range: string) {
-  // Check the actual prefixes so partially specified hours keep their original behavior.
-  return !data.sleepHours.some((hour) => range.startsWith(hour + ':'));
+  // 出生、交年可能把丑、寅、卯切在 02/04/06 时，须按完整的日间区间判断。
+  const start = range.slice(0, 5);
+  return data.dayPeriods.some(({ range: period }) => start >= period.slice(0, 5) && start < period.slice(-5));
 }
 
 export function bestByScore<T>(items: readonly T[], score: (item: T) => number): T | undefined {

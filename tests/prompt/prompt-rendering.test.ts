@@ -210,7 +210,7 @@ describe("prompt pipeline audit", () => {
 
     const agentRes = (await calculate('bazi', webExamples.bazi, {
       promptProfile: 'agent',
-      promptGuidance: { enableContract: true, replyStyle: 'standard', topTaskAnchor: true },
+      promptGuidance: { enableContract: true, replyStyle: 'standard' },
     })) as { prompt: { text: string } };
     assert.equal(agentRes.prompt.text.includes('【解读与交付契约】'), false);
     assert.equal(agentRes.prompt.text.includes('【顶部任务锚点】'), false);
@@ -367,7 +367,7 @@ describe("prompt pipeline audit", () => {
 
   test('MULTI_NATAL_METHODS 提示词契约：calculate 与 reprompt 中 minglu/fortune/未知时辰 bazi-ziwei 与 instant mixed 不再下发无条件共振指令', async () => {
     const guidanceOpts = {
-      promptGuidance: { enableContract: true, replyStyle: 'standard' as const, topTaskAnchor: false },
+      promptGuidance: { enableContract: true, replyStyle: 'standard' as const },
     };
     const extractContract = (text: string) => text.split('【解读与交付契约】')[1] ?? '';
 
@@ -402,7 +402,7 @@ describe("prompt pipeline audit", () => {
       {
         method: 'minglu',
         question: '再看看财运和守财边界',
-        result: { method: 'minglu', currentTime: mingluNoZiwei.currentTime, data: mingluNoZiwei.data },
+        result: mingluNoZiwei,
         prompt: { includeClassics: false },
       },
       guidanceOpts,
@@ -596,11 +596,11 @@ describe("prompt pipeline audit", () => {
     assert.match(explicitPrompt.text, /缺时间推演数据时/);
     assert.equal(
       buildBaziSynastryPromptMeta({ input: {}, compatibility: { annualSync: { years: [] } } } as unknown as Parameters<typeof buildBaziSynastryPromptMeta>[0]).hasTiming,
-      true,
+      false,
     );
     assert.equal(
       buildZiweiSynastryPromptMeta({ input: {}, annualSync: { years: [] } } as unknown as Parameters<typeof buildZiweiSynastryPromptMeta>[0]).hasTiming,
-      true,
+      false,
     );
     assert.equal(
       buildAstrolabeSynastryPromptMeta({ input: {}, transits: {} } as unknown as Parameters<typeof buildAstrolabeSynastryPromptMeta>[0]).hasTiming,
@@ -664,7 +664,7 @@ describe("prompt pipeline audit", () => {
       gender: 'male',
       birth: { year: 1990, month: 5, day: 15, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 }, timezone: 8 },
     });
-    assert.match(exactRes.prompt.text, /交脱:2027\/8月甲申→乙酉/);
+    assert.match(exactRes.prompt.text, /交脱（北京）:2027-08-05 23:06:00 甲申→乙酉/);
     assert.match(exactRes.prompt.text, /2026丙午\([^)]*?(?:刑年|合时)/);
     assert.doesNotMatch(exactRes.prompt.text, /不得虚构流年、流月、流日或流时/);
 
@@ -674,8 +674,8 @@ describe("prompt pipeline audit", () => {
       gender: 'male',
       birth: { year: 1990, month: 5, day: 15, clock: { kind: 'shichen', index: 7 }, timezone: 8 },
     });
-    assert.match(shichen1990.prompt.text, /1986–1991 年中国历史夏令时区间/);
-    assert.match(shichen1990.prompt.text, /甲申\(27-36·当前/);
+    assert.match(shichen1990.prompt.text, /中国大陆历史夏令时（1986–1991 年/);
+    assert.match(shichen1990.prompt.text, /甲申\(第3步·当前/);
     assert.match(shichen1990.prompt.text, /近期流月（按月初节气/);
     assert.doesNotMatch(shichen1990.prompt.text, /排除 \d+ 秒/);
 
@@ -685,7 +685,26 @@ describe("prompt pipeline audit", () => {
       gender: 'male',
       birth: { year: 1990, month: 5, day: 15, clock: { kind: 'unknown' }, timezone: 8 },
     });
-    assert.ok(unknownAdult.prompt.text.length < 3800, `未知时辰紧凑应 <3800 字，实际 ${unknownAdult.prompt.text.length}`);
+    const fullText = unknownAdult.prompt.text;
+    const section = fullText.split('【参考大运（按年月日柱分列）】\n')[1]?.split('\n\n')[0];
+    assert.ok(section);
+    const tracks = section.split('\n').filter(line => line.startsWith('- 庚午年'));
+    assert.equal(tracks.length, 2);
+    for (const track of tracks) {
+      assert.deepEqual(track.split('）：')[1].split('→').map(token => token.slice(0, 2)),
+        ['壬午', '癸未', '甲申', '乙酉', '丙戌', '丁亥', '戊子', '己丑', '庚寅', '辛卯', '壬辰', '癸巳']);
+      assert.match(track, /甲申\(第3步·当前/u);
+    }
+    const groups = section.split('［庚午年辛巳月').slice(1);
+    assert.equal(groups.length, tracks.length);
+    for (const group of groups) {
+      assert.deepEqual(group.match(/2026丙午|2027丁未|2028戊申/gu), ['2026丙午', '2027丁未', '2028戊申']);
+      assert.equal(group.match(/\[北京[^)]+\)/gu)?.length, 3);
+      assert.match(group, /大运甲申.*交运未定.*大运乙酉/u);
+    }
+    // 原三柱与考时预算不变；晚子换日后，每组另有十二步大运、三年及三个秒级交运分段。
+    assert.ok(fullText.length - section.length < 3800);
+    assert.ok(fullText.length < 3800 + tracks.length * (12 * 15 + 3 * 60 + 3 * 40), `未知时辰总长异常 ${fullText.length}`);
     assert.match(unknownAdult.prompt.text, /纪元共同神煞：/);
     assert.match(unknownAdult.prompt.text, /调候基准：/);
     assert.match(unknownAdult.prompt.text, /标杆流年反推：/);
@@ -699,9 +718,9 @@ describe("prompt pipeline audit", () => {
       birth: { year: 1990, month: 5, day: 15, clock: { kind: 'shichen', index: 7 }, timezone: 8 },
     });
     assert.equal(buildZiweiPromptMeta(zwSingle.data as any).uncertainTime, false);
-    assert.equal(buildZiweiPromptMeta(zwSingle.data as any).hasTiming, true);
+    assert.equal(buildZiweiPromptMeta(zwSingle.data as any, undefined, now).hasTiming, true);
     assert.match(zwSingle.prompt.text, /【紫微指定时段说明】/);
-    assert.match(zwSingle.prompt.text, /1986–1991 年中国历史夏令时区间/);
+    assert.match(zwSingle.prompt.text, /1986–1991 年中国大陆历史夏令时区间/);
     assert.match(zwSingle.prompt.text, /【本命十二宫】/);
     assert.match(zwSingle.prompt.text, /【本命飞星四化闭环】/);
     assert.match(zwSingle.prompt.text, /【运限动态与流年四化（压平精要）】/);
@@ -757,7 +776,7 @@ describe("prompt pipeline audit", () => {
 
   const FIXED_NOW = '2026-06-15T04:00:00.000Z';
   const PAST_NOW = '2020-06-15T04:00:00.000Z';
-  const GUIDANCE = { enableContract: true, replyStyle: 'standard' as const, topTaskAnchor: true };
+  const GUIDANCE = { enableContract: true, replyStyle: 'standard' as const };
 
   test('P0 #1: collectAstrolabeRange 与 collectQizhengRange 传递 currentTime，与 reprompt 逐字一致', async () => {
     const astroEx = webExamples['astrolabe-range'];
@@ -989,7 +1008,7 @@ describe("prompt s tier accuracy", () => {
   test('底层源头直出 S 级守卫（单轮 48 术数扫描）：零工程脏词、零英文参数、零重复标题、置顶摘要且不吞问题', async () => {
     for (const method of methodIds) {
       const res = (await calculate(method, webExamples[method], {
-        promptGuidance: { enableContract: true, replyStyle: 'standard', topTaskAnchor: true },
+        promptGuidance: { enableContract: true, replyStyle: 'standard' },
       })) as {
         summary?: { title?: string; tags?: string[]; lines?: string[] };
         prompt: { text: string };
@@ -1274,7 +1293,7 @@ describe("prompt s tier accuracy", () => {
     assert.match(b01.prompt.text, /上述调候候选仅供参考（未覆写(?:司令|扶抑)主轴，仍以用神裁定喜金、土为准）/);
     assert.doesNotMatch(b01.prompt.text, /冬夏极候下调候与扶抑|冬夏急候先顾调候/);
     assert.match(b01.prompt.text, /2026丙午\([^)\n]*合时/);
-    assert.match(b01.prompt.text, /2027丁未\([^)\n]*(?:同支时|干冲时)/);
+    assert.match(b01.prompt.text, /2027丁未\[北京2027-02-04 09:46:18～08-05 23:06:00\)\([^)\n]*(?:同支时|干冲时)/);
     assert.match(b01.prompt.text, /2028戊申\([^)\n]*干合时/);
     assert.match(b01.prompt.text, /【问事专轴聚焦·感情婚恋】/);
     assert.match(b01.prompt.text, /【问事专轴聚焦·事业仕途】/);
@@ -1294,7 +1313,7 @@ describe("prompt s tier accuracy", () => {
     const b05 = await calculate('bazi', { question: '不知时辰，看看事业和婚姻如何？', currentTime: NOW, gender: 'male', birth: { year: 1990, month: 5, day: 15, clock: { kind: 'unknown' }, timezone: 8 } });
     assert.doesNotMatch(b05.prompt.text, /时柱庚：|时柱辛：/);
     assert.match(b05.prompt.text, /定盘抓手：[^\n]*天克地冲/);
-    assert.match(b05.prompt.text, /按主流庚日主计/);
+    assert.match(b05.prompt.text, /近期流年参考（分组引动，逐段只计组内共同行运）：［庚午年辛巳月庚辰日］[^\n]+［庚午年辛巳月辛巳日戊子时］/);
     samples.push({ label: 'B05', text: b05.prompt.text });
 
     const b06 = await calculate('bazi', { question: '孩子发展气质如何？', currentTime: NOW, gender: 'male', birth: minorBirth });

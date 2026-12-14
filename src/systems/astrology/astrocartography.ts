@@ -39,9 +39,9 @@ export function calculateAstrocartographySummary(
     const midIndex = points.findIndex(([, lat]) => lat === midLat);
     // Endpoints share a continuous branch and may extend beyond ±180°.
     return {
-      minLon: Number(Math.min(...lons).toFixed(2)),
-      maxLon: Number(Math.max(...lons).toFixed(2)),
-      sampleMidLon: Number(lons[midIndex < 0 ? Math.floor(lons.length / 2) : midIndex].toFixed(2)),
+      minLon: Math.min(...lons),
+      maxLon: Math.max(...lons),
+      sampleMidLon: lons[midIndex < 0 ? Math.floor(lons.length / 2) : midIndex],
       crossesAntimeridian: lons.some((lon) => lon < -180 || lon > 180),
     };
   };
@@ -49,7 +49,7 @@ export function calculateAstrocartographySummary(
     const line = rawAcg[body];
     return line ? [{
       body, bodyZh: PLANET_NAMES_ZH[body] ?? body,
-      mcLonEast: Number(line.mc.toFixed(2)), icLonEast: Number(line.ic.toFixed(2)),
+      mcLonEast: line.mc, icLonEast: line.ic,
       ascBandLonRange: toRange(line.asc), dscBandLonRange: toRange(line.dsc),
     }] : [];
   });
@@ -74,7 +74,7 @@ export function calculateAstrocartographySummary(
       for (const [angle, longitude] of candidates) {
         if (longitude === undefined) continue;
         const delta = lonDeltaDeg(city.lonEast, longitude);
-        if (delta <= maxOrbDeg) hits.push({ body, bodyZh, angle, lonDeltaDeg: Number(delta.toFixed(2)) });
+        if (delta <= maxOrbDeg) hits.push({ body, bodyZh, angle, lonDeltaDeg: delta });
       }
     }
     if (hits.length > 0) {
@@ -84,7 +84,7 @@ export function calculateAstrocartographySummary(
   }
 
   const hitDesc = cityHits
-    .map((c) => `${c.city}(${c.hits.map((h) => `${h.bodyZh}-${h.angle} 距${h.lonDeltaDeg}°`).join('、')})`)
+    .map((c) => `${c.city}(${c.hits.map((h) => `${h.bodyZh}-${h.angle} 距${Number(h.lonDeltaDeg.toFixed(2)) || h.lonDeltaDeg}°`).join('、')})`)
     .join('；');
 
   const latBandText = latBand[0] >= 0 && latBand[1] >= 0

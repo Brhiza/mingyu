@@ -42,3 +42,9 @@ export const PROMPT_CATALOG = Object.fromEntries(
     ];
   }),
 ) as unknown as PromptCatalog;
+
+export function catalogSubtopic(method: PromptCatalogMethod, topicId: string | undefined, subtopicId: string) {
+  const topics = PROMPT_CATALOG[method].subtopics;
+  return topicId && Object.hasOwn(topics, topicId)
+    ? topics[topicId]?.find(item => item.id === subtopicId) : undefined;
+}

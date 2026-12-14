@@ -129,7 +129,7 @@ const suyaoPerson = z.object({
   ...civilTimeZones,
 }).strict().refine((value) => (value.minute === undefined && value.second === undefined) || value.hour !== undefined, '提供出生分钟或秒数时必须同时提供小时。');
 
-const suyaoSchools = uniqueSchools(['lunar', 'sidereal', 'synastry']).optional();
+const suyaoSchools = uniqueSchools(['lunar', 'sidereal', 'synastry', 'yanqin']).optional();
 
 export const suyaoInput = z.object({
   ...requiredQuestionBase,
@@ -165,12 +165,14 @@ const mayaPerson = z.object({
   name: z.string().trim().min(1).max(40).optional(),
   ...civilDate(2100),
   hour: integer(0, 23).optional().describe('当地出生小时，二月二十九日以正午区分本命印记。'),
+  shichenIndex: integer(0, 12).optional().describe('当地民用时辰，0早子、1丑至11亥、12晚子。仅知时辰时填写，不与小时并用。闰日午时跨正午，保留两候选。'),
   minute: integer(0, 59).optional(),
   second: integer(0, 59).optional(),
   ...civilTimeZones,
-}).strict().refine((person) => (person.minute === undefined && person.second === undefined) || person.hour !== undefined, '填写出生分钟或秒数时须同时提供小时。');
+}).strict().refine((person) => (person.minute === undefined && person.second === undefined) || person.hour !== undefined, '填写出生分钟或秒数时须同时提供小时。')
+  .refine((person) => person.hour === undefined || person.shichenIndex === undefined, '当地小时与时辰择一填写。');
 
-const mayaSchools = uniqueSchools(['dreamspell', 'oracle']).optional();
+const mayaSchools = uniqueSchools(['dreamspell', 'oracle', 'classic-calendar']).optional();
 
 export const mayaInput = z.object({
   ...requiredQuestionBase,

@@ -40,7 +40,7 @@ export function inspectPersonBirthCompleteness(
   }
   const hasDate = [person.year, person.month, person.day].every((part) => Boolean(String(part ?? '').trim()));
   const clock = resolveCaseBirthClock(person);
-  const hasReverseRange = Boolean(person.timeReverseBirthRange) || person.birthTimeKind === 'candidate-midpoint';
+  const hasReverseRange = Boolean(person.timeReverseBirthRange || person.reverseSource) || person.birthTimeKind === 'candidate-midpoint';
   const hasExactTime = hasExactBirthTime(person);
   const coordinateAccuracy = resolveCaseCoordinateAccuracy(person);
   return {
@@ -60,6 +60,7 @@ export function formatCompatPrecisionNote(
   p2: PersonBirthCompleteness,
   method: CompatibilityChartTabId,
 ): string | null {
+  if (p1.hasReverseRange || p2.hasReverseRange) return '逆推候选按区间中点估算，日期与时刻可能变化。';
   if (method === 'maya') return null;
   const timeEstimate = !p1.hasExactTime || !p2.hasExactTime;
   const needsCoordinates = method === 'vedic' || method === 'astrolabe-synastry';
@@ -105,7 +106,7 @@ export function evaluatePersonalMethodReadiness(
   method: PersonalChartTabId,
 ): MethodReadinessResult {
   const info = inspectPersonBirthCompleteness(person);
-  if (info.hasReverseRange && method !== 'maya') {
+  if (info.hasReverseRange) {
     const timeNote = method === 'bazi'
       ? '八字按逆推候选区间排盘。'
       : method === 'minglu'
@@ -182,7 +183,6 @@ export function evaluateCompatMethodReadiness(
   const p1 = inspectPersonBirthCompleteness(person1);
   const p2 = inspectPersonBirthCompleteness(person2);
 
-  if (method === 'maya') return preciseReadiness();
   const clock = missingClock(p1, p2);
   const missing: MissingBirthField[] = clock ? [clock] : [];
   const needsCoordinates = method === 'overview' || method === 'vedic' || method === 'astrolabe-synastry';
@@ -195,6 +195,7 @@ export function evaluateCompatMethodReadiness(
       (clock === 'time' ? '另一方缺出生时间。' : '') +
       (missing.includes('birthPlace') ? '缺失的出生地暂用默认坐标。' : ''));
   }
+  if (method === 'maya') return preciseReadiness();
   if (method === 'suyao') {
     return estimatedReadiness(missing, (field) => `一方或双方未填${field}：农历三九关系不受影响，天文恒星对照暂按正午估算。`);
   }

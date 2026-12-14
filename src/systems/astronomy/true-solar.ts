@@ -1,5 +1,6 @@
 import { Astronomy } from './engine';
 import { inputError } from '../../core/domain-error-base';
+import { trueSolarBeijingTimestamp } from '../shared/resolved-instant';
 
 /** 真实 UTC 瞬时及经度换算为北京时间口径的真太阳时钟表。 */
 export function trueSolarTime(date: Date, longitude: number) {
@@ -17,6 +18,6 @@ export function trueSolarTime(date: Date, longitude: number) {
   const equationOfTimeMinutes = ((((difference + 720) % 1440) + 1440) % 1440) - 720;
   const longitudeCorrectionMinutes = (longitude - 120) * 4;
   const totalCorrectionMinutes = equationOfTimeMinutes + longitudeCorrectionMinutes;
-  const effectiveTimestamp = Math.floor((date.getTime() + totalCorrectionMinutes * 60_000) / 1000) * 1000;
+  const effectiveTimestamp = trueSolarBeijingTimestamp(date.getTime(), longitude, equationOfTimeMinutes);
   return { longitude, longitudeCorrectionMinutes, equationOfTimeMinutes, totalCorrectionMinutes, effectiveTimestamp };
 }

@@ -1,4 +1,7 @@
+import { aspectOrbText, dingDuText } from './degree-text';
 import copy from './qizheng-interpretation.json';
+import { QIZHENG_SIGN_BRANCHES as signs } from './sign-order';
+import { solarContactText } from './solar-state';
 import qizhengData from './qizheng-tables.json';
 import { indexBy, matchRules } from '../shared/declarative';
 import { isKe, isSheng } from '../ganzhi-foundation';
@@ -8,7 +11,6 @@ import type { QizhengData } from '../qizheng';
 type Data = QizhengData;
 type Star = Data['stars'][number];
 
-const signs = [...copy.signOrder];
 const supportContacts = new Set(copy.supportContacts);
 const controlContacts = new Set(copy.controlContacts);
 const hostileContacts = new Set(copy.hostileContacts);
@@ -65,12 +67,8 @@ export function qizhengUpgradeHighlights(
   const transformations = data.tenStemTransforms.transforms.filter(({ role, protectsMing, harmsMing, turnsDifficult, relToDuZhu }) =>
     role === '天禄' || role === '天刑' || protectsMing || harmsMing || turnsDifficult || relToDuZhu === '难');
   const mingStar = data.stars.find((s) => (qizhengStarName(s.name) ?? s.name) === (qizhengStarName(data.mingZhu) ?? data.mingZhu));
-  const sunStar = data.stars.find((s) => s.name === '太阳');
-  const mingSunSep = mingStar && sunStar && new Set(['水星', '金星', '火星', '木星', '土星']).has(qizhengStarName(mingStar.name) ?? mingStar.name)
-    ? Math.abs(((mingStar.longitude - sunStar.longitude + 540) % 360) - 180)
-    : undefined;
-  const mingSunCombustHighlight = mingStar && mingSunSep !== undefined && mingSunSep <= 3
-    ? `命主${mingStar.name}伏日焦伤(${mingSunSep.toFixed(2)}°，防晦暗受掩)。`
+  const mingSunCombustHighlight = mingStar?.solarState === '伏日焦伤'
+    ? `命主${mingStar.name}${solarContactText(mingStar)}，防晦暗受掩。`
     : '';
   return [
     mingSunCombustHighlight,
@@ -100,7 +98,7 @@ export function buildQizhengPatternRelations(data: Data): string {
     const isFall = s.dignityStates.includes('fall');
     const retroAffected = Boolean(s.retrograde && !isRemainder);
     const dignity = isStrong ? s.dignity : isFall ? '失陷' : isRemainder || s.dignity === '—' ? '余奴' : '平';
-    const retroLabel = isNode ? '常逆' : s.retrograde ? '逆行' : '';
+    const retroLabel = isNode ? (s.retrograde ? '常逆' : '常逆（本刻微顺）') : s.retrograde ? '逆行' : '';
     return {
       strong: isStrong && !retroAffected,
       isFall,
@@ -162,16 +160,13 @@ export function buildQizhengPatternRelations(data: Data): string {
     [contact.toMingGong && `${contact.toMingGong}${verb}命宫`,
       contact.toMingStar && `${fmtCrossSafeAspect(contact.toMingStar.type, contact.toMingStarSign1, contact.toMingStarSign2)}${verb === '照' ? '' : verb}命主`].filter(Boolean);
 
-  const sunStar = resolveStar('太阳');
+  const mingContact = mingStar && solarContactText(mingStar);
   const describeSupport = (role: string, list: Star[]) =>
     list.map((s) => {
       const st = starState(s);
       const links = contactLabels(contactsWithMing(s, false), '照');
-      const sunBurnSep = qizhengStarName(s.name) === '太阳' && mingStar && (qizhengStarName(mingStar.name) ?? mingStar.name) !== '太阳'
-        ? qizhengAngularDistance(s.longitude, mingStar.longitude)
-        : undefined;
-      const burnCaveat = sunBurnSep !== undefined && sunBurnSep <= 5
-        ? `；惟太阳紧逼命主${mingStar!.name}(${sunBurnSep.toFixed(2)}°·伏日焦伤)，先受煎熬历练后方得用`
+      const burnCaveat = qizhengStarName(s.name) === '太阳' && mingStar && mingContact
+        ? `；命主${mingStar.name}${mingContact}，须合看日距`
         : '';
       const power = st.strong ? '得位有力'
         : st.isFall && st.retroAffected ? '失陷且逆行减力'
@@ -250,10 +245,7 @@ export function buildQizhengPatternRelations(data: Data): string {
   }
   const dingDuFlanking = (data as { dingDuFlanking?: ReturnType<typeof import('./tradition').evaluateQizhengDingDuAndFlanking> }).dingDuFlanking;
   if (dingDuFlanking) {
-    const polarityLabel = { afflicting: '伤克', supportive: '助益', neutral: '中性' } as const;
-    const hitList = dingDuFlanking.dingDuHits.map((hit) =>
-      `${hit.star}${hit.tightness === 'exact' ? '紧贴(≤1°)' : '近度(≤3°)'}${hit.targetLabel}(${hit.orbDeg.toFixed(2)}°·对命${hit.relationToMingZhu}/对度${hit.relationToDuZhu}·${polarityLabel[hit.polarity]})`,
-    );
+    const hitList = dingDuFlanking.dingDuHits.map(dingDuText);
     lines.push(`顶度伤克核验：${hitList.length ? hitList.join('；') : '命度及度主 3° 内无星曜紧贴顶度'}。`);
     const { flanking, chaoGong } = dingDuFlanking;
     const flankDesc = flanking.isFlanked
@@ -329,7 +321,7 @@ export function buildQizhengSpouseAnalysis(data: Data, options?: { isMinor?: boo
         .map((a) => {
           const otherName = a.star1 === spouseRuler.name ? a.star2 : a.star1;
           const otherStar = starByName.get(qizhengStarName(otherName) ?? otherName);
-          return `${otherName}${fmtCrossSafeAspect(a.type, spouseRuler.signIndex, otherStar?.signIndex)}(${a.orb.toFixed(2)}°)`;
+          return `${otherName}${fmtCrossSafeAspect(a.type, spouseRuler.signIndex, otherStar?.signIndex)}(${aspectOrbText(a.orb, a.allowedOrb)}°)`;
         })
     : [];
   const allShensha = [...data.shensha.stars, ...data.shensha.extendedStars];

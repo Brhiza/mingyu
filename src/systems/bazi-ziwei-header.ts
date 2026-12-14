@@ -5,11 +5,9 @@ import { formatBaziShensha, formatBaziShenshaHits, partitionBaziShensha } from '
 import { formatUsefulGod } from './bazi/useful-god';
 import { formatBaziGenderLabel } from './bazi/natal-facts';
 import { summarizeUsefulStrategy } from './bazi/useful-strategy';
-import { isChinaHistoricalDstZone, resolveChinaDstCandidateClock } from './birth-time';
 import { getSolarYmdDaySixtyCycle } from './calendar';
-import { getHistoricalTimezoneOffsetAt, parseIsoTimestamp } from './shared/civil-time';
-import { civilYmdFromIso, computeExactAge, isMinorAge } from './minor-guard';
-import { formatCivilDate, formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './shared/fixed-offset-time';
+import { natalAge, natalCivilDay, pairedAgeAnchor } from './shared/natal-age';
+import { formatCivilDateTime, getCivilDateTimeAtFixedOffset, parseIsoTimestamp } from './shared/fixed-offset-time';
 import { formatZiweiStarLabel } from './ziwei';
 import { parseSolarDate, resolveOppositePalace } from './ziwei/index';
 import type { BaziZiweiData } from './bazi-ziwei';
@@ -94,35 +92,17 @@ export function formatBaziZiweiPalaceLine(
   return `${tag}${emptyBorrow}：${selectedStars.map((star) => formatZiweiStarLabel(star)).join('、') || '未列星曜'}`;
 }
 
-export function resolveBaziZiweiAgeContext(value: BaziZiweiView, anchorStr?: string, timeZoneId?: string) {
-  const { year: zy, month: zm, day: zd } = parseSolarDate(value.ziweiBasis.effectiveDate);
-  const refTsNum = anchorStr ? parseIsoTimestamp(anchorStr) : NaN;
-  const birthYear = Number.isFinite(zy) ? zy : undefined;
-  if (!Number.isFinite(refTsNum)) {
-    return {
-      ageAnchorText: '',
-      isMinor: Number.isFinite(zy) && isMinorAge({ year: zy, month: zm, day: zd }, civilYmdFromIso(undefined, true)),
-      birthYear,
-      zy,
-      zm,
-      zd,
-    };
-  }
-  const tz = timeZoneId
-    ? getHistoricalTimezoneOffsetAt(new Date(refTsNum), timeZoneId)
-    : (value.ziweiBasis.timezone ?? 8);
-  const refCivil = getCivilDateTimeAtFixedOffset(new Date(refTsNum), tz);
-  const refDate = formatCivilDate(refCivil);
-  const age = Math.max(0, computeExactAge({ year: zy, month: zm, day: zd }, { year: refCivil.year, month: refCivil.month, day: refCivil.day }));
-  const nomAge = Math.max(1, refCivil.year - zy + 1);
-  return {
-    ageAnchorText: `；基准${refDate}（${age}周岁/虚岁${nomAge}岁）`,
-    isMinor: isMinorAge({ year: zy, month: zm, day: zd }, { year: refCivil.year, month: refCivil.month, day: refCivil.day }),
-    birthYear,
-    zy,
-    zm,
-    zd,
-  };
+type AgePair = { bazi: number; ziwei: number };
+
+export function resolveBaziZiweiAgeContext(value: BaziZiweiView, anchorStr?: string,
+  zone?: { timeZoneId?: string; applyChinaDst?: boolean }, pair?: AgePair) {
+  const birthZone = { timezone: value.ziweiBasis.timezone, ...zone };
+  const birth = natalCivilDay(value.ziweiBasis.utcDateTime, birthZone);
+  const instant = parseIsoTimestamp(anchorStr ?? '');
+  const ref = Number.isFinite(instant) ? natalCivilDay(instant, birthZone) : undefined;
+  const { age, date, isMinor } = natalAge(birth, ref);
+  const ageAnchorText = pairedAgeAnchor(date, isMinor, age, pair?.bazi, pair?.ziwei);
+  return { ageAnchorText, isMinor, birthYear: birth.year };
 }
 
 export function buildBaziZiweiHeaderBlock(params: {
@@ -130,6 +110,8 @@ export function buildBaziZiweiHeaderBlock(params: {
   value: BaziZiweiView;
   detail: 'concise' | 'standard' | 'professional';
   anchorStr?: string;
+  agePair?: AgePair;
+  candidateIndex?: number;
 }): { baziHeaderLine: string; climateLine: string; ziweiHeaderLine: string; difference: string } {
   const { data, value, detail, anchorStr } = params;
   const pillarText = detail === 'professional'
@@ -142,7 +124,8 @@ export function buildBaziZiweiHeaderBlock(params: {
         .map((r) => `${r.positions.map((p) => BAZI_ZIWEI_PILLAR_LABELS[p]).join('')}${r.name}${r.element ? `(${r.element})` : ''}`)
         .join('、')
     : '';
-  const { ageAnchorText, zy, zm, zd } = resolveBaziZiweiAgeContext(value, anchorStr, data.input.birth?.timeZoneId);
+  const { ageAnchorText } = resolveBaziZiweiAgeContext(value, anchorStr, data.input.birth, params.agePair);
+  const { year: zy, month: zm, day: zd } = parseSolarDate(value.ziweiBasis.effectiveDate);
   const ziweiDay = getSolarYmdDaySixtyCycle(zy, zm, zd);
   const difference = ziweiDay && ziweiDay !== value.pillars.day.ganZhi
     ? `（注：八字日柱${value.pillars.day.ganZhi}与紫微排盘日柱${ziweiDay}不同）`
@@ -154,21 +137,19 @@ export function buildBaziZiweiHeaderBlock(params: {
     value.conger?.competingWealth ? `从财优先${value.conger.competingWealth}` : '',
   ].filter(Boolean);
   const genderLabel = formatBaziGenderLabel(data.input.gender);
-  const birthIso = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(Date.parse(value.ziweiBasis.utcDateTime)), value.ziweiBasis.timezone ?? 8)).replace('T', ' ');
   const baziChart = data.charts.bazi.chart;
-  const isChinaBirthZone = Boolean(
-    baziChart
-    && baziChart.basis.timezone === 8
-    && (!data.input.birth.timeZoneId || isChinaHistoricalDstZone(data.input.birth.timeZoneId)),
-  );
-  const dstHint = data.alignment.kind === 'exact'
-    && isChinaBirthZone
-    && resolveChinaDstCandidateClock(baziChart?.basis.utcTimestamp ?? 0).usedChinaDstCorrection
-    ? '；夏令时区间（已按当地民用或真太阳口径核对）'
-    : '';
+  const birthOffset = baziChart?.basis.civilTimezone ?? value.ziweiBasis.timezone ?? 8;
+  const birthIso = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(Date.parse(value.ziweiBasis.utcDateTime)), birthOffset)).replace('T', ' ');
+  const dstHint = baziChart?.basis.usedChinaDstCorrection
+    ? '；已按中国历史夏令时折回标准时'
+    : baziChart?.basis.chinaDstWarning ? '；可能处于中国历史夏令时，未启用校正，须核对原始钟表记录' : '';
+  const clockHint = baziChart && (baziChart.basis.trueSolar || baziChart.basis.usedChinaDstCorrection)
+    ? `；${baziChart.basis.trueSolar ? '真太阳时' : '排盘标准时'}${formatCivilDateTime(baziChart.basis.calculationClock).replace('T', ' ')}` : '';
   const baziHeaderLine = [
     genderLabel ? `性别：${genderLabel}` : '',
-    `出生：${birthIso}${dstHint}${ageAnchorText}`,
+    params.candidateIndex === undefined
+      ? `出生：${birthIso}${dstHint}${clockHint}${ageAnchorText}`
+      : `出生：合参候选 ${params.candidateIndex} 的交集时段（未定具体时刻）${ageAnchorText}`,
     `八字：${pillarText}`,
     natalRelShort ? `结构：${natalRelShort}` : '',
     `旺衰模型${value.strength.status}（月令${value.strength.tendencies.month}、根气${value.strength.tendencies.root}、结构${value.strength.tendencies.structure}）`,

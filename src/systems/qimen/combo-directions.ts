@@ -1,7 +1,11 @@
 import catalog from './data/combo-directions-catalog.json';
-import { getXunHead, LIUCHONG_MAP } from '../ganzhi-foundation';
+import { getVoidBranches, getXunHead, LIUCHONG_MAP, stepSixtyCycle } from '../ganzhi-foundation';
+import { monthLeaderPlate, isNoblemanReversed, TIANJIANG } from '../nobleman-direction';
+import { tianyiBranch, TIANYI_ALTERNATE } from '../shared/tianyi';
+import { getDunJiaStem } from './layout';
+import { getOppositePalace } from './palace';
 import { SIXTY_CYCLE_INDEX } from '../shared/ganzhi-constants';
-import { EARTHLY_BRANCHES as branches } from '../calendar';
+import { EARTHLY_BRANCHES as branches, getMonthLeaderForSolarTerm } from '../calendar';
 import { palaceForBranch, type QimenPalaceIndex } from './palace-index';
 import { emit, runDirectionRules } from './combo-matcher';
 import { fillText } from './rule-text';
@@ -18,7 +22,6 @@ type MonthGeneralTargetLabels = {
   labels: string[];
   targetBranches: string[];
 };
-const palaceOppositeMap: Record<number, number> = ruleData.palaceOppositeMap;
 const yangHourStems = new Set(catalog.yangHourStems);
 const yinHourStems = new Set(catalog.yinHourStems);
 const yangStars = new Set(catalog.yangStars);
@@ -39,24 +42,15 @@ const xiongBranchByMonthBranch = indexGroups<string>(ruleData.xiongBranchByMonth
 const wuJiangDirectionByDayBranch = indexGroups<{ direction: string; palace: number }>(ruleData.wuJiangDirectionByDayBranch);
 const daJiangJunBranchByYearBranch = indexGroups<string>(ruleData.daJiangJunBranchByYearBranch);
 const shiZhongJiangXingHourByDayBranch = indexGroups<string>(ruleData.shiZhongJiangXingHourByDayBranch);
-const tianMuDiErByXun: Record<
-  string,
-  { tianMu: { ganZhi: string; branch: string }; diEr: { ganZhi: string; branch: string } }
-> = ruleData.tianMuDiErByXun;
-const dunJiaStemByXun: Record<string, string> = ruleData.dunJiaStemByXun;
-const guXuByXun: Record<string, { gu: string[]; xu: string[] }> = ruleData.guXuByXun;
-const monthGeneralBySolarTerm = indexGroups<string>(ruleData.monthGeneralBySolarTerm);
 const tianSanMenTargets = ruleData.tianSanMenTargets;
 const tianMaTargets = ruleData.tianMaTargets;
 const tianGangTargets = ruleData.tianGangTargets;
 const tingTingBaiJianTargets = ruleData.tingTingBaiJianTargets;
-const earthPrivateDoorTargets = ruleData.earthPrivateDoorTargets;
+const earthPrivateDoorTargets = (['六合', '太常', '太阴'] as const).map(name => ({
+  name, step: TIANJIANG.indexOf(name),
+}));
 const yangNobleHourBranches = new Set(catalog.yangNobleHourBranches);
-const nobleForwardGroundBranches = new Set(catalog.nobleForwardGroundBranches);
-const yangNobleBranchByDayStem: Record<string, string> = ruleData.yangNobleBranchByDayStem;
-const yinNobleBranchByDayStem: Record<string, string> = ruleData.yinNobleBranchByDayStem;
 const diSiHuOffsets = ruleData.diSiHuOffsets;
-const xunZhongDiBingDay: Record<string, { xun: string; branch: string }> = ruleData.xunZhongDiBingDay;
 
 function branchLabels(index: QimenPalaceIndex, targets: Array<{ branch: string; name?: string }>) {
   const labels: string[] = [];
@@ -70,6 +64,13 @@ function branchLabels(index: QimenPalaceIndex, targets: Array<{ branch: string; 
 
 function getXunShouGanZhi(ganZhi?: string): string | undefined {
   return ganZhi && SIXTY_CYCLE_INDEX.has(ganZhi) ? getXunHead(ganZhi) : undefined;
+}
+
+/** 天目取本旬庚，地耳取本旬戊。 */
+function xunEyesAndEars(head: string) {
+  const tianMu = stepSixtyCycle(head, 6);
+  const diEr = stepSixtyCycle(head, 4);
+  return { tianMu: { ganZhi: tianMu, branch: tianMu[1] }, diEr: { ganZhi: diEr, branch: diEr[1] } };
 }
 
 function getStarPolarity(star?: string): '阳星' | '阴星' | undefined {
@@ -88,12 +89,12 @@ function getXingDeOpenCloseState(
   return { gateState, openClose, advice };
 }
 
-function getMonthGeneralOffset(monthGeneral: string, hourBranch: string): number | undefined {
+function monthGeneralGround(monthGeneral: string, hourBranch: string) {
   const monthIndex = branchIndexes.get(monthGeneral);
   const hourIndex = branchIndexes.get(hourBranch);
   return monthIndex === undefined || hourIndex === undefined
     ? undefined
-    : (hourIndex - monthIndex + branches.length) % branches.length;
+    : monthLeaderPlate(monthIndex, hourIndex).groundAt;
 }
 
 function getMonthGeneralTargetLabels(
@@ -103,10 +104,10 @@ function getMonthGeneralTargetLabels(
   hourBranch?: string,
 ): MonthGeneralTargetLabels | undefined {
   if (!monthGeneral || !hourBranch) return undefined;
-  const offset = getMonthGeneralOffset(monthGeneral, hourBranch);
-  if (offset === undefined) return undefined;
+  const groundAt = monthGeneralGround(monthGeneral, hourBranch);
+  if (!groundAt) return undefined;
   const placements = targets.map(({ name, branch }) => ({
-    name, branch: branches[(offset + (branchIndexes.get(branch) ?? NaN)) % branches.length],
+    name, branch: branches[groundAt(branchIndexes.get(branch) ?? NaN)],
   }));
   const labels = branchLabels(index, placements);
   return labels && { monthGeneral, labels, targetBranches: placements.map(({ branch }) => branch) };
@@ -120,16 +121,18 @@ function getEarthPrivateDoorLabels(
 ) {
   if (!dayStem || !monthGeneral || !hourBranch || !branchIndexes.has(hourBranch)) return undefined;
   const nobleType = yangNobleHourBranches.has(hourBranch) ? '阳贵' : '阴贵';
-  const nobleBranch = nobleType === '阳贵' ? yangNobleBranchByDayStem[dayStem] : yinNobleBranchByDayStem[dayStem];
+  // 仅共用甲羊戊庚牛起例。地私门以子至巳取阳贵，不套用六壬的昼夜界。
+  const nobleBranch = tianyiBranch(dayStem, nobleType === '阳贵' ? '昼占' : '夜占', TIANYI_ALTERNATE);
+  if (!nobleBranch) return undefined;
   const nobleIndex = branchIndexes.get(nobleBranch);
-  const offset = getMonthGeneralOffset(monthGeneral, hourBranch);
-  if (nobleIndex === undefined || offset === undefined) return undefined;
-  const nobleGroundIndex = (nobleIndex + offset) % branches.length;
+  const groundAt = monthGeneralGround(monthGeneral, hourBranch);
+  if (nobleIndex === undefined || !groundAt) return undefined;
+  const nobleGroundIndex = groundAt(nobleIndex);
   const nobleGroundBranch = branches[nobleGroundIndex];
   const nobleGroundPalace = palaceForBranch(index, nobleGroundBranch);
   if (!nobleGroundPalace) return undefined;
 
-  const isForward = nobleForwardGroundBranches.has(nobleGroundBranch);
+  const isForward = !isNoblemanReversed(nobleGroundBranch);
   const targets = earthPrivateDoorTargets.map(({ name, step }) => ({
     name, branch: branches[(nobleGroundIndex + (isForward ? step : -step) + branches.length) % branches.length],
   }));
@@ -190,10 +193,11 @@ export function pushXingDeKaiHeCombo(ctx: BoardComboContext, out: QimenPatternCo
 export function pushStrategicDirectionCombos(ctx: BoardComboContext, out: QimenPatternCombo[]): void {
   const { byStar, byDoor, byGod, byGong, byHeavenStem } = ctx.palaces;
   const place = (branch?: string) => branch ? palaceForBranch(ctx.palaces, branch) : undefined;
-  const monthGeneral = ctx.actualSolarTerm ? monthGeneralBySolarTerm[ctx.actualSolarTerm] : undefined;
+  const monthGeneral = ctx.actualSolarTerm ? getMonthLeaderForSolarTerm(ctx.actualSolarTerm) : undefined;
   const monthTargets = (targets: typeof tianMaTargets) =>
     getMonthGeneralTargetLabels(ctx.palaces, targets, monthGeneral, ctx.hourBranch);
   const tianYiPalace = ctx.zhiFu ? byStar[ctx.zhiFu] : undefined;
+  const tianYiOpposite = tianYiPalace && getOppositePalace(tianYiPalace.gong);
   const zhiShiPalace = ctx.zhiShi ? byDoor[ctx.zhiShi] : undefined;
   const jiuTianPalace = byGod.九天;
   const jiuDiPalace = byGod.九地;
@@ -205,7 +209,7 @@ export function pushStrategicDirectionCombos(ctx: BoardComboContext, out: QimenP
   }
   runDirectionRules(out, ['sanShengDi', 'tianYiJiChong', 'wuBuJi', 'quSan', 'biWu'], {
     ctx, tianYiPalace, jiuTianPalace, jiuDiPalace, zhiShiPalace, shengMenPalace: byDoor.生门,
-    tianYiOppositePalace: tianYiPalace && byGong[palaceOppositeMap[tianYiPalace.gong]],
+    tianYiOppositePalace: tianYiOpposite ? byGong[tianYiOpposite] : undefined,
   });
 
   if (ctx.zhiShi && zhiShiPalace?.shenPan.god && eightGods.has(zhiShiPalace.shenPan.god)) {
@@ -216,14 +220,15 @@ export function pushStrategicDirectionCombos(ctx: BoardComboContext, out: QimenP
   const youDuBranch = ctx.dayStem ? youDuBranchByDayStem[ctx.dayStem] : undefined;
   const luDuBranch = youDuBranch && LIUCHONG_MAP[youDuBranch as keyof typeof LIUCHONG_MAP];
   const xunShouGanZhi = getXunShouGanZhi(ctx.activeGanZhi);
-  const tianMuDiEr = xunShouGanZhi ? tianMuDiErByXun[xunShouGanZhi] : undefined;
-  const guXu = xunShouGanZhi ? guXuByXun[xunShouGanZhi] : undefined;
+  const tianMuDiEr = xunShouGanZhi ? xunEyesAndEars(xunShouGanZhi) : undefined;
+  const gu = xunShouGanZhi && getVoidBranches(xunShouGanZhi);
+  const guXu = gu ? { gu, xu: gu.map(branch => LIUCHONG_MAP[branch]) } : undefined;
   const labels = (branches: string[]) => branchLabels(ctx.palaces, branches.map((branch) => ({ branch })));
   const tianGang = monthTargets(tianGangTargets);
   const tianGangBranch = tianGang?.targetBranches[0];
   const dayStem = ctx.dayStem || ctx.dayGanZhi?.charAt(0);
   const dayBranch = ctx.dayBranch || ctx.dayGanZhi?.charAt(1);
-  const qingLongStem = xunShouGanZhi ? dunJiaStemByXun[xunShouGanZhi] : undefined;
+  const qingLongStem = xunShouGanZhi ? getDunJiaStem(xunShouGanZhi) : undefined;
   const qingLongPalace = qingLongStem ? byHeavenStem[qingLongStem] : undefined;
   runDirectionRules(out, [
     'youDuLuDu', 'tianMuDiEr', 'xunGuXu', 'tianMaDirection', 'tianGangTime', 'lostRoute',
@@ -266,7 +271,8 @@ export function pushStrategicDirectionCombos(ctx: BoardComboContext, out: QimenP
     'xunZhongDiBingDay', 'daJiangJunDirection', 'taiSuiDirection', 'yueJianDirection',
     'taiYinDirection', 'fourGodDirections', 'heKuiDirection',
   ], {
-    ctx, dayGanZhi, diBing: dayGanZhi && xunZhongDiBingDay[dayGanZhi],
+    ctx, dayGanZhi, diBing: dayGanZhi?.startsWith('丙') && SIXTY_CYCLE_INDEX.has(dayGanZhi)
+      ? { xun: getXunHead(dayGanZhi) + '旬', branch: dayGanZhi[1] } : undefined,
     daJiangJunBranch, daJiangJunPalace: place(daJiangJunBranch), taiSuiPalace: place(ctx.yearBranch),
     yueJianPalace: place(ctx.monthBranch), taiYinPalace: byGod.太阴, jiuTianPalace, jiuDiPalace,
     liuHePalace: byGod.六合, heKuiPalace: place('戌'),

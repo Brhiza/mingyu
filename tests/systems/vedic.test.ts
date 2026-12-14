@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { calculate, reprompt } from '../../src/core';
-import worker from '../../src/worker';
+import { checkWorkerCalculation } from '../fixtures/worker';
 import {
   dashamshaSignIndex,
   GOCHARA_VEDHA_TABLES,
@@ -176,22 +176,8 @@ describe("vedic", () => {
     saved.data.grahas.sun.lon += 1;
     await assert.rejects(() => reprompt({ method: 'vedic', result: saved, question: '追问' }), /不一致/);
 
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'vedic' };
-    const send = (path: string, body: unknown) =>
-      worker.fetch(
-        new Request(`https://local${path}`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-          body: JSON.stringify(body),
-        }),
-        env,
-      );
-    const http = await send('/api/calculate', { method: 'vedic', input: { birth, question: '测试' } });
-    assert.equal(http.status, 200);
-    const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'vedic', arguments: { birth, question: '测试' } } });
-    assert.equal(mcp.status, 200);
-    const payload: any = await mcp.json();
-    assert.equal(payload.result.structuredContent.data.basis.ayanamsa, 'lahiri');
+    const workerResult = await checkWorkerCalculation('vedic', { birth, question: '测试' });
+    assert.equal(workerResult.data.basis.ayanamsa, 'lahiri');
   });
 
   const chartSigns = { sun: 0, moon: 2, mars: 5, mercury: 1, jupiter: 3, venus: 10, saturn: 9, rahu: 11, ketu: 5 };
@@ -1079,8 +1065,20 @@ describe("vedic strength and yogas", () => {
       return [key, { lon, signIndex, d9SignIndex: varga(lon, 9).sign_index, isCombust: false, ...override }];
     })) as Record<GrahaKey, YogaPlacement>;
   }
+  // 手工格局没有食相接触，按所给经度区分盈亏及水星同宫受克。
+  const yogaPhase = (chart: ReturnType<typeof yogaChart>) => {
+    const waxing = (chart.moon.lon - chart.sun.lon + 360) % 360 < 180;
+    const malefics = [chart.sun, chart.mars, chart.saturn, ...(!waxing ? [chart.moon] : [])];
+    return { waxing, mercuryBenefic: malefics.every(p => p.signIndex !== chart.mercury.signIndex) };
+  };
   const item = (id: string, chart: ReturnType<typeof yogaChart>, asc = 0) =>
-    evaluateClassicalYogas(asc, chart).find((yoga) => yoga.id === id)!;
+    evaluateClassicalYogas(asc, chart, yogaPhase(chart)).find((yoga) => yoga.id === id)!;
+
+  test('象狮格的唯一吉星若为月亮，盈月支持与亏月不支持严格分开', () => {
+    const placements = { moon: 2, jupiter: 8, venus: 7, mercury: 5 };
+    assert.equal(item('gajakesari', yogaChart({ ...placements, sun: 1 })).present, true);
+    assert.equal(item('gajakesari', yogaChart({ ...placements, sun: 3 })).present, false);
+  });
 
   test('五大伟人格分别核对尊贵与四正，支持仅从月亮成立', () => {
     for (const key of ['mars', 'mercury', 'jupiter', 'venus', 'saturn'] as const) {
@@ -1417,7 +1415,7 @@ describe("vedic strength and yogas", () => {
     // Asc = Taurus (1): Libra(6)=6th house (non-Kendra), Leo(4)=4th -> use Asc = Gemini (2): Libra(6)=5th, Leo(4)=3rd, Moon in Capricorn(9) -> Libra=10th? No, Moon in Sagittarius(8): Libra=11th, Leo=9th
     // Sun fallen in Libra(6) (5th from Gemini Asc, 11th from Sagittarius Moon), Venus in Leo(4) (3rd from Asc, 9th from Moon) -> Parivartana (Sun in Venus sign, Venus in Sun sign), neither in Kendra!
     const exchangeChart = makeChart({ sun: 6, venus: 4, moon: 8, mars: 10, saturn: 10, jupiter: 4, mercury: 4 });
-    const nbExchange = evaluateClassicalYogas(2, exchangeChart).find((y) => y.id === 'neechabhanga_raja')!;
+    const nbExchange = item('neechabhanga_raja', exchangeChart, 2);
     assert.equal(nbExchange.present, true);
     assert.ok(nbExchange.triggers.some((t) => t.rule === 'debility_exchange'));
 
@@ -1425,13 +1423,13 @@ describe("vedic strength and yogas", () => {
     // Jupiter (lord of Pisces) in Cancer(3) (house 10? no: Asc = Leo(4): Pisces=8th, Moon in Aquarius(10): Pisces=2nd;
     // Jupiter in Cancer(3) = 12th from Leo Asc, 6th from Aquarius Moon -> Jupiter 9th aspect hits Pisces(11)!)
     const aspectChart = makeChart({ mercury: 11, jupiter: 3, sun: 3, moon: 10, mars: 5, venus: 5, saturn: 5 });
-    const nbAspect = evaluateClassicalYogas(4, aspectChart).find((y) => y.id === 'neechabhanga_raja')!;
+    const nbAspect = item('neechabhanga_raja', aspectChart, 4);
     assert.equal(nbAspect.present, true);
     assert.ok(nbAspect.triggers.some((t) => t.rule === 'debility_lord_aspect'));
 
     // Exalted conjunction in non-Kendra: Sun fallen in Libra(6) + Saturn exalted in Libra(6), Asc=Gemini(2)(5th), Moon=Sagittarius(8)(11th)
     const exaltConjChart = makeChart({ sun: 6, saturn: 6, moon: 8, venus: 7, mars: 10, jupiter: 4, mercury: 4 });
-    const nbExaltConj = evaluateClassicalYogas(2, exaltConjChart).find((y) => y.id === 'neechabhanga_raja')!;
+    const nbExaltConj = item('neechabhanga_raja', exaltConjChart, 2);
     assert.equal(nbExaltConj.present, true);
     assert.ok(nbExaltConj.triggers.some((t) => t.rule === 'exalted_conjunction'));
   });

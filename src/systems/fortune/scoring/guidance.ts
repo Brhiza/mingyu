@@ -223,7 +223,7 @@ export function buildGuidance(
   const colors = buildDynamicLuckyColors(luckyWuxing, index, calendar.month, calendar.day);
   const numbers = buildDynamicLuckyNums(luckyWuxing, activeGz);
   const luckyHours = hours?.filter((hour) => hour.rating === '吉').sort((a, b) =>
-    Number(isAwakeHour(b.range)) - Number(isAwakeHour(a.range)) || (b.score ?? 78) - (a.score ?? 78))
+    Number(isAwakeHour(b.range)) - Number(isAwakeHour(a.range)) || b.score - a.score)
     .slice(0, 3).map(({ range }) => range.replace('-', '–'));
   const seedKey = [scope, calendar.targetDate, activeGz, qimen?.zhiShi ?? '',
     qimen?.topGoodPattern ?? qimen?.topBadPattern ?? '', bazi?.dayMaster ?? '', activeTenGod ?? ''].join(':');
@@ -245,7 +245,9 @@ export function buildGuidance(
   const pickQimen = () => qimenHeadlines ? pickSeeded(qimenHeadlines, seedKey) : undefined;
   const copy = reference.headlines;
   let headline: string;
-  if (bazi) {
+  if (input.mixed) {
+    headline = '总览仅供通用参考，个人节律见出生后的分段';
+  } else if (bazi) {
     const bestName = topDimItem?.label ?? '主线事项';
     const watchName = dimensions.find((d) => d.id === watchId)?.label;
     if (!personalHeadline) {

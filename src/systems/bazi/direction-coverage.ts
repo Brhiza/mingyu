@@ -1,7 +1,7 @@
 import { pillarPositions as positions } from './pillar-labels';
 import tables from './data/direction-coverage-tables.json';
 import { isKe, isSheng } from '../calendar';
-import { comparePillars, halfGroups, stemElementOf } from './natal-facts';
+import { comparePillars, matchSanhePair, stemElementOf } from './natal-facts';
 import { collectTraditionalRoots } from './strength';
 import type { BaziPillar, PillarName } from './pillars';
 import type { buildUsefulStrategy } from './useful-strategy';
@@ -90,33 +90,23 @@ export function evaluateSpousePalaceDeep(person1: Pillars, person2: Pillars) {
   else if (stemOvercomes) stemRelation = '相克';
 
   let branchRelation: '同支' | '六合' | '六冲' | '相刑' | '相害' | '相破' | '相生' | '相克' | '无明显刑冲合害' = '无明显刑冲合害';
+  const branchKinds = [['liuhe', '六合'], ['liuchong', '六冲'], ['xing', '相刑'], ['liuhai', '相害'], ['po', '相破']] as const;
+  const present = branchKinds.filter(([kind]) => kinds.has(kind));
   if (kinds.has('sameBranch') || kinds.has('fuyin')) branchRelation = '同支';
-  else if (kinds.has('liuhe')) branchRelation = '六合';
-  else if (kinds.has('liuchong')) branchRelation = '六冲';
-  else if (kinds.has('xing')) branchRelation = '相刑';
-  else if (kinds.has('liuhai')) branchRelation = '相害';
-  else if (kinds.has('po')) branchRelation = '相破';
+  else if (present.length) branchRelation = present[0]![1];
   else if (isSheng(d1.branchElement, d2.branchElement) || isSheng(d2.branchElement, d1.branchElement)) branchRelation = '相生';
   else if (isKe(d1.branchElement, d2.branchElement) || isKe(d2.branchElement, d1.branchElement)) branchRelation = '相克';
 
-  const GONGHE_MAP: ReadonlyArray<{ a: string; b: string; element: string; mid: string }> = [
-    { a: '申', b: '辰', element: '水', mid: '子' },
-    { a: '寅', b: '戌', element: '火', mid: '午' },
-    { a: '亥', b: '未', element: '木', mid: '卯' },
-    { a: '巳', b: '丑', element: '金', mid: '酉' },
-  ];
-  const gonghe = (branchRelation === '无明显刑冲合害' || branchRelation === '相生' || branchRelation === '相克')
-    ? GONGHE_MAP.find((item) => (item.a === d1.zhi && item.b === d2.zhi) || (item.b === d1.zhi && item.a === d2.zhi))
-    : undefined;
+  const pair = matchSanhePair(d1.zhi, d2.zhi);
+  const gonghe = pair?.kind === 'gonghe' ? pair : undefined;
   const gongheNote = gonghe ? `两日支${d1.zhi}${d2.zhi}暗拱${gonghe.element}局（待原局/岁运${gonghe.mid}填实引化）。` : '';
-  const banhe = (branchRelation === '无明显刑冲合害' || branchRelation === '相生' || branchRelation === '相克')
-    ? halfGroups.find((item) => (item.members[0] === d1.zhi && item.members[1] === d2.zhi) || (item.members[1] === d1.zhi && item.members[0] === d2.zhi))
-    : undefined;
+  const banhe = pair?.kind === 'banhe' ? pair : undefined;
   const banheNote = banhe ? `两日支${d1.zhi}${d2.zhi}${banhe.name}（合${banhe.element}）。` : '';
 
   const isTianDeHe = kinds.has('tianhe') && kinds.has('liuhe');
   const isTianKeDiChong = stemConflict && kinds.has('liuchong');
-  const coexistingPunishment = kinds.has('liuhe') && kinds.has('xing') ? '地支另见相刑，合刑并存。' : '';
+  const concurrent = present.filter(([, label]) => label !== branchRelation);
+  const coexisting = concurrent.length ? `地支另见${concurrent.map(([, label]) => label).join('、')}。` : '';
   const judgment = isTianDeHe
     ? '日柱天干五合、地支六合，构成天地德合结构；具体合化与相处仍须结合双方原局及现实核验。'
     : isTianKeDiChong
@@ -133,7 +123,7 @@ export function evaluateSpousePalaceDeep(person1: Pillars, person2: Pillars) {
     ...(gonghe ? { gonghe: { element: gonghe.element, missingBranch: gonghe.mid } } : {}),
     isTianDeHe,
     isTianKeDiChong,
-    judgment: judgment + gongheNote + banheNote + coexistingPunishment,
+    judgment: judgment + gongheNote + banheNote + coexisting,
   };
 }
 

@@ -175,9 +175,16 @@ export function applyWorkspaceTheme(theme: WorkspaceThemeId): void {
   }
 }
 
+export type DisplayThemePreference = 'auto' | 'light' | 'dark';
+
+export function getDisplayThemePreference(): DisplayThemePreference {
+  const explicit = globalThis.document?.documentElement.getAttribute('data-theme');
+  return explicit === 'dark' || explicit === 'light' ? explicit : 'auto';
+}
+
 export function getDisplayThemeMode(): 'light' | 'dark' {
-  const explicit = document.documentElement.getAttribute('data-theme');
-  if (explicit === 'dark' || explicit === 'light') return explicit;
+  const preference = getDisplayThemePreference();
+  if (preference !== 'auto') return preference;
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
@@ -191,7 +198,7 @@ export function applyStoredDisplayThemeMode(mode: string | null): void {
   syncDocumentThemeColor();
 }
 
-export function writeDisplayThemeMode(mode: 'light' | 'dark'): boolean {
+export function writeDisplayThemeMode(mode: DisplayThemePreference): boolean {
   applyStoredDisplayThemeMode(mode);
   try {
     requireBrowserStorage().setItem(DISPLAY_THEME_MODE_STORAGE_KEY, mode);
@@ -217,7 +224,7 @@ export function initSavedDisplayThemeMode(): void {
   ) {
     colorSchemeListenerBound = true;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    mq.addEventListener('change', () => {
+    mq.addEventListener?.('change', () => {
       if (!document.documentElement.getAttribute('data-theme')) {
         syncDocumentThemeColor();
       }

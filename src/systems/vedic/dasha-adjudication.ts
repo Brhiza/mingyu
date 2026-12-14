@@ -1,8 +1,14 @@
-import { VIMSHOTTARI_ORDER, VIMSHOTTARI_YEARS, YOGINI_LORDS } from 'caelus';
+import { YOGINI_LORDS } from 'caelus';
+import { visibleVimAntars } from './dasha-intervals';
+import { timingQuestion } from '../../router-model/feature-query';
+import { mentionedYears, normalizeChineseYears, stripBirthYearMentions } from '../../router-model/date-range-parser';
+import { isVedicEphemerisYear, VEDIC_EPHEMERIS_RANGE, vedicEphemerisYears } from './ephemeris-range';
 import { timestampToJulianDay } from '../astronomy/ephemeris';
-import { formatPromptInstant, parseIsoTimestamp } from '../shared/fixed-offset-time';
+import { formatSkyInstant } from '../shared/sky-clock';
+import { parseIsoTimestamp } from '../shared/fixed-offset-time';
 import { computeAuxDashasAtJd, dashaPeriodIso } from './analysis';
-import { GRAHA_DIGNITY_RULES, GRAHA_NAMES, RASHIS, type GrahaKey } from './constants';
+import { extendDashaTimeline, formatVimTimeline } from './dashas';
+import { GRAHA_DIGNITY_RULES, GRAHA_NAMES, RASHIS, VIMSHOTTARI_ORDER, VIMSHOTTARI_YEARS, type GrahaKey } from './constants';
 import type { VedicChartData } from './gochara-adjudication';
 import shadbalaTables from './shadbala-tables.json';
 
@@ -66,12 +72,17 @@ export function buildVedicDashaAdjudication(
   const active = data.dashas.active;
   const activeMahaPeriod = timeline.find((d) => d.isActive);
   const refYear = active ? new Date(active.targetUtcDateTime).getUTCFullYear() : new Date(data.gochara.referenceTime).getUTCFullYear();
-  const explicitYears = [...(question ?? '').matchAll(/\b(19\d{2}|20\d{2})\b/gu)].map((m) => Number(m[1]));
-  const hasNextYear = /明年/u.test(question ?? '');
-  const scanStartYear = Math.min(refYear - 1, ...(explicitYears.length ? explicitYears : [refYear]));
-  const scanEndYear = Math.max(refYear + 2, ...(hasNextYear ? [refYear + 1] : []), ...(explicitYears.length ? explicitYears : [refYear]));
-  const antarStartFloor = explicitYears.length || hasNextYear ? refYear : scanStartYear;
-  const futureTargetYears = [...new Set([...explicitYears, ...(hasNextYear ? [refYear + 1] : [])].filter((y) => y > refYear))].sort((a, b) => a - b);
+  const timingText = stripBirthYearMentions(normalizeChineseYears(timingQuestion(question)), refYear);
+  // 先按公共四位年解析完整区间，再裁剪星历覆盖；跨界问题不能只剩一个端点。
+  const requested = mentionedYears(timingText, { minYear: 1000, maxYear: 2999 });
+  const explicitYears = requested.filter(isVedicEphemerisYear);
+  const hasNextYear = /明年/u.test(timingText);
+  const outsideRange = requested.length > explicitYears.length || (hasNextYear && !isVedicEphemerisYear(refYear + 1));
+  const scanStartYear = Math.max(vedicEphemerisYears.minYear, Math.min(refYear - 1, ...explicitYears));
+  const scanEndYear = Math.min(vedicEphemerisYears.maxYear, Math.max(refYear + 2, ...explicitYears));
+  const antarStartFloor = explicitYears.length || hasNextYear ? Math.min(refYear, ...explicitYears) : scanStartYear;
+  const targetYears = [...new Set([...explicitYears, ...(hasNextYear && isVedicEphemerisYear(refYear + 1) ? [refYear + 1] : [])])].sort((a, b) => a - b);
+  const futureTargetYears = targetYears.filter((year) => year > refYear);
 
   const shadowSubNote = (g: VedicChartData['grahas'][GrahaKey] | undefined) => {
     if (!g) return '影星引动';
@@ -90,42 +101,35 @@ export function buildVedicDashaAdjudication(
   const antarWindowLine = active && activeMahaPeriod
     ? (() => {
         const hits: string[] = [];
-        for (const mahaPeriod of timeline) {
+        // 排盘时仅延至参考瞬时。远年问期可能越过首轮 120 年制的尾端。
+        const periods = timeline.map(({ lord, startJd, endJd }) => ({ lord, start: startJd, end: endJd }));
+        const lastMs = Date.UTC(scanEndYear + 1, 0, 1) - 1;
+        const extended = extendDashaTimeline(periods, VIMSHOTTARI_ORDER, VIMSHOTTARI_YEARS, timestampToJulianDay(lastMs), lastMs);
+        const added = extended === periods ? [] : formatVimTimeline(extended, periods[0].start).slice(periods.length);
+        for (const mahaPeriod of [...timeline, ...added]) {
           const mahaStartYear = Number(mahaPeriod.startYearMonth.slice(0, 4));
           const mahaEndYear = Number(mahaPeriod.endYearMonth.slice(0, 4));
           if (mahaEndYear < antarStartFloor || mahaStartYear > scanEndYear) continue;
           const mKey = normalizeGrahaName(mahaPeriod.lord);
           const mGraha = data.grahas[mKey];
-          const startIdx = VIMSHOTTARI_ORDER.indexOf(mahaPeriod.lord as (typeof VIMSHOTTARI_ORDER)[number]);
           const fullStartJd = mahaPeriod === timeline[0] && typeof data.dashas.firstMahaStartJd === 'number'
             ? data.dashas.firstMahaStartJd
             : mahaPeriod.startJd;
-          const span = mahaPeriod.endJd - fullStartJd;
-          let cumWeight = 0;
-          let prevStart = fullStartJd;
-          for (let i = 0; i < VIMSHOTTARI_ORDER.length; i++) {
-            const subLord = VIMSHOTTARI_ORDER[(startIdx + i) % VIMSHOTTARI_ORDER.length];
-            cumWeight += VIMSHOTTARI_YEARS[subLord];
-            const nextEnd = i === VIMSHOTTARI_ORDER.length - 1 ? mahaPeriod.endJd : fullStartJd + span * cumWeight / 120;
-            if (nextEnd <= mahaPeriod.startJd) {
-              prevStart = nextEnd;
-              continue;
-            }
-            const clampedStart = Math.max(prevStart, mahaPeriod.startJd);
+          for (const { lord: subLord, startJd: clampedStart, endJd: nextEnd } of visibleVimAntars(mahaPeriod, fullStartJd)) {
             const { startIso, endIso } = dashaPeriodIso({ lord: subLord, start: clampedStart, end: nextEnd });
             const sY = Number(startIso.slice(0, 4));
-            const eY = Number(endIso.slice(0, 4));
             const startMs = Date.parse(startIso);
             const endMs = Date.parse(endIso);
+            const eY = new Date(endMs - 1).getUTCFullYear();
             const antarZh = GRAHA_NAMES[subLord].zh;
             if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
               antarWindows.push({ startMs, endMs, mahaZh: mahaPeriod.lordZh, antarKey: subLord, antarZh });
             }
-            if (eY >= antarStartFloor && sY <= scanEndYear) {
+            const isTargetWindow = targetYears.some((year) => year >= sY && year <= eY);
+            if (isTargetWindow || (eY >= (targetYears.length ? refYear : scanStartYear) && sY <= Math.min(refYear + 2, scanEndYear))) {
               const isCur = mahaPeriod.isActive && subLord === active.vimshottari.antarKey;
               const g = data.grahas[subLord as GrahaKey];
               const d9s = g ? evaluateD9DignityState(g) : '平';
-              const isTargetWindow = explicitYears.some((y) => y >= sY && y <= eY) || (hasNextYear && refYear + 1 >= sY && refYear + 1 <= eY);
               const relHouse = mGraha && g && isTargetWindow ? ((g.houseD1 - mGraha.houseD1 + 12) % 12) + 1 : null;
               const isShadowPair = mKey === 'rahu' || mKey === 'ketu' || subLord === 'rahu' || subLord === 'ketu';
               const isMutualNodeAxis = (mKey === 'rahu' && subLord === 'ketu') || (mKey === 'ketu' && subLord === 'rahu');
@@ -145,12 +149,11 @@ export function buildVedicDashaAdjudication(
               const subNote = g
                 ? `(${describeVedicGrahaRuleRole(data, g, true)}·D1第${g.houseD1}宫${g.dignityZh !== '平' ? `·${g.dignityZh}` : ''}${g.isCombust ? '·灼' : ''}${d9s !== '平' ? `·D9${d9s}` : ''}${relTag})`
                 : '';
-              hits.push(`${startIso.slice(0, 7)}–${endIso.slice(0, 7)} ${mahaPeriod.lordZh}/${antarZh}${isCur ? '〔当前〕' : ''}${subNote}`);
+              hits.push(`${startIso}–${endIso} ${mahaPeriod.lordZh}/${antarZh}${isCur ? '〔当前〕' : ''}${subNote}`);
             }
-            prevStart = nextEnd;
           }
         }
-        return hits.length ? `- 当前大运分运节点：${hits.slice(0, 14).join(' → ')}` : '';
+        return hits.length ? `- 指定年与基准附近的大运分运节点（UTC，止点不含）：${hits.join(' → ')}` : '';
       })()
     : '';
 
@@ -193,39 +196,37 @@ export function buildVedicDashaAdjudication(
     return `- 运主定性：大运主${mGraha.zhName}(${describeVedicGrahaRuleRole(data, mGraha)}，D1第${mGraha.houseD1}宫·${mGraha.dignityZh}${mGraha.isCombust ? '·日灼' : ''}) × 中运主${aGraha.zhName}(${describeVedicGrahaRuleRole(data, aGraha)}，D1第${aGraha.houseD1}宫·${aGraha.dignityZh}${aGraha.isCombust ? '·日灼' : ''})${relTag ? `，${relTag}` : ''}${pGraha ? ` × 小运主${pGraha.zhName}(D1第${pGraha.houseD1}宫·${pGraha.dignityZh}${apTag ? `，${apTag}` : ''})` : ''}。`;
   })() : '';
 
+  const antarsInYear = (year: number) => antarWindows.filter((w) =>
+    w.endMs > Date.UTC(year, 0, 1) && w.startMs < Date.UTC(year + 1, 0, 1));
   const futureAntarFocus = futureTargetYears.length && antarWindows.length
     ? futureTargetYears.map((ty) => {
-        const yStart = Date.UTC(ty, 0, 1);
-        const yEnd = Date.UTC(ty, 11, 31, 23, 59, 59);
-        const hits = antarWindows.filter((w) => w.endMs >= yStart && w.startMs <= yEnd);
+        const hits = antarsInYear(ty);
         if (!hits.length) return '';
-        const list = hits.map((w) => `${new Date(w.startMs).toISOString().slice(0, 7)}–${new Date(w.endMs).toISOString().slice(0, 7)} ${w.mahaZh}/${w.antarZh}`).join(' → ');
+        const list = hits.map((w) => `[${new Date(w.startMs).toISOString()}, ${new Date(w.endMs).toISOString()}) ${w.mahaZh}/${w.antarZh}`).join(' → ');
         return `- 目标年(${ty}年)主推分运聚焦：${list}（问及${ty}年运势须以此段分运为主轴，勿停留在起盘基准日旧分运）。`;
       }).filter(Boolean).join('\n')
     : '';
   const sookshma = active?.vimshottari.sookshma;
   const sookshmaSpan = active?.vimshottari.sookshmaPeriod
-    ? `(${active.vimshottari.sookshmaPeriod.startIso.slice(0, 10)}–${active.vimshottari.sookshmaPeriod.endIso.slice(0, 10)})`
+    ? `[${active.vimshottari.sookshmaPeriod.startIso}, ${active.vimshottari.sookshmaPeriod.endIso})`
     : '';
   const activeDashaLine = active
-    ? `- 推运起算基准：${formatPromptInstant(active.targetUtcDateTime, { timezone: data.input.birth.timezone, timeZoneId: data.input.birth.timeZoneId })}。当前基准大运${active.vimshottari.maha}｜中运${active.vimshottari.antar}｜小运${active.vimshottari.pratyantar}${sookshma && sookshma !== '未知' ? `｜微运${sookshma}${isDetailed ? sookshmaSpan : ''}` : ''}。\n${dashaAdjudication}${futureAntarFocus ? `\n${futureAntarFocus}` : ''}${antarWindowLine ? `\n${antarWindowLine}` : ''}`
+    ? `- 推运起算基准：${formatSkyInstant(active.targetUtcDateTime, { timezone: data.input.birth.timezone, timeZoneId: data.input.birth.timeZoneId })}。当前基准大运${active.vimshottari.maha}｜中运${active.vimshottari.antar}｜小运${active.vimshottari.pratyantar}${sookshma && sookshma !== '未知' ? `｜微运${sookshma}${isDetailed ? sookshmaSpan : ''}` : ''}。\n${dashaAdjudication}${futureAntarFocus ? `\n${futureAntarFocus}` : ''}${antarWindowLine ? `\n${antarWindowLine}` : ''}`
     : '- 参考时刻无活跃大运记录。';
 
   const fmtIsoSpan = (p: { startIso: string; endIso: string } | null | undefined) =>
-    p ? `(${p.startIso.slice(0, 7)}–${p.endIso.slice(0, 7)})` : '';
-  const auxFutureLines = active && futureTargetYears.length
-    ? futureTargetYears.flatMap((ty) => {
+    p ? `[${p.startIso}, ${p.endIso})` : '';
+  const auxTargetLines = active && targetYears.length
+    ? targetYears.flatMap((ty) => {
         const natalTs = parseIsoTimestamp(data.basis.utcDateTime);
         const natalJd = timestampToJulianDay(natalTs);
-        const yPeriods: string[] = [];
-        const seenYogini = new Set<string>();
-        let aStr = '';
-        for (const mIdx of [1, 4, 7, 10]) {
-          const sampleJd = timestampToJulianDay(Date.UTC(ty, mIdx, 10, 12));
-          if (sampleJd < natalJd) continue;
+        const yPeriods = new Set<string>(), aPeriods = new Set<string>();
+        const limit = Date.UTC(ty + 1, 0, 1);
+        // 两套分运各有边界。沿最早的下一个止点推进，止点恰是下一段的起点。
+        for (let cursor = Math.max(natalTs, Date.UTC(ty, 0, 1)); cursor < limit;) {
           const auxAt = computeAuxDashasAtJd({
             natalJdUt: natalJd,
-            targetJdUt: sampleJd,
+            targetJdUt: timestampToJulianDay(cursor),
             afterBirth: true,
             firstYogini: active.yogini.startYogini as Parameters<typeof computeAuxDashasAtJd>[0]['firstYogini'],
             yoginiTimeline: data.dashas.yoginiTimeline as Parameters<typeof computeAuxDashasAtJd>[0]['yoginiTimeline'],
@@ -233,38 +234,44 @@ export function buildVedicDashaAdjudication(
             ashtStartLord: active.ashtottari.startLord as Parameters<typeof computeAuxDashasAtJd>[0]['ashtStartLord'],
             ashtBalanceYears: active.ashtottari.balanceYears,
           });
-          if (!auxAt) continue;
-          const span = fmtIsoSpan(auxAt.yogini.antarPeriod);
-          const yEntry = `${yoginiLord(auxAt.yogini.maha)}／${yoginiLord(auxAt.yogini.antar)}${span}`;
-          if (!seenYogini.has(yEntry)) {
-            seenYogini.add(yEntry);
-            yPeriods.push(yEntry);
+          if (!auxAt) break;
+          const { yogini, ashtottari } = auxAt;
+          let next = limit;
+          if (yogini.antarPeriod) {
+            yPeriods.add(`${yoginiLord(yogini.maha)}／${yoginiLord(yogini.antar)}${fmtIsoSpan(yogini.antarPeriod)}`);
+            next = Math.min(next, Date.parse(yogini.antarPeriod.endIso));
           }
-          if (mIdx === 7 && auxAt.ashtottari.applicable && auxAt.ashtottari.maha) {
-            aStr = `；Ashtottari：${auxAt.ashtottari.maha}／${auxAt.ashtottari.antar}${fmtIsoSpan(auxAt.ashtottari.antarPeriod)}`;
+          if (ashtottari.applicable && ashtottari.antarPeriod) {
+            aPeriods.add(`${ashtottari.maha}／${ashtottari.antar}${fmtIsoSpan(ashtottari.antarPeriod)}`);
+            next = Math.min(next, Date.parse(ashtottari.antarPeriod.endIso));
           }
+          if (!(next > cursor)) throw new Error('印占辅运分界未递增，无法确定下一段分运。');
+          cursor = next;
         }
-        if (!yPeriods.length) return [];
-        return [`  - ${ty}年辅运参考：Yogini ${yPeriods.join(' → ')}${aStr}`];
+        const rows = [
+          ...(yPeriods.size ? ['Yogini ' + [...yPeriods].join(' → ')] : []),
+          ...(aPeriods.size ? ['Ashtottari ' + [...aPeriods].join(' → ')] : []),
+        ];
+        return rows.length ? [`  - ${ty}年辅运参考（UTC，列当年相交各分运，起含止不含）：${rows.join('；')}`] : [];
       })
     : [];
   const activeAshtSpan = (active?.ashtottari as { antarPeriod?: { startIso: string; endIso: string } | null } | undefined)?.antarPeriod;
   const activeYoginiSpan = (active?.yogini as { antarPeriod?: { startIso: string; endIso: string } | null } | undefined)?.antarPeriod;
   const auxDashaSection = active
-    ? [`- 主辅裁决：以Vimshottari 120年为主轴，Yogini/Ashtottari仅作交叉辅参，不覆写主运定性。\n- 三十六年制（Yogini）基准：${yoginiLord(active.yogini.maha)}／${yoginiLord(active.yogini.antar)}${fmtIsoSpan(activeYoginiSpan)}${ashtottariSummary ? `；一百零八年制（Ashtottari）基准：${ashtottariSummary}${fmtIsoSpan(activeAshtSpan)}` : ''}`, ...auxFutureLines].join('\n')
+    ? [`- 主辅裁决：以Vimshottari 120年为主轴，Yogini/Ashtottari仅作交叉辅参，不覆写主运定性。\n- 三十六年制（Yogini）基准：${yoginiLord(active.yogini.maha)}／${yoginiLord(active.yogini.antar)}${fmtIsoSpan(activeYoginiSpan)}${ashtottariSummary ? `；一百零八年制（Ashtottari）基准：${ashtottariSummary}${fmtIsoSpan(activeAshtSpan)}` : ''}`, ...auxTargetLines].join('\n')
     : '';
   const targetYearDashaSummary = futureTargetYears.length && antarWindows.length
     ? (() => {
         const ty = futureTargetYears[0]!;
-        const yStart = Date.UTC(ty, 0, 1);
-        const yEnd = Date.UTC(ty, 11, 31, 23, 59, 59);
-        const hits = antarWindows.filter((w) => w.endMs >= yStart && w.startMs <= yEnd).map((w) => `${w.mahaZh}/${w.antarZh}`);
+        const hits = antarsInYear(ty).map((w) => `${w.mahaZh}/${w.antarZh}`);
         return hits.length ? `${ty}年主推分运 ${hits.join(' → ')}` : '';
       })()
     : '';
 
   return {
-    activeDashaLine,
+    activeDashaLine: outsideRange
+      ? `- 所问年份超出 UTC ${VEDIC_EPHEMERIS_RANGE} 的部分未推算，以下只列覆盖范围内的问年及基准资料。\n${activeDashaLine}`
+      : activeDashaLine,
     vimLines,
     auxDashaSection,
     refYear,

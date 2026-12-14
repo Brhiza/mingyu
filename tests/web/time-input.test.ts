@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
+import { createHookRunner, ignoreComponentCss, findProps, mockImports } from './react-harness';
+import { installStorage, setGlobal } from '../fixtures/browser';
 import { test, type TestContext, describe } from 'node:test';
-import React, { createElement, type ReactElement } from 'react';
+import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { UnifiedTimeBlock } from '../../src/app/components/divination/UnifiedTimeBlock';
 import { buildPickedGlobalLocation } from '../../src/app/components/divination/UnifiedDateTimeModal';
@@ -17,7 +18,7 @@ import {
   savePersonalCase,
   setActiveCaseId,
 } from '../../src/web/workspace/cases-store';
-import { buildDivinationPayload, validateDivinationRangeWindow, type ActiveDivinationState } from '../../src/app/components/divination/divination-form-helpers';
+import { buildDivinationPayload, validateDivinationFormInput, validateDivinationRangeWindow, type ActiveDivinationState } from '../../src/app/components/divination/divination-form-helpers';
 import { inputSchemas } from '../../src/schemas/index';
 import {
   resolvePlaceFromCoordinates,
@@ -34,7 +35,7 @@ import {
   listRepeatedOffsetsForClock,
   resolveGlobalZoneOffset,
   resolveGlobalZoneOffsetAtDate,
-  SHICHEN_PICKER_OPTIONS,
+  shiftZonedClock, SHICHEN_PICKER_OPTIONS,
   shichenIndexToClockRange,
   toOffsetIso,
   toWallClockPartsFromDate,
@@ -55,36 +56,50 @@ import { evaluatePersonalMethodReadiness } from '../../src/web/workspace/birth-c
 import { validatePersonalCase } from '../../src/web/workspace/case-birth';
 import { formatSupplementaryAppendix } from '../../src/web/workspace/supplementary-info';
 
+const noop = () => {};
+
 describe("global time unification", () => {
-  function ignoreComponentCss(t: TestContext) {
-    const hook = registerHooks({
-      load(url, context, nextLoad) {
-        return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : nextLoad(url, context);
-      },
-    });
-    t.after(() => hook.deregister());
-  }
-
-  const noop = () => {};
-
-  function installTempStorage(t: TestContext) {
-    const entries = new Map<string, string>();
-    const storage: Storage = {
-      get length() { return entries.size; },
-      clear: () => entries.clear(),
-      getItem: (key) => entries.get(key) ?? null,
-      key: (index) => [...entries.keys()][index] ?? null,
-      removeItem: (key) => { entries.delete(key); },
-      setItem: (key, value) => { entries.set(key, String(value)); },
+  test('跳时、非法日期和未知时区不产生排盘请求，明确固定偏移仍可用', async () => {
+    const { buildAstroCalendarPayload } = await import('../../src/app/components/culture/astro-calendar-payload');
+    const zone = { timeZoneId: 'America/New_York', timezone: -5 };
+    const state: ActiveDivinationState = {
+      method: 'liuyao', liuyaoCastMode: 'time', liuyaoCoinThrows: [], liuyaoManualYaos: [], liuyaoYarrowLines: [],
+      customDate: '2026-03-08', customTime: '02:30', timeMode: 'custom', nowYear: 2026, liveNowDate: new Date(),
+      placeTimeZoneId: zone.timeZoneId, placeTimezone: -5, useTrueSolar: false, placeLatitude: 40, placeLongitude: -74,
     };
-    const prevStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
-    t.after(() => {
-      if (prevStorage) Object.defineProperty(globalThis, 'localStorage', prevStorage);
-      else Reflect.deleteProperty(globalThis, 'localStorage');
-    });
-    return storage;
-  }
+    assert.match(validateDivinationFormInput(state)!, /不存在/);
+    assert.throws(() => buildDivinationPayload(state), /不存在/);
+    assert.match(validateDivinationRangeWindow(state.customDate, '01:30', state.customDate, '02:30', zone)!, /不存在/);
+    assert.match(resolveGlobalZoneOffset('2026-02-30', '12:00', zone).error!, /日期/);
+    assert.match(resolveGlobalZoneOffset('2026-03-08', '02:30', { timeZoneId: 'Invalid/Zone' }).error!, /时区/);
+    assert.equal(buildDivinationPayload({ ...state, placeTimeZoneId: '' }).divinationTime, '2026-03-08T02:30:00-05:00');
+    const place = { ...zone, displayName: '纽约', latitude: 40, longitude: -74 };
+    for (const kind of ['moon-phase', 'time-scales', 'true-solar'] as const) {
+      assert.equal(buildAstroCalendarPayload(kind, state.customDate, '', state.customTime, place), undefined);
+    }
+    assert.deepEqual(shiftZonedClock(state.customDate, '01:30', 60, zone), { date: state.customDate, time: '03:30', offset: -4 });
+  });
+
+  test('回拨前后两个端点独立选择偏移，绝对时长三十分钟', async () => {
+    const date = '2026-11-01';
+    const zone = { timeZoneId: 'America/New_York', timezone: -4 };
+    assert.deepEqual(shiftZonedClock(date, '01:40', 30, zone), { date, time: '01:10', offset: -5 });
+    assert.ok(validateDivinationRangeWindow(date, '01:40', date, '01:10', zone));
+    const state: ActiveDivinationState = {
+      method: 'qimen', qimenMethod: 'zhuanpan', qimenScope: 'hour',
+      customDate: date, customTime: '01:40', timeMode: 'range', nowYear: 2026, liveNowDate: new Date(),
+      rangeEndDate: date, rangeEndTime: '01:10', rangeEndOffset: -5,
+      placeTimeZoneId: zone.timeZoneId, placeTimezone: -4, useTrueSolar: false, placeLatitude: 40, placeLongitude: -74,
+    };
+    assert.equal(validateDivinationFormInput(state), null);
+    const payload = inputSchemas.qimen.parse(buildDivinationPayload(state));
+    assert.equal(payload.range?.start, '2026-11-01T01:40:00-04:00');
+    assert.equal(payload.range?.end, '2026-11-01T01:10:00-05:00');
+    assert.equal(payload.qimen?.timeZoneId, zone.timeZoneId);
+    const { generateQimenRange } = await import('../../src/systems/qimen/range');
+    const { source } = await generateQimenRange(payload.range!, payload.qimen);
+    assert.equal(source.endTimestamp - source.startTimestamp, 30 * 60_000);
+  });
 
   test('global-time 工具准确区分国内/国外、DST 回拨、等价北京时间与十二时辰区间', () => {
     assert.equal(isOverseasZone({ timezone: 8, timeZoneId: 'Asia/Shanghai' }), false);
@@ -243,62 +258,27 @@ describe("global time unification", () => {
   });
 
   test('UnifiedTimeBlock 海外模式只在主触发器内展示紧凑 UTC/真太阳短标，其余配置收进弹窗', () => {
-    const overseasCivilHtml = renderToStaticMarkup(
-      createElement(UnifiedTimeBlock, {
-        timeMode: 'custom',
-        customDate: '2026-07-01',
-        customTime: '09:00',
-        nowDateStr: '2026-07-01',
-        nowTimeStr: '09:00',
-        useTrueSolar: false,
-        placeDisplayName: '东京',
-        placeLongitude: 139.69,
-        placeLatitude: 35.69,
-        placeTimezone: 9,
-        placeTimeZoneId: 'Asia/Tokyo',
-        placeRegion: 'overseas',
-        onRefreshCurrent: noop,
-        onChangeTimeMode: noop,
-        onChangeCustomDate: noop,
-        onChangeCustomTime: noop,
-        onChangeUseTrueSolar: noop,
-        onChangePlace: noop,
-      }),
-    );
+    const renderTokyo = (useTrueSolar: boolean) => renderToStaticMarkup(createElement(UnifiedTimeBlock, {
+      timeMode: 'custom', customDate: '2026-07-01', customTime: '09:00', nowDateStr: '2026-07-01', nowTimeStr: '09:00',
+      useTrueSolar, placeDisplayName: '东京', placeLongitude: 139.69, placeLatitude: 35.69,
+      placeTimezone: 9, placeTimeZoneId: 'Asia/Tokyo', placeRegion: 'overseas',
+      onRefreshCurrent: noop, onChangeTimeMode: noop, onChangeCustomDate: noop,
+      onChangeCustomTime: noop, onChangeUseTrueSolar: noop, onChangePlace: noop,
+    }));
+    const overseasCivilHtml = renderTokyo(false);
     assert.ok(overseasCivilHtml.includes('UTC+09:00'));
     assert.equal(overseasCivilHtml.includes('>当地时间<'), false);
     assert.equal(overseasCivilHtml.includes('true-solar-place-trigger'), false);
     assert.equal(overseasCivilHtml.includes('等价北京时间'), false);
 
-    const overseasSolarHtml = renderToStaticMarkup(
-      createElement(UnifiedTimeBlock, {
-        timeMode: 'custom',
-        customDate: '2026-07-01',
-        customTime: '09:00',
-        nowDateStr: '2026-07-01',
-        nowTimeStr: '09:00',
-        useTrueSolar: true,
-        placeDisplayName: '东京',
-        placeLongitude: 139.69,
-        placeLatitude: 35.69,
-        placeTimezone: 9,
-        placeTimeZoneId: 'Asia/Tokyo',
-        placeRegion: 'overseas',
-        onRefreshCurrent: noop,
-        onChangeTimeMode: noop,
-        onChangeCustomDate: noop,
-        onChangeCustomTime: noop,
-        onChangeUseTrueSolar: noop,
-        onChangePlace: noop,
-      }),
-    );
+    const overseasSolarHtml = renderTokyo(true);
     assert.ok(overseasSolarHtml.includes('UTC+09:00 · 真太阳'));
     assert.equal(overseasSolarHtml.includes('等价北京时间'), false);
   });
 
   test('AstroCalendarPanel 与全局时间设置统一支持非 +8 月相/时间尺度与跨页习惯记忆', async (t) => {
     ignoreComponentCss(t);
-    installTempStorage(t);
+    installStorage(t);
     const { buildAstroCalendarPayload } = await import('../../src/app/components/culture/AstroCalendarPanel');
     const ny = { displayName: '纽约', latitude: 40.71, longitude: -74.01, timeZoneId: 'America/New_York', timezone: -5 };
 
@@ -547,8 +527,6 @@ describe("reverse time and unknown clock", () => {
     options: { throwOnSet?: boolean } = {},
   ): Map<string, string> {
     const store = new Map<string, string>();
-    const beforeWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
-    const beforeLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
     const mockLocalStorage = {
       getItem: (key: string) => store.get(key) ?? null,
       setItem: (key: string, value: string) => {
@@ -561,45 +539,23 @@ describe("reverse time and unknown clock", () => {
         store.delete(key);
       },
     };
-    Object.defineProperty(globalThis, 'localStorage', {
-      configurable: true,
-      value: mockLocalStorage,
-    });
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: {
-        localStorage: mockLocalStorage,
-        dispatchEvent: () => true,
-      },
-    });
-    t.after(() => {
-      if (beforeLocalStorage) Object.defineProperty(globalThis, 'localStorage', beforeLocalStorage);
-      else Reflect.deleteProperty(globalThis, 'localStorage');
-      if (beforeWindow) Object.defineProperty(globalThis, 'window', beforeWindow);
-      else Reflect.deleteProperty(globalThis, 'window');
-    });
+    setGlobal(t, 'localStorage', mockLocalStorage);
+    setGlobal(t, 'window', { localStorage: mockLocalStorage, dispatchEvent: () => true });
     return store;
   }
 
   test('打开已保存命例时清理临时逆推草稿并选择该命例', async (t) => {
     withMockWindowStorage(t);
     const saved = upsertPersonalCase({ name: '已保存命例' });
-    const reactStub = 'data:text/javascript,' + encodeURIComponent(`
-    export const useRef = current => ({ current });
-    export const useMemo = read => read();
-    export const useState = initial => [typeof initial === 'function' ? initial() : initial, () => {}];
-    export const useLayoutEffect = effect => { effect(); };
-    export const useEffect = () => {};
-  `);
-    const loader = registerHooks({
-      resolve(specifier, context, next) {
-        if (specifier === 'react' && context.parentURL?.includes('/useWorkspaceExecution.ts?case-open')) {
-          return { url: reactStub, shortCircuit: true };
-        }
-        return next(specifier, context);
-      },
+    mockImports(t, {
+      'useWorkspaceExecution.ts?case-open': { react: {
+        useRef: (current: unknown) => ({ current }),
+        useMemo: (read: () => unknown) => read(),
+        useState: (initial: unknown) => [typeof initial === 'function' ? initial() : initial, noop],
+        useLayoutEffect: (effect: () => void) => effect(),
+        useEffect: noop,
+      } },
     });
-    t.after(() => loader.deregister());
     const { useWorkspaceExecution } = await import('../../src/app/hooks/useWorkspaceExecution.ts?case-open');
     const actions: string[] = [];
     const execution = useWorkspaceExecution(
@@ -727,8 +683,6 @@ describe("reverse time and unknown clock", () => {
 
 describe("true solar location and toolbar", () => {
   const ROOT = path.resolve(import.meta.dirname, '../..');
-  const noop = () => {};
-
   test('经纬度最近区县匹配、格式化与远洋兜底逻辑正确', () => {
     assert.equal(formatLongitude(116.416, 2), '116.42°E');
     assert.equal(formatLongitude(-74.006, 2), '74.01°W');
@@ -776,26 +730,13 @@ describe("true solar location and toolbar", () => {
   });
 
   test('UnifiedTimeBlock 收紧为单一时间触发框与口径微标，不再外露分段与地点气泡', () => {
-    const inlineHtml = renderToStaticMarkup(
-      createElement(UnifiedTimeBlock, {
-        timeMode: 'custom',
-        customDate: '2025-05-01',
-        customTime: '09:30',
-        nowDateStr: '2026-12-08',
-        nowTimeStr: '17:00',
-        useTrueSolar: true,
-        placeDisplayName: '北京市 东城区',
-        placeLongitude: 116.416,
-        placeLatitude: 39.9042,
-        onRefreshCurrent: noop,
-        onChangeTimeMode: noop,
-        onChangeCustomDate: noop,
-        onChangeCustomTime: noop,
-        onChangeUseTrueSolar: noop,
-        onChangePlace: noop,
-      }),
-    );
-
+    const beijing = {
+      customDate: '2025-05-01', customTime: '09:30', nowDateStr: '2026-12-08', nowTimeStr: '17:00',
+      useTrueSolar: true, placeDisplayName: '北京市 东城区', placeLongitude: 116.416, placeLatitude: 39.9042,
+      onRefreshCurrent: noop, onChangeTimeMode: noop, onChangeCustomDate: noop,
+      onChangeCustomTime: noop, onChangeUseTrueSolar: noop, onChangePlace: noop,
+    };
+    const inlineHtml = renderToStaticMarkup(createElement(UnifiedTimeBlock, { ...beijing, timeMode: 'custom' }));
     assert.equal(inlineHtml.includes('>此刻<'), false, '行内工具栏不应保留「此刻」分段按钮');
     assert.equal(inlineHtml.includes('>自定<'), false, '行内工具栏不应保留「自定」分段按钮');
     assert.equal(inlineHtml.includes('>北京时间<'), false, '行内工具栏不再外露北京时间/真太阳时分段开关');
@@ -810,26 +751,7 @@ describe("true solar location and toolbar", () => {
     assert.equal(inlineHtml.includes('unified-place-pill'), false, '行内工具栏不应暴露宽地点药丸');
     assert.equal(inlineHtml.includes('>更换<'), false, '行内工具栏不应直接裸露「更换」文本');
 
-    const sheetHtml = renderToStaticMarkup(
-      createElement(UnifiedTimeBlock, {
-        layout: 'sheet',
-        timeMode: 'current',
-        customDate: '2025-05-01',
-        customTime: '09:30',
-        nowDateStr: '2026-12-08',
-        nowTimeStr: '17:00',
-        useTrueSolar: true,
-        placeDisplayName: '北京市 东城区',
-        placeLongitude: 116.416,
-        placeLatitude: 39.9042,
-        onRefreshCurrent: noop,
-        onChangeTimeMode: noop,
-        onChangeCustomDate: noop,
-        onChangeCustomTime: noop,
-        onChangeUseTrueSolar: noop,
-        onChangePlace: noop,
-      }),
-    );
+    const sheetHtml = renderToStaticMarkup(createElement(UnifiedTimeBlock, { ...beijing, layout: 'sheet', timeMode: 'current' }));
     assert.equal(sheetHtml.includes('>此刻<'), false, '抽屉表单也不应保留「此刻」分段按钮');
     assert.equal(sheetHtml.includes('>自定<'), false, '抽屉表单也不应保留「自定」分段按钮');
     assert.equal(sheetHtml.includes('>更换<'), false, '抽屉表单也不再平铺单独更换地点卡片');
@@ -841,44 +763,22 @@ describe("true solar location and toolbar", () => {
   });
 
   function installPromptDockEnv(t: TestContext) {
-    const entries = new Map<string, string>();
-    const localStorage: Storage = {
-      get length() { return entries.size; },
-      clear: () => entries.clear(),
-      getItem: (key) => entries.get(key) ?? null,
-      key: (index) => [...entries.keys()][index] ?? null,
-      removeItem: (key) => { entries.delete(key); },
-      setItem: (key, value) => { entries.set(key, String(value)); },
-    };
-    const setGlobal = (name: string, value: unknown) => {
-      const prev = Object.getOwnPropertyDescriptor(globalThis, name);
-      Object.defineProperty(globalThis, name, { configurable: true, value });
-      t.after(() => {
-        if (prev) Object.defineProperty(globalThis, name, prev);
-        else Reflect.deleteProperty(globalThis, name);
-      });
-    };
-    setGlobal('localStorage', localStorage);
-    setGlobal('window', {
-      localStorage,
-      innerWidth: 740,
-      innerHeight: 800,
+    const localStorage = installStorage(t);
+    setGlobal(t, 'window', Object.assign(new EventTarget(), {
+      localStorage, innerWidth: 740, innerHeight: 800,
       matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
-      addEventListener() {},
-      removeEventListener() {},
-      dispatchEvent() { return true; },
-    });
+    }));
     return localStorage;
   }
 
   test('LivePromptAiDock 选中案例时只显示案例选择器，无案例时只显示手动性别与日期', (t) => {
     const storage = installPromptDockEnv(t);
 
-    const renderDock = () => renderToStaticMarkup(
+    const renderDock = (question = '') => renderToStaticMarkup(
       createElement(LivePromptAiDock, {
         method: 'liuyao',
         rawPromptText: '【事实】\n测试卦象\n\n【解读与交付契约】\n测试契约',
-        question: '',
+        question,
         onChangeQuestion: noop,
         promptTier: 'standard',
         onChangePromptTier: noop,
@@ -901,6 +801,14 @@ describe("true solar location and toolbar", () => {
     const withCaseHtml = renderDock();
     assert.ok(withCaseHtml.includes('data-testid="live-dock-case-select"'));
     assert.ok(withCaseHtml.includes('案例 · 张三'));
+    assert.match(withCaseHtml, /附入本题/u);
+    assert.doesNotMatch(withCaseHtml, /出生日期：1995|出生年：1995|type="checkbox" checked/u);
+    const conflictHtml = renderDock('我是女，问感情如何');
+    assert.match(conflictHtml, /题中自述性别与资料不一致/u);
+    assert.match(conflictHtml, /type="checkbox" disabled/u);
+    assert.match(renderDock('我是男，出生于1998年，问感情如何？'), /题中已有出生资料/u);
+    assert.match(renderDock('我替女友问婚姻，她是女，出生于1995年。'), /本题为代问/u);
+    assert.doesNotMatch(renderDock('我女朋友和我关系如何？'), /题中自述性别与资料不一致/u);
     assert.equal(withCaseHtml.includes('live-dock-date-input'), false);
     assert.equal(withCaseHtml.includes('live-dock-gender-group'), false);
     assert.equal(withCaseHtml.includes('live-dock-bg-clear'), false);
@@ -962,68 +870,28 @@ describe("true solar location and toolbar", () => {
   });
 
   test('renderLiveModeControl 从单份声明统一渲染 toolbar 与 sheet 形态', () => {
-    const segmentedToolbar = renderToStaticMarkup(
-      createElement('div', null, renderLiveModeControl({
-        label: '排盘层级',
-        value: 'hour',
-        labels: { hour: '时家', day: '日家', month: '月家', year: '年家' },
-        onChange: noop,
-      }, 'toolbar')),
-    );
-    assert.ok(segmentedToolbar.includes('live-chart-mode-row'));
-    assert.ok(segmentedToolbar.includes('workspace-ui-segmented is-compact'));
-    assert.ok(segmentedToolbar.includes('时家'));
-
-    const segmentedSheet = renderToStaticMarkup(
-      createElement('div', null, renderLiveModeControl({
-        label: '排盘层级',
-        value: 'hour',
-        labels: { hour: '时家', day: '日家', month: '月家', year: '年家' },
-        onChange: noop,
-      }, 'sheet')),
-    );
-    assert.equal(segmentedSheet.includes('live-chart-mode-row'), false);
-    assert.ok(segmentedSheet.includes('workspace-ui-segmented w-full'));
-
-    const selectToolbar = renderToStaticMarkup(
-      createElement('div', null, renderLiveModeControl({
-        kind: 'select',
-        label: '事体宫位',
-        value: 7,
-        options: [{ value: 1, label: '1宫 · 自身处境' }, { value: 7, label: '7宫 · 伴侣合作' }],
-        onChange: noop,
-      }, 'toolbar')),
-    );
-    assert.ok(selectToolbar.includes('live-chart-mode-row'));
-    assert.ok(selectToolbar.includes('7宫 · 伴侣合作'));
-
-    const selectSheet = renderToStaticMarkup(
-      createElement('div', null, renderLiveModeControl({
-        kind: 'select',
-        label: '事体宫位',
-        value: 7,
-        options: [{ value: 1, label: '1宫 · 自身处境' }, { value: 7, label: '7宫 · 伴侣合作' }],
-        onChange: noop,
-      }, 'sheet')),
-    );
-    assert.equal(selectSheet.includes('live-chart-mode-row'), false);
-    assert.ok(selectSheet.includes('w-full'));
-    assert.ok(selectSheet.includes('7宫 · 伴侣合作'));
+    const modes = {
+      label: '排盘层级', value: 'hour' as const, onChange: noop,
+      labels: { hour: '时家', day: '日家', month: '月家', year: '年家' },
+    };
+    const houses = {
+      kind: 'select' as const, label: '事体宫位', value: 7, onChange: noop,
+      options: [{ value: 1, label: '1宫 · 自身处境' }, { value: 7, label: '7宫 · 伴侣合作' }],
+    };
+    for (const variant of ['toolbar', 'sheet'] as const) {
+      const segmented = renderToStaticMarkup(createElement('div', null, renderLiveModeControl(modes, variant)));
+      const select = renderToStaticMarkup(createElement('div', null, renderLiveModeControl(houses, variant)));
+      const toolbar = variant === 'toolbar';
+      assert.equal(segmented.includes('live-chart-mode-row'), toolbar);
+      assert.ok(segmented.includes(toolbar ? 'workspace-ui-segmented is-compact' : 'workspace-ui-segmented w-full'));
+      assert.ok(segmented.includes('时家'));
+      assert.equal(select.includes('live-chart-mode-row'), toolbar);
+      assert.ok(select.includes('7宫 · 伴侣合作'));
+      if (!toolbar) assert.ok(select.includes('w-full'));
+    }
   });
 
-  function findElementProps(tree: unknown, match: (props: Record<string, any>) => boolean): Record<string, any> | undefined {
-    if (Array.isArray(tree)) {
-      for (const child of tree) {
-        const found = findElementProps(child, match);
-        if (found) return found;
-      }
-    } else if (tree && typeof tree === 'object' && 'props' in tree) {
-      const props = (tree as { props: Record<string, any> }).props;
-      return match(props) ? props : findElementProps(props.children, match);
-    }
-  }
-
-  test('PersonFormCard 默认仅选时辰，勾选精准时间与出生地后再展开精准时分、出生地与回拨偏移', () => {
+  test('PersonFormCard 默认仅选时辰，勾选精准时间与出生地后再展开精准时分、出生地与回拨偏移', (t) => {
     const blankCase = createDefaultPersonalCase({
       id: 'default_shichen',
       name: '默认时辰命主',
@@ -1118,70 +986,39 @@ describe("true solar location and toolbar", () => {
     }
 
     // 3. 交互状态联动：勾精准默认自动开启真太阳时并沿用时辰时刻；单取消真太阳时留在精准态；取消精准退回时辰并清理地点与钟点
-    const slots: any[] = [];
-    let cursor = 0;
-    const hooks = {
-      useState: <T,>(initial: T | (() => T)) => {
-        const idx = cursor++;
-        if (!(idx in slots)) slots[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
-        return [slots[idx], (next: T | ((cur: T) => T)) => {
-          slots[idx] = typeof next === 'function' ? (next as (cur: T) => T)(slots[idx]) : next;
-        }];
-      },
-      useRef: <T,>(initial: T) => {
-        const idx = cursor++;
-        if (!(idx in slots)) slots[idx] = { current: initial };
-        return slots[idx];
-      },
-      useMemo: <T,>(fn: () => T) => {
-        cursor++;
-        return fn();
-      },
-      useEffect() {},
-      useImperativeHandle() {},
-    };
-    const dispatcher = (React as unknown as { __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: { H: unknown } })
-      .__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+    const runner = createHookRunner();
+    t.after(runner.dispose);
     let latestPerson = blankCase;
-    const renderCard = (): ReactElement => {
-      cursor = 0;
-      const prev = dispatcher.H;
-      dispatcher.H = hooks;
-      try {
-        return (PersonFormCard as unknown as { render(props: Record<string, unknown>, ref: unknown): ReactElement }).render({
-          role: 'self',
-          initialCase: blankCase,
-          birthPlaceModal: { open: noop, destroy: noop },
-          onChange: (next: typeof blankCase) => { latestPerson = next; },
-        }, null);
-      } finally {
-        dispatcher.H = prev;
-      }
-    };
+    const card = PersonFormCard as unknown as { render(props: Record<string, unknown>, ref: null): ReactElement };
+    const renderCard = () => runner.render(() => card.render({
+      role: 'self', initialCase: blankCase,
+      birthPlaceModal: { open: noop, destroy: noop },
+      onChange: (next: typeof blankCase) => { latestPerson = next; },
+    }, null));
 
     let tree = renderCard();
-    assert.equal(findElementProps(tree, (p) => p.id === 'self-precise-birth-mode-input')?.checked, false);
-    findElementProps(tree, (p) => p.id === 'self-precise-birth-mode-input')!.onChange({ target: { checked: true } });
+    assert.equal(findProps(tree, (p) => p.id === 'self-precise-birth-mode-input')?.checked, false);
+    findProps(tree, (p) => p.id === 'self-precise-birth-mode-input')!.onChange({ target: { checked: true } });
     tree = renderCard();
     assert.equal(latestPerson.useTrueSolarTime, true);
     assert.equal(latestPerson.birthHour, '14');
     assert.equal(latestPerson.birthMinute, '00');
-    assert.ok(findElementProps(tree, (p) => p.id === 'self-birth-time-input'));
-    assert.ok(findElementProps(tree, (p) => p.id === 'self-birth-place-input'));
-    assert.equal(findElementProps(tree, (p) => p.id === 'self-true-solar-time-input')?.checked, true);
+    assert.ok(findProps(tree, (p) => p.id === 'self-birth-time-input'));
+    assert.ok(findProps(tree, (p) => p.id === 'self-birth-place-input'));
+    assert.equal(findProps(tree, (p) => p.id === 'self-true-solar-time-input')?.checked, true);
 
-    findElementProps(tree, (p) => p.id === 'self-true-solar-time-input')!.onChange({ target: { checked: false } });
+    findProps(tree, (p) => p.id === 'self-true-solar-time-input')!.onChange({ target: { checked: false } });
     tree = renderCard();
     assert.equal(latestPerson.useTrueSolarTime, false);
-    assert.ok(findElementProps(tree, (p) => p.id === 'self-birth-time-input'));
+    assert.ok(findProps(tree, (p) => p.id === 'self-birth-time-input'));
 
-    findElementProps(tree, (p) => p.id === 'self-precise-birth-mode-input')!.onChange({ target: { checked: false } });
+    findProps(tree, (p) => p.id === 'self-precise-birth-mode-input')!.onChange({ target: { checked: false } });
     tree = renderCard();
     assert.equal(latestPerson.birthHour, '');
     assert.equal(latestPerson.birthMinute, '');
     assert.equal(latestPerson.timeIndex, 7);
     assert.equal(latestPerson.birthPlace, '');
-    assert.equal(findElementProps(tree, (p) => p.id === 'self-birth-time-input'), undefined);
-    assert.ok(findElementProps(tree, (p) => p.id === 'self-time-index-input'));
+    assert.equal(findProps(tree, (p) => p.id === 'self-birth-time-input'), undefined);
+    assert.ok(findProps(tree, (p) => p.id === 'self-time-index-input'));
   });
 });

@@ -173,12 +173,12 @@ function formatAstrolabeDigest(computed: MingluComputed, question: string): stri
       computed.timingMode,
       Boolean(autoTransitSection),
     );
-    transitBlock = autoTransitSection
-      ? autoTransitSection.replace(/^【(?:推运参考|多年度外行星过境扫描)】\n?/u, '')
-      : extractNamedPromptBlock(result.prompt.text, /^【(?:推运参考|多年度外行星过境扫描)】$/u);
+    transitBlock = autoTransitSection.replace(/^【(?:推运参考|多年度外行星过境扫描)】\n?/u, '');
   } else {
     astroBlock = extractNamedPromptBlock(result.prompt.text, /^【小限与年运窗口（压平精要）】$/u);
-    transitBlock = extractNamedPromptBlock(result.prompt.text, /^【(?:推运参考|多年度外行星过境扫描)】$/u);
+    // 显式推运的「推运参考」只含时间，不是过境事件。
+    transitBlock = extractNamedPromptBlock(result.prompt.text, result.data.flow
+      ? /^【多年度外行星过境扫描】$/u : /^【推运参考】$/u);
   }
 
   const astroYears = trimCompactYears(readLabeledSection(astroBlock, '小限年运：'), question);
@@ -188,11 +188,11 @@ function formatAstrolabeDigest(computed: MingluComputed, question: string): stri
     .replace(/（整宫制第\d+宫\(([^)]+)\)，([^）]+)）/gu, '($1·$2)')
     .replace(/（每年\d{2}-\d{2}换限）/gu, '')
     .replace(/，勿混四分仪本命宫·自我·上升/gu, '');
-  const hasCompactSplit = /\d{2}-\d{2}起\s*→\s*\d+岁/.test(astroBlock);
+  const explicitTargets = astroBlock.split('\n').filter(line =>
+    /^(?:推运目标：.*小限（出生地当地时间）|\d+岁年主：|指定\d+个有效时段)/u.test(line.trim()));
   const astroTargetYearLine = astroBlock
     .split('\n')
-    .filter((line) => /^(?:生日切换|\d{4}年(?:目标|生日后)年主|生日前年主)/u.test(line.trim()))
-    .filter((line) => !(hasCompactSplit && line.trim().startsWith('生日切换')))
+    .filter((line) => /^(?:生日切换|推运目标(?:：|年主：)|\d{4}年(?:目标|生日后)年主|生日前年主)/u.test(line.trim()))
     .slice(0, 3)
     .map((line) => line.replace(/；轻量外行星行运见【推运参考】/gu, ''))
     .join('；');
@@ -211,14 +211,17 @@ function formatAstrolabeDigest(computed: MingluComputed, question: string): stri
   const solarReturnUtc = result.data.flow?.solarReturn?.status === 'calculated'
     ? result.data.flow.solarReturn.previousUtcDateTime
     : null;
-  const solarReturn = solarReturnUtc ? `太阳返照：${solarReturnUtc.slice(0, 10)}` : '';
-  const head = [astroYears, astroCur, astroTargetYearLine].filter(Boolean).join('｜');
+  const solarReturn = solarReturnUtc ? `太阳返照：${solarReturnUtc.slice(0, 10)}（UTC）` : '';
+  const firdaria = result.data.input.flow?.firdariaSchool ? '' : result.data.flow?.firdaria?.summaryText;
+  const head = explicitTargets.length ? explicitTargets.join('\n  - ')
+    : [astroYears, astroCur, astroTargetYearLine].filter(Boolean).join('｜');
   const wrappedHead = head.length > 240 && astroYears && astroCur
     ? `${astroYears}\n  - ${[astroCur, astroTargetYearLine].filter(Boolean).join('｜')}`
     : head;
-  if (!wrappedHead && !solarReturn && !cappedTransits.length) return '';
+  if (!wrappedHead && !solarReturn && !cappedTransits.length && !firdaria) return '';
   return [
     wrappedHead,
+    firdaria ? `  - ${firdaria}` : '',
     solarReturn ? `  - ${solarReturn}` : '',
     ...cappedTransits.map((item) => `  - 过境：${item}`),
   ].filter(Boolean).join('\n');
@@ -231,13 +234,12 @@ export function buildCompactTimingText(
   topic: string,
   isMinor: boolean,
 ): string {
-  const wantCompactTiming = detailMode !== 'full' && (
+  const wantCompactTiming = computed.timingMode !== 'natal' && detailMode !== 'full' && (
     topic === 'timing'
     || /\b20\d{2}\b|(?:未来|几年|今年|明年|近期|流年|运势|节奏|时机|规划|窗口|何时|几时|什么时候|大运|大限|小限)/u.test(question)
   );
   if (!wantCompactTiming) return '';
 
-  const refDate = (computed.subsystemSources.timingReference ?? computed.subsystemSources.currentTime ?? '').slice(0, 10);
   const baziTimingLine = formatBaziDigest(computed, question, isMinor);
   const ziweiTimingLine = formatZiweiDigest(computed, question, isMinor);
   const astroTimingLine = formatAstrolabeDigest(computed, question);
@@ -248,5 +250,5 @@ export function buildCompactTimingText(
     astroTimingLine ? `- 西洋星盘（独立）：${astroTimingLine}` : '',
   ].filter(Boolean);
   if (!lines.length) return '';
-  return `【近期动态窗口（各体系独立，不跨盘合分）】\n${refDate ? `推演基准日：${refDate}\n` : ''}${lines.join('\n')}`;
+  return `【近期动态窗口（各体系独立，不跨盘合分）】\n${lines.join('\n')}`;
 }

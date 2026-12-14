@@ -170,23 +170,39 @@ function ParticipantEditor({ participant, index, update, remove }: {
     setWheelQuickText('');
     setWheelOpen(true);
   };
-  const displayDate = `${isLunar ? '农历' : '公历'} ${year || '----'}-${String(month || '').padStart(2, '0') || '--'}-${String(day || '').padStart(2, '0') || '--'}`;
-  const shichen = SHICHEN_OPTIONS.find(({ value }) => value === shichenIndex)?.label ?? '时辰不详';
+  const displayDate = `${isLunar ? '农历' : '公历'} ${year || '----'}-${isLunar && participant.leapMonth ? '闰' : ''}${month ? month.padStart(2, '0') : '--'}-${day ? day.padStart(2, '0') : '--'}`;
+  const imported = participant.importedBirth;
+  const shichen = imported?.exact
+    ? [imported.exact.hour, imported.exact.minute, imported.exact.second].map(n => String(n).padStart(2, '0')).join(':')
+    : SHICHEN_OPTIONS.find(({ value }) => value === shichenIndex)?.label ?? '时辰不详';
+  const offset = imported?.timezone ?? (imported?.timeZoneId ? undefined : 8);
+  const basis = [
+    imported?.timeZoneId,
+    offset === undefined ? '' : `UTC${offset >= 0 ? '+' : ''}${offset}`,
+    imported?.applyChinaDst && '中国历史夏令时校正',
+    imported?.trueSolarLongitude !== undefined && `真太阳时（经度 ${imported.trueSolarLongitude}°）`,
+  ].filter(Boolean).join(' · ');
   const genderLabel = gender === '男' ? '男命' : gender === '女' ? '女命' : '';
   return <details className="almanac-participant-item border-b border-border last:border-b-0" open>
     <summary className="flex cursor-pointer list-none items-center gap-2 p-2.5">
       <span className="almanac-participant-index grid size-7 place-items-center rounded-[9px] bg-[var(--accent-surface)] text-xs font-bold text-primary-deep">{index + 1}</span>
       <span className="almanac-participant-summary grid min-w-0 flex-1 gap-0.5 text-xs">
         <strong className="truncate">{name || `参与人${index + 1}`}</strong>
-        <small className="truncate text-muted-foreground">{joinSummaryParts([`${isLunar ? '农历' : '公历'} ${year}-${month}-${day}`, shichen, genderLabel])}</small>
+        <small className="truncate text-muted-foreground">{joinSummaryParts([displayDate, shichen, genderLabel])}</small>
       </span>
       <span className="almanac-participant-edit text-[11px] text-muted-foreground">编辑</span>
     </summary>
     <div className="almanac-participant-editor grid gap-2.5 border-t border-t-border bg-[var(--surface-muted)] p-3">
       <div className="grid grid-cols-2 gap-2">
         <LabeledInput label="称呼" value={name} placeholder="本人" onChange={(name) => update({ name })} />
-        <LabeledSelect label="历法" options={CALENDARS} value={calendar} onChange={(calendar) => update({ calendar })} />
+        <LabeledSelect label="性别（用于大运神煞）" options={GENDERS} value={gender}
+          onChange={(value) => update({ gender: (value === '男' || value === '女' ? value : '') })} />
       </div>
+      {!year || !month || !day ? <p className="text-xs text-destructive">出生年月日不全，补齐后才参与择日。</p> : null}
+      {imported ? <div className="grid gap-2 text-xs">
+        <span>沿用住宅档案 · {displayDate} {shichen} · {basis}</span>
+        <StudioButton onClick={() => update({ importedBirth: undefined })}>改为手填（清除档案精确时刻与校正，按 UTC+8）</StudioButton>
+      </div> : <>
       <div className="workspace-ui-field form-item">
         <span>出生日期</span>
         <Button type="button" variant={null} size={null}
@@ -200,11 +216,14 @@ function ParticipantEditor({ participant, index, update, remove }: {
         </Button>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <LabeledSelect label="时辰" options={SHICHEN_OPTIONS} value={shichenIndex}
+        <LabeledSelect label="历法" options={CALENDARS} value={calendar} onChange={(calendar) => update({ calendar, leapMonth: false })} />
+        <LabeledSelect label="时辰（UTC+8）" options={SHICHEN_OPTIONS} value={shichenIndex}
           onChange={(shichenIndex) => update({ shichenIndex })} />
-        <LabeledSelect label="性别（用于大运神煞）" options={GENDERS} value={gender}
-          onChange={(value) => update({ gender: (value === '男' || value === '女' ? value : '') })} />
       </div>
+      {isLunar && <label className="flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={!!participant.leapMonth} onChange={(event) => update({ leapMonth: event.currentTarget.checked })} />闰月
+      </label>}
+      </>}
       <StudioButton onClick={remove} className="almanac-participant-remove min-h-7 cursor-pointer justify-self-end border-0 bg-transparent px-[7px] py-[3px] text-[11px] text-muted-foreground hover:text-destructive">
         移除此人
       </StudioButton>

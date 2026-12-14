@@ -4,22 +4,22 @@ import { extractSanYaoAndCourtsFromQuestion } from '../bazhai/sanyao-prompt';
 import { arrayField, digestFields, extractDigest } from './fields';
 import type { DigestRecord } from './types';
 
-function sanYaoSummaryLine(question: string, house?: string, mingGua?: string): string | false {
+type SanYaoScope = { houseGua?: string; mingGua?: string };
+function sanYaoSummaryLine(question: string, scopes: SanYaoScope[]): string | false {
   const parsed = extractSanYaoAndCourtsFromQuestion(question);
-  if (!parsed.explicitSanYao || !parsed.door || !parsed.master || !parsed.stove) return false;
+  const { door, master, stove, stoveFacing } = parsed;
+  if (!parsed.explicitSanYao || !door || !master || !stove) return false;
   try {
-    const sanYao = analyzeYangZhaiSanYao({
-      door: parsed.door,
-      master: parsed.master,
-      stove: parsed.stove,
-      stoveFacing: parsed.stoveFacing,
-      house,
-      mingGua,
+    const unique = new Map(scopes.map(scope => [[scope.houseGua, scope.mingGua].join('/'), scope]));
+    const lines = [...unique.values()].map(({ houseGua: house, mingGua }) => {
+      const sanYao = analyzeYangZhaiSanYao({ door, master, stove, stoveFacing, house, mingGua });
+      const taboos = sanYao.taboos.length
+        ? `；忌讳：${sanYao.taboos.map((t) => `${t.title}(${t.severity})`).join('、')}`
+        : '；未触三要核心禁忌';
+      const label = unique.size > 1 ? `若为${mingGua ?? ''}命${house ?? ''}宅，` : '';
+      return `${label}${sanYao.verdict.summary.replace(/。$/u, '')}${taboos}。`;
     });
-    const taboos = sanYao.taboos.length
-      ? `；忌讳：${sanYao.taboos.map((t) => `${t.title}(${t.severity})`).join('、')}`
-      : '；未触三要核心禁忌';
-    return `${sanYao.verdict.summary}${taboos}。`;
+    return lines.join(' ');
   } catch {
     return false;
   }
@@ -33,11 +33,7 @@ export function digestResidential(rec: DigestRecord, question = ''): string[] {
   const advice = arrayField<string>(rec.advice);
   const bazhai = rec.bazhai as { comparisons?: Array<{ houseGua?: string; mingGua?: string }> } | undefined;
   const houses = arrayField<{ houseGua?: string }>(rec.houses);
-  const sanYaoLine = sanYaoSummaryLine(
-    question,
-    bazhai?.comparisons?.[0]?.houseGua ?? houses[0]?.houseGua,
-    bazhai?.comparisons?.[0]?.mingGua,
-  );
+  const sanYaoLine = sanYaoSummaryLine(question, bazhai?.comparisons?.length ? bazhai.comparisons : houses);
   return digestFields([
     ['风水分层重点', shownAgreements.length > 0 && shownAgreements.map(({ level, title }) => `[${level ?? ''}] ${title ?? ''}`).join('；') + '。'],
     ['阳宅三要', sanYaoLine],
@@ -63,8 +59,7 @@ export function digestBazhai(rec: DigestRecord, question = ''): string[] {
     const dirs = p.palaces.flatMap((d) => d.luck === '吉' ? [`${d.direction}(${d.label})`] : []);
     return `命卦主线：${year(p.year)}${p.gua}命${tail('四吉方', dirs)}`;
   });
-  const firstComp = comparisons[0];
-  const explicitSanYao = sanYaoSummaryLine(question, firstComp?.houseGua, firstComp?.mingGua ?? palaces[0]?.gua);
+  const explicitSanYao = sanYaoSummaryLine(question, comparisons.length ? comparisons : palaces.map(p => ({ mingGua: p.gua })));
   const tabooHint = !explicitSanYao && (comparisons.length > 0 || arrayField(rec.housePalaces).length > 0)
     ? `阳宅三要禁忌：灶忌压乾（火烧天门）与兑（火克兑金），${comparisons.some((c) => c.houseGua === '坎' || c.houseGua === '离') ? '坎离宅尤避门灶水火相射，' : ''}门主宜同组并避绝命/五鬼凶方。`
     : false;

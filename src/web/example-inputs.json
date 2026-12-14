@@ -132,7 +132,7 @@
     },
     "maya": {"person1": {"name": "甲", "year": 1990, "month": 5, "day": 15}, "question": "我的玛雅主印记、波符与五方神谕有哪些天赋提醒？"},
     "liuyao": {"question": "工作如何？", "liuyao": {"method": "coins"}},
-    "liuren": {"question": "工作如何？", "prompt": {"liurenTemplate": "shiye"}},
+    "liuren": {"question": "工作如何？", "prompt": {"topicId": "career"}},
     "jinkoujue": {"question": "工作如何？", "jinkoujue": {"method": "time"}},
     "bazhai": {
       "question": "住宅方向如何？",

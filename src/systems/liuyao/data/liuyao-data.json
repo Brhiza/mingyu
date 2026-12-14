@@ -30,9 +30,8 @@
     "zaisha": "灾煞"
   },
   "patternText": {
-    "guaShenMissing": "月卦身：伏藏未上主卦（《卜筮正宗》以卦身不现主事体未显或尚缺依托）。",
     "guaShenVisible": "月卦身：{branch}（{sixRelative}），落第{position}爻{voidNote}。",
-    "guaShenHidden": "月卦身：{branch}（{sixRelative}），伏藏未上主卦{voidNote}（《卜筮正宗》以卦身不现主事体未显或尚缺依托）。",
+    "guaShenHidden": "月卦身：{branch}，伏藏未上主卦{hiddenNote}{voidNote}（《卜筮正宗》以卦身不现主事体未显或尚缺依托）。",
     "worldResponse": "世应枢机：世居{world}（{worldGod}），应居{response}（{responseGod}）；{element}{branches}。",
     "staticRescue": "静卦无明动与暗动爻，生克制衡以月建、日辰、世应及伏神条件为主",
     "rescue": "无特殊空破伏藏救应触发，按常规月日旺衰与动变直断",

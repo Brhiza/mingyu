@@ -4,7 +4,7 @@ import { isOverseasZone, resolveGlobalZoneOffset, resolveGlobalZoneOffsetAtDate,
 import { LENORMAND_SPREAD_LIST, TAROT_SPREAD_LIST, getDefaultQuestionForMethod } from './divination-catalog';
 
 import { selectSpread, runesSpreadInfo, hasCompleteZiweiCardsDraw, drawSelection } from './divination-form-draws';
-import { supportsDivinationRange } from './divination-form-validation';
+import { divinationTimeError, supportsDivinationRange } from './divination-form-validation';
 
 const SCOPE_PROMPT = { hour: 'hourly', day: 'daily', month: 'monthly', year: 'yearly' } as const;
 
@@ -12,6 +12,8 @@ const readInteger = (raw: string, fallback: number, min: number, max = Infinity)
   Math.min(max, Math.max(min, Number.parseInt(raw, 10) || fallback));
 
 export function buildDivinationPayload(s: ActiveDivinationState | DivinationFormStateSnapshot): Record<string, unknown> {
+  const clockError = divinationTimeError(s);
+  if (clockError) throw new Error(clockError);
   const question = s.question?.trim() || getDefaultQuestionForMethod(s.method);
   const zone = { timeZoneId: s.placeTimeZoneId, timezone: s.placeTimezone };
   const isCustomOrRange = s.timeMode === 'custom' || s.timeMode === 'range';
@@ -29,7 +31,7 @@ export function buildDivinationPayload(s: ActiveDivinationState | DivinationForm
     ? { timeStandard: 'true-solar', longitude: s.placeLongitude } : { timeStandard: 'beijing' };
   const useRange = s.timeMode === 'range' && supportsDivinationRange(s);
   const endOffset = useRange
-    ? resolveGlobalZoneOffset(s.rangeEndDate || s.customDate, s.rangeEndTime || s.customTime, zone, s.placeTimezone).offsetHours
+    ? resolveGlobalZoneOffset(s.rangeEndDate || s.customDate, s.rangeEndTime || s.customTime, zone, s.rangeEndOffset ?? s.placeTimezone).offsetHours
     : startOffset;
   const rangeObj = useRange
     ? {
@@ -105,7 +107,7 @@ export function buildDivinationPayload(s: ActiveDivinationState | DivinationForm
         : overseasZone
           ? {
               timeStandard: 'civil' as const,
-              ...(zoneId && !startMeta.isDstRepeated ? { timeZoneId: zoneId } : { timezone: startOffset }),
+              ...(zoneId && (useRange || !startMeta.isDstRepeated) ? { timeZoneId: zoneId } : { timezone: startOffset }),
             }
           : { timeStandard: 'beijing' as const };
       return {
@@ -178,7 +180,7 @@ export function buildDivinationPayload(s: ActiveDivinationState | DivinationForm
           spread, ...(spread === 'three' && { threeMode }), allowReversed: mode === 'manual' || s.runesAllowReversed,
           ...(mode !== 'manual' && !s.runesAllowReversed ? { orientationMode: 'historical-upright' as const } : {}),
           ...drawSelection(complete, mode, 'manualRunes', () => cards.map((card) => ({
-            id: card.runeId || 'fehu', reversed: card.reversible !== false && Boolean(card.reversed),
+            id: card.runeId, reversed: card.reversible !== false && Boolean(card.reversed),
           }))),
         },
       };
@@ -189,6 +191,7 @@ export function buildDivinationPayload(s: ActiveDivinationState | DivinationForm
         ? { siHuaStem: s.ziweiCardsSiHuaStem } : {};
       return {
         question, divinationTime: s.timeMode === 'custom' ? divinationTimeIso : (s.ziweiCardsDrawnAt ?? divinationTimeIso),
+        ...(s.ziweiCardsDrawnAt && { currentTime: s.ziweiCardsDrawnAt }),
         ziweiCards: {
           spread, ...(spread === 'three' && { threeMode: s.ziweiCardsThreeMode }),
           deckScope: s.ziweiCardsDeckScope, enableSihua: s.ziweiCardsEnableSihua, ...customSiHua,
@@ -225,7 +228,8 @@ export function buildDivinationPayload(s: ActiveDivinationState | DivinationForm
       const { id: spread, cardCount } = selectSpread(TAROT_SPREAD_LIST, s.tarotSpreadId);
       const { tarotDrawnCards: cards, tarotDrawMode: mode } = s;
       return {
-        question, tarot: {
+        question, ...(cards.length === cardCount && s.tarotDrawnAt && { currentTime: s.tarotDrawnAt }),
+        tarot: {
           spread, ...(s.tarotDeckScope === 'major' && { deckScope: 'major' }),
           ...(mode !== 'manual' && { reversalMode: s.tarotReversalMode }),
           ...drawSelection(cards.length === cardCount, mode, 'manualCards',
@@ -237,7 +241,8 @@ export function buildDivinationPayload(s: ActiveDivinationState | DivinationForm
       const { id: spread, cardCount } = selectSpread(LENORMAND_SPREAD_LIST, s.lenormandSpreadId);
       const { lenormandDrawnCards: cards, lenormandDrawMode: mode } = s;
       return {
-        question, lenormand: {
+        question, ...(cards.length === cardCount && s.lenormandDrawnAt && { currentTime: s.lenormandDrawnAt }),
+        lenormand: {
           spread,
           ...(spread === 'grandTableau' && { grandTableauLayout: s.lenormandGrandTableauLayout ?? '9x4' }),
           ...drawSelection(cards.length === cardCount, mode, 'manualCardIds', () => cards.map(({ id }) => id)),
@@ -283,9 +288,16 @@ export function buildDivinationPayload(s: ActiveDivinationState | DivinationForm
             year: readInteger(p.year, 1990, 1900, 2100),
             month: readInteger(p.month, 1, 1, 12), day: readInteger(p.day, 1, 1, 31),
             calendar: p.calendar,
-            clock: p.shichenIndex === '' ? { kind: 'unknown' as const }
-              : { kind: 'shichen' as const, index: Number.parseInt(p.shichenIndex, 10) || 0 },
-            timezone: 8,
+            ...(p.calendar === 'lunar' && p.leapMonth && { leapMonth: true }),
+            clock: p.importedBirth?.exact ? { kind: 'exact' as const, ...p.importedBirth.exact }
+              : p.shichenIndex === '' ? { kind: 'unknown' as const }
+              : { kind: 'shichen' as const, index: Number(p.shichenIndex) },
+            ...(p.importedBirth?.timeZoneId && { timeZoneId: p.importedBirth.timeZoneId }),
+            ...(p.importedBirth?.timezone !== undefined || !p.importedBirth?.timeZoneId
+              ? { timezone: p.importedBirth?.timezone ?? 8 } : {}),
+            ...(p.importedBirth?.applyChinaDst && { applyChinaDst: true }),
+            ...(p.importedBirth?.trueSolarLongitude !== undefined
+              && { timeStandard: 'true-solar' as const, longitude: p.importedBirth.trueSolarLongitude }),
           },
           ...(p.gender === '男' ? { gender: 'male' as const } : p.gender === '女' ? { gender: 'female' as const } : {}),
         }));

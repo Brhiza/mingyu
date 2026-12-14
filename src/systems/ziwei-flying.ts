@@ -94,7 +94,17 @@ export function formatScopeFlying(
 }
 
 /** 格式化已计算的本命宫干四化；不补充跨盘或运限飞化。 */
-export function formatNatalFlying(palaces: readonly FlyingPalace[]) {
+export function formatNatalFlying(palaces: readonly FlyingPalace[], compact = false) {
+  // 仅完整十二宫才可把干支放在行首、用列名代替每一项的化星标签。
+  if (compact && palaces.length === 12) {
+    const branches = new Map(palaces.map(p => [p.name, p.earthlyBranch]));
+    if (branches.size === 12 && palaces.every(p => p.earthlyBranch && p.flyingTransformations.length === MUTAGEN_LABELS.length
+      && p.flyingTransformations.every((item, i) => item.mutagen === MUTAGEN_LABELS[i] && branches.get(item.targetName) === item.targetBranch))) {
+      const rows = palaces.map(p => `${p.name}${p.heavenlyStem}${p.earthlyBranch}：${p.flyingTransformations.map(item =>
+        `${item.star}→${item.targetName}${item.relation === 'self' ? '（自化）' : item.relation === 'opposite' ? '（对宫）' : ''}`).join('/')}`);
+      return [`宫干支：${MUTAGEN_LABELS.join('/')}（星→宫）`, ...rows].join('\n');
+    }
+  }
   return palaces.map((palace) => `${palace.name}${palace.heavenlyStem}干：${palace.flyingTransformations.map((item) =>
     `化${item.mutagen}${item.star}→${item.targetName}${item.targetBranch}宫${item.relation === 'self' ? '（自化）' : item.relation === 'opposite' ? '（对宫）' : ''}`).join('；')}`).join('\n');
 }

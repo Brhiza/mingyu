@@ -1,5 +1,5 @@
 {
-  "MAYA_SCHOOL_LABELS": {"dreamspell":{"label":"Dreamspell 13月亮共时历（图腾·音调·波符）","task":"以主印记图腾与音调为核心天赋，结合所在波符 13 天课题与当年流年主印记说明行动节奏。","basis":"José Argüelles《Dreamspell》260 卓尔金矩阵与 13 月亮 28 日周期"},"oracle":{"label":"五方神谕动力派（指引/支持/挑战/隐藏推动）","task":"重点剖析主印记与指引、支持、挑战（拓展）、隐藏推动四方印记之间的能量张力与日常突破口。","basis":"Dreamspell 五方神谕对称矩阵（Destiny / Guide / Analog / Antipode / Occult）"}},
+  "MAYA_SCHOOL_LABELS": {"classic-calendar":{"label":"古典长纪历与历轮","task":"按连续日数核对长纪历、260 日卓尔金与 365 日哈布历，分开说明与现代十三月亮历的差别。","basis":"GMT 584283 对应法，公历 2012-12-21 为 13.0.0.0.0。"},"dreamspell":{"label":"Dreamspell 13月亮共时历（图腾·音调·波符）","task":"以主印记图腾与音调为核心天赋，结合所在波符 13 天课题与当年流年主印记说明行动节奏。","basis":"José Argüelles《Dreamspell》260 卓尔金矩阵与 13 月亮 28 日周期"},"oracle":{"label":"五方神谕动力派（指引/支持/挑战/隐藏推动）","task":"重点剖析主印记与指引、支持、挑战（拓展）、隐藏推动四方印记之间的能量张力与日常突破口。","basis":"Dreamspell 五方神谕对称矩阵（Destiny / Guide / Analog / Antipode / Occult）"}},
   "SOLAR_SEALS": [
     {"id":1,"nameZh":"红龙","shortZh":"龙","nameEn":"Red Dragon","mayaName":"Imix","color":"red","colorZh":"红","colorEn":"Red","direction":"east","directionZh":"东","actionZh":"滋养","powerZh":"诞生","essenceZh":"存在","keywords":["原初信任","孕育新生","母性能量","启动"]},
     {"id":2,"nameZh":"白风","shortZh":"风","nameEn":"White Wind","mayaName":"Ik","color":"white","colorZh":"白","colorEn":"White","direction":"north","directionZh":"北","actionZh":"沟通","powerZh":"灵性","essenceZh":"呼吸","keywords":["传达讯息","灵性呼吸","真相","轻盈流动"]},
@@ -61,7 +61,6 @@
   ],
   "GAP_KIN_LIST": [1,20,22,39,43,50,51,58,64,69,72,77,85,88,93,96,106,107,108,109,110,111,112,113,114,115,146,147,148,149,150,151,152,153,154,155,165,168,173,176,184,189,192,197,203,210,211,218,222,239,241,260],
   "CUMULATIVE_NO_LEAP_DAYS": [0,31,59,90,120,151,181,212,243,273,304,334],
-  "DAYS_IN_MONTH": [31,28,31,30,31,30,31,31,30,31,30,31],
   "earthFamilies": ["枢轴家族（Cardinal：确立方位）","核心家族（Core：地心共振）","信号家族（Signal：传递解码）","通道家族（Gateway：开启门户）","极性家族（Polar：稳定两极）"],
   "weekColors": ["red","white","blue","yellow"],
   "PERSONAL_CASTLES": [
@@ -80,6 +79,6 @@
   "annual": "- 生日换年：{year} 年 {month} 月 {day} 日{leap}。流年印记 {kin} · {fullName}。\n- {castleName} · {castleTheme}，城堡十三年波符第 {yearInWavespell13} 年{returnYear}。流年印记所属波符为{wavespell}波符。\n- 流年五方神谕：{oracle}",
   "transit": "- {date}{leap}，当日印记 {dayKin} {dayName}，与本命合成印记 {compositeKin} {compositeName}。\n- 十三月亮历流年主印记：{yearBearerStartYear} 年 7 月 26 日起，印记 {yearBearerKin} {yearBearerName}。",
   "natal": "- 主印记：{candidate}印记 {kin} · {fullName}（{fullNameAlt}）\n  · 太阳图腾：#{sealId} {seal}（方位：{directionZh} · 关键词：{sealWords}）\n  · 银河音调：#{toneId} {tone}（关键词：{toneWords}）\n- 特殊标记：{gap}{mystic}\n- 所在波符：{wavespell}（印记 {startKin}~{endKin}），第 {day}/13 天\n- 所属城堡：{castle}（{courtZh} · {themeZh}）\n- 13月亮历：{labelZh}（流年主印记：印记 {yearBearerKin} {yearBearerName}）\n- 地球家族：{earthFamilyZh}",
-  "unknownPartner": "（闰日出生时刻未知，正午前候选 Kin {before}，正午起候选 Kin {after}。合盘暂用正午前候选。）",
-  "unknownBirth": "0.0 Hunab Ku 闰日，出生时刻未知。当地正午前取 Kin {before}，正午起取 Kin {after}。以下衍生结果以正午前候选为参考。"
+  "unknownPartner": "（闰日{clock}，正午前候选 Kin {before}，正午起候选 Kin {after}。合盘暂用正午前候选。）",
+  "unknownBirth": "0.0 Hunab Ku 闰日，{clock}。当地正午前取 Kin {before}，正午起取 Kin {after}。以下衍生结果以正午前候选为参考。"
 }

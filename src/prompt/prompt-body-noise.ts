@@ -40,8 +40,6 @@ export function cleanTimezoneNoise(body: string): string {
 
 function cleanBirthClockNoise(body: string, heading = false): string {
   let out = body;
-  out = out.replace(/[；;，,]?\s*排盘口径[：:][^\n。]+。?/g, '');
-  if (heading) out = out.replace(/[；;，,]?\s*安星日\s*\d{4}-\d{2}-\d{2}[、，,]?\s*时辰索引\s*\d+/g, '');
   out = out.replace(/[；;，,]?\s*时辰索引\s*\d+/g, '');
   const localClockLabel = /出生当地(?:公历)?钟表[：:]/g;
   if (!heading) out = out.replace(localClockLabel, '出生时间：');
@@ -53,7 +51,6 @@ function cleanBirthClockNoise(body: string, heading = false): string {
     heading ? '；出生时间：$1' : '出生时间：$1',
   );
   if (heading) out = out.replace(localClockLabel, '出生时间：');
-  out = out.replace(/日时依据[：:]\s*当地民用时间/g, '');
   out = out.replace(/\bUTC(\d{1,2})\b/g, 'UTC+$1');
   return out;
 }
@@ -76,7 +73,6 @@ export function cleanBodyNoise(header: string, body: string, includeClassics: bo
 
   // 2. 清理时间与口径噪声
   out = cleanBirthClockNoise(out);
-  out = out.replace(/（终点不含）/g, '');
 
   // 3. 清除维基文库 / CC BY-SA 版权声明与链接，并清理残余空括号；
   //    开启古籍时保留典籍依据/典籍片段中的版本出处，但同样移除外链与 CC BY-SA 链接。
@@ -118,8 +114,6 @@ export function cleanBodyNoise(header: string, body: string, includeClassics: bo
   // 大运时间精简到日期
   if (header === '【大运】') {
     out = out.replace(/(\d{4}-\d{2}-\d{2})\s+\d{2}:\d{2}(?::\d{2})?/g, '$1');
-  } else if (header === '【占卜资料】') {
-    out = out.replace(/^历法口径：[^\n]*\n?/gm, '');
   }
 
   return replaceText(out, replacements.last).trim();

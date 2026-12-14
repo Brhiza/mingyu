@@ -1,11 +1,10 @@
-import { lotFortune, lotSpirit } from 'caelus';
+import { lotPair } from './lot-pair';
 import { normalizeDegrees, shortestArcDegrees, zodiacSignIndex } from '../astronomy/circle-math';
-import { J2000_JD } from '../shared/julian-day';
+import { fixedStarAt } from './ephemeris';
 import { WESTERN_SIGNS_ZH } from './constants';
 import { houseAt } from './geometry';
 
-export const FIXED_STAR_PRECESSION_ARCSEC_PER_YEAR = 50.29;
-const PRECESSION_DEG_PER_YEAR = FIXED_STAR_PRECESSION_ARCSEC_PER_YEAR / 3600;
+export const FIXED_STAR_RULE = '经典恒星（J2000黄经纬转至当日，含岁差、章动、周年光行差及太阳引力偏折，未计自行和视差）';
 
 export interface ClassicalFixedStarDef {
   id: 'regulus' | 'aldebaran' | 'antares' | 'fomalhaut' | 'spica' | 'algol';
@@ -18,7 +17,7 @@ export interface ClassicalFixedStarDef {
   natureZh: string;
 }
 
-/** 六颗经典恒星 J2000.0 回归黄道坐标（HYG v4.1 / Caelus 基准），配合 50.29″/年 岁差校正。 */
+/** 六颗经典恒星 J2000.0 回归黄道坐标（HYG v4.1 / Caelus 基准）。 */
 export const CLASSICAL_FIXED_STARS: readonly ClassicalFixedStarDef[] = [
   { id: 'regulus', nameEn: 'Regulus', nameZh: '轩辕十四', j2000Longitude: 149.829048, j2000Latitude: 0.4648, magnitude: 1.36, maxOrbDeg: 1.5, natureZh: '皇室星·狮心王星（尊荣权柄，忌傲慢失度）' },
   { id: 'aldebaran', nameEn: 'Aldebaran', nameZh: '毕宿五', j2000Longitude: 69.790315, j2000Latitude: -5.4676, magnitude: 0.87, maxOrbDeg: 1.5, natureZh: '皇室星·东天门（诚实果敢主显贵，忌违誓）' },
@@ -27,11 +26,6 @@ export const CLASSICAL_FIXED_STARS: readonly ClassicalFixedStarDef[] = [
   { id: 'spica', nameEn: 'Spica', nameZh: '角宿一', j2000Longitude: 203.836145, j2000Latitude: -2.0543, magnitude: 0.98, maxOrbDeg: 1.5, natureZh: '吉星·才艺护佑（声誉学养与丰饶化厄）' },
   { id: 'algol', nameEn: 'Algol', nameZh: '大陵五', j2000Longitude: 56.168203, j2000Latitude: 22.4301, magnitude: 2.09, maxOrbDeg: 1.2, natureZh: '凶星·极端张力（高压专注与防失控反噬）' },
 ] as const;
-
-export function fixedStarLongitudeAt(j2000Longitude: number, jdUt: number): number {
-  const yearsFromJ2000 = (jdUt - J2000_JD) / 365.25;
-  return normalizeDegrees(j2000Longitude + yearsFromJ2000 * PRECESSION_DEG_PER_YEAR);
-}
 
 export interface FixedStarConjunction {
   starId: ClassicalFixedStarDef['id'];
@@ -54,11 +48,9 @@ export function evaluateFixedStarConjunctions(
   jdUt: number,
   targets: ReadonlyArray<{ id: string; name: string; longitude: number }>,
 ): FixedStarConjunction[] {
-  const yearsFromJ2000 = (jdUt - J2000_JD) / 365.25;
-  const precessionCorrectionDeg = Number((yearsFromJ2000 * PRECESSION_DEG_PER_YEAR).toFixed(4));
   const hits: FixedStarConjunction[] = [];
   for (const star of CLASSICAL_FIXED_STARS) {
-    const starLon = normalizeDegrees(star.j2000Longitude + yearsFromJ2000 * PRECESSION_DEG_PER_YEAR);
+    const { longitude: starLon, precessionCorrectionDeg } = fixedStarAt(star.j2000Longitude, star.j2000Latitude, jdUt);
     const starSignIdx = zodiacSignIndex(starLon);
     for (const target of targets) {
       const orb = shortestArcDegrees(target.longitude, starLon);
@@ -67,14 +59,14 @@ export function evaluateFixedStarConjunctions(
           starId: star.id,
           starNameZh: star.nameZh,
           starNameEn: star.nameEn,
-          starLongitude: Number(starLon.toFixed(4)),
+          starLongitude: starLon,
           starSign: WESTERN_SIGNS_ZH[starSignIdx]!,
-          starDegreeInSign: Number((starLon - starSignIdx * 30).toFixed(2)),
+          starDegreeInSign: starLon - starSignIdx * 30,
           precessionCorrectionDeg,
           bodyId: target.id,
           bodyNameZh: target.name,
-          bodyLongitude: Number(normalizeDegrees(target.longitude).toFixed(4)),
-          orbDeg: Number(orb.toFixed(3)),
+          bodyLongitude: normalizeDegrees(target.longitude),
+          orbDeg: orb,
           allowedOrbDeg: star.maxOrbDeg,
           tight: orb <= 0.5,
           natureZh: star.natureZh,
@@ -97,6 +89,11 @@ export interface ArabicPartEntry {
   formulaZh: string;
 }
 
+export function arabicPartRule(dayChart: boolean, fortune: Pick<ArabicPartEntry, 'dayFormulaApplied'>) {
+  if (dayChart) return '昼式';
+  return fortune.dayFormulaApplied ? '夜盘福点固定昼式，余点夜式翻转' : '夜式翻转';
+}
+
 /**
  * 阿拉伯点昼夜翻转校验：福点、精神点、婚姻点、事业点。
  * - 福点：昼 ASC+月-日 / 夜 ASC+日-月（支持 ptolemy-constant 恒昼式）
@@ -116,7 +113,7 @@ export function calculateArabicParts(input: {
   cusps?: readonly number[];
 }): Record<'fortune' | 'spirit' | 'marriage' | 'career', ArabicPartEntry> {
   const { asc, mc, sun, moon, venus, saturn, dayChart, lotOfFortuneMode = 'sect-reversed', cusps } = input;
-  const lotDay = lotOfFortuneMode === 'ptolemy-constant' ? true : dayChart;
+  const { fortuneDay: lotDay, fortune, spirit } = lotPair(asc, sun, moon, dayChart, lotOfFortuneMode);
   const rev = (anchor: number, a: number, b: number, isDay: boolean) =>
     normalizeDegrees(isDay ? anchor + a - b : anchor + b - a);
   const build = (
@@ -132,10 +129,10 @@ export function calculateArabicParts(input: {
     return {
       id,
       name,
-      longitude: Number(longitude.toFixed(4)),
+      longitude,
       signIndex,
       sign: WESTERN_SIGNS_ZH[signIndex]!,
-      degreeInSign: Number((longitude - signIndex * 30).toFixed(2)),
+      degreeInSign: longitude - signIndex * 30,
       house,
       dayFormulaApplied,
       formulaZh,
@@ -146,14 +143,14 @@ export function calculateArabicParts(input: {
     fortune: build(
       'fortune',
       '福点',
-      lotFortune(asc, sun, moon, lotDay),
+      fortune,
       lotDay,
       lotDay ? 'ASC + 月亮 - 太阳（昼式）' : 'ASC + 太阳 - 月亮（夜式翻转）',
     ),
     spirit: build(
       'spirit',
       '精神点',
-      lotSpirit(asc, sun, moon, dayChart),
+      spirit,
       dayChart,
       dayChart ? 'ASC + 太阳 - 月亮（昼式）' : 'ASC + 月亮 - 太阳（夜式翻转）',
     ),

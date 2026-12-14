@@ -1,8 +1,10 @@
 import { getBranchWuxing, getSeasonState, isChong, isHe, isKe, isSheng, isXing } from '../calendar';
 import { isLiuhai, LIUCHONG_MAP, SHENG_BY_MAP } from '../ganzhi-foundation';
 import { collectSanxingInBranches } from './chart';
-import { getShiErGong } from './life-stage';
-import { classifyLiuyaoVoidStatus, evaluateLiuyaoMonthBreakStatus } from './line-strength';
+import { hasReturnSupport } from './change-labels';
+import type { adjudicateHiddenSpirits } from './hidden-spirit-verdict';
+import { assessLiuyaoTransfer, classifyLiuyaoVoidStatus, evaluateLiuyaoMonthBreakStatus,
+  isEffectiveLiuyaoMover, moverLimits, sourceStageLimit } from './line-strength';
 import type { LiuyaoData } from './types';
 
 export type Line = LiuyaoData['yaosDetail'][number];
@@ -44,16 +46,17 @@ export function collectTargetAxisChains(params: {
   activeYaos: readonly Line[];
   movingYaos: readonly Line[];
   targetVisibleYaos: readonly Line[];
+  primaryLine?: Line;
   targetHiddenSpirits: readonly HiddenSpirit[];
   targetPositions: ReadonlySet<number>;
   targetElem: string;
-  byPosition: ReadonlyMap<number, Line>;
+  hiddenVerdicts: ReturnType<typeof adjudicateHiddenSpirits>;
   shiYao?: Line;
   yingYao?: Line;
 }) {
   const {
     data, clocks, monthBranch, dayBranch, dayElem, activeYaos, movingYaos,
-    targetVisibleYaos, targetHiddenSpirits, targetPositions, targetElem, byPosition, shiYao, yingYao,
+    targetVisibleYaos, targetHiddenSpirits, targetPositions, targetElem, hiddenVerdicts, shiYao, yingYao,
   } = params;
 
   const supportChain: string[] = [];
@@ -71,7 +74,7 @@ export function collectTargetAxisChains(params: {
 
     for (const [label, branch, element] of clocks) {
       if (yao.najiaDizhi === branch) yaoSupports.push(`值${label}`);
-      else if (element && isSheng(element, yao.wuxing)) yaoSupports.push(`${label}${branch}生扶`);
+      else if (element && isSheng(element, yao.wuxing) && !(branch === dayBranch && yao.isRiJue)) yaoSupports.push(`${label}${branch}生扶`);
       else if (element && isKe(element, yao.wuxing)) yaoResists.push(`${label}${branch}克制`);
     }
 
@@ -83,13 +86,13 @@ export function collectTargetAxisChains(params: {
       const changedStage = yao.changedLifeStage;
       yaoSupports.push(...[
         yao.changeDirection === '化进神' && '发动化进神',
-        rels.includes('回头生') && '化回头生',
+        hasReturnSupport(yao) && '化回头生',
         (changedStage === '长生' || changedStage === '帝旺') && `化${changedStage}`,
       ].filter((value): value is string => Boolean(value)));
       yaoResists.push(...[
         rels.includes('回头克') && '化回头克', rels.includes('回头冲') && '化回头冲',
         yao.changeDirection === '化退神' && '化退神', yao.isHuaMu && '动而化墓',
-        changedStage === '绝' && !rels.includes('回头生') && '动而化绝',
+        yao.isHuaJue && '动而化绝',
         (rels.includes('化空') || yao.changedYao?.isVoid) && '化空',
       ].filter((value): value is string => Boolean(value)));
     }
@@ -100,6 +103,7 @@ export function collectTargetAxisChains(params: {
       rescueConditions.push(`${tag}月破：${mb.condition}`);
     }
     if (yao.isDayBreak) yaoResists.push('日破');
+    if (yao.isRiJue) yaoResists.push('日辰逢绝');
     if (yao.isRiMu) yaoResists.push('入日墓');
     if (yao.isDongMu) yaoResists.push('入动墓');
     if (yao.isVoid) {
@@ -115,75 +119,30 @@ export function collectTargetAxisChains(params: {
   for (const hidden of targetHiddenSpirits) {
     const hTag = `伏神${lineLabel(hidden)}`;
     const fTag = `飞神${hidden.underYao.sixRelative}${hidden.underYao.najiaDizhi}${hidden.underYao.wuxing}`;
-    const hiddenSeason = monthBranch ? getSeasonState(hidden.wuxing, monthBranch) : '';
-    const hiddenStrong = hiddenSeason === '旺' || hiddenSeason === '相';
-    if (isSheng(hidden.underYao.wuxing, hidden.wuxing)) {
-      supportChain.push(`${hTag}得${fTag}飞神生伏`);
-    } else if (isKe(hidden.underYao.wuxing, hidden.wuxing)) {
-      resistanceChain.push(`${hTag}受${fTag}克压`);
-    } else if (isSheng(hidden.wuxing, hidden.underYao.wuxing)) {
-      resistanceChain.push(`${hTag}生${fTag}泄气`);
-    } else if (isKe(hidden.wuxing, hidden.underYao.wuxing)) {
-      if (hiddenStrong) supportChain.push(`${hTag}克${fTag}（伏克飞为出暴）`);
-      else resistanceChain.push(`${hTag}克${fTag}（休囚难出暴，须待旺相或生扶）`);
-    }
-    for (const [label, branch, element] of clocks) {
-      if (element && (isSheng(element, hidden.wuxing) || element === hidden.wuxing)) {
-        supportChain.push(`${hTag}得${label}${branch}生扶`);
-      } else if (element && isKe(element, hidden.wuxing)) {
-        const verb = isChong(branch, hidden.najiaDizhi) ? '冲克' : '克制';
-        resistanceChain.push(`${hTag}受${label}${branch}${verb}`);
-      }
-      if (branch && getShiErGong(hidden.wuxing, branch) === '墓' && hidden.wuxing !== '土') {
-        resistanceChain.push(`${hTag}于${label}${branch}临墓`);
-      }
-    }
-    const flyingLine = byPosition.get(hidden.position);
-    const emergeHints: string[] = [];
-    if (flyingLine?.isVoid) emergeHints.push('飞神旬空');
-    if (flyingLine?.isMonthBreak) emergeHints.push('飞神月破');
-    if (flyingLine?.isDayBreak) emergeHints.push('飞神日破');
-    else if (flyingLine?.isDayClash) emergeHints.push('飞神受日冲');
-    if (flyingLine?.seasonState && ['休', '囚', '死'].includes(flyingLine.seasonState)) {
-      emergeHints.push(`飞神月令${flyingLine.seasonState}`);
-    }
-    for (const mover of activeYaos) {
-      if (mover.position === hidden.position) continue;
-      if (isSheng(mover.wuxing, hidden.wuxing)) {
-        supportChain.push(`${hTag}得${lineLabel(mover, false)}动生`);
-      }
-      if (isChong(mover.najiaDizhi, hidden.underYao.najiaDizhi) || isKe(mover.wuxing, hidden.underYao.wuxing)) {
-        emergeHints.push(`${lineLabel(mover, false)}动制飞神`);
-      }
-    }
-    if (hidden.isVoid) {
-      resistanceChain.push(`${hTag}逢旬空`);
-      emergeHints.push('伏神待出空');
-    }
-    rescueConditions.push(
-      `${hTag}伏藏于${fTag}下${emergeHints.length ? `（现见${emergeHints.join('、')}）` : ''}：出伏须待飞神受冲克/空破或伏神得月日旺相生扶透出`,
-    );
+    const verdict = hiddenVerdicts.find(v => v.position === hidden.position && v.sixRelative === hidden.sixRelative);
+    if (!verdict) continue;
+    if (verdict.conditions.length) supportChain.push(`${hTag}见${verdict.conditions.join('、')}`);
+    if (verdict.counters.length) resistanceChain.push(`${hTag}见${verdict.counters.join('、')}`);
+    if (verdict.pending.length) rescueConditions.push(`${hTag}伏藏于${fTag}下：${verdict.pending.join('、')}`);
   }
 
   if (targetElem) {
-    const activeYuanShen = activeYaos.filter(
-      (y) => !targetPositions.has(y.position) && isSheng(y.wuxing, targetElem),
-    );
-    const activeJiShen = activeYaos.filter(
-      (y) => !targetPositions.has(y.position) && isKe(y.wuxing, targetElem),
-    );
+    const target = params.primaryLine ?? { wuxing: targetElem };
+    const { sources: activeYuanShen, taboos: activeJiShen, readySources, readyTaboos, connected } =
+      assessLiuyaoTransfer(activeYaos, target, monthBranch);
 
     for (const ys of activeYuanShen) {
       const mode = ys.isChanging ? '明动' : '暗动';
-      const ysRels = ys.changeRelations ?? [];
-      const ysImpairTags = [
-        ysRels.includes('回头克') ? '化回头克' : '',
-        ys.changeDirection === '化退神' ? '化退神' : '',
-        ysRels.includes('化空') || ys.changedYao?.isVoid ? '化空' : '',
-        ys.isMonthBreak ? '月破' : '',
-        ys.isDayBreak ? '日破' : '',
-        ys.isVoid ? '旬空' : '',
-      ].filter(Boolean);
+      const ysImpairTags = moverLimits(ys, monthBranch);
+      if (!isEffectiveLiuyaoMover(ys)) {
+        resistanceChain.push(`原神${lineLabel(ys)}${mode}见${ysImpairTags.join('、')}，失令无力生用`);
+        continue;
+      }
+      const stageLimit = sourceStageLimit(ys, target, monthBranch);
+      if (stageLimit) {
+        resistanceChain.push(`原神${lineLabel(ys)}${mode}，${stageLimit}，不计生扶`);
+        continue;
+      }
       const metalOnChouNote = targetElem === '金' && ys.najiaDizhi === '丑'
         && targetVisibleYaos.some((t) => t.seasonState === '旺' || t.seasonState === '相'
           || isHe(t.najiaDizhi, monthBranch) || isHe(t.najiaDizhi, dayBranch))
@@ -199,29 +158,24 @@ export function collectTargetAxisChains(params: {
 
     for (const js of activeJiShen) {
       const mode = js.isChanging ? '明动' : '暗动';
-      const jsRels = js.changeRelations ?? [];
-      const selfImpairTags = [
-        jsRels.includes('回头克') ? '化回头克' : '',
-        js.changeDirection === '化退神' ? '化退神' : '',
-        jsRels.includes('化空') || js.changedYao?.isVoid ? '化空' : '',
-        js.changedLifeStage === '绝' && !jsRels.includes('回头生') ? '化绝' : '',
-        js.isMonthBreak ? '月破' : '',
-        js.isVoid ? '自身旬空' : '',
-      ].filter(Boolean);
-      resistanceChain.push(`忌神${lineLabel(js)}${mode}克制`);
+      const selfImpairTags = moverLimits(js, monthBranch);
+      const impact = !isEffectiveLiuyaoMover(js) ? '受制无力克用' : selfImpairTags.length ? '克力受限' : '克制';
+      resistanceChain.push(`忌神${lineLabel(js)}${mode}${impact}`);
       if (selfImpairTags.length) {
         rescueConditions.push(`忌${lineLabel(js, false)}动见${selfImpairTags.join('、')}，克力受限`);
       }
     }
 
-    if (activeJiShen.length > 0 && activeYuanShen.length > 0) {
-      const jsList = activeJiShen.map((line) => lineLabel(line)).join('、');
-      const ysList = activeYuanShen.map((line) => lineLabel(line)).join('、');
+    if (connected) {
+      const jsList = readyTaboos.map((line) => lineLabel(line)).join('、');
+      const ysList = readySources.map((line) => lineLabel(line)).join('、');
       rescueConditions.push(`贪生忘克通关：${jsList}动生${ysList}`);
+    } else if (activeJiShen.length && activeYuanShen.length) {
+      resistanceChain.push('原忌虽同动但受制，未成通关');
     }
 
     const activeChouShen = activeYaos.filter(
-      (y) => !targetPositions.has(y.position) && isKe(targetElem, y.wuxing),
+      (y) => !targetPositions.has(y.position) && isEffectiveLiuyaoMover(y) && isKe(targetElem, y.wuxing),
     );
     const allJiInChart = data.yaosDetail.filter((y) => !targetPositions.has(y.position) && isKe(y.wuxing, targetElem));
     for (const cs of activeChouShen) {
@@ -255,12 +209,12 @@ export function collectTargetAxisChains(params: {
         rels.includes('化空') || aux.changedYao?.isVoid ? '化空' : '',
         changedImpair,
         aux.isResponse && aux.changeDirection === '化退神' ? '化退神' : '',
-        aux.isResponse && aux.changedLifeStage === '绝' && !rels.includes('回头生') ? '化绝' : '',
+        aux.isResponse && aux.isHuaJue ? '化绝' : '',
         aux.isResponse && aux.isHuaMu ? '化墓' : '',
         aux.isMonthBreak ? '月破' : '',
         aux.isDayBreak ? '日破' : '',
       ].filter(Boolean);
-      const yingOnShi = aux.isResponse && shiYao && !targetPositions.has(shiYao.position)
+      const yingOnShi = aux.isResponse && shiYao && isEffectiveLiuyaoMover(aux) && !targetPositions.has(shiYao.position)
         ? (isKe(aux.wuxing, shiYao.wuxing) ? '克世' : isSheng(shiYao.wuxing, aux.wuxing) ? '耗世' : '')
         : '';
       if ((yingOnShi || auxImpair.length) && !(isJiShen && !yingOnShi)) {

@@ -132,7 +132,7 @@ function buildTimingCondition(
     allLocated &&= located;
     if (located) for (const star of evidence) {
       if (star.palaceIndex !== layer.index) continue;
-      positive = true;
+      // 运限宫与本命星同宫只能说明定位，不能据此抵消同层的化忌、羊陀等制约。
       hits.push(`${label}定位${star.palaceName}，本命${star.name}同宫`);
     }
     for (const item of layer.mutagenPlacements ?? []) {
@@ -166,8 +166,8 @@ function buildTimingCondition(
     hits.push(`${ov.label}@${ov.natalPalace}`);
   }
 
-  if (adverse && !positive) return condition(key, '不满足', 'adverseTiming', { hits: hits.join('；') });
-  if (hits.length) return condition(key, '满足', 'hitTiming', {
+  const constrained = adverse && !positive;
+  if (hits.length) return condition(key, constrained ? '不满足' : '满足', constrained ? 'adverseTiming' : 'hitTiming', {
     hits: hits.join('；'),
     partial: allLocated ? '' : tables.conditions.partialTiming,
   });

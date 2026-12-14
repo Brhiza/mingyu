@@ -1,30 +1,22 @@
+import { referenceTermTimestamp } from '../fixtures/solar-term';
+import { assertCalculationParity, workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { calculate, reprompt } from '../../src/core';
 import { generateQimen as generateV2Qimen, generateQimen } from '../../src/systems/qimen/chart';
-import { getMonthQimenJuShu, getYearQimenJuShu } from '../../src/systems/qimen/year-month';
 import {
   arrangeJiuGongGe,
   resolveZhiShiLandingPalace,
   getZhiFuZhiShiByGanZhi as newFuShi,
-  checkSpecialHourConditions,
   getDunJiaStem,
 } from '../../src/systems/qimen/layout';
-import { analyzeQimenPatternRelations, getQimenPatternTags, buildPatternDetails, buildPalaceInsights } from '../../src/systems/qimen/patterns';
-import { getStemRelations } from '../../src/systems/qimen/stem-relations';
-import { getClassicPatterns } from '../../src/systems/qimen/classic-patterns';
-import { detectQimenPatternCombos } from '../../src/systems/qimen/pattern-combos';
-import { branchPalaces, hasTianPanStar, hasTianPanStem } from '../../src/systems/qimen/palace';
-import { getQimenJuShu } from '../../src/systems/qimen/jushu';
-import { buildQimenStarDoorStateSummary, getQimenActiveSpecialConditionText } from '../../src/systems/qimen/evidence';
-import { getDivinationTime, getSolarTermName, getVoidBranches } from '../../src/systems/calendar';
-import { SolarTerm, ChildLimit, China95ChildLimitProvider, SolarDay } from 'tyme4ts';
-import { estimateYingQi } from '../../src/systems/qimen/ying-qi';
-import { analyzeGanzhiInteractions } from '../../src/systems/qimen/interactions';
-import { buildSeasonality } from '../../src/systems/qimen/seasonality';
+import { analyzeQimenPatternRelations, getQimenPatternTags } from '../../src/systems/qimen/patterns';
+import { hasTianPanStar, hasTianPanStem } from '../../src/systems/qimen/palace';
+import { buildQimenStarDoorStateSummary } from '../../src/systems/qimen/evidence';
+import { getDivinationTime, getSolarTermName } from '../../src/systems/calendar';
+import { ChildLimit, China95ChildLimitProvider } from 'tyme4ts';
 import { trueSolarTime } from '../../src/systems/astronomy/true-solar';
 import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
-import worker from '../../src/worker';
 import { createTimezoneOffsetReader } from '../../src/systems/shared/civil-time';
 import { buildQimenTopicFocusBlock, resolveQimenFocusTopic } from '../../src/systems/qimen/topic-focus';
 import { buildLifetimeFocusCrossRelations, filterLifetimeTopicsForQuestion } from '../../src/systems/qimen/lifetime/prompt-sections';
@@ -32,7 +24,8 @@ import { buildTopicCandidates, lifetimeTopics } from '../../src/systems/qimen/li
 import { type QimenData } from '../../src/systems/qimen/types';
 import { calculateLifetime } from '../../src/systems/qimen/lifetime/chart';
 import { computeQimen } from '../../src/systems/qimen/compute';
-import { buildLifetimeStages, locateQimenLifetimeStage } from '../../src/systems/qimen/lifetime/stages';
+import { resolveBirthClock } from '../../src/systems/birth-time';
+import { buildLifetimeStages as stagesAtInstant, type StageInput, locateQimenLifetimeStage } from '../../src/systems/qimen/lifetime/stages';
 import { buildDecadalLifetimeStages } from '../../src/systems/qimen/lifetime/decadal';
 import { scanLifetimeDynamic } from '../../src/systems/qimen/lifetime/dynamic';
 
@@ -102,8 +95,7 @@ describe("qimen", () => {
   });
 
   test('Worker HTTP 和 MCP 计算及复用奇门盘面', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'qimen' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('qimen');
     const http = await send('/api/calculate', { method: 'qimen', input });
     assert.equal(http.status, 200);
     const saved = await http.json();
@@ -278,12 +270,9 @@ describe("qimen", () => {
     });
 
     test('Worker HTTP 与 MCP 地方时范围一致并可追问', async () => {
-      const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'qimen' };
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+      const send = workerPost('qimen');
       const input = { question, currentTime, range: { start: '2024-11-03T05:59:58Z', end: '2024-11-03T06:00:02Z' }, qimen: { timeStandard: 'civil', timeZoneId: 'America/New_York' } };
-      const response = await send('/api/calculate', { method: 'qimen', input }); assert.equal(response.status, 200); const saved = await response.json();
-      const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'qimen', arguments: input } });
-      assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+      const saved = await assertCalculationParity(send, 'qimen', input);
       assert.equal((await send('/api/prompt', { method: 'qimen', result: saved, question: '追问' })).status, 200);
     });
   });
@@ -305,8 +294,7 @@ describe("qimen", () => {
 
   test('跨交节、地方午夜及 IANA 历史夏令时保留正确日界', () => {
     for (const index of [1, 3, 11, 12, 23]) {
-      const term = SolarTerm.fromIndex(2024, index).getJulianDay().getSolarTime();
-      const instant = Date.UTC(term.getYear(), term.getMonth() - 1, term.getDay(), term.getHour() - 8, term.getMinute(), term.getSecond());
+      const instant = referenceTermTimestamp(2024, index);
       for (const delta of [-1000, 0, 1000]) for (const [offset, zone] of [[-300, 'America/New_York'], [840, 'Pacific/Kiritimati'], [480, 'Asia/Shanghai']] as const) {
         const actualOffset = zone === 'America/New_York' && index >= 11 && index <= 12 ? -240 : offset;
         check(new Date(instant + delta), actualOffset, zone);
@@ -343,7 +331,10 @@ describe("qimen", () => {
         if (scope === 'hour' || scope === 'day') {
           assert.match(saved.prompt.text, /【节令背景】/);
           assert.ok(saved.prompt.text.includes(`月相${saved.data.seasonality.lunarPhaseDetail || saved.data.seasonality.lunarPhase}`));
-        } else assert.doesNotMatch(saved.prompt.text, /【节令背景】/);
+        } else {
+          assert.match(saved.prompt.text, /【节令背景】\n.*仅作起局背景，不参与年月家定局/);
+          assert.ok(saved.prompt.text.includes(saved.data.seasonality.moonPhaseText));
+        }
         const next = await reprompt({ method: 'qimen', result: saved, question: '原问题', currentTime });
         assert.equal(next.prompt.text, saved.prompt.text, `${scope}/${method}`);
       }
@@ -494,10 +485,10 @@ describe("qimen", () => {
     const filteredSocial = filterLifetimeTopicsForQuestion(allTopics, '最近朋友闺蜜关系如何？');
     assert.ok(filteredSocial.some((t) => t.topic === 'partnership'));
 
-    // buildLifetimeFocusCrossRelations 含焦点主宫内外盘/四害标记且保持 1 行
+    // buildLifetimeFocusCrossRelations 含焦点主宫内外盘/四害标记并逐宫展示
     const focusRels = buildLifetimeFocusCrossRelations(chart, filteredCareer, []);
-    assert.equal(focusRels.length, 1);
-    assert.match(focusRels[0], /(?:内盘|外盘)/);
+    assert.equal(focusRels.length, new Set(filteredCareer[0].primaryPalaces).size);
+    for (const row of focusRels) assert.match(row, /(?:内盘|外盘)/);
 
     const lifetime = await calculate('qimen-lifetime', {
       birth,
@@ -614,16 +605,23 @@ describe("qimen lifetime chart", () => {
     assert.ok(candidates.every((item) => !item.primaryPalaces.includes(5)));
   });
 
+  function buildLifetimeStages(chart: Parameters<typeof stagesAtInstant>[0], input: Omit<StageInput, 'birthTimestamp'>) {
+    const birth = { ...input.birthCivilDate, timezone: input.timezone, timeZoneId: input.timeZoneId };
+    return stagesAtInstant(chart, { ...input, birthTimestamp: resolveBirthClock(birth).utcTimestamp });
+  }
+
   const civil = (year: number, month: number, day: number) => ({ year, month, day, hour: 12, minute: 0, second: 0 });
 
   test('闰日周年、末限和不同锚点均有正确的包含式日期边界', () => {
     const chart = generateQimen(new Date('2020-02-29T04:00:00Z'));
     const stages = buildLifetimeStages(chart, { birthCivilDate: civil(2020, 2, 29), timezone: 8, gender: 'male', policy: { model: 'palaceWalk' } });
-    assert.deepEqual(stages.slice(0, 3).map((s) => [s.calendarStart, s.calendarEnd]), [['2020-02-29', '2030-02-27'], ['2030-02-28', '2040-02-28'], ['2040-02-29', '2050-02-27']]);
+    assert.deepEqual(stages.slice(0, 3).map((s) => [s.calendarStart, s.calendarEnd]), [['2020-02-29', '2030-02-28'], ['2030-02-28', '2040-02-29'], ['2040-02-29', '2050-02-28']]);
     assert.equal(stages[8].dominantPalaces[0].palace, stages[0].dominantPalaces[0].palace);
     assert.match(stages[0].limitations[0], /八宫循环/);
     const four = buildLifetimeStages(chart, { birthCivilDate: civil(2020, 2, 29), policy: { model: 'pillarFourLimits' } });
-    assert.equal(four[3].calendarEnd, '2101-02-27');
+    assert.equal(four[3].calendarEnd, '2101-02-28');
+    assert.equal(stages[0].endTimestamp, Date.parse('2030-02-28T12:00:00+08:00'));
+    assert.equal(stages[1].startTimestamp, stages[0].endTimestamp);
     const input = { birthCivilDate: civil(2026, 6, 15), gender: 'male' as const, policy: { model: 'palaceWalk' as const, anchorRule: 'solarTermBoundary' as const } };
     assert.equal(buildLifetimeStages(chart, { ...input, timezone: 8 })[0].calendarStart, '2026-02-04');
     assert.equal(buildLifetimeStages(chart, { ...input, timezone: -6 })[0].calendarStart, '2026-02-03');
@@ -665,7 +663,9 @@ describe("qimen lifetime chart", () => {
     });
     assert.equal(lichunRes.stages[0].calendarStart, '1994-02-04');
     // 1994 + 27 = 2021 年立春在东八区为 2021-02-03（与 1994-02-04 不同），验证按目标年实际立春切换
-    assert.equal(lichunRes.stages[2].calendarEnd, '2021-02-02');
+    assert.equal(lichunRes.stages[2].calendarEnd, '2021-02-03');
+    assert.equal(lichunRes.stages[2].endTimestamp, referenceTermTimestamp(2021, 3));
+    assert.equal(lichunRes.stages[3].startTimestamp, lichunRes.stages[2].endTimestamp);
     assert.equal(lichunRes.stages[3].calendarStart, '2021-02-03');
     assert.equal(locateQimenLifetimeStage(lichunRes, lichunRes.basis.birthTimestamp)?.stageIndex, 0);
   });
@@ -811,13 +811,9 @@ describe("qimen lifetime birth range", () => {
   });
 
   test('Worker HTTP 和 MCP 对范围候选及原盘追问保持一致', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'qimen-lifetime' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('qimen-lifetime');
     const input = { ...base, birthRange: { ...birthRange, index: 4392 } };
-    const http = await send('/api/calculate', { method: 'qimen-lifetime', input });
-    assert.equal(http.status, 200); const saved = await http.json();
-    const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'qimen-lifetime', arguments: input } });
-    assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+    const saved = await assertCalculationParity(send, 'qimen-lifetime', input);
     assert.equal((await send('/api/prompt', { method: 'qimen-lifetime', result: saved, question: '继续问' })).status, 200);
   });
 
@@ -827,12 +823,11 @@ describe("qimen lifetime birth range", () => {
 
     test('立春瞬时和精确交运重合时，前后年片段分别归入正确阶段', async () => {
       const data = await calculateLifetime({ birth, gender: 'male', stagePolicy: { model: 'decadalGanzhi' } });
-      const term = SolarTerm.fromIndex(2026, 3).getJulianDay().getSolarTime();
-      const instant = Date.UTC(term.getYear(), term.getMonth() - 1, term.getDay(), term.getHour() - 8, term.getMinute(), term.getSecond());
+      const instant = referenceTermTimestamp(2026, 3);
       const boundary = new Date(instant).toISOString();
       const stages = [
-        { ...data.stages[1], stageIndex: 0, calendarStart: '2026-01-01', calendarEnd: '2026-02-04', startDateTime: '2026-01-01T00:00:00+08:00', endDateTimeExclusive: boundary },
-        { ...data.stages[2], stageIndex: 1, calendarStart: '2026-02-03', calendarEnd: '2026-12-31', startDateTime: boundary, endDateTimeExclusive: '2027-01-01T00:00:00+08:00' },
+        { ...data.stages[1], stageIndex: 0, calendarStart: '2026-01-01', calendarEnd: '2026-02-04', startTimestamp: Date.parse('2026-01-01T00:00:00+08:00'), endTimestamp: instant, startDateTime: '2026-01-01T00:00:00+08:00', endDateTimeExclusive: boundary },
+        { ...data.stages[2], stageIndex: 1, calendarStart: '2026-02-04', calendarEnd: '2026-12-31', startTimestamp: instant, endTimestamp: Date.parse('2027-01-01T00:00:00+08:00'), startDateTime: boundary, endDateTimeExclusive: '2027-01-01T00:00:00+08:00' },
       ];
       const facts = scanLifetimeDynamic(data.baseChart, stages, { startDate: '2026-02-03', endDate: '2026-02-04' }, { timezone: 8 });
       const before = facts.find((f) => f.kind === 'annual' && f.label.includes('立春前'))!;
@@ -887,13 +882,9 @@ describe("qimen lifetime birth range", () => {
     });
 
     test('动态扫描在 Worker HTTP 与 MCP 结果和追问保持一致', async () => {
-      const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'qimen-lifetime' };
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+      const send = workerPost('qimen-lifetime');
       const input = { question: '问题', birth, gender: 'male', currentTime: '2025-01-01T00:00:00Z', periodRange: { startDate: '2026-01-01', endDate: '2026-12-31' } };
-      const http = await send('/api/calculate', { method: 'qimen-lifetime', input });
-      assert.equal(http.status, 200); const saved = await http.json();
-      const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'qimen-lifetime', arguments: input } });
-      assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+      const saved = await assertCalculationParity(send, 'qimen-lifetime', input);
       assert.equal((await send('/api/prompt', { method: 'qimen-lifetime', result: saved, question: '继续问' })).status, 200);
     });
   });

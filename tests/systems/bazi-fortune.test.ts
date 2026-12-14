@@ -1,6 +1,8 @@
+import { topicChart } from '../fixtures/bazi';
+import { workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
-import { calculateBaziPillars, buildPillarFact, buildPillarFacts, type PillarNames } from '../../src/systems/bazi/pillars';
+import { calculateBaziPillars, buildPillarFact, buildPillarFacts } from '../../src/systems/bazi/pillars';
 import { calculateBaziFortune, locateBaziFortune } from '../../src/systems/bazi/fortune';
 import { calculateDecadalTimeline } from '../../src/systems/luck';
 import { SolarTime, SixtyCycle } from 'tyme4ts';
@@ -14,7 +16,6 @@ import {
 import { buildFortuneEvidence } from '../../src/systems/bazi/fortune-evidence';
 import { calculate, reprompt } from '../../src/core';
 import { calculateFortuneShensha, formatFortuneShensha } from '../../src/systems/bazi/fortune-shensha';
-import worker from '../../src/worker';
 import { getSolarTermBoundary } from '../../src/systems/calendar';
 import { inferFortuneScope } from '../../src/router-model/index';
 import { baziIndependent } from '../../src/systems/bazi';
@@ -26,10 +27,6 @@ import { buildExtremePattern, formatExtremePattern } from '../../src/systems/baz
 import { buildPatternRelations } from '../../src/systems/bazi/pattern-relations';
 import { buildCompactFortuneDynamics, formatCompactFortuneDynamics } from '../../src/systems/bazi/fortune-compact';
 import { determineUsefulGod } from '../../src/systems/bazi/useful-god';
-import { ensureClimateRulesLoaded } from '../../src/systems/bazi/climate';
-import { buildNatalDirections, buildNatalPatterns } from '../../src/systems/bazi/natal-analysis';
-import { buildNatalFacts } from '../../src/systems/bazi/natal-facts';
-import { calculateBaziShensha } from '../../src/systems/bazi/shensha';
 import { buildBaziTopicFocusBlock, type TopicFocusFortuneSlice } from '../../src/systems/bazi/topic-focus';
 import { scanNextYearsWindow } from '../../src/systems/bazi/topic-timing-window';
 
@@ -206,8 +203,7 @@ describe("bazi fortune", () => {
     assert.ok(combined.prompt.text.includes(formatFortuneShensha(combined.data.charts.bazi.located!.shensha, ['dayun', 'year', 'month', 'day', 'hour'], true)));
     const follow = await reprompt({ method: 'bazi-ziwei', result: combined, question: '继续问', prompt: { topic: 'timing' } });
     assert.match(follow.prompt.text, /【八字岁运神煞】/);
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'bazi' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('bazi');
     const http = await send('/api/calculate', { method: 'bazi', input }); assert.equal(http.status, 200);
     const a: any = await http.json();
     const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'bazi', arguments: input } }); assert.equal(mcp.status, 200);
@@ -337,8 +333,7 @@ describe("bazi fortune", () => {
     });
 
     test('HTTP、MCP 返回相同时间线并支持原盘追问', async () => {
-      const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'bazi' };
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+      const send = workerPost('bazi');
       const input = { ...base, timelineYear: 2024 };
       const http = await send('/api/calculate', { method: 'bazi', input }); assert.equal(http.status, 200); const saved: any = await http.json();
       const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'bazi', arguments: input } });
@@ -429,7 +424,8 @@ describe("bazi fortune compact", () => {
       referenceYear: 2026,
     });
 
-    assert.equal(dynamics.dayun.length, 8);
+    assert.equal(dynamics.dayun.length, 12);
+    assert.deepEqual(dynamics.dayun.map(d => d.ganZhi), fortune.cycles.map(c => c.ganZhi));
     assert.equal(dynamics.dayun.filter((d) => d.isCurrent).length, 1);
 
     const y2024 = dynamics.years.find((y) => y.year === 2024);
@@ -458,7 +454,10 @@ describe("bazi fortune compact", () => {
     assert.ok(formatted.includes('补药制枭'), '压平流年应标出补药制枭');
     assert.ok(formatted.includes('引动枭夺'), '压平流年应标出引动枭夺');
     assert.doesNotMatch(formatted, /T\d{2}:\d{2}:\d{2}/, '压平块不得包含冗余 ISO 时间戳');
-    assert.ok(formatted.length >= 160 && formatted.length <= 500, `压平块字数应在紧凑区间，实际 ${formatted.length} 字`);
+    // 基准预算对应 8 运和所问 2 年；多列的运、年和交脱两侧均按实际完整段计数。
+    assert.deepEqual(dynamics.years.map(y => y.year), [2023, 2024, 2025, 2027, 2027, 2028, 2029]);
+    const count = dynamics.dayun.length + dynamics.years.length;
+    assert.ok(formatted.length >= 160 && formatted.length * 10 <= 500 * count, `压平块每段不得超 50 字，实际 ${count} 段 ${formatted.length} 字`);
 
     // 检验 lifetime 模式会输出佳运摘要
     const lifeDynamics = buildCompactFortuneDynamics({
@@ -535,7 +534,7 @@ describe("bazi fortune compact", () => {
       gender: 'male',
       question: '最近几个月事业和财运顺不顺？',
     });
-    assert.match(rMonth.prompt.text, /流月\(按月初节气交节换柱，月初未交节属上月\)：/);
+    assert.match(rMonth.prompt.text, /流月\(按节、岁界和交运分段\)：\[北京/);
 
     const rDay = await baziIndependent({
       birth: { year: 1992, month: 5, day: 14, clock: { kind: 'exact', hour: 10, minute: 0, second: 0 }, timezone: 8 },
@@ -543,18 +542,18 @@ describe("bazi fortune compact", () => {
       question: '2026年12月8日适合去签约谈大单吗？',
     });
     assert.match(rDay.prompt.text, /流日：/);
-    assert.match(rDay.prompt.text, /12\/8丙辰/);
+    assert.match(rDay.prompt.text, /\[北京2026-12-08 00:00:00～23:00:00\)丙辰.*\[北京2026-12-08 23:00:00～12-09 00:00:00\)丁巳/);
 
     const rPick = await baziIndependent({
       birth: { year: 1992, month: 5, day: 14, clock: { kind: 'exact', hour: 10, minute: 0, second: 0 }, timezone: 8 },
       gender: 'male',
       question: '这几天哪一天最适合去面试？',
     });
-    assert.match(rPick.prompt.text, /流日：/);
-    assert.match(rPick.prompt.text, /流月\(按月初节气交节换柱，月初未交节属上月\)：/);
+    assert.match(rPick.prompt.text, /流日（共10段）：/);
+    assert.match(rPick.prompt.text, /流月\(按节、岁界和交运分段\)：\[北京/);
   });
 
-  test('fortune-compact: 高龄 80+ 岁自动覆盖当前大运、起运岁数与 fortune.startAge 一致且标出冲年支', async () => {
+  test('fortune-compact: 高龄 80+ 岁自动覆盖当前大运、首步虚岁依交运时的立春年且标出冲年支', async () => {
     const baseChart = await calculateBaziPillars(
       { year: 1935, month: 5, day: 15, clock: { kind: 'exact', hour: 12, minute: 0, second: 0 }, timezone: 8 },
       'male',
@@ -580,62 +579,14 @@ describe("bazi fortune compact", () => {
     });
     assert.ok(dynamics.dayun.length > 8, '80+ 岁应自动延伸覆盖当前大运');
     assert.equal(dynamics.dayun.filter((d) => d.isCurrent).length, 1, '高龄盘也必须恰好标出 1 步当前大运');
-    assert.equal(dynamics.dayun[0].startAge, fortune.startAge.years);
+    assert.deepEqual(fortune.startAge, { years: 2, months: 10, days: 23, hours: 23, minutes: 56 });
+    assert.equal(new Date(fortune.cycles[0].startTimestamp + 8 * 3600000).toISOString().slice(0, 7), '1938-04');
+    assert.equal(dynamics.dayun[0].startAge, 1938 - 1935 + 1);
     const y2025 = dynamics.years.find((y) => y.year === 2025);
     assert.ok(y2025?.clashTags.includes('冲年支'), '2025乙巳年冲1935乙亥年支应标出冲年支');
   });
 
-  async function buildSyntheticChart(names: PillarNames, gender: 'male' | 'female' = 'male') {
-    await ensureClimateRulesLoaded();
-    const pillars = buildPillarFacts(names);
-    const commander = pillars.month.hiddenStems[0]!.stem;
-    const patterns = buildNatalPatterns(pillars, commander, 'traditional');
-    const directions = buildNatalDirections(
-      pillars,
-      { strength: patterns.strength, patternOverview: patterns.patternOverview, usefulBaseline: patterns.usefulBaseline },
-      commander,
-      undefined,
-      undefined,
-    );
-    const natalFacts = buildNatalFacts(pillars, commander);
-    const shensha = calculateBaziShensha(pillars, gender);
-    const usefulGod = determineUsefulGod({
-      pillars,
-      strength: patterns.strength,
-      patternOverview: patterns.patternOverview,
-      patternEvidence: {
-        candidate: patterns.ordinaryPattern.candidate,
-        source: patterns.patternOverview.source,
-        decision: { status: '成格', reason: 'test' },
-        items: [],
-        limitation: '',
-      } as Parameters<typeof determineUsefulGod>[0]['patternEvidence'],
-      transformation: patterns.transformation,
-      climate: directions.climate,
-      climateDecision: directions.climateDecision,
-      monthCommander: { stem: commander },
-    });
-    return { pillars, natalFacts, shensha, climate: directions.climate, climateDecision: directions.climateDecision, usefulGod, strength: patterns.strength, gender };
-  }
-
-  function makeMockFortune(cycleGanZhi: string, dayGan: string, startYear = 2020, endYear = 2030): TopicFocusFortuneSlice {
-    const pillar = buildPillarFact(cycleGanZhi, dayGan);
-    return {
-      cycles: [
-        {
-          index: 0,
-          ganZhi: cycleGanZhi,
-          pillar,
-          startTimestamp: Date.UTC(startYear, 0, 1),
-          endTimestamp: Date.UTC(endYear, 0, 1),
-          startAge: 30,
-          endAge: 40,
-        },
-      ],
-    } as unknown as TopicFocusFortuneSlice;
-  }
-
-  test('Task 1: 流年地支本气十神、岁运并临、伏吟/天克地冲日月柱、大运干支喜忌底盘', async () => {
+  test('流年地支本气十神、岁运并临、伏吟/天克地冲日月柱、大运干支喜忌底盘', async () => {
     // 1990-05-15 男命 (庚辰日、辛巳月、甲申大运)：2026丙午(午本气丁=正官)，2027丁未(未本气己=正印)
     const exactRes = await calculate('bazi', {
       question: '近期事业发展如何？',
@@ -643,68 +594,53 @@ describe("bazi fortune compact", () => {
       gender: 'male',
       birth: { year: 1990, month: 5, day: 15, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 }, timezone: 8 },
     });
-    assert.match(exactRes.prompt.text, /大运甲申\(干忌支喜\)·近3年：/);
-    assert.match(exactRes.prompt.text, /2026丙午\([^)\n]*透七杀[^)\n]*支藏正官/);
-    assert.match(exactRes.prompt.text, /2027丁未\([^)\n]*透正官[^)\n]*支藏正印/);
+    assert.match(exactRes.prompt.text, /近3年：2026丙午\(大运甲申\(干忌支喜\)/);
+    assert.match(exactRes.prompt.text, /2026丙午\(大运甲申\(干忌支喜\)[^；\n]*透七杀[^；\n]*支藏正官/);
+    assert.match(exactRes.prompt.text, /2027丁未\[北京2027-02-04 09:46:18～08-05 23:06:00\)\(大运甲申[^；\n]*透正官[^；\n]*支藏正印/);
+    assert.match(exactRes.prompt.text, /2027丁未\[北京2027-08-05 23:06:00～2028-02-04 15:31:13\)\(大运乙酉[^；\n]*透正官[^；\n]*支藏正印/);
 
     // 岁运并临 (大运丙午 + 2026丙午)、伏吟日柱 (日柱丙午)、天克地冲月柱 (月柱壬子 vs 2026丙午)
-    const chart = await buildSyntheticChart({ year: '庚寅', month: '壬子', day: '丙午', hour: '戊戌' }, 'male');
-    const fortune = makeMockFortune('丙午', '丙');
+    const chart = topicChart({ year: '庚寅', month: '壬子', day: '丙午', hour: '戊戌' }, 'male');
+    const fortune = { birthTimestamp: Date.UTC(1989, 11, 31), cycles: [{
+      index: 0, ganZhi: '丙午', pillar: buildPillarFact('丙午', '丙'),
+      startTimestamp: Date.UTC(2020, 0, 1), endTimestamp: Date.UTC(2030, 0, 1), startAge: 30, endAge: 40,
+    }] } as unknown as TopicFocusFortuneSlice;
     const win = scanNextYearsWindow('丙', chart.usefulGod, '午', ['比肩', '正财'], fortune, '2026-06-15T12:00:00+08:00', undefined, chart.pillars, undefined, 'shiye');
-    assert.match(win, /大运丙午\(干[喜忌平]支[喜忌平]\)·近3年：/);
-    assert.match(win, /2026丙午\([^)\n]*岁运并临[^)\n]*伏吟日柱[^)\n]*天克地冲月柱/);
+    assert.match(win, /近3年：2026丙午\(大运丙午\(干[喜忌平]支[喜忌平]\)/);
+    assert.match(win, /2026丙午\([^；\n]*岁运并临[^；\n]*伏吟日柱[^；\n]*天克地冲月柱/);
 
     // 天克地冲日柱 + 伏吟月柱 (月柱丁未 + 日柱癸丑，2027丁未)
-    const chart2 = await buildSyntheticChart({ year: '庚寅', month: '丁未', day: '癸丑', hour: '甲寅' }, 'male');
+    const chart2 = topicChart({ year: '庚寅', month: '丁未', day: '癸丑', hour: '甲寅' }, 'male');
     const win2 = scanNextYearsWindow('癸', chart2.usefulGod, '丑', ['偏财', '七杀'], undefined, '2026-06-15T12:00:00+08:00', undefined, chart2.pillars, undefined, 'caifu');
     assert.match(win2, /2027丁未\([^)\n]*天克地冲日柱/);
     assert.match(win2, /2027丁未\([^)\n]*伏吟月柱/);
     assert.match(win2, /2026丙午\([^)\n]*支藏偏财/);
   });
 
-  test('Task 1: 专题流年神煞触发 (感情红鸾天喜桃花 / 出行驿马 / 学业文昌 / 官非健康构三刑或羊刃冲)', async () => {
-    // 1. ganqing：戌年(year=庚戌) -> 红鸾在巳(2025? 换2026午)：子年红鸾卯/天喜酉；午年(2026丙午)红鸾酉(2029)/天喜卯(2023)；
-    //    丑年(year=辛丑)：yIdx=1 -> 红鸾(3-1=2=寅)、天喜(9-1=8=申, 2028戊申值天喜)；卯年(癸卯)：红鸾子/天喜午(2026丙午值天喜)；寅年(丙寅)：寅午戌桃花在卯(2027丁卯值桃花)!
-    const loveChart = await buildSyntheticChart({ year: '庚寅', month: '己卯', day: '甲卯'.replace('甲卯', '乙卯') as string, hour: '丙子' }, 'female');
-    const loveOut = buildBaziTopicFocusBlock({ chart: loveChart, question: '感情婚姻如何？', referenceTime: '2026-06-15T12:00:00+08:00' });
-    // 寅年：yIdx=2 -> 红鸾=(3-2=1=丑), 天喜=(9-2=7=未 -> 2027丁未值天喜)；寅午戌桃花在卯(-> 无卯), 卯日亥卯未桃花在子(2020)
-    assert.match(loveOut, /2027丁未\([^)\n]*值天喜/);
-
-    const loveChart2 = await buildSyntheticChart({ year: '辛丑', month: '庚寅', day: '丙午', hour: '戊戌' }, 'female');
-    // 丑年：巳酉丑桃花在午(2026丙午值桃花)；天喜在申(2028戊申值天喜)
-    const loveOut2 = buildBaziTopicFocusBlock({ chart: loveChart2, question: '感情婚姻如何？', referenceTime: '2026-06-15T12:00:00+08:00' });
-    assert.match(loveOut2, /2026丙午\([^)\n]*值桃花/);
-    assert.match(loveOut2, /2028戊申\([^)\n]*值天喜/);
-
-    // 辰年：yIdx=4 -> 红鸾=(3-4+12=11=亥), 亥年(yIdx=11) -> 红鸾=(3-11+12=4=辰), 酉年(yIdx=9) -> 红鸾=(3-9+12=6=午 -> 2026丙午值红鸾!)
-    const loveChart3 = await buildSyntheticChart({ year: '辛酉', month: '庚寅', day: '丙辰', hour: '戊戌' }, 'female');
-    const loveOut3 = buildBaziTopicFocusBlock({ chart: loveChart3, question: '感情婚姻如何？', referenceTime: '2026-06-15T12:00:00+08:00' });
-    assert.match(loveOut3, /2026丙午\([^)\n]*值红鸾/);
-
-    // 2. travel：驿马（寅午戌马在申 -> 2028戊申值驿马）
-    const travelChart = await buildSyntheticChart({ year: '丙寅', month: '庚寅', day: '甲戌', hour: '戊辰' }, 'male');
-    const travelOut = buildBaziTopicFocusBlock({ chart: travelChart, question: '适合远行出差吗？', referenceTime: '2026-06-15T12:00:00+08:00' });
-    assert.match(travelOut, /2028戊申\([^)\n]*值驿马/);
-
-    // 3. academic：文昌（乙日主文昌在午 -> 2026丙午值文昌；丙戊日主文昌在申 -> 2028戊申值文昌）
-    const acadChart = await buildSyntheticChart({ year: '庚寅', month: '己卯', day: '乙未', hour: '丙子' }, 'male');
-    const acadOut = buildBaziTopicFocusBlock({ chart: acadChart, question: '今年学业考运如何？', referenceTime: '2026-06-15T12:00:00+08:00' });
-    assert.match(acadOut, /2026丙午\([^)\n]*值文昌/);
-
-    // 4. litigation / guaishen：构三刑 (原局寅巳 + 2028戊申补全寅巳申三刑；原局丑戌 + 2027丁未补全丑戌未三刑) & 羊刃冲 (甲羊刃卯，原局有卯，2029己酉/2027? 用丁日羊刃午，原局有午? 2026丙午羊刃冲日支子!)
-    const xingChart = await buildSyntheticChart({ year: '丙寅', month: '癸巳', day: '甲戌', hour: '己巳' }, 'male');
-    for (const q of ['近期会遇到官非诉讼吗？', '近期健康需要注意什么？']) {
-      const out = buildBaziTopicFocusBlock({ chart: xingChart, question: q, referenceTime: '2026-06-15T12:00:00+08:00' });
-      assert.match(out, /2028戊申\([^)\n]*构寅巳申三刑/, `missing 构寅巳申三刑 for ${q}`);
+  test('专题流年按年份标注红鸾、天喜、桃花、驿马、文昌、三刑与羊刃冲', () => {
+    const cases = [
+      ['庚寅', '己卯', '乙卯', '丙子', 'female', '感情婚姻如何？', /2027丁未\([^)\n]*值天喜/],
+      ['辛丑', '庚寅', '丙午', '戊戌', 'female', '感情婚姻如何？', /2026丙午\([^)\n]*值桃花/, /2028戊申\([^)\n]*值天喜/],
+      ['辛酉', '庚寅', '丙辰', '戊戌', 'female', '感情婚姻如何？', /2026丙午\([^)\n]*值红鸾/],
+      ['丙寅', '庚寅', '甲戌', '戊辰', 'male', '适合远行出差吗？', /2028戊申\([^)\n]*值驿马/],
+      ['庚寅', '己卯', '乙未', '丙子', 'male', '今年学业考运如何？', /2026丙午\([^)\n]*值文昌/],
+      ['丙寅', '癸巳', '甲戌', '己巳', 'male', '近期会遇到官非诉讼吗？', /2028戊申\([^)\n]*构寅巳申三刑/],
+      ['丙寅', '癸巳', '甲戌', '己巳', 'male', '近期健康需要注意什么？', /2028戊申\([^)\n]*构寅巳申三刑/],
+      ['辛丑', '庚戌', '壬子', '丙午', 'male', '近期健康注意事项？', /2026丙午\([^)\n]*羊刃冲\(子\)/, /2027丁未\([^)\n]*构丑戌未三刑/],
+    ] as const;
+    for (const [year, month, day, hour, gender, question, ...expected] of cases) {
+      const chart = topicChart({ year, month, day, hour }, gender);
+      const text = buildBaziTopicFocusBlock({ chart, question, referenceTime: '2026-06-15T12:00:00+08:00' });
+      for (const pattern of expected) assert.match(text, pattern, `${year} ${month} ${day} ${hour} ${question} ${pattern}`);
     }
-
-    // 羊刃冲：丁日羊刃在午，日支子 -> 2026丙午流年羊刃冲日；且原局含丑戌 -> 2027丁未构丑戌未三刑
-    const yangRenChart = await buildSyntheticChart({ year: '辛丑', month: '庚戌', day: '丁子'.replace('丁子', '壬子') as string, hour: '丙午' }, 'male');
-    // 壬日羊刃在子(日支)，若2026丙午则流年冲原局羊刃(子) -> 羊刃冲(子)!
-    const yrOut = buildBaziTopicFocusBlock({ chart: yangRenChart, question: '近期健康注意事项？', referenceTime: '2026-06-15T12:00:00+08:00' });
-    assert.match(yrOut, /2026丙午\([^)\n]*羊刃冲\(子\)/);
-    assert.match(yrOut, /2027丁未\([^)\n]*构丑戌未三刑/);
   });
+
+  function unknownBirth(year: number, gender: 'male' | 'female') {
+    return {
+      currentTime: '2026-05-15T04:00:00Z', gender,
+      birth: { year, month: 5, day: 15, clock: { kind: 'unknown' as const }, timezone: 8 },
+    };
+  }
 
   test('未知时辰在专轴与预聚类保留已定三柱和待核变量，屏蔽未成年成人主题', async () => {
     // 1. epochs.length === 1（split-zi 子正换日使全天 12 候共享同一三柱）
@@ -717,9 +653,7 @@ describe("bazi fortune compact", () => {
     for (const [q, label] of topicCases) {
       const res = await calculate('bazi', {
         question: q,
-        currentTime: '2026-05-15T04:00:00Z',
-        gender: 'female',
-        birth: { year: 1990, month: 5, day: 15, clock: { kind: 'unknown' }, timezone: 8 },
+        ...unknownBirth(1990, 'female'),
         rules: { ziHourMode: 'split-zi' },
       });
       assert.match(res.prompt.text, new RegExp(`【固定三柱专轴聚焦·${label}（待时柱核定变量）】`), `missing ${label}`);
@@ -731,9 +665,7 @@ describe("bazi fortune compact", () => {
     // 通用问题 0 输出
     const generalRes = await calculate('bazi', {
       question: '不知时辰，请综合分析一下此命盘。',
-      currentTime: '2026-05-15T04:00:00Z',
-      gender: 'male',
-      birth: { year: 1990, month: 5, day: 15, clock: { kind: 'unknown' }, timezone: 8 },
+      ...unknownBirth(1990, 'male'),
       rules: { ziHourMode: 'split-zi' },
     });
     assert.doesNotMatch(generalRes.prompt.text, /【固定三柱专轴聚焦/);
@@ -741,9 +673,7 @@ describe("bazi fortune compact", () => {
     // 未成年护栏：屏蔽 ganqing/caifu/shiye，放行 academic/family 且零成人术语泄漏
     const minorAdultQ = await calculate('bazi', {
       question: '孩子以后事业、财运和婚姻怎么样？',
-      currentTime: '2026-05-15T04:00:00Z',
-      gender: 'male',
-      birth: { year: 2018, month: 5, day: 15, clock: { kind: 'unknown' }, timezone: 8 },
+      ...unknownBirth(2018, 'male'),
       rules: { ziHourMode: 'split-zi' },
     });
     assert.doesNotMatch(minorAdultQ.prompt.text, /【固定三柱专轴聚焦·(?:感情婚恋|财运积蓄|事业仕途)/);
@@ -751,9 +681,7 @@ describe("bazi fortune compact", () => {
 
     const minorAcadQ = await calculate('bazi', {
       question: '孩子近期学业考试和家庭关系如何？',
-      currentTime: '2026-05-15T04:00:00Z',
-      gender: 'male',
-      birth: { year: 2018, month: 5, day: 15, clock: { kind: 'unknown' }, timezone: 8 },
+      ...unknownBirth(2018, 'male'),
       rules: { ziHourMode: 'split-zi' },
     });
     assert.match(minorAcadQ.prompt.text, /【固定三柱专轴聚焦·学业考运（待时柱核定变量）】/);
@@ -769,16 +697,14 @@ describe("bazi fortune compact", () => {
     for (const [q, pattern] of cueExpectations) {
       const res = await calculate('bazi', {
         question: q,
-        currentTime: '2026-05-15T04:00:00Z',
-        gender: 'male',
-        birth: { year: 1990, month: 5, day: 15, clock: { kind: 'unknown' }, timezone: 8 },
+        ...unknownBirth(1990, 'male'),
       });
       const clusterBlock = res.prompt.text.split('【考时预聚类与定盘核验锚点】')[1]!.split('\n\n')[0]!;
       assert.match(clusterBlock, pattern, `cluster cue did not adapt for ${q}`);
     }
   });
 
-  test('Task 3: 八字×紫微未知时辰同题焦点速览、通用盘0输出与未成年护栏', async () => {
+  test('八字×紫微未知时辰同题焦点速览、通用盘0输出与未成年护栏', async () => {
     // 1. 具体事项：输出【未知时辰同题焦点速览·<主题>】，含三柱基调与紫微焦点宫星曜/吉煞差异
     const cases = [
       { q: '不知时辰，看看事业仕途发展', topic: 'career' as const, header: '事业仕途', palace: '官禄' },
@@ -792,9 +718,7 @@ describe("bazi fortune compact", () => {
     for (const item of cases) {
       const res = await calculate('bazi-ziwei', {
         question: item.q,
-        currentTime: '2026-05-15T04:00:00Z',
-        gender: 'male',
-        birth: { year: 1990, month: 5, day: 15, clock: { kind: 'unknown' }, timezone: 8 },
+        ...unknownBirth(1990, 'male'),
         ...(item.topic ? { prompt: { topic: item.topic } } : {}),
       });
       assert.match(res.prompt.text, new RegExp(`【未知时辰同题焦点速览·${item.header}】`), `missing ${item.header}`);
@@ -807,9 +731,7 @@ describe("bazi fortune compact", () => {
     // 2. 通用盘 0 输出
     const general = await calculate('bazi-ziwei', {
       question: '不知时辰，请综合看看整体命局总览。',
-      currentTime: '2026-05-15T04:00:00Z',
-      gender: 'male',
-      birth: { year: 1990, month: 5, day: 15, clock: { kind: 'unknown' }, timezone: 8 },
+      ...unknownBirth(1990, 'male'),
       prompt: { topic: 'overview' },
     });
     assert.doesNotMatch(general.prompt.text, /【未知时辰同题焦点速览/);
@@ -817,40 +739,23 @@ describe("bazi fortune compact", () => {
     // 3. 未成年人 (2018 vs anchorYear 2026 -> 8岁 < 16岁)：屏蔽成人向主题，放行学业/家庭且无成人术语
     const minorAdult = await calculate('bazi-ziwei', {
       question: '孩子以后事业、财运和感情婚姻怎么样？',
-      currentTime: '2026-05-15T04:00:00Z',
-      gender: 'female',
-      birth: { year: 2018, month: 5, day: 15, clock: { kind: 'unknown' }, timezone: 8 },
+      ...unknownBirth(2018, 'female'),
     });
     assert.doesNotMatch(minorAdult.prompt.text, /【未知时辰同题焦点速览·(?:事业仕途|求财积蓄|感情婚恋)/);
 
-    const minorAcademic = await calculate('bazi-ziwei', {
-      question: '不知时辰，学习成绩与考运如何？',
-      currentTime: '2026-05-15T04:00:00Z',
-      gender: 'female',
-      birth: { year: 2018, month: 5, day: 15, clock: { kind: 'unknown' }, timezone: 8 },
-    });
-    assert.match(minorAcademic.prompt.text, /【未知时辰同题焦点速览·学业考运】/);
-    const minorBlock = minorAcademic.prompt.text.split('【未知时辰同题焦点速览·学业考运】')[1]!.split('\n\n')[0]!;
-    assert.doesNotMatch(minorBlock, /婚恋|子女缘|职场晋升|资产配置|现金流|跳槽|配偶性格|求财|配偶/);
-
-    const minorFamily = await calculate('bazi-ziwei', {
-      question: '孩子不知时辰，家庭亲子关系如何？',
-      currentTime: '2026-05-15T04:00:00Z',
-      gender: 'female',
-      birth: { year: 2018, month: 5, day: 15, clock: { kind: 'unknown' }, timezone: 8 },
-    });
-    assert.match(minorFamily.prompt.text, /【未知时辰同题焦点速览·家庭六亲】/);
-    const minorFamBlock = minorFamily.prompt.text.split('【未知时辰同题焦点速览·家庭六亲】')[1]!.split('\n\n')[0]!;
-    assert.doesNotMatch(minorFamBlock, /婚恋|子女缘|职场晋升|资产配置|现金流|跳槽|配偶性格|求财|配偶/);
-
-    // 4. reprompt 一致性
-    const saved = JSON.parse(JSON.stringify(minorAcademic));
-    const follow = await reprompt({
-      method: 'bazi-ziwei',
-      result: saved,
-      question: '不知时辰，学习成绩与考运如何？',
-      currentTime: '2026-05-15T04:00:00Z',
-    });
-    assert.equal(follow.prompt.text, minorAcademic.prompt.text);
+    for (const [question, topic] of [
+      ['不知时辰，学习成绩与考运如何？', '学业考运'],
+      ['孩子不知时辰，家庭亲子关系如何？', '家庭六亲'],
+    ]) {
+      const res = await calculate('bazi-ziwei', { ...unknownBirth(2018, 'female'), question });
+      const header = `【未知时辰同题焦点速览·${topic}】`;
+      const block = res.prompt.text.split(header)[1]?.split('\n\n')[0];
+      assert.ok(block, header);
+      assert.doesNotMatch(block, /婚恋|子女缘|职场晋升|资产配置|现金流|跳槽|配偶/);
+      const follow = await reprompt({
+        method: 'bazi-ziwei', result: JSON.parse(JSON.stringify(res)), question, currentTime: '2026-05-15T04:00:00Z',
+      });
+      assert.equal(follow.prompt.text, res.prompt.text);
+    }
   });
 });

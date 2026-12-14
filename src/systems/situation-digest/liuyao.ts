@@ -2,10 +2,12 @@ import { isChong, isHe, isKe, isSheng, isXing } from '../calendar';
 import type { ParsedQuestionContext } from '../question-context';
 import { arrayField, digestFields, textField } from './fields';
 import type { DigestRecord } from './types';
+import { liuyaoChangeLabels } from '../liuyao/change-labels';
 
 type Yao = {
   position?: number; sixRelative?: string; najiaDizhi?: string; wuxing?: string;
   isWorld?: boolean; isResponse?: boolean; isChanging?: boolean; changeDirection?: string; changeRelations?: string[];
+  isHuaMu?: boolean; isHuaJue?: boolean;
 };
 function worldResponse(yaos: Yao[], ctx?: ParsedQuestionContext): string | undefined {
   const world = yaos.find((yao) => yao.isWorld), response = yaos.find((yao) => yao.isResponse);
@@ -34,9 +36,9 @@ function worldResponse(yaos: Yao[], ctx?: ParsedQuestionContext): string | undef
 
 function changeLabel(yao: Yao): string | undefined {
   if (!yao.isChanging) return undefined;
-  if (yao.changeRelations?.includes('回头克')) return '化回头克';
-  if (yao.changeRelations?.includes('回头生')) return '化回头生';
-  return yao.changeDirection === '化进神' || yao.changeDirection === '化退神' ? yao.changeDirection : undefined;
+  const labels = liuyaoChangeLabels(yao);
+  return labels.filter(label => ['回头克', '回头生', '化进神', '化退神', '化墓', '化绝', '化空'].includes(label))
+    .map(label => label.startsWith('回头') ? '化' + label : label).join('·') || undefined;
 }
 
 export function stripLiuyaoFanfuTextbookGloss(text: string): string {
@@ -47,10 +49,11 @@ export function digestLiuyao(rec: DigestRecord, ctx: ParsedQuestionContext): str
   const original = textField(rec.originalName), changed = textField(rec.changedName);
   if (!original || !Array.isArray(rec.changingYaos)) return [];
   const moving = rec.changingYaos.filter((yao) => yao?.isChanging).length;
-  const evidence = rec.evidenceAnalysis as { topic?: string; selectionFact?: { promptText?: string }; structureFacts?: Array<{ promptText?: string }>;
+  const evidence = rec.evidenceAnalysis as { topic?: string; selectedCandidate?: { relative?: string } | null; selectionFact?: { promptText?: string }; structureFacts?: Array<{ promptText?: string }>;
     counterEvidenceFacts?: Array<{ candidateLabel?: string; detail?: string }> } | undefined;
   const effectiveTopic = evidence?.topic ?? ctx.inferredTopic;
-  const topicOverridden = Boolean(evidence?.topic && evidence.topic !== ctx.inferredTopic);
+  const topicOverridden = Boolean(evidence?.topic && (evidence.topic !== ctx.inferredTopic
+    || (ctx.liuyaoRelative && evidence.selectedCandidate?.relative !== ctx.liuyaoRelative)));
   const effectiveCtx: ParsedQuestionContext = topicOverridden
     ? { ...ctx, inferredTopic: effectiveTopic as ParsedQuestionContext['inferredTopic'], liuyaoRelative: undefined, liuyaoRelativeReason: undefined }
     : ctx;
@@ -68,9 +71,9 @@ export function digestLiuyao(rec: DigestRecord, ctx: ParsedQuestionContext): str
   const changes = yaos.flatMap((yao) => {
     const label = changeLabel(yao);
     if (!label) return [];
-    const weakVoid = (yao as { isVoid?: boolean; seasonState?: string }).isVoid
-      || ['囚', '死'].includes((yao as { seasonState?: string }).seasonState ?? '');
-    return [`第${yao.position}爻${yao.sixRelative ?? ''}${label}${weakVoid ? '(暂空衰待出空)' : ''}`];
+    const limits = [(yao as { isVoid?: boolean }).isVoid && '旬空待出空',
+      ['囚', '死'].includes((yao as { seasonState?: string }).seasonState ?? '') && '失令'].filter(Boolean);
+    return [`第${yao.position}爻${yao.sixRelative ?? ''}${label}${limits.length ? '(' + limits.join('·') + ')' : ''}`];
   }).slice(0, 2);
   const balance = [wr, structures?.includes(transition ?? '') ? undefined : transition, receivableNote || undefined, repetition, ...changes].filter(Boolean).join('；');
   const focus = effectiveCtx.liuyaoRelativeReason ?? `本次关注${effectiveCtx.liuyaoRelative}爻`;

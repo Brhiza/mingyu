@@ -1,7 +1,7 @@
+import { workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
-import worker from '../../src/worker';
 
 const birth = { year: 2024, month: 2, day: 19, hour: 11, minute: 24, second: 48, latitude: 39.9, longitude: 116.4, timezone: 8 };
 const range = { start: '2024-02-19T11:24:48+08:00', end: '2024-02-19T11:24:54+08:00' };
@@ -69,8 +69,7 @@ test('夏令时回拨按真实瞬时取偏移，真太阳时及非法输入明�
 });
 
 test('保存追问及 HTTP、MCP 共用同一范围结果并拒绝篡改', async () => {
-  const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'qizheng-range' };
-  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+  const send = workerPost('qizheng-range');
   const limited = { ...input, range: { ...range, pageSize: 2 } };
   const response = await send('/api/calculate', { method: 'qizheng-range', input: limited }); assert.equal(response.status, 200);
   const saved = await response.json();
@@ -190,8 +189,7 @@ test('跨夏令时的出生范围流曜使用目标时刻的偏移', async () =>
 });
 
 test('HTTP 与 MCP 接受流曜范围并可追问', async () => {
-  const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'qizheng-range' };
-  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+  const send = workerPost('qizheng-range');
   const source = { ...input, gender: 'female', flow: { kind: 'day', year: 2026, month: 6, day: 15 }, range: { ...range, pageSize: 2 } };
   const response = await send('/api/calculate', { method: 'qizheng-range', input: source }); assert.equal(response.status, 200);
   const data = await response.json();
@@ -248,8 +246,7 @@ test('周期事件范围的追问、分页输入和范围选项校验', async ()
 });
 
 test('HTTP、MCP 周期事件分页返回相同事实，单页结果可追问', async () => {
-  const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'qizheng-range' };
-  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+  const send = workerPost('qizheng-range');
   const source = { ...input, range: { ...range, end: '2024-02-19T11:24:50+08:00' }, flow: { kind: 'day', year: 2026, month: 6, day: 15 }, periodEvents: true };
   const response = await send('/api/calculate', { method: 'qizheng-range', input: source }); assert.equal(response.status, 200);
   const result = await response.json(); assert.equal(result.data.range.nextCursor, 1);

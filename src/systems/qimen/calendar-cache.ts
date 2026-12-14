@@ -1,9 +1,7 @@
-import type { SolarDay, SolarTerm, SolarTime } from 'tyme4ts';
-import { freezeJsonValue } from '../../core/json-value';
-import { getSolarTermTime } from '../calendar';
+import type { SolarDay } from 'tyme4ts';
 
 type LunarPhase = { index: number; name: string };
-type DayFacts = { term?: SolarTerm; ganZhi?: string; phase?: LunarPhase };
+type DayFacts = { ganZhi?: string; phase?: LunarPhase };
 // Retain a year of day facts when ranging or revisiting dates.
 const calendarDayLimit = 512;
 const calendarDays = new Map<number, DayFacts>();
@@ -33,15 +31,10 @@ export function getQimenLunarPhase(day: SolarDay) {
   return facts.phase;
 }
 
-function isolateTerm(term: SolarTerm): SolarTerm {
-  // SolarTerm 实例持有库共享的节气名表。先分离实例数据，再保留原型上的历法方法。
-  return freezeJsonValue(Object.assign(Object.create(Object.getPrototypeOf(term)), structuredClone(term)));
-}
+export const qimenDayDifference = (from: SolarDay, to: SolarDay) =>
+  Math.round(to.getJulianDay().getDay() - from.getJulianDay().getDay());
 
-/** Match SolarTime.getTerm(): the day gives a candidate, the clock decides the exact boundary. */
-export function getQimenSolarTerm(time: SolarTime) {
-  const day = time.getSolarDay();
-  const facts = factsForDay(day);
-  const term = facts.term ??= isolateTerm(day.getTerm());
-  return time.isBefore(getSolarTermTime(term)) ? isolateTerm(term.next(-1)) : term;
-}
+/** 茅山定局与节气背景按真实交节瞬时每五日换段；拆补、置闰另按符头。 */
+export const termPhaseDays = 5;
+export const qimenTermPhaseIndex = (timestamp: number, start: number) =>
+  Math.min(2, Math.floor((timestamp - start) / (termPhaseDays * 86_400_000)));

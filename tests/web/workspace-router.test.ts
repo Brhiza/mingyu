@@ -1,3 +1,5 @@
+import { createHookRunner, findProps } from './react-harness';
+import { createMemoryStorage, setGlobal } from '../fixtures/browser';
 import { describe, it, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -29,7 +31,7 @@ import { importLegacySydfDataAsync } from '../../src/web/workspace/legacy-sydf-i
 import { normalizeCompatibilityPayload } from '../../src/web/workspace/multi-compat';
 import { runMultiHecan, type HecanComputedEntry } from '../../src/web/workspace/multi-hecan';
 import { computeTimeReverseCandidates, createEmptyTimeReverseDraft } from '../../src/web/workspace/time-reverse';
-import React, { createElement, type ReactElement } from 'react';
+import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AgentChatPanel } from '../../src/app/components/AgentChatPanel';
 import { HomePage } from '../../src/app/components/HomePage';
@@ -221,95 +223,21 @@ describe("workspace router", () => {
     });
 
     it('根据当前路由生成清晰可读的页面标题', () => {
-      assert.equal(
-        resolveWorkspaceDocumentTitle({
-          route: 'home',
-          activeDomain: 'home',
-          activeFeatureId: 'home',
-          activeMethod: 'bazi',
-          currentUtilityMainTab: 'almanac',
-          currentNameCharSubTab: 'chinese-name',
-        }),
-        '命语',
-      );
-      assert.equal(
-        resolveWorkspaceDocumentTitle({
-          route: 'fortune',
-          activeDomain: 'fortune',
-          activeFeatureId: 'fortune',
-          activeMethod: 'fortune',
-          fortuneScope: 'monthly',
-          currentUtilityMainTab: 'almanac',
-          currentNameCharSubTab: 'chinese-name',
-        }),
-        '月运 · 命语',
-      );
-      assert.equal(
-        resolveWorkspaceDocumentTitle({
-          route: 'result',
-          activeDomain: 'personal-chart',
-          activeFeatureId: 'bazi-ziwei',
-          activeMethod: 'bazi-ziwei',
-          currentUtilityMainTab: 'almanac',
-          currentNameCharSubTab: 'chinese-name',
-        }),
-        '多术数合参 · 命语',
-      );
-      assert.equal(
-        resolveWorkspaceDocumentTitle({
-          route: 'divination-input',
-          activeDomain: 'divination',
-          activeFeatureId: 'qimen',
-          activeMethod: 'qimen',
-          currentUtilityMainTab: 'almanac',
-          currentNameCharSubTab: 'chinese-name',
-        }),
-        '奇门遁甲 · 命语',
-      );
-      assert.equal(
-        resolveWorkspaceDocumentTitle({
-          route: 'utilities',
-          activeDomain: 'utilities',
-          activeFeatureId: 'zhouyi',
-          activeMethod: 'zhouyi',
-          currentUtilityMainTab: 'name-char',
-          currentNameCharSubTab: 'zhouyi',
-        }),
-        '周易经文 · 命语',
-      );
-      assert.equal(
-        resolveWorkspaceDocumentTitle({
-          route: 'utilities',
-          activeDomain: 'utilities',
-          activeFeatureId: 'almanac',
-          activeMethod: 'almanac',
-          currentUtilityMainTab: 'almanac',
-          currentNameCharSubTab: 'chinese-name',
-        }),
-        '万年历 · 命语',
-      );
-      assert.equal(
-        resolveWorkspaceDocumentTitle({
-          route: 'tools',
-          activeDomain: 'tools',
-          activeFeatureId: 'tools',
-          activeMethod: 'bazi',
-          currentUtilityMainTab: 'almanac',
-          currentNameCharSubTab: 'chinese-name',
-        }),
-        '工具箱 · 命语',
-      );
-      assert.equal(
-        resolveWorkspaceDocumentTitle({
-          route: 'me',
-          activeDomain: 'me',
-          activeFeatureId: 'me',
-          activeMethod: 'bazi',
-          currentUtilityMainTab: 'almanac',
-          currentNameCharSubTab: 'chinese-name',
-        }),
-        '我的 · 命语',
-      );
+      const defaults = { currentUtilityMainTab: 'almanac', currentNameCharSubTab: 'chinese-name' } as const;
+      const cases = [
+        [{ route: 'home', activeDomain: 'home', activeFeatureId: 'home', activeMethod: 'bazi' }, '命语'],
+        [{ route: 'fortune', activeDomain: 'fortune', activeFeatureId: 'fortune', activeMethod: 'fortune', fortuneScope: 'monthly' }, '月运 · 命语'],
+        [{ route: 'result', activeDomain: 'personal-chart', activeFeatureId: 'bazi-ziwei', activeMethod: 'bazi-ziwei' }, '多术数合参 · 命语'],
+        [{ route: 'divination-input', activeDomain: 'divination', activeFeatureId: 'qimen', activeMethod: 'qimen' }, '奇门遁甲 · 命语'],
+        [{ route: 'utilities', activeDomain: 'utilities', activeFeatureId: 'zhouyi', activeMethod: 'zhouyi',
+          currentUtilityMainTab: 'name-char', currentNameCharSubTab: 'zhouyi' }, '周易经文 · 命语'],
+        [{ route: 'utilities', activeDomain: 'utilities', activeFeatureId: 'almanac', activeMethod: 'almanac' }, '万年历 · 命语'],
+        [{ route: 'tools', activeDomain: 'tools', activeFeatureId: 'tools', activeMethod: 'bazi' }, '工具箱 · 命语'],
+        [{ route: 'me', activeDomain: 'me', activeFeatureId: 'me', activeMethod: 'bazi' }, '我的 · 命语'],
+      ] as const;
+      for (const [route, title] of cases) {
+        assert.equal(resolveWorkspaceDocumentTitle({ ...defaults, ...route }), title, route.activeFeatureId);
+      }
     });
 
     it('出生范围扫描结果路由（qizheng-range / astrolabe-range）应归属命盘排盘域', () => {
@@ -349,18 +277,6 @@ describe("workspace router", () => {
     });
   });
 
-  function memoryStorage(initial: Record<string, string> = {}): Storage {
-    const values = new Map(Object.entries(initial));
-    return {
-      get length() { return values.size; },
-      clear: () => values.clear(),
-      getItem: (key) => values.get(key) ?? null,
-      key: (index) => [...values.keys()][index] ?? null,
-      removeItem: (key) => { values.delete(key); },
-      setItem: (key, value) => { values.set(key, String(value)); },
-    };
-  }
-
   const date = { year: 1990, month: 6, day: 15 };
   const clock = { kind: 'exact' as const, hour: 23, minute: 30, second: 0 };
   const birth = { ...date, timezone: 8, clock };
@@ -376,7 +292,7 @@ describe("workspace router", () => {
     const bazi = { id: 'bazi', kind: 'bazi', createdAt: '2024-02-02T12:00:00Z' };
     const sydf = { id: 'tarot', type: 'tarot', timestamp: Date.parse('2024-02-03T12:00:00Z') };
     const unmapped = JSON.stringify([{ id: 'unknown', kind: 'unsupported' }]);
-    const storage = memoryStorage({
+    const storage = createMemoryStorage({
       'shiyue-history': JSON.stringify([daily, bazi]),
       'sydf-history': JSON.stringify([sydf]),
       'guangxing-history': unmapped,
@@ -393,7 +309,7 @@ describe("workspace router", () => {
 
   test('旧史部分失败、相同 ID 内容冲突及零新增均保留源键', async () => {
     const existing = { id: 'shared', kind: 'bazi', createdAt: '2024-02-01T12:00:00Z', question };
-    const storage = memoryStorage({ 'shiyue-history': JSON.stringify([existing]) });
+    const storage = createMemoryStorage({ 'shiyue-history': JSON.stringify([existing]) });
     assert.equal((await importLegacySydfDataAsync({ storage, cleanupLegacy: false })).historyAdded, 1);
     const identical = await importLegacySydfDataAsync({ storage });
     assert.equal(identical.historyAdded, 0);
@@ -415,7 +331,7 @@ describe("workspace router", () => {
   test('同一旧史键内重复 ID 的不同内容不会随成功写入的首条被清理', async () => {
     const row = { id: 'duplicate', kind: 'daily', timestamp: Date.parse('2024-02-03T12:00:00Z') };
     const raw = JSON.stringify([row, { ...row, payload: '另一份原盘' }]);
-    const storage = memoryStorage({ 'shiyue-history': raw });
+    const storage = createMemoryStorage({ 'shiyue-history': raw });
     const report = await importLegacySydfDataAsync({ storage });
     assert.equal(report.historyAdded, 1);
     assert.equal(report.historyConflicts, 1);
@@ -424,7 +340,7 @@ describe("workspace router", () => {
 
   test('历史写入失败时保留源键', async () => {
     const raw = JSON.stringify([{ id: 'write-fail', kind: 'bazi' }]);
-    const storage = memoryStorage({ 'shiyue-history': raw });
+    const storage = createMemoryStorage({ 'shiyue-history': raw });
     const setItem = storage.setItem;
     storage.setItem = (key, value) => {
       if (key === DIVINATION_RECORDS_STORAGE_KEY) throw new Error('storage full');
@@ -436,7 +352,7 @@ describe("workspace router", () => {
     assert.equal(storage.getItem('shiyue-history'), raw);
   });
 
-  test('四柱反推候选通过回填与存档保留分子时规则，旧候选仍可生成载荷', async () => {
+  test('四柱反推候选通过回填与存档保留分子时规则，缺少换年换日规则须重排', async () => {
     const natal = await calculate('bazi', { birth, question, rules });
     const chart = natal.data.chart!;
     const pillars = {
@@ -453,13 +369,12 @@ describe("workspace router", () => {
     const saved = decodePersonalCase(JSON.parse(JSON.stringify({ ...person, ...selected, reverseSource: selected.source })), true);
     assert.ok(saved);
     const payload = buildPersonalChartPayload(saved, 'bazi');
-    assert.deepEqual((payload.birthRange as { rules?: unknown }).rules, rules);
+    assert.deepEqual((payload.birthRange as { rules?: unknown }).rules, { yearBoundary:'lichun', solarTermMode:'exact-instant', ...rules });
     const result = await calculate('bazi', payload);
     assert.ok(result.data.unknown!.segments.every(({ pillars: actual }) => actual.day.ganZhi === pillars.day));
 
     const legacySource = { ...selected.source, rules: undefined };
-    const legacy = buildPersonalChartPayload({ ...saved, reverseSource: legacySource }, 'bazi');
-    assert.equal(Object.hasOwn(legacy.birthRange as object, 'rules'), false);
+    assert.throws(() => buildPersonalChartPayload({ ...saved, reverseSource: legacySource }, 'bazi'), /四柱候选缺少换年和换日口径，请重新反推并选择区间/u);
   });
 
   test('逆推计算与档案回填保留明确关闭的真太阳时设置', async () => {
@@ -499,6 +414,17 @@ describe("workspace router", () => {
     assert.equal(synastry.data.composite?.partnerKin, 212);
     const unknown = await calculate('maya', buildPersonalChartPayload({ ...morning, timeIndex: 'unknown' }, 'maya'));
     assert.deepEqual(unknown.data.natalKinCandidates?.map(({ kin }) => kin), [211, 212]);
+    const noon = { ...morning, timeIndex: 6, birthTimeKind: 'range' as const };
+    const late = { ...noon, timeIndex: 12 };
+    const uncertain = buildCompatibilityChartPayload(noon, late, 'maya', question, { flowYear: 2026 });
+    assert.equal(uncertain.person1.hour, undefined);
+    assert.equal(uncertain.person1.shichenIndex, 6);
+    assert.equal(uncertain.person2.shichenIndex, 12);
+    const mixed = await calculate('maya', uncertain);
+    assert.deepEqual(mixed.data.composite?.candidates?.map(p => [p.person1.kin, p.person2.kin, p.kin]),
+      [[211, 212, 163], [212, 212, 164]]);
+    assert.match(mixed.prompt.text, /当地钟表时辰 11:00 至 13:00.*跨正午/u);
+    assert.match(mixed.prompt.text, /当地钟表时辰 23:00 至 24:00/u);
   });
 
   test('八字合盘将显式与全局规则贯穿精确盘、候选组合及追问', async () => {
@@ -561,10 +487,10 @@ describe("workspace router", () => {
     }
     const march = first.computedMap.bazi!.result.prompt!.text;
     const april = second.computedMap.bazi!.result.prompt!.text;
-    assert.match(march.split('\n').find((line) => line.startsWith('流日：')) ?? '', /3\/5/);
-    const aprilDays = april.split('\n').find((line) => line.startsWith('流日：')) ?? '';
-    assert.match(aprilDays, /4\/5/);
-    assert.doesNotMatch(aprilDays, /3\/5/);
+    assert.match(march, /北京2026-03-05 00:00:00/);
+    const aprilDays = april.slice(april.indexOf('流日（共'));
+    assert.match(aprilDays, /北京2026-04-05 00:00:00/);
+    assert.doesNotMatch(aprilDays, /北京2026-03-05 00:00:00/);
     const repeated = await runMultiHecan({ ...config, selectedSystems: ['bazi'], question: '4月1日到4月5日每天运势' });
     assert.equal(repeated.computedMap.bazi, second.computedMap.bazi);
     assert.equal(cache.size, 4);
@@ -652,7 +578,7 @@ describe("workspace router", () => {
     const valid = { ...nonexistent, id: 'valid-clock', birthHour: '3' };
     const asBackup = (items: Record<string, string>) => JSON.stringify(encodeBackupPayload(items));
     const cases = JSON.stringify([nonexistent, valid]);
-    const local = memoryStorage();
+    const local = createMemoryStorage();
     const direct = await importLocalDataBackupAsync(asBackup({ [PERSONAL_CASES_STORAGE_KEY]: cases }), local);
     assert.equal(direct.personalCasesAdded, 1);
     assert.equal(direct.invalidCaseRecords?.[0]?.id, 'dst-gap');
@@ -664,7 +590,7 @@ describe("workspace router", () => {
       [COMPATIBILITY_RECORDS_STORAGE_KEY]: compatibility,
       [DIVINATION_RECORDS_STORAGE_KEY]: JSON.stringify([{ id: 'history', method: 'bazi', question }]),
     });
-    const storage = memoryStorage();
+    const storage = createMemoryStorage();
     const result = await importLocalDataBackupAsync(raw, storage);
     assert.deepEqual(result.invalidCaseRecords?.map(({ id, index }) => [id, index]), [['dst-gap', 0], ['compat-dst-gap', 0]]);
     assert.deepEqual(result.failedItems, [PERSONAL_CASES_STORAGE_KEY, COMPATIBILITY_RECORDS_STORAGE_KEY]);
@@ -674,53 +600,12 @@ describe("workspace router", () => {
 });
 
 describe("home router and ai panel", () => {
-  function createMemoryStorage(): Storage {
-    const map = new Map<string, string>();
-    return {
-      get length() {
-        return map.size;
-      },
-      clear() {
-        map.clear();
-      },
-      getItem(key: string) {
-        return map.get(key) ?? null;
-      },
-      key(index: number) {
-        return [...map.keys()][index] ?? null;
-      },
-      removeItem(key: string) {
-        map.delete(key);
-      },
-      setItem(key: string, value: string) {
-        map.set(key, String(value));
-      },
-    };
-  }
-
   function installBrowserEnv(t: TestContext, aiConfigured: boolean) {
     const localStorage = createMemoryStorage();
-    const prevWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
-    const mockWindow = {
-      localStorage,
-      innerWidth: 1280,
-      innerHeight: 800,
-      matchMedia: () => ({
-        matches: false,
-        addEventListener() {},
-        removeEventListener() {},
-      }),
-      addEventListener() {},
-      removeEventListener() {},
-      dispatchEvent() {
-        return true;
-      },
-    };
-    Object.defineProperty(globalThis, 'window', { value: mockWindow, configurable: true });
-    t.after(() => {
-      if (prevWindow) Object.defineProperty(globalThis, 'window', prevWindow);
-      else Reflect.deleteProperty(globalThis, 'window');
-    });
+    setGlobal(t, 'window', Object.assign(new EventTarget(), {
+      localStorage, innerWidth: 1280, innerHeight: 800,
+      matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    }));
 
     if (aiConfigured) {
       writeWebAiConfig({
@@ -745,22 +630,13 @@ describe("home router and ai panel", () => {
       ],
     };
 
-    const panelHtml = renderToStaticMarkup(
-      createElement(AgentChatPanel, {
-        variant: 'home-hero',
-        session,
-        cases: [],
-        isRunning: false,
-        statusText: '',
-        onSendMessage: noop,
-        onStop: noop,
-        onNewChat: noop,
-        onSelectAttachedCase: noop,
-        onOpenConnect: noop,
-        onOpenVisualResult: noop,
-        onApplyLocalAgentRecommendation: noop,
-      }),
-    );
+    const chat = {
+      session, cases: [], isRunning: false, statusText: '',
+      onSendMessage: noop, onStop: noop, onNewChat: noop, onSelectAttachedCase: noop,
+      onOpenConnect: noop, onOpenVisualResult: noop,
+    };
+    const agentChat = { ...chat, onApplyLocalAgentRecommendation: noop };
+    const panelHtml = renderToStaticMarkup(createElement(AgentChatPanel, { ...agentChat, variant: 'home-hero' }));
 
     assert.ok(panelHtml.includes('aria-label="智能路由"'));
     assert.ok(panelHtml.includes('今天想问什么？'));
@@ -774,19 +650,7 @@ describe("home router and ai panel", () => {
         onOpenChartInput: noop,
         onOpenCasesDrawer: noop,
         onOpenCustomShortcutTarget: noop,
-        agentChat: {
-          session,
-          cases: [],
-          isRunning: false,
-          statusText: '',
-          onSendMessage: noop,
-          onStop: noop,
-          onNewChat: noop,
-          onSelectAttachedCase: noop,
-          onOpenConnect: noop,
-          onOpenVisualResult: noop,
-          onApplyLocalAgentRecommendation: noop,
-        },
+        agentChat,
       }),
     );
 
@@ -795,29 +659,14 @@ describe("home router and ai panel", () => {
     assert.equal(homeHtml.includes('历史回复内容'), false);
 
     // 独立 /chat 对话详情页仍完整保留多轮聊天消息视图
-    const chatPageHtml = renderToStaticMarkup(
-      createElement(AgentChatPanel, {
-        variant: 'full-page',
-        session,
-        cases: [],
-        isRunning: false,
-        statusText: '',
-        onSendMessage: noop,
-        onStop: noop,
-        onNewChat: noop,
-        onSelectAttachedCase: noop,
-        onOpenConnect: noop,
-        onOpenVisualResult: noop,
-      }),
-    );
+    const chatPageHtml = renderToStaticMarkup(createElement(AgentChatPanel, { ...chat, variant: 'full-page' }));
     assert.ok(chatPageHtml.includes('aria-label="对话详情"'));
     assert.ok(chatPageHtml.includes('旧会话标题'));
     assert.ok(chatPageHtml.includes('输入想问的事…'));
   });
 
-  test('启用 AI 后结果页与占卜工作舱替换掉提示词与补充背景，仅保留极简复制提示词按钮', (t) => {
+  test('AI 单盘支持解读，已有对话可以导出并打开配置', (t) => {
     installBrowserEnv(t, true);
-
     const singleHtml = renderToStaticMarkup(
       createElement(SingleChartAiPanel, {
         prompt: '测试命盘提示词',
@@ -827,26 +676,6 @@ describe("home router and ai panel", () => {
     );
     assert.ok(singleHtml.includes('整体解读当前盘面'));
     assert.equal(singleHtml.includes('补充背景'), false);
-
-    const dockAiHtml = renderToStaticMarkup(
-      createElement(LivePromptAiDock, {
-        method: 'liuyao',
-        rawPromptText: '测试六爻提示词',
-        question: '',
-        onChangeQuestion: noop,
-        promptTier: 'standard',
-        onChangePromptTier: noop,
-        supportsClassics: true,
-        isUpdatingPrompt: false,
-        boardSignature: 'sig-1',
-      }),
-    );
-    assert.ok(dockAiHtml.includes('AI 对话'));
-    assert.ok(dockAiHtml.includes('复制提示词'));
-    assert.equal(dockAiHtml.includes('提示词详略'), false);
-    assert.equal(dockAiHtml.includes('补充背景'), false);
-    assert.equal(dockAiHtml.includes('补充性别 / 出生日期'), false);
-    assert.equal(dockAiHtml.includes('预览提示词'), false);
 
     const dockExportHtml = renderToStaticMarkup(
       createElement(ChartAiReadingPanel, {
@@ -862,245 +691,60 @@ describe("home router and ai panel", () => {
     );
     assert.ok(dockExportHtml.includes('>导出<'));
     assert.ok(dockExportHtml.includes('aria-label="配置 AI"'));
-
-    const fortuneAiHtml = renderToStaticMarkup(
-      createElement(FortuneAiReportSection, {
-        aiReady: true,
-        promptText: '测试运势提示词',
-        computing: false,
-        aiStatus: '',
-        aiStreaming: false,
-        aiMessages: [{ role: 'assistant', content: '运势解读内容' }],
-        followupDraft: '',
-        onChangeFollowupDraft: noop,
-        onGenerateReport: noop,
-        onStopStreaming: noop,
-        onClearReport: noop,
-        onSendFollowup: noop,
-        onConfigure: noop,
-      }),
-    );
-    assert.ok(fortuneAiHtml.includes('AI 运势对话'));
-    assert.ok(fortuneAiHtml.includes('复制提示词'));
-    assert.ok(fortuneAiHtml.includes('>重解<'));
-    assert.ok(fortuneAiHtml.includes('aria-label="配置 AI"'));
-    assert.equal(fortuneAiHtml.includes('复制到常用 AI'), false);
-
-    const reversePageAiHtml = renderToStaticMarkup(
-      createElement(TimeReversePage, {
-        initialPerson: {},
-        role: 'self',
-        birthPlaceModal: { open: noop, destroy: noop },
-        onBackToChartInput: noop,
-        onApplyShichen: noop,
-      }),
-    );
-    assert.ok(reversePageAiHtml.includes('AI 逆推时辰'));
-    assert.equal(reversePageAiHtml.includes('生成提示词'), false);
-
-    const reverseAiHtml = renderToStaticMarkup(
-      createElement(TimeReverseResultPanel, {
-        outputSectionRef: { current: null },
-        generatedPrompt: '测试逆推提示词',
-        webAiEnabled: true,
-        aiConfigured: true,
-        aiModelName: 'gpt-test',
-        isStreaming: false,
-        isComputing: false,
-        aiStatus: '',
-        visibleMessages: [],
-        streamingContent: '',
-        followupDraft: '',
-        onChangeFollowupDraft: noop,
-        onStopStreaming: noop,
-        onStartAiFromPrompt: noop,
-        onSendFollowup: noop,
-        candidatesResult: null,
-        draftKnown: {
-          gender: 'male',
-          calendarType: 'solar',
-          year: 1995,
-          month: 1,
-          day: 1,
-          isLeapMonth: false,
-          birthPlace: '',
-          useTrueSolarTime: false,
-          profile: { appearance: '', personality: '', siblings: '', parents: '' },
-          milestones: [],
-          extraNote: '',
-        },
-        onApplyShichen: noop,
-      }),
-    );
-    assert.ok(reverseAiHtml.includes('AI 逆推解读'));
-    assert.ok(reverseAiHtml.includes('复制提示词'));
-    assert.equal(reverseAiHtml.includes('约 7 字'), false);
   });
 
-  test('未启用 AI 时占卜工作舱、运势与时辰逆推保留完整提示词页面', (t) => {
-    installBrowserEnv(t, false);
+  for (const enabled of [true, false]) {
+    test(enabled ? '启用 AI 后显示对话与复制按钮' : '关闭 AI 后保留完整提示词和预览', (t) => {
+      installBrowserEnv(t, enabled);
+      const dock = renderToStaticMarkup(createElement(LivePromptAiDock, {
+        method: 'liuyao', rawPromptText: '测试六爻提示词', question: '', onChangeQuestion: noop,
+        promptTier: 'standard', onChangePromptTier: noop, supportsClassics: true,
+        isUpdatingPrompt: false, boardSignature: 'sig',
+      }));
+      for (const label of ['提示词详略', '补充背景', '预览提示词']) assert.equal(dock.includes(label), !enabled, label);
+      assert.ok(dock.includes(enabled ? 'AI 对话' : '专属提示词'));
+      if (enabled) {
+        assert.ok(dock.includes('复制提示词'));
+        assert.ok(!dock.includes('补充性别 / 出生日期'));
+      }
 
-    const dockPromptHtml = renderToStaticMarkup(
-      createElement(LivePromptAiDock, {
-        method: 'liuyao',
-        rawPromptText: '测试六爻提示词',
-        question: '',
-        onChangeQuestion: noop,
-        promptTier: 'standard',
-        onChangePromptTier: noop,
-        supportsClassics: true,
-        isUpdatingPrompt: false,
-        boardSignature: 'sig-2',
-      }),
-    );
-    assert.ok(dockPromptHtml.includes('专属提示词'));
-    assert.ok(dockPromptHtml.includes('提示词详略'));
-    assert.ok(dockPromptHtml.includes('预览提示词'));
-    assert.ok(dockPromptHtml.includes('补充背景'));
+      const fortune = renderToStaticMarkup(createElement(FortuneAiReportSection, {
+        aiReady: enabled, promptText: '测试运势提示词', computing: false, aiStatus: '', aiStreaming: false,
+        aiMessages: enabled ? [{ role: 'assistant', content: '运势解读内容' }] : [],
+        followupDraft: '', onChangeFollowupDraft: noop, onGenerateReport: noop,
+        onStopStreaming: noop, onClearReport: noop, onSendFollowup: noop, onConfigure: enabled ? noop : undefined,
+      }));
+      assert.ok(fortune.includes('复制提示词'));
+      assert.ok(fortune.includes(enabled ? 'AI 运势对话' : 'AI 提示词'));
+      if (enabled) {
+        assert.ok(fortune.includes('>重解<'));
+        assert.ok(fortune.includes('aria-label="配置 AI"'));
+        assert.ok(!fortune.includes('复制到常用 AI'));
+      } else assert.ok(fortune.includes('预览提示词'));
 
-    const fortunePromptHtml = renderToStaticMarkup(
-      createElement(FortuneAiReportSection, {
-        aiReady: false,
-        promptText: '测试运势提示词',
-        computing: false,
-        aiStatus: '',
-        aiStreaming: false,
-        aiMessages: [],
-        followupDraft: '',
-        onChangeFollowupDraft: noop,
-        onGenerateReport: noop,
-        onStopStreaming: noop,
-        onClearReport: noop,
-        onSendFollowup: noop,
-      }),
-    );
-    assert.ok(fortunePromptHtml.includes('AI 提示词'));
-    assert.ok(fortunePromptHtml.includes('复制提示词'));
-    assert.ok(fortunePromptHtml.includes('预览提示词'));
+      const page = renderToStaticMarkup(createElement(TimeReversePage, {
+        initialPerson: {}, role: 'self', birthPlaceModal: { open: noop, destroy: noop },
+        onBackToChartInput: noop, onApplyShichen: noop,
+      }));
+      assert.equal(page.includes('AI 逆推时辰'), enabled);
+      assert.equal(page.includes('生成提示词'), !enabled);
 
-    const reversePagePromptHtml = renderToStaticMarkup(
-      createElement(TimeReversePage, {
-        initialPerson: {},
-        role: 'self',
-        birthPlaceModal: { open: noop, destroy: noop },
-        onBackToChartInput: noop,
-        onApplyShichen: noop,
-      }),
-    );
-    assert.ok(reversePagePromptHtml.includes('生成提示词'));
-    assert.equal(reversePagePromptHtml.includes('AI 逆推时辰'), false);
-
-    const reversePromptHtml = renderToStaticMarkup(
-      createElement(TimeReverseResultPanel, {
-        outputSectionRef: { current: null },
-        generatedPrompt: '测试逆推提示词',
-        webAiEnabled: false,
-        aiConfigured: false,
-        aiModelName: '',
-        isStreaming: false,
-        isComputing: false,
-        aiStatus: '',
-        visibleMessages: [],
-        streamingContent: '',
-        followupDraft: '',
-        onChangeFollowupDraft: noop,
-        onStopStreaming: noop,
-        onStartAiFromPrompt: noop,
-        onSendFollowup: noop,
-        candidatesResult: null,
+      const reverse = renderToStaticMarkup(createElement(TimeReverseResultPanel, {
+        outputSectionRef: { current: null }, generatedPrompt: '测试逆推提示词',
+        webAiEnabled: enabled, aiConfigured: enabled, aiModelName: enabled ? 'gpt-test' : '',
+        isStreaming: false, isComputing: false, aiStatus: '', visibleMessages: [], streamingContent: '',
+        followupDraft: '', onChangeFollowupDraft: noop, onStopStreaming: noop,
+        onStartAiFromPrompt: noop, onSendFollowup: noop, onApplyShichen: noop, candidatesResult: null,
         draftKnown: {
-          gender: 'male',
-          calendarType: 'solar',
-          year: 1995,
-          month: 1,
-          day: 1,
-          isLeapMonth: false,
-          birthPlace: '',
-          useTrueSolarTime: false,
-          profile: { appearance: '', personality: '', siblings: '', parents: '' },
-          milestones: [],
-          extraNote: '',
+          gender: 'male', calendarType: 'solar', year: 1995, month: 1, day: 1, isLeapMonth: false,
+          birthPlace: '', useTrueSolarTime: false,
+          profile: { appearance: '', personality: '', siblings: '', parents: '' }, milestones: [], extraNote: '',
         },
-        onApplyShichen: noop,
-      }),
-    );
-    assert.ok(reversePromptHtml.includes('时辰逆推提示词'));
-    assert.ok(reversePromptHtml.includes('约 7 字'));
-  });
-
-  function createHookRunner() {
-    const slots: any[] = [];
-    const pending: Array<() => void> = [];
-    const cleanups = new Map<number, () => void>();
-    let cursor = 0;
-    function useMemo<T>(fn: () => T, deps?: readonly unknown[]) {
-      const index = cursor++;
-      const prev = slots[index];
-      if (prev && deps && deps.length === prev.deps?.length && deps.every((d, i) => Object.is(d, prev.deps[i]))) {
-        return prev.value as T;
-      }
-      const value = fn();
-      slots[index] = { deps, value };
-      return value;
-    }
-    function useEffect(effect: () => (() => void) | void, deps?: readonly unknown[]) {
-      const index = cursor;
-      useMemo(() => pending.push(() => {
-        cleanups.get(index)?.();
-        const dispose = effect();
-        if (dispose) cleanups.set(index, dispose);
-        else cleanups.delete(index);
-      }), deps);
-    }
-    const hooks = {
-      useContext: () => ({ close() {} }),
-      useEffect,
-      useLayoutEffect: useEffect,
-      useMemo,
-      useCallback: <T>(fn: T, deps?: readonly unknown[]) => useMemo(() => fn, deps),
-      useRef: <T>(current: T) => useMemo(() => ({ current }), []),
-      useState<T>(initial: T | (() => T)) {
-        const index = cursor++;
-        if (!(index in slots)) slots[index] = typeof initial === 'function' ? (initial as () => T)() : initial;
-        return [slots[index], (next: T | ((cur: T) => T)) => {
-          slots[index] = typeof next === 'function' ? (next as (cur: T) => T)(slots[index]) : next;
-        }];
-      },
-      useSyncExternalStore: (_: unknown, getSnapshot: () => unknown) => getSnapshot(),
-    };
-    const dispatcher = (React as unknown as { __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: { H: unknown } })
-      .__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
-    return {
-      render<T>(fn: () => T): T {
-        cursor = 0;
-        const prev = dispatcher.H;
-        dispatcher.H = hooks;
-        try {
-          const result = fn();
-          for (const run of pending.splice(0)) run();
-          return result;
-        } finally {
-          dispatcher.H = prev;
-        }
-      },
-      dispose() {
-        for (const cleanup of cleanups.values()) cleanup();
-        slots.length = 0;
-        cleanups.clear();
-      },
-    };
-  }
-
-  function findNodeProps(tree: unknown, match: (props: Record<string, any>) => boolean): Record<string, any> | undefined {
-    if (Array.isArray(tree)) {
-      for (const child of tree) {
-        const found = findNodeProps(child, match);
-        if (found) return found;
-      }
-    } else if (tree && typeof tree === 'object' && 'props' in tree) {
-      const props = (tree as { props: Record<string, any> }).props;
-      return match(props) ? props : findNodeProps(props.children, match);
-    }
+      }));
+      assert.ok(reverse.includes(enabled ? 'AI 逆推解读' : '时辰逆推提示词'));
+      assert.equal(reverse.includes('约 7 字'), !enabled);
+      if (enabled) assert.ok(reverse.includes('复制提示词'));
+    });
   }
 
   test('applyLocalAgentRecommendationAction 在 autoStartAi 为 true 时透传自动开聊、年份、求测人背景与运势周期', async (t) => {
@@ -1219,16 +863,8 @@ describe("home router and ai panel", () => {
       parent.dispose();
     });
 
-    const prevRaf = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
-    const prevCancelRaf = Object.getOwnPropertyDescriptor(globalThis, 'cancelAnimationFrame');
-    globalThis.requestAnimationFrame = () => 1;
-    globalThis.cancelAnimationFrame = () => {};
-    t.after(() => {
-      if (prevRaf) Object.defineProperty(globalThis, 'requestAnimationFrame', prevRaf);
-      else Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
-      if (prevCancelRaf) Object.defineProperty(globalThis, 'cancelAnimationFrame', prevCancelRaf);
-      else Reflect.deleteProperty(globalThis, 'cancelAnimationFrame');
-    });
+    setGlobal(t, 'requestAnimationFrame', () => 1);
+    setGlobal(t, 'cancelAnimationFrame', noop);
 
     const requests: Array<{ messages: Array<{ role: string; content: string }> }> = [];
     t.mock.method(globalThis, 'fetch', async (_url: string, init?: RequestInit) => {
@@ -1269,9 +905,9 @@ describe("home router and ai panel", () => {
     assert.equal(userMessages.length, 1);
 
     const treeAfter = renderTree();
-    const outputNode = findNodeProps(treeAfter, (props) => props.id === 'ai-output');
+    const outputNode = findProps(treeAfter, (props) => props.id === 'ai-output');
     assert.ok(outputNode);
-    const bubbleNode = findNodeProps(outputNode.children, (props) => typeof props.className === 'string' && props.className.includes('ai-message-user'));
+    const bubbleNode = findProps(outputNode.children, (props) => typeof props.className === 'string' && props.className.includes('ai-message-user'));
     assert.ok(bubbleNode);
     const storedRaw = window.localStorage.getItem(SINGLE_READINGS_STORAGE_KEY);
     assert.ok(storedRaw && storedRaw.includes('测试首轮 AI 解读完成'));
@@ -1516,58 +1152,30 @@ describe("refactored controllers", () => {
   });
 
   test('page-lifecycle: 监听 pagehide 与 hidden 可见性切换并在卸载后停止触发', (t) => {
-    const prevWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
-    const prevDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
-    t.after(() => {
-      if (prevWindow) Object.defineProperty(globalThis, 'window', prevWindow);
-      else delete (globalThis as Record<string, unknown>).window;
-      if (prevDocument) Object.defineProperty(globalThis, 'document', prevDocument);
-      else delete (globalThis as Record<string, unknown>).document;
-    });
-
-    const windowListeners = new Map<string, Set<() => void>>();
-    const docListeners = new Map<string, Set<() => void>>();
-    const fakeDoc = {
-      visibilityState: 'visible',
-      addEventListener(event: string, fn: () => void) {
-        if (!docListeners.has(event)) docListeners.set(event, new Set());
-        docListeners.get(event)!.add(fn);
-      },
-      removeEventListener(event: string, fn: () => void) {
-        docListeners.get(event)?.delete(fn);
-      },
-    };
-    const fakeWindow = {
-      addEventListener(event: string, fn: () => void) {
-        if (!windowListeners.has(event)) windowListeners.set(event, new Set());
-        windowListeners.get(event)!.add(fn);
-      },
-      removeEventListener(event: string, fn: () => void) {
-        windowListeners.get(event)?.delete(fn);
-      },
-    };
-    Object.defineProperty(globalThis, 'window', { value: fakeWindow, configurable: true, writable: true });
-    Object.defineProperty(globalThis, 'document', { value: fakeDoc, configurable: true, writable: true });
+    const host = new EventTarget();
+    const fakeDoc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+    setGlobal(t, 'window', host);
+    setGlobal(t, 'document', fakeDoc);
 
     let calls = 0;
     const unsubscribe = subscribePageHideRescue(() => {
       calls += 1;
     });
 
-    for (const fn of windowListeners.get('pagehide') ?? []) fn();
+    host.dispatchEvent(new Event('pagehide'));
     assert.equal(calls, 1);
 
     fakeDoc.visibilityState = 'visible';
-    for (const fn of docListeners.get('visibilitychange') ?? []) fn();
+    fakeDoc.dispatchEvent(new Event('visibilitychange'));
     assert.equal(calls, 1);
 
     fakeDoc.visibilityState = 'hidden';
-    for (const fn of docListeners.get('visibilitychange') ?? []) fn();
+    fakeDoc.dispatchEvent(new Event('visibilitychange'));
     assert.equal(calls, 2);
 
     unsubscribe();
-    for (const fn of windowListeners.get('pagehide') ?? []) fn();
-    for (const fn of docListeners.get('visibilitychange') ?? []) fn();
+    host.dispatchEvent(new Event('pagehide'));
+    fakeDoc.dispatchEvent(new Event('visibilitychange'));
     assert.equal(calls, 2);
   });
 
@@ -1719,50 +1327,10 @@ describe("refactored controllers", () => {
     assert.equal(trustedWildcard.upstreamUrl, 'https://api.example.com/v1/chat/completions');
   });
 
-  function createMemoryStorage(): Storage {
-    const map = new Map<string, string>();
-    return {
-      get length() {
-        return map.size;
-      },
-      clear() {
-        map.clear();
-      },
-      getItem(key: string) {
-        return map.get(key) ?? null;
-      },
-      key(index: number) {
-        return [...map.keys()][index] ?? null;
-      },
-      removeItem(key: string) {
-        map.delete(key);
-      },
-      setItem(key: string, value: string) {
-        map.set(key, String(value));
-      },
-    };
-  }
-
   test('browser-storage: 安全降级读写、受限抛错传播与会话存储隔离', (t) => {
-    const prevWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
-    const prevLocal = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-    const prevSession = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
-    t.after(() => {
-      if (prevWindow) Object.defineProperty(globalThis, 'window', prevWindow);
-      else Reflect.deleteProperty(globalThis, 'window');
-      if (prevLocal) Object.defineProperty(globalThis, 'localStorage', prevLocal);
-      else Reflect.deleteProperty(globalThis, 'localStorage');
-      if (prevSession) Object.defineProperty(globalThis, 'sessionStorage', prevSession);
-      else Reflect.deleteProperty(globalThis, 'sessionStorage');
-    });
-
     const local = createMemoryStorage();
     const session = createMemoryStorage();
-    Object.defineProperty(globalThis, 'window', {
-      value: { localStorage: local, sessionStorage: session },
-      configurable: true,
-      writable: true,
-    });
+    setGlobal(t, 'window', { localStorage: local, sessionStorage: session });
 
     assert.equal(readBrowserStorage(), local);
     assert.equal(requireBrowserStorage(), local);
@@ -1799,24 +1367,11 @@ describe("refactored controllers", () => {
   });
 
   test('agent-chat-controller: 快照维护、Ref 引用稳定、草稿增删与卸载中止活动轮次', async (t) => {
-    const prevWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
-    const prevLocal = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-    t.after(() => {
-      if (prevWindow) Object.defineProperty(globalThis, 'window', prevWindow);
-      else Reflect.deleteProperty(globalThis, 'window');
-      if (prevLocal) Object.defineProperty(globalThis, 'localStorage', prevLocal);
-      else Reflect.deleteProperty(globalThis, 'localStorage');
-    });
-
-    const local = createMemoryStorage();
-    const fakeWindow = {
-      localStorage: local,
-      history: { state: null, replaceState() {} },
-      addEventListener() {},
-      removeEventListener() {},
-    };
-    Object.defineProperty(globalThis, 'window', { value: fakeWindow, configurable: true, writable: true });
-    Object.defineProperty(globalThis, 'localStorage', { value: local, configurable: true, writable: true });
+    const localStorage = createMemoryStorage();
+    setGlobal(t, 'localStorage', localStorage);
+    setGlobal(t, 'window', Object.assign(new EventTarget(), {
+      localStorage, history: { state: null, replaceState() {} },
+    }));
 
     const controller = createAgentChatController({
       activeRoute: 'home',
@@ -1924,15 +1479,6 @@ describe("refactored controllers", () => {
   });
 
   test('download-blob: 挂载下载链接、触发点击并在指定延迟后释放临时 URL', (t) => {
-    const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
-    const prevWin = Object.getOwnPropertyDescriptor(globalThis, 'window');
-    t.after(() => {
-      if (prevDoc) Object.defineProperty(globalThis, 'document', prevDoc);
-      else Reflect.deleteProperty(globalThis, 'document');
-      if (prevWin) Object.defineProperty(globalThis, 'window', prevWin);
-      else Reflect.deleteProperty(globalThis, 'window');
-    });
-
     const events: string[] = [];
     const fakeLink = {
       href: '',
@@ -1963,8 +1509,8 @@ describe("refactored controllers", () => {
         return 1;
       },
     };
-    Object.defineProperty(globalThis, 'document', { value: fakeDoc, configurable: true, writable: true });
-    Object.defineProperty(globalThis, 'window', { value: fakeWin, configurable: true, writable: true });
+    setGlobal(t, 'document', fakeDoc);
+    setGlobal(t, 'window', fakeWin);
 
     const createMock = t.mock.method(URL, 'createObjectURL', () => 'blob:mock-download');
     const revokeMock = t.mock.method(URL, 'revokeObjectURL', () => {});

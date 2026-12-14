@@ -53,7 +53,7 @@ export interface BaziSynastryBalanceResult {
     | '天地德合'
     | '天克地冲'
     | '日柱合刑并见'
-    | '合中有冲（外合内冲）'
+    | '干合支刑' | '干合支害' | '干合支刑害'
     | '克中有合（外克内合）'
     | '日柱合和'
     | '日干相冲（支平）'
@@ -69,7 +69,7 @@ export interface BaziSynastryBalanceResult {
   netHarmonyCount: number;
   netClashHarmCount: number;
   dualColPairCount: number;
-  overallBalanceTag: '合多于冲' | '冲刑多于合' | '合冲并见' | '干支平和';
+  overallBalanceTag: '净合多于冲刑害' | '冲刑害多于净合' | '净合与冲刑害相当' | '未见所计合与冲刑害';
 }
 
 export function buildBaziSynastryBalance(input: {
@@ -134,8 +134,7 @@ export function buildBaziSynastryBalance(input: {
           if (part === 'stem') return r.kind === 'tianhe' || r.kind === 'tianchong';
           if (r.kind === 'liuhe' || isBranchClash(r)) return true;
           if (r.kind === 'banhe') {
-            const m = r.name.match(/半合\(合([木火土金水])\)/);
-            const resEl = m?.[1];
+            const resEl = r.element;
             return Boolean(resEl && resEl !== primaryEl && ((side.natal.usefulGod.unfavorableWuxing ?? []).includes(resEl) || side.partnerAvoid.includes(resEl)));
           }
           return false;
@@ -143,7 +142,7 @@ export function buildBaziSynastryBalance(input: {
       }));
       if (hinderedSlots.length === slots.length) {
         sideDiscountNotes.set(side.owner, primaryEl);
-        discountTensionNotes.push(`喜用打折：${side.other}虽见${side.owner}主用「${primaryEl}」（${slots.length}处），但该五行在跨盘中悉受合绊/刑破或半合转忌牵制，实际补益大幅打折`);
+        discountTensionNotes.push(`喜用打折：${side.other}虽见${side.owner}主用「${primaryEl}」（${slots.length}处），但该五行在跨盘中悉受合绊、冲刑害或半合转忌牵制，实际补益大幅打折`);
       }
     }
   }
@@ -188,23 +187,27 @@ export function buildBaziSynastryBalance(input: {
     : dayHasBranchBreak ? 'branchBreak'
     : dayHasStemHe || dayHasBranchHe ? 'harmonious' : !dayHasBranchClash && dayHasStemChong ? 'stemClash'
     : dayHasBranchClash ? 'branchClash' : 'neutral';
-  const dayPillarPattern = tables.dayPatterns[pattern] as BaziSynastryBalanceResult['dayPillarPattern'];
+  // 五合两干阴阳相异，支必亦异阴阳，不能同时六冲。
+  const dayPillarPattern = pattern === 'stemHeBranchClash'
+    ? dayRels.some(r => r.kind === 'xing')
+      ? dayRels.some(r => r.kind === 'liuhai') ? '干合支刑害' : '干合支刑'
+      : '干合支害'
+    : tables.dayPatterns[pattern] as BaziSynastryBalanceResult['dayPillarPattern'];
 
   const crossPillarModulations: string[] = [];
   const d1Zhi = person1.pillars.day.zhi;
   const d2Zhi = person2.pillars.day.zhi;
 
   if (dayHasBranchHe && dayHasBranchClash) {
-    crossPillarModulations.push(`日支${d1Zhi}/${d2Zhi}同见合与刑冲（如巳申合兼刑）：吸引力与摩擦张力同源并存`);
+    crossPillarModulations.push(`日支${d1Zhi}/${d2Zhi}同见六合与${dayRels.filter(isBranchClash).map(r => r.name).join('、')}：吸引力与摩擦张力同源并存`);
   } else if (!dayHasBranchClash && !dayHasBranchBreak && dayHasStemChong) {
     crossPillarModulations.push('日柱天干相冲而地支平和：外在观念或表层互动易有直面碰撞');
   }
   const gongHe = spousePalaceDeep.gonghe;
-  const gongHeMatch = !gongHe ? spousePalaceDeep.judgment?.match(/暗拱([木火土金水])局（待原局\/岁运([子丑寅卯辰巳午未申酉戌亥])填实引化）/) : null;
   let dayPillarDisplayPattern: string | undefined;
-  if (gongHe || gongHeMatch) {
-    const gEl = gongHe?.element ?? gongHeMatch![1]!;
-    const gMid = gongHe?.missingBranch ?? gongHeMatch![2]!;
+  if (gongHe) {
+    const gEl = gongHe.element;
+    const gMid = gongHe.missingBranch;
     const p1Avoid = (person1.usefulGod.unfavorableWuxing ?? []).includes(gEl);
     const p2Avoid = (person2.usefulGod.unfavorableWuxing ?? []).includes(gEl);
     if (p1Avoid || p2Avoid) {
@@ -232,15 +235,15 @@ export function buildBaziSynastryBalance(input: {
       ...relievingGroups.map((g) => `跨盘${g.members.map((m) => m.branch).join('')}${g.name}${g.element}`),
     ];
     crossPillarModulations.push(buffers.length
-      ? `冲中有合（贪合减冲）：日支${d1Zhi}/${d2Zhi}虽见冲刑害，但别柱见${buffers.slice(0, 2).join('、')}，形成合解缓冲条件`
-      : `日支${d1Zhi}/${d2Zhi}冲刑害无别柱六合或跨盘合局直接化解，须待岁运合支调和`);
+      ? `别柱缓冲：日支${d1Zhi}/${d2Zhi}虽见${dayRels.filter(isBranchClash).map(r => r.name).join('、')}，但别柱见${buffers.slice(0, 2).join('、')}，形成合解缓冲条件`
+      : `日支${d1Zhi}/${d2Zhi}${dayRels.filter(isBranchClash).map(r => r.name).join('、')}，未见别柱六合或跨盘合局直接缓冲`);
   }
   if (dayHasBranchHe || dayHasStemHe) {
     const disruptingPairs = otherDayPairs.filter((pair) => pair.relations.some(isBranchClash));
     if (disruptingPairs.length) {
       const items = disruptingPairs.slice(0, 2)
         .map((pair) => `第一人${labels[pair.person1Pillar]}${pair.person1GanZhi}与第二人${labels[pair.person2Pillar]}${pair.person2GanZhi}（${pair.relations.filter(isBranchClash).map((r) => r.name).join('、')}）`);
-      crossPillarModulations.push(`合中有冲（别柱牵制）：日柱虽见合和，但别柱${items.join('；')}对日支构成冲刑害牵制`);
+      crossPillarModulations.push(`别柱牵制：日柱虽见${dayRels.filter(isHarmony).map(r => r.name).join('、')}，但别柱${items.join('；')}对日支构成牵制`);
     }
   }
 
@@ -249,22 +252,22 @@ export function buildBaziSynastryBalance(input: {
   const monthBalance = monthHasHe && monthHasClash ? 'mixed' : monthHasHe && dayHasBranchClash ? 'relieves'
     : monthHasClash && (dayHasBranchHe || dayHasStemHe) ? 'disrupts'
     : monthHasClash ? 'clashes' : monthHasHe ? 'harmonizes' : undefined;
-  if (monthBalance) crossPillarModulations.push(fillTemplate(tables.monthBalance[monthBalance], { relations: monthRels.join('、') }));
+  if (monthBalance) crossPillarModulations.push(fillTemplate(tables.monthBalance[monthBalance], {
+    relations: monthRels.join('、'), dayClashes: dayRels.filter(isBranchClash).map(r => r.name).join('、'),
+  }));
 
   let harmonyCount = combinations.length;
   let stemClashCount = 0;
   let branchClashHarmCount = 0;
   let clashHarmCount = 0;
-  const dualColPairs: Array<{ desc: string; clashNames: string[] }> = [];
+  const dualColPairs: string[] = [];
   for (const pair of comparisons) {
     const hasH = pair.relations.some(isHarmony);
     const branchClashes = pair.relations.filter(isBranchClash);
     const hasC = branchClashes.length > 0;
     if (hasH && hasC) {
-      dualColPairs.push({
-        desc: `${labels[pair.person1Pillar]}${pair.person1GanZhi}×${labels[pair.person2Pillar]}${pair.person2GanZhi}`,
-        clashNames: [...new Set(branchClashes.map((r) => r.name))],
-      });
+      const names = pair.relations.filter(r => isHarmony(r) || isBranchClash(r)).map(r => r.name);
+      dualColPairs.push(`${labels[pair.person1Pillar]}${pair.person1GanZhi}×${labels[pair.person2Pillar]}${pair.person2GanZhi}（${names.join('、')}）`);
     }
     if (hasH) harmonyCount++;
     if (pair.relations.some((r) => r.kind === 'tianchong')) stemClashCount++;
@@ -272,8 +275,7 @@ export function buildBaziSynastryBalance(input: {
     if (pair.relations.some(isClash)) clashHarmCount++;
   }
   if (dualColPairs.length) {
-    const allClashNames = [...new Set(dualColPairs.flatMap((d) => d.clashNames))];
-    crossPillarModulations.push(`合刑同柱提示：${dualColPairs.slice(0, 3).map((d) => d.desc).join('、')}兼见六合与${allClashNames.join('/') || '相冲/相刑'}（合中带${allClashNames.some((n) => n.includes('刑')) ? '刑' : '冲'}，冲刑不作相消归零）`);
+    crossPillarModulations.push(`合与刑害同柱：${dualColPairs.join('、')}，冲刑害不作相消归零`);
   }
   for (const group of combinations) {
     const p1Unfav = (person1.usefulGod.unfavorableWuxing ?? []).includes(group.element);
@@ -286,10 +288,8 @@ export function buildBaziSynastryBalance(input: {
   const seenBanheWarn = new Set<string>();
   for (const pair of comparisons) {
     for (const r of pair.relations) {
-      if (r.kind !== 'banhe') continue;
-      const m = r.name.match(/半合\(合([木火土金水])\)/);
-      if (!m) continue;
-      const resEl = m[1]!;
+      if (r.kind !== 'banhe' || !r.element) continue;
+      const resEl = r.element;
       const p1P = person1.pillars[pair.person1Pillar];
       const p2P = person2.pillars[pair.person2Pillar];
       const p1FavHarm = (person1.usefulGod.favorableWuxing ?? []).includes(p1P.branchElement) && p1P.branchElement !== resEl;
@@ -317,9 +317,9 @@ export function buildBaziSynastryBalance(input: {
   const netHarmony = Math.max(0, harmonyCount - dualColPairs.length);
   const netClash = clashHarmCount;
   const overallBalanceTag: BaziSynastryBalanceResult['overallBalanceTag'] =
-    harmonyCount === 0 && clashHarmCount === 0 ? '干支平和'
-    : netHarmony > netClash ? '合多于冲'
-    : netClash > harmonyCount ? '冲刑多于合' : '合冲并见';
+    harmonyCount === 0 && clashHarmCount === 0 ? '未见所计合与冲刑害'
+    : netHarmony > netClash ? '净合多于冲刑害'
+    : netClash > netHarmony ? '冲刑害多于净合' : '净合与冲刑害相当';
 
   return {
     usefulDirection, usefulSummary, usefulTensions, dayPillarPattern,

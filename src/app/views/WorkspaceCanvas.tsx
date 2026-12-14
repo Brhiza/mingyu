@@ -121,12 +121,13 @@ export function WorkspaceCanvas({ renderBrandSeal }: WorkspaceCanvasProps) {
           autoStartAi={fortuneAutoAi} onAutoStartAiConsumed={consumeFortuneAutoAi}
           onScopeChange={(nextScope) => { setFortuneScope(nextScope); fortune(nextScope); }} />;
       case 'tools':
-        return <ToolsHubPage onOpenShortcut={openCustomShortcutTarget} />;
+        return <ToolsHubPage onOpenShortcut={openCustomShortcutTarget} onInstant={execution.quickExecuteHomeTile}
+          instantClock={`${execution.homeInstantTimeStandard === 'true-solar' ? '真太阳时' : '北京时间'} · 观测地 ${execution.homeInstantPlace.displayName}`} />;
       case 'me':
         return <MePage activeCase={selectedHomeCase} caseCount={personalCases.length} aiActive={webAiReady}
           historyCount={divinationRecords.length + compatibilityRecords.length + agentSessions.length}
           meritBoxUrl={MERIT_BOX_URL || undefined} pwaIsStandalone={pwa.isStandalone} pwaUpdateAvailable={pwa.updateAvailable}
-          onInstallPwa={() => void handleInstallPwa()} onApplyPwaUpdate={applyPwaUpdate} onOpenCases={openCaseManager}
+          onInstallPwa={handleInstallPwa} onApplyPwaUpdate={applyPwaUpdate} onOpenCases={openCaseManager}
           onNewCase={openNewCase} onOpenCaseChart={openChartForCase} onOpenHistory={openHistory}
           onOpenTools={() => navigateToRoute('tools', { domain: 'me' })} onOpenFortune={() => fortune()}
           onOpenConnect={openSettingsAi} onOpenSettings={() => openSettings('general')} onOpenAbout={() => openSettings('about')} />;

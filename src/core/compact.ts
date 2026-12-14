@@ -10,17 +10,18 @@ import type { RuntimeContext } from './runtime-context';
 import { DomainError } from './domain-error-base';
 import { DERIVED_EVIDENCE_CHART_KEY, isRebuildMethod } from './method-capabilities';
 import type { Method } from '../method-meta';
+import { isoTime, requiredQuestion } from '../schemas/shared';
 import { sameJsonValue } from './json-value';
+import { assertSavedSnapshotMatch, REBUILD_DATA_TOLERANCE, snapshotTampered } from './snapshot-verify';
 import {
   buildRebuildDigestPayload, consumeFreshRemoteSnapshot, repromptSnapshot,
   type CompactableCalculationResult,
 } from './snapshot-envelope';
-import { getDefaultFortuneTimingModeProvider } from '../router-model/fortune-timing-provider';
 
 export type { CompactableCalculationResult };
 
 import {
-  REBUILD_VERSION, isRebuildTimingMode, rebuildSnapshot, verifyRebuildToken,
+  REBUILD_VERSION, isRebuildTimingMode, rebuildSnapshot, rebuildEvidenceFields, verifyRebuildToken,
   type DecodedRepromptToken, type RebuildRender, type RebuildTimingMode, type TokenRequest,
 } from './reprompt-rebuild';
 
@@ -86,9 +87,8 @@ function packSnapshot(
 }
 
 function rebuildTimingMode(method: string, saved: unknown): RebuildTimingMode | undefined {
-  if (method !== 'minglu') return undefined;
-  const mode = isRebuildTimingMode(saved) ? saved : getDefaultFortuneTimingModeProvider()?.();
-  return mode === 'auto' ? undefined : mode;
+  // 省略表示原盘按 auto 签发，不得套用打包时的浏览器偏好。
+  return method === 'minglu' && isRebuildTimingMode(saved) ? saved : undefined;
 }
 
 function checkFreshCompactBudget(result: CompactableCalculationResult, context?: RuntimeContext) {
@@ -117,20 +117,29 @@ async function encodeRepromptToken(
   timingMode: RebuildTimingMode | undefined, fresh: boolean, signature?: string,
 ): Promise<string> {
   const { method, data, snapshotQuestion } = snapshot;
+  if (typeof snapshot.version !== 'string' || !snapshot.version || typeof method !== 'string' || !isoTime.safeParse(snapshot.currentTime).success || !asRecord(data)) {
+    throw snapshotTampered('原盘版本、计算时刻或盘面数据缺失或无效，请使用完整原盘。', 'result');
+  }
+  const input = asRecord(data.input);
+  if (isRebuildMethod(method) && !input) {
+    throw snapshotTampered('重建原盘需要保留原始出生资料。', 'result.data.input');
+  }
+  if (method === 'minglu' && !requiredQuestion.safeParse(snapshotQuestion).success) {
+    throw new DomainError('REPROMPT_SNAPSHOT_TAMPERED', '命录缺少有效的原题，无法生成追问令牌，请按原始资料重新排盘。', { path: 'result.snapshotQuestion' });
+  }
   const tokenData = withoutDerivedEvidence(method, data);
   const json = (tokenData === data ? signature : undefined) ??
     JSON.stringify(tokenData === data ? snapshot : { ...snapshot, data: tokenData });
   const rebuildLimit = Math.min(REBUILD_THRESHOLD_BYTES, maxBytes);
   // UTF-8 cannot be shorter than the UTF-16 string length.
   let bytes = json.length <= rebuildLimit ? encoder.encode(json) : undefined;
-  const input = asRecord(data.input);
-  if ((bytes === undefined || bytes.byteLength > rebuildLimit) && isRebuildMethod(method) && input
-    && (method !== 'minglu' || typeof snapshotQuestion === 'string')) {
+  if ((bytes === undefined || bytes.byteLength > rebuildLimit) && isRebuildMethod(method) && input) {
     // Caller-owned results can change while the rebuild is in flight.
     const { data: savedData, ...savedEnvelope } = fresh ? snapshot : structuredClone(snapshot);
     const savedInput = asRecord(savedData.input)!;
     const timing = timingMode === undefined ? {} : { timingMode };
-    const recipe = { ...savedEnvelope, ...timing, input: savedInput, rebuildVersion: REBUILD_VERSION, staticDataVersion };
+    const revision = rebuildEvidenceFields(method, savedData);
+    const recipe = { ...savedEnvelope, ...timing, ...revision, input: savedInput, rebuildVersion: REBUILD_VERSION, staticDataVersion };
     // SHA-256 is always 43 base64url characters. Check the final size before rebuilding.
     const recipeBytes = encoder.encode(JSON.stringify({ ...recipe, digest: REBUILD_DIGEST_PLACEHOLDER }));
     if (recipeBytes.byteLength <= maxBytes) {
@@ -142,6 +151,8 @@ async function encodeRepromptToken(
         const digest = await digestRebuildSnapshot(digestJson, timingMode, fresh ? bytes : undefined);
         return encodeRebuildToken(recipeBytes, digest);
       }
+      // 完整盘允许的浮点尾差只能保留原始 d1 数据。已确认事实不一致时禁止改签 d1。
+      assertSavedSnapshotMatch(savedData, rebuilt, '原盘与出生资料或原解读选项不一致，无法签发追问令牌，请核对原始资料后重新排盘。', REBUILD_DATA_TOLERANCE);
     }
     if (json.length > maxBytes || (bytes ??= encoder.encode(json)).byteLength > maxBytes) {
       throw new RemoteBudgetError('当前计算口径无法重建相同的精简盘面，请使用完整结果（responseMode: "full"）。');
@@ -163,17 +174,25 @@ export async function readRepromptToken(token: string, maxBytes = MAX_DECOMPRESS
     throw new DomainError('REPROMPT_TOKEN_INVALID', '追问令牌载荷无效。', { path: 'repromptToken' });
   }
   const record = parsed as Record<string, unknown>;
-  if (typeof record.method !== 'string' || typeof record.currentTime !== 'string') {
+  if (typeof record.version !== 'string' || !record.version || typeof record.method !== 'string' || !isoTime.safeParse(record.currentTime).success) {
     throw new DomainError('REPROMPT_TOKEN_INVALID', '追问令牌缺少必要盘面字段。', { path: 'repromptToken' });
   }
   if (request?.method !== undefined && request.method !== record.method) {
     throw new DomainError('REPROMPT_METHOD_MISMATCH', '传入的 method 与追问令牌中的术数不一致。', { path: 'method' });
   }
   if (!rebuild) {
-    if (!asRecord(record.data)) {
+    const data = asRecord(record.data);
+    if (!data || (isRebuildMethod(record.method) && !asRecord(data.input)) || (record.method === 'minglu'
+      ? !requiredQuestion.safeParse(record.snapshotQuestion).success : record.snapshotQuestion !== undefined)) {
       throw new DomainError('REPROMPT_TOKEN_INVALID', '追问令牌缺少必要盘面字段。', { path: 'repromptToken' });
     }
-    return { result: record as DecodedRepromptToken['result'] };
+    // d1 只包含原盘信封与数据，不接受外部塞入的提示词、解读选项或 UI 状态。
+    const result = record as DecodedRepromptToken['result'];
+    const envelope = buildRebuildDigestPayload(result, result.data);
+    if (Object.keys(record).some(key => !Object.hasOwn(envelope, key))) {
+      throw new DomainError('REPROMPT_TOKEN_INVALID', '追问令牌含额外的非盘面字段，请使用原令牌。', { path: 'repromptToken' });
+    }
+    return { result };
   }
   return verifyRebuildToken(record, context, request);
 }

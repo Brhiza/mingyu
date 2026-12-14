@@ -1,4 +1,5 @@
 import { resolveDailyHexagramGuidance } from '../../../systems/daily-hexagram-guidance';
+import { isMovingYao } from '../../../systems/shared/hexagram-lines';
 import { buildFortuneDecisionFlow } from '../../../systems/fortune/reading-flow';
 import {
   buildDayPeriodRhythm,
@@ -73,7 +74,7 @@ export function buildDailyHexagramPrompt(
   const movingPositions: number[] = [];
   if (Array.isArray(dailyHexagram.yaoArray) && dailyHexagram.yaoArray.length === 6) {
     dailyHexagram.yaoArray.forEach((v, idx) => {
-      if (v === 6 || v === 9) movingPositions.push(idx + 1);
+      if (isMovingYao(v)) movingPositions.push(idx + 1);
     });
   }
   const metaParts = [
@@ -115,7 +116,7 @@ export function computeFortuneDerivedViews(
       ? buildDayPeriodRhythm(fortuneData.timeline.hours)
       : [],
     sevenDayBars: scope === 'daily' && calendar
-      ? buildSevenDayBarPoints(calendar.year, calendar.month, calendar.day, fortuneData.baziSummary)
+      ? buildSevenDayBarPoints(calendar.year, calendar.month, calendar.day, fortuneData.timelineNatal ?? fortuneData.baziSummary)
       : [],
     weeklyRhythm: scope === 'monthly'
       ? buildFortuneDecisionFlow(fortuneData, { isCurrentTarget }).rhythmCards

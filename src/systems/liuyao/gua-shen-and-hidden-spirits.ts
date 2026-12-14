@@ -1,6 +1,7 @@
 import referenceData from './data/chart-data.json';
 import type { LiuyaoData, LiuyaoGuaShenMatch } from './types';
-import { isSheng, isKe, isLiuchong } from './relations';
+import { getSeasonState, isSheng, isKe, isLiuchong } from './relations';
+import { hiddenEarthEndsAtSi } from './life-stage';
 import { matchRules } from '../shared/declarative';
 import { getNaJiaAndLiuQin, palaceHexagrams } from './hexagram';
 
@@ -46,6 +47,7 @@ export function evaluateLiuyaoHiddenSpiritInteraction(params: {
     { when: () => Boolean(monthBranch && isLiuchong(flyingDizhi, monthBranch)), produce: text.flyingMonthBroken },
   ]);
   const relation = [
+    [monthBranch && hiddenEarthEndsAtSi(hiddenWuxing, flyingDizhi, getSeasonState(hiddenWuxing, monthBranch)), '伏土休囚逢飞巳，论绝不论生'],
     [isSheng(flyingWuxing, hiddenWuxing), text.flyingGenerates],
     [isKe(hiddenWuxing, flyingWuxing), text.hiddenControls],
     [isKe(flyingWuxing, hiddenWuxing), text.flyingControls],

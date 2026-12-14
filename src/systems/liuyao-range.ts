@@ -8,12 +8,10 @@ import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-ver
 import { getProlepticGregorianSolarDay, getSolarTermBoundaries, getSolarTermName } from './calendar';
 import { getCivilDateTimeAtFixedOffset, parseIsoTimestamp } from './shared/civil-time';
 import { lunarDateDiscrepancy } from './birth-time';
-import { assertRangePillars, buildDivinationRangeBackground, dedupeDivinationRangeBranches, formatOffsetRangeTimestamp, parseDivinationRange, partitionDivinationRange } from './divination-range';
-import { castLiuyao, yarrowSamplingModels } from './liuyao/cast';
+import { assertRangePillars, buildDivinationRangeBackground, dedupeDivinationRangeBranches, formatOffsetRangeTimestamp, matchesDivinationRangeSnapshot, parseDivinationRange, partitionDivinationRange } from './divination-range';
+import { castLiuyao } from './liuyao/cast';
 import { projectTrueSolarClock } from './shared/divination-clock';
 import { buildLiuyaoPromptMeta, buildPrompt, calculateLiuyaoChart, evidenceForQuestion, liuyaoTimeOptions, reconstruct } from './liuyao';
-import type { LiuyaoData } from './liuyao/types';
-import { decodeLiuyaoSnapshotData } from './liuyao/snapshot-codec';
 
 type Input = z.infer<typeof liuyaoInput>;
 type Cast = ReturnType<typeof castLiuyao>;
@@ -37,12 +35,8 @@ function checkCast(start: number, settings: Settings, cast: Cast) {
     if (!yarrow) throw snapshotTampered('六爻范围缺少蓍草记录。');
     const splits = yarrow.lines.flatMap((line) => line.changes.map((change) => change.left));
     const source = settings.yarrowSplitSource ?? (settings.yarrowSplits ? 'user-record' : 'simulated');
-    if ((settings.yarrowSplits && !sameJsonValue(settings.yarrowSplits, splits)) ||
-        yarrow.splitSource !== settings.yarrowSplitSource || yarrow.samplingModel !== yarrowSamplingModels[source]) {
-      throw snapshotTampered('六爻范围蓍草记录与输入不一致。');
-    }
-    const replay = castLiuyao(start, { ...settings, yarrowSplits: splits });
-    if (!sameJsonValue(replay.yaos, cast.yaos) || !sameJsonValue(replay.generation.yarrow?.lines, yarrow.lines)) throw snapshotTampered('六爻范围蓍草记录无效。');
+    const replay = castLiuyao(start, { ...settings, yarrowSplits: settings.yarrowSplits ?? splits, yarrowSplitSource: source });
+    assertSavedSnapshotMatch(replay, cast, '六爻范围蓍草记录与输入不一致。');
   } else assertSavedSnapshotMatch(castLiuyao(start, settings), cast, '六爻范围起卦记录与输入不一致。');
 }
 
@@ -109,10 +103,6 @@ async function render(result: Result, question: string, options: Input['prompt']
   return { text };
 }
 
-function withoutEvidence(result: Result) {
-  return { ...result, branches: result.branches.map((branch) => { const { evidenceAnalysis: _evidence, ...data } = branch.data; return { ...branch, data }; }) };
-}
-
 export async function calculateLiuyaoRange(input: Input, now: string, context?: RuntimeContext) {
   if (!input.range) throw inputError('六爻范围缺少起止时间。', 'range');
   const data = await generate(input.range, input.liuyao ?? {}, input.question, input.prompt);
@@ -125,11 +115,12 @@ export async function promptForLiuyaoRange(value: unknown, input: Input, now: st
   if (!value || typeof value !== 'object' || !input.range) throw snapshotTampered('六爻范围结果缺少有效区间。');
   const saved = value as Result;
   if (saved.kind !== 'range' || !Array.isArray(saved.branches) || !saved.branches.length) throw snapshotTampered('六爻范围结果缺少分支。');
-  const first = saved.branches[0].data as LiuyaoData & { evidenceAnalysis?: unknown };
+  const first = saved.branches[0]?.data;
+  if (!first) throw snapshotTampered('六爻范围结果缺少首分支卦盘。');
   const { cast } = reconstruct(first);
   if (first.timestamp !== parseIsoTimestamp(input.range.start)) throw snapshotTampered('六爻范围起卦代表时间与范围不一致。');
   const settings = input.liuyao ?? {};
   const expected = await generate(input.range, settings, input.question, input.prompt, cast);
-  assertSavedSnapshotMatch(decodeLiuyaoSnapshotData(withoutEvidence(saved)), withoutEvidence(expected), '六爻范围结果与原始输入不一致。');
+  if (!matchesDivinationRangeSnapshot('liuyao', saved, expected)) throw snapshotTampered('六爻范围结果与原始输入不一致。');
   return render(expected, input.question, input.prompt, now, context);
 }

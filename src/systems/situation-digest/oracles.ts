@@ -20,13 +20,14 @@ export function digestSsgw(rec: DigestRecord): string[] {
 export function digestSanshanShengbei(rec: DigestRecord): string[] {
   const base = rec.base as { juNumber?: number } | undefined;
   const target = rec.target as { juNumber?: number; tripod?: { name?: string } } | undefined;
-  const evolution = rec.evolution as { mode?: string; trend?: string; recastTraces?: Array<{ seat?: string; finalLabel?: string }> } | undefined;
+  const evolution = rec.evolution as { mode?: string; trend?: string; recastTraces?: Array<{ seat?: string; finalLabel?: string; status?: string }> } | undefined;
   const final = (rec.patrol as { final?: { name?: string; stance?: string } } | undefined)?.final;
   if (!base?.juNumber || !target?.juNumber || !final?.name) return [];
   const ju = base.juNumber === target.juNumber ? `第${base.juNumber}局` : `第${base.juNumber}局→第${target.juNumber}局`;
+  const unsettled = evolution?.recastTraces?.some((t) => t.status === 'pending' || t.status === 'suspended');
   const traces = evolution?.recastTraces?.map((t) => `${t.seat}→${t.finalLabel}`).join('、');
   return digestFields([
-    ['圣筶主线', `${ju}（${target.tripod?.name ?? ''}），终取「${final.name}」（${final.stance ?? ''}），${evolution?.mode ?? ''}·${evolution?.trend ?? ''}${traces ? `；活眼：${traces}` : ''}。`],
+    ['圣筶主线', `${ju}（${target.tripod?.name ?? ''}），${unsettled ? '暂列' : '终取'}「${final.name}」（${final.stance ?? ''}），${evolution?.mode ?? ''}·${evolution?.trend ?? ''}${traces ? `；活眼：${traces}` : ''}。`],
   ]);
 }
 

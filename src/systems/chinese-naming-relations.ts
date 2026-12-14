@@ -1,3 +1,5 @@
+import { birthElementCheck, namingElements } from './naming/element-evidence';
+import { namingSchoolEvidence } from './naming/school-evidence';
 import copy from './data/chinese-naming-interpretation.json';
 import type { z } from 'zod';
 import type { chineseNamingInput } from '../schemas/index';
@@ -17,7 +19,7 @@ import {
 } from './naming-foundation';
 import { formatSections } from './shared/declarative';
 import { buildMethodSituationDigest } from './situation-digest';
-import { isSmoothNamingSancai } from './situation-digest/naming';
+import { isSmoothNamingSancai } from './naming/sancai';
 import { buildChineseNamingTopicFocus } from './naming/topic-focus';
 
 type Input = z.infer<typeof chineseNamingInput>;
@@ -43,6 +45,7 @@ export interface NamingDataPayload {
   preference: ReturnType<typeof namingPreferences>;
   unavailablePreferredCharacters: string[];
   selectedCharacters: string[];
+  selectionScope: string;
   candidates: NamingCandidateSummary[];
 }
 
@@ -175,23 +178,12 @@ export function analyzeChineseNamingRelations(data: NamingDataPayload) {
       ...counts,
       crossHomophoneCandidates: [] as string[],
       tabooAlerts: [] as string[],
+      phoneticWarnings: [] as string[][],
       text: copy.noRelations,
     };
   }
 
-  const segments = data.birthContext?.segments ?? [];
-  const commonElements = <T,>(select: (segment: typeof segments[number]) => readonly T[]) =>
-    segments.length ? select(segments[0]).filter((el) => segments.every((segment) => select(segment).includes(el))) : [];
-  const stableUnfavorable = commonElements(({ unfavorable }) => unfavorable);
-  const usefulAvoid = commonElements(({ usefulGod }) => usefulGod.unfavorable);
-  const hasExplicitPref = data.preference.source === '用户指定' || data.preference.source.includes('手动');
-  const preferredOverride = new Set(hasExplicitPref ? data.preference.stable : []);
-  const favorableAll = hasExplicitPref
-    ? [...new Set(data.preference.stable)]
-    : [...new Set([...data.preference.stable, ...(data.birthContext?.stableUsefulGod ?? [])])]
-        .filter((el) => !usefulAvoid.includes(el));
-  const rawAvoid = usefulAvoid.length ? usefulAvoid : stableUnfavorable;
-  const avoidElements = [...new Set(rawAvoid)].filter((el) => !preferredOverride.has(el) && !favorableAll.includes(el));
+  const { manual, favorableAll, avoidElements } = namingElements(data.birthContext, data.preference);
 
   const topLines: string[] = [];
   const readingsCache = new Map<string, NamingReading>();
@@ -203,7 +195,7 @@ export function analyzeChineseNamingRelations(data: NamingDataPayload) {
     return reading;
   };
 
-  const homophoneAlerts: string[] = [];
+  const phoneticWarnings: string[][] = [];
   const crossHomophoneCandidates: string[] = [];
   const tabooAlerts: string[] = [];
 
@@ -224,25 +216,20 @@ export function analyzeChineseNamingRelations(data: NamingDataPayload) {
       reading: parsedReadings[i]!.first,
       base: parsedReadings[i]!.base,
     }));
-    const { crossHomophones, tabooWarnings } = detectCrossPositionHomophonesAndTaboos(readingItems);
+    const { adjacentHomophones, crossHomophones, tabooWarnings } = detectCrossPositionHomophonesAndTaboos(readingItems);
+    phoneticWarnings.push([...adjacentHomophones, ...crossHomophones, ...tabooWarnings]);
     if (crossHomophones.length) {
       counts.crossHomophoneConflictCount += 1;
-      if (crossHomophoneCandidates.length < 10) {
-        crossHomophoneCandidates.push(`${candidate.fullName}(${crossHomophones.join('、')})`);
-      }
+      crossHomophoneCandidates.push(`${candidate.fullName}(${crossHomophones.join('、')})`);
     }
     if (tabooWarnings.length) {
       counts.tabooConflictCount += 1;
       for (const warning of tabooWarnings) {
-        if (tabooAlerts.length < 10) tabooAlerts.push(`${candidate.fullName}${warning}`);
+        tabooAlerts.push(`${candidate.fullName}${warning}`);
       }
     }
 
     const givenChars = analysis.chars.filter((c) => !c.isSurname);
-    for (const c of givenChars) {
-      const hint = HOMOPHONE_TABOO_HINTS[c.char];
-      if (hint) homophoneAlerts.push(`${candidate.fullName}含「${c.char}」（${hint}）`);
-    }
     const favHits = givenChars.filter((c) => c.wuxing && favorableAll.includes(c.wuxing)).map((c) => `${c.char}(${c.wuxing})`);
     const avoidHits = givenChars.filter((c) => c.wuxing && avoidElements.includes(c.wuxing)).map((c) => `${c.char}(${c.wuxing})`);
     counts.smoothSancaiCount += Number(isSmooth);
@@ -254,31 +241,38 @@ export function analyzeChineseNamingRelations(data: NamingDataPayload) {
 
     if (index < 3) {
       const pf = evaluatePhoneticsAndForm(analysis.chars);
-      const sancaiTag = isSmooth ? `${analysis.sancaiEvidence.combo}顺通` : `${analysis.sancaiEvidence.combo}含克（${analysis.sancai.level}）`;
-      const soundTag = `${toneBalanced ? '平仄错落' : '平仄单一'}/${hasHomophone ? '含近同音' : '无相邻叠音'}${pf.soundWarnings.length ? `·${pf.soundWarnings[0]}` : ''}·简${pf.simplifiedTotal}画`;
-      const wxTag =
-        favorableAll.length || avoidElements.length
+      const sancaiTag = isSmooth ? `${analysis.sancaiEvidence.combo}无克` : `${analysis.sancaiEvidence.combo}含克（${analysis.sancai.level}）`;
+      const soundTag = `${pf.toneLabel}/${hasHomophone ? '含近同音' : pf.missingReading ? '读音待核' : '无相邻叠音'}${pf.soundWarnings.length ? `·${pf.soundWarnings[0]}` : ''}·${pf.simplifiedLabel}`;
+      const check = manual || data.birthContext?.precision === 'range'
+        ? birthElementCheck(data.birthContext, givenChars.map(c => c.wuxing)) : '';
+      const wxTag = manual ? `指定五行命中:${favHits.join('、') || '无'}`
+        : favorableAll.length || avoidElements.length
           ? `补喜:${favHits.join('、') || '无'}｜涉忌:${avoidHits.join('、') || '无'}`
           : `名五行:${givenChars.map((c) => c.wuxing ?? '待考').join('/')}`;
-      topLines.push(`${candidate.fullName}：${sancaiTag}｜${soundTag}｜${wxTag}`);
+      topLines.push(`${candidate.fullName}：${sancaiTag}｜${soundTag}｜${wxTag}${check ? '｜' + check : ''}`);
     }
   }
 
   const { smoothSancaiCount, balancedToneCount, variedStructureCount, homophoneConflictCount, favorableHitCount, avoidConflictCount } = counts;
   const lines = [
-    `三才流通统计：共 ${total} 个候选，三才顺生/比和无克 ${smoothSancaiCount}/${total} 个，含相克 ${total - smoothSancaiCount}/${total} 个。`,
-    `音形义与谐音检查：平仄错落 ${balancedToneCount}/${total} 个；字形结构错落 ${variedStructureCount}/${total} 个；相邻同音/近音冲突 ${homophoneConflictCount}/${total} 个${homophoneConflictCount === 0 ? '（均无相邻同音/近音冲突）' : ''}。`,
-    favorableAll.length || avoidElements.length
+    `三才流通统计：共 ${total} 个候选，三才无相克 ${smoothSancaiCount}/${total} 个，含相克 ${total - smoothSancaiCount}/${total} 个。`,
+    `按已知首读检查：平仄错落 ${balancedToneCount}/${total} 个；字形结构错落 ${variedStructureCount}/${total} 个；相邻同音/近音冲突 ${homophoneConflictCount}/${total} 个。`,
+    manual ? `指定五行（${favorableAll.join('、')}）命中候选 ${favorableHitCount}/${total} 个。用户偏好不等于命局喜用。${birthElementCheck(data.birthContext, favorableAll)}`
+      : data.birthContext && !favorableAll.length && !avoidElements.length
+      ? '喜忌五行制衡：没有共同喜用或共同忌神，逐时段核对。'
+      : favorableAll.length || avoidElements.length
       ? `喜忌五行制衡：命中喜用（${favorableAll.join('、') || '无'}）候选 ${favorableHitCount}/${total} 个；涉共同忌神（${avoidElements.join('、') || '无'}）候选 ${avoidConflictCount}/${total} 个。`
       : `喜忌五行制衡：未指定喜用或出生资料，按三才五格与音形义排序。`,
     `前列候选制衡速览：${topLines.join('；')}。`,
-    ...(homophoneAlerts.length ? [`谐音忌字提醒：${[...new Set(homophoneAlerts)].slice(0, 4).join('；')}。`] : []),
+    ...phoneticWarnings.flatMap((warnings, index) => warnings.length
+      ? [`${data.candidates[index].fullName}音义提醒：${warnings.join('；')}。`] : []),
   ];
 
   return {
     ...counts,
     crossHomophoneCandidates,
     tabooAlerts: [...new Set(tabooAlerts)],
+    phoneticWarnings,
     text: lines.join('\n'),
   };
 }
@@ -306,7 +300,7 @@ export function renderChineseNamingPrompt(
     : [];
   const femaleFirmNums = new Set([21, 23, 33, 39]);
   const femaleFirmHits = femaleIntent
-    ? data.candidates.slice(0, 5).flatMap((c) => {
+    ? data.candidates.flatMap((c) => {
         const hitGrids = (['ren', 'di', 'zong'] as const)
           .filter((k) => femaleFirmNums.has(c.analysis.grids[k].num))
           .map((k) => `${k === 'ren' ? '人格' : k === 'di' ? '地格' : '总格'}${c.analysis.grids[k].num}`);
@@ -316,26 +310,26 @@ export function renderChineseNamingPrompt(
   const femaleNote = femaleFirmHits.length
     ? `女命数理提示：${femaleFirmHits.join('、')}命中传统首领刚毅数(21/23/33/39)；现代重独立事业无妨，偏好传统温婉可酌选。`
     : '';
-  const seenMirror = new Set<string>();
+  const seenNames = new Set<string>();
   const mirrorPairs: string[] = [];
-  const topGivenList = data.candidates.slice(0, 6).map((c) => c.givenName);
-  for (let i = 0; i < topGivenList.length; i++) {
-    const a = topGivenList[i]!;
-    if ([...a].length !== 2) continue;
+  for (const { givenName: a } of data.candidates) {
+    if ([...a].length !== 2 || seenNames.has(a)) continue;
     const rev = [...a].reverse().join('');
-    if (rev !== a && topGivenList.slice(i + 1).includes(rev) && !seenMirror.has([a, rev].sort().join('|'))) {
-      seenMirror.add([a, rev].sort().join('|'));
-      mirrorPairs.push(`${data.input.surname}${a}/${data.input.surname}${rev}`);
-    }
+    if (seenNames.has(rev)) mirrorPairs.push(`${data.input.surname}${rev}/${data.input.surname}${a}`);
+    seenNames.add(a);
   }
   const mirrorNote = mirrorPairs.length
     ? `同字互换候选提示：${mirrorPairs.join('、')}为双字互换组合，建议对比平仄意蕴并留意其余不同用字方案。`
     : '';
   const extraRelationNotes = [femaleNote, mirrorNote].filter(Boolean).join('\n');
   const topicFocus = buildChineseNamingTopicFocus(data, relations, question);
+  // 排序随追问变化，标记只写入此次正文，不能污染共用候选缓存。
+  const markedCandidates = topicFocus.selected.length ? candidateText.replace(/^(\d+)\. /gmu, (title, number: string) =>
+    topicFocus.selected.includes(Number(number) - 1) ? title + '〔专轴优选〕' : title) : candidateText;
   const text = formatSections([
     { title: '局势要点', lines: digestLines },
     { title: '起名条件', lines: [
+      data.selectionScope,
       [
         `姓氏${data.input.surname}`,
         `字数${data.input.givenNameLength ?? 2}`,
@@ -343,15 +337,17 @@ export function renderChineseNamingPrompt(
         data.input.preferredCharacters ? `偏好字${data.input.preferredCharacters}` : '',
         data.input.forbiddenCharacters ? `忌用字${data.input.forbiddenCharacters}` : '',
         data.input.generationCharacter ? `辈分字${data.input.generationCharacter}（${position}）` : '',
+        (data.input.givenNameLength ?? 2) === 2 ? '双字名排序兼顾结构变化，同部首适当减分' : '',
       ].filter(Boolean).join('；') + '。',
     ] },
     { title: '未收录偏好字', lines: [data.unavailablePreferredCharacters.length > 0 && `${data.unavailablePreferredCharacters.join('、')}未收录，未参与候选生成。`] },
     { title: '避讳字形', lines: [forbiddenForms.length > 0 && `对应简繁字形均回避：${forbiddenForms.join('、')}。`] },
     { title: '出生与五行参考', lines: birthRef },
     { title: '音形义与三才喜忌制衡关系', lines: [relations.text, extraRelationNotes].filter(Boolean) },
-    { lines: [topicFocus] },
+    { lines: [topicFocus.text] },
     { title: '候选用字', lines: [[...characters.values()].map((item) => nameCharacterFacts(item, { concise: true })).join('\n') || '当前没有候选用字。'] },
-    { title: '候选姓名', lines: [candidateText || '当前约束下没有形成候选。'] },
+    { title: '候选姓名', lines: [markedCandidates || '当前约束下没有形成候选。'] },
+    { lines: [namingSchoolEvidence(data.input, data.candidates.map(c => c.analysis), options?.schools, topicFocus.selected)] },
     { lines: [namingPromptSelection(options, 'naming')] },
     { lines: [`【问题】\n${question}`] },
   ]);

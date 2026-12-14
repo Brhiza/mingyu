@@ -13,7 +13,7 @@ interface SharedDivinationState {
   question?: string; nowYear: number; timeMode: 'current' | 'custom' | 'range'; customDate: string;
   customTime: string; rangeEndDate?: string; rangeEndTime?: string; liveNowDate: Date;
   useTrueSolar: boolean; placeLatitude: number; placeLongitude: number;
-  placeTimezone?: number; placeTimeZoneId?: string;
+  rangeEndOffset?: number; placeTimezone?: number; placeTimeZoneId?: string;
 }
 
 export interface MethodFields {
@@ -59,11 +59,11 @@ export interface MethodFields {
   'horary': { horaryQuesitedHouse: number; horaryHouseSystem: 'regiomontanus' | 'alcabitius' | 'whole_sign'; };
   'tarot': {
     tarotSpreadId: string; tarotDeckScope: 'all' | 'major'; tarotDrawMode: DrawMode;
-    tarotReversalMode: 'realistic' | 'balanced' | 'upright-only'; tarotDrawnCards: DrawnCardItem[];
+    tarotReversalMode: 'realistic' | 'balanced' | 'upright-only'; tarotDrawnCards: DrawnCardItem[]; tarotDrawnAt?: string;
   };
   'lenormand': {
     lenormandSpreadId: string; lenormandGrandTableauLayout?: GrandTableauLayout;
-    lenormandDrawnCards: DrawnCardItem[]; lenormandDrawMode: DrawMode;
+    lenormandDrawnCards: DrawnCardItem[]; lenormandDrawMode: DrawMode; lenormandDrawnAt?: string;
   };
   'zhuge': {
     zhugeCastMode: 'text' | 'numbers' | 'coins'; kongmingCoins: Array<'●' | '○'>; zhugeNumbers: Triple;

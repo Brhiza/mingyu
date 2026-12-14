@@ -1,9 +1,12 @@
 import { DEG, DIAMETER_KM, equatorial, gast, jdTT, mod, topocentricEcl, trueObliquity, type Engine } from 'caelus';
 
-import { createTimezoneOffsetReader, HOUR_MS, type CivilTimeZoneInput } from '../shared/civil-time';
+import { sunriseWeekdayBasis } from '../shared/sky-clock';
+import { createTimezoneOffsetReader, type CivilTimeZoneInput } from '../shared/civil-time';
 
 import { WEEKDAY_PLANET_RULERS as dayRulers, CHALDEAN_PLANET_ORDER as chaldean } from './constants';
-import { julianDayToTimestamp } from '../astronomy/ephemeris';
+import { julianDayToTimestamp, timestampToJulianDay } from '../shared/julian-day';
+import { canonicalMeridian } from '../astronomy/circle-math';
+import { monotoneJulianRoot } from '../astronomy/root-finder';
 
 const tau = 2 * Math.PI;
 export const PLANETARY_HOUR_DAY_NIGHT_BASIS = 'apparent-sun-upper-limb' as const;
@@ -15,53 +18,27 @@ function createSolarHorizonEvaluator(engine: Engine, latitude: number, longitude
   return function horizon(t: number) {
     const previous = altitudeCache.get(t);
     if (previous !== undefined) return previous;
-    const jde = jdTT(t), eps = trueObliquity(engine.data, jde);
+    const jde = jdTT(t, engine.data), eps = trueObliquity(engine.data, jde);
     const [lon, lat, distance] = engine.ecliptic('sun', jde);
     const lst = mod(gast(engine.data, t) + longitude * DEG, tau);
     const [topoLon, topoLat, dist] = topocentricEcl(lon, lat, distance!, lst, phi, 0, eps);
     const [ra, dec] = equatorial(topoLon, topoLat, eps);
     const ha = mod(lst - ra + Math.PI, tau) - Math.PI;
-    const altitude = Math.asin(sinPhi * Math.sin(dec) + cosPhi * Math.cos(dec) * Math.cos(ha));
+    const sinAltitude = sinPhi * Math.sin(dec) + cosPhi * Math.cos(dec) * Math.cos(ha);
     const radius = Math.asin(DIAMETER_KM.sun / (2 * dist * 149597870.7));
-    const value = altitude + (refraction + radius);
+    const value = sinAltitude + Math.sin(refraction + radius);
+    if (!Number.isFinite(value)) throw new Error('日出日落所需的地平坐标无效。');
     altitudeCache.set(t, value);
     return value;
   };
 }
 
-function sampledSolarDayNightArc(engine: Engine, jd: number, latitude: number, longitude: number) {
+function directSolarDayNightArc(engine: Engine, jd: number, latitude: number, longitude: number) {
   const phi = latitude * DEG, sinPhi = Math.sin(phi), cosPhi = Math.cos(phi);
   const horizon = createSolarHorizonEvaluator(engine, latitude, longitude);
-  function refine(lo: number, hi: number, left: number, right: number) {
-    if (left === 0) return lo;
-    if (right === 0) return hi;
-    let t0 = lo, v0 = left, t1 = hi, v1 = right;
-    for (let i = 0; i < 28; i++) {
-      const guess = t1 - v1 * (t1 - t0) / (v1 - v0);
-      const t = guess > lo && guess < hi ? guess : (lo + hi) / 2;
-      const value = horizon(t);
-      if (Math.abs(value) < 1e-9 || hi - lo < 1e-8) return t;
-      if (left * value > 0) { lo = t; left = value; }
-      else hi = t;
-      t0 = t1; v0 = v1; t1 = t; v1 = value;
-    }
-    return (lo + hi) / 2;
-  }
-  function crossing(start: number, end: number, rise: boolean) {
-    const step = 1 / 48;
-    let previous = horizon(start);
-    for (let left = start; left < end;) {
-      const right = Math.min(left + step, end), current = horizon(right);
-      if (rise ? previous <= 0 && current >= 0 : previous >= 0 && current <= 0) {
-        return refine(left, right, previous, current);
-      }
-      left = right;
-      previous = current;
-    }
-    return null;
-  }
+  // 与极区共用相邻可表示 JD 的求解精度，低纬近似时角只负责初始夹根。
   function onSolarDay(noon: number, rise: boolean) {
-    const jde = jdTT(noon), eps = trueObliquity(engine.data, jde);
+    const jde = jdTT(noon, engine.data), eps = trueObliquity(engine.data, jde);
     const [lon, lat] = engine.ecliptic('sun', jde);
     const [ra, dec] = equatorial(lon, lat, eps);
     const meridianOffset = mod(ra - gast(engine.data, noon) - longitude * DEG + Math.PI, tau) - Math.PI;
@@ -71,8 +48,8 @@ function sampledSolarDayNightArc(engine: Engine, jd: number, latitude: number, l
     const guess = transit + (rise ? -1 : 1) * Math.acos(Math.max(-1, Math.min(1, cosine))) / tau;
     const left = guess - 0.025, right = guess + 0.025;
     const before = horizon(left), after = horizon(right);
-    if (rise ? before < 0 && after >= 0 : before > 0 && after <= 0) return refine(left, right, before, after);
-    return rise ? crossing(transit - 0.51, transit, true) : crossing(transit, transit + 0.51, false);
+    if (!(rise ? before < 0 && after >= 0 : before > 0 && after <= 0)) return null;
+    return monotoneJulianRoot(horizon, left, right, before, after);
   }
   const localNoon = Math.floor(jd + 0.5 + longitude / 360) - longitude / 360;
   const riseToday = onSolarDay(localNoon, true);
@@ -84,62 +61,44 @@ function sampledSolarDayNightArc(engine: Engine, jd: number, latitude: number, l
     const nextRise = noon === localNoon ? onSolarDay(noon + 1, true) : riseToday;
     if (nextRise !== null && nextRise > jd) return { sunrise, start: sunset, end: nextRise, isDay: false };
   }
-
-  // Near a polar transition the containing arc can exist even if an adjoining
-  // arc does not. Find the two crossings that bound the birth instant itself.
-  const isDay = horizon(jd) >= 0;
-  const crossings = (rise: boolean) => [-1, 0, 1].flatMap((offset) => {
-    const at = onSolarDay(localNoon + offset, rise);
-    return at === null ? [] : [at];
-  });
-  const rises = crossings(true), sets = crossings(false);
-  const start = (isDay ? rises : sets).filter((at) => at <= jd).at(-1);
-  const end = (isDay ? sets : rises).find((at) => at > jd);
-  if (start === undefined || end === undefined) return null;
-  return { sunrise: rises.filter((at) => at <= start).at(-1) ?? null, start, end, isDay };
+  return null;
 }
 
-/** Bracket crossings between adjacent extrema so even a very short night has two distinct roots. */
+/** 先在低纬常规日弧上直接夹根；极圈附近从高度正弦弦线的偏差界排除未触地平线的区段。 */
 export function solarDayNightArc(engine: Engine, jd: number, latitude: number, longitude: number) {
+  longitude = canonicalMeridian(longitude);
   if (Math.abs(latitude) < 60) {
-    const fast = sampledSolarDayNightArc(engine, jd, latitude, longitude);
+    const fast = directSolarDayNightArc(engine, jd, latitude, longitude);
     if (fast !== null) return fast;
   }
   const horizon = createSolarHorizonEvaluator(engine, latitude, longitude);
   const noon = Math.floor(jd + 0.5 + longitude / 360) - longitude / 360;
-  const step = 1 / 12;
-  const times = Array.from({ length: 43 }, (_, i) => noon - 1.75 + i * step);
-  const altitudes = times.map(horizon);
-  const extrema = [times[0]];
-  for (let i = 1; i < times.length - 1; i++) {
-    const rising = altitudes[i] > altitudes[i - 1];
-    if (rising === (altitudes[i + 1] > altitudes[i])) continue;
-    if (Math.min(Math.abs(altitudes[i - 1]), Math.abs(altitudes[i]), Math.abs(altitudes[i + 1])) > 0.15) {
-      extrema.push(times[i]);
-      continue;
-    }
-    let left = times[i - 1], right = times[i + 1];
-    while (right - left > 1e-8) {
-      const third = (right - left) / 3;
-      if ((horizon(left + third) < horizon(right - third)) === rising) left += third;
-      else right -= third;
-    }
-    extrema.push((left + right) / 2);
-  }
-  extrema.push(times.at(-1)!);
-
+  // 单位为日⁻²。周日项约 (2π)² cosφ，余量含赤纬、视半径及站心修正。
+  // 这是当前太阳模型的搜索裕量，不适用于任意外部星历或时变折射。
+  const acceleration = 52 * Math.abs(Math.cos(latitude * DEG)) + 0.002;
   const events: Array<{ at: number; rise: boolean }> = [];
-  for (let i = 1; i < extrema.length; i++) {
-    let left = extrema[i - 1], right = extrema[i];
-    const below = horizon(left) < 0;
-    if (below === (horizon(right) < 0)) continue;
-    while (right - left > 1e-9) {
-      const mid = (left + right) / 2;
-      if ((horizon(mid) < 0) === below) left = mid;
-      else right = mid;
+  const visit = (left: number, right: number, a: number, b: number) => {
+    const span = right - left;
+    const curvature = acceleration * span * span;
+    const below = a < 0;
+    const crosses = below !== (b < 0);
+    if (!crosses && Math.min(Math.abs(a), Math.abs(b)) > curvature / 8 + 8 * Number.EPSILON) return;
+    // 与弦斜率的最大偏差 A Δt/2。未能排除折返时，同号与异号区间均继续二分。
+    const mid = left + span / 2;
+    if (mid === left || mid === right || Math.abs(b - a) > curvature / 2 + 8 * Number.EPSILON) {
+      if (!crosses) return;
+      const at = monotoneJulianRoot(horizon, left, right, a, b);
+      if (at === null) throw new Error('日出日落交点未能收敛。');
+      if (events.at(-1)?.at === at) events.pop(); // 恰在网格端点相切
+      else events.push({ at, rise: below });
+      return;
     }
-    events.push({ at: (left + right) / 2, rise: below });
-  }
+    const value = horizon(mid);
+    visit(left, mid, a, value);
+    visit(mid, right, value, b);
+  };
+  const startSearch = noon - 1.75, endSearch = noon + 1.75;
+  visit(startSearch, endSearch, horizon(startSearch), horizon(endSearch));
   const next = events.findIndex(({ at }) => at > jd);
   if (next < 1) return null;
   const start = events[next - 1], end = events[next];
@@ -147,22 +106,34 @@ export function solarDayNightArc(engine: Engine, jd: number, latitude: number, l
   return { sunrise, start: start.at, end: end.at, isDay: start.rise };
 }
 
+/** 当地历日按日出时区折算，无民用时区则用原始经度，保留日期线两侧的星期。 */
+export function localSolarDayNumber(jd: number, longitude: number, zone: CivilTimeZoneInput = {}, dayStartHour = 0) {
+  const ms = julianDayToTimestamp(jd);
+  const nearest = Math.round(ms);
+  const epoch = timestampToJulianDay(nearest) === jd ? nearest : Math.floor(ms);
+  const offset = sunriseWeekdayBasis(zone) === 'longitude-sunrise' ? longitude / 15
+    : zone.timeZoneId ? createTimezoneOffsetReader(zone.timeZoneId)(epoch) : zone.timezone!;
+  return Math.floor(jd + 0.5 + (offset - dayStartHour) / 24);
+}
+
+/** 同一 JD 同时用来判段和输出，避免减去大数后再除时长把精确交界错归上一段。 */
+export function solarArcPartition(jd: number, arc: { start: number; end: number }, count: 3 | 12) {
+  const boundary = (i: number) => i === count ? arc.end : arc.start + (arc.end - arc.start) * i / count;
+  let index = 0;
+  while (index + 1 < count && jd >= boundary(index + 1)) index++;
+  return { index, start: boundary(index), end: boundary(index + 1) };
+}
+
 export function solarPlanetaryHour(engine: Engine, jd: number, latitude: number, longitude: number, zone: CivilTimeZoneInput = {}) {
   const arc = solarDayNightArc(engine, jd, latitude, longitude);
   if (!arc || arc.sunrise === null) return null;
-  const { start: anchor, end, sunrise, isDay } = arc;
-  const span = (end - anchor) / 12;
-  const index = Math.max(0, Math.min(Math.floor((jd - anchor) / span), 11));
+  const { sunrise, isDay } = arc;
+  const { index, start, end } = solarArcPartition(jd, arc, 12);
   const hour = index + (isDay ? 0 : 12);
   // The weekday is that of the sunrise at the observation site, even during the nocturnal hours.
-  const riseTimestamp = Math.round(julianDayToTimestamp(sunrise));
-  const offset = zone.timeZoneId ? createTimezoneOffsetReader(zone.timeZoneId)(riseTimestamp)
-    : zone.timezone ?? longitude / 15;
-  const localSunrise = new Date(riseTimestamp + offset * HOUR_MS);
-  const dayRuler = dayRulers[localSunrise.getUTCDay()];
-  const start = anchor + index * span;
+  const dayRuler = dayRulers[(localSolarDayNumber(sunrise, longitude, zone) + 1) % 7];
   const result = { ruler: chaldean[(chaldean.indexOf(dayRuler) + hour) % 7], kind: isDay ? 'day' as const : 'night' as const,
-    hour: hour + 1, dayRuler, start, end: start + span, dayNightBasis: PLANETARY_HOUR_DAY_NIGHT_BASIS };
+    hour: hour + 1, dayRuler, start, end, dayNightBasis: PLANETARY_HOUR_DAY_NIGHT_BASIS };
   // Keep the original Caelus-compatible JSON shape of the hour record.
   return Object.defineProperty(result, 'dayNightBasis', { enumerable: false, writable: false });
 }

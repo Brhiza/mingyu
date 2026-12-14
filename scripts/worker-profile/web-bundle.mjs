@@ -106,8 +106,14 @@ export async function checkWebBundle(root) {
   const idle = await measureFiles(root, idleFiles);
   reportSize('首页空闲预取增量', idleFiles, idle);
   assert.ok(idleFiles.size <= 1 && idle.raw <= 32 * 1024 && idle.gzip <= 12 * 1024, '首页空闲预取最多新增 1 个文件、32 KiB raw / 12 KiB gzip');
+  // 用清单区分同前缀的模块（如 ssgw-story），仍检查未登记在网页清单中的 Worker 副本。
+  const chunkNames = new Map(Object.values(manifest).map((entry) => [entry.file, entry.name]));
   for (const chunkBase of ['huangji-tables', 'zhuge', 'ssgw', 'pillars']) {
-    const matched = builtAssetFiles.filter((name) => name.startsWith(`${chunkBase}-`) && name.endsWith('.js'));
+    const matched = builtAssetFiles.filter((file) => {
+      if (!file.endsWith('.js')) return false;
+      const name = chunkNames.get(`assets/${file}`);
+      return name ? name === chunkBase : file.startsWith(`${chunkBase}-`);
+    });
     assert.equal(matched.length, 1, `构建目录中 ${chunkBase} 应仅有 1 份按需分片，不应主包/Worker 重复打包（当前：${matched.join(', ')}）`);
   }
   const moduleNames = { calendar: 'calendar-tool', 'wuyun-liuqi': 'wuyun', 'huangji-jingshi': 'huangji-chart' };

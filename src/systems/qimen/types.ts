@@ -11,7 +11,7 @@ export interface QimenJiuGongGe {
   tianPan: {
     star: string;
     stem: string;
-    /** 转盘法中天禽随天芮同宫时的随行星。 */
+    /** 转盘法中天禽随寄宫主星同宫时的随行星。 */
     companionStar?: string;
     /** 随行星所携带的中宫地盘干。 */
     companionStem?: string;
@@ -72,10 +72,12 @@ export interface QimenSeasonalityInfo {
   dayElement: string;
   seasonRelation: '得时' | '受生' | '受克' | '被耗' | '囚';
   seasonRelationDescription: string;
-  lunarPhase: '新月' | '上弦' | '满月' | '下弦';
+  /** 真实起盘时刻的地心八相。下项另列所用历日的传统名称。 */
+  lunarPhase: MoonPhaseEvidence['eightPhaseName'];
   lunarPhaseDetail: string;
   lunarDateWarning?: string;
   moonPhaseEvidence: MoonPhaseEvidence;
+  moonPhaseText: string;
   lunarPhaseConsistency: boolean;
   dayOfficer: string;
   dayOfficerFortuneLabel: '吉' | '凶' | '平';
@@ -102,7 +104,7 @@ export interface QimenPatternCombo {
 export type QimenScope = 'hour' | 'day' | 'month' | 'year';
 
 export interface QimenData {
-  /** 本次排盘实际采用的民用钟表时区偏移（分钟）；旧记录可缺省。 */
+  /** 本次排盘实际采用的民用钟表时区偏移（分钟）。 */
   timezoneOffsetMinutes?: number;
   /** 指定地方民用时区时保留原始配置，供追问重算。 */
   civilTime?: { timezone?: number; timeZoneId?: string };
@@ -119,9 +121,9 @@ export interface QimenData {
   };
   /** 用神宫候选、宫内组合、宫间作用、反证与触发条件。 */
   evidenceAnalysis?: import('./evidence').QimenEvidenceAnalysis;
-  /** 九宫排布方法：zhuanpan=转盘法，feipan=飞盘法。旧结果未记录时按转盘法兼容。 */
+  /** 九宫排布方法：zhuanpan=转盘法（默认），feipan=飞盘法。 */
   method?: 'zhuanpan' | 'feipan';
-  /** 飞盘细分子口径：默认 star-only（九星飞宫、八门八神环转）；all-fly 为九星、八门、九神皆按洛书九宫飞布。 */
+  /** 飞盘细分子口径：默认 star-only（九星飞宫、八门八神环转）；all-fly 为九星、八门加中门、九神皆按洛书九宫飞布。 */
   feipanMode?: 'star-only' | 'all-fly';
   /** 排盘级别：hour=时家, day=日家, month=月家, year=年家 */
   scope?: QimenScope;

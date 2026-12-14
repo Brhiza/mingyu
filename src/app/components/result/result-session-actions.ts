@@ -74,6 +74,9 @@ export function executeResultCalculation(
       const question = retry && typeof previousQuestion === 'string' ? previousQuestion : state.buildComposedQuestion(method);
       let data: CalculatedResult;
       try {
+        if (initial?.result.method !== undefined && initial.result.method !== method) {
+          throw new Error('原盘与所选术数不一致，请核对记录后重新排盘。');
+        }
         data = initial ?? await calculateResult(state, ctx, question, signal, retry);
       } catch (error) {
         if (!keepReady || signal.aborted) throw error;
@@ -90,7 +93,7 @@ export function executeResultCalculation(
         const repromptQuestion = nextDraft === '' && draft ? '' : state.buildComposedQuestion(method);
         let failed = false;
         try {
-          data = await repromptResult(state, data.result, data.payload, method, repromptQuestion, nextDraft, signal, data.hecan);
+          data = await repromptResult(state, data.result, data.payload, method, repromptQuestion, signal, data.hecan);
         } catch {
           failed = true;
         }
@@ -131,7 +134,7 @@ export function refreshResultPrompt(actionCtx: ResultSessionActionContext): Prom
     rt.pendingQuestionChange = true;
     return Promise.resolve();
   }
-  if (method === 'minglu' || !chart.data ||
+  if ((method === 'minglu' && ctx.mode !== 'divination') || !chart.data ||
       (state.isPersonalHecanMode(method) && state.latestHecanIncludeClassics !== state.includeClassics)) {
     if (ctx.mode !== 'divination') return executeResultCalculation(actionCtx, undefined, { keepReady: true });
     markPromptError();
@@ -142,7 +145,7 @@ export function refreshResultPrompt(actionCtx: ResultSessionActionContext): Prom
     const payload = state.latestPayload;
     const isCurrent = () => canPublishResult(rt, signal) && state.questionDraft.trim() === draft;
     try {
-      const data = await repromptResult(state, chart, payload, method, question, draft, signal);
+      const data = await repromptResult(state, chart, payload, method, question, signal);
       if (isCurrent()) publishResultSnapshot(state, rt, callbacks, render, method, data, draft, { preserveBoard: true });
     } catch {
       if (isCurrent()) markPromptError();

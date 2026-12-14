@@ -79,6 +79,7 @@ export function buildComprehensiveFengShuiPrompt(
     '',
     '【房源概况与坐向校准】',
     `- 住宅方案：${profile.name}${profile.location ? ` · ${profile.location}` : ''}${profile.floor ? ` · ${profile.floor}` : ''}（建于 ${profile.constructionYear} 年${profile.moveInYear ? `，${profile.moveInYear} 年入住/翻新` : ''}）`,
+    ...(snapshot.chartNotice ? [`- ${snapshot.chartNotice}`] : []),
     `- 坐向盘局：坐${snapshot.sitMountain}向${snapshot.facingMountain}（${snapshot.houseGua}宅·${snapshot.houseGroup}），${snapshot.yuan}${snapshot.yun}运（${snapshot.periodRange}），${snapshot.effectiveMode}，格局「${snapshot.formation}」`,
     `- 城门与水神：正神${snapshot.zhengLing.zheng}｜零神${snapshot.zhengLing.ling}｜城门 ${snapshot.castleGateSummary}`,
     ...(fp.imageWidth > 0

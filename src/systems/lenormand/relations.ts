@@ -2,11 +2,13 @@ import copy from '../data/lenormand-interpretation.json';
 import tables from '../data/lenormand-evidence.json';
 import type { LenormandSpreadId } from '../lenormand-spreads-meta';
 import { fillTemplate, indexBy } from '../shared/declarative';
+import { decisionAdvice, decisionArms, decisionCore, decisionForkEdges } from '../shared/decision-spread';
+import { isPersonCard, neighboringCells } from './neighbors';
 import type { GrandTableauGeometry, GrandTableauLayout } from '../lenormand';
 
 export type LenormandSpread = LenormandSpreadId;
 export type LenormandCard = { id: number; name: string; keywords: string[]; meaning: string; position: string; house?: string; row?: number; column?: number };
-export type LenormandRelation = '牌序相邻' | '横向相邻' | '纵向相邻' | '对角相邻';
+export type LenormandRelation = '牌序相邻' | '分支相邻' | NonNullable<ReturnType<typeof neighboringCells>>['relation'];
 export type LenormandCombination = { card1: string; card2: string; position1: string; position2: string; relation: LenormandRelation; rowDistance: number; columnDistance: number; meaning: string; source: '固定组合' | '相邻牌义合读'; conditioned?: string };
 export type LenormandLayout = { kind: string; positions: string[]; cards: string[]; detail: string };
 export type LenormandValence = '顺畅' | '中性' | '阻滞';
@@ -24,27 +26,40 @@ export function pairEchoLabel(v1: LenormandValence, v2: LenormandValence): strin
   return tables.valenceEcho[v1][v2];
 }
 
-export const isPersonCard = (card: Pick<LenormandCard, 'name'>) => card.name === '男士' || card.name === '女士';
+export { isPersonCard };
+export const lenormandDecisionEdges = [
+  ...decisionForkEdges,
+  ...decisionArms.map(({ pair }) => [pair[1], decisionAdvice] as const),
+];
+
+export function lenormandMirrorPairs(spread: LenormandSpread) {
+  return spread === 'three' ? tables.mirrorPairs.three
+    : spread === 'five' || spread === 'relationship' ? tables.mirrorPairs.five : [];
+}
+
 export const nearPerson = (cards: LenormandCard[], card: LenormandCard) => cards.filter((other) =>
-  other.id !== card.id && Math.abs(other.row! - card.row!) <= 1 && Math.abs(other.column! - card.column!) <= 1);
+  other.id !== card.id && neighboringCells(other, card));
+
+function valenceCounts(cards: readonly LenormandCard[]) {
+  let pos = 0, neg = 0;
+  for (const card of cards) {
+    const valence = cardValence(card.id);
+    if (valence === '顺畅') pos++;
+    else if (valence === '阻滞') neg++;
+  }
+  const tilt = pos > neg ? '顺畅占优' : neg > pos ? '阻滞偏重' : pos === 0 ? '全为中性媒介' : '顺逆均衡';
+  return { pos, neg, neu: cards.length - pos - neg, tilt };
+}
 
 export function summarizeLenormandSpreadInsights(
   spreadType: LenormandSpread,
   cards: readonly LenormandCard[],
   combinations: readonly LenormandCombination[],
 ) {
-  const pos = cards.filter((c) => cardValence(c.id) === '顺畅').length;
-  const neg = cards.filter((c) => cardValence(c.id) === '阻滞').length;
-  const neu = cards.length - pos - neg;
-  const tilt = pos > neg ? '顺畅占优' : neg > pos ? '阻滞偏重' : pos === 0 && neg === 0 ? '全为中性媒介' : '顺逆均衡';
+  const { pos, neg, neu, tilt } = valenceCounts(cards);
   const netLine = `顺逆净倾向：顺畅 ${pos} / 中性 ${neu} / 阻滞 ${neg}（${tilt}）。`;
   const lineTilt = (indices: readonly number[]) => {
-    let p = 0, n = 0;
-    for (const idx of indices) {
-      const v = cardValence(cards[idx]!.id);
-      if (v === '顺畅') p++;
-      else if (v === '阻滞') n++;
-    }
+    const { pos: p, neg: n } = valenceCounts(indices.map((idx) => cards[idx]!));
     return `${p > n ? '偏顺' : n > p ? '偏阻' : '均衡'}(顺${p}/阻${n})`;
   };
   const nineLineTags = spreadType === 'nine'
@@ -61,19 +76,9 @@ export function analyzeLenormandRelations(
   spreadType: LenormandSpread,
   cards: LenormandCard[],
   combinations: LenormandCombination[],
-  opts?: { suppressPairsSummary?: boolean },
+  opts?: { suppressPairsSummary?: boolean; adjacentCount?: number },
 ) {
-  const positiveCount = cards.filter((c) => cardValence(c.id) === '顺畅').length;
-  const challengingCount = cards.filter((c) => cardValence(c.id) === '阻滞').length;
-  const neutralCount = cards.length - positiveCount - challengingCount;
-  const valenceTilt =
-    positiveCount > challengingCount
-      ? '顺畅占优'
-      : challengingCount > positiveCount
-        ? '阻滞偏重'
-        : positiveCount === 0 && challengingCount === 0
-          ? '全为中性媒介'
-          : '顺逆均衡';
+  const { pos: positiveCount, neg: challengingCount, neu: neutralCount, tilt: valenceTilt } = valenceCounts(cards);
 
   const cardByName = indexBy(cards, ({ name }) => name);
   const indicator = (index: number) => {
@@ -90,15 +95,16 @@ export function analyzeLenormandRelations(
     indicatorSummary = fillTemplate(template.text, positions);
   } else if (spreadType === 'decision') {
     const branch = (left: LenormandCard, right: LenormandCard) => `${left.name}→${right.name}：${echo(left, right)}`;
-    indicatorSummary = `核心指示牌：起手${indicator(0)}、终局${indicator(5)}；分支甲（${branch(cards[1]!, cards[2]!)}）、分支乙（${branch(cards[3]!, cards[4]!)}）`;
+    const arms = decisionArms.map(({ branch: name, pair: [left, right] }) =>
+      `分支${name}（${branch(cards[left]!, cards[right]!)}）`);
+    indicatorSummary = `核心指示牌：${indicator(decisionCore)}、${indicator(decisionAdvice)}；${arms.join('、')}`;
   } else if (spreadType === 'grandTableau') {
     const personNotes = cards
       .map((card, index) => ({ card, houseIndex: index + 1 }))
       .filter(({ card }) => isPersonCard(card))
       .map(({ card, houseIndex }) => {
         const neighbors = nearPerson(cards, card);
-        const nPos = neighbors.filter((n) => cardValence(n.id) === '顺畅').length;
-        const nNeg = neighbors.filter((n) => cardValence(n.id) === '阻滞').length;
+        const { pos: nPos, neg: nNeg } = valenceCounts(neighbors);
         return `${card.name}落第${houseIndex}宫（${card.house}宫），近身 ${neighbors.length} 牌（顺畅 ${nPos}、阻滞 ${nNeg}）`;
       });
     const homeCount = cards.filter((c) => c.name === c.house).length;
@@ -126,16 +132,17 @@ export function analyzeLenormandRelations(
   const fixedCount = combinations.filter((c) => c.source === '固定组合').length;
   const echoStats = [...echoCounts.entries()].map(([k, v]) => `${k} ${v} 组`).join('、');
 
-  const mirrors: Partial<Record<LenormandSpread, typeof tables.mirrorPairs.five>> = tables.mirrorPairs;
-  const mirrorEchoes = (mirrors[layoutType] ?? []).map(({ label, left, right }) =>
+  const mirrorEchoes = lenormandMirrorPairs(spreadType).map(({ label, left, right }) =>
     `${label}：${cards[left]!.name}↔${cards[right]!.name}（${echo(cards[left]!, cards[right]!)}）`);
 
   const pairsTail = !opts?.suppressPairsSummary && pairSummaries.length ? `；核心组合：${pairSummaries.join('；')}` : '';
+  const scope = spreadType === 'grandTableau' && opts?.adjacentCount !== undefined
+    ? `横纵及对角相邻共 ${opts.adjacentCount} 组，仅列固定组合与人物近身；下列分布只统计入选项。\n` : '';
   const lines = [
     `顺逆极性分布：顺畅 ${positiveCount} 张、中性 ${neutralCount} 张、阻滞 ${challengingCount} 张（${valenceTilt}）。`,
     `${indicatorSummary}。`,
     combinations.length
-      ? `相邻牌组顺逆呼应：共 ${combinations.length} 组，分布：${echoStats}${pairsTail}。`
+      ? `${scope}${spreadType === 'decision' ? '分支相邻牌组' : '相邻牌组'}顺逆呼应：共 ${combinations.length} 组，分布：${echoStats}${pairsTail}。`
       : '相邻牌组顺逆呼应：单牌阵无相邻组合。',
     ...(mirrorEchoes.length ? [`镜像呼应：${mirrorEchoes.join('；')}。`] : []),
   ];

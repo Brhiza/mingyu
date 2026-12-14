@@ -1,10 +1,10 @@
 import { isKe, isSheng } from '../calendar';
 import { KE_BY_MAP, LIUCHONG_MAP } from '../ganzhi-foundation';
 import { getBranchWuxing, isLiuhe, isLiuchong } from './relations';
-import { parseQuestionContext } from '../question-context';
-import { classifyLiuyaoVoidStatus, evaluateLiuyaoMonthBreakStatus } from './line-strength';
+import { classifyLiuyaoVoidStatus, evaluateLiuyaoMonthBreakStatus, sourceStageLimit } from './line-strength';
+import { assessSchoolMove } from './school-focus';
+import { hasReturnSupport } from './change-labels';
 import { indexLiuyaoLines } from './line-index';
-import { collectLiuyaoPendingSanhe } from './sanhe';
 import { selectLiuyaoUsefulLine } from './useful-line';
 import type { LiuyaoData } from './types';
 import type { analyzeLiuyaoEvidence } from './evidence';
@@ -27,17 +27,6 @@ function formatUsefulRole(label: string): string {
   return label.includes('用神') || label.includes('主') ? label : `用神${label}`;
 }
 
-const LIUYAO_TOPIC_GOD_MAP: Record<string, { label: string; relative?: string }> = {
-  shiye: { label: '事业用神', relative: '官鬼' },
-  caifu: { label: '财运用神', relative: '妻财' },
-  guaishen: { label: '健康病神', relative: '官鬼' },
-  academic: { label: '学业用神', relative: '父母' },
-  lost: { label: '失物用神', relative: '妻财' },
-  litigation: { label: '官非用神', relative: '官鬼' },
-  house: { label: '家宅用神', relative: '父母' },
-  travel: { label: '出行自身' },
-};
-
 export function summarizeYaoVerdicts(
   data: LiuyaoData,
   evidence: ReturnType<typeof analyzeLiuyaoEvidence>,
@@ -49,16 +38,6 @@ export function summarizeYaoVerdicts(
   const selectedCandidate = evidence.selectionFact.selectedCandidateKey
     ? evidence.candidates.find((c) => c.key === evidence.selectionFact.selectedCandidateKey)
     : undefined;
-  const parsed = question ? parseQuestionContext(question) : undefined;
-  const topicFallback = parsed
-    ? parsed.inferredTopic === 'ganqing'
-      ? {
-          label: parsed.gender === '男' ? '感情用神(男)' : parsed.gender === '女' ? '感情用神(女)' : '感情主参',
-          relative: parsed.gender === '女' ? '官鬼' : '妻财',
-        }
-      : LIUYAO_TOPIC_GOD_MAP[parsed.inferredTopic]
-    : undefined;
-
   const focusRoles = new Map<number, string[]>();
   const addRole = (pos: number, role: string) => {
     const existing = focusRoles.get(pos);
@@ -96,39 +75,18 @@ export function summarizeYaoVerdicts(
       primaryHiddenMatches = (data.hiddenSpirits ?? []).filter((h) => h.sixRelative === selectedCandidate.relative);
       primaryElem = primaryHiddenMatches[0]?.wuxing;
     }
-  } else if (topicFallback?.relative) {
-    primaryLabel = topicFallback.label;
-    const matches = data.yaosDetail.filter((y) => y.sixRelative === topicFallback.relative);
-    if (matches.length >= 2) {
-      const chosen = selectLiuyaoUsefulLine(data.yaosDetail, null, topicFallback.relative);
-      primaryPosition = chosen?.position;
-      primaryElem = chosen?.wuxing;
-      if (chosen) {
-        dualUsefulNote = `用神两现(${matches.map((y) => y.position).join('·')}爻取${chosen.position}为主)`;
-      }
-    }
-    for (const y of matches) {
-      const roleTag = primaryPosition && y.position !== primaryPosition ? `${primaryLabel}(次)` : primaryLabel;
-      addRole(y.position, roleTag);
-      primaryElem ??= y.wuxing;
-      primaryPosition ??= y.position;
-    }
-    if (!primaryElem) {
-      primaryHiddenMatches = (data.hiddenSpirits ?? []).filter((h) => h.sixRelative === topicFallback.relative);
-      primaryElem = primaryHiddenMatches[0]?.wuxing;
-    }
   }
 
   if (shiYao) addRole(shiYao.position, '世爻');
-  const isReceivableQuery = parsed?.inferredTopic === 'caifu' && /回款|讨债|应收|借款|对方|尾款|欠款|催收|要回来|报销款|货款|账款|合同|验收/u.test(question ?? '');
-  const includeCaifuYing = parsed?.inferredTopic === 'caifu' && Boolean(
+  const isReceivableQuery = evidence.topic === 'caifu' && /回款|讨债|应收|借款|对方|尾款|欠款|催收|要回来|报销款|货款|账款|合同|验收/u.test(question ?? '');
+  const includeCaifuYing = evidence.topic === 'caifu' && Boolean(
     yingYao && (isReceivableQuery || yingYao.sixRelative === '兄弟'),
   );
   const yingRole = isReceivableQuery ? '应爻(对方/票据)' : '应爻';
   if (yingYao && (
-    parsed?.inferredTopic === 'travel'
-    || parsed?.inferredTopic === 'ganqing'
-    || parsed?.inferredTopic === 'litigation'
+    evidence.topic === 'travel'
+    || evidence.topic === 'ganqing'
+    || evidence.topic === 'litigation'
     || includeCaifuYing
     || yingYao.isChanging
     || yingYao.isHiddenMove
@@ -137,22 +95,12 @@ export function summarizeYaoVerdicts(
   }
   if (isReceivableQuery) {
     const docParents = data.yaosDetail.filter((y) => y.sixRelative === '父母');
-    const keyParent = docParents.find((y) => y.isChanging || y.isHiddenMove || y.isWorld || y.isResponse)
-      ?? docParents.find((y) => y.seasonState === '旺' || y.seasonState === '相')
-      ?? docParents[0];
-    if (keyParent) addRole(keyParent.position, '父母(合同/验收)');
+    for (const parent of docParents) addRole(parent.position, '父母(合同/验收)');
   }
 
   if (primaryElem) {
     const addRoleGroup = (roleName: string, matchFn: (el: string) => boolean) => {
-      const matching = data.yaosDetail.filter((y) => matchFn(y.wuxing));
-      const priority = matching.filter((y) => y.isChanging || y.isHiddenMove);
-      const chosen = priority.length
-        ? priority
-        : roleName === '忌神'
-          ? matching.filter((y) => y.isWorld || y.isResponse || y.seasonState === '旺' || y.seasonState === '相')
-          : [];
-      for (const y of chosen.length ? chosen : matching.slice(0, 1)) {
+      for (const y of data.yaosDetail.filter((line) => matchFn(line.wuxing))) {
         addRole(y.position, roleName);
       }
     };
@@ -170,37 +118,45 @@ export function summarizeYaoVerdicts(
   const isStaticHiddenUseGod = data.changingYaos.every((y) => !y.isChanging)
     && data.yaosDetail.every((y) => !y.isHiddenMove)
     && primaryHiddenMatches.length > 0;
+  const primaryTarget = primaryPosition ? byPosition.get(primaryPosition) : primaryHiddenMatches[0];
 
   const axisVerdicts = [...focusRoles.entries()].map(([pos, roles]) => {
     const yao = byPosition.get(pos)!;
     const tags: string[] = [];
     let blocked = false;
-    let selfDelayed = false;
-    let huaDelayed = false;
+    const waiting: string[] = [];
 
     if (yao.isMonthBreak) {
       const mb = evaluateLiuyaoMonthBreakStatus({ yao, dayBranch, activeYaos: data.yaosDetail });
       tags.push(mb.hasRescue ? '月破有救' : '月破无救');
       if (!mb.hasRescue) blocked = true;
-      else selfDelayed = true;
-    } else if (yao.isDayBreak) {
+      else waiting.push('出月/合实破');
+    }
+    if (yao.isDayBreak) {
       tags.push('日破失力');
       blocked = true;
     } else if (yao.isHiddenMove) {
-      tags.push('暗动有力');
+      tags.push('暗动');
     }
 
     if (yao.isVoid) {
       const v = classifyLiuyaoVoidStatus({ yao, monthBranch, dayBranch, activeYaos: data.yaosDetail });
       tags.push(v.status);
       if (v.status === '真空') blocked = true;
-      else selfDelayed = true;
+      else {
+        const clash = LIUCHONG_MAP[yao.najiaDizhi as keyof typeof LIUCHONG_MAP];
+        const clashKe = clash && isKe(getBranchWuxing(clash), yao.wuxing) && ['休', '囚', '死'].includes(yao.seasonState ?? '');
+        waiting.push(clashKe ? '出空填实（冲空兼克）' : '填实/冲空');
+      }
     }
+    if (yao.isRiMu) { tags.push('入日墓'); waiting.push('冲日墓'); }
+    if (yao.isDongMu) { tags.push('入动墓'); waiting.push('冲动墓'); }
+    if (yao.isRiJue) { tags.push('日绝'); waiting.push('得生扶'); }
 
     if (yao.isChanging) {
       const rels = yao.changeRelations ?? [];
       if (yao.changeDirection) tags.push(yao.changeDirection);
-      if (rels.includes('回头生')) {
+      if (hasReturnSupport(yao)) {
         const chBranch = yao.changedYao?.dizhi;
         const chDamagedBy: string[] = [];
         if (chBranch) {
@@ -210,12 +166,14 @@ export function summarizeYaoVerdicts(
             else if (isLiuhe(chBranch, other.najiaDizhi)) chDamagedBy.push(`${other.position}${other.najiaDizhi}合`);
           }
         }
-        tags.push(chDamagedBy.length ? `回头生(受${chDamagedBy.slice(0, 2).join('/')}制)` : '回头生');
+        tags.push(chDamagedBy.length ? `回头生(受${chDamagedBy.join('/')}制)` : '回头生');
       }
       if (rels.includes('回头克')) { tags.push('回头克'); blocked = true; }
-      if (yao.isHuaMu) { tags.push('化墓'); huaDelayed = true; }
-      if (yao.changedLifeStage === '绝' && !rels.includes('回头生')) { tags.push('化绝'); blocked = true; }
-      if (rels.includes('化空') || yao.changedYao?.isVoid) { tags.push('化空'); huaDelayed = true; }
+      if (rels.includes('回头冲')) { tags.push('回头冲'); waiting.push('解冲'); }
+      if (yao.isHuaMu) { tags.push('化墓'); waiting.push('冲化墓'); }
+      if (yao.isHuaJue) { tags.push('化绝'); blocked = true; }
+      if (assessSchoolMove(yao, monthBranch).broken) { tags.push('化破'); waiting.push('变爻解破'); }
+      if (rels.includes('化空') || yao.changedYao?.isVoid) { tags.push('化空'); waiting.push('变爻填实'); }
       if (yao.changeDirection === '化退神') blocked = true;
     }
 
@@ -225,49 +183,39 @@ export function summarizeYaoVerdicts(
       if (isLiuhe(yao.najiaDizhi, dayBranch)) tags.push('日合受绊');
     }
 
-    const delayedTomb = yao.isRiMu || yao.isDongMu || yao.isHuaMu;
-    const delayedBreak = yao.isMonthBreak;
-    const delayedVoid = yao.isVoid && !blocked;
-    const voidClashBr = LIUCHONG_MAP[yao.najiaDizhi as keyof typeof LIUCHONG_MAP];
-    const voidClashKeWeak = Boolean(voidClashBr && isKe(getBranchWuxing(voidClashBr), yao.wuxing) && ['休', '囚', '死'].includes(yao.seasonState ?? ''));
-    const delayed = selfDelayed || huaDelayed;
     const strong = yao.seasonState === '旺' || yao.seasonState === '相';
-    const delayedVerdict = [delayedTomb, delayedBreak, delayedVoid].filter(Boolean).length === 1
-      ? delayedTomb ? '待冲墓可用' : delayedBreak ? '待出月/合实破可用' : voidClashKeWeak ? '待出空填实（冲空兼克·凶冲）' : '待填实/冲空可用'
-      : huaDelayed && !selfDelayed
-        ? (strong ? '旺而化空/墓待引' : '化空/墓待引')
-        : '待冲填/出月可用';
+    const delayedVerdict = waiting.length ? '待' + waiting.join('、') + '再核' : '';
     const isActive = Boolean(yao.isChanging || yao.isHiddenMove);
+    const sourceLimit = isActive && primaryTarget && roles.includes('原神')
+      ? sourceStageLimit(yao, primaryTarget, monthBranch) : '';
+    if (sourceLimit) tags.push(sourceLimit);
     const isAxisProtected = roles.some((r) => r.includes('用神')) || roles.includes('世爻') || roles.includes('原神');
     const isJiRole = roles.includes('忌神') && !isAxisProtected;
     const isChouRole = !isJiRole && roles.includes('仇神') && !isAxisProtected;
     const verdict = isJiRole
       ? (blocked
           ? (isActive ? '忌动受制' : '忌静受制')
-          : selfDelayed
-            ? '忌衰/空破待引'
-            : huaDelayed
-              ? (strong ? '忌旺化空待引' : '忌衰化空待引')
-              : isActive
-                ? '忌动施压/克制有力'
-                : strong
-                  ? '忌静旺待引'
-                  : '忌静潜伏')
+          : delayedVerdict
+            ? '忌' + delayedVerdict
+            : isActive
+              ? '忌动施压/克制有力'
+              : strong
+                ? '忌静旺待引'
+                : '忌静潜伏')
       : isChouRole
         ? (blocked
             ? (isActive ? '仇动受制' : '仇静受制')
-            : selfDelayed
-              ? '仇衰/空破待引'
-              : huaDelayed
-                ? (strong ? '仇旺化空待引' : '仇衰化空待引')
-                : isActive
-                  ? '仇动生忌'
-                  : strong
-                    ? '仇静旺'
-                    : '仇静潜伏')
+            : delayedVerdict
+              ? '仇' + delayedVerdict
+              : isActive
+                ? '仇动生忌'
+                : strong
+                  ? '仇静旺'
+                  : '仇静潜伏')
         : blocked
           ? '失用受阻'
-          : delayed
+          : sourceLimit ? '原神不计生用'
+          : delayedVerdict
             ? delayedVerdict
             : staticHiddenYuan
               ? '静守待动'
@@ -279,24 +227,23 @@ export function summarizeYaoVerdicts(
     return `${roles.join('/')}(${pos}${yao.sixRelative}${yao.najiaDizhi}${yao.wuxing}·${yao.seasonState})→${verdict}${tags.length ? `[${tags.join('·')}]` : ''}`;
   });
 
-  for (const h of primaryHiddenMatches.slice(0, 1)) {
+  for (const h of primaryHiddenMatches) {
     const fly = byPosition.get(h.position);
+    const hidden = evidence.hiddenSpiritVerdicts.find(v => v.position === h.position && v.sixRelative === h.sixRelative);
     const flags = [
       h.isVoid ? '伏空' : '',
-      isSheng(h.underYao.wuxing, h.wuxing) ? '飞生伏' : isKe(h.underYao.wuxing, h.wuxing) ? '飞克伏' : isKe(h.wuxing, h.underYao.wuxing) ? '伏克飞' : '',
-      fly?.isDayBreak || fly?.isDayClash ? '飞破可出' : '',
+      hidden?.supportLimit || (hidden?.flyingSupports ? '飞生伏' : isKe(h.underYao.wuxing, h.wuxing) ? '飞克伏' : isKe(h.wuxing, h.underYao.wuxing) ? '伏克飞' : ''),
+      fly?.isDayBreak ? '飞神日破' : fly?.isDayClash ? '飞神受日冲' : '',
     ].filter(Boolean);
-    axisVerdicts.unshift(`${primaryLabel ?? '用神'}(伏神${h.position}爻${h.sixRelative}${h.najiaDizhi}${h.wuxing})→伏藏待出${flags.length ? `[${flags.join('·')}]` : ''}`);
+    axisVerdicts.unshift(`${primaryLabel ?? '用神'}(伏神${h.position}爻${h.sixRelative}${h.najiaDizhi}${h.wuxing})→${hidden?.verdict ?? '伏藏待出'}${flags.length ? `[${flags.join('·')}]` : ''}`);
   }
 
-  const targetElem = primaryElem ?? shiYao?.wuxing;
+  const targetElem = primaryElem;
   const sanheItems = [
-    data.sanheWithDay && { label: `日合${data.sanheWithDay.group}`, group: data.sanheWithDay.group, desc: data.sanheWithDay.description },
-    data.sanheWithMonth && { label: `月合${data.sanheWithMonth.group}`, group: data.sanheWithMonth.group, desc: data.sanheWithMonth.description },
-    ...(data.sanheInHexagramAll?.length
-      ? data.sanheInHexagramAll.map((item) => ({ label: `卦内${item.group}`, group: item.group, desc: item.description }))
-      : data.sanheInHexagram ? [{ label: `卦内${data.sanheInHexagram.group}`, group: data.sanheInHexagram.group, desc: data.sanheInHexagram.description }] : []),
-  ].filter((item): item is { label: string; group: string; desc: string } => Boolean(item));
+    ...(data.sanheWithDay ? [{ origin: '日合', formation: data.sanheWithDay }] : []),
+    ...(data.sanheWithMonth ? [{ origin: '月合', formation: data.sanheWithMonth }] : []),
+    ...data.sanheInHexagramAll.map(formation => ({ origin: '卦内', formation })),
+  ];
 
   const relToTarget = (elem: string) => {
     if (!targetElem || !elem) return '';
@@ -314,17 +261,14 @@ export function summarizeYaoVerdicts(
               : '耗主轴';
   };
 
-  const sanheNotes = sanheItems.map(({ label, group, desc }) => {
-    const elem = group[0] ?? '';
-    const state = desc.includes('齐，待') ? '三支齐待冲填成局' : desc.includes('待') ? '待补支成局' : '已成局';
-    const rel = relToTarget(elem);
-    return `${label}(${state}${rel ? `·${rel}` : ''})`;
+  const sanheNotes = sanheItems.map(({ origin, formation: { group, pendingConditions } }) => {
+    const state = pendingConditions?.length
+      ? `三支齐，${pendingConditions.map(set => set.join('、')).join('或')}后成局` : '已成局';
+    const rel = relToTarget(group[0] ?? '');
+    return `${origin}${group}(${state}${rel ? `·${rel}` : ''})`;
   });
 
-  const existingGroups = new Set(sanheItems.map((item) => item.group));
-  const activeForPending = data.yaosDetail.filter((y) => y.isChanging || y.isHiddenMove);
-  for (const pending of collectLiuyaoPendingSanhe(activeForPending, monthBranch, dayBranch)) {
-    if (existingGroups.has(pending.group)) continue;
+  for (const pending of data.pendingSanhe) {
     const rel = relToTarget(pending.group[0] ?? '').replace(/轴$/, '');
     sanheNotes.push(`待${pending.missingBranch}合${pending.group}(${pending.positions.join('·')}虚一待用${rel ? `·${rel}` : ''})`);
   }

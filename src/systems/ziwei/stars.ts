@@ -1,4 +1,5 @@
 import rules from './data/star-rules.json';
+import { ziweiSoulBodyOffsets } from './birth-offsets';
 import {
   AUXILIARY_STAR_BRIGHTNESS,
   EARTHLY_BRANCHES,
@@ -111,8 +112,7 @@ export function getSoulAndBody(params: {
 }) {
   const monthIndex = fixLunarMonthIndex(params.solarDate, params.timeIndex, params.leapMonthMode);
   const hourBranchOffset = EARTHLY_BRANCHES.indexOf(params.hourBranch);
-  const soulIndex = fixIndex(monthIndex - hourBranchOffset);
-  const bodyIndex = fixIndex(monthIndex + hourBranchOffset);
+  const { soulIndex, bodyIndex } = ziweiSoulBodyOffsets(monthIndex, hourBranchOffset);
   const startStem = TIGER_RULE[params.yearStem];
   const heavenlyStemOfSoul = HEAVENLY_STEMS[fixIndex(HEAVENLY_STEMS.indexOf(startStem) + soulIndex, 10)];
   const earthlyBranchOfSoul = EARTHLY_BRANCHES[fixIndex(soulIndex + 2)];

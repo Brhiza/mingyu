@@ -2,11 +2,13 @@ import { formatSections, kvLines } from '../shared/declarative';
 import { getLifeStage, isKe, isSheng, STEM_WUXING, type HeavenlyStem } from '../ganzhi-foundation';
 import { selectQimenClassics } from '../classics/qimen';
 import { isPublishableClassicExcerpt } from '../classics/types';
-import { parseQuestionContext } from '../question-context';
+import { parseQuestionContext, stripNegatedClauses } from '../question-context';
+import { TOPIC_TO_QIMEN_INTENT, type TopicId } from '../../router-model/topic-domain-map';
 import { analyzeQimenPatternRelations } from '../qimen/patterns';
 import { lookupDoorCombination } from '../qimen/door-combinations';
-import { getDunJiaStem } from '../qimen/layout';
-import { branchPalaces, HOME_DOOR_BY_GONG, inspectQimenPalaceObstructions, QIMEN_INNER_GONGS, QIMEN_PALACE_ELEMENTS } from '../qimen/palace';
+import { getDunJiaStem, resolveCenterPalaceTarget } from '../qimen/layout';
+import { branchPalaces, HOME_DOOR_BY_GONG, inspectQimenPalaceObstructions, qimenPace, QIMEN_PALACE_ELEMENTS } from '../qimen/palace';
+import { activeLabels, qimenHostScope } from '../qimen/scope';
 import type { QimenData } from '../qimen/types';
 import rules from './field-rules.json';
 import { arrayField, digestFields, extractDigest } from './fields';
@@ -17,13 +19,18 @@ export function resolveQimenMatterFocus(
   question: string, gongs: readonly QimenGongLike[], voidBranches: readonly string[] = [],
   zhiFu?: string, ganzhi?: { year?: string; month?: string; day?: string; hour?: string },
   horsePalace?: number, scope?: QimenData['scope'],
-  extra?: { isYangDun?: boolean; zhiShi?: string; extraRelations?: ReadonlyArray<string | QimenRelationFactLike>; compact?: boolean },
+  extra?: { method?: QimenData['method']; centerPalace?: QimenData['centerPalace']; isYangDun?: boolean; zhiShi?: string; extraRelations?: ReadonlyArray<string | QimenRelationFactLike>; compact?: boolean; focusTopic?: TopicId },
 ) {
   const parsedCtx = parseQuestionContext(question);
-  const intent = parsedCtx.inferredTopic === 'lost' ? 'lost' : parsedCtx.qimenMatterIntent;
-  const isDealMaQuestion = /(?:并购|收购|股权|对赌|融资|资产重组|并案)/u.test(question);
-  const isAgencyContractQuestion = /(?:签约|代理|协议|合同|经销|授权|签合同)/u.test(question);
-  const isCoopQuestion = /(?:合作|谈判|合伙|签约|对方|客户|甲方|乙方|代理|协议|合同)/u.test(question);
+  const topic = extra?.focusTopic;
+  const intent = (topic ?? parsedCtx.inferredTopic) === 'lost' ? 'lost'
+    : topic ? TOPIC_TO_QIMEN_INTENT[topic] : parsedCtx.qimenMatterIntent;
+  // 交易细项只用于对应事项，不让原问中的“合同”等词抢占另选的题域。
+  const canRefine = !topic || (topic === parsedCtx.inferredTopic && (topic === 'shiye' || topic === 'caifu'));
+  const semantic = canRefine ? stripNegatedClauses(parsedCtx.cleanQuestion) : '';
+  const isDealMaQuestion = /(?:并购|收购|股权|对赌|融资|资产重组|并案)/u.test(semantic);
+  const isAgencyContractQuestion = /(?:签约|代理|协议|合同|经销|授权|签合同)/u.test(semantic);
+  const isCoopQuestion = /(?:合作|谈判|合伙|签约|对方|客户|甲方|乙方|代理|协议|合同)/u.test(semantic);
   const door = (text: string) => (gong: QimenGongLike) => gong.renPan?.door?.includes(text);
   const stem = (text: string) => (gong: QimenGongLike) => hasStem(gong, text);
   const star = (test: (name: string) => boolean) => (gong: QimenGongLike) => stars(gong).some(test);
@@ -61,13 +68,13 @@ export function resolveQimenMatterFocus(
     return gongs.find(stem(effective));
   };
   const effectiveScope = scope ?? 'hour';
-  const hostCycle = effectiveScope === 'year' ? ganzhi?.year
-    : effectiveScope === 'month' ? ganzhi?.month : ganzhi?.day;
+  const hostScope = qimenHostScope(effectiveScope);
+  const hostCycle = ganzhi?.[hostScope];
   const hostTitle = effectiveScope === 'year' ? '当年/年干'
     : effectiveScope === 'month' ? '当月/月干'
       : effectiveScope === 'day' ? '当日/日干' : '求测人/日干';
-  const hostShort = effectiveScope === 'year' ? '年干宫'
-    : effectiveScope === 'month' ? '月干宫' : '日干宫';
+  const hostShort = `${activeLabels[hostScope]}宫`;
+  const centerTarget = extra?.method === 'feipan' ? 5 : resolveCenterPalaceTarget(extra?.isYangDun ?? false, extra?.centerPalace);
   const host = locate(hostCycle);
   const hour = effectiveScope === 'hour' ? locate(ganzhi?.hour) : undefined;
   const zhiFuGong = zhiFu ? gongs.find(star((name) => name === zhiFu)) : undefined;
@@ -90,7 +97,7 @@ export function resolveQimenMatterFocus(
   }
   const show = (labels: readonly string[], gong: QimenGongLike) => {
     const heaven = gong.tianPan?.stem, companion = gong.tianPan?.companionStem, earth = gong.diPan?.stem, number = palaceNumber(gong);
-    const centerEarth = number === 2 ? gongs.find((g) => palaceNumber(g) === 5)?.diPan?.stem : undefined;
+    const centerEarth = centerTarget !== 5 && number === centerTarget ? gongs.find((g) => palaceNumber(g) === 5)?.diPan?.stem : undefined;
     const pair = heaven && earth ? heaven + '+' + earth : undefined;
     const centerPair = heaven && centerEarth && centerEarth !== earth ? heaven + '+' + centerEarth : undefined;
     const excerpt = pair ? selectQimenClassics({ stemPairs: [pair] }).find(isPublishableClassicExcerpt) : undefined;
@@ -122,8 +129,8 @@ export function resolveQimenMatterFocus(
           : variantStem === '癸' && (number === 2 || number === 4 || ruMu)
             ? '（癸墓别派：阴逆坤2未 vs 《奇门统宗》巽4辰）'
             : '';
-    const pace = extra?.isYangDun !== undefined && number && number !== 5
-      ? ((extra.isYangDun ? QIMEN_INNER_GONGS.has(number) : !QIMEN_INNER_GONGS.has(number)) ? '内盘快近' : '外盘慢远')
+    const pace = extra?.isYangDun !== undefined && number
+      ? qimenPace(extra.isYangDun, number)
       : '';
     const coLabels = labels.length > 1 ? `同宫:${labels.slice(1).join('、')}` : '';
     const stemTag = pair ? `天${heaven}${companion ? `(寄${companion})` : ''}/地${earth}${centerEarth ? `(寄${centerEarth})` : ''}` : '';
@@ -131,14 +138,17 @@ export function resolveQimenMatterFocus(
       stemTag, lifeStages && `天${heaven}长生:${lifeStages}`, companionLifeStages && `天寄${companion}长生:${companionLifeStages}`, diLifeStages && `地${earth}长生:${diLifeStages}`, pace,
       excerpt && `【${excerpt.title.replace(/^[^（]+（|）$/gu, '')}】`,
       centerExcerpt && centerExcerpt.title !== excerpt?.title && `寄${centerExcerpt.title.replace(/^[^（]+（|）$/gu, '')}`,
-      menPo && '门迫', jiXing && '击刑', ruMu && '入墓', isVoid && '逢空亡', hasHorse && '带驿马'].filter(Boolean).join(' · ') + tombDisambig;
+      menPo && '门迫', jiXing && '击刑', ruMu && '入墓', isVoid && '逢空亡', hasHorse && '带驿马'].filter(Boolean).join(extra?.compact ? '·' : ' · ') + tombDisambig;
     const name = gong.name ?? gong.palaceName;
     return `- ${labels[0]}落${name || (number ? number + '宫' : '宫')}：${tags}`;
   };
   const hostStemChar = hostCycle?.[0] === '甲' && hostCycle ? getDunJiaStem(hostCycle) : hostCycle?.[0];
-  const sameHostHourStem = Boolean(host && hour && palaceNumber(host) === palaceNumber(hour));
+  const sameHostHourStem = Boolean(host && hour && hostCycle?.[0] === ganzhi?.hour?.[0] &&
+    ganzhi?.hour && hostStemChar === getDunJiaStem(ganzhi.hour) && palaceNumber(host) === palaceNumber(hour));
   const diHostGong = hostStemChar && host && sameHostHourStem
-    ? gongs.find((g) => g.diPan?.stem === hostStemChar && palaceNumber(g) !== palaceNumber(host))
+    ? gongs.find((g) => palaceNumber(g) !== palaceNumber(host) && (palaceNumber(g) !== 5 || centerTarget === 5)
+      && (g.diPan?.stem === hostStemChar || (palaceNumber(g) === centerTarget &&
+        gongs.find(p => palaceNumber(p) === 5)?.diPan?.stem === hostStemChar)))
     : undefined;
   const hostGongNum = host ? palaceNumber(host) : undefined;
   const hasPartnerInHostGong = Boolean(hostGongNum && matter.some((m) => m.label.includes('六合') && palaceNumber(m.gong) === hostGongNum));
@@ -240,14 +250,13 @@ export const buildQimenMatterFocusSection = (...args: Parameters<typeof resolveQ
 function patternBalance(rec: DigestRecord): string | undefined {
   if (!Array.isArray(rec.jiuGongGe)) return undefined;
   const { globalConstraints, damagedGoodPalaces, badRescuePalaces } = analyzeQimenPatternRelations(rec as unknown as QimenData);
-  const first = badRescuePalaces[0];
-  const damagedList = rec.compactPrompt
-    ? [...damagedGoodPalaces].sort((a, b) => Number(b.negativeFactors.some((f) => f.includes('勃格'))) - Number(a.negativeFactors.some((f) => f.includes('勃格')))).slice(0, 2)
-    : damagedGoodPalaces.slice(0, 2);
-  const damaged = damagedList.map((item) =>
+  const first = badRescuePalaces.find((item) => item.hasRescue) ?? badRescuePalaces[0];
+  // 简版正文逐宫列全量格局及折损因素，摘要只列所有受影响宫位。
+  const damaged = rec.compactPrompt ? damagedGoodPalaces.map((item) => item.palaceName).join('、')
+    : damagedGoodPalaces.slice(0, 2).map((item) =>
     `${item.palaceName}${item.verdict}（${item.goodPatterns.join('、')}遇${item.negativeFactors.slice(0, 2).join('、')}）`).join('；');
   const hasGlobal = globalConstraints.length > 0;
-  const hasDamaged = damagedList.length > 0;
+  const hasDamaged = damagedGoodPalaces.length > 0;
   const synthesisVerdict = hasGlobal && (hasDamaged || first?.hasRescue)
     ? (rec.compactPrompt ? '受压可试' : '全局受压但局部有救（宜小步验证，勿重注冒进）')
     : hasGlobal
@@ -257,7 +266,7 @@ function patternBalance(rec: DigestRecord): string | undefined {
         : undefined;
   const balance = kvLines([
     [rec.compactPrompt ? '主势' : '主势定档', synthesisVerdict],
-    ['全局约束', globalConstraints.slice(0, 2).join('；')], ['吉格折损', damaged],
+    ['全局约束', globalConstraints.join('；')], ['吉格折损', damaged],
     [first?.hasRescue ? '凶格救应' : '凶象无明救', !damaged && first
       ? first.palaceName + first.badPatterns.join('、') + (first.hasRescue ? `得${first.rescueFactors.slice(0, 2).join('、')}通关` : '') : undefined],
   ]);

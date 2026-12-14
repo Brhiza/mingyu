@@ -112,7 +112,12 @@ function formatDayTiming(data: SuyaoData, showDuty28: boolean): string {
 }
 
 /** 生成宿曜 12 类占事专轴与双人关系转译区块；单盘通用或空问题返回空串（合盘含泛问兜底）。 */
-export function buildSuyaoTopicFocusBlock(data: SuyaoData, question: string): string {
+export function buildSuyaoTopicFocusBlock(
+  data: SuyaoData, question: string,
+  { preferSidereal, compareNatal, showTraditionalBlock }: {
+    preferSidereal?: boolean; compareNatal?: boolean; showTraditionalBlock?: boolean;
+  } = {},
+): string {
   const trimmed = question.trim();
   if (!trimmed) return '';
   const ctx = parseQuestionContext(trimmed);
@@ -120,17 +125,19 @@ export function buildSuyaoTopicFocusBlock(data: SuyaoData, question: string): st
   if (ctx.inferredTopic === 'general' && !isSynastry) return '';
   const semantic = stripNegatedClauses(stripQuestionBackground(trimmed));
   const isMinor = detectSuyaoMinor(data, trimmed);
-  const showDuty28 = Boolean(data.input.targetDate) || /(?:演禽|二十八宿|值日|黄历|择日|吉日)/u.test(semantic);
+  const showDuty28 = showTraditionalBlock || Boolean(data.input.targetDate) || /(?:演禽|二十八宿|值日|黄历|择日|吉日)/u.test(semantic);
 
   const p1 = data.person1;
-  const natal = p1.lunarMansion;
+  const natal = preferSidereal ? p1.siderealMansion : p1.lunarMansion;
   const sidereal = p1.siderealMansion;
   const catCue = CATEGORY7_CUE[natal.category7] ?? { focus: '秉持本命宿性特质', caution: '稳妥行事并多方查证' };
   const quadCue = QUADRANT_CUE[natal.quadrant];
-  const caliberNote = p1.dualCaliberMatch
+  const caliberNote = preferSidereal ? `恒星真宿${natal.fullName}(${natal.category7})${p1.clockProvided ? '' : '为正午估算'}，流年流月另依农历`
+    : compareNatal ? `农历宿${natal.fullName}(${natal.category7})与恒星真宿${sidereal.fullName}(${sidereal.category7})并列，以下宿性按农历宿`
+    : p1.dualCaliberMatch
     ? `双口径同落${natal.fullName}(${natal.quadrant}·${natal.category7})，表里宿性一致`
     : `农历宿${natal.fullName}(${natal.category7})承接流年/流月，恒星真宿${sidereal.fullName}(${sidereal.category7})映照内在实感（不跨系相减）`;
-  const timingLine = formatDayTiming(data, showDuty28);
+  const timingLine = (preferSidereal || compareNatal ? '农历历表：' : '') + formatDayTiming(data, showDuty28);
   const titleLabel = ctx.inferredTopic === 'general'
     ? '双人合盘'
     : (isMinor && ctx.inferredTopic === 'ganqing' ? '同伴人际' : TOPIC_TITLES[ctx.inferredTopic as FocusTopic]);
@@ -139,17 +146,24 @@ export function buildSuyaoTopicFocusBlock(data: SuyaoData, question: string): st
     const relCtx = resolveRelContext(ctx.inferredTopic, semantic, ctx.synastryRelationship, isMinor);
     const lRel = data.synastry.lunarRelation;
     const sRel = data.synastry.siderealRelation;
-    const relTrans = SYNASTRY_BY_REL[lRel.relationType][relCtx];
+    const relationship = (rel: typeof lRel, label: string) =>
+      `${label}（${p1.name}${rel.aRoleLabel} × ${data.person2!.name}${rel.bRoleLabel}）：${SYNASTRY_BY_REL[rel.relationType][relCtx]}。`;
     const diffCue = data.synastry.relationTypeMatch
       ? `双口径皆呈${lRel.distance ?? ''}${lRel.relationType}`
       : `农历口径呈${lRel.distance ?? ''}${lRel.relationType}，恒星口径呈${sRel.distance ?? ''}${sRel.relationType}`;
     const p2Day = evaluateSanKuWithRyohan(data.timing.day.mansion.index27 - data.person2.lunarMansion.index27, data.timing.day.isRyohan);
     const p2DayLabel = `${p2Day.distanceTier ?? ''}${p2Day.relation}${p2Day.rokugai ? `·六害${p2Day.rokugai}` : ''}`;
-    const line2 = `${diffCue}（${p1.name}${lRel.aRoleLabel} × ${data.person2.name}${lRel.bRoleLabel}）：${relTrans}。`;
-    const line3 = `甲方宿性「${natal.category7}」对乙方「${data.person2.lunarMansion.category7}」；${timingLine}（乙方流日呈${p2DayLabel}）。`;
+    const estimate = !p1.clockProvided || !data.person2.clockProvided ? '恒星口径以缺时方正午为例，须复核日内候选。' : '';
+    const line2 = preferSidereal
+      ? diffCue + '。' + relationship(sRel, '恒星')
+      : compareNatal && !data.synastry.relationTypeMatch
+        ? diffCue + '。' + relationship(lRel, '农历') + relationship(sRel, '恒星')
+        : relationship(lRel, diffCue);
+    const other = preferSidereal ? data.person2.siderealMansion : data.person2.lunarMansion;
+    const line3 = `${preferSidereal ? '恒星' : compareNatal ? '农历' : ''}甲方宿性「${natal.category7}」对乙方「${other.category7}」；${timingLine}（乙方流日呈${p2DayLabel}）。`;
     const hasHealthSec = ctx.inferredTopic === 'guaishen' || Boolean(ctx.allTopics?.includes('guaishen'));
     const secHealthNote = hasHealthSec ? '；非医疗诊断，身体不适请及时就医' : '';
-    const block = [`【宿曜占事专轴·${titleLabel}】`, line2, `${line3}${secHealthNote}`].join('\n');
+    const block = [`【宿曜占事专轴·${titleLabel}】`, estimate + line2, `${line3}${secHealthNote}`].join('\n');
     return isMinor ? sanitizeMinorRomanceWording(block).replace(/情缘/gu, '同伴') : block;
   }
 

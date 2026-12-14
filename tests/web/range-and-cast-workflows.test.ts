@@ -1,3 +1,5 @@
+import { findProps, mockReact } from './react-harness';
+import { setGlobal } from '../fixtures/browser';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { registerHooks } from 'node:module';
@@ -56,95 +58,6 @@ describe("range and cast workflows", () => {
   const currentTime = '2026-06-15T00:00:00Z';
   const question = '怎样平衡工作和家庭？';
   const manualLiuyao = { method: 'manual', yaos: [7, 8, 7, 8, 7, 8] };
-
-  function setGlobal(t: TestContext, key: string, value: unknown) {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-    t.after(() => {
-      if (previous) Object.defineProperty(globalThis, key, previous);
-      else Reflect.deleteProperty(globalThis, key);
-    });
-  }
-
-  function hookRenderer(t: TestContext, ...files: string[]) {
-    let cursor = 0;
-    const state: unknown[] = [];
-    const effects = new Map<number, () => void>();
-    const pendingEffects: Array<() => void> = [];
-    const remember = <T>(slot: number, init: () => T): T => {
-      if (!(slot in state)) state[slot] = init();
-      return state[slot] as T;
-    };
-    const memo = <T>(make: () => T, deps?: readonly unknown[]): T => {
-      const slot = cursor++;
-      const previous = state[slot] as { deps?: readonly unknown[]; value: T } | undefined;
-      if (deps && previous?.deps?.length === deps.length && deps.every((dep, index) => Object.is(dep, previous.deps?.[index]))) return previous.value;
-      const value = make();
-      state[slot] = { deps, value };
-      return value;
-    };
-    const effect = (run: () => (() => void) | void, deps?: readonly unknown[]) => {
-      const slot = cursor;
-      memo(() => pendingEffects.push(() => {
-        effects.get(slot)?.();
-        const cleanup = run();
-        if (cleanup) effects.set(slot, cleanup);
-        else effects.delete(slot);
-      }), deps);
-    };
-    const hooks = {
-      forwardRef: (render: unknown) => ({ render }),
-      lazy: () => () => null,
-      useRef: <T>(current: T) => remember(cursor++, () => ({ current })),
-      useState<T>(init: T | (() => T)) {
-        const slot = cursor++;
-        return [remember(slot, () => typeof init === 'function' ? (init as () => T)() : init),
-          (next: T | ((previous: T) => T)) => {
-            state[slot] = typeof next === 'function' ? (next as (value: T) => T)(state[slot] as T) : next;
-          }];
-      },
-      useMemo: memo,
-      useCallback: <T>(callback: T, deps?: readonly unknown[]) => memo(() => callback, deps),
-      useEffect: effect,
-      useLayoutEffect: effect,
-      useImperativeHandle<T>(ref: { current: T }, make: () => T) { ref.current = make(); },
-    };
-    const key = `batch10:${files[0]}`;
-    setGlobal(t, key, hooks);
-    const loader = registerHooks({
-      resolve(specifier, context, next) {
-        if (specifier !== 'react' || !files.some((file) => context.parentURL?.endsWith('/' + file))) return next(specifier, context);
-        const source = Object.keys(hooks).map((name) => `export const ${name} = globalThis[${JSON.stringify(key)}].${name};`).join('\n');
-        return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
-      },
-      load(url, context, next) {
-        return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
-      },
-    });
-    t.after(() => {
-      for (const cleanup of effects.values()) cleanup();
-      loader.deregister();
-    });
-    return <T>(render: () => T): T => {
-      cursor = 0;
-      const tree = render();
-      for (const run of pendingEffects.splice(0)) run();
-      return tree;
-    };
-  }
-
-  type ElementProps = Record<string, any>;
-  function findProps(tree: unknown, match: (props: ElementProps) => boolean): ElementProps | undefined {
-    if (Array.isArray(tree)) {
-      for (const part of tree) {
-        const found = findProps(part, match);
-        if (found) return found;
-      }
-    }
-    if (!tree || typeof tree !== 'object' || !('props' in tree)) return;
-    const props = tree.props as ElementProps;
-    return match(props) ? props : findProps(props.children, match);
-  }
 
   test('range Worker aborts stalled asteroid fetches and the shard loader also times out a stalled body', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -305,7 +218,7 @@ describe("range and cast workflows", () => {
   test('interactive and one-click yarrow casts submit the exact eighteen splits and replay six lines', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     setGlobal(t, 'window', { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout });
-    const render = hookRenderer(t, 'ManualCastStudio.tsx?yarrow-fixture');
+    const { render } = mockReact(t, 'ManualCastStudio.tsx?yarrow-fixture');
     const { useInteractiveLiuyaoParts } = await import(new URL('../../src/app/components/divination/ManualCastStudio.tsx?yarrow-fixture', import.meta.url).href);
     let yarrowLines: DayangLineResult[] = [];
     const view = () => render(() => useInteractiveLiuyaoParts({
@@ -376,7 +289,7 @@ describe("range and cast workflows", () => {
 
   test('browser Back and Forward restore the mobile back stack for the exact navigation entry', async (t) => {
     const browser = fakeHistory();
-    const render = hookRenderer(t, 'useWorkspaceNavigation.ts', 'useWorkspaceBrowserNavigation.ts', 'useEdgeSwipeBack.ts');
+    const { render } = mockReact(t, 'useWorkspaceNavigation.ts', 'useWorkspaceBrowserNavigation.ts', 'useEdgeSwipeBack.ts');
     setGlobal(t, 'window', browser);
     const { useWorkspaceNavigation } = await import('../../src/app/hooks/useWorkspaceNavigation');
     const { useWorkspaceBrowserNavigation } = await import('../../src/app/hooks/useWorkspaceBrowserNavigation');
@@ -562,12 +475,10 @@ describe("range and cast workflows", () => {
     assert.deepEqual(branch.background.solar, { year: 1582, month: 10, day: 10 });
     assert.equal(branch.background.lunar.day, getLunarDayAt(Date.parse(at)).getDay());
     await reprompt({ method: 'liuyao', result: scan, question, currentTime });
-
-    const early = '1582-10-01T04:00:00Z';
   });
 
   test('number-energy form and strict schema accept 64 formatted digits and reject 65', async (t) => {
-    const render = hookRenderer(t, 'UtilitiesView.tsx');
+    const { render } = mockReact(t, 'UtilitiesView.tsx');
     const { UtilitiesView } = await import('../../src/app/views/UtilitiesView');
     const calls: { method: string; payload: Record<string, unknown> }[] = [];
     const noop = () => {};
@@ -753,20 +664,11 @@ describe("range and cast workflows", () => {
       qimenLifetime: { method: 'feipan', stageModel: 'pillarFourLimits' },
     }) as { method?: unknown; stagePolicy?: unknown };
     assert.equal(qimenLifePatched.method, 'feipan');
-    assert.deepEqual(qimenLifePatched.stagePolicy, { model: 'pillarFourLimits' });
-
-    const { buildPersonalChartPayload } = await import('../../src/web/workspace/chart-payloads');
-    const suyaoPayload = buildPersonalChartPayload({
-      id: 'test',
-      name: 'Alice',
-      gender: 'female',
-      calendar: 'solar',
-      birthDate: '1995-08-15',
-      timeIndex: 'unknown',
-      createdAt: currentTime,
-      updatedAt: currentTime,
-    }, 'suyao', question, { flowYear: 2026, referenceTime: '2026-07-20T12:00:00+08:00' });
-    assert.deepEqual(suyaoPayload.targetDate, { year: 2026, month: 7, day: 20 });
+    assert.deepEqual(qimenLifePatched.stagePolicy, { model: 'decadalGanzhi' });
+    const inherited = applyGlobalRulesToPayload('qimen-lifetime', { question }, false, {
+      ...DEFAULT_GLOBAL_RULES, qimenLifetime: { method: 'feipan', stageModel: 'pillarFourLimits' },
+    });
+    assert.deepEqual(inherited.stagePolicy, { model: 'pillarFourLimits' });
 
     const almanacExtrasPayload = buildDivinationPayload({
       method: 'almanac',
@@ -869,9 +771,14 @@ describe("range and cast workflows", () => {
     assert.deepEqual(mayaSingle.targetDate, { year: 2026, month: 7, day: 20 });
     inputSchemas.maya.parse(mayaSingle);
 
-    const suyaoCompat = buildCompatibilityChartPayload(p1, p2, 'suyao', q, { flowYear: 2026, referenceTime: refTime });
-    assert.deepEqual(suyaoCompat.targetDate, { year: 2026, month: 7, day: 20 });
-    inputSchemas.suyao.parse(suyaoCompat);
+    const suyaoOptions = { flowYear: 2026, referenceTime: refTime };
+    for (const payload of [
+      buildPersonalChartPayload(p1, 'suyao', q, suyaoOptions),
+      buildCompatibilityChartPayload(p1, p2, 'suyao', q, suyaoOptions),
+    ]) {
+      assert.deepEqual(payload.targetDate, { year: 2026, month: 7, day: 20 });
+      inputSchemas.suyao.parse(payload);
+    }
 
     const hdSingle = buildPersonalChartPayload(p1, 'human-design', q, { flowYear: 2026, referenceTime: refTime });
     assert.equal(hdSingle.referenceTime, new Date(refTime).toISOString());
@@ -1329,15 +1236,6 @@ describe("range and cast workflows", () => {
 });
 
 describe("divination settings and spread", () => {
-  function setGlobal(t: TestContext, key: string, value: unknown) {
-    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { configurable: true, value });
-    t.after(() => {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    });
-  }
-
   function installMockStorage(t: TestContext, initial: Record<string, string> = {}) {
     const items = new Map<string, string>(Object.entries(initial));
     const storage: Storage = {
@@ -1357,7 +1255,7 @@ describe("divination settings and spread", () => {
   test('DivinationSettingsButton 统一展示「占卜设置」且消除参数/流派文案分叉', (t) => {
     installMockStorage(t);
 
-    for (const method of ['qimen', 'liuyao', 'jinkoujue', 'xiaoliuren'] as const) {
+    for (const method of ['qimen', 'liuyao', 'jinkoujue', 'xiaoliuren', 'wuyun-liuqi', 'yapai'] as const) {
       const html = renderToStaticMarkup(createElement(DivinationSettingsButton, { method }));
       assert.ok(html.includes('占卜设置'), `${method} 应渲染「占卜设置」按钮`);
       assert.doesNotMatch(html, /参数设置|流派设置|page-school-settings-btn/);
@@ -1388,7 +1286,7 @@ describe("divination settings and spread", () => {
     assert.ok(tarotHtml.includes('占卜设置'));
     assert.ok(tarotHtml.includes('>1<'), '非默认占卜选项应显示自定义数量角标');
 
-    for (const emptyMethod of ['wuyun-liuqi', 'yapai'] as const) {
+    for (const emptyMethod of ['random-divination', 'character-query'] as const) {
       const emptyHtml = renderToStaticMarkup(createElement(DivinationSettingsButton, { method: emptyMethod }));
       assert.equal(emptyHtml, '', `${emptyMethod} 无配置项时不渲染按钮`);
     }
@@ -1456,8 +1354,8 @@ describe("divination settings and spread", () => {
       ),
     );
     assert.match(yapaiToolbarHtml, /role="combobox"/);
-    assert.equal(yapaiToolbarHtml.includes('占卜设置'), false);
-    assert.ok(yapaiToolbarHtml.includes('max-[680px]:flex-1'));
+    assert.ok(yapaiToolbarHtml.includes('占卜设置'), '牙牌可选副数与象意解读');
+    assert.ok(yapaiToolbarHtml.includes('max-[680px]:basis-full'));
     assert.doesNotMatch(yapaiToolbarHtml, /card-studio-mobile-toggle|is-mobile-collapsed/);
 
     const oracleToolbarHtml = renderToStaticMarkup(
@@ -1541,15 +1439,6 @@ describe("divination settings and spread", () => {
   });
 
   describe('quick cast restored settings', () => {
-    function setGlobal(t: TestContext, key: string, value: unknown) {
-      const original = Object.getOwnPropertyDescriptor(globalThis, key);
-      Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-      t.after(() => {
-        if (original) Object.defineProperty(globalThis, key, original);
-        else Reflect.deleteProperty(globalThis, key);
-      });
-    }
-
     test('a mounted quick cast uses and saves the time standard and place from an imported backup', async (t) => {
       const values = new Map<string, string>();
       const storage = {
@@ -1650,7 +1539,10 @@ describe("divination settings and spread", () => {
       assert.ok(record?.inputJson);
       const input = JSON.parse(record.inputJson);
       assert.deepEqual(input, calculated[1]);
-      const { timeStandard, locationName, longitude, latitude } = input.birth;
+      assert.equal(input.type, 'bazi');
+      assert.equal(input.birth, undefined);
+      assert.equal(input.observer.timezone, initialRules.time.defaultPlaceTimezone);
+      const { timeStandard, observer: { locationName, longitude, latitude } } = input;
       assert.deepEqual({ timeStandard, locationName, longitude, latitude }, {
         timeStandard: 'true-solar', locationName: place.displayName, longitude: place.longitude, latitude: place.latitude,
       });
@@ -1839,15 +1731,6 @@ describe("divination settings and spread", () => {
         spread: 'three', threeMode: 'time', allowReversed: true,
       });
     });
-
-    function setGlobal(t: TestContext, name: string, value: unknown) {
-      const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
-      Object.defineProperty(globalThis, name, { configurable: true, value });
-      t.after(() => {
-        if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-        else Reflect.deleteProperty(globalThis, name);
-      });
-    }
 
     test('IndexedDB 单源删除不受 localStorage 配额写入失败影响，旧本地镜像迁移后即清除', async (t) => {
       const row = (id: string) => ({

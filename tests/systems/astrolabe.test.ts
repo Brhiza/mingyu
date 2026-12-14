@@ -1,5 +1,7 @@
+import { workerPost } from '../fixtures/worker';
+import { setGlobal } from '../fixtures/browser';
 import assert from 'node:assert/strict';
-import { test, describe, type TestContext } from 'node:test';
+import { test, describe } from 'node:test';
 import { calculate, reprompt } from '../../src/core';
 import { renderAstrolabeIndependentData, calculateAstrolabeIndependentData } from '../../src/systems/astrolabe';
 import { WESTERN_SIGNS_ZH } from '../../src/systems/astrology/constants';
@@ -156,7 +158,11 @@ describe("astrolabe", () => {
     for (const engine of [embeddedEphemeris, new Engine(embeddedData)]) {
       const { bodies } = westernChartAt(engine, jd, 0, 0, { houseSystem: 'whole_sign', aspects: {} });
       assert.equal(bodies.mercury.retrograde, false);
-      assert.ok(Math.abs(bodies.mercury.speed - 0.00005869) < 1e-7);
+      const expected = engine === embeddedEphemeris ? 0.00005852549 : 0.00005869;
+      assert.ok(Math.abs(bodies.mercury.speed - expected) < 1e-7);
+      const h = 2 / 1440;
+      const centered = (engine.longitude('mercury', jd + h) - engine.longitude('mercury', jd - h)) / (2 * h);
+      assert.ok(Math.abs(bodies.mercury.speed - centered) < 1e-8);
     }
   });
 
@@ -236,8 +242,7 @@ describe("astrolabe flow", () => {
     const next = await reprompt({ method: 'astrolabe', result: saved, question: '继续问', prompt: { schools: ['timing'] } });
     assert.match(next.prompt.text, /继续问/); assert.match(next.prompt.text, /推运参考/); assert.match(next.prompt.text, /行运快照/);
     saved.data.flow.solarArc.arcDegrees += 1; await assert.rejects(() => reprompt({ method: 'astrolabe', result: saved, question: '追问' }), /不一致/);
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'astrolabe' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('astrolabe');
     const http = await send('/api/calculate', { method: 'astrolabe', input }); assert.equal(http.status, 200);
     const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'astrolabe', arguments: input } }); assert.equal(mcp.status, 200);
     const response: any = await mcp.json(); assert.equal(response.result.structuredContent.data.flow.reference.utcDateTime, '2025-05-15T04:00:00.000Z');
@@ -269,10 +274,15 @@ describe("astrolabe flow", () => {
 
   test('星图地理直接计算狭窄纬度带的端点和中点', () => {
     const [line] = calculateAstrocartographySummary(2451545, { bodies: ['sun'], latBand: [21, 24] }).bodyLines;
-    assert.deepEqual(line.ascBandLonRange, { minLon: -79.79, maxLon: -78.27, sampleMidLon: -79.04, crossesAntimeridian: false });
-    assert.deepEqual(line.dscBandLonRange, { minLon: 79.91, maxLon: 81.43, sampleMidLon: 80.68, crossesAntimeridian: false });
+    const rounded = (range: NonNullable<typeof line.ascBandLonRange>) => ({
+      ...range, minLon: Number(range.minLon.toFixed(2)), maxLon: Number(range.maxLon.toFixed(2)),
+      sampleMidLon: Number(range.sampleMidLon.toFixed(2)),
+    });
+    assert.deepEqual(rounded(line.ascBandLonRange!), { minLon: -79.79, maxLon: -78.27, sampleMidLon: -79.04, crossesAntimeridian: false });
+    assert.deepEqual(rounded(line.dscBandLonRange!), { minLon: 79.91, maxLon: 81.43, sampleMidLon: 80.68, crossesAntimeridian: false });
     const [single] = calculateAstrocartographySummary(2451545, { bodies: ['sun'], latBand: [22.5, 22.5] }).bodyLines;
-    assert.deepEqual(single.ascBandLonRange, { minLon: -79.04, maxLon: -79.04, sampleMidLon: -79.04, crossesAntimeridian: false });
+    assert.equal(single.ascBandLonRange!.sampleMidLon, line.ascBandLonRange!.sampleMidLon);
+    assert.deepEqual(rounded(single.ascBandLonRange!), { minLon: -79.04, maxLon: -79.04, sampleMidLon: -79.04, crossesAntimeridian: false });
   });
 
   describe('astrolabe period', () => {
@@ -358,8 +368,7 @@ describe("astrolabe flow", () => {
       assert.match(next.prompt.text, /继续问/); assert.match(next.prompt.text, /周期事件/);
       saved.data.flow.period.events[0].utcTimestamp += 5000;
       await assert.rejects(() => reprompt({ method: 'astrolabe', result: saved, question: '追问' }), /不一致/);
-      const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'astrolabe' };
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+      const send = workerPost('astrolabe');
       const http = await send('/api/calculate', { method: 'astrolabe', input: source }); assert.equal(http.status, 200);
       const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'astrolabe', arguments: source } }); assert.equal(mcp.status, 200);
       const json: any = await mcp.json(); assert.ok(json.result.structuredContent.data.flow.period.events.length > 0);
@@ -383,7 +392,13 @@ describe("astrolabe flow", () => {
       }) });
       const first = await at('2023-12-30T00:00:00Z');
       const boundary = first.nextUtcDateTime;
-      assert.equal(boundary, '2024-01-01T07:46:13.326Z');
+      assert.equal(boundary, '2024-01-01T07:46:13.420Z');
+      assert.equal((await at('2024-01-01T07:46:13.326Z')).nextUtcDateTime, boundary);
+      const residual = (ms: number) =>
+        embeddedEphemeris.longitude('sun', timestampToJulianDay(Date.parse(boundary) + ms))
+        - embeddedEphemeris.longitude('sun', 2451545);
+      assert.ok(residual(-1) < 0 && residual(1) > 0);
+      assert.ok(Math.abs(residual(0)) < Math.min(-residual(-1), residual(1)));
       const justBefore = await at(new Date(Date.parse(boundary) - 1).toISOString());
       assert.equal(justBefore.nextUtcDateTime, boundary);
       const exact = await at(boundary);
@@ -426,8 +441,7 @@ describe("astrolabe flow", () => {
       assert.match(follow.prompt.text, /指定地点/);
       await assert.rejects(() => calculate('astrolabe', { ...input, flow: { ...flow, techniques: ['transit'] } }), /返照地点仅适用/);
       await assert.rejects(() => calculate('astrolabe', { ...input, flow: { ...flow, solarReturnLocation: { latitude: 91, longitude: 0 } } }));
-      const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'astrolabe' };
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+      const send = workerPost('astrolabe');
       const http = await send('/api/calculate', { method: 'astrolabe', input });
       assert.equal(http.status, 200);
       assert.deepEqual(calculated(await http.json()).location, { ...flow.solarReturnLocation, meaning: '指定地点' });
@@ -437,15 +451,6 @@ describe("astrolabe flow", () => {
       assert.deepEqual(calculated(json.result.structuredContent).location, { ...flow.solarReturnLocation, meaning: '指定地点' });
     });
   });
-
-  function setGlobal(t: TestContext, name: string, value: unknown) {
-    const before = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, value });
-    t.after(() => {
-      if (before) Object.defineProperty(globalThis, name, before);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
 
   test('IndexedDB 成功读取后不复活旧版仅元数据镜像的已删除占卜记录', async (t) => {
     const deletedLegacyMirror = {
@@ -584,8 +589,7 @@ describe("astrolabe synastry", () => {
     const reply = await reprompt({ method: 'astrolabe-synastry', result: saved, question: '如何沟通？' });
     assert.match(reply.prompt.text, /如何沟通/); assert.match(reply.prompt.text, /传统占星/); assert.match(reply.prompt.text, /双方本命计算点/);
     saved.data.overlays[0].house = 12; await assert.rejects(() => reprompt({ method: 'astrolabe-synastry', result: saved, question: '追问' }), /不一致/);
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'astrolabe-synastry' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('astrolabe-synastry');
     const http = await send('/api/calculate', { method: 'astrolabe-synastry', input }); assert.equal(http.status, 200);
     const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'astrolabe-synastry', arguments: input } }); assert.equal(mcp.status, 200);
     const data: any = await mcp.json(); assert.equal(data.result.structuredContent.data.counts.selectedPoints1, 18);
@@ -652,11 +656,11 @@ describe("astrolabe synastry", () => {
     const conjunction = (summary: ReturnType<typeof calculateDavisonChart>) => summary.tightAspects.find(({ point1, point2, type }) =>
       point1 === 'sun' && point2 === 'moon' && type === 'conjunction');
     for (const summary of summaries()) {
-      assert.equal(summary.points.find(({ id }) => id === 'moon')?.longitude, 8);
+      assert.equal(summary.points.find(({ id }) => id === 'moon')?.longitude, 8.00004);
       assert.equal(conjunction(summary), undefined);
     }
     moon = 7.99996;
-    for (const summary of summaries()) assert.equal(conjunction(summary)?.deviation, 8);
+    for (const summary of summaries()) assert.ok(Math.abs(conjunction(summary)!.deviation - 7.99996) < 1e-12);
   });
 
   test('组合盘的精确对冲轴采用互为对宫的主端与派生端，交换双人顺序一致', async () => {
@@ -701,7 +705,7 @@ describe("astrolabe synastry", () => {
       assert.ok(shared.every((name) => evidence.some((hit: { transitName: string }) => hit.transitName === name)));
     }
     const astroReprompt = await reprompt({ method: 'astrolabe-synastry', result: JSON.parse(JSON.stringify(sync)), question: '看2025年' });
-    assert.match(astroReprompt.prompt.text, /【多年外行星行运同步（2025–2025）】/);
+    assert.match(astroReprompt.prompt.text, /【多年外行星行运同步（2025–2025，北京时间）】/);
     assert.match(astroReprompt.prompt.text, /2025年/);
   });
 

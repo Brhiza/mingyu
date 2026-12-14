@@ -291,6 +291,7 @@ type FallbackTarget = Pick<WorkspaceUrlBuildInput, 'route' | 'method' | 'feature
 };
 
 export function resolveResultFallbackTarget({ method, mode, featureId }: FallbackInput): FallbackTarget {
+  if (method === 'instant') return { route: 'tools', domain: 'tools' };
   if (mode === 'compatibility' || (mode !== 'personal' && isCompatibilityEntry(undefined, method))) {
     return { route: 'chart-input', featureId: 'compatibility', domain: 'personal-chart',
       method: isCompatibilityChartMethod(method) ? method : 'bazi-synastry' };

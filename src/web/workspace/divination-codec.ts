@@ -35,14 +35,18 @@ export function extractSummaryTitleFromResult(result: unknown): string | undefin
 
 /** 完整原盘随历史保存，起盘时间信封仅在计算结果已提供时存在。 */
 export interface HistoryResultSnapshot {
+  method?: string;
   currentTime?: string;
+  snapshotQuestion?: string;
   timeBasis?: unknown;
   pointTimeInput?: unknown;
   outputLanguage?: string;
   summary?: unknown;
   prompt?: { text: string };
   data?: unknown;
+  /** 原盘选项用于重建与校验。后续换派只改变当前解读。 */
   promptOptions?: unknown;
+  readingOptions?: unknown;
 }
 
 export function hasRenderableDivinationResult(result: unknown): boolean {

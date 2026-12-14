@@ -22,7 +22,8 @@ test('schema import and parsing do not materialize per-method JSON Schema condit
 
   const payload = {
     method: 'tarot', question: '继续', prompt: {},
-    result: { method: 'tarot', currentTime: '2026-01-01T00:00:00Z', data: { cards: [], spreadType: 'test', draw: {} } },
+    result: { method: 'tarot', currentTime: '2026-01-01T00:00:00Z', data: { cards: [{ id: 0, reversed: false }], spreadType: 'single', spreadName: '单张',
+      timestamp: Date.parse('2026-01-01T00:00:00Z'), draw: { deckSize: 78, method: 'manual', order: [{ id: 0 }] }, evidenceAnalysis: {} } },
   };
   const request = createRepromptRequest(['tarot']);
   assert.equal(request.safeParse(payload).success, true);
@@ -48,14 +49,14 @@ test('schema import and parsing do not materialize per-method JSON Schema condit
 });
 
 test('all 48 method schemas and reprompt conditions agree with OpenAPI', async () => {
-  const { createRepromptRequest, inputSchemas, methodIds, methodPromptSchema, repromptInput } = await import('../../src/schemas/index');
+  const { createRepromptRequest, inputSchemas, methodIds, methodPromptSchema } = await import('../../src/schemas/index');
   const { generateOpenApiDocument } = await import('../../scripts/generate-openapi');
   assert.equal(methodIds.length, 48);
   const openApi = generateOpenApiDocument('https://example.test');
   const full = z.toJSONSchema(createRepromptRequest(methodIds));
   const components: Record<string, unknown> = openApi.components.schemas;
   assert.equal(JSON.stringify(components.RepromptRequest), JSON.stringify(full));
-  const singleMethodSchemas = methodIds.map((method, index) => {
+  for (const [index, method] of methodIds.entries()) {
     const shape = inputSchemas[method].shape;
     assert.equal(methodPromptSchema(method), 'prompt' in shape ? shape.prompt : undefined, method);
     const eager = z.toJSONSchema(inputSchemas[method], { io: 'input' });
@@ -64,11 +65,11 @@ test('all 48 method schemas and reprompt conditions agree with OpenAPI', async (
     assert.equal(JSON.stringify(components[`CalculateInput-${method}`]), JSON.stringify(component), method);
 
     const request = z.toJSONSchema(createRepromptRequest([method]));
-    const condition = whenMethod(method, { properties: { data: embeddedInputSchema(snapshotDataSchemas[method]) } });
+    const condition = whenMethod(method, { ...(method === 'minglu' ? { required: ['snapshotQuestion'] } : {}),
+      properties: { data: embeddedInputSchema(snapshotDataSchemas[method]) } });
     assert.equal(JSON.stringify(savedResultSchema(request).allOf), JSON.stringify([condition]), method);
     assert.equal(JSON.stringify(request.allOf), JSON.stringify([full.allOf?.[index]]), method);
-    return request;
-  });
+  }
 
   assert.equal(digest(z.toJSONSchema(createRepromptRequest(methodIds), { io: 'input' })), digest(full));
 });

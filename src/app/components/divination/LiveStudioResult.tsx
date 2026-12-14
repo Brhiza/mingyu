@@ -28,7 +28,7 @@ export function LiveStudioDock({ calc, onChangeQuestion, isUpdatingPrompt, ...pr
   ComponentProps<typeof LivePromptAiDock>,
   'rawPromptText' | 'supportsClassics' | 'boardSignature' | 'recordId' | 'onUserEngage' | 'onChangeQuestion' | 'isUpdatingPrompt'
 > & { calc: UseLiveDivinationCalcResult; onChangeQuestion?: (next: string) => void; isUpdatingPrompt?: boolean; }) {
-  return <LivePromptAiDock {...props} rawPromptText={calc.rawPromptText}
+  return <LivePromptAiDock {...props} rawPromptText={calc.rawPromptText} savedResult={calc.result}
     onChangeQuestion={(next) => onChangeQuestion?.(next)} supportsClassics={calc.supportsClassics}
     isUpdatingPrompt={isUpdatingPrompt ?? (calc.loading || calc.updatingPrompt)} boardSignature={calc.boardSignature}
     recordId={calc.recordId} onUserEngage={calc.saveHistoryNow} />;

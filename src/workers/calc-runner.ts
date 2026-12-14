@@ -13,10 +13,11 @@ export interface RunCalculateInBackgroundOptions {
 }
 
 function buildRuntimeContext(options: RunCalculateInBackgroundOptions) {
-  if (!options.promptGuidance && !options.promptProfile) {
+  if (!options.promptGuidance && !options.promptProfile && !options.signal) {
     return undefined;
   }
   return {
+    ...(options.signal ? { signal: options.signal } : {}),
     ...(options.promptGuidance ? { promptGuidance: options.promptGuidance } : {}),
     ...(options.promptProfile ? { promptProfile: options.promptProfile } : {}),
   };
@@ -90,14 +91,19 @@ export async function runRepromptInBackground<T = unknown>(
   payload: unknown,
   options: RunCalculateInBackgroundOptions = {},
 ): Promise<T> {
+  options.signal?.throwIfAborted();
   try {
     const { reprompt } = await loadRepromptModule();
-    return (await reprompt(
+    options.signal?.throwIfAborted();
+    const result = (await reprompt(
       payload,
       buildRuntimeContext(options),
       options.timingMode !== undefined ? { timingMode: options.timingMode } : undefined,
     )) as T;
+    options.signal?.throwIfAborted();
+    return result;
   } catch (err) {
+    options.signal?.throwIfAborted();
     throw await normalizeExecutionError(err);
   }
 }

@@ -94,13 +94,15 @@ function formatChartTopicSummary(
     const flowTags: string[] = [];
     if (p.yearStar === 5 || p.yearStar === 2) flowTags.push(`年${p.yearStar}`);
     if (mStar === 5 || mStar === 2) flowTags.push(`月${mStar}`);
+    if (dStar === 5 || dStar === 2) flowTags.push(`日${dStar}`);
     if (hasFive || hasTwo || flowTags.length) {
       const detail = [...new Set([...flowTags, ...riskLabels])].join('+');
       fiveTwoSha.push(`${gongLabel}(${detail})`);
     }
-    const has37Flow = p.yearStar === 3 || p.yearStar === 7 || mStar === 3 || mStar === 7;
-    if (has37Flow && (p.mountain === 3 || p.water === 3 || p.mountain === 7 || p.water === 7 || p.earth === 6 || p.earth === 7 || p.earth === 8)) {
-      const tag37 = [p.yearStar === 3 || p.yearStar === 7 ? `年${p.yearStar}` : '', mStar === 3 || mStar === 7 ? `月${mStar}` : ''].filter(Boolean).join('/');
+    const tags37 = ([['年', p.yearStar], ['月', mStar], ['日', dStar]] as const)
+      .flatMap(([layer, star]) => star === 3 || star === 7 ? [`${layer}${star}`] : []);
+    if (tags37.length && (p.mountain === 3 || p.water === 3 || p.mountain === 7 || p.water === 7 || p.earth === 6 || p.earth === 7 || p.earth === 8)) {
+      const tag37 = tags37.join('/');
       threeSevenSha.push(`${gongLabel}(${tag37}叠山${p.mountain}向${p.water})`);
     }
   }
@@ -111,7 +113,7 @@ function formatChartTopicSummary(
     .filter((c) => c.classification !== '未成城门')
     .map((c) => `${c.role}${c.mountain}方(${c.gongName}${c.evidence.waterStar === evalYun ? '·当令可参' : evalYun !== chart.period.yun ? '·原运已退' : ''})`);
   const lingPalace = outer.find((p) => lingSet.has(p.earth));
-  const lingWarn = lingPalace && (lingPalace.yearStar === 5 || lingPalace.water === 5 || (showMonthFlow && lingPalace.monthStar === 5))
+  const lingWarn = lingPalace && (lingPalace.yearStar === 5 || lingPalace.water === 5 || (showMonthFlow && lingPalace.monthStar === 5) || (showDayFlow && lingPalace.dayStar === 5))
     ? '（零神宫叠五黄暂忌强水）'
     : '';
 

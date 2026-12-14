@@ -1,7 +1,7 @@
 import { renderNote } from '../school-algorithms/shared';
 import tables from './data/evidence-data.json';
 import type { LiuyaoData } from './types';
-import { yarrowSamplingModels, type castYarrow } from './cast';
+import type { castYarrow } from './cast';
 import type {
   LiuyaoYaoReference,
   LiuyaoUsefulGodCandidate,
@@ -54,11 +54,7 @@ export function formatHexagramRelations(relations: LiuyaoData['hexagramRelations
 
 export function buildHexagramStructureFacts(data: LiuyaoData): LiuyaoHexagramStructureFact[] {
   const { hexagram, fanfu, special, chaotic, day, month, hexagramSanhe, chaoticDefault } = tables.structure;
-  const inHexagramSanhe = data.sanheInHexagramAll?.length
-    ? data.sanheInHexagramAll
-    : data.sanheInHexagram
-      ? [data.sanheInHexagram]
-      : [];
+  const inHexagramSanhe = data.sanheInHexagramAll;
   const rows = [
     { ...hexagram, text: formatHexagramRelations(data.hexagramRelations) },
     ...[...(data.fanfuRelations?.fanyin ?? []), ...(data.fanfuRelations?.fuyin ?? [])].map((item, index) => ({
@@ -98,7 +94,7 @@ export function buildGenerationFact(data: LiuyaoData): LiuyaoGenerationFact {
   if (method === 'yarrow') {
     const spec = specs.yarrow;
     methodLabel = yarrow?.splitSource === 'mixed' ? spec.mixed
-      : yarrow?.samplingModel === yarrowSamplingModels['user-record'] ? spec.recorded : spec.simulated;
+      : yarrow?.splitSource === 'user-record' ? spec.recorded : spec.simulated;
     detail = formatYarrowProcess(yarrow!);
     recordedLineCount = yarrow!.lines.length;
     source = spec.source;

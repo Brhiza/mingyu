@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { calculateSuyaoMonthFlow, calculateSuyaoYearFlow, evaluateSanKuWithRyohan, LUNAR_MONTH_MANSION_IDX, SANJIU_POLARITY_LABELS, SUYAO_27_MANSIONS, type SuyaoOxMergeRule } from '../../../../systems/suyao';
+import { suyaoCycleMonths } from '../../../../systems/suyao/ryohan';
 import { type TraditionalMansion } from '../../../../systems/suyao/mansions28';
 import { BoardBadge, BoardMetaGrid } from '../shared/BoardShell';
 import { buildArcPath, buildWedgePath, polarXY, svgButton, WheelRings } from '../shared/WheelSvg';
@@ -7,7 +8,7 @@ import { TagList } from '../shared/BoardLayout';
 import { AstroPanel, CycleStats, STRIP, STRIP_BUTTON } from './AstroLayout';
 import { CycleStrip } from '../shared/CycleStrip';
 
-import { QUADRANT_CLASS, type MansionWheelSpec } from './suyao-board-model';
+import { formatSuyaoCycleRelation, QUADRANT_CLASS, type MansionWheelSpec } from './suyao-board-model';
 import type { SuyaoData, SuyaoPerson } from './suyao-board-decode';
 
 function polarityBadgeTone(polarity: keyof typeof SANJIU_POLARITY_LABELS): 'good' | 'bad' | 'neutral' {
@@ -102,20 +103,20 @@ export function PersonCard({ person }: { person: SuyaoPerson }) {
   const lunarText = lunarDate
     ? `农历${lunarDate.isLeapMonth ? '闰' : ''}${Math.abs(lunarDate.rawMonth ?? lunarDate.effectiveMonth ?? 0) || ''}月${lunarDate.day ?? ''}日`
     : undefined;
-  const badge = match ? '农历与恒星同宿' : person.clockProvided === false
-    ? '农历查表为主 · 恒星正午估算' : `农历查表为主 · 恒星差 ${diff === undefined ? 1 : Math.min(diff, 27 - diff)} 宿`;
+  const badge = person.clockProvided === false ? '恒星正午示例' : match ? '农历与恒星同宿'
+    : diff === undefined ? '缺少完整宿距' : `双轨相差 ${Math.min(diff, 27 - diff)} 宿`;
 
   return <AstroPanel heading={<>{person.name ?? '命主'} · {person.solarDate}</>} headClassName="suyao-person-head items-baseline gap-1 text-sm" badge={<BoardBadge tone={match ? 'good' : 'neutral'}>{badge}</BoardBadge>}>
     <BoardMetaGrid items={[
-      ['农历查表宿（主流）', lunar ? `${lunar.fullName ?? ''}（${lunar.quadrant ?? ''} · ${lunar.category7 ?? ''}）` : undefined],
-      ['恒星月亮真宿（对照）', sidereal ? `${sidereal.fullName ?? ''}（${sidereal.nakshatraSanskrit ?? ''} Pada ${sidereal.pada ?? ''}）` : undefined],
+      ['农历查表宿', lunar ? `${lunar.fullName ?? ''}（${lunar.quadrant ?? ''} · ${lunar.category7 ?? ''}）` : undefined],
+      [person.clockProvided === false ? '恒星月亮真宿（正午示例）' : '恒星月亮真宿', sidereal ? `${sidereal.fullName ?? ''}（${sidereal.nakshatraSanskrit ?? ''} Pada ${sidereal.pada ?? ''}）` : undefined],
       ['本命七曜 / 出生值日', `${weekday?.yaoName ?? ''} · ${duty?.name28 ?? ''}${duty?.isOxMansion ? `（归并${duty.mergedName27 ?? ''}）` : ''}`],
       ['农历换算', lunarText],
       ['特殊日象', (person.specialDayTags ?? []).join('、')],
     ]} />
-    {!match && (
+    {!match && person.clockProvided && person.mismatchReason && (
       <div className="suyao-caliber-note text-xs/relaxed text-muted-foreground">
-        {person.mismatchReason || '传统宿曜以农历查表宿为准；天文月亮因变速与闰月常差 1 宿，属正常口径差异。'}
+        {person.mismatchReason}
       </div>
     )}
   </AstroPanel>;
@@ -125,52 +126,56 @@ export function SuyaoCycles({ timing, natalIndex, oxMergeRule }: {
   timing: SuyaoData['timing']; natalIndex: number; oxMergeRule: SuyaoOxMergeRule;
 }) {
   const referenceYear = timing.year.lunarYear;
-  const referenceMonth = timing.month.lunarMonth;
+  const referenceMonth = timing.monthKey;
   const cycleStart = referenceYear - ((referenceYear - 2009) % 28 + 28) % 28;
   const [pickedYear, setYear] = useState<number>();
   const [pickedMonth, setMonth] = useState<number>();
   const year = pickedYear !== undefined && pickedYear >= cycleStart && pickedYear < cycleStart + 28 ? pickedYear : referenceYear;
-  const month = pickedMonth ?? referenceMonth;
-  const isReference = year === referenceYear && month === referenceMonth;
+  const months = suyaoCycleMonths(year, timing.leapMonthPolicy);
+  const selected = months.find(m => m.key === (pickedMonth ?? referenceMonth))
+    ?? months.find(m => m.signedMonth === (timing.month.rawLunarMonth ?? timing.month.lunarMonth))!;
+  const isReference = year === referenceYear && selected.key === referenceMonth;
   const getYearFlow = (value: number) => value === referenceYear
     ? timing.year : calculateSuyaoYearFlow(value, natalIndex, oxMergeRule);
   const yearFlow = getYearFlow(year);
-  const monthFlow = isReference ? timing.month : calculateSuyaoMonthFlow(year, month, natalIndex);
+  const monthFlow = isReference ? timing.month : calculateSuyaoMonthFlow(year, selected.signedMonth, natalIndex, selected.effectiveMonth, selected.bounds);
   const ryohan = monthFlow.ryohan;
   const dayRelation = isReference ? timing.day.relation : undefined;
-  const ryohanText = ryohan ? `凌犯期：农历 ${ryohan.startLunarDay}–${ryohan.endLunarDay} 日，三九吉凶反转` : '本月无凌犯反转期';
+  const ryohanText = ryohan ? `凌犯期：农历 ${ryohan.startLunarDay}–${ryohan.endLunarDay} 日，三九吉凶反转` : selected.bounds ? '本段无凌犯反转期' : '本月无凌犯反转期';
   const stats = [
     { label: `${year} 流年值宿`, ...yearFlow },
-    { label: `${monthFlow.isLeapMonth ? '闰' : ''}${month} 月值宿`, ...monthFlow },
+    { label: selected.label + '值宿', ...monthFlow },
   ];
 
   const choiceContent = (label: string, name: string, relation: typeof yearFlow.relation) => <>
     <small>{label}</small><strong>{name}</strong>
-    <span className={`suyao-cycle-tag is-${polarityBadgeTone(relation.polarity)} text-xs`}>{relation.relation} · {relation.distanceTier}</span>
+    <span className={`suyao-cycle-tag is-${polarityBadgeTone(relation.polarity)} text-xs`}>{formatSuyaoCycleRelation(relation)}</span>
   </>;
-  return <AstroPanel aria-label="三九流年流月" heading="三九流年流月" headClassName="items-baseline gap-1" badge={<span className="board-chip">{year}年 · {monthFlow.isLeapMonth ? '闰' : ''}{month}月{ryohan ? ' · 含凌犯' : ''}</span>}>
+  return <AstroPanel aria-label="三九流年流月" heading="三九流年流月" headClassName="items-baseline gap-1" badge={<span className="board-chip">{year}年 · {selected.label}{ryohan ? ' · 含凌犯' : ''}</span>}>
     <div className="text-xs text-muted-foreground">二十八年流年循环</div>
     <CycleStrip className={STRIP} buttonClassName={STRIP_BUTTON} label="选择农历流年"
       active={year} onSelect={setYear} choices={Array.from({ length: 28 }, (_, index) => {
         const value = cycleStart + index, flow = getYearFlow(value);
         return { value, current: value === referenceYear, content: choiceContent(`${value}年`, flow.mansion.fullName, flow.relation) };
       })} />
-    <div className="text-xs text-muted-foreground">农历十二月流月</div>
+    <div className="text-xs text-muted-foreground">农历流月</div>
     <CycleStrip className={STRIP} buttonClassName={STRIP_BUTTON} label="选择农历流月"
-      active={month} onSelect={setMonth} choices={LUNAR_MONTH_MANSION_IDX.map((mansionIndex, index) => ({
-        value: index + 1, current: index + 1 === referenceMonth,
-        content: choiceContent(`${index + 1}月`, SUYAO_27_MANSIONS[mansionIndex].fullName, evaluateSanKuWithRyohan(mansionIndex - natalIndex, false)),
-      }))} />
+      active={selected.key} onSelect={setMonth} choices={months.map(({ key, label, effectiveMonth }) => {
+        const index = LUNAR_MONTH_MANSION_IDX[effectiveMonth - 1]!;
+        return { value: key, current: year === referenceYear && key === referenceMonth,
+          content: choiceContent(label, SUYAO_27_MANSIONS[index].fullName, evaluateSanKuWithRyohan(index - natalIndex, false)) };
+      })} />
     <CycleStats stats={[
       ...stats.map(({ label, mansion, relation }) => [
-        label, `${mansion.fullName} · ${relation.relation}（${relation.distanceTier}）`,
+        label, `${mansion.fullName} · ${formatSuyaoCycleRelation(relation)}`,
         `${mansion.quadrant} · ${mansion.category7}宿 · ${SANJIU_POLARITY_LABELS[relation.polarity]}`,
       ] as const),
       [isReference ? '参考日与凌犯提示' : '凌犯期间提示', dayRelation
         ? `${timing.day.mansion.fullName} · ${SANJIU_POLARITY_LABELS[dayRelation.polarity]}`
-        : ryohan ? `农历 ${ryohan.startLunarDay}–${ryohan.endLunarDay} 日凌犯` : '本月平稳无凌犯',
+        : ryohan ? `农历 ${ryohan.startLunarDay}–${ryohan.endLunarDay} 日凌犯` : selected.bounds ? '本段无凌犯' : '本月平稳无凌犯',
       ryohanText + (dayRelation?.rokugai ? `｜六害${dayRelation.rokugai}：${dayRelation.note}` : '')],
     ]} />
+    {isReference && timing.sidereal?.summary && <p className="text-xs text-muted-foreground">{timing.sidereal.summary}</p>}
   </AstroPanel>;
 }
 

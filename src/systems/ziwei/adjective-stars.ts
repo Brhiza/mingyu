@@ -1,4 +1,5 @@
 import rules from './data/star-rules.json';
+import { usesGenderedShangShi } from './birth-offsets';
 import {
   BRANCH_META,
   BOSHI_12_STARS,
@@ -73,7 +74,7 @@ export function getTianshiTianshangIndex(
   const sameYinYang = branchYinYang === genderYinYang;
   let tianshangIndex = fixIndex(5 + soulIndex); // 仆役宫 (index 5 in PALACE_NAMES)
   let tianshiIndex = fixIndex(7 + soulIndex); // 疾厄宫 (index 7 in PALACE_NAMES)
-  const swapForOppositePolarity = shangShiMode === 'zhongzhou' || (shangShiMode === 'auto' && algorithm === 'zhongzhou');
+  const swapForOppositePolarity = usesGenderedShangShi(algorithm, shangShiMode);
   if (swapForOppositePolarity && !sameYinYang) {
     [tianshiIndex, tianshangIndex] = [tianshangIndex, tianshiIndex];
   }
@@ -198,9 +199,7 @@ export function getAdjectiveStars(params: {
     }
   }
   place(rules.lateAdjectiveStars as AdjectiveRule[]);
-  const useZhongzhouShangShi = (params.shangShiMode ?? 'auto') === 'zhongzhou'
-    || ((params.shangShiMode ?? 'auto') === 'auto' && algorithm === 'zhongzhou');
-  if (!(gender === '中性' && useZhongzhouShangShi)) {
+  if (!(gender === '中性' && usesGenderedShangShi(algorithm, params.shangShiMode))) {
     const { tianshiIndex, tianshangIndex } = getTianshiTianshangIndex(gender, yearBranch, soulIndex, algorithm, params.shangShiMode);
     add(tianshiIndex, '天使');
     add(tianshangIndex, '天伤');

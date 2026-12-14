@@ -1,3 +1,4 @@
+import { workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { calculate, reprompt } from '../../src/core';
@@ -56,8 +57,7 @@ describe("qizheng tradition", () => {
   });
 
   test('日光、神煞、恩难支持追问重算与 HTTP/MCP', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'qizheng' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('qizheng');
     const input = { question: '问题', birth }, response = await send('/api/calculate', { method: 'qizheng', input }); assert.equal(response.status, 200);
     const saved = await response.json(), mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'qizheng', arguments: input } });
     assert.deepEqual((await mcp.json()).result.structuredContent.data.shensha, saved.data.shensha);
@@ -307,9 +307,7 @@ describe("qizheng tradition", () => {
       const get = (path: string) => worker.fetch(new Request(`https://local${path}`), env);
       const schema = await (await get('/api/schema?method=qizheng')).json() as any;
       assert.equal(schema.methods.qizheng.properties.prompt.properties.includeStarMeanings.type, 'boolean');
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, {
-        method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body),
-      }), env);
+      const send = workerPost('qizheng');
       const input = { question: '问题', birth, currentTime: '2025-01-01T00:00:00Z', prompt: options };
       const http = await send('/api/calculate', { method: 'qizheng', input });
       assert.equal(http.status, 200);
@@ -355,10 +353,7 @@ describe("qizheng tradition", () => {
     });
 
     test('HTTP 与 MCP 都拒绝早于出生的行限时点', async () => {
-      const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'qizheng' };
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, {
-        method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body),
-      }), env);
+      const send = workerPost('qizheng');
       const input = at('2024-02-19T03:24:47Z');
       const http = await send('/api/calculate', { method: 'qizheng', input });
       assert.equal(http.status, 400);
@@ -979,7 +974,7 @@ describe("qizheng ephemeris and prompt settings", () => {
     };
     assert.ok(unknownData.unknown.approximateFortune);
     assert.equal(unknownData.unknown.approximateFortune!.cycles.length, 12);
-    assert.match(unknownBazi.prompt.text, /【参考大运（区间估算，非精确起运）】/);
+    assert.match(unknownBazi.prompt.text, /【参考大运（按年月日柱分列）】/);
 
     // 跨立春交换月干支时不得伪造单一参考大运
     const lichunUnknown = await calculate('bazi', {
@@ -1010,23 +1005,27 @@ describe("qizheng ephemeris and prompt settings", () => {
     const { ZiweiBoard } = await import('../../src/app/components/boards/natal-east/ZiweiBoard');
     const natal = await renderBoard(BaziBoard, { method: 'bazi', data: unknownBazi.data, result: unknownBazi });
     assert.match(natal, /八字三柱盘/);
-    assert.match(natal, /区间估算起运/);
+    assert.match(natal, /参考起运[^<]*～[^<]*（估算）/);
     const shichen = await renderBoard(BaziBoard, { method: 'bazi', data: shichenBazi.data, result: shichenBazi });
     assert.match(shichen, /指定时辰/);
     const ziwei = await renderBoard(ZiweiBoard, { method: 'ziwei', data: shichenZiwei.data, result: shichenZiwei });
     assert.ok((ziwei.match(/role="tab"/g)?.length ?? 0) >= 2);
   });
 
-  test('nobleman-day-night 对海外经度按当地经度时区切分日窗而非写死东八区', async () => {
-    const { createNoblemanSunlight } = await import('../../src/systems/nobleman-day-night');
-    const readNy = createNoblemanSunlight({ dayNightMode: 'sunrise-sunset', latitude: 40.7128, longitude: -74.006 });
-    const nyResult = readNy(Date.parse('2026-06-15T16:00:00Z'));
-    assert.equal(nyResult.window.startUtcMs, Date.parse('2026-06-15T05:00:00Z'));
-    assert.equal(nyResult.daylight, true);
-    const readDefault = createNoblemanSunlight({ dayNightMode: 'sunrise-sunset' });
-    const bjResult = readDefault(Date.parse('2026-06-15T04:00:00Z'));
-    assert.equal(bjResult.window.startUtcMs, Date.parse('2026-06-14T16:00:00Z'));
-    assert.equal(bjResult.daylight, true);
+  test('贵人昼夜直接按实际地点瞬时太阳高度，同一时刻纽约与北京昼夜相反', async () => {
+    const { resolveNoblemanDayNight, noblemanDayNightRange } = await import('../../src/systems/nobleman-day-night');
+    const ny = { dayNightMode: 'sunrise-sunset' as const, latitude: 40.7128, longitude: -74.006 };
+    const noon = Date.parse('2026-06-15T16:00:00Z');
+    const midnight = noon - 12 * 3600_000;
+    for (const [timestamp, local, beijing] of [[noon, '昼占', '夜占'], [midnight, '夜占', '昼占']] as const) {
+      assert.equal(resolveNoblemanDayNight(timestamp, '子', ny).dayNight, local);
+      assert.equal(resolveNoblemanDayNight(timestamp, '子', { dayNightMode: 'sunrise-sunset' }).dayNight, beijing);
+    }
+    const { extraCuts } = noblemanDayNightRange(midnight, noon, ny);
+    assert.equal(extraCuts?.length, 1);
+    const sunrise = extraCuts![0];
+    assert.equal(resolveNoblemanDayNight(sunrise - 1000, '午', ny).dayNight, '夜占');
+    assert.equal(resolveNoblemanDayNight(sunrise, '午', ny).dayNight, '昼占');
   });
 
   test('Layer 5 Hardening: 七政 ascendantLongitude 极圈奇点抛出 DomainError', () => {
@@ -1442,8 +1441,7 @@ describe("qizheng period", () => {
     });
 
     test('Worker HTTP 与 MCP 返回流曜和行限，重算拒绝篡改', async () => {
-      const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'qizheng' };
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+      const send = workerPost('qizheng');
       const input = { question: '问题', birth, gender: 'female', flow: { kind: 'year', year: 2026 } };
       const response = await send('/api/calculate', { method: 'qizheng', input }); assert.equal(response.status, 200); const saved = await response.json();
       const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'qizheng', arguments: input } });
@@ -1456,7 +1454,7 @@ describe("qizheng period", () => {
 
     test('实测限度、化曜和古典格局进入摘要和局势要点，追问校验结构化数据', async () => {
       const input = { question: '事业如何', birth, gender: 'female', flow: { kind: 'year', year: 2026 } };
-      const result = await calculate('qizheng', input, { promptGuidance: { enableContract: true, topTaskAnchor: true } });
+      const result = await calculate('qizheng', input, { promptGuidance: { enableContract: true } });
       const saved = JSON.parse(JSON.stringify(result));
       const follow = await reprompt({ method: 'qizheng', result: saved, question: '再看事业' });
       assert.ok(sameJsonValue(saved.data, await calculateQizhengData(saved.data.input), 1e-9));

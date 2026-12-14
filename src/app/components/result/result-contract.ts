@@ -7,7 +7,8 @@ import type { CompatibilityChartTabId, SyncYearsPreset } from '../../../web/work
 import type { HistoryResultSnapshot } from '../../../web/workspace/divination-codec';
 import { ALL_DEFAULT_DIVINATION_QUESTIONS } from '../divination/divination-catalog';
 
-export const NO_RESULT_QUESTION = '未指定具体问题';
+import { NO_RESULT_QUESTION } from '../../../prompt/prompt-question';
+export { NO_RESULT_QUESTION };
 
 export const DEFAULT_RESULT_QUESTIONS = new Set([
   NO_RESULT_QUESTION,

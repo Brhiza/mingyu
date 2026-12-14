@@ -2,7 +2,7 @@ import { summarizeClimate } from './bazi/climate';
 import { summarizeClimateDecision } from './bazi/climate-decision';
 import { buildClimateUrgencyNote } from './bazi/pattern-relations';
 import { formatBaziGenderLabel, getSpouseTenGods } from './bazi/natal-facts';
-import { formatCivilDateTime, formatFixedTimezoneOffset, getCivilDateTimeAtFixedOffset } from './shared/fixed-offset-time';
+import { formatBaziZiweiCandidateWindow } from './bazi-ziwei-window';
 import { getMutagensByStem, resolveOppositePalace, type HeavenlyStem } from './ziwei/index';
 import { normalizeZiweiPalaceName, resolveEffectivePalaceMajorStars } from './ziwei/palace-utils';
 import type { BaziZiweiData } from './bazi-ziwei';
@@ -106,12 +106,6 @@ function buildUnknownTopicOverview(params: {
   ].join('\n');
 }
 
-export function formatBaziZiweiCandidateWindow(item: { startTimestamp: number; endTimestamp: number; timezone: number }) {
-  const start = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(item.startTimestamp), item.timezone)).replace('T', ' ');
-  const end = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(item.endTimestamp), item.timezone)).replace('T', ' ');
-  return `[${start}, ${end}) UTC${formatFixedTimezoneOffset(item.timezone)}`;
-}
-
 export function renderUnknownBaziZiweiCandidates(params: {
   data: BaziZiweiData;
   view: (index?: number) => BaziZiweiView;
@@ -162,13 +156,19 @@ export function renderUnknownBaziZiweiCandidates(params: {
   const sharedSpecialsSet = new Set(sharedBaseIndices.map((idx) => specialsOf(view(idx))));
   const sharedSpecials = sharedBaseKey && sharedSpecialsSet.size === 1 ? [...sharedSpecialsSet][0] ?? '' : '';
 
-  const yearStems = [...new Set(data.alignment.candidates.map((_, idx) => view(idx).pillars.year.ganZhi[0]).filter(Boolean))];
-  const sharedYearMutagensLine = yearStems.length === 1
-    ? (() => {
-        const muts = getMutagensByStem(yearStems[0]! as HeavenlyStem, view(0).ziweiBasis.rules.mutagenSchool);
-        return muts.length === 4 ? `\n共用紫微生年四化（${yearStems[0]}干）：禄${muts[0]}、权${muts[1]}、科${muts[2]}、忌${muts[3]}。` : '';
-      })()
-    : '';
+  // 子平与斗数可用不同年界，斗数按自己的生年干取四化。
+  const mutagenGroups = new Map<string, number[]>();
+  data.alignment.candidates.forEach((_, index) => {
+    const { ziwei, ziweiBasis } = view(index);
+    const stem = ziwei.chineseDate.slice(0, 1) as HeavenlyStem;
+    const [lu, quan, ke, ji] = getMutagensByStem(stem, ziweiBasis.rules.mutagenSchool);
+    const label = `紫微生年四化（${stem}干）：禄${lu}、权${quan}、科${ke}、忌${ji}。`;
+    const indices = mutagenGroups.get(label) ?? [];
+    indices.push(index);
+    mutagenGroups.set(label, indices);
+  });
+  const sharedYearMutagensLine = [...mutagenGroups].map(([label, indices]) =>
+    `\n${mutagenGroups.size === 1 ? '共用' : `候选 ${indices.join('/')}：`}${label}`).join('');
   const sharedBaseNote = sharedBaseKey
     ? (() => {
         const [ymd, pat, fav, unfav] = sharedBaseKey.split('|');
@@ -195,18 +195,33 @@ export function renderUnknownBaziZiweiCandidates(params: {
     const pillars = (Object.keys(BAZI_ZIWEI_PILLAR_LABELS) as BaziZiweiPosition[]).map((key) => value.pillars[key].ganZhi).join(' ');
     return `候选 ${index}：${formatBaziZiweiCandidateWindow(item)}｜八字 ${pillars}(时柱${value.pillars.hour.tenGod})，${value.strength.status}，格向「${value.patternOverview.pattern}」${specials ? `（${specials}）` : ''}，喜${value.usefulBaseline.favorable.join('、') || '中和'}/忌${value.usefulBaseline.unfavorable.join('、') || '防偏'}${climatePart}｜${ziweiTag}。${topic ? `\n${describeCandidate(index, multiCandidateCompact)}` : ''}`;
   });
-  const sharedClimateNote = sharedClimate
-    ? `\n${allSameClimate ? '共同调候基准' : `多数候选(${topCount}/${rows.length})共同调候基准`}：${sharedClimate}；${summarizeClimateDecision(view(climateTexts.indexOf(sharedClimate)).climateDecision)}`
-    : '';
+  const sharedClimateNote = sharedClimate ? (() => {
+    // 调候基准可相同，是否覆写扶抑仍须按各段实际裁定分组。
+    const decisions = new Map<string, number[]>();
+    climateTexts.forEach((text, index) => {
+      if (text !== sharedClimate) return;
+      const key = summarizeClimateDecision(view(index).climateDecision);
+      const group = decisions.get(key) ?? [];
+      group.push(index);
+      decisions.set(key, group);
+    });
+    const group = allSameClimate ? '' : `${topCount > rows.length / 2 ? '多数' : '部分'}候选(${topCount}/${rows.length})`;
+    const verdicts = [...decisions].map(([label, indices]) =>
+      allSameClimate && decisions.size === 1 ? label : `候选 ${indices.join('/')}：${label}`);
+    return `\n${group}共同调候基准：${sharedClimate}；${verdicts.join('；')}`;
+  })() : '';
   const genderLabel = formatBaziGenderLabel(data.input.gender);
   const genderText = genderLabel ? `性别：${genderLabel}；` : '';
-  const facts = `【出生时间交集】\n${genderText}共 ${rows.length} 段，只组合实际时间重叠的八字与紫微候选；不能将任一候选当作确定出生时刻，精确起运和岁运未计算。${sharedBaseNote}${sharedClimateNote}\n${rows.join('\n')}\n补充精确时辰或指定候选索引可展开全部逐宫细节与四化。`;
+  const facts = `【出生时间交集】\n${genderText}共 ${rows.length} 段，只组合实际时间重叠的八字与紫微候选；不能将任一候选当作确定出生时刻，八字精确起运和岁运未计算。${sharedBaseNote}${sharedClimateNote}\n${rows.join('\n')}\n补充精确时辰或指定候选索引可展开全部逐宫细节与四化。`;
 
   let preClusterSection = '';
   if (rows.length >= 4) {
     const hourBucket = (v: BaziZiweiView) => {
       if (sharedBaseKey && baseKeyOf(v) !== sharedBaseKey) {
-        return `换日柱异动簇（日柱${v.pillars.day.ganZhi}·格向${v.patternOverview.pattern}）`;
+        const base = view(sharedBaseIndices[0]!);
+        const kind = base.pillars.day.ganZhi !== v.pillars.day.ganZhi ? '换日柱'
+          : base.pillars.year.ganZhi !== v.pillars.year.ganZhi || base.pillars.month.ganZhi !== v.pillars.month.ganZhi ? '年月柱' : '格局或取向';
+        return `${kind}异动簇（日柱${v.pillars.day.ganZhi}·格向${v.patternOverview.pattern}）`;
       }
       const tg = v.pillars.hour.tenGod;
       if (tg === '食神' || tg === '伤官' || tg === '正财' || tg === '偏财') return '食伤/财星时柱簇（输出表达、技能变现、主动开拓倾向）';
@@ -227,8 +242,8 @@ export function renderUnknownBaziZiweiCandidates(params: {
     });
     const clusterLines = [...clusterMap.entries()].map(([label, items]) => {
       const idxText = items.map((x) => x.idx).join('/');
-      const samples = items.slice(0, 3).map((x) => `${x.hour}/${x.ming}`).join('、');
-      return `- ${label}［候选 ${idxText}，共${items.length}段］：代表配置 ${samples}${items.length > 3 ? ' 等' : ''}`;
+      const configurations = items.map(x => `${x.idx}号 ${x.hour}/${x.ming}`).join('、');
+      return `- ${label}［候选 ${idxText}，共${items.length}段］：${configurations}`;
     });
     const anchorPrompts = [
       '1. 职业分工对照：过往工作更偏向“靠专业输出/自驱开拓拿结果”（偏食伤财簇），还是“在组织规章/持证评审/统筹管理中承压”（偏官杀印簇）？',

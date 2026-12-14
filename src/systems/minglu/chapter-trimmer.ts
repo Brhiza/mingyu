@@ -1,10 +1,15 @@
 import tables from '../data/minglu-tables.json';
-import { formatCivilDate, getCivilDateTimeAtFixedOffset, getHistoricalTimezoneOffsetAt, parseIsoTimestamp } from '../shared/civil-time';
+import { promptInlineValue } from '../../prompt/prompt-question';
 import { renderPromptBlocks } from '../../prompt/prompt-blocks';
 import { parsePromptSections, promptSection, readPromptDocument, type PromptDocument, type PromptSection } from '../../prompt/prompt-document';
 import { promptSectionHeader, promptSectionId, type PromptSectionId } from '../../prompt/prompt-section-ids';
-import { EARTHLY_BRANCHES, getOppositeSeasonBranch, HEAVENLY_STEMS } from '../ganzhi-foundation';
-import { readNatalAstrolabe } from '../ziwei/horoscope-range';
+import { getOppositeSeasonBranch } from '../ganzhi-foundation';
+import { trueSolarTime } from '../astronomy/true-solar';
+import { applyBirthSolarCorrection, checkChinaDst } from '../birth-time';
+import { resolveBaziDayHour } from '../bazi/pillars';
+import { formatCivilDate, formatCivilDateTime, getCivilDateTimeAtFixedOffset, HOUR_MS } from '../shared/fixed-offset-time';
+import { readNatalAstrolabe, timeIndex } from '../ziwei/horoscope-range';
+import { hourBranchIndex } from '../shared/shichen';
 import { renderAstrolabeIndependentData } from '../astrolabe';
 import { selectBaziNatalClassics } from '../bazi';
 import { formatPatternRelations } from '../bazi/pattern-relations';
@@ -18,7 +23,6 @@ import { chapterIds, chapters, mingluTopicCaptions, retimeMingluBazi, type Chapt
 type ChapterRenderer = (
   computed: MingluComputed,
   question: string,
-  baziTimingQuestion: string,
   full: boolean,
 ) => PromptDocument | undefined;
 
@@ -26,7 +30,7 @@ function topicChapter<T extends { prompt: { text: string } }>(
   result: (computed: MingluComputed) => T | null | undefined,
   render: (result: T, question: string) => { text: string },
 ): ChapterRenderer {
-  return (computed, question, _timing, full) => {
+  return (computed, question, full) => {
     const chart = result(computed);
     if (!chart) return;
     const prompt = full && question !== computed.topicChapterQuestion ? render(chart, question) : chart.prompt;
@@ -35,21 +39,21 @@ function topicChapter<T extends { prompt: { text: string } }>(
 }
 
 export const chapterAdapters: Partial<Record<ChapterId, ChapterRenderer>> = {
-  bazi: (c, _q, timingQuestion, full) => (full && timingQuestion !== c.baziQuestion
-    ? retimeMingluBazi(c, timingQuestion)
+  bazi: (c, question, full) => (full && question !== c.baziQuestion
+    ? retimeMingluBazi(c, question)
     : readPromptDocument(c.baziResult.prompt)),
-  astrolabe: ({ astrolabeResult: result, baziQuestion, subsystemSources, timingMode }, question, _timing, full) => {
+  astrolabe: ({ astrolabeResult: result, baziQuestion, subsystemSources, timingMode }, question, full) => {
     if (!result) return;
     const { currentTime: referenceTime } = subsystemSources;
     return full && question !== baziQuestion && referenceTime && !result.data.flow
-      ? readPromptDocument(renderAstrolabeIndependentData(result.data, question, undefined, { referenceTime, timingMode, skipAutoTransit: !full }))
+      ? readPromptDocument(renderAstrolabeIndependentData(result.data, question, undefined, { referenceTime, timingMode }))
       : readPromptDocument(result.prompt);
   },
-  qizheng: ({ qizhengResult: result, baziQuestion, subsystemSources, timingMode }, question, _timing, full) => {
+  qizheng: ({ qizhengResult: result, baziQuestion, subsystemSources, timingMode }, question, full) => {
     if (!result) return;
     const { currentTime } = subsystemSources;
     return full && question !== baziQuestion && currentTime && !result.data.flowing
-      ? readPromptDocument(renderQizhengData(result.data, question, undefined, currentTime, timingMode))
+      ? readPromptDocument(renderQizhengData(result.data, question, undefined, currentTime, timingMode, 'embedded'))
       : readPromptDocument(result.prompt);
   },
   bazhai: topicChapter((c) => c.bazhaiResult, mingluTopicCaptions.bazhai),
@@ -114,115 +118,86 @@ export function buildSouthernHemisphereNote(source: MingluSource, computed: Ming
   if (!source.location || source.location.latitude >= 0) return undefined;
   const monthBranch = computed.baziResult.data.chart?.pillars.month.zhi;
   const mirrorBranch = monthBranch ? getOppositeSeasonBranch(monthBranch) : null;
-  return `出生地位于南半球（纬度 ${source.location.latitude}°）：八字主盘仍按全球统一节气（太阳黄经）起${monthBranch ? `${monthBranch}月` : '月令'}；若按南半球寒暖季节反推调候派参看，对应季节月令约为${mirrorBranch ? `${mirrorBranch}月` : '对冲六合节令'}，仅作流派对照附注。`;
+  return `出生地位于南半球（纬度 ${source.location.latitude}°）：八字主盘仍按全球统一节气（太阳黄经）起${monthBranch ? `${monthBranch}月` : '月令'}；若按南半球寒暖季节反推调候派参看，对应季节月令约为${mirrorBranch ? `${mirrorBranch}月` : '与各候选月支相冲的节令'}，仅作流派对照附注。`;
 }
 
-export function buildAnchorInfoText(
-  source: MingluSource,
-  computed: MingluComputed,
-  age: number | null,
-  isMinor: boolean,
-): string {
-  const refTs = parseIsoTimestamp(computed.subsystemSources.timingReference ?? computed.subsystemSources.currentTime ?? '');
-  if (!Number.isFinite(refTs)) return '';
-  const tzId = computed.baziResult.data.chart?.basis.timeZoneId ?? source.birth?.timeZoneId;
-  const tz = tzId
-    ? getHistoricalTimezoneOffsetAt(new Date(refTs), tzId)
-    : (computed.baziResult.data.chart?.basis.timezone ?? source.birth?.timezone ?? 8);
-  const refCivil = getCivilDateTimeAtFixedOffset(new Date(refTs), tz);
-  const refStr = formatCivilDate(refCivil);
-  if (age === null) return `；基准${refStr}`;
-  return `；基准${refStr}(${age}周岁/虚岁${age + 1}岁${isMinor ? '·未成年' : ''})`;
+export { pairedAgeAnchor as buildAnchorInfoText } from '../shared/natal-age';
+
+/** 按原始民用钟表判断跳时、回拨。不能用校正后的真太阳时判断夏令时。 */
+function mingluDst(computed: MingluComputed) {
+  const basis = computed.baziResult.data.chart?.basis;
+  if (!basis?.chinaDstWarning) return;
+  const wall = getCivilDateTimeAtFixedOffset(new Date(basis.utcTimestamp), basis.timezone);
+  const dst = checkChinaDst(wall.year, wall.month, wall.day, wall.hour, wall.minute);
+  return {
+    warning: basis.chinaDstWarning,
+    canShift: dst.inDst && !dst.nonexistent && !dst.ambiguous,
+    calculationClock: basis.calculationClock,
+  };
 }
 
 export function computeBirthClockSplitNotice(source: MingluSource, computed: MingluComputed): string {
   const baziChart = computed.baziResult.data.chart;
   if (!source.location || !baziChart || source.birth?.clock.kind !== 'exact' || source.birth.timeStandard === 'true-solar') return '';
-  const tz = baziChart.basis.timezone;
-  const lonDiffMin = Math.round((source.location.longitude - tz * 15) * 4);
-  if (Math.abs(lonDiffMin) < 20) return '';
-  const cc = baziChart.basis.calculationClock;
-  const origTotalMin = cc.hour * 60 + cc.minute;
-  const branchOfMin = (totalMin: number) => EARTHLY_BRANCHES[Math.floor(((totalMin % 1440) + 1440 + 60) % 1440 / 120) % 12]!;
-  const fmtMin = (totalMin: number) => {
-    const norm = ((totalMin % 1440) + 1440) % 1440;
-    return `${String(Math.floor(norm / 60)).padStart(2, '0')}:${String(norm % 60).padStart(2, '0')}`;
-  };
-  const origBranch = branchOfMin(origTotalMin);
-  const shiftedMin = origTotalMin + lonDiffMin;
-  const shiftedBranch = branchOfMin(shiftedMin);
-  const dstShiftedBranch = baziChart.basis.chinaDstWarning ? branchOfMin(shiftedMin - 60) : shiftedBranch;
-  if (shiftedBranch === origBranch && dstShiftedBranch === origBranch) return '';
-  const locLabel = `${source.location.locationName ? `${source.location.locationName}·` : ''}东经${source.location.longitude.toFixed(2)}°`;
-  const shiftedVerb = shiftedBranch === origBranch ? '仍落' : '将入';
-  const shiftedSuffix = shiftedBranch !== origBranch ? '并重构时柱与命身' : '（单计经度未换时）';
-  const dstVerb = dstShiftedBranch === shiftedBranch ? '仍落' : '将退入';
-  const dstSuffix = dstShiftedBranch !== origBranch ? '并重构时柱与命身' : '';
-  const altMin = shiftedBranch !== origBranch ? shiftedMin : shiftedMin - 60;
-  const origForwardDay = Math.floor((origTotalMin + 60) / 1440);
-  const altForwardDay = Math.floor((altMin + 60) / 1440);
-  const origCivilDay = Math.floor(origTotalMin / 1440);
-  const altCivilDay = Math.floor(altMin / 1440);
-  const baziRules = (source as { baziRules?: { ziHourMode?: string; nightZiStemMode?: string } }).baziRules;
-  const baziUsesCurrentNightZi = baziRules?.ziHourMode === 'split-zi' && baziRules?.nightZiStemMode === 'current-day';
-  const baziDayDelta = baziUsesCurrentNightZi ? altCivilDay - origCivilDay : altForwardDay - origForwardDay;
-  const altBranch = shiftedBranch !== origBranch ? shiftedBranch : dstShiftedBranch;
-  const altBranchIdx = EARTHLY_BRANCHES.indexOf(altBranch as (typeof EARTHLY_BRANCHES)[number]);
-  const rawDayStemIdx = HEAVENLY_STEMS.indexOf(baziChart.pillars.day.gan as (typeof HEAVENLY_STEMS)[number]);
-  const altDayStemIdx = rawDayStemIdx >= 0 ? ((rawDayStemIdx + baziDayDelta) % 10 + 10) % 10 : -1;
-  const altHourGz = altBranchIdx >= 0 && altDayStemIdx >= 0
-    ? `${HEAVENLY_STEMS[((altDayStemIdx % 5) * 2 + altBranchIdx) % 10]}${EARTHLY_BRANCHES[altBranchIdx]}`
-    : '';
-  const zwBasis = computed.ziweiResult && !('unknown' in computed.ziweiResult.data) ? computed.ziweiResult.data.basis : undefined;
-  let altZwAnchor = '';
-  if (zwBasis && altBranchIdx >= 0) {
-    const g = source.gender === 'female' ? 'female' : 'male';
-    const shiftDateStr = (ymd: string, delta: number) => {
-      if (!delta) return ymd;
-      const m = /^(-?\d+)-(\d{2})-(\d{2})$/u.exec(ymd.trim());
-      if (!m) return ymd;
-      const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + delta));
-      return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+  const { longitude, locationName } = source.location;
+  const { timezone, utcTimestamp, calculationClock: original } = baziChart.basis;
+  const advisory = mingluDst(computed);
+  if (advisory && !advisory.canShift) return `⚠️ ${advisory.warning}`;
+  const { day, hour } = baziChart.pillars;
+  const ziwei = computed.ziweiResult?.data;
+  const zwBasis = ziwei && !('unknown' in ziwei) ? ziwei.basis : undefined;
+  // 真太阳钟表只改变当地日时，交节仍取实际瞬时。历史夏令时假设须先换算瞬时再求均时差。
+  const project = (instant: number) => {
+    const solar = applyBirthSolarCorrection(trueSolarTime(new Date(instant), longitude), timezone);
+    const wall = getCivilDateTimeAtFixedOffset(new Date(solar.timestamp), timezone);
+    const pillars = resolveBaziDayHour(wall, source.baziRules ?? {});
+    const date = formatCivilDate(wall);
+    const clock = formatCivilDateTime(wall).slice(11);
+    const changed = pillars.day !== day.ganZhi || pillars.hour !== hour.ganZhi
+      || (!!zwBasis && (timeIndex(wall.hour) !== zwBasis.timeIndex || date !== formatCivilDate(original)));
+    return {
+      instant, wall, pillars, changed, branch: pillars.hour[1],
+      clock: date === formatCivilDate(original) ? clock : `${date} ${clock}`,
+      minutes: solar.correction.totalCorrectionMinutes,
     };
-    const zwDayDelta = zwBasis.rules.dayDivide === 'current'
-      ? altCivilDay - origCivilDay
-      : altForwardDay - origForwardDay;
-    const baseZwTs = 'utcTimestamp' in zwBasis && typeof zwBasis.utcTimestamp === 'number'
-      ? zwBasis.utcTimestamp
-      : Date.parse(zwBasis.correctedLocalDateTime);
+  };
+  const shifted = project(utcTimestamp);
+  const dst = advisory ? project(utcTimestamp - HOUR_MS) : undefined;
+  if (!shifted.changed && !dst?.changed) return '';
+  const alternate = shifted.changed ? shifted : dst!;
+  const locLabel = `${locationName ? `${promptInlineValue(locationName)}·` : ''}${longitude < 0 ? '西经' : '东经'}${Math.abs(longitude)}°`;
+  const direction = alternate.minutes - (alternate === dst ? 60 : 0) < 0 ? '退' : '进';
+  let altZwAnchor = '';
+  if (zwBasis) {
     const adjZw = readNatalAstrolabe(
-      shiftDateStr(zwBasis.effectiveDate, zwDayDelta),
-      altBranchIdx,
-      g,
-      zwBasis.rules,
-      baseZwTs + zwDayDelta * 86_400_000,
+      alternate.wall, timeIndex(alternate.wall.hour), source.gender === 'female' ? 'female' : 'male',
+      zwBasis.rules, alternate.instant,
     );
     const sp = adjZw.palaces.find((pal) => pal.earthlyBranch === adjZw.earthlyBranchOfSoulPalace);
     altZwAnchor = `・紫微命宫${adjZw.earthlyBranchOfSoulPalace}[${sp?.majorStars.map((s) => s.name).join('·') || '空宫'}]/${adjZw.fiveElementsClass}`;
   }
-  const altClockAnchor = altHourGz
-    ? `（若退「${altBranch}时」对照锚点：八字时柱${altHourGz}${altZwAnchor}；星盘上升/天顶及四轴紧相位将明显偏移，须先核定是否夏令时）`
+  const dstExtra = dst
+    ? `（若再叠夏令时减1小时为${dst.clock}，${dst.branch === shifted.branch ? '仍落' : '将退入'}${dst.branch}时）`
     : '';
-  const dstExtra = baziChart.basis.chinaDstWarning
-    ? `（若再叠夏令时减1小时为${fmtMin(shiftedMin - 60)}，${dstVerb}${dstShiftedBranch}时${dstSuffix}）`
-    : '';
-  return `⚠️ 跨体系真太阳时口径提示：${locLabel}时差约${lonDiffMin >= 0 ? '+' : ''}${lonDiffMin}分；八字/紫微按${fmtMin(origTotalMin)}（${origBranch}时），折真太阳时为${fmtMin(shiftedMin)}${shiftedVerb}「${shiftedBranch}时」${shiftedSuffix}${dstExtra}${altClockAnchor}。`;
+  const dayExtra = alternate.pillars.day !== day.ganZhi ? `，日柱${alternate.pillars.day}` : '';
+  const altClockAnchor = `（若${direction}「${alternate.branch}时」对照锚点：八字时柱${alternate.pillars.hour}${altZwAnchor}${dayExtra}；${dst ? '须先核定是否夏令时，' : ''}仅供复核，原盘不变）`;
+  return `⚠️ 跨体系真太阳时口径提示：${locLabel}含均时差校正约${shifted.minutes >= 0 ? '+' : ''}${shifted.minutes.toFixed(2)}分；${zwBasis ? '八字/紫微' : '八字'}按${formatCivilDateTime(original).slice(11)}（${hour.zhi}时），折真太阳时为${shifted.clock}${shifted.branch === hour.zhi ? '仍落' : '将入'}「${shifted.branch}时」${dstExtra}${altClockAnchor}。`;
 }
 
 export function buildSections(
   computed: MingluComputed,
   detailMode: 'compact' | 'full',
-  baziTimingQuestion = computed.baziQuestion,
   question = computed.baziQuestion,
   hasSplitNotice = false,
   isMinor = false,
 ) {
   const full = detailMode === 'full';
+  const dst = mingluDst(computed);
   return chapterIds.flatMap((id) => {
     const chapter = chapters[id];
     const adapt = chapterAdapters[id];
     const result = computed[chapter.result];
-    const doc = adapt ? adapt(computed, question, baziTimingQuestion, full) : result && readPromptDocument(result.prompt);
+    const doc = adapt ? adapt(computed, question, full) : result && readPromptDocument(result.prompt);
     if (!doc) return [];
     const blocks = doc.sections.filter((block) =>
       !chapterOmissions.has(block.id)
@@ -248,6 +223,10 @@ export function buildSections(
       return promptSection({ id: block.id, header, body });
     }).filter((block) => Boolean(block.body));
 
+    if (id === 'astrolabe' && !full && computed.astrolabeResult?.data.input.flow?.firdariaSchool) {
+      const selected = blocks.find(block => block.header === '【古典法达星限】');
+      if (selected && !sections.some(block => block.header === selected.header)) sections.push(selected);
+    }
     if (id === 'bazi' && !full && computed.patternRelations && !sections.some((section) => section.id === 'bazi-pattern-relations' && section.header)) {
       sections.push(promptSection({
         id: 'bazi-pattern-relations', header: promptSectionHeader('bazi-pattern-relations'),
@@ -283,13 +262,13 @@ export function buildSections(
       }
     }
     let notice = '';
-    if ((id === 'astrolabe' || id === 'qizheng') && computed.baziResult.data.chart?.basis.chinaDstWarning) {
+    if (dst && !dst.canShift && (id === 'astrolabe' || id === 'ziwei')) {
+      if (!hasSplitNotice) notice = `⚠️ ${dst.warning}`;
+    } else if (id === 'astrolabe' && dst) {
       notice = '⚠️ 当前未启用历史夏令时校正；若属夏令时（应减1小时），上升点与十二宫宫首将明显偏移。';
-    }
-    if (id === 'ziwei' && computed.baziResult.data.chart?.basis.chinaDstWarning) {
-      const cc = computed.baziResult.data.chart.basis.calculationClock;
-      const branchIdx = (h: number) => Math.floor(((h + 1) % 24) / 2);
-      const crossesShichen = branchIdx(cc.hour) !== branchIdx((cc.hour + 23) % 24);
+    } else if (id === 'ziwei' && dst) {
+      const cc = dst.calculationClock;
+      const crossesShichen = hourBranchIndex(cc.hour) !== hourBranchIndex((cc.hour + 23) % 24);
       if (full && crossesShichen) {
         notice = '⚠️ 当前未启用历史夏令时校正；若属夏令时（应减1小时），命身宫与十二宫主星格局将跨时重构，须先核实出生时刻。';
       }

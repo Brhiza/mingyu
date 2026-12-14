@@ -1,9 +1,9 @@
+import { workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
 import { generateMeihuaChart } from '../../src/systems/meihua/chart';
 import { analyzeMeihuaEvidence } from '../../src/systems/meihua/evidence';
-import worker from '../../src/worker';
 import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
 import { buildJinkoujueTopicFocusBlock } from '../../src/systems/jinkoujue/topic-focus';
 import { buildMeihuaTopicFocusBlock } from '../../src/systems/meihua/topic-focus';
@@ -50,7 +50,7 @@ test('观梅先天应期取兑卦庚辛、申酉卦气', async () => {
 });
 
 test('后天方位保留卦数加时数，整除六标明余零取上爻', async () => {
-  const { data, prompt } = await calculate('meihua', {
+  const { data } = await calculate('meihua', {
     ...base, currentTime: '2025-01-16T12:00:00+08:00',
     meihua: { method: 'direction', objectType: 'heaven', direction: 'east' },
   });
@@ -80,15 +80,18 @@ test('随机起卦覆盖六十四卦与六个动爻，结果不暴露内部随�
   assert.equal(names.size, 64);
 });
 
+test('梅花阻力提示区分主卦与互卦的克泄，避免重复列出反证段', async () => {
+  const { prompt } = await calculate('meihua', { ...base, meihua: { method: 'number', number: 135 } });
+  assert.match(prompt.text, /阻力提示：主卦山风蛊：.*体卦月令囚.*互卦雷泽归妹：体互克原体、原体生用互而泄耗/);
+  assert.doesNotMatch(prompt.text, /【反证】/);
+});
+
 test('每种起法的提示词引用实际卦爻证据、经典和所选口径', async () => {
   for (const settings of examples) {
     const result = await calculate('meihua', { ...base, meihua: settings, prompt: { schools: ['tiyong', 'xiangshu'], includeClassics: true } });
     const evidence = result.data.evidenceAnalysis;
     for (const field of ['hexagramStructureFacts', 'yaoStructureFacts', 'stages', 'transitionFacts', 'traditionalFacts'] as const) {
       for (const fact of evidence[field]) assert.ok(result.prompt.text.includes(fact.promptText), `${settings.method}/${field}`);
-    }
-    for (const fact of evidence.counterEvidenceFacts.filter((item) => item.type !== '体用关系限制' && item.type !== '体卦月令限制')) {
-      assert.ok(result.prompt.text.includes(fact.promptText), `${settings.method}/counterEvidenceFacts`);
     }
     assert.ok(evidence.timingFacts.length > 0 && result.prompt.text.includes('【应期条件】'));
     assert.equal(evidence.yaoStructureFacts.length, 6); assert.equal(evidence.stages.length, 3);
@@ -146,8 +149,7 @@ test('梅花复用盘面重新验证取数和关键事实，不接受无效输�
 });
 
 test('Worker 的 HTTP 和 MCP 使用相同梅花盘面与提示词', async () => {
-  const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'meihua' };
-  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+  const send = workerPost('meihua');
   const input = { ...base, meihua: { method: 'number', number: 135 } };
   const http = await send('/api/calculate', { method: 'meihua', input });
   assert.equal(http.status, 200);

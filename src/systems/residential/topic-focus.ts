@@ -1,13 +1,11 @@
+import { evaluateLinksForResidential } from './matrix';
 import { isGenericOverviewOnly, stripNegatedClauses } from '../question-context';
 import {
   BAZHAI_LUCKY_SET,
-  computeAnnualFengShuiSha,
-  DOUBLE_STAR_META,
-  evaluatePalaceFiveTwoSha,
   starTimeliness,
 } from '../xuankong/rules';
-import { earthSetForRole, isXuankongOfficeScenario, resolveXuankongEvaluationYun } from '../xuankong/flow-alerts';
-import type { ResidentialLink, ResidentialLinksContext, XuanKongData } from './types';
+import { isXuankongOfficeScenario, resolveXuankongEvaluationYun, timelinessScore } from '../xuankong/flow-alerts';
+import type { EvaluatedLinkDir, ResidentialLink, ResidentialLinksContext, XuanKongData } from './types';
 import type { BazhaiCalculationData } from '../bazhai';
 
 export type ResidentialScenario =
@@ -21,6 +19,7 @@ export type ResidentialScenario =
   | 'houseSelect';
 
 export interface ResidentialTopicData extends ResidentialLinksContext {
+  input?: { construction?: unknown };
   bazhai: BazhaiCalculationData | null;
   xuankong: XuanKongData | null;
   links: ResidentialLink[];
@@ -60,43 +59,20 @@ export function resolveResidentialScenario(question: string): ResidentialScenari
   return null;
 }
 
-const scoreStar = (t: string) => (t === '旺' ? 3 : t === '生' ? 2 : t === '进气' ? 1 : 0);
-
 function classifyLinkDirections(
-  link: ResidentialLink,
-  chart: XuanKongData['charts'][number] | undefined,
-  evalYun: number,
-  annualSha: ReturnType<typeof computeAnnualFengShuiSha> | null,
+  directions: EvaluatedLinkDir[],
   scenario: ResidentialScenario,
 ) {
-  const lingSet = earthSetForRole(evalYun, 'ling');
   const safeList: Array<{ score: number; text: string }> = [];
   const remedyList: Array<{ score: number; text: string }> = [];
   const avoidList: string[] = [];
 
-  for (const d of link.directions) {
-    const palace = chart?.palaces.find((p) => p.direction === d.direction);
-    const earth = palace?.earth ?? 0;
-    const mingLucky = BAZHAI_LUCKY_SET.has(d.ming);
-    const houseLucky = BAZHAI_LUCKY_SET.has(d.house);
-    const bothBz = mingLucky && houseLucky;
-    const anyBz = mingLucky || houseLucky;
-    const shanS = scoreStar(starTimeliness(d.shanStar, evalYun));
-    const xiangS = scoreStar(starTimeliness(d.xiangStar, evalYun));
-    const xkGood = shanS > 0 || xiangS > 0;
-    const { pair, hasFive, hasTwo, riskLabels } = evaluatePalaceFiveTwoSha(
-      { mountain: d.shanStar, water: d.xiangStar, year: d.yearStar, month: d.monthStar, day: d.dayStar },
-      evalYun,
-      'short',
-      { ignoreNineYunNatal: true },
-    );
-    const hasFlowSha = [d.yearStar, d.monthStar].some((fs) => fs !== undefined && (
-      DOUBLE_STAR_META[`${fs}${d.shanStar}`]?.kind === 'bad' || DOUBLE_STAR_META[`${fs}${d.xiangStar}`]?.kind === 'bad'
-    ));
-    const hasSha = hasFive || hasTwo || Boolean(pair?.residentialLabel) || hasFlowSha;
-    const isAnnualSha = Boolean(annualSha && (earth === annualSha.taiSui.earth || earth === annualSha.suiPo.earth || earth === annualSha.sanSha.earth));
+  for (const d of directions) {
+    const { bothBazhaiLucky: bothBz, anyBazhaiLucky: anyBz, shanScore: shanS, xiangScore: xiangS,
+      xkGood, pair, hasFive, hasTwo, riskLabels, hasFlowSha, hasHardSha: hasSha } = d;
+    const isAnnualSha = d.annualTags.length > 0;
     const scenarioBonus =
-      (scenario === 'wealth' && (xiangS >= 2 || lingSet.has(earth) || d.ming === '生气' || d.house === '生气') ? 2 : 0)
+      (scenario === 'wealth' && (xiangS >= 2 || d.zlRole.includes('零神') || d.ming === '生气' || d.house === '生气') ? 2 : 0)
       + (scenario === 'career' && (xiangS >= 2 || d.ming === '生气' || d.house === '延年') ? 2 : 0)
       + (scenario === 'health' && (shanS >= 2 || d.ming === '天医' || d.house === '天医') ? 2 : 0)
       + (scenario === 'academic' && ((pair?.kind === 'good' && pair.label.includes('文昌')) || d.ming === '生气' || d.ming === '伏位') ? 2 : 0)
@@ -104,14 +80,14 @@ function classifyLinkDirections(
 
     const xkBrief = `山${d.shanStar}向${d.xiangStar}`;
     const bzBrief = `命${d.ming}/宅${d.house}`;
-    if (bothBz && xkGood && !hasSha && !isAnnualSha) {
+    if (d.tier === 'safe') {
       safeList.push({
         score: shanS + xiangS + scenarioBonus,
-        text: `${d.direction}方(${bzBrief}·${xkBrief}${lingSet.has(earth) ? '·零神' : ''})`,
+        text: `${d.direction}方(${bzBrief}·${xkBrief}${d.zlRole.includes('零神') ? '·零神' : ''})`,
       });
-    } else if (!anyBz && (hasFive || hasTwo || hasSha || isAnnualSha)) {
-      const shaDesc = riskLabels.join('+') || (hasFlowSha ? '流煞' : '煞叠');
-      avoidList.push(`${d.direction}方(${bzBrief}·${xkBrief}·${shaDesc}${isAnnualSha ? '/岁煞忌动土' : ''})`);
+    } else if (d.tier === 'avoid') {
+      const shaDesc = riskLabels.join('+') || (hasFlowSha ? '流煞' : pair?.residentialLabel || d.annualTags.join('/') || '煞叠');
+      avoidList.push(`${d.direction}方(${bzBrief}·${xkBrief}·${shaDesc}${isAnnualSha ? '/岁煞严忌动土' : ''})`);
     } else {
       const reason = hasFive || hasTwo
         ? `先以静金泄土化${riskLabels.join('/') || '五二煞'}`
@@ -120,7 +96,7 @@ function classifyLinkDirections(
           : bothBz && xkGood && isAnnualSha
             ? '星宫皆吉但犯流年岁煞，仅宜静用严忌动土'
             : !anyBz
-              ? '八宅双凶但玄空旺生，宜动用纳气避久卧'
+              ? xkGood ? '八宅双凶但玄空旺生，仅作采光辅助避久卧' : '八宅双凶且玄空未见旺生，避作卧床主位'
               : !xkGood
                 ? '八宅占吉而玄空失令，重日常整洁少强催'
                 : '人宅异组错位，门从宅、床桌朝向从命';
@@ -154,29 +130,32 @@ export function buildResidentialTopicFocus(data: ResidentialTopicData, question:
 
   if (!data.links.length) {
     if (data.bazhai && !data.xuankong) {
-      const mp = data.bazhai.mingPalaces[0];
-      const hp = data.bazhai.housePalaces[0];
-      const lucky = (hp?.starPalaces ?? mp?.starPalaces ?? []).filter((x) => BAZHAI_LUCKY_SET.has(x.label)).map((x) => `${x.direction}(${x.label})`);
-      lines.push(`单层提示：当前仅排八宅层（缺建造年未排玄空）；${hp ? `${hp.sitMountain}山${hp.houseGua}宅` : `${mp?.gua}命`}四吉参考 ${lucky.join('、')}，待补建造/起运年后再行双层共吉复核。`);
+      const { mingPalaces, housePalaces } = data.bazhai;
+      const lack = [!housePalaces.length && '坐向', !data.input?.construction && '建造年'].filter(Boolean).join('与');
+      lines.push(`单层提示：当前仅排八宅层（缺${lack || '玄空所需资料'}未排玄空）。`);
+      for (const entry of [...mingPalaces, ...housePalaces]) {
+        const label = 'houseGua' in entry ? `${entry.sitMountain}山${entry.houseGua}宅` : `${entry.year ?? ''}${entry.year ? '年' : ''}${entry.gua}命`;
+        const lucky = entry.starPalaces.filter(x => BAZHAI_LUCKY_SET.has(x.label)).map(x => `${x.direction}(${x.label})`);
+        lines.push(`${label}四吉参考 ${lucky.join('、')}。`);
+      }
     } else if (data.xuankong && !data.bazhai) {
-      const c = data.xuankong.charts[0]!;
-      const evalYun = resolveXuankongEvaluationYun(data.xuankong.flow?.year.year) ?? c.period.yun;
-      const good = c.palaces.filter((p) => p.earth !== 5 && (scoreStar(starTimeliness(p.mountain, evalYun)) > 0 || scoreStar(starTimeliness(p.water, evalYun)) > 0)).map((p) => `${p.direction}${p.name}(山${p.mountain}向${p.water})`);
-      lines.push(`单层提示：当前仅排玄空层（缺居住人命卦未排八宅）；${c.period.yun}运${c.sitMountain}山${c.facingMountain}向按${evalYun}运旺生方 ${good.join('、')}，待补居住人资料后再行合参。`);
+      lines.push('单层提示：当前仅排玄空层（缺居住人命卦未排八宅）。');
+      for (const c of data.xuankong.charts) {
+        const evalYun = resolveXuankongEvaluationYun(data.xuankong.flow?.year.year) ?? c.period.yun;
+        const good = c.palaces.filter(p => p.earth !== 5 && (timelinessScore(starTimeliness(p.mountain, evalYun)) > 0 || timelinessScore(starTimeliness(p.water, evalYun)) > 0))
+          .map(p => `${p.direction}${p.name}(山${p.mountain}向${p.water})`);
+        lines.push(`${c.period.yun}运${c.sitMountain}山${c.facingMountain}向按${evalYun}运旺生方 ${good.join('、') || '无'}。`);
+      }
     }
     return lines.length > 1 ? lines.join('\n') : '';
   }
 
-  const evalYun = resolveXuankongEvaluationYun(data.xuankong?.flow?.year.year);
-  const annualSha = data.xuankong?.flow?.year.year !== undefined ? computeAnnualFengShuiSha(data.xuankong.flow.year.year) : null;
-  for (const link of data.links.slice(0, 2)) {
-    const yun = evalYun ?? link.yun;
-    const chart = data.xuankong?.charts[link.xuanChartIndex];
-    const { safe, remedy, avoid } = classifyLinkDirections(link, chart, yun, annualSha, scenario);
+  for (const { link, evalDirs } of evaluateLinksForResidential(data)) {
+    const { safe, remedy, avoid } = classifyLinkDirections(evalDirs, scenario);
     const scope = data.links.length > 1 ? `[${link.yun}运·${link.sitMountain}山${link.houseGua}宅·命${link.mingGua}] ` : '';
     lines.push(`${scope}双层共吉安全位：${safe.join('、') || '暂无纯净共吉位（改取下栏调和位）'}。`);
-    lines.push(`${scope}一吉一凶须先化煞位：${remedy.slice(0, 4).join('；') || '无'}。`);
-    lines.push(`${scope}双凶避忌红线位：${avoid.join('、') || '未见双凶叠煞位'}（宜作储物/卫浴静压，严禁动土与${isOffice ? '核心工位' : '长期卧床'}）。`);
+    lines.push(`${scope}冲突与调和位：${remedy.join('；') || '无'}。`);
+    lines.push(`${scope}避忌位：${avoid.join('、') || '无'}（宜作储物/卫浴静压，严禁动土与${isOffice ? '核心工位' : '长期卧床'}）。`);
   }
   return lines.join('\n');
 }

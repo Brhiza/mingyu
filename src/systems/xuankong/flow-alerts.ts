@@ -1,4 +1,5 @@
 import tables from './data/prompt.json';
+import { TOPIC_TO_DOMAIN } from '../../router-model/topic-domain-map';
 import { parseQuestionContext, stripNegatedClauses, stripQuestionBackground } from '../question-context';
 import type { calculateXuankongData } from '../xuankong';
 import { resolveEffectivePeriod } from './foundation';
@@ -20,7 +21,7 @@ export function formatYearStarTag(star: number, evaluationYun: number): string {
   if (evaluationYun === 9) {
     if (star === 8) return '八白退气';
     if (star === 1) return '一白生气';
-    if (star === 2) return '二黑(九运远旺·流年仍须防病符)';
+    if (star === 2) return '二黑(九运进气·流年仍须防病符)';
   }
   return YEAR_STAR_TAGS[star] ?? '';
 }
@@ -153,7 +154,7 @@ export function formatXuankongCombinationName(
   return `${item.name}［${names.join('、')}］`;
 }
 
-/** 汇总流年岁方（太岁/岁破/三煞）与五二叠煞禁动土预警，以及流年/流月叠原局与年月互叠组合煞。 */
+/** 汇总流年岁方（太岁/岁破/三煞）与五二叠煞禁动土预警，以及流年/流月/流日叠原局与年月互叠组合煞。 */
 export function buildXuankongFlowAlerts(
   chart: XuankongData['charts'][number],
   evaluationYun: number,
@@ -204,21 +205,22 @@ export function buildXuankongFlowAlerts(
   };
   for (const p of chart.palaces) {
     const mStar = showMonthFlow ? p.monthStar : undefined;
+    const dStar = showDayFlow ? p.dayStar : undefined;
     const gongLabel = p.direction === '中' && p.name === '中' ? '中宫' : `${p.direction}${p.name}宫`;
     if (p.yearStar === 5 && mStar === 5) {
       pushCombo(gongLabel, p.earth, '重五煞', '年月', `年5叠月5重五黄${p.mountain === 5 || p.water === 5 ? `同会原局${p.mountain === 5 ? '山5' : ''}${p.water === 5 ? '向5' : ''}` : ''}`);
     }
-    for (const [flowLabel, flowStar] of [['年', p.yearStar], ['月', mStar]] as const) {
+    for (const [flowLabel, flowStar] of [['年', p.yearStar], ['月', mStar], ['日', dStar]] as const) {
       if (flowStar === undefined) continue;
       for (const [baseLabel, baseStar] of [['山', p.mountain], ['向', p.water]] as const) {
-        if (p.yearStar === 5 && mStar === 5 && flowStar === 5 && baseStar === 5) continue;
+        if (flowLabel !== '日' && p.yearStar === 5 && mStar === 5 && flowStar === 5 && baseStar === 5) continue;
         const meta = lookupBadFlowCombo(flowStar, baseStar, flowStar === 2 || evaluationYun !== 9 || p.mountain === 5 || p.water === 5);
         if (meta) {
           const dispLabel = formatPairLabel(`${flowStar}${baseStar}`, meta.label, isOfficeScenario);
           pushCombo(gongLabel, p.earth, meta.label, flowLabel, `${flowLabel}${flowStar}叠${baseLabel}${baseStar}→${dispLabel}`);
         } else if (
           ((flowStar === 4 && baseStar === 9) || (flowStar === 9 && baseStar === 4))
-          && p.yearStar !== 5 && p.yearStar !== 2 && mStar !== 5 && mStar !== 2
+          && ![p.yearStar, mStar, dStar].some(star => star === 5 || star === 2)
         ) {
           const natalPair = DOUBLE_STAR_META[`${p.mountain}${p.water}`];
           const soilMod = natalPair?.kind === 'bad'
@@ -281,9 +283,13 @@ export function detectFengshuiScenario(question = ''): FengshuiScenario | null {
   if (/桃花|姻缘|脱单|恋爱|感情|夫妻|婚姻|合婚/.test(clean)) return 'love';
   if (/健康|失眠|噩梦|睡眠|养病|病符|身体|老人房|儿童房|备孕|安胎/.test(clean)) return 'health';
   const ctx = parseQuestionContext(question.replace(/(?:按命卦|风水|居家|住宅|布局|方位)调理/gu, '调适布局'));
-  if (ctx.inferredTopic === 'caifu' || ctx.qimenMatterIntent === 'wealth') return 'wealth';
-  if (ctx.inferredTopic === 'academic' || ctx.qimenMatterIntent === 'academic') return 'academic';
-  if (ctx.inferredTopic === 'ganqing' || ctx.qimenMatterIntent === 'relationship') return 'love';
-  if (ctx.inferredTopic === 'guaishen' || ctx.qimenMatterIntent === 'health') return 'health';
+  // 风水场景用通用题域。奇门的“关系”兼含普通社交，不能直接引成桃花。
+  for (const topic of [ctx.inferredTopic, ctx.secondaryTopic]) {
+    if (!topic) continue;
+    const domain = TOPIC_TO_DOMAIN[topic];
+    if (domain === 'study') return 'academic';
+    if (domain === 'wealth' || domain === 'love' || domain === 'health') return domain;
+    if (domain === 'career' || domain === 'travel') break;
+  }
   return null;
 }

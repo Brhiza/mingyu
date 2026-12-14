@@ -162,9 +162,10 @@ export function SettingsDataTab({ open, hasRemoteAssets, onRulesRestored, onInst
   const phase = pwa.offlinePhase;
   const canPrepare = pwa.swReady && typeof caches !== 'undefined';
   const hasCache = phase === 'ready' || phase === 'paused' || storageBytes > 0;
-  const showApp = canPrepare || pwa.isStandalone || onInstallPwa || pwa.updateAvailable || phase !== 'idle' || storageBytes > 0;
+  const canInstall = pwa.canNativeInstall && !pwa.isStandalone && Boolean(onInstallPwa);
+  const showApp = canPrepare || pwa.isStandalone || canInstall || pwa.updateAvailable || phase !== 'idle' || storageBytes > 0;
   const appActions = [
-    { label: '安装应用', icon: Download, visible: !pwa.isStandalone && onInstallPwa, run: onInstallPwa },
+    { label: '安装应用', icon: Download, visible: canInstall, run: onInstallPwa },
     { label: '立即更新', icon: RefreshCw, visible: pwa.updateAvailable, run: () => applyPwaUpdate(), variant: 'primary' as const },
     { label: phase === 'paused' ? '重试离线准备' : '准备离线', visible: canPrepare && phase !== 'ready' && phase !== 'syncing',
       disabled: cacheBusy || !pwa.isOnline, run: () => void prepareOfflinePack().then(refreshStorageUsage) },

@@ -6,6 +6,7 @@ import { Button, Select } from '../../../components/ui/index';
 import { SegmentedControl } from '../../../components/ui/segmented-control';
 import { cn } from '../../../lib/utils';
 import type { Method } from '../../../method-meta';
+import { schoolGroups } from '../../../prompt/schools';
 import { getMethodSchoolRuleSections, type ExtraSchoolField } from '../../../web/method-school-rules';
 import { DivinationSettingsButton } from './DivinationSettingsButton';
 import { CardCastingSteps } from './CastingStepBar';
@@ -28,7 +29,7 @@ export function CardStudioToolbar({ method, mode, onChangeMode, spreadId, spread
   extraFields?: readonly ExtraSchoolField[];
   children: ReactNode;
 }) {
-  const hasSettings = Boolean(extraFields?.length) || Boolean(method && getMethodSchoolRuleSections(method).length > 0);
+  const hasSettings = Boolean(extraFields?.length) || Boolean(method && (getMethodSchoolRuleSections(method).length || schoolGroups(method).length));
   return <div className="card-table-toolbar mx-auto">
     <div className="card-studio-config-bar flex items-center justify-between gap-2 rounded-xl border border-border bg-popover p-2 max-[680px]:flex-wrap max-[680px]:gap-1.5 max-[680px]:px-2 max-[680px]:py-1.5">
       <div className="card-studio-config-mode shrink-0">

@@ -6,7 +6,7 @@ import { Astronomy } from './engine';
 import { inputError } from '../../core/domain-error-base';
 import { calculateMoonGeometry } from './moon-geometry';
 import {
-  eightMoonPhaseName, SYNODIC_MONTH_DAYS,
+  eightMoonPhaseName, moonPhaseState, SYNODIC_MONTH_DAYS,
 } from './moon-phase-constants';
 
 import {
@@ -145,8 +145,8 @@ function nearestPrincipalEvents(
     const backwardDegrees = normalizeDegrees(phaseAngle - phase.angle);
     return {
       phase,
-      forwardDegrees: forwardDegrees < 1e-8 ? 360 : forwardDegrees,
-      backwardDegrees: backwardDegrees < 1e-8 ? 360 : backwardDegrees,
+      forwardDegrees,
+      backwardDegrees: backwardDegrees === 0 ? 360 : backwardDegrees,
     };
   });
   const previous = candidates.reduce((best, item) =>
@@ -199,9 +199,8 @@ function calculateMoonPhaseEvidenceWithSource(
   const phaseAngleDegrees = positions.phaseAngle;
   const { elongationDegrees, illuminationFraction } = calculateMoonGeometry(positions);
   const eightPhaseName = eightMoonPhaseName(phaseAngleDegrees);
-  const waxing = phaseAngleDegrees < 180;
-  const approximateMoonAgeDays = (phaseAngleDegrees / 360) * SYNODIC_MONTH_DAYS;
   const events = nearestPrincipalEvents(utcTimestamp, phaseAngleDegrees, (time, phase, keys) => refinePhaseEvent(time, phase, keys, positionSource));
+  const { waxing, approximateMoonAgeDays } = moonPhaseState(phaseAngleDegrees, events.current);
   const previousNewMoon = events.current?.targetAngleDegrees === 0
     ? events.current
     : events.previous.targetAngleDegrees === 0
@@ -212,7 +211,8 @@ function calculateMoonPhaseEvidenceWithSource(
           ['moon-phase:calculation:angle-illumination'],
           positionSource,
         );
-  const trueMoonAgeDays = Number(Math.max(0, (utcTimestamp - previousNewMoon.utcTimestamp) / 86_400_000).toFixed(4));
+  const elapsedSinceNewMoon = utcTimestamp - previousNewMoon.utcTimestamp;
+  const trueMoonAgeDays = elapsedSinceNewMoon / 86_400_000;
   const method = moonPhaseEvidenceData.method;
   const source = `日月地心黄经、黄纬和距离由 ${positionSource.name} 星历计算；朔望月均值采用 29.530588861 日`;
   const limitations = [...moonPhaseEvidenceData.limitations];
@@ -246,6 +246,8 @@ function calculateMoonPhaseEvidenceWithSource(
     illuminationPercent: Number((illuminationFraction * 100).toFixed(3)),
     waxing,
     eightPhaseName,
+    previousNewMoonUtcDateTime: previousNewMoon.utcDateTime,
+    trueMoonAgeDays,
     approximateMoonAgeDays: Number(approximateMoonAgeDays.toFixed(4)),
     previousPrincipalPhase: events.previous,
     nextPrincipalPhase: events.next,
@@ -258,12 +260,9 @@ function calculateMoonPhaseEvidenceWithSource(
     summaryFact,
     limitations,
     limitationFacts,
-    promptText: `月相证据：UTC ${utcDateTime} 日月黄经差${phaseAngleDegrees.toFixed(3)}°，日月球面角距${elongationDegrees.toFixed(3)}°，${eightPhaseName}、${waxing ? '盈' : '亏'}，照明约${(illuminationFraction * 100).toFixed(1)}%，近似月龄${approximateMoonAgeDays.toFixed(2)}日；计算链：${calculationSteps.map((item) => item.promptText).join(' → ')}；${events.current ? `当前四正相位：${events.current.promptText}；` : ''}前一四正相位：${events.previous.promptText}；下一四正相位：${events.next.promptText}；事件汇总：${eventSummaryFact.promptText}；证据汇总：${summaryFact.promptText}；四正事件统一边界：${PRINCIPAL_PHASE_LIMITATION}。方法：${method}。来源：${source}。限制：${limitations.join('；')}`,
+    promptText: `月相证据：UTC ${utcDateTime} 日月黄经差${phaseAngleDegrees.toFixed(3)}°，日月球面角距${elongationDegrees.toFixed(3)}°，${eightPhaseName}、${waxing ? '盈' : '亏'}，照明约${(illuminationFraction * 100).toFixed(1)}%，距朔${previousNewMoon.utcDateTime}已过${elapsedSinceNewMoon / 1000}秒，黄经差折算近似月龄${approximateMoonAgeDays.toFixed(2)}日；计算链：${calculationSteps.map((item) => item.promptText).join(' → ')}；${events.current ? `当前四正相位：${events.current.promptText}；` : ''}前一四正相位：${events.previous.promptText}；下一四正相位：${events.next.promptText}；事件汇总：${eventSummaryFact.promptText}；证据汇总：${summaryFact.promptText}；四正事件统一边界：${PRINCIPAL_PHASE_LIMITATION}。方法：${method}。来源：${source}。限制：${limitations.join('；')}`,
   };
-  return Object.defineProperties(evidence, {
-    trueMoonAgeDays: { value: trueMoonAgeDays, enumerable: false, writable: false, configurable: true },
-    previousNewMoonUtcDateTime: { value: previousNewMoon.utcDateTime, enumerable: false, writable: false, configurable: true },
-  });
+  return evidence;
 }
 
 /** 北京时间日期对应的瞬时，采用 Astronomy Engine 日月位置和四正月相求根。 */
@@ -271,6 +270,26 @@ export function calculateCivilMoonPhaseEvidence(utcTimestamp: number): MoonPhase
   return calculateMoonPhaseEvidenceWithSource(utcTimestamp, ASTRONOMY_ENGINE_SOURCE);
 }
 
+/** 与完整盘按同一未舍入黄经差判八相，用于定位离散相界。 */
+export function civilEightMoonPhaseAt(timestamp: number) {
+  return eightMoonPhaseName(ASTRONOMY_ENGINE_SOURCE.angleAt!(timestamp));
+}
+
+/** 仅完整历法查询加算下一朔，避免给逐日黄历、范围盘增加求根开销。 */
+export function calculateLunation(moon: MoonPhaseEvidence) {
+  const start = Date.parse(moon.previousNewMoonUtcDateTime!);
+  const next = moon.nextPrincipalPhase.targetAngleDegrees === 0 ? moon.nextPrincipalPhase
+    : refinePhaseEvent(start + SYNODIC_MONTH_DAYS * 86_400_000, PRINCIPAL_PHASES[0]!, [], ASTRONOMY_ENGINE_SOURCE);
+  const end = next.utcTimestamp;
+  if (!(start <= moon.utcTimestamp && moon.utcTimestamp < end)) throw new RangeError('月相时刻不在相邻两朔之间。');
+  return {
+    nextNewMoonUtcDateTime: next.utcDateTime,
+    lengthDays: (end - start) / 86_400_000,
+    elapsedSeconds: (moon.utcTimestamp - start) / 1000,
+    remainingSeconds: (end - moon.utcTimestamp) / 1000,
+    elapsedFraction: (moon.utcTimestamp - start) / (end - start),
+  };
+}
 
 type AlmanacPhaseEvent = Pick<PrincipalMoonPhaseEvent, 'name' | 'utcDateTime'>;
 interface AlmanacMoonPhase {
@@ -309,7 +328,7 @@ export function createAlmanacMoonPhaseReader() {
     });
     const compact = (event: PrincipalMoonPhaseEvent) => ({ name: event.name, utcDateTime: event.utcDateTime });
     const result = { utcDateTime: new Date(timestamp).toISOString(),
-      eightPhaseName: eightMoonPhaseName(phaseAngle), waxing: phaseAngle < 180,
+      eightPhaseName: eightMoonPhaseName(phaseAngle), waxing: moonPhaseState(phaseAngle, events.current).waxing,
       phaseAngleDegrees: Number(phaseAngle.toFixed(8)), illuminationFraction: Number(illuminationFraction.toFixed(8)),
       previous: compact(events.previous), ...(events.current ? { current: compact(events.current) } : {}), next: compact(events.next) };
     if (almanacPhases.size >= 128) almanacPhases.delete(almanacPhases.keys().next().value!);

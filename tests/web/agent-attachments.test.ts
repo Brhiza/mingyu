@@ -1,5 +1,6 @@
+import { mockReact } from './react-harness';
+import { setGlobal } from '../fixtures/browser';
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
 import { test, type TestContext, describe } from 'node:test';
 import { type AgentApiMessage, AiCompletionSizeError, streamAgentCompletion, streamChat } from '../../src/ai';
 import { createDefaultPersonalCase, readStoredPersonalCaseAvailability, setActiveCaseId } from '../../src/web/workspace/cases-store';
@@ -68,74 +69,6 @@ describe("agent attachment isolation", () => {
     return loadAgentSessions(storage)[0].apiHistory;
   }
 
-  function setGlobal(t: TestContext, key: string, value: unknown) {
-    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { configurable: true, value });
-    t.after(() => {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    });
-  }
-
-  // Run the hook's effects and event handlers against real storage and the real agent.
-  function hookRenderer(t: TestContext) {
-    const slots: unknown[] = [];
-    const effects: Array<() => void> = [];
-    const cleanups: Array<() => void> = [];
-    let index = 0;
-    const slot = <T>(initial: () => T): T => {
-      const key = index++;
-      if (!(key in slots)) slots[key] = initial();
-      return slots[key] as T;
-    };
-    function memo<T>(compute: () => T, deps: unknown[]) {
-      const entry = slot(() => ({ value: compute(), deps }));
-      if (deps.length !== entry.deps.length || deps.some((dep, i) => !Object.is(dep, entry.deps[i]))) {
-        Object.assign(entry, { value: compute(), deps });
-      }
-      return entry.value;
-    }
-    const hooks = {
-      useState<T>(initial: T | (() => T)) {
-        const key = index;
-        const value = slot(() => typeof initial === 'function' ? (initial as () => T)() : initial);
-        return [value, (next: T) => { slots[key] = next; }];
-      },
-      useRef: <T>(current: T) => slot(() => ({ current })),
-      useMemo: memo,
-      useCallback: <T>(callback: T, deps: unknown[]) => memo(() => callback, deps),
-      useEffect(effect: () => void | (() => void), deps: unknown[]) {
-        memo(() => effects.push(() => {
-          const cleanup = effect();
-          if (cleanup) cleanups.push(cleanup);
-        }), deps);
-      },
-    };
-    setGlobal(t, 'r8AgentHooks', hooks);
-    const loader = registerHooks({
-      resolve(specifier, context, next) {
-        if (specifier === 'react' && context.parentURL?.endsWith('/useAgentChat.ts')) {
-          const source = `export const { ${Object.keys(hooks).join(', ')} } = globalThis.r8AgentHooks;`;
-          return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
-        }
-        return next(specifier, context);
-      },
-    });
-    t.after(() => loader.deregister());
-    return {
-      render<T>(draw: () => T): T {
-        index = 0;
-        const result = draw();
-        for (const effect of effects.splice(0)) effect();
-        return result;
-      },
-      reset() {
-        for (const cleanup of cleanups.splice(0)) cleanup();
-        slots.length = 0;
-      },
-    };
-  }
-
   function installBrowser(t: TestContext, session: AgentChatSession) {
     const values = new Map([
       [AGENT_SESSIONS_STORAGE_KEY, JSON.stringify([session])],
@@ -173,7 +106,7 @@ describe("agent attachment isolation", () => {
   }
 
   test('chat hook stays detached after a failed write and checks storage during a stream', async (t) => {
-    const renderer = hookRenderer(t);
+    const renderer = mockReact(t, 'useAgentChat.ts');
     const { useAgentChat } = await import('../../src/app/hooks/useAgentChat');
     const mount = (child: TestContext) => {
       const session = createEmptyAgentSession(alpha.id);
@@ -469,7 +402,6 @@ describe("agent attachment isolation", () => {
 describe("agent attachment versions", () => {
   const config = { baseUrl: 'https://provider.example/v1', model: 'agent' };
   const service = 'https://mingyu.example';
-  const currentTime = '2026-06-15T12:00:00+08:00';
   const alpha = createDefaultPersonalCase({ id: 'a-profile', name: 'AliceChen', birthPlace: 'PrivateBirthplace' });
   const beta = createDefaultPersonalCase({ id: 'b-profile', name: 'BobChen' });
   const alphaFields = [alpha.id, alpha.name, alpha.birthPlace];
@@ -478,74 +410,6 @@ describe("agent attachment versions", () => {
     id, type: 'function' as const, function: { name, arguments: JSON.stringify(args) },
   });
   const listCall = call('list', 'list_personal_cases');
-
-  function installGlobal(t: TestContext, key: string, value: unknown) {
-    const original = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { configurable: true, value });
-    t.after(() => {
-      if (original) Object.defineProperty(globalThis, key, original);
-      else Reflect.deleteProperty(globalThis, key);
-    });
-  }
-
-  // Use the hook's actual storage subscriptions and agent runtime without a DOM renderer.
-  function hookRenderer(t: TestContext) {
-    const slots: unknown[] = [];
-    const effects: Array<() => void> = [];
-    const cleanups: Array<() => void> = [];
-    let index = 0;
-    function slot<T>(initial: () => T): T {
-      const key = index++;
-      if (!(key in slots)) slots[key] = initial();
-      return slots[key] as T;
-    }
-    function memo<T>(compute: () => T, deps: unknown[]) {
-      const entry = slot(() => ({ value: compute(), deps }));
-      if (deps.length !== entry.deps.length || deps.some((dep, i) => !Object.is(dep, entry.deps[i]))) {
-        Object.assign(entry, { value: compute(), deps });
-      }
-      return entry.value;
-    }
-    const hooks = {
-      useState<T>(initial: T | (() => T)) {
-        const key = index;
-        const value = slot(() => typeof initial === 'function' ? (initial as () => T)() : initial);
-        return [value, (next: T) => { slots[key] = next; }];
-      },
-      useRef: <T>(current: T) => slot(() => ({ current })),
-      useMemo: memo,
-      useCallback: <T>(callback: T, deps: unknown[]) => memo(() => callback, deps),
-      useEffect(effect: () => void | (() => void), deps: unknown[]) {
-        memo(() => effects.push(() => {
-          const cleanup = effect();
-          if (cleanup) cleanups.push(cleanup);
-        }), deps);
-      },
-    };
-    installGlobal(t, 'r9AgentHooks', hooks);
-    const loader = registerHooks({
-      resolve(specifier, context, next) {
-        if (specifier === 'react' && context.parentURL?.endsWith('/useAgentChat.ts?attachment-versions')) {
-          const exports = `export const { ${Object.keys(hooks).join(', ')} } = globalThis.r9AgentHooks;`;
-          return { url: 'data:text/javascript,' + encodeURIComponent(exports), shortCircuit: true };
-        }
-        return next(specifier, context);
-      },
-    });
-    t.after(() => loader.deregister());
-    return {
-      render<T>(draw: () => T): T {
-        index = 0;
-        const result = draw();
-        for (const effect of effects.splice(0)) effect();
-        return result;
-      },
-      reset() {
-        for (const cleanup of cleanups.splice(0)) cleanup();
-        slots.length = 0;
-      },
-    };
-  }
 
   function installBrowser(t: TestContext, attachedCaseId: string | null, persisted = true) {
     const session = createEmptyAgentSession(attachedCaseId);
@@ -565,14 +429,14 @@ describe("agent attachment versions", () => {
       },
     };
     const window = Object.assign(new EventTarget(), { localStorage });
-    installGlobal(t, 'window', window);
-    installGlobal(t, 'localStorage', localStorage);
+    setGlobal(t, 'window', window);
+    setGlobal(t, 'localStorage', localStorage);
     let renderFrame: FrameRequestCallback | undefined;
-    installGlobal(t, 'requestAnimationFrame', (callback: FrameRequestCallback) => {
+    setGlobal(t, 'requestAnimationFrame', (callback: FrameRequestCallback) => {
       renderFrame = callback;
       return 1;
     });
-    installGlobal(t, 'cancelAnimationFrame', () => { renderFrame = undefined; });
+    setGlobal(t, 'cancelAnimationFrame', () => { renderFrame = undefined; });
     const read = () => loadAgentSessions()[0];
     function emitStorage(key = AGENT_SESSIONS_STORAGE_KEY) {
       window.dispatchEvent(Object.assign(new Event('storage'), { key }));
@@ -669,7 +533,7 @@ describe("agent attachment versions", () => {
   });
 
   test('chat hook checks live profile storage and reconciles failed attachment writes', async (t) => {
-    const renderer = hookRenderer(t);
+    const renderer = mockReact(t, 'useAgentChat.ts?attachment-versions');
     const { useAgentChat } = await import(new URL('../../src/app/hooks/useAgentChat.ts?attachment-versions', import.meta.url).href);
     function mount(child: TestContext, attachedCaseId: string | null, persisted = true) {
       const browser = installBrowser(child, attachedCaseId, persisted);
@@ -772,7 +636,7 @@ describe("agent attachment versions", () => {
         assert.ok(draft);
         const { promise: locked, resolve: unlock } = Promise.withResolvers<void>();
         let requests = 0;
-        installGlobal(child, 'navigator', { locks: {
+        setGlobal(child, 'navigator', { locks: {
           async request<T>(_key: string, write: () => T) {
             requests++;
             await locked;
@@ -816,7 +680,7 @@ describe("agent attachment versions", () => {
 
         const { promise: locked, resolve: unlock } = Promise.withResolvers<void>();
         let lockRequests = 0;
-        installGlobal(child, 'navigator', { locks: {
+        setGlobal(child, 'navigator', { locks: {
           async request<T>(_key: string, write: () => T) {
             lockRequests++;
             await locked;
@@ -871,7 +735,7 @@ describe("agent attachment versions", () => {
       const draft = chat.activeAgentSession;
       assert.ok(draft);
       const { promise: locked, resolve: unlock } = Promise.withResolvers<void>();
-      installGlobal(child, 'navigator', { locks: {
+      setGlobal(child, 'navigator', { locks: {
         async request<T>(_key: string, write: () => T) {
           await locked;
           return write();
@@ -896,7 +760,7 @@ describe("agent attachment versions", () => {
         const other = createEmptyAgentSession();
         browser.externalReplaceSessions([browser.session, other]);
         const { promise: locked, resolve: unlock } = Promise.withResolvers<void>();
-        installGlobal(child, 'navigator', { locks: {
+        setGlobal(child, 'navigator', { locks: {
           async request<T>(_key: string, write: () => T) {
             await locked;
             return write();
@@ -1010,7 +874,7 @@ describe("agent attachment versions", () => {
     }
 
     await t.test('New Chat stays selected while storage and a queued write update the session list', async (child) => {
-      const { browser, chat, render } = mount(child, alpha.id);
+      const { browser, render } = mount(child, alpha.id);
       browser.externalChatTurn(false);
       const populated = browser.read();
       const unrelated = createEmptyAgentSession(beta.id);
@@ -1022,7 +886,7 @@ describe("agent attachment versions", () => {
       const { promise: priorLock, resolve: unlockPrior } = Promise.withResolvers<void>();
       const { promise: newChatLock, resolve: unlockNewChat } = Promise.withResolvers<void>();
       let requests = 0;
-      installGlobal(child, 'navigator', { locks: {
+      setGlobal(child, 'navigator', { locks: {
         async request<T>(_key: string, write: () => T) {
           await (++requests === 1 ? priorLock : newChatLock);
           return write();
@@ -1236,7 +1100,7 @@ describe("agent attachment versions", () => {
       assert.equal(browser.read().attachmentVersion, 1);
 
       const { promise: locked, resolve: unlock } = Promise.withResolvers<void>();
-      installGlobal(child, 'navigator', { locks: {
+      setGlobal(child, 'navigator', { locks: {
         async request<T>(_key: string, write: () => T) {
           await locked;
           return write();
@@ -1318,7 +1182,7 @@ describe("agent attachment versions", () => {
         const { promise: queued, resolve: markQueued } = Promise.withResolvers<void>();
         const { promise: locked, resolve: unlock } = Promise.withResolvers<void>();
         let requests = 0;
-        installGlobal(child, 'navigator', { locks: {
+        setGlobal(child, 'navigator', { locks: {
           async request<T>(_key: string, write: () => T) {
             if (++requests === 2) {
               markQueued();
@@ -1375,7 +1239,7 @@ describe("agent attachment versions", () => {
     await t.test('a chat-only commit preserves a detach queued behind the write lock', async (child) => {
       const { browser, chat } = mount(child, alpha.id);
       const { promise: locked, resolve: unlock } = Promise.withResolvers<void>();
-      installGlobal(child, 'navigator', { locks: {
+      setGlobal(child, 'navigator', { locks: {
         async request<T>(_key: string, write: () => T) {
           await locked;
           return write();

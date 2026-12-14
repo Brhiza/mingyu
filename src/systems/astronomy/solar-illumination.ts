@@ -22,23 +22,31 @@ function inIntervals(timestamp: number, intervals: ReadonlyArray<DaySpan>) {
   return intervals.some((span) => timestamp >= span.startUtcMs && timestamp < span.endUtcMs);
 }
 
-/** 本地民用日的太阳高度阈值交点；支持极昼极夜及重历日期的多组交点。 */
-function prepareWindowDay<W extends DayWindow>(input: Input, window: W, activeIntervals: ReadonlyArray<DaySpan>) {
-  if (!inIntervals(input.timestamp, activeIntervals)) throw inputError('出生时刻不在指定当地民用日内。', 'birth');
-  const observer = new Astronomy.Observer(input.latitude, input.longitude, 0), offsetAt = input.timeZoneId ? createTimezoneOffsetReader(input.timeZoneId) : () => input.timezone;
-  const toLocal = (timestamp: number) => { const timezone = offsetAt(timestamp); return { timezone, localDateTime: formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone)) }; };
+/** 太阳上缘与标准折射地平线的有符号高度差，点盘和区间必须用同一阈值。 */
+function daylightMargin(sample: { altitude: number; distance: number }) {
+  const margin = sample.altitude + Math.asin(695_700 / Astronomy.KM_PER_AU / sample.distance) * 180 / Math.PI + 34 / 60;
+  if (!Number.isFinite(margin)) throw new Error('无法确定太阳上缘高度。');
+  return margin;
+}
+
+export function createSolarAltitudeReader(latitude: number, longitude: number) {
+  const observer = new Astronomy.Observer(latitude, longitude, 0);
   const horizontal = (timestamp: number) => {
     const date = new Date(timestamp), equator = Astronomy.Equator(Astronomy.Body.Sun, date, observer, true, true);
     const horizon = Astronomy.Horizon(date, observer, equator.ra, equator.dec, '');
     return { altitude: horizon.altitude, azimuth: horizon.azimuth, declination: equator.dec, distance: equator.dist };
   };
-  const isAboveThreshold = (utcTimestamp: number, threshold: number) => {
-    const sample = horizontal(utcTimestamp);
-    const comparison = threshold === -0.833
-      ? sample.altitude + Math.asin(695_700 / Astronomy.KM_PER_AU / sample.distance) * 180 / Math.PI
-      : sample.altitude;
-    return comparison >= (threshold === -0.833 ? -34 / 60 : threshold);
-  };
+  const isAboveThreshold = (sample: ReturnType<typeof horizontal>, threshold: number) =>
+    threshold === -0.833 ? daylightMargin(sample) >= 0 : sample.altitude >= threshold;
+  return { observer, horizontal, isAboveThreshold, daylightMarginAt: (timestamp: number) => daylightMargin(horizontal(timestamp)) };
+}
+
+/** 本地民用日的太阳高度阈值交点；支持极昼极夜及重历日期的多组交点。 */
+function prepareWindowDay<W extends DayWindow>(input: Input, window: W, activeIntervals: ReadonlyArray<DaySpan>) {
+  if (!inIntervals(input.timestamp, activeIntervals)) throw inputError('出生时刻不在指定当地民用日内。', 'birth');
+  const { observer, horizontal, isAboveThreshold } = createSolarAltitudeReader(input.latitude, input.longitude);
+  const offsetAt = input.timeZoneId ? createTimezoneOffsetReader(input.timeZoneId) : () => input.timezone;
+  const toLocal = (timestamp: number) => { const timezone = offsetAt(timestamp); return { timezone, localDateTime: formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone)) }; };
   const crossingsFor = (name: string, threshold: number) => {
     const allCrossings: Array<{ direction: Direction; utcTimestamp: number; localDateTime: string; timezone: number }> = [];
     for (const [direction, label] of [[1, '上行'], [-1, '下行']] as const) {
@@ -60,7 +68,7 @@ function prepareWindowDay<W extends DayWindow>(input: Input, window: W, activeIn
     const crossings = allCrossings.filter((item) => inIntervals(item.utcTimestamp, activeIntervals));
     let status: CrossingStatus = '正常交点';
     if (!crossings.length) {
-      const abovePerInterval = activeIntervals.map((span) => isAboveThreshold((span.startUtcMs + span.endUtcMs) / 2, threshold));
+      const abovePerInterval = activeIntervals.map((span) => isAboveThreshold(horizontal((span.startUtcMs + span.endUtcMs) / 2), threshold));
       status = abovePerInterval.every(Boolean)
         ? '全天高于阈值'
         : abovePerInterval.every((above) => !above)
@@ -94,10 +102,9 @@ function validate(input: Input) {
 }
 
 function atTime<W extends DayWindow>(input: Input, day: ReturnType<typeof prepareWindowDay<W>>, copy: boolean): SolarIlluminationResult<W> {
-  const { sunriseSunset } = day.facts;
   if (!inIntervals(input.timestamp, day.activeIntervals)) throw inputError('出生时刻不在指定当地民用日内。', 'birth');
-  const daylight = day.isAboveThreshold(input.timestamp, -0.833);
   const sun = day.horizontal(input.timestamp);
+  const daylight = day.isAboveThreshold(sun, -0.833);
   return { ...(copy ? structuredClone(day.facts) : day.facts), daylight,
     sun: { geometricAltitudeDegrees: sun.altitude, azimuthDegrees: sun.azimuth, declinationDegrees: sun.declination },
     limitation: '日出日落按太阳上缘及标准近地平折射（太阳中心名义高度约 -0.833°）；其余交点按无折射太阳中心高度。结果不计天气、地形和遮挡。' };

@@ -99,7 +99,7 @@ function LoadedCardDrawStudio(props: CardDrawStudioProps & { deck: CardDeck }) {
     {hasCompleteSpread && <CardTableResult dock={<LiveStudioDock calc={calc} method={method} question={question}
       onChangeQuestion={onChangeQuestion} promptTier={promptTier} onChangePromptTier={setPromptTier}
       onOpenConnect={onOpenConnect} />}>
-      {currentMode === 'manual' ? <ManualCardSelector drawn={drawn} spread={currentSpread} deck={deckForManual}
+      {currentMode === 'manual' ? <ManualCardSelector method={method} drawn={drawn} spread={currentSpread} deck={deckForManual}
         strategy={strategy} roundSize={roundSize} renderFace={renderCardFace} onChange={updateDrawnCards} /> :
         <div className={`${cardTableSurfaceClass} is-revealed is-board-hosted`}>
           <CardResultHeader name={currentSpread.name} count={drawn.length} unit={unitLabel}

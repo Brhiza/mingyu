@@ -2,27 +2,31 @@ import type { z } from 'zod';
 import type { baziReverseInput } from '../schemas/index';
 import { inputError } from '../core/domain-error-base';
 import type { PromptMeta } from '../prompt/prompt-meta';
-import { sameJsonValue } from '../core/json-value';
+import { resolveBaziRules } from './defaults';
 import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import {
-  getDivinationTime, getHistoricalBeijingDateTimeParts, getSolarTerm, getSolarTermPillarsAt,
-  getUtcSolarTermTimestamp, historicalBeijingLabelToUtcTimestamp, isPreGregorianReformUtc,
+  getDivinationTime, getHistoricalBeijingDateTimeParts,
+  historicalBeijingLabelToUtcTimestamp, isPreGregorianReformUtc,
 } from './calendar';
-import { getSixtyCycleIndex, getSixtyCycleName, getYearSixtyCycle } from './ganzhi-foundation';
-import { CHINA_DST_RANGES, isBaziBirthRangeDuration } from './birth-time';
+import { getSixtyCycleIndex, getYearSixtyCycle } from './ganzhi-foundation';
+import { baziDayHourFromCivilDay } from './bazi/day-hour';
+import { baziChinaCivilMidnight } from './bazi/flow-boundaries';
+import { civilShichenHours } from './shared/shichen';
+import { civilDayGanZhi } from './shared/day-cycle';
+import { chinaDstTransitions, isBaziBirthRangeDuration } from './birth-time';
 import { trueSolarTime } from './astronomy/true-solar';
-import { buildPillarFacts, resolveBaziDayHour } from './bazi/pillars';
+import { buildPillarFacts, resolveBaziDayHour, resolveBaziTermTimestamp, resolveBaziYearGanZhi } from './bazi/pillars';
+import { historicalReverseYearMonth, reverseMonthWindow, reverseTermYearOffset } from './bazi/reverse-month';
 import { buildBaziReverseCluesBlock } from './bazi/reverse-clues';
 import { buildNatalFacts } from './bazi/natal-facts';
 import { buildMethodSituationDigest } from './situation-digest';
-import { BEIJING_TIMEZONE_HOURS, civilDateTimeToUtcTimestamp, formatCivilDateTime, parseIsoTimestamp, shiftUtcTimestampByTimezone, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
+import { BEIJING_TIMEZONE_HOURS, HOUR_MS as HOUR, civilDateTimeToUtcTimestamp, formatCivilDateTime, parseIsoTimestamp, shiftUtcTimestampByTimezone, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
 
 type Input = z.infer<typeof baziReverseInput>;
 type ZiHourRules = NonNullable<Input['rules']>;
 type Source = Pick<Input, 'pillars' | 'startYear' | 'endYear' | 'longitude' | 'applyChinaDst' | 'rules'>;
 type Pillars = Source['pillars'];
-const HOUR = 3_600_000, DAY = 24 * HOUR;
-const J2000_BEIJING_MIDNIGHT_UTC = civilDateTimeToUtcTimestamp({ year: 2000, month: 1, day: 1 }, BEIJING_TIMEZONE_HOURS);
+const DAY = 24 * HOUR;
 const MODERN_START_TS = civilDateTimeToUtcTimestamp({ year: 1900, month: 1, day: 1 }, BEIJING_TIMEZONE_HOURS);
 const keys = ['year', 'month', 'day', 'hour'] as const;
 const labels = { year: '年柱', month: '月柱', day: '日柱', hour: '时柱' } as const;
@@ -30,34 +34,25 @@ const labels = { year: '年柱', month: '月柱', day: '日柱', hour: '时柱' 
 function yearStartTimestamp(year: number) {
   return historicalBeijingLabelToUtcTimestamp(civilDateTimeToUtcTimestamp({ year, month: 1, day: 1 }, BEIJING_TIMEZONE_HOURS));
 }
-function dayIndexAt(timestamp: number, splitZi = false) {
-  const bjDay = Math.floor((timestamp - J2000_BEIJING_MIDNIGHT_UTC + (splitZi ? 0 : HOUR)) / DAY);
-  return ((bjDay - 6) % 60 + 60) % 60;
-}
-function hourBranchAt(timestamp: number) {
-  const msInDay = ((timestamp - J2000_BEIJING_MIDNIGHT_UTC) % DAY + DAY) % DAY;
-  const hour = Math.floor(msInDay / HOUR);
-  return Math.floor((hour + 1) / 2) % 12;
-}
 
 function validatePillars(pillars: Pillars, rules: ZiHourRules) {
   const parsed = Object.fromEntries(keys.map((key) => {
     try { return [key, getSixtyCycleIndex(pillars[key])]; }
     catch { throw inputError(`${labels[key]}不是有效的六十甲子。`); }
   })) as Record<keyof Pillars, number>;
-  const yearStem = parsed.year % 10, monthBranch = parsed.month % 12;
+  const monthBranch = parsed.month % 12;
   const monthIndex = (monthBranch + 10) % 12;
-  if ((parsed.month % 10) !== ((yearStem % 5) * 2 + 2 + monthIndex) % 10) throw inputError('年柱与月柱不符合五虎遁排月规则。');
+  const yearOffset = reverseTermYearOffset(parsed.year, monthIndex, parsed.month % 10, rules);
   const hourBranch = parsed.hour % 12;
-  const stemMatches = (dayIndex: number) => parsed.hour % 10 === ((dayIndex % 5) * 2 + hourBranch) % 10;
   const splitZi = hourBranch === 0 && rules.ziHourMode === 'split-zi';
-  const regular = stemMatches(parsed.day);
-  const lateZi = splitZi && stemMatches(parsed.day + Number(rules.nightZiStemMode !== 'current-day'));
-  if (!regular && !lateZi) throw inputError('日柱与时柱不符合五鼠遁排时规则。');
-  const windows = splitZi
-    ? [...(regular ? [[0, 1]] : []), ...(lateZi ? [[23, 24]] : [])]
-    : hourBranch === 0 ? [[-1, 1]] : [[hourBranch * 2 - 1, hourBranch * 2 + 1]];
-  return { yearIndex: parsed.year, dayIndex: parsed.day, monthIndex, windows };
+  const windows = (splitZi ? [0, 12] : [hourBranch]).flatMap(index => {
+    const { startHour, endHour } = civilShichenHours(index);
+    if (baziDayHourFromCivilDay(pillars.day, startHour, rules).hour !== pillars.hour) return [];
+    // 子初换日，前一天的晚子与早子同在目标日柱内。
+    return [[index === 0 && !splitZi ? -1 : startHour, endHour]];
+  });
+  if (!windows.length) throw inputError('日柱与时柱不符合五鼠遁排时规则。');
+  return { yearIndex: (parsed.year + yearOffset + 60) % 60, yearOffset, dayIndex: parsed.day, monthIndex, windows };
 }
 
 function beijing(timestamp: number) {
@@ -65,27 +60,20 @@ function beijing(timestamp: number) {
 }
 function pillarsAt(timestamp: number, { longitude, rules = {} }: Pick<Source, 'longitude' | 'rules'>): Pillars {
   if (timestamp >= MODERN_START_TS) {
-    const actual = getDivinationTime(new Date(timestamp)).ganzhi;
-    if (longitude === undefined && rules.ziHourMode !== 'split-zi') return actual;
+    const term = resolveBaziTermTimestamp(timestamp, rules.solarTermMode);
+    const actual = getDivinationTime(new Date(term)).ganzhi;
+    const year = resolveBaziYearGanZhi(term, actual.year, rules.yearBoundary);
+    if (term === timestamp && longitude === undefined && rules.ziHourMode !== 'split-zi') return { ...actual, year };
     const effective = longitude === undefined ? timestamp : trueSolarTime(new Date(timestamp), longitude).effectiveTimestamp;
     const wall = getCivilDateTimeAtFixedOffset(new Date(effective), 8);
     const apparent = resolveBaziDayHour(wall, rules);
-    return { year: actual.year, month: actual.month, day: apparent.day, hour: apparent.hour };
+    return { year, month: actual.month, day: apparent.day, hour: apparent.hour };
   }
-  const { year, month } = getSolarTermPillarsAt(timestamp);
+  const { year, month } = historicalReverseYearMonth(timestamp, rules);
   const effective = longitude !== undefined ? trueSolarTime(new Date(timestamp), longitude).effectiveTimestamp : timestamp;
-  const dayIdx = dayIndexAt(effective, rules.ziHourMode === 'split-zi');
-  const hourBranch = hourBranchAt(effective);
-  const lateZi = rules.ziHourMode === 'split-zi' && hourBranch === 0 && dayIndexAt(effective) !== dayIdx;
-  const hourDay = dayIdx + Number(lateZi && rules.nightZiStemMode !== 'current-day');
-  const hourStem = ((hourDay % 5) * 2 + hourBranch) % 10;
-  const hourIdx = ((6 * hourStem - 5 * hourBranch) % 60 + 60) % 60;
-  return {
-    year,
-    month,
-    day: getSixtyCycleName(dayIdx),
-    hour: getSixtyCycleName(hourIdx),
-  };
+  // 年月已按混合历表确定。日时只读连续瞬时投影，不把儒略历标签当作 ISO 输入。
+  const wall = getCivilDateTimeAtFixedOffset(new Date(effective), BEIJING_TIMEZONE_HOURS);
+  return { year, month, ...resolveBaziDayHour(wall, rules) };
 }
 function matches(timestamp: number, source: Source) {
   const actual = pillarsAt(timestamp, source);
@@ -93,33 +81,36 @@ function matches(timestamp: number, source: Source) {
 }
 function boundaryReason(timestamp: number, source: Source) {
   const before = pillarsAt(timestamp - 1000, source), after = pillarsAt(timestamp, source);
+  if (before.year !== after.year && source.rules?.yearBoundary === 'lunar-new-year') return '正月初一年界';
+  if (before.year !== after.year && source.rules?.yearBoundary === 'dongzhi') return '冬至年界';
   return before.year !== after.year || before.month !== after.month ? '节气交接' : before.day !== after.day ? '子时换日' : '时辰交接';
 }
 function invertTrueSolarBoundary(targetEffectiveMs: number, longitude: number): number {
-  // Approximate UTC timestamp from target true-solar timestamp, then binary-search exact whole-second crossing.
+  // 经度只用于给搜索定位；须实际夹住真太阳钟表上的目标刻度。
   const roughShift = Math.round(shiftUtcTimestampByTimezone(0, longitude / 15 - BEIJING_TIMEZONE_HOURS));
-  let guess = Math.round((targetEffectiveMs - roughShift) / 1000) * 1000;
-  for (let i = 0; i < 3; i++) {
-    const corr = trueSolarTime(new Date(guess), longitude).effectiveTimestamp - guess;
-    guess = Math.round((targetEffectiveMs - corr) / 1000) * 1000;
+  const center = Math.round((targetEffectiveMs - roughShift) / 1000) * 1000;
+  const apparent = (at: number) => trueSolarTime(new Date(at), longitude).effectiveTimestamp;
+  let radius = HOUR;
+  while (!(apparent(center - radius) < targetEffectiveMs && apparent(center + radius) >= targetEffectiveMs)) {
+    if (radius >= 2 * DAY) throw inputError('无法定位真太阳时时辰边界，请核对经度与年代。', 'longitude');
+    radius = Math.min(radius * 2, 2 * DAY);
   }
-  let left = guess - 120_000, right = guess + 120_000;
+  let left = center - radius, right = center + radius;
   while (right - left > 1000) {
-    const mid = Math.floor((left + right) / 2000) * 1000;
-    if (trueSolarTime(new Date(mid), longitude).effectiveTimestamp < targetEffectiveMs) left = mid;
+    const mid = left + Math.floor((right - left) / 2000) * 1000;
+    if (apparent(mid) < targetEffectiveMs) left = mid;
     else right = mid;
   }
   return right;
 }
 function chinaDstAnnotation(startTimestamp: number, endTimestamp: number) {
   const local = getCivilDateTimeAtFixedOffset(new Date(startTimestamp), 8);
-  const range = CHINA_DST_RANGES.find((item) => item.start[0] === local.year);
+  const range = chinaDstTransitions.get(local.year);
   if (!range) return undefined;
-  // Standard UTC+8 start of China DST (02:00 standard time -> 03:00 DST) and end (01:00 standard time / 02:00 DST).
-  const dstStartUtc = civilDateTimeToUtcTimestamp({ year: range.start[0], month: range.start[1], day: range.start[2], hour: range.start[3] }, 9);
-  const dstEndUtc = civilDateTimeToUtcTimestamp({ year: range.end[0], month: range.end[1], day: range.end[2], hour: range.end[3] }, 9);
+  const { start: dstStartUtc, end: dstEndUtc } = range;
   const inDst = startTimestamp < dstEndUtc && endTimestamp > dstStartUtc;
-  const overlapsFallbackHour = startTimestamp < dstEndUtc + HOUR && endTimestamp > dstEndUtc;
+  // 两个不同的 UTC 小时均对应回拨日 01:00–02:00 的同一钟表读数。
+  const overlapsFallbackHour = startTimestamp < dstEndUtc + HOUR && endTimestamp > dstEndUtc - HOUR;
   if (!inDst) {
     if (!overlapsFallbackHour) return { inDst: false as const };
     const fallbackStart = `${formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(Math.max(startTimestamp, dstEndUtc)), 8))}+08:00`;
@@ -140,9 +131,10 @@ function chinaDstAnnotation(startTimestamp: number, endTimestamp: number) {
     ...(overlapsFallbackHour ? { ambiguousFallback: true as const } : {}),
     dstWallStart,
     dstWallEnd,
-    note: clippedStart > startTimestamp || clippedEnd < endTimestamp
+    note: (clippedStart > startTimestamp || clippedEnd < endTimestamp
       ? `部分区间处于 1986–1991 中国夏令时期间；重叠段当时拨快 1 小时的夏令时钟表记录对应 ${dstWallStart} 至 ${dstWallEnd}（未重叠段仍为 +08:00）。`
-      : `处于 1986–1991 中国夏令时期间；当时拨快 1 小时的夏令时钟表记录对应 ${dstWallStart} 至 ${dstWallEnd}。`,
+      : `处于 1986–1991 中国夏令时期间；当时拨快 1 小时的夏令时钟表记录对应 ${dstWallStart} 至 ${dstWallEnd}。`)
+      + (overlapsFallbackHour ? '含回拨前的重复钟表时段，须核对所记时间在回拨前还是回拨后。' : ''),
   };
 }
 
@@ -152,7 +144,8 @@ export function searchBaziDates(source: Source) {
   const { rules } = source;
   if (rules?.ziHourMode !== undefined && !['23:00', 'split-zi'].includes(rules.ziHourMode)) throw inputError('未知子时换日口径。');
   if (rules?.nightZiStemMode !== undefined && !['next-day', 'current-day'].includes(rules.nightZiStemMode)) throw inputError('未知晚子时起时干口径。');
-  const { yearIndex, dayIndex, monthIndex, windows } = validatePillars(source.pillars, rules ?? {});
+  const { yearIndex, yearOffset, dayIndex, monthIndex, windows } = validatePillars(source.pillars, rules ?? {});
+  const { yearBoundary, solarTermMode, ziHourMode, nightZiStemMode } = resolveBaziRules(rules);
   const dayChange = rules?.ziHourMode === 'split-zi'
     ? `分早晚子时、零点换日，晚子按${rules.nightZiStemMode === 'current-day' ? '当日' : '次日'}日干起时`
     : '23点换日';
@@ -162,16 +155,15 @@ export function searchBaziDates(source: Source) {
     chinaDst?: ReturnType<typeof chinaDstAnnotation>;
     calendarLabels?: { start: 'julian' | 'gregorian'; end: 'julian' | 'gregorian' };
     transferLimitation?: string;
-    rules?: ZiHourRules;
-    birthRange?: { start: string; end: string; timezone: 8; timeStandard?: 'true-solar'; longitude?: number; pillars?: Pillars; rules?: ZiHourRules } }> = [];
+    birthRange?: { start: string; end: string; timezone: 8; timeStandard?: 'true-solar'; longitude?: number; pillars?: Pillars; rules: ZiHourRules } }> = [];
   // 目标年柱每 60 年重复；每个目标节气月只需检查对应日柱的日期。
   const firstYear = source.startYear - 1, firstIndex = getSixtyCycleIndex(getYearSixtyCycle(firstYear));
   for (let year = firstYear + (yearIndex - firstIndex + 60) % 60; year <= source.endYear; year += 60) {
-    const term = getSolarTerm(year, 3 + monthIndex * 2);
-    const from = Math.max(getUtcSolarTermTimestamp(term), rangeStart), to = Math.min(getUtcSolarTermTimestamp(term.next(2)), rangeEnd);
+    const window = reverseMonthWindow(year, yearOffset, monthIndex, rules ?? {});
+    const from = Math.max(window.start, rangeStart), to = Math.min(window.end, rangeEnd);
     if (from >= to) continue;
-    const firstDay = Math.floor((from - J2000_BEIJING_MIDNIGHT_UTC) / DAY) * DAY + J2000_BEIJING_MIDNIGHT_UTC - DAY;
-    const firstIndex = dayIndexAt(firstDay + 12 * HOUR);
+    const firstDay = baziChinaCivilMidnight(from) - DAY;
+    const firstIndex = getSixtyCycleIndex(civilDayGanZhi(getCivilDateTimeAtFixedOffset(new Date(firstDay), BEIJING_TIMEZONE_HOURS)));
     for (let day = firstDay + ((dayIndex - firstIndex + 60) % 60) * DAY; day < to + DAY; day += 60 * DAY) {
       for (const [fromHour, toHour] of windows) {
         const nominalHourStart = day + fromHour! * HOUR;
@@ -184,29 +176,27 @@ export function searchBaziDates(source: Source) {
         if (!matches(startTimestamp, source) || !matches(endTimestamp - 1000, source)) throw new Error('反推候选的边界与正向排盘不一致。');
         const start = beijing(startTimestamp), end = beijing(endTimestamp);
         const chinaDst = source.applyChinaDst ? chinaDstAnnotation(startTimestamp, endTimestamp) : undefined;
-        const canTransfer = ([[start, startTimestamp], [end, endTimestamp]] as const).every(([label, timestamp]) => {
-          const year = Number(label.slice(0, 4));
-          return year >= 1900 && year <= 2100 && parseIsoTimestamp(label) === timestamp;
-        });
+        // 半开范围的上限看最后一个有效秒，2101-01-01 零点作为排除端点仍可转排。
+        const canTransfer = startTimestamp >= MODERN_START_TS && endTimestamp <= yearStartTimestamp(2101)
+          && parseIsoTimestamp(start) === startTimestamp && parseIsoTimestamp(end) === endTimestamp;
         candidates.push({ start, end, startTimestamp, endTimestamp, endExclusive: true,
           startBoundary: startTimestamp === rangeStart ? '查询范围开始' : boundaryReason(startTimestamp, source),
           endBoundary: endTimestamp === rangeEnd ? '查询范围结束' : boundaryReason(endTimestamp, source),
           ...(chinaDst ? { chinaDst } : {}),
           ...(canTransfer ? {
-            ...(rules ? { rules } : {}),
             birthRange: {
               start, end, timezone: 8,
               ...(source.longitude !== undefined
                 ? { timeStandard: 'true-solar' as const, longitude: source.longitude }
                 : { pillars: { ...source.pillars } }),
-              ...(rules ? { rules } : {}),
+              rules: { yearBoundary, solarTermMode, ziHourMode, nightZiStemMode },
             },
           } : {
             calendarLabels: {
               start: isPreGregorianReformUtc(startTimestamp) ? 'julian' : 'gregorian',
               end: isPreGregorianReformUtc(endTimestamp) ? 'julian' : 'gregorian',
             },
-            transferLimitation: '端点超出公历 1900–2100 年正排范围或历史历法标签与 ISO 瞬时不同，不可直接转排。',
+            transferLimitation: '候选出生秒超出公历 1900–2100 年正排范围或历史历法标签与 ISO 瞬时不同，不可直接转排。',
           }) });
       }
     }
@@ -222,7 +212,9 @@ export function searchBaziDates(source: Source) {
   };
   const policy = {
     timezone: '标准北京时间 UTC+8',
-    month: '节气月',
+    month: rules?.solarTermMode === 'civil-day' ? '节气月（交节日零时切换）' : '节气月',
+    ...(rules?.yearBoundary && rules.yearBoundary !== 'lichun'
+      ? { year: `${rules.yearBoundary === 'dongzhi' ? '冬至' : '正月初一'}换年，月干仍以立春年干起寅` } : {}),
     dayChange,
     interval: '起点含、终点不含',
     ...(source.longitude !== undefined ? { timeStandard: `真太阳时（经度 ${source.longitude}°）` } : {}),
@@ -265,7 +257,7 @@ function render(data: Data, question: string) {
   const ziNote = isZiHour && data.input.rules?.ziHourMode !== 'split-zi' ? '（当前按 23:00 换日口径；若原盘按 00:00 换日，23:00–24:00 段日柱归属须另行核对。）' : '';
   const yearSpan = data.input.startYear === data.input.endYear ? `${data.input.startYear}年` : `${data.input.startYear}–${data.input.endYear}年`;
   const cluesBlock = buildBaziReverseCluesBlock(data, question, pillarFacts);
-  const text = [`【四柱反推】\n四柱：${keys.map((key) => data.input.pillars[key]).join(' ')}；年份 ${yearSpan}；北京时间 UTC+8，节气月，${data.policy.dayChange}${data.input.longitude !== undefined ? `，经度 ${data.input.longitude}° 真太阳时` : ''}${data.input.applyChinaDst ? '（含中国历史夏令时标注）' : ''}。${ziNote}`,
+  const text = [`【四柱反推】\n四柱：${keys.map((key) => data.input.pillars[key]).join(' ')}；年份 ${yearSpan}；北京时间 UTC+8，${data.policy.year ? `${data.policy.year}，` : ''}${data.policy.month}，${data.policy.dayChange}${data.input.longitude !== undefined ? `，经度 ${data.input.longitude}° 真太阳时` : ''}${data.input.applyChinaDst ? '（含中国历史夏令时标注）' : ''}。${ziNote}`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【四柱盘面结构】\n${pillarLines}\n原局干支关系：${relationLine}。`,
     `【候选范围】\n${data.candidates.length ? `共 ${data.candidates.length} 段（东八区，起点含、终点不含）：\n${data.candidates.map((item, index) => {
@@ -274,7 +266,7 @@ function render(data: Data, question: string) {
         : item.chinaDst && 'ambiguousFallback' in item.chinaDst && item.chinaDst.ambiguousFallback
           ? `\n夏令时回拨提示：${item.chinaDst.note}`
           : '';
-      const transferNote = item.birthRange ? (item.rules ? `（重排沿用 ${data.policy.dayChange}）` : '') : `（${item.transferLimitation}）`;
+      const transferNote = item.birthRange ? `（重排沿用 ${data.policy.dayChange}）` : `（${item.transferLimitation}）`;
       return `${index + 1}. ${item.start.replace('T', ' ')} 至 ${item.end.replace('T', ' ')}（边界：${item.startBoundary} ～ ${item.endBoundary}）${transferNote}${dstNote}`;
     }).join('\n')}` : '所查年份没有符合四柱的候选。'}`,
     cluesBlock,
@@ -296,13 +288,6 @@ export function baziReverse(input: Input) {
 }
 export function promptForBaziReverse(data: unknown, source: Source, question: string) {
   const expected = searchBaziDates(source);
-  if (!sameJsonValue(data, expected)) {
-    const candidates = expected.candidates.map((item) => {
-      if (!item.birthRange?.rules) return item;
-      const { rules: _rules, ...birthRange } = item.birthRange;
-      return { ...item, birthRange };
-    });
-    assertSavedSnapshotMatch(data, { ...expected, candidates }, '四柱反推结果与输入不一致。');
-  }
+  assertSavedSnapshotMatch(data, expected, '四柱反推结果与输入或候选边界口径不一致，请重新排盘。');
   return { ...render(expected, question), promptMeta: buildBaziReversePromptMeta(expected) };
 }

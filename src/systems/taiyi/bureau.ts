@@ -1,16 +1,11 @@
 import { EARTHLY_BRANCHES } from '../shared/ganzhi-constants';
+import { mod as wrap } from '../shared/declarative';
+export { positiveOneBased } from '../shared/cyclic-count';
 /** 《武备志》卷一百六十九。十六位顺行；八正宫与八间辰交替。 */
 const RING = '子丑艮寅卯辰巽巳午未坤申酉戌乾亥';
 const BRANCHES: readonly string[] = EARTHLY_BRANCHES;
 const PALACE_NUMBERS = [8, 3, 4, 9, 2, 7, 6, 1] as const;
 const TAIYI_PATH = '乾午艮卯酉坤子巽';
-
-const wrap = (offset: number, length: number) => (offset % length + length) % length;
-
-export function positiveOneBased(value: number, cycle: number): number {
-  const remainder = wrap(value, cycle);
-  return remainder === 0 ? cycle : remainder;
-}
 
 export type TaiyiDun = '阳遁' | '阴遁';
 

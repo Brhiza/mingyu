@@ -4,6 +4,10 @@ import { formatPersonalBoardTitle } from '../shared/types';
 
 import type { decodeSuyaoBoard, SuyaoData, SuyaoPerson, SuyaoSynastry, SuyaoTargetDay } from './suyao-board-decode';
 
+export function formatSuyaoCycleRelation({ relation, distanceTier }: SuyaoData['timing']['year']['relation']) {
+  return relation + (distanceTier ? `（${distanceTier}）` : '');
+}
+
 export const QUADRANT_CLASS: Record<string, string> = {
   东方苍龙: 'east', 东方青龙: 'east', 北方玄武: 'north', 西方白虎: 'west', 南方朱雀: 'south',
 };
@@ -135,6 +139,7 @@ export function buildSuyaoBoardModel(chart: NonNullable<ReturnType<typeof decode
   const resolvedName2 = person2?.name?.trim() || undefined;
   const lunar = synastry?.lunarRelation;
   const sidereal = synastry?.siderealRelation;
+  const estimated = person1.clockProvided === false || person2?.clockProvided === false;
   const relation = lunar?.relationType;
   const term = relation && ['荣亲', '安坏', '危成', '友衰'].includes(relation) ? `${relation}关系`
     : relation && ['业', '胎', '业胎'].includes(relation) ? '胎关系' : undefined;
@@ -151,25 +156,25 @@ export function buildSuyaoBoardModel(chart: NonNullable<ReturnType<typeof decode
     subtitle: person2 ? '双人三九关系' : '二十七宿本命',
     badges: [
       { text: lunar ? `农历：${lunar.distance ?? ''}${relation ?? ''}` : '', tone: 'accent' as const },
-      { text: sidereal ? `恒星：${sidereal.distance ?? ''}${sidereal.relationType ?? ''}` : '', tone: 'good' as const },
+      { text: sidereal ? `${estimated ? '恒星正午示例' : '恒星'}：${sidereal.distance ?? ''}${sidereal.relationType ?? ''}` : '', tone: 'good' as const },
     ],
   };
   const relationshipFacts = lunar && sidereal ? [
     ['农历口径判定', lunar.directionSummary],
-    ['恒星口径判定', sidereal.directionSummary],
-    ['关系基调', lunar.classicalNote],
+    [estimated ? '恒星口径（正午示例）' : '恒星口径判定', sidereal.directionSummary],
+    ['农历关系基调', lunar.classicalNote],
   ] as const : undefined;
   const targetFacts = targetDetails ? [
     [`目标日（${targetDetails.date ?? ''}）`, `${targetDetails.weekday ?? ''} · ${targetDetails.dutyMansion ?? ''}`],
     ['当日吉凶象', targetDetails.specialTags.length ? targetDetails.specialTags.join('、') : undefined],
     ['对农历本命宿（演禽）', targetDetails.lunarRelation],
-    ['对恒星本命宿（演禽）', targetDetails.siderealRelation],
+    [estimated ? '对恒星本命宿（正午示例）' : '对恒星本命宿（演禽）', targetDetails.siderealRelation],
     ['对农历本命宿（27历表）', targetDetails.calendarRelation],
     ['乙方对农历本命宿', targetDetails.partnerLunarRelation],
     ['乙方对恒星本命宿', targetDetails.partnerSiderealRelation],
   ] as const : undefined;
   const terms = ['本命宿', ...(term ? [term] : ['荣亲关系', '安坏关系', '危成关系', '友衰关系']), '凌犯期间'];
-  const common = { heading, wheel, people, relationshipFacts, targetFacts, terms, cycles };
+  const common = { ruleSummary: chart.ruleSummary, clockNotes: chart.clockNotes, heading, wheel, people, relationshipFacts, targetFacts, terms, cycles };
   return traditional
     ? { ...common, kind: 'dual' as const, traditional: { chart: traditional, wheel: getMansions28Wheel(traditional, people, date), date } }
     : { ...common, kind: 'suyao' as const };

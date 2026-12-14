@@ -23,6 +23,8 @@ export interface LiuyaoSanheResult {
   group: string;
   members: string[];
   description: string;
+  /** 外层择一，内层须同时满足。三支已齐但受空、破、墓制约时才有此项。 */
+  pendingConditions?: string[][];
 }
 
 const TOMB_AND_CLASH_BY_BRANCH: Record<string, { tomb: string; clash: string }> = {
@@ -64,7 +66,7 @@ function describeFormation(
       }))];
     });
   if (!pendingSets.length || pendingSets.some((items) => items.length === 0)) {
-    return `${detail}${ready}`;
+    return { description: `${detail}${ready}` };
   }
   // 去掉被更简成立条件严格包含的冗余分支（例如「待卯填实」已涵盖「待卯填实、待卯冲墓」）。
   const minimal = pendingSets.filter((items, idx) => !pendingSets.some((other, otherIdx) =>
@@ -73,7 +75,10 @@ function describeFormation(
     && other.every((cond) => items.includes(cond)),
   ));
   const labels = [...new Set(minimal.map((items) => items.join('、')))];
-  return `${detail}，${members.join('')}齐，${labels.join('或')}后成三合${group}`;
+  return {
+    description: `${detail}，${members.join('')}齐，${labels.join('或')}后成三合${group}`,
+    pendingConditions: [...new Map(minimal.map(set => [set.join('、'), set])).values()],
+  };
 }
 
 /** 三合须来自至少两个动爻或暗动爻位。 */
@@ -92,11 +97,10 @@ export function getLiuyaoSanheWithTriggerFromEntries(
   }
   const positionText = positions.map((position) => `第${position}爻`).join('、');
   return { group, members: [...members],
-    description: describeFormation(`${triggerLabel}${triggerBranch}与${positionText}`, `同见三合${group}三支`, match, matched, 2, required) };
+    ...describeFormation(`${triggerLabel}${triggerBranch}与${positionText}`, `同见三合${group}三支`, match, matched, 2, required) };
 }
 
 type ActiveYao = LiuyaoSanheEntry & {
-  changedBranch?: string;
   changedEntry?: LiuyaoSanheEntry;
   isChanging: boolean;
 };
@@ -129,7 +133,7 @@ export function collectLiuyaoInHexagramSanhe(activeYaos: readonly ActiveYao[]): 
       results.push({
         group, members: [...members], trigram,
         positions: [...new Set(yaos.map((yao) => yao.position))].sort((a, b) => a - b),
-        description: describeFormation(
+        ...describeFormation(
           `卦内三动爻（${yaos.map((yao) => `第${yao.position}爻${yao.branch}`).join('、')}）`, `自成三合${group}`, match, yaos, 3),
       });
     };
@@ -144,25 +148,16 @@ export function collectLiuyaoInHexagramSanhe(activeYaos: readonly ActiveYao[]): 
       const firstYao = movingByPosition.get(first);
       const lastYao = movingByPosition.get(last);
       if (!firstYao || !lastYao) continue;
-      const entries = [firstYao, lastYao].flatMap((yao) => {
-        const changed = yao.changedEntry ?? (yao.changedBranch ? { position: yao.position, branch: yao.changedBranch } : undefined);
-        return changed ? [yao, changed] : [yao];
-      });
+      const entries = [firstYao, lastYao].flatMap(yao => yao.changedEntry ? [yao, yao.changedEntry] : [yao]);
       if (members.every((member) => entries.some(({ branch }) => branch === member))) {
         results.push({
           group, members: [...members], trigram: label, positions: [first, last],
-          description: describeFormation(`第${first}、${last}两爻动合变爻`, `成三合${group}`, match, entries, 2),
+          ...describeFormation(`第${first}、${last}两爻动合变爻`, `成三合${group}`, match, entries, 2),
         });
       }
     }
   }
   return results;
-}
-
-/** 保留只消费首局的调用方式。 */
-export function getLiuyaoInHexagramSanhe(activeYaos: readonly ActiveYao[]): LiuyaoSanheResult | null {
-  const first = collectLiuyaoInHexagramSanhe(activeYaos)[0];
-  return first ? { group: first.group, members: first.members, description: first.description } : null;
 }
 
 export type LiuyaoPendingSanhe = {
@@ -177,8 +172,7 @@ export type LiuyaoPendingSanhe = {
 /** 三合局虚一待用：卦中两动（或暗动）爻具三合二支，缺一支待日月或流年太岁填实成局。 */
 export function collectLiuyaoPendingSanhe(
   activeYaos: readonly { position: number; najiaDizhi: string }[],
-  monthBranch?: string,
-  dayBranch?: string,
+  formations: readonly (LiuyaoSanheResult | null)[],
 ): LiuyaoPendingSanhe[] {
   const byBranch = new Map<string, number>();
   for (const yao of activeYaos) {
@@ -186,21 +180,24 @@ export function collectLiuyaoPendingSanhe(
   }
   const results: LiuyaoPendingSanhe[] = [];
   for (const { group, members } of groups) {
+    // 初三或四六的变支、日辰或月建已补齐三支时，只看该局自身的空破墓条件。
+    if (formations.some(formation => formation?.group === group)) continue;
     const present = members.filter((b) => byBranch.has(b));
     if (present.length !== 2) continue;
     const missingBranch = members.find((b) => !byBranch.has(b));
-    if (!missingBranch || missingBranch === monthBranch || missingBranch === dayBranch) continue;
+    if (!missingBranch) continue;
     const p1 = byBranch.get(present[0])!;
     const p2 = byBranch.get(present[1])!;
     if (p1 === p2) continue;
     const positions: [number, number] = p1 < p2 ? [p1, p2] : [p2, p1];
+    const presentBranches: [string, string] = p1 < p2 ? [present[0], present[1]] : [present[1], present[0]];
     results.push({
       group,
       members: [...members],
-      presentBranches: [present[0], present[1]],
+      presentBranches,
       missingBranch,
       positions,
-      description: `第${positions[0]}、${positions[1]}爻(${present.join('')})缺${missingBranch}成三合${group}（虚一待用）`,
+      description: `第${positions[0]}、${positions[1]}爻(${presentBranches.join('')})缺${missingBranch}成三合${group}（虚一待用）`,
     });
   }
   return results;

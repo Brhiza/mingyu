@@ -7,73 +7,25 @@ import { parseQuestionContext } from '../../src/systems/question-context';
 describe("natal prompt evidence", () => {
   const NOW = '2026-09-20T06:00:00.000Z';
 
-  test('Batch 2: bazi 精确盘生克方向纠偏与病句消除', async () => {
-    const bzExact = await calculate('bazi', {
-      question: '2026年底至2027年事业跳转与现金流风险如何？',
-      currentTime: NOW,
-      gender: 'male',
-      birth: { year: 1988, month: 11, day: 14, clock: { kind: 'exact', hour: 23, minute: 20, second: 0 }, timezone: 8, timeStandard: 'true-solar', longitude: 121.47 },
+  test('八字未知时辰区分民用换日、真太阳时和交节规则，西半球不套用东经提示', async () => {
+    const input = {
+      question: '不知时辰，想了解事业', currentTime: NOW, gender: 'female' as const,
+      birth: { year: 1994, month: 2, day: 4, clock: { kind: 'unknown' as const }, timezone: 8 },
+    };
+    const west = await calculate('bazi', { ...input, birth: { ...input.birth, timezone: -5, day: 3 } });
+    assert.match(west.prompt.text, /交节时刻按天文UTC绝对瞬时（当地 UTC-5 20:30）/);
+    assert.match(west.prompt.text, /日柱、时柱按当地民用时间划分/);
+    assert.doesNotMatch(west.prompt.text, /UTC\+-|东经-|按出生地真太阳时归属/);
+    const civil = await calculate('bazi', { ...input, rules: { solarTermMode: 'civil-day' } });
+    assert.match(civil.prompt.text, /交节按当地民用日换月，日柱、时柱按当地民用时间划分/);
+    assert.doesNotMatch(civil.prompt.text, /交节时刻按天文UTC绝对瞬时/);
+    const solar = await calculate('bazi', {
+      ...input, birth: { ...input.birth, timeStandard: 'true-solar', longitude: 120 },
     });
-    assert.doesNotMatch(bzExact.prompt.text, /严禁以忌神官杀属本局忌神/u);
-    assert.doesNotMatch(bzExact.prompt.text, /地支合忌\(以干喜抑局\)/u);
-    assert.doesNotMatch(bzExact.prompt.text, /干冲[年月日时]\(牵动原局合绊，须辨喜干制忌vs冲开释忌\)/u);
-    assert.match(bzExact.prompt.text, /天干透喜·地支合忌\(以干喜(?:泄忌|制忌)\)/u);
-    assert.match(bzExact.prompt.text, /牵动原局合绊/u);
+    assert.match(solar.prompt.text, /日柱、时柱按真太阳时划分/);
   });
 
-  test('Batch 2: bazi 未知时辰藏干、婚恋争合拔根过滤与经度区间单调闭环', async () => {
-    const bzUnk = await calculate('bazi', {
-      question: '不知时辰，帮我看婚姻和2027年动向',
-      currentTime: NOW,
-      gender: 'female',
-      birth: { year: 1994, month: 2, day: 4, clock: { kind: 'unknown' }, timezone: 8 },
-    });
-    assert.doesNotMatch(bzUnk.prompt.text, /中和见财藏印比/u);
-    assert.match(bzUnk.prompt.text, /东经\d+\.\d+°–\d+\.\d+°之间民用22:45–23:00部分跨入23:00，东经\d+\.\d+°以东则22:45起即满真太阳时23:00提前换入次日纪元/u);
-    assert.match(bzUnk.prompt.text, /官星争合或支冲提纲，核感情竞争拉扯与关系波折节点/u);
-    assert.doesNotMatch(bzUnk.prompt.text, /丙申时[^\n]*夫星到位有担当/u);
-  });
-
-  test('Batch 2: bazi-synastry 补全跨盘大运冲击、清除单盘流年噪音与乙方真太阳边界', async () => {
-    const bzSyn = await calculate('bazi-synastry', {
-      question: '我们计划2027年结婚并联合创业做设计品牌，合适吗？',
-      currentTime: NOW,
-      relationship: 'marriage',
-      person1: { name: '陈先生', gender: 'male', year: 1989, month: 8, day: 16, clock: { kind: 'exact', hour: 10, minute: 20, second: 0 }, timezone: 8 },
-      person2: { name: '林女士', gender: 'female', year: 1992, month: 4, day: 22, clock: { kind: 'exact', hour: 18, minute: 10, second: 0 }, timezone: 8 },
-    });
-    assert.match(bzSyn.prompt.text, /林女士：[^\n]*东经\d+\.\d+°以西折真太阳时将退入前一时辰/u);
-    const crossLine = bzSyn.prompt.text.split('\n').find((l) => l.startsWith('跨盘岁运联动：')) ?? '';
-    assert.ok(crossLine, '应输出跨盘岁运联动');
-    assert.doesNotMatch(crossLine, /流年干[甲乙丙丁戊己庚辛壬癸]合(?:陈先生|林女士)[年月日时]干/u);
-    assert.match(crossLine, /2027丁未年：[^\n]*(?:大运辛丑|大运)[^\n]*陈先生/u);
-  });
-
-  test('Batch 2: ziwei 去除周岁生日换限伪规则并检出对宫双禄对拱', async () => {
-    const zw = await calculate('ziwei', {
-      question: '2026年底体制内遴选晋升与正财机会如何？',
-      currentTime: NOW,
-      gender: 'male',
-      birth: { year: 1991, month: 7, day: 28, clock: { kind: 'exact', hour: 19, minute: 15, second: 0 }, timezone: 8 },
-    });
-    assert.doesNotMatch(zw.prompt.text, /若依周岁\/生日换限/u);
-    assert.match(zw.prompt.text, /紫微大限以虚岁计/u);
-    assert.match(zw.prompt.text, /对宫双禄对拱/u);
-  });
-
-  test('Batch 2: ziwei-synastry 共振年号前缀、禄煞交错锚点共报与乙方经度换时提示', async () => {
-    const zwSynResonance = await calculate('ziwei-synastry', {
-      question: '跨城恋一年多，2027上半年同城定居能不能成？',
-      currentTime: NOW,
-      relationship: 'marriage',
-      person1: { name: '赵先生', gender: 'male', birth: { year: 1987, month: 6, day: 9, clock: { kind: 'exact', hour: 14, minute: 0, second: 0 }, timezone: 8 } },
-      person2: { name: '周女士', gender: 'female', birth: { year: 1991, month: 12, day: 18, clock: { kind: 'exact', hour: 20, minute: 30, second: 0 }, timezone: 8 } },
-    });
-    assert.match(zwSynResonance.prompt.text, /\d{4}流年[^\n]+忌(?:同宫|对冲)/u);
-    if (zwSynResonance.prompt.text.includes('禄煞交错锚点')) {
-      assert.match(zwSynResonance.prompt.text, /禄煞交错锚点：[^\n]*⚠️同宫叠见：[^\n]*非纯吉单边窗口/u);
-    }
-
+  test('ziwei-synastry 乙方经度换时提示', async () => {
     const zwSynWestLon = await calculate('ziwei-synastry', {
       question: '我们2027年异地买房和领证结婚哪年更稳？',
       currentTime: NOW,
@@ -84,49 +36,9 @@ describe("natal prompt evidence", () => {
     assert.match(zwSynWestLon.prompt.text, /林女士：未经真太阳时校正（当地 18:10，约东经\d+\.\d+°以西折真太阳时将退入申时重排命身宫）/u);
   });
 
-  test('Batch 2: qimen 戊+己归入贵人入狱凶格与统宗墓/长生双口径并存说明', async () => {
-    const qm = await calculate('qimen', {
-      question: '明天和核心代理商签年度排他协议稳不稳？',
-      divinationTime: '2026-09-20T06:00:00Z',
-      currentTime: NOW,
-      qimen: { method: 'zhuanpan', scope: 'hour' },
-    });
-    assert.doesNotMatch(qm.prompt.text, /吉格折损[^\n]*青龙合灵/u);
-    assert.doesNotMatch(qm.prompt.text, /条款受掣\/失主动/u);
-    assert.match(qm.prompt.text, /贵人入狱/u);
-    assert.match(qm.prompt.text, /双口径并存/u);
-  });
-
-  test('Batch 2: liuyao 隔离跨爻旁参、变爻月死日克、动合化忌与五行日生标注', async () => {
-    const ly = await calculate('liuyao', {
-      question: '下周复试和最终录用稳吗？',
-      divinationTime: '2026-09-20T06:00:00Z',
-      currentTime: NOW,
-      liuyao: { method: 'manual', yaos: [9, 7, 8, 6, 7, 8] },
-    });
-    const resistLine = ly.prompt.text.split('\n').find((l) => l.startsWith('- 阻力链')) ?? '';
-    assert.ok(resistLine, '应输出阻力链');
-    assert.doesNotMatch(resistLine, /\(跨爻旁参\)/u);
-    assert.match(ly.prompt.text, /- 跨爻旁参（次级）：/u);
-    assert.match(ly.prompt.text, /变寅遭月死日克/u);
-    assert.match(ly.prompt.text, /1巳合4申\(水绊·合化水克原神\)/u);
-    assert.match(ly.prompt.text, /日生\(五行\)/u);
-    assert.doesNotMatch(ly.prompt.text, /待出空或冲实/u);
-  });
-
-  test('Batch 2: meihua 先天卦数完整包含主互变全数与加动爻', async () => {
-    const mh = await calculate('meihua', {
-      question: '这个新品下个月上线推广能顺利起量吗？',
-      divinationTime: NOW,
-      currentTime: NOW,
-      meihua: { method: 'time' },
-    });
-    assert.match(mh.prompt.text, /先天卦数参考：主卦\d+·互卦\d+·变卦\d+·主互变全数\d+（加动爻\d得\d+/u);
-  });
-
   const FIXED_NOW = '2026-09-01T04:00:00.000Z';
 
-  test('Wave 1A A01/A12：冬季重水忌印不误推官杀通关、财务与房产高风险门控、年柱龄锚及明年流月大运引动', async () => {
+  test('冬季重水忌印不误推官杀通关、财务与房产高风险门控、年柱龄锚及明年流月大运引动', async () => {
     const a01Input = {
       question: '今年事业转型和财务压力怎么破？',
       currentTime: FIXED_NOW,
@@ -156,12 +68,12 @@ describe("natal prompt evidence", () => {
       currentTime: FIXED_NOW,
     });
     assert.match(a12.prompt.text, /日禄归时格[：:（(][^)\n]*成中有破/);
-    assert.match(a12.prompt.text, /2027\/\d+月/);
+    assert.match(a12.prompt.text, /北京2027-01-01 00:00:00～01-05 22:09:58\)庚子/);
     assert.match(a12.prompt.text, /半合|六害/);
     assert.match(a12.prompt.text, /大运/);
   });
 
-  test('Wave 1A A02：喀什超西经真太阳时不误标年甲·冲且零分五行不充当主忌神', async () => {
+  test('喀什超西经真太阳时不误标年甲·冲且零分五行不充当主忌神', async () => {
     const a02 = await calculate('bazi', {
       question: '未来三年财运与健康注意事项？',
       currentTime: FIXED_NOW,
@@ -180,7 +92,7 @@ describe("natal prompt evidence", () => {
     assert.doesNotMatch(a02.prompt.text, /主忌神：食伤/);
   });
 
-  test('Wave 1A A03：1980-01-03 冬季重土不误判曲直格，归偏印格、显闲平五行且保留 2028 忌年', async () => {
+  test('1980-01-03 冬季重土不误判曲直格，归偏印格、显闲平五行且保留 2028 忌年', async () => {
     const a03 = await calculate('bazi', {
       question: '事业发展方向与换运节点？',
       currentTime: FIXED_NOW,
@@ -203,7 +115,7 @@ describe("natal prompt evidence", () => {
     assert.match(springQuzhi.prompt.text, /闲平五行/);
   });
 
-  test('Wave 1A A04：海外回拨日未知时辰纪元2不谬称年、月柱同纪元1，燥土火局不喜火且锁定当前大运辛丑', async () => {
+  test('海外回拨日未知时辰纪元2不谬称年、月柱同纪元1，燥土火局不喜火且锁定当前大运辛丑', async () => {
     const a04 = await calculate('bazi', {
       question: '不知道几点出生，怎么看感情和职业？',
       currentTime: FIXED_NOW,
@@ -218,10 +130,11 @@ describe("natal prompt evidence", () => {
     });
     assert.doesNotMatch(a04.prompt.text, /年、月柱同纪元1/);
     assert.match(a04.prompt.text, /7｜11:00–13:00 时柱甲午[^\n]*忌[^\n]*火/);
-    assert.match(a04.prompt.text, /当前确定大运\(2026\)：辛丑/);
+    assert.equal(a04.prompt.text.match(/辛丑\(第3步·当前·/gu)?.length, 2);
+    assert.match(a04.prompt.text, /2026丙午\([^)]*大运辛丑/u);
   });
 
-  test('Wave 1A A05 与未成年盘守卫：未时跨立秋正财格、交节分列大运，零成人婚恋/财务分工/幼童跳过残留', async () => {
+  test('未成年盘守卫：未时跨立秋正财格、交节分列大运，零成人婚恋/财务分工/幼童跳过残留', async () => {
     const a05 = await calculate('bazi', {
       question: '孩子以后事业和感情怎么样？',
       currentTime: FIXED_NOW,
@@ -231,7 +144,7 @@ describe("natal prompt evidence", () => {
     assert.match(a05.prompt.text, /正财格/);
     assert.doesNotMatch(a05.prompt.text, /伤官格/);
     assert.doesNotMatch(a05.prompt.text, /（未计未知时柱）/);
-    assert.match(a05.prompt.text, /【参考大运（按交节纪元分列）】/);
+    assert.match(a05.prompt.text, /【参考大运（按年月日柱分列）】/);
     assert.doesNotMatch(a05.prompt.text, /理清照护与财务分工|婚恋|定盘核验线索|（幼童跳过）/);
 
     const minorExact = await calculate('bazi', {
@@ -243,7 +156,7 @@ describe("natal prompt evidence", () => {
     assert.doesNotMatch(minorExact.prompt.text, /婚恋|（幼童跳过）/);
   });
 
-  test('Wave 1A A09：八字合盘保留性别、消除时柱干：与月/日月柱呈等泄漏，补全配偶星底盘且不误计跨盘三会', async () => {
+  test('八字合盘保留性别、消除时柱干：与月/日月柱呈等泄漏，补全配偶星底盘且不误计跨盘三会', async () => {
     const a09 = await calculate('bazi-synastry', {
       question: '两人长期相处与婚姻契合度如何？',
       currentTime: FIXED_NOW,
@@ -272,10 +185,10 @@ describe("natal prompt evidence", () => {
     assert.match(a09.prompt.text, /配偶星底盘/);
   });
 
-  describe('wave1b ziwei and minglu regressions', () => {
+  describe('ziwei and minglu', () => {
     const FIXED_NOW = '2026-09-01T04:00:00.000Z';
 
-    test('Wave 1B A06：紫微精确女命禁止禄存自救禄逢两杀，补齐命宫截路、府相朝垣不写反且无合盘契约串台', async () => {
+    test('紫微精确女命禁止禄存自救禄逢两杀，补齐命宫截路、府相朝垣不写反且无合盘契约串台', async () => {
       const a06 = await calculate('ziwei', {
         question: '近期感情与换工作机会？',
         currentTime: FIXED_NOW,
@@ -297,7 +210,7 @@ describe("natal prompt evidence", () => {
       assert.doesNotMatch(text, /天府、天相分别坐财帛宫与官禄宫/);
 
       // 精确流年四化与大限公历年
-      assert.match(text, /大限：[^\n]*\d{2}-\d{2}·当前\)\[\d{4}-\d{4}年/);
+      assert.match(text, /大限：[^\n]*\d{2}-\d{2}·当前\)\[农历正月初一换岁，\[北京\d{4}-[^)]+\)/);
       assert.match(text, /2026丙午\([^\n]*·禄[^/]+\/忌[^\n]+本[^\n·]+·流[^\n\]]+\]/);
 
       // 单人紫微不应混入合盘指令
@@ -305,7 +218,7 @@ describe("natal prompt evidence", () => {
       assert.match(text, /基准2026-09-01（32周岁\/虚岁34岁）/);
     });
 
-    test('Wave 1B A07 与未成年未知紫微：聚类不截断候9、无重复所问，且未成年守卫阻断婚恋词', async () => {
+    test('未成年未知紫微：聚类不截断候9、无重复所问，且未成年守卫阻断婚恋词', async () => {
       const a07 = await calculate('ziwei', {
         question: '不知时辰，看看事业和婚姻如何？',
         currentTime: FIXED_NOW,
@@ -316,7 +229,7 @@ describe("natal prompt evidence", () => {
       // 验证簇9（酉/申或完整候选索引）没有因 [:4] 截断丢失候9特征
       const clusterBlock = a07.prompt.text.split('【考时预聚类与定盘核验锚点】')[1]?.split('【')[0] ?? '';
       assert.ok(clusterBlock.includes('候') && clusterBlock.includes('9'));
-      assert.match(a07.prompt.text, /基准2026-09-01（约37岁）/);
+      assert.match(a07.prompt.text, /基准2026-09-01（37周岁\/虚岁38岁）/);
 
       const zwMinor = await calculate('ziwei', {
         question: '不知道时辰，孩子未来学业与婚恋？',
@@ -324,17 +237,17 @@ describe("natal prompt evidence", () => {
         gender: 'female',
         birth: { year: 2022, month: 5, day: 15, clock: { kind: 'unknown' }, timezone: 8 },
       });
-      assert.match(zwMinor.prompt.text, /基准2026-09-01（约4岁）/);
+      assert.match(zwMinor.prompt.text, /基准2026-09-01（4周岁\/虚岁5岁）/);
       const zwBody = zwMinor.prompt.text.split('【问题】')[0] ?? '';
       assert.doesNotMatch(zwBody, /婚恋|（幼童跳过）/);
     });
 
-    test('Wave 1B A08：八字×紫微合参修正宫位归属、空宫三方去重，且运限已列时不矛盾宣称未列可定位日期', async () => {
+    test('八字×紫微合参修正宫位归属、空宫三方去重，且运限已列时不矛盾宣称未列可定位日期', async () => {
       const a08 = await calculate('bazi-ziwei', {
         question: '事业、财运与感情整体怎么看？',
         currentTime: FIXED_NOW,
         gender: 'female',
-        birth: { year: 1987, month: 12, day: 22, clock: { kind: 'exact', hour: 5, minute: 30, second: 0 }, timezone: 8 },
+        birth: { year: 1987, month: 12, day: 26, clock: { kind: 'exact', hour: 5, minute: 30, second: 0 }, timezone: 8 },
       });
       const text = a08.prompt.text;
       assert.match(text, /基准2026-09-01（38周岁\/虚岁40岁）/);
@@ -352,16 +265,13 @@ describe("natal prompt evidence", () => {
       // 无"参考第X大限...之后紧接本次资料未列可定位的紫微运限日期"自相矛盾
       assert.doesNotMatch(text, /本次资料未列可定位的紫微运限日期/);
 
-      // 空宫财帛三方汇总不重复计入对宫主星天府
-      const wealthFocus = text.split('\n').find((line) => line.startsWith('财帛')) ?? '';
-      if (wealthFocus.includes('借福德')) {
-        const sf = wealthFocus.match(/三方\[([^\]]+)\]/)?.[1] ?? '';
-        const tianfuCount = sf.match(/天府/g)?.length ?? 0;
-        assert.ok(tianfuCount <= 1, `空宫三方不应重复计数天府：${sf}`);
-      }
+      const wealth = text.split('\n').find(line => line.startsWith('财帛'));
+      assert.ok(wealth && wealth.includes('借福德·廉贞·贪狼'));
+      const stars = wealth.match(/三方\[([^\]]+)\]/)?.[1].split('、');
+      assert.deepEqual(stars, ['廉贞(借对)', '贪狼(借对)', '天府(合)', '天相(合)']);
     });
 
-    test('Wave 1B A10：紫微合盘修正化禄(照对)、空宫不双计、丁丑命宫与福德同入缓解、补福德专焦、分离生年化忌与附注当前大限', async () => {
+    test('紫微合盘修正化禄(照对)、空宫不双计、丁丑命宫与福德同入缓解、补福德专焦、分离生年化忌与附注当前大限', async () => {
       const a10 = await calculate('ziwei-synastry', {
         question: '双人互动摩擦点与互补点在哪里？',
         currentTime: FIXED_NOW,
@@ -401,7 +311,7 @@ describe("natal prompt evidence", () => {
       assert.equal((sf.match(/贪狼/g) ?? []).length, 1, `女方命宫三方不应重复计数贪狼：${sf}`);
     });
 
-    test('Wave 1B A11：综合命录阻止生年忌与无破格煞忌打架、消除运限未列自相矛盾且保留官禄截空', async () => {
+    test('综合命录阻止生年忌与无破格煞忌打架、消除运限未列自相矛盾且保留官禄截空', async () => {
       const a11 = await calculate('minglu', {
         question: '今年整体运势与突破口？',
         currentTime: FIXED_NOW,
@@ -422,15 +332,15 @@ describe("natal prompt evidence", () => {
       assert.doesNotMatch(text, /本次资料未列可定位的紫微运限日期/);
       assert.match(text, /田宅（[^）\n]*）：[^\n]*空亡/);
       assert.match(text, /官禄（[^）\n]*）：[^\n]*截路/);
-      assert.match(text, /大限田宅壬辰\(35-44·当前\)\[2025-2034年/);
+      assert.match(text, /大限田宅壬辰\(35-44·当前\)\[农历正月初一换岁，\[北京2025-01-28 23:00:00～2035-02-07 23:00:00\)/);
       assert.match(text, /2026丙午\([^\n]*\[本[^\n·]+·流[^\n\]]+\]/);
     });
   });
 
-  describe('round2 waveA natal synastry', () => {
+  describe('natal synastry', () => {
     const NOW = '2026-08-18T06:30:00.000Z';
 
-    test('Round2 WaveA-1: bazi 晚子时分歧/丑财库/大运三合/岁运天干合冲 + 未知时辰立秋四柱神煞流年', async () => {
+    test('bazi 晚子时分歧/丑财库/大运三合/岁运天干合冲 + 未知时辰立秋四柱神煞流年', async () => {
       // V01: 1985-12-22 23:15 126.53E 女命 (丙申日主)
       const v01 = await calculate('bazi', {
         question: '未来两年的财运、家宅与事业动向？',
@@ -464,11 +374,11 @@ describe("natal prompt evidence", () => {
       const epoch3 = t2.split('【纪元 3')[1] ?? '';
       assert.match(epoch3, /四柱明字五行俱全|四柱关系/);
       assert.doesNotMatch(epoch3, /未计未知时柱/);
-      assert.match(t2, /同轨辨识提示/);
+      assert.match(t2, /考时预聚类与定盘核验锚点[\s\S]+差异项/u);
       assert.match(t2, /近期流年参考[^\n]*2026丙午/);
     });
 
-    test('Round2 WaveA-2: ziwei 临界换时/无双冒号/权科与忌冲/腊月不截断/火贵格/财帛煞曜互证', async () => {
+    test('ziwei 临界换时/无双冒号/权科与忌冲/腊月不截断/火贵格/财帛煞曜互证', async () => {
       // V04: 1993-02-14 21:20 女命竞聘
       const v04 = await calculate('ziwei', {
         question: '2026下半年体制内竞聘与年底前定岗机会如何？',
@@ -483,10 +393,12 @@ describe("natal prompt evidence", () => {
       assert.match(t4, /当前大限十二宫\(/);
       assert.match(t4, /2026丙午\([^\n]*·岁限同宫[^\n]*·权天机@[^\n]+\/科文昌@[^\n]+·忌冲本/);
       assert.match(t4, /仆役[甲乙丙丁戊己庚辛壬癸]/);
-      assert.match(t4, /农历十二月辛丑|辛丑，流月命宫/);
+      assert.match(t4, /2026-12-08 23:00–2027-01-01 00:00（UTC\+8，终点不含））农历11月庚子/u);
+      const lunar = await calculate('ziwei', { ...v04.data.input, currentTime: NOW, question: '2026年农历腊月的竞聘如何？' });
+      assert.match(lunar.prompt.text, /农历12月辛丑/u);
     });
 
-    test('Round2 WaveA-3: bazi-synastry & ziwei-synastry 默认运限/中和判别/半合/叠忌与空宫忌冲', async () => {
+    test('bazi-synastry & ziwei-synastry 默认运限/中和判别/半合/叠忌与空宫忌冲', async () => {
       // V05: 1988-10-19 周(中和) x 1991-06-25 吴
       const v05 = await calculate('bazi-synastry', {
         question: '我们准备2027年领证并一起开工作室，婚姻与合伙财务是否匹配？',
@@ -516,7 +428,7 @@ describe("natal prompt evidence", () => {
       assert.match(t6, /忌冲命宫\(空宫借星\)/);
     });
 
-    test('Round2 WaveA-4: minglu 成都经度+夏令时跨体系警告、火贵格纠偏、2027运限与星盘紧前6排序', async () => {
+    test('minglu 成都经度+夏令时跨体系警告、火贵格纠偏、2027运限与星盘紧前6排序', async () => {
       // V03: 1989-05-06 09:40 成都 男命
       const v03 = await calculate('minglu', {
         question: '2027年拓展海外业务兼看婚姻稳定度，整体格局和节奏',
@@ -529,7 +441,7 @@ describe("natal prompt evidence", () => {
       const t3 = v03.prompt.text;
       assert.match(t3, /跨体系真太阳时口径提示[^\n]*成都[^\n]*辰时/);
       assert.match(t3, /【近期动态窗口（各体系独立，不跨盘合分）】[\s\S]*2027丁未/);
-      assert.match(t3, /偏差0\.00°[^\n]*偏差0\.04°[^\n]*（列紧前6条）/);
+      assert.match(t3, /偏差<0\.01°[^\n]*偏差0\.04°[^\n]*（列紧前6条）/);
       assert.doesNotMatch(t3, /火贵格/);
       assert.doesNotMatch(t3, /禄逢两杀[^\n]*天空/);
       assert.match(t3, /紫微火星入财帛/);
@@ -537,17 +449,17 @@ describe("natal prompt evidence", () => {
     });
   });
 
-  test('Round3 Wave1: 出海/海外子公司审批走事业轴而非出行，年底范围延伸至次年1月', async () => {
+  test('出海/海外子公司审批走事业轴而非出行，年底范围延伸至次年1月', async () => {
     const ctx = parseQuestionContext('海外子公司审批资质合规与代理协议股权推进如何？');
     assert.equal(ctx.inferredTopic, 'shiye');
     assert.notEqual(ctx.inferredTopic, 'travel');
 
     const range = inferFortuneScope('2026年底签约推进如何？', 2026, Date.parse('2026-11-10T04:00:00Z'));
     assert.ok(range.months.some((m) => m.year === 2026 && m.month === 12));
-    assert.ok(range.months.some((m) => m.year === 2027 && m.month === 1));
+    assert.ok(!range.months.some((m) => m.year === 2027), '明确截止年底不额外列翌年1月');
   });
 
-  test('Round3 Wave1: 八字财运财库纠偏、食伤泄秀优先与三合忌神降格校验', async () => {
+  test('八字财运财库纠偏、食伤泄秀优先与三合忌神降格校验', async () => {
     const res = await calculate('bazi', {
       birth: { year: 1988, month: 11, day: 14, clock: { kind: 'exact', hour: 23, minute: 20, second: 0 }, timezone: 8, timeStandard: 'true-solar', longitude: 121.47 },
       gender: 'male',
@@ -559,18 +471,19 @@ describe("natal prompt evidence", () => {
     assert.match(res.prompt.text, /合同|条款|协议|法律/);
   });
 
-  test('Round3 Wave1: 未知时辰分柱三柱流年各用其日干、同簇不混中和与身强、忌无不印药字', async () => {
+  test('未知时辰分柱三柱流年各用其日干、同簇不混中和与身强、忌无不印药字', async () => {
     const res = await calculate('bazi', {
       birth: { year: 1994, month: 2, day: 4, clock: { kind: 'unknown' }, timezone: 8 },
       gender: 'female',
       question: '不知时辰，核查婚姻定盘与近期流年。',
-    }, { currentTime: '2026-06-15T12:00:00+08:00' });
+      currentTime: '2026-06-15T12:00:00+08:00',
+    });
     assert.match(res.prompt.text, /交节时刻按天文UTC绝对瞬时/);
     assert.match(res.prompt.text, /近期流年参考[^\n]*2026丙午/);
     assert.doesNotMatch(res.prompt.text, /忌无｜药/);
   });
 
-  test('Round3 Wave1: 八字合盘去除半合误标，全盘对冲/主用零命中降级有效互补，申辰日支识别暗拱水', async () => {
+  test('八字合盘去除半合误标，全盘对冲/主用零命中降级有效互补，申辰日支识别暗拱水', async () => {
     const syn = await calculate('bazi-synastry', {
       person1: {
         name: '陈',
@@ -589,7 +502,7 @@ describe("natal prompt evidence", () => {
     assert.match(syn.prompt.text, /合伙|股权/);
   });
 
-  test('Round3 Wave2: 紫微补印农历生辰、真实均时差、大迁/大疾与仆役自化科，防伪吉夹', async () => {
+  test('紫微补印农历生辰、真实均时差、大迁/大疾与仆役自化科，防伪吉夹', async () => {
     const res = await calculate('ziwei', {
       birth: { year: 1991, month: 7, day: 28, clock: { kind: 'exact', hour: 19, minute: 15, second: 0 }, timezone: 8 },
       gender: 'male',
@@ -602,7 +515,7 @@ describe("natal prompt evidence", () => {
     assert.match(res.prompt.text, /参考流月：[\s\S]*2026\/12/);
   });
 
-  test('Round3 Wave2: 紫微合盘消除跨星伪造禄忌交战，保留迁移田宅及子女宫飞禄缓冲与夏令时提示', async () => {
+  test('紫微合盘消除跨星伪造禄忌交战，保留迁移田宅及子女宫飞禄缓冲与夏令时提示', async () => {
     const res = await calculate('ziwei-synastry', {
       person1: { name: '赵', birth: { year: 1987, month: 6, day: 9, clock: { kind: 'exact', hour: 14, minute: 0, second: 0 }, timezone: 8 }, gender: 'male' },
       person2: { name: '周', birth: { year: 1991, month: 5, day: 12, clock: { kind: 'exact', hour: 10, minute: 0, second: 0 }, timezone: 8 }, gender: 'female' },
@@ -615,7 +528,7 @@ describe("natal prompt evidence", () => {
     assert.doesNotMatch(res.prompt.text, /吉\[[^\]]*文昌化忌[^\]]*\]/);
   });
 
-  test('Round3 Wave2: 命录成都夏令时仍落/将退入动词对齐且无0项冲突配冲突制约', async () => {
+  test('命录成都真太阳时区分当前巳时与退入辰时，格局张力与煞曜风险分列', async () => {
     const res = await calculate('minglu', {
       birth: { year: 1990, month: 6, day: 12, clock: { kind: 'exact', hour: 10, minute: 15, second: 0 }, timezone: 8 },
       gender: 'male',
@@ -626,9 +539,8 @@ describe("natal prompt evidence", () => {
     assert.doesNotMatch(res.prompt.text, /折真太阳时为\d{2}:\d{2}将入「巳时」/);
     assert.match(res.prompt.text, /仍落「巳时」/);
     assert.match(res.prompt.text, /将退入辰时/);
-    if (res.prompt.text.includes('［冲突/制约］')) {
-      assert.doesNotMatch(res.prompt.text, /0 项冲突\/张力/);
-    }
+    assert.match(res.prompt.text, /风险共振.*羊刃.*擎羊/);
+    assert.match(res.prompt.text, /格局层跨盘共振、互补与张力均未触显著阈值/);
   });
 });
 
@@ -658,19 +570,27 @@ describe("natal prompt scenarios", () => {
           timezone: 8, timeStandard: 'true-solar', longitude: 121.47,
         },
       });
+      assert.doesNotMatch(result.prompt.text, /严禁以忌神官杀属本局忌神/u);
+      assert.doesNotMatch(result.prompt.text, /地支合忌\(以干喜抑局\)/u);
+      assert.doesNotMatch(result.prompt.text, /干冲[年月日时]\(牵动原局合绊，须辨喜干制忌vs冲开释忌\)/u);
+      assert.match(result.prompt.text, /天干透喜·地支合忌\(以干喜(?:泄忌|制忌)\)/u);
+      assert.match(result.prompt.text, /牵动原局合绊/u);
       assert.doesNotMatch(result.prompt.text, /⚠️[^\n]*夏令时|夏令时（/u);
-      assert.match(result.prompt.text, /2027/u);
-      assert.match(result.prompt.text, /2027\/[1258]月/u);
+      assert.deepEqual([...new Set([...result.prompt.text.matchAll(/北京2027-(\d\d)-01 00:00:00/gu)].map(m => Number(m[1])))], Array.from({ length: 12 }, (_, i) => i + 1));
       assert.match(result.prompt.text, /·支[木火土金水]/u);
-      assert.match(result.prompt.text, /丁卯\(37-46·当前\):[^\n]*合日/u);
-      assert.match(result.prompt.text, /2028\/1月癸丑/u);
+      assert.match(result.prompt.text, /丁卯\(39-49·当前\):[^\n]*合日/u);
+      assert.match(result.prompt.text, /北京2027-12-07 16:37:41～2028-01-01 00:00:00\)壬子/u);
+      assert.doesNotMatch(result.prompt.text, /北京2028-01-01/u);
       assert.doesNotMatch(result.prompt.text, /\[合大运[^\]\n]*辰戌冲\]/u);
       assert.match(result.prompt.text, /23:39/u);
-      assert.match(result.prompt.text, /1\/6小寒/u);
+      assert.match(result.prompt.text, /1\/5小寒/u);
       assert.match(result.prompt.text, /干合年/u);
       assert.doesNotMatch(result.prompt.text, /顺引合化（或待岁运冲开合绊后再以财制印）/u);
       assert.match(result.prompt.text, /合绊牵制忌印/u);
-      assert.match(result.prompt.text, /辰戌丑未四库齐冲/u);
+      // 原局辰戌，2027年立春前是丙午，立春后丁未但直到2028小寒才遇丑月。
+      assert.doesNotMatch(result.prompt.text, /辰戌丑未四库齐冲/u);
+      const jan = await reprompt({ method: 'bazi', result, currentTime: NOW, question: '2028年1月事业跳转与现金流风险如何？' });
+      assert.match(jan.prompt.text, /北京2028-01-06 [^)]*\)癸丑\(1\/6小寒·流年2027丁未[^)]*\)·辰戌丑未四库齐冲/u);
       assert.match(result.prompt.text, /严禁以忌神官杀/u);
       assert.match(result.prompt.text, /牵动原局合绊/u);
       assert.match(result.prompt.text, /争合流月/u);
@@ -687,7 +607,7 @@ describe("natal prompt scenarios", () => {
           timezone: 8, timeStandard: 'true-solar', longitude: 121.47,
         },
       });
-      assert.match(result.prompt.text, /2027\/3月|2027\/4月/u);
+      assert.match(result.prompt.text, /北京2027-03-06 03:39:33～04-01 00:00:00\)癸卯\(3\/6惊蛰/u);
     }
 
     {
@@ -699,16 +619,6 @@ describe("natal prompt scenarios", () => {
       });
       assert.match(result.prompt.text, /辰时，候5/u);
       assert.match(result.prompt.text, /跨界纪元分界与核验/u);
-    }
-
-    {
-      const result = await calculate('bazi', {
-        question: '冬季整体喜忌与用神怎么看？',
-        currentTime: NOW,
-        gender: 'male',
-        birth: { year: 1991, month: 12, day: 10, clock: { kind: 'exact', hour: 12, minute: 0, second: 0 }, timezone: 8 },
-      });
-      assert.ok(result.prompt.text.includes('冬令') || result.prompt.text.includes('辛'));
     }
 
     {
@@ -732,8 +642,11 @@ describe("natal prompt scenarios", () => {
         gender: 'male',
         referenceTime: NOW,
       });
-      assert.match(result.prompt.text, /近期至次年连续全流月窗（共17个月）/u);
-      assert.match(result.prompt.text, /2027丁未\([^·)]+·喜火·支土\(合忌木\)/u);
+      assert.match(result.prompt.text, /所问时段连续流月窗（共16个月）/u);
+      assert.match(result.prompt.text, /北京2026-09-01 00:00:00～/u);
+      assert.match(result.prompt.text, /～2028-01-01 00:00:00\)壬子/u);
+      assert.doesNotMatch(result.prompt.text, /北京2028-01-01/u);
+      assert.match(result.prompt.text, /2027丁未\(运丁卯·伤官·喜火·支土\(合忌木\)/u);
       assert.match(result.prompt.text, /已计经度与均时差/u);
     }
 
@@ -760,6 +673,10 @@ describe("natal prompt scenarios", () => {
         gender: 'female',
         birth: { year: 1994, month: 2, day: 4, clock: { kind: 'unknown' }, timezone: 8 },
       });
+      assert.doesNotMatch(result.prompt.text, /中和见财藏印比/u);
+      assert.match(result.prompt.text, /东经\d+\.\d+°–\d+\.\d+°之间民用22:45–23:00部分跨入23:00，东经\d+\.\d+°以东则22:45起即满真太阳时23:00提前换入次日纪元/u);
+      assert.match(result.prompt.text, /官星争合或支冲提纲，核感情竞争拉扯与关系波折节点/u);
+      assert.doesNotMatch(result.prompt.text, /丙申时[^\n]*夫星到位有担当/u);
       assert.match(result.prompt.text, /东经127\.2°/u);
       assert.match(result.prompt.text, /核感情|婚期责任|正缘互动/u);
       assert.match(result.prompt.text, /东经123\.5°/u);
@@ -781,7 +698,9 @@ describe("natal prompt scenarios", () => {
       });
       assert.match(result.prompt.text, /日戌·冲\(本戊·藏辛丁\)/u);
       assert.match(result.prompt.text, /优先以食伤（火）泄秀生财、顺引合化/u);
-      assert.match(result.prompt.text, /丑戌未三刑·冲破亥卯未三合局/u);
+      assert.doesNotMatch(result.prompt.text, /丑戌未三刑·冲破亥卯未三合局/u);
+      const jan = await reprompt({ method: 'bazi', result, currentTime: NOW, question: '2028年1月事业跳转与现金流风险如何？' });
+      assert.match(jan.prompt.text, /丑戌未三刑·冲破亥卯未三合局/u);
     }
   });
 
@@ -793,17 +712,19 @@ describe("natal prompt scenarios", () => {
       relationship: 'marriage',
       currentTime: NOW,
     });
-    assert.match(result.prompt.text, /丙辰/u);
+    assert.match(result.prompt.text, /林女士：[^\n]*东经\d+\.\d+°以西折真太阳时将退入前一时辰/u);
+    const crossLine = result.prompt.text.split('\n').find((l) => l.startsWith('跨盘岁运联动：')) ?? '';
+    assert.ok(crossLine, '应输出跨盘岁运联动');
+    assert.doesNotMatch(crossLine, /流年干[甲乙丙丁戊己庚辛壬癸]合(?:陈先生|林女士)[年月日时]干/u);
+    assert.match(crossLine, /2027丁未年\[北京2027-02-04 09:46:18～2028-02-04 15:31:13\)：[^\n]*(?:大运辛丑|大运)[^\n]*陈先生/u);
     assert.match(result.prompt.text, /暗拱忌水/u);
     assert.match(result.prompt.text, /转入大运庚子/u);
     assert.match(result.prompt.text, /申子辰三合局忌水/u);
     assert.doesNotMatch(result.prompt.text, /喜忌对冲/u);
     assert.match(result.prompt.text, /生地半合\(合金\)/u);
     assert.match(result.prompt.text, /东经116\.1°以西[^\n]*丙辰/u);
-    assert.match(result.prompt.text, /纯合 1 vs 实计冲刑害 2/u);
+    assert.match(result.prompt.text, /净合 1 vs 实计冲刑害 2/u);
     assert.match(result.prompt.text, /半合转忌提示/u);
-    assert.match(result.prompt.text, /东经116\.1°/u);
-    assert.match(result.prompt.text, /跨盘岁运联动/u);
     assert.doesNotMatch(result.prompt.text, /相刑\/害/u);
     assert.doesNotMatch(result.prompt.text, /春土丙丁燥湿\b/u);
     assert.match(result.prompt.text, /春土喜丙丁暖土除湿/u);
@@ -834,10 +755,23 @@ describe("natal prompt scenarios", () => {
         gender: 'male',
         location: { longitude: 121.47, latitude: 31.23 },
       });
-      assert.match(result.prompt.text, /日家奇门·阴1局/u);
+      assert.match(result.prompt.text, /日家奇门·阴1局（节气三元日干支口径）/u);
+      assert.doesNotMatch(result.prompt.text, /物假[^。\n]*阴私谋密/u);
+      assert.match(result.prompt.text, /生年忌：/u);
+
+      const data = result.data as {
+        qimenSummary?: { criticalAvoidDirections?: string[] };
+        overview: { actionGuide: { luckyElements: { directions: string[] } } };
+      };
+      const criticalDirs = new Set(data.qimenSummary?.criticalAvoidDirections ?? []);
+      const luckyDirs = data.overview.actionGuide.luckyElements.directions;
+      for (const dir of luckyDirs) {
+        assert.ok(!criticalDirs.has(dir), `开运方位「${dir}」不应与奇门死门/白虎位 [${[...criticalDirs].join(',')}] 冲突`);
+      }
       assert.match(result.prompt.text, /偏\d+\.\d+°/u);
-      assert.doesNotMatch(result.prompt.text, /\d+%\)/u);
-      assert.match(result.prompt.text, /\*\*吉时\*\*：本日无纯吉时/u);
+      assert.match(result.prompt.text, /偏\d+\.\d+°·强度\d+%\)/u);
+      assert.doesNotMatch(result.prompt.text, /(?<!强度)(?<!\d)\d+%\)/u);
+      assert.match(result.prompt.text, /\*\*吉时\*\*：本次有效时段内未列吉时/u);
       assert.doesNotMatch(result.prompt.text, /当前命主/u);
       assert.doesNotMatch(result.prompt.text, /复诊调理/u);
       assert.match(result.prompt.text, /5[0-9]分|综合[^\n]*5[0-9]/u);
@@ -889,7 +823,7 @@ describe("natal prompt scenarios", () => {
       assert.doesNotMatch(result.prompt.text, /擎羊[^\n]*呈落陷或化忌/u);
       assert.match(result.prompt.text, /呈失势受困/u);
       assert.doesNotMatch(result.prompt.text, /检出 1 项同向条件/u);
-      assert.match(result.prompt.text, /2027年生日后年主：水星/u);
+      assert.match(result.prompt.text, /推运目标：2027年 小限（出生地当地时间）36岁·1宫狮子·年主太阳 → 2027-06-12T10:15:00起 37岁·2宫处女·年主水星/u);
     }
 
     {
@@ -925,10 +859,13 @@ describe("natal prompt scenarios", () => {
         gender: 'male',
         birth: { year: 1991, month: 7, day: 28, clock: { kind: 'exact', hour: 19, minute: 15, second: 0 }, timezone: 8 },
       });
+      assert.doesNotMatch(result.prompt.text, /若依周岁\/生日换限/u);
+      assert.match(result.prompt.text, /紫微大限以虚岁计/u);
+      assert.match(result.prompt.text, /对宫双禄对拱/u);
       assert.match(result.prompt.text, /财荫夹印/u);
       assert.match(result.prompt.text, /〔当前流月〕/u);
       assert.doesNotMatch(result.prompt.text, /时柱、起运或命宫/u);
-      assert.doesNotMatch(result.prompt.text, /首段按公历月初截取/u);
+      assert.equal(result.prompt.text.includes('首段按公历月初截取'), /公历\d{4}\/\d+(?:–\d+)?月（\d{4}-\d{2}-01 00:00/u.test(result.prompt.text));
       assert.match(result.prompt.text, /通行四化\(庚干阳武阴同\)/u);
       assert.doesNotMatch(result.prompt.text, /对宫向心射入/u);
       assert.match(result.prompt.text, /飞入对宫[^\n]*非本宫自化/u);
@@ -944,9 +881,13 @@ describe("natal prompt scenarios", () => {
       relationship: 'marriage',
       currentTime: NOW,
     });
+    assert.match(result.prompt.text, /\d{4}流年[^\n]+忌(?:同宫|对冲)/u);
+    if (result.prompt.text.includes('禄煞交错锚点')) {
+      assert.match(result.prompt.text, /禄煞交错锚点：[^\n]*⚠️同宫叠见：[^\n]*非纯吉单边窗口/u);
+    }
     assert.match(result.prompt.text, /仅同星禄忌交战\([^\n]*不作纯缓冲论/u);
     assert.match(result.prompt.text, /本宫自化禄\(贪狼\)/u);
-    assert.match(result.prompt.text, /2027丁未\(流命本财帛\[/u);
+    assert.match(result.prompt.text, /2027丁未\[北京2027-02-05 23:00:00～07-01 00:00:00\)\(大限叠本子女\[空借天同·天梁\]·流命本财帛\[/u);
     assert.match(result.prompt.text, /同星交战，缓冲减力/u);
     assert.match(result.prompt.text, /文昌化忌/u);
     assert.match(result.prompt.text, /⚠️(?:双忌叠冲|禄忌交战)/u);

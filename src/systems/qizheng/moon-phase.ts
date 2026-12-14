@@ -2,7 +2,7 @@ import { normalizeLongitude as normalize, signedDegreesDifference } from '../ast
 import { Astronomy } from '../astronomy/engine';
 import { calculateMoonGeometry } from '../astronomy/moon-geometry';
 import { calculateCivilMoonPhaseEvidence } from '../astronomy/moon-phase-evidence';
-import { eightMoonPhaseName, PRINCIPAL_MOON_PHASES, SYNODIC_MONTH_DAYS } from '../astronomy/moon-phase-constants';
+import { eightMoonPhaseName, moonPhaseState, PRINCIPAL_MOON_PHASES } from '../astronomy/moon-phase-constants';
 import { sampleLongitudes } from './positions';
 const phaseAt = (timestamp: number) => { const values = sampleLongitudes(timestamp, ['太阳', '太阴']); return normalize(values[1].longitude - values[0].longitude); };
 
@@ -50,7 +50,7 @@ function resolveTrueMoonAge(timestamp: number, next: Event, cachedWindow?: NewMo
     : findCachedNewMoon(timestamp);
   if (hit) {
     return {
-      trueMoonAgeDays: Number(Math.max(0, (timestamp - hit.prevNewMoonMs) / 86_400_000).toFixed(4)),
+      trueMoonAgeDays: (timestamp - hit.prevNewMoonMs) / 86_400_000,
       previousNewMoonUtcDateTime: hit.prevNewMoonIso,
       window: hit,
     };
@@ -88,8 +88,7 @@ function atTime(
   const { trueMoonAgeDays, previousNewMoonUtcDateTime, window } = resolveTrueMoonAge(timestamp, next, cachedWindow);
   onWindow?.(window);
   return { phaseAngleDegrees, elongationDegrees: geometry.elongationDegrees, illuminationFraction: geometry.illuminationFraction,
-    eightPhaseName: eightMoonPhaseName(phaseAngleDegrees), waxing: phaseAngleDegrees < 180,
-    approximateMoonAgeDays: phaseAngleDegrees / 360 * SYNODIC_MONTH_DAYS,
+    eightPhaseName: eightMoonPhaseName(phaseAngleDegrees), ...moonPhaseState(phaseAngleDegrees, current),
     ...(trueMoonAgeDays !== undefined ? { trueMoonAgeDays } : {}),
     ...(previousNewMoonUtcDateTime !== undefined ? { previousNewMoonUtcDateTime } : {}),
     previous: { ...previous }, current: current ? { ...current } : null, next: { ...next },

@@ -1,3 +1,5 @@
+import { natalPromptFacts } from './shared/natal-age';
+import { resolveZiweiRules } from './defaults';
 import { repromptFallbackOptions } from './shared/declarative';
 import copy from './ziwei/data/prompt-copy.json';
 import { type FortuneTimingMode, type FortuneTimingOptions } from '../router-model/fortune-timing-provider';
@@ -19,7 +21,6 @@ import {
   getHoroscopeStars,
   getMutagensByStem,
   getPalaceNames,
-  normalizeZiweiRules,
   STAR_BRIGHTNESS_METADATA,
   resolveZiweiEffectiveCalendar,
   type EarthlyBranch,
@@ -32,8 +33,9 @@ import {
   formatRequestedFlowMonths,
   readNatalAstrolabe,
   resolveCompactZiweiReference,
-  sampleZiweiDailyHoroscopes,
-  sampleZiweiMonthlyHoroscopes,
+  ziweiDailyHoroscopes,
+  ziweiMonthlyHoroscopes,
+  type ZiweiFortuneWindow,
   timeIndex,
   wallTimestamp,
 } from './ziwei/horoscope-range';
@@ -81,10 +83,11 @@ const ziweiNatalFacts = new WeakMap<ReturnType<typeof readNatalAstrolabe>, Retur
 
 async function calculateExactData(
   source: Source,
-  monthlySampleTimestamps?: readonly number[],
-  rules = normalizeZiweiRules(source.rules),
+  monthlyWindows?: readonly ZiweiFortuneWindow[],
+  rules = resolveZiweiRules(source.rules),
   candidateTimestamp?: number,
   savedCurrentTime?: string,
+  confirmedAt?: number,
 ) {
   const { birth } = source;
   if (birth.clock.kind !== 'exact') throw inputError('独立紫微预览需要精确出生时分秒。', 'birth.clock');
@@ -124,19 +127,19 @@ async function calculateExactData(
     ? getCivilDateTimeAtFixedOffset(new Date(resolved.utcTimestamp), 9)
     : resolved.localTime;
   const flowClock = createZiweiFlowClock(clock, resolved.timezone);
+  // 盘面用候选首秒，所有运限样本须等到该候选（合参时取交集）末秒才成立。
+  const validFrom = Math.max(resolved.utcTimestamp, confirmedAt ?? resolved.utcTimestamp);
   const horoscopeAt = createZiweiHoroscopeSampler({
     chart,
     flowClock,
-    birthUtcTimestamp: resolved.utcTimestamp,
+    birthUtcTimestamp: validFrom,
     birthCivilDate,
   });
   const reference = source.referenceTime
     ? await buildZiweiReferenceHoroscope({
         referenceTime: source.referenceTime,
         includeTimeline: source.includeTimeline,
-        birth,
-        birthUtcTimestamp: resolved.utcTimestamp,
-        birthTimezone: resolved.timezone,
+        birthUtcTimestamp: validFrom,
         birthCivilDate,
         rules,
         chart,
@@ -145,8 +148,8 @@ async function calculateExactData(
         horoscopeAt,
       })
     : null;
-  const monthlySamples = monthlySampleTimestamps
-    && await sampleZiweiMonthlyHoroscopes(monthlySampleTimestamps, resolved.utcTimestamp, palaces, horoscopeAt);
+  const monthlySegments = monthlyWindows
+    && await ziweiMonthlyHoroscopes(monthlyWindows, validFrom, palaces, horoscopeAt, rules, flowClock);
   const decadalTimeline = source.includeTimeline && chart.gender !== '中性' && palaces.every((p) => p.decadal.range[0] > 0)
     ? [...palaces]
         .sort((a, b) => a.decadal.range[0] - b.decadal.range[0])
@@ -176,8 +179,8 @@ async function calculateExactData(
     ? resolveDailyRange(source.dailyRange, dailyAnchorTs, (timestamp) =>
         getCivilDateTimeAtFixedOffset(new Date(timestamp), flowClock.readCivilOffset(timestamp)))
     : undefined;
-  const dailySamples = dailyRange
-    && await sampleZiweiDailyHoroscopes(dailyRange.dates, birth, resolved.utcTimestamp, palaces, flowClock, horoscopeAt);
+  const dailySegments = dailyRange
+    && await ziweiDailyHoroscopes(dailyRange.dates, rules, validFrom, palaces, flowClock, horoscopeAt);
   return {
     input: {
       birth,
@@ -204,29 +207,39 @@ async function calculateExactData(
     natal,
     reference,
     ...(decadalTimeline ? { decadalTimeline } : {}),
-    ...(monthlySamples ? { monthlySamples } : {}),
-    ...(dailyRange ? { dailyRange, dailySamples } : {}),
+    ...(monthlySegments ? { monthlySegments } : {}),
+    ...(dailyRange ? { dailyRange, dailySegments } : {}),
     limitations: [
-      source.includeTimeline ? copy.limitations.timeline : copy.limitations.reference,
+      reference?.monthsClippedAtBirth ? '运限时间线仅列出生后有交集的年份与月份，出生月只论出生后。'
+        : source.includeTimeline ? copy.limitations.timeline : copy.limitations.reference,
       copy.limitations.placements,
       rules.ageDivide === 'birthday' ? copy.limitations.birthday : copy.limitations.lunarAge,
-      rules.yearDivide === 'exact' || rules.horoscopeDivide === 'exact' ? copy.limitations.solarTerms : copy.limitations.lunarPillars,
+      rules.yearDivide !== rules.horoscopeDivide
+        ? rules.yearDivide === 'exact'
+          ? '年柱在立春瞬时换年，月柱与运限年月依农历，命身宫依农历生月。'
+          : '年柱依农历换年，月柱与运限年月按立春和交节瞬时划分，命身宫依农历生月。'
+        : rules.yearDivide === 'exact' ? copy.limitations.solarTerms : copy.limitations.lunarPillars,
       ...new Set([lunarDateDiscrepancy(effectiveDate), reference?.lunarDateWarning, chinaDstWarning].filter((item): item is string => !!item)),
     ],
   };
 }
 
 export type ZiweiExactData = Awaited<ReturnType<typeof calculateExactData>>;
-export type ZiweiMonthlySample = NonNullable<ZiweiExactData['monthlySamples']>[number];
+export type ZiweiMonthlySegment = NonNullable<ZiweiExactData['monthlySegments']>[number];
 type ExactData = ZiweiExactData;
 export type ZiweiBirthSegments = Awaited<ReturnType<typeof import('./ziwei-birth-range').ziweiBirthSegments>>;
+type PreparedZiweiRange = ZiweiBirthSegments & {
+  /** 仅合参已锁定更窄的交集时使用，不改变紫微原始候选编号和区间。 */
+  intersection?: { ziweiIndex: number; startTimestamp: number; endTimestamp: number };
+};
 
 /** A selected birth segment uses the same chart sample and DST resolution as the full candidate list. */
 export function calculateZiweiCandidateData(
   source: Source,
   segment: ZiweiBirthSegments['segments'][number],
-  rules = normalizeZiweiRules(source.rules),
+  rules = resolveZiweiRules(source.rules),
   savedCurrentTime?: string,
+  endTimestamp = segment.endTimestamp,
 ) {
   const { clock: _clock, calendar: _calendar, leapMonth: _leapMonth, ...base } = source.birth;
   const local = segment.localStart;
@@ -239,28 +252,32 @@ export function calculateZiweiCandidateData(
     timezone: base.applyChinaDst ? 8 : segment.timezone,
     clock: { kind: 'exact' as const, hour: local.hour, minute: local.minute, second: local.second },
   };
-  return calculateExactData({ ...source, birth, prompt: undefined }, undefined, rules, segment.startTimestamp, savedCurrentTime);
+  return calculateExactData({ ...source, birth, prompt: undefined }, undefined, rules, segment.startTimestamp, savedCurrentTime, endTimestamp - 1000);
 }
 
 export async function calculateZiweiIndependentData(
   source: Source,
-  monthlySampleTimestamps?: readonly number[],
-  prepared?: ZiweiBirthSegments,
+  monthlyWindows?: readonly ZiweiFortuneWindow[],
+  prepared?: PreparedZiweiRange,
   savedCurrentTime?: string,
 ) {
-  const rules = normalizeZiweiRules(source.rules);
-  if (source.birth.clock.kind === 'exact') return calculateExactData(source, monthlySampleTimestamps, rules, undefined, savedCurrentTime);
+  const rules = resolveZiweiRules(source.rules);
+  if (source.birth.clock.kind === 'exact') return calculateExactData(source, monthlyWindows, rules, undefined, savedCurrentTime);
   const range = prepared ?? await (await import('./ziwei-birth-range')).ziweiBirthSegments(source.birth, rules);
-  const selected = source.prompt?.candidateIndex;
+  const intersection = prepared?.intersection;
+  const selected = intersection?.ziweiIndex ?? source.prompt?.candidateIndex;
   const latest = selected === undefined ? range.segments.at(-1)! : range.segments[selected];
   if (!latest) throw inputError('紫微出生候选索引超出范围。', 'prompt.candidateIndex');
+  if (intersection && (intersection.startTimestamp < latest.startTimestamp || intersection.endTimestamp > latest.endTimestamp
+    || intersection.startTimestamp >= intersection.endTimestamp)) throw inputError('合参交集超出紫微原始候选。', 'prompt.candidateIndex');
   const referenceTimestamp = source.referenceTime ? parseIsoTimestamp(source.referenceTime) : Infinity;
-  validateCandidateReferenceTime(referenceTimestamp, latest.endTimestamp, selected !== undefined);
+  validateCandidateReferenceTime(referenceTimestamp, intersection?.endTimestamp ?? latest.endTimestamp, selected !== undefined);
   const candidates = [];
   for (const segment of range.segments) {
     // 尚未完整经过出生区间的候选只保留本命，流日预设仍用原参考日期锚定。
-    const candidateSource = referenceTimestamp < segment.endTimestamp - 1000 ? { ...source, referenceTime: undefined } : source;
-    const chart = await calculateZiweiCandidateData(candidateSource, segment, rules, source.referenceTime ?? savedCurrentTime);
+    const end = segment === latest && intersection ? intersection.endTimestamp : segment.endTimestamp;
+    const candidateSource = referenceTimestamp < end - 1000 ? { ...source, referenceTime: undefined } : source;
+    const chart = await calculateZiweiCandidateData(candidateSource, segment, rules, source.referenceTime ?? savedCurrentTime, end);
     candidates.push({ ...segment, chart });
   }
   const possible = {
@@ -305,23 +322,30 @@ export async function renderZiweiIndependentData(
   return renderZiweiPrompt(data, question, ziweiPromptRuntime, options, trace, calcOptions, referenceTime);
 }
 
-export function buildZiweiPromptMeta(data: ZiweiIndependentData, calcOptions?: ZiweiCalculationOptions): PromptMeta {
+export function buildZiweiPromptMeta(data: ZiweiIndependentData, calcOptions?: ZiweiCalculationOptions, currentTime?: string, options = data.input?.prompt): PromptMeta {
   const candidates = 'unknown' in data ? data.unknown?.candidates : undefined;
   const singleLocked = Array.isArray(candidates) && candidates.length === 1;
-  const effectiveChart = !('unknown' in data) ? data : singleLocked ? candidates[0]?.chart : undefined;
+  const selected = candidates?.[options?.candidateIndex ?? (singleLocked ? 0 : -1)];
+  const effectiveChart = !('unknown' in data) ? data : selected?.chart;
+  const validFrom = selected ? selected.endTimestamp - 1000 : candidates?.length
+    ? candidates.at(-1)!.endTimestamp - 1000 : parseIsoTimestamp(effectiveChart?.basis.utcDateTime ?? '');
+  const reference = parseIsoTimestamp(data.input?.referenceTime ?? currentTime ?? '');
   return {
+    ...natalPromptFacts(data.input?.referenceTime ?? currentTime, data.input?.birth, effectiveChart?.basis?.utcDateTime),
     uncertainTime: 'unknown' in data && Boolean(data.unknown) && !singleLocked,
     hasExactCrossBalance: false,
     isPaginated: false,
-    hasTiming: Boolean(
-      (effectiveChart && (
+    hasTiming: calcOptions?.timingMode !== 'natal' && Boolean(
+      effectiveChart?.dailySegments?.some(day => day.length > 0)
+      || (!selected && candidates?.some(({ chart }) => chart.dailySegments?.some(day => day.length > 0)))
+      || (effectiveChart && (
         ('horoscope' in effectiveChart && effectiveChart.horoscope)
         || ('reference' in effectiveChart && effectiveChart.reference)
         || ('natal' in effectiveChart && effectiveChart.natal && 'timeline' in effectiveChart.natal && effectiveChart.natal.timeline)
         || ('decadalTimeline' in effectiveChart && effectiveChart.decadalTimeline)
         || ('yearlyTimeline' in effectiveChart && effectiveChart.yearlyTimeline)
       ))
-      || (singleLocked && calcOptions?.timingMode !== 'natal'),
+      || reference >= validFrom,
     ),
   };
 }
@@ -335,6 +359,12 @@ function getZiweiPreviewFields(data: ZiweiIndependentData, options?: Options) {
 }
 
 export async function ziweiIndependent(input: Input, savedCurrentTime?: string, calcOptions?: ZiweiCalculationOptions) {
+  const result = await prepareZiweiCalculation(input, savedCurrentTime, calcOptions);
+  return { ...result, prompt: { text: result.prompt.text } };
+}
+
+/** 合参内部保留运限年龄，独立接口只交付渲染文本。 */
+export async function prepareZiweiCalculation(input: Input, savedCurrentTime?: string, calcOptions?: ZiweiCalculationOptions) {
   const data = await calculateZiweiIndependentData(input, undefined, undefined, input.currentTime ?? savedCurrentTime);
   const lines = 'unknown' in data
     ? [`候选时段：${data.unknown.candidates.length}`, `命宫候选：${data.unknown.possible.soulBranch.join('、')}`]
@@ -346,22 +376,12 @@ export async function ziweiIndependent(input: Input, savedCurrentTime?: string, 
     ...fields,
     summary: { title: '紫微斗数', lines },
     prompt: await renderZiweiIndependentData(data, input.question, input.prompt, fields.flyingTrace, calcOptions, input.currentTime ?? savedCurrentTime),
-    promptMeta: buildZiweiPromptMeta(data, calcOptions),
+    promptMeta: buildZiweiPromptMeta(data, calcOptions, input.currentTime ?? savedCurrentTime),
   };
 }
 
 function isZiweiRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-/** 补全旧候选快照未记录的时间标准，仍核对已保存的字段及全部盘面。 */
-export function restoreZiweiCandidateClockMetadata(saved: unknown, expected: ZiweiBirthSegments['source']) {
-  if (!isZiweiRecord(saved) || !isZiweiRecord(saved.unknown) || !isZiweiRecord(saved.unknown.source)) return saved;
-  const { unknown } = saved;
-  const source = saved.unknown.source;
-  if (Object.hasOwn(source, 'timeStandard') || Object.hasOwn(source, 'longitude')) return saved;
-  const { timeStandard, longitude } = expected;
-  return { ...saved, unknown: { ...unknown, source: { ...source, timeStandard, ...(longitude !== undefined ? { longitude } : {}) } } };
 }
 
 function isSavedZiweiCandidate(candidate: unknown): candidate is { chart: Partial<ExactData> } {
@@ -388,7 +408,7 @@ export async function promptForSavedZiweiIndependent(
   referenceTime = savedCurrentTime,
   timingMode?: FortuneTimingMode,
 ) {
-  const mismatch = () => new DomainError('REPROMPT_SNAPSHOT_TAMPERED', '紫微盘面与出生资料或运限时刻不一致。', { path: 'result.data' });
+  const mismatch = () => new DomainError('REPROMPT_SNAPSHOT_TAMPERED', '紫微盘面与出生资料或运限时刻不一致，请核对出生边界并按原资料重新排盘。', { path: 'result.data' });
   const savedRange = isZiweiRecord(data) && isZiweiRecord(data.unknown) ? data.unknown : undefined;
   const savedCandidates = savedRange?.candidates;
   if (savedRange && (!Array.isArray(savedCandidates) || !savedCandidates.length || !savedCandidates.every(isSavedZiweiCandidate))) {
@@ -398,10 +418,9 @@ export async function promptForSavedZiweiIndependent(
   if (!savedCharts.every(hasSavedZiweiPalaces)) throw mismatch();
   const expected = await calculateZiweiIndependentData(source, undefined, undefined, savedCurrentTime);
   const fallback = repromptFallbackOptions(source.prompt);
-  const saved = 'unknown' in expected ? restoreZiweiCandidateClockMetadata(data, expected.unknown.source) : data;
-  if (!sameJsonValue(saved, expected)) throw mismatch();
+  if (!sameJsonValue(data, expected)) throw mismatch();
   return {
-    ...(await renderZiweiIndependentData(expected, question, options ?? fallback, undefined, { timingMode }, referenceTime)),
-    promptMeta: buildZiweiPromptMeta(expected),
+    text: (await renderZiweiIndependentData(expected, question, options ?? fallback, undefined, { timingMode }, referenceTime)).text,
+    promptMeta: buildZiweiPromptMeta(expected, { timingMode }, referenceTime, options ?? fallback),
   };
 }

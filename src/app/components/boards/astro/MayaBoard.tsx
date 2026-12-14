@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { PERSONAL_CASTLES, buildKinNode, personalYearKinAtAge, type MayaData } from '../../../../systems/maya';
+import { mayaShichenText } from '../../../../systems/maya/birth-time';
+import { formatMayaPairCandidate, mayaCycleComparison, mayaReferenceResonance, PERSONAL_CASTLES, personalYearKinAtAge, type MayaData } from '../../../../systems/maya';
 import { TermChipsBar } from '../shared/BoardPrimitives';
 import { BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
 import type { MethodData } from '../shared/method-types';
@@ -30,7 +31,7 @@ function leapDayCandidates(
   const after = value.find((item) => item?.timeOfDay === 'from-noon')?.kin;
   if (typeof before !== 'number' || typeof after !== 'number') return undefined;
   return {
-    label: `闰日时辰未知｜当地 12:00 前 Kin ${before}，12:00 起 Kin ${after}`,
+    label: `闰日未确定正午前后｜当地 12:00 前 Kin ${before}，12:00 起 Kin ${after}`,
     basis: basisKin === after ? `正午起候选 Kin ${after}` : `午前候选 Kin ${before}`,
   };
 }
@@ -38,10 +39,10 @@ function leapDayCandidates(
 type ActivePersonalYear = Extract<MayaData['personalYear'], { status: 'active' }>;
 
 function hasMayaCycleFields(annual: MayaBoardData['personalYear'], daily: MayaBoardData['dailyTransit'] | undefined): annual is ActivePersonalYear {
-  const cycle = annual?.cycle;
+  if (annual?.status !== 'active' || !Number.isInteger(annual.node?.kin)) return false;
+  const cycle = annual.cycle;
   const age = cycle?.age, index = cycle?.cycleIndex, castle = cycle?.castleNumber;
-  return annual?.status === 'active' &&
-    typeof age === 'number' && Number.isInteger(age) && age >= 0 &&
+  return typeof age === 'number' && Number.isInteger(age) && age >= 0 &&
     typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < 52 &&
     castle === Math.floor(index / 13) + 1 && Number.isInteger(annual.anchorYear) &&
     typeof daily?.date === 'string' && typeof daily?.dayKin === 'number' &&
@@ -117,14 +118,15 @@ function MayaCycles({ natalKin, annual, daily }: {
   const castleIndex = Math.floor((age - cycleStart) / 13);
   const castle = PERSONAL_CASTLES[castleIndex];
 
-  const yearKin = personalYearKinAtAge(natalKin, age);
-  const annualDaily = buildKinNode(yearKin.kin + daily.dayKin);
+  const preview = age !== currentAge;
+  const yearKin = preview ? personalYearKinAtAge(natalKin, age) : annual.node;
+  const annualDaily = mayaReferenceResonance(annual, daily);
   const isReturn = age > 0 && (age - cycleStart) % 52 === 0;
   const stats: Array<[string, string, string]> = [
-    [`${birthYear + age} 流年印记`, `Kin ${yearKin.kin} · ${yearKin.fullName}`,
+    [`${birthYear + age} 流年印记${preview ? '（预览）' : ''}`, `Kin ${yearKin.kin} · ${yearKin.fullName}`,
       isReturn ? `满 ${age} 岁银河回归本命能量点` : `${castle.label}第 ${((age - cycleStart) % 13) + 1} 年`],
     [`${daily.date} 流日共时`, `流日 Kin ${daily.dayKin} ${daily.dayNode.fullName}`, `与本命合盘：Kin ${daily.compositeKin} ${daily.compositeNode.fullName}`],
-    ['流年与流日共振', `Kin ${annualDaily.kin} ${annualDaily.fullName}`, `十三月亮历年主：Kin ${daily.yearBearerKin} ${daily.yearBearerName}`],
+    [`${annual.anchorYear} 流年与流日共振`, `Kin ${annualDaily.kin} ${annualDaily.fullName}`, `十三月亮历年主：Kin ${daily.yearBearerKin} ${daily.yearBearerName}`],
   ];
 
   return <AstroPanel aria-label="五十二年四城堡周期" heading="52 年四城堡周期" headClassName="maya-card-head" badge={<span className="board-chip">{birthYear + age}年 · {castle.label}{isReturn ? ` · ${age}岁银河回归` : ''}</span>}>
@@ -147,6 +149,7 @@ function MayaCycles({ natalKin, annual, daily }: {
         ) };
       })}
     />
+    {preview && <p className="text-xs text-content-secondary">预览不改变参考日，共振仍按参考日所属流年 Kin {annual.node.kin} 计算。</p>}
     <CycleStats stats={stats} />
   </AstroPanel>;
 }
@@ -186,14 +189,18 @@ export function MayaBoard({ method, data, result, personName }: BoardComponentPr
         { text: chart.isLeapDay === true ? '闰日静心节点' : '', tone: 'warn' },
         { text: natalCandidates?.label ?? '', tone: 'warn' },
       ]} />
+    {chart.input?.person1?.shichenIndex !== undefined && chart.hunabKuNote && <p className="maya-comp-hint text-xs/relaxed text-muted-foreground">{chart.hunabKuNote}</p>}
     {natalCandidates && <p className="maya-comp-hint text-xs/relaxed text-muted-foreground">波符、神谕与个人流年以{natalCandidates.basis}为基准。</p>}
     {composite && (
       <AstroPanel heading={<>双人合盘 · {partnerName ?? '乙方'}</>} headClassName="maya-card-head" badge={<span className="board-chip is-accent">合盘 Kin {composite.compositeKin} {composite.compositeNode?.fullName}</span>}>
         <div className="maya-comp-partner">{partnerName ?? '对方'}印记：{partnerCandidates?.basis ?? `Kin ${partnerKin ?? '—'}`} {composite.partnerFullName}</div>
+        {chart.input?.person2?.shichenIndex !== undefined && <p className="maya-comp-hint text-xs/relaxed text-muted-foreground">{mayaShichenText(chart.input.person2.shichenIndex)}</p>}
         {([[subjectName ?? '甲方', natalCandidates], [partnerName ?? '乙方', partnerCandidates]] as const).map(([label, candidates], index) => candidates && (
           <div className="maya-comp-hint text-xs/relaxed text-muted-foreground" key={index}>{label}{candidates.label}；合盘以{candidates.basis}为基准。</div>
         ))}
-        {(composite.relationshipHints ?? []).map((hint, index) => <div className="maya-comp-hint text-xs/relaxed text-muted-foreground" key={index}>· {hint}</div>)}
+        {Array.isArray(composite.candidates) && composite.candidates.map((pair, index) =>
+          <div className="maya-comp-hint text-xs/relaxed text-muted-foreground" key={index}>{formatMayaPairCandidate(pair)}</div>)}
+        {!composite.candidates && (composite.relationshipHints ?? []).map((hint, index) => <div className="maya-comp-hint text-xs/relaxed text-muted-foreground" key={index}>· {hint}</div>)}
       </AstroPanel>
     )}
     <BoardMetaGrid items={[
@@ -206,9 +213,25 @@ export function MayaBoard({ method, data, result, personName }: BoardComponentPr
     ]} />
     <TermChipsBar items={['太阳图腾', '银河调性', '波符', '玛雅主印记']} category="人类图与玛雅" />
     {wavespell && <WavespellCard wavespell={wavespell} />}
+    {chart.classicalLongCount?.calendarRound && chart.targetClassicalLongCount?.calendarRound && (
+      <AstroPanel heading="古典长历与历轮 · GMT 584283" headClassName="maya-card-head">
+        <BoardMetaGrid items={[
+          ['出生长历', chart.classicalLongCount.longCountText],
+          ['出生历轮', chart.classicalLongCount.calendarRound.label],
+          ['参考日历轮', chart.targetClassicalLongCount.calendarRound.label],
+          ['出生后首次同历轮日', chart.classicalLongCount.calendarRound.nextDate],
+        ]} />
+        <p className="text-xs text-content-secondary">卓尔金历与哈布历每 18,980 日重合一次，公历闰日也计入天数。</p>
+      </AstroPanel>
+    )}
+    {natalCandidates && daily?.dayNode && chart.natalKinCandidates && (
+      <AstroSection title="参考日双候选">
+        {mayaCycleComparison(chart).map(line => <p className="text-xs/relaxed text-muted-foreground" key={line}>{line}</p>)}
+      </AstroSection>
+    )}
     {annual && (
       !beforeBirth && hasMayaCycleFields(annual, daily)
-        ? <MayaCycles natalKin={kin} annual={annual} daily={daily} />
+        ? <MayaCycles key={`${kin}-${daily.date}-${annual.cycle.age}`} natalKin={kin} annual={annual} daily={daily} />
         : <section className={PANEL} aria-label="五十二年四城堡周期">
             {beforeBirth ? '目标日期早于出生日期，个人流年尚未开始。' : '此盘缺少个人流年资料，暂无法显示 52 年四城堡周期。'}
           </section>

@@ -1,3 +1,5 @@
+import { shichenBoundaryMinutes } from '../shared/natal-boundary';
+import { resolveBaziRules } from '../defaults';
 import { resolveBaziPillarClock } from './pillars';
 import { formatCivilDate, pad2 } from '../shared/fixed-offset-time';
 import { pillarLabels as labels, pillarPositions as positions } from './pillar-labels';
@@ -73,15 +75,8 @@ export function formatTrueSolarHeaderInfo(chart: Chart): { compact: string; full
 
 export function formatBoundaryClockNotice(chart: Chart, input: Source): string {
   if (chart.basis.timeStandard === 'true-solar' || input.birth?.clock.kind !== 'exact') return '';
-  const m = chart.basis.localDateTime.match(/T(\d{2}):(\d{2})/);
-  if (!m) return '';
-  const totalMin = Number(m[1]) * 60 + Number(m[2]);
-  let minDist = Infinity;
-  for (let h = 1; h <= 23; h += 2) {
-    const cut = h * 60;
-    const d = Math.min(Math.abs(totalMin - cut), Math.abs(totalMin - (cut - 1440)), Math.abs(totalMin - (cut + 1440)));
-    if (d < minDist) minDist = d;
-  }
+  const { hour, minute } = chart.basis.calculationClock;
+  const { minDist } = shichenBoundaryMinutes(hour, minute);
   return minDist <= 35
     ? `\n⚠️ 临界时辰：距邻近时辰仅 ${minDist} 分钟，真太阳时或致换时，请核对出生地经度。`
     : '';
@@ -108,7 +103,7 @@ export function formatLateZiSchoolNotice(chart: Chart, input: Source): string {
       ? `（已计经度与均时差），偏早即退入前一日亥时变盘，请核对原始钟表（分界约当地钟表 ${civilCutStr}）并确认晚子换日流派`
       : '，未做真太阳时校正时需核对经度差';
   if (input.rules?.ziHourMode === 'split-zi') {
-    const stemRule = input.rules.nightZiStemMode === 'next-day'
+    const stemRule = resolveBaziRules(input.rules).nightZiStemMode === 'next-day'
       ? '五鼠遁已按次日日干起时'
       : '五鼠遁仍从当日日干起时';
     return `\n⚠️ 晚子时分歧（23:00–23:59）：当前按“夜子时不换日/${stemRule}”排盘；越过 00:00 早子时将换入次日日柱，若改采“23:00 子初换日”流派则日柱进次日且时干须重核（${distNote}）。`;

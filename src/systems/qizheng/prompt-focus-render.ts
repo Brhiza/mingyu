@@ -1,4 +1,4 @@
-import copy from './qizheng-interpretation.json';
+import { QIZHENG_SIGN_BRANCHES as signs } from './sign-order';
 import qizhengData from './qizheng-tables.json';
 import topics from './prompt-topics.json';
 import { indexBy } from '../shared/declarative';
@@ -7,13 +7,16 @@ import type { qizhengInput } from '../../schemas/index';
 import { DomainError } from '../../core/domain-error-base';
 import { getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
 import { trueSolarTime } from '../astronomy/true-solar';
-import { ascendantLongitude, sampleLongitudes } from './positions';
+import { EARTHLY_BRANCHES } from '../calendar';
+import { formatCivilDateTime } from '../shared/fixed-offset-time';
+import { qizhengBranchIndex, resolveMingGong } from './ming-gong';
+import { sampleLongitudes } from './positions';
 import { locateMansion, mansionBoundaries } from './mansions';
 import { solarIllumination } from '../astronomy/solar-illumination';
 import { QIZHENG_PALACE_RULERS as masters, qizhengEnNan, qizhengStarName } from './tradition';
 import { qizhengFocus } from './prompt-focus';
 import { parseQuestionContext, type QuestionTopic } from '../question-context';
-import { applyBirthSolarCorrection, chinaDstAdvisory } from '../birth-time';
+import { applyBirthSolarCorrection, chinaDstAdvisory, chinaDstAdvisoryText } from '../birth-time';
 import type { QizhengData } from '../qizheng';
 import { buildQizhengSpouseAnalysis } from './prompt-relations';
 import { isSlowAnnualStar } from './prompt-flow';
@@ -24,7 +27,6 @@ type Input = z.infer<typeof qizhengInput>;
 type Data = QizhengData;
 type Star = Data['stars'][number];
 
-const signs = [...copy.signOrder];
 const labels: Record<string, string> = qizhengData.labels;
 
 const QIZHENG_QUESTION_TOPIC_MAP: Partial<Record<QuestionTopic, string>> = {
@@ -49,6 +51,7 @@ export function computeQizhengDstAdvisory(data: Data): string {
     applyChinaDst: (data.input.birth as { applyChinaDst?: boolean }).applyChinaDst,
   });
   if (!needsDst) return '';
+  if (needsDst !== chinaDstAdvisoryText) return `\n⚠️ ${needsDst}`;
 
   const altTs = data.basis.utcTimestamp - 3_600_000;
   const altUseAsc = data.mingDu.method === '地平真上升点（ASC）立命';
@@ -58,11 +61,11 @@ export function computeQizhengDstAdvisory(data: Data): string {
     : altTs;
   const altPalaceWall = getCivilDateTimeAtFixedOffset(new Date(altPalaceTs), data.basis.timezone);
   const altCivilWall = getCivilDateTimeAtFixedOffset(new Date(altTs), data.basis.timezone);
-  const altTimeBranch = Math.floor(((altPalaceWall.hour + 1) % 24) / 2);
-  const altAscLon = altUseAsc ? ascendantLongitude(altTs, data.input.birth.latitude, data.input.birth.longitude) : undefined;
-  const altMingGong = altUseAsc ? Math.floor(altAscLon! / 30) % 12 : (Math.floor(altSunLon / 30) - 3 + altTimeBranch + 12) % 12;
+  const altTimeBranch = qizhengBranchIndex(altPalaceWall.hour);
+  const { mingGong: altMingGong, mingDuLongitude: altMingDuLon } = resolveMingGong(
+    altTs, data.input.birth, altSunLon, altTimeBranch, altUseAsc,
+  );
   const altMingZhu = masters[signs[altMingGong]];
-  const altMingDuLon = altUseAsc ? altAscLon! : (altMingGong * 30 + altSunLon % 30) % 360;
   const altMingDuMansion = locateMansion(altMingDuLon, mansionBoundaries(new Date(altTs)));
   const altSolar = solarIllumination({
     timestamp: altTs,
@@ -75,15 +78,26 @@ export function computeQizhengDstAdvisory(data: Data): string {
     timeZoneId: data.input.birth.timeZoneId,
   });
   const altEnNan = qizhengEnNan({ daylight: altSolar.daylight, mingZhu: altMingZhu, stars: [], aspects: [] });
-  const shiftTag = altMingGong !== data.mingGong ? '命宫改易，须重立主限' : '命宫不变，惟命度微退';
+  const shiftTag = altMingGong !== data.mingGong ? '命宫改易，须重立主限' : '命宫不变，命度按备选时刻重算';
   const illumDiff = altSolar.daylight !== (data.enNan.sect === '昼生') ? `、昼夜转${altEnNan.sect}` : '';
   const enNanShift = altMingZhu !== data.mingZhu
     ? `（新恩难：恩${altEnNan.enStars.join('')}·难${altEnNan.nanStars.join('')}·用${altEnNan.yongStars.join('')}）`
     : '';
-  const solarLonCutoffNote = data.basis.palaceTimeStandard !== 'true-solar' && altCivilWall.hour >= 18 && altCivilWall.hour <= 20
-    ? `；若未扣夏令时而按出生地真太阳时，19:00酉/戌交界约在东经114.9°E，以西虽时支退入酉时，命宫亦同${signs[altMingGong]}宫；惟须以当地实际日出日落定昼夜（如110°E以西夏季19:25尚在日落前仍属昼生，日落后方转夜生），且恩难用仇本依命宫五行生成、昼夜主要调节日月照临与难星缓急`
-    : '';
-  return `\n⚠️ 出生时刻落于 1986–1991 年中国大陆历史夏令时区间（当前未扣减1h）；若属夏令时钟表，按减1小时（标准东八区 ${String(altCivilWall.hour).padStart(2, '0')}:${String(altCivilWall.minute).padStart(2, '0')}）重算：命宫${signs[altMingGong]}（命主${altMingZhu}${illumDiff}${enNanShift}）、命度${altMingDuMansion.xiu}宿${altMingDuMansion.xiuDegree.toFixed(2)}°（${shiftTag}${solarLonCutoffNote}）。`;
+  let solarNote = '';
+  if (data.basis.palaceTimeStandard !== 'true-solar') {
+    const { utcTimestamp, timezone, longitude } = data.basis;
+    const adjusted = applyBirthSolarCorrection(trueSolarTime(new Date(utcTimestamp), longitude), timezone);
+    const solarWall = getCivilDateTimeAtFixedOffset(new Date(adjusted.timestamp), timezone);
+    const branch = qizhengBranchIndex(solarWall.hour);
+    const minutes = solarWall.hour * 60 + solarWall.minute + solarWall.second / 60;
+    const enteredAt = 120 * Math.floor((minutes + 60) / 120) - 60;
+    const west = longitude - (minutes - enteredAt) / 4;
+    const interval = west >= 0 && west + 30 <= 180
+      ? `此刻${EARTHLY_BRANCHES[branch]}时对应东经约${west.toFixed(1)}°至${(west + 30).toFixed(1)}°（不含东界）。` : '';
+    const solarPalace = resolveMingGong(utcTimestamp, data.input.birth, sampleLongitudes(utcTimestamp, ['太阳'])[0]!.longitude, branch, altUseAsc);
+    solarNote = `；另按原瞬时、经度${longitude}°单独换真太阳时为${formatCivilDateTime(solarWall).replace('T', ' ')}（${EARTHLY_BRANCHES[branch]}时），命宫${signs[solarPalace.mingGong]}宫。${interval}原瞬时按当地日出日落判为${data.enNan.sect}，不随钟表换算改变`;
+  }
+  return `\n⚠️ 若出生地实行中国大陆历史夏令时，出生时刻落于 1986–1991 年中国大陆历史夏令时区间（当前未扣减1h）；若属夏令时钟表，按减1小时（标准东八区 ${String(altCivilWall.hour).padStart(2, '0')}:${String(altCivilWall.minute).padStart(2, '0')}）重算：命宫${signs[altMingGong]}（命主${altMingZhu}${illumDiff}${enNanShift}）、命度${altMingDuMansion.xiu}宿${altMingDuMansion.xiuDegree.toFixed(2)}°（${shiftTag}${solarNote}）。`;
 }
 
 export function buildQizhengFocusSection(params: {

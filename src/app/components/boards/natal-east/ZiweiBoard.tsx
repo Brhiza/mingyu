@@ -6,14 +6,15 @@ import { BoardDetailBar, BoardModalTrigger, MobileDetailSheet, TermTrigger } fro
 import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
 import { BoardHeader, BoardShell } from '../shared/BoardShell';
 import { BoardClassicsTrigger } from '../shared/ClassicsCard';
-import { asRecord, formatPersonalBoardTitle, records, unwrapBoardData, type BoardComponentProps, type UnknownRecord } from '../shared/types';
+import { formatPersonalBoardTitle, type BoardComponentProps } from '../shared/types';
 import {
   extractZiweiBundle, extractZiweiUnknownCandidates, formatZiweiAgeRange, getSanfangIndices, LAYER_LABELS,
   ZIWEI_GRID_ORDER, ZIWEI_PALACE_CENTER, type LayerKey, type ZiweiBundle,
 } from './ziwei-data';
 import { ZiweiPalaceCell, ZiweiPalaceDetail } from './ZiweiPalace';
 
-const SCHOOLS: Record<string, string> = { zhongzhou: '中州四化', zhanyan: '占验四化', quanshu: '全书四化', tianfu: '天府科四化' };
+import { algorithmLabels, mutagenLabels } from '../../../../systems/ziwei/rule-summary';
+import { usesGenderedShangShi } from '../../../../systems/ziwei/birth-offsets';
 const MUTAGEN_ORDER: Record<string, number> = { 禄: 0, 权: 1, 科: 2, 忌: 3 };
 const FLOW_LAYERS = ['decadal', 'yearly', 'age', 'monthly'] as const;
 
@@ -28,10 +29,10 @@ function ZiweiRelationsSvg({ selected }: { selected: number }) {
   </svg>;
 }
 
-function ZiweiChart({ bundle, method, showClassics, personLabel, degraded, subtitle, showDensityToggle = true, dailyLabel, dailySamples = [] }: {
+function ZiweiChart({ bundle, method, showClassics, personLabel, degraded, subtitle, showDensityToggle = true }: {
   bundle: ZiweiBundle; method: string; showClassics: boolean; personLabel?: string; degraded?: string; subtitle?: string; showDensityToggle?: boolean;
-  dailyLabel?: string; dailySamples?: ReadonlyArray<UnknownRecord>;
 }) {
+  const { dailyLabel, dailyRows = [] } = bundle;
   const [density] = useBoardDensity();
   const simple = density === 'simple';
   const { natal, layers, decadalPeriod, rules, referenceLunar } = bundle;
@@ -82,7 +83,8 @@ function ZiweiChart({ bundle, method, showClassics, personLabel, degraded, subti
   ).sort((a, b) => (MUTAGEN_ORDER[a.mutagen] ?? 9) - (MUTAGEN_ORDER[b.mutagen] ?? 9));
   const mainStars = selected.majorStars?.map((star) =>
     `${star.name}${star.brightness ?? ''}${star.mutagen ? `[化${star.mutagen}]` : ''}`).join('、') || '无主星（借对宫）';
-  const school = rules?.mutagenSchool && SCHOOLS[rules.mutagenSchool];
+  const algorithm = rules?.algorithm && algorithmLabels[rules.algorithm];
+  const school = rules?.mutagenSchool && mutagenLabels[rules.mutagenSchool];
   const patterns = natal.patterns ?? [];
 
   return <BoardShell className={showDensityToggle ? 'ziwei-board-shell' : 'ziwei-board-shell is-synastry-child'} ariaLabel="紫微斗数十二宫盘">
@@ -90,6 +92,10 @@ function ZiweiChart({ bundle, method, showClassics, personLabel, degraded, subti
       action={showDensityToggle ? <BoardDensityToggle /> : undefined} badges={[
       { text: degraded ?? '', tone: 'accent' }, { text: natal.fiveElementsClass ?? '', tone: 'accent' },
       { text: rules?.plateType === 'earth' ? '地盘·身宫立极' : rules?.plateType === 'human' ? '人盘·福德立极' : '' },
+      { text: algorithm ? `${algorithm}安星` : '' },
+      { text: rules?.horoscopeDivide === 'exact' ? '交节月柱' : rules?.horoscopeDivide === 'normal' ? '农历月柱' : '' },
+      { text: rules?.algorithm && rules.shangShiMode
+        ? usesGenderedShangShi(rules.algorithm, rules.shangShiMode) ? '伤使依阴阳男女' : '伤使固定仆疾' : '' },
       { text: school ?? '' }, { text: origin ? `来因 ${origin.name}(${origin.heavenlyStem}${origin.earthlyBranch})` : '' },
     ]} />
     {layerTabs.length > 1 && (
@@ -164,54 +170,43 @@ function ZiweiChart({ bundle, method, showClassics, personLabel, degraded, subti
           quote: [pattern.source, pattern.quote].filter(Boolean).join('：'),
           tone: pattern.kind === 'auspicious' ? 'good' : undefined,
         }))} />} />}
-      {dailySamples.length > 0 && <BoardModalTrigger label="流日区间" title={dailyLabel || '手动流日区间'} badge={`${dailySamples.length}日`}
-        renderContent={() => <DetailList items={dailySamples.map((sample) => {
-          const ts = typeof sample.timestamp === 'number' ? new Date(sample.timestamp + 8 * 3600_000).toISOString().slice(0, 10) : '';
-          return {
-            title: `${ts} · ${String(sample.ganZhi ?? '')}`,
-            description: `流日本宫：${String(sample.natalPalaceName ?? '—')}${sample.jiStar ? ` · 流日化忌：${String(sample.jiStar)}` : ''}`,
-          };
-        })} />} />}
+      {dailyRows.length > 0 && <BoardModalTrigger label="流日区间" title={dailyLabel || '手动流日区间'} badge={`${dailyRows.length}日`}
+        renderContent={() => <DetailList items={dailyRows} />} />}
       {showClassics && <BoardClassicsTrigger method={method} data={bundle} />}
     </BoardDetailBar>
   </BoardShell>;
 }
 
-function ZiweiCandidates({ unknown, method, personLabel, showClassics, showDensityToggle = true }: {
-  unknown: NonNullable<ReturnType<typeof extractZiweiUnknownCandidates>>; method: string; personLabel?: string; showClassics: boolean; showDensityToggle?: boolean;
+function ZiweiCandidates({ unknown, method, personLabel, showClassics, showDensityToggle = true, aligned }: {
+  unknown: NonNullable<ReturnType<typeof extractZiweiUnknownCandidates>>; method: string; personLabel?: string; showClassics: boolean; showDensityToggle?: boolean; aligned?: { index: number; span: string };
 }) {
   const { candidates, isShichen } = unknown;
   const [selection, setSelection] = useState(0);
-  const index = candidates[selection] ? selection : 0;
+  const index = aligned?.index ?? (candidates[selection] ? selection : 0);
   const candidate = candidates[index];
-  const degraded = candidates.length === 1 ? isShichen ? '时辰降级盘' : '单候选降级盘'
+  const degraded = aligned ? `紫微候选 ${index} · 以交集时段为准` : candidates.length === 1 ? isShichen ? '时辰降级盘' : '单候选降级盘'
     : `${isShichen ? '时辰跨界候选' : '候选盘'} ${index + 1}/${candidates.length}`;
   const chart = <ZiweiChart key={index} bundle={candidate.bundle} method={method} showClassics={showClassics}
-    showDensityToggle={showDensityToggle} personLabel={personLabel} degraded={degraded} subtitle={`${candidate.startTime}–${candidate.endTime}`} />;
-  if (candidates.length === 1) return chart;
+    showDensityToggle={showDensityToggle} personLabel={personLabel} degraded={degraded} subtitle={aligned?.span ?? candidate.span} />;
+  if (aligned || candidates.length === 1) return chart;
   return <div className="ziwei-unknown-board-wrap grid min-w-0 gap-3">
     <BoardTabs tabList className="ziwei-candidate-tabs max-w-full" label="紫微候选时段切换" active={index} onSelect={setSelection}
-      options={candidates.map((item, value) => ({ value, label: <>{item.startTime} 命宫{item.bundle.natal.soulBranch}</> }))} />
+      options={candidates.map((item, value) => ({ value, label: <>{item.label} 命宫{item.bundle.natal.soulBranch}</> }))} />
     {chart}
   </div>;
 }
 
-export function ZiweiNatalBoard({ method, data, result, personLabel, showClassics = true, showDensityToggle = true }: BoardComponentProps & {
-  personLabel?: string; showClassics?: boolean; showDensityToggle?: boolean;
+export function ZiweiNatalBoard({ method, data, result, personLabel, showClassics = true, showDensityToggle = true, aligned }: BoardComponentProps & {
+  personLabel?: string; showClassics?: boolean; showDensityToggle?: boolean; aligned?: { index: number; span: string };
 }) {
   const bundle = useMemo(() => extractZiweiBundle(data) ?? extractZiweiBundle(result), [data, result]);
   const unknown = useMemo(() => bundle ? undefined : extractZiweiUnknownCandidates(data) ?? extractZiweiUnknownCandidates(result),
     [bundle, data, result]);
-  const raw = useMemo(() => unwrapBoardData(data) ?? unwrapBoardData(result), [data, result]);
-  const dailyRange = asRecord(raw?.dailyRange);
-  const dailyLabel = typeof dailyRange?.label === 'string' ? dailyRange.label : undefined;
-  const dailySamples = useMemo(() => records(raw?.dailySamples), [raw?.dailySamples]);
   if (bundle) {
     return <ZiweiChart key={`${bundle.natal.solarDate}/${bundle.natal.time}/${bundle.natal.soulBranch}`}
-      bundle={bundle} personLabel={personLabel} method={method} showClassics={showClassics} showDensityToggle={showDensityToggle}
-      dailyLabel={dailyLabel} dailySamples={dailySamples} />;
+      bundle={bundle} personLabel={personLabel} method={method} showClassics={showClassics} showDensityToggle={showDensityToggle} />;
   }
-  return unknown ? <ZiweiCandidates unknown={unknown} personLabel={personLabel} method={method}
+  return unknown ? <ZiweiCandidates aligned={aligned} unknown={unknown} personLabel={personLabel} method={method}
     showClassics={showClassics} showDensityToggle={showDensityToggle} /> : null;
 }
 

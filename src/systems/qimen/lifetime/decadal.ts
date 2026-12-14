@@ -1,23 +1,20 @@
 import { inputError } from '../../../core/domain-error-base';
 import { evaluateQimenStagePalaceFacts } from './palace-facts';
-import { formatCivilDateTime, formatFixedTimezoneOffset, getCivilDateTimeAtFixedOffset, getHistoricalTimezoneOffsetAt } from '../../shared/civil-time';
+import { getHistoricalTimezoneOffsetAt } from '../../shared/civil-time';
 import { calculateDecadalTimeline, chinaParts, chinaTimestamp, shiftCivilYears } from '../../luck';
 import { getLunarDayAt } from '../../lunar-calendar';
 import { getDunJiaStem } from '../layout';
 import { branchPalaces } from '../palace';
 import type { QimenData } from '../types';
 import type { LifetimeStage } from './stages';
+import { lifetimeLocalTime, lifetimeStageTime, type LifetimeZone } from './civil-clock';
 
-export interface DecadalInput {
+export interface DecadalInput extends LifetimeZone {
   birthTimestamp: number;
   gender: 'male' | 'female';
-  timezone?: number;
-  timeZoneId?: string;
   ageSystem?: 'fullYears' | 'nominalAge';
 }
 export interface DecadalStage extends LifetimeStage {
-  startDateTime: string;
-  endDateTimeExclusive: string;
   ganzhi?: string;
 }
 
@@ -30,14 +27,9 @@ export function buildDecadalLifetimeStages(chart: QimenData, input: DecadalInput
   const timeline = calculateDecadalTimeline(input.birthTimestamp, input.gender);
   const { birth, firstTimestamp } = timeline;
   if (input.timeZoneId && input.timezone !== undefined && Math.abs(getHistoricalTimezoneOffsetAt(new Date(input.birthTimestamp), input.timeZoneId) - input.timezone) > 1e-6) throw inputError('出生时固定偏移与 IANA 时区不一致。', 'birth.timezone');
-  const offsetAt = (timestamp: number) => input.timeZoneId ? getHistoricalTimezoneOffsetAt(new Date(timestamp), input.timeZoneId) : input.timezone ?? 8;
-  const format = (timestamp: number) => {
-    const offset = offsetAt(timestamp);
-    return formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(timestamp), offset)) + formatFixedTimezoneOffset(offset);
-  };
   const basis = {
     direction: timeline.direction,
-    startDateTime: format(firstTimestamp),
+    startDateTime: lifetimeLocalTime(firstTimestamp, input),
     startAge: timeline.startAge,
     rule: '八字交节起运配合奇门本命宫定位：以真实出生瞬间按东八区历法计算，真太阳时修正用于本命盘日时坐标；阳男阴女顺行、阴男阳女逆行，顺取后一节、逆取前一节，三日折一年；从月柱顺逆排干支，每运十年，交运区间含起点而不含终点。',
     mapping: '大运天干分别查本命天盘干（含寄干）与地盘干，甲按本运旬首遁仪定位；地支按后天八卦地支宫定位。各层分别列证，结合问题取用。',
@@ -68,8 +60,7 @@ export function buildDecadalLifetimeStages(chart: QimenData, input: DecadalInput
       locations.push(`运支${ganzhi[1]}：后天卦宫${chart.jiuGongGe.find((p) => p.gong === branch)?.name ?? `${branch}宫`}`);
     }
     stages.push({ stageIndex: stages.length, title: ganzhi ? `第${number}步·${ganzhi}大运` : '童限·起运前',
-      ageStart: ageAt(start), ageEnd: ageAt(end - 1), calendarStart: format(start).slice(0, 10), calendarEnd: format(end - 1).slice(0, 10),
-      startDateTime: format(start), endDateTimeExclusive: format(end), ...(ganzhi ? { ganzhi } : {}),
+      ageStart: ageAt(start), ageEnd: ageAt(end - 1), ...lifetimeStageTime(start, end, input), ...(ganzhi ? { ganzhi } : {}),
       dominantPalaces: [...palaces].map((palace) => ({ palace, name: chart.jiuGongGe.find((p) => p.gong === palace)?.name ?? `${palace}宫` })),
       associatedMarkers: locations, stageTheme: ganzhi ? `以${ganzhi}运干支的分层定位，结合本命门、星、神、格局及流年判断本运。` : '以本命局与对应流年观察早年成长。',
       ...evaluateQimenStagePalaceFacts(chart, palaces, ganzhi), limitations: [] });

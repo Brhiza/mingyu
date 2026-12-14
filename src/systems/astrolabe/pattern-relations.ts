@@ -1,3 +1,4 @@
+import { formatOrb } from '../astronomy/circle-math';
 import copy from './astrolabe-interpretation.json';
 import astrolabeDataTables from './astrolabe-tables.json';
 import { indexBy, kvLines, fillTemplate } from '../shared/declarative';
@@ -70,7 +71,7 @@ export function buildAstrolabePatternRelations(
 
   const outlets = (body: string, exclude: ReadonlySet<string>, soft = true) =>
     ((soft ? softByBody : hardByBody).get(body) ?? []).flatMap(({ other, aspect }) =>
-      exclude.has(other) ? [] : [`${names[other]}（${aspect.name}${soft ? `，偏差${aspect.deviation.toFixed(2)}°` : ''}）`]);
+      exclude.has(other) ? [] : [`${names[other]}（${aspect.name}${soft ? `，偏差${formatOrb(aspect.deviation, 2)}°` : ''}）`]);
   const receptionsByPair = indexBy(receptions, ({ first, second }) => pairKey(first, second));
   const hasReceptionBetween = (first: string, second: string) => {
     const reception = receptionsByPair.get(pairKey(first, second));
@@ -138,7 +139,7 @@ export function buildAstrolabePatternRelations(
       rec ?? '',
       !mediators.length && singleOutlets.length ? `单边和谐出口：${singleOutlets.join('、')}` : '',
     ].filter(Boolean).join('；') || '无直接和谐出口或接纳缓冲';
-    return `${names[ha.first]}${ha.name}${names[ha.second]}（偏差${ha.deviation.toFixed(2)}°）→${bufferText}`;
+    return `${names[ha.first]}${ha.name}${names[ha.second]}（偏差${formatOrb(ha.deviation, 2)}°）→${bufferText}`;
   });
   const elemParts = kvLines([
     ['主导元素', data.distributions.elements.filter(({ members }) => members.length >= 4)

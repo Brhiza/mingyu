@@ -1,6 +1,6 @@
 import { parseQuestionContext, type QuestionTopic } from '../question-context';
 import type { ComputedFortune, FortunePromptOptions } from '../fortune';
-import type { DailyHourSlice, FortuneScoreFactor, FortuneTopic, MonthlyDaySlice, YearlyMonthSlice } from './types';
+import type { DailyHourSlice, FortuneScoreFactor, FortuneTopic, YearlyMonthSegment } from './types';
 
 export type FortuneLensKey = 'career' | 'wealth' | 'relationship' | 'academic' | 'health' | 'decision' | 'family';
 
@@ -103,18 +103,19 @@ function prioritizeTopicFactors(factors: readonly FortuneScoreFactor[], overallS
   return { prioritized, matched };
 }
 
-function rankWindows<T>(
-  items: readonly T[],
+function rankWindows<T extends { generalOnly?: boolean }>(
+  samples: readonly T[],
   scoreOf: (item: T) => number,
   isPreferred: (item: T) => boolean,
   isCaution: (item: T) => boolean,
   format: (item: T) => string,
 ) {
+  const items = samples.filter(item => !item.generalOnly);
   const prefPool = items.filter(isPreferred);
   const fallbackPool = items.filter((item) => !isCaution(item));
   const preferred = (prefPool.length ? prefPool : fallbackPool).slice().sort((a, b) => scoreOf(b) - scoreOf(a)).slice(0, 3).map(format);
   const cautionPool = items.filter(isCaution);
-  const caution = (cautionPool.length ? cautionPool : items.slice()).slice().sort((a, b) => scoreOf(a) - scoreOf(b)).slice(0, 2).map(format);
+  const caution = cautionPool.sort((a, b) => scoreOf(a) - scoreOf(b)).slice(0, 2).map(format);
   return { preferred, caution };
 }
 
@@ -124,29 +125,31 @@ function distillWindows(computed: ComputedFortune, rule: TopicRule, key: Fortune
   if (computed.timeline.hours) {
     return rankWindows<DailyHourSlice>(
       computed.timeline.hours,
-      (h) => (h.score ?? (h.rating === '吉' ? 80 : h.rating === '平' ? 65 : 50))
+      (h) => h.score
         + (h.tenGod && gods.includes(h.tenGod) ? 7 : 0)
         + (rule.hourBoostRe.test(`${h.twelveStar} ${h.note}`) ? 5 : 0)
         - (rule.hourCautionRe.test(`${h.twelveStar} ${h.note}`) ? 8 : 0)
         - (h.name === '早子时' || h.name === '晚子时' ? 3 : 0),
       (h) => h.rating === '吉',
       (h) => h.rating === '慎',
-      (h) => `${h.name}(${h.range} ${h.ganzhi}${h.tenGod ? `·${h.tenGod}` : ''}${h.score !== undefined ? `·${h.score}分` : ''})`,
+      (h) => `${h.name}(${h.range} ${h.personalGanZhi ? `黄历${h.ganzhi}·个人${h.personalGanZhi}` : h.ganzhi}${h.tenGod ? `·${h.tenGod}` : ''}${h.score !== undefined ? `·${h.score}分` : ''})`,
     );
   }
   if (computed.timeline.days) {
-    return rankWindows<MonthlyDaySlice>(
-      computed.timeline.days,
+    return rankWindows(
+      computed.timeline.days.flatMap(d => d.segments.map(p => ({
+        ...p, day: d.day, dayGanZhi: d.dayGanZhi, dayOfficer: d.dayOfficer, split: d.segments.length > 1,
+      }))),
       (d) => d.score + (rule.officers.includes(d.dayOfficer) ? 5 : 0) + (d.tenGod && gods.includes(d.tenGod) ? 6 : 0)
         + (/合|喜用/u.test(d.tag) ? 4 : 0) - (/冲|破|十恶|杨公/u.test(d.tag) ? 7 : 0),
       (d) => d.rating === '优选',
       (d) => d.rating === '慎用',
-      (d) => `${d.day}日(${d.dayGanZhi}·${d.dayOfficer}日${d.tenGod ? `·${d.tenGod}` : ''}·${d.score}分)`,
+      (d) => `${d.day}日${d.split ? d.span : ''}(${d.dayGanZhi}·${d.dayOfficer}日${d.personalDayGanZhi && d.personalDayGanZhi !== d.dayGanZhi ? `·八字${d.personalDayGanZhi}` : ''}${d.tenGod ? `·${d.tenGod}` : ''}·${d.score}分)`,
     );
   }
   if (computed.timeline.months) {
-    return rankWindows<YearlyMonthSlice>(
-      computed.timeline.months,
+    return rankWindows<YearlyMonthSegment>(
+      computed.timeline.months.flatMap(month => month.segments),
       (m) => {
         const palace = m.ziweiPalace ? sanitizeMinor(m.ziweiPalace, isMinor) : '';
         const mutHit = (re: RegExp) => m.ziweiMutagens?.some((mut) => re.test(mut) && palaces.some((p) => sanitizeMinor(mut, isMinor).includes(p)));
@@ -157,7 +160,7 @@ function distillWindows(computed: ComputedFortune, rule: TopicRule, key: Fortune
       },
       (m) => m.trend === '旺',
       (m) => m.trend === '谨',
-      (m) => `${m.jieName}月(${m.monthGanZhi} ${m.startDate.slice(5)}~${m.endDate.slice(5)}${m.tenGod ? `·${m.tenGod}` : ''}${m.ziweiPalace ? `·${sanitizeMinor(m.ziweiPalace, isMinor)}` : ''}·${m.trend}${m.score}分)`,
+      (m) => `${m.jieName}月(${m.monthGanZhi} ${m.span}${m.personalMonthGanZhi && m.monthGanZhi !== m.personalMonthGanZhi ? `·八字${m.personalMonthGanZhi}` : ''}${m.tenGod ? `·${m.tenGod}` : ''}${m.ziweiPalace ? `·${sanitizeMinor(m.ziweiPalace, isMinor)}` : ''}·${m.trend}${m.score}分)`,
     );
   }
   return { preferred: [], caution: [] };

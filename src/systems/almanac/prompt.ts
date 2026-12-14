@@ -1,4 +1,5 @@
 import reference from './data/almanac-reference.json';
+import { promptInlineValue } from '../../prompt/prompt-question';
 import type { z } from 'zod';
 import type { almanacInput } from '../../schemas/index';
 import { DomainError } from '../../core/domain-error-base';
@@ -8,16 +9,16 @@ import { formatClassicExcerpts, selectAlmanacClassics } from '../classics/index'
 import { evaluateAlmanacSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
 import { fillTemplate, formatSections, indexBy } from '../shared/declarative';
 import { getVoidBranches, isLiuchong } from '../ganzhi-foundation';
+import { isHuangdaoStar } from '../shichen-facts';
 import { formatPromptInstant } from '../shared/fixed-offset-time';
 import { stripNegatedClauses, stripQuestionBackground } from '../question-context';
 import { buildMethodSituationDigest } from '../situation-digest';
-import type { buildAlmanacRecommendations } from './screening';
 import { buildAlmanacTopicFocus } from './topic-focus';
 import { classifyAlmanacHoliday } from './adjudication';
 import {
   buildAlmanacTopDigest,
   collectParticipantDayConflicts,
-  filterCleanAlmanacHours,
+  preferredAlmanacHours,
   formatAlmanacParticipantAlerts,
   formatClashSafetyHint,
   JIE_LU_BY_STEM,
@@ -58,7 +59,7 @@ function compactParticipantHourReason(text: string): string {
     .replace(/:[^[\]、]+?·轻级自刑/gu, '·自刑')
     .replace(/:寅亥六合带破，以合为主、轻留意/gu, '·六合带破')
     .replace(/:[^[\]、]+/gu, '')
-    .replace(/\[(?:低概率|中概率|高概率触发)·约(\d+)%时段\]/gu, '~$1%'));
+    .replace(/\[约(\d+)%时段\]/gu, '~$1%时段'));
   return `${name}:${parts.join('/')}`;
 }
 
@@ -125,7 +126,7 @@ function formatFullHours(
       && !(cautionSet.has('五不遇时') && /五不遇时/.test(txt));
     const formatReasonList = (strengthFilter: (s: string) => boolean) => hour.screening.reasons
       .filter((r) => strengthFilter(r.strength))
-      .map((r) => (r.source === '参与人关系' ? compactParticipantHourReason(r.text) : r.text))
+      .map((r) => promptInlineValue(r.source === '参与人关系' ? compactParticipantHourReason(r.text) : r.text))
       .filter(filterDuplicateReason);
     const hardReasons = formatReasonList((s) => s === '明确限制');
     const condReasons = formatReasonList((s) => s !== '明确限制');
@@ -155,7 +156,7 @@ function formatFullHours(
     const effJieLu = effDayGz && effDayGz !== dayGanzhi ? (JIE_LU_BY_STEM[effDayGz[0] ?? ''] ?? []) : jieLuBranches;
     const isDayKongWang = effKongWang.includes(hourBranch);
     const isJieLu = effJieLu.includes(hourBranch);
-    const isDarkHour = Boolean(hour.twelveStar && !/^(?:青龙|明堂|金匮|天德|玉堂|司命)$/u.test(hour.twelveStar));
+    const isDarkHour = Boolean(hour.twelveStar && !isHuangdaoStar(hour.twelveStar));
     const isPlain = !hasMatch && !hasRestriction && !isDarkHour && !isDayKongWang && !isJieLu && !(hour.hourCautions?.length) && hour.preference.withinWorkHours && hour.preference.preferredTime && hour.name !== '早子时' && hour.name !== '晚子时';
     if (isDarkHour && !hasMatch && !hasRestriction && !isDayKongWang && !isJieLu && !(hour.hourCautions?.length)) {
       return `${hour.name} ${hour.ganzhi}［${hour.twelveStar}黑道］`;
@@ -169,7 +170,7 @@ export function renderAlmanacPrompt(
   data: AlmanacData,
   question: string,
   options: AlmanacPromptOptions,
-  recomputeRecommendations: typeof buildAlmanacRecommendations,
+  trailingNextDay: AlmanacData['days'][number],
 ) {
   const matchText = (fact: AlmanacData['days'][number]['match']) => `宜项命中${fact.support.join('、') || '无'}；忌项命中${fact.caution.join('、') || '无'}${fact.restriction ? `；${fact.restriction}` : ''}`;
   const requested = options?.dates;
@@ -180,15 +181,13 @@ export function renderAlmanacPrompt(
   const selected = requested ? data.days.filter((day) => requested.includes(day.date)) : data.days;
   const requestedSet = requested ? new Set(requested) : undefined;
   const recommendations = requestedSet
-    ? (data.recommendations
-        ? {
+    ? {
             ...data.recommendations,
             preferredDays: data.recommendations.preferredDays.filter((item) => requestedSet.has(item.date)),
             secondaryDays: data.recommendations.secondaryDays.filter((item) => requestedSet.has(item.date)),
             cautionDays: data.recommendations.cautionDays.filter((item) => requestedSet.has(item.date)),
             ranked: data.recommendations.ranked.filter((item) => requestedSet.has(item.date)),
           }
-        : recomputeRecommendations(selected))
     : data.recommendations;
   const view = requested ? {
     ...data,
@@ -212,7 +211,7 @@ export function renderAlmanacPrompt(
   const days = selected.map((day, idx) => {
     const participantDayConflicts = collectParticipantDayConflicts(day, data.participants);
     const filteredDayReasons = day.screening.reasons
-      .map((reason) => reason.text.replace(/（协纪择日神煞）：条件提示/gu, '(条件提示)').replace(/%时段\]/gu, '%时段·按真实候选时段毫秒占比]'))
+      .map((reason) => promptInlineValue(reason.text).replace(/（协纪择日神煞）：条件提示/gu, '(条件提示)').replace(/%时段\]/gu, '%时段·按真实候选时段毫秒占比]'))
       .filter((txt) => !(!day.match.support.length && /^原始宜项未/.test(txt)))
       .sort((a, b) => (/(?:岁破|月破)/u.test(a) ? 0 : 1) - (/(?:岁破|月破)/u.test(b) ? 0 : 1));
     const allDayReasons = [...filteredDayReasons];
@@ -221,7 +220,7 @@ export function renderAlmanacPrompt(
       if (!allDayReasons.some((r) => r.includes(pName))) allDayReasons.push(pc);
     }
     const screeningReasonText = allDayReasons.length ? `（${allDayReasons.join('；')}）` : '';
-    const baziDayText = day.baziMatch ? `八字喜忌：${day.baziMatch.summary}。` : '';
+    const baziDayText = day.baziMatch ? `八字喜忌：${promptInlineValue(day.baziMatch.summary)}。` : '';
     const weekendNote = data.preferences.weekendPreference === 'any' ? '' : `${day.preference.matchesWeekend ? '符合' : '不符合'}周末偏好。`;
     const extraRec = promptExtraTerms.filter((t) => day.recommends.some((r) => r.includes(t)));
     const extraAvd = promptExtraTerms.filter((t) => day.avoids.some((a) => a.includes(t)));
@@ -229,13 +228,13 @@ export function renderAlmanacPrompt(
       ? `兼问事项（${[extraRec.length ? `宜:${extraRec.join('、')}` : '', extraAvd.length ? `忌:${extraAvd.join('、')}` : ''].filter(Boolean).join('；')}）。`
       : '';
     const holidayWarning = (() => {
+      if (day.mainlandHoliday) {
+        const { region, name, status } = day.mainlandHoliday;
+        return `⚠️ 节期提示：${name}（${region}${status}）。地方和机构安排另核。`;
+      }
       const holiday = classifyAlmanacHoliday(day);
-      if (holiday === '中秋法定节假') return '⚠️ 节假提示：农历八月十五中秋节（法定假日，办事/签约注意机构休息）。';
-      if (holiday === '春节法定节假') return '⚠️ 节假提示：春节法定假期（商业/政务暂停办公）。';
-      if (holiday === '端午节假') return '⚠️ 节假提示：端午节假。';
-      if (holiday === '元旦法定节假' || holiday === '五一假期' || holiday === '国庆假期') return '⚠️ 节假提示：公历法定长假区间。';
-      if (holiday === '清明假期') return '⚠️ 节假提示：清明假期。';
-      if (wantWorkClockNotice && (day.weekday === '星期六' || day.weekday === '星期日')) return '⚠️ 非工作日提示：周六/周日办事需确认机构是否办公。';
+      if (holiday) return `⚠️ 节期提示：${holiday}。未计当年调休，办事前核对机构安排。`;
+      if (wantWorkClockNotice && (day.weekday === '星期六' || day.weekday === '星期日')) return '⚠️ 周末提示：办事前核对机构安排。';
       return '';
     })();
     const isExpanded = expandedDates.has(day.date);
@@ -297,12 +296,10 @@ export function renderAlmanacPrompt(
   };
   const sortedCaution = [...rec.cautionDays].sort((a, b) => a.date.localeCompare(b.date));
   const recDayByDate = indexBy(selected, (d) => d.date);
-  const recWantWork = /(?:签约|合同|立券|领证|办理|公证|登记|审批|开业|开市|启用|启幕|入驻|进驻|工作室|公司|办公|工作日)/u.test(semanticQ);
-  const filterRecHours = (hours: AlmanacData['recommendations']['ranked'][number]['bestHours'], day?: AlmanacData['days'][number]) =>
-    filterCleanAlmanacHours(hours, recWantWork, day);
   const cautionReasonOf = (d: AlmanacData['recommendations']['ranked'][number]) => {
     const day = recDayByDate.get(d.date);
     const reasons: string[] = [];
+    if (day?.participation) reasons.push(promptInlineValue(day.participation.note));
     if (d.majorTabooGods.length) {
       const orderedGods = [...d.majorTabooGods].sort((a, b) => (/破/.test(a) ? 0 : 1) - (/破/.test(b) ? 0 : 1));
       reasons.push(`犯${orderedGods.join('、')}`);
@@ -324,20 +321,22 @@ export function renderAlmanacPrompt(
   );
   const emergencySet = new Set(emergencySecondaryList.map((d) => d.date));
   const fmtSecondaryItem = (d: AlmanacData['recommendations']['ranked'][number]) => {
-    const day = recDayByDate.get(d.date);
-    const clean = filterRecHours(d.bestHours, day);
-    return `${d.date}（${d.weekday}，${d.dayOfficer}日${emergencySet.has(d.date) ? '·应急候补' : ''}；可用时辰：${clean.map((h) => h.name).join('、') || '无合规商业吉时'}）`;
+    const clean = preferredAlmanacHours(d.bestHours, wantWorkClockNotice);
+    return `${d.date}（${d.weekday}，${d.dayOfficer}日${emergencySet.has(d.date) ? '·应急候补' : ''}；可用时辰：${clean.map((h) => h.name).join('、') || d.bestHoursReason || '无合规吉时'}）`;
   };
   const recommendationLines = [
     buildAlmanacTopDigest(rec, selected, data.topicLabel, question, data.participants),
-    `优选日期（${rec.preferredDays.length}天）：${rec.preferredDays.length ? sliceWithTotal(rec.preferredDays, (d) => { const day = recDayByDate.get(d.date); const clean = filterRecHours(d.bestHours, day); return `${d.date}（${d.weekday}，${d.dayOfficer}日，${d.huangdao ? '黄道' : '黑道'}${d.keyAuspiciousGods.length ? `，吉神${d.keyAuspiciousGods.join('、')}` : ''}；推荐时辰：${clean.map((h) => `${h.name}〔黄道〕`).join('、') || '无合规可用吉时'}）`; }, '；') : '无'}`,
-    `次选日期（${normalSecondaryList.length}天）：${normalSecondaryList.length ? sliceWithTotal(normalSecondaryList, fmtSecondaryItem, '；') : '无'}${emergencySecondaryList.length ? `；应急兜底（${emergencySecondaryList.length}天，节假兼犯忌非推荐次选）：${sliceWithTotal(emergencySecondaryList, fmtSecondaryItem, '；')}` : ''}`,
+    `优选日期（${rec.preferredDays.length}天）：${rec.preferredDays.length ? sliceWithTotal(rec.preferredDays, (d) => {
+      const clean = preferredAlmanacHours(d.bestHours, wantWorkClockNotice);
+      return `${d.date}（${d.weekday}，${d.dayOfficer}日，${d.huangdao ? '黄道' : '黑道'}${d.keyAuspiciousGods.length ? `，吉神${d.keyAuspiciousGods.join('、')}` : ''}；推荐时辰：${clean.map((h) => `${h.name}〔黄道〕`).join('、') || d.bestHoursReason || '无合规吉时'}）`;
+    }, '；') : '无'}`,
+    `次选日期（${normalSecondaryList.length}天）：${normalSecondaryList.length ? sliceWithTotal(normalSecondaryList, fmtSecondaryItem, '；') : '无'}${emergencySecondaryList.length ? `；应急兜底（${emergencySecondaryList.length}天，节期兼犯忌非推荐次选）：${sliceWithTotal(emergencySecondaryList, fmtSecondaryItem, '；')}` : ''}`,
     `慎用日期（${rec.cautionDays.length}天）：${sortedCaution.length ? sliceWithTotal(sortedCaution, (d) => `${d.date}${cautionReasonOf(d)}`, '、') : '无'}`,
     ...(!data.participants.length ? ['安全核对：未提供参与人生肖与房屋坐向，落地前须核对主事人生肖避日冲、新宅坐向避日煞方。'] : []),
   ];
   const custom = data.input.customKeyword;
   const rawBasis = fillTemplate(reference.basis, {
-    topic: data.topicLabel + (custom ? `（${custom}）` : ''), keywords: data.keywords.join('、'),
+    topic: data.topicLabel + (custom ? `（${promptInlineValue(custom)}）` : ''), keywords: data.keywords.map(promptInlineValue).join('、'),
     start: data.input.startDate, end: data.input.endDate, page: pageText, count: selected.length,
     selection: requested ? `，其余${data.days.length - selected.length}天未列入` : data.page ? '（本页全部日期）' : '（全部日期）',
     weekend: reference.weekendPreferences[data.preferences.weekendPreference],
@@ -355,7 +354,7 @@ export function renderAlmanacPrompt(
     { lines: [buildAlmanacTopicFocus(view, question)] },
     { title: '逐日及时辰', lines: days },
     { title: '参与人地支关系', lines: participantText.length ? ['说明：下列轻度害/破或两支半刑均作条件提示，请视大事紧要度酌情留意。', ...participantText] : [] },
-    { lines: [formatSchoolAlgorithmSection(evaluateAlmanacSchoolAlgorithms(view, options?.schools))] },
+    { lines: [formatSchoolAlgorithmSection(evaluateAlmanacSchoolAlgorithms(view, options?.schools, [...data.days, trailingNextDay]))] },
     { lines: [schools] }, { lines: [classics] },
     { title: '分页提示', lines: [data.page && '只比较本页所列日期，其他日期需继续获取。'] },
     { lines: [`【问题】\n${question}`] },

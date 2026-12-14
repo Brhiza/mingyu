@@ -6,6 +6,8 @@ const REMOTE_IMAGE_CACHE = 'mingyu-remote-images-v1';
 const REMOTE_ASSET_CACHE = 'mingyu-remote-assets-v1';
 const MANIFEST_URL = '/pwa-offline-manifest.json';
 const INDEX_URL = '/index.html';
+// Only sweep caches present at activation. A waiting worker can already own newer caches.
+const RETAINED_BUILDS = '/_mingyu/retained-builds';
 const SHELL_FILES = [
   '/theme-init.js', '/manifest.webmanifest', '/favicon.png', '/apple-touch-icon.png',
   '/pwa-192x192.png', '/pwa-512x512.png', '/pwa-maskable-192x192.png', '/pwa-maskable-512x512.png',
@@ -26,17 +28,22 @@ function validAsset(path, response) {
   return !['text/html', 'application/xhtml+xml'].includes(type);
 }
 
-async function validShellAsset(path, response) {
+async function validShellAsset(path, response, manifest) {
   if (!validAsset(path, response)) return false;
-  if (SHELL_ASSET.test(path)) return (await response.clone().arrayBuffer()).byteLength > 0;
-  return true;
+  if (path === INDEX_URL) {
+    const html = await response.clone().text();
+    const entry = html.match(/<script\b[^>]*\ssrc=["'](\/assets\/index-[\w-]+\.m?js)["']/i)?.[1];
+    const style = html.match(/<link\b[^>]*\shref=["'](\/assets\/index-[\w-]+\.css)["']/i)?.[1];
+    return manifest.shellAssets.includes(entry) && manifest.shellAssets.includes(style);
+  }
+  return (await response.clone().arrayBuffer()).byteLength > 0;
 }
 
 async function readManifest(response) {
   if (!validAsset(MANIFEST_URL, response)) throw new Error('Missing offline manifest');
   const manifest = await response.json();
   const { shellAssets } = manifest;
-  if (manifest.version !== VERSION || !Array.isArray(shellAssets) ||
+  if (manifest.version !== VERSION || !Array.isArray(shellAssets) || new Set(shellAssets).size !== shellAssets.length ||
       !shellAssets.every((url) => typeof url === 'string' && SHELL_ASSET.test(url)) ||
       !shellAssets.some((url) => /^\/assets\/index-[\w-]+\.m?js$/.test(url)) ||
       !shellAssets.some((url) => /^\/assets\/index-[\w-]+\.css$/.test(url))) {
@@ -52,18 +59,16 @@ self.addEventListener('install', (event) => event.waitUntil((async () => {
   const cache = await caches.open(SHELL_CACHE);
   const files = [INDEX_URL, ...SHELL_FILES, ...new Set(manifest.shellAssets)];
   try {
-    const entries = await Promise.all(files.map(async (path) => {
+    await Promise.all(files.map(async (path) => {
       const asset = await fetch(path === INDEX_URL ? '/' : path, options);
-      if (!await validShellAsset(path, asset)) throw new Error(`Missing offline shell asset: ${path}`);
-      if (path === INDEX_URL) {
-        const html = await asset.clone().text();
-        if (!manifest.shellAssets.some((url) => /\/index-[\w-]+\.m?js$/.test(url) && html.includes(url))) {
-          throw new Error('Offline manifest does not match the application shell');
-        }
+      if (!await validShellAsset(path, asset, manifest)) {
+        if (path === INDEX_URL) throw new Error('Offline manifest does not match the application shell');
+        throw new Error(`Missing offline shell asset: ${path}`);
       }
-      return [path, asset];
+      // Drain each body before waiting for peers. Browsers can throttle outstanding install fetches.
+      await cache.put(path, asset);
     }));
-    await Promise.all(entries.map(([path, asset]) => cache.put(path, asset)));
+    // Publish the manifest only after all writes succeed.
     await cache.put(MANIFEST_URL, response);
   } catch (error) {
     await caches.delete(SHELL_CACHE);
@@ -74,14 +79,21 @@ self.addEventListener('install', (event) => event.waitUntil((async () => {
 self.addEventListener('activate', (event) => event.waitUntil((async () => {
   const clients = (await self.clients.matchAll?.({ type: 'window', includeUncontrolled: true })) ?? [];
   const current = [SHELL_CACHE, PACK_CACHE, MEDIA_CACHE];
+  const retained = [];
   const obsolete = (await caches.keys()).filter((key) => {
     if (!key.startsWith('mingyu-v2-') || current.includes(key)) return false;
     // Preserve prior static/runtime asset caches while older tabs remain open so lazy chunks stay resolvable.
     if (clients.length > 0 && (key.startsWith('mingyu-v2-static-') || key.startsWith('mingyu-v2-runtime-'))) {
+      retained.push(key);
       return false;
     }
     return true;
   });
+  if (retained.length) {
+    const record = { retained, clientIds: clients.map(client => client.id) };
+    await (await caches.open(SHELL_CACHE)).put(RETAINED_BUILDS, new Response(JSON.stringify(record)))
+      .catch(error => console.warn('[pwa] Deferring cache cleanup', error));
+  }
   await Promise.all(obsolete.map((key) => caches.delete(key)));
   await self.clients.claim();
 })()));
@@ -90,7 +102,7 @@ async function readOfflineShellStatus() {
   const cache = await caches.open(SHELL_CACHE);
   const manifest = await readManifest(await cache.match(MANIFEST_URL));
   const files = [INDEX_URL, ...SHELL_FILES, ...manifest.shellAssets];
-  const shell = (await Promise.all(files.map(async (path) => validShellAsset(path, await cache.match(path))))).every(Boolean);
+  const shell = (await Promise.all(files.map(async (path) => validShellAsset(path, await cache.match(path), manifest)))).every(Boolean);
   return { version: VERSION, shell, shellAssets: manifest.shellAssets };
 }
 
@@ -131,12 +143,12 @@ async function cacheFirst(request, path, bucket) {
       if (validAsset(path, precached)) return precached;
       const hit = await cache.match(request);
       if (validAsset(path, hit)) return hit;
-      if (path.startsWith('/assets/')) {
-        const legacyNames = (await caches.keys()).filter(
-          (key) => key !== SHELL_CACHE && key !== PACK_CACHE && (key.startsWith('mingyu-v2-static-') || key.startsWith('mingyu-v2-runtime-')),
-        );
-        for (const name of legacyNames) {
-          const prior = await (await caches.open(name)).match(request);
+      if (isData || path.startsWith('/assets/')) {
+        // Only reuse immutable URLs from builds retained at activation, never a waiting build.
+        const record = await caches.match(RETAINED_BUILDS, { cacheName: SHELL_CACHE });
+        const retained = record ? (await record.json()).retained : [];
+        for (const name of retained) {
+          const prior = await caches.match(request, { cacheName: name });
           if (validAsset(path, prior)) return prior;
         }
       }
@@ -229,10 +241,15 @@ async function remoteImage(proxyUrl) {
 }
 
 async function pruneObsoleteAssetCaches() {
-  const current = [SHELL_CACHE, PACK_CACHE, MEDIA_CACHE];
-  const obsolete = (await caches.keys()).filter((key) => key.startsWith('mingyu-v2-') && !current.includes(key));
-  await Promise.all(obsolete.map((key) => caches.delete(key)));
-  return obsolete.length;
+  const shell = await caches.open(SHELL_CACHE);
+  const record = await shell.match(RETAINED_BUILDS);
+  if (!record) return 0;
+  const { retained, clientIds } = await record.json();
+  const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  if (clients.some(client => clientIds.includes(client.id))) return 0;
+  const removed = await Promise.all(retained.map(key => caches.delete(key)));
+  await shell.delete(RETAINED_BUILDS);
+  return removed.filter(Boolean).length;
 }
 
 self.addEventListener('message', (event) => {

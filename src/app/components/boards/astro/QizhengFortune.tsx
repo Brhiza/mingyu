@@ -9,7 +9,8 @@ import type { QizhengData, QizhengPalace } from './QizhengWheel';
 export function QizhengFortune({ chart, twelvePalaces, simple = false }: {
   chart: QizhengData; twelvePalaces: readonly QizhengPalace[]; simple?: boolean;
 }) {
-  const [selection, setSelection] = useState<{ index: number; age?: number }>();
+  const [picked, setSelection] = useState<{ chart: QizhengData; index: number; age?: number }>();
+  const selection = picked?.chart === chart ? picked : undefined;
 
   const timeLords = chart.timeLords;
   const birthYear = asNumber(chart.input?.birth?.year);
@@ -29,48 +30,40 @@ export function QizhengFortune({ chart, twelvePalaces, simple = false }: {
 
   const current = timeLords?.currentMajorLimit;
   const currentYear = asNumber(chart.flowing?.time?.flowYear);
-  const currentAge = currentYear === undefined ? undefined : asNumber(timeLords?.nominalAge);
   const cycle = asNumber(timeLords?.cycleNumber) ?? 1;
   const offset = (cycle - 1) * cycleYears;
   const currentIndex = limits.findIndex((limit) => limit.signIndex === asNumber(current?.signIndex));
   const index = selection?.index ?? Math.max(0, currentIndex);
+  const snapshot = selection?.age === undefined && currentYear !== undefined && index === currentIndex ? current : undefined;
   const limit = limits[index];
   const firstAge = Math.ceil(offset + limit.startAge + 1);
   const endAge = Math.ceil(offset + limit.endAge + 1);
   const pickedAge = selection?.age;
-  const age = pickedAge !== undefined && pickedAge >= firstAge && pickedAge < endAge
-    ? pickedAge : (index === currentIndex ? currentAge : undefined) ?? firstAge;
+  const age = pickedAge !== undefined && pickedAge >= firstAge && pickedAge < endAge ? pickedAge : firstAge;
   let selectedLimit: ReturnType<typeof resolveDongweiMajorLimit>;
   try {
-    selectedLimit = resolveDongweiMajorLimit(limits, mingDegree, boundaries, age);
+    selectedLimit = snapshot ?? resolveDongweiMajorLimit(limits, mingDegree, boundaries, age);
   } catch {
     return null;
   }
   const title = cycle > 1 ? `洞微大限 · 第${cycle}轮` : '洞微大限';
 
   function minorAt(yearAge: number) {
-    const annual = qizhengAnnualMinorLimit(palaces, birthYear!, birthGanZhi!, birthYear! + yearAge - 1);
-    const reference = yearAge === currentAge ? timeLords?.currentMinorLimit : undefined;
-    const hasBirthdayBasis = asString(timeLords?.minorLimitBasis) || asNumber(reference?.completedAge) !== undefined;
-    return {
-      palace: asString(reference?.palace) ?? annual.palace,
-      signBranch: asString(reference?.signBranch) ?? annual.signBranch,
-      basis: reference && hasBirthdayBasis ? '生日小限' : '立春年支对照',
-    };
+    return qizhengAnnualMinorLimit(palaces, birthYear!, birthGanZhi!, birthYear! + yearAge - 1);
   }
 
-  const minor = minorAt(age);
+  const minor = snapshot ? timeLords!.currentMinorLimit : minorAt(age);
   const toAge = (value: number) => Number((value + offset).toFixed(1));
   const rows = [
-    { label: title, active: index, select: (value: number) => { if (value !== index) setSelection({ index: value }); },
+    { label: title, active: index, select: (value: number) => setSelection({ chart, index: value }),
       choices: limits.map((item, value) => ({
         value, current: value === currentIndex && currentYear !== undefined,
         top: `${item.signBranch}${item.palace}`, sub: `${toAge(item.startNominalAge)}–${toAge(item.endNominalAge)}岁`,
       })) },
-    { label: '小限年份对照', active: age, select: (value: number) => setSelection({ index, age: value }),
+    { label: '年支小限对照', active: snapshot ? -1 : age, select: (value: number) => setSelection({ chart, index, age: value }),
       choices: Array.from({ length: Math.max(0, endAge - firstAge) }, (_, i) => {
         const value = firstAge + i, picked = minorAt(value);
-        return { value, current: value === currentAge, top: `${birthYear + value - 1}年`, sub: `${picked.signBranch}${picked.palace}` };
+        return { value, current: false, top: `${birthYear + value - 1}年`, sub: `${picked.signBranch}${picked.palace}` };
       }) },
   ];
   return <section className="qizheng-fortune-card" aria-label={title}>
@@ -83,7 +76,10 @@ export function QizhengFortune({ chart, twelvePalaces, simple = false }: {
         </> }))} />
     </div>)}
     <p className="wb-note-box text-xs" aria-live="polite">
-      {birthYear + age - 1}年 · 虚岁{age}岁 · {minor.basis}{minor.signBranch}{minor.palace} · 限度{selectedLimit.limitXiu}{selectedLimit.limitXiuDegree.toFixed(1)}° · {qizhengStarName(selectedLimit.limitDuZhu) ?? selectedLimit.limitDuZhu}
+      {snapshot
+        ? `${chart.flowing?.time.kind === 'year' ? '立春快照' : '流曜时点'} ${chart.flowing?.time.localDateTime} · 实足${timeLords!.elapsedAgeYears.toFixed(2)}周岁 · 生日小限`
+        : `${birthYear + age - 1}年 · 整数虚岁${age}岁对照 · ${age === 1 ? '出生年支' : '立春年支'}小限`}
+      {minor.signBranch}{minor.palace} · 限度{selectedLimit.limitXiu}{selectedLimit.limitXiuDegree.toFixed(2)}° · {qizhengStarName(selectedLimit.limitDuZhu) ?? selectedLimit.limitDuZhu}
     </p>
   </section>;
 }

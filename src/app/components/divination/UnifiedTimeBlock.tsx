@@ -46,10 +46,12 @@ export function UnifiedTimeBlock(props: UnifiedTimeProps) {
   const endTime = rangeEndTime || activeTime;
 
   const zoneMeta = resolveGlobalZoneOffset(activeDate, activeTime, { timeZoneId: placeTimeZoneId, timezone: placeTimezone }, placeTimezone);
-  const endZoneMeta = resolveGlobalZoneOffset(endDate, endTime, { timeZoneId: placeTimeZoneId, timezone: placeTimezone }, placeTimezone);
+  const endZoneMeta = resolveGlobalZoneOffset(endDate, endTime, { timeZoneId: placeTimeZoneId, timezone: placeTimezone }, props.rangeEndOffset ?? placeTimezone);
   const isOverseas = placeRegion === 'overseas' || isOverseasZone({ timezone: zoneMeta.offsetHours, timeZoneId: placeTimeZoneId });
   const offsetTag = isOverseas ? formatUtcOffsetTag(zoneMeta.offsetHours) : '';
-  const modeTags = [offsetTag, useTrueSolar ? '真太阳' : ''].filter(Boolean);
+  const rangeTag = isRange && endZoneMeta.offsetHours !== zoneMeta.offsetHours
+    ? `${formatUtcOffsetTag(zoneMeta.offsetHours)} → ${formatUtcOffsetTag(endZoneMeta.offsetHours)}` : offsetTag;
+  const modeTags = [rangeTag, useTrueSolar ? '真太阳' : ''].filter(Boolean);
   const modeBadge = modeTags.length > 0 ? modeTags.join(' · ') : '';
 
   const sameYear = activeDate.slice(0, 4) === nowDateStr.slice(0, 4);
@@ -61,7 +63,7 @@ export function UnifiedTimeBlock(props: UnifiedTimeProps) {
   const rangeStartMs = parseZonePickerMs(activeDate, activeTime, zoneMeta.offsetHours);
   const rangeEndMs = parseZonePickerMs(endDate, endTime, endZoneMeta.offsetHours);
   const rangeDiffMs = rangeEndMs - rangeStartMs;
-  const rangeInvalid = isRange && (!Number.isFinite(rangeDiffMs) || rangeDiffMs <= 0 || rangeDiffMs > 7_200_000);
+  const rangeInvalid = isRange && (Boolean(zoneMeta.error || endZoneMeta.error) || !Number.isFinite(rangeDiffMs) || rangeDiffMs <= 0 || rangeDiffMs > 7_200_000);
   const rangeSpanMinutes = Number.isFinite(rangeDiffMs) && rangeDiffMs > 0 ? Math.round(rangeDiffMs / 60_000) : null;
   const [prevStepLabel, nextStepLabel] = UNIFIED_STEP_LABELS[stepUnit];
 
@@ -77,9 +79,9 @@ export function UnifiedTimeBlock(props: UnifiedTimeProps) {
 
   const triggerTitle = `点击调整时间、时区与口径（当前：${placeDisplayName}${offsetTag ? ` ${offsetTag}` : ''}${useTrueSolar ? ' · 真太阳时' : ''}）`;
   const summaryLine = useTrueSolar
-    ? `真太阳时 · ${placeDisplayName}${offsetTag ? ` (${offsetTag})` : ''}`
+    ? `真太阳时 · ${placeDisplayName}${rangeTag ? ` (${rangeTag})` : ''}`
     : isOverseas
-      ? `当地时间 · ${placeDisplayName} (${offsetTag})`
+      ? `当地时间 · ${placeDisplayName} (${rangeTag})`
       : '北京时间';
 
   const pickerModal = (
@@ -141,7 +143,7 @@ export function UnifiedTimeBlock(props: UnifiedTimeProps) {
             <span className="truncate">{fullEndMoment}</span>
           </StudioButton>
           {rangeInvalid && (
-            <p className="m-0 text-[11px] font-medium text-destructive">结束时刻须晚于起始时刻，且区间不超过 2 小时</p>
+            <p className="m-0 text-[11px] font-medium text-destructive">{zoneMeta.error ?? endZoneMeta.error ?? '结束时刻须晚于起始时刻，且区间不超过 2 小时'}</p>
           )}
         </div>
       ) : (
@@ -230,7 +232,7 @@ export function UnifiedTimeBlock(props: UnifiedTimeProps) {
       </div>
     </div>
     {rangeInvalid && (
-      <p className="mt-1 text-center text-[11px] font-medium text-destructive">时段范围的结束时刻须晚于起始时刻，且区间不超过 2 小时</p>
+      <p className="mt-1 text-center text-[11px] font-medium text-destructive">{zoneMeta.error ?? endZoneMeta.error ?? '时段范围的结束时刻须晚于起始时刻，且区间不超过 2 小时'}</p>
     )}
     {pickerModal}
   </div>;

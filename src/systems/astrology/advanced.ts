@@ -1,10 +1,11 @@
+import { lotPair } from './lot-pair';
 import copy from './data/advanced-interpretation.json';
-import { type Engine, isDayChart, lotFortune, lotSpirit, ZR_PERIODS as ZR_L1_YEARS_BY_SIGN, LEVEL_UNIT, type Zodiac, } from 'caelus';
+import { type Engine, isDayChart, ZR_PERIODS as ZR_L1_YEARS_BY_SIGN, LEVEL_UNIT, type Zodiac, } from 'caelus';
 import { jdToUtcIso as jdToIsoUtc } from '../astronomy/ephemeris';
 import { WESTERN_SIGNS_ZH, WESTERN_PLANET_NAMES_ZH as PLANET_NAMES_ZH, TRADITIONAL_RULER_BY_SIGN } from './constants';
 import { embeddedEphemeris } from './ephemeris';
-import { normalizeDegrees, signedDegreesDifference } from '../astronomy/circle-math';
-import { bracketedRoot } from '../astronomy/root-finder';
+import { canonicalMeridian, normalizeDegrees, signedDegreesDifference } from '../astronomy/circle-math';
+import { monotoneJulianRoot } from '../astronomy/root-finder';
 
 export { DEFAULT_ACG_CITIES, calculateAstrocartographySummary } from './astrocartography';
 export {
@@ -25,8 +26,9 @@ export function findPrenatalSyzygy(jd: number, engine: Pick<Engine, 'longitude'>
     const left = jd - days, leftPhase = phaseAt(left);
     const before = after + signedDegreesDifference(leftPhase, phase);
     if (before <= 0) {
-      const root = bracketedRoot((t) => before + signedDegreesDifference(phaseAt(t), leftPhase),
-        left, right, 1e-8, before, after)!;
+      const root = monotoneJulianRoot((t) => before + signedDegreesDifference(phaseAt(t), leftPhase),
+        left, right, before, after);
+      if (root === null) throw new Error('生前朔望未能收敛。');
       return {
         kind, julianDay: root,
         utcDateTime: jdToIsoUtc(root),
@@ -230,13 +232,13 @@ export function calculateAstroZodiacalReleasing(
     fortuneSignIndex = normalizeDegrees(precomputedLots.fortuneSignIndex, 12);
     spiritSignIndex = normalizeDegrees(precomputedLots.spiritSignIndex, 12);
   } else {
-    const { asc } = engine.chartAt(natalJd, latitude, longitude, { zodiac }).angles;
-    dayChart = isDayChart(engine, natalJd, latitude, longitude);
-    const lotDayFlag = lotOfFortuneMode === 'ptolemy-constant' ? true : dayChart;
+    const { asc } = engine.chartAt(natalJd, latitude, canonicalMeridian(longitude), { zodiac }).angles;
+    dayChart = isDayChart(engine, natalJd, latitude, canonicalMeridian(longitude));
     const sun = engine.longitude('sun', natalJd, { zodiac });
     const moon = engine.longitude('moon', natalJd, { zodiac });
-    spiritSignIndex = Math.floor(normalizeDegrees(lotSpirit(asc, sun, moon, lotDayFlag)) / 30);
-    fortuneSignIndex = Math.floor(normalizeDegrees(lotFortune(asc, sun, moon, lotDayFlag)) / 30);
+    const lots = lotPair(asc, sun, moon, dayChart, lotOfFortuneMode);
+    spiritSignIndex = Math.floor(normalizeDegrees(lots.spirit) / 30);
+    fortuneSignIndex = Math.floor(normalizeDegrees(lots.fortune) / 30);
   }
 
   const maxYears = Math.max(90, (targetJd - natalJd) / LEVEL_UNIT[1]);

@@ -1,8 +1,10 @@
 import tables from './data/evidence-data.json';
+import { assessSchoolMove, concealedFocus, hiddenReference } from './school-focus';
+import { najiaForHexagram } from './hexagram';
 import { selectLiuyaoUsefulLine } from './useful-line';
-import { classifyLiuyaoVoidStatus, type LiuyaoVoidAssessment } from './line-strength';
-import { getBranchWuxing, isLiuchong, isSheng } from './relations';
-import { getLiuyaoGuaShenBranch, type LiuyaoChart } from './chart';
+import { classifyLiuyaoVoidStatus, evaluateLiuyaoMonthBreakStatus, type LiuyaoVoidAssessment } from './line-strength';
+import { getBranchWuxing, isKe, isSheng } from './relations';
+import type { LiuyaoChart } from './chart';
 import type { indexLiuyaoLines } from './line-index';
 import type {
   LiuyaoLineFact, LiuyaoHiddenSpiritFact, LiuyaoUsefulGodCandidate,
@@ -30,11 +32,10 @@ export function buildLiuyaoSchoolAlgorithms(
     if (line.roles.includes('世爻')) worldLine ??= line;
     if (line.roles.includes('应爻')) responseLine ??= line;
   }
-  const focusPos = selectLiuyaoUsefulLine(data.yaosDetail, selectedCandidate)?.position ?? worldLine?.position;
-  const focusLine = (focusPos === undefined ? undefined : lineFactsByPosition.get(focusPos)) ?? worldLine;
-  const focusLabel = selectedCandidate?.references.some((r) => r.source === '本卦')
-    ? `主用神${selectedCandidate.label}`
-    : '世爻';
+  const concealed = concealedFocus(hiddenReference(selectedCandidate), monthBranch, dayBranch);
+  const focusYao = selectLiuyaoUsefulLine(data.yaosDetail, selectedCandidate);
+  const focusLine = focusYao && lineFactsByPosition.get(focusYao.position);
+  const focusLabel = selectedCandidate?.relative ? `主用神${selectedCandidate.label}` : selectedCandidate?.label ?? '事项用神';
 
   const describeMonthDay = (line: LiuyaoLineFact | undefined, title: string): string => {
     if (!line) return `${title}未定位`;
@@ -46,36 +47,27 @@ export function buildLiuyaoSchoolAlgorithms(
   return uniqueSchools.map((school) => {
     if (school === 'zengshanbuyi') {
       const findings: string[] = [];
-      findings.push(describeMonthDay(focusLine, focusLabel));
+      if (concealed) findings.push(`${concealed.label}（${concealed.hidden}）`);
+      else if (focusLine) findings.push(describeMonthDay(focusLine, focusLabel));
+      else findings.push(describeMonthDay(worldLine, '世爻参照'));
       if (responseLine && responseLine.position !== focusLine?.position) {
         findings.push(describeMonthDay(responseLine, '应爻'));
       }
 
       // 动爻与变爻回头生克、化进退神
-      const usefulMoves: string[] = [];
+      const supportedMoves: string[] = [];
       const harmedMoves: string[] = [];
+      const otherMoves: string[] = [];
       for (const yao of data.yaosDetail) {
         if (!yao.isChanging) continue;
-        const rels = yao.changeRelations ?? [];
-        const isHuaJue = yao.changedLifeStage === '绝' && !rels.includes('回头生');
-        const isHuaPo = Boolean(yao.changedYao && isLiuchong(yao.changedYao.dizhi, monthBranch));
-        const isBadMove = yao.changeDirection === '化退神'
-          || Boolean(yao.isHuaMu)
-          || isHuaJue
-          || isHuaPo
-          || rels.some((r) => ['化破', '化空', '回头克', '回头冲', '化墓'].includes(r));
-        const tags = [
-          yao.changeDirection,
-          ...rels,
-          yao.isHuaMu ? '化墓' : '',
-          isHuaJue ? '化绝' : '',
-          isHuaPo ? '化破' : '',
-        ].filter(Boolean).join('、') || '动变平势';
-        const desc = `第${yao.position}爻${yao.sixRelative}${yao.najiaDizhi}动变（${tags}）`;
-        (isBadMove ? harmedMoves : usefulMoves).push(desc);
+        const { tags, impaired, supported } = assessSchoolMove(yao, monthBranch);
+        const desc = `第${yao.position}爻${yao.sixRelative}${yao.najiaDizhi}动变（${tags || '动变平势'}）`;
+        (impaired ? harmedMoves : supported ? supportedMoves : otherMoves).push(desc);
       }
-      if (usefulMoves.length) findings.push(`动变有用/进生：${usefulMoves.join('；')}`);
+      if (supportedMoves.length) findings.push(`动变进生（须分用、原、忌）：${supportedMoves.join('；')}`);
       if (harmedMoves.length) findings.push(`动变退克/受制：${harmedMoves.join('；')}`);
+
+      if (otherMoves.length) findings.push(`其他动变：${otherMoves.join('；')}`);
 
       // 暗动、日破与旬空真假判别
       const specialStates: string[] = [];
@@ -89,7 +81,7 @@ export function buildLiuyaoSchoolAlgorithms(
             reason.kind === '明动生扶' ? reason.positions.map((position) => `第${position}爻`).join('、') + '明动生扶'
               : reason.kind === '月令旺相' ? `月令${reason.seasonState}` : reason.kind);
           specialStates.push(`第${yao.position}爻${yao.sixRelative}${yao.najiaDizhi}月令${yao.seasonState}，逢日冲暗动${basis?.length ? `（依据：${basis.join('、')}）` : ''}`);
-          timingHints.push(`暗动${yao.najiaDizhi}主事态速动或当日/逢合日应`);
+          if (yao.position === focusLine?.position) timingHints.push(`主用${yao.najiaDizhi}暗动，核当日或逢合日`);
         } else if (!yao.isChanging && yao.isDayBreak) {
           specialStates.push(`第${yao.position}爻${yao.sixRelative}${yao.najiaDizhi}休囚逢日冲作日破，目下失力`);
         }
@@ -97,12 +89,20 @@ export function buildLiuyaoSchoolAlgorithms(
           const assessment = classifyLiuyaoVoidStatus({ yao, monthBranch, dayBranch, activeYaos: data.yaosDetail });
           if (yao.position === focusLine?.position) focusVoid = assessment;
           specialStates.push(`第${yao.position}爻${yao.sixRelative}${yao.najiaDizhi}属${assessment.status}（${assessment.reasons.join('、')}）`);
-          if (assessment.status === '假空') {
-            timingHints.push(`${yao.najiaDizhi}旬空待出空、填实或冲实之日应验`);
-          }
         }
       }
-      if (specialStates.length) findings.push(`暗动/日破/旬空辨析：${specialStates.slice(0, 4).join('；')}`);
+      if (specialStates.length) findings.push(`暗动/日破/旬空辨析：${specialStates.join('；')}`);
+
+      if (!concealed && (!focusLine || !focusYao)) {
+        findings.push('事项用神未定，世应仅作参照，不据世爻代定事项吉凶或应期');
+        return { school, ...tables.schools.zengshanbuyi, findings };
+      }
+      if (concealed) {
+        findings.push(concealed.timeUse
+          ? `应期条件：先核${concealed.timeUse}的当令与冲合，伏神出伏条件分读，勿代用世爻旺衰`
+          : `应期条件：核${concealed.ref.branch}伏于第${concealed.ref.position}爻的飞伏生克${concealed.ref.isVoid ? '、出空' : ''}${concealed.broken ? '、出月解破' : ''}及日月引拔`);
+        return { school, ...tables.schools.zengshanbuyi, findings };
+      }
 
       // 综合吉凶倾向与应期裁定
       const dayElem = getBranchWuxing(dayBranch);
@@ -110,7 +110,7 @@ export function buildLiuyaoSchoolAlgorithms(
         focusLine
         && (focusLine.monthState.seasonState === '旺'
           || focusLine.monthState.seasonState === '相'
-          || (dayElem && isSheng(dayElem, focusLine.najia.wuxing))
+          || (!focusYao?.isRiJue && isSheng(dayElem, focusLine.najia.wuxing))
           || focusLine.dayState.relations.some((r) => r === '值日辰' || r.includes('生') || r.includes('扶') || r.includes('合'))),
       );
       const focusBroken = Boolean(
@@ -119,37 +119,33 @@ export function buildLiuyaoSchoolAlgorithms(
           || focusLine.constraints.includes('日破')
           || focusLine.constraints.some((c) => c.includes('回头克') || c.includes('化退'))),
       );
-      const verdict = focusBroken
-        ? `吉凶倾向：${focusLabel}逢破或受动变回头克退，阻力偏重、难速成，宜守避防损或待合破旺时再图`
+      const focusLoss = focusYao?.isChanging && assessSchoolMove(focusYao, monthBranch).impaired;
+      const constrained = focusLine && (isKe(dayElem, focusLine.najia.wuxing)
+        || isKe(getBranchWuxing(monthBranch), focusLine.najia.wuxing));
+      const verdict = focusBroken || focusLoss
+        ? `吉凶倾向：${focusLabel}逢破或动变受制，阻力偏重、难速成，宜守避防损或待合破旺时再图`
+        : focusYao?.isRiMu || focusYao?.isDongMu || focusYao?.isRiJue
+          ? `吉凶倾向：${focusLabel}见${[focusYao.isRiMu && '日墓', focusYao.isDongMu && '动墓', focusYao.isRiJue && '日绝'].filter(Boolean).join('、')}，核解墓或得生扶条件`
+        : constrained
+          ? `吉凶倾向：${focusLabel}有日月克制，须结合旺衰与救应分辨`
         : focusStrong && !focusLine?.isVoid
-          ? `吉凶倾向：${focusLabel}得月日生扶且无破空拖累，根基扎实，整体偏吉可成`
+          ? `吉凶倾向：${focusLabel}有旺相或日辰助力，仍须兼核动爻对主用的生克`
           : focusStrong && focusVoid?.status === '假空'
-            ? `吉凶倾向：${focusLabel}旺相逢假空，属先虚后实之象，出空填实后可成`
-            : harmedMoves.length > usefulMoves.length
-              ? `吉凶倾向：盘面动变多见退破受制，推进易生折损，宜收紧预期稳步核验`
-              : `吉凶倾向：${focusLabel}旺衰持平，宜凭动爻指向与世应协调稳健推进`;
-      if (!timingHints.length) {
-        if (focusLine?.monthState.relations.includes('月破')) {
-          timingHints.push(`月破之爻须待出月、填实或逢合之日缓解`);
-        } else if (focusVoid?.status === '真空') {
-          timingHints.push(focusVoid.condition);
-        } else if (usefulMoves.length) {
-          timingHints.push(`以发动有用之爻值日、逢合或冲开羁绊之时为应期`);
-        } else {
-          timingHints.push(`静卦或平势以${focusLabel}（${focusLine?.najia.branch ?? ''}）值日、逢生扶之期应验`);
-        }
+            ? `吉凶倾向：${focusLabel}有助而逢假空，先核出空填实条件`
+            : `吉凶倾向：${focusLabel}月令${focusLine?.monthState.seasonState ?? "待核"}，须分动爻生克方向，不按进退总数定吉凶`;
+      if (focusYao?.isMonthBreak) {
+        timingHints.push(evaluateLiuyaoMonthBreakStatus({ yao: focusYao, dayBranch, activeYaos: data.yaosDetail }).condition);
       }
-      findings.push(`${verdict}；应期条件：${[...new Set(timingHints)].slice(0, 3).join('；')}`);
+      if (focusVoid) timingHints.push(focusVoid.condition);
+      if (!timingHints.length) timingHints.push(`核${focusLabel}（${focusLine?.najia.branch ?? ''}）值日、逢生扶及制约解除之期`);
+      findings.push(`${verdict}；应期条件：${[...new Set(timingHints)].join('；')}`);
 
       return { school, ...tables.schools.zengshanbuyi, findings };
     }
     if (school === 'bushizhengzong') {
       const findings: string[] = [];
       if (!data.guaShenAll.length) {
-        const guaShenBranch = data.guaShenBranch
-          ?? data.guaShen?.branch
-          ?? (lines.isWorld ? getLiuyaoGuaShenBranch(lines.isWorld.position, lines.isWorld.yaoType === '阳') : '');
-        findings.push(`月卦身${guaShenBranch}伏藏未上主卦，依《卜筮正宗》主事体尚缺依托或关键条件未显`);
+        findings.push(`月卦身${data.guaShenBranch}伏藏未上主卦，依《卜筮正宗》主事体尚缺依托或关键条件未显`);
       }
       for (const gs of data.guaShenAll) {
         const yao = lines.byPosition.get(gs.position);
@@ -168,10 +164,16 @@ export function buildLiuyaoSchoolAlgorithms(
       }
       return { school, ...tables.schools.bushizhengzong, findings };
     }
-    // huozhulin
+    // 之卦纳甲随之卦上下经卦，变爻六亲仍以本宫为我。
+    const moving = data.yaosDetail.filter(y => y.isChanging);
+    const changed = moving.length && data.changedName ? najiaForHexagram(data.changedName) : [];
     const findings: string[] = [
       `卦属${data.palace.name}（${data.palaceStage}）`,
-      describeMonthDay(focusLine, focusLabel),
+      `本卦纳甲（初至上）：${najiaForHexagram(data.originalName).join('、')}`,
+      ...(changed.length ? [`动位所化（本宫定六亲）：${moving.map(y => `${y.position}爻${y.changedYao?.liuqin ?? ''}${changed[y.position - 1]}`).join('、')}`] : []),
+      describeMonthDay(worldLine, '世爻'),
+      describeMonthDay(responseLine, '应爻'),
+      ...(focusLine && focusLine !== worldLine && focusLine !== responseLine ? [describeMonthDay(focusLine, focusLabel)] : []),
     ];
     for (const yao of data.yaosDetail) {
       if (!yao.isChanging && yao.isDayBreak) {

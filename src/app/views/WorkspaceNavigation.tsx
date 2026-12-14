@@ -105,7 +105,7 @@ export function WorkspaceNavigation(props: WorkspaceNavigationProps) {
     const actions = [
       {
         label: '安装', ariaLabel: '安装应用', title: '安装为独立应用', Icon: Download,
-        visible: pwa.canNativeInstall && !pwa.isStandalone, onClick: () => void handleInstallPwa(),
+        visible: pwa.canNativeInstall && !pwa.isStandalone, onClick: () => void handleInstallPwa?.(),
       },
       {
         label: '历史', ariaLabel: '历史记录', title: '历史记录', Icon: Clock, visible: true,
@@ -227,7 +227,7 @@ export function WorkspaceNavigation(props: WorkspaceNavigationProps) {
         onOpenHistory={() => navigateToRoute('history', { domain: 'history' })}
         onOpenSettings={() => openSettings('general')}
         canInstallPwa={pwa.canNativeInstall && !pwa.isStandalone}
-        onInstallPwa={() => void handleInstallPwa()}
+        onInstallPwa={() => void handleInstallPwa?.()}
         meritBoxUrl={MERIT_BOX_URL || undefined}
         renderBrandSeal={() => renderBrandSeal()}
       /></React.Suspense></ChunkErrorBoundary>}

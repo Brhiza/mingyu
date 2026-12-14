@@ -1,7 +1,9 @@
 import { ritualMiniBtnClass, ritualPrimaryButton } from './studio-classes';
 import { StudioButton } from './StudioButton';
 import { RitualStage, ShengbeiPair } from './RitualStage';
-import { getPendingSanshanRecastSlot, replaceSanshanRecasts, rollShengbeiResult, type SanshanRecastItem, type ShengbeiFace, type ShengbeiKind } from './ritual-rng';
+import { getPendingSanshanRecastSlot, replaceSanshanRecasts, type SanshanRecastItem, type ShengbeiFace, type ShengbeiKind } from './ritual-rng';
+import { MAX_RECASTS, recastStatus, rollSanshanCast } from '../../../systems/shared/shengbei';
+import { randomContext } from '../../../systems/random';
 import { AltarBoard, LiveStudioDock, useRitualResult, type RitualReadingProps } from './LiveStudioResult';
 import { ssgwCupCushionClass } from './studio-classes';
 
@@ -34,23 +36,7 @@ export function generateRandomSanshanCast(): {
   casts: [ShengbeiKind, ShengbeiKind, ShengbeiKind, ShengbeiKind]; recasts: SanshanRecastItem[];
   lastPair: readonly [ShengbeiFace, ShengbeiFace];
 } {
-  const results = [rollShengbeiResult(), rollShengbeiResult(), rollShengbeiResult(), rollShengbeiResult()] as const;
-  const casts = results.map((r) => r.kind) as [ShengbeiKind, ShengbeiKind, ShengbeiKind, ShengbeiKind];
-  let lastPair: readonly [ShengbeiFace, ShengbeiFace] = results[3].pair;
-  const recasts: SanshanRecastItem[] = [];
-
-  for (let i = 0; i < 4; i++) {
-    if (casts[i] !== 'laugh') continue;
-    const throws: ShengbeiKind[] = [];
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const rolled = rollShengbeiResult();
-      throws.push(rolled.kind);
-      lastPair = rolled.pair;
-      if (rolled.kind !== 'laugh') break;
-    }
-    recasts.push({ slot: i as 0 | 1 | 2 | 3, throws });
-  }
-  return { casts, recasts, lastPair };
+  return rollSanshanCast(randomContext());
 }
 
 export function SanshanShengbeiStudio({ mode, casts, recasts, lastPair, isThrowing,
@@ -73,7 +59,7 @@ export function SanshanShengbeiStudio({ mode, casts, recasts, lastPair, isThrowi
     if (pendingRecastSlot !== null) {
       const target = SLOTS[pendingRecastSlot]!;
       const curCount = recasts.find((r) => r.slot === pendingRecastSlot)?.throws.length ?? 0;
-      return `笑杯活眼 · 复掷${target.seat}（${curCount + 1}/3）`;
+      return `笑杯活眼 · 复掷${target.seat}（${curCount + 1}/${MAX_RECASTS}）`;
     }
     return '四筶已成';
   })();
@@ -118,7 +104,7 @@ export function SanshanShengbeiStudio({ mode, casts, recasts, lastPair, isThrowi
         <div className="sssb-manual-btns flex gap-1.5">{choices(cur, (kind) => setManualSlot(slot, kind))}</div>
         {cur === 'laugh' ? <div className="sssb-recast-strip flex flex-wrap items-center gap-2 w-full pt-1.5 border-t border-dashed border-t-border">
           <span className="sssb-recast-tag text-xs font-semibold text-muted-foreground">活眼复掷</span>
-          {([0, 1, 2] as const).map((attemptIdx) => {
+          {Array.from({ length: MAX_RECASTS }, (_, attemptIdx) => {
             if (attemptIdx > 0 && throws[attemptIdx - 1] !== 'laugh') return null;
             const val = throws[attemptIdx] ?? null;
             return <div key={attemptIdx} className="sssb-recast-attempt flex items-center gap-1">
@@ -157,14 +143,13 @@ export function SanshanShengbeiStudio({ mode, casts, recasts, lastPair, isThrowi
           const recast = recasts.find((r) => r.slot === slot);
           const isActive =
             nextBaseSlot === slot || (nextBaseSlot < 0 && pendingRecastSlot === slot);
-          const lastRecast = recast?.throws[recast.throws.length - 1];
           return <div key={slot}
             className={`sssb-slot-card text-center flex flex-col items-center gap-[3px] px-2 py-[11px] rounded-[10px] border transition-colors${kind ? ` is-${kind}` : ''} ${isActive ? 'border-primary bg-ring-soft is-active' : 'border-border bg-muted'}`}>
             <span className="sssb-slot-seat text-[0.86rem] font-bold">{seat}</span>
             <small className="sssb-slot-role text-xs text-muted-foreground">{role}</small>
             <strong className="sssb-slot-val mt-0.5 text-[0.98rem]">{kind ? KIND_LABELS[kind] : '待掷'}</strong>
             {kind === 'laugh' && recast?.throws.length ? <em className="sssb-slot-recast not-italic text-[0.74rem] text-primary">
-              {`复：${recast.throws.map((t) => KIND_LABELS[t].slice(0, 1)).join('→')}${lastRecast === 'laugh' && recast.throws.length >= 3 ? '（悬）' : ''
+              {`复：${recast.throws.map((t) => KIND_LABELS[t].slice(0, 1)).join('→')}${recastStatus(recast.throws) === 'suspended' ? '（悬）' : ''
                 }`}
             </em> : null}
           </div>;

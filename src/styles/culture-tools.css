@@ -1,0 +1,19 @@
+@reference "./tailwind.css";
+
+@layer components.base {
+  .culture-tools-tabbar { @apply grid gap-2.5; }
+  .culture-tools-field select::picker-icon { display: none; }
+  .culture-tools-field select::-ms-expand { display: none; }
+  .culture-grid-list { @apply grid grid-cols-5 [gap:7px] my-4 mx-0; }
+  .culture-grid-list.is-solar-terms { @apply grid-cols-4 gap-2 mt-1.5 mr-0 mb-0.5 ml-0; }
+  .culture-grid-list.is-solar-terms > div { @apply py-2.5 [padding-inline:11px]; }
+  .culture-grid-list.is-solar-terms > div span, .culture-grid-list.is-solar-terms > div p { @apply tabular-nums; }
+  .culture-grid-list > div { @apply grid gap-0.5 p-2.5 rounded-[11px] bg-[var(--surface-muted)]; }
+  .culture-grid-list > div span, .culture-grid-list > div small, .culture-grid-list > div p { @apply text-muted-foreground text-[10px]; }
+  .culture-grid-list > div strong { @apply text-primary-strong text-[20px]; }
+  .culture-grid-list > div p { @apply mt-1 mr-0 mb-0 ml-0; }
+  @media (max-width: 1023px) {
+    .culture-grid-list { @apply grid-cols-3; }
+    .culture-grid-list.is-solar-terms { @apply grid-cols-2; }
+  }
+}

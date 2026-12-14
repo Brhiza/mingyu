@@ -2,7 +2,7 @@
   "methods": {
     "bazi-reverse": "四柱与候选范围",
     "qimen-lifetime": "九宫格局与反证",
-    "ziwei-cards": "星牌、占时四化与五行",
+    "ziwei-cards": "星牌、五行与实际启用的四化",
     "yapai": "牙牌点阵与成副等级",
     "liuyao": "世应用神与动变应期",
     "qimen": "用神落宫、门星神与应期",
@@ -21,6 +21,12 @@
     "residential": "八宅玄空吉位与避忌",
     "wuyun-liuqi": "年度岁运、五步主客运、司天在泉及六步主客气",
     "huangji-jingshi": "元会运世位置、周期进度与实际提供的值年卦资料"
+  },
+  "natal": {
+    "bazi": "四柱、原局格局与喜忌",
+    "ziwei": "命身宫与盘内四化",
+    "western-astro": "盘主、落宫与本命相位",
+    "qizheng": "命度、恩难与化曜"
   },
   "groups": {
     "BAZI_METHODS": "原局、格局与岁运",

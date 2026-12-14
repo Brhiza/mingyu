@@ -26,6 +26,8 @@ export interface MeihuaCalculation {
   directionTrigramIndex?: number;
   totalWithTime?: number;
   totalWithTimeExact?: string;
+  ziHourMode?: '23:00' | '00:00';
+  isLeapMonth?: boolean;
   month?: number;
   day?: number;
   yearZhi?: string;

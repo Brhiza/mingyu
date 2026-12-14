@@ -1,11 +1,12 @@
 import { inputError } from '../../core/domain-error-base';
+import { civilShichenIndex } from '../shared/shichen';
 import { pillarPositions as keys } from './pillar-labels';
 import type { StaticDatasetLoader } from '../../data/loaders/static-data';
 import { applyBirthSolarCorrection, birthTimezoneMinutes, civilShichenHours, isBaziBirthRangeDuration, lunarToCivilDate, normalizeChinaHistoricalDstOffset, resolveBirthCivilDay } from '../birth-time';
 import { getSolarTermBoundaries, getSolarTermPillarsAt } from '../calendar';
-import { createTimezoneOffsetReader, formatCivilDate, getCivilDateTimeAtFixedOffset, type CivilDateTimeParts } from '../shared/civil-time';
-import { scanDiscreteTimeSegments } from '../shared/time-segments';
-import { buildPillarFact, resolveBaziDayHour, resolveBaziTermTimestamp, resolveBaziYearGanZhi, type BaziPillar, type BaziRules, type PillarName, type PillarNames } from './pillars';
+import { createTimezoneOffsetReader, formatCivilDate, getCivilDateTimeAtFixedOffset, shiftUtcTimestampByTimezone, type CivilDateTimeParts } from '../shared/civil-time';
+import { birthTimeSegments } from '../shared/time-segments';
+import { buildExtraPalaces, buildPillarFact, resolveBaziDayHour, resolveBaziTermTimestamp, resolveBaziYearGanZhi, type BaziPillar, type BaziRules, type PillarName, type PillarNames } from './pillars';
 import { getMonthCommanderAt } from './season';
 import { buildNatalFacts } from './natal-facts';
 import { ensureClimateRulesLoaded } from './climate';
@@ -14,7 +15,7 @@ import { determineUsefulGod } from './useful-god';
 import { buildPatternEvidence } from './pattern-evidence';
 import { calculateBaziShensha } from './shensha';
 import { resolveBaziRules } from '../defaults';
-import { sampleDecadalTimelines } from '../luck';
+import { calculateDecadalRange } from '../luck';
 
 export interface UnknownBaziBirth {
   year: number; month: number; day: number;
@@ -31,7 +32,7 @@ const dateKey = (p: Pick<CivilDateTimeParts, 'year' | 'month' | 'day'>) => forma
 /** 逐段定位四柱边界，供只需年日支与需要完整盘面的调用方共用。 */
 export async function resolveUnknownBaziSegments(birth: UnknownBaziBirth, rules = resolveBaziRules()) {
   if (!Number.isInteger(birth.year) || birth.year < 1900 || birth.year > 2100) throw inputError('出生年份须在 1900 至 2100 之间。');
-  if (birth.shichenIndex !== undefined && (!Number.isInteger(birth.shichenIndex) || birth.shichenIndex < 0 || birth.shichenIndex > 12)) throw inputError('出生时辰索引须在 0 至 12 之间。');
+  const { startHour: windowStart, endHour: windowEnd } = civilShichenHours(birth.shichenIndex);
   if (!['solar', 'lunar'].includes(birth.calendar ?? 'solar')) throw inputError('出生历法须为公历或农历。');
   if (birth.calendar !== 'lunar' && birth.leapMonth !== undefined) throw inputError('只有农历可指定闰月。');
   if (!['civil', 'true-solar'].includes(birth.timeStandard ?? 'civil')) throw inputError('未知出生时间标准。');
@@ -77,7 +78,6 @@ export async function resolveUnknownBaziSegments(birth: UnknownBaziBirth, rules 
   const termPillars = new Map<string, Pick<PillarNames, 'year' | 'month'>>();
   const hourPillars = new Map<string, Pick<PillarNames, 'day' | 'hour'>>();
   const target = dateKey(date);
-  const { startHour: windowStart, endHour: windowEnd } = civilShichenHours(birth.shichenIndex);
   const at = (timestamp: number) => {
     const offset = offsetAt(timestamp);
     const civilOffset = civilOffsetAt(timestamp);
@@ -88,21 +88,19 @@ export async function resolveUnknownBaziSegments(birth: UnknownBaziBirth, rules 
     const termTimestamp = resolveBaziTermTimestamp(timestamp, rules.solarTermMode, civilOffset, zone);
     const monthCommander = commanderAt(termTimestamp);
     const currentJieqi = termAt(termTimestamp);
-    const lunarYearKey = rules.yearBoundary === 'lunar-new-year'
-      ? dateKey(getCivilDateTimeAtFixedOffset(new Date(termTimestamp), civilOffset))
-      : '';
+    const lunarYearKey = rules.yearBoundary === 'lunar-new-year' ? dateKey(local) : '';
     const termKey = `${monthCommander.previousJie.timestamp}:${currentJieqi}:${lunarYearKey}`;
     let actual = termPillars.get(termKey);
     if (!actual) {
       const ganzhi = getSolarTermPillarsAt(termTimestamp);
-      actual = { year: resolveBaziYearGanZhi(termTimestamp, ganzhi.year, rules.yearBoundary, civilOffset), month: ganzhi.month };
+      actual = { year: resolveBaziYearGanZhi(termTimestamp, ganzhi.year, rules.yearBoundary, civilOffset, timestamp), month: ganzhi.month };
       termPillars.set(termKey, actual);
     }
     const corrected = solarTime ? applyBirthSolarCorrection(solarTime(new Date(timestamp), birth.longitude!), offset).timestamp : timestamp;
     const wall = corrected === timestamp && offset === civilOffset
       ? local
       : getCivilDateTimeAtFixedOffset(new Date(corrected), offset);
-    const shichenIndex = Math.floor((wall.hour + 1) / 2);
+    const shichenIndex = civilShichenIndex(wall.hour);
     const hourKey = `${wall.year}:${wall.month}:${wall.day}:${shichenIndex}`;
     let apparent = hourPillars.get(hourKey);
     if (!apparent) {
@@ -110,22 +108,20 @@ export async function resolveUnknownBaziSegments(birth: UnknownBaziBirth, rules 
       hourPillars.set(hourKey, apparent);
     }
     const names: PillarNames = { ...apparent, ...actual };
-    return { key: `${civilOffset}:${keys.map((key) => names[key]).join(':')}:${monthCommander.startTimestamp}:${currentJieqi}`, timezone: civilOffset, termTimezone: offset, local, names, monthCommander, currentJieqi };
+    // 四柱已区分排盘日和时支，currentJieqi 还区分同一时支内的中气过宫。
+    return { key: `${civilOffset}:${keys.map((key) => names[key]).join(':')}:${monthCommander.startTimestamp}:${currentJieqi}`, timezone: civilOffset, local, names, monthCommander, currentJieqi, wall, termTimestamp };
   };
   function* fixedClockSegments() {
     let segmentStart = start;
     let state = at(start);
-    const offsetMs = timezone * HOUR;
+    const offsetMs = shiftUtcTimestampByTimezone(0, timezone);
     for (let cursor = start; ;) {
       // Clock cuts are at odd hours and midnight. Calendar rules add Beijing cuts.
       const hour = Math.floor((cursor + offsetMs) / HOUR);
       const nextShichen = (hour + (hour % 2 === 0 ? 1 : 2)) * HOUR - offsetMs;
       const nextMidnight = (Math.floor(hour / 24) + 1) * 24 * HOUR - offsetMs;
-      const termOffsetMs = (state.termTimezone ?? timezone) * HOUR;
-      const nextTermDay = (Math.floor((cursor + termOffsetMs) / (24 * HOUR)) + 1) * 24 * HOUR - termOffsetMs;
-      const nextCalendar = !state.names ? Infinity : rules.solarTermMode === 'civil-day' ? nextTermDay
-        : Math.min(cachedTerm?.end ?? Infinity, state.monthCommander.endTimestamp,
-          rules.yearBoundary === 'lunar-new-year' ? nextTermDay : Infinity);
+      const nextCalendar = !state.names || rules.solarTermMode === 'civil-day' ? Infinity
+        : Math.min(cachedTerm?.end ?? Infinity, state.monthCommander.endTimestamp);
       cursor = Math.min(nextShichen, nextMidnight, nextCalendar, end);
       if (cursor === end) {
         yield { startTimestamp: segmentStart, endTimestamp: end, state };
@@ -139,13 +135,13 @@ export async function resolveUnknownBaziSegments(birth: UnknownBaziBirth, rules 
       }
     }
   }
-  const states: Array<{ startTimestamp: number; endTimestamp: number; endExclusive: true; timezone: number; termTimezone: number; localStart: CivilDateTimeParts; names: PillarNames; monthCommander: ReturnType<typeof getMonthCommanderAt>; currentJieqi: string }> = [];
+  const states: Array<{ startTimestamp: number; endTimestamp: number; endExclusive: true; timezone: number; localStart: CivilDateTimeParts; names: PillarNames; monthCommander: ReturnType<typeof getMonthCommanderAt>; currentJieqi: string; wall: CivilDateTimeParts; termTimestamp: number }> = [];
   let excludedSeconds = 0;
-  const samples = !zone && !birth.applyChinaDst && !solarTime ? fixedClockSegments() : scanDiscreteTimeSegments(start, end, at);
-  for (const { startTimestamp, endTimestamp, state } of samples) {
+  const intervals = !zone && !birth.applyChinaDst && !solarTime ? fixedClockSegments() : birthTimeSegments(start, end, civilOffsetAt, at);
+  for (const { startTimestamp, endTimestamp, state } of intervals) {
     if (state.names && state.monthCommander) {
-      states.push({ startTimestamp, endTimestamp, endExclusive: true, timezone: state.timezone, termTimezone: state.termTimezone!,
-        localStart: state.local, names: state.names, monthCommander: state.monthCommander, currentJieqi: state.currentJieqi! });
+      states.push({ startTimestamp, endTimestamp, endExclusive: true, timezone: state.timezone,
+        localStart: state.local, names: state.names, monthCommander: state.monthCommander, currentJieqi: state.currentJieqi!, wall: state.wall!, termTimestamp: state.termTimestamp! });
     } else excludedSeconds += (endTimestamp - startTimestamp) / 1000;
   }
   if (!states.length) throw inputError('指定当地日、时辰或时区偏移没有有效候选时刻。');
@@ -154,74 +150,40 @@ export async function resolveUnknownBaziSegments(birth: UnknownBaziBirth, rules 
   return { source, states };
 }
 
-function ageScore(age: { years: number; months: number; days: number; hours: number; minutes: number }) {
-  return (((age.years * 12 + age.months) * 30 + age.days) * 24 + age.hours) * 60 + age.minutes;
-}
+type FortuneSegment = { startTimestamp: number; endTimestamp: number; pillars: Record<PillarName, BaziPillar>; monthCommander: ReturnType<typeof getMonthCommanderAt> };
 
 export function computeApproximateFortune(
-  segments: ReadonlyArray<{ startTimestamp: number; endTimestamp: number; pillars: Record<PillarName, BaziPillar>; timezone?: number }>,
+  segments: readonly FortuneSegment[],
   gender: 'male' | 'female' | undefined,
-  rules: Pick<BaziRules, 'fortuneRule' | 'earthRule' | 'solarTermMode'>,
-  timezoneOffset?: number,
+  rules: Pick<BaziRules, 'fortuneRule' | 'earthRule'>,
 ) {
   if (!gender || !segments.length) return undefined;
   const firstPillar = segments[0]!.pillars;
-  const resolvedTimezone = timezoneOffset ?? segments[0]!.timezone ?? 8;
   const sameYearAndMonth = segments.every(
     (seg) => seg.pillars.year.ganZhi === firstPillar.year.ganZhi && seg.pillars.month.ganZhi === firstPillar.month.ganZhi,
   );
   if (!sameYearAndMonth) return undefined;
-  const windows: Array<{ startTimestamp: number; endTimestamp: number }> = [];
-  for (const { startTimestamp, endTimestamp } of segments) {
-    const previous = windows.at(-1);
-    if (previous?.endTimestamp === startTimestamp) previous.endTimestamp = endTimestamp;
-    else windows.push({ startTimestamp, endTimestamp });
-  }
-  // Hour-pillar boundaries do not affect the fortune mapping. Keep its own
-  // discontinuities and leave excluded gaps between candidate windows intact.
-  const timelines = windows.flatMap(({ startTimestamp, endTimestamp }) => [
-    ...sampleDecadalTimelines(startTimestamp, endTimestamp, gender, {
-      yearStem: firstPillar.year.gan, monthPillar: firstPillar.month.ganZhi,
-      fortuneRule: rules.fortuneRule, solarTermMode: rules.solarTermMode, timezoneOffset: resolvedTimezone,
-    }),
-  ]);
-  const startTimeline = timelines[0]!;
-  let minStartAge = startTimeline.startAge;
-  let maxStartAge = startTimeline.startAge;
-  for (const timeline of timelines.slice(1)) {
-    if (ageScore(timeline.startAge) < ageScore(minStartAge)) minStartAge = timeline.startAge;
-    if (ageScore(timeline.startAge) > ageScore(maxStartAge)) maxStartAge = timeline.startAge;
-  }
+  const range = calculateDecadalRange(segments, gender, {
+    yearStem: firstPillar.year.gan, monthPillar: firstPillar.month.ganZhi, fortuneRule: rules.fortuneRule,
+  });
   const commonDayGan = segments.every((seg) => seg.pillars.day.gan === firstPillar.day.gan)
     ? firstPillar.day.gan
     : undefined;
   return {
-    direction: startTimeline.direction,
-    minStartAge,
-    maxStartAge,
+    ...range,
     commonDayGan: commonDayGan ?? null,
-    cycles: startTimeline.cycles.map((cycle, index) => {
-      const starts = timelines.map((timeline) => timeline.cycles[index]!.startTimestamp);
-      const ends = timelines.map((timeline) => timeline.cycles[index]!.endTimestamp);
-      return {
-        index: cycle.index,
-        ganZhi: cycle.ganZhi,
-        startTimestamp: Math.min(...starts),
-        latestStartTimestamp: Math.max(...starts),
-        earliestEndTimestamp: Math.min(...ends),
-        endTimestamp: Math.max(...ends),
-        ...(commonDayGan ? { pillar: buildPillarFact(cycle.ganZhi, commonDayGan, false, rules.earthRule) } : {}),
-      };
-    }),
+    cycles: range.cycles.map((cycle) => ({
+      ...cycle,
+      ...(commonDayGan ? { pillar: buildPillarFact(cycle.ganZhi, commonDayGan, false, rules.earthRule) } : {}),
+    })),
     limitation: '按有效候选时段及折算、公历进位边界计算起运岁数区间，未定精确交运时刻；十二步大运干支仅依赖年干与月柱。',
   };
 }
 
 export function computeEpochApproximateFortunes(
-  segments: ReadonlyArray<{ startTimestamp: number; endTimestamp: number; timezone?: number; pillars: Record<PillarName, BaziPillar> }>,
+  segments: readonly FortuneSegment[],
   gender: 'male' | 'female' | undefined,
-  rules: Pick<BaziRules, 'fortuneRule' | 'earthRule' | 'solarTermMode'>,
-  timezoneOffset?: number,
+  rules: Pick<BaziRules, 'fortuneRule' | 'earthRule'>,
 ) {
   if (!gender || !segments.length) return undefined;
   const groups = new Map<string, { yearGanZhi: string; monthGanZhi: string; segments: Array<(typeof segments)[number]> }>();
@@ -233,10 +195,10 @@ export function computeEpochApproximateFortunes(
     if (existing) existing.segments.push(seg);
     else groups.set(key, { yearGanZhi, monthGanZhi, segments: [seg] });
   }
-  if (groups.size <= 1 || groups.size > 3) return undefined;
+  if (groups.size <= 1) return undefined;
   const result = [];
   for (const { yearGanZhi, monthGanZhi, segments: groupSegs } of groups.values()) {
-    const fortune = computeApproximateFortune(groupSegs, gender, rules, timezoneOffset);
+    const fortune = computeApproximateFortune(groupSegs, gender, rules);
     if (!fortune) return undefined;
     result.push({ yearGanZhi, monthGanZhi, fortune });
   }
@@ -267,14 +229,18 @@ export async function calculateUnknownBaziTime(birth: UnknownBaziBirth, gender?:
       day: dayPillar,
       hour: buildPillarFact(hour, dayGan, false, rules.earthRule),
     };
-    const { monthCommander, currentJieqi, names: _names, termTimezone: _tt, ...interval } = state;
+    const { monthCommander, currentJieqi, names, wall, termTimestamp, ...interval } = state;
+    // 逐段取节令瞬时与校正钟表，三种命身宫法共用同一候选。
+    const extraPalaces = rules.includeExtraPalaces
+      ? buildExtraPalaces(names, termTimestamp, dayGan, rules.mingGongMethod, rules.earthRule, { ...wall, ziHourMode: rules.ziHourMode })
+      : undefined;
     const commander = monthCommander.stem;
     const { usefulBaseline, ...patterns } = buildNatalPatterns(pillars, commander, rules.patternMode);
     const patternEvidence = buildPatternEvidence(pillars, patterns.patternOverview, commander, patterns.strength.status);
     const directions = buildNatalDirections(pillars, { ...patterns, usefulBaseline }, commander, currentJieqi, climateRules);
     const usefulGod = determineUsefulGod({ pillars, ...patterns, ...directions, patternEvidence, monthCommander });
     return {
-      ...interval, pillars, natalFacts: buildNatalFacts(pillars, commander),
+      ...interval, pillars, ...(extraPalaces ? { extraPalaces } : {}), natalFacts: buildNatalFacts(pillars, commander),
       shensha: calculateBaziShensha(pillars, gender, undefined, rules),
       ...patterns, patternEvidence, usefulBaseline, ...directions, usefulGod, monthCommander,
     };
@@ -284,13 +250,13 @@ export async function calculateUnknownBaziTime(birth: UnknownBaziBirth, gender?:
   const possibleMonthCommanders = [...new Set(segments.map((segment) => segment.monthCommander.stem))];
   const possibleStrengths = [...new Set(segments.map((segment) => segment.strength.status))];
   const possibleOrdinaryPatterns = [...new Set(segments.map((segment) => segment.ordinaryPattern.candidate))];
-  const approximateFortune = computeApproximateFortune(segments, gender, rules, states[0]?.termTimezone);
+  const approximateFortune = computeApproximateFortune(segments, gender, rules);
   return { input: birth, possibleStrengths, commonStrength: possibleStrengths.length === 1 ? possibleStrengths[0] : null, possibleOrdinaryPatterns, commonOrdinaryPattern: possibleOrdinaryPatterns.length === 1 ? possibleOrdinaryPatterns[0] : null, source, common, possible, possibleMonthCommanders, commonMonthCommander: possibleMonthCommanders.length === 1 ? possibleMonthCommanders[0] : null, segments,
     ...(approximateFortune ? { approximateFortune } : {}),
     limitation: '只比较所列实际时段的四柱与基础事实；起运时刻及依赖具体出生秒的分析仍须明确候选时刻。' };
 }
 
-/** 按已重建候选的首尾两秒复核旧版起运区间。 */
+/** 将反推等来源的半开时间范围交给同一套日界、节气与时辰分段逻辑。 */
 export async function calculateBaziTimeRange(input: { startTimestamp: number; endTimestamp: number; timezone?: number; timeZoneId?: string; timeStandard?: 'civil' | 'true-solar'; longitude?: number }, gender?: 'male' | 'female', staticDataset?: StaticDatasetLoader, rules = resolveBaziRules()) {
   if (!Number.isSafeInteger(input.startTimestamp) || !Number.isSafeInteger(input.endTimestamp) || input.startTimestamp % 1000 !== 0 || input.endTimestamp % 1000 !== 0 || input.endTimestamp <= input.startTimestamp || !isBaziBirthRangeDuration(input.endTimestamp - input.startTimestamp, input.timeStandard)) throw inputError('出生范围须为整秒、起点在前且不超过两小时的半开区间。');
   if (input.timeZoneId !== undefined && input.timezone !== undefined) throw inputError('出生范围只能选择固定偏移或 IANA 时区。');

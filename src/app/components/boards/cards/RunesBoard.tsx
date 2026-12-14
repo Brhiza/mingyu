@@ -1,3 +1,4 @@
+import { runeCrossAreas, runeCrossGrid } from './spread-geometry';
 import '../shared/boards-common.css';
 import { BoardHeader, BoardShell } from '../shared/BoardShell';
 import { readTypedBoardData } from '../shared/method-types';
@@ -11,6 +12,7 @@ export function RunesBoard({ data, result }: BoardComponentProps) {
   const board = readTypedBoardData<'runes'>({ data, result });
   const drawn = Array.isArray(board?.drawn) ? board.drawn : [];
   if (!board || !drawn.length) return null;
+  const cross = board.spread === 'five' && drawn.length === 5;
   const reversedCount = drawn.filter((item) => item?.reversed === true).length;
   const totals = new Map<string, number>();
   for (const item of drawn) {
@@ -22,12 +24,14 @@ export function RunesBoard({ data, result }: BoardComponentProps) {
   return <BoardShell ariaLabel="古弗萨克卢恩符文盘">
     <BoardHeader title={`卢恩 · ${asString(board.spreadNameZh) ?? '卢恩符阵'}`}
       subtitle={[`${drawn.length} 枚`, formatCardDrawMethodLabel(asString(board.drawMethod))].filter(Boolean).join(' · ')}
-      badges={board.allowReversed === false ? [{ text: '仅正位' }] : [
+      badges={board.allowReversed === false ? [{ text: board.orientationMode === 'historical-upright' ? '历史无逆位口径 · 仅正位' : '仅正位' }] : [
         { text: `正位 ${drawn.length - reversedCount}`, tone: 'good' },
         { text: `逆位 ${reversedCount}`, tone: reversedCount ? 'warn' : 'neutral' },
       ]} />
     <CardSpreadToolbar pills={Array.from(totals, ([label, count]) => ({ text: `${label} ×${count}`, tone: tones.get(label) }))} />
-    <CardSpreadGrid className="cb-runes-spread" count={drawn.length}>
+    <CardSpreadGrid className={cross
+      ? 'cb-runes-spread ' + runeCrossGrid
+      : drawn.length === 9 ? 'cb-runes-spread grid-cols-3' : 'cb-runes-spread'} count={drawn.length}>
       {drawn.map((item, index) => {
         const rune = item?.rune;
         const reversed = item?.reversed === true && rune?.reversible !== false;
@@ -38,8 +42,11 @@ export function RunesBoard({ data, result }: BoardComponentProps) {
         const orientation = asString(item?.orientationLabel) ?? (reversed ? '逆位' : '正位');
         const meaning = asString(item?.activeMeaning);
         const role = asString(item?.positionRole);
-        const note = asString(item?.orientationNote);
-        return <CardSpreadSlot key={index} indexLabel={indexLabel} position={position} meaning={meaning} subtitle={role} note={note}
+        const note = board.allowReversed === false ? undefined : asString(item?.orientationNote);
+        return <CardSpreadSlot key={index}
+          gridArea={cross ? runeCrossAreas[index] : undefined}
+          className={cross ? '[grid-area:var(--card-slot-area)]' : undefined}
+          indexLabel={indexLabel} position={position} meaning={meaning} subtitle={role} note={note}
           face={<RuneCardFace size={drawn.length === 1 ? 'lg' : 'md'} card={{ id: asString(rune?.id), number: asNumber(rune?.number),
             name, nameOldNorse, symbol: asString(rune?.symbol), reversible: rune?.reversible !== false, reversed }} />}
           detail={{ label: name.split('（')[0].trim() || name, category: '卢恩',

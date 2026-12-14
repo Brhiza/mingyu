@@ -1,3 +1,4 @@
+import { includesMingluSystem } from '../systems/shared/minglu-systems';
 import { asRecord as object } from '../lib/record-coerce';
 import { defaultAstrolabeRangePageSize, defaultQizhengRangePageSize } from './range-page';
 import { maxMetricFields } from './remote-json';
@@ -29,15 +30,7 @@ function checkCandidatePairs(first: number, second: number) {
   checkLimit(first > 1 && second > 1 && first * second > 52, '双方出生时间均有多个候选时最多比较 52 组。');
 }
 
-type MingluSystem = 'ziwei' | 'astrolabe' | 'bazhai' | 'qizheng' | 'qimenLifetime' | 'vedic' | 'suyao' | 'humanDesign' | 'maya';
-
-export function includesMingluSystem(include: unknown, system: MingluSystem) {
-  const flags = object(include);
-  const defaultEnabled = system === 'ziwei' || system === 'astrolabe' || system === 'bazhai';
-  return flags?.[system] === undefined
-    ? defaultEnabled || flags?.all === true
-    : flags[system] === true;
-}
+export { includesMingluSystem };
 
 function calendarDayTimestamp(value: unknown): number {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
@@ -271,22 +264,26 @@ export function includesMingluAsteroids(source: unknown): boolean {
 
 function includesFullMingluNatal(input: Record<string, unknown>) {
   const expensiveSystems = ['astrolabe', 'qizheng', 'qimenLifetime', 'vedic', 'humanDesign', 'ziwei'] as const;
-  return Boolean(input.location && input.gender && object(object(input.birth)?.clock)?.kind === 'exact'
+  const preciseOrEstimated = object(object(input.birth)?.clock)?.kind === 'exact'
+    || (input.estimateAtMidpoint === true && Boolean(object(input.birthRange)));
+  return Boolean(input.location && input.gender && preciseOrEstimated
     && expensiveSystems.every((system) => includesMingluSystem(input.include, system)));
 }
 
 export function checkRemoteMingluCompactBudget(source: unknown, prompt: unknown) {
   const input = object(source);
   if (!input || !includesFullMingluNatal(input)) return;
-  const birth = object(input.birth);
+  const birth = object(input.birth) ?? object(input.birthRange);
   const fullDetail = object(prompt)?.detailMode === 'full';
   // Full-detail compact responses are limited to an explicit reference time.
   if (!input.referenceTime && fullDetail) {
+    if (input.birthRange) throw new RemoteBudgetError('命录区间估算请使用完整结果或精简提示词。');
     throw new RemoteBudgetError('命录完整本命资料请使用完整结果、精简提示词，或指定 referenceTime。');
   }
   const variableClock = birth?.timeZoneId || birth?.applyChinaDst || birth?.timeStandard === 'true-solar';
   if (variableClock && includesMingluAsteroids(input)
       && (!input.referenceTime || fullDetail || input.timelineYear !== undefined)) {
+    if (input.birthRange) throw new RemoteBudgetError('命录区间估算同时计算出生时区和小行星时，请使用完整结果或关闭小行星。');
     throw new RemoteBudgetError('命录同时计算出生时区和小行星时，请使用完整结果、关闭小行星，或指定 referenceTime、使用精简提示词并关闭流月时间线。');
   }
 }

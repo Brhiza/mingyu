@@ -1,3 +1,4 @@
+import { referenceTermTimestamp } from '../fixtures/solar-term';
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { calculate, reprompt } from '../../src/core';
@@ -6,7 +7,7 @@ import { normalizeAgentToolInput } from '../../src/core/tool-input-normalizer';
 import { buildPersonalChartPayload } from '../../src/web/workspace/chart-payloads';
 import { toV2BirthPayload, validatePersonalCase } from '../../src/web/workspace/case-birth';
 import { applyGlobalRulesToPayload, DEFAULT_GLOBAL_RULES } from '../../src/web/web-settings';
-import { type PersonalCase, loadCompatibilityRecords, upsertCompatibilityRecord } from '../../src/web/workspace/cases-store';
+import { createDefaultPersonalCase, loadCompatibilityRecords, upsertCompatibilityRecord } from '../../src/web/workspace/cases-store';
 import { collectAstrolabeRange } from '../../src/core/astrolabe-range-client';
 import { collectQizhengRange } from '../../src/core/qizheng-range-client';
 import { mergeRangeMetrics } from '../../src/core/range-metrics';
@@ -24,7 +25,6 @@ import { type QizhengPeriodShard } from '../../src/data/loaders/qizheng-period-d
 import { staticDataVersion, browserStaticDataset, parseStaticDataset, type StaticDatasetName } from '../../src/data/loaders/static-data';
 import { Astronomy } from '../../src/systems/astronomy/engine';
 import worker from '../../src/worker';
-import { SolarTerm } from 'tyme4ts';
 import { inferFortuneScope } from '../../src/router-model/fortune-scope';
 import { ensureClimateRulesLoaded } from '../../src/systems/bazi/climate';
 import { getFlowDayHours, getFlowMonthDays } from '../../src/systems/bazi/flow-calendar';
@@ -47,6 +47,12 @@ import { locateMansion, mansionBoundaries } from '../../src/systems/qizheng/mans
 const climateRules = await ensureClimateRulesLoaded();
 
 describe("chart transport and time parity", () => {
+  const aucklandCase = createDefaultPersonalCase({
+    id: 'test-auckland', name: '奥克兰样本', gender: 'male',
+    year: '2025', month: '2', day: '4', birthHour: '01', birthMinute: '00', birthSecond: '00',
+    birthPlace: '奥克兰', latitude: -36.8485, longitude: 174.7633, timeZoneId: 'Pacific/Auckland',
+  });
+
   test('Track A-1: qimen-lifetime / chinese-name / synastry / bazhai 宽松工具入参归一化全端打通', async () => {
     // 1. qimen-lifetime 扁平入参 & 嵌套 clock 均应成功
     const qmFlat = normalizeAgentToolInput('qimen-lifetime', {
@@ -163,14 +169,14 @@ describe("chart transport and time parity", () => {
       dailyRange: { startDate: '2025-06-10', endDate: '2025-06-10' },
       currentTime: '2025-06-10T04:00:00Z',
     });
-    assert.match(ziweiWeek.prompt.text, /6\/10庚戌\([^)]*忌天相\)/);
+    assert.match(ziweiWeek.prompt.text, /6\/10：2025-06-10 00:00–23:00（UTC\+8，终点不含）庚戌\([^)]*忌天相\)/);
     const ziweiFollow = await reprompt({
       method: 'ziwei',
       result: ziweiWeek,
       question: '细看流日',
       currentTime: '2025-06-15T04:00:00Z',
     });
-    assert.match(ziweiFollow.prompt.text, /6\/10庚戌/);
+    assert.match(ziweiFollow.prompt.text, /6\/10：2025-06-10 00:00–23:00（UTC\+8，终点不含）庚戌/);
 
     // 2. fortune 篡改 mode / timeline / personal 应被拒绝
     const fort = await calculate('fortune', {
@@ -216,40 +222,14 @@ describe("chart transport and time parity", () => {
     assert.ok(minglu2101.data.omitted.some((o: { system: string; reason: string }) => o.system === '八宅命卦' && o.reason.includes('2100')));
 
     // 网页端 bazhai 保留精确时分秒与 IANA 时区，正确核定奥克兰立春前年份
-    const aucklandCase: PersonalCase = {
-      id: 'test-auckland',
-      name: '奥克兰样本',
-      gender: 'male',
-      calendar: 'solar',
-      year: 2025,
-      month: 2,
-      day: 4,
-      birthHour: '01',
-      birthMinute: '00',
-      birthSecond: '00',
-      birthPlace: '奥克兰',
-      latitude: -36.8485,
-      longitude: 174.7633,
-      timeZoneId: 'Pacific/Auckland',
-      updatedAt: 1,
-    };
     const bazhaiPayload = buildPersonalChartPayload(aucklandCase, 'bazhai', '测八宅');
     const bazhaiRes = await calculate('bazhai', bazhaiPayload);
     assert.deepEqual(bazhaiRes.data.persons.map((p: { year: number | null }) => p.year), [2024]);
 
     // 2057 农历八月三十/九月在前端校验和转换时均拒绝静默回退
-    const lunar2057Case: PersonalCase = {
-      id: 'test-2057',
-      name: '2057样本',
-      gender: 'male',
-      calendar: 'lunar',
-      year: 2057,
-      month: 8,
-      day: 30,
-      birthHour: '12',
-      birthMinute: '00',
-      updatedAt: 1,
-    };
+    const lunar2057Case = createDefaultPersonalCase({
+      calendar: 'lunar', year: '2057', month: '8', day: '30', birthHour: '12', birthMinute: '00',
+    });
     assert.equal(validatePersonalCase(lunar2057Case).ok, false);
     assert.throws(() => toV2BirthPayload(lunar2057Case, { method: 'astrolabe' }), /2057/);
 
@@ -332,70 +312,15 @@ describe("chart transport and time parity", () => {
     await assert.rejects(() => reprompt({ method: 'fortune', result: forgedCaseName, question: '篡改姓名' }));
 
     // 6. 阳宅工作台 personalCaseToResident + computeWorkbenchSnapshot 保留奥克兰时钟与时区
-    const { personalCaseToResident } = await import('../../src/app/components/fengshui/fengshui-store');
+    const { createDefaultHouseProfile, personalCaseToResident } = await import('../../src/app/components/fengshui/fengshui-store');
     const { computeWorkbenchSnapshot } = await import('../../src/app/components/fengshui/fengshui-engine');
-    const aucklandCase: PersonalCase = {
-      id: 'test-auckland-fs',
-      name: '奥克兰住户',
-      gender: 'male',
-      calendar: 'solar',
-      year: 2025,
-      month: 2,
-      day: 4,
-      birthHour: '01',
-      birthMinute: '00',
-      birthSecond: '00',
-      birthPlace: '奥克兰',
-      latitude: -36.8485,
-      longitude: 174.7633,
-      timeZoneId: 'Pacific/Auckland',
-      updatedAt: 1,
-    };
     const resident = personalCaseToResident(aucklandCase);
     assert.equal(resident.timeZoneId, 'Pacific/Auckland');
     assert.deepEqual(resident.clock, { hour: 1, minute: 0, second: 0 });
-    const snap = computeWorkbenchSnapshot({
-      id: 'house-1',
-      name: '测试宅',
-      location: '',
-      floor: '',
-      notes: '',
-      orientationKind: 'mountain',
-      sitMountain: '子',
-      degree: 0,
-      degreeReading: 'sit',
-      measurementTarget: 'door',
-      northReference: 'true',
-      magneticDeclination: 0,
-      uncertaintyDegrees: 2,
-      constructionYear: 2020,
-      mode: '下卦',
-      hourDunMode: 'solstice',
-      confirmJianXiang: false,
-      flowGranularity: 'year',
-      flowYear: 2026,
-      flowDate: '2026-06-15',
-      residents: [resident],
-      primaryResidentId: resident.id,
-      roomAssignments: {},
-      floorPlan: {
-        imageName: '',
-        imageWidth: 0,
-        imageHeight: 0,
-        compassCenterX: 50,
-        compassCenterY: 50,
-        compassRadius: 38,
-        compassRotation: 0,
-        fineAngle: 0,
-        showCompass: true,
-        showBazhaiLayer: true,
-        showXuankongLayer: true,
-        showNineGrid: true,
-        showMarkers: true,
-        markers: [],
-      },
-      updatedAt: 1,
-    });
+    const snap = computeWorkbenchSnapshot(createDefaultHouseProfile({
+      orientationKind: 'mountain', sitMountain: '子', constructionYear: 2020,
+      flowYear: 2026, flowDate: '2026-06-15', residents: [resident], primaryResidentId: resident.id,
+    }));
     assert.equal(snap.residentAnalyses[0]?.mingGua, '震');
     assert.deepEqual(snap.residentAnalyses[0]?.candidateYears, [2024]);
 
@@ -527,6 +452,12 @@ describe("chart transport and time parity", () => {
       ['1986-07-14', '1986-07-15']);
     assert.match((await reprompt({ method: 'qizheng-range', result: pages, question: '核对两天日出' })).prompt.text, /核对两天日出/);
 
+    // 同日复用日照计算时，调用方修改返回值不能污染其他页或后续请求。
+    direct.data.branches[0].first.illumination.sunriseSunset.crossings.length = 0;
+    const repeated = await calculate('qizheng-range', { ...input, range: { ...input.range, pageSize: 2 } });
+    assert.deepEqual(repeated.data.branches, branches);
+    assert.ok(branches[0].first.illumination.sunriseSunset.crossings.length > 0);
+
     const [first, second] = branches;
     const fingerprint = JSON.parse(first.fingerprint);
     delete fingerprint.illumination.dayStartUtcMs;
@@ -594,10 +525,6 @@ describe("chart determinism and bazi", () => {
   const { kind: _exact, ...clockTime } = exact;
   const wallisUtc = Date.parse('1990-06-14T23:15:00Z');
   const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-
-  function replay(result: { method: string }, extra?: { prompt: Record<string, unknown> }) {
-    return reprompt({ ...followup, method: result.method, result, ...extra });
-  }
 
   function postPrompt(payload: unknown, env: Parameters<typeof worker.fetch>[1] = { ASSETS: { fetch: async () => new Response(null, { status: 404 }) } }) {
     return worker.fetch(new Request('https://worker.example/api/prompt', {
@@ -822,8 +749,8 @@ describe("traditional engine parity", () => {
     assert.match(after.prompt.text, /第1步·癸未\(7-17·当前\)/);
 
     const local = { ...input, birth: { ...birth, timezone: -4, timeZoneId: 'America/New_York' }, stagePolicy: { model: 'palaceWalk', yearsPerStage: 10 } };
-    const beforeDate = await calculate('qimen-lifetime', { ...local, currentTime: '2000-06-16T03:59:59Z' });
-    const afterDate = await calculate('qimen-lifetime', { ...local, currentTime: '2000-06-16T04:00:00Z' });
+    const beforeDate = await calculate('qimen-lifetime', { ...local, currentTime: '2000-06-16T19:29:59Z' });
+    const afterDate = await calculate('qimen-lifetime', { ...local, currentTime: '2000-06-16T19:30:00Z' });
     assert.equal(beforeDate.data.stages[1].calendarStart, '2000-06-16');
     assert.match(beforeDate.prompt.text, /阶段：[^｜]+\(0-9·当前\)/);
     assert.match(afterDate.prompt.text, /阶段：[^｜]+\(0-9\)｜[^｜]+\(10-19·当前\)/);
@@ -844,7 +771,7 @@ describe("traditional engine parity", () => {
       await reprompt({ repromptToken, question }),
     ]) {
       const annualLine = replay.prompt.text.split('\n').find((line) => line.startsWith('流年：'));
-      assert.match(annualLine ?? '', /^流年：2026年立春前（乙巳）.+2026-01-01T08:00:00\.000Z 至 2026-01-02T08:00:00\.000Z.+｜2027丁未/u);
+      assert.match(annualLine ?? '', /^流年：2026年立春前（乙巳）.+2026-01-01T08:00:00\.000Z 至 2026-01-02T08:00:00\.000Z，起点含、终点不含］（当地2026-01-01 00:00:00-08:00至2026-01-02 00:00:00-08:00）$/u);
     }
 
     const reference = { year: 2025, month: 12, day: 30 };
@@ -1018,17 +945,12 @@ describe("traditional engine parity", () => {
     assert.match(result.prompt.text, /第3、4、5运太少不同/);
   });
 
-  function solarTermTimestamp(year: number, index: number) {
-    const term = SolarTerm.fromIndex(year, index).getJulianDay().getSolarTime();
-    return Date.UTC(term.getYear(), term.getMonth() - 1, term.getDay(), term.getHour() - 8, term.getMinute(), term.getSecond());
-  }
-
   test('太乙时计在实际二至起直门，其后每三十时辰轮转', async () => {
     for (const [year, index, gates] of [
       [2025, 0, ['开门', '生门', '惊门', '休门']],
       [2024, 12, ['杜门', '死门', '伤门', '景门']],
     ] as const) {
-      const start = solarTermTimestamp(year, index);
+      const start = referenceTermTimestamp(year, index);
       const point = (timestamp: number, settings = {}) => calculate('taiyi', { question, currentTime, taiyi: { scope: 'hour', date: iso(timestamp), ...settings } });
       const before = await point(start - 1000);
       const origin = await point(start);

@@ -30,7 +30,7 @@ function collectMingluTopicAnchors(
   const bazhaiData = computed.bazhaiResult?.data ?? null;
   const suyaoData = computed.suyaoResult?.data ?? null;
   const humanDesignData = computed.humanDesignResult?.data ?? null;
-  const mayaData = computed.mayaResult?.data ?? null;
+  const mayaData = computed.mayaResult?.data.natalKinCandidates ? null : computed.mayaResult?.data ?? null;
 
   const zw = (palaces: readonly string[]) => ziweiExact
     ? `紫微${palaces.map((n) => `${isMinor && n === '夫妻' ? '人际位' : n}(${ziweiExact.natal.palaces.find((p) => p.name === n)?.majorStars.map((s) => s.name).join('·') || '借'})`).join('/')}` : '';

@@ -1,17 +1,21 @@
+import { dominoEvidence } from './school-algorithms/oracle-evidence';
 import tables from './data/yapai-rules.json';
 import type { z } from 'zod';
 import { formatSchoolGuidance } from '../prompt/prompt-selection';
 import type { yapaiInput } from '../schemas/divination';
-import { YAPAI_ROUND_COUNT, YAPAI_ROUND_SIZE } from './yapai-settings';
+import { YAPAI_ROUND_COUNT, YAPAI_ROUND_SIZE, YAPAI_ROUND_LABEL } from './yapai-settings';
 import { randomContext } from './random';
 import { drawWithoutReplacement } from './random-divination';
 import { DomainError, inputError } from '../core/domain-error-base';
 import { parseIsoTimestamp } from './shared/fixed-offset-time';
 import { sameJsonValue } from '../core/json-value';
 import { buildMethodSituationDigest } from './situation-digest';
+import { evaluateYapaiPair, pairKind } from './yapai/pair';
+import { yapaiSectionTitle, yapaiTrendFacts } from './yapai/trend';
+export { evaluateYapaiPair } from './yapai/pair';
 import { buildYapaiTopicFocus } from './yapai/topic-focus';
 import { computeYapaiSnapshotIntegrity } from './yapai-integrity';
-import { YAPAI_SCHOOL_LABELS, YAPAI_SPREADS, YAPAI_TILES, type YapaiSpread, type YapaiTile } from './yapai-meta';
+import { YAPAI_SCHOOL_LABELS, YAPAI_SPREADS, YAPAI_TILES, yapaiOpeningLabel, type YapaiSpread, type YapaiTile } from './yapai-meta';
 
 export * from './yapai-meta';
 
@@ -20,21 +24,6 @@ type Input = z.infer<typeof yapaiInput>;
 const tripletRules = tables.tripletRules;
 
 type TripletRule = keyof typeof tripletRules;
-
-const martialPairs = new Map(tables.martialPairs as [number, string][]);
-type PairKind = 'wen-pair' | 'wu-pair' | 'supreme-pair';
-
-function pairKind(a: YapaiTile, b: YapaiTile): PairKind | null {
-  if (a.id === b.id) return null;
-  if (a.category === 'wen' && b.category === 'wen' && a.topPip === b.topPip && a.bottomPip === b.bottomPip) {
-    return 'wen-pair';
-  }
-  const firstId = Math.min(a.id, b.id);
-  if (Math.abs(a.id - b.id) === 1 && martialPairs.has(firstId)) return 'wu-pair';
-  const [lower, higher] = a.topPip <= b.topPip ? [a, b] : [b, a];
-  if (lower.topPip === 1 && lower.bottomPip === 2 && higher.topPip === 2 && higher.bottomPip === 4) return 'supreme-pair';
-  return null;
-}
 
 const tripletOpenings: Record<TripletRule, number> = tables.tripletOpenings;
 
@@ -84,31 +73,6 @@ function tripletCandidates(tiles: [YapaiTile, YapaiTile, YapaiTile]) {
     matches.push(result('zheng-kuai'));
   }
   return [...matches, result('scattered')];
-}
-
-export function evaluateYapaiPair(tiles: [YapaiTile, YapaiTile]) {
-  return evaluatePair(tiles);
-}
-
-function evaluatePair(tiles: [YapaiTile, YapaiTile]) {
-  const [a, b] = tiles;
-  const totalPips = a.totalPips + b.totalPips;
-  const tenCount = Math.floor(totalPips / 10);
-  const remainderPips = totalPips % 10;
-  const isHeShi = remainderPips === 0;
-  const parity: 'even' | 'odd' = totalPips % 2 === 0 ? 'even' : 'odd';
-  const kind = pairKind(a, b);
-  const pair = kind;
-  const [lower, higher] = a.totalPips <= b.totalPips ? [a.totalPips, b.totalPips] : [b.totalPips, a.totalPips];
-  const gang: '天杠' | '地杠' | null = lower === 8 && higher === 12 ? '天杠' : lower === 2 && higher === 8 ? '地杠' : null;
-  const base = { kind: 'pair' as const, pair, gang, totalPips, tenCount, remainderPips, isHeShi, parity };
-
-  if (pair === 'supreme-pair') return { ...base, nameZh: '至尊对', meaningZh: '大头六与幺二相配，两张异形而成对，宜从彼此补足之处着眼。' };
-  if (pair === 'wen-pair') return { ...base, nameZh: '文对', meaningZh: '两张文牌点纹相同，主题相应，宜审视重复出现的线索。' };
-  if (pair === 'wu-pair') return { ...base, nameZh: martialPairs.get(Math.min(a.id, b.id))!, meaningZh: '两张武牌同点异纹，宜同时考察相应与互补之处。' };
-  if (gang) return { ...base, nameZh: gang, meaningZh: `八点牌与${gang === '天杠' ? '天牌' : '地牌'}相配成${gang}，可结合两端点式参看。` };
-  if (isHeShi) return { ...base, nameZh: '合十', meaningZh: '两牌点数相加逢整十，可参看两牌如何互补。' };
-  return { ...base, nameZh: '点数合参', meaningZh: '结合两牌的文武、红黑与总点奇偶参看。' };
 }
 
 type Evaluation = ReturnType<typeof evaluateYapaiTriplet> | ReturnType<typeof evaluateYapaiPair> | ReturnType<typeof evaluateYapaiRound>;
@@ -190,7 +154,7 @@ function buildYapaiData(spread: YapaiSpread, tiles: YapaiTile[], timestamp: numb
   const groups = config.groups.map(({ nameZh, roleZh, indices }) => {
     const [a, b, c] = indices;
     const result = spread === 'classical-full' ? evaluateYapaiRound(tiles, indices)
-      : c === undefined ? evaluatePair([tiles[a]!, tiles[b]!])
+      : c === undefined ? evaluateYapaiPair([tiles[a]!, tiles[b]!])
       : evaluateTriplet([tiles[a]!, tiles[b]!, tiles[c]!]);
     return { nameZh, roleZh, indices: [...indices], result };
   });
@@ -224,12 +188,12 @@ function validTimestamp(timestamp: unknown): timestamp is number {
   return typeof timestamp === 'number' && Number.isInteger(timestamp) && Number.isFinite(new Date(timestamp).getTime());
 }
 
-export async function verifySavedYapai(value: unknown, savedCurrentTime?: string): Promise<YapaiSnapshot> {
+export async function verifySavedYapai(value: unknown, savedCurrentTime: string): Promise<YapaiSnapshot> {
   const tamper = (message: string, path = 'result.data', cause?: unknown) =>
     new DomainError('REPROMPT_SNAPSHOT_TAMPERED', message, { path, cause });
   const saved = record(value);
   const { spread, tiles, timestamp, drawMode } = saved ?? {};
-  if (!validTimestamp(timestamp) || (savedCurrentTime !== undefined && parseIsoTimestamp(savedCurrentTime) !== timestamp)) {
+  if (!validTimestamp(timestamp) || parseIsoTimestamp(savedCurrentTime) !== timestamp) {
     throw tamper('防篡改校验失败：牙牌抽牌时间戳无效或与保存时刻不一致。', 'result.data.timestamp');
   }
   if (typeof spread !== 'string' || !Object.hasOwn(YAPAI_SPREADS, spread) || !Array.isArray(tiles)
@@ -251,27 +215,22 @@ export async function verifySavedYapai(value: unknown, savedCurrentTime?: string
 
 function describeClassical(classical: NonNullable<YapaiSnapshot['classical']>) {
   return [
-    `有序三轮等级：${classical.rounds.map(({ round, openings, grade, zeroOpening }) =>
-      `第${round}轮 ${openings} 开（${zeroOpening ? `零开，另行处理；常规分级${grade}` : grade}）`).join(' → ')}`,
+    `有序三轮等级：${classical.rounds.map(item =>
+      `第${item.round}轮 ${item.openings} 开（${yapaiOpeningLabel(item)}）`).join(' → ')}`,
     `三轮合计 ${classical.totalOpenings} 开（辅助统计）`,
   ];
 }
 
 function describeResult(result: Evaluation): string {
+  if (result.kind === 'round') return `${result.nameZh}（${yapaiOpeningLabel(result)}）`;
   if (result.kind !== 'pair') return `${result.nameZh}（${result.grade}）`;
   return `${result.nameZh}（${result.totalPips} 点 · ${result.parity === 'even' ? '偶数' : '奇数'}）`;
 }
 
 export function summarizeYapaiTrend(data: YapaiSnapshot): string {
-  const wen = data.tiles.filter((tile) => tile.category === 'wen').length;
-  const wu = data.tiles.length - wen;
-  const groupPips = data.groups.map((g) => g.indices.reduce((sum, idx) => sum + (data.tiles[idx]?.totalPips ?? 0), 0));
-  const trend = groupPips.length >= 2
-    ? `三副点数 ${groupPips.join('→')}（${groupPips[groupPips.length - 1]! > groupPips[0]! ? '后势递增' : groupPips[groupPips.length - 1]! < groupPips[0]! ? '前高后敛' : '首尾持平'}）`
-    : '';
-  const totalRed = data.tiles.reduce((s, t) => s + t.redPips, 0);
-  const totalBlack = data.tiles.reduce((s, t) => s + t.blackPips, 0);
-  const pipTone = totalRed >= totalBlack ? `红${totalRed}黑${totalBlack}(偏明动)` : `红${totalRed}黑${totalBlack}(黑多沉潜宜稳)`;
+  const { wen, wu, trend, pipBalance } = yapaiTrendFacts(data);
+  const tone = pipBalance > 0 ? '偏明动' : pipBalance < 0 ? '黑多沉潜宜稳' : '红黑均平';
+  const pipTone = `红${data.redPips}黑${data.blackPips}(${tone})`;
   return [`文${wen}武${wu}`, pipTone, trend].filter(Boolean).join('｜');
 }
 
@@ -285,7 +244,7 @@ function renderYapaiPrompt(data: YapaiSnapshot, question: string, options: Input
     }
     const lines = indices.map((index) => {
       const tile = data.tiles[index]!;
-      return `- ${tile.nameZh}（${tile.category === 'wen' ? '文' : '武'}·上${tile.topPip}下${tile.bottomPip}·红${tile.redPips}黑${tile.blackPips}）：${tile.meaningZh}`;
+      return `- ${tile.nameZh} #${tile.id}（${tile.category === 'wen' ? '文' : '武'}·上${tile.topPip}下${tile.bottomPip}·红${tile.redPips}黑${tile.blackPips}）：${tile.meaningZh}`;
     });
     const pairDetails = result.kind === 'pair'
       ? [`合十：${result.isHeShi ? '是' : '否'}；杠：${result.gang ?? '无'}；去十余 ${result.remainderPips} 点。`]
@@ -305,9 +264,10 @@ function renderYapaiPrompt(data: YapaiSnapshot, question: string, options: Input
   return {
     text: [
       digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-      data.classical ? `【三轮开数】\n${describeClassical(data.classical).join('\n')}` : '',
-      groups.length ? `【三副牌面】\n${data.spreadNameZh} · 共 ${data.totalPips} 点（红 ${data.redPips}，黑 ${data.blackPips}）${trendNote ? `｜${trendNote}` : ''}\n\n${groups.join('\n\n')}` : '',
+      data.classical ? `【三轮开数】\n${YAPAI_ROUND_LABEL}，逐轮独立，轮内不放回，不跨轮计开。\n${describeClassical(data.classical).join('\n')}` : '',
+      groups.length ? `【${yapaiSectionTitle[data.spread]}】\n${data.spreadNameZh} · 共 ${data.totalPips} 点（红 ${data.redPips}，黑 ${data.blackPips}）${trendNote ? `｜${trendNote}` : ''}\n\n${groups.join('\n\n')}` : '',
       buildYapaiTopicFocus(data, question),
+      dominoEvidence(data, options?.schools),
       schoolSection,
       `【问题】\n${question}`,
     ].filter(Boolean).join('\n\n'),
@@ -343,8 +303,8 @@ export async function promptForSavedYapai(
   value: unknown,
   question: string,
   options: Input['prompt'],
-  now = new Date().toISOString(),
-  savedCurrentTime?: string,
+  now: string,
+  savedCurrentTime: string,
 ) {
   return renderYapaiPrompt(await verifySavedYapai(value, savedCurrentTime), question, options, now);
 }

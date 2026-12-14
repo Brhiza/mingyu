@@ -2,16 +2,17 @@ import { CalendarFacts } from './CalendarFacts';
 import * as React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import '../../../styles/ganzhi-calendar-panel.css';
-import { SolarDay, SolarTerm, SolarTime } from 'tyme4ts';
+import { SolarDay } from 'tyme4ts';
 import { getAlmanacSolarDayGods } from '../../../systems/almanac/gods';
 import { getDayBranchRelations, getDayDuty, getDayTaboos, getDayTwelveStar, getDayTwentyEightStar,
-  getHourTwelveStar, getSolarDayNineStar,
+  getSolarDayNineStar,
 } from '../../../systems/almanac/rules';
-import { getSolarYmdHmsPillars } from '../../../systems/calendar';
-import { EARTHLY_BRANCHES, JIE_TERM_MONTH_INDEX, stepSixtyCycle } from '../../../systems/ganzhi-foundation';
+import { getSolarTerm, getSolarTermTime, getSolarYmdHmsPillars } from '../../../systems/calendar';
+import { JIE_TERM_MONTH_INDEX } from '../../../systems/ganzhi-foundation';
+import { dailyShichenFacts, isHuangdaoStar } from '../../../systems/shichen-facts';
 
 import { pad2 } from '../../../components/ui/date-picker-utils';
-import { SHICHEN_PICKER_OPTIONS, shiftYmdDays, toWallClockPartsFromDate } from '../../../web/global-time';
+import { shiftYmdDays, toWallClockPartsFromDate } from '../../../web/global-time';
 import { cn } from '../../../lib/utils';
 
 interface CalendarTermItem {
@@ -27,7 +28,6 @@ type CalendarCell = ReturnType<typeof buildCalendarCellModel>;
 type DayDetail = ReturnType<typeof buildDayDetail>;
 
 const WEEK_LABELS = [ '日', '一', '二', '三', '四', '五', '六'] as const;
-const HUANGDAO_STARS = new Set([ '青龙', '明堂', '天德', '玉堂', '司命', '金匮']);
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const monthNav = 'workspace-ui-button is-secondary is-small inline-flex min-w-8 items-center justify-center px-2';
 
@@ -59,11 +59,10 @@ function shiftMonthKey(monthKey: string, delta: number): string {
 function collectYearSolarTerms(year: number): CalendarTermItem[] {
   const list: CalendarTermItem[] = [];
   for (const y of [year - 1, year, year + 1]) {
-    if (y < 1900 || y > 2100) continue;
     for (let idx = 0; idx < 24; idx++) {
       try {
-        const term = SolarTerm.fromIndex(y, idx);
-        const st = term.getJulianDay().getSolarTime();
+        const term = getSolarTerm(y, idx);
+        const st = getSolarTermTime(term);
         const ty = st.getYear();
         const tm = st.getMonth();
         const td = st.getDay();
@@ -87,7 +86,7 @@ function collectYearSolarTerms(year: number): CalendarTermItem[] {
   return list;
 }
 
-const fortuneFor = (star: string): '黄道' | '黑道' => HUANGDAO_STARS.has(star) ? '黄道' : '黑道';
+const fortuneFor = (star: string): '黄道' | '黑道' => isHuangdaoStar(star) ? '黄道' : '黑道';
 
 function buildCalendarCellModel(
   date: string, monthKey: string, today: string, termsByDate: Map<string, CalendarTermItem[]>,
@@ -109,27 +108,20 @@ function buildCalendarCellModel(
 }
 
 function buildDayDetail(cell: CalendarCell) {
-  const { year, month, day, lunar, pillars, solarDay } = cell;
+  const { year, month, day, pillars, solarDay } = cell;
   const { year: yearGanzhi, month: monthGanzhi, day: dayGanzhi } = pillars;
   const dayBranch = dayGanzhi[1], monthBranch = monthGanzhi[1];
   const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
   const { zodiac, oppositeZodiac, oppositeBranch, ominous } = getDayBranchRelations(dayBranch);
   let luckyGods: string[] = [], unluckyGods: string[] = [];
   try {
-    const gods = getAlmanacSolarDayGods(solarDay, SolarTime.fromYmdHms(year, month, day, 12, 0, 0));
+    const gods = getAlmanacSolarDayGods(solarDay);
     for (const { luck, name } of gods) (luck === '吉' ? luckyGods : unluckyGods).push(name);
   } catch {}
 
-  const hours = lunar.getHours().map((hour, index) => {
-    const branch = [...EARTHLY_BRANCHES, '子'][index] ?? '子';
-    const effectiveDayBranch = index === 12 ? stepSixtyCycle(dayGanzhi, 1)[1] : dayBranch;
-    const twelveStar = getHourTwelveStar(effectiveDayBranch, branch);
-    const opt = SHICHEN_PICKER_OPTIONS[index];
-    const range = opt ? `${pad2(opt.startHour)}:00-${pad2(opt.endHour)}:00` : '';
-    return { name: index === 0 ? '早子时' : index === 12 ? '晚子时' : `${branch}时`,
-      range, ganzhi: hour.getSixtyCycle().getName(), twelveStar, fortune: fortuneFor(twelveStar),
-    };
-  });
+  const hours = dailyShichenFacts(dayGanzhi).map(({ name, range, ganzhi, twelveStar }) => ({
+    name, range, ganzhi, twelveStar, fortune: fortuneFor(twelveStar),
+  }));
 
   return { ...cell, yearGanzhi, monthGanzhi, weekday: `星期${WEEK_LABELS[weekday]}`,
     dayOfficer: getDayDuty(monthBranch, dayBranch),

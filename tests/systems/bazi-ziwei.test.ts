@@ -1,8 +1,8 @@
+import { assertCalculationParity, workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { calculate, reprompt } from '../../src/core';
 import { getCivilDateTimeAtFixedOffset } from '../../src/systems/shared/civil-time';
-import worker from '../../src/worker';
 import {
   formatNatalFlying,
   buildThreeTierMutagenOverlay,
@@ -43,7 +43,7 @@ import { getMutagensByStem, getStarBrightness } from '../../src/systems/ziwei/st
 import { type BaziZiweiView } from '../../src/systems/bazi-ziwei-header';
 import { buildBaziZiweiTopicCorroborationBlock, resolveBaziZiweiCorroborationTopic } from '../../src/systems/bazi-ziwei-topic-corroboration';
 import { applyPromptGuidance, buildPromptGuidance, mergeFrameworkIntoPrompt } from '../../src/prompt/prompt-guidance';
-import { distillPromptForBrief, distillPromptForUser, splitPromptIntoSystemAndUser } from '../../src/prompt/prompt-profile';
+import { distillPromptForBrief, distillPromptForUser } from '../../src/prompt/prompt-profile';
 import { buildExtremePattern } from '../../src/systems/bazi/extreme';
 import { buildPatternEvidence } from '../../src/systems/bazi/pattern-evidence';
 import { buildCongEr } from '../../src/systems/bazi/conger';
@@ -78,7 +78,19 @@ describe("bazi ziwei", () => {
     assert.match(result.prompt.text, /取用与调候：基础有利/);
     assert.match(result.prompt.text, /【八字取用条件候选】/);
     assert.match(result.prompt.text, /【紫微相关宫位的本命宫干四化】/);
-    assert.ok(result.prompt.text.includes(formatNatalFlying(result.data.charts.ziwei.natal.palaces)));
+    const rows = result.prompt.text.split('【紫微相关宫位的本命宫干四化】\n')[1].split('\n\n')[0].split('\n');
+    assert.equal(rows[0], '宫干支：禄/权/科/忌（星→宫）');
+    assert.equal(rows.length, 13);
+    for (const palace of result.data.charts.ziwei.natal.palaces) {
+      const prefix = palace.name + palace.heavenlyStem + palace.earthlyBranch + '：';
+      const fields = rows.find(line => line.startsWith(prefix))!.slice(prefix.length).split('/');
+      assert.deepEqual(fields, [...'禄权科忌'].map(key => {
+        const hit = palace.flyingTransformations.find(item => item.mutagen === key)!;
+        const target = result.data.charts.ziwei.natal.palaces[hit.targetIndex];
+        assert.deepEqual([hit.targetName, hit.targetBranch], [target.name, target.earthlyBranch]);
+        return hit.star + '→' + hit.targetName + (hit.relation === 'self' ? '（自化）' : hit.relation === 'opposite' ? '（对宫）' : '');
+      }));
+    }
     assert.ok(result.prompt.text.includes(`（候选${result.data.charts.bazi.chart.ordinaryPattern.candidate}·`));
   });
 
@@ -183,12 +195,8 @@ describe("bazi ziwei", () => {
   });
 
   test('HTTP 和 MCP 返回同一合参，修改双盘被拒绝', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'bazi-ziwei' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
-    const response = await send('/api/calculate', { method: 'bazi-ziwei', input }); assert.equal(response.status, 200);
-    const saved = await response.json();
-    const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'bazi-ziwei', arguments: input } });
-    assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+    const send = workerPost('bazi-ziwei');
+    const saved = await assertCalculationParity(send, 'bazi-ziwei', input);
     assert.equal((await send('/api/prompt', { method: 'bazi-ziwei', result: saved, question: '追问' })).status, 200);
     saved.data.charts.bazi.chart.pillars.day.ganZhi = '伪造';
     assert.equal((await send('/api/prompt', { method: 'bazi-ziwei', result: saved, question: '追问' })).status, 400);
@@ -314,12 +322,12 @@ describe("bazi ziwei", () => {
         const pillars = { year: chart.pillars.year.ganZhi, month: chart.pillars.month.ganZhi, day: chart.pillars.day.ganZhi, hour: chart.pillars.hour.ganZhi };
         const result = searchBaziDates({ startYear: 2024, endYear: 2024, pillars, rules });
         assert.deepEqual(result.candidates.map(({ start }) => start.slice(11, 13)), nightZiStemMode === 'current-day' ? ['00', '23'] : ['23']);
-        for (const { birthRange, startTimestamp, endTimestamp, rules: transferRules } of result.candidates) {
+        for (const { birthRange, startTimestamp, endTimestamp } of result.candidates) {
           assert.ok(birthRange);
           assert.equal(Date.parse(birthRange.start), startTimestamp);
           assert.equal(Date.parse(birthRange.end), endTimestamp);
-          assert.deepEqual(transferRules, rules);
-          const forward = await calculate('bazi', { question: '核对四柱', birthRange, rules: transferRules });
+          assert.deepEqual(birthRange.rules, {yearBoundary: 'lichun', solarTermMode: 'exact-instant', ...rules});
+          const forward = await calculate('bazi', { question: '核对四柱', birthRange, rules: birthRange.rules });
           assert.deepEqual(forward.data.unknown?.common, pillars);
         }
       }
@@ -342,8 +350,8 @@ describe("bazi ziwei", () => {
     });
 
     test("全书戊庚四化覆盖生年、宫干和运限", async () => {
-      for (const [year, stem, science, avoid, oldScience] of [
-        [2028, '戊', '右弼', '天机', '太阳'], [2020, '庚', '太阴', '天同', '天同'],
+      for (const [year, stem, science, avoid] of [
+        [2028, '戊', '右弼', '天机'], [2020, '庚', '太阴', '天同'],
       ] as const) {
         const source = { ...person(year, 'male'), referenceTime: `${year}-07-15T12:00:00+08:00`, rules: { mutagenSchool: 'quanshu' as const } };
         const chart = await calculateZiweiIndependentData(source);
@@ -715,11 +723,14 @@ describe("bazi ziwei", () => {
   });
 
   test('Layer 3 Hardening: alignBaziZiweiCharts 统一基准校验与未知时辰合参透传', async () => {
-    const mismatch = alignBaziZiweiCharts(
-      { chart: { basis: { utcTimestamp: 1000, timeStandard: 'true-solar', longitude: 116 } } },
-      { basis: { utcTimestamp: 1000 } },
-    );
+    const basis = { utcTimestamp: 1000, timeStandard: 'true-solar', longitude: 116 } as const;
+    const bazi = { chart: { basis } };
+    const utcDateTime = new Date(basis.utcTimestamp).toISOString();
+    const aligned = alignBaziZiweiCharts(bazi, { basis: { utcDateTime, timeStandard: 'true-solar', longitude: 116 } });
+    assert.deepEqual(aligned, { kind: 'exact', timestamp: basis.utcTimestamp });
+    const mismatch = alignBaziZiweiCharts(bazi, { basis: { utcDateTime, timeStandard: 'civil' } });
     assert.equal(mismatch.kind, 'incompatible');
+    assert.match(mismatch.reason, /时间基准/);
 
     const res = await baziZiweiIndependent({
       birth: {
@@ -922,7 +933,7 @@ describe("bazi ziwei qimen evidence", () => {
     await assert.rejects(() => reprompt({ method: 'ziwei', result: saved, question: '复核', currentTime }), /不一致/);
   });
 
-  // SHA-256 snapshots captured with the original engine and a fixed follow-up time.
+  // 固定追问时刻，保存地心八相、精确时间边界和各派专属核验。
   const qimenFixtures = [
     {
       "method": "qimen",
@@ -936,8 +947,8 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "divinationTime": "2026-06-15T04:00:00Z"
       },
-      "digest": "3cf60a78d9527385cd615c69e37829025137ba791d568ab53e6895ce64c093fe",
-      "prompt": "f349775783a5650eb81494ae0151e35ffc6dd7bada8db75aeff3e5d7b295eb26"
+      "digest": "3efa00ef660eca925a269f62ad7f27e51a2933ffbede691867103e0a4a452ec4",
+      "prompt": "fb93851412c0ad44f380456f817e6b9ae62d3738cb457797c88bb31ff74c4e4f"
     },
     {
       "method": "qimen",
@@ -952,8 +963,8 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "divinationTime": "2016-06-10T04:00:00Z"
       },
-      "digest": "6363ac7ead6d392aceda3e2ddf5cfbf2651ab17b0033567f5218eeab70a60b06",
-      "prompt": "e0f03edc2ade67d67a950c702436349c501fb35d2d4473c87feb9101333f09a2"
+      "digest": "d906566948262b303ac035779ee333e95686f913441ac3678712fe9401982a7d",
+      "prompt": "c3a65b9f20a5bc733ad42ab6c8b3966cf38927b91f2eefe5ef8efb5fbf089078"
     },
     {
       "method": "qimen",
@@ -970,8 +981,8 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "divinationTime": "2024-02-04T08:30:00Z"
       },
-      "digest": "86227e02b72a9b2b582ed5b362b214cebb67c1e19a841949bf54a1d799658649",
-      "prompt": "6204346affa37d4469b115c72d153465f18ffd2b89762ae307ebc3a3309e5add"
+      "digest": "811da0a1ad7a07fed50790ac72b27bbfd29af4c7e5380e49b503a893a1c1f995",
+      "prompt": "5d6bf5557a1f93da681bd419d87247e3a7475e96194f0702c3aa909bd6124853"
     },
     {
       "method": "qimen",
@@ -987,8 +998,8 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "divinationTime": "2026-06-15T04:00:00Z"
       },
-      "digest": "1bb054f706ac82deb501a4d1cf16b2a81c6da5c7896037d372a9067c9cd56855",
-      "prompt": "91587acd83de1a9410cccf74668befcebcb28a8d33435bfd337d1201e76f304a"
+      "digest": "0c17d7fd17d8761a6b36f9e014daa0302aa7ce4092c8a854c57413fe14d2beb4",
+      "prompt": "5db282db4da76d03b449ea81c7498df67be37fdb9c79054ee686c71c89b12806"
     },
     {
       "method": "qimen",
@@ -1001,8 +1012,8 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "divinationTime": "2016-06-10T04:00:00Z"
       },
-      "digest": "94e7eea0833a9e4929aedf88281e6ae5eb420a6ec4203c04b69de525a46b7ac1",
-      "prompt": "b11d042e32cf25049d831679cb9558453f8ea9c3a0f7aaac0ff011506b634d81"
+      "digest": "6337b1b3e9c5d44ceee3b360b6320959bcf5359a99cd2aaa763e647e5e7e0223",
+      "prompt": "96e9765ad16a8982f3535e20d90d5d0690f73ffe838b3651fd217ce168d0a9c6"
     },
     {
       "method": "qimen",
@@ -1015,8 +1026,8 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "divinationTime": "2024-02-04T08:30:00Z"
       },
-      "digest": "1c54adacb590332a1ac05b1739647bbef985acfbfb690875787b3486ce0e506f",
-      "prompt": "248fd64ed056a7645c37e82ede5bad639753762809751aab2d5f99736ff84271"
+      "digest": "dd753950630d3965b3924755f6a3ae7d5c27e59fa77c0bb86974502b69e051c4",
+      "prompt": "f0b17e2618b985219b32aa6c54f985d79ae6fd27015e169d3a428f029be1bab4"
     },
     {
       "method": "qimen-lifetime",
@@ -1037,8 +1048,8 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "currentTime": "2026-06-15T04:00:00Z"
       },
-      "digest": "921bc5429c681d8e368e513d5b1166da975ba7f248fe925d8d60cfe7b18d6377",
-      "prompt": "2668f99b0ae877f42179dd1da76d642cc2e821b44fe0822b34ac72744d8bccaa"
+      "digest": "f4210bb61ff4887cceec33a7a3a982d8e65e157c05f7dc3c36757542adfe91e0",
+      "prompt": "b37a4b2722eb93c2600de798b5bec849fe34df582511965fdc27e03c74836091"
     }
   ] as const;
 
@@ -1064,7 +1075,7 @@ describe("bazi ziwei qimen evidence", () => {
     "jiuGongGe": "64e45b354c14275ff0fcf510ec47b5e2f5247cfb6ed34e12f9accbf8b889a30e",
     "classicPatterns": "6d76e36b458380bf7f2313ba31a4608710f9a208379fa62f95b52c9d9aae8155",
     "stemRelations": "99549b30ac87ba1949ee73d701789abfcf304ca14d2b69ae8518d7b85fd96846",
-    "patternCombos": "b5ddd66f4f56595f2c5ac37bfea11b899fd6f212f1c352e9c4e7a2ba9db40894",
+    "patternCombos": "1a8cbf423126d17c3207bc56c8337d153f043d07c7057d07d37d3ac83d88a070",
     "directions": "c83e88b952c4b98dae27994eeff62dd936080351103d5edd912c76418ddec9d6",
     "yingQi": "7da5aea5dc46f6fc6619ab7cf62e432b3a35956bfcbafa3da3367492d2f4ba9c",
     "timestamp": "4b8510ad12a649998d537bd7e65cfa8e77f111505b6c3500b8cea4fa30d5afce",
@@ -1072,7 +1083,7 @@ describe("bazi ziwei qimen evidence", () => {
     "feipanMode": "ace862a351152fb51406d9c878eb647cbd7336b7b5c9fa9c16c532ab3362e9a9"
   };
 
-  test('奇门 192 个时日月年局逐字段保持原值，含经典及复合格局的原序', () => {
+  test('奇门 192 个时日月年局逐宫核对十干迫制，并保留全部字段与格局排列摘要', () => {
     const fields = new Map<string, ReturnType<typeof createHash>>();
     const scopes = ['hour', 'day', 'month', 'year'] as const;
     const juMethods = ['chaibu', 'zhirun', 'maoshan'] as const;
@@ -1088,6 +1099,12 @@ describe("bazi ziwei qimen evidence", () => {
         const data = generateQimen(date, method, scope, juMethods[month % juMethods.length], undefined, 480, undefined, {
           seasonality: false, evidence: false, centerPalace, feipanMode,
         });
+        // 独立依十干迫制口诀映射宫号，天禽寄干同取，飞盘中五不属生死方。
+        const byStem = { 甲: [6, 7], 乙: [6, 7], 丙: [1], 丁: [1], 戊: [3, 4], 己: [3, 4], 庚: [9], 辛: [9], 壬: [2, 8], 癸: [2, 8] };
+        const expected = data.jiuGongGe.flatMap(({ gong, name, tianPan }) =>
+          [tianPan.stem, tianPan.companionStem].filter(stem => stem && byStem[stem]?.includes(gong)).map(stem => name + '天盘' + stem));
+        const facts = data.patternCombos.find(({ name }) => name === '十干迫制')?.sources ?? [];
+        assert.deepEqual(facts.map(text => text.split('属')[0]).sort(), expected.sort());
         for (const [key, value] of Object.entries(data)) {
           if (!fields.has(key)) fields.set(key, createHash('sha256'));
           fields.get(key)!.update(JSON.stringify([value]));
@@ -1099,7 +1116,22 @@ describe("bazi ziwei qimen evidence", () => {
   });
 
   test('奇门候选应期、终身局与存档追问的完整输出黄金样例', async () => {
-    for (const fixture of qimenFixtures) {
+    // 逐项对照原快照宫位。制约按同宫同项一次计入，格局项权重 1.15 后四舍五入。
+    const followFacts = [
+      // 天蓬临巽四开门、休门临离九，金克木与水克火为两处门迫。加时干宫旬空。
+      [/时干宫逢旬空、值符宫门迫、值使宫门迫/u, /吉凶门分见：值使临休门，时干临伤门/u, /弊病重扣-37，格局分13\/100/u],
+      // 置闰阳遁中五癸，天禽随天任到离，中五地盘按输入寄艮。
+      [/中五：寄干癸（天寄离九·地艮八）/u, /弊病重扣-25，格局分35\/100/u],
+      // 全飞天辅与杜门同在坎一，子空。
+      [/值符\/值使宫逢旬空/u, /弊病重扣-9，格局分50\/100/u],
+      // 日家庚在艮八，击刑、入墓、丑空各一次。天禽与死门同在坤二，癸墓一次。
+      [/日干宫庚击刑、日干宫庚入墓、日干宫逢旬空、值符\/值使宫癸入墓/u, /弊病重扣-46，格局分10\/100/u],
+      // 甲午遁辛与符使同巽四，甲辰遁壬与符使同震三。同宫旬空不可按角色叠加。
+      [/月干\/值符\/值使宫逢旬空/u, /弊病重扣-9，格局分41\/100/u],
+      [/年干\/值符\/值使宫逢旬空/u, /弊病重扣-9，格局分29\/100/u],
+    ];
+    assert.equal(followFacts.length, qimenFixtures.filter(f => f.method === 'qimen').length);
+    for (const [index, fixture] of qimenFixtures.entries()) {
       const result = await calculate(fixture.method, fixture.input);
       const label = `${fixture.method} ${'qimen' in fixture.input ? JSON.stringify(fixture.input.qimen) : ''}`;
       const { pointSnapshotTime: _pointSnapshotTime, ...pointData } = result.data as Record<string, unknown>;
@@ -1108,6 +1140,21 @@ describe("bazi ziwei qimen evidence", () => {
         method: fixture.method, result: JSON.parse(JSON.stringify(result)), question: '下一步怎么做？',
         currentTime, prompt: { schools: ['geju'], includeClassics: true },
       });
+      if (fixture.method === 'qimen-lifetime') {
+        assert.match(follow.prompt.text, /解读次序：「终身格局取象法」/u);
+        assert.match(follow.prompt.text, /终身格局取象法：全局格局标签：门伏吟.*反证：/u);
+        assert.match(follow.prompt.text, /断法资料（格局取象法）：《烟波钓叟歌》/u);
+        assert.match(follow.prompt.text, /模型：十年大运干支；东八区周年时刻计周岁/);
+        // 盘面摘要不变，追问完整列出原来被截断的第九步及以后大运。
+        assert.match(follow.prompt.text, /第9步·庚寅大运（87–97岁/);
+        assert.match(follow.prompt.text, /第12步·癸巳大运（117–127岁/);
+      } else {
+        for (const expected of followFacts[index]) assert.match(follow.prompt.text, expected, label);
+        assert.match(follow.prompt.text, /解读次序：「格局取象法」/u);
+        assert.match(follow.prompt.text, /全局格局：吉格.+（[0-9、]+宫）/u);
+        assert.match(follow.prompt.text, /制约条件：/u);
+        assert.match(follow.prompt.text, /分值仅表示项目规则下的相对倾向/u);
+      }
       assert.equal(sha256(follow.prompt.text), fixture.prompt, label);
     }
   });
@@ -1159,7 +1206,7 @@ describe("bazi ziwei qimen evidence", () => {
       const palaces = PALACE_NAMES.map((name, index) => ({
         index,
         name,
-        isBodyPalace: name === '身宫' || name === '福德',
+        isBodyPalace: name === '福德',
         isOriginalPalace: false,
         heavenlyStem: '甲' as const,
         earthlyBranch: '子' as const,
@@ -1522,7 +1569,7 @@ describe("bazi ziwei qimen evidence", () => {
       const zhengGuanRepaired = buildPillarFacts({ year: '癸亥', month: '辛酉', day: '甲午', hour: '丁卯' });
       const zhengGuanEv = buildPatternEvidence(
         zhengGuanRepaired,
-        { pattern: '正官格', source: '普通月令取格候选', limitation: '' },
+        { pattern: '正官格', ordinaryRule: '正官', source: '普通月令取格候选', limitation: '' },
         '辛',
         '身弱',
       );
@@ -1532,7 +1579,7 @@ describe("bazi ziwei qimen evidence", () => {
       const wangShilang = buildPillarFacts({ year: '丙午', month: '庚申', day: '壬申', hour: '辛亥' });
       const wangEv = buildPatternEvidence(
         wangShilang,
-        { pattern: '偏印格', source: '普通月令取格候选', limitation: '' },
+        { pattern: '偏印格', ordinaryRule: '偏印', source: '普通月令取格候选', limitation: '' },
         '庚',
         '身强',
       );
@@ -1542,7 +1589,7 @@ describe("bazi ziwei qimen evidence", () => {
       const zhangJinshi = buildPillarFacts({ year: '癸巳', month: '甲子', day: '庚申', hour: '丁丑' });
       const jinShuiEv = buildPatternEvidence(
         zhangJinshi,
-        { pattern: '伤官格', source: '普通月令取格候选', limitation: '' },
+        { pattern: '伤官格', ordinaryRule: '伤官', source: '普通月令取格候选', limitation: '' },
         '癸',
         '身强',
       );
@@ -1553,7 +1600,7 @@ describe("bazi ziwei qimen evidence", () => {
       const qiShaXiaoPillars = buildPillarFacts({ year: '丙寅', month: '庚申', day: '甲寅', hour: '壬申' });
       const qiShaXiaoEv = buildPatternEvidence(
         qiShaXiaoPillars,
-        { pattern: '七杀格', source: '普通月令取格候选', limitation: '' },
+        { pattern: '七杀格', ordinaryRule: '七杀', source: '普通月令取格候选', limitation: '' },
         '庚',
         '身弱',
       );
@@ -1758,12 +1805,8 @@ describe("bazi synastry candidate comparison", () => {
   test('HTTP 和 MCP 都能直接比较未选定的八字候选并追问', async () => {
     const { candidateIndex: _a, ...person1 } = first, { candidateIndex: _b, ...person2 } = second;
     const input = { question: '问题', person1, person2 };
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'bazi-synastry' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
-    const response = await send('/api/calculate', { method: 'bazi-synastry', input });
-    assert.equal(response.status, 200); const saved = await response.json();
-    const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'bazi-synastry', arguments: input } });
-    assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+    const send = workerPost('bazi-synastry');
+    const saved = await assertCalculationParity(send, 'bazi-synastry', input);
     const follow = await send('/api/prompt', { method: 'bazi-synastry', result: saved, question: '继续' });
     assert.equal(follow.status, 200); assert.match((await follow.json()).prompt.text, /继续/);
     const pagedInput = { ...input, comparisonPage: { offset: 1, limit: 1 } };

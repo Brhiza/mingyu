@@ -18,8 +18,7 @@ export function MeihuaChart({ data }: { data: MeihuaSingle }) {
   const original = asString(data.originalName) ?? asString(main.name) ?? '梅花易数';
   const changed = asString(data.changedName);
   const relation = asString(analysis?.tiYongRelation);
-  const rawAnalysis = analysis as Record<string, unknown> | undefined;
-  const change = asString(analysis?.changedTiYongRelation) ?? asString(rawAnalysis?.changedRelation);
+  const change = asString(analysis?.changedTiYongRelation);
   const middle = [asString(analysis?.inter1Relation), asString(analysis?.inter2Relation)].filter(Boolean).join(' · ');
   const details = Array.isArray(data.yaosDetail) ? data.yaosDetail : [];
   const roles = {
@@ -32,6 +31,8 @@ export function MeihuaChart({ data }: { data: MeihuaSingle }) {
   const rawMain = asRecord(main);
   const rawMoving = asRecord(moving);
   const modal: [string, string | undefined][] = [
+    ['起卦口径', [data.calculation?.ziHourMode && `${data.calculation.ziHourMode} 换日`,
+      data.calculation?.methodKey === 'time' && `农历${data.calculation.isLeapMonth ? '闰' : ''}${data.calculation.month}月${data.calculation.day}日 · 年支${data.calculation.yearZhi}取${data.calculation.yearZhiIndex}`].filter(Boolean).join(' · ')],
     ['起卦算式', records(calc?.steps).map(evidenceText).filter(Boolean).join('；') || asString(calc?.promptText)],
     ['体用旺衰详评', asString(analysis?.tiYongSeasonEvaluation)],
     ['梅花三段演进', asArray(ev?.stages).map(evidenceText).filter(Boolean).join(' → ') ||
@@ -44,7 +45,7 @@ export function MeihuaChart({ data }: { data: MeihuaSingle }) {
         formatGanzhi(data.ganzhi)].filter(Boolean).join(' · ')}
       badges={[
         { text: pos ? `第${pos}爻动` : '', tone: 'warn' },
-        { text: asString(trend?.trend) ?? '', tone: asString(trend?.trend)?.includes('顺') ? 'good' : 'neutral' },
+        { text: asString(trend?.trend) ?? '', tone: trend?.balance ? (trend.balance.endEffectiveOk ? 'good' : 'warn') : 'neutral' },
       ]} />
     <div className="hx-mh-grid grid grid-cols-3 gap-1.5 @max-[500px]:gap-1">
       <HexagramCard label="本卦 · 主" hex={main} ti={data.tiGua} yong={data.yongGua} moving={pos}

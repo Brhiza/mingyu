@@ -1,7 +1,8 @@
-import { civilShichenHours } from './shared/civil-time';
+import { civilShichenHours, civilShichenName } from './shared/shichen';
+import { dayHourFromCivilDay } from './shared/day-cycle';
 import { EARTHLY_BRANCHES, HEAVENLY_STEMS } from './calendar';
 import { getHourTwelveStar } from './almanac/rules';
-import { getHourSixtyCycle, getNayinWuxing, getStemWuxing, getStemYinYang, isKe, isSheng, stepSixtyCycle } from './ganzhi-foundation';
+import { getNayinWuxing, getStemWuxing, getStemYinYang, isKe, isSheng } from './ganzhi-foundation';
 
 export const SHICHEN_BRANCHES = [...EARTHLY_BRANCHES, '子'] as const;
 
@@ -10,13 +11,13 @@ export function dailyShichenFacts(dayGanZhi: string) {
     const { startHour, endHour } = civilShichenHours(index);
     const range = `${String(startHour).padStart(2, '0')}:00-${String(endHour).padStart(2, '0')}:00`;
     const facts = shichenFacts(dayGanZhi, startHour);
-    const name = index === 0 ? '早子时' : index === 12 ? '晚子时' : `${facts.branch}时`;
+    const name = civilShichenName(index, facts.branch);
     return { ...facts, range, name };
   });
 }
 
-const HUANGDAO_STARS = new Set(['青龙', '明堂', '金匮', '天德', '玉堂', '司命']);
-export const isHuangdaoStar = (star: string) => HUANGDAO_STARS.has(star);
+export const HUANGDAO_STARS = Object.freeze(['青龙', '明堂', '金匮', '天德', '玉堂', '司命']);
+export const isHuangdaoStar = (star: string) => HUANGDAO_STARS.includes(star);
 
 export function shichenCautions(hourGanZhi: string, effectiveDayGanZhi?: string) {
   const dayBranch = EARTHLY_BRANCHES.indexOf(effectiveDayGanZhi?.[1] ?? '');
@@ -29,8 +30,7 @@ export function shichenCautions(hourGanZhi: string, effectiveDayGanZhi?: string)
 
 /** 晚子时先换日柱，再按该日柱起时柱及查时辰历注。 */
 export function shichenFacts(dayGanZhi: string, hour: number) {
-  const effectiveDayGanZhi = hour === 23 ? stepSixtyCycle(dayGanZhi, 1) : dayGanZhi;
-  const ganzhi = getHourSixtyCycle(effectiveDayGanZhi, hour);
+  const { day: effectiveDayGanZhi, hour: ganzhi } = dayHourFromCivilDay(dayGanZhi, hour);
   const branch = ganzhi[1];
   const twelveStar = getHourTwelveStar(effectiveDayGanZhi[1], branch);
   const dayElement = getNayinWuxing(effectiveDayGanZhi), hourElement = getNayinWuxing(ganzhi);

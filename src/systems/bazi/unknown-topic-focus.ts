@@ -1,7 +1,7 @@
 import { getSpouseTenGods } from './natal-facts';
 import { WUXING } from '../ganzhi-foundation';
 import { shortPillarLabels as shortLabels } from './pillar-labels';
-import { SANHE_SHENSHA } from '../shared/shensha-tables';
+import { formatTravelHorses } from './topic-focus-ext';
 import { resolveBaziFocusTopics, type BaziFocusTopic } from './topic-focus';
 import { type EpochGroup } from './unknown-clusters';
 
@@ -12,6 +12,7 @@ const UNKNOWN_TOPIC_TITLES: Record<BaziFocusTopic, string> = {
 };
 
 export function buildFixedThreePillarTopicFocus(params: {
+  shenshaBaseMode?: import('./shensha').BaziShenshaBaseMode;
   question: string;
   epoch: EpochGroup;
   gender?: 'male' | 'female';
@@ -87,9 +88,7 @@ export function buildFixedThreePillarTopicFocus(params: {
       fixed = `三柱印星${ymdGods(['正印', '偏印'])}，日支门户「${pillars.day.zhi}」底盘已定`;
       variable = `时柱门户是否透印财(${hourBranchesForGods(['正印', '偏印', '正财', '偏财'])})及冲合日支(${hourRelBranches('day')})`;
     } else if (topic === 'travel') {
-      const yMa = SANHE_SHENSHA[pillars.year.zhi]?.yima ?? '';
-      const dMa = SANHE_SHENSHA[pillars.day.zhi]?.yima ?? '';
-      fixed = `年马「${yMa}」/日马「${dMa}」，三柱驿马(${ymdStars(['驿马'])})`;
+      fixed = `${formatTravelHorses(pillars, params.shenshaBaseMode)}，三柱驿马(${ymdStars(['驿马'])})`;
       variable = `时支是否值驿马(${hourStarBranches(['驿马'])})或冲合日/月支(${hourRelBranches('day')}/${hourRelBranches('month')})`;
     } else if (topic === 'litigation') {
       fixed = `三柱官杀${ymdGods(['正官', '七杀'])}、伤官${ymdGods(['伤官'])}及警示神煞(${ymdStars(['白虎', '灾煞', '劫煞', '羊刃'])})`;

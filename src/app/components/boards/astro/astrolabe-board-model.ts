@@ -1,3 +1,4 @@
+import { formatZodiacDegree } from '../../../../systems/astronomy/circle-math';
 import { toWheelPoint, ZODIAC_WHEEL } from '../shared/WheelSvg';
 import type { AstrolabePoint, AstrolabeAspect, decodeAstrolabeBoard } from './astrolabe-board-decode';
 
@@ -19,7 +20,7 @@ export const ASPECT_GLYPHS: Record<string, string> = {
 };
 export const ROMAN_HOUSES = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 export function positionText(point: { sign: string; degreeInSign: number }) {
-  return `${point.sign} ${point.degreeInSign.toFixed(1)}°`;
+  return `${point.sign} ${formatZodiacDegree(point.degreeInSign, 1)}°`;
 }
 
 function placeMarkers(points: AstrolabePoint[], ascLongitude: number) {

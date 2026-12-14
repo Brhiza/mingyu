@@ -90,6 +90,7 @@ export async function renderRepromptRequest(
 ) {
   const { request, render } = await resolveReprompt(value, enabled, options);
   const { context, remote } = options;
+  context?.signal?.throwIfAborted();
   if (remote) checkRemoteRepromptBudget(request.method, request.result.data, request.prompt ?? request.result.promptOptions);
   const execContext = remote ? remoteCalculationContext(request.method, context ?? {}) : context;
   return renderPrepared(request, execContext, timingOptions, render);
@@ -116,6 +117,7 @@ async function renderPrepared(
   } catch (error) {
     throw interpretSnapshotError(error, request);
   }
+  context?.signal?.throwIfAborted();
   const { promptMeta } = rawPrompt;
   const doc = sourcePromptDocument(rawPrompt);
   const promptBody = doc ? documentPrompt(doc) : (() => {

@@ -239,7 +239,7 @@ export function parseLooseBirth(raw: unknown, opts: NormalizeToolInputOptions, s
 
 export const dualBirthFields = ['year', 'month', 'day', 'hour', 'minute', 'second', 'clock', 'calendar', 'leapMonth',
   'timezone', 'timeZoneId', 'latitude', 'longitude', 'locationName', 'coordinateAccuracy',
-  'applyChinaDst', 'timeStandard', 'useTrueSolarTime'] as const;
+  'applyChinaDst', 'timeStandard', 'useTrueSolarTime', 'shichenIndex'] as const;
 
 function explicitBirthFields(value: Record<string, unknown>) {
   const fields = { ...value };
@@ -355,6 +355,7 @@ export function normalizeDatePerson(raw: unknown, options: NormalizeToolInputOpt
   const name = isPlainRecord(raw) ? raw.name ?? person.name : person.name;
   const { year, month, day } = person;
   const date: Record<string, unknown> = { ...(name !== undefined ? { name } : {}), year, month, day };
+  if (method === 'maya' && person.shichenIndex !== undefined) date.shichenIndex = person.shichenIndex;
   for (const field of ['hour', 'minute', 'second', 'timezone', 'timeZoneId']) {
     if (person[field] !== undefined) date[field] = person[field];
   }

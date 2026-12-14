@@ -1,5 +1,6 @@
-import { parseQuestionContext, type QuestionTopic } from '../question-context';
+import type { QuestionTopic } from '../question-context';
 import type { TarotSpreadId } from '../tarot-spreads-meta';
+import { decisionAdvice, decisionArms, decisionCore } from '../shared/decision-spread';
 import {
   dignityElement,
   ELEMENT_LABELS,
@@ -108,7 +109,7 @@ function summarizeElementSupply(cards: readonly TarotCard[], spec: TarotTopicSpe
   const secondaryText = spec.secondarySuit ? `；兼参${spec.secondarySuit}/${spec.secondaryEl}小牌 ${minorSecondary.length} 张` : '';
   const majorHitText = hitMajors.length
     ? `主题关键大阿卡纳命中 ${hitMajors.map((c) => `${c.position}·${c.name}(${c.reversed ? '逆' : '正'})`).join('、')}`
-    : `主题关键大阿卡纳（${spec.keyMajors.slice(0, 3).join('/')}）本阵未见`;
+    : `主题关键大阿卡纳（${spec.keyMajors.join('/')}）本阵未见`;
 
   return `${spec.disclaimer ? `${spec.disclaimer}；` : ''}主花色${spec.primarySuit}（${spec.primaryEl}元素）小牌 ${minorPrimary.length} 张·${stateTag}${backfill}${secondaryText}；${majorHitText}`;
 }
@@ -134,13 +135,13 @@ function summarizeCoreAndDignities(
 ): string {
   const revCount = cards.filter((c) => c.reversed).length;
   const tension = revCount === 0
-    ? '全正位外显直推'
+    ? '全正位，仍须核对牌义与牌位'
     : revCount === cards.length
       ? `全逆位（${revCount}/${cards.length} 张）内滞考验集中`
       : `正 ${cards.length - revCount} / 逆 ${revCount}（${cards.filter((c) => c.reversed).map((c) => c.name).join('、')}呈逆位调整）`;
 
   const notables = evidence.elementalDignities.filter(
-    (d) => d.neighbors.length > 0 && d.tier !== 'neutral',
+    (d) => d.neighbors.length >= 2 && d.tier !== 'neutral',
   );
   const dignityNote = cards.length === 1
     ? '单牌无邻位元素尊贵夹克'
@@ -149,10 +150,12 @@ function summarizeCoreAndDignities(
           const rev = cards[d.index]?.reversed ? '(逆)' : '';
           return `${d.position}·${d.name}${rev}[${d.element}·${d.label}]`;
         }).join('、')
-      : '各牌位元素尊贵中性均衡';
+      : '多邻位未见强弱极化，单侧只作参考';
 
   if (spreadType === 'decision' && cards.length === 6) {
-    return `双线对照：现状${fmtCard(cards[0]!)}；A线[${fmtCard(cards[1]!)}→终局${fmtCard(cards[2]!)}] vs B线[${fmtCard(cards[3]!)}→终局${fmtCard(cards[4]!)}]；独立建议${fmtCard(cards[5]!)}；正逆张力：${tension}；尊贵强弱：${dignityNote}`;
+    const arms = decisionArms.map(({ letter, pair: [first, second] }) =>
+      `${letter}线[${fmtCard(cards[first]!)}→终局${fmtCard(cards[second]!)}]`);
+    return `双线对照：现状${fmtCard(cards[decisionCore]!)}；${arms.join(' vs ')}；独立建议${fmtCard(cards[decisionAdvice]!)}；正逆张力：${tension}；尊贵强弱：${dignityNote}`;
   }
   if (cards.length === 1) {
     return `核心牌位：${fmtCard(cards[0]!)}（${spec.focusCue}）；正逆张力：${tension}；${dignityNote}`;
@@ -181,13 +184,9 @@ export function buildTarotTopicFocus(
   cards: readonly TarotCard[],
   evidence: TarotEvidenceAnalysis,
   spreadType: TarotSpreadId,
-  question: string,
+  topic: QuestionTopic,
 ): string {
-  const trimmed = question.trim();
-  if (!trimmed || !cards.length) return '';
-  const ctx = parseQuestionContext(trimmed);
-  if (ctx.inferredTopic === 'general') return '';
-  const topic = ctx.inferredTopic as FocusTopic;
+  if (topic === 'general' || !cards.length) return '';
   const spec = TAROT_TOPIC_SPECS[topic];
   if (!spec) return '';
 

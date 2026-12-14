@@ -1,5 +1,5 @@
 import catalog from './data/directions-catalog.json';
-import { branchPalaces } from './palace';
+import { branchPalaces, getTianPanStems } from './palace';
 import type { QimenJiuGongGe } from './types';
 
 type Pattern = { name: string; tone: 'good' | 'bad' | 'neutral'; palace?: number; palaces?: number[] };
@@ -26,14 +26,15 @@ export function buildDirectionAdvice(palaces: QimenJiuGongGe[], voidBranches: st
   const goodDirections: Advice[] = [], avoidDirections: Advice[] = [];
   for (const palace of palaces) {
     if (palace.gong === 5) continue;
-    const { gong, name, direction, tianPan, renPan, shenPan } = palace;
+    const { gong, name, direction, renPan, shenPan } = palace;
     const goodPatterns = goodByGong[gong], badPatterns = badByGong[gong];
     const isVoid = voidBranches.some((branch) => branchPalaces[branch] === gong);
     if (!conditions?.isWuBuYuShi && goodDoors.includes(renPan.door) && !isVoid && !badGods.includes(shenPan.god) && !badPatterns?.length) {
       const reasons = [renPan.door];
       if (goodGods.includes(shenPan.god)) reasons.push(`值${shenPan.god}`);
-      const qi = [tianPan.stem, tianPan.companionStem].find((stem) => stem && '乙丙丁'.includes(stem));
-      if (qi) reasons.push(`${qi}奇合${renPan.door}`);
+      for (const qi of getTianPanStems(palace)) {
+        if ('乙丙丁'.includes(qi)) reasons.push(`${qi}奇合${renPan.door}`);
+      }
       if (goodPatterns) for (const item of goodPatterns) reasons.push(`吉格:${item}`);
       const use = useByDoor[renPan.door] + (shenPan.god === '值符' ? '/急难见贵' : '');
       goodDirections.push({ gong, name, direction, use, reasons: [...new Set(reasons)] });

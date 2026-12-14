@@ -1,7 +1,8 @@
 import type { ZiweiExactData } from '../ziwei';
 import { buildZiweiHoroscopeOverlays, type OverlayLayerLike } from '../ziwei/horoscope-overlay';
-import { formatZiweiStarLabel } from '../ziwei/rules-and-boundary';
 import {
+  formatBodyPalaceReference,
+  formatZiweiStarLabel,
   normalizeZiweiPalaceName,
   resolveEffectivePalaceMajorStars,
   resolveHiddenCombinePalace,
@@ -24,8 +25,14 @@ const fmtSanheStar = (s: { name: string; brightness?: string; mutagen?: string }
 const countText = (items: readonly string[], text: string) => items.filter((item) => item.includes(text)).length;
 
 export function evaluateZiweiSchoolAlgorithms(
-  data: Pick<ZiweiExactData, 'natal' | 'reference'>,
+  data: Pick<ZiweiExactData, 'natal'> & {
+    reference: {
+      layers: { decadal: OverlayLayerLike; yearly: OverlayLayerLike };
+      horoscopeOverlays?: NonNullable<ZiweiExactData['reference']>['horoscopeOverlays'];
+    } | null;
+  },
   schools: readonly ('sanhe' | 'feixing' | 'sihua' | 'zhongzhou')[] | undefined,
+  shareOverlap?: (summary: string) => void,
 ) {
   if (!schools?.length) return [];
   const { palaces, soulBranch, chineseDate, patterns } = data.natal;
@@ -46,17 +53,14 @@ export function evaluateZiweiSchoolAlgorithms(
     });
     return [`${label}(${layer.heavenlyStem}${layer.earthlyBranch})叠本命${palace.name}${alignment}${placements.join('')}`];
   }).join('；');
-  const horoscopeOverlays = palaces.length === 12 && layers?.decadal
-    && typeof layers.decadal.index === 'number'
-    && Array.isArray(layers.decadal.palaceNames)
-    && Array.isArray(layers.decadal.mutagenPlacements)
+  const horoscopeOverlays = data.reference?.horoscopeOverlays ?? (layers
     ? buildZiweiHoroscopeOverlays({
         palaces,
-        decadal: layers.decadal as OverlayLayerLike,
-        yearly: layers.yearly as OverlayLayerLike | undefined,
+        decadal: layers.decadal,
+        yearly: layers.yearly,
         decadalLabel: decadalLabel === '童限' ? '童限' : '大限',
       })
-    : [];
+    : []);
   const favOverlayTags = horoscopeOverlays
     .filter((item) => item.kind === 'double-lu' || item.kind === 'lu-ma-chariot')
     .map((item) => `${item.label}(${item.natalPalace})`);
@@ -66,22 +70,12 @@ export function evaluateZiweiSchoolAlgorithms(
   const overlayDelta = horoscopeOverlays.length
     ? Math.min(8, favOverlayTags.length * 4) - Math.min(10, riskOverlayTags.length * 5)
     : 0;
-  const multiSchoolDedup = (schools?.length ?? 0) > 1;
-  const seenKinds = new Set<string>();
-  const diverseOverlays = horoscopeOverlays.filter((item) => {
-    if (seenKinds.has(item.kind)) return false;
-    seenKinds.add(item.kind);
-    return true;
-  }).slice(0, multiSchoolDedup ? 2 : 4);
-  const overlayTail = diverseOverlays.length
-    ? `${multiSchoolDedup ? '运曜叠：' : '运曜流曜叠宫：'}${diverseOverlays.map((item) => `${item.label}(${item.natalPalace})`).join('、')}`
-    : '';
-  const firstSchool = schools?.[0];
-  const overlapFor = (school: 'sanhe' | 'feixing' | 'sihua' | 'zhongzhou') =>
-    !multiSchoolDedup || firstSchool === school
-      ? [baseOverlapSummary, overlayTail].filter(Boolean).join('；')
-      : baseOverlapSummary;
-  const overlapSummary = overlapFor('sanhe');
+  const overlayTags = [...new Set(horoscopeOverlays.map(item => `${item.label}(${item.natalPalace})`))];
+  const overlayTail = overlayTags.length ? `运曜流曜叠宫：${overlayTags.join('、')}` : '';
+  const summary = [baseOverlapSummary, overlayTail].filter(Boolean).join('；');
+  // 仅提示词拼版时允许把各派相同的运限证据集中展示一次。
+  if (shareOverlap && summary) shareOverlap(summary);
+  const overlapSummary = shareOverlap ? '' : summary;
 
   let feixingOppositeJiCount = 0;
   let feixingHiddenCombineLinks: string[] = [];
@@ -93,13 +87,15 @@ export function evaluateZiweiSchoolAlgorithms(
         palace,
         eff: resolveEffectivePalaceMajorStars(palaces, palace),
       }));
-      const major = effectiveEntries.flatMap(({ eff }) => eff.stars);
+      // 借星仍在两宫展示，但同一来源宫的星只计一颗，与下方四化去重一致。
+      const major = effectiveEntries.flatMap(({ eff }) => eff.isBorrowed && eff.sourcePalace
+        && sanfangIndices.includes(eff.sourcePalace.index) ? [] : eff.stars);
       const brightCount = major.filter((star) => ['庙', '旺', '得'].includes(star.brightness ?? '')).length;
       const weakCount = major.filter((star) => star.brightness === '陷').length;
       const emptyCount = frame.filter((palace) => !palace.majorStars.length).length;
-      const minorHits = (set: ReadonlySet<string>) => frame.flatMap((palace) => palace.minorStars
-        .filter((star) => set.has(star.name)).map((star) => palace.name + star.name));
-      const goodHits = minorHits(auspicious);
+      const minorHits = (set: ReadonlySet<string>, positive = false) => frame.flatMap((palace) => palace.minorStars
+        .filter((star) => set.has(star.name) && (!positive || star.mutagen !== '忌')).map((star) => palace.name + star.name));
+      const goodHits = minorHits(auspicious, true);
       const shaHits = minorHits(malefic);
       const seenMutagens = new Set<string>();
       const mutagens: string[] = [];
@@ -145,20 +141,23 @@ export function evaluateZiweiSchoolAlgorithms(
       const verdict = renderNote(notes.sanheVerdicts[caseId], {
         good: [...goodHits.slice(0, 3), ...goodMutagens].join('、'), bad: [...shaHits.slice(0, 3), ...badMutagens].join('、'),
       });
-      const sanfangSummary = effectiveEntries.map(({ palace, eff }) => {
+      const sanfang = effectiveEntries.map(({ palace, eff }) => {
         const stars = !eff.isBorrowed
           ? palace.majorStars.map((s) => fmtSanheStar(s, false)).join('、') || '空'
           : `空宫借${eff.sourcePalace?.name ?? '对宫'}(${eff.stars.map((s) => fmtSanheStar(s, true)).join('、') || '无'}·不借煞禄)`;
         return `${palace.name}(${stars})`;
       }).join('；');
       return {
-        sanfangSummary, score, brightCount, weakCount, goodHits, shaHits, goodMutagens, badMutagens, overlapSummary,
-        goodFive: goodHits.slice(0, 5).join('、') || '无', badFive: shaHits.slice(0, 5).join('、') || '无',
-        goodThree: goodHits.slice(0, 3).join('、'), badThree: shaHits.slice(0, 3).join('、'),
+        sanfangSummary: [sanfang, formatBodyPalaceReference(palaces)].filter(Boolean).join('；'), score, brightCount, weakCount, goodHits, shaHits, goodMutagens, badMutagens, overlapSummary,
+        goodFive: goodHits.join('、') || '无', badFive: shaHits.join('、') || '无',
+        goodThree: goodHits.join('、'), badThree: shaHits.join('、'),
         goodTransformations: goodMutagens.join('、'), badTransformations: badMutagens.join('、'),
         transformationNote: mutagens.length ? '，生年四化见' + mutagens.join('、') : '',
         patternNames: names((patterns ?? []).slice(0, 6)) || '未见特殊格局', verdict,
-        stance: score >= 72 ? '三方庙旺吉多煞轻' : hasRisk ? netGood > 0 ? '成中有破·吉煞交战' : '三方煞忌偏重' : '三方中和待运',
+        stance: {
+          strong: '三方庙旺吉多煞轻', rescued: '成中有破·吉煞交战', blocked: '三方煞忌偏重',
+          weak: '三方空陷偏重', even: '三方中和待运',
+        }[caseId],
       };
     },
     feixing: () => {
@@ -174,7 +173,7 @@ export function evaluateZiweiSchoolAlgorithms(
             else oppositeHits.push(`${p.name}(${p.heavenlyStem})化${m.mutagen}(${m.star})入对宫${opp.name}向心冲照`);
           }
           if (corePalaces.has(bare(p.name)) && ['禄', '忌'].includes(m.mutagen) && m.targetName) {
-            core.push(`${p.name}干${p.heavenlyStem}化${m.mutagen}入${m.targetName}`);
+            core.push(`${p.name}干${p.heavenlyStem}·${m.star}化${m.mutagen}入${m.targetName}`);
           }
           if (hiddenPartner && m.targetIndex === hiddenPartner.index && (m.mutagen === '禄' || m.mutagen === '忌') && corePalaces.has(bare(p.name))) {
             hiddenLinks.push(`${p.name}(${p.earthlyBranch})化${m.mutagen}${m.star}→暗合${hiddenPartner.name}(${hiddenPartner.earthlyBranch})`);
@@ -195,17 +194,17 @@ export function evaluateZiweiSchoolAlgorithms(
         ? '见对宫化忌冲回本宫，主对应宫位易受对宫事态牵动与冲耗，须防外缘变数并结合飞禄/科权缓冲'
         : notes.feixing[status].verdict;
       return {
-        self, oppositeHits, oppositeJi, core, selfJi, selfLu, coreLu, coreJi, score, overlapSummary: overlapFor('feixing'), noSelfJi: !selfJi && !oppositeJi.length,
+        self, oppositeHits, oppositeJi, core, selfJi, selfLu, coreLu, coreJi, score, overlapSummary, noSelfJi: !selfJi && !oppositeJi.length,
         oppositeJiNote: oppositeJi.length ? `、对宫化忌冲本宫${oppositeJi.length}处` : '',
-        selfSummary: self.slice(0, 6).join('、') || '未见本宫干离心自化',
-        oppositeSummary: oppositeAll.slice(0, 5).join('、') || '未见本宫干直飞对宫向心冲照', coreSummary: core.join('；'),
+        selfSummary: self.join('、') || '未见本宫干离心自化',
+        oppositeSummary: oppositeAll.join('、') || '未见本宫干直飞对宫向心冲照', coreSummary: core.join('；'),
         stance, verdict,
       };
     },
     sihua: () => {
       const birthStem = chineseDate[0] ?? '';
       const matches = palaces.filter((palace) => palace.heavenlyStem === birthStem);
-      const laiyin = matches.find((palace) => !['子', '丑'].includes(palace.earthlyBranch)) ?? matches[0];
+      const laiyin = matches.find(p => p.isOriginalPalace) ?? matches.find(p => !['子', '丑'].includes(p.earthlyBranch));
       const transforms = palaces.flatMap((palace) => [...palace.majorStars, ...palace.minorStars]
         .flatMap((star) => star.mutagen ? [{ star: star.name, kind: star.mutagen, palace: palace.name, index: palace.index, self: selfPalaces.has(bare(palace.name)) }] : []));
       const selfCount = transforms.filter((item) => item.self).length, otherCount = transforms.length - selfCount;
@@ -217,7 +216,7 @@ export function evaluateZiweiSchoolAlgorithms(
         jiOpposite && `生年忌冲${clashesSelf ? '我宫' : '他宫'}${jiOpposite.name}`).join('；') || notes.sihua.none;
       const score = clampScore(58 + (lu?.self ? 14 : lu ? 6 : 0) + (ji?.self ? 4 : ji ? -12 : 0) + (selfCount - otherCount) * 3 + overlayDelta);
       return {
-        birthStem, laiyin, lu, ji, jiOpposite, clashesSelf, selfCount, otherCount, score, overlapSummary: overlapFor('sihua'), verdict,
+        birthStem, laiyin, lu, ji, jiOpposite, clashesSelf, selfCount, otherCount, score, overlapSummary, verdict,
         laiyinSummary: laiyin ? `${laiyin.name}(${laiyin.heavenlyStem}${laiyin.earthlyBranch})` : '未在所列宫干中检出（按生年四化落宫直断）',
         transformSummary: transforms.map((m) => `${m.star}化${m.kind}落${m.palace}`).join('、') || '未见显性生年四化',
         luSide: lu?.self ? '我宫' : '他宫',
@@ -236,9 +235,9 @@ export function evaluateZiweiSchoolAlgorithms(
       const status = good ? bad ? 'mixed' : 'good' : bad ? 'bad' : empty ? 'empty' : 'ordinary';
       const score = clampScore(58 + (good ? 18 : 0) - (bad ? 18 : 0) + (goodCount - badCount) * 4 + (empty ? -4 : 4));
       return {
-        mingPalace, opp, empty, occupied: !empty, good, bad, goodCount, badCount, score, overlapSummary: overlapFor('zhongzhou'),
+        mingPalace, opp, empty, occupied: !empty, good, bad, goodCount, badCount, score, overlapSummary,
         starsOpp: empty ? names(opp?.majorStars ?? []) || '无' : '', starsMing: brightStars(mingPalace), majorNames: names(mingPalace.majorStars),
-        adjacent: adjacent.flatMap((p) => p ? [`${p.name}[${names(p.minorStars.slice(0, 3)) || '无辅煞'}]`] : []).join(' 夹 '),
+        adjacent: adjacent.flatMap((p) => p ? [`${p.name}[${names(p.minorStars) || '无辅煞'}]`] : []).join(' 夹 '),
         stance: notes.clamps[status].stance, verdict: notes.clamps[status].verdict,
       };
     },
@@ -249,14 +248,14 @@ export function evaluateZiweiSchoolAlgorithms(
   }
   if (feixingHiddenCombineLinks.length > 0) {
     const fx = results.find((item) => item.school === 'feixing');
-    fx?.findings.push(`暗合宫禄忌联动：${feixingHiddenCombineLinks.slice(0, 4).join('；')}`);
+    fx?.findings.push(`暗合宫禄忌联动：${feixingHiddenCombineLinks.join('；')}`);
   }
   const sh = results.find((item) => item.school === 'sanhe');
   if (sh) {
     if (sanheExtraSignals.favorable.length) sh.structuredVerdict?.favorableSignals.push(...sanheExtraSignals.favorable);
     if (sanheExtraSignals.risk.length) sh.structuredVerdict?.riskSignals.push(...sanheExtraSignals.risk);
   }
-  if (!multiSchoolDedup && (favOverlayTags.length || riskOverlayTags.length)) {
+  if (!shareOverlap && (favOverlayTags.length || riskOverlayTags.length)) {
     for (const item of results) {
       if (favOverlayTags.length) item.structuredVerdict?.favorableSignals.push(...favOverlayTags.slice(0, 2));
       if (riskOverlayTags.length) item.structuredVerdict?.riskSignals.push(...riskOverlayTags.slice(0, 2));

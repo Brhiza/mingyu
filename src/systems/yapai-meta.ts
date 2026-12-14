@@ -3,6 +3,10 @@ import { YAPAI_ROUND_COUNT, YAPAI_ROUND_SIZE, YAPAI_SPREAD_COUNTS } from './yapa
 export type YapaiPip = 1 | 2 | 3 | 4 | 5 | 6;
 export type YapaiSpread = keyof typeof YAPAI_SPREAD_COUNTS;
 
+export function yapaiOpeningLabel({ openings, grade }: { openings: number; grade: string }) {
+  return openings === 0 ? `零开，另行处理；常规分级${grade}` : grade;
+}
+
 export interface YapaiTile {
   readonly id: number;
   readonly code: string;

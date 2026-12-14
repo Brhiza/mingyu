@@ -1,7 +1,7 @@
 import { LunarDay, SolarDay } from 'tyme4ts';
 import { inputError } from '../core/domain-error-base';
 import { beijingJulianDayToUtcTimestamp, getHistoricalBeijingSolarDayAt } from './calendar';
-import { BEIJING_TIMEZONE_HOURS, assertFixedTimezoneHours, getCivilDateTimeAtFixedOffset, shiftUtcTimestampByTimezone, type CivilDateParts } from './shared/civil-time';
+import { createUtcTimestamp, BEIJING_TIMEZONE_HOURS, assertFixedTimezoneHours, getCivilDateTimeAtFixedOffset, shiftUtcTimestampByTimezone, type CivilDateParts } from './shared/civil-time';
 
 /** 输入为历表日期标签，沿用儒略历至 1582-10-04、格里历自 1582-10-15 起。 */
 export function getLunarDayForSolarDate({ year, month, day }: CivilDateParts): LunarDay {
@@ -58,4 +58,10 @@ export function createLunarDateReader() {
     return { year: month.year, signedMonth: month.signedMonth, day: offset + 1, monthLength: month.length,
       label: month.label + LunarDay.NAMES[offset] };
   };
+}
+
+/** 农历正月初一零点，固定东八区，对照八宅命卦和八字岁运。 */
+export function lunarYearStartBeijing(year: number): number {
+  const day = LunarDay.fromYmd(year, 1, 1).getSolarDay();
+  return createUtcTimestamp(day.getYear(), day.getMonth() - 1, day.getDay(), -BEIJING_TIMEZONE_HOURS);
 }

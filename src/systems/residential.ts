@@ -1,15 +1,17 @@
+import { residentialSchoolEvidence } from './residential/school-evidence';
 import tables from './data/residential.json';
 import type { z } from 'zod';
 import type { residentialInput } from '../schemas/index';
 import { inputError } from '../core/domain-error-base';
 import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import { parsePromptBlocks, renderPromptBlocks } from '../prompt/prompt-blocks';
+import { splitPromptQuestion } from '../prompt/prompt-question';
 import { formatSchoolGuidance, type SchoolGuidanceEntry } from '../prompt/prompt-selection';
 import { selectBazhaiClassics, selectXuankongClassics } from './classics/fengshui';
 import { dedupeExcerpts, formatClassicExcerpts } from './classics/types';
 import { bazhai } from './bazhai';
 import { detectFengshuiScenario, xuankong, type FengshuiScenario } from './xuankong';
-import { degreeToSitting, describeMountain, measureSitDirection } from './compass';
+import { degreeToSitting, describeMountain, formatSitMeasurement, measureSitDirection } from './compass';
 import { selectPalaceFocusStars } from './xuankong/foundation';
 import { bazhaiPalaces, selectBazhaiFocusStars, starPalaceRelations } from './bazhai/foundation';
 import { buildMethodSituationDigest } from './situation-digest';
@@ -19,6 +21,7 @@ import {
   buildResidentialPatternRelations,
   buildResidentialThreeEssentials,
 } from './residential/matrix';
+import { residentialFlowView } from './residential/flow-view';
 import { buildResidentialTopicFocus } from './residential/topic-focus';
 import type { ResidentialAgreement, XuankongStatus } from './residential/types';
 
@@ -29,7 +32,7 @@ type Input = z.infer<typeof residentialInput>;
 type Source = Pick<Input, 'person' | 'orientation' | 'construction' | 'mode' | 'hourDunMode' | 'confirmJianXiang' | 'flow'>;
 const schoolGuidance: Record<'bazhaimingjing' | 'shenshi' | 'hecan', SchoolGuidanceEntry> = tables.schoolGuidance;
 
-function calculateData(source: Source) {
+function calculateData(source: Source, question: string) {
   const input = { ...(source.person ? { person: source.person } : {}), ...(source.orientation ? { orientation: source.orientation } : {}),
     ...(source.construction ? { construction: source.construction } : {}), ...(source.mode ? { mode: source.mode } : {}),
     ...(source.confirmJianXiang !== undefined ? { confirmJianXiang: source.confirmJianXiang } : {}), ...(source.flow ? { flow: source.flow } : {}), ...(source.hourDunMode ? { hourDunMode: source.hourDunMode } : {}) };
@@ -49,7 +52,7 @@ function calculateData(source: Source) {
   const xuanOrientation = orientation?.kind === 'mountain' ? { kind: 'mountain' as const, sitMountain: orientation.sitMountain }
     : orientation?.kind === 'degree' ? { ...orientation, reading: orientation.reading === 'facing' ? 'facing' as const : 'sit' as const } : undefined;
   const bazhaiResult = input.person ? bazhai({ question: '住宅资料', person: input.person, ...(house ? { house } : {}) }) : null;
-  const xuanResult = input.construction && xuanOrientation ? xuankong({ question: '住宅资料', construction: input.construction, orientation: xuanOrientation, mode: input.mode, confirmJianXiang: input.confirmJianXiang, flow: input.flow, hourDunMode: input.hourDunMode }) : null;
+  const xuanResult = input.construction && xuanOrientation ? xuankong({ question, construction: input.construction, orientation: xuanOrientation, mode: input.mode, confirmJianXiang: input.confirmJianXiang, flow: input.flow, hourDunMode: input.hourDunMode }) : null;
   const links = bazhaiResult && xuanResult ? bazhaiResult.data.comparisons.flatMap((person) => xuanResult.data.charts.flatMap((chart, chartIndex) => {
     if (chart.sitMountain !== person.sitMountain) return [];
     const directions = person.directions.map((direction) => {
@@ -81,20 +84,15 @@ function calculateData(source: Source) {
 type Calculation = ReturnType<typeof calculateData>;
 
 function render(result: Calculation, question: string, options?: Input['prompt']) {
-  const { data, bazhaiResult, xuanResult } = result;
+  const { bazhaiResult, xuanResult } = result;
+  const data = residentialFlowView(result.data, question);
   const palaceText = data.housePalaces.map((house) => `${house.sitMountain}山${house.houseGua}宅：${house.starPalaces.map((p) => `${p.direction}${p.gua}宫${p.palaceElement}，${p.label}${p.star}${p.starElement}，${p.relation}`).join('；')}`);
   const orientation = data.input.orientation;
-  const hasMeasurementNoise = orientation?.kind === 'degree' && (
-    (orientation.northReference ?? 'unspecified') === 'unspecified'
-    || (data.measurement?.warnings.length ?? 0) > 0
-    || (data.measurement?.candidates.length ?? 0) > 1
-    || (data.xuankong?.measurement?.warnings.length ?? 0) > 0
-    || (data.xuankong?.charts.length ?? 0) > 1
-  );
   const xuanWarnText = !xuanResult && data.measurement?.warnings.length
     ? `\n${data.measurement.warnings.map((w) => w.replace(/。+$/u, '')).join('；')}。`
     : '';
-  const directionInput = hasMeasurementNoise ? `【输入与方位换算】\n原始读数${orientation.degree}°，来源${orientation.reading === 'facing' ? '住宅朝向' : orientation.reading === 'sit' ? '住宅坐山' : '大门朝屋内'}。${xuanWarnText}` : '';
+  const directionInput = orientation?.kind === 'degree' && data.measurement
+    ? `${data.measurement.warnings.length ? '【输入与方位换算】' : '【住宅测量】'}\n${formatSitMeasurement(orientation, data.measurement)}${xuanWarnText}` : '';
   const schools = formatSchoolGuidance(options?.schools, schoolGuidance);
   const residentialBazhaiFocus = selectBazhaiFocusStars(data.links, {
     limit: 3,
@@ -122,17 +120,18 @@ function render(result: Calculation, question: string, options?: Input['prompt']
   const hasBothLayers = Boolean(bazhaiResult && xuanResult);
   const xuanCleanMeasurement = !data.xuankong?.measurement?.warnings.length && data.xuankong?.periodBoundary !== '交界双候选';
   const stripSubNoise = (raw: string, stripRelations: boolean, stripPatternEvidence = false, stripHousingDupes = false, stripCleanXkHeader = false) => {
-    const omittedHeaders = new Set(['【任务与限制】', '【限制与任务】', '【问题】', '【局势要点】']);
+    const omittedHeaders = new Set(['【任务与限制】', '【限制与任务】', '【局势要点】']);
     if (stripRelations) omittedHeaders.add('【方位格局与理气制衡关系】');
     if (stripPatternEvidence) omittedHeaders.add('【格局证据】');
     if (stripCleanXkHeader) omittedHeaders.add('【玄空飞星】');
     if (stripHousingDupes) {
       omittedHeaders.add('【命宅逐方对照】');
       omittedHeaders.add('【八方六亲归宫与门主灶布局指引】');
-      if (directionInput || !(orientation?.kind === 'degree' && orientation.reading === 'door-to-interior')) omittedHeaders.add('【住宅测量】');
+      omittedHeaders.add('【住宅测量】');
     }
     return renderPromptBlocks(
-      parsePromptBlocks(raw).filter(
+      // 子盘只提供事实。先切掉完整问句，避免多行问题中的标题混入住宅盘正文。
+      parsePromptBlocks(splitPromptQuestion(raw).body).filter(
         (block) => !omittedHeaders.has(block.header) && !/^【(?:八宅|玄空)占事专轴/u.test(block.header),
       ),
     );
@@ -189,7 +188,7 @@ function render(result: Calculation, question: string, options?: Input['prompt']
     : ['按上方「三要素落位」优先启用共吉安全位，叠煞位须先泄耗化煞。'];
   const text = [
     digest.length ? `【局势要点】\n${digest.join('\n')}` : '',
-    directionInput,
+    !bazhaiResult || hasBothLayers || orientation?.kind === 'degree' && orientation.reading === 'facing' ? directionInput : '',
     bazhaiSection,
     xuanSection,
     xuanPatterns.length ? `【玄空全局格局】\n${xuanPatterns.join('\n')}` : '',
@@ -198,17 +197,18 @@ function render(result: Calculation, question: string, options?: Input['prompt']
     `【合参要点】\n${renderedAgreements.join('\n')}`,
     `【勘察建议】\n${renderedAdvice.map((item, index) => `${index + 1}. ${item}`).join('\n')}`,
     schools,
+    residentialSchoolEvidence(data, options?.schools),
     classics,
     `【问题】\n${question}`,
   ].filter(Boolean).join('\n\n');
   return { text };
 }
 export function residential(input: Input) {
-  const result = calculateData(input);
+  const result = calculateData(input, input.question);
   return { data: result.data, summary: { title: '阳宅风水', lines: [`坐山候选：${result.data.houses.length}`, `八宅：${result.data.bazhai ? '已计算' : '未提供居住人资料'}`, `玄空：${result.data.xuankong ? '已计算' : '未计算'}`] }, prompt: render(result, input.question, input.prompt) };
 }
 export function promptForSavedResidential(data: unknown, source: Source, question: string, options?: Input['prompt']) {
-  const expected = calculateData(source);
+  const expected = calculateData(source, question);
   assertSavedSnapshotMatch(data, expected.data, '住宅风水结果与原始资料不一致。');
   return render(expected, question, options);
 }

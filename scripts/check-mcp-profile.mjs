@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const manifest = JSON.parse(await readFile(join(root, 'dist-mcp/.vite/manifest.json'), 'utf8'));
 const sources = Object.keys(manifest);
-assert.ok(!sources.some((path) => path.includes('legacy-') || path.includes('tests/legacy/') || path.includes('packages/core/')), '独立 MCP 不得引用旧核心');
+assert.ok(!sources.some((path) => path.includes('src/legacy-') || path.includes('tests/legacy/') || path.includes('packages/core/')), '独立 MCP 不得引用旧核心');
 const dictionaryModules = sources.filter((path) => path.startsWith('src/data/characters/'));
 const expectedDictionaryModules = [
   'src/data/characters/index.json',

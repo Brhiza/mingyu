@@ -6,6 +6,7 @@ import type { QuestionTopic } from '../systems/question-context';
 export type PromptSubjectMeta = {
   subMethod?: Method;
   instantType?: string;
+  hasTiming?: boolean;
 };
 
 function detectRandomDivinationKind(promptText: string): 'card-sign' | 'traditional' {
@@ -35,6 +36,8 @@ export function resolveInstantKind(promptText: string, meta?: PromptSubjectMeta)
 }
 
 type TopicFocus = Partial<Record<QuestionTopic, string>>;
+
+const NATAL_TOPIC_FOCUS: Partial<Record<MethodFamily, TopicFocus>> = topicFocus.natal;
 
 function fallbackTopicFocus(core: string): TopicFocus {
   return {
@@ -118,24 +121,24 @@ export function getTopicFocusRule(
           : '感情焦点：看双方夫妻宫、日柱互动与跨盘合冲互补，直指相处模式，避免宿命恐吓。';
       }
       if (topic === 'shiye' || topic === 'caifu') {
-        return `${label}：结合双方日主喜忌互补、比劫/财官制衡及共同目标岁运引动，辨权责分工与利益风控，避免宿命恐吓。`;
+        return `${label}：结合双方日主喜忌互补、比劫/财官制衡${meta?.hasTiming === false ? '' : '及共同目标岁运引动'}，辨权责分工与利益风控，避免宿命恐吓。`;
       }
-      return `${label}：结合双方原局结构、跨盘合冲互补与目标流年互动直指相处与协作重点，避免宿命恐吓。`;
+      return `${label}：结合双方原局结构、跨盘合冲互补${meta?.hasTiming === false ? '' : '与目标流年互动'}直指相处与协作重点，避免宿命恐吓。`;
     }
     if (method === 'ziwei-synastry') {
       if (topic === 'ganqing') {
         return '感情焦点：看双方夫妻、福德宫及跨盘四化飞星，直指相处模式与矛盾，避免宿命恐吓。';
       }
       if (topic === 'decision' || topic === 'house' || topic === 'travel') {
-        return `${label}：看双方命身、夫妻、迁移与田宅宫及跨盘飞禄飞忌/流运叠宫，评估同城定居或共同迁徙契机，避免宿命恐吓。`;
+        return `${label}：看双方命身、夫妻、迁移与田宅宫及跨盘飞禄飞忌${meta?.hasTiming === false ? '' : '/流运叠宫'}，评估同城定居或共同迁徙契机，避免宿命恐吓。`;
       }
       return `${label}：看双方命官财迁与跨盘飞星四化，直指协作契合与制衡边界，避免宿命恐吓。`;
     }
     if (method === 'astrolabe-synastry') {
       if (topic === 'ganqing') {
-        return '感情焦点：看双方第 7 宫、金月火及跨盘相位与互溶，明需求差异与磨合。';
+        return '感情焦点：看双方第 7 宫、金月火及跨盘相位与互容，明需求差异与磨合。';
       }
-      return `${label}：看双方轴线、关键落宫、跨盘相位与互溶，明协作需求差异与磨合边界。`;
+      return `${label}：看双方轴线、关键落宫、跨盘相位与互容，明协作需求差异与磨合边界。`;
     }
     return `${label}：紧扣双方跨盘互动依据直答当前问题，避免宿命恐吓。`;
   }
@@ -163,7 +166,8 @@ export function getTopicFocusRule(
   const rules = family === 'random-divination' && resolveRandomDivinationKind(promptText, meta) === 'card-sign'
     ? CARD_TOPIC_FOCUS
     : TOPIC_FOCUS[family];
-  let rule = (rules ?? GENERIC_TOPIC_FOCUS)[topic] ?? '';
+  const natalRule = meta?.hasTiming === false ? NATAL_TOPIC_FOCUS[family]?.[topic] : undefined;
+  let rule = natalRule ?? (rules ?? GENERIC_TOPIC_FOCUS)[topic] ?? '';
   const topicSearchText = question ? `${question}\n${promptText}` : promptText;
   if (method === 'qimen' && rule) {
     if (/(?:签约|合同|协议|代理|授权|并购|股权)/u.test(topicSearchText)) {
@@ -197,7 +201,7 @@ export function getTopicFocusRule(
     } else if (topic === 'caifu' && !/(?:金星与木星|木星与金星)/.test(promptText)) {
       rule = rule.replace(/金木相位/g, '核心财富相位');
     }
-    if (method === 'astrolabe' && /(?:搬迁|迁居|移居|外迁|换城市|海外|出国|定居|落户|跨省|换地)/u.test(topicSearchText)) {
+    if (meta?.hasTiming !== false && method === 'astrolabe' && /(?:搬迁|迁居|移居|外迁|换城市|海外|出国|定居|落户|跨省|换地)/u.test(topicSearchText)) {
       rule += '；涉及迁居/异地时须兼看第4宫（家宅根基）与第9宫（远行迁移），返照暂按已算出生地基准解读，若实际移居异地须提示补目标城市由引擎重算返照地四轴，模型不自行估算。';
     }
   }

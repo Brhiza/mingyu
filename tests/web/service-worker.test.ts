@@ -1,3 +1,6 @@
+import { hookHarness, mockImports } from './react-harness';
+import { installHistoryDb } from '../fixtures/history-db';
+import { setGlobal, createMemoryStorage, installStorage } from '../fixtures/browser';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test, describe, type TestContext } from 'node:test';
@@ -115,7 +118,7 @@ describe("service worker", () => {
   const MANIFEST = '/pwa-offline-manifest.json';
   const ENTRY = '/assets/index-unit.js';
   const STYLE = '/assets/index-unit.css';
-  const HTML = `<!doctype html><script type="module" src="${ENTRY}"></script>`;
+  const HTML = `<!doctype html><script type="module" src="${ENTRY}"></script><link rel="stylesheet" href="${STYLE}">`;
   const DATA = `/static-data/${'a'.repeat(64)}/yilin.json`;
   const QIZHENG = `/qizheng-period-data/${'b'.repeat(64)}/shard-2025-2049.json`;
   const REVISION_HEADER = 'x-mingyu-qizheng-cache-revision';
@@ -236,11 +239,32 @@ describe("service worker", () => {
     assert.equal(await sw.checkShell(), false);
   });
 
+  test('installation drains earlier responses before the browser releases later requests', async () => {
+    let released = false;
+    const sw = startWorker(async url => {
+      if (url === ENTRY) {
+        await new Promise<void>(resolve => setImmediate(resolve));
+        released = Boolean(sw.get(SHELL, ICON));
+        if (!released) throw new Error('Earlier response has not been consumed');
+        assert.equal(sw.get(SHELL, MANIFEST), undefined);
+      }
+      return shellResponse(url);
+    });
+    await sw.dispatch('install');
+    assert.ok(released);
+    assert.equal(await sw.checkShell(), true);
+  });
+
   test('install rejects incomplete, mismatched, empty, and wrong-MIME application shells', async () => {
     for (const [path, response, expected] of [
       [ICON, asset('missing', 'text/plain', 404), /Missing offline shell asset/],
       [STYLE, asset(HTML, 'text/html'), /Missing offline shell asset/],
       [ENTRY, asset('', 'text/javascript'), /Missing offline shell asset/],
+      ['/theme-init.js', asset('', 'text/javascript'), /Missing offline shell asset/],
+      [ICON, asset('', 'image/png'), /Missing offline shell asset/],
+      ['/', asset(HTML.replace(STYLE, '/assets/index-old.css'), 'text/html'), /does not match/],
+      ['/', asset(HTML.replace(ENTRY, ENTRY + '.old'), 'text/html'), /does not match/],
+      [MANIFEST, asset(JSON.stringify({ version: VERSION, shellAssets: [ENTRY, ENTRY, STYLE] }), 'application/json'), /does not match/],
       ['/', asset('<script src="/assets/index-other.js"></script>', 'text/html'), /does not match/],
       [MANIFEST, asset(JSON.stringify({ version: 'differed', shellAssets: [ENTRY, STYLE] }), 'application/json'), /does not match/],
     ] as const) {
@@ -249,6 +273,17 @@ describe("service worker", () => {
       assert.equal(sw.get(SHELL, MANIFEST), undefined);
       assert.equal(await sw.checkShell(), false);
     }
+  });
+
+  test('已安装的离线首页引用旧样式或空主题脚本时不能报告就绪', async () => {
+    const sw = startWorker();
+    await sw.dispatch('install');
+    sw.put(SHELL, '/index.html', asset(HTML.replace(STYLE, '/assets/index-old.css'), 'text/html'));
+    assert.equal(await sw.checkShell(), false);
+    sw.put(SHELL, '/index.html', asset(HTML, 'text/html'));
+    assert.equal(await sw.checkShell(), true);
+    sw.put(SHELL, '/theme-init.js', asset('', 'text/javascript'));
+    assert.equal(await sw.checkShell(), false);
   });
 
   test('activation removes obsolete build caches when idle and keeps prior asset caches for open tabs', async () => {
@@ -262,20 +297,26 @@ describe("service worker", () => {
     assert.deepEqual([...sw.buckets.keys()].sort(), [SHELL, PACK, MEDIA, 'external-cache', 'mingyu-remote-assets-v1'].sort());
     assert.equal(await sw.checkShell(), true);
 
+    const clients = [{ id: 'tab-old' }];
     const liveSw = startWorker(() => {
       throw new Error('offline');
-    }, { clients: [{ id: 'tab-old' }] });
+    }, { clients });
     liveSw.put(SHELL, MANIFEST, asset(JSON.stringify({ version: VERSION, shellAssets: [ENTRY, STYLE] }), 'application/json'));
     liveSw.put('mingyu-v2-runtime-old', '/assets/bazi-old.js', asset('export const old = 1;', 'text/javascript'));
     liveSw.put('mingyu-v2-static-old', '/assets/index-old.js', asset('export {};', 'text/javascript'));
     liveSw.put('mingyu-v2-media-old', '/cards/back.webp', asset(new Uint8Array([1]), 'image/webp'));
+    liveSw.put('mingyu-v2-runtime-old', DATA, asset('{"old":true}', 'application/json'));
     await liveSw.dispatch('activate');
+    assert.deepEqual(await (await liveSw.fetch(DATA))?.json(), { old: true });
+    assert.equal(liveSw.get(PACK, DATA), undefined);
+    await assert.rejects(liveSw.fetch(DATA, { cache: 'reload' })!, /offline/);
+    await assert.rejects(liveSw.fetch(DATA, { cache: 'no-store' })!, /offline/);
     assert.equal(liveSw.buckets.has('mingyu-v2-runtime-old'), true);
     assert.equal(liveSw.buckets.has('mingyu-v2-static-old'), true);
     assert.equal(liveSw.buckets.has('mingyu-v2-media-old'), false);
     assert.equal(await (await liveSw.fetch('/assets/bazi-old.js'))?.text(), 'export const old = 1;');
 
-    const pruneResult = await new Promise<{ removed?: number }>((resolve) => {
+    const prune = () => new Promise<{ removed?: number }>((resolve) => {
       const channel = new MessageChannel();
       channel.port1.onmessage = ({ data }) => {
         channel.port1.close();
@@ -284,7 +325,16 @@ describe("service worker", () => {
       };
       void liveSw.dispatch('message', { data: { type: 'PRUNE_OBSOLETE_CACHES' }, ports: [channel.port2] });
     });
-    assert.equal(pruneResult.removed, 2);
+    liveSw.put('mingyu-v2-static-waiting', ENTRY, asset('export {};', 'text/javascript'));
+    liveSw.put('mingyu-v2-static-waiting', '/assets/waiting.js', asset('export {};', 'text/javascript'));
+    await assert.rejects(liveSw.fetch('/assets/waiting.js')!, /offline/);
+    clients.push({ id: 'tab-new' });
+    assert.equal((await prune()).removed, 0);
+    assert.equal(await (await liveSw.fetch('/assets/bazi-old.js'))?.text(), 'export const old = 1;');
+    clients.shift();
+    assert.equal((await prune()).removed, 2);
+    await assert.rejects(liveSw.fetch(DATA)!, /offline/);
+    assert.ok(liveSw.buckets.has('mingyu-v2-static-waiting'));
     assert.equal(liveSw.buckets.has('mingyu-v2-runtime-old'), false);
     assert.equal(liveSw.buckets.has('mingyu-v2-static-old'), false);
     assert.equal(liveSw.buckets.has(SHELL), true);
@@ -552,60 +602,6 @@ describe("offline cache inspection", () => {
     assert.equal(responses.has(coreUrl), true);
   });
 
-  function setGlobal(t: TestContext, name: string, value: unknown) {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
-    t.after(() => {
-      if (previous) Object.defineProperty(globalThis, name, previous);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
-
-  function memoryStorage(t: TestContext) {
-    const entries = new Map<string, string>();
-    const storage = {
-      get length() { return entries.size; },
-      key: (index: number) => [...entries.keys()][index] ?? null,
-      getItem: (key: string) => entries.get(key) ?? null,
-      setItem: (key: string, value: string) => entries.set(key, value),
-      removeItem: (key: string) => entries.delete(key),
-    } as Storage;
-    setGlobal(t, 'localStorage', storage);
-    return storage;
-  }
-
-  function memoryHistoryDb(t: TestContext) {
-    type Row = { id: string; updatedAt: string; result?: unknown };
-    const metadata = new Map<string, Row>();
-    const results = new Map<string, Row>();
-    const stores = new Map([[HISTORY_META_STORE, metadata], [HISTORY_RESULT_STORE, results]]);
-    const request = <T>(result: T) => {
-      const pending = { result, onsuccess() {} };
-      queueMicrotask(() => pending.onsuccess());
-      return pending;
-    };
-    const db = {
-      transaction() {
-        const tx = {
-          oncomplete() {},
-          objectStore(name: string) {
-            const rows = stores.get(name)!;
-            return {
-              getAll: () => request([...rows.values()]),
-              get: (id: string) => request(rows.get(id)),
-              put: (row: Row) => rows.set(row.id, structuredClone(row)),
-              delete: (id: string) => rows.delete(id),
-            };
-          },
-        };
-        setImmediate(() => tx.oncomplete());
-        return tx;
-      },
-    };
-    setGlobal(t, 'indexedDB', { open: () => request(db) });
-    return { metadata, results };
-  }
-
   test('backup backfill keeps independentDraw sticky in localStorage and IndexedDB, including marker-only imports', async (t) => {
     const { importDivinationRecords, exportAllDivinationRecordsForBackup, saveDivinationRecord } = await import('../../src/web/workspace/cases-store');
     const original = { data: { cards: ['世界'] } };
@@ -617,8 +613,8 @@ describe("offline cache inspection", () => {
 
     for (const useIndexedDb of [false, true]) {
       await t.test(useIndexedDb ? 'IndexedDB' : 'localStorage', async (subtest) => {
-        const storage = memoryStorage(subtest);
-        const db = useIndexedDb ? memoryHistoryDb(subtest) : undefined;
+        const storage = installStorage(subtest);
+        const db = useIndexedDb ? installHistoryDb(subtest) : undefined;
         if (!db) setGlobal(subtest, 'indexedDB', undefined);
         const tagged = { ...record, id: 'already-marked', independentDraw: true };
         const complete = { ...record, id: 'already-complete', result: original, pinned: true };
@@ -627,7 +623,7 @@ describe("offline cache inspection", () => {
         if (db) {
           for (const { result, ...meta } of rows.map((row) => ({ result: undefined, ...row }))) {
             db.metadata.set(meta.id, meta);
-            if (result) db.results.set(meta.id, { id: meta.id, updatedAt: meta.updatedAt, result });
+            if (result) db.originals.set(meta.id, { id: meta.id, updatedAt: meta.updatedAt, result });
           }
         } else storage.setItem(DIVINATION_RECORDS_STORAGE_KEY, JSON.stringify(rows));
 
@@ -660,22 +656,6 @@ describe("offline cache inspection", () => {
     }
   });
 
-  function mockImports(t: TestContext, modules: Record<string, Record<string, object>>) {
-    const name = `r6-test:${t.name}`;
-    setGlobal(t, name, modules);
-    const hook = registerHooks({
-      resolve(specifier, context, next) {
-        const parent = context.parentURL?.split('/').at(-1) ?? '';
-        const replacement = modules[parent]?.[specifier];
-        if (!replacement) return next(specifier, context);
-        const path = [name, parent, specifier].map((key) => '[' + JSON.stringify(key) + ']').join('');
-        const source = Object.keys(replacement).map((key) => `export const ${key} = globalThis${path}.${key};`).join('\n');
-        return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
-      },
-    });
-    t.after(() => hook.deregister());
-  }
-
   class TestElement extends EventTarget {
     children: TestElement[] = [];
     classList = { toggle() {}, remove() {} };
@@ -698,48 +678,10 @@ describe("offline cache inspection", () => {
     querySelector(selector: string) { return this.querySelectorAll(selector)[0] ?? null; }
   }
 
-  function reactHarness(t: TestContext) {
-    const slots: unknown[] = [];
-    const effects: (() => void)[] = [];
-    const cleanups: (() => void)[] = [];
-    let cursor = 0;
-    const useState = <T>(initial: T | (() => T)) => {
-      const slot = cursor++;
-      if (!(slot in slots)) slots[slot] = typeof initial === 'function' ? (initial as () => T)() : initial;
-      return [slots[slot] as T, (value: T | ((current: T) => T)) => {
-        slots[slot] = typeof value === 'function' ? (value as (current: T) => T)(slots[slot] as T) : value;
-      }] as const;
-    };
-    const useEffect = (run: () => void | (() => void)) => {
-      const slot = cursor++;
-      if (slot in slots) return;
-      slots[slot] = true;
-      effects.push(() => {
-        const cleanup = run();
-        if (cleanup) cleanups.push(cleanup);
-      });
-    };
-    t.after(() => cleanups.reverse().forEach((cleanup) => cleanup()));
-    return {
-      hooks: {
-        useState, useEffect, useLayoutEffect: useEffect,
-        useRef: <T>(current: T) => useState({ current })[0],
-        useCallback: <T>(callback: T) => useState(() => callback)[0],
-        useSyncExternalStore: <T>(_subscribe: unknown, getSnapshot: () => T) => getSnapshot(),
-      },
-      render<T>(component: () => T) {
-        cursor = 0;
-        const view = component();
-        effects.splice(0).forEach((run) => run());
-        return view;
-      },
-    };
-  }
-
   test('restoring the backup accent updates workspace preferences and survives immediate Settings dismissal', async (t) => {
-    const preferences = reactHarness(t);
-    const modal = reactHarness(t);
-    const storage = memoryStorage(t);
+    const preferences = hookHarness(t);
+    const modal = hookHarness(t);
+    const storage = installStorage(t);
     const root = new TestElement('html');
     setGlobal(t, 'document', { documentElement: root });
     setGlobal(t, 'window', Object.assign(new EventTarget(), { localStorage: storage, requestAnimationFrame: () => 1 }));
@@ -781,15 +723,6 @@ describe("offline cache inspection", () => {
 });
 
 describe("offline download and workspace failures", () => {
-  function setGlobal(t: TestContext, key: string, value: unknown) {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { configurable: true, value });
-    t.after(() => {
-      if (previous) Object.defineProperty(globalThis, key, previous);
-      else Reflect.deleteProperty(globalThis, key);
-    });
-  }
-
   function storage() {
     const values = new Map<string, string>();
     return {
@@ -1148,27 +1081,6 @@ describe("offline download and workspace failures", () => {
 });
 
 describe("workspace history and offline manifest", () => {
-  function setGlobal(t: TestContext, name: string, value: unknown) {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { value, configurable: true });
-    t.after(() => {
-      if (previous) Object.defineProperty(globalThis, name, previous);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
-
-  function memoryStorage(): Storage {
-    const entries = new Map<string, string>();
-    return {
-      get length() { return entries.size; },
-      clear: () => entries.clear(),
-      getItem: (key) => entries.get(key) ?? null,
-      key: (index) => [...entries.keys()][index] ?? null,
-      removeItem: (key) => { entries.delete(key); },
-      setItem: (key, value) => { entries.set(key, value); },
-    };
-  }
-
   const historyKey = 'mingyu.v2.history.records';
   const compatibilityKey = 'mingyu.v2.compatibility.records';
   const backup = (items: Record<string, unknown[]>) => JSON.stringify({
@@ -1231,7 +1143,7 @@ describe("workspace history and offline manifest", () => {
   });
 
   test('合盘历史逐条隔离，并按双方完整时间和场景去重', async (t) => {
-    const storage = memoryStorage();
+    const storage = createMemoryStorage();
     setGlobal(t, 'localStorage', storage);
     const first = createDefaultPersonalCase({ name: '甲', birthHour: '7', birthMinute: '15' });
     const second = createDefaultPersonalCase({ name: '乙', birthHour: '16', birthMinute: '23' });
@@ -1254,7 +1166,7 @@ describe("workspace history and offline manifest", () => {
   });
 
   test('IndexedDB 备份在同一事务补齐已存在的历史原盘，已有原盘继续保留', async (t) => {
-    const storage = memoryStorage();
+    const storage = createMemoryStorage();
     setGlobal(t, 'localStorage', storage);
     const meta = new Map<string, { id: string; method: string; question: string; inputJson: string; updatedAt: string }>([['existing', {
       id: 'existing', method: 'tarot', question: '本地问题', inputJson: '{"spread":"three"}', updatedAt: '2025-06-01',
@@ -1340,7 +1252,9 @@ describe("workspace history and offline manifest", () => {
     let generation = 1;
     const trace: AgentToolTrace = {
       id: 'result', name: 'tarot', label: '塔罗', status: 'success', argsText: '{}',
-      method: 'tarot', question: '抽牌', fullResult: { data: { cards: [] } },
+      method: 'tarot', question: '抽牌', fullResult: await (await import('../../src/core')).calculate('tarot', {
+        question:'抽牌', currentTime:'2026-06-15T04:00:00Z',
+      }),
     };
     const actions: string[] = [];
     const deps = {
@@ -1357,7 +1271,7 @@ describe("workspace history and offline manifest", () => {
   });
 
   test('Agent 合盘在动态加载后丢弃已过期的历史写入', async (t) => {
-    const storage = memoryStorage();
+    const storage = createMemoryStorage();
     setGlobal(t, 'localStorage', storage);
     const profile = {
       year: 1995, month: 3, day: 15, gender: 'male', calendarType: 'solar',
@@ -1388,7 +1302,7 @@ describe("workspace history and offline manifest", () => {
   });
 
   test('1864 年起的建成及入住年份可校验、保存和重新载入', (t) => {
-    const localStorage = memoryStorage();
+    const localStorage = createMemoryStorage();
     setGlobal(t, 'window', { localStorage });
     for (const value of ['', '1', '188', '1863', '2101', 1884.5]) assert.equal(parseHouseYear(value), undefined);
     for (const value of ['1864', '1884', '2100']) assert.equal(parseHouseYear(value), Number(value));
@@ -1414,18 +1328,6 @@ describe("workspace history and offline manifest", () => {
         if (original) Object.defineProperty(target, key, original);
         else Reflect.deleteProperty(target, key);
       });
-    }
-
-    function memoryStorage(initial: Record<string, string> = {}): Storage {
-      const values = new Map(Object.entries(initial));
-      return {
-        get length() { return values.size; },
-        clear: () => values.clear(),
-        getItem: (key) => values.get(key) ?? null,
-        key: (index) => [...values.keys()][index] ?? null,
-        removeItem(key) { values.delete(key); },
-        setItem(key, value) { values.set(key, value); },
-      };
     }
 
     function fakeHistoryDb(t: TestContext, transaction: (storeName: string) => object) {
@@ -1537,7 +1439,7 @@ describe("workspace history and offline manifest", () => {
     });
 
     test('恢复本地备份刷新历史缓存并通知当前窗口的设置订阅者', async (t) => {
-      const storage = memoryStorage();
+      const storage = createMemoryStorage();
       const browser = new EventTarget();
       stubProperty(t, globalThis, 'localStorage', storage);
       stubProperty(t, globalThis, 'window', browser);
@@ -1663,7 +1565,13 @@ describe("workspace history and offline manifest", () => {
         state.push(undefined);
       }
       mockModule(t, '/ZhouyiLookupPanel.tsx', {
+        './shared/PageSchoolSettingsButton': () => ({ PageSchoolSettingsButton: () => null, useGlobalRules: () => DEFAULT_GLOBAL_RULES }),
         react: () => ({
+          useRef<T>(initial: T) {
+            const index = cursor++;
+            if (index === state.length) state.push({ current: initial });
+            return state[index];
+          },
           useState<T>(initial: T | (() => T)) {
             const index = cursor++;
             if (index === state.length) state.push(typeof initial === 'function' ? (initial as () => T)() : initial);
@@ -1716,31 +1624,7 @@ describe("workspace history and offline manifest", () => {
 });
 
 describe("card studios settings and offline", () => {
-  function setGlobal(t: TestContext, key: string, value: unknown) {
-    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { configurable: true, value });
-    t.after(() => {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    });
-  }
-
-  function createStorage(failing: readonly string[] = []): Storage {
-    const items = new Map<string, string>();
-    return {
-      get length() { return items.size; },
-      getItem: (key) => items.get(key) ?? null,
-      key: (index) => [...items.keys()][index] ?? null,
-      setItem(key, value) {
-        if (failing.includes(key)) throw new Error('quota');
-        items.set(key, value);
-      },
-      removeItem: (key) => { items.delete(key); },
-      clear: () => { items.clear(); },
-    };
-  }
-
-  function useStorage(t: TestContext, storage = createStorage()) {
+  function useStorage(t: TestContext, storage = createMemoryStorage()) {
     const browser = Object.assign(new EventTarget(), { localStorage: storage });
     setGlobal(t, 'window', browser);
     setGlobal(t, 'localStorage', storage);
@@ -1984,7 +1868,9 @@ describe("card studios settings and offline", () => {
     const compatibility = 'mingyu.v2.compatibility.records';
     const history = 'mingyu.v2.history.records';
     const theme = 'mingyu-theme-mode';
-    const storage = createStorage([compatibility, history, theme]);
+    const storage = createMemoryStorage({}, key => {
+      if ([compatibility, history, theme].includes(key)) throw new Error('quota');
+    });
     storage.setItem(cases, JSON.stringify(Array.from({ length: 199 }, (_, id) => ({ id: String(id), year: 1990, month: 1, day: 1 }))));
     storage.setItem(AGENT_SESSIONS_STORAGE_KEY, JSON.stringify(Array.from({ length: 24 }, () => createEmptyAgentSession())));
     const summary = await importLocalDataBackupAsync(backup({
@@ -2183,7 +2069,8 @@ describe("card studios settings and offline", () => {
     const expected = loadGlobalRules();
     assert.equal(expected.qimen.juMethod, DEFAULT_GLOBAL_RULES.qimen.juMethod);
     assert.equal(expected.qimen.feipanMode, 'all-fly');
-    assert.equal(expected.ziwei.leapMonthMode, 'same');
+    assert.equal(expected.ziwei.leapMonthMode, 'split-15');
+    assert.equal('fixLeap' in expected.ziwei, false);
     assert.equal(expected.astro.houseSystem, 'placidus');
     assert.equal(expected.time.defaultTimeStandard, 'beijing');
     assert.equal(expected.time.defaultPlaceLongitude, DEFAULT_GLOBAL_RULES.time.defaultPlaceLongitude);

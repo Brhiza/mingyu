@@ -1,14 +1,15 @@
 import referenceData from './data/chart-data.json';
-import hexagramsData from '../huangji-hexagrams.json';
+import { hexagramsByName } from '../shared/hexagrams';
+export { hexagramsByBinary } from '../shared/hexagrams';
 import tables from './data/tables.json';
-import { indexBy } from '../shared/declarative';
-import { LIUCHONG_MAP } from '../ganzhi-foundation';
+import { getBranchWuxing, getSixRelative, LIUCHONG_MAP, VALID_WUXING } from '../ganzhi-foundation';
+import { TRIGRAM_ELEMENTS, TRIGRAM_NAJIA_STEMS as naJiaStems } from '../trigrams';
 import { isLiuchong, isLiuhe, isSanxing, getSanxingType } from './relations';
 
-export const TRIGRAM_NAJIA_STEMS: Readonly<Record<string, readonly [string, string]>> = {
-  乾: ['甲', '壬'], 坤: ['乙', '癸'], 震: ['庚', '庚'], 巽: ['辛', '辛'],
-  坎: ['戊', '戊'], 离: ['己', '己'], 艮: ['丙', '丙'], 兑: ['丁', '丁'],
-};
+/** 乾坤内外异干，其他经卦内外同干。对外保留内外二元组。 */
+export const TRIGRAM_NAJIA_STEMS: Readonly<Record<string, readonly [string, string]>> = Object.fromEntries(
+  Object.entries(naJiaStems).map(([name, [inner, outer = inner]]) => [name, [inner, outer]] as const),
+);
 
 export function getHexagramNajiaStems(lowerTrigram?: string, upperTrigram?: string): { inner: string; outer: string } {
   return {
@@ -23,16 +24,11 @@ export function getMonthBreakBranch(monthGanzhi?: string): string | undefined {
 }
 import type { LiuyaoFanFuKind, LiuyaoFanFuRelationItem, LiuyaoFanFuRelations } from './types';
 
-const elementByBranch = new Map(Object.entries(tables.wuxing).flatMap(([element, branches]) =>
-  branches.map((branch) => [branch, element] as const),
-));
-const hexagramsByName = indexBy(hexagramsData, (item) => item.name);
-export const hexagramsByBinary = indexBy(hexagramsData, (item) => item.binarySymbol);
-const liuqinRelations: Record<string, Record<string, string>> = tables.liuqinRelations;
-const hexagramNaJia: Record<string, string[]> = tables.hexagramNaJia;
-const palaces: Record<string, { name: string; wuxing: string }> = tables.palaces;
-export const hexagramPalaceMap: Record<string, string> = tables.hexagramPalaceMap;
+const trigramBranches: Readonly<Record<string, string>> = tables.trigramBranches;
 export const palaceHexagrams: Record<string, string[]> = tables.palaceHexagrams;
+export const hexagramPalaceMap: Record<string, string> = Object.fromEntries(
+  Object.entries(palaceHexagrams).flatMap(([palace, names]) => names.map(name => [name, palace] as const)),
+);
 
 export type LiuyaoHexagramRelation = '六合卦' | '六冲卦';
 export type LiuyaoPalaceStage =
@@ -106,11 +102,18 @@ function getRequiredHexagramData(hexagramName: string) {
   return hexagram;
 }
 
+export function najiaForHexagram(name: string) {
+  const { lower, upper } = getRequiredHexagramData(name);
+  const { inner, outer } = getHexagramNajiaStems(lower, upper);
+  return getNaJiaBranches(name).map((branch, i) => (i < 3 ? inner : outer) + branch);
+}
+
 function getNaJiaBranches(hexagramName: string) {
-  getRequiredHexagramData(hexagramName);
-  const branches = hexagramNaJia[hexagramName];
-  if (!branches || branches.length !== 6) throw new Error(`找不到卦象 "${hexagramName}" 的完整纳甲信息。`);
-  return branches;
+  // 经卦纳支沿初至上排列。内卦取初二三，外卦取四五上，与纳干同据上下卦。
+  const { lower, upper } = getRequiredHexagramData(hexagramName);
+  const inner = trigramBranches[lower], outer = trigramBranches[upper];
+  if (inner?.length !== 6 || outer?.length !== 6) throw new Error(`找不到卦象 "${hexagramName}" 的完整纳甲信息。`);
+  return [...inner.slice(0, 3), ...outer.slice(3)];
 }
 
 function isTrigramFanyin(originalTrigram: string, changedTrigram: string) {
@@ -177,22 +180,18 @@ export function getLiuyaoFanFuRelations(
  * @returns 返回该卦所属的宫位对象，包含五行属性
  */
 export function findPalace(hexagramName: string) {
-  const palaceName = hexagramPalaceMap[hexagramName as keyof typeof hexagramPalaceMap];
-  const palace = palaces[palaceName as keyof typeof palaces];
-  if (!palace) throw new Error(`找不到卦象 "${hexagramName}" 的所属宫位。`);
-  return { ...palace };
+  const name = hexagramPalaceMap[hexagramName];
+  const wuxing = TRIGRAM_ELEMENTS[name];
+  if (!wuxing) throw new Error(`找不到卦象 "${hexagramName}" 的所属宫位。`);
+  return { name, wuxing };
 }
 
 export function getNaJiaAndLiuQin(name: string, { wuxing }: { name: string; wuxing: string }) {
-  const branches = hexagramNaJia[name];
-  if (!branches) throw new Error(`找不到卦象 "${name}" 的纳甲信息。`);
-  return Array.from({ length: 6 }, (_, index) => {
-    const dizhi = branches[index];
-    const element = elementByBranch.get(dizhi);
-    if (!element) throw new Error(`无法根据地支 "${dizhi}" 推导五行属性。`);
-    const palaceRelatives = liuqinRelations[wuxing];
-    if (!palaceRelatives) throw new Error(`找不到宫位五行 "${wuxing}" 的六亲关系。`);
-    const liuqin = palaceRelatives[element];
+  const branches = getNaJiaBranches(name);
+  if (!VALID_WUXING.has(wuxing)) throw new Error(`找不到宫位五行 "${wuxing}" 的六亲关系。`);
+  return branches.map(dizhi => {
+    const element = getBranchWuxing(dizhi);
+    const liuqin = getSixRelative(wuxing, element);
     if (!liuqin) throw new Error(`找不到 "${wuxing}" 与 "${element}" 的六亲关系。`);
     return { dizhi, wuxing: element, liuqin };
   });
@@ -203,6 +202,13 @@ const palaceStageByName = new Map(Object.entries(palaceHexagrams).map(([palace, 
   palace, new Map(names.map((name, index) => [name, palaceStages[index]])),
 ]));
 export const worldByStage: Record<LiuyaoPalaceStage, number> = referenceData.worldByStage;
+
+export function eightPalacePlacement(hexagramName: string) {
+  const palace = findPalace(hexagramName);
+  const palaceStage = getLiuyaoPalaceStage(hexagramName, palace.name);
+  const shi = worldByStage[palaceStage];
+  return { palace, palaceStage, shiYing: { shi, ying: shi > 3 ? shi - 3 : shi + 3 } };
+}
 
 export function getLiuyaoPalaceStage(hexagramName: string, palaceName?: string): LiuyaoPalaceStage {
   const resolvedPalaceName = palaceName || hexagramPalaceMap[hexagramName];

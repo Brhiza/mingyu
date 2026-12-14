@@ -1,21 +1,21 @@
 import { promptSectionId, type PromptSectionId } from './prompt-section-ids';
 import { compactSynthesisSections } from './prompt-brief-synthesis';
 
-/** 按偏差由紧到松截取精简相位列表，优先保留高权重紧密相位。 */
-function compactTightestAspects(body: string, limit: number): string {
-  const items = body.split('；').map((item) => item.trim()).filter(Boolean);
-  if (items.length <= limit) return body;
-  const parsed = items.map((text, index) => {
-    const orbMatch = /偏差([\d.]+)°/.exec(text);
-    const orb = orbMatch ? Number(orbMatch[1]) : 99;
-    return { text, index, orb: Number.isFinite(orb) ? orb : 99 };
+// Only count rendered aspect rows. Positions, headings, wide-orb notes and angle contacts are separate evidence.
+function compactTightestAspects(body: string, limit: number, total?: number): string {
+  const lines = body.split('\n');
+  const matches = lines.flatMap((line, index) => {
+    const match = /^- (.+（偏差(<?\d+(?:\.\d+)?)°[^）]*）)$/u.exec(line);
+    return match ? [{ index, orb: match[2].startsWith('<') ? 0 : Number(match[2]), text: match[1] }] : [];
   });
-  const top = [...parsed]
-    .sort((a, b) => a.orb - b.orb || a.index - b.index)
-    .slice(0, limit)
-    .sort((a, b) => a.index - b.index)
-    .map((item) => item.text);
-  return `${top.join('；')}（已选最紧 ${limit}/${items.length} 条）`;
+  // Short lists already fit on one line. Leave them and their supplemental notes intact.
+  if (!matches.length) return body;
+  const sourceCount = total ?? Number(body.match(/^（共(\d+)条，列核心\d+条）$/mu)?.[1] ?? matches.length);
+  const shown = matches.sort((a, b) => a.orb - b.orb || a.index - b.index).slice(0, limit);
+  const note = sourceCount > shown.length ? `（节选 ${shown.length}/${sourceCount} 条）` : '';
+  const rows = new Set(matches.map(m => m.index));
+  const notes = lines.filter((line, i) => !rows.has(i) && !/^（共\d+条，列核心\d+条）$/u.test(line));
+  return [shown.map(m => m.text).join('；') + note, ...notes].join('\n');
 }
 
 const MINOR_ASTRO_POINT_RE = /^(?:凯龙星|真莉莉丝|南交点|精神点|谷神星|智神星|婚神星|灶神星|下降|天底)/;
@@ -91,23 +91,21 @@ const compactSections: ReadonlyMap<string, (body: string) => string> = new Map([
     return kept.join('\n');
   }],
   ['【候选姓名】', (body) => {
-    const lines = body.split('\n');
-    const kept: string[] = [];
-    let candidateCount = 0;
-    for (const line of lines) {
-      if (/^(?:\d+[.、]|-\s*候选\s*\d+|-\s*【)/.test(line.trim())) {
-        if (++candidateCount > 5) break;
-      }
-      kept.push(line);
+    const blocks = body.trim().split(/\n+(?=\d+\. )/u);
+    if (blocks.length <= 5) return body;
+    const kept = new Set(blocks.filter(block => /^\d+\. 〔专轴优选〕/u.test(block)));
+    for (const block of blocks) {
+      if (kept.size >= 5) break;
+      kept.add(block);
     }
-    return kept.join('\n');
+    const note = `（节选 ${kept.size}/${blocks.length} 组，保留原编号，其他候选与重复三才释义省略）`;
+    return [note, ...blocks.filter(block => kept.has(block)).map(block => block.replace(/释义同前/gu, '释义略'))].join('\n');
   }],
   ['【符阵结构与抽符明细】', (body) =>
     body.split('\n').filter((line) => !/^\s{2}(?:属性|附注)：/.test(line)).join('\n'),
   ],
-  ['【三副牌面】', (body) =>
-    body.replace(/（(?:文|武)·[^）]+）/g, ''),
-  ],
+  ...['三副牌面', '三轮牌面', '单副牌面', '双牌牌面'].map(title =>
+    [`【${title}】`, (body: string) => body.replace(/（(?:文|武)·[^）]+）/g, '')] as const),
   ['【八星配对】', (body) =>
     body.replace(/；序列第\d+至\d+位，原字「[^」]*」；/g, '；'),
   ],
@@ -188,8 +186,13 @@ const compactSections: ReadonlyMap<string, (body: string) => string> = new Map([
   ['【七曜六力与同九分同座】', (body) =>
     body.replace(/\nD1↔D9升降：[^\n]*/g, ''),
   ],
-  ['【方位格局与理气制衡关系】', (body) =>
-    body.split('\n').filter((line) => /^- (?:八方交叉定性|三要素落位|当下九运用途仲裁表)[：:]/.test(line.trim())).join('\n')],
+  ['【方位格局与理气制衡关系】', (body) => {
+    const multiple = body.includes('组候选共同安全吉位');
+    return body.split('\n').filter(line =>
+      /^- (?:八方交叉定性|三要素落位|当下九运用途仲裁表)[：:]/.test(line.trim())
+      || (multiple && (line.includes('组候选共同安全吉位') || /^命卦.+ × .+山.+宅（八宅/u.test(line))),
+    ).join('\n');
+  }],
   ['【古典格局实证】', (body) =>
     body.split('\n').map((line) => line.replace(/｜反证 [^\n]+/g, '｜反证详见全盘')).slice(0, 4).join('\n'),
   ],
@@ -276,16 +279,18 @@ const compactSections: ReadonlyMap<string, (body: string) => string> = new Map([
   ['【双方用神互补与盘面制衡】', (body) =>
     body.split('\n')
       .map((line) => line
-        .replace(/；合刑同柱提示：[^\n]+/, '')
+        .replace(/；合与刑害同柱：[^；。\n]+/, '')
         .replace(/（[^（）\n]*处）［[^］]+］（[^）]+）/g, ''))
       .join('\n'),
   ],
+  ['【相位格局与能量制衡关系】', body => body.split('\n').filter(line => line.startsWith('量化契合度评估：')).join('\n')],
   ['【组合中点盘】', (body) => {
-    const lines = body.split('\n').map((l) => l.trim()).filter(Boolean);
-    const summaryLine = lines.find((l) => !l.includes('偏差') && !l.includes('合相') && !l.includes('刑相')) ?? lines[0] ?? '';
-    const aspectLine = lines.filter((l) => l !== summaryLine).join('；');
-    if (!aspectLine) return summaryLine;
-    return [summaryLine, compactTightestAspects(aspectLine, 4)].filter(Boolean).join('\n');
+    const heading = /^组合盘内部相位（前 \d+\/(\d+) 条）：\n/mu.exec(body);
+    if (!heading) return body;
+    // 中点星位是组合盘的独立证据。只压相位明细，避免无相位时只剩上升。
+    const summary = body.slice(0, heading.index).trimEnd();
+    const aspects = compactTightestAspects(body.slice(heading.index + heading[0].length), 4, Number(heading[1]));
+    return [summary, `组合盘内部相位：${aspects}`].join('\n');
   }],
 ]);
 export const briefSectionCompactors = new Map<PromptSectionId, (body: string) => string>(

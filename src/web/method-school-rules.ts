@@ -1,3 +1,4 @@
+import { INSTANT_ZIWEI_OMIT, NATAL_FOCUS_KEYS } from '../systems/shared/natal-rule-keys';
 import timeSettingsFields from '../app/components/settings/time-settings-fields.json';
 import type { Method } from '../method-meta';
 import {
@@ -99,13 +100,23 @@ const ZIWEI_SCHOOL_KEYS = [
   'ziwei.includeTimeline',
 ] as const;
 
+const FOCUS_KEYS = Object.keys(NATAL_FOCUS_KEYS).map(key => `bazi.${key}`);
+const MINGGUA_KEYS = ['bazhai.yearBoundary'] as const;
 const QIZHENG_KEYS = ['qizheng.mingGongMethod', 'qizheng.nodeModel'] as const;
 const ASTRO_KEYS = ['astro.houseSystem', 'astro.termsMode', 'astro.lotOfFortuneMode', 'astro.firdariaSchool', 'astro.includeAsteroids'] as const;
 const ASTRO_SYNASTRY_KEYS = ['astro.houseSystem', 'astro.termsMode', 'astro.lotOfFortuneMode'] as const;
 const MINGLU_ZIWEI_SCHOOL_KEYS = ZIWEI_SCHOOL_KEYS.filter((key) => key !== 'ziwei.includeTimeline');
-const MINGLU_ASTRO_KEYS = ['astro.houseSystem', 'astro.termsMode', 'astro.lotOfFortuneMode', 'astro.includeAsteroids'] as const;
+const INSTANT_ASTRO_KEYS = ['astro.houseSystem', 'astro.termsMode', 'astro.lotOfFortuneMode', 'astro.includeAsteroids'] as const;
 const VEDIC_KEYS = ['vedic.ayanamsa', 'vedic.nodeModel', 'vedic.perspective'] as const;
-const QIMEN_LIFETIME_KEYS = ['qimen.juMethod', 'qimenLifetime.method', 'qimenLifetime.stageModel'] as const;
+function qimenLayoutKeys(lifetime: boolean, rules = DEFAULT_GLOBAL_RULES) {
+  const flying = (lifetime ? rules.qimenLifetime.method : rules.casting.qimenDefaultMethod) === 'feipan';
+  return [
+    lifetime ? 'qimenLifetime.method' : 'casting.qimenDefaultMethod',
+    'qimen.juMethod',
+    ...(flying ? ['qimen.feipanMode'] : []),
+    ...(flying && rules.qimen.feipanMode === 'all-fly' ? [] : ['qimen.centerPalace']),
+  ];
+}
 const SUYAO_KEYS = ['suyao.leapMonthPolicy', 'suyao.oxMergeRule'] as const;
 const HUMAN_DESIGN_KEYS = ['humanDesign.nodeModel'] as const;
 const LIUREN_KEYS = ['liuren.guiRenTable', 'liuren.dayNightMode', 'liuren.shehaiMode'] as const;
@@ -141,18 +152,37 @@ export function getMethodSchoolRuleSections(
 ): GlobalRuleSectionDescriptor[] {
   const rules = options?.rules;
   switch (method) {
+    case 'bazi-reverse':
+      return buildSection('四柱反推历法', BAZI_TIME_KEYS);
     case 'bazi':
     case 'bazi-synastry':
       return [
         ...buildSection('历法与时间分界', BAZI_TIME_KEYS),
         ...buildSection('格局、神煞与起运', BAZI_SCHOOL_KEYS),
       ];
+    case 'chinese-name':
+    case 'chinese-naming':
+      return buildSection('有出生资料时的八字取用', FOCUS_KEYS);
+    case 'fortune':
+      return [
+        ...buildSection('个人运势八字口径', [...FOCUS_KEYS, 'bazi.fortuneRule']),
+        ...buildSection('有出生资料和性别时的紫微口径', [...ZIWEI_TIME_KEYS, ...MINGLU_ZIWEI_SCHOOL_KEYS]),
+      ];
+    case 'instant':
+      return [
+        ...buildSection('即时西洋星盘', INSTANT_ASTRO_KEYS),
+        ...buildSection('即时七政四余', QIZHENG_KEYS),
+        ...buildSection('即时八字', FOCUS_KEYS),
+        ...buildSection('即时紫微', [...ZIWEI_TIME_KEYS, ...MINGLU_ZIWEI_SCHOOL_KEYS].filter(key => !(key.slice(6) in INSTANT_ZIWEI_OMIT))),
+      ];
     case 'ziwei':
     case 'ziwei-synastry':
       return [
         ...buildSection('历法与分界', ZIWEI_TIME_KEYS),
-        ...buildSection('安星与四化流派', ZIWEI_SCHOOL_KEYS),
+        ...buildSection('安星与四化流派', method === 'ziwei' ? ZIWEI_SCHOOL_KEYS : MINGLU_ZIWEI_SCHOOL_KEYS),
       ];
+    case 'horary':
+      return buildSection('卜卦占星口径', ['astro.termsMode']);
     case 'qizheng':
     case 'qizheng-range':
       return buildSection('七政四余口径', QIZHENG_KEYS);
@@ -168,24 +198,24 @@ export function getMethodSchoolRuleSections(
     case 'human-design':
       return buildSection('人类图口径', HUMAN_DESIGN_KEYS);
     case 'qimen':
-      return buildSection('奇门遁甲流派', [
-        'casting.qimenDefaultMethod',
-        'qimen.juMethod',
-        'qimen.centerPalace',
-        ...(rules?.casting.qimenDefaultMethod === 'feipan' ? ['qimen.feipanMode'] : []),
-      ]);
+      return buildSection('奇门遁甲流派', qimenLayoutKeys(false, rules));
     case 'qimen-lifetime':
-      return buildSection('奇门终身局口径', QIMEN_LIFETIME_KEYS);
+      return buildSection('奇门终身局口径', [...qimenLayoutKeys(true, rules), 'qimenLifetime.stageModel']);
     case 'liuren':
       return buildSection('大六壬流派', LIUREN_KEYS);
     case 'jinkoujue':
       return buildSection('金口诀流派', JINKOUJUE_KEYS);
     case 'liuyao':
       return buildSection('六爻口径', LIUYAO_KEYS);
+    case 'meihua':
+      return buildSection('梅花换日口径', ['meihua.ziHourMode']);
     case 'xiaoliuren':
       return buildSection('小六壬流派与历法', XIAOLIUREN_KEYS);
-    case 'xuankong':
+    case 'bazhai':
+      return buildSection('八宅命卦口径', MINGGUA_KEYS);
     case 'residential':
+      return buildSection('八宅与玄空口径', [...MINGGUA_KEYS, ...XUANKONG_KEYS]);
+    case 'xuankong':
       return buildSection('玄空风水口径', XUANKONG_KEYS);
     case 'almanac':
       return buildSection('黄历择日口径', ALMANAC_KEYS);
@@ -195,7 +225,7 @@ export function getMethodSchoolRuleSections(
         : (['bazi', 'ziwei'] as const);
       return dedupeSections([
         ...buildSection('合参口径', HECAN_KEYS),
-        ...selected.flatMap((id) => getMethodSchoolRuleSections(id, { rules })),
+        ...selected.flatMap((id) => getMethodSchoolRuleSections(id === 'ziwei' ? 'ziwei-synastry' : id, { rules })),
       ]);
     }
     case 'minglu':
@@ -204,8 +234,12 @@ export function getMethodSchoolRuleSections(
         ...buildSection('历法与分界', ZIWEI_TIME_KEYS),
         ...buildSection('安星与四化流派', MINGLU_ZIWEI_SCHOOL_KEYS),
         ...getMethodSchoolRuleSections('qizheng', { rules }),
-        ...buildSection('奇门遁甲定局', ['qimen.juMethod']),
-        ...buildSection('西洋占星口径', MINGLU_ASTRO_KEYS),
+        ...buildSection('奇门终身局排局（启用时，行限取四柱四限）', qimenLayoutKeys(true, rules)),
+        ...getMethodSchoolRuleSections('bazhai', { rules }),
+        ...buildSection('西洋占星口径', ASTRO_KEYS),
+        ...buildSection('启用印度占星时', ['vedic.ayanamsa', 'vedic.nodeModel']),
+        ...buildSection('启用宿曜时', SUYAO_KEYS),
+        ...buildSection('启用人类图时', HUMAN_DESIGN_KEYS),
       ]);
     case 'overview': {
       const selected = options?.selectedSystems ?? [];

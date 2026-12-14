@@ -1,14 +1,15 @@
 /**
  * 手动区间流日解析与压平渲染（支持自定义 1–31 天区间、整周 7 天、整月 28–31 天）
  *
- * 严格遵循“精简不冗长、不写逐日喜忌”原则：
- * - 八字流日：每 7–8 天一行，仅输出 M/D干支 与关键月日支六冲（冲日支/冲月支/冲月日支），31 天仅约 320 字
- * - 紫微流日：每 7–8 天一行，输出 M/D干支(落X宫·忌Y)，采用紫微运限引擎的流日宫位与化忌星
+ * 同一民用日内保留换日、交节、出生确认时刻两侧的事实，仅展示干支与已有盘面关系。
  */
 import { inputError } from '../core/domain-error-base';
 import { addCivilDays, BEIJING_TIMEZONE_HOURS, civilDateTimeToUtcTimestamp, formatCivilDate, getUtcDateParts, shiftUtcTimestampByTimezone } from './shared/civil-time';
-import { getSixtyCycleName, isLiuchong } from './ganzhi-foundation';
-import type { BaziPillar, PillarName } from './bazi/pillars';
+import { isLiuchong } from './ganzhi-foundation';
+import { baziDayHourFromCivilDay } from './bazi/day-hour';
+import type { BaziRules } from './bazi/pillars';
+import { civilDayGanZhi } from './shared/day-cycle';
+import { formatBeijingInterval, splitTimeWindow } from './shared/flow-window';
 import type { TargetDate } from '../router-model/fortune-scope';
 
 export type DailyRangeInput =
@@ -25,7 +26,6 @@ export interface ResolvedDailyRange {
   anchorDate?: string;
 }
 
-const BASE_DAY_UTC = civilDateTimeToUtcTimestamp({ year: 2000, month: 1, day: 1 }, 0); // 2000-01-01 = 戊午 (54)
 const MAX_RANGE_DAYS = 31;
 
 function formatYMD(d: TargetDate): string {
@@ -50,8 +50,7 @@ function getBeijingCivilDate(timestamp: number): TargetDate {
 }
 
 export function getExactDayGanZhi(year: number, month: number, day: number): string {
-  const diffDays = Math.round((civilDateTimeToUtcTimestamp({ year, month, day }, 0) - BASE_DAY_UTC) / 86_400_000);
-  return getSixtyCycleName(54 + diffDays);
+  return civilDayGanZhi({ year, month, day });
 }
 
 /** 将任意手动 dailyRange 参数解析为 1–31 天精确公历日期数组 */
@@ -120,38 +119,69 @@ function dailyRows(tokens: string[], size: number): string[] {
   return rows;
 }
 
+type DailyPillars = { day: { zhi: string }; month: { zhi: string } };
+
+type DailyRules = Pick<BaziRules, 'ziHourMode' | 'nightZiStemMode'>;
+
+export function baziDaySegments(date: TargetDate, rules?: DailyRules, validFrom = -Infinity, validTo = Infinity) {
+  const start = civilDateTimeToUtcTimestamp({ year: date.year, month: date.month, day: date.day }, BEIJING_TIMEZONE_HOURS);
+  const end = start + 86_400_000, lateZi = start + 23 * 3600_000;
+  const cuts = rules?.ziHourMode === 'split-zi' ? [validFrom, validTo] : [validFrom, validTo, lateZi];
+  const civil = getExactDayGanZhi(date.year, date.month, date.day);
+  return splitTimeWindow({ startTimestamp: start, endTimestamp: end }, cuts).map(part => ({
+    ...part,
+    covered: part.startTimestamp >= validFrom && part.startTimestamp < validTo,
+    ganZhi: baziDayHourFromCivilDay(civil, part.startTimestamp >= lateZi ? 23 : 0, rules).day,
+    span: part.startTimestamp === start && part.endTimestamp === end ? '' : formatBeijingInterval(part),
+  }));
+}
+
+export function baziDayClashes(gz: string, pillars: readonly DailyPillars[]) {
+  const clashes = new Set(pillars.map(({ day, month }) => {
+    const clashDay = isLiuchong(gz[1], day.zhi);
+    const clashMonth = isLiuchong(gz[1], month.zhi);
+    return clashDay && clashMonth ? '冲月日支' : clashDay ? '冲日支' : clashMonth ? '冲月支' : '不冲';
+  }));
+  return clashes.size > 1 ? `${gz}(候选分歧：${[...clashes].join('/')})` : clashes.has('不冲') ? gz : `${gz}(${[...clashes].join('')})`;
+}
+
+export function baziDailyToken(date: TargetDate, pillars: readonly DailyPillars[], validFrom?: number, rules?: DailyRules) {
+  return baziDaySegments(date, rules, validFrom).map(({ covered, span, ganZhi }) => {
+    if (validFrom === undefined || !Number.isFinite(validFrom)) return `${span}${ganZhi}(仅列历法)`;
+    return span + (covered ? baziDayClashes(ganZhi, pillars) : `${ganZhi}(出生未确认，仅列历法)`);
+  }).join('、');
+}
+
 /** 压平渲染八字手动区间流日（不写逐日喜忌，仅标干支与月日支六冲） */
 export function formatBaziDailyRangeBlock(
   resolved: ResolvedDailyRange,
-  natalPillars: Record<PillarName, BaziPillar>,
+  pillars: readonly DailyPillars[],
+  validFrom: number,
+  rules?: DailyRules,
 ): string {
-  const dayZhi = natalPillars.day.zhi;
-  const monthZhi = natalPillars.month.zhi;
-  const tokens = resolved.dates.map((d) => {
-    const gz = getExactDayGanZhi(d.year, d.month, d.day);
-    const zhi = gz[1];
-    const clashDay = isLiuchong(zhi, dayZhi);
-    const clashMonth = isLiuchong(zhi, monthZhi);
-    const clash =
-      clashDay && clashMonth ? '(冲月日支)' : clashDay ? '(冲日支)' : clashMonth ? '(冲月支)' : '';
-    return `${d.month}/${d.day}${gz}${clash}`;
-  });
-  return ['【手动区间流日一览】', resolved.label, ...dailyRows(tokens, 8)].join('\n');
+  const tokens = resolved.dates.map(d => `${d.month}/${d.day}${baziDailyToken(d, pillars, validFrom, rules)}`);
+  return ['【手动区间流日一览】', resolved.label, '按北京时间及原盘子时法分段，含起不含止，仅在已确定出生后比对月日支。', ...dailyRows(tokens, 4)].join('\n');
 }
 
-export interface ZiweiDailySample {
-  timestamp: number;
+export interface ZiweiDailySegment {
+  startTimestamp: number;
+  endTimestamp: number;
+  span: string;
   index: number;
   ganZhi: string;
   natalPalaceName: string;
   jiStar: string;
 }
 
-export function formatZiweiDailyRangeBlock(resolved: ResolvedDailyRange, samples: ReadonlyArray<ZiweiDailySample | null>): string {
+export function ziweiDailyText(part: ZiweiDailySegment) {
+  return `${part.span}${part.ganZhi}(${part.natalPalaceName}·忌${part.jiStar})`;
+}
+
+export function formatZiweiDailyRangeBlock(resolved: ResolvedDailyRange, segments: readonly ZiweiDailySegment[][]): string {
   const tokens = resolved.dates.map((date, index) => {
-    const sample = samples[index];
+    const rows = segments[index];
     const day = `${date.month}/${date.day}`;
-    return sample ? `${day}${sample.ganZhi}(${sample.natalPalaceName}·忌${sample.jiStar})` : `${day}(无可用取样)`;
+    return rows?.length ? `${day}：${rows.map(ziweiDailyText).join('、')}` : `${day}(无有效区间)`;
   });
-  return ['【手动区间流日一览】', resolved.label, '按出生地当地民用正午取样（重复时取首次），按原盘规则定位流日命宫与化忌。', ...dailyRows(tokens, 6)].join('\n');
+  return ['【手动区间流日一览】', resolved.label, '按出生地民用日期，依原盘换日、换月和出生下界分段定位流日命宫与化忌。', ...dailyRows(tokens, 3)].join('\n');
 }

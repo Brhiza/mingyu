@@ -47,7 +47,6 @@ export {
 export {
   buildZiweiAstrolabe,
   buildZiweiHoroscope,
-  normalizeZiweiRules,
   type BuildZiweiAstrolabeInput,
   type BuildZiweiHoroscopeOptions,
 } from './chart';

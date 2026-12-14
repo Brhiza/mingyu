@@ -1,5 +1,7 @@
 import { getSynastryRelationshipOption, type SynastryRelationship } from '../focus-presets';
-import { civilYmdFromIso, resolveIsMinor, sanitizeMinorRomanceWording } from '../minor-guard';
+import { resolveNatalMinor } from '../shared/natal-age';
+import { promptSynastryNames } from '../../prompt/prompt-question';
+import { sanitizeMinorRomanceWording } from '../minor-guard';
 import type { ParsedQuestionContext } from '../question-context';
 import synastryCatalog from '../ziwei/data/independent-ziwei-synastry-catalog.json';
 const focusPalaces = synastryCatalog.RELATION_FOCUS_PALACES as Record<string, readonly string[]>;
@@ -13,19 +15,15 @@ function parties(rec: DigestRecord, ctx: ParsedQuestionContext, useInput = true)
   const input = rec.input as (Pair<{ name?: string } & PartialBirth> & { relationship?: SynastryRelationship; referenceTime?: string }) | undefined;
   const b1 = input?.person1?.birth ?? input?.person1;
   const b2 = input?.person2?.birth ?? input?.person2;
-  const birth1 = typeof b1?.year === 'number' ? { year: b1.year, month: b1.month, day: b1.day } : undefined;
-  const birth2 = typeof b2?.year === 'number' ? { year: b2.year, month: b2.month, day: b2.day } : undefined;
+  const birth1 = typeof b1?.year === 'number' ? { ...b1, year: b1.year } : undefined;
+  const birth2 = typeof b2?.year === 'number' ? { ...b2, year: b2.year } : undefined;
   const refIso = input?.referenceTime
     ?? (rec.compatibility as { fortuneComparison?: { referenceTime?: string } } | undefined)?.fortuneComparison?.referenceTime;
-  const isMinor = resolveIsMinor({
-    births: [birth1, birth2],
-    ref: civilYmdFromIso(refIso, true),
-    question: ctx.rawQuestion,
-  });
+  const isMinor = resolveNatalMinor([birth1, birth2], refIso, ctx.rawQuestion);
   let rel = (useInput ? input?.relationship : undefined) ?? ctx.synastryRelationship ?? 'general';
   if (isMinor && rel === 'marriage') rel = 'children';
   const label = getSynastryRelationshipOption(rel).tagLabel;
-  const p1 = input?.person1?.name?.trim() || '第一人', p2 = input?.person2?.name?.trim() || '第二人';
+  const { person1: p1, person2: p2 } = promptSynastryNames(input);
   const rename = (text: string) => text.replace(/第一人|第二人/g, (name) => name === '第一人' ? p1 : p2);
   return { rel, label, p1, p2, rename, isMinor };
 }
@@ -39,7 +37,7 @@ export function digestBaziSynastry(rec: DigestRecord, ctx: ParsedQuestionContext
     usefulGodComplementarity?: { level?: string; judgment?: string };
     synastryBalance?: { dayPillarPattern?: string; dayPillarDisplayPattern?: string; overallBalanceTag?: string; usefulDirection?: string; usefulTensions?: string[]; crossPillarModulations?: string[] };
     fortuneComparison?: { sharedYear?: string; person1?: { dayun?: { ganZhi?: string; overallTendency?: string } | null; yearTendency?: { overallTendency?: string } }; person2?: { dayun?: { ganZhi?: string; overallTendency?: string } | null; yearTendency?: { overallTendency?: string } }; crossDayunRelations?: Array<{ name?: string }> };
-    annualSync?: { startYear?: number; endYear?: number; syncWindowsSummary?: string; years?: Array<{ year?: number; syncAssessment?: string; resonanceWindow?: string }> };
+    annualSync?: { startYear?: number; endYear?: number; syncWindowsSummary?: string; years?: Array<{ year?: number; span?: string; syncAssessment?: string; resonanceWindow?: string }> };
   } | undefined;
   if (!compat) return [`合盘场景：${label}；当前处于多时辰候选比较阶段，选定双方时辰后可展开逐项细论。`];
   const { dayMasterRelation: dm, spousePalaceDeep: spouse, usefulGodComplementarity: useful, synastryBalance: balance, fortuneComparison: fc, annualSync: sync } = compat;
@@ -51,14 +49,17 @@ export function digestBaziSynastry(rec: DigestRecord, ctx: ParsedQuestionContext
     : undefined;
   const syncNote = sync?.years?.length
     ? (() => {
-        if (sync.syncWindowsSummary) return `${sync.startYear}–${sync.endYear}年：${sync.syncWindowsSummary}`;
-        const smooth = sync.years.filter((y) => y.syncAssessment === '同向顺遂').map((y) => y.year);
-        const stress = sync.years.filter((y) => y.syncAssessment === '同步承压').map((y) => y.year);
+        const paired = sync.years.filter(y => y.syncAssessment);
+        const summary = !isMinor && (rel === 'marriage' || rel === 'general') ? sync.syncWindowsSummary
+          : sync.syncWindowsSummary?.replace(/同步动婚引动期/g, '双盘日柱岁运共振期');
+        if (summary) return `${sync.startYear}–${sync.endYear}年：${summary}`;
+        const smooth = paired.filter((y) => y.syncAssessment === '同向顺遂').map((y) => y.span);
+        const stress = paired.filter((y) => y.syncAssessment === '同步承压').map((y) => y.span);
         const parts = [
-          smooth.length ? `同向顺遂 ${smooth.join('、')}年` : '',
-          stress.length ? `同步承压 ${stress.join('、')}年` : '',
+          smooth.length ? `同向顺遂 ${smooth.join('、')}` : '',
+          stress.length ? `同步承压 ${stress.join('、')}` : '',
         ].filter(Boolean);
-        return parts.length ? `${sync.startYear}–${sync.endYear}年：${parts.join('；')}` : `${sync.startYear}–${sync.endYear}年共 ${sync.years.length} 年流年同步已核算`;
+        return `${sync.startYear}–${sync.endYear}年：${parts.join('；') || `共同有效流年 ${new Set(paired.map(y => y.year)).size} 年，共 ${paired.length} 段`}`;
       })()
     : fc?.sharedYear
       ? `参考流年${fc.sharedYear}（${p1}${fc.person1?.yearTendency?.overallTendency ?? ''} / ${p2}${fc.person2?.yearTendency?.overallTendency ?? ''}）${fc.crossDayunRelations?.length ? `；大运${fc.crossDayunRelations.map((r) => r.name).join('、')}` : ''}`
@@ -143,21 +144,20 @@ export function digestZiweiSynastry(rec: DigestRecord, ctx: ParsedQuestionContex
   const describe = (natal: Natal) => `命宫${natal.soulBranch ?? ''}（${natal.fiveElementsClass ?? ''}）`;
   const zSync = rec.annualSync as {
     startYear?: number; endYear?: number;
-    years?: Array<{ year?: number; status?: string; decadalOverlap?: { sameDecadalBranch?: boolean }; yearlyOverlap?: { sameBranch?: boolean; yearlyBranch?: string } }>;
+    years?: Array<{ year?: number; span?: string; status?: string; decadalOverlap?: { sameDecadalBranch?: boolean }; yearlyOverlap?: { sameBranch?: boolean; yearlyBranch?: string } }>;
   } | undefined;
   const zHoroscope = rec.horoscopeComparison as {
-    person1?: { decadal?: { natalPalace?: string }; yearly?: { natalPalace?: string } };
-    person2?: { decadal?: { natalPalace?: string }; yearly?: { natalPalace?: string } };
+    person1?: { decadalPeriod?: { kind?: string }; decadal?: { natalPalace?: string }; yearly?: { natalPalace?: string } };
+    person2?: { decadalPeriod?: { kind?: string }; decadal?: { natalPalace?: string }; yearly?: { natalPalace?: string } };
   } | undefined;
   const zTimingNote = zSync?.years?.length
     ? (() => {
-        const sameDecYears = zSync.years.filter((y) => y.status === 'ok' && y.decadalOverlap?.sameDecadalBranch).map((y) => y.year);
-        return sameDecYears.length
-          ? `${zSync.startYear}–${zSync.endYear}年大限同支叠合：${sameDecYears.join('、')}年。`
-          : `${zSync.startYear}–${zSync.endYear}年流年同步共 ${zSync.years.length} 年。`;
+        const paired = zSync.years.filter(y => y.status === 'ok');
+        const sameLimits = paired.filter(y => y.decadalOverlap?.sameDecadalBranch).map(y => y.span);
+        return `${zSync.startYear}–${zSync.endYear}年有效同步 ${new Set(paired.map(y => y.year)).size} 年，共 ${paired.length} 段${sameLimits.length ? `，运限同支叠合：${sameLimits.join('、')}` : ''}。`;
       })()
     : zHoroscope?.person1 && zHoroscope.person2
-      ? `${p1}大限${zHoroscope.person1.decadal?.natalPalace ?? ''}/流年${zHoroscope.person1.yearly?.natalPalace ?? ''} × ${p2}大限${zHoroscope.person2.decadal?.natalPalace ?? ''}/流年${zHoroscope.person2.yearly?.natalPalace ?? ''}。`
+      ? `${p1}${zHoroscope.person1.decadalPeriod?.kind === 'childhood' ? '童限' : '大限'}${zHoroscope.person1.decadal?.natalPalace ?? ''}/流年${zHoroscope.person1.yearly?.natalPalace ?? ''} × ${p2}${zHoroscope.person2.decadalPeriod?.kind === 'childhood' ? '童限' : '大限'}${zHoroscope.person2.decadal?.natalPalace ?? ''}/流年${zHoroscope.person2.yearly?.natalPalace ?? ''}。`
       : undefined;
   const lines = digestFields([
     [`合盘场景（${label}）｜命盘底色`, n1 && n2 && `${p1} ${describe(n1)}，${p2} ${describe(n2)}。`],
@@ -185,7 +185,7 @@ export function digestAstrolabeSynastry(rec: DigestRecord, ctx: ParsedQuestionCo
   const composite = rec.composite as { ascendant?: { sign?: string }; totalAspects?: number } | undefined;
   const annualSync = rec.annualSync as {
     startYear?: number; endYear?: number;
-    years?: Array<{ year?: number; sharedBodies?: string[] }>;
+    years?: Array<{ year?: number; sharedBodies?: string[]; validFrom?: string | null }>;
   } | undefined;
   const transits = rec.transits as {
     toPerson1?: Array<{ transitName?: string; label?: string; natalName?: string }>;
@@ -194,20 +194,22 @@ export function digestAstrolabeSynastry(rec: DigestRecord, ctx: ParsedQuestionCo
   const compPart = composite?.ascendant?.sign
     ? `组合盘上升${composite.ascendant.sign}${composite.totalAspects ? `（内部相位 ${composite.totalAspects} 条）` : ''}`
     : '';
-  const syncHits = annualSync?.years?.filter((y) => (y.sharedBodies?.length ?? 0) > 0)
+  const triggered = annualSync?.years?.filter((y) => (y.sharedBodies?.length ?? 0) > 0) ?? [];
+  const syncHits = triggered
     .slice(0, 3)
-    .map((y) => `${y.year}年(${y.sharedBodies!.slice(0, 2).join('/')})`)
+    .map((y) => `${y.year}年(${y.sharedBodies!.slice(0, 2).join('/')}${y.sharedBodies!.length > 2 ? '等' + y.sharedBodies!.length + '星' : ''})`)
     .join('、');
   const syncPart = annualSync
-    ? (syncHits ? `${annualSync.startYear}–${annualSync.endYear}年外行星同引动：${syncHits}` : `${annualSync.startYear}–${annualSync.endYear}年无同星外行星引动`)
+    ? (syncHits ? `${annualSync.startYear}–${annualSync.endYear}年外行星同引动（共${triggered.length}年）：${syncHits}`
+      : annualSync.years?.some(y => y.validFrom) ? '双方均已出生的有效问期内未检出同星引动' : '所选年份没有双方均已出生的有效问期')
     : transits
       ? `行运命中 ${p1}${transits.toPerson1?.length ?? 0}条 / ${p2}${transits.toPerson2?.length ?? 0}条`
       : '';
   const comboNote = [compPart, syncPart].filter(Boolean).join('；');
   const lines = digestFields([
     [`合盘场景（${label}）｜星盘互动`, `共命中 ${counts?.matchedAspects ?? aspects.length} 条主要跨盘相位，返回 ${counts?.returnedAspects ?? aspects.length} 条${suffix}。`],
-    ['接纳与互溶', receptions ? `检出 ${receptions} 组古典守护互溶或接纳，关系张力较有缓冲余地。`
-      : '当前计算点未见守护互溶，重在对照落宫与相位实际互动。'],
+    ['接纳与互容', receptions ? `检出 ${receptions} 组古典互容或接纳，关系张力较有缓冲余地。`
+      : '当前计算点未见互容或接纳，重在对照落宫与相位实际互动。'],
     ['组合与同步', comboNote ? `${comboNote}。` : undefined],
   ]);
   return isMinor ? lines.map(sanitizeMinorRomanceWording) : lines;

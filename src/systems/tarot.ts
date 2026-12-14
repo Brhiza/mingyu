@@ -2,6 +2,7 @@ import copy from './data/tarot-interpretation.json';
 import tables from './data/tarot-evidence.json';
 import type { z } from 'zod';
 import { DomainError, inputError } from '../core/domain-error-base';
+import { sameJsonValue } from '../core/json-value';
 import { parseIsoTimestamp } from './shared/fixed-offset-time';
 import type { tarotInput } from '../schemas/index';
 import reference from './tarot-data.json';
@@ -103,6 +104,31 @@ function validateTarotOrientation(reversalMode: TarotReversalMode | undefined, r
   }
 }
 
+function placeCard(card: typeof reference.cards[number], reversed: boolean, position: string): Card {
+  return { id: card.number, name: card.name, position, reversed,
+    keywords: [...card.keywords], element: card.element, archetype: card.archetype };
+}
+
+function buildTarotData(spreadType: Spread, cards: Card[], timestamp: number,
+  deckSize: number, method: string, reversalMode?: TarotReversalMode): Data {
+  return {
+    spreadType, spreadName: TAROT_SPREAD_MAP[spreadType].name, cards, timestamp,
+    draw: {
+      deckSize, method, ...(reversalMode !== undefined ? { reversalMode } : {}),
+      order: cards.map((card, index) => ({ index: index + 1, position: card.position, cardId: card.id, cardName: card.name, orientation: card.reversed ? '逆位' : '正位' })),
+    },
+    evidenceAnalysis: analyze(cards, 'preserve', spreadType),
+  };
+}
+
+function renderSpread(data: Data, question: string, options: Input['prompt']) {
+  return renderTarotPrompt({
+    spreadType: data.spreadType, spreadName: data.spreadName, deckSize: data.draw.deckSize,
+    reversalMode: data.draw.reversalMode, canonicalCards: data.cards, evidence: data.evidenceAnalysis,
+    rawData: { spreadName: data.spreadName, cards: data.cards }, question, options,
+  });
+}
+
 export function calculateTarot(input: Input, now: string, randomSource?: () => number) {
   const isMajorOnly = input.tarot?.deckScope === 'major';
   const spreadType = input.tarot?.spread ?? (isMajorOnly ? 'three' : 'single');
@@ -116,10 +142,6 @@ export function calculateTarot(input: Input, now: string, randomSource?: () => n
   const selectionMode = input.tarot?.selectionMode ?? 'manual';
   const shuffled = !supplied || selectionMode !== 'manual';
   if (input.tarot?.selectionMode && !supplied) throw inputError('指定选牌方式时必须提供塔罗牌面。', 'tarot.selectionMode');
-  const placeCard = (card: typeof candidateDeck[number], reversed: boolean, index: number): Card => ({
-    id: card.number, name: card.name, position: spread.positions[index], reversed,
-    keywords: [...card.keywords], element: card.element, archetype: card.archetype,
-  });
   let cards: Card[];
   let drawMethod: string;
   if (supplied) {
@@ -129,8 +151,8 @@ export function calculateTarot(input: Input, now: string, randomSource?: () => n
     cards = Array.from(supplied, (item, index) => {
       const card = candidateDeck.find((entry) => entry.number === item.id);
       if (!card) throw inputError(`第 ${index + 1} 张塔罗牌无效。`, 'tarot.manualCards');
-      if (shuffled || explicitReversalMode === 'upright-only') validateTarotOrientation(reversalMode, item.reversed, index);
-      return placeCard(card, item.reversed, index);
+      validateTarotOrientation(reversalMode, item.reversed, index);
+      return placeCard(card, item.reversed, spread.positions[index]);
     });
   } else {
     drawMethod = shuffledDrawMethod(isMajorOnly, reversalMode);
@@ -142,21 +164,12 @@ export function calculateTarot(input: Input, now: string, randomSource?: () => n
       reversed: reversalRate > 0 ? random.sample() < reversalRate : false,
     }));
     cards = shuffleDeck(deck, random.integer).slice(0, spread.cardCount)
-      .map(({ card, reversed }, index) => placeCard(card, reversed, index));
+      .map(({ card, reversed }, index) => placeCard(card, reversed, spread.positions[index]));
   }
-  const evidenceAnalysis = analyze(cards, 'preserve', spreadType);
   const timestamp = new Date(now).getTime();
   if (!Number.isFinite(timestamp)) throw inputError('起占时间无效。', 'currentTime');
-  const data: Data = {
-    spreadType, spreadName: spread.name, cards, timestamp,
-    draw: {
-      deckSize: candidateDeck.length,
-      method: drawMethod,
-      ...(shuffled || explicitReversalMode !== undefined ? { reversalMode } : {}),
-      order: cards.map((card, index) => ({ index: index + 1, position: card.position, cardId: card.id, cardName: card.name, orientation: card.reversed ? '逆位' : '正位' })),
-    },
-    evidenceAnalysis,
-  };
+  const data = buildTarotData(spreadType, cards, timestamp, candidateDeck.length, drawMethod,
+    shuffled || explicitReversalMode !== undefined ? reversalMode : undefined);
   const summary = {
     title: isMajorOnly ? '大阿卡纳抽牌结果' : '塔罗抽牌结果',
     tags: [
@@ -166,16 +179,16 @@ export function calculateTarot(input: Input, now: string, randomSource?: () => n
     ],
     lines: cards.map((card) => `${card.position}：${card.name}（${card.reversed ? '逆位' : '正位'}）`),
   };
-  return { data, summary, prompt: promptForTarot(data, input.question, input.prompt, now) };
+  return { data, summary, prompt: renderSpread(data, input.question, input.prompt) };
 }
 
-export function promptForTarot(value: unknown, question: string, options: Input['prompt'], now: string, savedCurrentTime?: string) {
+export function promptForTarot(value: unknown, question: string, options: Input['prompt'], savedCurrentTime: string) {
   const tamper = (message: string, path = 'result.data') =>
     new DomainError('REPROMPT_SNAPSHOT_TAMPERED', message, { path });
   const data = (value && typeof value === 'object' ? value : undefined) as Data | undefined;
-  if (!data || !Object.hasOwn(TAROT_SPREAD_MAP, data.spreadType) || !Array.isArray(data.cards)) throw tamper('塔罗牌阵资料不完整。');
+  if (!data || typeof data.spreadType !== 'string' || !Object.hasOwn(TAROT_SPREAD_MAP, data.spreadType) || !Array.isArray(data.cards)) throw tamper('塔罗牌阵资料不完整。');
   if (!Number.isInteger(data.timestamp) || !Number.isFinite(new Date(data.timestamp).getTime())
-    || (savedCurrentTime !== undefined && parseIsoTimestamp(savedCurrentTime) !== data.timestamp)) {
+    || parseIsoTimestamp(savedCurrentTime) !== data.timestamp) {
     throw tamper('塔罗抽牌时间戳与保存时刻不一致或无效。', 'result.data.timestamp');
   }
   const spread = TAROT_SPREAD_MAP[data.spreadType];
@@ -186,39 +199,24 @@ export function promptForTarot(value: unknown, question: string, options: Input[
     || !Array.isArray(draw.order) || draw.order.length !== data.cards.length || typeof draw.method !== 'string' || !draw.method.trim()) {
     throw tamper('塔罗抽牌记录的牌组或抽牌顺序无效。');
   }
-  if (draw.reversalMode !== undefined && !Object.hasOwn(TAROT_REVERSAL_RATES, draw.reversalMode)) throw tamper('塔罗抽牌记录的正逆位配置无效。');
+  if (draw.reversalMode !== undefined && (typeof draw.reversalMode !== 'string' || !Object.hasOwn(TAROT_REVERSAL_RATES, draw.reversalMode))) throw tamper('塔罗抽牌记录的正逆位配置无效。');
   const majorOnly = draw.deckSize === majorDeck.length;
   const deck = majorOnly ? majorDeck : reference.cards;
   const canonicalCards = data.cards.map((card, index): Card => {
     const cardPath = `result.data.cards.${index}`;
     const canonical = card && deck.find((item) => item.number === card.id);
-    if (!canonical || card.name !== canonical.name || card.position !== spread.positions[index] || typeof card.reversed !== 'boolean' || card.element !== canonical.element || card.archetype !== canonical.archetype || JSON.stringify(card.keywords) !== JSON.stringify(canonical.keywords)) {
+    if (!canonical || typeof card.reversed !== 'boolean') {
       throw tamper(`第 ${index + 1} 张塔罗牌的牌组、牌位或牌面资料不一致。`, cardPath);
     }
     validateTarotOrientation(draw.reversalMode, card.reversed, index, cardPath);
-    const record = draw.order[index];
-    if (!record || record.index !== index + 1 || record.position !== card.position
-      || record.cardId !== card.id || record.cardName !== card.name || record.orientation !== (card.reversed ? '逆位' : '正位')) {
-      throw tamper(`第 ${index + 1} 张塔罗牌与抽牌记录不一致。`, cardPath);
-    }
-    return { id: canonical.number, name: canonical.name, position: spread.positions[index],
-      reversed: card.reversed, keywords: [...canonical.keywords], element: canonical.element, archetype: canonical.archetype };
+    return placeCard(canonical, card.reversed, spread.positions[index]);
   });
-  const knownSuppliedMethod = draw.method === suppliedDrawMethods.manual || draw.method === suppliedDrawMethods.interactive;
-  if (!knownSuppliedMethod && (!draw.reversalMode ||
-      (draw.method !== suppliedDrawMethods.random && draw.method !== shuffledDrawMethod(majorOnly, draw.reversalMode)))) {
+  if (draw.method !== suppliedDrawMethods.manual && (!draw.reversalMode ||
+      (draw.method !== suppliedDrawMethods.interactive && draw.method !== suppliedDrawMethods.random
+        && draw.method !== shuffledDrawMethod(majorOnly, draw.reversalMode)))) {
     throw tamper('塔罗抽牌方式与牌组或正逆位配置不一致。');
   }
-  const evidence = analyze(canonicalCards, 'preserve', data.spreadType);
-  return renderTarotPrompt({
-    spreadType: data.spreadType,
-    spreadName: spread.name,
-    deckSize: data.draw.deckSize,
-    reversalMode: data.draw.reversalMode,
-    canonicalCards,
-    evidence,
-    rawData: { spreadName: spread.name, cards: canonicalCards },
-    question,
-    options,
-  });
+  const expected = buildTarotData(data.spreadType, canonicalCards, data.timestamp, deck.length, draw.method, draw.reversalMode);
+  if (!sameJsonValue(data, expected)) throw tamper('塔罗牌面、抽牌记录或牌阵分析与原牌序不一致。');
+  return renderSpread(expected, question, options);
 }

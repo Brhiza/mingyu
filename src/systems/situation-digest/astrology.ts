@@ -1,9 +1,14 @@
+import { formatOrb } from '../astronomy/circle-math';
 import rules from './field-rules.json';
-import { CLASSICAL_PLANETS, TRADITIONAL_RULER_BY_SIGN, WESTERN_PLANET_NAMES_ZH } from '../astrology/constants';
-import { angularSeparation } from '../astrology/aspects';
+import { astroDignityLabels, CLASSICAL_PLANETS, TRADITIONAL_RULER_BY_SIGN, WESTERN_PLANET_NAMES_ZH } from '../astrology/constants';
+import { solarContactLabel, type QizhengSolarState } from '../qizheng/solar-state';
+import { comparisonText } from '../shared/comparison-text';
 import { ASPECT_NAME_ZH } from '../horary/ephemeris-events';
+import { horaryRoles } from '../horary/significator-roles';
 import { GRAHA_NAMES, type GrahaKey } from '../vedic/constants';
-import { civilYmdFromIso, resolveIsMinor, sanitizeMinorRomanceWording } from '../minor-guard';
+import { isVedicYogaAffliction } from '../vedic/yoga-evidence';
+import { resolveNatalMinor } from '../shared/natal-age';
+import { sanitizeMinorRomanceWording } from '../minor-guard';
 import type { ParsedQuestionContext } from '../question-context';
 import { arrayField, digestFields, extractDigest, textField } from './fields';
 import type { DigestRecord } from './types';
@@ -13,7 +18,6 @@ type Aspect = { first?: string; second?: string; name?: string; deviation?: numb
 const major = new Set(['合相', '冲相', '刑相', '拱相', '六合']);
 const core = new Set(['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'asc', 'mc']);
 const angularDistance = (value?: number) => `(${(value ?? 0).toFixed(1)}°)`;
-const QIZHENG_FIVE_PLANETS = new Set(['岁星(木)', '荧惑(火)', '镇星(土)', '太白(金)', '辰星(水)', '木星', '火星', '土星', '金星', '水星']);
 
 export function digestAstrolabe(rec: DigestRecord): string[] {
   const basis = rec.basis as { dayChart?: boolean } | undefined;
@@ -33,8 +37,15 @@ export function digestAstrolabe(rec: DigestRecord): string[] {
   const elements = arrayField<{ label?: string; members?: unknown[] }>((rec.distributions as { elements?: unknown } | undefined)?.elements);
   const domElem = elements.filter((e) => (e.members?.length ?? 0) >= 4).map((e) => `${e.label}${e.members!.length}星`).join('、');
   const weakElem = elements.filter((e) => (e.members?.length ?? 0) <= 1).map((e) => `${e.label}${e.members?.length ?? 0}`).join('、');
-  const mutualCount = arrayField<{ mutual?: boolean }>((rec.classicalDignities as { receptions?: unknown } | undefined)?.receptions)
-    .filter((r) => r.mutual).length;
+  type MajorReception = { mutual: boolean; mutualTypes?: ('domicile' | 'exaltation' | 'mixed')[] };
+  const mutual = arrayField<MajorReception>((rec.classicalDignities as { receptions?: unknown } | undefined)?.receptions)
+    .filter(r => r.mutual);
+  const pairs = new Map<string, number>();
+  for (const reception of mutual) {
+    // A pair may qualify by more than one dignity. Count it only once.
+    const labels = reception.mutualTypes?.map(kind => astroDignityLabels[kind]).join('／') || '主要尊贵';
+    pairs.set(labels, (pairs.get(labels) ?? 0) + 1);
+  }
   const baseLines = extractDigest({
     sect: basis?.dayChart ? '昼盘' : '夜盘', asc: asc ? `上升${asc.sign}` : '',
     sun: sun ? `、太阳${sun.sign}${sun.house}宫` : '', moon: moon ? `、月亮${moon.sign}${moon.house}宫` : '',
@@ -45,7 +56,7 @@ export function digestAstrolabe(rec: DigestRecord): string[] {
   const structParts = [
     domElem ? `主导${domElem}` : '',
     weakElem ? `偏弱${weakElem}` : '',
-    mutualCount ? `守护互容 ${mutualCount} 组` : '',
+    ...Array.from(pairs, ([kind, n]) => `${kind}互容 ${n} 组`),
   ].filter(Boolean);
   if (!structParts.length) return baseLines;
   const extraLine = `元素与互容：${structParts.join('；')}。`;
@@ -63,34 +74,30 @@ export function digestQizheng(rec: DigestRecord): string[] {
   const dingDuFlanking = rec.dingDuFlanking as {
     dingDuHits?: Array<{ star?: string; targetLabel?: string; orbDeg?: number }>;
     flanking?: { prevPalace?: string[]; nextPalace?: string[]; isFlanked?: boolean };
-    chaoGong?: Array<{ star?: string; targetLabel?: string }>;
+    chaoGong?: { trineStars?: string[]; opposingStars?: string[] };
   } | undefined;
-  const stars = arrayField<{ name?: string; retrograde?: boolean; motionState?: string; longitude?: number }>(rec.stars);
-  const sunLon = stars.find((s) => s.name === '太阳')?.longitude;
+  const stars = arrayField<QizhengSolarState & { name?: string; retrograde?: boolean; motionState?: string }>(rec.stars);
   const motionNotes = stars.flatMap((s) => {
-    if (!s.name || !QIZHENG_FIVE_PLANETS.has(s.name)) return [];
+    if (!s.name || !s.solarState) return [];
     const tags: string[] = [];
     if (s.motionState === '留') tags.push(s.retrograde ? '逆留' : '顺留');
     else if (s.retrograde || s.motionState === '逆') tags.push('逆');
     else if (s.motionState === '疾' || s.motionState === '迟') tags.push(s.motionState);
-    if (typeof sunLon === 'number' && typeof s.longitude === 'number') {
-      const sunSep = angularSeparation(s.longitude, sunLon);
-      if (sunSep <= 5) tags.push(sunSep <= 3 ? '伏日焦伤' : '近伏日');
-    }
+    const solar = solarContactLabel(s);
+    if (solar) tags.push(solar);
     return tags.length ? [`${s.name}(${tags.join('·')})`] : [];
   });
   const dingParts = [
     dingDuFlanking?.dingDuHits?.length
-      ? `顶度 ${dingDuFlanking.dingDuHits.slice(0, 2).map((h) => `${h.star}顶${h.targetLabel}(${(h.orbDeg ?? 0).toFixed(1)}°)`).join('、')}`
+      ? `顶度 ${dingDuFlanking.dingDuHits.slice(0, 2).map((h) => `${h.star}顶${h.targetLabel}${typeof h.orbDeg === 'number' ? `(${comparisonText(h.orbDeg, 1, 0, 1, 3)}°)` : ''}`).join('、')}`
       : '',
     dingDuFlanking?.flanking?.isFlanked
       ? `两邻夹命(${(dingDuFlanking.flanking.prevPalace ?? []).join('、')}×${(dingDuFlanking.flanking.nextPalace ?? []).join('、')})`
       : (dingDuFlanking?.flanking?.prevPalace?.length || dingDuFlanking?.flanking?.nextPalace?.length)
         ? `单邻守望(${[...(dingDuFlanking.flanking.prevPalace ?? []), ...(dingDuFlanking.flanking.nextPalace ?? [])].join('、')})`
         : '',
-    dingDuFlanking?.chaoGong?.length
-      ? `朝拱 ${dingDuFlanking.chaoGong.slice(0, 2).map((c) => `${c.star}${c.targetLabel ?? ''}`).join('、')}`
-      : '',
+    dingDuFlanking?.chaoGong?.trineStars?.length ? `三方朝拱 ${dingDuFlanking.chaoGong.trineStars.join('、')}` : '',
+    dingDuFlanking?.chaoGong?.opposingStars?.length ? `对宫 ${dingDuFlanking.chaoGong.opposingStars.join('、')}` : '',
     motionNotes.length ? `五星动静：${motionNotes.slice(0, 4).join('、')}` : '',
   ].filter(Boolean);
   const lines = extractDigest({
@@ -128,12 +135,7 @@ export function digestVedic(rec: DigestRecord, ctx?: ParsedQuestionContext): str
   const active = yogas
     .filter((y) => y.present)
     .map((y) => {
-      const aff = y.counterevidence?.some((c) =>
-        c.code === 'combustion'
-        || c.code === 'deep_combustion'
-        || c.code === 'debilitation'
-        || c.code === 'node_conjunction'
-        || /深度日灼|受日灼|轻度日光|落陷|罗睺|计都/u.test(c.text ?? ''));
+      const aff = y.counterevidence?.some(isVedicYogaAffliction);
       return y.zhName ? `${y.zhName}${aff ? '(受克)' : ''}` : '';
     })
     .filter(Boolean)
@@ -159,13 +161,10 @@ export function digestVedic(rec: DigestRecord, ctx?: ParsedQuestionContext): str
   const funcMalefics = funcRoles?.maleficsZh?.length ? funcRoles.maleficsZh : toGrahaZh(funcRoles?.functionalMalefics);
   const synastry = rec.synastry as { totalScore?: number; maxScore?: number; grade?: string; manglikSummary?: string } | undefined;
   const input = rec.input as { birth?: { year?: number; month?: number; day?: number }; birth2?: { year?: number; month?: number; day?: number }; referenceTime?: string } | undefined;
-  const b1 = typeof input?.birth?.year === 'number' ? { year: input.birth.year, month: input.birth.month, day: input.birth.day } : undefined;
-  const b2 = typeof input?.birth2?.year === 'number' ? { year: input.birth2.year, month: input.birth2.month, day: input.birth2.day } : undefined;
-  const isMinor = resolveIsMinor({
-    births: [b1, b2],
-    ref: civilYmdFromIso(input?.referenceTime, true),
-    question: ctx?.rawQuestion,
-  });
+  const b1 = typeof input?.birth?.year === 'number' ? { ...input.birth, year: input.birth.year } : undefined;
+  const b2 = typeof input?.birth2?.year === 'number' ? { ...input.birth2, year: input.birth2.year } : undefined;
+  const gochara = rec.gochara as { referenceTime?: string } | undefined;
+  const isMinor = resolveNatalMinor([b1, b2], gochara?.referenceTime ?? input?.referenceTime, ctx?.rawQuestion);
 
   const panParts = [
     panchanga?.vara?.zh,
@@ -217,7 +216,7 @@ export function digestSuyao(rec: DigestRecord): string[] {
         ? `恒星口径：${syn.siderealRelation.directionSummary}（双口径分歧）`
         : '双口径（农历查表 vs 恒星真宿）三九一致')
     : p1
-      ? (p1.dualCaliberMatch ? '双口径（农历与恒星真宿）重合一致' : '双口径分歧（流年流月从农历查表，恒星作内在对照）')
+      ? (p1.dualCaliberMatch ? '双口径（农历与恒星真宿）重合一致' : '双口径分歧（流年流月从农历查表，真宿独立核对）')
       : '';
   const specialTags = [
     ...(p1?.weekday?.index === 0 ? ['本命密日'] : []),
@@ -256,7 +255,7 @@ export function digestHorary(rec: DigestRecord): string[] {
   const moon = isVoid
     ? '空亡'
     : nextMoon?.other
-      ? `下一入相${ASPECT_NAME_ZH[nextMoon.aspect ?? ''] ?? nextMoon.aspect ?? ''}${planet(nextMoon.other)}${typeof nextMoon.orbDeg === 'number' ? `(${nextMoon.orbDeg}°)` : ''}`
+      ? `下一入相${ASPECT_NAME_ZH[nextMoon.aspect ?? ''] ?? nextMoon.aspect ?? ''}${planet(nextMoon.other)}${typeof nextMoon.orbDeg === 'number' ? `(${formatOrb(nextMoon.orbDeg)}°)` : ''}`
       : '仍有入相';
   const count = arrayField(rec.strictures).length;
   const planetsMap = rec.planets as Record<string, {
@@ -301,7 +300,8 @@ export function digestHorary(rec: DigestRecord): string[] {
       }
     }
   }
-  const strictSuffix = `${count ? `，审盘警示 ${count} 项` : '，盘面有效'}${weakSigs.length ? `；承压征象：${weakSigs.join('、')}` : ''}`;
+  const roles = horaryRoles(textField(rec.querentLord), textField(rec.quesitedLord));
+  const strictSuffix = `${count ? `，审盘警示 ${count} 项` : roles.gap ? '' : '，盘面有效'}${roles.note ? `；${roles.note}` : ''}${weakSigs.length ? `；承压征象：${weakSigs.join('、')}` : ''}`;
   return extractDigest({ asc: rec.asc, querent: planet(rec.querentLord), quesited: planet(rec.quesitedLord),
     moon, strictures: strictSuffix }, rules.horary);
 }

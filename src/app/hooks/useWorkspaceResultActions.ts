@@ -135,6 +135,10 @@ export function backToWorkspaceForm(
   const { lastResultContextRef } = resultState;
   const { navigateToRoute, navigateToUtilities } = navigation;
   const { setPartnerSeed } = dialogs;
+  if (method === 'instant') {
+    navigateToRoute('tools', { domain: 'tools' });
+    return;
+  }
   const target = resolveChartEditTarget(method, mode);
   if (isRangeEntry(undefined, method)) {
     navigateToRoute('chart-input', { featureId: 'range', method, domain: 'personal-chart' });

@@ -10,7 +10,7 @@
   },
   "methods": {
     "liuyao": {
-      "topicIds": ["general","relationship","career","wealth","family","academic","timing"],
+      "topicIds": ["general","relationship","career","wealth","health","family","academic","timing"],
       "scopeIds": ["event","hourly","daily","monthly","yearly","custom"],
       "defaultScope": "event",
       "schools": {
@@ -27,7 +27,8 @@
         "rws": {"label":"RWS 图像法","category":"流派"},
         "yuansu": {"label":"元素与数序法","category":"断法"},
         "narrative": {"label":"牌阵叙事法","category":"断法"},
-        "marseille": {"label":"马赛传统","category":"流派"}
+        "marseille": {"label":"马赛传统","category":"流派"},
+        "golden-dawn": {"label":"黄金黎明对应法","category":"流派"}
       }
     },
     "lenormand": {
@@ -63,12 +64,20 @@
     "ssgw": {
       "topicIds": ["general","relationship","career","wealth","health","family","academic","timing"],
       "scopeIds": ["event","custom"],
-      "defaultScope": "event"
+      "defaultScope": "event",
+      "schools": {
+        "qianshi": {"label":"签诗本义法","category":"解读"},
+        "diangu": {"label":"典故参读法","category":"解读"}
+      }
     },
     "sanshan-shengbei": {
       "topicIds": ["general","relationship","career","wealth","health","family","academic","timing"],
       "scopeIds": ["event","custom"],
-      "defaultScope": "event"
+      "defaultScope": "event",
+      "schools": {
+        "bianju": {"label":"本之局对读","category":"解读"},
+        "houqi": {"label":"营盘候气法","category":"解读"}
+      }
     },
     "meihua": {
       "topicIds": ["general","relationship","career","wealth","family","academic","timing"],
@@ -83,7 +92,11 @@
     "zhuge": {
       "topicIds": ["general","relationship","career","wealth","health","family","academic","timing"],
       "scopeIds": ["event","custom"],
-      "defaultScope": "event"
+      "defaultScope": "event",
+      "schools": {
+        "qushu": {"label":"数象核验","category":"解读"},
+        "shiyi": {"label":"诗义参读","category":"解读"}
+      }
     },
     "liuren": {
       "topicIds": ["general","relationship","career","wealth","family","academic","timing"],
@@ -91,7 +104,7 @@
       "defaultScope": "event",
       "schools": {
         "keti": {"label":"课体法","category":"断法"},
-        "bifafu": {"label":"《毕法赋》法","category":"断法"},
+        "bifafu": {"label":"《毕法赋》法（选条）","category":"断法"},
         "leishen": {"label":"类神神将法","category":"断法"}
       }
     },

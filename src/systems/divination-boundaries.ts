@@ -1,12 +1,33 @@
 import { inputError } from '../core/domain-error-base';
-import { createTimezoneOffsetReader } from './shared/civil-time';
+import { civilOffsetSegments, createTimezoneOffsetReader } from './shared/civil-time';
 import { getSolarTerm, getUtcSolarTermTimestamp, historicalBeijingLabelToUtcTimestamp, utcTimestampToHistoricalBeijingLabel } from './calendar';
 import { normalizeFixedOffsetHours, normalizeFixedOffsetMinutes } from './shared/resolved-instant';
-import { scanDiscreteTimeSegments } from './shared/time-segments';
 import { trueSolarClockTimestamp } from './shared/divination-clock';
 
 const HOUR = 3_600_000, DAY = 24 * HOUR, OFFSET = 8 * HOUR;
 export type TrueSolarClockBasis = 'utc' | 'historical-beijing-label' | 'local-apparent';
+
+/** 1900 年后共用民用时区跃变求界。更早的记录不套用跃变间距前提，逐一核对整秒。 */
+function* clockSegments(start: number, end: number, readOffset: (timestamp: number) => number, fixed: boolean) {
+  let from = start, offset = readOffset(start);
+  if (!fixed && start < Date.UTC(1900, 0, 1)) {
+    for (let stamp = start + 1000; stamp < end; stamp += 1000) {
+      const next = readOffset(stamp);
+      if (next === offset) continue;
+      yield { from, to: stamp, offset };
+      from = stamp;
+      offset = next;
+    }
+  } else if (!fixed) {
+    for (const part of civilOffsetSegments(start, end, readOffset)) {
+      if (part.offset === offset) continue;
+      yield { from, to: part.start, offset };
+      from = part.start;
+      offset = part.offset;
+    }
+  }
+  yield { from, to: end, offset };
+}
 
 export async function divinationBoundaries(
   start: number,
@@ -35,7 +56,7 @@ export async function divinationBoundaries(
       }
       return normalizeFixedOffsetHours(offset) * 3_600_000;
     };
-    for (const { startTimestamp: from, endTimestamp: to, state: { key: offset } } of scanDiscreteTimeSegments(start, end, (timestamp) => ({ key: offsetAt(timestamp) }))) {
+    for (const { from, to, offset } of clockSegments(start, end, offsetAt, !settings.timeZoneId)) {
       add(from);
       const first = Math.floor((from + offset) / DAY) * DAY - offset, last = Math.floor((to - 1000 + offset) / DAY) * DAY - offset;
       for (let day = first; day <= last; day += DAY) for (const hour of clockHours) {

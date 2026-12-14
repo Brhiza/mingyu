@@ -1,7 +1,7 @@
 import { DEG, angles, findAspects, type ChartOptions, type Engine } from 'caelus';
 import { inputError } from '../../core/domain-error-base';
 
-import { locateInCyclicIntervals, normalizeDegrees as norm, normalizeLongitude } from '../astronomy/circle-math';
+import { canonicalMeridian, houseCuspDirection as cuspDirection, locateInCyclicIntervals, normalizeDegrees as norm, normalizeLongitude } from '../astronomy/circle-math';
 import { formatAstroHouseSystem } from '../prompt-format';
 import { refineStationMotion } from './ephemeris';
 
@@ -13,7 +13,7 @@ export function hasDegenerateAxes(latitude: number): boolean {
 
 export function chartAxesAt(engine: Engine, jd: number, latitude: number, longitude: number) {
   if (hasDegenerateAxes(latitude)) return { axes: null, degeneracyReason: polarAxisDegeneracy };
-  const axes = angles(engine.data, jd, latitude, longitude);
+  const axes = angles(engine.data, jd, latitude, canonicalMeridian(longitude));
   const [, , armc, eps] = axes;
   const phi = latitude * DEG;
   // These components give the cross product of the horizon and ecliptic normals.
@@ -21,18 +21,6 @@ export function chartAxesAt(engine: Engine, jd: number, latitude: number, longit
   const y = Math.cos(phi) * Math.sin(armc) * Math.cos(eps) + Math.sin(phi) * Math.sin(eps);
   if (Math.hypot(x, y) < 1e-12) return { axes: null, degeneracyReason: '黄道与地平重合，无法确定上升点与宫位。' };
   return { axes, degeneracyReason: undefined };
-}
-
-function cuspDirection(cusps: readonly number[]) {
-  if (cusps.length !== 12 || !cusps.every(Number.isFinite)) return 0;
-  let forwardSpan = 0;
-  for (let i = 0; i < cusps.length; i++) {
-    const arc = norm(cusps[(i + 1) % cusps.length] - cusps[i]);
-    if (Math.min(arc, 360 - arc) < 1e-9) return 0;
-    forwardSpan += arc;
-  }
-  if (Math.abs(forwardSpan - 360) < 1e-8) return 1;
-  return Math.abs(cusps.length * 360 - forwardSpan - 360) < 1e-8 ? -1 : 0;
 }
 
 /** House cusps are left-closed; snap numerical noise at an exact cusp. */
@@ -104,6 +92,7 @@ function placidusCusps(asc: number, mc: number, armc: number, latitude: number, 
 export function westernChartAt(engine: Engine, jd: number, latitude: number, longitude: number, options: ChartOptions) {
   const { axes, degeneracyReason } = chartAxesAt(engine, jd, latitude, longitude);
   if (!axes) throw inputError(degeneracyReason ?? polarAxisDegeneracy, 'birth.latitude');
+  longitude = canonicalMeridian(longitude);
   const chart = engine.chartAt(jd, latitude, longitude, options);
   // Refine near-station velocities consistently for full engines; skip minimal stubs without longitude().
   if (typeof engine.longitude === 'function') {

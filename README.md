@@ -50,7 +50,7 @@
 - **AI 助手接入（Skill / 远程 MCP / 离线包）**：
   - 安装 Agent Skill（Claude Code / Codex / Cursor）：`npx skills add Brhiza/mingyu`
   - 远程 MCP 精简路由（推荐，仅 4 个核心工具，省约 97% 上下文）：`https://sydf.cc/mcp?mode=router`（全量模式：`https://sydf.cc/mcp`）
-  - 离线单文件包：在 [GitHub Releases](https://github.com/Brhiza/mingyu/releases) 或 `https://sydf.cc/downloads/mingyu-skill.zip` 下载，本机仅需 Node.js `>=22.0.0` 即可断网运行。
+  - 在 [GitHub Releases](https://github.com/Brhiza/mingyu/releases) 下载独立 CLI `mingyu.mjs` 或离线 Skill 包 `mingyu-skill.zip`。也可使用 [Skill 包镜像](https://sydf.cc/downloads/mingyu-skill.zip)。运行离线 CLI 仅需 Node.js `>=22.0.0`。
 - **一键私有化部署（Cloudflare Workers 免费额度可用）**：点击下方按钮关联 GitHub 即可拥有独立网页、HTTP API 与远程 MCP 端点。
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu)
@@ -80,6 +80,8 @@
 
 ## 🔮 48 项术数目录
 
+[查看算法核验记录](docs/ALGORITHM-AUDIT.md)，了解星历与月相的外部对照、流派取法、已知偏差和离线复核命令。[48 项逐项核对表](docs/CORE-ALGORITHMS.md)列出排盘与提示词的对应字段、临界时刻和合盘评分样例。[本轮逐项复核索引](docs/audit-48/README.md)汇总修订、独立算例、复现命令与剩余边界。
+
 | 分类 | 支持能力与接口标识 |
 | :--- | :--- |
 | **命理合参 (8 项)** | 八字排盘 (`bazi`)、八字双人合盘 (`bazi-synastry`)、八字紫微合参 (`bazi-ziwei`)、四柱反推 (`bazi-reverse`)、个人命录 (`minglu`)、周期运势 (`fortune`)、即时起盘 (`instant`)、玛雅历 (`maya`) |
@@ -91,9 +93,21 @@
 
 > 工作台另内置 **60 甲子神谕卡**与 Web Worker 后台秒级出生范围扫描（`qizheng-range` / `astrolabe-range`）。
 
+### 一张盘，用不同流派解读
+
+在「设置 → 历法与流派 → 解读流派与断法」按术数勾选，或打开当前页的「流派设置」「占卜设置」。勾选次序决定各法的取证顺序。占卜结果页可点「解读流派」在原盘上换法，随机占法要等抽取完成后再选。若要改变起局、历法或校时规则，请修改对应排盘参数重新起盘。
+
+44 项支持初排选择，随机占法另按抽中的子盘选择。用 `GET /api/prompts?method=zhouyi` 查可用标识和取证步骤。举例来说，周易查询里加上 `"prompt":{"schools":["jingfang","yili"]}`，提示词会先列京氏八宫和本卦纳甲，再按经传义理对读。详见[多流派目录、复盘命令与限制](docs/audit-48/schools.md)。
+
 ---
 
 ## 🛠️ 开发者接入与本地开发
+
+**从 2.1.0 升级到 2.2.0** 时请保留原始资料和旧版 CLI。本版更新了静态数据，2.1.0 的 `d2` 追问令牌无法跨版使用。要在新版继续追问，请用原始资料重新排盘并保存新令牌。完整旧盘仍须通过校验，命录还需原题、参考时刻和原流派设置。自建客户端请调整以下字段。
+
+- 六爻的 `prompt.liuyaoTemplate` 和大六壬的 `prompt.liurenTemplate` 改用 `prompt.topicId`。原值 `general` 不变，`ganqing`、`shiye`、`caifu` 依次改为 `relationship`、`career`、`wealth`，六爻的 `guaishen` 改为 `health`。
+- 紫微规则中的 `fixLeap` 改用 `leapMonthMode`。旧值 `false` 对应 `same`，`true` 对应 `split-15`。已指定 `leapMonthMode` 时保留该选项，删除 `fixLeap`。
+- 即时盘的 `ziweiAlgorithm` 移至 `ziweiRules.algorithm`，沿用原值。
 
 - **HTTP REST API**：网页文档 `/api-docs` · 纯文本 `/api-docs.md` · 摘要 `/llms.txt` · OpenAPI 3.1 `/openapi.json`（完整调用见 [Node.js 示例](examples/http-client.mjs) / [Python 示例](examples/http_client.py)）
   - `GET /api/health`、`GET /api/methods`、`GET /api/schema` / `GET /api/prompts`
@@ -104,7 +118,22 @@
   ```bash
   pnpm install --frozen-lockfile
   pnpm dev        # 启动本地开发服务与工作台
-  pnpm check:all  # 一键执行类型检查、全量测试、打包校验与无头浏览器 E2E
+  pnpm check:all  # 在临时目录执行类型检查、全量测试、打包校验与无头浏览器 E2E，结束后清理临时产物
+  ```
+
+  请用 pnpm 安装依赖，以应用仓库内的 Caelus 时标补丁。安装后也可用 `npm run` 执行脚本。独立 CLI、MCP 与网页产物已包含补丁。
+
+  内置星历以 UTC 近似 UT1。西占的 ΔT 自 1899 年起采用 [USNO 历史半年表](https://maia.usno.navy.mil/ser7/historic_deltat.data)，1973-01-02 起转用 [IERS 日表](https://maia.usno.navy.mil/products/bulletin-a)。本版实测资料截至 2026-12-10，随后使用 IERS 预报至 2027-12-17，再接 [USNO 长期预报](https://maia.usno.navy.mil/products/deltaT) 至 2033-10-01。此后西占沿用 Caelus 的长期增量，历法工具另列估算。未来闰秒以 [Bulletin C](https://hpiers.obspm.fr/iers/bul/bulc/bulletinc.dat) 为准。参见[星历数据来源](src/systems/astrology/data/README.md)与[历法核对记录](docs/ALGORITHM-AUDIT.md)。
+
+  维护时先核对公告及 `scripts/import-time-observations.mjs` 的 UTC 截止日，再运行 `node scripts/import-time-observations.mjs --write`。数据更新后重建受影响的索引，核对预测锚点并运行完整校验。
+
+  ```bash
+  srcdir=src/systems/astrolabe
+  node --import tsx scripts/offline-generators/generate-western-stations.mjs --output "$srcdir/station-index-tables.json"
+  node --import tsx scripts/offline-generators/generate-western-phases.mjs --output "$srcdir/phase-index-tables.json"
+  node --import tsx scripts/offline-generators/generate-western-eclipses.mjs --output "$srcdir/eclipse-index-tables.json"
+  node --import tsx scripts/offline-generators/generate-western-angle-brackets.mjs --output "$srcdir/angle-brackets.json"
+  node --import tsx scripts/offline-generators/generate-hd-outer-table.mjs
   ```
 
 <details>
@@ -117,14 +146,16 @@ pnpm build:cli-variant -- --preset bazi-ziwei
 pnpm build:skill
 pnpm build:mcp && node dist-mcp/server.mjs
 
-# 脱离源码目录运行离线 CLI（仅需 Node.js >=22.0.0）
-node scripts/mingyu.mjs methods
-node scripts/mingyu.mjs calculate bazi --input '{"question":"事业如何？","birth":{"year":1990,"month":5,"day":15,"clock":{"kind":"exact","hour":14,"minute":30,"second":0},"timezone":8},"gender":"male"}' --output result.json --compact
-node scripts/mingyu.mjs reprompt --result-file result.json --question '流年需注意什么？'
+# 在源码根目录完成 pnpm build:cli 后运行
+node dist-cli/mingyu.mjs methods
+node dist-cli/mingyu.mjs calculate bazi --input '{"question":"事业如何？","birth":{"year":1990,"month":5,"day":15,"clock":{"kind":"exact","hour":14,"minute":30,"second":0},"timezone":8},"gender":"male"}' --output result.json --compact
+node dist-cli/mingyu.mjs reprompt --result-file result.json --question '流年需注意什么？'
 
 # 分步校验（类型检查 / 单测 / 构建隔离 / 浏览器 E2E）
 pnpm typecheck && pnpm test
-pnpm build && pnpm check:worker-profile && pnpm check:mcp-profile && pnpm check:clean-build
+# 日常 test 对跨端交付抽样。完整验收需 Python 3.9+ 和本地回环端口，漏跑、跳过或待办均失败。
+pnpm test:full  # 也可运行 MINGYU_FULL_DELIVERY=1 pnpm test
+pnpm build && pnpm check:worker-profile && pnpm check:mcp-profile && pnpm check:delivery-profile && pnpm check:clean-build
 MINGYU_BROWSER_TEST_URL=http://127.0.0.1:4173/ pnpm check:browser-form
 MINGYU_BROWSER_TEST_URL=http://127.0.0.1:4173/ pnpm check:browser-ai
 
@@ -133,6 +164,8 @@ python3 ml/build_dataset.py
 ml/.venv/bin/python ml/train.py && ml/.venv/bin/python ml/export_int8.py
 npx tsx ml/eval_v5_suite.ts
 ```
+
+使用下载版可跳过构建。直接下载单文件时在文件所在目录执行 `node mingyu.mjs methods`。解压 Skill 包后先进入含 `SKILL.md` 的 `mingyu/` 目录，再执行 `node scripts/mingyu.mjs methods`。其他 CLI 命令同样替换脚本路径，计算与追问请使用同一工作目录。
 
 </details>
 

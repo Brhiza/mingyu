@@ -157,23 +157,23 @@ export function formatWuyunLiuqiPromptFacts(result: WuyunLiuqiCalculation, quest
           const stepPhaseQual = result.qiSteps[0]?.guestQi.name === '太阳寒水' && Boolean(result.qiSteps[2]?.hostGuestRelation.fireOrder)
             ? '（初之气双寒偏重、三之气二火并临暑热极亢，须分气辨寒热）'
             : '';
-          return `气交合参：上半年水寒外束兼少阴君火/热淫于内，成“水火相争·寒包火（外寒内热）”复合病机${stepPhaseQual}，非单纯纯寒${zaiAdd}`;
+          return `气交合参：上半年水寒外束兼${result.sitian.name}/热淫于内，成“水火相争·寒包火（外寒内热）”复合病机${stepPhaseQual}，非单纯纯寒${zaiAdd}`;
         }
         return `气交合参：${profile.summary}`;
       })();
       return `${jointLine}。\n岁运与在泉病机参考：${[mLine, zLine].filter(Boolean).join('；')}。`;
     })(),
-    '五步主客运（精要·依定气交节按古典步距推算，实历约70–76天/步；传统平气法约73日均分；注：依《素问》/《运气要诀》以主定客推演，初运客运恒取中运、二运起按太少相生顺推，岁运属水等年份初运与二运双太衔接属典籍正例，非排盘错位）：',
+    '五步主客运（精要·依定气交节按古典步距推算，公历日期含首尾日。依《素问》/《运气要诀》以主定客推演，初运客运取中运，后续按五行相生顺推，太少依同五行主运）：',
     ...result.movementSteps.map((step) => {
       const span = step.gregorianStart && step.gregorianEnd
         ? `${step.gregorianStart}~${step.gregorianEnd}`
         : step.periodRule;
       return `${step.order}.${step.label}(${span}) 主${step.hostMovement.toneName}${step.hostMovement.element}/客${step.guestMovement.toneName}${step.guestMovement.element}${step.guestRole ? `[${step.guestRole}]` : ''}；主客关系：${step.hostGuestRelation.kind}`;
     }),
-    '六步主客气（精要）：',
+    '六步主客气（精要·北京时间，起含止不含）：本步从交节时刻起，至下一步交节前。',
     ...result.qiSteps.map((step, index) => {
       const boundary = step.boundaryTime;
-      const dates = boundary ? `${boundary.startBeijing.slice(0, 10)}~${boundary.endBeijingExclusive.slice(0, 10)}交节前` : '';
+      const dates = boundary ? `${boundary.startBeijing}~${boundary.endBeijingExclusive}` : '';
       const roleText = step.guestRole ?? interQiLabels[index];
       return `${step.order}.${step.label}(${step.solarTerms.join('·')}${dates ? ` ${dates}` : ''}) 主${step.hostQi.name}/客${step.guestQi.name}${roleText ? `[${roleText}]` : ''}；主客关系：${step.hostGuestRelation.kind}${step.hostGuestRelation.fireOrder ? `(二火并临·${step.hostGuestRelation.fireOrder}，防暑热亢盛)` : ''}`;
     }),

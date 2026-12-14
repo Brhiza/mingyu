@@ -1,7 +1,7 @@
 import { pillarPositions as positions } from './pillar-labels';
 import { getTenStar } from '../ganzhi-foundation';
 import { isKe, isSheng } from '../calendar';
-import { branchFormationGroups, comparePillars, halfGroups } from './natal-facts';
+import { branchFormationGroups, comparePillars, matchSanhePair } from './natal-facts';
 import type { buildUsefulGodCoverage } from './direction-coverage';
 import type { BaziPillar, PillarName } from './pillars';
 
@@ -18,22 +18,14 @@ export function buildBaziCompatibility(person1: Pillars, person2: Pillars) {
   const dayMasterRelation = { person1Stem: day1.gan, person1Element: day1.stemElement, person2Stem: day2.gan, person2Element: day2.stemElement,
     person1ToPerson2: relation(day1.stemElement, day2.stemElement), person2ToPerson1: relation(day2.stemElement, day1.stemElement),
     person2AsPerson1TenGod: tenGod(day1.gan, day2.gan), person1AsPerson2TenGod: tenGod(day2.gan, day1.gan) };
-  const halfPairs = halfGroups.map((group) => ({ ...group, pairSet: new Set([group.members, group.members[1] + group.members[0]]) }));
-  const gonghePairs = [
-    { name: '拱合(暗拱水)', element: '水', pairSet: new Set(['申辰', '辰申']) },
-    { name: '拱合(暗拱火)', element: '火', pairSet: new Set(['寅戌', '戌寅']) },
-    { name: '拱合(暗拱木)', element: '木', pairSet: new Set(['亥未', '未亥']) },
-    { name: '拱合(暗拱金)', element: '金', pairSet: new Set(['巳丑', '丑巳']) },
-  ];
   const comparisons = positions.flatMap((left) => positions.map((right) => {
     const a = person1[left], b = person2[right], relations = comparePillars(a, b);
     // 同柱伏吟已包含同支；另列同支以保留地支单独覆盖事实。
     if (a.zhi === b.zhi && !relations.some((item) => item.kind === 'sameBranch')) relations.push({ kind: 'sameBranch', name: '地支同支', values: [a.zhi, b.zhi] });
-    const halfMatch = halfPairs.find((half) => half.pairSet.has(a.zhi + b.zhi));
-    if (halfMatch) relations.push({ kind: 'banhe', name: `${halfMatch.name}(合${halfMatch.element})`, values: [a.zhi, b.zhi] });
-    else {
-      const gongMatch = gonghePairs.find((g) => g.pairSet.has(a.zhi + b.zhi));
-      if (gongMatch) relations.push({ kind: 'banhe', name: gongMatch.name, values: [a.zhi, b.zhi] });
+    const pair = matchSanhePair(a.zhi, b.zhi);
+    if (pair) {
+      const name = pair.kind === 'banhe' ? `${pair.name}(合${pair.element})` : `拱合(暗拱${pair.element})`;
+      relations.push({ kind: pair.kind, name, element: pair.element, values: [a.zhi, b.zhi] });
     }
     return { person1Pillar: left, person2Pillar: right, person1GanZhi: a.ganZhi, person2GanZhi: b.ganZhi, relations };
   }));

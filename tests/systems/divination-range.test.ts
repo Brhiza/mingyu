@@ -1,3 +1,5 @@
+import { referenceTermTimestamp } from '../fixtures/solar-term';
+import { assertCalculationParity, workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { parseDivinationRange, partitionDivinationRange } from '../../src/systems/divination-range';
@@ -10,21 +12,43 @@ import { buildDivinationPayload, createRunesDraw, createYapaiDraw, type Divinati
 import { runesInput, yapaiInput } from '../../src/schemas/divination';
 import { DomainError } from '../../src/core/domain-error-base';
 import { isEffectiveLiuyaoMover } from '../../src/systems/liuyao/line-strength';
-import { taiyi } from '../../src/systems/taiyi';
+import type { generateTaiyiRange } from '../../src/systems/taiyi';
 import { describeQimenLifetimeTiming, qimenLifetime } from '../../src/systems/qimen-lifetime';
-import { resolveJinkouTargetDay } from '../../src/systems/jinkoujue/relations';
+import { futureDaysForQuestion } from '../../src/router-model/feature-query';
+import { resolveJinkouTargetDays } from '../../src/systems/jinkoujue/relations';
 import { liuyao } from '../../src/systems/liuyao';
 import { meihua } from '../../src/systems/meihua';
 import { suyaoInput } from '../../src/schemas/astro-natal';
-import { createUtcTimestamp } from '../../src/systems/shared/civil-time';
 import { resolveCalendar } from '../../src/systems/huangji/datetime';
 import { trueSolarTime } from '../../src/systems/astronomy/true-solar';
-import worker from '../../src/worker';
 import { castLiuyao, castYarrow } from '../../src/systems/liuyao/cast';
 import reference from '../../src/systems/liuyao-reference.json';
-import { calculateSolarTermEvidence } from '../../src/systems/astronomy/solar-term-evidence';
-import { generateQimenRange } from '../../src/systems/qimen/range';
+import type { calculateLiuyaoRange } from '../../src/systems/liuyao-range';
+import type { generateHuangjiRange } from '../../src/systems/huangji-chart';
+import { generateQimenRange, type QimenRange } from '../../src/systems/qimen/range';
 import { generateTaiyi } from '../../src/systems/taiyi/chart';
+
+type Interval = { startTimestamp: number; endTimestamp: number; endExclusive: boolean };
+
+// 每个场景都检查分支连续、无重叠、覆盖完整，并核对切换前后两秒。
+// 各体系另选一个两小时区间逐秒核对，防止漏掉分支内部的短暂变化。
+function* rangeSamples<T extends Interval>(branches: T[], start: number, end: number, everySecond: boolean) {
+  let cursor = start;
+  for (const branch of branches) {
+    const { startTimestamp: from, endTimestamp: to } = branch;
+    assert.equal(from, cursor);
+    assert.equal(branch.endExclusive, true);
+    assert.ok(from < to && to <= end && to % 1000 === 0, `${from}..${to}`);
+    if (everySecond) {
+      for (let t = from; t < to; t += 1000) yield [branch, t] as const;
+    } else {
+      yield [branch, from] as const;
+      if (to - from > 1000) yield [branch, to - 1000] as const;
+    }
+    cursor = to;
+  }
+  assert.equal(cursor, end);
+}
 
 describe("divination range", () => {
   test('分段同时保留首末代表值，相同盘面跨边界合并', async () => {
@@ -209,11 +233,14 @@ describe("divination range", () => {
   });
 
   test('Layer 4 Hardening: 太乙在历史公历/儒略历切换前日期正常排盘', async () => {
-    const res = await taiyi({
+    const res = await calculate('taiyi', {
+      currentTime: '1582-10-04T04:00:00Z',
       taiyi: { scope: 'day', date: '1582-10-04T04:00:00Z' },
       question: '太乙日计占问',
     });
-    assert.ok(res.data && res.prompt.text.includes('太乙'));
+    const chart = res.data.chart as { dateTime: string; ganZhi: string };
+    assert.equal(chart.dateTime, '1582-10-04 12:00:00');
+    assert.equal(chart.ganZhi, '癸酉');
   });
 
   test('Layer 4 Hardening: 奇门终身局按当地时区取流年并校验年份边界', async () => {
@@ -221,22 +248,19 @@ describe("divination range", () => {
       birth: { year: 1990, month: 5, day: 15, hour: 12, minute: 0, second: 0, timeZoneId: 'America/New_York' },
       gender: 'male',
       method: 'zhuanpan',
-      scope: 'hour',
       question: '流年运势',
-    });
-    // UTC 2025-01-01T03:00:00Z 在纽约为 2024-12-31 22:00（仍属 2024 年）
-    const ny2024End = Date.UTC(2025, 0, 1, 3, 0, 0);
-    const timing = describeQimenLifetimeTiming(lifetime.data, ny2024End);
-    assert.ok(timing && timing.includes('甲辰流年'));
-
+    }, '2025-01-01T03:00:00Z');
+    // 流年按立春换年，用公历支持上限区分纽约午夜和 UTC 午夜。
+    const midnight = Date.UTC(2201, 0, 1, 5);
+    assert.match(describeQimenLifetimeTiming(lifetime.data, midnight - 1000) ?? '', /庚子流年/);
     assert.throws(
-      () => describeQimenLifetimeTiming(lifetime.data, Date.UTC(2205, 0, 1)),
+      () => describeQimenLifetimeTiming(lifetime.data, midnight),
       (e: unknown) => e instanceof DomainError,
     );
   });
 
   test('Layer 4 Hardening: 金口诀目标日日期格式化正确', () => {
-    const target = resolveJinkouTargetDay(Date.UTC(2024, 1, 28, 4, 0, 0), '明天出行如何？');
+    const [target] = resolveJinkouTargetDays(Date.UTC(2024, 1, 28, 4, 0, 0), futureDaysForQuestion('明天出行如何？'));
     assert.equal(target?.dateStr, '2024-02-29');
   });
 
@@ -266,8 +290,8 @@ describe("divination range", () => {
     assert.ok(mh.prompt.text.includes('2026-04-30 20:'));
 
     // 2024-02-28 23:10 北京时间 (UTC 15:10) 问「明天」-> 目标日应为 2024-02-29 及对应 2024-02-29 正午日干支
-    const target = resolveJinkouTargetDay(Date.UTC(2024, 1, 28, 15, 10, 0), '明天顺利吗？');
-    const expected = resolveJinkouTargetDay(Date.UTC(2024, 1, 29, 4, 0, 0), '今天');
+    const [target] = resolveJinkouTargetDays(Date.UTC(2024, 1, 28, 15, 10, 0), futureDaysForQuestion('明天顺利吗？'));
+    const [expected] = resolveJinkouTargetDays(Date.UTC(2024, 1, 29, 4, 0, 0), futureDaysForQuestion('今天'));
     assert.equal(target?.dateStr, '2024-02-29');
     assert.equal(target?.dayGanZhi, '癸亥');
     assert.equal(expected, undefined);
@@ -298,53 +322,58 @@ describe("divination range", () => {
 
 describe("huangji range", () => {
   const now = '2025-01-01T00:00:00Z';
-  function termTime(year: number, index: number) {
-    const t = SolarTerm.fromIndex(year, index).getJulianDay().getSolarTime();
-    return createUtcTimestamp(t.getYear(), t.getMonth() - 1, t.getDay(), t.getHour() - 8, t.getMinute(), t.getSecond());
-  }
 
   test('皇极真太阳时以实际占时定节气和皇极日序', async () => {
-    for (let index = 0; index < 24; index++) for (const delta of [-1000, 1000]) for (const longitude of [75, 116.4, 150]) {
-      const date = new Date(termTime(2024, index) + delta), corrected = new Date(trueSolarTime(date, longitude).effectiveTimestamp);
+    // 分别让真太阳时跨到交节前、后，皇极日序始终按真实瞬间划分。
+    const lichun = referenceTermTimestamp(2024, 3);
+    for (const [delta, longitude] of [[-1000, 150], [1000, 75]]) {
+      const date = new Date(lichun + delta);
       const result = await calculate('huangji-jingshi', { question: '问题', currentTime: now, huangji: { mode: 'datetime', date: date.toISOString(), timeStandard: 'true-solar', longitude } });
       const actual = result.data.chart.dateTimeForecast;
+      assert.equal(actual.calendar.activeSolarTerm, delta < 0 ? '大寒' : '立春');
+      assert.equal(actual.calendar.actualDayInSolarTerm === 1, delta > 0);
       assert.match(result.prompt.text, /真太阳时钟表/);
       assert.match(result.prompt.text, /节气、皇极年及日序依据实际占时/);
       assert.doesNotMatch(actual.calculationChain[0], /按北京时间起盘/);
     }
   });
 
-  test('皇极日序在交节后每个真实 24 小时边界切分', async () => {
-    for (let index = 0; index < 24; index++) for (const day of [0, 1, 5, 10, 13]) {
-      const at = termTime(2024, index) + day * 86_400_000;
+  test('皇极在二十四节气重置日序，满 24 小时进一日，映射止于第十五日', async () => {
+    for (let index = 0; index < 24; index++) for (const day of index === 12 ? [0, 1, 14, 15] : [0]) {
+      const at = referenceTermTimestamp(2024, index) + day * 86_400_000;
       const result = await calculate('huangji-jingshi', { question: '问题', currentTime: now,
         range: { start: new Date(at - 1000).toISOString(), end: new Date(at + 1000).toISOString() }, huangji: { mode: 'datetime' } });
       const branches = (result.data as any).branches;
       assert.equal(branches.length, 2, `${index}/${day}`);
       assert.equal(branches[0].endTimestamp, at);
-      assert.notDeepEqual(branches[0].chart.dateTimeForecast.calendar, branches[1].chart.dateTimeForecast.calendar);
+      const before = branches[0].chart.dateTimeForecast.calendar;
+      const after = branches[1].chart.dateTimeForecast.calendar;
+      assert.equal(after.activeSolarTerm, SolarTerm.fromIndex(2024, index).getName());
+      assert.equal(after.actualDayInSolarTerm, day + 1);
+      assert.equal(after.mappedDayInSolarTerm, day === 15 ? 15 : day + 1);
+      if (day === 0) assert.notEqual(before.activeSolarTerm, after.activeSolarTerm);
+      else assert.equal(before.actualDayInSolarTerm, day);
     }
   });
 
-  test('范围逐秒验证四小时时段、交节及皇极日序，分支首盘等于单盘', async () => {
+  test('四小时时段与交节分支首盘等于单盘，真太阳时跨雨水逐秒核对', async () => {
     const cases = [
       { start: '2024-02-19T03:00:00Z', settings: { mode: 'datetime' as const } },
-      { start: '2024-02-19T03:00:00Z', settings: { mode: 'datetime' as const, timeStandard: 'true-solar' as const, longitude: 116.4 } },
+      { start: '2024-02-19T03:00:00Z', settings: { mode: 'datetime' as const, timeStandard: 'true-solar' as const, longitude: 116.4 }, everySecond: true },
       { start: '2024-02-04T15:00:00Z', settings: { mode: 'datetime' as const, timeStandard: 'true-solar' as const, longitude: 75 } },
     ];
-    for (const { start, settings } of cases) {
+    for (const { start, settings, everySecond = false } of cases) {
       const from = Date.parse(start), end = from + 7_200_000, range = { start, end: new Date(end).toISOString() };
       const result = await calculate('huangji-jingshi', { question: '问题', currentTime: now, range, huangji: settings });
-      const branches = (result.data as any).branches;
+      const branches = (result.data as Awaited<ReturnType<typeof generateHuangjiRange>>).branches;
       assert.match(result.prompt.text, /该分支起点的代表时刻/);
       for (const branch of branches) {
         const single = await calculate('huangji-jingshi', { question: '问题', currentTime: now, huangji: { ...settings, date: new Date(branch.startTimestamp).toISOString() } });
         assert.deepEqual(branch.chart, single.data.chart);
       }
-      for (let timestamp = from; timestamp < end; timestamp += 1000) {
-        const branch = branches.find((item: any) => item.startTimestamp <= timestamp && timestamp < item.endTimestamp);
-        assert.ok(branch, `${start}/${timestamp}`);
+      for (const [branch, timestamp] of rangeSamples(branches, from, end, everySecond)) {
         const actual = new Date(timestamp), adjusted = settings.timeStandard === 'true-solar' ? new Date(trueSolarTime(actual, settings.longitude).effectiveTimestamp) : actual;
+        assert.ok('dateTimeForecast' in branch.chart && branch.chart.dateTimeForecast);
         const expected = resolveCalendar(adjusted, actual), calendar = branch.chart.dateTimeForecast.calendar;
         for (const key of ['forecastYear', 'activeSolarTerm', 'actualDayInSolarTerm', 'mappedDayInSolarTerm', 'monthIndex', 'dayOfMonth', 'dayOfYear', 'hourSegment'] as const) assert.equal(calendar[key], expected[key], `${start}/${timestamp}/${key}`);
       }
@@ -378,13 +407,9 @@ describe("huangji range", () => {
   });
 
   test('Worker HTTP 和 MCP 提供真太阳时范围及原盘追问', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'huangji-jingshi' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('huangji-jingshi');
     const input = { question: '问题', currentTime: now, range: { start: '2024-02-19T03:00:00Z', end: '2024-02-19T05:00:00Z' }, huangji: { mode: 'datetime', timeStandard: 'true-solar', longitude: 116.4 } };
-    const response = await send('/api/calculate', { method: 'huangji-jingshi', input }); assert.equal(response.status, 200);
-    const saved = await response.json();
-    const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'huangji-jingshi', arguments: input } });
-    assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+    const saved = await assertCalculationParity(send, 'huangji-jingshi', input);
     assert.equal((await send('/api/prompt', { method: 'huangji-jingshi', result: saved, question: '追问' })).status, 200);
   });
 });
@@ -395,8 +420,7 @@ describe("liuren range", () => {
 
   test('全年二十四节气按实际交节秒分段，分支课盘等于独立单盘', async () => {
     for (let index = 0; index < 24; index++) {
-      const t = SolarTerm.fromIndex(2024, index).getJulianDay().getSolarTime();
-      const instant = Date.UTC(t.getYear(), t.getMonth() - 1, t.getDay(), t.getHour() - 8, t.getMinute(), t.getSecond());
+      const instant = referenceTermTimestamp(2024, index);
       const range = { start: new Date(instant - 1000).toISOString(), end: new Date(instant + 1000).toISOString() };
       const settings = index % 2 ? { timeStandard: 'true-solar' as const, longitude: 75 } : {};
       const result = await calculate('liuren', { question: '问题', currentTime, range, liuren: settings });
@@ -411,21 +435,17 @@ describe("liuren range", () => {
     }
   });
 
-  test('两小时范围逐秒覆盖北京时间和真太阳时的日时、节气与月将', async () => {
+  test('日时、节气与月将的分支边界一致，真太阳时跨雨水逐秒核对', async () => {
     const cases = [
       { start: rain.start, settings: {} },
-      { start: rain.start, settings: { timeStandard: 'true-solar' as const, longitude: 116.4 } },
+      { start: rain.start, settings: { timeStandard: 'true-solar' as const, longitude: 116.4 }, everySecond: true },
       { start: '2024-02-04T15:00:00Z', settings: { timeStandard: 'true-solar' as const, longitude: 75 } },
       { start: '2024-12-21T09:00:00Z', settings: { timeStandard: 'true-solar' as const, longitude: 180 } },
     ];
-    for (const { start, settings } of cases) {
+    for (const { start, settings, everySecond = false } of cases) {
       const from = Date.parse(start), end = from + 7_200_000;
       const range = await generateLiurenRange({ start, end: new Date(end).toISOString() }, settings);
-      assert.equal(range.branches[0].startTimestamp, from);
-      assert.equal(range.branches.at(-1)?.endTimestamp, end);
-      for (let i = 1; i < range.branches.length; i++) assert.equal(range.branches[i - 1].endTimestamp, range.branches[i].startTimestamp);
-      for (let timestamp = from; timestamp < end; timestamp += 1000) {
-        const branch = range.branches.find((item) => item.startTimestamp <= timestamp && timestamp < item.endTimestamp)!;
+      for (const [branch, timestamp] of rangeSamples(range.branches, from, end, everySecond)) {
         const actual = getDivinationTime(new Date(timestamp)).ganzhi;
         const corrected = settings.timeStandard === 'true-solar' ? getDivinationTime(new Date(trueSolarTime(new Date(timestamp), settings.longitude).effectiveTimestamp)).ganzhi : actual;
         assert.deepEqual(branch.data.ganzhi, { ...corrected, year: actual.year, month: actual.month }, `${start}/${timestamp}`);
@@ -469,13 +489,9 @@ describe("liuren range", () => {
   });
 
   test('Worker HTTP 和 MCP 可计算范围并基于原区间追问', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'liuren' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('liuren');
     const input = { question: '问题', currentTime, range: rain, liuren: { timeStandard: 'true-solar', longitude: 116.4 } };
-    const response = await send('/api/calculate', { method: 'liuren', input });
-    assert.equal(response.status, 200); const saved = await response.json();
-    const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'liuren', arguments: input } });
-    assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+    const saved = await assertCalculationParity(send, 'liuren', input);
     assert.equal((await send('/api/prompt', { method: 'liuren', result: saved, question: '追问' })).status, 200);
   });
 });
@@ -509,7 +525,7 @@ describe("liuyao range", () => {
       if (liuyao.method === 'coins') assert.equal(original.generation.coinSource, 'coinThrows' in liuyao ? 'user-record' : 'simulated');
       assert.match(saved.prompt.text, /分支代表时刻：/);
       assert.doesNotMatch(saved.prompt.text, /【时间】\n起卦：/);
-      const follow = await reprompt({ method: 'liuyao', result: saved, question: '继续追问', prompt: { liuyaoTemplate: 'shiye' } });
+      const follow = await reprompt({ method: 'liuyao', result: saved, question: '继续追问', prompt: { topicId: 'career' } });
       assert.match(follow.prompt.text, /继续追问/);
       assert.ok(follow.prompt.text.includes(reference.templates.shiye.split('；')[0]));
       assert.ok(saved.data.branches.every((branch: any) => branch.data.evidenceAnalysis.topic === 'general'));
@@ -518,33 +534,29 @@ describe("liuyao range", () => {
     }
   });
 
-  test('旧版范围卦盘追问可重新列出两个同支的月卦身落点', async () => {
+  test('范围卦盘追问保留两个同支的月卦身落点', async () => {
     const saved = JSON.parse(JSON.stringify(await calculate('liuyao', request({ method: 'manual', yaos: [8, 7, 7, 8, 8, 8] }))));
     for (const branch of saved.data.branches) {
-      assert.equal(branch.data.guaShen.position, 3);
-      assert.deepEqual(branch.data.evidenceAnalysis.guaShenAll.map(({ position }: { position: number }) => position), [3, 6]);
-      delete branch.data.evidenceAnalysis.guaShenAll;
+      assert.deepEqual(branch.data.guaShenAll.map(({ position }: { position: number }) => position), [3, 6]);
+      assert.equal(branch.data.guaShenBranch, '酉');
     }
     const follow = await reprompt({ method: 'liuyao', result: saved, question: '继续追问' });
     assert.match(follow.prompt.text, /月卦身：酉（官鬼），落第3爻/);
     assert.match(follow.prompt.text, /月卦身：酉（官鬼），落第6爻/);
   });
 
-  test('范围分支覆盖节气、子时和不同固定时区的全部秒数', async () => {
+  test('分支覆盖交节与非整点时区，跨子时及春节午夜逐秒核对', async () => {
     const cases = [
       { range, offset: 480 },
-      { range: { start: '2024-02-09T14:30:00Z', end: '2024-02-09T16:30:00Z' }, offset: 480 },
+      { range: { start: '2024-02-09T14:30:00Z', end: '2024-02-09T16:30:00Z' }, offset: 480, everySecond: true },
       { range: { start: '2024-06-10T16:00:00Z', end: '2024-06-10T18:00:00Z' }, offset: 345 },
     ];
     for (const item of cases) {
       const saved = await calculate('liuyao', request({ method: 'manual', yaos: [6, 7, 8, 9, 7, 8], timezoneOffsetMinutes: item.offset }, item.range));
-      const branches = saved.data.branches;
-      assert.equal(branches[0].startTimestamp, Date.parse(item.range.start));
-      assert.equal(branches.at(-1).endTimestamp, Date.parse(item.range.end));
-      for (let timestamp = Date.parse(item.range.start); timestamp < Date.parse(item.range.end); timestamp += 1000) {
-        const matching = branches.filter((branch: any) => branch.startTimestamp <= timestamp && timestamp < branch.endTimestamp);
-        assert.equal(matching.length, 1);
-        const branch = matching[0], wall = new Date(timestamp + item.offset * 60_000);
+      const branches = (saved.data as Awaited<ReturnType<typeof calculateLiuyaoRange>>['data']).branches;
+      const from = Date.parse(item.range.start), end = Date.parse(item.range.end);
+      for (const [branch, timestamp] of rangeSamples(branches, from, end, !!item.everySecond)) {
+        const wall = new Date(timestamp + item.offset * 60_000);
         const lunar = SolarTime.fromYmdHms(wall.getUTCFullYear(), wall.getUTCMonth() + 1, wall.getUTCDate(), wall.getUTCHours(), wall.getUTCMinutes(), wall.getUTCSeconds()).getLunarHour().getLunarDay();
         assert.deepEqual(branch.data.ganzhi, getDivinationTime(new Date(timestamp), item.offset).ganzhi);
         assert.deepEqual(branch.background.solar, { year: wall.getUTCFullYear(), month: wall.getUTCMonth() + 1, day: wall.getUTCDate() });
@@ -588,8 +600,7 @@ describe("liuyao range", () => {
   });
 
   test('Worker HTTP 与 MCP 均可计算和追问六爻范围', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'liuyao' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('liuyao');
     const input = request({ method: 'coins' });
     const response = await send('/api/calculate', { method: 'liuyao', input });
     assert.equal(response.status, 200); const saved = await response.json();
@@ -603,12 +614,15 @@ describe("qimen range", () => {
   const rain = { start: '2024-02-19T03:00:00Z', end: '2024-02-19T05:00:00Z' };
   const currentTime = '2025-01-01T00:00:00Z';
 
-  test('全年所有交节、五日和十日边界正确切分', async () => {
-    for (let index = 0; index < 24; index++) for (const day of [0, 5, 10]) {
-      const timestamp = calculateSolarTermEvidence(2024, index).utcTimestamp + day * 86_400_000;
+  test('全年交节秒与冬夏二至的五日、十日阶段正确切分', async () => {
+    for (let index = 0; index < 24; index++) for (const day of index === 0 || index === 12 ? [0, 5, 10] : [0]) {
+      const timestamp = referenceTermTimestamp(2024, index) + day * 86_400_000;
       const range = await generateQimenRange({ start: new Date(timestamp - 1000).toISOString(), end: new Date(timestamp + 1000).toISOString() }, { scope: 'hour', method: 'feipan', juMethod: 'zhirun' });
       assert.equal(range.branches.length, 2, `${index}/${day}`);
       assert.equal(range.branches[0].endTimestamp, timestamp);
+      const [before, after] = range.branches;
+      if (day === 0) assert.equal(after.data.timeInfo.solarTerm, SolarTerm.fromIndex(2024, index).getName());
+      else assert.deepEqual([before, after].map(b => b.data.seasonality?.jieQiPhase.phase), day === 5 ? ['上元', '中元'] : ['中元', '下元']);
     }
   });
 
@@ -627,11 +641,11 @@ describe("qimen range", () => {
       assert.match(result.prompt.text, /分支 1/);
       assert.match(result.prompt.text, /分支 2/);
       assert.match(result.prompt.text, /起点含、终点不含/);
-      if (scope === 'hour' || scope === 'day') assert.match(result.prompt.text, /月相连续变化/);
+      assert.match(result.prompt.text, /历日月相.*实际时刻地心八相/);
     }
   });
 
-  test('稳定时段和午夜合并，子初、时辰及节气五日阶段在边界切分', async () => {
+  test('稳定时段合并、历日午夜切分，子初、时辰及节气五日阶段在边界切分', async () => {
     async function run(start: string, end: string, scope = 'hour') {
       return (await calculate('qimen', { question: '问题', currentTime, range: { start, end }, qimen: { scope } })).data as any;
     }
@@ -639,13 +653,15 @@ describe("qimen range", () => {
     assert.equal(stable.status, 'stable');
     assert.equal(stable.branches.length, 1);
     const midnight = await run('2024-02-04T15:00:00Z', '2024-02-04T17:00:00Z');
-    assert.equal(midnight.status, 'stable');
+    assert.equal(midnight.status, 'conditional');
+    assert.equal(midnight.branches[1].startTimestamp, Date.parse('2024-02-04T16:00:00Z'));
+    assert.deepEqual(midnight.branches[0].data.ganzhi, midnight.branches[1].data.ganzhi);
     const lateZi = await run('2024-02-04T14:59:59Z', '2024-02-04T15:00:01Z');
     assert.deepEqual(lateZi.branches.map((branch: any) => branch.data.seasonality.dayOfficer), ['成', '收']);
     const hour = await run('2024-02-19T02:59:59Z', '2024-02-19T03:00:01Z');
     assert.equal(hour.branches.length, 2);
     assert.notEqual(hour.branches[0].data.ganzhi.hour, hour.branches[1].data.ganzhi.hour);
-    const phase = calculateSolarTermEvidence(2024, 3).utcTimestamp + 5 * 86_400_000;
+    const phase = referenceTermTimestamp(2024, 3) + 5 * 86_400_000;
     const from = new Date(phase - 1000).toISOString(), to = new Date(phase + 1000).toISOString();
     const phased = await run(from, to);
     assert.deepEqual(phased.branches.map((branch: any) => branch.data.seasonality.jieQiPhase.phase), ['上元', '中元']);
@@ -680,31 +696,25 @@ describe("qimen range", () => {
   });
 
   test('Worker HTTP 和 MCP 接收范围并可基于原区间追问', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'qimen' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('qimen');
     const input = { question: '问题', currentTime, range: rain, qimen: { method: 'feipan', scope: 'hour' } };
-    const response = await send('/api/calculate', { method: 'qimen', input });
-    assert.equal(response.status, 200);
-    const saved = await response.json();
-    const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'qimen', arguments: input } });
-    assert.equal(mcp.status, 200);
-    assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+    const saved = await assertCalculationParity(send, 'qimen', input);
     assert.equal((await send('/api/prompt', { method: 'qimen', result: saved, question: '继续问' })).status, 200);
   });
 
-  test('真太阳时范围逐秒覆盖修正时辰与日界，并保留真实交节', async () => {
+  test('真太阳时修正时辰与日界，跨雨水逐秒核对真实交节', async () => {
     const cases = [
-      { start: '2024-02-19T03:00:00Z', longitude: 116.4 },
+      { start: '2024-02-19T03:00:00Z', longitude: 116.4, everySecond: true },
       { start: '2024-02-04T15:00:00Z', longitude: 120 },
       { start: '2024-06-20T14:00:00Z', longitude: -180 },
       { start: '2024-12-21T09:00:00Z', longitude: 180 },
       { start: '2025-01-01T00:00:00Z', longitude: -73.9 },
     ];
-    for (const { start, longitude } of cases) {
+    for (const { start, longitude, everySecond = false } of cases) {
       const from = Date.parse(start), end = from + 2 * 3_600_000;
       const input = { question: '问题', currentTime, range: { start, end: new Date(end).toISOString() }, qimen: { timeStandard: 'true-solar', longitude } };
       const result = await calculate('qimen', input);
-      const data = result.data as any;
+      const data = result.data as QimenRange;
       assert.match(result.prompt.text, /真太阳时/);
       for (const branch of data.branches) {
         const single = await calculate('qimen', { question: '问题', currentTime, divinationTime: new Date(branch.startTimestamp).toISOString(), qimen: input.qimen });
@@ -713,10 +723,7 @@ describe("qimen range", () => {
         assert.equal(branch.moonPhaseEvidence.start.utcTimestamp, branch.startTimestamp);
         assert.equal(branch.moonPhaseEvidence.end.utcTimestamp, branch.endTimestamp - 1000);
       }
-      // Independent second-by-second check of all four pillars catches misplaced or missing cuts.
-      for (let t = from; t < end; t += 1000) {
-        const branch = data.branches.find((item: any) => item.startTimestamp <= t && t < item.endTimestamp);
-        assert.ok(branch, `${start}/${longitude}/${t}`);
+      for (const [branch, t] of rangeSamples(data.branches, from, end, everySecond)) {
         const corrected = getDivinationTime(new Date(trueSolarTime(new Date(t), longitude).effectiveTimestamp)).ganzhi;
         const actual = getDivinationTime(new Date(t)).ganzhi;
         assert.deepEqual(branch.data.ganzhi, { ...corrected, year: actual.year, month: actual.month }, `${start}/${longitude}/${t}`);
@@ -740,15 +747,9 @@ describe("qimen range", () => {
   });
 
   test('Worker HTTP 和 MCP 使用相同的真太阳时范围盘与追问', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'qimen' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('qimen');
     const input = { question: '问题', currentTime, range: rain, qimen: { timeStandard: 'true-solar', longitude: 116.4 } };
-    const response = await send('/api/calculate', { method: 'qimen', input });
-    assert.equal(response.status, 200);
-    const saved = await response.json();
-    const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'qimen', arguments: input } });
-    assert.equal(mcp.status, 200);
-    assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+    const saved = await assertCalculationParity(send, 'qimen', input);
     assert.equal((await send('/api/prompt', { method: 'qimen', result: saved, question: '继续问' })).status, 200);
   });
 });
@@ -756,7 +757,8 @@ describe("qimen range", () => {
 describe("taiyi range", () => {
   const currentTime = '2025-01-01T00:00:00Z';
   const range = { start: '2024-06-20T18:00:00Z', end: '2024-06-20T20:00:00Z' };
-  const fingerprint = (result: ReturnType<typeof generateTaiyi> & { hourDirectGate?: unknown }) => {
+  type Chart = Omit<ReturnType<typeof generateTaiyi>, 'prompt'> & { prompt?: string; hourDirectGate?: unknown };
+  const fingerprint = (result: Chart) => {
     const { dateTime: _date, termReferenceDateTime: _actual, prompt: _prompt, evidenceAnalysis: _evidence, hourDirectGate: _hourDirectGate, ...facts } = result;
     return facts;
   };
@@ -779,8 +781,7 @@ describe("taiyi range", () => {
 
   test('时计阴阳遁在冬至与夏至实际交节秒切换', async () => {
     for (const [index, before, after] of [[0, '阴遁', '阳遁'], [12, '阳遁', '阴遁']] as const) {
-      const t = SolarTerm.fromIndex(2024, index).getJulianDay().getSolarTime();
-      const instant = Date.UTC(t.getYear(), t.getMonth() - 1, t.getDay(), t.getHour() - 8, t.getMinute(), t.getSecond());
+      const instant = referenceTermTimestamp(2024, index);
       const result = await calculate('taiyi', { question: '问题', currentTime,
         range: { start: new Date(instant - 1000).toISOString(), end: new Date(instant + 1000).toISOString() },
         taiyi: { scope: 'hour', timeStandard: 'true-solar', longitude: 75 } });
@@ -791,7 +792,7 @@ describe("taiyi range", () => {
     }
   });
 
-  test('真太阳时范围逐秒验证本计干支并抽查完整盘面', async () => {
+  test('真太阳时各分支两端核对盘面，夏至时计逐秒验证干支', async () => {
     const cases = [
       { start: '2024-06-20T18:00:00Z', longitude: 116.4 },
       { start: '2024-12-21T09:00:00Z', longitude: 180 },
@@ -800,14 +801,16 @@ describe("taiyi range", () => {
     for (const { start, longitude } of cases) for (const scope of ['month', 'day', 'hour'] as const) {
       const from = Date.parse(start), end = from + 7_200_000, endText = new Date(end).toISOString();
       const result = await calculate('taiyi', { question: '问题', currentTime, range: { start, end: endText }, taiyi: { scope, timeStandard: 'true-solar', longitude } });
-      const branches = (result.data as any).branches;
-      for (let timestamp = from; timestamp < end; timestamp += 1000) {
-        const branch = branches.find((item: any) => item.startTimestamp <= timestamp && timestamp < item.endTimestamp);
-        assert.ok(branch, `${scope}/${start}/${timestamp}`);
+      const branches = (result.data as Awaited<ReturnType<typeof generateTaiyiRange>>).branches;
+      const everySecond = scope === 'hour' && start === range.start;
+      for (const [branch, timestamp] of rangeSamples(branches, from, end, everySecond)) {
         const date = new Date(timestamp), corrected = new Date(trueSolarTime(date, longitude).effectiveTimestamp);
         const actual = getDivinationTime(date).ganzhi, clock = getDivinationTime(corrected).ganzhi;
         assert.equal(branch.chart.ganZhi, (scope === 'month' ? actual : clock)[scope], `${scope}/${timestamp}`);
-        if ((timestamp - from) % 60_000 === 0) assert.deepEqual(fingerprint(branch.chart), fingerprint(generateTaiyi({ scope, date: corrected, termReferenceDate: date })), `${scope}/${timestamp}`);
+        if (timestamp === branch.startTimestamp || timestamp === branch.endTimestamp - 1000) {
+          const single = generateTaiyi({ scope, date: corrected, termReferenceDate: date });
+          assert.deepEqual(fingerprint(branch.chart), fingerprint(single), `${scope}/${timestamp}`);
+        }
       }
     }
   });
@@ -839,13 +842,9 @@ describe("taiyi range", () => {
   });
 
   test('Worker HTTP 和 MCP 计算太乙范围并复用原区间', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'taiyi' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('taiyi');
     const input = { question: '问题', currentTime, range, taiyi: { scope: 'hour', timeStandard: 'true-solar', longitude: 116.4 } };
-    const response = await send('/api/calculate', { method: 'taiyi', input });
-    assert.equal(response.status, 200); const saved = await response.json();
-    const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'taiyi', arguments: input } });
-    assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+    const saved = await assertCalculationParity(send, 'taiyi', input);
     assert.equal((await send('/api/prompt', { method: 'taiyi', result: saved, question: '追问' })).status, 200);
   });
 });

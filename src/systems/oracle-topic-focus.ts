@@ -10,7 +10,8 @@ const TOPIC_TITLES: Record<FocusTopic, string> = {
   travel: '出行', family: '家庭', social: '人际', decision: '抉择',
 };
 
-function resolveTopic(question: string): FocusTopic | null {
+function resolveTopic(question: string, selected?: QuestionTopic): FocusTopic | null {
+  if (selected) return selected === 'general' ? null : selected;
   const trimmed = question.trim();
   if (!trimmed) return null;
   const ctx = parseQuestionContext(trimmed);
@@ -56,8 +57,8 @@ const SSGW_FALLBACK_CUE: Record<FocusTopic, string> = {
   decision: '对照签文吉凶条件先审退路与前置条件，再定进退',
 };
 
-export function buildSsgwTopicFocus(data: SsgwTopicData, question: string): string {
-  const topic = resolveTopic(question);
+export function buildSsgwTopicFocus(data: SsgwTopicData, question: string, selected?: QuestionTopic): string {
+  const topic = resolveTopic(question, selected);
   if (!topic) return '';
   const title = TOPIC_TITLES[topic];
   const pattern = SSGW_KEY_RE[topic];
@@ -115,8 +116,8 @@ const SANSHAN_AXIS: Record<FocusTopic, { slots: [number, number]; angle: string 
   decision: { slots: [2, 0], angle: '紧扣独山取舍关口与巾山底线条件，有笑杯活眼先看复掷转折' },
 };
 
-export function buildSanshanTopicFocus(data: SanshanTopicData, question: string): string {
-  const topic = resolveTopic(question);
+export function buildSanshanTopicFocus(data: SanshanTopicData, question: string, selected?: QuestionTopic): string {
+  const topic = resolveTopic(question, selected);
   if (!topic) return '';
   const title = TOPIC_TITLES[topic];
   const cfg = SANSHAN_AXIS[topic];
@@ -129,15 +130,16 @@ export function buildSanshanTopicFocus(data: SanshanTopicData, question: string)
   const recastNote = data.evolution.recastTraces?.length
     ? `；复掷落点：${data.evolution.recastTraces.map((r) => `${r.seat}→${r.finalLabel}`).join('、')}`
     : '';
-  const balanceText = data.base.juNumber === data.target.juNumber && !data.evolution.hasPendingRecast
+  const unsettled = data.evolution.hasPendingRecast || data.evolution.recastTraces?.some(t => t.status === 'suspended');
+  const balanceText = data.base.juNumber === data.target.juNumber && !unsettled
     ? `本之同局第${data.base.juNumber}局（衡平${data.base.balance}·${data.evolution.mode}）`
     : `本局第${data.base.juNumber}局(衡平${data.base.balance})→之局第${data.target.juNumber}局(衡平${data.target.balance})，形态「${data.evolution.mode}」·走势「${data.evolution.trend}」(${deltaStr})${recastNote}`;
 
   return [
     `【三山圣筶占事专轴·${title}】`,
     `圣位落点：主参 ${focusSeats}；${cfg.angle}。`,
-    `阴阳消长：${balanceText}；营盘「${data.patrol.final.name}」（${data.patrol.final.stance}${data.patrol.changed ? '·经活眼变阵' : ''}）。`,
-    `候气与核验窗：${data.climate.name}（${data.climate.nature}），节奏「${data.timingClues.pace}」，观测窗「${data.timingClues.window}」。`,
+    `阴阳消长：${balanceText}；${unsettled ? '暂列' : ''}营盘「${data.patrol.final.name}」（${data.patrol.final.stance}${data.patrol.changed ? '·经活眼变阵' : ''}）。`,
+    `候气与核验窗：${data.climate.name}（${data.climate.nature}），节奏「${data.timingClues.pace}」，${unsettled ? '历法背景' : '观测窗'}「${data.timingClues.window}」。`,
   ].join('\n');
 }
 
@@ -176,16 +178,16 @@ const ZHUGE_TOPIC_GUIDE: Record<FocusTopic, string> = {
   decision: '紧扣签卦转机条件先核实前提，再定进退取舍',
 };
 
-export function buildZhugeTopicFocus(data: ZhugeTopicData, question: string): string {
-  const topic = resolveTopic(question);
+export function buildZhugeTopicFocus(data: ZhugeTopicData, question: string, selected?: QuestionTopic): string {
+  const topic = resolveTopic(question, selected);
   if (!topic) return '';
   const title = TOPIC_TITLES[topic];
 
   if (data.mode === 'coins') {
     const yang = data.draws.filter((d) => d.polarity === '阳').length;
     const yin = data.draws.length - yang;
-    const yinYangTone = yang > yin ? `阳多阴少(${yang}阳${yin}阴，宜主动显发)` : yin > yang ? `阴多阳少(${yang}阳${yin}阴，宜守成蓄势)` : `${yang}阳${yin}阴`;
-    const gradeTone = /吉|上上|上平/.test(data.grade) ? '卦等偏顺，宜顺势推进' : /凶|不吉|下/.test(data.grade) ? '卦等示警，宜先收紧风控' : '卦等居中，重稳步兑现';
+    const yinYangTone = yang > yin ? `阳多阴少(${yang}阳${yin}阴，取动象)` : yin > yang ? `阴多阳少(${yang}阳${yin}阴，取静象)` : `${yang}阳${yin}阴`;
+    const gradeTone = /凶|不吉|下/.test(data.grade) ? '卦等示警，宜先收紧风控' : /吉|上上|上平/.test(data.grade) ? '卦等偏顺，宜顺势推进' : '卦等居中，重稳步兑现';
     return [
       `【诸葛占事专轴·${title}】`,
       `五钱卦象：第${data.number}卦「${data.name}」（${data.grade}·${gradeTone}），${yinYangTone}。`,

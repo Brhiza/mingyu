@@ -1,16 +1,18 @@
 import type { z } from 'zod';
 import type { baziIndependentInput } from '../../schemas/index';
-import { chinaDstAdvisory } from '../birth-time';
+import { chinaDstWindowAdvisory } from '../birth-time';
 import { trueSolarTime } from '../astronomy/true-solar';
-import { EARTHLY_BRANCHES, SHENG_MAP, type Wuxing } from '../ganzhi-foundation';
+import { resolveBaziDayHour } from './pillars';
+import { SHENG_MAP, type Wuxing } from '../ganzhi-foundation';
 import { parseQuestionContext } from '../question-context';
-import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from '../shared/fixed-offset-time';
+import { formatCivilDateTime, formatCompactUtcOffset, getCivilDateTimeAtFixedOffset } from '../shared/fixed-offset-time';
 import { summarizeClimate } from './climate';
 import { summarizeClimateDecision } from './climate-decision';
 import { pillarLabels as labels, pillarPositions as positions } from './pillar-labels';
 import { formatBaziShenshaHits, partitionBaziShensha } from './shensha';
 import type { calculateUnknownBaziTime } from './unknown-time';
 import { summarizeUsefulStrategy } from './useful-strategy';
+import { selectedMingShen } from './rule-summary';
 
 type Input = z.infer<typeof baziIndependentInput>;
 export type UnknownBaziSource = Pick<Input, 'birth' | 'birthRange' | 'gender' | 'referenceTime' | 'timelineYear' | 'dailyRange' | 'rules'>;
@@ -19,10 +21,14 @@ export type UnknownBaziSegment = UnknownBaziResult['segments'][number];
 
 const iso = (timestamp: number) => new Date(timestamp).toISOString();
 
-export function formatTzWindow(startTs: number, endTs: number, timezone: number, includeEndNote = false): string {
+export function formatTzWindow(startTs: number, endTs: number, timezone: number, includeEndNote = false, endTimezone = timezone): string {
   const s = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(startTs), timezone)).replace('T', ' ');
-  const e = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(endTs), timezone)).replace('T', ' ');
-  const tz = `UTC${timezone >= 0 ? '+' : ''}${timezone}`;
+  const e = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(endTs), endTimezone)).replace('T', ' ');
+  const tz = formatCompactUtcOffset(timezone);
+  if (timezone !== endTimezone) {
+    const endTz = formatCompactUtcOffset(endTimezone);
+    return `${s} ${tz} 至 ${e} ${endTz}${includeEndNote ? '（终点不含）' : ''}`;
+  }
   const span = s.endsWith(':00') && e.endsWith(':00')
     ? (s.slice(0, 10) === e.slice(0, 10) ? `${s.slice(0, 16)}–${e.slice(11, 16)}` : `${s.slice(0, 16)}–${e.slice(5, 16)}`)
     : `${s} 至 ${e}`;
@@ -61,32 +67,8 @@ export function buildUnknownTopicAnchor(question: string, seg: UnknownBaziSegmen
 }
 
 export function detectUnknownChinaDstNote(unknown: UnknownBaziResult, input: UnknownBaziSource): string {
-  const birth = input.birth;
-  if (!birth || birth.applyChinaDst || birth.timeZoneId) return '';
-  if (birth.timezone !== undefined && birth.timezone !== 8) return '';
-  const shichen = unknown.source.shichen;
-  const checkHours = shichen ? [shichen.startHour, (shichen.startHour + 1) % 24] : [0, 12];
-  const inDst = checkHours.some((hour) =>
-    Boolean(chinaDstAdvisory({
-      year: birth.year,
-      month: birth.month,
-      day: birth.day,
-      hour,
-      minute: 30,
-      calendar: birth.calendar,
-      leapMonth: birth.leapMonth,
-      timezone: birth.timezone,
-      timeZoneId: birth.timeZoneId,
-      applyChinaDst: birth.applyChinaDst,
-    })),
-  );
-  if (!inDst) return '';
-  if (shichen && unknown.segments.length === 1) {
-    const sh = String(shichen.startHour).padStart(2, '0');
-    const mh = String((shichen.startHour + 1) % 24).padStart(2, '0');
-    return `\n⚠️ 出生日落于 1986–1991 年中国历史夏令时区间（当前未启用校正）：若原始出生记录按夏令时登记，前半段 ${sh}:00–${mh}:00 减 1 小时将退入上一时辰，四柱不再唯一，请先核实是否夏令时；若确为标准时，则本时段四柱锁定。`;
-  }
-  return '\n⚠️ 出生日处于 1986–1991 年中国历史夏令时区间（当前未启用校正），核对钟表记录时须确认是否已扣减 1 小时夏令时。';
+  const note = input.birth && chinaDstWindowAdvisory(input.birth, unknown.source.shichen);
+  return note ? `\n${note}` : '';
 }
 
 export function compactUsefulLine(seg: UnknownBaziSegment): string {
@@ -136,35 +118,49 @@ export function compactUsefulLine(seg: UnknownBaziSegment): string {
 
 export function buildUnknownBoundaryClockHint(
   unknown: UnknownBaziResult,
-  sourceTz: number,
+  rules: UnknownBaziSource['rules'],
   shichen: UnknownBaziResult['source']['shichen'],
   range: UnknownBaziSource['birthRange'],
 ): string {
   if (!(unknown.possible.month.length > 1 || unknown.possible.day.length > 1)) return '';
-  const baseRuleText = '交节时刻按天文UTC绝对瞬时（不随经度偏移），日/时柱按出生地真太阳时归属；';
-  if (unknown.input.timeStandard === 'true-solar') return baseRuleText;
+  const solar = unknown.input.timeStandard === 'true-solar';
+  const dayRule = `日柱、时柱按${solar ? '真太阳时' : '当地民用时间'}划分。`;
+  if (rules?.solarTermMode === 'civil-day') return `交节按当地民用日换月，${dayRule}`;
   const termIdx = unknown.segments.findIndex((s, i) => i > 0 && s.pillars.month.ganZhi !== unknown.segments[i - 1]!.pillars.month.ganZhi);
-  if (termIdx <= 0) return baseRuleText;
+  if (termIdx <= 0) return dayRule;
+  if (solar) return `交节时刻按天文UTC绝对瞬时（不随经度偏移），${dayRule}`;
   const prevSeg = unknown.segments[termIdx - 1]!;
   const postSeg = unknown.segments[termIdx]!;
+  const sourceTz = postSeg.timezone;
+  const tz = formatCompactUtcOffset(sourceTz);
   const termTs = prevSeg.endTimestamp;
   const eotMin = trueSolarTime(new Date(termTs), 120).equationOfTimeMinutes;
   const c = getCivilDateTimeAtFixedOffset(new Date(termTs), sourceTz);
   const civilMin = c.hour * 60 + c.minute + c.second / 60;
   const tst120Min = civilMin + eotMin;
   const prevOddHour = Math.floor((tst120Min - 60) / 120) * 2 + 1;
-  const prevBranch = EARTHLY_BRANCHES[((Math.floor((prevOddHour + 1) / 2) - 1) % 12 + 12) % 12] ?? prevSeg.pillars.hour.zhi;
+  // 交节后刚退入上一时辰的假设，年、月随交节瞬时，日、时随真太阳钟表。
+  // 在 23 时分界前一秒取日时，避免把民用晚子日柱与上一日亥时拼在一起。
+  const previousClock = new Date(termTs + Math.round((prevOddHour * 60 - civilMin) * 60_000) - 1_000);
+  const previous = resolveBaziDayHour(getCivilDateTimeAtFixedOffset(previousClock, sourceTz), rules ?? {});
   const termLon = (sourceTz * 15 + (prevOddHour * 60 - tst120Min) / 4).toFixed(1);
   const termHHMM = `${String(c.hour).padStart(2, '0')}:${String(c.minute).padStart(2, '0')}`;
-  const postWithPrevHour = `${postSeg.pillars.year.ganZhi} ${postSeg.pillars.month.ganZhi} ${postSeg.pillars.day.ganZhi} ${prevBranch}时`;
+  const postWithPrevHour = `${postSeg.pillars.year.ganZhi} ${postSeg.pillars.month.ganZhi} ${previous.day} ${previous.hour[1]}时`;
   const dayZeroLon = !shichen && !range ? (sourceTz * 15 - eotMin / 4).toFixed(1) : '';
   const dayCutLon = !shichen && !range ? (sourceTz * 15 + (-60 - eotMin) / 4).toFixed(1) : '';
   const eastCutLon = !shichen && !range ? (sourceTz * 15 + (15 - eotMin) / 4).toFixed(1) : '';
+  // 跨时区偏移或经度越过本初子午线、日期变更线时，不能套用单一东经区间。
+  if ([termLon, dayZeroLon, dayCutLon, eastCutLon].some((lon) => lon && (Number(lon) < 0 || Number(lon) > 180))
+    || unknown.segments.some((seg) => seg.timezone !== sourceTz)) {
+    return `交节时刻按天文UTC绝对瞬时（当地 ${tz} ${termHHMM}），${dayRule}换算真太阳时须按出生地经度重排。`;
+  }
   const eotClockNote = eotMin <= -5
     ? `受均时${eotMin.toFixed(0)}分影响，${sourceTz * 15}°E 约 ${String(Math.floor(23 + Math.abs(eotMin) / 60)).padStart(2, '0')}:${String(Math.round(Math.abs(eotMin) % 60)).padStart(2, '0')} 始入真太阳时23:00；`
     : '';
-  const midNote = dayCutLon ? `；东经${dayCutLon}°以西00:00起可退回前一日柱；东经${dayZeroLon}°以西民用23:00折真太阳时仍未满23:00；东经${dayZeroLon}°–${eastCutLon}°之间民用22:45–23:00部分跨入23:00，东经${eastCutLon}°以东则22:45起即满真太阳时23:00提前换入次日纪元（默认按23:00子初换次日，夜子时不换日流派除外）；${eotClockNote}` : '';
-  return `交节时刻按天文UTC绝对瞬时（不随经度偏移；本例交节合 UTC+${sourceTz} ${termHHMM}，均时${eotMin >= 0 ? '+' : ''}${eotMin.toFixed(0)}分），下方${unknown.segments.length}分段按当地民用钟表（UTC+${sourceTz}，未代扣均时差与经度差）切分，换算真太阳时须加减均时与经差；东经${termLon}°以西交节后尚见「${postWithPrevHour}」（未列入下方民用分段，若生于该经度以西请补出生地经度按真太阳时重排）${midNote}`;
+  const midNote = rules?.ziHourMode === 'split-zi'
+    ? '；本盘早晚子分日，真太阳时 23:00 换入晚子，00:00 才换日。'
+    : dayCutLon ? `；东经${dayCutLon}°以西00:00起可退回前一日柱；东经${dayZeroLon}°以西民用23:00折真太阳时仍未满23:00；东经${dayZeroLon}°–${eastCutLon}°之间民用22:45–23:00部分跨入23:00，东经${eastCutLon}°以东则22:45起即满真太阳时23:00提前换入次日纪元（默认按23:00子初换次日，夜子时不换日流派除外）；${eotClockNote}` : '';
+  return `交节时刻按天文UTC绝对瞬时（不随经度偏移；本例交节合 ${tz} ${termHHMM}，均时${eotMin >= 0 ? '+' : ''}${eotMin.toFixed(0)}分），下方${unknown.segments.length}分段按当地民用钟表（${tz}，未代扣均时差与经度差）切分，换算真太阳时须加减均时与经差；东经${termLon}°稍偏西交节后尚见「${postWithPrevHour}」（临界举例，须补出生地经度按真太阳时重排）${midNote}`;
 }
 
 export function formatUnknownSpecials(seg: UnknownBaziSegment, isFull: boolean): string {
@@ -201,6 +197,7 @@ export function formatUnknownFullShenshaBlock(
     return [
       `${index + 1}｜${iso(segment.startTimestamp)} 至 ${iso(segment.endTimestamp)}（终点不含）；当地 UTC${segment.timezone >= 0 ? '+' : ''}${segment.timezone}`,
       pillarText,
+      selectedMingShen(segment.extraPalaces),
       `神煞${shenshaDiff}`,
       varying,
       formatUnknownSpecials(segment, true),

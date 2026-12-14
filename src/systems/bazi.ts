@@ -1,3 +1,5 @@
+import { natalPromptFacts } from './shared/natal-age';
+import { formatDecadalAgeRange } from './bazi/decadal-window';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import { pillarPositions as positions } from './bazi/pillar-labels';
 import { parseIsoTimestamp } from './shared/fixed-offset-time';
@@ -10,18 +12,18 @@ import { getBaziDynamicTriggers, renderBaziPrompt } from './bazi/render';
 
 type Options = Input['prompt'];
 
-export { calculateBaziIndependentData, calculateBaziDataWithNatal, calculateBaziNatalFacts } from './bazi/data';
+export { calculateBaziIndependentData, calculateBaziNatalFacts } from './bazi/data';
 export { BAZI_COMPACT_TIMING_HEADING, renderBaziCompactTiming, selectBaziNatalClassics } from './bazi/render';
-
-const formatApproxAge = ({ years, months, days }: { years: number; months: number; days: number }) =>
-  `${years}岁${months ? `${months}月` : ''}${days ? `${days}天` : ''}`;
 
 export function buildBaziPromptMeta(data: Data, fallbackReferenceTime?: string, scope?: NonNullable<Options>['scope']): PromptMeta {
   const refTimeStr = data.input.referenceTime ?? fallbackReferenceTime;
-  const hasNoGenderTiming = !data.fortune && Boolean(data.chart) && scope !== 'natal' && Number.isFinite(parseIsoTimestamp(refTimeStr ?? ''));
+  const reference = parseIsoTimestamp(refTimeStr ?? '');
+  const hasNoGenderTiming = !data.fortune && data.chart && reference >= data.chart.basis.utcTimestamp;
+  const approximate = data.unknown && data.input.gender && !(reference < data.unknown.segments.at(-1)!.endTimestamp - 1000);
   return {
-    uncertainTime: Boolean(data.unknown && data.unknown.segments.length > 1),
-    hasTiming: Boolean(data.located || data.fortune || data.unknown?.approximateFortune || hasNoGenderTiming || ('timeline' in data && data.timeline) || ('dailyRange' in data && data.dailyRange)),
+    ...natalPromptFacts(refTimeStr, data.input.birth ?? data.input.birthRange, data.chart?.basis.utcTimestamp, data.unknown?.segments),
+    uncertainTime: (data.unknown?.segments.length ?? 0) > 1,
+    hasTiming: scope !== 'natal' && Boolean(data.located || data.fortune || approximate || hasNoGenderTiming || ('timeline' in data && data.timeline) || ('dailyRange' in data && data.dailyRange)),
     isPaginated: false,
     hasExactCrossBalance: false,
   };
@@ -34,7 +36,7 @@ export async function baziIndependentWithRelations(input: Input, context?: Runti
 
 export async function renderBaziResultWithRelations(input: Input, data: Data, context?: RuntimeContext, savedCurrentTime?: string,
   timingMode?: FortuneTimingMode, natalRelations?: ReturnType<typeof buildPatternRelations>) {
-  const promptMeta = buildBaziPromptMeta(data, input.currentTime ?? savedCurrentTime, input.prompt?.scope);
+  const promptMeta = buildBaziPromptMeta(data, input.currentTime ?? savedCurrentTime, timingMode === 'natal' ? 'natal' : input.prompt?.scope);
   if (!data.chart) {
     const approx = data.unknown!.approximateFortune;
     return {
@@ -46,7 +48,7 @@ export async function renderBaziResultWithRelations(input: Input, data: Data, co
           lines: [
             '候选时段不能当作已确定的出生时间。',
             approx
-              ? `未计算精确起运；区间参考起运约 ${formatApproxAge(approx.minStartAge)}～${formatApproxAge(approx.maxStartAge)}（十二步大运干支已定）。`
+              ? `未计算精确起运；区间参考起运约 ${formatDecadalAgeRange(approx)}（十二步大运干支已定）。`
               : '未计算精确起运。',
           ],
         },
@@ -81,7 +83,7 @@ export async function baziIndependent(input: Input, context?: RuntimeContext, sa
 
 export async function promptForBaziIndependent(data: unknown, input: Source, question: string, options: Options, context?: RuntimeContext, savedCurrentTime?: string, referenceTime = savedCurrentTime, timingMode?: FortuneTimingMode) {
   const expected = await calculateBaziIndependentData(input, context, savedCurrentTime);
-  assertSavedSnapshotMatch(data, expected, '八字预览结果与出生资料或岁运时刻不一致。');
+  assertSavedSnapshotMatch(data, expected, '八字预览结果与出生资料或岁运时刻不一致，请重新排盘。');
   const prompt = await renderBaziPrompt(expected, question, options, context, getBaziDynamicTriggers(expected, input.rules), referenceTime, timingMode);
-  return { ...prompt, promptMeta: buildBaziPromptMeta(expected, referenceTime ?? savedCurrentTime, options?.scope) };
+  return { ...prompt, promptMeta: buildBaziPromptMeta(expected, referenceTime ?? savedCurrentTime, timingMode === 'natal' ? 'natal' : options?.scope) };
 }

@@ -50,6 +50,24 @@ export function qizhengBirthdayMinorLimit(palaces: readonly Palace[], birthTimes
   return { ...palaces[completedAge % 12], completedAge, nominalAge: completedAge + 1 };
 }
 
+/** 同一民用年内生日换宫的另一侧。年首零点即换岁时，本年没有生日前段。 */
+export function qizhengBirthdayCounterpart(
+  palaces: readonly Palace[], birthTimestamp: number, year: number, completedAge: number,
+  birthCivilTimezone: number, timeZoneId?: string,
+) {
+  const birth = getCivilDateTimeAtFixedOffset(new Date(birthTimestamp), birthCivilTimezone);
+  if (year <= birth.year) return;
+  const offsetAt = timeZoneId ? createTimezoneOffsetReader(timeZoneId) : undefined;
+  const change = birthdayAnniversaryUtc(birth, year, birthCivilTimezone, offsetAt);
+  const before = completedAge === year - birth.year;
+  const instant = before ? change - 1 : change;
+  const offset = offsetAt?.(instant) ?? birthCivilTimezone;
+  if (instant < birthTimestamp || getCivilDateTimeAtFixedOffset(new Date(instant), offset).year !== year) return;
+  const minor = qizhengBirthdayMinorLimit(palaces, birthTimestamp, instant, birthCivilTimezone, offset, timeZoneId);
+  if (minor.completedAge === completedAge) return;
+  return { ...minor, side: before ? '生日前' : '生日后' };
+}
+
 function exactBirthdayElapsedAge(
   birthTimestamp: number,
   flowTimestamp: number,
@@ -179,7 +197,7 @@ export function timeLords(input: {
       majorLimits, dongweiHandovers, currentMajorLimit, cycleNumber: currentMajorLimit.cycleNumber, isPostCycle: currentMajorLimit.isPostCycle };
   }
   return { yearStem: birthYear[0], yearStemYinYang: getStemYinYang(birthYear[0]), birthBranch, ...(input.gender ? { gender: input.gender } : {}), direction: '顺行' as const, nominalAge: age,
-    elapsedAgeYears: Number(elapsedAgeYears.toFixed(6)),
+    elapsedAgeYears,
     model: '洞微年分' as const, mingDegree: null, mingYears: null, childLimitEndNominalAge: null, totalCycleYears: null,
     currentMajorLimit: null, majorLimits: [], dongweiHandovers: [], cycleNumber: null, isPostCycle: false, ...measured, majorPalaceYears,
     majorLimitStatus: measured ? '按实测命度起洞微大限' as const : '按洞微百岁定式推算' as const,

@@ -7,7 +7,7 @@ import { getActiveCaseId, getPersonalCaseById } from '../../../web/workspace/cas
 import { inferCompatibilityFlowFromQuestion } from '../../../web/workspace/chart-payloads';
 import { normalizeCompatSystems, readSavedCompatSystems, restoreMultiCompatData } from '../../../web/workspace/multi-compat';
 import { HECAN_SYSTEM_MAP, normalizeHecanSystems, readSavedHecanSystems, type MultiHecanData } from '../../../web/workspace/multi-hecan-meta';
-import { DEFAULT_SUPPLEMENTARY_VALUES, getCaseQuerentBackground } from '../../../web/workspace/supplementary-info';
+import { DEFAULT_SUPPLEMENTARY_VALUES, getCaseQuerentBackground, type QuerentBackground } from '../../../web/workspace/supplementary-info';
 import { DEFAULT_RESULT_QUESTIONS, type ResultPublicationContext } from './result-contract';
 import { createDefaultResultAdvancedOptions } from './result-advanced-options';
 import type { ResultState } from './result-state';
@@ -90,8 +90,9 @@ export function hydrateResultState(state: ResultState, ctx: ResultPublicationCon
   state.compatRelationship = relationship && isSynastryRelationship(relationship) ? relationship : 'general';
   state.supplementary = { ...DEFAULT_SUPPLEMENTARY_VALUES, ...state.hydrateSupplementaryFromQuestion(raw) };
 
-  if (ctx.mode === 'divination') {
-    let savedBg: { gender?: '' | '男' | '女'; birthDate?: string; birthYear?: string } | undefined;
+  if (ctx.mode === 'divination' && !state.supplementary.gender && !state.supplementary.birthDate && !state.supplementary.birthYear) {
+    // 历史关联只作本地预选，原题明确的资料优先，不拼接不同人的日期与性别。
+    let savedBg: QuerentBackground | undefined;
     if (ctx.supplementaryInfo) {
       try {
         const parsed = JSON.parse(ctx.supplementaryInfo) as Record<string, unknown>;
@@ -100,25 +101,22 @@ export function hydrateResultState(state: ResultState, ctx: ResultPublicationCon
             gender: parsed.gender === '男' || parsed.gender === '女' ? parsed.gender : '',
             birthDate: typeof parsed.birthDate === 'string' ? parsed.birthDate : '',
             birthYear: typeof parsed.birthYear === 'string' ? parsed.birthYear : '',
+            birthCalendar: parsed.birthCalendar === 'lunar' || parsed.birthCalendar === 'leap-lunar' ? parsed.birthCalendar : undefined,
           };
         }
       } catch {
         // Ignore malformed legacy supplementaryInfo strings.
       }
     }
+    const caseId = ctx.restoredFromHistory ? ctx.caseId : getActiveCaseId();
+    const person = caseId ? getPersonalCaseById(caseId) : null;
+    const bg = person ? getCaseQuerentBackground(person) : undefined;
+    if (!savedBg && bg) savedBg = bg;
     if (savedBg) {
-      state.supplementary.gender ||= savedBg.gender ?? '';
-      state.supplementary.birthDate ||= savedBg.birthDate ?? '';
-      state.supplementary.birthYear ||= savedBg.birthYear ?? '';
-    } else if (!ctx.restoredFromHistory || ctx.caseId) {
-      const caseId = ctx.restoredFromHistory ? (ctx.caseId ?? null) : getActiveCaseId();
-      const person = caseId ? getPersonalCaseById(caseId) : null;
-      if (person) {
-        const bg = getCaseQuerentBackground(person);
-        state.supplementary.gender ||= bg.gender;
-        state.supplementary.birthDate ||= bg.birthDate;
-        state.supplementary.birthYear ||= bg.birthYear;
+      if (!savedBg.birthCalendar && bg && bg.birthDate === savedBg.birthDate && bg.birthYear === savedBg.birthYear) {
+        savedBg.birthCalendar = bg.birthCalendar;
       }
+      Object.assign(state.supplementary, savedBg, { pendingBackground: true });
     }
   }
   const question = state.stripAppendixFromQuestion(raw);

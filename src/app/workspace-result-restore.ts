@@ -1,7 +1,7 @@
 import { rememberHistoryResultVersion } from '../web/workspace/divination-codec';
 import { toast } from '../components/ui/toast';
 import type * as React from 'react';
-import { isSynastryRelationship } from '../systems/focus-presets';
+import { isSynastryRelationship } from '../systems/synastry-relationships';
 import type { Method } from '../method-meta';
 import {
   decodeHistoryInput,

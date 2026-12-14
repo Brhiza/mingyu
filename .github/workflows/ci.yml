@@ -34,7 +34,7 @@ jobs:
         run: pnpm typecheck
 
       - name: Run unit tests
-        run: pnpm test
+        run: pnpm test:full
 
       - name: Build standalone CLI bundle
         run: pnpm build:cli
@@ -42,8 +42,8 @@ jobs:
       - name: Build web & Worker assets (including API docs, OpenAPI, Skill ZIP)
         run: pnpm build:web
 
-      - name: Build standalone MCP bundle
-        run: pnpm build:mcp
+      - name: Build and verify standalone MCP bundle
+        run: pnpm check:mcp-profile
 
       - name: Build and smoke-test BaZi CLI preset
         run: |
@@ -76,11 +76,10 @@ jobs:
           unzip -q dist/downloads/mingyu-skill.zip -d "$extracted/skill"
           cp -R dist-mcp "$extracted/mcp"
           node scripts/smoke-release.mjs dist-cli/mingyu.mjs "$extracted/skill/mingyu" "$extracted/mcp"
+          node scripts/check-delivery-profile.mjs "$extracted/skill/mingyu/scripts/mingyu.mjs" "$extracted/mcp"
 
-      - name: Verify Worker & MCP profiles
-        run: |
-          pnpm check:worker-profile
-          pnpm check:mcp-profile
+      - name: Verify Worker profile
+        run: pnpm check:worker-profile
 
       - name: Verify browser E2E workbench flows
         run: |

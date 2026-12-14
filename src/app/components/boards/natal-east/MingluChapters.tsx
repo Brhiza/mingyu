@@ -1,15 +1,21 @@
+import { lunarNodeLabel, suyaoCalendarRules } from '../../../../systems/shared/sky-rule-labels';
+import { formatZodiacDegree } from '../../../../systems/astronomy/circle-math';
+import { describeDayHourJu, describeQimenLayout } from '../../../../systems/qimen/layout';
 import type { ReactNode } from 'react';
 import type { minglu } from '../../../../systems/minglu';
 import { pillarLabels as PILLARS, pillarPositions } from '../../../../systems/bazi/pillar-labels';
+import { mingGongLabels } from '../../../../systems/bazi/rule-summary';
 import { partitionBaziShensha } from '../../../../systems/bazi/shensha';
 import { formatAstroHouseSystem } from '../../../../systems/prompt-format';
 import { tallyWuxing, WUXING } from '../../../../systems/ganzhi-foundation';
 import type { ShenshaLabelMode, ShenshaSortMode } from '../../../../web/workspace/workspace-preferences';
 import { BadgeList, DetailSection, KvGrid, TagList } from '../shared/BoardLayout';
 import { formatShenshaLabel, getShenshaTone, sortShenshaItems } from '../shared/shensha-sort';
-import { asRecord, formatAge, unwrapBoardData } from '../shared/types';
+import { asRecord, unwrapBoardData } from '../shared/types';
+import { formatDecadalAge as formatAge, formatDecadalAgeRange } from '../../../../systems/bazi/decadal-window';
 import { getWuxing } from '../shared/wuxing';
 import { formatYear } from './bazi-data';
+import { mingluRangeNotice } from '../../../../systems/shared/birth-range-midpoint';
 
 type MingluData = Awaited<ReturnType<typeof minglu>>['data'];
 type Fact = readonly [label: string, value: string | null | undefined, display?: ReactNode];
@@ -109,10 +115,10 @@ function baziChapters(
       ],
     };
   });
-  const extra = bazi.chart?.extraPalaces;
+  const extra = bazi.chart?.extraPalaces ?? (unknown?.segments.length === 1 ? unknown.segments[0]?.extraPalaces : undefined);
   if (extra) {
     const items = [['胎元', extra.taiYuan], ['命宫', extra.mingGong], ['身宫', extra.shenGong], ['胎息', extra.taiXi]] as const;
-    pillars.push({ title: '三垣与胎息', className: 'col-span-full', facts: items.map(([label, item]) => [label, item.ganZhi]),
+    pillars.push({ title: '三垣与胎息', className: 'col-span-full', note: extra.mingGongCalibers && mingGongLabels[extra.mingGongCalibers.method], facts: items.map(([label, item]) => [label, item.ganZhi]),
       content: <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{items.map(([label, item]) =>
         <div key={label}><strong>{label}</strong> {item.tenGod}<div><ColoredChars text={item.ganZhi} /></div>{item.naYin}</div>)}</div> });
   }
@@ -155,21 +161,21 @@ function baziChapters(
     facts: bazi.specialPatterns.map(({ name, status, basis }) => [name, `${status} · ${basis}`]) });
 
   const approx = unknown?.approximateFortune;
-  const ref = bazi.input?.referenceTime ? Date.parse(bazi.input.referenceTime) : Date.now();
+  const ref = bazi.located?.timestamp;
   const cycles = approx ? approx.cycles.map(({ ganZhi }, index) => ({ ganZhi, range: `第${index + 1}步`, current: false }))
     : bazi.fortune?.cycles.map(({ ganZhi, startTimestamp, endTimestamp }) => ({
-      ganZhi, current: startTimestamp <= ref && ref < endTimestamp,
+      ganZhi, current: ref !== undefined && startTimestamp <= ref && ref < endTimestamp,
       range: `${formatYear(startTimestamp)}–${formatYear(endTimestamp)}`,
     }));
   if (cycles) structure.push({
     title: approx ? '区间估算大运' : '十年大运', className: 'col-span-full',
     tags: !approx && bazi.fortune ? [`${formatAge(bazi.fortune.startAge)}起运`] : undefined,
     facts: approx ? [
-      ['起运范围', `${formatAge(approx.minStartAge)} ～ ${formatAge(approx.maxStartAge)}`],
+      ['起运范围', formatDecadalAgeRange(approx)],
       ['顺逆', approx.direction === 'forward' ? '顺行' : '逆行'], ['大运', cycles.map(({ ganZhi }) => ganZhi).join(' → ')],
     ] : cycles.map(({ ganZhi, range }) => [ganZhi, `${range} 年`]),
     content: <>{approx && <MingluTags tags={[
-      `起运范围 ${formatAge(approx.minStartAge)} ～ ${formatAge(approx.maxStartAge)}`, approx.direction === 'forward' ? '顺行' : '逆行',
+      `起运范围 ${formatDecadalAgeRange(approx)}`, approx.direction === 'forward' ? '顺行' : '逆行',
     ]} />}<div className="minglu-steps ws-scroll-fade-x ws-scroll-fade-sm flex gap-2 overflow-x-auto">
       {cycles.map(({ ganZhi, current, range }, index) =>
         <div className={`minglu-dayun-chip${current ? ' is-current' : ''}`} key={index}>
@@ -245,9 +251,11 @@ function systemChapters({ astrolabe, qizheng, qimenLifetime, vedic, suyao, human
   const moon = vedic?.dashas.birthMoonNakshatra;
   const active = vedic?.dashas.active?.vimshottari;
   const person = suyao?.person1;
+  const astroOptions = astrolabe?.input?.options;
   const groups: ReadonlyArray<readonly [string, string, Array<Card | null | '' | undefined>]> = [
     ['minglu-east-deep', '东方深层体系', [
       qizheng && ming && { title: '七政四余', tags: [ming.method], facts: [
+        ['罗计取法', lunarNodeLabel(qizheng.input?.options?.nodeModel ?? 'true')],
         ['命宫与命度', `${ming.signBranch}宫 · ${ming.xiu}${ming.xiuDegree.toFixed(2)}°`],
         ['命主与度主', `${qizheng.mingZhu} / ${ming.duZhu}`],
         ['恩用仇难', (['en', 'yong', 'chou', 'nan'] as const).map((key, i) =>
@@ -255,32 +263,42 @@ function systemChapters({ astrolabe, qizheng, qimenLifetime, vedic, suyao, human
         ['实测洞微大限', limit && `${limit.signBranch}宫${limit.palace} · 虚岁${qizheng.timeLords!.nominalAge}岁`],
       ] },
       qimenLifetime && base && ju && { title: '奇门终身局', tags: [ju], facts: [
+        ['排局口径', `${describeDayHourJu(base)} · ${describeQimenLayout(base)}`],
         ['值符 / 值使', `${base.zhiFu} / ${base.zhiShi}`], ['奇门空亡', base.voidPalaces?.map(({ palace }) => `${palace}宫`).join('、')],
         ['年命落宫', qimenLifetime.personalMarkers.filter(({ markerType }) => markerType === 'yearStem')
           .map((m) => `${m.layer === 'tianPan' ? '天盘' : '地盘'}${m.value} · ${m.palaceName}`).join(' / ')],
-        ['阶段运限', `${qimenLifetime.stages.length} 个阶段`],
+        ['阶段运限', `${qimenLifetime.basis?.stagePolicy?.model === 'pillarFourLimits' ? '四柱四限 · ' : ''}${qimenLifetime.stages.length} 个阶段`],
       ] },
     ]],
     ['minglu-astro-sidereal', '星历与宿曜', [
       astrolabe && { title: '西洋星盘', tags: [`${formatAstroHouseSystem(astrolabe.basis.houseSystem)}宫位制`],
-        facts: astroPoints?.map((p) => [p.name, `${p.sign} ${p.degreeInSign.toFixed(2)}°`]) },
+        facts: [
+          ['界主星', astroOptions?.termsMode === 'ptolemaic' ? '托勒密界' : '埃及界'],
+          ['福点取法', astroOptions?.lotOfFortuneMode === 'ptolemy-constant' ? '恒定昼式' : '昼夜分式'],
+          ['法达星限', astrolabe.flow?.firdaria?.summaryText],
+          ...(astroPoints ?? []).map((p) => [p.name, `${p.sign} ${formatZodiacDegree(p.degreeInSign, 2)}°`] as const),
+        ] },
       vedic && moon && { title: '印度占星', tags: [vedic.basis.ayanamsaLabel], facts: [
+        ['罗计取法', vedic.basis.nodeModel && (vedic.basis.nodeModel === 'mean' ? '平交点' : '真交点')],
         ['上升', vedic.lagna.signZh], ['月宿', `${moon.suyaoZh}（${moon.sanskrit}）第 ${moon.pada} 足`],
         ['D9 九分盘上升', vedic.lagna.d9SignZh], ['灵魂星', vedic.atmakaraka.zhName],
         ['达莎大运', active ? `${active.maha} / ${active.antar}` : vedic.dashas.vimshottariTimeline.map(({ lordZh }) => lordZh).join(' → ')],
       ] },
       person && { title: '宿曜二十七宿', tags: [person.clockProvided ? '实测精算' : '日期推算'], facts: [
+        ['历表口径', suyaoCalendarRules(person.lunarDate?.leapMonthPolicy, person.dutyMansion?.oxMergeRule, suyao?.timing?.year?.oxMergeRule)],
         ['农历宿', person.lunarMansion.fullName],
-        ['天文真宿', `${person.siderealMansion.fullName}${person.clockProvided ? '' : '（日期估算）'}`],
+        ['天文真宿', `${person.siderealMansion.fullName}${person.clockProvided ? '' : '（正午示例）'}`],
       ] },
     ]],
     ['minglu-modern', '现代能量体系', [
       humanDesign && { title: '人类图', facts: [
+        ['南北交点', humanDesign.basis?.nodeModel && (humanDesign.basis.nodeModel === 'mean' ? '平交点' : '真交点')],
         ['能量类型', humanDesign.type.nameZh], ['策略', humanDesign.type.strategyZh], ['内在权威', humanDesign.authority.nameZh],
         ['人生角色', humanDesign.profile.code], ['定义', humanDesign.definition.nameZh], ['通道', `${humanDesign.definedChannels.length} 条`],
       ] },
       maya && { title: '玛雅历', facts: [
-        ['卓尔金 Kin', `Kin ${maya.kin} · ${maya.fullName}`], ['银河音调', maya.tone.nameZh],
+        ['闰日依据', maya.hunabKuNote ?? undefined],
+        ['卓尔金 Kin', `${maya.natalKinCandidates ? '午前候选 ' : ''}Kin ${maya.kin} · ${maya.fullName}`], ['银河音调', maya.tone.nameZh],
         ['波符', `${maya.wavespell.nameZh} · 第 ${maya.wavespell.day} 天`],
       ] },
     ]],
@@ -332,10 +350,13 @@ export function buildMingluChapters(
   shenshaSortMode: ShenshaSortMode = 'tone-length',
   shenshaLabelMode: ShenshaLabelMode = 'full',
 ): Chapter[] {
-  return [
+  const chapters = [
     ...baziChapters(data.bazi, shenshaSortMode, shenshaLabelMode), ...(data.ziwei ? [ziweiChapter(data.ziwei)] : []),
     ...systemChapters(data), corroborationChapter(data), glossaryChapter(data),
   ].filter(({ cards, notices }) => cards.length || notices?.length);
+  const notice = data.input && mingluRangeNotice(data.input);
+  if (notice && chapters[0]) chapters[0].notices = [notice, ...(chapters[0].notices ?? [])];
+  return chapters;
 }
 
 export function buildMingluBadges(data: MingluData, totalChapters: number): string[] {

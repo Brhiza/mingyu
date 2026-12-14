@@ -16,7 +16,8 @@ import type {
   YinYang,
 } from './types';
 
-import { HEAVENLY_STEMS as stems, EARTHLY_BRANCHES as branches } from '../shared/ganzhi-constants';
+import { HEAVENLY_STEMS as stems, EARTHLY_BRANCHES as branches, getMonthStemIndex } from '../shared/ganzhi-constants';
+import { civilShichenHours } from '../shared/shichen';
 
 export const HEAVENLY_STEMS: readonly HeavenlyStem[] = stems;
 export const EARTHLY_BRANCHES: readonly EarthlyBranch[] = branches;
@@ -27,10 +28,15 @@ export const ZODIAC_BY_BRANCH: Record<EarthlyBranch, string> = rules.ZODIAC_BY_B
 
 export const CHINESE_TIME: readonly string[] = rules.CHINESE_TIME;
 
-export const TIME_RANGE: readonly string[] = rules.TIME_RANGE;
+const clockLabel = (hour: number) => `${String(hour % 24).padStart(2, '0')}:00`;
+export const TIME_RANGE: readonly string[] = CHINESE_TIME.map((_, index) => {
+  const { startHour, endHour } = civilShichenHours(index);
+  return `${clockLabel(startHour)}~${clockLabel(endHour)}`;
+});
 
 /** 五虎遁：年干起寅首月干 */
-export const TIGER_RULE: Record<HeavenlyStem, HeavenlyStem> = rules.TIGER_RULE as Record<HeavenlyStem, HeavenlyStem>;
+export const TIGER_RULE = Object.fromEntries(HEAVENLY_STEMS.map((stem, index) =>
+  [stem, HEAVENLY_STEMS[getMonthStemIndex(index, 0)]])) as Record<HeavenlyStem, HeavenlyStem>;
 
 export const FIVE_ELEMENTS_CLASS_VALUE: Record<FiveElementsClass, number> = rules.classValue;
 

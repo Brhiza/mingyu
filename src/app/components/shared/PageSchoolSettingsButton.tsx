@@ -30,6 +30,8 @@ import {
 import { useWorkspaceDetailDismiss } from '../../contexts/WorkspaceModalContext';
 import { SegmentedControl } from '../../../components/ui/segmented-control';
 import { SettingsSection, SettingsSelect, SettingsToggle } from '../settings/SettingsFields';
+import { ReadingSchoolFields, toggleSchool } from '../settings/ReadingSchoolFields';
+import { schoolGroups, type SchoolField } from '../../../prompt/schools';
 
 export function useGlobalRules(): GlobalRulesSettings {
   const [rules, setRules] = React.useState(loadGlobalRules);
@@ -52,8 +54,13 @@ export function useMethodSchoolSettings(
     () => getMethodSchoolRuleSections(method, { rules, selectedSystems }),
     [method, rules, selectedSystems],
   );
-  const customCount = countCustomizedMethodSchoolRules(sections, rules, extraFields);
-  const hasSchoolSettings = sections.length > 0 || Boolean(extraFields?.length);
+  // 网页合参使用各单盘原始输入；只有独立八字紫微接口使用两组专属字段。
+  const methods = method === 'overview' || (method === 'bazi-ziwei' && selectedSystems)
+    ? selectedSystems ?? [] : [method];
+  const readingMethods = methods.filter(id => schoolGroups(id).length);
+  const customCount = countCustomizedMethodSchoolRules(sections, rules, extraFields)
+    + readingMethods.filter(id => rules.prompt.schoolSelections?.[id]).length;
+  const hasSchoolSettings = sections.length > 0 || Boolean(extraFields?.length) || readingMethods.length > 0;
   const pageTitle = method === 'overview' ? '综合合盘' : (methodLabels[method] ?? method);
 
   const updateRule: RuleUpdater = async (group, key, value) => {
@@ -74,11 +81,24 @@ export function useMethodSchoolSettings(
     }
   };
 
+  const updateSchool = async (id: Method, field: SchoolField, key: string) => {
+    try {
+      await withSettingsWriteLock(() => {
+        const latest = loadGlobalRules();
+        latest.prompt.schoolSelections = toggleSchool(latest.prompt.schoolSelections, id, field, key);
+        saveGlobalRules(latest);
+      });
+    } catch {
+      toast.error('解读流派保存失败，请检查浏览器存储。');
+    }
+  };
+
   const resetCurrentPage = async () => {
     try {
-      if (sections.length > 0) {
+      if (sections.length > 0 || readingMethods.length > 0) {
         await withSettingsWriteLock(() => {
           const latest = loadGlobalRules();
+          for (const id of readingMethods) delete latest.prompt.schoolSelections?.[id];
           saveGlobalRules(resetMethodSchoolRules(latest, sections));
         });
       }
@@ -90,7 +110,7 @@ export function useMethodSchoolSettings(
     }
   };
 
-  return { rules, sections, customCount, hasSchoolSettings, pageTitle, updateRule, resetCurrentPage };
+  return { rules, sections, customCount, hasSchoolSettings, pageTitle, updateRule, resetCurrentPage, readingMethods, updateSchool };
 }
 
 export function MethodSchoolSettingsSections({
@@ -197,7 +217,7 @@ export function MethodSettingsModalButton({
   className?: string;
   children?: React.ReactNode;
 }) {
-  const { rules, sections, customCount, hasSchoolSettings, pageTitle, updateRule, resetCurrentPage } =
+  const { rules, sections, customCount, hasSchoolSettings, pageTitle, updateRule, resetCurrentPage, readingMethods, updateSchool } =
     useMethodSchoolSettings(method, selectedSystems, extraFields);
   const [open, setOpen] = React.useState(false);
   React.useEffect(() => setOpen(false), [method]);
@@ -232,6 +252,7 @@ export function MethodSettingsModalButton({
             </DialogHeader>
             <DialogBody className="flex flex-col gap-3.5">
               {children ? <SettingsSection title="基础设置">{children}</SettingsSection> : null}
+              <ReadingSchoolFields methods={readingMethods} preferences={rules.prompt.schoolSelections} onToggle={updateSchool} />
               {hasSchoolSettings ? (
                 <MethodSchoolSettingsSections
                   sections={sections}

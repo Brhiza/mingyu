@@ -1,7 +1,8 @@
 import '../shared/boards-common.css';
 import './cards.css';
 import { cn } from '../../../../lib/utils';
-import { YAPAI_SPREADS, YAPAI_TILES, yapaiRedPipsOnHalf, type YapaiPip, type YapaiSpread, type YapaiTile } from '../../../../systems/yapai-meta';
+import { YAPAI_ROUND_LABEL } from '../../../../systems/yapai-settings';
+import { YAPAI_SPREADS, YAPAI_TILES, yapaiOpeningLabel, yapaiRedPipsOnHalf, type YapaiPip, type YapaiSpread, type YapaiTile } from '../../../../systems/yapai-meta';
 import { BoardHeader, BoardShell } from '../shared/BoardShell';
 import { readTypedBoardData } from '../shared/method-types';
 import { type BoardComponentProps } from '../shared/types';
@@ -29,7 +30,7 @@ function TilePips({ pip, opposite, y }: { pip: YapaiPip; opposite: YapaiPip; y: 
 }
 
 function tileLabel(tile: YapaiTile) {
-  return `${tile.nameZh}，上 ${tile.topPip} 点，下 ${tile.bottomPip} 点`;
+  return `${tile.nameZh}，上 ${tile.topPip} 点，下 ${tile.bottomPip} 点，红 ${tile.redPips} 黑 ${tile.blackPips}`;
 }
 
 export function YapaiTileFace({ tile, size = 'md', className }: {
@@ -76,23 +77,23 @@ export function YapaiBoard({ data, result }: BoardComponentProps) {
   });
   if (groups.length !== config.groups.length) return null;
   const classical = board.classical;
-  const classicalGrade = classical && 'grade' in classical && typeof classical.grade === 'string' ? classical.grade : undefined;
   const full = spread === 'classical-full';
   if (full ? !classical || groups.some((group) => group.item.kind !== 'round' || new Set(group.tiles).size !== group.tiles.length)
     : new Set(tiles).size !== tiles.length || groups.some(({ item }) => !item.nameZh || !item.meaningZh)) return null;
   const points = [['总点', board.totalPips, 'neutral'], ['朱红', board.redPips, 'red'], ['墨黑', board.blackPips, 'black']] as const;
   return <BoardShell ariaLabel="牙牌神数看板">
     <BoardHeader title={`牙牌神数 · ${config.nameZh}`}
-      subtitle={[`${tiles.length}张牌`, formatCardDrawMethodLabel(board.drawMethod)].filter(Boolean).join(' · ')} />
+      subtitle={[full ? `${YAPAI_ROUND_LABEL}，逐轮独立` : `${tiles.length}张牌`,
+        full && board.drawMode === 'random' ? '每轮洗牌后不放回抽取' : formatCardDrawMethodLabel(board.drawMethod)].filter(Boolean).join(' · ')} />
     <CardSpreadToolbar pills={points.flatMap(([label, raw, tone]) => (
       typeof raw === 'number' && Number.isFinite(raw) ? [{ text: `${label} ${raw} 点`, tone }] : []
     ))} />
     {full ? <>
-      <p>三轮合计 {classical?.totalOpenings} 开{classicalGrade ? ` · ${classicalGrade}` : ''}</p>
+      <p>三轮合计 {classical?.totalOpenings} 开（只作统计，逐轮分级）</p>
       {groups.map(({ name, tiles: hand, item }) => {
         if (item.kind !== 'round') return null;
         return <details key={name} className="rounded border border-border p-2">
-          <summary className="cursor-pointer">{name} · {item.openings} 开 · {item.grade}</summary>
+          <summary className="cursor-pointer">{name} · {item.openings} 开 · {yapaiOpeningLabel(item)}</summary>
           <YapaiTileRow tiles={hand} size="sm" />
           <ul>{item.sets.map((set, index) => <li key={index}>
             第 {set.positions.join('、')} 位 · {set.nameZh} · {set.openings} 开

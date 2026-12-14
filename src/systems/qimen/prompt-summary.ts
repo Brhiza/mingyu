@@ -1,11 +1,9 @@
-import { isKe } from '../ganzhi-foundation';
 import type { QimenDirectionFact } from './evidence-types';
 import { getDunJiaStem } from './layout';
-import { QIMEN_PUNISHMENTS, doorElements, getTianPanStems, hasTianPanStar, hasTianPanStem, stemTombs } from './palace';
+import { findQimenDoor, findQimenStar, getTianPanStems, hasTianPanStar, hasTianPanStem, inspectQimenPalaceObstructions, qimenSector, stemTombs } from './palace';
+import { qimenHostScope } from './scope';
 import type { QimenData } from './types';
 
-const QIMEN_INNER_YANG = new Set([1, 8, 3, 4]);
-const QIMEN_INNER_YIN = new Set([9, 2, 7, 6]);
 const QIMEN_SPATIAL_QUERY_RE = /(?:方位|方向|朝向|朝哪|哪里|何方|去哪|选址|出行|出差|旅游|搬家|迁居|座位|工位|求职|找工作|开店|买房)/u;
 
 /** 逐宫扫描门迫、六仪击刑、入墓与旬空四害，供格局制衡与焦点经典抽取复用。 */
@@ -22,24 +20,26 @@ export function collectQimenFourHarms(data: QimenData, compact = false) {
     if (p.gong === 5 && data.method !== 'feipan') continue;
     const tags: string[] = [];
     const stems = getTianPanStems(p);
+    const { punishments, tombs, doorPressure } = inspectQimenPalaceObstructions(p);
     for (const stem of stems) {
-      if (QIMEN_PUNISHMENTS[stem] === p.gong) {
+      if (punishments.includes(stem)) {
         hasJiXing = true;
         tags.push(stem === p.tianPan.companionStem ? `寄干${stem}击刑` : '击刑');
       }
-      const tombInfo = stemTombs[stem];
-      if (tombInfo && tombInfo.palace === p.gong) {
+      const tombInfo = tombs.find(tomb => tomb.stem === stem);
+      if (tombInfo) {
         hasRuMu = true;
         const prefix = stem === p.tianPan.companionStem ? `天盘寄干${stem}` : `天盘${stem}`;
         tags.push(`${prefix}入墓(${tombInfo.branch})`);
       }
-      if ((stem === '乙' && (p.gong === 2 || p.gong === 6)) || (stem === '辛' && (p.gong === 8 || p.gong === 4))) {
+      // 统宗同墓异说只触发注记，丁随丙、己随戊、癸随壬，不能混入主表四害。
+      if (((stem === '丁' || stem === '己') && p.gong === stemTombs.丙.palace)
+          || (stem === '癸' && p.gong === stemTombs.壬.palace)) {
         hasYinTombVariantPalace = true;
       }
     }
     if (voidSet.has(p.gong)) tags.push('旬空');
-    const doorEl = p.renPan.door ? doorElements[p.renPan.door] : undefined;
-    if (doorEl && p.element && isKe(doorEl, p.element)) {
+    if (doorPressure) {
       hasMenPo = true;
       tags.push(compact ? `${p.renPan.door.replace(/门$/u, '')}·门迫` : `${p.renPan.door}门迫`);
     }
@@ -54,10 +54,9 @@ export function collectQimenFourHarms(data: QimenData, compact = false) {
 
 /** 汇总值符值使内外盘节奏与四害核查摘要。 */
 export function buildQimenInnerOuterAndFourHarmsSummary(data: QimenData, compact = false): string {
-  const innerSet = data.isYangDun ? QIMEN_INNER_YANG : QIMEN_INNER_YIN;
-  const isInner = (gong: number) => innerSet.has(gong);
-  const zhiFuPalace = data.jiuGongGe.find((p) => (data.method === 'feipan' || p.gong !== 5) && hasTianPanStar(p, data.zhiFu));
-  const zhiShiPalace = data.jiuGongGe.find((p) => (data.method === 'feipan' || p.gong !== 5) && p.renPan.door === data.zhiShi);
+  const isInner = (gong: number) => qimenSector(data.isYangDun, gong) === '内';
+  const zhiFuPalace = findQimenStar(data, data.zhiFu);
+  const zhiShiPalace = findQimenDoor(data, data.zhiShi);
 
   const scopeParts: string[] = [];
   const scopeLabel = (gong: number) => (gong === 5
@@ -98,40 +97,26 @@ export function buildQimenInnerOuterAndFourHarmsSummary(data: QimenData, compact
     .join('\n');
 }
 
-/** 收集焦点宫（值符、值使、日时干、四害与经典格局落宫）供典籍筛选。 */
-export function collectQimenFocalClassicInputs(data: QimenData, schools?: string[]) {
+/** 值符、值使、指定柱的天盘干及所选阶段主宫。飞盘按实落，转盘按寄宫。 */
+export function qimenFocusPalaces(data: QimenData, cycles: readonly string[], stageGongs: readonly number[] = []) {
+  const stems = cycles.filter(Boolean).map(getDunJiaStem);
+  return data.jiuGongGe.filter(p => (data.method === 'feipan' || p.gong !== 5)
+    && (hasTianPanStar(p, data.zhiFu) || p.renPan.door === data.zhiShi
+        || stageGongs.includes(p.gong) || stems.some(stem => hasTianPanStem(p, stem))));
+}
+
+/** 问事局另查四害与格局干对；终身局按指定本命及运限焦点取干对。 */
+export function collectQimenFocalClassicInputs(data: QimenData, schools?: string[], natalFocus?: QimenData['jiuGongGe']) {
   const { hasMenPo, hasRuMu, hasJiXing, harmGongs } = collectQimenFourHarms(data);
-  const focalGongs = new Set<number>();
-  const dayEffective = data.ganzhi.day ? getDunJiaStem(data.ganzhi.day) : '';
-  const hourEffective = data.ganzhi.hour ? getDunJiaStem(data.ganzhi.hour) : '';
-
-  for (const p of data.jiuGongGe) {
-    if (p.gong === 5 && data.method !== 'feipan') continue;
-    if (
-      hasTianPanStar(p, data.zhiFu)
-      || p.renPan.door === data.zhiShi
-      || (dayEffective && hasTianPanStem(p, dayEffective))
-      || (hourEffective && hasTianPanStem(p, hourEffective))
-      || harmGongs.has(p.gong)
-    ) {
-      focalGongs.add(p.gong);
-    }
+  const scope = data.scope ?? 'hour';
+  const corePalaces = natalFocus ?? qimenFocusPalaces(data, scope === 'hour'
+    ? [data.ganzhi[qimenHostScope(scope)], data.ganzhi.hour] : [data.ganzhi[scope]]);
+  let focalPalaces = corePalaces;
+  if (!natalFocus) {
+    const focus = new Set([...harmGongs, ...corePalaces.map(p => p.gong)]);
+    for (const pattern of data.classicPatterns ?? []) for (const gong of pattern.palaces ?? []) focus.add(gong);
+    focalPalaces = data.jiuGongGe.filter(p => (data.method === 'feipan' || p.gong !== 5) && focus.has(p.gong));
   }
-  for (const pattern of data.classicPatterns ?? []) {
-    for (const g of pattern.palaces ?? []) {
-      if (g !== 5) focalGongs.add(g);
-    }
-  }
-
-  const focalPalaces = data.jiuGongGe.filter((p) => p.gong !== 5 && focalGongs.has(p.gong));
-  const corePalaces = data.jiuGongGe.filter(
-    (p) =>
-      p.gong !== 5
-      && (hasTianPanStar(p, data.zhiFu)
-        || p.renPan.door === data.zhiShi
-        || (dayEffective && hasTianPanStem(p, dayEffective))
-        || (hourEffective && hasTianPanStem(p, hourEffective))),
-  );
   const deities = [...new Set(corePalaces.map((p) => p.shenPan.god).filter(Boolean))];
   const stemPairs = [...new Set(
     focalPalaces.flatMap((gong) => {
@@ -181,7 +166,6 @@ export function buildQimenActionableDirectionsText(
     ? actionableDirections
         .filter((item) => item.kind === '避用方位')
         .sort((a, b) => avoidRiskScore(b) - avoidRiskScore(a))
-        .slice(0, compactBoard ? 3 : undefined)
         .map((item) => {
           const dir = compactBoard ? item.direction.replace(/^(?:正|东|西)/u, (m) => (m === '正' ? '' : m)) : item.direction;
           return `${compactBoard ? `${item.palaceName.replace(/宫$/, '')}(${dir})` : `${item.direction}${item.palaceName}`}(${item.reasons.map((r) => r.replace(/^凶格:/, '')).join('·') || '限制'})`;

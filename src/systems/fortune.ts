@@ -2,14 +2,14 @@ import reference from './fortune/data/fortune-reference.json';
 import type { z } from 'zod';
 import { inputError } from '../core/domain-error-base';
 import { sameJsonValue } from '../core/json-value';
-import { snapshotTampered } from '../core/snapshot-verify';
+import { savedSnapshotClock, snapshotTampered } from '../core/snapshot-verify';
 import type { RuntimeContext } from '../core/runtime-context';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import type { fortuneInput } from '../schemas/birth';
 import { resolveBirthClock } from './birth-time';
-import type { ZiweiMonthlySample } from './ziwei';
+import type { ZiweiMonthlySegment } from './ziwei';
 import { chinaParts } from './luck';
-import { daysInGregorianMonth, pad2, parseIsoTimestamp } from './shared/fixed-offset-time';
+import { civilDateTimeToUtcTimestamp, daysInGregorianMonth, formatCivilDateTime, pad2, parseIsoTimestamp } from './shared/fixed-offset-time';
 import { getFortuneCalendar, getMonthlyWuyunStep, getYearlyWuyun, resolveFortuneSubjectAge } from './fortune/calendar';
 import { buildFortuneSections, buildSectionsAndPrompt } from './fortune/prompt';
 import { buildFortuneOverview } from './fortune/scoring';
@@ -40,12 +40,12 @@ function resolveTargetDate(
   currentTimeIso: string,
 ): { year: number; month: number; day: number; anchorYear: number; anchorIso: string; targetLabel: string } {
   const parsedNow = parseIsoTimestamp(currentTimeIso);
-  const baseTs = Number.isFinite(parsedNow) ? parsedNow : Date.now();
-  const nowParts = chinaParts(baseTs);
+  if (!Number.isFinite(parsedNow)) throw inputError('参考时刻无效。', 'currentTime');
+  const nowParts = chinaParts(parsedNow);
 
   const year = target?.year ?? nowParts.year;
   const month = scope === 'yearly' ? (target?.month ?? 6) : (target?.month ?? nowParts.month);
-  const rawDay = scope === 'daily' ? (target?.day ?? nowParts.day) : 15;
+  const rawDay = target?.day ?? (scope === 'daily' ? nowParts.day : 15);
 
   const maxDay = daysInGregorianMonth(year, month);
   if (rawDay < 1 || rawDay > maxDay) {
@@ -53,9 +53,17 @@ function resolveTargetDate(
   }
 
   const day = rawDay;
-  // A Lichun year ends in the following civil year, so its January sample belongs there.
-  const anchorYear = scope === 'yearly' && month === 1 ? year + 1 : year;
-  const anchorIso = `${anchorYear}-${pad2(month)}-${pad2(day)}T12:00:00+08:00`;
+  // 年运的十二节月以立春交节秒为界。一月与立春前的二月日期属于节气年的尾段。
+  const noon = (y: number) => `${y}-${pad2(month)}-${pad2(day)}T12:00:00+08:00`;
+  let anchorYear = year;
+  if (scope === 'yearly') {
+    const windows = getYearlyMonthWindows(year);
+    if (parseIsoTimestamp(noon(year)) < windows[0]!.startTs) anchorYear++;
+    if (parseIsoTimestamp(noon(anchorYear)) >= windows.at(-1)!.endTs) {
+      throw inputError(`${year}立春年至下次立春前没有${month}月${day}日北京正午，请另选基准日期。`, 'target.day');
+    }
+  }
+  const anchorIso = noon(anchorYear);
   const targetLabel =
     scope === 'daily'
       ? `${year}年${month}月${day}日`
@@ -75,6 +83,9 @@ async function computeFortune(
   const calendar = getFortuneCalendar(anchorYear, month, day);
   const anchorTs = parseIsoTimestamp(anchorIso);
   const yearlyMonthWindows = scope === 'yearly' ? getYearlyMonthWindows(year) : undefined;
+  const timelineEnd = yearlyMonthWindows?.at(-1)?.endTs ?? civilDateTimeToUtcTimestamp({
+    year, month, day: (scope === 'daily' ? day : daysInGregorianMonth(year, month)) + 1,
+  }, 8);
   const yearlyWuyun = scope === 'yearly' ? getYearlyWuyun(year) : undefined;
   const { summary: wuyunSummary = null, facts: wuyunFacts = null, qiSteps } = yearlyWuyun ?? {};
   const wuyunMonthStepKind = scope === 'monthly' ? getMonthlyWuyunStep(year, anchorTs) : null;
@@ -88,28 +99,53 @@ async function computeFortune(
 
   let baziSummary: PersonalBaziSummary | null = null;
   let ziweiSummary: PersonalZiweiSummary | null = null;
-  let ziweiMonthlySamples: ZiweiMonthlySample[] | undefined;
+  let ziweiMonthlySegments: ZiweiMonthlySegment[] | undefined;
   let ziweiMajorStars: string[] = [];
   let astrolabeSummary: PersonalAstrolabeSummary | null = null;
+  let timelineBazi: PersonalBaziSummary | null = null;
 
   const qimenTask = fortuneQimenAt(scope, anchorIso);
 
-  if (hasCase) {
-    const birth = source.birth;
-    const resolvedBirth = resolvedBirthForAge;
-    const canAttachExactRef = resolvedBirth !== undefined && source.gender !== undefined;
-    const useReferenceTime = canAttachExactRef && anchorTs >= resolvedBirth.utcTimestamp;
-    if (canAttachExactRef && !useReferenceTime) omitted.push({ system: '流运大运对比', reason: reference.omissions.beforeBirth });
+  let earliest = resolvedBirthForAge?.utcTimestamp;
+  let latest = earliest;
+  const useReferenceTime = resolvedBirthForAge !== undefined && source.gender !== undefined;
+  const getBazi = () => computePersonalBazi(source, scope, anchorIso, useReferenceTime, anchorTs, context);
+  // 不确定时刻先从八字引擎取得实际候选边界，复用本次计算，不以范围起点冒充出生瞬间。
+  const uncertain = hasCase && !resolvedBirthForAge ? await getBazi() : undefined;
+  if (uncertain) ({ earliest, latest } = uncertain);
+  const personalized = hasCase && latest !== undefined && anchorTs >= latest;
+  if (hasCase && !personalized) {
+    const beforeBirth = earliest !== undefined && anchorTs < earliest;
+    omitted.push({
+      system: '流运大运对比',
+      reason: `${anchorIso}｜${beforeBirth ? reference.omissions.beforeBirth : reference.omissions.uncertainBirth}`,
+    });
+    // 基准时刻仍保留通用总览。若询问窗口内已到所有候选出生之后，独立计算生后段。
+    if (latest !== undefined && latest < timelineEnd) {
+      const confirmedIso = new Date(latest).toISOString();
+      const outcome = await computePersonalBazi(source, scope, confirmedIso, false, latest, context);
+      timelineBazi = outcome.summary && source.baziRules?.earthRule
+        ? { ...outcome.summary, earthRule: source.baziRules.earthRule } : outcome.summary;
+      if (yearlyMonthWindows && useReferenceTime) {
+        const zw = await computePersonalZiwei(source, confirmedIso, true, yearlyMonthWindows);
+        ziweiMonthlySegments = zw.monthlySegments;
+        if (zw.omittedReason) omitted.push({ system: '紫微流月', reason: zw.omittedReason });
+      }
+    }
+  }
 
+  if (personalized) {
     const [baziOutcome, ziweiOutcome, astroOutcome] = await Promise.all([
-      computePersonalBazi(source, scope, calendar, anchorIso, useReferenceTime, context),
+      uncertain ?? getBazi(),
       computePersonalZiwei(source, anchorIso, useReferenceTime, yearlyMonthWindows),
-      computePersonalAstrolabe(source, resolvedBirth, scope, year, month, day),
+      computePersonalAstrolabe(source, resolvedBirthForAge, scope, year, month, day, anchorIso),
     ]);
-    baziSummary = baziOutcome ? enrichPersonalBaziSummary(baziOutcome, scope) : null;
+    const summary = baziOutcome.summary;
+    baziSummary = summary ? enrichPersonalBaziSummary(source.baziRules?.earthRule ? { ...summary, earthRule: source.baziRules.earthRule } : summary, scope) : null;
+    timelineBazi = baziSummary;
     ziweiSummary = ziweiOutcome.summary;
     ziweiMajorStars = ziweiOutcome.majorStars;
-    ziweiMonthlySamples = ziweiOutcome.monthlySamples;
+    ziweiMonthlySegments = ziweiOutcome.monthlySegments;
     astrolabeSummary = astroOutcome.summary;
     for (const [system, reason] of [['紫微流运', ziweiOutcome.omittedReason], ['西洋星盘行运', astroOutcome.omittedReason]]) {
       if (reason) omitted.push({ system: system!, reason });
@@ -119,14 +155,38 @@ async function computeFortune(
   const qimenSummary = await qimenTask;
 
   // 构建时间轴（日运13时辰 / 月运全月日历 / 年运12流月）
-  const dailyHours = scope === 'daily' ? buildDailyHoursTimeline(year, month, day, baziSummary) : undefined;
-  const monthlyTimeline = scope === 'monthly' ? buildMonthlyTimeline(year, month, baziSummary) : undefined;
-  const yearlyMonths = yearlyMonthWindows ? buildYearlyMonthsTimeline(yearlyMonthWindows, baziSummary, ziweiMonthlySamples, qiSteps) : undefined;
+  const dailyHours = scope === 'daily' ? buildDailyHoursTimeline(year, month, day, timelineBazi, latest) : undefined;
+  const monthlyTimeline = scope === 'monthly' ? buildMonthlyTimeline(year, month, timelineBazi, latest) : undefined;
+  const yearlyMonths = yearlyMonthWindows ? buildYearlyMonthsTimeline(yearlyMonthWindows, timelineBazi, ziweiMonthlySegments, qiSteps, latest) : undefined;
+  const mixed = !personalized && Boolean(timelineBazi || ziweiMonthlySegments?.length);
+  // 生后才可使用的时段取证不能进入基准总览，供前台按同一出生界线推算相邻日。
+  const timelineNatal = mixed && timelineBazi ? {
+    earthRule: timelineBazi.earthRule,
+    flowRules: timelineBazi.flowRules,
+    flowYearGanZhi: timelineBazi.flowYearGanZhi,
+    validFromTimestamp: latest,
+    dayMaster: timelineBazi.dayMaster,
+    favorableWuxing: timelineBazi.favorableWuxing,
+    unfavorableWuxing: timelineBazi.unfavorableWuxing,
+    natalPillars: timelineBazi.natalPillars,
+  } : undefined;
+  const basis = [
+    `总览以${calendar.targetDate}北京正午为历法基准。分段取值见${scope === 'yearly' ? '立春至下次立春' : scope === 'monthly' ? '公历月' : '当日'}时间轴。`,
+    mixed && latest !== undefined && `基准时刻尚不能确认已出生，总览按通用盘。北京时间${formatCivilDateTime(chinaParts(latest)).replace('T', ' ')}起的时间轴另计已确认出生后的个人匹配。`,
+    mixed && scope !== 'daily' && '总览评分按全期通用基准，时间轴统计只计生后有效时段。',
+    astrolabeSummary?.referenceNote,
+  ].filter(Boolean).join('');
 
+  const generalSamples = (dailyHours ?? monthlyTimeline?.days ?? yearlyMonths ?? []).filter(slice => slice.generalOnly);
+  if (generalSamples.length) {
+    const unit = scope === 'daily' ? '个时段' : scope === 'monthly' ? '天全日' : '个节气月全段';
+    omitted.push({ system: '个人时间轴', reason: `前${generalSamples.length}${unit}尚不能确认已出生，仅列通用评分。` });
+  }
   const overview = buildFortuneOverview({
     scope,
     calendar,
-    isMinor,
+    isMinor: mixed || (personalized && isMinor),
+    mixed,
     qimen: qimenSummary,
     bazi: baziSummary,
     ziwei: ziweiSummary,
@@ -134,17 +194,20 @@ async function computeFortune(
     wuyunSummary,
     wuyunRelation: yearlyWuyun?.relation ?? null,
     wuyunMonthStepKind,
-    hours: dailyHours,
-    monthlyDays: monthlyTimeline?.days,
-    yearlyMonths,
+    hours: mixed ? undefined : dailyHours?.filter(h => !h.generalOnly),
+    monthlyDays: mixed && monthlyTimeline ? buildMonthlyTimeline(year, month).days : monthlyTimeline?.days.filter(d => !d.generalOnly),
+    yearlyMonths: mixed && yearlyMonthWindows ? buildYearlyMonthsTimeline(yearlyMonthWindows, null, undefined, qiSteps) : yearlyMonths?.filter(m => !m.generalOnly),
   });
 
   return {
-    input: { ...source, scope, target: { year, month, day } },
+    input: { ...source, scope, target: source.target ?? (scope === 'daily' ? { year, month, day } : scope === 'monthly' ? { year, month } : { year }) },
+    basis,
+    mixed,
+    ...(timelineNatal ? { timelineNatal } : {}),
     scope,
     scopeLabel: SCOPE_LABELS[scope],
     targetLabel,
-    mode: hasCase ? ('personalized' as const) : ('general' as const),
+    mode: personalized ? ('personalized' as const) : ('general' as const),
     caseName: source.caseName ?? null,
     calendar,
     qimenSummary,
@@ -223,17 +286,27 @@ export async function promptForSavedFortune(
   options?: Input['prompt'],
   currentTime?: string,
   context?: RuntimeContext,
+  savedOptions?: Input['prompt'],
 ) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     throw snapshotTampered('运势结果格式无效。');
   }
   const saved = data as Record<string, unknown>;
-  const effectiveTime = currentTime ?? new Date().toISOString();
-  const computed = await computeFortune(source, effectiveTime, context);
-  const expected = await buildSectionsAndPrompt(computed, question, options);
-  const keys = reference.savedFields as (keyof ComputedFortune)[];
-  if (keys.every((key) => sameJsonValue(saved[key], expected.data[key]))) {
-    return { ...expected.prompt, promptMeta: buildFortunePromptMeta(source) };
+  const computed = await computeFortune(source, savedSnapshotClock(currentTime), context);
+  const expected = buildFortuneSections(computed, savedOptions?.detailMode);
+  if (sameJsonValue(saved, expected.data)) {
+    const reuse = (savedOptions?.detailMode ?? 'compact') === (options?.detailMode ?? 'compact');
+    const rendered = await buildSectionsAndPrompt(computed, question, options, reuse ? expected : undefined);
+    return { ...rendered.prompt, promptMeta: buildFortunePromptMeta(source) };
   }
-  throw snapshotTampered('运势结果与保存的输入资料不一致。');
+  if (computed.omitted.some(({ system }) => system === '流运大运对比' || system === '个人时间轴')) {
+    throw snapshotTampered('运势结果未通过出生边界校验，请重新排盘。');
+  }
+  if (!sameJsonValue(saved.astrolabeSummary, expected.data.astrolabeSummary)) {
+    throw snapshotTampered('西占行运摘要与当前计算不一致，请重新排盘核对月交点轴相位。');
+  }
+  if (computed.scope === 'monthly' && !sameJsonValue(saved.timeline, expected.data.timeline)) {
+    throw snapshotTampered('逐日评分与当前计算不一致。破日、日冲月建与月破已归并计分，请重新排盘。');
+  }
+  throw snapshotTampered('运势结果与保存的输入资料不一致，请重新排盘。');
 }

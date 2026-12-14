@@ -18,7 +18,7 @@ function ToolTraceCard({
   const [miniOpen, setMiniOpen] = React.useState(true);
   const canOpenBoard =
     trace.status === 'success' &&
-    Boolean(trace.method && (trace.fullResult || trace.repromptToken || trace.payload));
+    Boolean(trace.method && (trace.fullResult || trace.repromptToken));
   const hasMiniPreview =
     trace.status === 'success' &&
     Boolean(
@@ -88,6 +88,9 @@ function ToolTraceCard({
       </div>
 
       {hasMiniPreview && miniOpen ? <AgentMiniBoard trace={trace} /> : null}
+      {trace.status === 'success' && trace.name === 'calculate' && !canOpenBoard && (
+        <div className="mt-1 text-[11px] text-[var(--text-muted)]">缺少完整原盘或令牌，请按原始资料重新排盘。</div>
+      )}
 
       {trace.errorMessage ? (
         <div className="mt-1 text-[11px] text-[var(--danger-text)]">{trace.errorMessage}</div>

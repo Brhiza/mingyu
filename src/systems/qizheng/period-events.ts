@@ -1,25 +1,27 @@
-import { secantCandidate } from '../astronomy/root-finder';
+import { bracketedRoot, secantCandidate } from '../astronomy/root-finder';
+import { isNode, nodeTurns } from './node-turns';
 import periodEventsData from './period-events-tables.json';
-import { normalizeLongitude as normalize } from '../astronomy/circle-math';
+import { normalizeLongitude as normalize, zodiacSignIndex } from '../astronomy/circle-math';
+import { QIZHENG_SIGN_BRANCHES as signBranches } from './sign-order';
 import { JsonAssetError } from '../../data/loaders/json-asset';
 import { freezeJsonValue } from '../../core/json-value';
 import { inputError } from '../../core/domain-error-base';
 import { createTimezoneOffsetReader, formatCivilDateTime, formatFixedTimezoneOffset, getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
-import { createPeriodLongitudeSampler, sampleLongitudes } from './positions';
+import { createPeriodLongitudeSampler, sampleLongitudes, MOTION_HALF_STEP_MS, motionDelta } from './positions';
 import { mergePeriodFrames, yearlyGrid, YEARLY_PERIOD_STEP_MS, type QizhengPeriodShard } from './period-data/format';
 
 type Mode = 'yearly' | 'monthly' | 'daily';
 type Natal = { name: string; longitude: number };
 type Palace = { palace: string; signIndex: number; signBranch: string };
 export type PeriodEvent = { kind: '换宫' | '停逆' | '精确吊照'; utcTimestamp: number; localDateTime: string; timezone: number; movingStar: string;
-  signBranch?: string; palace?: string; stationDirection?: '顺行' | '逆行'; targetStar?: string; aspectType?: string; aspectDirection?: '正向' | '逆向'; text: string };
+  signBranch?: string; previousSignBranch?: string; palace?: string; stationDirection?: '顺行' | '逆行'; targetStar?: string; aspectType?: string; aspectDirection?: '正向' | '逆向'; text: string };
 type Sampler = (timestamp: number, names: readonly string[]) => Array<{ name: string; longitude: number }>;
 export const annualBodies = periodEventsData.annualBodies;
 const otherBodies = [...annualBodies, '辰星(水)', '太阴', '计都(土余)', '紫炁(木余)', '月孛(水余)'];
+const skipStationBodies = new Set<string>(['太阳', '太阴', '紫炁(木余)', '月孛(水余)']);
 const aspectRules = periodEventsData.aspectRules as readonly { type: '同宫' | '六合' | '四正' | '三方' | '对照'; angle: 0 | 60 | 90 | 120 | 180 }[];
-const signBranches = [...'戌酉申未午巳辰卯寅丑子亥'];
 const wrap = (value: number) => { const angle = normalize(value); return angle > 180 ? angle - 360 : angle; };
-const signIndex = (value: number) => Math.floor(normalize(value) / 30) % 12;
+const signIndex = (value: number) => zodiacSignIndex(normalize(value));
 const nearZero = (value: number) => Math.abs(value) <= Number.EPSILON * Math.max(1, Math.abs(value));
 const isSignBoundary = (value: number) => nearZero(normalize(value) / 30 - Math.round(normalize(value) / 30));
 
@@ -42,7 +44,7 @@ export type PeriodSampleCache = ReturnType<typeof createPeriodSampleCache>;
 
 type ScanInput = { startUtcMs: number; endUtcMs: number; intervals?: ReadonlyArray<{ startUtcMs: number; endUtcMs: number }>; mode: Mode; timezone: number; timeZoneId?: string; nodeModel?: 'true' | 'mean'; natalStars: Natal[]; palaces: Palace[]; sample?: Sampler; precomputedWindow?: PeriodWindow };
 type Station = { name: string; at: number; direction: '顺行' | '逆行' };
-type Segment = { name: string; left: number; right: number; before: number; after: number; ingress?: { at: number; sign: number } };
+type Segment = { name: string; left: number; right: number; before: number; after: number; ingress?: { at: number; sign: number; previousSign: number } };
 
 function bisect(start: number, end: number, evaluate: (timestamp: number) => number, iterations = 32) {
   let left = start, right = end, leftValue = evaluate(left);
@@ -86,86 +88,59 @@ function stationRoot(left: number, right: number, f: (time: number) => number, a
 }
 
 type WindowInput = Pick<ScanInput, 'mode' | 'nodeModel' | 'startUtcMs' | 'endUtcMs'>;
-export function prepareWindow(input: WindowInput, at: PeriodSampleCache = samplesByModel[input.nodeModel ?? 'true'], customSample = false, onCoarseCount?: (count: number) => void) {
-  const moving = input.mode === 'yearly' ? annualBodies : otherBodies;
-  const nodeVelocities = new Map<number, number>();
+function periodSegment(segment: Segment, end: number, at: PeriodSampleCache) {
+  const { name, left, right, before, after } = segment;
+  const beforeSign = signIndex(before), afterSign = signIndex(after);
+  const entersAtStart = isSignBoundary(before) && beforeSign === afterSign && wrap(after - before) > 0;
+  if ((beforeSign !== afterSign || entersAtStart) && !(right === end && isSignBoundary(after))) {
+    const crossing = isSignBoundary(before) ? left : isSignBoundary(after) ? right
+      : bisect(left, right, (time) => signIndex(at(time, [name]).get(name)!) === beforeSign ? -1 : 1);
+    // 不越过单调段抽取前后两秒，否则短时入宫再退会被抵消。
+    const preSign = crossing > left ? beforeSign : signIndex(at(crossing - 1, [name]).get(name)!);
+    const postSign = crossing < right ? afterSign : signIndex(at(crossing + 1, [name]).get(name)!);
+    if (preSign !== postSign) segment.ingress = { at: crossing, sign: postSign, previousSign: preSign };
+  }
+  return segment;
+}
+export function prepareWindow(input: WindowInput & { bodies?: readonly string[] }, at: PeriodSampleCache = samplesByModel[input.nodeModel ?? 'true'], customSample = false, onCoarseCount?: (count: number) => void) {
+  const moving = input.bodies ?? (input.mode === 'yearly' ? annualBodies : otherBodies);
   const velocity = (timestamp: number, name: string) => {
-    const node = name === '罗睺(火余)' && !customSample;
-    const cached = node ? nodeVelocities.get(timestamp) : undefined;
-    if (cached !== undefined) return cached;
-    const delta = 60_000, before = at(timestamp - delta, [name]).get(name)!, after = at(timestamp + delta, [name]).get(name)!;
-    const speed = wrap(after - before);
-    const result = Math.abs(speed) < 1e-10 ? 0 : speed;
-    if (node) nodeVelocities.set(timestamp, result);
-    return result;
+    const before = at(timestamp - MOTION_HALF_STEP_MS, [name]).get(name)!;
+    const after = at(timestamp + MOTION_HALF_STEP_MS, [name]).get(name)!;
+    return motionDelta(before, after);
   };
   const step = input.mode === 'yearly' ? YEARLY_PERIOD_STEP_MS : input.mode === 'monthly' ? 12 * 3_600_000 : 3_600_000;
   const times: number[] = [];
   for (let timestamp = input.startUtcMs; timestamp < input.endUtcMs; timestamp += step) times.push(timestamp);
   times.push(input.endUtcMs);
-  const skipStationBodies = new Set<string>(['太阳', '太阴', '紫炁(木余)', '月孛(水余)']);
-  if (input.nodeModel === 'mean') {
-    skipStationBodies.add('罗睺(火余)');
-    skipStationBodies.add('计都(土余)');
-  }
   const stations: Station[] = [];
   const stationBetween = (left: number, right: number, name: string): Station | undefined => {
     const a = velocity(left, name), b = velocity(right, name);
-    const before = a === 0 ? velocity(left - 60_000, name) : a, after = b === 0 ? velocity(right + 60_000, name) : b;
+    const before = a === 0 ? velocity(left - MOTION_HALF_STEP_MS, name) : a, after = b === 0 ? velocity(right + MOTION_HALF_STEP_MS, name) : b;
     if (before === 0 || after === 0 || Math.sign(before) === Math.sign(after)) return;
     const residual = (time: number) => velocity(time, name);
-    const smooth = !customSample && name !== '罗睺(火余)' && name !== '计都(土余)';
     const crossing = a === 0 ? left : b === 0 ? right :
-      smooth ? stationRoot(left, right, residual, a, b) : bisect(left, right, residual);
+      customSample ? bisect(left, right, residual) : stationRoot(left, right, residual, a, b);
     if (crossing >= input.startUtcMs && crossing < input.endUtcMs) return { name, at: crossing, direction: after < 0 ? '逆行' : '顺行' };
   };
 
   const extraStations: Station[] = [];
-  const nodeStep = 2 * 3_600_000, nodeProbeStep = 6 * nodeStep;
+  if (!customSample && input.nodeModel !== 'mean' && moving.some(isNode)) {
+    const turns = nodeTurns(times, at);
+    for (const name of moving.filter(isNode)) {
+      extraStations.push(...turns.map(turn => ({ name, ...turn })));
+    }
+  }
   for (let i = 1; i < times.length; i++) for (const name of moving) {
-    if (!customSample && skipStationBodies.has(name)) continue;
-    const left = times[i - 1], right = times[i];
-    const coarse = stationBetween(left, right, name);
+    if (!customSample && (skipStationBodies.has(name) || isNode(name))) continue;
+    const coarse = stationBetween(times[i - 1], times[i], name);
     if (coarse) stations.push(coarse);
-    if (customSample || input.nodeModel === 'mean' || step <= nodeStep || (name !== '罗睺(火余)' && name !== '计都(土余)')) continue;
-
-    const probes: Array<{ start: number; end: number; rate: number }> = [];
-    let before = at(left, [name]).get(name)!;
-    for (let a = left; a < right; a += nodeProbeStep) {
-      const end = Math.min(right, a + nodeProbeStep), after = at(end, [name]).get(name)!;
-      probes.push({ start: a, end, rate: wrap(after - before) * 86_400_000 / (end - a) });
-      before = after;
-    }
-    for (let j = 0; j < probes.length; j++) {
-      const { start, end, rate } = probes[j];
-      const previous = probes[j - 1]?.rate ?? rate, following = probes[j + 1]?.rate ?? rate;
-      // Probe rates use one longitude at each grid point; near zero or a steep
-      // rate change, use the actual two-minute velocity on a two-hour grid.
-      const margin = Math.max(0.015, Math.abs(previous - rate) / 2, Math.abs(following - rate) / 2);
-      if (Math.abs(rate) > margin && (!coarse || coarse.at < start || coarse.at > end)) continue;
-      for (let x = start; x < end; x += nodeStep) {
-        const y = Math.min(end, x + nodeStep);
-        if (coarse && coarse.at >= x && coarse.at <= y) continue;
-        const fine = stationBetween(x, y, name);
-        if (fine) extraStations.push(fine);
-      }
-    }
   }
   const frames = [...new Set([...times, ...stations.map((station) => station.at)])].sort((a, b) => a - b);
   const extraByBody = new Map(moving.map((name) => [name, extraStations.filter((station) => station.name === name).map((station) => station.at)]));
   const segments: Segment[] = [];
-  const addSegment = (name: string, left: number, right: number, before: number, after: number) => {
-    const segment: Segment = { name, left, right, before, after };
-    const beforeSign = signIndex(before), afterSign = signIndex(after);
-    const entersAtStart = isSignBoundary(before) && beforeSign === afterSign && wrap(after - before) > 0;
-    if ((beforeSign !== afterSign || entersAtStart) && !(right === input.endUtcMs && isSignBoundary(after))) {
-      const crossing = isSignBoundary(before) ? left : isSignBoundary(after) ? right
-        : bisect(left, right, (time) => signIndex(at(time, [name]).get(name)!) === beforeSign ? -1 : 1);
-      const preSign = signIndex(at(crossing - 2000, [name]).get(name)!), postSign = signIndex(at(crossing + 2000, [name]).get(name)!);
-      if (preSign !== postSign) segment.ingress = { at: crossing, sign: postSign };
-    }
-    segments.push(segment);
-  };
+  const addSegment = (name: string, left: number, right: number, before: number, after: number) =>
+    segments.push(periodSegment({ name, left, right, before, after }, input.endUtcMs, at));
   let beforeFrame = at(frames[0], moving);
   for (let i = 1; i < frames.length; i++) {
     const left = frames[i - 1], right = frames[i], afterFrame = at(right, moving);
@@ -191,6 +166,62 @@ const samplesByModel = {
 };
 type PeriodWindow = ReturnType<typeof prepareWindow>;
 const windows = new Map<string, PeriodWindow>();
+const refinedWindows = new WeakMap<PeriodWindow, PeriodWindow>();
+
+/** 旧格点只用于确定搜索区。普通行星在停驻附近的 120 秒黄经差进入噪声带，
+ * 并不等于此刻恰为零。年片和实时窗在同一时标上用未量化残差重求根，
+ * 保留原分段并插入新极值点，换宫、吊照和停逆共用同一弧。 */
+export function refinePeriodStations(source: PeriodWindow, input: WindowInput,
+  at: PeriodSampleCache = samplesByModel[input.nodeModel ?? 'true']): PeriodWindow {
+  const cached = refinedWindows.get(source);
+  if (cached) return cached;
+  const h = MOTION_HALF_STEP_MS;
+  const cuts = new Map<string, number[]>();
+  const stations: Station[] = [];
+  const ordinary = new Set(source.segments.map(s => s.name).filter(name => !isNode(name) && !skipStationBodies.has(name)));
+  for (const s of source.stations) if (!ordinary.has(s.name)) stations.push(s);
+  for (const name of ordinary) {
+    const lon = (time: number) => at(time, [name]).get(name)!;
+    const residual = (time: number) => wrap(lon(time + h) - lon(time - h));
+    const known = new Set(source.stations.filter(s => s.name === name).map(s => s.at));
+    const seeds = new Set(known);
+    // 噪声带中的候选可能原先被归于半开区间终点，另核两端。
+    for (const t of [input.startUtcMs, input.endUtcMs]) {
+      if (motionDelta(lon(t - h), lon(t + h)) === 0) seeds.add(t);
+    }
+    const points: number[] = [];
+    for (const seed of seeds) {
+      let width = h, a = residual(seed - h), b = residual(seed + h);
+      while (!(a * b < 0) && width < YEARLY_PERIOD_STEP_MS) {
+        width = Math.min(width * 4, YEARLY_PERIOD_STEP_MS);
+        a = residual(seed - width);
+        b = residual(seed + width);
+      }
+      if (!(a * b < 0)) {
+        if (known.has(seed)) throw new Error('星历未能复核分段内行星变向，请核对周期资料。');
+        continue;
+      }
+      const time = bracketedRoot(residual, seed - width, seed + width, 1, a, b);
+      if (time === null) throw new Error('行星停驻时刻未能收敛。');
+      if (time < input.startUtcMs || time >= input.endUtcMs || points.some(t => Math.abs(time - t) <= 1)) continue;
+      points.push(time);
+      stations.push({ name, at: time, direction: b < 0 ? '逆行' : '顺行' });
+    }
+    if (points.length) cuts.set(name, points.sort((a, b) => a - b));
+  }
+  const segments = source.segments.flatMap(segment => {
+    const { name, left, right, before, after } = segment;
+    const turns = cuts.get(name)?.filter(t => left < t && t < right);
+    if (!turns?.length) return [segment];
+    const times = [left, ...turns, right];
+    const values = [before, ...turns.map(t => at(t, [name]).get(name)!), after];
+    return times.slice(1).map((stop, i) => periodSegment({ name, left: times[i], right: stop,
+      before: values[i], after: values[i + 1] }, input.endUtcMs, at));
+  });
+  const result = { stations: stations.sort((a, b) => a.at - b.at), segments };
+  refinedWindows.set(source, result);
+  return result;
+}
 
 function periodWindow(input: WindowInput, at: PeriodSampleCache, precomputed?: PeriodWindow) {
   if (precomputed) return freezeJsonValue(precomputed);
@@ -308,9 +339,15 @@ export function unpackPrecomputedYearlyWindow(shardData: QizhengPeriodShard, yea
       if (!segment || segment.ingress || sign >= 12 || !Number.isFinite(at) || at < segment.left || at > segment.right || at >= endUtcMs) {
         throw new Error('换宫宫序、时刻或段索引越界');
       }
-      segment.ingress = { at, sign };
+      // 每个年片单调段的行程小于一宫。恰在段首入宫时，段首星位已在新宫，
+      // 由本段方向反推相邻旧宫；无需在窗口外另取固定两秒前的星位。
+      const before = signIndex(segment.before);
+      const previousSign = before !== sign ? before : (sign + (wrap(segment.after - segment.before) > 0 ? 11 : 1)) % 12;
+      segment.ingress = { at, sign, previousSign };
     }
-    const window = freezeJsonValue({ stations, segments });
+    // 离线年片已经逐年复核完整停逆弧，包含真交点转向切段。
+    const window: PeriodWindow = { stations, segments };
+    freezeJsonValue(window);
     if (key) {
       decodedYearlyWindows.delete(key);
       if (decodedYearlyWindows.size >= 8) decodedYearlyWindows.delete(decodedYearlyWindows.keys().next().value!);
@@ -333,8 +370,9 @@ export function scanPeriodEvents(input: ScanInput, sharedSamples?: PeriodSampleC
     (rule.angle === 0 || rule.angle === 180 ? [rule.angle] : [rule.angle, -rule.angle]).map((angle) => ({ target, rule, angle }))));
   const at = input.sample ? createPeriodSampleCache(input.sample) :
     (input.nodeModel !== 'mean' ? sharedSamples : undefined) ?? samplesByModel[input.nodeModel ?? 'true'];
-  const { stations, segments } = !input.precomputedWindow && (input.sample || (sharedSamples && input.nodeModel !== 'mean'))
+  const prepared = !input.precomputedWindow && (input.sample || (sharedSamples && input.nodeModel !== 'mean'))
     ? prepareWindow(input, at, Boolean(input.sample)) : periodWindow(input, at, input.precomputedWindow);
+  const { stations, segments } = input.sample ? prepared : refinePeriodStations(prepared, input, at);
   const offsetAt = input.timeZoneId ? createTimezoneOffsetReader(input.timeZoneId) : () => input.timezone;
   const describeTime = (timestamp: number) => {
     const timezone = offsetAt(timestamp), local = getCivilDateTimeAtFixedOffset(new Date(timestamp), timezone);
@@ -356,7 +394,8 @@ export function scanPeriodEvents(input: ScanInput, sharedSamples?: PeriodSampleC
   for (const { name, left, right, before, after, ingress } of segments) {
     if (ingress) {
       const palace = input.palaces.find((item) => item.signIndex === ingress.sign), branch = palace?.signBranch ?? signBranches[ingress.sign];
-      add(ingress.at, { kind: '换宫', movingStar: name, signBranch: branch, ...(palace ? { palace: palace.palace } : {}) }, `流曜${name}换入本命${branch}宫${palace?.palace ?? ''}`);
+      const previousSignBranch = signBranches[ingress.previousSign];
+      add(ingress.at, { kind: '换宫', movingStar: name, previousSignBranch, signBranch: branch, ...(palace ? { palace: palace.palace } : {}) }, `流曜${name}自${previousSignBranch}宫换入本命${branch}宫${palace?.palace ?? ''}`);
     }
     for (const { target, rule, angle } of aspects) {
       const a = wrap(wrap(before - target.longitude) - angle), b = wrap(wrap(after - target.longitude) - angle);
@@ -382,8 +421,12 @@ export function scanPeriodEvents(input: ScanInput, sharedSamples?: PeriodSampleC
   }
   const windows = groups.filter((group) => group.length >= 2).map((group) => ({ startUtcMs: group[0].utcTimestamp, endUtcMs: group.at(-1)!.utcTimestamp,
     count: group.length, kinds: [...new Set(group.map((event) => event.kind))].map((kind) => ({ kind, count: group.filter((event) => event.kind === kind).length })),
-    movingStars: [...new Set(group.map((event) => event.movingStar))] })).sort((a, b) => b.count - a.count || a.startUtcMs - b.startUtcMs).slice(0, 8);
+    movingStars: [...new Set(group.map((event) => event.movingStar))] })).sort((a, b) => b.count - a.count || a.startUtcMs - b.startUtcMs);
+  const spans = input.intervals && input.intervals.length > 1 ? input.intervals : undefined;
+  const spanNote = spans ? '外层起止仅为搜索范围；跨日回拨的实际区间按协调世界时起含止不含：'
+    + spans.map(({ startUtcMs, endUtcMs }) => new Date(startUtcMs).toISOString() + '至' + new Date(endUtcMs).toISOString()).join('、') + '。' : '';
   return { mode: input.mode, startUtcMs: input.startUtcMs, endUtcMs: input.endUtcMs, endExclusive: true as const,
+    ...(spans && { intervals: spans.map(span => ({ ...span })) }),
     movingStars: [...moving], natalStars: natal.map((star) => star.name), aspectTypes: rules.map((rule) => rule.type), events: ordered, windows,
-    limitation: '按固定采样步长扫描所列星曜及相位，事件时刻以秒为分辨率；窗口按相邻事件不超过五日串联，不是现实应期。未列星曜或相位不代表无事件，也不保证现实结果。' };
+    limitation: spanNote + '按星历分段定位停逆、换宫和吊照，事件按秒显示。极近的双折返可能未分离。窗口按相邻事件不超过五日串联，不是现实应期。未列星曜或相位不代表无事件，也不保证现实结果。' };
 }

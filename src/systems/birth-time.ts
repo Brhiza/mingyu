@@ -5,6 +5,7 @@ import { getSolarDateFromLunarDate } from './lunar-calendar';
 import type { trueSolarTime } from './astronomy/true-solar';
 import {
   BEIJING_TIMEZONE_HOURS,
+  HOUR_MS,
   createUtcTimestamp,
   shiftUtcTimestampByTimezone,
   formatCivilDateTime,
@@ -39,15 +40,26 @@ export interface ChinaDstCheckResult {
 
 type DstBoundary = readonly [year: number, month: number, day: number, hour: number];
 
-export const CHINA_DST_YEARS = [1986, 1987, 1988, 1989, 1990, 1991] as const;
-
 /** 中国历史夏令时（1986–1991）钟表时刻区间 [start, end)。 */
 export const CHINA_DST_RANGES = tables.CHINA_DST_RANGES as unknown as readonly {
   readonly start: DstBoundary;
   readonly end: DstBoundary;
 }[];
 
-const HOUR_MS = 3_600_000;
+export const CHINA_DST_YEARS = Object.freeze(CHINA_DST_RANGES.map(({ start }) => start[0]));
+
+// 两个端点均按夏令钟表标定。民用标签用于识别缺口/回拨，UTC 瞬时供正排和反推共用。
+export const chinaDstTransitions: ReadonlyMap<number, {
+  readonly wallStart: number; readonly wallEnd: number; readonly start: number; readonly end: number;
+}> = new Map(CHINA_DST_RANGES.map(({ start, end }) => {
+  const wallStart = createUtcTimestamp(start[0], start[1] - 1, start[2], start[3]);
+  const wallEnd = createUtcTimestamp(end[0], end[1] - 1, end[2], end[3]);
+  return [start[0], { wallStart, wallEnd, start: wallStart - 9 * HOUR_MS, end: wallEnd - 9 * HOUR_MS }] as const;
+}));
+
+const chinaDstIntervals = [...chinaDstTransitions.values()];
+export const chinaDstCivilOffsetAt = (timestamp: number) =>
+  chinaDstIntervals.some(({ start, end }) => timestamp >= start && timestamp < end) ? 9 : 8;
 
 /** 检测某个中国历史钟表时刻是否处于 1986–1991 年夏令时期间。 */
 export function checkChinaDst(
@@ -58,8 +70,9 @@ export function checkChinaDst(
   minute = 0,
 ): ChinaDstCheckResult {
   const none: ChinaDstCheckResult = { inDst: false, offsetMinutes: 0, ambiguous: false, nonexistent: false };
+  const interval = chinaDstTransitions.get(year);
   if (
-    !(CHINA_DST_YEARS as readonly number[]).includes(year)
+    !interval
     || !Number.isInteger(month) || month < 1 || month > 12
     || !Number.isInteger(day) || day < 1 || day > 31
     || !Number.isInteger(hour) || hour < 0 || hour > 23
@@ -68,29 +81,15 @@ export function checkChinaDst(
 
   const t = createUtcTimestamp(year, month - 1, day, hour, minute);
   if (new Date(t).getUTCMonth() !== month - 1) return none;
-  for (const { start, end } of CHINA_DST_RANGES) {
-    if (start[0] !== year) continue;
-    const startMs = createUtcTimestamp(start[0], start[1] - 1, start[2], start[3], 0);
-    const endMs = createUtcTimestamp(end[0], end[1] - 1, end[2], end[3], 0);
-
-    if (t >= startMs - HOUR_MS && t < startMs) {
-      return { inDst: true, offsetMinutes: -60, ambiguous: false, nonexistent: true };
-    }
-    if (t >= startMs && t < endMs) {
-      return {
-        inDst: true,
-        offsetMinutes: -60,
-        ambiguous: t >= endMs - HOUR_MS,
-        nonexistent: false,
-      };
-    }
-  }
-  return none;
+  const { wallStart, wallEnd } = interval;
+  if (t < wallStart - HOUR_MS || t >= wallEnd) return none;
+  return { inDst: true, offsetMinutes: -60, ambiguous: t >= wallEnd - HOUR_MS, nonexistent: t < wallStart };
 }
 
 export const lunar2057Warning = '2057 年 9 月 28 日至 10 月 27 日的农历日期在当前历表与香港天文台预测中相差一天；新月接近午夜，相关排盘需按历表口径另行核对。';
-export const lunar2089Warning = '2089 年 9 月 4 日的农历日期在当前历表与香港天文台预测中相差一天；新月接近午夜，相关排盘需按历表口径另行核对。';
-export const lunar2097Warning = '2097 年 8 月 7 日至 9 月 5 日的农历日期因朔日新月贴近东八区午夜（仅约 15 秒差值），不同历表对初一所属公历日可能相差一天；相关排盘需按历表口径另行核对。';
+const nearMidnight = '朔时接近东八区午夜，排盘历表与香港天文台目前同日，远期预测仍可能跨日。';
+export const lunar2089Warning = '2089 年 9 月 4 日至 10 月 3 日所在农历月的' + nearMidnight;
+export const lunar2097Warning = '2097 年 8 月 7 日至 9 月 5 日所在农历月的' + nearMidnight;
 export function isLunarDateDiscrepancyWarning(text: string): boolean {
   return text === lunar2057Warning || text === lunar2089Warning || text === lunar2097Warning;
 }
@@ -98,7 +97,7 @@ export function lunarDateDiscrepancy(date: Pick<CivilDateTimeParts, 'year' | 'mo
   if (date.year === 2057 && ((date.month === 9 && date.day >= 28) || (date.month === 10 && date.day <= 27))) {
     return lunar2057Warning;
   }
-  if (date.year === 2089 && date.month === 9 && date.day === 4) {
+  if (date.year === 2089 && ((date.month === 9 && date.day >= 4) || (date.month === 10 && date.day <= 3))) {
     return lunar2089Warning;
   }
   if (date.year === 2097 && ((date.month === 8 && date.day >= 7) || (date.month === 9 && date.day <= 5))) {
@@ -112,18 +111,49 @@ export function beijingLunarDateDiscrepancy(timestamp: number) {
 export const chinaDstAdvisoryText = '出生时刻落于 1986–1991 年中国大陆历史夏令时区间（当前未启用夏令时校正）；若出生记录为当时夏令时钟表，实际标准北京时间应减 1 小时，可能影响时柱、起运或命宫，请核对后在出生地选择中国城市（使用对应历史时区）或于接口/命令行传入历史夏令时校正参数。';
 
 
-/** 当东八区民用钟表落入 1986–1991 中国历史夏令时且未启用夏令时校正时返回提示。 */
-export function chinaDstAdvisory(
-  birth: Pick<BirthClock, 'year' | 'month' | 'day' | 'hour' | 'minute' | 'calendar' | 'leapMonth' | 'timezone' | 'timeZoneId' | 'applyChinaDst'>,
-): string | undefined {
+type DstAdvisoryDate = Pick<BirthClock, 'year' | 'month' | 'day' | 'calendar' | 'leapMonth' | 'timezone' | 'timeZoneId' | 'applyChinaDst'>;
+
+function uncorrectedChinaDate(birth: DstAdvisoryDate) {
   if (birth.applyChinaDst || birth.timeZoneId) return undefined;
   if (birth.timezone !== undefined && birth.timezone !== 8) return undefined;
-  let year = birth.year, month = birth.month, day = birth.day;
-  if (birth.calendar === 'lunar') {
-    ({ year, month, day } = lunarToCivilDate(birth.year, birth.month, birth.day, birth.leapMonth));
+  return birth.calendar === 'lunar' ? lunarToCivilDate(birth.year, birth.month, birth.day, birth.leapMonth) : birth;
+}
+
+const dstCaution = '若出生记录使用中国大陆历史夏令时（1986–1991 年，当前未启用校正），';
+
+function dstTransitionNotice(dst: ChinaDstCheckResult) {
+  if (dst.nonexistent) return dstCaution + '所选时间涉及跳时缺口，缺口内的钟表时刻不存在，须先核对原始记录。';
+  if (dst.ambiguous) return dstCaution + '所选时间涉及回拨重复时段，须区分两次钟表时刻，不能统一减一小时。';
+}
+
+/** 仅在非切换时段允许各体系给出常规减时提示。 */
+export function chinaDstAdvisory(
+  birth: DstAdvisoryDate & Pick<BirthClock, 'hour' | 'minute'>,
+  ordinaryText: string = chinaDstAdvisoryText,
+): string | undefined {
+  const date = uncorrectedChinaDate(birth);
+  if (!date) return;
+  const dst = checkChinaDst(date.year, date.month, date.day, birth.hour, birth.minute);
+  if (dst.inDst) return dstTransitionNotice(dst) ?? ordinaryText;
+}
+
+/** 八字、紫微的民用时段均为半开区间。夏令时切点为整点，早晚子各只检查当日的一小时。 */
+export function chinaDstWindowAdvisory(birth: DstAdvisoryDate, shichen?: { startHour: number; endHour: number }) {
+  const date = uncorrectedChinaDate(birth);
+  if (!date || !chinaDstTransitions.has(date.year)) return '';
+  const { startHour, endHour } = shichen ?? { startHour: 0, endHour: 24 };
+  let affected = false;
+  for (let hour = startHour; hour < endHour; hour++) {
+    const dst = checkChinaDst(date.year, date.month, date.day, hour);
+    const notice = dstTransitionNotice(dst);
+    if (notice) return '⚠️ ' + notice;
+    affected ||= dst.inDst;
   }
-  const dst = checkChinaDst(year, month, day, birth.hour, birth.minute);
-  return dst.inDst ? chinaDstAdvisoryText : undefined;
+  if (!affected) return '';
+  const caution = '⚠️ ' + dstCaution;
+  if (!shichen) return caution + '须核对是否已从钟表时间扣减一小时，再比较各候选。';
+  if (startHour === 0) return caution + '早子时扣减一小时落在前一民用日的晚子时，须按所选换日规则重排。';
+  return caution + (startHour === 23 ? '晚子时' : '所选时辰的前一小时') + '扣减一小时进入上一民用时辰，须重新核对候选。';
 }
 
 /** 农历日期按当前历表转为公历；存在已知一日分歧时要求明确公历。 */
@@ -161,13 +191,6 @@ export function normalizeChinaHistoricalDstOffset(
 export function birthTimezoneOrDefault(timezone?: number) {
   return timezone ?? BEIJING_TIMEZONE_HOURS;
 }
-
-const chinaDstTransitions = CHINA_DST_RANGES.map(({ start, end }) => ({
-  start: createUtcTimestamp(start[0], start[1] - 1, start[2], start[3] - 9),
-  end: createUtcTimestamp(end[0], end[1] - 1, end[2], end[3] - 9),
-}));
-const chinaDstCivilOffsetAt = (timestamp: number) =>
-  chinaDstTransitions.some(({ start, end }) => timestamp >= start && timestamp < end) ? 9 : 8;
 
 /** 民用日的真实 UTC 窗口与民用、排盘两种钟表偏移。 */
 export function resolveBirthCivilDay(

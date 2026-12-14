@@ -1,6 +1,7 @@
 import { GLOBAL_RULE_SECTIONS } from '../../../web/web-settings-ui';
 import type { GlobalRulesSettings } from '../../../web/web-settings';
 import { SettingsSection, SettingsSelect, SettingsTextarea, SettingsToggle } from './SettingsFields';
+import { ReadingSchoolFields, schoolMethods, toggleSchool } from './ReadingSchoolFields';
 
 export interface SettingsSchoolTabProps {
   rulesDraft: GlobalRulesSettings;
@@ -9,6 +10,10 @@ export interface SettingsSchoolTabProps {
 
 export function SettingsSchoolTab({ rulesDraft, onUpdateSectionField }: SettingsSchoolTabProps) {
   return <div className="grid gap-4">
+    <ReadingSchoolFields methods={schoolMethods} showSelector preferences={rulesDraft.prompt.schoolSelections}
+      onToggle={(method, field, id) => onUpdateSectionField(
+        'prompt', 'schoolSelections', toggleSchool(rulesDraft.prompt.schoolSelections, method, field, id),
+      )} />
     {GLOBAL_RULE_SECTIONS.map((section) => <SettingsSection key={section.title} title={section.title}>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {section.fields.map((field) => {

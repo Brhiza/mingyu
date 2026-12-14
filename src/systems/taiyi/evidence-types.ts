@@ -7,7 +7,7 @@ interface EvidenceText<Limitation extends string> {
 }
 
 export interface TaiyiEvidenceInput extends Pick<TaiyiResult,
-  | 'scope' | 'dateTime' | 'termReferenceDateTime' | 'ganZhi' | 'accumulatedLabel' | 'accumulatedValue'
+  | 'scope' | 'year' | 'dateTime' | 'termReferenceDateTime' | 'ganZhi' | 'accumulatedLabel' | 'accumulatedValue'
   | 'entryYears' | 'yinYang' | 'bureau' | 'taiyiPosition' | 'taiyiPalace' | 'wenChangPosition'
   | 'wenChangPalace' | 'shiJiPosition' | 'shiJiPalace' | 'jiShenPosition' | 'jiShenPalace'
   | 'lordCount' | 'guestCount' | 'setCount' | 'countNatures' | 'lordGeneral' | 'lordAssistant'

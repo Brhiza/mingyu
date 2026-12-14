@@ -1,3 +1,5 @@
+import { selectedEvidence } from '../school-algorithms/selected-evidence';
+import { promptInlineValue } from '../../prompt/prompt-question';
 import reference from './data/human-design-reference.json';
 import copy from './data/human-design-interpretation.json';
 import type { z } from 'zod';
@@ -6,6 +8,7 @@ import { formatSchoolGuidance } from '../../prompt/prompt-selection';
 import type { humanDesignInput } from '../../schemas/index';
 import { buildMethodSituationDigest } from '../situation-digest';
 import { stripNegatedClauses, stripQuestionBackground } from '../question-context';
+import { forecastClockNote } from '../astrology/western-clock';
 import type { PlanetaryReturnResult, TransitChannelResult } from './cycles';
 import {
   AUTHORITY_META,
@@ -78,14 +81,19 @@ function returnPrompt(data: HumanDesignData) {
   ]);
 }
 
-export function renderHumanDesignPrompt(data: HumanDesignData, question: string, options?: Input['prompt']) {
+export function renderHumanDesignPrompt(chart: HumanDesignData, question: string, options?: Input['prompt']) {
+  const data = chart.composite ? { ...chart, composite: {
+    ...chart.composite,
+    person1Name: promptInlineValue(chart.composite.person1Name),
+    person2Name: promptInlineValue(chart.composite.person2Name),
+  } } : chart;
   const { type, authority, definition, profile, incarnationCross: cross, variables, basis, transitOverlay: transit } = data;
   const { name, gender, locationName, timezone, timeZoneId } = data.input.birth;
   const tzOpts = { timezone, timeZoneId };
   const meta = kvLines([
-    ['称谓', name],
+    ['称谓', promptInlineValue(name)],
     ['性别', formatGenderLabel(gender)],
-    ['出生地', locationName],
+    ['出生地', promptInlineValue(locationName)],
   ]);
 
   const coupledStrategy = type.id === 'manifestingGenerator' && authority.id === 'emotional'
@@ -114,6 +122,11 @@ export function renderHumanDesignPrompt(data: HumanDesignData, question: string,
   const splitTopologyLines = buildSplitTopologyLines(data);
   const precisionLines = buildHdPrecisionAndDisclaimerLines(data, question);
 
+  const sacral = data.definedCenters.includes('sacral');
+  const spleen = data.definedCenters.includes('spleen');
+  const lowerAuthority = authority.id === 'emotional' && (sacral || spleen)
+    ? `${sacral ? '荐骨负责当下初始启动反应、仍须' : ''}经情绪波沉淀清晰后再最终承诺；${spleen ? '直觉中心的' : ''}即时人身安全警报豁免等待，其余非紧急决策不可越过主权威 ${zhOnly(authority.nameZh)} 拍板`
+    : `下位已定义中心仅作体感辅助信号、不构成第二权威，须服从主权威 ${zhOnly(authority.nameZh)}`;
   const emotionalWaves = (() => {
     if (authority.id !== 'emotional' && !data.definedCenters.includes('solarPlexus')) return '';
     const channelIds = new Set(data.definedChannels.map((ch) => ch.id));
@@ -161,17 +174,20 @@ export function renderHumanDesignPrompt(data: HumanDesignData, question: string,
           meta: meta.length ? meta.join('；') + '；' : '',
           natal: formatHdUtc(basis.natalUtcIso, tzOpts),
           design: formatHdUtc(basis.designUtcIso, tzOpts),
-          rollback: basis.rollbackDays,
+          rollback: Number(basis.rollbackDays.toFixed(4)),
           node: basis.nodeModel === 'true' ? '真交点' : '平交点',
-        }) + dstAdvisory],
+        }) + dstAdvisory,
+          forecastClockNote,
+          ...(basis.solarProjection ?? []).map(s => data.composite ? '命主一' + s : s),
+          ...(data.composite?.person2.basis.solarProjection ?? []).map(s => '命主二' + s)],
       },
       { title: '局势要点', lines: buildMethodSituationDigest('human-design', data, question) },
-      { lines: [buildHumanDesignTopicFocusBlock(data, question)] },
+      { lines: [buildHumanDesignTopicFocusBlock(data, question, !isPureStaticNatal)] },
       {
         title: '核心机械架构',
         lines: [
           ...bulletList(reference.corePrompt.map((line) => fillTemplate(line, coreValues))),
-          ...(definedAuthChain.length >= 2 ? [`- 权威压制顺位：唯一内在权威为 ${zhOnly(authority.nameZh)}（非多重权威；已定义层级 ${definedAuthChain.join(' > ')}，${authority.id === 'emotional' && (data.definedCenters.includes('sacral') || data.definedCenters.includes('spleen')) ? `荐骨负责当下初始启动反应、仍须经情绪波沉淀清晰后再最终承诺；直觉中心的即时人身安全警报豁免等待，其余非紧急决策不可越过主权威 ${zhOnly(authority.nameZh)} 拍板` : `下位已定义中心仅作体感辅助信号、不构成第二权威，须服从主权威 ${zhOnly(authority.nameZh)}`}）`] : []),
+          ...(definedAuthChain.length >= 2 ? [`- 权威压制顺位：唯一内在权威为 ${zhOnly(authority.nameZh)}（非多重权威；已定义层级 ${definedAuthChain.join(' > ')}，${lowerAuthority}）`] : []),
           ...(emotionalWaves ? [`- 情绪波谱：${emotionalWaves}`] : []),
           ...splitTopologyLines,
           ...precisionLines,
@@ -202,7 +218,30 @@ export function renderHumanDesignPrompt(data: HumanDesignData, question: string,
           ['设计13星激活', fmtAllActs(data.design)],
         ])),
       },
-      { lines: [school] },
+      { lines: [selectedEvidence('human-design', options?.schools, {
+        rave: () => [
+          `${data.definedChannels.length}条通道定义${data.definedCenters.length}个中心，${definition.componentCount}个连通分量，${definition.nameZh}`,
+          `${type.nameZh}，策略${coupledStrategy}，权威${authority.nameZh}，悬空闸门${data.hangingGates.map(g => g.gate).join('、') || '无'}`,
+        ],
+        'gene-keys': () => {
+          const axes = (acts: typeof data.personality, first: string, second: string) => {
+            const sun = acts.find(a => a.body === 'sun')!;
+            const earth = acts.find(a => a.body === 'earth')!;
+            return `${first}（太阳）${sun.gateLine} ↔ ${second}（地球）${earth.gateLine}`;
+          };
+          return [
+            '个性轴：' + axes(data.personality, '生命工作', '进化'),
+            '设计轴：' + axes(data.design, '光辉', '目的'),
+            '本盘只定位四核心闸门与爻线，未提供阴影、天赋与悉地词表，不补写逐闸词条',
+          ];
+        },
+        phs: () => {
+          const details = [variables.determination, variables.environment, variables.perspective, variables.motivation];
+          const where = ['设计日地·消化', '设计交点·环境', '个性交点·视角', '个性日地·动机'];
+          return [`变量 ${variables.code}`, ...details.map(({ color, tone, direction }, index) =>
+            `${where[index]} C${color}·T${tone}→${direction === 'L' ? '左' : '右'}`), '仅作观察线索，不给出饮食或治疗处方'];
+        },
+      }), school] },
       { lines: [`【问题】\n${question}`] },
     ]),
   };

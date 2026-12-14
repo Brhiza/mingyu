@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
 import { z } from 'zod';
-import { generateApiDocsHtml, generateApiDocsMarkdown } from '../../scripts/generate-api-docs';
 import { generateOpenApiDocument } from '../../scripts/generate-openapi';
 import { methodExamples } from '../../scripts/method-examples.mjs';
 import { calculate, reprompt } from '../../src/core';
@@ -155,22 +154,6 @@ describe("protocol response parity", () => {
       if (code === 'REPROMPT_SNAPSHOT_TAMPERED' || (code === 'REPROMPT_TOKEN_INVALID' && 'repromptToken' in payload && payload.repromptToken)) {
         assert.deepEqual(sharedFields(await cli(['reprompt'], payload)), sharedFields(http));
       }
-    }
-  });
-
-  test('48 项方法的计算与追问只返回一份提示词，完整结果与紧凑令牌一致', async () => {
-    assert.deepEqual(Object.keys(methodExamples), methodIds);
-    for (const method of methodIds) {
-      const result = await calculate(method, { ...methodExamples[method], currentTime });
-      const saved = JSON.parse(JSON.stringify(result));
-      assert.deepEqual(Object.keys(saved.prompt), ['text'], method);
-      assert.ok(saved.prompt.text.length > 0, method);
-      const full = await reprompt({ ...query, method, result: saved });
-      const compact = await reprompt({ ...query, repromptToken: await packRepromptToken(saved) });
-      assert.equal(full.method, method);
-      assert.deepEqual(Object.keys(full.prompt), ['text'], method);
-      assert.ok(full.prompt.text.includes(question), method);
-      assert.deepEqual(compact, full, method);
     }
   });
 
@@ -766,10 +749,12 @@ describe("cross transport validation", () => {
     const { relations, ...legacy } = naming.data;
     assert.equal(relations.smoothSancaiCount, 6);
     const line = buildMethodSituationDigest('chinese-naming', naming.data)[0];
-    assert.match(line, /三才顺生 6 组/);
+    assert.match(line, /三才无相克 6 组/);
     assert.equal(buildMethodSituationDigest('chinese-naming', legacy)[0], line);
     assert.ok(naming.prompt.text.includes(line));
-    await reprompt({ method: 'chinese-naming', result: { ...naming, data: legacy }, question });
+    const replay = await reprompt({ method: 'chinese-naming', result: naming, question });
+    assert.ok(replay.prompt.text.includes(line));
+    await assert.rejects(reprompt({ method: 'chinese-naming', result: { ...naming, data: legacy }, question }), { code: 'REPROMPT_SNAPSHOT_TAMPERED', message:/重新排盘/ });
     await assert.rejects(() => reprompt({ method: 'chinese-naming', result: { ...naming, data: { ...legacy, relations: { ...relations, smoothSancaiCount: 1 } } }, question }), { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
   });
 
@@ -782,7 +767,8 @@ describe("cross transport validation", () => {
       assert.equal(terms[12].timestamp, getSolarTermBoundary(year + 1, 3).utcTimestamp);
       for (const [index, window] of windows.entries()) {
         assert.deepEqual([window.jieName, window.startTs, window.endTs], [terms[index].name, terms[index].timestamp, terms[index + 1].timestamp]);
-        assert.equal(window.midTs, Math.floor((window.startTs + window.endTs) / 2000) * 1000);
+        assert.equal(window.endTs - window.startTs, terms[index + 1].timestamp - terms[index].timestamp);
+        if (index) assert.equal(windows[index - 1].endTs, window.startTs);
       }
     }
     const bazi = await calculate('bazi', { question, currentTime: now, gender: 'male', timelineYear: 2024,

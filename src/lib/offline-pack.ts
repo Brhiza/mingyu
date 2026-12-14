@@ -20,8 +20,10 @@ export async function fetchOfflineManifest(fetcher: typeof fetch = fetch, signal
 }
 async function validAsset(url: string, response: Response | undefined, deep = false): Promise<boolean> {
   if (!hasOfflineAssetType(url, response)) return false;
-  if (!deep || !url.endsWith('.json')) return true;
+  if (!deep) return true;
   try {
+    // A zero-byte 200 response still has a ReadableStream and can have the expected MIME.
+    if (!url.endsWith('.json')) return (await response.clone().arrayBuffer()).byteLength > 0;
     if (url.startsWith('/qizheng-period-data/') && !await matchesQizhengShardDigest(response, url.split('/').at(-1)!)) return false;
     const data: unknown = await response.clone().json();
     return !isStructuredDataShardPath(url) || isValidDataShard(url, data);

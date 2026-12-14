@@ -1,3 +1,4 @@
+import { setGlobal } from '../fixtures/browser';
 import assert from 'node:assert/strict';
 import { test, type TestContext, describe } from 'node:test';
 import {
@@ -50,7 +51,6 @@ import { getSolarTermBoundary } from '../../src/systems/calendar';
 import { validatePersonalCaseCivilClock } from '../../src/web/workspace/case-birth-validation';
 import { saveWebAiProfile, WEB_AI_STORAGE_KEYS } from '../../src/web/web-ai';
 import worker from '../../src/worker';
-import { setGlobal } from '../fixtures/board-dom';
 import React, { type ReactElement } from 'react';
 import { CLASSICAL_PLANETS, WESTERN_PLANET_NAMES_ZH } from '../../src/systems/astrology/constants';
 import { calculateHoraryData } from '../../src/systems/horary';
@@ -120,7 +120,7 @@ describe("fengshui workbench engine", () => {
     assert.equal(sha2026.taiSui.direction, '南');
     assert.equal(sha2026.suiPo.direction, '北');
     assert.equal(sha2026.sanSha.direction, '北');
-    assert.equal(sha2026.monthlyPlates.length, 12);
+    assert.equal(sha2026.monthlyPlates.length, 24);
     assert.equal(sha2026.annualPalaces.length, 9);
   });
 
@@ -972,17 +972,25 @@ describe("floor plan and case edits", () => {
     assert.doesNotMatch(html, /玄武\/螣蛇/);
   });
 
-  test('姓名读取喜用命中字与三才运势，字典搜索显示 items', async (t) => {
+  test('姓名区分指定偏好与命局取证，显示命中字与三才运势，字典搜索显示 items', async (t) => {
     loadBrowserStyles(t);
     const { TraditionBoard } = await import('../../src/app/components/boards/traditional/TraditionBoards');
     const { data: name } = await calculate('chinese-name', { question, fullName: '李清海', preferredElements: ['水'] });
     const html = await renderBoard(TraditionBoard, props('chinese-name', name));
-    assert.match(html, /喜水（命中清、海）/);
+    assert.match(html.replace(/<[^>]+>/g, ''), /用户指定五行水（命中清、海）/);
+    assert.doesNotMatch(html, /喜水（命中清、海）|命局取证|稳定五行方向/);
     assert.ok(html.includes(name.analysis.sancaiEvidence.relations.map(({ explanation }) => explanation).join(' ｜ ')));
+    const birth = { year: 1990, month: 7, day: 12, timezone: 8, clock: { kind: 'exact', hour: 12, minute: 0, second: 0 } } as const;
+    const { data: automatic } = await calculate('chinese-name', { question, fullName: '李清海', birth });
+    const birthHtml = await renderBoard(TraditionBoard, props('chinese-name', automatic));
+    const birthText = birthHtml.replace(/<[^>]+>/g, '');
+    assert.match(birthText, /命局取证出生用神复核（水：喜）/);
+    assert.ok(birthText.includes(`稳定五行方向${automatic.analysis.preferredElements.join('、')}（命中清、海）`));
+    assert.doesNotMatch(birthText, /用户指定五行/);
     const { data: dictionary } = await calculate('character-query', { question, query: { kind: 'search', radical: '木', limit: 3 } });
     assert.ok('items' in dictionary.result);
     const dictionaryHtml = await renderBoard(TraditionBoard, props('character-query', dictionary));
-    assert.match(dictionaryHtml, /汉字解析[\s\S]*?共 3 字/);
+    assert.match(dictionaryHtml, /汉字解析[\s\S]*?共 279 字 · 当前页 3 字/);
     for (const { char, kangxiStrokes } of dictionary.result.items) {
       assert.ok(dictionaryHtml.includes(`>${char}</strong>`));
       assert.ok(dictionaryHtml.includes(`康熙${kangxiStrokes}画`));
@@ -1057,15 +1065,15 @@ describe("floor plan and case edits", () => {
     assert.ok(html.includes(data.energySequence));
   });
 
-  test('牙牌古法三轮仅在有总等级时为总开数加分隔符', async (t) => {
+  test('牙牌古法三轮仅作总计，逐轮分级且不采信外加总评级', async (t) => {
     loadBrowserStyles(t);
     const { YapaiBoard } = await import('../../src/app/components/boards/cards/YapaiBoard');
     const { data } = await calculate('yapai', { question, currentTime, yapai: { spread: 'classical-full', selectionMode: 'random' } });
     assert.ok(data.classical);
     const html = await renderBoard(YapaiBoard, props('yapai', data));
-    assert.ok(html.includes(`<p>三轮合计 ${data.classical.totalOpenings} 开</p>`));
+    assert.ok(html.includes(`<p>三轮合计 ${data.classical.totalOpenings} 开（只作统计，逐轮分级）</p>`));
     const graded = await renderBoard(YapaiBoard, props('yapai', { ...data, classical: { ...data.classical, grade: '上上' } }));
-    assert.ok(graded.includes(`<p>三轮合计 ${data.classical.totalOpenings} 开 · 上上</p>`));
+    assert.ok(graded.includes(`<p>三轮合计 ${data.classical.totalOpenings} 开（只作统计，逐轮分级）</p>`));
   });
 
   test('紫微合盘表头区分宫数和双向叠宫条数', async (t) => {
@@ -1079,7 +1087,7 @@ describe("floor plan and case edits", () => {
     assert.match(html, /同支叠宫与流年同步[\s\S]*?12宫/);
   });
 
-  test('宿曜 28 年条默认取斗，兼容显式归并并优先读取流年规则', async (t) => {
+  test('宿曜 28 年条默认取斗，仅依流年归并规则，缺规则不擅自推断', async (t) => {
     loadBrowserStyles(t);
     const { SuyaoBoard } = await import('../../src/app/components/boards/astro/SuyaoBoard');
     const input = { question, person1: { year: 1990, month: 5, day: 15, timezone: 8 }, targetDate: { year: 2011, month: 6, day: 1 } };
@@ -1088,7 +1096,7 @@ describe("floor plan and case edits", () => {
     const defaultHtml = await renderBoard(SuyaoBoard, props('suyao', data));
     assert.equal(defaultHtml.match(/2010年<\/small><strong>([^<]+)/)?.[1], '斗宿');
     for (const [yearRule, optionRule, expected] of [
-      [undefined, undefined, '斗宿'], [undefined, 'nv', '女宿'], [undefined, 'dou', '斗宿'],
+      [undefined, undefined, undefined], [undefined, 'nv', undefined], [undefined, 'dou', undefined],
       ['nv', 'dou', '女宿'], ['dou', 'nv', '斗宿'],
     ] as const) {
       const snapshot = { ...data, options: { oxMergeRule: optionRule }, timing: { ...data.timing, year: { ...data.timing.year, oxMergeRule: yearRule } } };
@@ -1143,13 +1151,8 @@ describe("floor plan and case edits", () => {
       for (const stem of stems) {
         const checks = inspectQimenPalaceObstructions({
           gong,
-          name: `${gong}宫`,
-          direction: '',
-          element: '',
-          diPan: { stem: '戊' },
           tianPan: { star: '天蓬', stem },
           renPan: { door: '休门' },
-          shenPan: { god: '值符' },
         });
         const expected = checks.punishments.includes(stem) && checks.tombs.some((t) => t.stem === stem) ? '刑墓'
           : checks.punishments.includes(stem) ? '击刑'

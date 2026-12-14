@@ -1,6 +1,8 @@
+import { resolveCompactZiweiReference, ziweiSyncYearResolver } from './ziwei/horoscope-range';
 import catalog from './ziwei/data/independent-ziwei-synastry-catalog.json';
 import { indexBy } from './shared/declarative';
-import { normalizeZiweiPalaceName, normalizeZiweiRules } from './ziwei/index';
+import { normalizeZiweiPalaceName } from './ziwei/index';
+import { resolveZiweiRules } from './defaults';
 import type { z } from 'zod';
 import type { ziweiSynastryIndependentInput } from '../schemas/index';
 import type { RuntimeContext } from '../core/runtime-context';
@@ -10,14 +12,14 @@ import type { PromptMeta } from '../prompt/prompt-meta';
 import {
   calculateZiweiCandidateData,
   calculateZiweiIndependentData,
-  restoreZiweiCandidateClockMetadata,
   type ZiweiBirthSegments,
   type ZiweiExactData,
 } from './ziwei';
 import { locateCrossFlying } from './ziwei-cross-flying';
-import { formatFixedTimezoneOffset, parseIsoTimestamp, resolveCivilDayStart } from './shared/civil-time';
+import { formatFixedTimezoneOffset, parseIsoTimestamp } from './shared/civil-time';
 import { birthTimezoneOrDefault, isLunarDateDiscrepancyWarning } from './birth-time';
-import { aggregateCandidateFacts, resolveSyncYearSampleTimestamp } from './shared/candidate-aggregate';
+import { aggregateCandidateFacts } from './shared/candidate-aggregate';
+import { formatBeijingInterval, splitTimeWindow } from './shared/flow-window';
 import { renderZiweiSynastryPrompt } from './ziwei-synastry-prompt';
 
 import {
@@ -77,6 +79,13 @@ function compatibility(first: Natal, second: Natal) {
 
 type Evidence = ReturnType<typeof compatibility>;
 export type ZiweiSynastryFact = Evidence['overlays'][number] | Evidence['crossMutagens'][number] | Evidence['gaps'][number];
+// 候选区间右端不含，以最后一个可能的出生秒作为双方可共同起算的下界。
+function birthConfirmedAt(chart: { basis: { utcDateTime: string } } | { unknown: { candidates: readonly { endTimestamp: number }[] } }, index?: number) {
+  if ('basis' in chart) return parseIsoTimestamp(chart.basis.utcDateTime);
+  const candidate = index === undefined ? undefined : chart.unknown.candidates[index];
+  return candidate ? candidate.endTimestamp - 1000 : Infinity;
+}
+
 type Variant = { index: number | null; chart: ZiweiExactData };
 
 function aggregate(first: Variant[], second: Variant[], page?: Input['comparisonPage']) {
@@ -120,8 +129,8 @@ async function calculateData(input: Source, context?: RuntimeContext) {
   if (context?.checkCandidatePairs && shouldCompare && source.person1.birth.clock.kind !== 'exact' && source.person2.birth.clock.kind !== 'exact') {
     const { ziweiBirthSegments } = await import('./ziwei-birth-range');
     [firstSegments, secondSegments] = await Promise.all([
-      ziweiBirthSegments(source.person1.birth, normalizeZiweiRules(source.person1.rules)),
-      ziweiBirthSegments(source.person2.birth, normalizeZiweiRules(source.person2.rules)),
+      ziweiBirthSegments(source.person1.birth, resolveZiweiRules(source.person1.rules)),
+      ziweiBirthSegments(source.person2.birth, resolveZiweiRules(source.person2.rules)),
     ]);
     context.checkCandidatePairs(firstSegments.segments.length, secondSegments.segments.length);
   }
@@ -135,7 +144,7 @@ async function calculateData(input: Source, context?: RuntimeContext) {
     }
     const chosen = 'unknown' in data ? (value.candidateIndex === undefined ? null : variants[value.candidateIndex]) : variants[0];
     const segment = 'unknown' in data && chosen ? data.unknown.candidates[chosen.index!] : undefined;
-    const validFrom = segment ? segment.endTimestamp - 1000 : chosen ? parseIsoTimestamp(chosen.chart.basis.utcDateTime) : Infinity;
+    const validFrom = birthConfirmedAt(data, value.candidateIndex);
     const horoscopeAt = async (timestamp: number) => {
       if (timestamp < validFrom) throw inputError('运限参考时刻不得早于所选出生区间内的最晚候选瞬时。', 'referenceTime');
       const sourceAt = { ...natalSource, referenceTime: new Date(timestamp).toISOString() };
@@ -148,10 +157,9 @@ async function calculateData(input: Source, context?: RuntimeContext) {
     };
     const { timeZoneId } = value.birth;
     const timezone = birthTimezoneOrDefault(value.birth.timezone);
-    const zone = timeZoneId ? { timeZoneId } : { timezone };
-    const yearStart = (year: number) => resolveCivilDayStart({ year, month: 1, day: 1, ...zone }).utcTimestamp;
+    const yearLimits = chosen && input.syncYears ? ziweiSyncYearResolver(chosen.chart) : undefined;
     const zoneLabel = timeZoneId ?? `UTC${formatFixedTimezoneOffset(timezone)}`;
-    return { data, variants, chosen, validFrom, horoscopeAt, yearStart, zoneLabel };
+    return { data, variants, chosen, validFrom, horoscopeAt, yearLimits, zoneLabel };
   };
   const first = await person(source.person1, firstSegments);
   const second = await person(source.person2, secondSegments);
@@ -186,16 +194,24 @@ async function calculateData(input: Source, context?: RuntimeContext) {
     limitation: catalog.horoscopeLimitation,
   } : null;
   const annualSync = selected && input.syncYears ? await (async () => {
-    const years = await Promise.all(
+    const limits1 = first.yearLimits, limits2 = second.yearLimits;
+    if (!limits1 || !limits2) throw inputError('未取得双方出生候选的排盘时钟，无法计算多年流年同步。', 'syncYears');
+    const periods = (await Promise.all(
       Array.from({ length: input.syncYears!.endYear - input.syncYears!.startYear + 1 }, async (_, i) => {
         const year = input.syncYears!.startYear + i;
-        const startTimestamp = Math.max(first.validFrom, second.validFrom, first.yearStart(year), second.yearStart(year));
-        const endTimestamp = Math.min(first.yearStart(year + 1), second.yearStart(year + 1));
-        if (startTimestamp >= endTimestamp) {
-          return { year, status: 'no_overlap' as const, sampleTimestamp: null, reason: '该公历年内双方有效运限没有共同时间区间。' };
-        }
-        const sampleTimestamp = resolveSyncYearSampleTimestamp(year, startTimestamp, endTimestamp, 'midpoint');
-        const [h1, h2] = await Promise.all([first.horoscopeAt(sampleTimestamp), second.horoscopeAt(sampleTimestamp)]);
+        const [a, b] = await Promise.all([limits1(year), limits2(year)]);
+        const parts = a.spans.flatMap(one => b.spans.flatMap(two => splitTimeWindow({
+          startTimestamp: Math.max(first.validFrom, second.validFrom, one.startTimestamp, two.startTimestamp),
+          endTimestamp: Math.min(one.endTimestamp, two.endTimestamp),
+        }, [...a.cuts, ...b.cuts])));
+        return parts.length ? parts.map(part => ({ year, ...part }))
+          : [{ year, status: 'no_overlap' as const, reason: '该公历年内双方有效运限没有共同时间区间。' }];
+      }),
+    )).flat();
+    const years = await Promise.all(periods.map(async part => {
+        if ('status' in part) return part;
+        const { year, startTimestamp, endTimestamp } = part;
+        const [h1, h2] = await Promise.all([first.horoscopeAt(startTimestamp), second.horoscopeAt(startTimestamp)]);
         const summarize = ({ decadal, yearly, decadalPeriod }: typeof h1) => {
           const pillar = (layer: typeof decadal) => `${layer.heavenlyStem}${layer.earthlyBranch}(${layer.natalPalace})`;
           return { decadalPeriod, decadal: pillar(decadal), yearly: pillar(yearly), yearlyMutagen: yearly.mutagen };
@@ -206,7 +222,7 @@ async function calculateData(input: Source, context?: RuntimeContext) {
         return {
           year,
           status: 'ok' as const,
-          sampleTimestamp,
+          span: formatBeijingInterval(part),
           window: { startTimestamp, endTimestamp },
           person1: summarize(h1),
           person2: summarize(h2),
@@ -222,14 +238,13 @@ async function calculateData(input: Source, context?: RuntimeContext) {
             person2YearlyOnPerson1Palace: locateOn(person1, h2.yearly),
           },
         };
-      }),
-    );
+    }));
     return {
       startYear: input.syncYears!.startYear,
       endYear: input.syncYears!.endYear,
       years,
       timeZones: { person1: first.zoneLabel, person2: second.zoneLabel },
-      limitation: `多年流年同步取双方出生时区（甲方 ${first.zoneLabel}，乙方 ${second.zoneLabel}）的同名公历年半开区间，与双方出生后的有效运限求交。`,
+      limitation: `多年流年同步取双方出生时区（甲方 ${first.zoneLabel}，乙方 ${second.zoneLabel}）同名公历年与有效运限的交集，依各自换岁和换年法分段（北京时，含起不含止）。`,
     };
   })() : undefined;
   const compact = (data: typeof first.data) => 'unknown' in data
@@ -240,42 +255,57 @@ async function calculateData(input: Source, context?: RuntimeContext) {
     ? `运限合参仅含${[horoscopeComparison.person1, horoscopeComparison.person2].some(({ decadalPeriod }) => decadalPeriod.kind === 'childhood') ? '阶段运限' : '大限'}与流年，完整专业证据尚未迁移。`
     : '运限合参与完整专业证据尚未迁移。';
   const calendarWarnings = [...new Set([...first.variants, ...second.variants].flatMap((item) => item.chart.limitations).filter((l) => isLunarDateDiscrepancyWarning(l) || l.includes('夏令时')))];
-  return { input: source, charts: { person1: compact(first.data), person2: compact(second.data) }, selected,
+  const data = { input: source, charts: { person1: compact(first.data), person2: compact(second.data) }, selected,
     ...(horoscopeComparison ? { horoscopeComparison } : {}), ...(annualSync ? { annualSync } : {}),
     comparison: shouldCompare ? aggregate(first.variants, second.variants, input.comparisonPage) : null,
     limitation: `独立紫微双盘提供双方各自本命宫干四化、宫位叠合、生年四化及选定双盘的宫干化星跨盘定位；全部候选比较不汇总宫干飞化。不确定出生仅返回候选摘要，完整候选盘可通过独立紫微单盘获取。${horoscopeNote}${calendarWarnings.length ? `\n${calendarWarnings.join('\n')}` : ''}` };
+  // 在压缩候选之前保留已选盘，仅供本次渲染使用，不把内部运限写入存档。
+  const flowsAt = async (iso?: string) => {
+    if (!first.chosen || !second.chosen) return;
+    const timestamp = parseIsoTimestamp(input.referenceTime ?? iso ?? '');
+    const commonStart = Math.max(first.validFrom, second.validFrom);
+    if (!Number.isFinite(timestamp) || timestamp < commonStart) return;
+    const [person1, person2] = await Promise.all([
+      resolveCompactZiweiReference(first.chosen.chart, timestamp, commonStart),
+      resolveCompactZiweiReference(second.chosen.chart, timestamp, commonStart),
+    ]);
+    return person1 && person2 ? {
+      person1: { ...person1, chart: first.chosen.chart },
+      person2: { ...person2, chart: second.chosen.chart },
+    } : undefined;
+  };
+  return { data, flowsAt };
 }
 
-export type ZiweiSynastryData = Awaited<ReturnType<typeof calculateData>>;
+export type ZiweiSynastryData = Awaited<ReturnType<typeof calculateData>>['data'];
 
-export function buildZiweiSynastryPromptMeta(data: ZiweiSynastryData, currentTime?: string): PromptMeta {
+export function buildZiweiSynastryPromptMeta(data: ZiweiSynastryData, currentTime?: string, hasCurrentFlow?: boolean): PromptMeta {
   const comparisonPage = data.comparison?.page;
   const uncertainTime = Boolean(
     (data.charts?.person1 && 'unknown' in data.charts.person1)
     || (data.charts?.person2 && 'unknown' in data.charts.person2),
   );
+  const timing = hasCurrentFlow ?? Boolean(data.selected && currentTime && (['person1', 'person2'] as const).every((id) =>
+    parseIsoTimestamp(currentTime) >= birthConfirmedAt(data.charts[id], data.input[id].candidateIndex)));
   return {
     uncertainTime,
     hasExactCrossBalance: false,
     isPaginated: Boolean(comparisonPage && ((comparisonPage.offset ?? 0) > 0 || comparisonPage.nextOffset !== null)),
-    hasTiming: Boolean(data.annualSync || data.horoscopeComparison || data.input.referenceTime || data.input.syncYears || (data.selected && currentTime)),
+    hasTiming: Boolean(data.annualSync?.years.some(year => year.status === 'ok') || data.horoscopeComparison || timing),
   };
 }
 
 export async function ziweiSynastryIndependent(input: Input, context?: RuntimeContext, currentTime?: string) {
-  const data = await calculateData(input, context);
+  const { data, flowsAt } = await calculateData(input, context);
   const effCurrentTime = currentTime ?? input.currentTime;
-  return { data, summary: { title: '紫微双人合盘', lines: [data.selected ? `已选择双盘：${data.selected.evidence.overlays.length} 条宫位叠合` : '出生候选尚未确定', ...(data.comparison ? [`候选组合：${data.comparison.total}`] : [])] }, prompt: renderZiweiSynastryPrompt(data, input.question, input.prompt, effCurrentTime), promptMeta: buildZiweiSynastryPromptMeta(data, effCurrentTime) };
+  const flows = await flowsAt(effCurrentTime);
+  return { data, summary: { title: '紫微双人合盘', lines: [data.selected ? `已选择双盘：${data.selected.evidence.overlays.length} 条宫位叠合` : '出生候选尚未确定', ...(data.comparison ? [`候选组合：${data.comparison.total}`] : [])] }, prompt: await renderZiweiSynastryPrompt(data, input.question, input.prompt, effCurrentTime, flows), promptMeta: buildZiweiSynastryPromptMeta(data, effCurrentTime, Boolean(flows)) };
 }
 
 export async function promptForSavedZiweiSynastryIndependent(data: unknown, source: Source, question: string, options?: Input['prompt'], context?: RuntimeContext, savedCurrentTime?: string, referenceTime = savedCurrentTime) {
-  const expected = await calculateData(source, context);
-  const saved = data as { charts?: Partial<Record<PersonId, unknown>> } | null | undefined;
-  const restoreClock = (person: PersonId) => {
-    const chart = expected.charts[person];
-    return 'unknown' in chart ? restoreZiweiCandidateClockMetadata(saved?.charts?.[person], chart.unknown.source) : saved?.charts?.[person];
-  };
-  const withClockMetadata = saved?.charts && { ...saved, charts: { ...saved.charts, person1: restoreClock('person1'), person2: restoreClock('person2') } };
-  assertSavedSnapshotMatch(withClockMetadata, expected, '紫微双盘与双方出生资料不一致。');
-  return { ...renderZiweiSynastryPrompt(expected, question, options, referenceTime ?? savedCurrentTime), promptMeta: buildZiweiSynastryPromptMeta(expected, referenceTime ?? savedCurrentTime) };
+  const { data: expected, flowsAt } = await calculateData(source, context);
+  assertSavedSnapshotMatch(data, expected, '紫微双盘与双方出生资料或时制不一致，请重新排盘。');
+  const currentTime = referenceTime ?? savedCurrentTime;
+  const flows = await flowsAt(currentTime);
+  return { ...await renderZiweiSynastryPrompt(expected, question, options, currentTime, flows), promptMeta: buildZiweiSynastryPromptMeta(expected, currentTime, Boolean(flows)) };
 }

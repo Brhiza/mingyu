@@ -9,6 +9,7 @@ import { brandConfigHtmlPlugin } from './build/brand';
 import { browserZodPlugin, webManualChunks } from './build/chunking';
 import { swVersionStampPlugin } from './build/offline-manifest';
 import { zodLocalesPlugin } from './scripts/zod-locales-plugin.mjs';
+import { buildSchoolIdentifiers } from './src/prompt/schools/identifiers';
 import { resolveBrandConfig } from './src/brand-config';
 
 const rootDir = dirname(fileURLToPath(import.meta.url));
@@ -30,6 +31,7 @@ export default defineConfig(({ mode }) => {
     ],
     define: {
       __MINGYU_BROWSER_ASSETS__: 'true',
+      __MINGYU_SCHOOL_IDS__: JSON.stringify(buildSchoolIdentifiers()),
       __MINGYU_WORKER_ASSETS__: 'false',
       __MINGYU_BRAND_CONFIG__: JSON.stringify(brand),
       __MINGYU_LOCAL_ZIWEI_CARDS__: JSON.stringify(listLocalZiweiCardAssets(rootDir)),

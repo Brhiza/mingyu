@@ -5,17 +5,16 @@ import { mergeFrameworkIntoPrompt } from '../../../prompt/prompt-guidance';
 import { parsePromptDocument, prependSection, renderPromptDocument } from '../../../prompt/prompt-document';
 import { distillPromptForTier, stripQuestionSectionFromPrompt } from '../../../prompt/prompt-profile';
 import { splitPromptQuestion } from '../../../prompt/prompt-question';
-import { parseQuestionContext } from '../../../systems/question-context';
 import { formatCaseSummary } from '../../../web/workspace/cases-store';
-import type { SupplementaryInfoValues } from '../../../web/workspace/supplementary-info';
-import { DEFAULT_RESULT_QUESTIONS, getResultQuestionDraft, NO_RESULT_QUESTION, supportsClassicalReferences, type PromptDensityTier, type ResultState } from './result-state';
+import { describeCaseRange } from '../../../web/workspace/case-reverse-codec';
+import { DEFAULT_RESULT_QUESTIONS, getResultQuestionDraft, NO_RESULT_QUESTION, type PromptDensityTier, type ResultState } from './result-state';
 
 type ResultSnapshot = NonNullable<ResultState['latestResult']>;
 
 export function buildRepromptRequest(
   method: Method,
   question: string,
-  result: Pick<ResultSnapshot, 'currentTime' | 'data' | 'timeBasis' | 'pointTimeInput' | 'promptOptions' | 'outputLanguage'>,
+  result: Pick<ResultSnapshot, 'currentTime' | 'data' | 'timeBasis' | 'pointTimeInput' | 'promptOptions' | 'outputLanguage' | 'snapshotQuestion'>,
   payloadOutputLanguage: unknown,
   promptOptions: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -26,7 +25,7 @@ export function buildRepromptRequest(
     result: { method, ...result },
     ...(typeof payloadOutputLanguage === 'string'
       ? { outputLanguage: payloadOutputLanguage } : {}),
-    ...(Object.keys(promptOptions).length > 0 ? { prompt: promptOptions } : {}),
+    ...(result.promptOptions !== undefined || Object.keys(promptOptions).length > 0 ? { prompt: promptOptions } : {}),
   };
 }
 
@@ -37,36 +36,12 @@ export function buildResultPageRepromptRequest(
   state: Pick<ResultState, 'latestPayload'> & { latestResult: ResultSnapshot },
   promptOptions: Record<string, unknown>,
 ): Record<string, unknown> {
-  const { data, timeBasis, pointTimeInput, promptOptions: previousOptions, outputLanguage } = state.latestResult;
+  const { data, timeBasis, pointTimeInput, promptOptions: previousOptions, outputLanguage, snapshotQuestion } = state.latestResult;
   return buildRepromptRequest(method, question, {
     currentTime, data, timeBasis, promptOptions: previousOptions, outputLanguage,
+    ...(snapshotQuestion !== undefined ? { snapshotQuestion } : {}),
     ...(pointTimeInput !== undefined ? { pointTimeInput } : {}),
   }, state.latestPayload.outputLanguage, promptOptions);
-}
-
-function inferTemplateFromContext(method: Method, question: string, supplementary: SupplementaryInfoValues) {
-  const text = `${question} ${supplementary.lifeStageContext} ${supplementary.subjectRole}`.trim();
-  const topic = parseQuestionContext(text).inferredTopic;
-  if (topic === 'ganqing' || topic === 'shiye' || topic === 'caifu') return topic;
-  if (method === 'liuyao' && (topic === 'guaishen' || topic === 'lost')) return 'guaishen';
-  return 'general';
-}
-
-export function buildRepromptOptions(
-  method: Method,
-  question: string,
-  supplementary: SupplementaryInfoValues,
-  includeClassics: boolean,
-  existingOptions: unknown,
-): Record<string, unknown> {
-  const existing = existingOptions && typeof existingOptions === 'object' && !Array.isArray(existingOptions)
-    ? existingOptions as Record<string, unknown> : {};
-  return {
-    ...existing,
-    ...(supportsClassicalReferences(method) ? { includeClassics } : {}),
-    ...(method === 'liuyao' ? { liuyaoTemplate: inferTemplateFromContext(method, question, supplementary) } : {}),
-    ...(method === 'liuren' ? { liurenTemplate: inferTemplateFromContext(method, question, supplementary) } : {}),
-  };
 }
 
 export function estimatePromptTokens(text: string): number {
@@ -103,15 +78,20 @@ export function transformResultPrompt(
   let text = formatPromptForTier(rawText, promptDensityTier, questionDraft ?? '');
   if (!text.trim()) return text;
   const { person, partner, mode, question } = currentCtx ?? {};
-  if (method !== 'maya' && (person?.timeReverseBirthRange || partner?.timeReverseBirthRange)) {
+  if ((mode === 'personal' || mode === 'compatibility') && method !== 'minglu' &&
+      (person?.timeReverseBirthRange || person?.reverseSource ||
+       (mode === 'compatibility' && (partner?.timeReverseBirthRange || partner?.reverseSource)))) {
+    const ranges = [person, ...(mode === 'compatibility' ? [partner] : [])].map((p, index) => {
+      const range = describeCaseRange(p);
+      return range && `${mode === 'compatibility' ? `第${index + 1}人` : ''}${range}`;
+    }).filter(Boolean).join('，');
     const note = mode === 'personal' && method === 'bazi'
       ? '八字采用逆推候选区间，请保留区间内的候选差异。'
-      : mode === 'personal' && method === 'minglu'
-        ? '八字采用逆推候选区间。其余需要时分的章节使用区间中点估算，宫位、运限等结论随实际出生时刻而变。'
-        : '需要时分的盘面使用逆推候选区间中点估算，宫位、运限等结论随实际出生时刻而变。';
-    text = renderPromptDocument(prependSection(parsePromptDocument(text), { header: '【逆推出生时间】', body: note }, { ifMissing: true }));
+      : '仅支持单一时刻的项目按候选区间中点估算，跨日时日期也可能变化，请勿当作已确认的出生时刻。';
+    text = renderPromptDocument(prependSection(parsePromptDocument(text), { header: '【逆推出生时间】', body: `${ranges}。${note}` }, { ifMissing: true }));
   }
-  if (promptDensityTier === 'brief' || promptDensityTier === 'deep' || state.isCompatOverviewMode?.() || text.includes('【指定解读框架：')) return text;
+  // mergeFrameworkIntoPrompt 只检查正文分段，问题中的同名标题不代表已指定框架。
+  if (promptDensityTier === 'brief' || promptDensityTier === 'deep' || state.isCompatOverviewMode?.()) return text;
 
   const activeQuestion = questionDraft ?? question ?? '';
   const recommended = recommendFrameworkForMethod(activeQuestion, method);

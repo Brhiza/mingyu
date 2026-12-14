@@ -1,4 +1,3 @@
-import { formatCivilDateTime, formatFixedTimezoneOffset } from '../systems/shared/fixed-offset-time';
 import { APP_NAME } from '../brand-config';
 import {
   METHOD_META, methodIds, type DivinationGroup, type HomeInstantCastGroup, type Method, type MethodMetadata, type ShortcutGroup,
@@ -13,6 +12,7 @@ export {
   type TenGodDisplayMode, type WorkspaceThemeId, type WorkspacePreferences, type WuxingColorMode,
   COLOR_THEME_DEFINITIONS, WORKSPACE_THEME_DEFINITIONS,
   applyWorkspaceTheme, applyWuxingColorMode, syncDocumentThemeColor, getDisplayThemeMode, setDisplayThemeMode, initSavedDisplayThemeMode,
+  getDisplayThemePreference, type DisplayThemePreference,
   applyStoredDisplayThemeMode, DISPLAY_THEME_MODE_STORAGE_KEY, DRAWER_PINNED_STORAGE_KEY,
   WORKSPACE_PREFERENCES_STORAGE_KEY, DEFAULT_WORKSPACE_PREFERENCES,
   isBaziColumnsMode, isShenshaLabelMode, isShenshaSortMode, isTenGodDisplayMode, isWorkspaceThemeId, isWuxingColorMode,
@@ -184,7 +184,7 @@ export function buildInstantDivinationFields(
 ): Record<string, unknown> {
   return method === 'qimen'
     ? { qimen: { method: '转盘', scope: 'hour', ...time }, prompt: { scope: 'hourly' } }
-    : { liuren: time, prompt: { liurenTemplate: 'general' } };
+    : { liuren: time };
 }
 
 export function buildInstantPayload(
@@ -192,6 +192,7 @@ export function buildInstantPayload(
   timeStandard: InstantTimeStandard,
   place: { displayName: string; longitude: number; latitude: number },
   question: string,
+  rules = loadGlobalRules(),
 ): { method: Method; payload: Record<string, unknown> } {
   const now = new Date();
   const q = question.trim() || '请根据当下即时起盘，解析目前态势与核心吉凶。';
@@ -199,29 +200,23 @@ export function buildInstantPayload(
   if (choice === 'qimen' || choice === 'liuren') {
     const time = instantTimeOptions(timeStandard, place.longitude);
     const raw = { question: q, ...buildInstantDivinationFields(choice, time) };
-    return { method: choice, payload: applyGlobalRulesToPayload(choice, raw, true) as Record<string, unknown> };
+    return { method: choice, payload: applyGlobalRulesToPayload(choice, raw, true, rules) as Record<string, unknown> };
   }
 
-  const rules = loadGlobalRules();
-  const date = { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() };
-  const clock = { hour: now.getHours(), minute: now.getMinutes(), second: 0 };
+  const observer = timeStandard === 'true-solar' || choice === 'astrolabe' || choice === 'qizheng';
+  const locationName = place.displayName.trim() || rules.time.defaultPlaceDisplayName;
   const raw = {
-    question: q,
-    birth: {
-      ...date, calendar: 'solar', gender: 'male', timeStandard,
-      clock: { kind: 'exact', hour: clock.hour, minute: clock.minute },
-      referenceInstant: formatCivilDateTime({ ...date, ...clock }) + formatFixedTimezoneOffset(-now.getTimezoneOffset() / 60),
-      ...(timeStandard === 'true-solar' || choice === 'astrolabe' || choice === 'qizheng'
-        ? {
-            locationName: place.displayName || rules.time.defaultPlaceDisplayName,
-            longitude: place.longitude,
-            latitude: place.latitude,
-          }
-        : {}),
-    },
+    question: q, type: choice, timeStandard, at: new Date(Math.floor(now.getTime() / 1000) * 1000).toISOString(),
+    ...(observer ? { observer: {
+      ...(locationName && { locationName }),
+      longitude: place.longitude, latitude: place.latitude,
+      ...(rules.time.defaultPlaceTimeZoneId
+        ? { timeZoneId: rules.time.defaultPlaceTimeZoneId }
+        : { timezone: rules.time.defaultPlaceTimezone }),
+    } } : {}),
   };
   return {
-    method: choice,
-    payload: applyGlobalRulesToPayload(choice, raw, false) as Record<string, unknown>,
+    method: 'instant',
+    payload: applyGlobalRulesToPayload('instant', raw, false, rules) as Record<string, unknown>,
   };
 }

@@ -1,20 +1,18 @@
 import { getBranchIndex, getBranchWuxing, getSeasonState, getStemWuxing, isChong, isHe, isKe, isSheng, isXing } from '../calendar';
-import { EARTHLY_BRANCHES, getElementLifeStage, isLiuhai, isStem } from '../ganzhi-foundation';
-import { isGenericOverviewOnly, parseQuestionContext, stripNegatedClauses, stripQuestionBackground } from '../question-context';
+import { EARTHLY_BRANCHES, getElementLifeStage, getElementRelation as elemPair, isLiuhai, isStem } from '../ganzhi-foundation';
+import { BRANCH_DIRECTION as BRANCH_DIR } from '../shared/branch-directions';
+import { divinationSubject, isGenericOverviewOnly, parseQuestionContext, stripNegatedClauses, stripQuestionBackground } from '../question-context';
 import { LIUREN_RI_DE, LU_SHEN, SANHE_SHENSHA } from '../shared/shensha-tables';
 import { getDayStemResidence, isLiurenNoblemanReversed } from './plate';
 import ruleData from './prompt-topics.json';
-import { liurenSixRelative } from './prompt-verdict';
+import { liurenSixRelative, dayRelTag } from './prompt-verdict';
+import type { CastTopic } from '../../prompt/classical-topic';
 import type { LiurenData, LiurenPlateItem } from './types';
 
 export type LiurenTopicKey =
   | 'shiye' | 'caifu' | 'ganqing' | 'guaishen' | 'lost' | 'litigation'
   | 'academic' | 'house' | 'travel' | 'family' | 'social' | 'decision';
 
-const BRANCH_DIR: Readonly<Record<string, string>> = {
-  子: '正北', 丑: '东北', 寅: '东北', 卯: '正东', 辰: '东南', 巳: '东南',
-  午: '正南', 未: '西南', 申: '西南', 酉: '正西', 戌: '西北', 亥: '西北',
-};
 const TOPIC_LABELS = ruleData.LIUREN_TOPIC_CLASS_GODS as Record<string, { label: string }>;
 const EXPLICIT_TOPIC_RULES: ReadonlyArray<[LiurenTopicKey, RegExp]> = [
   ['lost', /(?:失物|遗失|寻人|走失|弄丢|找不到|不见了|落在哪)/u],
@@ -31,28 +29,18 @@ const EXPLICIT_TOPIC_RULES: ReadonlyArray<[LiurenTopicKey, RegExp]> = [
   ['decision', /(?:该不该|要不要|去还是留|选哪|二选一|抉择|做决定|取舍|行动|出手|放弃|坚持)/u],
 ];
 
-function resolveTopic(question: string): { topic: LiurenTopicKey; gender?: '男' | '女'; hasHealthSecondary: boolean } | null {
+function resolveTopic(question: string, selected?: CastTopic): { topic: LiurenTopicKey; gender?: '男' | '女'; hasHealthSecondary: boolean } | null {
   const trimmed = question.trim();
-  if (!trimmed) return null;
+  if (selected === 'general') return null;
   const ctx = parseQuestionContext(trimmed);
-  const semantic = stripNegatedClauses(ctx.cleanQuestion || trimmed);
+  const { text: semantic, gender } = divinationSubject(ctx);
+  if (selected) return { topic: selected, gender,
+    hasHealthSecondary: ctx.inferredTopic === 'guaishen' || Boolean(ctx.allTopics?.includes('guaishen')) };
   if (!semantic.trim() || isGenericOverviewOnly(semantic)) return null;
   const hasHealthSecondary = ctx.inferredTopic !== 'guaishen' && Boolean(ctx.allTopics?.includes('guaishen'));
-  if (ctx.inferredTopic !== 'general') return { topic: ctx.inferredTopic as LiurenTopicKey, gender: ctx.gender, hasHealthSecondary };
+  if (ctx.inferredTopic !== 'general') return { topic: ctx.inferredTopic as LiurenTopicKey, gender, hasHealthSecondary };
   const hit = EXPLICIT_TOPIC_RULES.find(([, re]) => re.test(semantic));
-  return hit ? { topic: hit[0], gender: ctx.gender, hasHealthSecondary } : null;
-}
-
-function elemPair(fromEl: string, toEl: string): '生' | '被生' | '克' | '被克' | '比和' {
-  if (!fromEl || !toEl || fromEl === toEl) return '比和';
-  if (isSheng(fromEl, toEl)) return '生';
-  if (isSheng(toEl, fromEl)) return '被生';
-  return isKe(fromEl, toEl) ? '克' : '被克';
-}
-
-function dayRelTag(br: string, dayElem: string): string {
-  const r = elemPair(getBranchWuxing(br), dayElem);
-  return r === '生' ? '生我' : r === '克' ? '克我' : r === '被生' ? '我生' : r === '被克' ? '我克' : '比和';
+  return hit ? { topic: hit[0], gender, hasHealthSecondary } : null;
 }
 
 function pairText(a: string, b: string, aLabel: string, bLabel: string): string {
@@ -92,7 +80,7 @@ function buildChartHelper(data: LiurenData) {
     xunKong.includes(br) ? '旬空' : '',
     monthBranch && isChong(br, monthBranch) ? '月破' : '',
     under && xunKong.includes(under) ? `坐「${under}」空` : '',
-    extra && isTomb(br, under) ? '入墓' : '',
+    extra && isTomb(br, under) ? (getBranchWuxing(br) === '土' ? '入墓（土随火）' : '入墓') : '',
     extra && isControlled(br, under) ? '受克' : '',
   ].filter(Boolean).join('·');
 
@@ -168,7 +156,7 @@ function buildChartHelper(data: LiurenData) {
 
 type Helper = ReturnType<typeof buildChartHelper>;
 
-function renderTopicLines(topic: LiurenTopicKey, data: LiurenData, question: string, h: Helper, gender?: '男' | '女'): string[] {
+function renderTopicLines(topic: LiurenTopicKey, data: LiurenData, question: string, h: Helper, gender?: '男' | '女', subtopicId?: string): string[] {
   const { dayStem, dayBranch, monthBranch, dayElem, xunKong, l1, l3, chu, mo } = h;
   const ganEl = l1 ? getBranchWuxing(l1.upper) : '';
   const zhiEl = l3 ? getBranchWuxing(l3.upper) : '';
@@ -296,7 +284,8 @@ function renderTopicLines(topic: LiurenTopicKey, data: LiurenData, question: str
       ];
     }
     case 'family': {
-      const targetRel = /(?:子女|孩子|儿子|女儿|备孕|怀孕|育儿|亲子)/u.test(question) ? '子孙'
+      const targetRel = subtopicId === 'parents' ? '父母' : subtopicId === 'children' ? '子孙'
+        : /(?:子女|孩子|儿子|女儿|备孕|怀孕|育儿|亲子)/u.test(question) ? '子孙'
         : /(?:哥|姐|弟|妹|手足|同胞|兄弟)/u.test(question) ? '兄弟'
         : /(?:配偶|伴侣|夫妻|爱人|老公|老婆)/u.test(question) ? '妻财' : '父母';
       const relInfo = h.locateRelative(targetRel);
@@ -331,11 +320,11 @@ function renderTopicLines(topic: LiurenTopicKey, data: LiurenData, question: str
   }
 }
 
-export function buildLiurenTopicFocusBlock(data: LiurenData, question: string): string {
-  const resolved = resolveTopic(question);
+export function buildLiurenTopicFocusBlock(data: LiurenData, question: string, selected?: CastTopic, subtopicId?: string): string {
+  const resolved = resolveTopic(question, selected);
   if (!resolved || !data.fourLessons?.length || !data.threeTransmissions?.length || !data.heavenlyPlate?.length) return '';
   const semanticQ = stripNegatedClauses(stripQuestionBackground(question));
-  const lines = renderTopicLines(resolved.topic, data, semanticQ, buildChartHelper(data), resolved.gender);
+  const lines = renderTopicLines(resolved.topic, data, semanticQ, buildChartHelper(data), resolved.gender, subtopicId);
   if (!lines.length) return '';
   if (resolved.hasHealthSecondary && resolved.topic !== 'guaishen') {
     lines.push('- 医疗边界：大六壬仅作传统推演参考，非医疗诊断，身体不适请及时就医。');

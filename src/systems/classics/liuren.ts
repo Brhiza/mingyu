@@ -61,10 +61,8 @@ export function selectLiurenClassics({
     ...facts.map((fact) => guaTiExcerpt(fact, schoolLabel)),
     ...(lessonPatterns ?? []).flatMap((name) => lessons.flatMap(([key, entry]) =>
       name?.includes(key) && !facts.some((fact) => fact.name.includes(key)) ? [classic('lesson', { entry, schoolLabel, key })] : [])),
-    ...(lessonPatterns ?? []).flatMap((name) => biFaVerses.flatMap(([key, entry]) => {
-      const hit = name?.includes(key) || (key === '支传干与干传支' && (name?.includes('支传干') || name?.includes('干传支')));
-      return hit && !facts.some((fact) => fact.name.includes(key)) ? [classic('biFa', { entry, schoolLabel, key })] : [];
-    })),
+    ...biFaVerses.flatMap(([key, entry]) =>
+      lessonPatterns?.includes(key) ? [classic('biFa', { entry, schoolLabel, key })] : []),
     ...generalsFound,
     ...classic.match([[matched.size, 'generalPrinciple', { conditionDetail: [...matched].join('、') }]], { schoolLabel }),
   ]);

@@ -1,8 +1,9 @@
+import { formatOrb } from '../astronomy/circle-math';
+import { formatSignDeg, HORARY_OOB_LIMIT_DEG, horaryHouseLabel, signFromLon, SIGN_ZH } from './radicality-dignity';
 import copy from '../astrology/data/horary-interpretation.json';
 import horaryDataTables from '../astrology/horary-tables.json';
 import horaryData from '../classics/data/horary.json';
-import { jdToUtcIso } from '../astronomy/ephemeris';
-import { normalizeLongitude as normDeg, zodiacSignIndex } from '../astronomy/circle-math';
+import { formatZodiacDegree, houseCuspDirection, normalizeLongitude as normDeg, signedLongitudeOffset, zodiacSignIndex } from '../astronomy/circle-math';
 import {
   CLASSICAL_PLANETS,
   TRADITIONAL_RULER_BY_SIGN,
@@ -14,24 +15,23 @@ import { classicalRulersAt } from '../astrology/dignities';
 import type { z } from 'zod';
 import { formatSchoolGuidance } from '../../prompt/prompt-selection';
 import type { horaryInput } from '../../schemas/index';
+import { horaryAspectRows, horaryRoles } from './significator-roles';
 import { formatClassicExcerpts, type ClassicExcerpt } from '../classics/index';
 import { evaluateHorarySchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
 import { bulletList, formatSections, kvLines } from '../shared/declarative';
 import { stripNegatedClauses, stripQuestionBackground } from '../question-context';
-import { formatPromptInstant } from '../shared/fixed-offset-time';
+import { formatHoraryTime, formatPlanetaryHour } from './time-format';
+import { forecastClockNote } from '../astrology/western-clock';
 import { buildMethodSituationDigest } from '../situation-digest';
 import {
   ASPECT_NAME_ZH,
-  DEFAULT_HORARY_ORBS,
   HORARY_SCHOOL_LABELS,
-  queryPairAspect,
   type HoraryAspectRecord,
-  type HoraryHouseSystem,
   type PlanetHoraryStatus,
-  type PlanetPositions,
 } from './ephemeris-events';
 import {
   buildSignificatorReceptionLines,
+  horaryAspectLookup,
   type RenderableHoraryData,
   type RenderableHoraryMoonItem,
 } from './reception-render';
@@ -46,7 +46,6 @@ export { adjudicateHoraryPerfectionPath, type RenderableHoraryData };
 
 type Input = z.infer<typeof horaryInput>;
 const HORARY_CLASSICS = horaryData as readonly ClassicExcerpt[];
-const HOUSE_SYSTEM_ZH: Record<HoraryHouseSystem, string> = horaryDataTables.HOUSE_SYSTEM_ZH as Record<HoraryHouseSystem, string>;
 const ANGULARITY_ZH: Record<string, string> = horaryDataTables.ANGULARITY_ZH;
 const PHASE_ZH: Record<string, string> = horaryDataTables.PHASE_ZH;
 
@@ -83,31 +82,33 @@ export function renderHoraryPrompt(data: RenderableHoraryData, question: string,
     !m
       ? '无'
       : typeof m.julianDay === 'number' && Number.isFinite(m.julianDay)
-        ? `${ASPECT_NAME_ZH[m.aspect] ?? m.aspect} ${PLANET_ZH[m.other]}（起盘距正相 ${Math.abs(m.orbDeg)}°，成相 ${formatPromptInstant(jdToUtcIso(m.julianDay))}［物理成相时刻，非现实事件日期］）`
-        : `${ASPECT_NAME_ZH[m.aspect] ?? m.aspect} ${PLANET_ZH[m.other]}（容许度 ${Math.abs(m.orbDeg)}°）`;
+        ? `${ASPECT_NAME_ZH[m.aspect] ?? m.aspect} ${PLANET_ZH[m.other]}（起盘距正相 ${formatOrb(m.orbDeg)}°，成相 ${formatHoraryTime(data, m.julianDay)}［物理成相时刻，非现实事件日期］）`
+        : `${ASPECT_NAME_ZH[m.aspect] ?? m.aspect} ${PLANET_ZH[m.other]}（容许度 ${formatOrb(m.orbDeg)}°）`;
   const perfectionLabels = copy.perfectionLabels;
   const fmtPerfection = (perf: NonNullable<HoraryAspectRecord['perfection']>) => {
-    const instant = formatPromptInstant(jdToUtcIso(perf.julianDay));
+    const instant = formatHoraryTime(data, perf.julianDay);
     if (perf.status === 'perfects') return `${perfectionLabels.perfects} ${instant}［物理成相，非事件日期］`;
     if (perf.status === 'prohibited' || perf.status === 'frustrated') {
       const aspName = ASPECT_NAME_ZH[perf.aspect] ?? perf.aspect;
       return `${perfectionLabels[perf.status]} ${instant}（${PLANET_ZH[perf.intervened]}先与${PLANET_ZH[perf.blocker]}成${aspName}）`;
     }
     if (perf.status === 'refranation') {
-      const stNote = perf.stationJulianDay ? `·停驻 ${formatPromptInstant(jdToUtcIso(perf.stationJulianDay))}` : '';
-      return `${perfectionLabels.refranation} ${instant}（${PLANET_ZH[perf.blocker]}停逆撤回${stNote}）`;
+      const stNote = perf.stationJulianDay !== null
+        ? `另检出停驻 ${formatHoraryTime(data, perf.stationJulianDay)}` : '未核实单星停逆';
+      return `${perfectionLabels.refranation} ${instant}（相对速度反转，${PLANET_ZH[perf.blocker]}变速主导，${stNote}）`;
     }
     return `${perfectionLabels.sign_exit_before_perfection} ${instant}（${PLANET_ZH[perf.blocker]}先行出座）`;
   };
+  const roles = horaryRoles(data.querentLord, data.quesitedLord);
   const fmtAsp = (a: HoraryAspectRecord | null, label: string) =>
     a
-      ? `- ${label}：${PLANET_ZH[a.from]} ${ASPECT_NAME_ZH[a.aspect] ?? a.aspect} ${PLANET_ZH[a.to]} ｜ 状态=${PHASE_ZH[a.phase] ?? a.phase} ｜ 容许度=${Math.abs(a.orb)}°${a.perfection ? ` ｜ ${fmtPerfection(a.perfection)}` : ''}`
+      ? `- ${label}：${PLANET_ZH[a.from]} ${ASPECT_NAME_ZH[a.aspect] ?? a.aspect} ${PLANET_ZH[a.to]} ｜ 状态=${PHASE_ZH[a.phase] ?? a.phase} ｜ 容许度=${formatOrb(a.orb)}°${a.perfection ? ` ｜ ${fmtPerfection(a.perfection)}` : ''}`
       : `- ${label}：无容许度内托勒密相位`;
 
   const sunLon = data.planets.sun.lon;
   const sunSpeed = data.planets.sun.speed;
   const solarDirTag = (st: PlanetHoraryStatus) => {
-    const diff = ((st.lon - sunLon + 540) % 360) - 180;
+    const diff = signedLongitudeOffset(st.lon, sunLon);
     const dSep = diff * (st.speed - sunSpeed);
     return Math.abs(dSep) < 1e-5 ? '' : dSep < 0 ? '入灼逼近' : '出灼远离';
   };
@@ -131,7 +132,11 @@ export function renderHoraryPrompt(data: RenderableHoraryData, question: string,
       flags.push(dir ? `${base}(${dir})` : base);
     }
     if (st.viaCombusta) flags.push('燃烧之路');
-    if (st.outOfBounds) flags.push('赤纬出界(OOB)');
+    if (st.outOfBounds) {
+      const rounded = Number(st.declinationDeg.toFixed(4));
+      const value = Math.abs(rounded) > HORARY_OOB_LIMIT_DEG ? rounded : st.declinationDeg;
+      flags.push(`赤纬出界(OOB) ${value}°（绝对值超过固定阈值${HORARY_OOB_LIMIT_DEG}°）`);
+    }
     if (st.besieged) flags.push('火土夹击');
     flags.push(st.inSect ? '得时' : '失时');
     const bd = st.dignityBreakdown;
@@ -160,31 +165,27 @@ export function renderHoraryPrompt(data: RenderableHoraryData, question: string,
   const digestLines = buildMethodSituationDigest('horary', data, question);
 
   const formatDegInSign = (lon: number) => {
-    const totalMin = Math.round(normDeg(lon) * 60) % (360 * 60);
-    const signIdx = Math.floor(totalMin / 1800) % 12;
-    const rem = totalMin % 1800;
-    const d = Math.floor(rem / 60);
-    const m = rem % 60;
-    return `${WESTERN_SIGNS_ZH[signIdx]}座${d}°${String(m).padStart(2, '0')}′`;
+    const { sign, signDeg } = signFromLon(lon);
+    return formatSignDeg(SIGN_ZH[sign], signDeg).replace(' ', '').replace("'", '′');
   };
   const fortunePt = (data as { partOfFortune?: { sign: string; degreeInSign: number; house?: number; ruler?: string } }).partOfFortune;
   const fortuneLine = fortunePt
-    ? `- 卜卦福点（Part of Fortune）：${fortunePt.sign}${fortunePt.degreeInSign.toFixed(2)}°${fortunePt.house ? `（第${fortunePt.house}宫` : '（'}${fortunePt.ruler ? `·定位星${PLANET_ZH[fortunePt.ruler as keyof typeof PLANET_ZH] ?? fortunePt.ruler}` : ''}）。`
+    ? `- 卜卦福点（Part of Fortune）：${fortunePt.sign}${formatZodiacDegree(fortunePt.degreeInSign, 2)}°${fortunePt.house ? `（第${fortunePt.house}宫` : '（'}${fortunePt.ruler ? `·定位星${PLANET_ZH[fortunePt.ruler as keyof typeof PLANET_ZH] ?? fortunePt.ruler}` : ''}）。`
     : '';
   const axisMirrorLines: string[] = [];
-  const axisAngles = data.cusps?.length === 12
-    ? [
-        { name: '上升(ASC)', lon: data.cusps[0]! },
-        { name: '天顶(MC)', lon: data.cusps[9]! },
-      ]
-    : [];
+  // 整宫宫首是星座起点，不能用一、十宫首替代缺失的 ASC 或 MC。
+  const axisAngles = [
+    { name: '上升(ASC)', lon: data.asc?.lon },
+    { name: '天顶(MC)', lon: data.mc?.lon },
+  ];
   const sigPlanets = [...new Set([data.querentLord, 'moon' as const, data.quesitedLord].filter((p): p is keyof typeof data.planets => Boolean(p)))];
   for (const sig of sigPlanets) {
     const src = data.planets[sig];
     for (const ax of axisAngles) {
+      if (typeof ax.lon !== 'number' || !Number.isFinite(ax.lon)) continue;
       for (const [axis, label] of [[180, '映点'], [360, '反映点']] as const) {
         const mLon = normDeg(axis - src.lon);
-        const diff = Math.abs((((mLon - ax.lon + 540) % 360) - 180));
+        const diff = Math.abs(signedLongitudeOffset(mLon, ax.lon));
         if (diff <= 1) {
           axisMirrorLines.push(`- 四轴${label}：${PLANET_ZH[sig]} → ${ax.name}，偏差 ${diff.toFixed(2)}°（映位 ${formatDegInSign(mLon)}）。`);
         }
@@ -198,7 +199,7 @@ export function renderHoraryPrompt(data: RenderableHoraryData, question: string,
       const src = data.planets[source];
       const tgt = data.planets[target];
       const mLon = normDeg(axis - src.lon);
-      const mDiff = ((mLon - tgt.lon + 540) % 360) - 180;
+      const mDiff = signedLongitudeOffset(mLon, tgt.lon);
       const dSep = mDiff * (-src.speed - tgt.speed);
       const phaseTag = Math.abs(dSep) < 1e-5 ? '' : dSep < 0 ? '，入相' : '，出相';
       return `- ${label}：${PLANET_ZH[source]} → ${PLANET_ZH[target]}，偏差 ${deviation.toFixed(2)}°${phaseTag}（映位 ${formatDegInSign(mLon)}）。`;
@@ -211,7 +212,7 @@ export function renderHoraryPrompt(data: RenderableHoraryData, question: string,
     const cusps = data.cusps;
     const base = `\n- 十二宫首与宫主：${cusps.map((lon, idx) => {
       const si = zodiacSignIndex(lon);
-      const deg = (lon - si * 30).toFixed(1);
+      const deg = formatZodiacDegree(lon - si * 30, 1);
       return `${idx + 1}宫${WESTERN_SIGNS_ZH[si]}${deg}°(主${PLANET_ZH[TRADITIONAL_RULER_BY_SIGN[si]]})`;
     }).join('｜')}`;
     const semanticQuestion = stripNegatedClauses(stripQuestionBackground(question));
@@ -223,11 +224,12 @@ export function renderHoraryPrompt(data: RenderableHoraryData, question: string,
     const appeal = /复议|申诉|审批|裁决|仲裁|官方|官司|诉讼|判决|合规|监管/u.test(semanticQuestion)
       ? `\n- 审批/复议辅象：10宫主（${PLANET_ZH[TRADITIONAL_RULER_BY_SIGN[zodiacSignIndex(cusps[9])]]}·主审/官方裁决）、9宫主（${PLANET_ZH[TRADITIONAL_RULER_BY_SIGN[zodiacSignIndex(cusps[8])]]}·法规/法务合规）、4宫主（${PLANET_ZH[TRADITIONAL_RULER_BY_SIGN[zodiacSignIndex(cusps[3])]]}·终局结果）${hasSubEntity ? `、5宫主（${PLANET_ZH[TRADITIONAL_RULER_BY_SIGN[zodiacSignIndex(cusps[4])]]}·子公司/派生实体）` : ''}；本宫直断锁：全程一律依所设本宫主星直断，严禁自行转宫重定主星。`
       : '';
+    const direction = houseCuspDirection(cusps);
     const cusp5DegHints = CLASSICAL_PLANETS.flatMap((p) => {
       const st = data.planets?.[p];
-      if (!st?.house) return [];
+      if (!direction || !st?.house) return [];
       const nextIdx = st.house % 12;
-      const dist = ((cusps[nextIdx] - st.lon) % 360 + 360) % 360;
+      const dist = normDeg(direction * (cusps[nextIdx] - st.lon));
       return dist > 0 && dist <= 5
         ? [`${st.nameZh}距第${nextIdx + 1}宫首仅${dist.toFixed(2)}°（依Lilly 5°规则兼参第${nextIdx + 1}宫）`]
         : [];
@@ -237,17 +239,23 @@ export function renderHoraryPrompt(data: RenderableHoraryData, question: string,
   })();
 
   const termDiffNote = (() => {
-    if (!data.planets || data.input?.horary?.termsMode === 'ptolemaic') return '';
+    if (!data.planets) return '';
     const dayFlag = data.sect === 'day';
-    const checkTargets: Array<[string, ClassicalPlanet | null]> = [['1宫主', data.querentLord], ['事体主', data.quesitedLord], ['月亮', 'moon']];
-    const diffs = checkTargets.flatMap(([label, p]) => {
-      const st = p ? data.planets?.[p] : undefined;
+    const ptolemaic = data.input?.horary?.termsMode === 'ptolemaic';
+    const checkTargets = new Set<ClassicalPlanet | null>([data.querentLord, data.quesitedLord, 'moon']);
+    const diffs = [...checkTargets].flatMap((p) => {
+      if (!p) return [];
+      const st = data.planets?.[p];
       if (!st) return [];
       const egTerm = classicalRulersAt(st.lon, dayFlag, 'egyptian').term;
       const ptTerm = classicalRulersAt(st.lon, dayFlag, 'ptolemaic').term;
-      return egTerm !== ptTerm ? [`${label}${st.nameZh}(埃及${PLANET_ZH[egTerm]}→托勒密${PLANET_ZH[ptTerm]})`] : [];
+      if (egTerm === ptTerm) return [];
+      const roles = [p === data.querentLord && '1宫主', p === data.quesitedLord && '事体主'].filter(Boolean);
+      const terms = [`埃及${PLANET_ZH[egTerm]}`, `托勒密${PLANET_ZH[ptTerm]}`];
+      if (ptolemaic) terms.reverse();
+      return [`${roles.join('兼')}${st.nameZh}(${terms.join('→')})`];
     });
-    return diffs.length ? `；派别对照：若用托勒密界，${diffs.join('、')}，互容接纳须另核` : '';
+    return diffs.length ? `；派别对照：若用${ptolemaic ? '埃及' : '托勒密'}界，${diffs.join('、')}，互容接纳须另核` : '';
   })();
   const termsLabel = `本盘锁定口径：${data.input?.horary?.termsMode === 'ptolemaic' ? '托勒密界' : '埃及界（默认界表）'}；三分主（水象依 Lilly 取火星，余依传统昼夜表；无正向尊贵且失势/落陷叠游走-5）${termDiffNote}；原始尊贵分未扣强互容缓和`;
 
@@ -261,7 +269,7 @@ export function renderHoraryPrompt(data: RenderableHoraryData, question: string,
 
   const allPlanetAspectsLine = (() => {
     if (!data.planets) return '';
-    const positions = Object.fromEntries(CLASSICAL_PLANETS.map((p) => [p, { lon: data.planets[p].lon, speed: data.planets[p].speed }])) as PlanetPositions;
+    const aspectFor = horaryAspectLookup(data);
     const mainPairKeys = new Set(
       [data.significatorAspects.querentToQuesited, data.significatorAspects.moonToQuesited, data.significatorAspects.moonToQuerent]
         .filter((a): a is HoraryAspectRecord => Boolean(a)).map((a) => [a.from, a.to].sort().join(':')),
@@ -271,38 +279,38 @@ export function renderHoraryPrompt(data: RenderableHoraryData, question: string,
       for (let j = i + 1; j < CLASSICAL_PLANETS.length; j++) {
         const a = CLASSICAL_PLANETS[i]!, b = CLASSICAL_PLANETS[j]!;
         if (mainPairKeys.has([a, b].sort().join(':'))) continue;
-        const asp = queryPairAspect(a, b, positions, DEFAULT_HORARY_ORBS);
+        const asp = aspectFor(a, b);
         if (!asp) continue;
         const [first, second] = asp.phase === 'applying' && Math.abs(data.planets[b].speed) > Math.abs(data.planets[a].speed) ? [b, a] : [a, b];
-        extraAspects.push(`${PLANET_ZH[first]}${ASPECT_NAME_ZH[asp.aspect] ?? asp.aspect}${PLANET_ZH[second]}(${PHASE_ZH[asp.phase] ?? asp.phase}·${asp.orb}°)`);
+        extraAspects.push(`${PLANET_ZH[first]}${ASPECT_NAME_ZH[asp.aspect] ?? asp.aspect}${PLANET_ZH[second]}(${PHASE_ZH[asp.phase] ?? asp.phase}·${formatOrb(asp.orb)}°)`);
       }
     }
     return extraAspects.length ? `- 全盘主要出离/入相补充：${extraAspects.slice(0, 8).join('、')}` : '';
   })();
 
-  const moonBridgeNote = buildMoonBridgeNote(data, question);
+  const moonBridgeNote = roles.gap ? '' : buildMoonBridgeNote(data, question);
   const upcomingMoonSeqLine = buildUpcomingMoonSeqLine(data);
 
   const text = formatSections([
-    { lines: [`【古典卜卦占星（William Lilly 断法框架）】\n起卦 ${formatPromptInstant(data.utcIso)}；坐标 (${data.location.lat}, ${data.location.lon})；${data.houseSystem ? `${HOUSE_SYSTEM_ZH[data.houseSystem] ?? data.houseSystem}宫位制` : data.axisDegeneracyReason}；${data.sect === 'day' ? '日生盘' : '夜生盘'}。\n- ${termsLabel}\n- 上升点：${data.asc?.formattedDeg ?? '退化'}（1宫主：${data.querentLord ? PLANET_ZH[data.querentLord] : '无'}）｜ 中天：${data.mc?.formattedDeg ?? '退化'}\n- 事体宫位：${data.quesitedHouseLabelZh}（事体主：${data.quesitedLord ? PLANET_ZH[data.quesitedLord] : '无'}${data.sameSignificatorFallbackToMoon ? '；同主星由月亮代领问卜者' : ''}）\n- 合根性：${data.radicality.reasonZh}${cuspsLine}`] },
-    { lines: [data.houseSystemFallbackReason] },
+    { lines: [`【古典卜卦占星（William Lilly 断法框架）】\n起卦 ${formatHoraryTime(data, data.utcIso)}；坐标 (${data.location.lat}, ${data.location.lon})；${data.houseSystem ? horaryHouseLabel(data.houseSystem) : data.axisDegeneracyReason}；${data.sect === 'day' ? '日生盘' : '夜生盘'}。\n- ${termsLabel}\n- 上升点：${data.asc?.formattedDeg ?? '退化'}（1宫主：${data.querentLord ? PLANET_ZH[data.querentLord] : '无'}）｜ 中天：${data.mc?.formattedDeg ?? '退化'}\n- 事体宫位：${data.quesitedHouseLabelZh}（事体主：${data.quesitedLord ? PLANET_ZH[data.quesitedLord] : '无'}${roles.note ? '；' + roles.note : ''}）\n- 合根性：${data.radicality.reasonZh}${data.planetaryHour === undefined ? '' : '\n- ' + formatPlanetaryHour(data)}${cuspsLine}`] },
+    { lines: [data.houseSystemFallbackReason, forecastClockNote, ...(data.solarProjection?.length
+      ? [...data.solarProjection, '焦心、灼伤仍按本法黄经差判定。'] : [])] },
     { title: '局势要点', lines: digestLines },
     { title: '审盘警示与月亮动向', lines: [
       ...strictureLines,
       `- 月亮：${data.planets.moon.formattedDeg}${data.planets.moon.house ? `（第${data.planets.moon.house}宫）` : ''}｜ 空亡：${data.voidOfCourse.isVoid ? '是' : '否'}`,
-      ...kvLines([['- 月亮上一出离相位', fmtMoonItem(data.moonFlow.lastAspect)],
+      ...kvLines([[data.moonFlow.lastAspect?.phase === 'exact' ? '- 月亮当前正相位' : '- 月亮上一出离相位', fmtMoonItem(data.moonFlow.lastAspect)],
         ['- 月亮下一入相位', fmtMoonItem(data.moonFlow.nextAspectBeforeSignExit)]]),
       ...(upcomingMoonSeqLine ? [upcomingMoonSeqLine] : []),
     ] },
     { title: '征象星成事与互容接纳', lines: [
       `- 成事路径总断：${adjudicateHoraryPerfectionPath(data, question)}`,
       ...receptionLines,
-      fmtAsp(data.significatorAspects.querentToQuesited, '1宫主 ↔ 事体主'),
-      fmtAsp(data.significatorAspects.moonToQuesited, '月亮 ↔ 事体主'),
-      fmtAsp(data.significatorAspects.moonToQuerent, '月亮 ↔ 1宫主'),
+      ...horaryAspectRows(data.querentLord, data.quesitedLord).map(({ key, label, reason }) =>
+        reason ? `- ${label}：${reason}` : fmtAsp(data.significatorAspects[key], label)),
       ...(allPlanetAspectsLine ? [allPlanetAspectsLine] : []),
       ...kvLines([
-        ['- 光线传递/收集', data.lightTransfers.length ? data.lightTransfers.map(({ descriptionZh }) => descriptionZh).join('；') : '无'],
+        ['- 光线传递/收集', roles.gap ? '主客征象不足，不作传收判断' : data.lightTransfers.length ? data.lightTransfers.map(({ descriptionZh }) => descriptionZh).join('；') : '无'],
         ['- 互容', data.mutualReceptions.map(({ descriptionZh }) => descriptionZh).join('；')],
       ]),
       ...(moonBridgeNote ? [moonBridgeNote] : []),

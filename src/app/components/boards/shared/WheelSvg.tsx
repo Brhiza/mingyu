@@ -1,4 +1,6 @@
 import * as React from 'react';
+import { houseCuspDirection, normalizeDegrees } from '../../../../systems/astronomy/circle-math';
+export { shortestArcDegrees as angularDiff } from '../../../../systems/astronomy/circle-math';
 
 export function svgButton(label: string, pressed: boolean, select: () => void) {
   return {
@@ -72,14 +74,16 @@ export function toWheelPoint(longitude: number, ascLongitude: number, radius: nu
   return { x, y };
 }
 
-export function angularDiff(a: number, b: number): number {
-  const diff = Math.abs(a - b) % 360;
-  return diff > 180 ? 360 - diff : diff;
-}
-
-function midpointLongitude(a: number, b: number): number {
-  const span = (b - a + 360) % 360;
-  return (a + span / 2) % 360;
+/** 按实际宫序找区间，转为 SVG 所用的递增角度。宫头混序时只绘制已知宫线。 */
+export function zodiacHouseSectors(houses: readonly { house: number; longitude: number }[], ascLongitude: number) {
+  const direction = houseCuspDirection(houses.map(house => house.longitude));
+  return houses.map(({ house, longitude }, index) => {
+    const next = houses[(index + 1) % houses.length].longitude;
+    const span = normalizeDegrees(direction * (next - longitude));
+    const midpoint = longitude + direction * span / 2;
+    const start = 270 - (midpoint + span / 2 - ascLongitude);
+    return { house, longitude, midpoint, start, span };
+  });
 }
 
 const ROMAN_HOUSES = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'] as const;
@@ -161,15 +165,14 @@ export function ZodiacHouseWheelLayer({
         );
       })}
 
-      {houses.map(({ house, longitude }, index) => {
-        const next = houses[(index + 1) % houses.length]!;
+      {zodiacHouseSectors(houses, ascLongitude).map(({ house, longitude, midpoint, span }) => {
         const isAngle = house === 1 || house === 4 || house === 7 || house === 10;
         const highlighted = horary && house === quesitedHouse;
-        const labelPos = point(midpointLongitude(longitude, next.longitude), houseNumber);
+        const labelPos = point(midpoint, houseNumber);
         return (
           <React.Fragment key={house}>
             <line {...lineProps(longitude, core, zodiacInner, `${variant}-house-line${isAngle ? ' is-angle' : ''}`)} />
-            <text
+            {span > 0 && <text
               x={labelPos.x.toFixed(digits)}
               y={labelPos.y.toFixed(digits)}
               className={`${variant}-house-num${highlighted ? ' is-quesited' : ''}`}
@@ -177,7 +180,7 @@ export function ZodiacHouseWheelLayer({
               dominantBaseline="central"
             >
               {ROMAN_HOUSES[house - 1] ?? String(house)}
-            </text>
+            </text>}
           </React.Fragment>
         );
       })}

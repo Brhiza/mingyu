@@ -2,6 +2,7 @@ import * as React from 'react';
 import { getDefaultPromptTier, type PromptTier } from '../LivePromptAiDock';
 import { useLiveDivinationCalc } from './useLiveDivinationCalc';
 import type { DrawnCardItem } from './divination-shared';
+import { nonemptyId } from './divination-form-draws';
 import { drawNext } from '../../../interactive';
 import { cardBackArtwork } from './CardBackTile';
 import { cardDeckStrategies } from './card-decks';
@@ -138,7 +139,9 @@ export function useCardDrawEngine(props: CardDrawStudioProps & { deck: CardDeck 
     updateDrawnCards(acc);
   }, true);
 
-  const hasCompleteSpread = drawn.length === currentSpread.cardCount;
+  const hasCompleteSpread = drawn.length === currentSpread.cardCount &&
+    (method !== 'runes' || drawn.every(card => nonemptyId(card.runeId))) &&
+    (method !== 'ziwei-cards' || drawn.every(card => nonemptyId(card.cardId)));
   const nextPositionName = currentSpread.positions[drawn.length] ?? `第 ${drawn.length + 1} ${unitLabel}`;
 
   const livePayload = React.useMemo(

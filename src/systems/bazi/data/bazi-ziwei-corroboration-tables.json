@@ -17,8 +17,8 @@
     "missingOrigin": "紫微本命十二宫资料{origin}，无法完成双盘核验。",
     "missingTimingOrigin": "紫微本命十二宫资料缺失或不完整，无法将运限与本命目标星曜核对。",
     "missingTimingLayer": "本次资料未列可定位的紫微运限日期，结构线索不能外推终身结论或固定应期。",
-    "adverseTiming": "紫微运限仅见化忌引动：{hits}，未构成正面吉化同宫增力（属负向化忌制约）。",
-    "hitTiming": "紫微运限定位：{hits}。{partial}这些是紫微单盘引动事实，双盘同一时间窗口并参八字岁运。",
+    "adverseTiming": "紫微运限定位：{hits}。{partial}所列引动有制约，未见对应的吉化或吉曜增力。单凭同宫不能作吉断。",
+    "hitTiming": "紫微运限定位：{hits}。{partial}这些是紫微单盘引动事实，不能单独证明双盘应期。",
     "partialTiming": "部分运限落宫未在当前层级展开，已先就定位宫位与四化星曜落点裁定。",
     "absentTiming": "已核对{scopes}，目标星未命中所列运限宫位或四化。",
     "unknownTiming": "已列紫微运限日期，但部分落宫未定位，无法完整核对本命目标星曜的运限引动。"

@@ -1,5 +1,5 @@
 {
-  "HORARY_SCHOOL_LABELS": {"lilly":{"label":"William Lilly 古典卜卦派（严守审盘警示与接纳成事）","task":"严格按古典审盘警示、合根性、月亮空亡、尊贵分与入相/光线传递/互容分步裁断成败。","basis":"William Lilly《Christian Astrology》雷格蒙塔努斯古典卜卦体系"},"modern-horary":{"label":"现代实务卜卦派（重事件流向与心理阻滞剖析）","task":"以古典七星与宫位为骨架，重点结合月亮过去/未来相位、焦伤逆行压力及现实阻碍给出可执行调整建议。","basis":"现代实务卜卦（整合古典尊贵度与现实动因流向）"}},
+  "HORARY_SCHOOL_LABELS": {"lilly":{"label":"William Lilly 古典卜卦派（严守审盘警示与接纳成事）","task":"先核主客独立征象，缺证止断；再按古典审盘警示、合根性、月亮空亡、尊贵分与入相/光线传递/互容分步裁断成败。","basis":"William Lilly《Christian Astrology》雷格蒙塔努斯古典卜卦体系"},"modern-horary":{"label":"现代实务卜卦派（重事件流向与心理阻滞剖析）","task":"以古典七星与宫位为骨架，重点结合月亮过去/未来相位、焦伤逆行压力及现实阻碍给出可执行调整建议。","basis":"现代实务卜卦（整合古典尊贵度与现实动因流向）"}},
   "SIGN_ELEMENT": {
     "aries": "fire",
     "leo": "fire",
@@ -76,8 +76,8 @@
     "mercury": 0.6,
     "venus": 0.25,
     "mars": 0.1,
-    "jupiter": 0.04,
-    "saturn": 0.025
+    "jupiter": 0.08,
+    "saturn": 0.08
   },
   "dignityZhMap": {
     "rulership": "庙(+5)",

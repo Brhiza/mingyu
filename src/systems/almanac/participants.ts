@@ -97,7 +97,10 @@ export async function participantProfile(person: Participant, index: number, opt
     const signatures = new Set(outcomes.map((outcome) => JSON.stringify(outcome.conflicts)));
     return { candidateBranch, stability: signatures.size === 1 ? '稳定' as const : '有条件' as const, outcomes };
   });
-  return { id: index + 1, name: person.name, basis, variants, relationsByBranch,
+  return { id: index + 1, name: person.name,
+    basis: { ...basis, ...(birth.applyChinaDst && { applyChinaDst: true }),
+      ...(birth.timeStandard === 'true-solar' && { trueSolarLongitude: birth.longitude }) },
+    variants, relationsByBranch,
     ...(baziUsefulGod ? { baziUsefulGod } : {}),
     ...(baziUsefulGodNote ? { baziUsefulGodNote } : {}),
     limitation: options?.includeBaziMatch

@@ -1,6 +1,7 @@
-import { getSeasonState, isKe, isSheng } from '../calendar';
 import { parseQuestionContext, type QuestionTopic } from '../question-context';
+import { SHENG_BY_MAP } from '../ganzhi-foundation';
 import type { generateMeihuaChart } from './chart';
+import { meihuaPhaseSlots } from './phase-slots';
 
 export type MeihuaData = ReturnType<typeof generateMeihuaChart>;
 type FocusTopic = Exclude<QuestionTopic, 'general'>;
@@ -33,7 +34,7 @@ const WUXING_ORGAN: Record<string, { organ: string; nurture: string }> = {
   水: { organ: '肾泌水液耳窍', nurture: '滋潜温养、避免过劳耗神' },
 };
 
-const SHENG_MOTHER: Record<string, string> = { 木: '水', 火: '木', 土: '火', 金: '土', 水: '金' };
+const SHENG_MOTHER: Record<string, string> = SHENG_BY_MAP;
 
 const TOPIC_TITLES: Record<FocusTopic, string> = {
   shiye: '事业',
@@ -50,35 +51,20 @@ const TOPIC_TITLES: Record<FocusTopic, string> = {
   decision: '抉择',
 };
 
-function relLabel(otherElem: string, tiElem: string): '比和' | '生体' | '体克' | '克体' | '泄体' {
-  if (otherElem === tiElem) return '比和';
-  if (isSheng(otherElem, tiElem)) return '生体';
-  if (isKe(tiElem, otherElem)) return '体克';
-  if (isKe(otherElem, tiElem)) return '克体';
-  return '泄体';
-}
-
-function isFavorableRel(rel: ReturnType<typeof relLabel>, tiStrong: boolean): boolean {
-  return rel === '生体' || rel === '比和' || (rel === '体克' && tiStrong);
-}
-
 /** 根据所问事项与梅花主互变体用、月令及八卦方位生成 2-3 行占事专轴；通用或空问题返回空串。 */
-export function buildMeihuaTopicFocusBlock(data: MeihuaData, question: string): string {
-  const trimmed = question.trim();
-  if (!trimmed) return '';
-  const ctx = parseQuestionContext(trimmed);
-  if (ctx.inferredTopic === 'general') return '';
-  const topic = ctx.inferredTopic as FocusTopic;
+export function buildMeihuaTopicFocusBlock(data: MeihuaData, question: string, selected?: QuestionTopic): string {
+  const topic = selected ?? parseQuestionContext(question.trim()).inferredTopic;
+  if (topic === 'general') return '';
 
-  const { tiGua: ti, yongGua: yong, interTiGua: iTi, interYongGua: iYong, changedTiGua: cTi, changedYongGua: cYong } = data;
+  const { tiGua: ti, yongGua: yong, interTiGua: iTi, interYongGua: iYong, changedYongGua: cYong } = data;
   const tiSeason = data.analysis.tiSeasonState;
   const yongSeason = data.analysis.yongSeasonState;
-  const tiStrong = tiSeason === '旺' || tiSeason === '相';
-  const cYongStrong = ['旺', '相'].includes(getSeasonState(cYong.element, data.analysis.monthBranch));
-  const mainRel = relLabel(yong.element, ti.element);
-  const iTiRel = relLabel(iTi.element, ti.element);
-  const iYongRel = relLabel(iYong.element, ti.element);
-  const chgRel = relLabel(cYong.element, cTi.element);
+  const { balance } = data.analysis.timelineTrend;
+  const { tiStrong, startOk, midStrained, endEffectiveOk } = balance;
+  const cYongStrong = ['旺', '相'].includes(balance.changedYongSeason);
+  const short = (r: typeof balance.startRel) => r.label === '体生泄气' ? '泄体' : r.label;
+  const mainRel = short(balance.startRel), chgRel = short(balance.endRel);
+  const iTiRel = short(balance.interTiRel), iYongRel = short(balance.interYongRel);
 
   const yongMeta = TRIGRAM_AXIS[yong.name];
   const chgMeta = TRIGRAM_AXIS[cYong.name];
@@ -86,17 +72,13 @@ export function buildMeihuaTopicFocusBlock(data: MeihuaData, question: string): 
   const movingUpper = data.movingYao.position >= 4;
   const yaoLayerCue = movingUpper ? '四至上爻动（外位/高处/远端）' : '初至三爻动（内位/低处/近身）';
 
-  const drainSlots = [
-    { role: '主用', gua: yong, rel: mainRel },
-    { role: '体互', gua: iTi, rel: iTiRel },
-    { role: '用互', gua: iYong, rel: iYongRel },
-    { role: '变用', gua: cYong, rel: chgRel },
-  ].filter((s) => s.rel === '克体' || s.rel === '泄体');
+  const drainSlots = meihuaPhaseSlots(data).filter(s => !s.effective)
+    .map(s => ({ ...s, rel: s.rel.tone === 'control' ? '体克耗力' : short(s.rel) }));
 
-  const midTone = iTiRel === '克体' || iTiRel === '泄体' || iYongRel === '克体' || iYongRel === '泄体'
+  const midTone = midStrained
     ? `互卦${iTi.name}(${iTiRel})/${iYong.name}(${iYongRel})中段有折耗`
     : `互卦${iTi.name}(${iTiRel})/${iYong.name}(${iYongRel})承接顺畅`;
-  const endTone = isFavorableRel(chgRel, tiStrong)
+  const endTone = endEffectiveOk
     ? `终局变用${cYong.name}${cYong.element}(${chgRel})收束有利`
     : `终局变用${cYong.name}${cYong.element}(${chgRel}${cYongStrong ? '·旺相' : ''})需防后期耗压`;
 
@@ -105,7 +87,7 @@ export function buildMeihuaTopicFocusBlock(data: MeihuaData, question: string): 
 
   switch (topic) {
     case 'shiye':
-      line2 = `体${ti.name}(${ti.element}·${tiSeason})对主用${yong.name}(${yong.element}·${mainRel})：${isFavorableRel(mainRel, tiStrong) ? '体气胜用或得生助，事权与推进抓手在己方' : '用卦克泄或体衰耗力，外部考核与事务压身偏重'}；用象指向「${yongMeta?.doc ?? ''}」。`;
+      line2 = `体${ti.name}(${ti.element}·${tiSeason})对主用${yong.name}(${yong.element}·${mainRel})：${startOk ? '体气胜用或得生助，事权与推进抓手在己方' : '用卦克泄或体衰耗力，外部考核与事务压身偏重'}；用象指向「${yongMeta?.doc ?? ''}」。`;
       line3 = `${midTone}，${endTone}；方位利${yongMeta?.dir ?? ''}与变用${chgMeta?.dir ?? ''}，${tiStrong ? '宜主动担责定拍' : `宜先借${motherElem}气贵人/文书资质蓄势再进`}。`;
       break;
     case 'caifu': {
@@ -118,7 +100,7 @@ export function buildMeihuaTopicFocusBlock(data: MeihuaData, question: string): 
         ? `折耗点见${drainSlots.map((s) => `${s.role}${s.gua.name}(${s.rel})`).join('、')}`
         : '主互变未见明显破耗克泄';
       line2 = `体胜财判：体${ti.name}(${ti.element}·${tiSeason})与财用${yong.name}(${yong.element}·${yongSeason}·${mainRel})，${wealthState}。`;
-      line3 = `${lossCue}，${endTone}；求财方位与象意看${yongMeta?.dir ?? ''}（${yongMeta?.place ?? ''}），慎防后期${cYong.name}${cYong.element}端额外耗费。`;
+      line3 = `${lossCue}，${endTone}；求财方位与象意看${yongMeta?.dir ?? ''}（${yongMeta?.place ?? ''}）${endEffectiveOk ? '' : `，慎防后期${cYong.name}${cYong.element}端额外耗费`}。`;
       break;
     }
     case 'ganqing':
@@ -134,8 +116,11 @@ export function buildMeihuaTopicFocusBlock(data: MeihuaData, question: string): 
       break;
     }
     case 'lost': {
-      const easyFind = mainRel === '生体' || mainRel === '比和' || chgRel === '生体' || chgRel === '比和';
-      line2 = `寻物难易：主用${yong.name}(${mainRel})、变用${cYong.name}(${chgRel})，${easyFind ? '生体或比和入卦，多主未远、尚有寻回线索' : '克泄体气偏重且无回生，防移位散失或寻觅周折'}；${yaoLayerCue}。`;
+      const clue = balance.startRel.tone === 'support' || balance.endRel.tone === 'support'
+        ? '主用或变用生体、比和，尚有寻回线索'
+        : startOk || endEffectiveOk ? '主变有体克可制之处，宜主动循迹'
+          : '主变均见克泄或制用耗力，防移位散失或寻觅周折';
+      line2 = `寻物难易：主用${yong.name}(${mainRel})、变用${cYong.name}(${chgRel})，${clue}；${midTone}，${endTone}；${yaoLayerCue}。`;
       line3 = `方位与物象：先查用卦${yongMeta?.dir ?? ''}方（${yongMeta?.place ?? ''}，物象${yongMeta?.item ?? ''}），次参变用${chgMeta?.dir ?? ''}方（${chgMeta?.place ?? ''}）。`;
       break;
     }
@@ -144,7 +129,7 @@ export function buildMeihuaTopicFocusBlock(data: MeihuaData, question: string): 
       line3 = `${midTone}，${endTone}；文书/对方方位线索看${yongMeta?.dir ?? ''}（${yongMeta?.doc ?? ''}）与变用${chgMeta?.dir ?? ''}。`;
       break;
     case 'academic':
-      line2 = `学业考评轴：体${ti.name}(${ti.element}·${tiSeason})受用${yong.name}(${yong.element}·${mainRel})，${isFavorableRel(mainRel, tiStrong) ? '审题思路与临场承压较稳' : '防科目薄弱环克泄分神'}；${[ti, yong, iTi, iYong, cYong].some((g) => g.name === '离' || g.name === '巽') ? '卦带离/巽文书条理之象，利文字梳理与复盘' : `宜补${motherElem}气印绶基础`}。`;
+      line2 = `学业考评轴：体${ti.name}(${ti.element}·${tiSeason})受用${yong.name}(${yong.element}·${mainRel})，${startOk ? '审题思路与临场承压较稳' : '防科目薄弱环克泄分神'}；${[ti, yong, iTi, iYong, cYong].some((g) => g.name === '离' || g.name === '巽') ? '卦带离/巽文书条理之象，利文字梳理与复盘' : `宜补${motherElem}气印绶基础`}。`;
       line3 = `${midTone}，${endTone}；备考宜守${motherElem}气静定之方，防考前临时改弦耗神。`;
       break;
     case 'house':
@@ -152,7 +137,7 @@ export function buildMeihuaTopicFocusBlock(data: MeihuaData, question: string): 
       line3 = `方位察看：用卦${yong.name}${yongMeta?.dir ?? ''}与变用${cYong.name}${chgMeta?.dir ?? ''}对应${yongMeta?.place ?? ''}（兼顾${chgMeta?.place ?? ''}）；${endTone}。`;
       break;
     case 'travel':
-      line2 = `出行顺阻轴：体${ti.name}(${tiSeason})往用${yong.name}(${yongMeta?.dir ?? ''}·${mainRel})，${isFavorableRel(mainRel, tiStrong) ? '途程助力足、行程可控' : '外途克泄较重，防行程变更或水土劳顿'}；${yaoLayerCue}。`;
+      line2 = `出行顺阻轴：体${ti.name}(${tiSeason})往用${yong.name}(${yongMeta?.dir ?? ''}·${mainRel})，${startOk ? '途程助力足、行程可控' : '外途克泄较重，防行程变更或水土劳顿'}；${yaoLayerCue}。`;
       line3 = `方位与变数：主看${yongMeta?.dir ?? ''}、变向${chgMeta?.dir ?? ''}（变用${cYong.name}呈${chgRel}），${midTone}，留足缓冲余量。`;
       break;
     case 'family':
@@ -164,7 +149,7 @@ export function buildMeihuaTopicFocusBlock(data: MeihuaData, question: string): 
       line3 = `${midTone}，${endTone}；对接重在「${yongMeta?.doc ?? ''}」，方位参${yongMeta?.dir ?? ''}。`;
       break;
     case 'decision':
-      line2 = `进退取舍轴：体${ti.name}(${ti.element}·${tiSeason})对用${yong.name}(${yong.element}·${mainRel})，${isFavorableRel(mainRel, tiStrong) && isFavorableRel(chgRel, tiStrong) ? '主变俱护体元，可顺势拍板推进' : !tiStrong && drainSlots.length >= 2 ? '体衰且克泄多见，宜缓动蓄势待生体之期' : '主互变强弱互见，宜先试小步再定全局'}。`;
+      line2 = `进退取舍轴：体${ti.name}(${ti.element}·${tiSeason})对用${yong.name}(${yong.element}·${mainRel})，${startOk && !midStrained && endEffectiveOk ? '三阶段顺势，可按计划推进' : !tiStrong && drainSlots.length >= 2 ? '体衰且克泄多见，宜缓动蓄势待生体之期' : '主互变强弱互见，宜先试小步再定全局'}。`;
       line3 = `${midTone}，${endTone}；备选方向参用卦${yongMeta?.dir ?? ''}与变用${chgMeta?.dir ?? ''}。`;
       break;
   }

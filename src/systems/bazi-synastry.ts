@@ -1,22 +1,20 @@
 import { pillarPositions as positions } from './bazi/pillar-labels';
-import { getSpouseTenGods } from './bazi/natal-facts';
+import { synastryYearIntervals, synastryYearSignals, synastryYearWindow } from './bazi-synastry-signals';
 import tables from './bazi/data/bazi-synastry-tables.json';
 import { inputError } from '../core/domain-error-base';
 import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import type { z } from 'zod';
-import { baziSynastryIndependentInput } from '../schemas/birth';
-import { asRecord } from '../lib/record-coerce';
+import type { baziSynastryIndependentInput } from '../schemas/birth';
 import type { RuntimeContext } from '../core/runtime-context';
 import { resolveBaziRules } from './defaults';
-import { calculateBaziPillars, type BaziPillar } from './bazi/pillars';
-import { calculateBaziFortune, intersectBaziFortuneYear, locateBaziFortune } from './bazi/fortune';
+import { calculateBaziPillars } from './bazi/pillars';
+import { calculateBaziFortune, locateBaziFortune } from './bazi/fortune';
 import { comparePillars } from './bazi/natal-facts';
 import { buildBaziCompatibility, summarizeUsefulGodCoverage } from './bazi/compatibility';
 import { calculateUnknownBaziTime, resolveUnknownBaziSegments } from './bazi/unknown-time';
 import { formatCivilDateTime, parseIsoTimestamp } from './shared/civil-time';
 import { aggregateBaziCompatibility } from './bazi/compatibility-aggregate';
-import { resolveSyncYearSampleTimestamp } from './shared/candidate-aggregate';
 import { determineUsefulGod } from './bazi/useful-god';
 import { buildDirectionCoverage, buildUsefulGodCoverage, evaluateSpousePalaceDeep, evaluateUsefulGodComplementarity } from './bazi/direction-coverage';
 import { buildBaziSynastryBalance, classifyGanZhi, type BaziSynastryBalanceResult } from './bazi/synastry-balance';
@@ -26,28 +24,6 @@ export { buildBaziSynastryBalance, type BaziSynastryBalanceResult };
 
 type Input = z.infer<typeof baziSynastryIndependentInput>;
 type Source = Pick<Input, 'person1' | 'person2' | 'relationship' | 'referenceTime' | 'syncYears' | 'compareCandidates' | 'comparisonPage' | 'rules'>;
-
-function detectSpouseResonanceSignals(
-  located: ReturnType<typeof locateBaziFortune>,
-  natalDay: BaziPillar,
-  gender: 'male' | 'female' | undefined,
-  relations: ReturnType<typeof comparePillars>,
-) {
-  const spouseGods = getSpouseTenGods(gender);
-  const yearHasSpouseStar = spouseGods.includes(located.year.tenGod)
-    || spouseGods.includes(located.year.hiddenStems[0]?.tenGod ?? '');
-  const cycleHasSpouseStar = Boolean(located.cycle && (
-    spouseGods.includes(located.cycle.pillar.tenGod)
-    || spouseGods.includes(located.cycle.pillar.hiddenStems[0]?.tenGod ?? '')
-  ));
-  const dayPalaceHarmony = relations.some(({ kind }) => kind === 'liuhe' || kind === 'tianhe' || kind === 'fuyin');
-  const dayPalaceClash = relations.some(({ kind }) => ['tiankediChong', 'tianchong', 'liuchong', 'xing'].includes(kind));
-  const isTreasuryDayBranch = '辰戌丑未'.includes(natalDay.zhi);
-  const opensTreasury = isTreasuryDayBranch && relations.some(({ kind }) => kind === 'liuchong' || kind === 'xing');
-  const marriageTrigger = (yearHasSpouseStar && (dayPalaceHarmony || opensTreasury || cycleHasSpouseStar))
-    || (dayPalaceHarmony && !dayPalaceClash);
-  return { marriageTrigger, dayPalaceClash };
-}
 
 async function buildData(input: Source, context?: RuntimeContext) {
   const unselected = [input.person1, input.person2].some((person) => person.clock.kind !== 'exact' && person.candidateIndex === undefined);
@@ -80,7 +56,7 @@ async function buildData(input: Source, context?: RuntimeContext) {
     if (birth.clock.kind === 'exact') {
       const baseChart = await calculateBaziPillars({ ...birth, clock: birth.clock }, gender, rules, context?.staticDataset);
       const chart = { ...baseChart, usefulGod: determineUsefulGod(baseChart), candidate: null };
-      const fortune = gender ? calculateBaziFortune(chart, gender, { fortuneRule: rules.fortuneRule, solarTermMode: rules.solarTermMode }) : null;
+      const fortune = gender ? calculateBaziFortune(chart, gender, rules) : null;
       const located = source.referenceTime && fortune
         ? locateBaziFortune(chart, fortune, parseIsoTimestamp(source.referenceTime), rules)
         : null;
@@ -160,46 +136,24 @@ async function buildData(input: Source, context?: RuntimeContext) {
   const annualSync = source.syncYears && first.exactChart && second.exactChart && first.fortune && second.fortune ? (() => {
     const f1 = first.fortune;
     const f2 = second.fortune;
-    const marriageWindows: number[] = [];
-    const clashWindows: number[] = [];
-    const years = Array.from({ length: source.syncYears!.endYear - source.syncYears!.startYear + 1 }, (_, i) => {
+    const marriageWindows: string[] = [];
+    const clashWindows: string[] = [];
+    const periods = Array.from({ length: source.syncYears!.endYear - source.syncYears!.startYear + 1 }, (_, i) => {
       const year = source.syncYears!.startYear + i;
-      const overlap = intersectBaziFortuneYear(year, [f1, f2], rules?.yearBoundary, rules?.solarTermMode);
-      if (!overlap) return { year, sampleTimestamp: null, reason: tables.annualNoOverlap };
-      const sampleTs = resolveSyncYearSampleTimestamp(year, overlap.startTimestamp, overlap.endTimestamp, 'clamp');
-      const loc1 = locateBaziFortune(first.exactChart, f1, sampleTs, rules);
-      const loc2 = locateBaziFortune(second.exactChart, f2, sampleTs, rules);
-      const summarize = (located: typeof loc1, natal: NonNullable<typeof first.exactChart>, gender: 'male' | 'female' | undefined) => {
-        const relations = comparePillars(located.year, natal.pillars.day);
-        const { overallTendency } = classifyGanZhi(located.year.ganZhi, natal.usefulGod);
-        const signals = detectSpouseResonanceSignals(located, natal.pillars.day, gender, relations);
-        return {
-          clash: signals.dayPalaceClash,
-          marriageTrigger: signals.marriageTrigger,
-          evidence: {
-            dayun: located.cycle?.ganZhi ?? '童限',
-            yearTendency: overallTendency,
-            spousePalaceRelations: relations.map(({ name }) => name),
-          },
-        };
-      };
-      const p1 = summarize(loc1, first.exactChart!, first.gender);
-      const p2 = summarize(loc2, second.exactChart!, second.gender);
-      const underPressure = [p1, p2].filter(({ clash, evidence }) => clash || evidence.yearTendency === '忌神').length;
-      const syncAssessment = underPressure === 2 ? '同步承压' as const : underPressure === 1 ? '一方承压' as const
-        : p1.evidence.yearTendency === '喜用' && p2.evidence.yearTendency === '喜用' ? '同向顺遂' as const : '中性并行' as const;
-      const resonanceWindow = p1.marriageTrigger && p2.marriageTrigger && underPressure < 2
-        ? '同步动婚引动' as const
-        : (p1.clash && p2.clash) || underPressure === 2
-          ? '同步冲克高压' as const
-          : (p1.marriageTrigger || p2.marriageTrigger)
-            ? '单边婚动引动' as const
-            : undefined;
-      if (resonanceWindow === '同步动婚引动') marriageWindows.push(year);
-      if (resonanceWindow === '同步冲克高压') clashWindows.push(year);
+      const parts = synastryYearIntervals(year, f1, f2, rules);
+      return parts.length ? parts : [{ year, reason: tables.annualNoOverlap }];
+    }).flat();
+    const years = periods.map(part => {
+      if ('reason' in part) return part;
+      const loc1 = locateBaziFortune(first.exactChart, f1, part.startTimestamp, rules);
+      const loc2 = locateBaziFortune(second.exactChart, f2, part.startTimestamp, rules);
+      const p1 = synastryYearSignals(loc1.year, loc1.cycle, first.exactChart!, first.gender);
+      const p2 = synastryYearSignals(loc2.year, loc2.cycle, second.exactChart!, second.gender);
+      const { syncAssessment, resonanceWindow } = synastryYearWindow(p1, p2);
+      if (resonanceWindow === '同步动婚引动') marriageWindows.push(part.span);
+      if (resonanceWindow === '同步冲克高压') clashWindows.push(part.span);
       return {
-        year,
-        sampleTimestamp: sampleTs,
+        ...part,
         yearGanZhi: loc1.year.ganZhi,
         person1: p1.evidence,
         person2: p2.evidence,
@@ -209,8 +163,8 @@ async function buildData(input: Source, context?: RuntimeContext) {
       };
     });
     const windowSummaryParts = [
-      marriageWindows.length ? `同步动婚引动期：${marriageWindows.join('、')}年` : '',
-      clashWindows.length ? `同步冲克高压期：${clashWindows.join('、')}年` : '',
+      marriageWindows.length ? `同步动婚引动期：${marriageWindows.join('、')}` : '',
+      clashWindows.length ? `同步冲克高压期：${clashWindows.join('、')}` : '',
     ].filter(Boolean);
     return {
       startYear: source.syncYears!.startYear,
@@ -263,7 +217,7 @@ async function buildData(input: Source, context?: RuntimeContext) {
 
 export type BaziSynastryData = Awaited<ReturnType<typeof buildData>>;
 
-export function buildBaziSynastryPromptMeta(data: BaziSynastryData): PromptMeta {
+export function buildBaziSynastryPromptMeta(data: BaziSynastryData, hasAutoTiming = false): PromptMeta {
   const page = data.candidateComparison?.page;
   const uncertainTime = Boolean(
     (data.input?.person1?.clock?.kind && data.input.person1.clock.kind !== 'exact')
@@ -271,7 +225,7 @@ export function buildBaziSynastryPromptMeta(data: BaziSynastryData): PromptMeta 
   );
   return {
     uncertainTime,
-    hasTiming: Boolean(data.compatibility?.annualSync || data.input.referenceTime || data.input.syncYears),
+    hasTiming: Boolean(hasAutoTiming || data.compatibility?.fortuneComparison || data.compatibility?.annualSync?.years.some(row => !('reason' in row))),
     isPaginated: Boolean(page && ((page.offset ?? 0) > 0 || page.nextOffset !== null)),
     hasExactCrossBalance: false,
   };
@@ -279,6 +233,7 @@ export function buildBaziSynastryPromptMeta(data: BaziSynastryData): PromptMeta 
 
 export async function baziSynastryIndependent(input: Input, context?: RuntimeContext, currentTime?: string) {
   const data = await buildData(input, context);
+  const { hasAutoTiming, ...prompt } = renderBaziSynastryPrompt(data, input.question, input.prompt, currentTime);
   return {
     data,
     summary: {
@@ -287,8 +242,8 @@ export async function baziSynastryIndependent(input: Input, context?: RuntimeCon
         ? [`第一人日柱：${data.charts.person1.pillars.day.ganZhi}`, `第二人日柱：${data.charts.person2.pillars.day.ganZhi}`]
         : [`双方出生候选共 ${data.candidateComparison!.total} 组`, '尚未选定完整双盘。'],
     },
-    prompt: renderBaziSynastryPrompt(data, input.question, input.prompt, currentTime),
-    promptMeta: buildBaziSynastryPromptMeta(data),
+    prompt,
+    promptMeta: buildBaziSynastryPromptMeta(data, hasAutoTiming),
   };
 }
 
@@ -300,9 +255,8 @@ export async function promptForSavedBaziSynastryIndependent(
   context?: RuntimeContext,
   currentTime?: string,
 ) {
-  const savedRules = asRecord(asRecord(data)?.input)?.rules;
-  const rules = input.rules ?? baziSynastryIndependentInput.shape.rules.parse(savedRules);
-  const expected = await buildData({ ...input, rules }, context);
-  assertSavedSnapshotMatch(data, expected, '八字双盘结果与双方出生资料不一致。', 1e-9);
-  return { ...renderBaziSynastryPrompt(expected, question, options, currentTime), promptMeta: buildBaziSynastryPromptMeta(expected) };
+  const expected = await buildData(input, context);
+  assertSavedSnapshotMatch(data, expected, '八字双盘结果与双方出生资料不一致，请重新排盘。', 1e-9);
+  const { hasAutoTiming, ...prompt } = renderBaziSynastryPrompt(expected, question, options, currentTime);
+  return { ...prompt, promptMeta: buildBaziSynastryPromptMeta(expected, hasAutoTiming) };
 }

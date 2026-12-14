@@ -12,9 +12,6 @@ const CaseEditorModal = React.lazy(() =>
 const SettingsModal = React.lazy(() =>
   import('../components/SettingsModal').then((m) => ({ default: m.SettingsModal })),
 );
-const PwaInstallGuideDialog = React.lazy(() =>
-  import('../components/PwaInstallGuideDialog').then((m) => ({ default: m.PwaInstallGuideDialog })),
-);
 
 function LazyModal({ open, id, onClose, children }: {
   open: boolean;
@@ -32,7 +29,7 @@ export function WorkspaceModalLayer() {
   const { appearance, route, dialogs, selection, navigation } = useWorkspace();
   const { preferences, setPreferences } = appearance;
   const { setCurrentDivinationMethod, setPreferredPersonalChartTab } = route;
-  const { closeCaseEditor, closeSettings, settingsCloseRef, portalModalOpen, parkModalHistoryGuard, pwa, handleInstallPwa, sharedPlaceModal, setSettingsOpen, caseEditorState, settingsOpen, settingsInitialTab, installGuideOpen, setInstallGuideOpen } = dialogs;
+  const { closeCaseEditor, closeSettings, settingsCloseRef, portalModalOpen, parkModalHistoryGuard, handleInstallPwa, sharedPlaceModal, setSettingsOpen, caseEditorState, settingsOpen, settingsInitialTab } = dialogs;
   const { handleCaseSaved } = selection;
   const { navigateToRoute } = navigation;
   return (
@@ -59,10 +56,7 @@ export function WorkspaceModalLayer() {
             parkModalHistoryGuard();
             navigateToRoute('connect', { domain: 'connect' });
           }}
-          onInstallPwa={() => void handleInstallPwa()} />
-      </LazyModal>
-      <LazyModal open={installGuideOpen} id="install-guide" onClose={() => setInstallGuideOpen(false)}>
-        <PwaInstallGuideDialog open={installGuideOpen} onOpenChange={setInstallGuideOpen} platform={pwa.installPlatform} />
+          onInstallPwa={handleInstallPwa} />
       </LazyModal>
       {portalModalOpen && <PortalModalsHost />}
     </>

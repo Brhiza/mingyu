@@ -1,15 +1,24 @@
 import { getSixtyCycleIndex, getYearSixtyCycle } from '../ganzhi-foundation';
-import { calculateDecadalTimeline } from '../luck';
+import { calculateDecadalRange } from '../luck';
+import { formatDecadalAgeRange } from './decadal-window';
+import { getMonthCommanderAt } from './season';
+import { baziCycleWindows, baziYearWindow, type BaziFlowRules } from './flow-boundaries';
+import { baziAgeWindows, yearsInBaziWindow } from './age-windows';
+import { clipFlowWindow, formatBeijingInterval as baziIntervalText } from '../shared/flow-window';
+import { requestedAges } from '../../router-model/date-range-parser';
 import { extractAgeMentions } from '../minor-guard';
-import { parseQuestionContext } from '../question-context';
-import { parseIsoTimestamp } from '../shared/fixed-offset-time';
+import { divinationSubject, parseQuestionContext } from '../question-context';
+import { createUtcTimestamp, formatCivilDate, getCivilDateTimeAtFixedOffset } from '../shared/fixed-offset-time';
+import { trueSolarTime } from '../astronomy/true-solar';
 import { comparePillars } from './natal-facts';
 import { pillarLabels, pillarPositions } from './pillar-labels';
-import { buildPillarFact, type BaziPillar, type PillarName } from './pillars';
+import { buildPillarFact, resolveBaziTermTimestamp, type BaziPillar, type PillarName } from './pillars';
 
 export interface ReverseClueCandidate {
   start: string;
   end: string;
+  startTimestamp: number;
+  endTimestamp: number;
   startBoundary: string;
   endBoundary: string;
   chinaDst?: { inDst: boolean; ambiguousFallback?: boolean };
@@ -18,7 +27,8 @@ export interface ReverseClueCandidate {
 export interface ReverseClueData {
   input: {
     pillars: Record<PillarName, string>;
-    rules?: { ziHourMode?: string; nightZiStemMode?: string };
+    longitude?: number;
+    rules?: BaziFlowRules;
   };
   candidates: readonly ReverseClueCandidate[];
 }
@@ -107,7 +117,7 @@ function eventsNearYear(question: string, year: number, allMatched: readonly Eve
     }
   }
   if (matched.size) return [...matched];
-  return allMatched;
+  return (question.match(/(?<!\d)(1[89]\d{2}|20\d{2}|2100)(?!\d)/gu)?.length ?? 0) > 1 ? [] : allMatched;
 }
 
 function summarizeYearRelations(
@@ -148,7 +158,13 @@ function summarizeYearRelations(
 
   const focusList = [...new Set(events.map((e) => `${e.label}→${e.focus}`))];
   const focusSuffix = focusList.length ? `；引动参考：${focusList.slice(0, 2).join('；')}` : '';
-  return `- ${y}${yGz}年（透${yp.tenGod}）：${notes.join('、') || '与固定四柱无明显天克地冲/伏吟/合冲'}${focusSuffix}`;
+  return `- 流年${y}${yGz}（透${yp.tenGod}）：${notes.join('、') || '与固定四柱无明显天克地冲/伏吟/合冲'}${focusSuffix}`;
+}
+
+function candidateYears(item: ReverseClueCandidate) {
+  const first = Number(item.start.slice(0, 4));
+  const last = Number(item.end.slice(0, 4)) - (item.end.slice(5, 19).replace('T', ' ') === '01-01 00:00:00' ? 1 : 0);
+  return { first, last, label: first === last ? String(first) : `${first}或${last}` };
 }
 
 export function buildBaziReverseCluesBlock(
@@ -160,13 +176,44 @@ export function buildBaziReverseCluesBlock(
   if (!trimmed || trimmed === '问题' || trimmed === '请列出符合四柱的候选时间范围。') return '';
 
   const years = [...new Set([...trimmed.matchAll(/(?<!\d)(1[89]\d{2}|20\d{2}|2100)(?!\d)/g)].map((m) => Number(m[1])))];
-  const ages = extractAgeMentions(trimmed);
+  const asked = requestedAges(trimmed);
+  const ages = asked.ages.length ? asked.ages : extractAgeMentions(trimmed);
+  const civilYear = (year: number) => ({
+    startTimestamp: createUtcTimestamp(year, 0, 1, -8), endTimestamp: createUtcTimestamp(year + 1, 0, 1, -8),
+  });
+  const ageChecks = (item: ReverseClueCandidate) => {
+    if (!ages.length) return [];
+    if (asked.mixed) return ['同时出现虚岁和周岁，须分别核对。'];
+    if (Number(item.start.slice(0, 4)) < 1900) return ['历史候选不套用现代正排的生日与流年口径。'];
+    const full = asked.system ? asked.system === 'fullYears' : !/虚岁/u.test(trimmed);
+    const starts = [item.startTimestamp];
+    const first = getCivilDateTimeAtFixedOffset(new Date(item.startTimestamp), 8);
+    if (full && formatCivilDate(first) !== formatCivilDate(getCivilDateTimeAtFixedOffset(new Date(item.endTimestamp - 1000), 8))) {
+      starts.push(item.endTimestamp - 1000);
+    }
+    return starts.map(ts => {
+      const birth = getCivilDateTimeAtFixedOffset(new Date(ts), 8);
+      const groups: Array<{ start: number; end: number }> = [];
+      for (const age of [...ages].sort((a, b) => a - b)) {
+        const previous = groups.at(-1);
+        if (previous && previous.end + 1 === age) previous.end = age;
+        else groups.push({ start: age, end: age });
+      }
+      const windows = groups.map(({ start, end }) => {
+        const ageSpan = (age: number) => baziAgeWindows(age, full, birth, { timezone: 8 }, ts, data.input.pillars.year, data.input.rules)[0];
+        const from = ageSpan(start), to = end === start ? from : ageSpan(end);
+        const range = from && to ? baziIntervalText({ startTimestamp: Math.max(item.startTimestamp, from.startTimestamp), endTimestamp: to.endTimestamp }) : '未定位';
+        return `${start}${start === end ? '' : '–' + end}${full ? '周岁' : '虚岁'}${range}`;
+      });
+      return `${full ? `按北京生日${formatCivilDate(birth)}` : '按年柱与所选年界'}：${windows.join('、')}`;
+    });
+  };
   const hasEraOrRuleClue = ERA_OR_RULE_CLUE_RE.test(trimmed);
   const matchedEvents = EVENT_RULES.filter((rule) => rule.pattern.test(trimmed));
 
   if (!years.length && !ages.length && !hasEraOrRuleClue && !matchedEvents.length) return '';
 
-  const qGender = parseQuestionContext(trimmed).gender;
+  const qGender = divinationSubject(parseQuestionContext(trimmed)).gender;
   const reverseGender: 'male' | 'female' | undefined = qGender === '男' ? 'male' : qGender === '女' ? 'female' : undefined;
   const lines: string[] = [];
   if (data.candidates.length >= 2) {
@@ -174,92 +221,94 @@ export function buildBaziReverseCluesBlock(
     const crossJiazi = birthYears.size >= 2;
     const isSplitZi = data.input.rules?.ziHourMode === 'split-zi' && getSixtyCycleIndex(data.input.pillars.hour) % 12 === 0;
 
-    const scored = data.candidates.map((item) => {
-      const birthYear = Number(item.start.slice(0, 4));
-      const startHour = Number(item.start.slice(11, 13));
-      const startTs = parseIsoTimestamp(item.start);
-      const endTs = parseIsoTimestamp(item.end);
-      const midTs = Number.isFinite(startTs) && Number.isFinite(endTs) ? Math.floor((startTs + endTs) / 2) : startTs;
-      const timeline = reverseGender && Number.isFinite(midTs) && birthYear >= 1900 && birthYear <= 2100
-        ? (() => {
-            try {
-              return calculateDecadalTimeline(midTs, reverseGender, {
-                yearStem: data.input.pillars.year[0]!,
-                monthPillar: data.input.pillars.month,
-                timezoneOffset: 8,
-              });
-            } catch {
-              return null;
-            }
-          })()
+    const scored = data.candidates.map((item, index) => {
+      const { first: birthYear, last, label } = candidateYears(item);
+      const startTs = item.startTimestamp;
+      const endTs = item.endTimestamp;
+      const startHour = isSplitZi && data.input.longitude !== undefined && Number.isFinite(startTs)
+        ? getCivilDateTimeAtFixedOffset(new Date(trueSolarTime(new Date(startTs), data.input.longitude).effectiveTimestamp), 8).hour
+        : Number(item.start.slice(11, 13));
+      // 生日从民用日零点算起。只要最晚的候选生日是元旦，元旦当天也已换岁。
+      const newYearBirthday = endTs <= createUtcTimestamp(last, 0, 2, -8);
+      // 反推时段已经按四柱切开。同一月柱内保留所有出生秒，取流年时只认共同覆盖的大运。
+      const timeline = reverseGender && startTs < endTs && birthYear >= 1900 && birthYear <= 2100
+        ? calculateDecadalRange([{
+            startTimestamp: startTs, endTimestamp: endTs,
+            monthCommander: getMonthCommanderAt(resolveBaziTermTimestamp(startTs, data.input.rules?.solarTermMode)),
+          }], reverseGender, { yearStem: pillarFacts.year.gan, monthPillar: pillarFacts.month.ganZhi })
         : null;
       const tags = [
         item.startBoundary === '节气交接' || item.endBoundary === '节气交接' ? '涉节气交接' : '',
         item.chinaDst?.inDst ? '涉夏令时' : '',
         item.chinaDst?.ambiguousFallback ? '夏令时回拨重时' : '',
         isSplitZi ? (startHour === 23 ? '晚子23:00-24:00' : '早子00:00-01:00') : '',
-        timeline ? `${reverseGender === 'male' ? '男' : '女'}命${timeline.direction}${timeline.startAge.years}岁起运` : '',
+        timeline ? `${reverseGender === 'male' ? '男' : '女'}命${timeline.direction === 'forward' ? '顺行' : '逆行'}，${formatDecadalAgeRange(timeline)}起运` : '',
       ].filter(Boolean);
 
       const checks: string[] = [];
       let feasibility = 0;
       if (years.length) {
-        for (const y of years.slice(0, 4)) {
+        for (const y of years) {
           const age = y - birthYear;
+          const youngest = Math.max(0, y - last - (newYearBirthday ? 0 : 1));
+          const ageLabel = age === youngest ? String(age) : `${youngest}–${age}`;
           const evs = eventsNearYear(trimmed, y, matchedEvents);
           if (age < 0) {
             feasibility -= 100;
             checks.push(`${y}年尚未出生（差${-age}年，时代不可行）`);
-          } else if (age > 110) {
+          } else if (youngest > 110) {
             feasibility -= 100;
-            checks.push(`${y}年约${age}周岁（逾常规寿限，可行性极低）`);
-          } else if (age === 0 && evs.length) {
-            feasibility -= 60;
-            checks.push(`${y}年为出生当年（0岁，无法对应题述人生节点）`);
+            checks.push(`${y}年约${ageLabel}周岁（逾常规寿限，需核实）`);
           } else {
-            const warnings = evs.map((e) => e.checkAge?.(age)).filter((w): w is string => Boolean(w));
+            const warnings = evs.map((e) => e.checkAge?.(youngest) && e.checkAge?.(age)).filter((w): w is string => Boolean(w));
+            const ageUncertain = evs.some((e) => Boolean(e.checkAge?.(youngest)) !== Boolean(e.checkAge?.(age)));
             let eventFitBonus = 0;
-            const yMidTs = Date.UTC(y, 5, 15);
-            const activeCycle = timeline?.cycles.find((c) => c.startTimestamp <= yMidTs && yMidTs < c.endTimestamp);
+            const partYear = civilYear(y);
+            const parts = timeline ? baziCycleWindows(partYear, timeline.cycles) : [];
+            // 题中只有公历年份；每段都呼应才加分，不能将同编号干支年当作整个公历年。
+            const activeCycle = parts.length === 1 ? parts[0]?.cycle : undefined;
             const cyclePillar = activeCycle ? buildPillarFact(activeCycle.ganZhi, pillarFacts.day.gan, false) : null;
-            if (!warnings.length && evs.length) {
-              const yp = buildPillarFact(getYearSixtyCycle(y), pillarFacts.day.gan, false);
-              const dayHit = comparePillars(yp, pillarFacts.day).some((r) => r.kind === 'liuhe' || r.kind === 'liuchong')
-                || Boolean(cyclePillar && comparePillars(cyclePillar, pillarFacts.day).some((r) => r.kind === 'liuhe' || r.kind === 'liuchong'));
-              const monthHit = comparePillars(yp, pillarFacts.month).some((r) => r.kind === 'liuhe' || r.kind === 'liuchong')
-                || Boolean(cyclePillar && comparePillars(cyclePillar, pillarFacts.month).some((r) => r.kind === 'liuhe' || r.kind === 'liuchong'));
-              if (evs.some((e) => e.id === 'marriage') && (dayHit || yp.tenGod.includes('财') || yp.tenGod.includes('官') || cyclePillar?.tenGod.includes('财') || cyclePillar?.tenGod.includes('官'))) eventFitBonus += 10;
-              if (evs.some((e) => e.id === 'exam') && (monthHit || yp.tenGod.includes('印') || yp.tenGod.includes('食') || yp.tenGod.includes('伤') || cyclePillar?.tenGod.includes('印'))) eventFitBonus += 10;
+            if (!warnings.length && !ageUncertain && evs.length && y > last) {
+              const evidence = yearsInBaziWindow(partYear, data.input.rules).map(year => {
+                const yp = buildPillarFact(getYearSixtyCycle(year), pillarFacts.day.gan, false);
+                const linked = (pillar: BaziPillar) => [yp, cyclePillar].some(active => active
+                  && comparePillars(active, pillar).some(r => r.kind === 'liuhe' || r.kind === 'liuchong'));
+                return {
+                  marriage: linked(pillarFacts.day) || /财|官/u.test(yp.tenGod) || /财|官/u.test(cyclePillar?.tenGod ?? ''),
+                  exam: linked(pillarFacts.month) || /印|食|伤/u.test(yp.tenGod) || cyclePillar?.tenGod.includes('印'),
+                };
+              });
+              if (evs.some(e => e.id === 'marriage') && evidence.every(part => part.marriage)) eventFitBonus += 10;
+              if (evs.some(e => e.id === 'exam') && evidence.every(part => part.exam)) eventFitBonus += 10;
             }
-            feasibility += (warnings.length ? -30 : 20) + eventFitBonus;
-            const cycleTag = cyclePillar ? `·行${cyclePillar.ganZhi}(${cyclePillar.tenGod})运` : '';
+            feasibility += (warnings.length ? -30 : !ageUncertain && evs.length && y > last ? 20 : 0) + eventFitBonus;
+            const cycleTag = cyclePillar ? `·公历全年共行${cyclePillar.ganZhi}(${cyclePillar.tenGod})运`
+              : parts.length > 1 || parts[0]?.uncertain
+                ? `·${parts.map(p => baziIntervalText(p) + (p.cycle ? p.cycle.ganZhi + '运' : p.uncertain ? '交运未定' : '无大运')).join('、')}，分段不计大运加分` : '';
             checks.push(
               warnings.length
-                ? `${y}年约${age}周岁（${warnings.join('、')}）`
-                : `${y}年约${age}周岁/虚岁${age + 1}岁${cycleTag}${eventFitBonus > 0 ? '·岁运呼应' : ''}`,
+                ? `${y}年约${ageLabel}周岁（${warnings.join('、')}）`
+                : `${y}年约${ageLabel}周岁${ageUncertain || y <= last ? '·须核对事件日期' : ''}${cycleTag}${eventFitBonus > 0 ? '·岁运呼应' : ''}`,
             );
           }
         }
-      } else if (ages.length) {
-        checks.push(ages.slice(0, 3).map((a) => `题述${a}岁对应约${birthYear + a}年前后`).join('、'));
-      } else {
+      } else if (!ages.length) {
         checks.push(crossJiazi ? '跨甲子候选，须按现实年龄与经历时代排除' : '须结合时刻边界与经历节点核定');
       }
-      return { item, birthYear, tags, checks, feasibility };
+      checks.push(...ageChecks(item));
+      return { item, number: index + 1, birthYear: label, tags, checks, feasibility };
     }).sort((a, b) => b.feasibility - a.feasibility);
 
     if (scored.length >= 2) {
-      const feasibleCount = scored.filter((e) => e.feasibility >= 0).length;
-      const conflictCount = scored.length - feasibleCount;
       const top1 = scored[0]!;
       const top2 = scored[1]!;
       lines.push(
-        `- 候选横向对照：共 ${scored.length} 段（可行 ${feasibleCount} 段、冲突 ${conflictCount} 段）；首选候选1（${top1.birthYear}年生，匹配分 ${top1.feasibility}）对比候选2（${top2.birthYear}年生，匹配分 ${top2.feasibility}）。`,
+        `- 候选横向对照：共 ${scored.length} 段，按线索分排序并保留原编号。候选${top1.number}（${top1.birthYear}年生，${top1.feasibility}分）对比候选${top2.number}（${top2.birthYear}年生，${top2.feasibility}分）。分数仅供核对，不能据此定盘。`,
       );
     }
 
-    for (const [idx, entry] of scored.slice(0, 8).entries()) {
-      lines.push(`- 候选${idx + 1}（${entry.item.start.slice(0, 16).replace('T', ' ')}，${entry.birthYear}年生${entry.tags.length ? `·${entry.tags.join('·')}` : ''}）：${entry.checks.join('；')}`);
+    for (const entry of scored.slice(0, 8)) {
+      lines.push(`- 候选${entry.number}（${entry.item.start.slice(0, 19).replace('T', ' ')}，${entry.birthYear}年生${entry.tags.length ? `·${entry.tags.join('·')}` : ''}）：${entry.checks.join('；')}`);
     }
     if (scored.length > 8) {
       const infeasibleTail = scored.slice(8).filter((e) => e.feasibility < 0).length;
@@ -267,14 +316,24 @@ export function buildBaziReverseCluesBlock(
     }
   }
 
-  const candidateBirthYears = new Set(data.candidates.map((c) => Number(c.start.slice(0, 4))));
+  const candidateBirthYears = new Set(data.candidates.flatMap((c) => {
+    const { first, last } = candidateYears(c);
+    return [first, last];
+  }));
   const eventYears = years.filter((y) => !candidateBirthYears.has(y));
   for (const y of eventYears.slice(0, 6)) {
-    lines.push(summarizeYearRelations(y, pillarFacts, eventsNearYear(trimmed, y, matchedEvents)));
+    const interval = civilYear(y);
+    for (const year of yearsInBaziWindow(interval, data.input.rules)) {
+      for (const span of clipFlowWindow(interval, baziYearWindow(year, year + 1, data.input.rules))) {
+        lines.push(`${baziIntervalText(span)} ${summarizeYearRelations(year, pillarFacts, eventsNearYear(trimmed, y, matchedEvents))}`);
+      }
+    }
   }
+  if (eventYears.length > 6) lines.push(`另${eventYears.length - 6}个年份已参与候选比对，此处仅展开前6个公历年。`);
+  if (data.candidates.length === 1) lines.push(...ageChecks(data.candidates[0]!));
 
   if (!lines.length && matchedEvents.length && data.candidates.length === 1) {
-    const birthYear = Number(data.candidates[0]!.start.slice(0, 4));
+    const birthYear = candidateYears(data.candidates[0]!).label;
     const focus = matchedEvents.slice(0, 2).map((e) => `${e.label}→${e.focus}`).join('；');
     lines.push(`- 唯一候选（${birthYear}年生）：题述节点主要对照${focus}。`);
   }

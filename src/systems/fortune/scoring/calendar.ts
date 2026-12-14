@@ -1,24 +1,20 @@
 import reference from '../data/score-calendar-reference.json';
 import { fillTemplate } from '../../shared/declarative';
+import { daysInGregorianMonth } from '../../shared/fixed-offset-time';
+import { isHuangdaoStar } from '../../shichen-facts';
 import calendarData from '../data/scoring-calendar.json';
 import { getBranchWuxing, getNayinWuxing, getStemWuxing, isKe, isSheng } from '../../ganzhi-foundation';
 import {
   clampRange,
-  DAY_OFFICER_ZERO_SCORE,
   isValidTwoCharGanZhi,
   normalizeDayOfficer,
-  scoreDayMonthBranchRelation,
+  scoreCalendarDay,
   scoreMonthVsYearGanZhi,
-  scoreNayinRelation,
   scorePillarFlow,
-  TABOO_MEAN_OFFSET,
-  TABOO_PENALTY,
-  TWELVE_STAR_ZERO_SCORE,
   type DimId,
 } from '../calibration';
 import { applyEffect, recordFactors, type DimensionEffect, type ScoreState, type ScoringInput } from './state';
 
-const HUANGDAO_STARS = new Set(reference.HUANGDAO_STARS);
 const HEIDAO_STARS = new Set(reference.HEIDAO_STARS);
 
 const DUTY_PROFILES: Record<
@@ -48,7 +44,7 @@ function scoreYearlyNayinHarmony(yearGz: string): number {
 
 const effects = reference.effects as unknown as Record<keyof typeof reference.effects, DimensionEffect>;
 
-export function scoreCalendar({ scope, calendar, monthlyDays, yearlyMonths }: ScoringInput, state: ScoreState) {
+export function scoreCalendar({ scope, calendar, mixed, monthlyDays, yearlyMonths }: ScoringInput, state: ScoreState) {
   const officerClean = normalizeDayOfficer(calendar.dayOfficer);
   const dutyProfile = DUTY_PROFILES[officerClean];
   const { keywords, activeSigmas, addDimReason, pushDimPolar } = state;
@@ -56,9 +52,13 @@ export function scoreCalendar({ scope, calendar, monthlyDays, yearlyMonths }: Sc
   // 2. 周期基础历法气场（严格零均值）
   let calDelta = 0;
   if (scope === 'daily') {
+    const goodGodCount = calendar.goodGods?.length ?? 0;
+    const goodGodNet = clampRange((goodGodCount - 1.56) * 1.2, -2.5, 3.8);
+    const scored = scoreCalendarDay(officerClean, calendar.twelveStar, calendar.twentyEightStarLuck,
+      calendar.ganzhi.day, calendar.ganzhi.month, calendar.gods, goodGodNet);
+    const { dutyScore, twelveScore, mansionScore, dmRel, dedupeDayMonthClash, effectiveDmDelta, tabooNames, penalty } = scored;
+    calDelta = scored.calDelta;
     if (dutyProfile) {
-      const dutyScore = DAY_OFFICER_ZERO_SCORE[officerClean] ?? dutyProfile.impact;
-      calDelta += dutyScore;
       pushDimPolar(dutyProfile.dims, 0.9);
       for (const [k, delta] of Object.entries(dutyProfile.dims) as Array<[DimId, number]>) {
         addDimReason(k, Math.abs(delta) + 1, dutyProfile.plainNote, dutyProfile.suitable[0]);
@@ -71,9 +71,7 @@ export function scoreCalendar({ scope, calendar, monthlyDays, yearlyMonths }: Sc
       );
     }
 
-    const twelveScore = TWELVE_STAR_ZERO_SCORE[calendar.twelveStar] ?? 0;
-    calDelta += twelveScore;
-    if (HUANGDAO_STARS.has(calendar.twelveStar)) {
+    if (isHuangdaoStar(calendar.twelveStar)) {
       applyEffect(state, effects.huangdao);
       addFactor('almanac', `十二值神「${calendar.twelveStar}」黄道`, twelveScore, 'positive', '黄道值日气场通达，沟通接洽与出门办事更易顺手。');
     } else if (HEIDAO_STARS.has(calendar.twelveStar)) {
@@ -82,26 +80,21 @@ export function scoreCalendar({ scope, calendar, monthlyDays, yearlyMonths }: Sc
     }
 
     if (calendar.twentyEightStarLuck === '吉') {
-      calDelta += 1.8;
       applyEffect(state, effects.auspiciousMansion);
       addFactor(
         'almanac', `星宿「${calendar.twentyEightStar}宿」吉度`,
-        1.8, 'positive',
+        mansionScore, 'positive',
         `二十八宿「${calendar.twentyEightStar}宿」值日偏吉，日常出行与推进事务较平顺。`,
       );
     } else if (calendar.twentyEightStarLuck === '凶') {
-      calDelta -= 2.1;
       applyEffect(state, effects.inauspiciousMansion);
       addFactor(
         'almanac', `星宿「${calendar.twentyEightStar}宿」提醒`,
-        -2.1, 'caution',
+        mansionScore, 'caution',
         `「${calendar.twentyEightStar}宿」值日，重大开工或远行宜提前核对天气与行程细节。`,
       );
     }
 
-    const goodGodCount = calendar.goodGods?.length ?? 0;
-    const goodGodNet = clampRange((goodGodCount - 1.56) * 1.2, -2.5, 3.8);
-    calDelta += goodGodNet;
     if (goodGodCount >= 3) {
       applyEffect(state, effects.gatheringOfGods);
       addFactor(
@@ -111,12 +104,6 @@ export function scoreCalendar({ scope, calendar, monthlyDays, yearlyMonths }: Sc
       );
     }
 
-    const dayBranch = calendar.ganzhi.day[1] ?? '子';
-    const monthBranch = calendar.ganzhi.month[1] ?? '寅';
-    const dmRel = scoreDayMonthBranchRelation(dayBranch, monthBranch);
-    const dedupeDayMonthClash = officerClean === '破' && dmRel.delta < 0;
-    const effectiveDmDelta = dedupeDayMonthClash ? 0 : dmRel.delta;
-    calDelta += effectiveDmDelta;
     if (dmRel.relationLabel) {
       addFactor(
         'almanac', `岁时月建「${dmRel.relationLabel}${dedupeDayMonthClash ? '（归并破日计）' : ''}」`,
@@ -127,20 +114,10 @@ export function scoreCalendar({ scope, calendar, monthlyDays, yearlyMonths }: Sc
       );
     }
 
-    calDelta += scorePillarFlow(calendar.ganzhi.day, 1.0);
-    calDelta += scoreNayinRelation(calendar.ganzhi.day, calendar.ganzhi.month, 0.9);
-
-    calDelta += TABOO_MEAN_OFFSET;
-    const tabooGods = calendar.gods.filter((g) => g.luck === '凶' && Object.hasOwn(TABOO_PENALTY, g.name));
-    if (tabooGods.length > 0) {
-      const scoredTaboos = officerClean === '破' ? tabooGods.filter((g) => g.name !== '月破') : tabooGods;
-      const penalty = scoredTaboos.length
-        ? Math.max(-7.5, scoredTaboos.reduce((sum, g) => sum + (TABOO_PENALTY[g.name] ?? -2.0), 0))
-        : 0;
-      calDelta += penalty;
-      if (scoredTaboos.length > 0) applyEffect(state, effects.taboos);
+    if (tabooNames.length > 0) {
+      if (penalty < 0) applyEffect(state, effects.taboos);
       addFactor(
-        'almanac', `民俗神煞提示（${tabooGods.map((g) => g.name).join('、')}${scoredTaboos.length < tabooGods.length ? '·月破归并破日不重扣' : ''}）`,
+        'almanac', `民俗神煞提示（${tabooNames.join('、')}${scored.mergedMonthBreak ? '·月破归并破日不重扣' : ''}）`,
         penalty, penalty < 0 ? 'caution' : 'neutral',
         '传统择日避忌临日，重大签约、大额支出或搬迁事宜建议谨慎或延后。',
       );
@@ -180,12 +157,17 @@ export function scoreCalendar({ scope, calendar, monthlyDays, yearlyMonths }: Sc
       calDelta += offset;
       const band = offset > 0 && good >= profile.fav ? 'good' : offset < 0 && bad >= profile.caut ? 'bad' : 'neutral';
       const copy = profile[band], values = { good, bad, total: timeline.length };
+      const partial = timeline.length < (scope === 'monthly' ? daysInGregorianMonth(calendar.year, calendar.month) : 12);
+      const prefix = mixed ? '全期通用基准·' : partial ? '出生后·' : '';
       if ('dims' in copy) {
         pushDimPolar(copy.dims, 0.75);
-        addDimReason(copy.dim as DimId, 4, fillTemplate(copy.reason, values), copy.tip);
+        addDimReason(copy.dim as DimId, 4, prefix + fillTemplate(copy.reason, values), mixed ? '个人安排另看生后分段' : copy.tip);
       }
-      addFactor(profile.category as 'almanac' | 'bazi', fillTemplate(copy.label, values), Math.round(offset * 10) / 10,
-        offset > 0 ? 'positive' : offset < 0 ? 'caution' : 'neutral', fillTemplate(copy.detail, values));
+      const unit = scope === 'monthly' ? '天' : '个节月';
+      const details = scope === 'monthly' ? `优选${good}天、慎用${bad}天` : `旺${good}个、谨${bad}个`;
+      const detail = mixed || partial ? `按${mixed ? '通用基准' : '有效时段'}计${timeline.length}${unit}，${details}。` : fillTemplate(copy.detail, values);
+      addFactor(profile.category as 'almanac' | 'bazi', prefix + fillTemplate(copy.label, values), Math.round(offset * 10) / 10,
+        offset > 0 ? 'positive' : offset < 0 ? 'caution' : 'neutral', detail);
     }
   }
   state.totalDelta += calDelta;

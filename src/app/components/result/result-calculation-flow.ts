@@ -1,4 +1,4 @@
-import type { Method } from '../../../method-meta';
+import { supportsClassicalReferences, type Method } from '../../../method-meta';
 import { asRecord } from '../../../lib/record-coerce';
 import type { HecanPromptPrefs } from '../../../systems/hecan/index';
 import type { HecanSystemId } from '../../../web/workspace/multi-hecan-meta';
@@ -8,13 +8,13 @@ import { loadGlobalRules } from '../../../web/web-settings';
 import { hydrateResultState, type ResultPublicationContext, type ResultState } from './result-state';
 import { buildResultPageInputKey, supportsResultTimingMode, waitForCalculation,
   type CalculatedResult } from './calculate-result';
-import { buildRepromptOptions, buildResultPageRepromptRequest } from './result-prompt';
+import { buildResultPageRepromptRequest } from './result-prompt';
 
 type Snapshot = CalculatedResult['result'];
 
 export async function repromptResult(
   state: ResultState, chart: Snapshot, payload: Record<string, unknown>, method: Method, question: string,
-  draft: string, signal: AbortSignal, hecan?: CalculatedResult['hecan'],
+  signal: AbortSignal, hecan?: CalculatedResult['hecan'],
 ): Promise<CalculatedResult> {
   const nextPayload = state.applyExplicitClassicsOption(method, { ...payload, question });
   if (state.isPersonalHecanMode(method) && state.currentCtx?.person) {
@@ -36,9 +36,17 @@ export async function repromptResult(
       }),
     };
   }
-  const currentTime = chart.currentTime ?? new Date().toISOString();
-  if (method === 'minglu' || !chart.data) throw new Error('当前盘面无法更新提示词。');
-  const promptOptions = buildRepromptOptions(method, draft, state.supplementary, state.includeClassics, chart.promptOptions);
+  if (!chart.data || (chart.method !== undefined && chart.method !== method)) throw new Error('当前盘面缺失或与所选术数不一致。');
+  const currentTime = chart.currentTime;
+  if (!currentTime) throw new Error('原盘缺少保存时刻，请使用完整记录或按原资料重新排盘。');
+  const promptOptions: Record<string, unknown> = {
+    ...asRecord(chart.readingOptions ?? chart.promptOptions ?? payload.prompt),
+    ...(supportsClassicalReferences(method) ? { includeClassics: state.includeClassics } : {}),
+  };
+  if (state.currentCtx?.mode === 'divination' && state.schoolOverride) {
+    Object.assign(promptOptions, state.schoolOverride);
+    if (method !== 'random-divination') nextPayload.prompt = { ...asRecord(nextPayload.prompt), ...state.schoolOverride };
+  }
   const request = buildResultPageRepromptRequest(
     method, question, currentTime,
     { latestPayload: { ...payload, outputLanguage: state.selectedOutputLanguage }, latestResult: chart },
@@ -57,7 +65,7 @@ export async function repromptResult(
       currentTime,
       prompt,
       ...(effectiveLanguage ? { outputLanguage: effectiveLanguage } : { outputLanguage: undefined }),
-      ...(promptOptions !== undefined ? { promptOptions } : {}),
+      readingOptions: promptOptions,
     },
   };
 }
@@ -65,7 +73,9 @@ export async function repromptResult(
 
 export function restoreCalculatedResult(state: ResultState, ctx: ResultPublicationContext): CalculatedResult | undefined {
   const { restoredOverview, isOverviewSnapshot, hecan } = hydrateResultState(state, ctx);
-  const { initialPayload, initialResult } = ctx;
+  // 已保存盘面即使缺少请求副本也不能落入重新排盘，尤其不能重新抽签抽牌。
+  const initialPayload: Record<string, unknown> | undefined = ctx.initialPayload ?? (ctx.mode === 'divination' ? {} : undefined);
+  const { initialResult } = ctx;
   if (!initialPayload || !initialResult) return;
   const guidance = loadGlobalRules().prompt;
   const result = { payload: initialPayload, result: initialResult };

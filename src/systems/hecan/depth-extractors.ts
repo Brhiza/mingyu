@@ -9,6 +9,7 @@ import {
 } from '../vedic/dosha';
 import type { HecanSystemId } from './meta';
 import { parsePromptBlocks } from '../../prompt/prompt-blocks';
+import { splitPromptQuestion } from '../../prompt/prompt-question';
 import { formatBeijingTimestamp } from '../prompt-format';
 import { parseIsoTimestamp } from '../shared/fixed-offset-time';
 
@@ -259,7 +260,8 @@ export function qimenPalaceNames(base: ReturnType<typeof asRec>) {
 }
 
 export function splitTopHeadingBlocks(rawText: string) {
-  return parsePromptBlocks(rawText, {
+  // 子盘末尾的问题可以含有与典籍、岁运相同的标题，只提取引擎生成的正文。
+  return parsePromptBlocks(splitPromptQuestion(rawText).body, {
     maxInlineHeaderLength: 22,
     inlineRootHeaderPattern: /^【(?:七政四余本命|西洋星盘本命|八字命盘|紫微斗数|奇门终身局基础盘|印度占星|宿曜占星|人类图)/,
   });

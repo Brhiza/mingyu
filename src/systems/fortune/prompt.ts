@@ -1,3 +1,6 @@
+import { fortuneSchoolEvidence } from './school-evidence';
+import { fortuneFlowLayers } from './flow-layers';
+import { fortuneCalendarWarnings } from './calendar-warnings';
 import reference from './data/fortune-reference.json';
 import report from './data/fortune-report.json';
 import { bulletList, fillTemplate, formatSections, kvLines } from '../shared/declarative';
@@ -77,7 +80,7 @@ function personalFacts(
     + (qimen.topBadPattern ? `；避凶：${qimen.topBadPattern}${badPatternMeta}` : '')
     + (qimen.avoidDirection ? `；忌行方：${qimen.avoidDirection}${qimen.avoidPalaceSummary ? `(${qimen.avoidPalaceSummary})` : ''}` : '');
   if (bazi) {
-    const layers = (['year', 'month', 'day'] as const).slice(0, scope === 'yearly' ? 1 : scope === 'monthly' ? 2 : 3);
+    const layers = fortuneFlowLayers(scope);
     const layerPillars = { year: bazi.flowYearGanZhi, month: bazi.flowMonthGanZhi, day: bazi.flowDayGanZhi };
     const flow = layers.map((layer) => `${LAYER_LABELS[layer]} ${layerPillars[layer]}（${bazi.flowTenGods[layer] ?? '十神未定'}）`);
     if (bazi.dayunGanZhi) flow.unshift(`大运 ${bazi.dayunGanZhi}（${bazi.flowTenGods.dayun}）`);
@@ -90,13 +93,12 @@ function personalFacts(
             const prefix = layer === 'day' ? 'daily' : layer === 'month' ? 'monthly' : 'yearly';
             const palace = fmtPalace(ziwei[`${prefix}Palace`]);
             const mutagens = ziwei[`${prefix}Mutagens`];
-            return palace ? [`${LAYER_LABELS[layer]}入${palace}（${mutagens.map((m) => `${m.star}化${m.mutagen}→本命${fmtPalace(m.targetPalace)}${(m as { scopePalace?: string }).scopePalace ? `/${LAYER_LABELS[layer]}${fmtPalace((m as { scopePalace?: string }).scopePalace)}` : ''}`).join('、')}）`] : [];
+            return palace ? [`${LAYER_LABELS[layer]}入${palace}（${mutagens.map((m) => `${m.star}化${m.mutagen}→本命${fmtPalace(m.targetPalace)}${m.scopePalace ? `/${LAYER_LABELS[layer]}${fmtPalace(m.scopePalace)}` : ''}`).join('、')}）`] : [];
           }),
         ]
       : [];
-    const lunarText = cal.lunarDate ? (cal.lunarDate.startsWith('农历') ? cal.lunarDate : `农历${cal.lunarDate}`) : '';
-    const ziweiLine = effects.length
-      ? `${effects.join('；')}${scope === 'daily' && lunarText ? `（历法口径：八字按节气取${bazi.flowMonthGanZhi}月，紫微按${lunarText}取流月）` : ''}`
+    const ziweiLine = ziwei && effects.length
+      ? `${ziwei.periodName}入${fmtPalace(ziwei.decadalPalace) ?? '未列'}；${effects.join('；')}${scope !== 'yearly' ? `（八字${bazi.flowMonthGanZhi}月，紫微按${ziwei.monthLabel}取流月）` : ''}`
       : '';
     const genderLabel = formatBaziGenderLabel(computed.input.gender);
     const filteredShenshaHits = isMinor
@@ -124,7 +126,7 @@ function personalFacts(
         asc: astro.ascSign,
         aspects: [
           astro.transitMoonSummary ? `行运月亮落${astro.transitMoonSummary}` : '',
-          astro.topAspects.map((a) => `行运${a.movingName}${a.aspectLabel}本命${a.natalName}(${a.orb !== undefined ? `偏${a.orb.toFixed(1)}°` : `度${a.strength}`})`).join('、') || '无明显紧相位',
+          astro.topAspects.map((a) => `行运${a.movingName}${a.aspectLabel}本命${a.natalName}(${a.orb !== undefined ? `偏${a.orb.toFixed(1)}°·` : ''}强度${Math.round(a.strength)}%)`).join('、') || '无明显紧相位',
         ].filter(Boolean).join('｜'),
       })],
       ['奇门局象', qimenLine],
@@ -137,22 +139,22 @@ function personalFacts(
       ['建除与值神', `${cal.dayOfficer}日 · ${cal.twelveStar} · ${cal.twentyEightStar}宿 · ${cal.nineStar}`],
       ['吉神方位', `喜神${cal.dailyDirections.joy} · 财神${cal.dailyDirections.wealth} · 福神${cal.dailyDirections.mascot} · ${cal.clash}`],
       ['奇门局象', qimenLine],
-      ['黄历宜忌', `宜「${cal.recommends.slice(0, 6).join('、') || '常规事务'}」｜忌「${cal.avoids.slice(0, 6).join('、') || '过度折腾'}」`],
+      ['黄历宜忌', `宜「${cal.recommends.slice(0, 6).join('、') || '未列宜项'}」｜忌「${cal.avoids.slice(0, 6).join('、') || '未列忌项'}」`],
       ['五运六气', wuyun],
     ]);
   }
   if (scope === 'monthly') {
     return renderMd([
-      ['流月基准', `${cal.ganzhi.year}年 · ${cal.ganzhi.month}月（纳音 ${cal.nayin.month}） · ${cal.nineStar}`],
+      ['流月基准', `${cal.ganzhi.year}年 · ${cal.ganzhi.month}月（纳音 ${cal.nayin.month}） · ${cal.targetDate}值日九星${cal.nineStar}`],
       ['月度节气', terms || cal.solarTerm],
-      ['全月节奏', `优选 ${dayCounts.优选} 天、平稳 ${dayCounts.平稳} 天、慎用 ${dayCounts.慎用} 天`],
+      [computed.mixed ? '生后节奏' : '全月节奏', `优选 ${dayCounts.优选} 天、平稳 ${dayCounts.平稳} 天、慎用 ${dayCounts.慎用} 天`],
       ['岁运底色', wuyun],
     ]);
   }
   return renderMd([
-    ['流年基准', `${cal.ganzhi.year}年（纳音 ${cal.nayin.year}） · ${cal.nineStar}`],
+    ['流年基准', `${cal.ganzhi.year}年（纳音 ${cal.nayin.year}） · ${cal.targetDate}值日九星${cal.nineStar}`],
     ['五运六气', wuyun],
-    ['全年流月', `旺月 ${monthCounts.旺} 个、平稳 ${monthCounts.平} 个、谨慎 ${monthCounts.谨} 个`],
+    [computed.mixed ? '生后流月' : '全年流月', `各节月按有效时长汇总区间评分，旺月 ${monthCounts.旺} 个、平稳 ${monthCounts.平} 个、谨慎 ${monthCounts.谨} 个`],
   ]);
 }
 
@@ -172,8 +174,9 @@ export function buildFortuneSections(computed: ComputedFortune, detailMode: 'com
       : `${targetLabel}（流年干支 ${cal.ganzhi.year} · 纳音 ${cal.nayin.year}）${wuyunSummary ? `｜${wuyunSummary}` : ''}`;
   const dayCounts = { 优选: 0, 平稳: 0, 慎用: 0 };
   const monthCounts = { 旺: 0, 平: 0, 谨: 0 };
-  for (const { rating } of timeline.days ?? []) dayCounts[rating]++;
-  for (const { trend } of timeline.months ?? []) monthCounts[trend]++;
+  for (const { rating } of timeline.days?.filter(d => !d.generalOnly) ?? []) dayCounts[rating]++;
+  for (const { trend } of timeline.months?.filter(m => !m.generalOnly) ?? []) monthCounts[trend]++;
+  const calendarWarnings = fortuneCalendarWarnings(computed);
   const overviewMd = [
     `**${overview.headline}**`,
     '',
@@ -181,6 +184,9 @@ export function buildFortuneSections(computed: ComputedFortune, detailMode: 'com
       ['综合趋势', `**${overview.overallTier}（基准指数 ${overview.overallScore} / 100）**`],
       ['关键词', overview.keywords.join(' · ')],
       ['历法基准', calendarLine],
+      ['取时范围', computed.basis],
+      ['历法核对', calendarWarnings.join(' ')],
+      ['出生边界', computed.omitted.filter(o => o.system === '流运大运对比' || o.system === '个人时间轴').map(o => o.reason).join(' ')],
     ])),
     '',
     '### 五维本地评估',
@@ -188,20 +194,28 @@ export function buildFortuneSections(computed: ComputedFortune, detailMode: 'com
   ].join('\n');
   const factorsMd = overview.scoreFactors.map((f) => `- **${f.label}**（${f.impact > 0 ? '+' : ''}${f.impact}）：${f.detail}`).join('\n')
     || reference.summaryFallback;
-  const { isMinor } = resolveFortuneSubjectAge(computed.input, cal);
+  const age = resolveFortuneSubjectAge(personal ? computed.input : {}, cal);
+  if (computed.mixed) age.isMinor = true;
+  const { isMinor } = age;
   const personalMd = personalFacts(computed, detailMode === 'full', dayCounts, monthCounts, terms, isMinor);
-  const dayExamples = (kind: '优选' | '慎用', limit: number) => timeline.days?.filter((d) => d.rating === kind)
+  const dayExamples = (kind: '优选' | '慎用', limit: number) => timeline.days?.filter((d) => !d.generalOnly && d.rating === kind)
     .slice(0, limit).map((d) => `${d.day}日(${d.dayGanZhi}/${d.tag})`).join('、');
   const timelineMd = timeline.hours
-    ? timeline.hours.map((h) => `- **${h.name}（${h.range} · ${h.ganzhi}）**：【${h.rating}】${h.note}`).join('\n')
+    ? timeline.hours.map((h) => `- **${h.name}（${h.range} · ${h.ganzhi}）**：【${h.rating} · ${h.score}分】${h.note}`).join('\n')
     : timeline.days
       ? renderMd([
           ['本月节气', terms],
-          ['优选日参考', dayExamples('优选', 8) || '整体均衡'],
-          ['慎用留意日', dayExamples('慎用', 6) || '无显著高危日'],
+          ['优选日参考', dayExamples('优选', 8) || '未列优选日'],
+          ['慎用留意日', dayExamples('慎用', 6) || '未列慎用日'],
+          ['日内分段', timeline.days.some(d => d.segments.length > 1) ? '黄历日依正午定月令，个人匹配按北京时分段（含起不含止），日概览按有效时长统计。' : '黄历按北京正午定日。'],
+          ...timeline.days.map(d => [d.date, `${d.dayGanZhi}日·${d.rating}${d.score}分 ${d.segments.map(p =>
+            `${p.span}${p.generalOnly ? '仅通用' : p.personalDayGanZhi ? '八字' + p.personalYearGanZhi + '年' + p.personalMonthGanZhi + '月' + p.personalDayGanZhi + '日' : ''} ${p.tag}·${p.score}分`
+          ).join('；')}`] as [string, string]),
         ])
-      : timeline.months?.map((m) =>
-          `- **第${m.monthIndex}流月 ${m.monthGanZhi}（${m.jieName} ${m.startDate}~${m.endDate}）**：【${m.trend} · ${m.score}分】${m.note}`).join('\n') ?? '';
+      : timeline.months?.map((m) => [
+          `- **第${m.monthIndex}流月 ${m.monthGanZhi}（${m.jieName}）**：有效时长加权统计【${m.trend} · ${m.score}分】${m.generalOnly ? '仅通用' : ''}`,
+          ...m.segments.map(p => `  - ${p.span}（含起不含止）${p.trend} · ${p.score}分｜${p.note}`),
+        ].join('\n')).join('\n') ?? '';
   const sections = [
     { id: 'overview', title: `一、${scopeTitle}总览（${subjectLabel}）`, markdown: overviewMd },
     { id: 'basis', title: personal ? report.personalBasis : report.generalBasis, markdown: personalMd },
@@ -210,6 +224,8 @@ export function buildFortuneSections(computed: ComputedFortune, detailMode: 'com
   ];
   return {
     scopeTitle,
+    age,
+    calendarWarnings,
     subjectLabel,
     factorsMd,
     personalMd,
@@ -225,12 +241,12 @@ export async function buildSectionsAndPrompt(
   computed: ComputedFortune,
   question: string,
   options?: FortunePromptOptions,
+  rendered = buildFortuneSections(computed, options?.detailMode),
 ) {
   const topic: FortuneTopic = options?.topic ?? 'general';
   const detailMode = options?.detailMode ?? 'compact';
   const { overview, calendar, baziSummary } = computed;
-  const rendered = buildFortuneSections(computed, detailMode);
-  const { scopeTitle, subjectLabel, factorsMd, personalMd, timelineMd, dayCounts, monthCounts, terms, data } = rendered;
+  const { scopeTitle, calendarWarnings, subjectLabel, factorsMd, personalMd, timelineMd, dayCounts, monthCounts, terms, data } = rendered;
 
   const [classics, { buildMethodSituationDigest }] = await Promise.all([
     options?.includeClassics ? import('../classics/index') : undefined,
@@ -254,6 +270,8 @@ export async function buildSectionsAndPrompt(
   const copy = reference.reportScope[scope];
   const cal = calendar;
   const calendarValues = {
+    coverage: computed.mixed || computed.timeline.days?.some(d => d.generalOnly) || computed.timeline.months?.some(m => m.generalOnly)
+      ? '生后有效时段' : scope === 'yearly' ? '全年' : '全月',
     target: targetLabel,
     date: cal.targetDate,
     lunar: cal.lunarDate,
@@ -274,7 +292,7 @@ export async function buildSectionsAndPrompt(
     flat: scope === 'yearly' ? monthCounts.平 : dayCounts.平稳,
     caution: scope === 'yearly' ? monthCounts.谨 : dayCounts.慎用,
   };
-  const { subjectAge, isMinor } = resolveFortuneSubjectAge(computed.input, cal);
+  const { subjectAge, isMinor, ages, referenceDate } = rendered.age;
   const topicLens = buildFortuneTopicLens(computed, question, options, isMinor);
   const rawPromptFactorsMd = detailMode === 'full'
     ? factorsMd
@@ -297,7 +315,7 @@ export async function buildSectionsAndPrompt(
             })();
         return finalPicked
           .map((f) => {
-            const tier = Math.abs(f.impact) >= 4.5 ? (f.impact > 0 ? '强利' : '显著风险') : Math.abs(f.impact) >= 2.5 ? (f.impact > 0 ? '偏利' : '偏慎') : (f.impact > 0 ? '微利' : '微慎');
+            const tier = f.impact === 0 ? '中性' : Math.abs(f.impact) >= 4.5 ? (f.impact > 0 ? '强利' : '显著风险') : Math.abs(f.impact) >= 2.5 ? (f.impact > 0 ? '偏利' : '偏慎') : (f.impact > 0 ? '微利' : '微慎');
             return `- **${f.label}**（${tier}）：${f.detail}`;
           })
           .join('\n') || reference.summaryFallback;
@@ -305,12 +323,11 @@ export async function buildSectionsAndPrompt(
   const promptFactorsMd = isMinor ? sanitizeMinorRomanceWording(rawPromptFactorsMd) : rawPromptFactorsMd;
   const promptTimelineMd = detailMode !== 'full' && computed.timeline.hours
     ? (() => {
-        const goodHits = computed.timeline.hours!.filter((h) => h.rating === '吉');
         const rows = (['吉', '平', '慎'] as const).flatMap((rating) => {
           const ratingLabels = { 吉: '吉时', 平: '平时', 慎: '慎时' } as const;
-          const hits = computed.timeline.hours!.filter((h) => h.rating === rating);
+          const hits = computed.timeline.hours!.filter((h) => !h.generalOnly && h.rating === rating);
           if (!hits.length) {
-            return rating === '吉' ? ['- **吉时**：本日无纯吉时（气场偏滞或值破日，仅列相对平稳时段作低风险事务参考）'] : [];
+            return rating === '吉' ? ['- **吉时**：本次有效时段内未列吉时'] : [];
           }
           return [`- **${ratingLabels[rating]}**：${hits.map((h) => {
             if (!h.note) return `${h.name}(${h.range} ${h.ganzhi})`;
@@ -324,7 +341,7 @@ export async function buildSectionsAndPrompt(
             return `${h.name}(${h.range} ${h.ganzhi}${suffix})`;
           }).join('、')}`];
         });
-        return goodHits.length ? rows.join('\n') : rows.join('\n');
+        return rows.join('\n');
       })()
     : timelineMd;
   const { suitable, caution, luckyElements: lucky } = overview.actionGuide;
@@ -342,19 +359,26 @@ export async function buildSectionsAndPrompt(
   const topicDisplay = topic === 'general' && parsedTopics.length
     ? `${rawTopicLabel}（侧重：${parsedTopics.slice(0, 3).join('·')}）`
     : rawTopicLabel;
-  const ageTag = subjectAge !== null
-    ? `；实龄 ${subjectAge} 岁${isMinor ? (subjectAge < 6 ? '（幼童）' : '（未成年）') : ''}，基准${cal.targetDate}`
-    : '';
+  const ageBasis = referenceDate === cal.targetDate ? `基准${cal.targetDate}`
+    : `北京${cal.targetDate}正午对应出生地${referenceDate}`;
+  const ageTag = ages.length > 1
+    ? `；实龄候选 ${ages.join('、')} 岁${isMinor ? '（含未满16岁候选，按低龄口径）' : ''}，${ageBasis}`
+    : isMinor && subjectAge !== null
+      ? `；实龄 ${subjectAge} 岁${subjectAge < 6 ? '（幼童）' : '（未成年）'}，${ageBasis}`
+      : '';
   const text = formatSections([
     {
       title: `运势定制任务 · ${scopeTitle}`,
       lines: kvLines([
-        ['分析主体', `${subjectLabel}${ageTag}`],
+        ['分析主体', `${subjectLabel}${ageTag}${computed.mixed ? '，生后个人时段仅按幼童口径' : ''}`],
+        ['取时范围', computed.basis],
         ['关注主题', topicDisplay],
       ]),
     },
     { title: '局势要点', lines: buildMethodSituationDigest('fortune', computed, question).map((line) => (isMinor ? sanitizeMinorRomanceWording(line) : line)) },
     { title: copy.calendar, lines: reference.calendarPrompt[scope].map((line) => fillTemplate(line, calendarValues)) },
+    { title: '历法核对', lines: calendarWarnings },
+    { title: '分法取证', lines: fortuneSchoolEvidence(computed, options?.schools) },
     { title: computed.mode === 'personalized' ? report.personalFacts : report.generalFacts, lines: [personalMd] },
     { title: report.wuyun, lines: [detailMode === 'full' && wuyunFacts] },
     {

@@ -1,23 +1,17 @@
-import catalog from './data/plate-catalog.json';
+import { generalAt, isNoblemanReversed as isLiurenNoblemanReversed, TIANJIANG } from '../nobleman-direction';
+import { monthLeaderPlate } from '../shared/ren-setup';
 import ruleData from './data/plate-tables.json';
 import type { LiurenPlateItem } from './types';
 import { EARTHLY_BRANCHES, HEAVENLY_STEMS } from '../calendar';
 import { getBranchIndex, isKe } from '../calendar';
 import { BRANCH_WUXING, assertBranch, assertStem, getElementRelation, getXunHead, STEM_WUXING, type EarthlyBranch, type HeavenlyStem } from '../ganzhi-foundation';
-import { TIANYI_DAY_NIGHT_TABLES } from '../shared/shensha-tables';
+import { isTianyiTable, TIANYI_STANDARD, tianyiBranch, type TianyiDayNightTableId } from '../shared/tianyi';
 
 export const DIZHI = EARTHLY_BRANCHES;
 export const TIANGAN = HEAVENLY_STEMS;
 export { DAYTIME_BRANCHES } from '../nobleman-day-night';
 
-/**
- * 十二天将（《大六壬大全》天将体系）：
- * 贵人、螣蛇、朱雀、六合、勾陈、青龙、天空、白虎、太常、玄武、太阴、天后。
- * 十二天将分属各干支，以下只保留可由《天将总论》《十二将释》直接核验的属性。
- */
-export const TIANJIANG = ruleData.TIANJIANG as unknown as readonly [
-  '贵人', '螣蛇', '朱雀', '六合', '勾陈', '青龙', '天空', '白虎', '太常', '玄武', '太阴', '天后',
-];
+export { TIANJIANG };
 
 export type TianJiangName = (typeof TIANJIANG)[number];
 
@@ -32,12 +26,9 @@ export const TIANJIANG_ATTRIBUTES = ruleData.TIANJIANG_ATTRIBUTES as Record<
   }
 >;
 
-export type LiurenGuiRenTable = 'jia-wu-geng-chou-wei' | 'jia-yang-wu-geng-niu';
+export type LiurenGuiRenTable = TianyiDayNightTableId;
 
-const REVERSE_GENERAL_GROUND_BRANCHES = new Set(catalog.REVERSE_GENERAL_GROUND_BRANCHES);
-export function isLiurenNoblemanReversed(noblemanGround: string): boolean {
-  return REVERSE_GENERAL_GROUND_BRANCHES.has(noblemanGround);
-}
+export { isLiurenNoblemanReversed };
 export const DAY_STEM_RESIDENCE_MAP: Record<string, string> = ruleData.DAY_STEM_RESIDENCE_MAP;
 
 function assertDayNight(value: string): asserts value is '昼占' | '夜占' {
@@ -74,15 +65,16 @@ export function isBranchKe(sourceBranch: string, targetBranch: string) {
 export function getNoblemanBranch(
   dayStem: string,
   dayNight: '昼占' | '夜占',
-  guiRenTable: LiurenGuiRenTable = 'jia-wu-geng-chou-wei',
+  guiRenTable: LiurenGuiRenTable = TIANYI_STANDARD,
 ) {
   assertStem(dayStem, '日干');
   assertDayNight(dayNight);
-  if (guiRenTable !== 'jia-wu-geng-chou-wei' && guiRenTable !== 'jia-yang-wu-geng-niu') {
+  if (!isTianyiTable(guiRenTable)) {
     throw new Error(`未知的贵人起例口诀：${String(guiRenTable)}`);
   }
-  const pair = TIANYI_DAY_NIGHT_TABLES[guiRenTable][dayStem];
-  return dayNight === '昼占' ? pair.day : pair.night;
+  const branch = tianyiBranch(dayStem, dayNight, guiRenTable);
+  if (!branch) throw new Error(`缺少日干“${dayStem}”的贵人起例。`);
+  return branch;
 }
 
 export function getUpperByUnder(plate: LiurenPlateItem[], under: string) {
@@ -108,16 +100,15 @@ export function buildHeavenlyPlate(args: {
   assertBranch(args.divinationBranch, '占时地支');
   assertBranch(args.noblemanBranch, '贵人地支');
   assertDayNight(args.dayNight);
-  const size = DIZHI.length;
-  const offset = getBranchIndex(args.divinationBranch) - getBranchIndex(args.monthLeader);
+  const plate = monthLeaderPlate(getBranchIndex(args.monthLeader), getBranchIndex(args.divinationBranch));
   const nobleman = getBranchIndex(args.noblemanBranch);
-  const noblemanGround = DIZHI[(nobleman + offset + size) % size];
-  const direction = isLiurenNoblemanReversed(noblemanGround) ? -1 : 1;
+  const noblemanGround = DIZHI[plate.groundAt(nobleman)];
+  const reversed = isLiurenNoblemanReversed(noblemanGround);
   return DIZHI.map((under, index): LiurenPlateItem => {
-    const heavenIndex = (index - offset + size) % size;
+    const heavenIndex = plate.heavenAt(index);
     const branch = DIZHI[heavenIndex];
-    const god = TIANJIANG[(direction * (heavenIndex - nobleman) + size) % size];
-    if (!god || !TIANJIANG.includes(god)) throw new Error(`上神 ${branch} 的十二天将映射缺失。`);
+    const god = generalAt(nobleman, heavenIndex, reversed);
+    if (!god) throw new Error(`上神 ${branch} 的十二天将映射缺失。`);
     return { branch, under, god };
   });
 }

@@ -2,7 +2,6 @@ import { shortPillarLabels as pillarLabels } from './pillar-labels';
 import rules from './data/school-rules.json';
 import { clampScore } from '../school-algorithms/shared';
 import {
-  getDayMasterElement,
   getElementGroups,
   positions,
   supportTenGods,
@@ -13,7 +12,10 @@ import {
 /** 新派：月令空亡反断重算与紧贴三字虚实算法。 */
 export function evaluateXinpaiFacts(chart: BaziChartForSchoolEval): SchoolVerdict {
   const dayVoids = new Set(chart.pillars.day.voidBranches);
-  const yearVoids = new Set(chart.pillars.year.voidBranches);
+  // 读盘上已经采用的查空依据，避免把仅按日柱查空的结果暗中改成年日互查。
+  const useYearVoids = chart.shensha?.entries?.some(entry => entry.name === '空亡'
+    && entry.basis.some(({ pillar }) => pillar === 'year'));
+  const yearVoids = new Set(useYearVoids ? chart.pillars.year.voidBranches : []);
   const voidHits: string[] = [];
   const monthVoidByDay = dayVoids.has(chart.pillars.month.zhi);
   const yearVoidByDay = dayVoids.has(chart.pillars.year.zhi);
@@ -22,7 +24,7 @@ export function evaluateXinpaiFacts(chart: BaziChartForSchoolEval): SchoolVerdic
   for (const pos of positions) {
     const zhi = chart.pillars[pos].zhi;
     if (dayVoids.has(zhi)) voidHits.push(`${pillarLabels[pos]}支${zhi}(日空)`);
-    else if (yearVoids.has(zhi)) voidHits.push(`${pillarLabels[pos]}支${zhi}(年空)`);
+    if (yearVoids.has(zhi)) voidHits.push(`${pillarLabels[pos]}支${zhi}(年空)`);
   }
 
   const rootStatusByPos = new Map(chart.natalFacts.roots.map((r) => [r.position, r.status]));
@@ -30,14 +32,14 @@ export function evaluateXinpaiFacts(chart: BaziChartForSchoolEval): SchoolVerdic
     .filter((r) => r.status.includes('无根') || r.status.includes('虚浮'))
     .map((r) => `${pillarLabels[r.position]}干${r.stem}(${r.status})`);
 
-  const dayElement = getDayMasterElement(chart);
+  const dayElement = chart.pillars.day.stemElement;
   const { support: supportElems, drain: drainElems } = getElementGroups(dayElement);
   const tradStrong = ['身强', '偏强', '极强'].includes(chart.strength.status);
   const tradWeak = ['身弱', '偏弱', '极弱'].includes(chart.strength.status);
 
   const monthStemFloat = (rootStatusByPos.get('month') ?? '').includes('无根');
   const hourStemFloat = (rootStatusByPos.get('hour') ?? '').includes('无根');
-  const dayBranchVoid = dayVoids.has(chart.pillars.day.zhi) || yearVoids.has(chart.pillars.day.zhi);
+  const dayBranchVoid = yearVoids.has(chart.pillars.day.zhi);
 
   const yearMainGod = chart.pillars.year.hiddenStems[0]?.tenGod ?? '';
   const dayMainGod = chart.pillars.day.hiddenStems[0]?.tenGod ?? '';
@@ -83,12 +85,20 @@ export function evaluateXinpaiFacts(chart: BaziChartForSchoolEval): SchoolVerdic
     voidImpactNotes.push(`时支${chart.pillars.hour.zhi}落日空：时干虚实易变，晚运与成果落位须待岁运填实`);
   }
   if (yearVoids.has(chart.pillars.day.zhi)) {
-    voidImpactNotes.push(`日支${chart.pillars.day.zhi}落年空（互换空亡）：配偶宫与日主坐下之气带虚象，易触发反断`);
+    voidImpactNotes.push(`日支${chart.pillars.day.zhi}落年空（以年查日）：配偶宫与日主坐下之气带虚象，易触发反断`);
   }
 
   const isXinpaiStrong = xinpaiStrengthStatus === '新派身旺';
   const isXinpaiWeak = xinpaiStrengthStatus === '新派身弱';
 
+  const followDominant = !monthVoidByDay && chart.strength.status === '极强';
+  const followWeak = !monthVoidByDay && chart.strength.status === '极弱';
+  const xinpaiFavElements = followDominant
+    ? supportElems
+    : followWeak
+      ? drainElems
+      : isXinpaiStrong ? drainElems : isXinpaiWeak ? supportElems : [...supportElems.slice(0, 1), ...drainElems.slice(0, 1)];
+  const follow = followDominant || followWeak;
   const adjacentUsefulList: string[] = [];
   const adjacentAvoidList: string[] = [];
   const adjacentReverseList: string[] = [];
@@ -96,7 +106,11 @@ export function evaluateXinpaiFacts(chart: BaziChartForSchoolEval): SchoolVerdic
   const judgeAdjacent = (label: string, tenGod: string, isVoidBranch: boolean, isFloating: boolean) => {
     const isSupport = supportTenGods.has(tenGod);
     const effect = isSupport ? '生扶日主' : '克泄耗日主';
-    const [baseTag, role] = rules.adjacentRoles[xinpaiStrengthStatus][isSupport ? 'support' : 'drain'];
+    // 月令未空且极强、极弱时，本模型已切换顺势，紧贴三字也必须用同一取向。
+    const followRole = isSupport === followDominant ? '用神' : '忌神';
+    const [baseTag, role] = follow
+      ? [followRole, `紧贴为${followRole}（${chart.strength.status}顺势）`]
+      : rules.adjacentRoles[xinpaiStrengthStatus][isSupport ? 'support' : 'drain'];
     const modifier: string[] = [];
     if (isVoidBranch) modifier.push('坐空减力/防反断');
     if (isFloating) modifier.push('虚浮无根/待岁运变实');
@@ -128,28 +142,21 @@ export function evaluateXinpaiFacts(chart: BaziChartForSchoolEval): SchoolVerdic
     reverseHints.push('天干皆有根且紧贴宫位未落空亡，以正断生克为主，岁运再察干支虚实转换');
   }
 
-  const followDominant = !monthVoidByDay && chart.strength.status === '极强';
-  const followWeak = !monthVoidByDay && chart.strength.status === '极弱';
-  const xinpaiFavElements = followDominant
-    ? supportElems
-    : followWeak
-      ? drainElems
-      : isXinpaiStrong ? drainElems : isXinpaiWeak ? supportElems : [...supportElems.slice(0, 1), ...drainElems.slice(0, 1)];
   const xinpaiScore = clampScore(
     56 + adjacentUsefulList.length * 10 - adjacentAvoidList.length * 9 - adjacentReverseList.length * 4 + (xinpaiRecomputedReversed ? -3 : 3),
   );
 
-  const stance = `${xinpaiStrengthStatus}·喜${xinpaiFavElements.join('、')}${monthVoidByDay ? '（月空改看年支）' : ''}`;
+  const stance = `${xinpaiStrengthStatus}${follow ? `（本模型${chart.strength.status}顺势）` : ''}·喜${xinpaiFavElements.join('、')}${monthVoidByDay ? '（月空改看年支）' : ''}`;
   const clarity = chart.usefulGod.clarityProfile;
   const clarityLine = clarity
-    ? [`用神真假与制忌参验：${clarity.truthStatus}·${clarity.clarityStatus}·${clarity.avoidControlStatus}（${clarity.evidence.slice(0, 2).join('；')}）`]
+    ? [`原盘用神真假与制忌参验：${clarity.truthStatus}·${clarity.clarityStatus}·${clarity.avoidControlStatus}（${clarity.evidence.slice(0, 2).join('；')}）`]
     : [];
 
   return {
     findings: [
       `紧贴作用链：月干${chart.pillars.month.gan}(${chart.pillars.month.tenGod})、日支${chart.pillars.day.zhi}(${dayMainGod})、时干${chart.pillars.hour.gan}(${chart.pillars.hour.tenGod})直接紧贴日主`,
       `紧贴三字喜忌：${adjacentJudgments.join('；')}`,
-      `旬空落支：${voidHits.join('、') || '四柱地支未落入日/年旬空'}（${voidImpactNotes.join('；')}）`,
+      `旬空落支：${voidHits.join('、') || '按本盘查空口径未见落空'}（${voidImpactNotes.join('；')}）`,
       `天干虚实（百神论参考）：${floatingStems.join('、') || '所透天干均见同气藏干'}；反断提示：${reverseHints.join('；')}`,
       ...clarityLine,
     ],
@@ -159,13 +166,13 @@ export function evaluateXinpaiFacts(chart: BaziChartForSchoolEval): SchoolVerdic
       favorableSignals: [
         `新派喜用五行：${xinpaiFavElements.join('、')}`,
         ...adjacentUsefulList,
-        ...(clarity?.avoidControlStatus === '忌神受制' ? ['主忌神受制（反断助吉）'] : []),
+        ...(clarity?.avoidControlStatus === '忌神受制' && chart.usefulGod.avoid && !xinpaiFavElements.includes(chart.usefulGod.avoid) ? ['原盘主忌神受制（参验）'] : []),
       ],
       riskSignals: [
         ...adjacentAvoidList,
         ...adjacentReverseList,
         ...(xinpaiRecomputedReversed ? [`月空改看年支导致旺衰与传统「${chart.strength.status}」反转`] : []),
-        ...(clarity && (clarity.truthStatus === '虚浮无根' || clarity.truthStatus === '原局缺位') ? [`主用神${clarity.truthStatus}待岁运引实`] : []),
+        ...(clarity && xinpaiFavElements.includes(chart.usefulGod.useful) && (clarity.truthStatus === '虚浮无根' || clarity.truthStatus === '原局缺位') ? [`主用神${clarity.truthStatus}待岁运引实`] : []),
       ],
       score: xinpaiScore,
       keyConclusion: `${stance}；紧贴实用${adjacentUsefulList.length}字、实忌${adjacentAvoidList.length}字、虚空反断${adjacentReverseList.length}字（评分${xinpaiScore}/100）。`,

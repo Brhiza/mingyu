@@ -1,3 +1,4 @@
+import { oppositeSiderealLongitude } from './nakshatra';
 import doshaData from './dosha-tables.json';
 import { normalizeDegrees as normalizeDeg, shortestArcDegrees, zodiacSignIndex as signOf } from '../astronomy/circle-math';
 import { timestampToJulianDay } from '../astronomy/ephemeris';
@@ -14,8 +15,23 @@ const MANGALIK_WEIGHTS: Readonly<Partial<Record<number, number>>> = doshaData.MA
 const MARS_HOUSE_EXEMPTIONS: Readonly<Partial<Record<number, readonly number[]>>> = doshaData.MARS_HOUSE_EXEMPTIONS as Readonly<Partial<Record<number, readonly number[]>>>;
 const JUPITER_ASPECTS = [1, 5, 7, 9];
 const SATURN_ASPECTS = [1, 3, 7, 10];
+export function vedicDoubleTransit(signIndex: number, saturnSign: number, jupiterSign: number) {
+  const aspectFromSaturn = relativeHouse(signIndex, saturnSign);
+  const aspectFromJupiter = relativeHouse(signIndex, jupiterSign);
+  return { signIndex, aspectFromSaturn, aspectFromJupiter,
+    active: SATURN_ASPECTS.includes(aspectFromSaturn) && JUPITER_ASPECTS.includes(aspectFromJupiter) };
+}
 const SATURN_VEDHA: Readonly<Partial<Record<number, number>>> = doshaData.SATURN_VEDHA as Readonly<Partial<Record<number, number>>>;
 const SATURN_BENEFIC_HOUSES = [3, 6, 11];
+
+/** 双重过境指两星各自照到同一目标，不要求木土彼此同宫或对望。 */
+export function vedicDoubleTransitEvidence({ doubleTransitTargets: targets }: ReturnType<typeof evaluateGochara>['dasha']) {
+  return targets ? [
+    ...(targets.maha?.active ? [`大运主星${GRAHA_NAMES[targets.maha.lord].zh}`] : []),
+    ...(targets.antar?.active ? [`分运主星${GRAHA_NAMES[targets.antar.lord].zh}`] : []),
+    ...targets.houses.filter(({ active }) => active).map(({ house }) => `本命第${house}宫`),
+  ] : [];
+}
 
 export const MANGALIK_SEVERITY_LABELS = doshaData.MANGALIK_SEVERITY_LABELS;
 type ManglikSeverity = keyof typeof MANGALIK_SEVERITY_LABELS;
@@ -219,7 +235,7 @@ export function evaluateGochara(
   const moonSign = grahas.moon.signIndex;
   const node = options.nodeModel === 'mean' ? 'mean_node' : 'true_node';
   const rahuLon = embeddedEphemeris.longitude(node, targetJd, { zodiac });
-  const transitLongitudes: Partial<Record<GrahaKey, number>> = { rahu: rahuLon, ketu: normalizeDeg(rahuLon + 180) };
+  const transitLongitudes: Partial<Record<GrahaKey, number>> = { rahu: rahuLon, ketu: oppositeSiderealLongitude(rahuLon) };
   const transitLon = (body: GrahaKey) => transitLongitudes[body] ??= embeddedEphemeris.longitude(body, targetJd, { zodiac });
 
   const describeTransit = (planet: 'saturn' | 'jupiter') => {
@@ -303,12 +319,7 @@ export function evaluateGochara(
       ...(bavBindus !== undefined ? { bavBindus, savBindus, weight } : {}),
     };
   }
-  const activatedTarget = (signIndex: number) => {
-    const aspectFromSaturn = relativeHouse(signIndex, saturn.signIndex);
-    const aspectFromJupiter = relativeHouse(signIndex, jupiter.signIndex);
-    return { signIndex, aspectFromSaturn, aspectFromJupiter,
-      active: SATURN_ASPECTS.includes(aspectFromSaturn) && JUPITER_ASPECTS.includes(aspectFromJupiter) };
-  };
+  const activatedTarget = (signIndex: number) => vedicDoubleTransit(signIndex, saturn.signIndex, jupiter.signIndex);
   const doubleTransitTargets = {
     maha: dashaLord === null ? null : { lord: dashaLord, ...activatedTarget(grahas[dashaLord].signIndex) },
     antar: antarLord === null ? null : { lord: antarLord, ...activatedTarget(grahas[antarLord].signIndex) },

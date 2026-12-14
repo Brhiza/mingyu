@@ -1,6 +1,5 @@
-import { EARTHLY_BRANCHES, getYearSixtyCycle } from '../ganzhi-foundation';
-import { BEIJING_TIMEZONE_HOURS, parseIsoTimestamp } from '../shared/civil-time';
-import { getLunarDayAt } from '../lunar-calendar';
+import { EARTHLY_BRANCHES } from '../ganzhi-foundation';
+import type { ZiweiPromptFlow } from './horoscope-range';
 import type { ZiweiIndependentData } from '../ziwei';
 import { getMutagensByStem, type HeavenlyStem, type ZiweiEngineRules } from './index';
 
@@ -25,16 +24,9 @@ export function plateFingerprint(palaces: CandidateItem['chart']['natal']['palac
     .join('|');
 }
 
-export function formatSharedNatalBase(params: { candidates: readonly CandidateItem[]; genderLabel: string; anchorTs: number; anchorYear: number; rules: ZiweiEngineRules }) {
-  const { candidates, genderLabel, anchorTs, anchorYear, rules } = params;
+export function formatSharedNatalBase(params: { candidates: readonly CandidateItem[]; genderLabel: string; flows: readonly (ZiweiPromptFlow | undefined)[]; rules: ZiweiEngineRules }) {
+  const { candidates, genderLabel, flows, rules } = params;
   const first = candidates[0]!.chart;
-  const byBirthday = rules.ageDivide === 'birthday';
-  const birthYear = byBirthday
-    ? Number(first.basis.effectiveDate.slice(0, 4))
-    : getLunarDayAt(parseIsoTimestamp(`${first.basis.effectiveDate}T12:00:00Z`), 0).getYear();
-  const effectiveAnchorYear = byBirthday
-    ? anchorYear
-    : getLunarDayAt(anchorTs, BEIJING_TIMEZONE_HOURS).getYear();
   const yearStems = [...new Set(candidates.map((c) => c.chart.natal.chineseDate.slice(0, 1)))];
   const sameYearGan = yearStems.length === 1;
   const yearStem = yearStems[0] ?? '';
@@ -64,28 +56,23 @@ export function formatSharedNatalBase(params: { candidates: readonly CandidateIt
     branchAuxList.push(`${b}宫[${stars.join('、')}${flankedYangTuo ? '·全天羊陀夹' : ''}]`);
   }
 
-  // 全天收敛运限不变量（当年虚岁落在同一大限宫职 / 流年地支）
-  const nominalAge = Number.isFinite(birthYear) ? Math.max(1, effectiveAnchorYear - birthYear + 1) : undefined;
+  // 跨换日、换年、童限或起限的候选不能由第一张盘代言。
   let sharedLimitSummary = '';
-  if (nominalAge !== undefined && genderLabel) {
-    const stepInfos = candidates.map((c) => {
-      const sorted = [...c.chart.natal.palaces].sort((a, b) => a.decadal.range[0] - b.decadal.range[0]);
-      const stepIdx = sorted.findIndex((p) => nominalAge >= p.decadal.range[0] && nominalAge <= p.decadal.range[1]);
-      const p = stepIdx >= 0 ? sorted[stepIdx] : undefined;
-      return { step: stepIdx + 1, name: p?.name ?? '' };
-    });
-    const uniqueSteps = [...new Set(stepInfos.map((x) => x.step).filter((n) => n > 0))];
-    const uniqueNames = [...new Set(stepInfos.map((x) => x.name).filter(Boolean))];
-    const annualGz = getYearSixtyCycle(effectiveAnchorYear);
-    const annualBranch = annualGz.slice(1, 2);
-    const annualMuts = getMutagensByStem(annualGz[0] as HeavenlyStem, rules.mutagenSchool);
-    const annualLine = `${effectiveAnchorYear}${annualGz}流年太岁同驻「${annualBranch}」宫${annualMuts.length === 4 ? `（流四化：禄${annualMuts[0]}/权${annualMuts[1]}/科${annualMuts[2]}/忌${annualMuts[3]}）` : ''}`;
-    if (uniqueSteps.length === 1 && uniqueNames.length === 1) {
-      sharedLimitSummary = `${effectiveAnchorYear}年（虚岁${nominalAge}岁）全部${candidates.length}候 100% 同行第${uniqueSteps[0]}大限·本命「${uniqueNames[0]}」；${annualLine}。`;
-    } else if (uniqueNames.length <= 2) {
-      sharedLimitSummary = `${effectiveAnchorYear}年（虚岁${nominalAge}岁）全部候选收敛于大限[${uniqueNames.join('/')}]；${annualLine}。`;
-    } else {
-      sharedLimitSummary = annualLine;
+  const common = flows[0];
+  if (common && flows.length === candidates.length && flows.every((f) => f?.year === common.year)) {
+    const { heavenlyStem, earthlyBranch } = common.yearly;
+    const annualMuts = getMutagensByStem(heavenlyStem as HeavenlyStem, rules.mutagenSchool);
+    const annualLine = `${common.year}${heavenlyStem}${earthlyBranch}流年太岁同驻「${earthlyBranch}」宫（流四化：禄${annualMuts[0]}/权${annualMuts[1]}/科${annualMuts[2]}/忌${annualMuts[3]}）`;
+    sharedLimitSummary = annualLine;
+    if (flows.every((f) => f?.kind === common.kind && f.nominalAge === common.nominalAge)) {
+      const names = new Set<string | undefined>(flows.map((f, i) => candidates[i]!.chart.natal.palaces[f!.decadal.index]?.name));
+      const label = common.kind === 'childhood' ? '童限' : '大限';
+      const steps = new Set(flows.map((flow) => Math.ceil(flow!.range[0] / 10)));
+      if (common.kind === 'decadal' && names.size === 1 && !names.has(undefined) && steps.size === 1) {
+        sharedLimitSummary = `虚岁${common.nominalAge}岁，${candidates.length}个候选均在第${[...steps][0]}大限·本命「${[...names][0]}」；${annualLine}。`;
+      } else if (names.size <= 2 && !names.has(undefined)) {
+        sharedLimitSummary = `虚岁${common.nominalAge}岁，${candidates.length}个候选${label}落本命[${[...names].join('/')}]；${annualLine}。`;
+      }
     }
   }
 

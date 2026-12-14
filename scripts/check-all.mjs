@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { copyCheckWorkspace } from './check-workspace.mjs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
@@ -9,6 +12,7 @@ function runStep(label, command, args, extraEnv = {}) {
   console.log(`\n==> [${label}]`);
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
+      cwd: workspace,
       stdio: 'inherit',
       env: { ...process.env, ...extraEnv },
     });
@@ -46,53 +50,65 @@ async function waitForServerReady(url, proc) {
   throw new Error(`等待预览服务就绪超时：${url}`);
 }
 
-const tsc = fileURLToPath(import.meta.resolve('typescript/bin/tsc'));
-await runStep('typecheck', process.execPath, [tsc, '--noEmit']);
-await runStep('test', process.execPath, ['scripts/run-tests.mjs']);
-await runStep('build:cli', process.execPath, [
-  viteBin,
-  'build',
-  '--config',
-  'vite.cli.config.ts',
-]);
-await runStep(
-  'build:web',
-  process.execPath,
-  [viteBin, 'build'],
-);
-await runStep('build:mcp', process.execPath, [
-  viteBin,
-  'build',
-  '--config',
-  'vite.mcp.config.ts',
-]);
-await runStep('check:mcp-profile', process.execPath, ['scripts/check-mcp-profile.mjs']);
-await runStep('check:worker-profile', process.execPath, ['--import', 'tsx', 'scripts/check-worker-profile.mjs']);
-
-const port = await getFreePort();
-const origin = `http://127.0.0.1:${port}/`;
-console.log(`\n==> [preview] ${origin}`);
-const preview = spawn(
-  process.execPath,
-  [viteBin, 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
-  { stdio: 'ignore' },
-);
-
+const workspace = await mkdtemp(join(tmpdir(), 'mingyu-check-all-'));
 try {
-  await waitForServerReady(origin, preview);
-  await runStep('check:browser-ai', process.execPath, ['scripts/check-browser-ai.mjs'], {
-    MINGYU_BROWSER_TEST_URL: origin,
-  });
-  await runStep('check:browser-form', process.execPath, ['scripts/check-browser-form.mjs'], {
-    MINGYU_BROWSER_TEST_URL: origin,
-  });
+  await copyCheckWorkspace(workspace, { useLocalDependencies: true });
+  await checkAll();
 } finally {
-  if (preview.exitCode === null) {
-    const closed = new Promise((resolve) => preview.once('exit', resolve));
-    preview.kill('SIGTERM');
-    await Promise.race([closed, new Promise((r) => setTimeout(r, 1500))]);
-    if (preview.exitCode === null) preview.kill('SIGKILL');
-  }
+  await rm(workspace, { recursive: true, force: true });
 }
 
-console.log('\n全套质检（类型检查 + 单元测试 + 三端构建 + MCP/Worker + 端到端浏览器）全部通过。');
+async function checkAll() {
+  const tsc = fileURLToPath(import.meta.resolve('typescript/bin/tsc'));
+  await runStep('typecheck', process.execPath, [tsc, '--noEmit']);
+  await runStep('test', process.execPath, ['scripts/run-tests.mjs', '--full-delivery']);
+  await runStep('build:cli', process.execPath, [
+    viteBin,
+    'build',
+    '--config',
+    'vite.cli.config.ts',
+  ]);
+  await runStep(
+    'build:web',
+    process.execPath,
+    [viteBin, 'build'],
+  );
+  await runStep('build:mcp', process.execPath, [
+    viteBin,
+    'build',
+    '--config',
+    'vite.mcp.config.ts',
+  ]);
+  await runStep('check:mcp-profile', process.execPath, ['scripts/check-mcp-profile.mjs']);
+  await runStep('check:worker-profile', process.execPath, ['--import', 'tsx', 'scripts/check-worker-profile.mjs']);
+
+  await runStep('check:delivery-profile', process.execPath, ['scripts/check-delivery-profile.mjs']);
+
+  const port = await getFreePort();
+  const origin = `http://127.0.0.1:${port}/`;
+  console.log(`\n==> [preview] ${origin}`);
+  const preview = spawn(
+    process.execPath,
+    [viteBin, 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    { cwd: workspace, stdio: 'ignore' },
+  );
+
+  try {
+    await waitForServerReady(origin, preview);
+    await runStep('check:browser-ai', process.execPath, ['scripts/check-browser-ai.mjs'], {
+      MINGYU_BROWSER_TEST_URL: origin,
+    });
+    await runStep('check:browser-form', process.execPath, ['scripts/check-browser-form.mjs'], {
+      MINGYU_BROWSER_TEST_URL: origin,
+    });
+  } finally {
+    if (preview.exitCode === null) {
+      const closed = new Promise((resolve) => preview.once('exit', resolve));
+      preview.kill('SIGTERM');
+      await Promise.race([closed, new Promise((r) => setTimeout(r, 1500))]);
+      if (preview.exitCode === null) preview.kill('SIGKILL');
+    }
+  }
+
+  console.log('\n全套质检（类型检查 + 单元测试 + 三端构建 + MCP/Worker + 端到端浏览器）全部通过。');
+}

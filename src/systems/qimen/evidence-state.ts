@@ -1,11 +1,7 @@
-import catalog from './data/evidence-state-catalog.json';
 import type { QimenData } from './types';
 import { getBranchWuxing, getSeasonState, isKe, isSheng } from '../calendar';
 import { getDunJiaStem } from './layout';
-import { getTianPanStars, hasTianPanStem } from './palace';
-
-const QIMEN_STAR_WUXING: Record<string, string> = catalog.QIMEN_STAR_WUXING;
-const QIMEN_DOOR_WUXING: Record<string, string> = catalog.QIMEN_DOOR_WUXING;
+import { eightDoorElements, getTianPanStars, hasTianPanStem, starElements } from './palace';
 
 /** 《烟波钓叟歌》九星月令旺相休囚废（我生之月诚为旺，与我同行即为相，废于父母休于财，囚于鬼兮真不妄）及八门旺衰迫制。 */
 export function buildQimenStarDoorStateSummary(data: QimenData, focalGongs?: ReadonlySet<number>): string {
@@ -30,11 +26,11 @@ export function buildQimenStarDoorStateSummary(data: QimenData, focalGongs?: Rea
   const items = data.jiuGongGe.flatMap((p) => {
     if (isCompactFocal && !focalGongs!.has(p.gong)) return [];
     const parts = getTianPanStars(p).flatMap((star) => {
-      const starEl = QIMEN_STAR_WUXING[star];
+      const starEl = starElements[star];
       return starEl ? [`${star}(${getStarState(starEl)})`] : [];
     });
     const door = p.renPan.door;
-    const doorEl = QIMEN_DOOR_WUXING[door];
+    const doorEl = eightDoorElements[door];
     if (doorEl) {
       const season = getSeasonState(doorEl, monthBranch);
       parts.push(`${door}(${isCompactFocal ? '' : '月'}${season}·${getDoorPalaceRel(doorEl, p.element)})`);

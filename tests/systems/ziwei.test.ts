@@ -1,3 +1,5 @@
+import { BRANCHES, PALACE_NAMES, star, makePalaces } from '../fixtures/ziwei';
+import { assertCalculationParity, workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { calculate, inputSchemas, reprompt } from '../../src/core';
@@ -6,7 +8,6 @@ import { STAR_BRIGHTNESS, STAR_BRIGHTNESS_METADATA } from '../../src/systems/ziw
 import { renderZiweiPrompt } from '../../src/systems/ziwei/prompt';
 import * as starsApi from '../../src/systems/ziwei/stars';
 import { getStarBrightness } from '../../src/systems/ziwei/stars';
-import worker from '../../src/worker';
 import {
   ziweiIndependent,
   calculateZiweiIndependentData,
@@ -39,6 +40,7 @@ import {
 import { applyGlobalRulesToPayload, DEFAULT_GLOBAL_RULES, loadGlobalRules, normalizeGlobalRules, saveGlobalRules } from '../../src/web/web-settings';
 import { GLOBAL_RULE_SECTIONS } from '../../src/web/web-settings-ui';
 import { ZIWEI_QUESTION_TOPIC_MAP, ZIWEI_TOPIC_PALACE_HINTS, resolveZiweiFocusContext } from '../../src/systems/ziwei/rules-and-boundary';
+import { resolveCompactZiweiReference } from '../../src/systems/ziwei/horoscope-range';
 import { buildZiweiTopicFocusBlock } from '../../src/systems/ziwei/topic-focus';
 import {
   getYearSixtyCycle,
@@ -78,7 +80,6 @@ import {
   formatZiweiPatterns,
   ZIWEI_VERIFIED_PATTERN_RULE_COUNT,
   type ZiweiPatternPalace,
-  type ZiweiPatternStar,
   formatZiweiPatternRelations,
 } from '../../src/systems/ziwei-patterns';
 import * as corroborationApi from '../../src/systems/bazi-ziwei-corroboration';
@@ -92,6 +93,7 @@ import * as patternRelationsApi from '../../src/systems/ziwei-patterns-relations
 import { buildPillarFacts } from '../../src/systems/bazi/pillars';
 import { calculateBaziShensha } from '../../src/systems/bazi/shensha';
 import { calculateBaziFortune } from '../../src/systems/bazi/fortune';
+import { getMonthCommanderAt } from '../../src/systems/bazi/season';
 import { calculateDecadalTimeline } from '../../src/systems/luck';
 import { getSolarTermBoundaries } from '../../src/systems/calendar';
 import { renderUnknownBaziPrompt } from '../../src/systems/bazi/unknown-prompt';
@@ -164,7 +166,10 @@ describe("ziwei", () => {
       assert.equal(week.data.dailyRange.anchorDate, '2025-01-31');
       assert.equal(week.data.dailyRange.startDate, '2025-01-31');
       assert.equal(week.data.dailyRange.endDate, '2025-02-06');
-      assert.equal(week.data.dailySamples[0].timestamp, Date.parse('2025-01-31T17:00:00Z'));
+      const parts = week.data.dailySegments[0];
+      assert.equal(parts[0].startTimestamp, Date.parse('2025-01-31T05:00:00Z'));
+      assert.equal(parts.at(-1).endTimestamp, Date.parse('2025-02-01T05:00:00Z'));
+      assert.equal(parts.filter(p => p.startTimestamp <= Date.parse('2025-01-31T17:00:00Z') && p.endTimestamp > Date.parse('2025-01-31T17:00:00Z')).length, 1);
       assert.equal(month.data.dailyRange.anchorDate, '2025-01-31');
       assert.equal(month.data.dailyRange.startDate, '2025-01-01');
       assert.equal(month.data.dailyRange.endDate, '2025-01-31');
@@ -218,7 +223,7 @@ describe("ziwei", () => {
 
   test('不同算法请求交错后结果稳定，保存追问核对盘面及输入', async () => {
     const first = await calculate('ziwei', input);
-    await calculate('ziwei', { ...input, rules: { algorithm: 'zhongzhou', yearDivide: 'exact', horoscopeDivide: 'exact', dayDivide: 'current', fixLeap: false } });
+    await calculate('ziwei', { ...input, rules: { algorithm: 'zhongzhou', yearDivide: 'exact', horoscopeDivide: 'exact', dayDivide: 'current', leapMonthMode: 'same' } });
     const repeated = await calculate('ziwei', input); assert.deepEqual(first.data, repeated.data);
     const saved = JSON.parse(JSON.stringify(first));
     const next = await reprompt({ method: 'ziwei', result: saved, question: '追问' });
@@ -230,12 +235,8 @@ describe("ziwei", () => {
   });
 
   test('HTTP 与 MCP 使用独立紫微并复用结果', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'ziwei' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
-    const response = await send('/api/calculate', { method: 'ziwei', input }); assert.equal(response.status, 200);
-    const saved = await response.json();
-    const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ziwei', arguments: input } });
-    assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+    const send = workerPost('ziwei');
+    const saved = await assertCalculationParity(send, 'ziwei', input);
     assert.equal((await send('/api/prompt', { method: 'ziwei', result: saved, question: '追问' })).status, 200);
   });
 
@@ -506,7 +507,7 @@ describe("ziwei", () => {
       question: '看看2023年运势',
     });
     assert.equal(res.data.reference?.layers.age.nominalAge, 35);
-    assert.ok(res.prompt.text.includes('2023-2032年'));
+    assert.ok(res.prompt.text.includes('北京2023-01-21 23:00:00～2033-01-30 23:00:00'));
     assert.ok(!res.prompt.text.includes('2024-2033年'));
   });
 
@@ -541,7 +542,7 @@ describe("ziwei", () => {
       currentTime: '2026-06-15T12:00:00+08:00',
       question: '流年',
     });
-    const decadalLine = res.prompt.text.split('【当前大限参考')[1]?.split('\n')[1] ?? '';
+    const decadalLine = res.prompt.text.split('【当前大限参考')[1]?.split('\n').find(line => line.includes('当前虚岁33岁')) ?? '';
     assert.ok(decadalLine.includes('当前虚岁33岁'), `Expected 当前虚岁33岁 in: ${decadalLine}`);
   });
 });
@@ -651,14 +652,16 @@ describe("ziwei engine", () => {
     }
   });
 
-  test('引擎盘面保留显式四化表，运限继承且允许显式覆盖', () => {
+  test('引擎盘面按各自规则取四化，运限沿用本命显式表', () => {
     const rules = { mutagenSchool: 'zhongzhou' } as const;
-    const chart = buildZiweiAstrolabe({ solarDate: '1990-02-01', timeIndex: 6, gender: 'male', rules, mutagenTable: 'zhanyan' });
+    const chart = buildZiweiAstrolabe({ solarDate: '1990-02-01', timeIndex: 6, gender: 'male', rules: { ...rules, mutagenSchool: 'zhanyan' } });
     assert.equal(chart.rules.mutagenSchool, 'zhanyan');
     assert.equal(rules.mutagenSchool, 'zhongzhou');
     const flow = buildZiweiHoroscope(chart, '2020-06-01', 6);
     assert.deepEqual(flow.yearly.mutagen, ['太阳', '武曲', '天同', '天相']);
-    const override = buildZiweiHoroscope(chart, '2020-06-01', 6, { mutagenTable: 'default' });
+    const other = buildZiweiAstrolabe({ solarDate: '1990-02-01', timeIndex: 6, gender: 'male', rules: { mutagenSchool: 'default' } });
+    const override = buildZiweiHoroscope(other, '2020-06-01', 6);
+    assert.deepEqual(buildZiweiHoroscope(chart, '2020-06-01', 6).yearly.mutagen, flow.yearly.mutagen);
     assert.deepEqual(override.yearly.mutagen, ['太阳', '武曲', '太阴', '天同']);
   });
 
@@ -713,9 +716,10 @@ describe("ziwei engine", () => {
     // 2023-03-22 为农历闰二月初一：split-15 与 same 按二月，next 按三月
     const [splitChart, sameFalse, nextChart] = await Promise.all([
       calculate('ziwei', { question: '闰月分界', birth, gender: 'female', rules: { leapMonthMode: 'split-15' } }),
-      calculate('ziwei', { question: '旧参数兼容', birth, gender: 'female', rules: { fixLeap: false } }),
+      calculate('ziwei', { question: '闰月归本月', birth, gender: 'female', rules: { leapMonthMode: 'same' } }),
       calculate('ziwei', { question: '闰月归下月', birth, gender: 'female', rules: { leapMonthMode: 'next' } }),
     ]);
+    await assert.rejects(calculate('ziwei', { question: '旧参数', birth, gender: 'female', rules: { fixLeap: false } }), /fixLeap/);
     assert.equal(splitChart.data.natal.soulBranch, sameFalse.data.natal.soulBranch);
     assert.equal(sameFalse.data.basis.rules.leapMonthMode, 'same');
     assert.notEqual(nextChart.data.natal.soulBranch, splitChart.data.natal.soulBranch);
@@ -797,7 +801,7 @@ describe("ziwei engine", () => {
     }
   });
 
-  test('排盘与起卦偏好口径完整接入紫微扩展规则与旧缓存平滑迁移', async () => {
+  test('排盘与起卦偏好口径完整接入紫微扩展规则与旧缓存不代替现行规则', async () => {
     const prevWindow = (globalThis as Record<string, unknown>).window;
     const prevStorage = (globalThis as Record<string, unknown>).localStorage;
     const map = new Map<string, string>();
@@ -816,10 +820,11 @@ describe("ziwei engine", () => {
         assert.ok(fieldIds.has(id), id);
       }
 
-      // 2. 旧版 fixLeap: false 自动迁移成 leapMonthMode: 'same'
+      // 2. 已废弃 fixLeap 不覆盖现行默认取法
       storage.setItem('mingyu:global-rules:v1', JSON.stringify({ ziwei: { fixLeap: false } }));
       const migrated = loadGlobalRules();
-      assert.equal(migrated.ziwei.leapMonthMode, 'same');
+      assert.equal(migrated.ziwei.leapMonthMode, DEFAULT_GLOBAL_RULES.ziwei.leapMonthMode);
+      assert.equal('fixLeap' in migrated.ziwei, false);
 
       // 3. 保存多流派偏好并注入各类紫微接口
       const custom = structuredClone(DEFAULT_GLOBAL_RULES);
@@ -857,7 +862,7 @@ describe("ziwei engine", () => {
       assert.equal(injectedBaziZiwei.ziweiRules.mutagenSchool, 'zhongzhou');
 
       const injectedInstant = applyGlobalRulesToPayload('instant', { type: 'ziwei', question: '即时' }, false) as any;
-      assert.equal(injectedInstant.ziweiAlgorithm, 'beipai');
+      assert.equal(injectedInstant.ziweiRules.algorithm, 'beipai');
 
       // 4. 恢复默认后保持零注入
       saveGlobalRules(structuredClone(DEFAULT_GLOBAL_RULES));
@@ -1024,13 +1029,15 @@ describe("ziwei engine", () => {
     if ('unknown' in noRefData) return;
     assert.equal(noRefData.reference, null);
 
+    const flow = await resolveCompactZiweiReference(noRefData, Date.parse(FIXED_NOW));
+    assert.equal(flow?.nominalAge, 37);
     const block = buildZiweiTopicFocusBlock({
       data: noRefData,
       question: '未来几年事业发展怎么样？',
       focusTopic: 'career-wealth',
-      referenceTime: FIXED_NOW,
+      flow,
     });
-    assert.match(block, /运限引动：虚岁37岁/);
+    assert.match(block, /运限引动：大限.+叠.+；流年.+叠/);
     assert.match(block, new RegExp(`近3年禄忌\\[${getYearSixtyCycle(2026) ? '2026' : ''}`));
     for (const y of [2026, 2027, 2028]) {
       assert.ok(block.includes(`${y}${getYearSixtyCycle(y)}`), `应包含近3年 ${y}`);
@@ -1053,7 +1060,6 @@ describe("ziwei engine", () => {
       question: '孩子将来感情婚姻怎么样？',
       focusTopic: 'relationship',
       isMinor: true,
-      referenceTime: FIXED_NOW,
     });
     assert.match(minorBlock, /【问事专轴聚焦·成长课题】/);
     assert.doesNotMatch(minorBlock, /婚恋|夫妻|桃花/);
@@ -1137,8 +1143,7 @@ describe("ziwei flow mutagen", () => {
     assert.throws(() => locateScopeMutagens([], { name: '流年', heavenlyStem: '甲', mutagen: ['廉贞', '破军', '武曲', '太阳'], palaceNames: Array(12).fill('命宫') }), /落宫无法确认/);
     const duplicate = [{ index: 0, name: '命宫', earthlyBranch: '子', majorStars: [{ name: '廉贞' }], minorStars: [] }, { index: 1, name: '兄弟', earthlyBranch: '丑', majorStars: [{ name: '廉贞' }], minorStars: [] }];
     assert.throws(() => locateScopeMutagens(duplicate, { name: '流年', heavenlyStem: '甲', mutagen: ['廉贞', '破军', '武曲', '太阳'], palaceNames: Array(12).fill('命宫') }), /落宫无法确认/);
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'ziwei' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('ziwei');
     const http = await send('/api/calculate', { method: 'ziwei', input }); assert.equal(http.status, 200);
     const a: any = await http.json();
     const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ziwei', arguments: input } }); assert.equal(mcp.status, 200);
@@ -1150,7 +1155,7 @@ describe("ziwei flow mutagen", () => {
   test('运限四化动态宫位与自研紫微引擎逐宫逐化一致', async () => {
     for (const gender of ['male', 'female'] as const) for (const algorithm of ['default', 'zhongzhou'] as const) {
       const result = await calculate('ziwei', { ...input, gender, rules: { algorithm } });
-      const chart = buildZiweiAstrolabe({ solarDate: '1990-05-15', timeIndex: 7, gender, rules: { algorithm, yearDivide: 'normal', horoscopeDivide: 'normal', ageDivide: 'normal', dayDivide: 'forward', fixLeap: true } });
+      const chart = buildZiweiAstrolabe({ solarDate: '1990-05-15', timeIndex: 7, gender, rules: { algorithm, yearDivide: 'normal', horoscopeDivide: 'normal', ageDivide: 'normal', dayDivide: 'forward', leapMonthMode: 'split-15' } });
       const horoscope = buildZiweiHoroscope(chart, '2025-05-15', 6);
       for (const [scope, layer] of Object.entries(result.data.reference.layers)) {
         const hLayer = horoscope[scope as keyof typeof horoscope] as { palaceNames: string[]; mutagen: string[] };
@@ -1204,7 +1209,7 @@ describe("ziwei flow mutagen", () => {
         const chart = (person: typeof first | typeof second, algorithm: typeof a) => buildZiweiAstrolabe({
           solarDate: `${person.birth.year}-${String(person.birth.month).padStart(2, '0')}-${String(person.birth.day).padStart(2, '0')}`,
           timeIndex: Math.floor((person.birth.clock.hour + 1) / 2), gender: person.gender,
-          rules: { algorithm, yearDivide: 'normal', horoscopeDivide: 'normal', ageDivide: 'normal', dayDivide: 'forward', fixLeap: true },
+          rules: { algorithm, yearDivide: 'normal', horoscopeDivide: 'normal', ageDivide: 'normal', dayDivide: 'forward', leapMonthMode: 'split-15' },
         });
         const expected = (source: ReturnType<typeof chart>, target: ReturnType<typeof chart>, from: string, to: string) => {
           for (const palace of source.palaces) {
@@ -1262,8 +1267,7 @@ describe("ziwei flow mutagen", () => {
     });
 
     test('HTTP 和 MCP 返回相同跨盘定位并支持追问', async () => {
-      const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'ziwei-synastry' };
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+      const send = workerPost('ziwei-synastry');
       const http = await send('/api/calculate', { method: 'ziwei-synastry', input }); assert.equal(http.status, 200);
       const saved: any = await http.json();
       const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ziwei-synastry', arguments: input } });
@@ -1456,7 +1460,6 @@ describe("ziwei flow mutagen", () => {
       question: '孩子以后婚姻感情如何？',
       focusTopic: 'relationship',
       isMinor: true,
-      referenceTime: FIXED_NOW,
     });
     assert.doesNotMatch(minorBlock, /婚恋|夫妻|桃花/);
     assert.match(minorBlock, /人际互动位/);
@@ -1494,6 +1497,7 @@ describe("ziwei flow mutagen", () => {
     assert.match(text, /空宫借星簇：/);
     assert.match(text, /化忌\/煞星承压簇：/);
     assert.match(text, /定盘反推核验：/);
+    assert.doesNotMatch(text, /七八折/);
     assert.ok(text.length < 12000, `未知时辰带参考时刻总长度超标: ${text.length}`);
 
     // 3. 未成年人未知时辰严守 isMinor 护栏（即使问感情/婚恋也不输出婚恋/夫妻/桃花）
@@ -1514,36 +1518,6 @@ describe("ziwei flow mutagen", () => {
 });
 
 describe("ziwei patterns", () => {
-  const BRANCHES = ['寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥', '子', '丑'] as const;
-  const PALACE_NAMES = [
-    '命宫', '兄弟', '夫妻', '子女', '财帛', '疾厄',
-    '迁移', '仆役', '官禄', '田宅', '福德', '父母',
-  ] as const;
-
-  const star = (name: string, extra?: Partial<ZiweiPatternStar>): ZiweiPatternStar => ({
-    name,
-    ...extra,
-  });
-
-  function makePalaces(
-    soulIndex = 0,
-    overrides: Record<number, Partial<ZiweiPatternPalace>> = {},
-  ): ZiweiPatternPalace[] {
-    return Array.from({ length: 12 }, (_, index) => {
-      const nameIndex = (soulIndex - index + 12) % 12;
-      const base: ZiweiPatternPalace = {
-        index,
-        name: PALACE_NAMES[nameIndex],
-        isBodyPalace: index === soulIndex,
-        earthlyBranch: BRANCHES[index],
-        majorStars: [],
-        minorStars: [],
-        adjectiveStars: [],
-      };
-      return { ...base, ...overrides[index] };
-    });
-  }
-
   test('已校勘紫微格局规则数为 55 条，并校验十二宫输入完整性', () => {
     assert.equal(ZIWEI_VERIFIED_PATTERN_RULE_COUNT, 55);
     assert.throws(() => detectZiweiPatterns([]), /12 宫/);
@@ -1789,33 +1763,6 @@ describe("ziwei patterns", () => {
 });
 
 describe("ziwei star accuracy", () => {
-  const BRANCHES = ['寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥', '子', '丑'] as const;
-  const PALACE_NAMES = [
-    '命宫', '兄弟', '夫妻', '子女', '财帛', '疾厄',
-    '迁移', '仆役', '官禄', '田宅', '福德', '父母',
-  ] as const;
-
-  const star = (name: string, extra?: Partial<ZiweiPatternStar>): ZiweiPatternStar => ({ name, ...extra });
-
-  function makePalaces(
-    soulIndex = 0,
-    overrides: Record<number, Partial<ZiweiPatternPalace>> = {},
-  ): ZiweiPatternPalace[] {
-    return Array.from({ length: 12 }, (_, index) => {
-      const nameIndex = (soulIndex - index + 12) % 12;
-      const base: ZiweiPatternPalace = {
-        index,
-        name: PALACE_NAMES[nameIndex],
-        isBodyPalace: index === soulIndex,
-        earthlyBranch: BRANCHES[index],
-        majorStars: [],
-        minorStars: [],
-        adjectiveStars: [],
-      };
-      return { ...base, ...overrides[index] };
-    });
-  }
-
   test('紫微深水区：飞星离心/向心自化、连环飞化与六合暗合宫闭环 + ziwei-flying 导出兼容', () => {
     // 1. 验证 ziwei-flying 拆瘦后所有既有导出可用
     for (const fn of [
@@ -2007,7 +1954,7 @@ describe("ziwei star accuracy", () => {
     assert.ok(!sanheRes.findings.some((f) => f.includes('福德擎羊')));
   });
 
-  test('紫微深水区：子年斗君、童限（1-6岁）、闰月交界与跨年流运边界', async () => {
+  test('紫微子年斗君、火六局童限转大限、闰月交界与跨年流运', async () => {
     // 1. 子年斗君恒等式：fixIndex(子年斗君 + yearBranchIdx) === 流年斗君，且与 buildZiweiHoroscope/buildZiweiReferenceHoroscope 一致
     for (let m = 1; m <= 12; m++) {
       for (let h = 0; h < 12; h++) {
@@ -2019,39 +1966,29 @@ describe("ziwei star accuracy", () => {
       }
     }
 
-    // 2. 童限（火六局 1–5岁）与 formatRequestedFlowMonths 童限标签
+    // 火六局前五年走童限，六岁起大限。
     const chart = buildZiweiAstrolabe({
-      solarDate: '2024-06-15',
-      timeIndex: 6,
-      gender: 'male',
+      solarDate: '2024-06-01', timeIndex: 6, gender: 'male',
       rules: { algorithm: 'zhongzhou', leapMonthMode: 'split-15' },
     });
-    // 检查童限 1..5 岁分别落入命/财/疾/夫/福
-    const horo1 = buildZiweiHoroscope(chart, '2024-08-15', 6);
-    const horo2 = buildZiweiHoroscope(chart, '2025-08-15', 6); // 2025 闰六月廿二
-    assert.equal(horo1.decadal.kind, 'childhood');
-    assert.equal(horo1.decadal.name, '童限');
-    assert.equal(horo2.age.nominalAge, 2);
-    if (horo2.decadal.kind === 'childhood') {
-      assert.equal(chart.palaces[horo2.decadal.index].name, '财帛');
+    for (const [index, palace] of ['命宫', '财帛', '疾厄', '夫妻', '福德'].entries()) {
+      const { age, decadal } = buildZiweiHoroscope(chart, `${2024 + index}-08-15`, 6);
+      assert.equal(age.nominalAge, index + 1);
+      assert.equal(decadal.kind, 'childhood');
+      assert.equal(chart.palaces[decadal.index].name, palace);
     }
+    assert.equal(buildZiweiHoroscope(chart, '2029-08-15', 6).decadal.kind, 'decadal');
 
-    // 实盘计算童限流月：验证参考流月标为“童限”而非“大限”
+    const referenceTime = '2025-08-01T04:00:00Z';
     const childCalc = await calculate('ziwei', {
-      question: '2025年8月孩子运势如何？',
-      birth: { year: 2024, month: 6, day: 15, clock: { kind: 'exact', hour: 12, minute: 0, second: 0 }, timezone: 8 },
-      gender: 'male',
-      referenceTime: '2025-08-01T04:00:00Z',
+      question: '2025年8月孩子运势如何？', gender: 'male', referenceTime,
+      birth: { year: 2024, month: 6, day: 1, clock: { kind: 'exact', hour: 12, minute: 0, second: 0 }, timezone: 8 },
     });
-    if (childCalc.data.reference?.decadalPeriod.kind === 'childhood') {
-      const flowMonthText = await formatRequestedFlowMonths(
-        childCalc.data as ZiweiExactData,
-        [{ year: 2025, month: 8 }],
-        Date.parse('2025-08-01T04:00:00Z'),
-      );
-      assert.match(flowMonthText, /童/);
-      assert.doesNotMatch(flowMonthText, /\/大[^/]/);
-    }
+    const child = childCalc.data as ZiweiExactData;
+    assert.equal(child.reference?.decadalPeriod.kind, 'childhood');
+    const flowMonthText = await formatRequestedFlowMonths(child, [{ year: 2025, month: 8 }], Date.parse(referenceTime));
+    assert.match(flowMonthText, /本命福德\/童迁移\/流财帛/);
+    assert.doesNotMatch(flowMonthText, /\/大[^/]/);
 
     // 3. 闰月交界（2025 闰六月十五 vs 十六）与 buildZiweiReferenceHoroscope monthlyTimeline 一致性
     const birthIso = '1990-05-15T14:30:00+08:00';
@@ -2376,37 +2313,12 @@ describe("ziwei star accuracy", () => {
       syncYears: { startYear: 2026, endYear: 2027 },
     });
     assert.doesNotMatch(synRes.prompt.text, /- 核心宫位叠合：[^\n]*↔/);
-    assert.match(synRes.prompt.text, /农历正月初一\/立春换年前仍参上年干支/);
+    assert.match(synRes.prompt.text, /流年依各自年界（甲农历年、乙农历年）/);
+    assert.match(synRes.prompt.text, /2026年\[北京2026-01-01 00:00:00～02-16 23:00:00\)：甲.*流年乙巳.*乙.*流年乙巳/);
+    assert.match(synRes.prompt.text, /2026年\[北京2026-02-16 23:00:00～2027-01-01 00:00:00\)：甲.*流年丙午.*乙.*流年丙午/);
   });
 
   describe('ziwei v3', () => {
-    const BRANCHES = ['寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥', '子', '丑'] as const;
-    const PALACES = [
-      '命宫', '兄弟', '夫妻', '子女', '财帛', '疾厄',
-      '迁移', '仆役', '官禄', '田宅', '福德', '父母',
-    ] as const;
-
-    const star = (name: string, extra?: Partial<ZiweiPatternStar>): ZiweiPatternStar => ({ name, ...extra });
-
-    function makeMockPalaces(
-      soulIndex = 0,
-      overrides: Record<number, Partial<ZiweiPatternPalace>> = {},
-    ): ZiweiPatternPalace[] {
-      return Array.from({ length: 12 }, (_, index) => {
-        const nameIdx = (soulIndex - index + 12) % 12;
-        return {
-          index,
-          name: PALACES[nameIdx]!,
-          isBodyPalace: index === soulIndex,
-          earthlyBranch: BRANCHES[index]!,
-          majorStars: [],
-          minorStars: [],
-          adjectiveStars: [],
-          ...overrides[index],
-        };
-      });
-    }
-
     const findStarBranch = (buckets: ReturnType<typeof starsApi.getHoroscopeStars>, name: string): string => {
       const idx = buckets.findIndex((bucket) => bucket.some((s) => s.name === name));
       assert.ok(idx >= 0, `缺少运限星曜 ${name}`);
@@ -2535,7 +2447,7 @@ describe("ziwei star accuracy", () => {
     test('叠宫引擎精确识别双禄交流/叠禄、羊陀夹忌、双羊双陀冲限冲命、流禄流马交驰、运忌流忌叠冲本命/大限', () => {
       // 命宫=0(寅, 禄存+天马), 迁移=6(申), 财帛=4(午), 官禄=8(戌)
       // 设大限=2(辰, 对宫8戌), 流年=0(寅)
-      const palaces = makeMockPalaces(0, {
+      const palaces = makePalaces(0, {
         0: { majorStars: [star('紫微')], minorStars: [star('禄存'), star('擎羊')] },
         6: { majorStars: [star('天府', { mutagen: '忌' })], minorStars: [star('天马')] },
       });
@@ -2544,12 +2456,12 @@ describe("ziwei star accuracy", () => {
         index,
         heavenlyStem: stem,
         earthlyBranch: branch,
-        palaceNames: PALACES.map((_, i) => PALACES[(i - index + 12) % 12]!),
+        palaceNames: PALACE_NAMES.map((_, i) => PALACE_NAMES[(i - index + 12) % 12]!),
         mutagenPlacements: muts.map((m) => ({
           ...m,
           natalPalace: palaces[m.targetIndex]!.name,
           targetBranch: palaces[m.targetIndex]!.earthlyBranch,
-          scopePalace: PALACES[(m.targetIndex - index + 12) % 12]!,
+          scopePalace: PALACE_NAMES[(m.targetIndex - index + 12) % 12]!,
         })),
         stars: Array.from({ length: 12 }, () => [] as Array<{ name: string }>),
       });
@@ -2588,7 +2500,7 @@ describe("ziwei star accuracy", () => {
       const noMaYearly = makeEmptyLayer(0, '丙', '寅', [{ mutagen: '禄', star: '紫微', targetIndex: 0 }]);
       noMaYearly.stars[0].push({ name: '流禄' });
       const noMaOverlays = buildZiweiHoroscopeOverlays({
-        palaces: makeMockPalaces(0),
+        palaces: makePalaces(0),
         decadal: makeEmptyLayer(2, '戊', '辰', []),
         yearly: noMaYearly,
       });
@@ -2644,7 +2556,7 @@ describe("ziwei star accuracy", () => {
       assert.equal(typeof patternRelationsApi.getNeighborPalaces, 'function');
 
       // 非命宫（如财帛宫4=午）禄存受羊陀夹（3=巳擎羊、5=未陀罗），纯羊陀夹禄不应误判为吉格受破
-      const caiLuClamp = makeMockPalaces(0, {
+      const caiLuClamp = makePalaces(0, {
         0: { majorStars: [star('紫微', { brightness: '庙' }), star('天相', { brightness: '得' })] },
         4: { majorStars: [star('武曲', { brightness: '旺' }), star('天府', { brightness: '旺' })], minorStars: [star('禄存'), star('天马')] },
         3: { minorStars: [star('擎羊')] },
@@ -2656,11 +2568,11 @@ describe("ziwei star accuracy", () => {
       assert.ok(caiRel.synergies.some((s) => s.includes('禄马交驰')));
 
       // 2. 合盘：对方邻宫羊陀夹忌 + 对宫向心忌反冲 + 空宫借星 coreOverlays
-      const synMock1 = makeMockPalaces(0, {
+      const synMock1 = makePalaces(0, {
         0: { majorStars: [], isBodyPalace: true },
         6: { majorStars: [star('紫微')] },
       }).map((p) => ({ ...p, heavenlyStem: '甲', flyingTransformations: [] as any[] }));
-      const synMock2 = makeMockPalaces(0, {
+      const synMock2 = makePalaces(0, {
         0: { majorStars: [] },
         6: { majorStars: [star('太阳', { mutagen: '忌' })] },
         11: { minorStars: [star('陀罗')] },
@@ -2844,17 +2756,6 @@ describe("bazi ziwei bridge", () => {
   });
 
   test('穷举核验：核心神煞全表（天乙/太极/文昌/驿马/桃花/华盖/羊刃三口径/禄神/魁罡/金舆/红鸾天喜/天德月德）', () => {
-    const stemPair = (gan: HeavenlyStem, zhi: EarthlyBranch) => `${gan}${zhi}`;
-    const findValidGanZhiWithBranch = (stem: HeavenlyStem, branch: EarthlyBranch): string => {
-      const sIdx = HEAVENLY_STEMS.indexOf(stem);
-      const bIdx = EARTHLY_BRANCHES.indexOf(branch);
-      const matched = SIXTY_CYCLE.find((gz) => gz[0] === stem && gz[1] === branch);
-      if (matched) return matched;
-      // 若干支不同奇偶不能直接成柱，改用同奇偶天干配该地支
-      const altStem = HEAVENLY_STEMS[(bIdx % 2) + (sIdx >= 2 ? 2 : 0)]!;
-      return stemPair(altStem, branch);
-    };
-
     // 1. 干起神煞：天乙/太极/文昌/禄神/羊刃(三口径)/金舆 覆盖全部 10 天干
     const expectedTianyi: Record<HeavenlyStem, string> = {
       甲: '丑未', 乙: '子申', 丙: '亥酉', 丁: '亥酉', 戊: '丑未',
@@ -2888,11 +2789,8 @@ describe("bazi ziwei bridge", () => {
     for (const dm of HEAVENLY_STEMS) {
       const dayBranch = EARTHLY_BRANCHES[HEAVENLY_STEMS.indexOf(dm) % 2]!;
       const dayGz = `${dm}${dayBranch}`;
-      const dmCol = (stem: HeavenlyStem, br: EarthlyBranch) => {
-        const idx = SIXTY_CYCLE.find((gz) => gz[1] === br);
-        return idx ?? findValidGanZhiWithBranch(stem, br);
-      };
-      const neutralYear = SIXTY_CYCLE.find((gz) => gz[0] === dm && gz[1] !== dayBranch) ?? `${dm}${EARTHLY_BRANCHES[(HEAVENLY_BRANCHES.indexOf(dm) % 2) + 2]}`;
+      const neutralYear = SIXTY_CYCLE.find((gz) => gz[0] === dm && gz[1] !== dayBranch);
+      assert.ok(neutralYear, `缺少与 ${dayGz} 同干异支的年柱`);
 
       // 测试所有 12 地支落在时支时的干起命中情况
       const hitTianyi: string[] = [];
@@ -2904,7 +2802,8 @@ describe("bazi ziwei bridge", () => {
       const hitRenGuandai: string[] = [];
       const hitJinyu: string[] = [];
       for (const br of EARTHLY_BRANCHES) {
-        const hourGz = dmCol(dm, br);
+        const hourGz = SIXTY_CYCLE.find((gz) => gz[1] === br);
+        assert.ok(hourGz, `缺少 ${br} 时柱`);
         const pillars = buildPillarFacts({ year: neutralYear, month: neutralYear, day: dayGz, hour: hourGz });
         const ssAll = calculateBaziShensha(pillars, 'male', undefined, { shenshaBaseMode: 'day-only' });
         const hourNames = new Set(ssAll.entries.filter((e) => e.position === 'hour').map((e) => e.name));
@@ -3016,7 +2915,7 @@ describe("bazi ziwei bridge", () => {
       for (const gender of ['male', 'female'] as const) {
         const tl = calculateDecadalTimeline(Date.parse('2024-06-15T04:00:00Z'), gender, {
           yearStem: stem,
-          monthPillar: '庚午',
+          monthPillar: '庚午', monthCommander: getMonthCommanderAt(Date.parse('2024-06-15T04:00:00Z')),
         });
         const expectedDir = (gender === 'male' ? yang : !yang) ? 'forward' : 'backward';
         assert.equal(tl.direction, expectedDir, `${stem}${gender}`);
@@ -3030,19 +2929,16 @@ describe("bazi ziwei bridge", () => {
     assert.ok(lichunTerm);
     const lichunTs = lichunTerm.utcTimestamp;
 
-    // 交节前 15 秒（0.5 小时 = 30 分钟）：阳男顺行起运应为 0y 0m 0d 0h 30m
-    const before15s = calculateDecadalTimeline(lichunTs - 15_000, 'male', {
-      yearStem: '癸', monthPillar: '乙丑', fortuneRule: 'exact-3days',
-    });
-    // 注意癸年阴男逆行，甲男才顺行：测试交节前 15 秒用阳干年模拟顺行
+    // 用阳干模拟顺行，交节前 15 秒折算为 30 分钟。
     const forward15s = calculateDecadalTimeline(lichunTs - 15_000, 'male', {
-      yearStem: '甲', monthPillar: '乙丑', fortuneRule: 'exact-3days',
+      yearStem: '甲', monthPillar: '乙丑', fortuneRule: 'exact-3days', monthCommander: getMonthCommanderAt(lichunTs - 15_000),
     });
     assert.deepEqual(forward15s.startAge, { years: 0, months: 0, days: 0, hours: 0, minutes: 30 });
     assert.equal(forward15s.firstTimestamp - (lichunTs - 15_000), 30 * 60_000);
 
     // 交节前 720 秒（12 分钟 -> 1 天）+ 30 秒（1 小时）+ 1 秒（2 分钟） = 751 秒
     const forwardDayHourMin = calculateDecadalTimeline(lichunTs - 751_000, 'male', {
+      monthCommander: getMonthCommanderAt(lichunTs - 751_000),
       yearStem: '甲', monthPillar: '乙丑', fortuneRule: 'exact-3days',
     });
     assert.deepEqual(forwardDayHourMin.startAge, { years: 0, months: 0, days: 1, hours: 1, minutes: 2 });
@@ -3051,12 +2947,12 @@ describe("bazi ziwei bridge", () => {
     const preChart = buildPillarFacts({ year: '癸卯', month: '乙丑', day: '戊戌', hour: '庚申' });
     const postChart = buildPillarFacts({ year: '甲辰', month: '丙寅', day: '戊戌', hour: '庚申' });
     const preFortune = calculateBaziFortune(
-      { basis: { precision: 'exact', utcTimestamp: lichunTs - 1000, earthRule: 'follow-fire' }, pillars: preChart } as Parameters<typeof calculateBaziFortune>[0],
+      { basis: { precision: 'exact', utcTimestamp: lichunTs - 1000, earthRule: 'follow-fire' }, pillars: preChart, monthCommander: getMonthCommanderAt(lichunTs - 1000) } as Parameters<typeof calculateBaziFortune>[0],
       'male',
       { fortuneRule: 'exact-3days' },
     );
     const postFortune = calculateBaziFortune(
-      { basis: { precision: 'exact', utcTimestamp: lichunTs + 1000, earthRule: 'follow-fire' }, pillars: postChart } as Parameters<typeof calculateBaziFortune>[0],
+      { basis: { precision: 'exact', utcTimestamp: lichunTs + 1000, earthRule: 'follow-fire' }, pillars: postChart, monthCommander: getMonthCommanderAt(lichunTs + 1000) } as Parameters<typeof calculateBaziFortune>[0],
       'male',
       { fortuneRule: 'exact-3days' },
     );

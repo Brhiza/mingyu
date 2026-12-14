@@ -1,7 +1,6 @@
 import { inputError } from '../core/domain-error-base';
 import tables from './data/naming-foundation.json';
-import { resolveBaziRules } from './defaults';
-import { KE_MAP, SHENG_MAP } from './ganzhi-foundation';
+import { getElementRelation, KE_MAP, SHENG_MAP } from './ganzhi-foundation';
 import type { z } from 'zod';
 import type { chineseNameInput } from '../schemas/index';
 import type { CharacterDetail } from './characters';
@@ -9,18 +8,20 @@ import type { CharacterIndexLoader, CharacterShardLoader } from '../data/loaders
 import type { StaticDatasetLoader } from '../data/loaders/static-data';
 import { characterDetails } from './characters';
 import { formatBeijingWindow } from './prompt-format';
-import { formatPromptInstant, parseIsoTimestamp } from './shared/fixed-offset-time';
+import { formatPromptInstant } from './shared/fixed-offset-time';
 import numerology from './number-numerology.json';
 import shuli81 from '../data/characters/shuli-81.json';
 import sancaiData from '../data/characters/sancai.json';
 import surnameReadings from '../data/characters/surname-readings.json';
 import {
+  allNameReadings,
   baseNameReading,
   detectToneCategory,
   evaluatePhoneticsAndForm,
   extractNamingDefinition,
   firstNameReading,
   nameReading,
+  nameReadingTones,
 } from './naming-phonetics';
 
 export {
@@ -31,6 +32,7 @@ export {
   extractNamingDefinition,
   firstNameReading,
   nameReading,
+  nameReadingTones,
 } from './naming-phonetics';
 
 const numerologyIndex = (value: number) => value > 81 ? (value - 2) % 80 + 1 : value - 1;
@@ -141,13 +143,18 @@ function scoreGrids(sancaiLayer: number[][], ren: number, di: number, wai: numbe
   return (sancaiLayer?.[ren % 10]?.[di % 10] ?? 0) + gridScore(ren) * 2 + gridScore(di) * 2 + gridScore(zong) * 2 + gridScore(wai);
 }
 
-/** Score exact-glyph stroke counts with surname operands shared by every candidate. */
+/** 以有序笔画组合缓存同一姓氏的评分。复姓、单字补位和外格都沿用正式出盘公式。 */
 export function createSurnameStrokeScorer(s: readonly number[]) {
-  const sum = sumStrokes(s), last = s.at(-1) ?? 0, outside = s.length === 1 ? 1 : s[0];
-  const sancaiLayer = sancaiScores[(sum + (s.length === 1 ? 1 : 0)) % 10];
+  const surname = [...s];
+  const byFirst = new Map<number, Map<number | undefined, number>>();
   return (first: number, second?: number) => {
-    const givenSum = first + (second ?? 0);
-    return scoreGrids(sancaiLayer, last + first, givenSum + (second === undefined ? 1 : 0), outside + (second ?? 1), sum + givenSum);
+    let scores = byFirst.get(first);
+    if (!scores) byFirst.set(first, scores = new Map());
+    const cached = scores.get(second);
+    if (cached !== undefined) return cached;
+    const score = evaluateStrokeScore(surname, second === undefined ? [first] : [first, second]);
+    scores.set(second, score);
+    return score;
   };
 }
 
@@ -157,12 +164,13 @@ export function evaluateStrokeScore(s: readonly number[], g: readonly number[]):
   return scoreGrids(sancaiScores[tian % 10], ren, di, wai, zong);
 }
 
-export async function birthForNaming(birth: Birth, range?: BirthRange, staticDataset?: StaticDatasetLoader) {
+export async function birthForNaming(birth: Birth, range?: BirthRange, staticDataset?: StaticDatasetLoader, rules?: z.infer<typeof chineseNameInput>['baziRules']) {
   if (!birth && !range) return null;
   if (birth && range) throw inputError('出生资料与出生范围不能同时提供。', 'birthRange');
-  const data = range ? { chart: null, unknown: await (await import('./bazi/unknown-time')).calculateBaziTimeRange({
-    startTimestamp: parseIsoTimestamp(range.start), endTimestamp: parseIsoTimestamp(range.end), timezone: range.timezone, timeZoneId: range.timeZoneId, timeStandard: range.timeStandard, longitude: range.longitude,
-  }, undefined, staticDataset, resolveBaziRules(range.rules)) } : await (await import('./bazi')).calculateBaziIndependentData({ birth: birth! }, staticDataset ? { staticDataset } : undefined);
+  const { calculateBaziIndependentData } = await import('./bazi/data');
+  const data = await calculateBaziIndependentData({
+    birth, birthRange: range, rules: { ...rules, includeExtraPalaces: false },
+  }, staticDataset ? { staticDataset } : undefined);
   const positions = ['year', 'month', 'day', 'hour'] as const;
   const describe = (chart: Pick<NonNullable<typeof data.chart>, 'pillars' | 'strength' | 'patternOverview' | 'usefulBaseline' | 'usefulGod'>) => ({
     pillars: positions.map((key) => chart.pillars[key].ganZhi), strength: chart.strength.status,
@@ -180,7 +188,6 @@ export async function birthForNaming(birth: Birth, range?: BirthRange, staticDat
   const segments = data.chart ? [{ ...describe(data.chart), timezone: data.chart.basis.timezone, start: null, end: null }]
     : data.unknown!.segments.map((segment) => ({ ...describe(segment), timezone: segment.timezone, start: new Date(segment.startTimestamp).toISOString(), end: new Date(segment.endTimestamp).toISOString() }));
   if (!segments.length) throw inputError('出生范围没有可用候选。', 'birthRange');
-  if (range?.pillars && segments.some((segment) => positions.some((key, index) => segment.pillars[index] !== range.pillars![key]))) throw inputError('出生范围内的干支与所给四柱来源不一致。', 'birthRange.pillars');
   const stable = segments[0].favorable.filter((element) => segments.every((segment) => segment.favorable.includes(element)));
   const conditional = [...new Set(segments.flatMap((segment) => segment.favorable))].filter((element) => !stable.includes(element));
   const stableUsefulGod = segments[0].usefulGod.favorable.filter((element) => segments.every((segment) => segment.usefulGod.favorable.includes(element)));
@@ -239,7 +246,7 @@ export function nameStructure(surname: string, given: string, map: Record<string
     return { name, value, tail, element, explanation: `${name}${value}，尾数${tail}属${element}` };
   });
   const relation = (a: typeof positions[number], b: typeof positions[number]) => {
-    const kind = a.element === b.element ? '同' : generates[a.element] === b.element ? '生' : generates[b.element] === a.element ? '被生' : controls[a.element] === b.element ? '克' : '被克';
+    const kind = a.element === b.element ? '同' : getElementRelation(a.element, b.element);
     const reverse = kind === '被生' || kind === '被克', from = reverse ? b : a, to = reverse ? a : b, verb = kind === '生' || kind === '被生' ? '生' : '克';
     return { left: a.name, right: b.name, relation: kind, explanation: kind === '同' ? `${a.name}与${b.name}同属${a.element}` : `${from.name}${from.element}${verb}${to.name}${to.element}` };
   };
@@ -262,13 +269,14 @@ export function nameCharacterFacts(
   options?: { concise?: boolean },
 ) {
   const reading = nameReading(item);
+  const tone = new Set(allNameReadings(reading).map(detectToneCategory)).size > 1 ? `分读${nameReadingTones(item).join('；')}（平仄组合按首读暂计，姓名实际读音待核）` : detectToneCategory(reading);
   const rawFullDef = item.definition ? item.definition.replace(/^（[\u4e00-\u9fff]{1,4}）；\s*/u, '') : '';
   const defText = options?.concise
     ? extractNamingDefinition(item.definition, Boolean(item.isSurname))
     : (rawFullDef ? rawFullDef.split('；').slice(0, 4).join('；') : '待考').replace(/。；/g, '。');
-  const strokeSummary = `简${item.simplifiedStrokes ?? item.kangxiStrokes}画/康熙${item.kangxiStrokes}画`;
+  const strokeSummary = `${item.simplifiedStrokes == null ? '简体笔画待考' : '简' + item.simplifiedStrokes + '画'}/康熙${item.kangxiStrokes}画`;
   const glossPart = options?.concise && item.isSurname ? '' : `；义：${defText}`;
-  return `${item.isSurname ? '姓' : '名'}字「${item.char}」：${item.pinyin ?? '读音待考'}${'surnameReading' in item && item.surnameReading ? `（姓氏读音${item.surnameReading}）` : ''}，${detectToneCategory(reading)}，部首「${item.radical ?? '待考'}」，${item.structure ?? '待考'}，${strokeSummary}，五行${item.wuxing ?? '待考'}${glossPart}${item.readingNote ? `\n音义说明：${item.readingNote}` : ''}${item.strokeNote ? `\n笔画说明：${item.strokeNote}` : ''}`;
+  return `${item.isSurname ? '姓' : '名'}字「${item.char}」：${item.pinyin ?? '读音待考'}${'surnameReading' in item && item.surnameReading ? `（姓氏读音${item.surnameReading}）` : ''}，${tone}，部首「${item.radical ?? '待考'}」，${item.structure ?? '待考'}，${strokeSummary}，五行${item.wuxing ?? '待考'}${glossPart}${item.readingNote ? `\n音义说明：${item.readingNote}` : ''}${item.strokeNote ? `\n笔画说明：${item.strokeNote}` : ''}`;
 }
 export function nameFacts(
   analysis: ReturnType<typeof nameStructure>,
@@ -288,9 +296,9 @@ export function nameFacts(
   const firstSancai = !options?.seenSancai || !options.seenSancai.has(combo);
   options?.seenSancai?.add(combo);
   const sancaiDesc = firstSancai ? `${analysis.sancai.level}：${analysis.sancai.text}` : `${analysis.sancai.level}·释义同前`;
-  const soundTag = pf.soundWarnings.length ? pf.soundWarnings.join('/') : pf.tones.includes('平') && pf.tones.includes('仄') ? '平仄错落' : '音律协和';
+  const soundTag = pf.soundWarnings.length ? pf.soundWarnings.join('/') : pf.toneLabel;
   const formTag = pf.formWarnings.length ? `·${pf.formWarnings.join('/')}` : '';
-  return [includeCharacters ? `姓名：${analysis.surname}${analysis.given}` : `姓名：${analysis.surname}${analysis.given}（平仄${pf.tonePattern}·${soundTag}；简体${pf.simplifiedTotal}画${formTag}；结构${structures}）。`,
+  return [includeCharacters ? `姓名：${analysis.surname}${analysis.given}` : `姓名：${analysis.surname}${analysis.given}（平仄${pf.tonePattern}·${soundTag}；${pf.simplifiedLabel}${formTag}；结构${structures}）。`,
     ...(includeCharacters ? analysis.chars.map((c) => nameCharacterFacts(c)) : []),
     gridsLine,
     `三才：${combo}（${sancaiDesc}）`,
@@ -305,15 +313,20 @@ export function birthFacts(context: Awaited<ReturnType<typeof birthForNaming>>) 
     const clock = context.timeBasis.calculationClock, pad = (value: number) => String(value).padStart(2, '0');
     const corrected = `${clock.year}-${pad(clock.month)}-${pad(clock.day)} ${pad(clock.hour)}:${pad(clock.minute)}:${pad(clock.second)}`;
     const solar = context.timeBasis.trueSolar;
-    const instantText = formatPromptInstant(new Date(context.timeBasis.utcTimestamp), { timezone: birth?.timezone, timeZoneId: birth?.timeZoneId });
+    const instantText = formatPromptInstant(new Date(context.timeBasis.utcTimestamp), { timezone: context.timeBasis.civilTimezone ?? birth?.timezone, timeZoneId: birth?.timeZoneId });
+    const dst = context.timeBasis.usedChinaDstCorrection
+      ? `；已扣中国历史夏令时，标准时 ${context.timeBasis.localDateTime.replace('T', ' ')}`
+      : context.timeBasis.chinaDstWarning ? '；可能处于中国历史夏令时，未启用校正，须核对出生记录' : '';
     return solar
-      ? `出生瞬时 ${instantText}；排盘钟表 ${corrected}（经度修正${solar.longitudeCorrectionMinutes.toFixed(2)}分钟，均时差修正${solar.equationOfTimeMinutes.toFixed(2)}分钟，合计${solar.totalCorrectionMinutes.toFixed(2)}分钟）。`
-      : `出生瞬时 ${instantText}。`;
+      ? `出生瞬时 ${instantText}${dst}；排盘钟表 ${corrected}（经度修正${solar.longitudeCorrectionMinutes.toFixed(2)}分钟，均时差修正${solar.equationOfTimeMinutes.toFixed(2)}分钟，合计${solar.totalCorrectionMinutes.toFixed(2)}分钟）。`
+      : `出生瞬时 ${instantText}${dst}。`;
   })() : `${context.timeBasis.kind === 'range' ? `当地公历日 ${context.timeBasis.solarDate}；` : ''}真实范围 ${formatPromptInstant(new Date(context.timeBasis.startTimestamp), { timezone: birth?.timezone ?? range?.timezone, timeZoneId: birth?.timeZoneId ?? range?.timeZoneId })} 至 ${formatPromptInstant(new Date(context.timeBasis.endTimestamp), { timezone: birth?.timezone ?? range?.timezone, timeZoneId: birth?.timeZoneId ?? range?.timeZoneId })}（终点不含）；排除${context.timeBasis.excludedSeconds}秒。`;
   const clock = birth?.clock;
   const clockText = !clock ? '' : clock.kind === 'exact' ? `${String(clock.hour).padStart(2, '0')}:${String(clock.minute).padStart(2, '0')}:${String(clock.second).padStart(2, '0')}` : clock.kind === 'shichen' ? `当地时辰（${clock.index}）` : '时辰未知';
-  const rangeWindowLabel = range ? (formatBeijingWindow(range.start, range.end) ?? `${range.start} 至 ${range.end}`) : '';
-  const record = birth ? `出生记录：${birth.calendar === 'lunar' ? `农历${birth.leapMonth ? '闰' : ''}` : '公历'}${birth.year}-${birth.month}-${birth.day} ${clockText}；${birth.timeZoneId ? `${birth.timeZoneId}${birth.timezone !== undefined ? `，${formatTz(birth.timezone)}` : ''}` : formatTz(birth.timezone ?? 8)}；${birth.timeStandard === 'true-solar' ? `真太阳时，经度${birth.longitude}°` : '当地民用时'}。`
+  const rangeWindowLabel = range ? ((range.timeZoneId || (range.timezone ?? 8) !== 8)
+    ? `${range.start} 至 ${range.end}`
+    : formatBeijingWindow(range.start, range.end) ?? `${range.start} 至 ${range.end}`) : '';
+  const record = birth ? `出生记录：${birth.calendar === 'lunar' ? `农历${birth.leapMonth ? '闰' : ''}` : '公历'}${birth.year}-${birth.month}-${birth.day} ${clockText}；${birth.timeZoneId ? `${birth.timeZoneId}${birth.timezone !== undefined ? `，${formatTz(birth.timezone)}` : ''}` : formatTz(context.timeBasis.kind === 'exact' ? context.timeBasis.civilTimezone ?? context.timeBasis.timezone : birth.timezone ?? 8)}；${birth.timeStandard === 'true-solar' ? `真太阳时，经度${birth.longitude}°` : '当地民用时'}。`
     : `出生范围：${rangeWindowLabel}（起点含、终点不含）；${range!.timeZoneId ? `时区 ${range!.timeZoneId}` : formatTz(range!.timezone ?? 8)}；${range!.timeStandard === 'true-solar' ? `真太阳时，经度${range!.longitude}°` : '当地民用时'}。${range!.pillars ? `四柱来源：${positionsForRange(range!.pillars)}；已核对所有分段。` : ''}`;
   const mergedSegments: Array<typeof context.segments[number] & { key: string; hourPillars: string[] }> = [];
   for (const item of context.segments) {

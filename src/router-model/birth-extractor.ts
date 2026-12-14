@@ -1,4 +1,5 @@
 import birthPatterns from './birth-patterns.json';
+import { civilShichenIndex } from '../systems/shared/shichen';
 import { getBeijingYear, pad2 } from '../systems/shared/fixed-offset-time';
 import { formatGenderLabel } from '../systems/shared/declarative';
 import { EARTHLY_BRANCHES } from '../systems/shared/ganzhi-constants';
@@ -7,7 +8,7 @@ import type { SynastryRelationship } from '../systems/focus-presets';
 import { resolveLocationCoordinates, searchLocations, type LocationEntry } from '../systems/location';
 import { detectExplicitMethod, PILLAR_RE, type MethodId } from './features';
 import {
-  BIRTH_DATE_PREFIX_TOKENS_SRC, DATE_QUERY_JOIN_TOKENS_SRC,
+  BIRTH_DATE_PREFIX_TOKENS_SRC, CALENDAR_KEYWORD_SRC, DATE_QUERY_JOIN_TOKENS_SRC, DATE_QUERY_SUFFIX, linkDateQueries,
   DATE_QUERY_PREFIX_SRC, FULL_DAY_PERIOD_SRC, LUNAR_MARKER_RE, SPOKEN_DAY_PERIOD_SRC,
 } from './chinese-time-patterns';
 import { compilePattern, firstMatch, parseCalendarNumber, PHONE_NUMBER, PLATE_SRC, replaceChineseYears } from './text-patterns';
@@ -157,7 +158,8 @@ function clock(hour: number, minute = 0, second = 0, timeKind: 'exact' | 'range'
   if (!(hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59 && second >= 0 && second <= 59)) {
     return INVALID_CLOCK;
   }
-  return { hour, minute, ...(second && { second }), timeKind, timeIndex: Math.floor((hour + 1) / 2) % 12 };
+  // 档案保存的是当地日内的时段，晚子时不能折回当天早子。
+  return { hour, minute, ...(second && { second }), timeKind, timeIndex: civilShichenIndex(hour) };
 }
 
 function clockHour(hour: number, period = '', isRange = false): number {
@@ -178,8 +180,8 @@ function detectTime(segment: string): BirthClock {
     const start = clockHour(parseCalendarNumber(first), period, true);
     const end = clockHour(parseCalendarNumber(last), period, true);
     if (!(start >= 0 && start < end && end <= 24)) return INVALID_CLOCK;
-    const firstIndex = Math.floor((start + 1) / 2);
-    const lastIndex = Math.floor(end / 2);
+    const firstIndex = civilShichenIndex(start);
+    const lastIndex = civilShichenIndex(end - 1);
     return { ...clock(start, 0, 0, 'range'), timeIndex: firstIndex === lastIndex ? firstIndex : 'unknown' };
   }
   const approximate = TWO_HOUR_PATTERN.exec(segment);
@@ -199,6 +201,8 @@ function detectTime(segment: string): BirthClock {
       minuteWord === '半' ? 30 : parseCalendarNumber(minute), parseCalendarNumber(second),
       /^\s*(?:左右|前后|多|许)/.test(trailing) ? 'range' : 'exact');
   }
+  const zi = /([早晚夜])子时/u.exec(segment);
+  if (zi) return clock(zi[1] === '早' ? 0 : 23, 0, 0, 'range');
   const branch = SHICHEN.find(([label]) => segment.includes(label));
   if (branch) return clock(branch[1], 0, 0, 'range');
 
@@ -317,9 +321,8 @@ const QUESTION_LABEL = /(?:^|\n)\s*(?:问题|想问|所问之事|咨询问题|�
 const TWO_PERSON_HINT = /合盘|合婚|双人配对/;
 const TWO_PERSON_NO_DATES = /合盘|合婚|配对|两个人|双方|我和(?:他|她|对象|伴侣|男友|女友)/;
 const DATE_QUERY_PREFIX = new RegExp(`${DATE_QUERY_PREFIX_SRC}$`);
-const DATE_QUERY_JOIN = new RegExp(String.raw`^[\s，,、]*(?:${DATE_QUERY_JOIN_TOKENS_SRC}|[，,、])\s*$`, 'i');
-const DATE_QUERY_SUFFIX = /^\s*(?:这[两二]天)?(?:的)?\s*(?:运势|流[日月年]|(?:财|事业|学业|桃花|健康|感情)运)/;
-const BIRTH_DATE_PREFIX = new RegExp(String.raw`(?:${BIRTH_DATE_PREFIX_TOKENS_SRC}|男方|女方|命主[一二12]|甲方|乙方)[\s，,：:]*$`);
+const DATE_QUERY_JOIN = new RegExp(String.raw`^[\s，,、]*(?:${DATE_QUERY_JOIN_TOKENS_SRC}|[，,、])\s*${CALENDAR_KEYWORD_SRC}?\s*$`, 'i');
+const BIRTH_DATE_PREFIX = new RegExp(String.raw`(?:${BIRTH_DATE_PREFIX_TOKENS_SRC}|男方|女方|命主[一二12]|甲方|乙方)[\s，,：:]*${CALENDAR_KEYWORD_SRC}?\s*$`);
 const DATE_CLOCK_PREFIX = new RegExp(String.raw`^\s*(?:T(?=\d)|${FULL_DAY_PERIOD_SRC}|\d{1,2}\s*[:：点时–—~～到至-])`);
 const BIRTH_DATE_SUFFIX = /^[^，,。；;！？!?\n]{0,24}?(?:出生|生人|生的)/;
 
@@ -327,20 +330,14 @@ function selectBirthDateHits(text: string, hits: RawDateHit[]): RawDateHit[] {
   const evidence = hits.map(({ start, end }, index) => {
     const before = text.slice(hits[index - 1]?.end ?? 0, start);
     const after = text.slice(end, hits[index + 1]?.start);
-    const birth = BIRTH_DATE_PREFIX.test(before) || BIRTH_DATE_SUFFIX.test(after) ||
+    // “甲日出生，乙日的运势”中的出生修饰甲日，不能同时作为乙日的前缀。
+    const prefix = index > 0 && BIRTH_DATE_SUFFIX.test(before) ? before.replace(/^[^，,]*[，,]/, '') : before;
+    const birth = BIRTH_DATE_PREFIX.test(prefix) || BIRTH_DATE_SUFFIX.test(after) ||
       (DATE_CLOCK_PREFIX.test(after) && detectTime(after).timeKind !== 'unknown');
     const query = !birth && (DATE_QUERY_PREFIX.test(before) || DATE_QUERY_SUFFIX.test(after));
     return { birth, query, joined: DATE_QUERY_JOIN.test(before) };
   });
-  for (let index = 1; index < evidence.length; index++) {
-    const item = evidence[index]!;
-    if (item.joined && !item.birth && evidence[index - 1]!.query) item.query = true;
-  }
-  for (let index = evidence.length - 2; index >= 0; index--) {
-    const item = evidence[index]!;
-    const next = evidence[index + 1]!;
-    if (!item.birth && next.joined && next.query) item.query = true;
-  }
+  linkDateQueries(evidence);
   return hits.filter((_, index) => !evidence[index]!.query);
 }
 

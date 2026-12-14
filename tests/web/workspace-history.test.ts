@@ -1,3 +1,5 @@
+import { installHistoryDb } from '../fixtures/history-db';
+import { setGlobal, createMemoryStorage, installStorage } from '../fixtures/browser';
 import { test, type TestContext, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -32,7 +34,7 @@ import {
   decodePersonalCase,
   ensureCaseLocationResolverLoaded,
 } from '../../src/web/workspace/case-codec';
-import { HISTORY_META_STORE, HISTORY_RESULT_STORE, HISTORY_DB_VERSION, isHistoryTombstoneRow } from '../../src/web/workspace/history-db';
+import { HISTORY_META_STORE, HISTORY_RESULT_STORE, isHistoryTombstoneRow } from '../../src/web/workspace/history-db';
 import { encodeBackupPayload } from '../../src/web/workspace/workspace-migrations';
 import { openHistoryDb, readAllHistoryRecordsFromDb, readHistoryRecordWithResultFromDb, updateHistoryBatchInDb } from '../../src/web/workspace/history-tx';
 import {
@@ -84,32 +86,6 @@ import { buildTimeReverseCandidatePatch, computeTimeReverseCandidates } from '..
 import { runRangeScanInBackground } from '../../src/workers/range-runner';
 
 describe("history storage", () => {
-  function installMemoryLocalStorage() {
-    const map = new Map<string, string>();
-    const mockStorage: Storage = {
-      get length() {
-        return map.size;
-      },
-      clear() {
-        map.clear();
-      },
-      getItem(key: string) {
-        return map.has(key) ? map.get(key)! : null;
-      },
-      key(index: number) {
-        return Array.from(map.keys())[index] ?? null;
-      },
-      removeItem(key: string) {
-        map.delete(key);
-      },
-      setItem(key: string, value: string) {
-        map.set(key, String(value));
-      },
-    };
-    (globalThis as unknown as { localStorage?: Storage }).localStorage = mockStorage;
-    return mockStorage;
-  }
-
   test('extractSummaryTitleFromResult 与 hasRenderableDivinationResult 正确处理边界', () => {
     assert.equal(extractSummaryTitleFromResult(undefined), undefined);
     assert.equal(extractSummaryTitleFromResult({ summary: { title: '  乾为天 → 天风姤  ' } }), '乾为天 → 天风姤');
@@ -122,8 +98,8 @@ describe("history storage", () => {
     assert.equal(hasRenderableDivinationResult({ prompt: { text: '解盘提示词' } }), true);
   });
 
-  test('saveDivinationRecord 保留摘要与本地盘面、按 id/内容去重并突破 100 条限制', async () => {
-    const storage = installMemoryLocalStorage();
+  test('saveDivinationRecord 保留摘要与本地盘面、按 id/内容去重并突破 100 条限制', async (t) => {
+    const storage = installStorage(t);
     assert.equal(MAX_DIVINATION_RECORDS, 5000);
 
     const first = await saveDivinationRecord({
@@ -194,66 +170,8 @@ describe("history storage", () => {
     assert.equal(afterDel.length, 155);
   });
 
-  function setGlobal(t: TestContext, name: string, value: unknown) {
-    const before = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, value });
-    t.after(() => {
-      if (before) Object.defineProperty(globalThis, name, before);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
-
-  function memoryIndexedDb(t: TestContext) {
-    type Row = { id: string; result?: unknown };
-    const meta = new Map<string, Row>();
-    const results = new Map<string, Row>();
-    const db = {
-      transaction(stores: string | string[], mode: string) {
-        const staged = new Map([[HISTORY_META_STORE, new Map(meta)], [HISTORY_RESULT_STORE, new Map(results)]]);
-        const tx = {
-          onabort() {},
-          oncomplete() {},
-          abort() { tx.onabort(); },
-          objectStore(name: string) {
-            assert.ok(stores.includes(name));
-            const rows = staged.get(name)!;
-            const request = <T>(result: T) => {
-              const req = { result, onsuccess() {} };
-              queueMicrotask(() => req.onsuccess());
-              return req;
-            };
-            return {
-              getAll: () => request([...rows.values()]),
-              get: (id: string) => request(rows.get(id)),
-              put: (value: Row) => { rows.set(value.id, value); },
-              delete: (id: string) => { rows.delete(id); },
-            };
-          },
-        };
-        setImmediate(() => {
-          if (mode === 'readwrite') {
-            for (const [store, target] of [[HISTORY_META_STORE, meta], [HISTORY_RESULT_STORE, results]] as const) {
-              target.clear();
-              for (const [id, value] of staged.get(store)!) target.set(id, value);
-            }
-          }
-          tx.oncomplete();
-        });
-        return tx;
-      },
-    };
-    setGlobal(t, 'indexedDB', {
-      open() {
-        const request = { onsuccess() {}, result: db };
-        queueMicrotask(() => request.onsuccess());
-        return request;
-      },
-    });
-    return { meta, results };
-  }
-
   test('localStorage.getItem 抛错时 IndexedDB 保存、全量备份导出与删除仍正常工作', async (t) => {
-    const { meta, results } = memoryIndexedDb(t);
+    const { metadata: meta, originals: results } = installHistoryDb(t);
     setGlobal(t, 'localStorage', {
       get length() { return 0; },
       key: () => null,
@@ -339,94 +257,8 @@ describe("history storage", () => {
     });
     const backup = (rows: unknown[]) => JSON.stringify(encodeBackupPayload({ [historyKey]: JSON.stringify(rows) }));
 
-    function setGlobal(t: TestContext, name: string, value: unknown) {
-      const before = Object.getOwnPropertyDescriptor(globalThis, name);
-      Object.defineProperty(globalThis, name, { configurable: true, value });
-      t.after(() => {
-        if (before) Object.defineProperty(globalThis, name, before);
-        else Reflect.deleteProperty(globalThis, name);
-      });
-    }
-
-    function memoryStorage(t: TestContext, blocked = new Set<string>()) {
-      const entries = new Map<string, string>();
-      const storage: Storage = {
-        get length() { return entries.size; },
-        getItem: (key) => entries.get(key) ?? null,
-        key: (index) => [...entries.keys()][index] ?? null,
-        clear: () => entries.clear(),
-        removeItem: (key) => { entries.delete(key); },
-        setItem: (key, value) => {
-          if (blocked.has(key)) throw new DOMException('quota', 'QuotaExceededError');
-          entries.set(key, value);
-        },
-      };
-      setGlobal(t, 'localStorage', storage);
-      return storage;
-    }
-
-    function memoryHistoryDb(t: TestContext, existing: ReturnType<typeof row>[] = []) {
-      type Row = { id: string; result?: unknown };
-      const meta = new Map<string, Row>(existing.map((entry) => [entry.id, entry]));
-      const results = new Map<string, Row>();
-      const deleted: string[] = [];
-      const db = {
-        beforeCommit: undefined as (() => void) | undefined,
-        failWrites: false,
-        failOriginalRead: false,
-        transaction(stores: string | string[], mode: string) {
-          const staged = new Map([[HISTORY_META_STORE, new Map(meta)], [HISTORY_RESULT_STORE, new Map(results)]]);
-          let aborted = false;
-          const tx = {
-            onabort() {},
-            oncomplete() {},
-            abort() { aborted = true; tx.onabort(); },
-            objectStore(name: string) {
-              assert.ok(stores.includes(name));
-              const rows = staged.get(name)!;
-              const request = <T>(result: T, failed = false) => {
-                const req = { result, onsuccess() {} };
-                queueMicrotask(() => {
-                  if (failed) tx.abort();
-                  else req.onsuccess();
-                });
-                return req;
-              };
-              return {
-                getAll: () => request([...rows.values()], name === HISTORY_RESULT_STORE && db.failOriginalRead),
-                get: (id: string) => request(rows.get(id)),
-                put: (value: Row) => { rows.set(value.id, value); },
-                delete: (id: string) => { deleted.push(id); rows.delete(id); },
-              };
-            },
-          };
-          setImmediate(() => {
-            if (aborted) return;
-            if (mode === 'readwrite') {
-              if (db.failWrites) { tx.abort(); return; }
-              db.beforeCommit?.();
-              for (const [store, target] of [[HISTORY_META_STORE, meta], [HISTORY_RESULT_STORE, results]] as const) {
-                target.clear();
-                for (const [id, value] of staged.get(store)!) target.set(id, value);
-              }
-            }
-            tx.oncomplete();
-          });
-          return tx;
-        },
-      };
-      setGlobal(t, 'indexedDB', {
-        open() {
-          const request = { onsuccess() {}, result: db };
-          queueMicrotask(() => request.onsuccess());
-          return request;
-        },
-      });
-      return { db, meta, results, deleted };
-    }
-
     test('满容量备份导入保留所有已有盘及置顶，两个入口报告跳过数量', async (t) => {
-      const storage = memoryStorage(t);
+      const storage = installStorage(t);
       const existing = Array.from({ length: MAX_DIVINATION_RECORDS }, (_, index) => ({
         ...row(String(index)), pinned: index === 0,
       }));
@@ -439,7 +271,7 @@ describe("history storage", () => {
       assert.equal(storage.getItem(historyKey), raw);
 
       storage.removeItem(historyKey);
-      const { meta, results, deleted } = memoryHistoryDb(t, existing.slice(0, -1));
+      const { metadata: meta, originals: results, deleted } = installHistoryDb(t, existing.slice(0, -1));
       results.set('0', { id: '0', result: plot('0') });
       const persisted = await importLocalDataBackupAsync(data, storage);
       assert.equal(persisted.historyAdded, 1);
@@ -455,9 +287,9 @@ describe("history storage", () => {
     });
 
     test('IndexedDB 单源下重复同盘替换与旧本地记录迁移后删除生效', async (t) => {
-      const storage = memoryStorage(t);
+      const storage = installStorage(t);
       const old = row('old');
-      const { db, meta, results } = memoryHistoryDb(t, [old]);
+      const { db, metadata: meta, originals: results } = installHistoryDb(t, [old]);
       results.set('old', { id: 'old', result: plot('old') });
       db.failWrites = true;
       assert.equal(await saveDivinationRecord({ ...old, id: 'failed-save', result: plot('old') }), null);
@@ -481,7 +313,9 @@ describe("history storage", () => {
 
     test('档案配额失败保留 activeId，合盘及备份全量读取失败明确报错', async (t) => {
       const blocked = new Set<string>();
-      const storage = memoryStorage(t, blocked);
+      const storage = installStorage(t, key => {
+        if (blocked.has(key)) throw new DOMException('quota', 'QuotaExceededError');
+      });
       const saved = upsertPersonalCase({ name: '原档案' });
       blocked.add(PERSONAL_CASES_STORAGE_KEY);
       blocked.add(COMPATIBILITY_RECORDS_STORAGE_KEY);
@@ -490,7 +324,7 @@ describe("history storage", () => {
       assert.throws(() => upsertCompatibilityRecord(saved, { name: '另一方' }), /合盘记录保存失败/);
       assert.equal(storage.getItem(COMPATIBILITY_RECORDS_STORAGE_KEY), null);
 
-      const { db, results } = memoryHistoryDb(t, [row('first')]);
+      const { db, originals: results } = installHistoryDb(t, [row('first')]);
       results.set('first', { id: 'first', result: plot('first') });
       assert.deepEqual(JSON.parse((await buildLocalDataBackupAsync()).items[historyKey])[0].result, plot('first'));
       db.failOriginalRead = true;
@@ -506,31 +340,12 @@ describe("history crud and backup", () => {
   });
   const plot = { data: { cards: ['世界'] } };
 
-  function setGlobal(t: TestContext, name: string, value: unknown) {
-    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
-    t.after(() => {
-      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
-
   function memoryStorage(t: TestContext) {
-    const values = new Map<string, string>();
     let reject: string | undefined;
-    const storage: Storage = {
-      get length() { return values.size; },
-      key: (index) => [...values.keys()][index] ?? null,
-      getItem: (key) => values.get(key) ?? null,
-      setItem(key, value) {
-        if (key === reject) throw new DOMException('quota', 'QuotaExceededError');
-        values.set(key, value);
-      },
-      removeItem: (key) => { values.delete(key); },
-      clear: () => values.clear(),
-    };
+    const storage = installStorage(t, key => {
+      if (key === reject) throw new DOMException('quota', 'QuotaExceededError');
+    });
     const browser = Object.assign(new EventTarget(), { localStorage: storage, navigator: {} });
-    setGlobal(t, 'localStorage', storage);
     setGlobal(t, 'window', browser);
     setGlobal(t, 'indexedDB', undefined);
     return { storage, browser, rejectWritesTo: (key?: string) => { reject = key; } };
@@ -540,62 +355,6 @@ describe("history crud and backup", () => {
     const request = { result, onsuccess() {}, onerror() {} };
     queueMicrotask(() => request.onsuccess());
     return request;
-  }
-
-  function memoryHistoryDb(t: TestContext) {
-    type Row = { id: string } & Record<string, unknown>;
-    const metadata = new Map<string, Row>();
-    const originals = new Map<string, Row>();
-    const stores = new Map([[HISTORY_META_STORE, metadata], [HISTORY_RESULT_STORE, originals]]);
-    const flags = { failTransactions: false, closedTransactions: 0, opened: 0, closed: 0, beforeWrite: () => {} };
-    const transactions: string[][] = [];
-    setGlobal(t, 'indexedDB', {
-      open(_name: string, schemaVersion: number) {
-        assert.equal(schemaVersion, HISTORY_DB_VERSION);
-        flags.opened++;
-        return finishRequest({
-          close: () => { flags.closed++; },
-          transaction(names: string | string[], mode: IDBTransactionMode) {
-            if (flags.closedTransactions > 0) {
-              flags.closedTransactions--;
-              throw new DOMException('The database connection is closing.', 'InvalidStateError');
-            }
-            if (flags.failTransactions) throw new DOMException('Storage failed', 'UnknownError');
-            transactions.push(Array.isArray(names) ? names : [names]);
-            if (mode === 'readwrite') flags.beforeWrite();
-            const staged = new Map([...stores].map(([key, rows]) => [key, new Map(rows)]));
-            let aborted = false;
-            const tx = {
-              oncomplete() {},
-              onabort() {},
-              abort() { aborted = true; tx.onabort(); },
-              objectStore(name: string) {
-                const target = staged.get(name)!;
-                return {
-                  getAll: () => finishRequest([...target.values()]),
-                  get: (id: string) => finishRequest(target.get(id)),
-                  put: (row: Row) => target.set(row.id, row),
-                  delete: (id: string) => target.delete(id),
-                };
-              },
-            };
-            setImmediate(() => {
-              if (aborted) return;
-              if (mode === 'readwrite') {
-                for (const [key, rows] of staged) {
-                  const target = stores.get(key)!;
-                  target.clear();
-                  for (const [id, row] of rows) target.set(id, row);
-                }
-              }
-              tx.oncomplete();
-            });
-            return tx;
-          },
-        });
-      },
-    });
-    return { metadata, originals, flags, transactions };
   }
 
   test('历史打开超时释放缓存，迟到连接被关闭', async (t) => {
@@ -622,26 +381,34 @@ describe("history crud and backup", () => {
 
   test('历史读写遇到关闭连接最多重开一次，配对读取校验双表修订并兼容旧原盘', async (t) => {
     memoryStorage(t);
-    const { metadata, originals, flags, transactions } = memoryHistoryDb(t);
+    const { metadata, originals, db, transactions } = installHistoryDb(t);
+    let closing = 1;
+    const transaction = db.transaction;
+    t.mock.method(db, 'transaction', (...args: Parameters<typeof transaction>) => {
+      if (closing > 0) {
+        closing--;
+        throw new DOMException('The database connection is closing.', 'InvalidStateError');
+      }
+      return transaction(...args);
+    });
     metadata.set('one', record('one'));
     originals.set('one', { id: 'one', updatedAt: '1999-01-01', result: plot });
-    flags.closedTransactions = 1;
     assert.equal((await readAllHistoryRecordsFromDb())?.length, 1);
-    assert.equal(flags.opened, 2);
-    assert.equal(flags.closed, 1);
+    assert.equal(db.opened, 2);
+    assert.equal(db.closed, 1);
     assert.equal((await readHistoryRecordWithResultFromDb('one'))?.result, undefined);
     assert.deepEqual(transactions.at(-1), [HISTORY_META_STORE, HISTORY_RESULT_STORE]);
     originals.set('one', { id: 'one', result: plot });
     assert.deepEqual(await loadDivinationRecordResultAtRevision('one', version), plot);
     assert.equal(await loadDivinationRecordResultAtRevision('one', 'stale'), undefined);
-    flags.closedTransactions = 2;
+    closing = 2;
     assert.equal(await updateHistoryBatchInDb(() => ({ entries: [], deleteIds: [], result: true })), null);
-    assert.equal(flags.opened, 3);
+    assert.equal(db.opened, 3);
   });
 
   test('显式删除落双表事务，旧镜像迁移、自动保存和显式导入都不能复活同一 ID', async (t) => {
     const { storage } = memoryStorage(t);
-    const { metadata, originals } = memoryHistoryDb(t);
+    const { metadata, originals } = installHistoryDb(t);
     const row = { ...record('removed'), result: plot };
     assert.ok(await saveDivinationRecord(row));
     await deleteDivinationRecord(row.id);
@@ -671,7 +438,7 @@ describe("history crud and backup", () => {
 
   test('备份预检失败和历史事务失败都发生在档案或设置落盘前', async (t) => {
     const { storage } = memoryStorage(t);
-    const { flags } = memoryHistoryDb(t);
+    const { db } = installHistoryDb(t);
     const args = {
       [PERSONAL_CASES_STORAGE_KEY]: JSON.stringify([createDefaultPersonalCase({ id: 'backup-case' })]),
       'mingyu-theme-mode': 'dark',
@@ -680,7 +447,7 @@ describe("history crud and backup", () => {
       ...args, [DIVINATION_RECORDS_STORAGE_KEY]: history,
     })), storage);
     assert.deepEqual((await restore('[{}]')).failedItems, [DIVINATION_RECORDS_STORAGE_KEY]);
-    flags.failTransactions = true;
+    t.mock.method(db, 'transaction', () => { throw new DOMException('Storage failed', 'UnknownError'); });
     assert.deepEqual((await restore(JSON.stringify([{ ...record('backup'), result: plot }]))).failedItems, [DIVINATION_RECORDS_STORAGE_KEY]);
     assert.equal(storage.getItem(PERSONAL_CASES_STORAGE_KEY), null);
     assert.equal(storage.getItem('mingyu-theme-mode'), null);
@@ -688,7 +455,7 @@ describe("history crud and backup", () => {
 
   test('备份覆盖新键，导出标明缺少原盘，并报告同 ID 的不同原盘', async (t) => {
     const { storage } = memoryStorage(t);
-    const { metadata } = memoryHistoryDb(t);
+    const { metadata } = installHistoryDb(t);
     const house = createDefaultHouseProfile({ id: 'test-house' });
     const reading = { key: 'prompt', model: 'local', updatedAt: version, messages: [{ role: 'assistant', content: '解读' }] };
     const items = {
@@ -784,6 +551,19 @@ describe("history crud and backup", () => {
     assert.equal(closed, 1);
   });
 
+  test('出生边界修订后不再沿用旧首页个人日运预览，原会话内容保留', (t) => {
+    const sessionStorage = createMemoryStorage();
+    setGlobal(t, 'window', { sessionStorage });
+    const key = 'birth-boundary';
+    const old = JSON.stringify({ headline: '旧个人评分', score: 77, luckyColorHex: '#333333' });
+    sessionStorage.setItem('mingyu.home.fortune.v12:' + key, old);
+    assert.equal(readCachedHomeFortunePreview(key), null);
+    assert.equal(sessionStorage.getItem('mingyu.home.fortune.v12:' + key), old);
+    const fresh = { headline: '新通用评分', score: 63, luckyColorHex: '#111111' };
+    sessionStorage.setItem('mingyu.home.fortune.v13:' + key, JSON.stringify(fresh));
+    assert.deepEqual(readCachedHomeFortunePreview(key), fresh);
+  });
+
   test('置顶不改变运势指纹，受限存储安全降级，偏好计数可在配额恢复后补写', async (t) => {
     const { browser, storage, rejectWritesTo } = memoryStorage(t);
     const person = createDefaultPersonalCase({ id: 'person', year: '1990' });
@@ -828,30 +608,8 @@ describe("history crud and backup", () => {
 });
 
 describe("person drafts and history integrity", () => {
-  function memoryStorage(): Storage {
-    const values = new Map<string, string>();
-    return {
-      get length() { return values.size; },
-      key: (index) => [...values.keys()][index] ?? null,
-      getItem: (key) => values.get(key) ?? null,
-      setItem: (key, value) => { values.set(key, value); },
-      removeItem: (key) => { values.delete(key); },
-      clear: () => values.clear(),
-    };
-  }
-
-  function setGlobal(t: TestContext, key: string, value: unknown) {
-    const prev = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-    t.after(() => {
-      if (prev) Object.defineProperty(globalThis, key, prev);
-      else Reflect.deleteProperty(globalThis, key);
-    });
-  }
-
   const pillars = { year: '庚午', month: '辛巳', day: '庚辰', hour: '己卯' };
   const source = { pillars, intervalStart: '1990-05-15 05:00:00', intervalEnd: '1990-05-15 07:00:00' };
-  const historyKey = DIVINATION_RECORDS_STORAGE_KEY;
 
   test('四柱逆推校验适用于旧版字符串和当前对象，坏备份拒绝导入，本机仍可编辑', async () => {
     for (const broken of [{}, { ...source, pillars: { ...pillars, hour: '甲丑' } },
@@ -859,7 +617,7 @@ describe("person drafts and history integrity", () => {
       { ...source, intervalEnd: source.intervalStart }]) {
       assert.equal(decodeBaziReverseSource(broken), null);
     }
-    const storage = memoryStorage();
+    const storage = createMemoryStorage();
     const legacy = { id: 'legacy', input: { birthReverseSource: JSON.stringify(source) } };
     const legacyWithZone = { id: 'legacy-zone', input: { birthReverseSource: JSON.stringify({
       ...source, timezone: 'Asia/Shanghai', offsetHours: 8, endExclusive: true,
@@ -896,7 +654,7 @@ describe("person drafts and history integrity", () => {
   });
 
   test('新建同名同日、闰月和双胞胎保存独立档案，编辑只替换指定 ID', (t) => {
-    setGlobal(t, 'localStorage', memoryStorage());
+    setGlobal(t, 'localStorage', createMemoryStorage());
     const input = { name: '同名', calendar: 'lunar' as const, year: '2020', month: '4', day: '3', birthHour: '12' };
     const first = upsertPersonalCase(input);
     const second = upsertPersonalCase({ ...input, id: first.id, isLeapMonth: true });
@@ -919,7 +677,7 @@ describe("person drafts and history integrity", () => {
   });
 
   test('运势报告按键与更新时间合并，空对象和较旧备份不写入', async () => {
-    const storage = memoryStorage();
+    const storage = createMemoryStorage();
     const key = 'mingyu.v2.fortune.reports';
     const report = (updatedAt: number) => ({ updatedAt, status: '完成', messages: [{ role: 'assistant', content: String(updatedAt) }] });
     storage.setItem(key, JSON.stringify({ local: report(1), shared: report(3), unchanged: report(5) }));
@@ -964,8 +722,8 @@ describe("person drafts and history integrity", () => {
   });
 
   test('历史刷新核验 IndexedDB 更新版本，删除后清除关联会话快照并回退', async (t) => {
-    const storage = memoryStorage();
-    const sessionStorage = memoryStorage();
+    const storage = createMemoryStorage();
+    const sessionStorage = createMemoryStorage();
     setGlobal(t, 'localStorage', storage);
     const historyState = { state: { mingyuResultEntryId: 'entry' } };
     const window = Object.assign(new EventTarget(), { sessionStorage, history: historyState });
@@ -973,23 +731,9 @@ describe("person drafts and history integrity", () => {
     const id = 'record';
     const base = { id, type: 'divination', method: 'tarot', methodLabel: '塔罗', question: '归档',
       inputJson: '{}', createdAt: '2025-01-01T00:00:00Z', updatedAt: '2025-02-01T00:00:00Z' };
-    let records = [base];
-    let currentResult = { data: { card: 'current' } };
-    function request<T>(result: T) {
-      const req = { result, onsuccess() {} };
-      queueMicrotask(() => req.onsuccess());
-      return req;
-    }
-    setGlobal(t, 'indexedDB', {
-      open: () => request({
-        close() {},
-        transaction: () => ({
-          objectStore: (store: string) => store === HISTORY_META_STORE
-            ? { getAll: () => request(records.slice()) }
-            : { get: () => request({ result: currentResult }) },
-        }),
-      }),
-    });
+    const { metadata, originals } = installHistoryDb(t, [base]);
+    const currentResult = { data: { card: 'current' } };
+    originals.set(id, { id, result: currentResult });
     const parsed = parseWorkspaceLocation('/result/tarot', '?mode=divination&record=record', {
       defaultChartFeature: 'bazi', defaultDivinationFeature: 'liuyao',
     });
@@ -1015,17 +759,19 @@ describe("person drafts and history integrity", () => {
     await restoreResultFromLocationAction(deps, parsed);
     assert.deepEqual(opened.at(-1), { data: { card: 'stale' } });
 
-    currentResult = { data: { card: 'edited' } };
-    records = [{ ...base, updatedAt: '2025-03-01T00:00:00Z' }];
+    const edited = { data: { card: 'edited' } };
+    const updatedAt = '2025-03-01T00:00:00Z';
+    metadata.set(id, { ...base, updatedAt });
+    originals.set(id, { id, updatedAt, result: edited });
     await restoreResultFromLocationAction(deps, parsed);
-    assert.deepEqual(opened.at(-1), currentResult);
+    assert.deepEqual(opened.at(-1), edited);
 
-    save('entry', records[0].updatedAt);
-    save('other-entry', records[0].updatedAt);
+    save('entry', updatedAt);
+    save('other-entry', updatedAt);
     // Install the store's real storage-event listener after setting the browser globals.
     setGlobal(t, 'BroadcastChannel', undefined);
     const listenerStore = await import('../../src/web/workspace/cases-store.ts?w2b-history-sync');
-    records = [];
+    metadata.delete(id);
     window.dispatchEvent(Object.assign(new Event('storage'), { key: 'mingyu:history-sync', newValue: '1:deleted' }));
     await listenerStore.ensureDivinationHistoryReady();
     assert.equal(loadResultSnapshot('entry'), null);
@@ -1059,7 +805,7 @@ describe("person drafts and history integrity", () => {
     assert.equal(result.data.branches[0]?.first.basis.houseSystem, 'equal');
 
     setGlobal(t, 'window', {
-      sessionStorage: memoryStorage(), history: { state: { mingyuResultEntryId: 'range' } },
+      sessionStorage: createMemoryStorage(), history: { state: { mingyuResultEntryId: 'range' } },
     });
     const parsed = parseWorkspaceLocation('/result/astrolabe-range', '?mode=divination', {
       defaultChartFeature: 'bazi', defaultDivinationFeature: 'liuyao',

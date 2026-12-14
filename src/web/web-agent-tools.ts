@@ -5,14 +5,15 @@ import type { AgentToolCall, AgentToolDefinition } from '../ai';
 import { warnDev } from '../lib/dev-log';
 import { unpackRepromptToken, type CompactableCalculationResult } from '../core/compact';
 import { inputSchemas, methodIds, methodLabels, type Method } from '../schemas/index';
-import { runCalculateInBackground, runRepromptInBackground } from '../workers/calc-runner';
+import { runRepromptInBackground } from '../workers/calc-runner';
+import { NO_RESULT_QUESTION } from '../prompt/prompt-question';
+import { isRebuildTimingMode } from '../core/reprompt-rebuild';
 import { describeMethods, getMethodJsonSchema } from '../core/method-discovery';
 import { formatBirthTimeText, type PersonalCase } from './workspace/case-codec';
 import { buildCaseMethodPayload, isPersonalChartMethod } from './workspace/chart-payloads';
 import { formatInputError } from '../core/input-error';
 import { applyGlobalRulesToPayload, loadGlobalRules } from './web-settings';
 import { normalizeAgentToolInput, normalizeRelationshipValue } from '../core/tool-input-normalizer';
-import { buildAgentMethodGuardrails } from '../prompt/prompt-guidance';
 import { readAgentResultSummary, type AgentResultSummary, type AgentToolTrace } from './web-agent-storage';
 
 export type AgentToolName = keyof typeof agentToolDefinitions.tools;
@@ -75,23 +76,29 @@ function buildResultSummary(raw: unknown): AgentResultSummary | undefined {
 type TraceResult = { summary?: unknown; prompt?: { text: string }; data?: unknown };
 
 export async function restoreToolTraceResult(trace: AgentToolTrace): Promise<{
-  method: Method; payload: Record<string, unknown>; result: TraceResult;
+  method: Method; payload: Record<string, unknown>; question?: string; result: TraceResult;
 } | null> {
   const { method, payload = {}, fullResult, repromptToken, summary } = trace;
   if (!method) return null;
-  if (fullResult && typeof fullResult === 'object') return { method, payload, result: fullResult };
-  if (repromptToken) {
-    const unpacked = await unpackRepromptToken(repromptToken);
-    const question = trace.question?.trim() || optionalString(payload.question)?.trim() || '请综合解读当前盘面重点。';
-    const { prompt } = await runRepromptInBackground<{ prompt: { text: string } }>({
-      method: unpacked.method as Method, result: unpacked, question,
-      ...(unpacked.promptOptions !== undefined && { prompt: unpacked.promptOptions }),
-    });
-    return { method, payload, result: { ...unpacked, ...(summary && { summary }), prompt } };
+  // 内存完整盘优先。持久化会话只保存令牌，原始参数不能代替随机抽取的盘面。
+  if (fullResult == null && !repromptToken) return null;
+  const original = asRecord(fullResult ?? (repromptToken && await unpackRepromptToken(repromptToken)));
+  const data = asRecord(original?.data);
+  if (!original || original.method !== method || typeof original.currentTime !== 'string' || !data) {
+    throw new Error('记录与原盘不一致，请核对原始资料后重新排盘。');
   }
-  if (!Object.keys(payload).length) return null;
-  const result = await runCalculateInBackground<TraceResult>(method, payload, { promptGuidance: loadGlobalRules().prompt });
-  return { method, payload, result };
+  const question = [
+    method === 'minglu' ? optionalString(original.snapshotQuestion) : undefined,
+    optionalString(payload.question), trace.question,
+  ].find(value => value?.trim());
+  // Agent 的指令和约束留在会话内。进入结果页时核验原盘，并按原时刻生成用户版提示。
+  const { prompt } = await runRepromptInBackground<{ prompt: { text: string } }>({
+    method, result: original, currentTime: original.currentTime, question: question ?? NO_RESULT_QUESTION,
+  }, {
+    promptGuidance: loadGlobalRules().prompt,
+    ...(method === 'minglu' && isRebuildTimingMode(data.timingMode) && { timingMode: data.timingMode }),
+  });
+  return { method, payload, question, result: { ...original, ...(!original.summary && summary && { summary }), prompt } };
 }
 
 export function validateAgentToolCall(call: AgentToolCall): Record<string, unknown> | undefined {
@@ -247,6 +254,7 @@ const agentToolHandlers: Record<AgentToolName, AgentToolHandler> = {
     try {
       signal?.throwIfAborted();
       const { executeCalculateDetailed } = await import('../core/service');
+      let guardrails = '';
       const { response, fullResult } = await executeCalculateDetailed({
         method,
         input: appliedPayload,
@@ -254,6 +262,7 @@ const agentToolHandlers: Record<AgentToolName, AgentToolHandler> = {
         context: {
           promptGuidance: rules.prompt,
           promptProfile: 'agent',
+          onAgentGuardrails: (text) => { guardrails = text; },
         },
       });
       signal?.throwIfAborted();
@@ -261,20 +270,10 @@ const agentToolHandlers: Record<AgentToolName, AgentToolHandler> = {
       const summary = buildResultSummary(compact);
       const question =
         typeof appliedPayload.question === 'string' ? appliedPayload.question.trim() : undefined;
-      const selectedSubMethod = method === 'random-divination'
-        ? (fullResult as { data?: { selectedMethod?: Method } })?.data?.selectedMethod
-        : undefined;
-      const instantType = method === 'instant' && typeof appliedPayload.type === 'string'
-        ? appliedPayload.type
-        : undefined;
-      const guardrails = buildAgentMethodGuardrails(
-        selectedSubMethod ?? method,
-        compact.prompt.text,
-        instantType ? { instantType } : undefined,
-      );
       const modelPayload = {
         version: compact.version,
         method: compact.method,
+        ...(compact.method === 'random-divination' ? { selectedMethod: asRecord(fullResult.data)?.selectedMethod } : {}),
         label: methodLabels[method],
         currentTime: compact.currentTime,
         summary: compact.summary ?? null,
@@ -308,14 +307,14 @@ const agentToolHandlers: Record<AgentToolName, AgentToolHandler> = {
   reprompt: async (parsedArgs, _displayLabel, signal) => {
     const { executeReprompt } = await import('../core/service');
     signal?.throwIfAborted();
+    let guardrails = '';
     const res = await executeReprompt({
       request: parsedArgs,
-      context: { promptProfile: 'agent' },
+      context: { promptProfile: 'agent', onAgentGuardrails: (text) => { guardrails = text; } },
     });
     signal?.throwIfAborted();
     const method = res.method;
     const label = methodLabels[method];
-    const guardrails = buildAgentMethodGuardrails(method, res.prompt.text);
     return toolResult(`追问重排「${label}」`, 'success', {
       method, label, currentTime: res.currentTime, promptText: res.prompt.text,
       ...(guardrails ? { guardrails } : {}),

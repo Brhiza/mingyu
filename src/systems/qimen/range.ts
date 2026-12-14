@@ -2,7 +2,10 @@ import { assertRangePillars, parseDivinationRange, partitionDivinationRange } fr
 import type { z } from 'zod';
 import type { qimenInput } from '../../schemas/index';
 import { computeQimen } from './compute';
+import { termPhaseDays } from './calendar-cache';
+import { chartCivilDayIndex } from '../shared/ganzhi-date-scan';
 import { analyzeQimenEvidence } from './evidence';
+import { qimenMoonCuts } from './seasonality';
 import type { QimenData } from './types';
 import { formatFixedTimezoneOffset } from '../shared/civil-time';
 
@@ -20,18 +23,22 @@ export interface QimenRange {
 
 
 function fingerprint(data: QimenData) {
-  const { timestamp: _timestamp, termReferenceTimestamp: _reference, timeContext: _context, evidenceAnalysis: _evidence, seasonality, ...facts } = data;
+  const { timestamp, termReferenceTimestamp: _reference, timeContext: _context, evidenceAnalysis: _evidence, seasonality, ...board } = data;
+  // 晚子时与次日早子时可同柱，但“明日”与最近候选日期不同。
+  const facts = { ...board, civilDay: chartCivilDayIndex(timestamp, data.timezoneOffsetMinutes) };
   if (!seasonality) return JSON.stringify(facts);
-  if (data.scope === 'month' || data.scope === 'year') return JSON.stringify({ ...facts, lunarDateWarning: seasonality.lunarDateWarning ?? null });
-  const { moonPhaseEvidence: _moon, lunarPhaseConsistency: _consistency, ...discrete } = seasonality;
-  return JSON.stringify({ ...facts, seasonality: discrete });
+  const { moonPhaseEvidence: moon, moonPhaseText: _phaseText, ...discrete } = seasonality;
+  const phase = [moon.eightPhaseName, moon.waxing, moon.currentPrincipalPhase?.name, moon.previousPrincipalPhase.key, moon.nextPrincipalPhase.key];
+  return JSON.stringify({ ...facts, phase, seasonality: data.scope === 'month' || data.scope === 'year'
+    ? { lunarPhaseDetail: seasonality.lunarPhaseDetail, lunarDateWarning: seasonality.lunarDateWarning ?? null } : discrete });
 }
 
-/** 精确到整秒的半开时间区间；连续月相在每段两端采样。 */
+/** 占时半开区间内，时柱、节令、天文八相和四正相位的首个生效秒分别定界。 */
 export async function generateQimenRange(range: Range, qimen: Settings = {}): Promise<QimenRange> {
   const { start, end } = parseDivinationRange(range, '奇门');
   const segments = await partitionDivinationRange({ start, end }, qimen, {
-    label: '奇门', termOffsetsDays: [0, 5, 10], allowIanaOffsetSeconds: true,
+    label: '奇门', termOffsetsDays: [0, termPhaseDays, 2 * termPhaseDays], allowIanaOffsetSeconds: true,
+    extraCuts: qimenMoonCuts(start, end),
     calculate: (timestamp) => computeQimen(new Date(timestamp), qimen, false), fingerprint,
     check: (data) => { assertRangePillars(range.pillars, data.ganzhi, '奇门'); if (!data.seasonality) throw new Error('奇门范围缺少月相证据。'); },
   });

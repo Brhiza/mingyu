@@ -113,8 +113,8 @@ function rankKarakas<R extends string>(
       roleZh: KARAKA_ROLE_ZH[role as CharaKaraka8Role] ?? role,
       key,
       zhName: g.zhName,
-      signDeg: Number(signDeg.toFixed(4)),
-      effectiveDeg: Number(effectiveDeg.toFixed(4)),
+      signDeg,
+      effectiveDeg,
       signIndex: g.signIndex,
       signZh: g.signZh,
       houseD1: g.houseD1,
@@ -179,8 +179,8 @@ export function buildJaiminiProfile(
 ): JaiminiProfile {
   const charakarakas7 = rankKarakas(ASHTAKAVARGA_PLANETS, KARAKA_7_ROLES, grahas, rawGrahas);
   const charakarakas8 = rankKarakas([...ASHTAKAVARGA_PLANETS, 'rahu'], KARAKA_8_ROLES, grahas, rawGrahas);
-  const eightKarakaDiffersFromSeven = charakarakas8[0]!.key !== charakarakas7[0]!.key
-    || charakarakas8[charakarakas8.length - 1]!.key !== charakarakas7[charakarakas7.length - 1]!.key;
+  // 比较同一职分所归的星体。若罗睺正好只补入 PiK，其余七职不变。
+  const eightKarakaDiffersFromSeven = charakarakas7.some(a => charakarakas8.find(b => b.role === a.role)?.key !== a.key);
 
   const ak = charakarakas7[0]!;
   const twelfthSign = (ak.d9SignIndex + 11) % 12;

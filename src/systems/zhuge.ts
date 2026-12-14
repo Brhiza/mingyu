@@ -1,3 +1,4 @@
+import { readingEvidence } from './school-algorithms/format';
 import type { z } from 'zod';
 import type { zhugeInput } from '../schemas/index';
 import { inputError } from '../core/domain-error-base';
@@ -69,7 +70,7 @@ function makeTextData(text: string, signs: readonly ZhugeSignEntry[], strokesByC
 }
 
 function makeNumbersData(numbers: readonly [number, number, number], signs: readonly ZhugeSignEntry[]) {
-  if (numbers.length !== 3 || numbers.some((n) => !Number.isInteger(n) || n < 0)) {
+  if (numbers.length !== 3 || numbers.some((n) => !Number.isSafeInteger(n) || n < 0)) {
     throw inputError('诸葛神数数字取签需提供三个非负整数。', 'zhuge.numbers');
   }
   const normalized = [numbers[0], numbers[1], numbers[2]] as [number, number, number];
@@ -129,14 +130,7 @@ function buildSignPrompt(data: SignData, question: string, options: Input['promp
     : `报数取数：${data.numbers.map((n, i) => `${n}→${data.digits[i]}`).join(' · ')} → ${modNote}`;
   const numerologyNote = describeZhugeNumerology(data.digits);
   const digestLines = buildMethodSituationDigest('zhuge', data, question);
-  const sumText = data.sign.summary ?? '';
-  const signTone = /(?:大吉|吉祥|顺遂|必发达|可成|必成|吉昌)/u.test(sumText) && !/(?:不吉|不利|难成|不祥)/u.test(sumText)
-    ? '偏吉宜进'
-    : /(?:不吉|不利|难成|不祥|打住|风波|暗箭|虚浮|胶着)/u.test(sumText)
-      ? '偏阻宜慎'
-      : '平中待时';
   const auxLines = [
-    `签旨总评：${sumText || '见下述取象'}（基调：${signTone}）`,
     detail.quote && !data.sign.poem.includes(detail.quote) ? `诗句：${detail.quote}` : '',
     `取象：${detail.imageMeaning}`,
     `解释：${detail.interpretation}`,
@@ -147,7 +141,11 @@ function buildSignPrompt(data: SignData, question: string, options: Input['promp
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【签诗】\n第${data.number}签（${castTag}）\n${derivationLine}\n${data.sign.poem}`,
     `【辅助解说】\n${auxLines}`,
-    buildZhugeTopicFocus(data, question),
+    buildZhugeTopicFocus(data, question, selected?.focusTopic),
+    readingEvidence('zhuge', options, {
+      qushu: () => `${data.mode === 'text' ? '字画' : '报数'}成数${data.digits.join('')}，${modNote}。不套五钱卦号。`,
+      shiyi: () => `第${data.number}签「${data.sign.poem}」；释义所附条件：${detail.condition.replace(/[。；]+$/u, "")}。条件不属于签诗原句。`,
+    }),
     options?.includeClassics !== false && detail.classicalImage
       ? `【传统取象资料】\n${detail.classicalImage}`
       : '',
@@ -174,7 +172,11 @@ function buildCoinsPrompt(data: CoinData, question: string, options: Input['prom
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【卦象】\n五枚铜钱：${data.draws.map((item) => `${item.index}:${item.polarity}`).join('、')}（${yangCount}阳${yinCount}阴·${balanceTag}）\n第${data.number}卦 ${data.name}（${data.grade}）\n卦诗：${data.poem}`,
     `【辅助释义】\n诗句：${interpretation.quote}\n取象：${interpretation.imageMeaning}\n解释：${interpretation.interpretation}\n条件：${interpretation.condition}`,
-    buildZhugeTopicFocus(data, question),
+    buildZhugeTopicFocus(data, question, selected?.focusTopic),
+    readingEvidence('zhuge', options, {
+      qushu: () => `五钱按原序${data.draws.map(item => item.polarity).join('')}，${yangCount}阳${yinCount}阴，得第${data.number}卦。不得转算三数签。`,
+      shiyi: () => `${data.name}卦诗「${data.poem}」；释义所附条件：${interpretation.condition.replace(/[。；]+$/u, "")}。条件不属于卦诗原句。`,
+    }),
     options?.includeClassics !== false && classical
       ? `【传统取象资料】\n${classical.element}与${classical.title}“${classical.quote}”：${classical.meaning}`
       : '',
@@ -277,7 +279,7 @@ export async function promptForZhuge(
     | undefined;
   if (!raw) throw snapshotTampered('诸葛神数结果缺少有效资料。');
 
-  if (raw.mode === 'coins' || typeof raw.symbol === 'string') {
+  if (raw.mode === 'coins') {
     if (
       !raw.draw ||
       (raw.draw.method !== 'random' && raw.draw.method !== 'manual') ||
@@ -296,7 +298,7 @@ export async function promptForZhuge(
     return buildCoinsPrompt(expected, question, options, now);
   }
 
-  if (raw.mode === 'numbers' || Array.isArray(raw.numbers)) {
+  if (raw.mode === 'numbers') {
     if (!Array.isArray(raw.numbers) || raw.numbers.length !== 3) {
       throw snapshotTampered('诸葛神数数字取签结果缺少三组数字。');
     }
@@ -315,7 +317,7 @@ export async function promptForZhuge(
     return buildSignPrompt(expected, question, options, now);
   }
 
-  if (typeof raw.text !== 'string') {
+  if (raw.mode !== 'text' || typeof raw.text !== 'string') {
     throw snapshotTampered('诸葛神数结果缺少有效取数或卦象资料。');
   }
   const [signs, strokes] = await loadTextTables(staticDataset);

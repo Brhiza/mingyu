@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
-import worker from '../../src/worker';
+import { checkWorkerCalculation } from '../fixtures/worker';
 import { calculateMayaData, GAP_KIN_LIST, GAP_KIN_SET, renderMayaPrompt } from '../../src/systems/maya';
 
 test('Dreamspell 闰日出生按本命选用的替代日期换流年', () => {
@@ -13,7 +13,7 @@ test('Dreamspell 闰日出生按本命选用的替代日期换流年', () => {
   const after = calculateMayaData({ person1: { ...birthday, hour: 13 }, targetDate: mar01 });
   assert.equal(morning.personalYear.personalYearKin, 236);
   assert.equal(before.kin, 132);
-  assert.deepEqual(before.personalYear.anchorDate, { year: 2024, month: 3, day: 1 });
+  assert.deepEqual(before.personalYear.anchorDate, birthday);
   assert.equal(before.personalYear.personalYearKin, 132);
   assert.deepEqual(after.personalYear.anchorDate, mar01);
   assert.equal(after.personalYear.personalYearKin, 237);
@@ -22,7 +22,7 @@ test('Dreamspell 闰日出生按本命选用的替代日期换流年', () => {
 
   const unknown = calculateMayaData({ person1: birthday, targetDate: feb28 });
   assert.deepEqual(unknown.personalYearCandidates?.map(({ timeOfDay, personalYear }) => [timeOfDay, personalYear.anchorDate, personalYear.personalYearKin]), [
-    ['before-noon', feb28, 236], ['from-noon', { year: 2024, month: 3, day: 1 }, 132],
+    ['before-noon', feb28, 236], ['from-noon', birthday, 132],
   ]);
   const birthDay = calculateMayaData({ person1: { ...birthday, hour: 13 }, targetDate: birthday });
   assert.equal(birthDay.personalYear.cycle.age, 0);
@@ -119,25 +119,7 @@ test('玛雅历：五方神谕守恒、双人合盘 Kin、reprompt 防篡改与 
   saved.data.kin = ((saved.data.kin % 260) + 1);
   await assert.rejects(() => reprompt({ method: 'maya', result: saved, question: '追问' }), /不一致/);
 
-  const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'maya' };
-  const send = (path: string, body: unknown) =>
-    worker.fetch(
-      new Request(`https://local${path}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-        body: JSON.stringify(body),
-      }),
-      env,
-    );
-  const http = await send('/api/calculate', { method: 'maya', input });
-  assert.equal(http.status, 200);
-  const mcp = await send('/mcp', {
-    jsonrpc: '2.0',
-    id: 1,
-    method: 'tools/call',
-    params: { name: 'maya', arguments: input },
-  });
-  assert.equal(mcp.status, 200);
+  await checkWorkerCalculation('maya', input);
 });
 
 test('玛雅历：闰日生日换年、五十二年银河回归与流年神谕', () => {

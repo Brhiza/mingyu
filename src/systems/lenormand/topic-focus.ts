@@ -1,8 +1,11 @@
-import { parseQuestionContext, type QuestionTopic } from '../question-context';
+import type { QuestionTopic } from '../question-context';
 import reference from '../lenormand-data.json';
-import tables from '../data/lenormand-evidence.json';
+import { LENORMAND_SPREAD_MAP } from '../lenormand-spreads-meta';
+import { decisionAdvice, decisionArms, decisionCore } from '../shared/decision-spread';
 import {
   cardValence,
+  lenormandDecisionEdges,
+  lenormandMirrorPairs,
   pairEchoLabel,
   summarizeLenormandSpreadInsights,
   type LenormandCard,
@@ -34,6 +37,13 @@ const LENORMAND_TOPIC_SPECS: Readonly<Record<FocusTopic, LenormandTopicSpec>> = 
   decision: { title: '抉择', significatorIds: [22, 33], focusCue: '看分岔取舍(#22路)与破局关键钥匙(#33钥匙)' },
 };
 
+export function isLenormandTopic(value: unknown): value is QuestionTopic {
+  return value === 'general' || typeof value === 'string' && Object.hasOwn(LENORMAND_TOPIC_SPECS, value);
+}
+
+export const lenormandTopicIds = (topic: QuestionTopic) =>
+  topic === 'general' ? [] : LENORMAND_TOPIC_SPECS[topic].significatorIds;
+
 const cardNameById = new Map(reference.cards.map((c) => [c.id, c.name]));
 const cardTag = (c: LenormandCard) => `${c.position}·#${c.id}${c.name}(${cardValence(c.id)})`;
 
@@ -49,34 +59,41 @@ function findLeftRightNeighbors(
     const right = cards.find((c) => c.row === target.row && c.column === (target.column ?? 0) + 1);
     return { left, right };
   }
-  if (spreadType === 'decision') {
-    const prevEdge = tables.decisionEdges.find((e) => e.to === targetIdx);
-    const nextEdges = tables.decisionEdges.filter((e) => e.from === targetIdx);
-    return {
-      left: prevEdge ? cards[prevEdge.from] : undefined,
-      right: nextEdges[0] ? cards[nextEdges[0].to] : undefined,
-    };
-  }
   return {
     left: targetIdx > 0 ? cards[targetIdx - 1] : undefined,
     right: targetIdx < cards.length - 1 ? cards[targetIdx + 1] : undefined,
   };
 }
 
+function describeNeighbors(spread: LenormandSpread, cards: readonly LenormandCard[], idx: number) {
+  if (spread === 'decision') {
+    return lenormandDecisionEdges.flatMap(([from, to]) => {
+      if (to === idx) return [`前接${cards[from]!.position}·${cards[from]!.name}`];
+      if (from === idx) return [`后接${cards[to]!.position}·${cards[to]!.name}`];
+      return [];
+    }).join('、');
+  }
+  const { left, right } = findLeftRightNeighbors(spread, cards, idx);
+  if (spread === 'element') {
+    return [left ? `牌序前接${left.name}` : '', right ? `牌序后接${right.name}` : ''].filter(Boolean).join('·');
+  }
+  return [left ? `左邻${left.name}` : '', right ? `右邻${right.name}` : ''].filter(Boolean).join('·') || '无左右紧邻';
+}
+
 function summarizeMirrors(spreadType: LenormandSpread, cards: readonly LenormandCard[]): string {
   const echo = (a: LenormandCard, b: LenormandCard) =>
     `${a.name}↔${b.name}(${pairEchoLabel(cardValence(a.id), cardValence(b.id))})`;
-  if (spreadType === 'three' && cards.length === 3) {
-    return `首尾镜像：${echo(cards[0]!, cards[2]!)}`;
-  }
-  if ((spreadType === 'five' || spreadType === 'relationship') && cards.length === 5) {
-    return `外层镜像：${echo(cards[0]!, cards[4]!)}；内层镜像：${echo(cards[1]!, cards[3]!)}`;
+  const mirrors = lenormandMirrorPairs(spreadType);
+  if (mirrors.length && cards.length === LENORMAND_SPREAD_MAP[spreadType].cardCount) {
+    return mirrors.map(({ label, left, right }) => `${label}：${echo(cards[left]!, cards[right]!)}`).join('；');
   }
   if (spreadType === 'nine' && cards.length === 9) {
     return `九宫轴心：中心${cards[4]!.name}(${cardValence(cards[4]!.id)})；对角镜像：${echo(cards[0]!, cards[8]!)}、${echo(cards[2]!, cards[6]!)}`;
   }
   if (spreadType === 'decision' && cards.length === 6) {
-    return `双线对照：A线[${cards[1]!.name}→${cards[2]!.name}] vs B线[${cards[3]!.name}→${cards[4]!.name}]；关键建议${cards[5]!.name}(${cardValence(cards[5]!.id)})`;
+    const arms = decisionArms.map(({ letter, pair: [first, second] }) => `${letter}线[${cards[first]!.name}→${cards[second]!.name}]`);
+    const advice = cards[decisionAdvice]!;
+    return `双线对照：${arms.join(' vs ')}；关键建议${advice.name}(${cardValence(advice.id)})`;
   }
   if (spreadType === 'grandTableau' && cards.length === 36) {
     return `大桌对照：首尾呼应${echo(cards[0]!, cards[35]!)}；归宫牌 ${cards.filter((c) => c.name === c.house).length} 张`;
@@ -92,7 +109,7 @@ function summarizeCenterFallback(spreadType: LenormandSpread, cards: readonly Le
   if (spreadType === 'three') return `中位现状：${cardTag(cards[1]!)}；走向：${cardTag(cards[2]!)}`;
   if (spreadType === 'five' || spreadType === 'relationship') return `中心枢纽：${cardTag(cards[2]!)}；最终走向：${cardTag(cards[4]!)}`;
   if (spreadType === 'nine') return `九宫中心：${cardTag(cards[4]!)}`;
-  if (spreadType === 'decision') return `当前处境：${cardTag(cards[0]!)}；建议位：${cardTag(cards[5]!)}`;
+  if (spreadType === 'decision') return `当前处境：${cardTag(cards[decisionCore]!)}；建议位：${cardTag(cards[decisionAdvice]!)}`;
   if (spreadType === 'element') return `核心落点：${cards.map(cardTag).slice(0, 2).join('、')}`;
   return `中心聚焦：${cardTag(cards[Math.floor(cards.length / 2)]!)}`;
 }
@@ -101,14 +118,10 @@ export function buildLenormandTopicFocus(
   spreadType: LenormandSpread,
   cards: readonly LenormandCard[],
   combinations: readonly LenormandCombination[],
-  question: string,
+  topic: QuestionTopic,
 ): string {
-  const trimmed = question.trim();
-  if (!trimmed || !cards.length) return '';
-  const ctx = parseQuestionContext(trimmed);
-  if (ctx.inferredTopic === 'general') return '';
-  const topic = ctx.inferredTopic as FocusTopic;
-  const spec = LENORMAND_TOPIC_SPECS[topic];
+  if (!cards.length) return '';
+  const spec = topic === 'general' ? undefined : LENORMAND_TOPIC_SPECS[topic];
   if (!spec) return '';
 
   const expectedNames = spec.significatorIds.map((id) => `#${id}${cardNameById.get(id) ?? ''}`).join('/');
@@ -122,8 +135,7 @@ export function buildLenormandTopicFocus(
   let sigLine: string;
   if (matched.length) {
     const details = matched.slice(0, 3).map(({ card, idx }) => {
-      const { left, right } = findLeftRightNeighbors(spreadType, cards, idx);
-      const nb = [left ? `左邻${left.name}` : '', right ? `右邻${right.name}` : ''].filter(Boolean).join('·') || '无左右紧邻';
+      const nb = describeNeighbors(spreadType, cards, idx);
       const houseNote = card.house ? `·落${card.house}宫` : '';
       return `${card.position}·#${card.id}${card.name}(${cardValence(card.id)}${houseNote}｜${nb})`;
     });

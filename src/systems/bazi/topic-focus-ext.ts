@@ -4,16 +4,17 @@ import {
   isLiuhai,
   isLiuhe,
 } from '../ganzhi-foundation';
-import { BEIJING_TIMEZONE_HOURS, HOUR_MS } from '../shared/civil-time';
-import { LU_SHEN, SANHE_SHENSHA, tianyiBranches } from '../shared/shensha-tables';
+import { LU_SHEN, SANHE_SHENSHA } from '../shared/shensha-tables';
 import { branchesClash, comparePillars, type NatalRelation } from './natal-facts';
 import { pillarLabels, pillarPositions } from './pillar-labels';
 import { buildPillarFact, type BaziPillar, type PillarName } from './pillars';
 import type { calculateBaziFortune } from './fortune';
-import type { calculateBaziShensha } from './shensha';
+import { shenshaBasePillars, topicYearStarsAt, type BaziShenshaOptions, type calculateBaziShensha } from './shensha';
 import { elementsFor } from './useful-god-catalog';
 import type { UsefulGodResult } from './useful-god';
-import { resolveAnchorYear, scanNextYearsWindow } from './topic-timing-window';
+import { baziCycleWindows, baziYearWindow } from './flow-boundaries';
+import { formatBeijingInterval as baziIntervalText } from '../shared/flow-window';
+import { resolveAnchorYear, scanNextYearsWindow, type TopicAnchor } from './topic-timing-window';
 
 export { resolveAnchorYear, scanNextYearsWindow };
 
@@ -40,9 +41,10 @@ export type TopicFocusFortuneSlice = ReturnType<typeof calculateBaziFortune>;
 export type ExtendedTopic = 'travel' | 'litigation' | 'family' | 'social' | 'decision';
 
 export interface ExtendedFocusContext {
+  rules?: BaziShenshaOptions;
   chart: TopicFocusChartSlice;
   fortune?: TopicFocusFortuneSlice;
-  referenceTime?: string | number;
+  referenceTime?: TopicAnchor;
   includeWin: boolean;
 }
 
@@ -128,10 +130,13 @@ export function resolveStrengthTier(chart: TopicFocusChartSlice): { tier: 'stron
 
 
 
-function renderTravelFocus({ chart, fortune, referenceTime, includeWin }: ExtendedFocusContext): string {
+export function formatTravelHorses(pillars: Pick<TopicFocusChartSlice['pillars'], 'year' | 'day'>, mode?: BaziShenshaOptions['shenshaBaseMode']) {
+  return shenshaBasePillars(mode).map((key) =>
+    `${key === 'year' ? '年' : '日'}马「${SANHE_SHENSHA[pillars[key].zhi]?.yima ?? ''}」`).join('/');
+}
+
+function renderTravelFocus({ chart, fortune, referenceTime, includeWin, rules }: ExtendedFocusContext): string {
   const { pillars, natalFacts, shensha, usefulGod } = chart;
-  const yearHorse = SANHE_SHENSHA[pillars.year.zhi]?.yima ?? '';
-  const dayHorse = SANHE_SHENSHA[pillars.day.zhi]?.yima ?? '';
   const horseStars = collectShenshaHits(shensha, ['驿马']);
   const fourHorses = pillarPositions.filter((p) => FOUR_HORSE_BRANCHES.has(pillars[p].zhi)).map((p) => `${POS_SHORT(p)}${pillars[p].zhi}`);
   const horseClashes = natalFacts.relations
@@ -148,7 +153,7 @@ function renderTravelFocus({ chart, fortune, referenceTime, includeWin }: Extend
     : '';
   return [
     '【问事专轴聚焦·出行迁移】',
-    `驿马：年马「${yearHorse}」/日马「${dayHorse}」(${horseStars})｜四马地(寅申巳亥)：${fourHorses.join('、') || '原局无四马'}；马星冲动：${horseClashes.join('、') || '原局未冲'}。`,
+    `驿马：${formatTravelHorses(pillars, rules?.shenshaBaseMode)}(${horseStars})｜四马地(寅申巳亥)：${fourHorses.join('、') || '原局无四马'}；马星冲动：${horseClashes.join('、') || '原局未冲'}。`,
     `方位喜忌：利${fmtDirs(usefulGod.favorableWuxing) || '随运调衡'}｜忌${fmtDirs(usefulGod.unfavorableWuxing) || '无定忌'}。${win}`,
   ].join('\n');
 }
@@ -228,7 +233,7 @@ function renderFamilyFocus({ chart, fortune, referenceTime, includeWin }: Extend
   ].join('\n');
 }
 
-function renderSocialFocus({ chart, fortune, referenceTime, includeWin }: ExtendedFocusContext): string {
+function renderSocialFocus({ chart, fortune, referenceTime, includeWin, rules }: ExtendedFocusContext): string {
   const { pillars, natalFacts, shensha, usefulGod } = chart;
   const dm = pillars.day.gan;
   const dmEl = pillars.day.stemElement;
@@ -253,12 +258,11 @@ function renderSocialFocus({ chart, fortune, referenceTime, includeWin }: Extend
     .filter((r) => r.kind === 'liuhe' || r.name === '三合局')
     .slice(0, 4)
     .map((r) => `${r.positions.map(POS_SHORT).join('')}${r.name}`);
-  const tianyiStr = tianyiBranches(dm) ?? '';
   const luBranch = LU_SHEN[dm] ?? '';
   const win = includeWin
     ? scanNextYearsWindow(dm, usefulGod, pillars.day.zhi, ['比肩', '劫财'], fortune, referenceTime, undefined, pillars, ({ branch }) => {
         const out: string[] = [];
-        if (tianyiStr.includes(branch)) out.push('逢天乙');
+        if (topicYearStarsAt(pillars, branch, rules).tianyi) out.push('逢天乙');
         if (luBranch === branch) out.push('逢禄神');
         return out;
       }, 'social')
@@ -289,18 +293,11 @@ function renderDecisionFocus({ chart, fortune, referenceTime, includeWin }: Exte
   const anchorYear = resolveAnchorYear(fortune, referenceTime);
   let transitionNote = '大运未供(仅计流年承压)';
   if (fortune?.cycles.length && anchorYear) {
-    const minTs = Date.UTC(anchorYear, 0, 1);
-    const maxTs = Date.UTC(anchorYear + 2, 11, 31, 23, 59, 59);
-    const nextIdx = fortune.cycles.findIndex((c, idx) => idx > 0 && c.startTimestamp >= minTs && c.startTimestamp <= maxTs);
-    if (nextIdx > 0) {
-      const nextCycle = fortune.cycles[nextIdx]!, prevCycle = fortune.cycles[nextIdx - 1]!;
-      const d = new Date(nextCycle.startTimestamp + BEIJING_TIMEZONE_HOURS * HOUR_MS);
-      transitionNote = `大运交脱(${d.getUTCFullYear()}/${d.getUTCMonth() + 1}月 ${prevCycle.ganZhi}→${nextCycle.ganZhi}，转折慎决)`;
-    } else {
-      const midTs = Date.UTC(anchorYear, 5, 15);
-      const curCycle = fortune.cycles.find((c) => c.startTimestamp <= midTs && midTs < c.endTimestamp);
-      transitionNote = curCycle ? `近3年大运稳居${curCycle.ganZhi}` : '大运未入运期';
-    }
+    const rules = typeof referenceTime === 'object' ? referenceTime.rules : undefined;
+    const window = baziYearWindow(anchorYear, anchorYear + 3, rules);
+    const parts = baziCycleWindows(window, fortune.cycles);
+    transitionNote = parts.length === 1 && parts[0]?.cycle ? `近3年大运稳居${parts[0].cycle.ganZhi}`
+      : `近3年大运：${parts.map(p => baziIntervalText(p) + (p.cycle?.ganZhi ?? (p.startTimestamp < fortune.firstTimestamp ? '未起运' : '超出排运范围'))).join('→')}`;
   }
 
   const win = includeWin
@@ -326,7 +323,7 @@ function renderDecisionFocus({ chart, fortune, referenceTime, includeWin }: Exte
   return [
     '【问事专轴聚焦·抉择取舍】',
     `日主${strength.label}·用神${usefulGod.useful}(喜${fav}/忌${avoid}${clarity})｜${climateNote}。`,
-    `${transitionNote}。${win}`,
+    includeWin ? `${transitionNote}。${win}` : '',
   ].join('\n');
 }
 

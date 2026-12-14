@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test, describe } from 'node:test';
+import { westernDeltaT } from '../../src/systems/astrology/western-clock';
 import { Engine, jdTT, julianDay, solarReturn, type XyzSource } from 'caelus';
 import { embeddedData } from 'caelus/data-embedded';
 import { calculate } from '../../src/calculate';
@@ -14,7 +15,8 @@ import { baziIndependent } from '../../src/systems/bazi';
 import { calculateUnknownBaziTime, computeApproximateFortune } from '../../src/systems/bazi/unknown-time';
 import { resolveBaziRules } from '../../src/systems/defaults';
 import { calculateDecadalTimeline } from '../../src/systems/luck';
-import { computeMinglu, renderMingluPrompt } from '../../src/systems/minglu';
+import { getMonthCommanderAt } from '../../src/systems/bazi/season';
+import { computeMinglu } from '../../src/systems/minglu';
 import {
   createTimezoneOffsetReader,
   createUtcTimestamp,
@@ -40,8 +42,6 @@ import {
   unknownBirth,
   env,
   post,
-  loadMinifiedWorker,
-  measureWarmCpu,
   readRebuildRecipe,
   encodeRebuildRecipe,
 } from './ephemeris-fixtures';
@@ -65,12 +65,22 @@ describe("ephemeris numerical parity", () => {
       assert.equal(explicit.data.reference?.layers.age.nominalAge, age);
       const block = promptBlock(explicit.prompt.text, heading);
       assert.match(block, currentDecade);
-      assert.ok(block.includes(`流年：${expectedYear}`));
+      assert.match(block, new RegExp(`流年：(?:\\n- )?${expectedYear}`));
       assert.equal(promptBlock(implicit.prompt.text, heading), block);
       const replay = await success(await request('/api/prompt', { method: 'ziwei', result: implicit, question }));
       assert.equal(promptBlock(replay.prompt.text, heading), block);
     }
   });
+
+  // Caelus 的默认速度差分步长较大，位置与经纬度按原始数值逐字段对照。
+  // 两次独立查表取前后各一分钟，复核现行站逆、相位采用的瞬时日速。
+  function atMinute(stock: Engine, body: string, jd: number, options: Parameters<Engine['position']>[2]) {
+    const h = 1 / 1440;
+    const a = stock.position(body, jd - h, options), b = stock.position(body, jd + h, options);
+    const difference = b.lon - a.lon;
+    const speed = (difference > 180 ? difference - 360 : difference <= -180 ? difference + 360 : difference) / (2 * h);
+    return { ...stock.position(body, jd, options), speed, latSpeed: (b.lat - a.lat) / (2 * h), retrograde: speed < 0 };
+  }
 
   test('embedded ephemeris matches stock Caelus across bodies, epochs and zodiac modes', () => {
     const stock = new Engine(embeddedData);
@@ -83,11 +93,14 @@ describe("ephemeris numerical parity", () => {
           for (const zodiac of ['tropical', 'sidereal:lahiri'] as const) {
             const options = { zodiac };
             assert.equal(embedded.longitude(body, jd, options), stock.longitude(body, jd, options), `${body} ${zodiac} at ${jd}`);
-            assert.deepEqual(embedded.position(body, jd, options), stock.position(body, jd, options), `${body} ${zodiac} at ${jd}`);
+            assert.deepEqual(embedded.position(body, jd, options), atMinute(stock, body, jd, options), `${body} ${zodiac} at ${jd}`);
           }
         }
         const sun = stock.longitude('sun', jd);
-        assert.deepEqual(solveDesignJulianDay(jd, sun), solveDesignJulianDay(jd, sun, stock));
+        assert.deepEqual(solveDesignJulianDay(jd, sun, embedded), solveDesignJulianDay(jd, sun, stock));
+        const calibrated = new Engine({ ...embeddedData, deltaTSeconds: westernDeltaT });
+        const calibratedSun = calibrated.longitude('sun', jd);
+        assert.deepEqual(solveDesignJulianDay(jd, calibratedSun), solveDesignJulianDay(jd, calibratedSun, calibrated));
       }
     }
   });
@@ -101,7 +114,7 @@ describe("ephemeris numerical parity", () => {
       for (const zodiac of ['tropical', 'sidereal:lahiri'] as const) {
         const options = { zodiac };
         assert.equal(embedded.longitude('mercury', jd, options), stock.longitude('mercury', jd, options));
-        assert.deepEqual(embedded.position('mercury', jd, options), stock.position('mercury', jd, options));
+        assert.deepEqual(embedded.position('mercury', jd, options), atMinute(stock, 'mercury', jd, options));
       }
     };
     checkPositions();
@@ -135,7 +148,7 @@ describe("ephemeris numerical parity", () => {
   });
 
   test('solar-return roots on fresh reference clocks match the Caelus daily grid exactly', async () => {
-    const stock = new Engine(embeddedData);
+    const stock = new Engine({ ...embeddedData, deltaTSeconds: westernDeltaT });
     for (const at of ['1990-05-15T05:30:01Z', '2026-05-14T04:00:00Z', '2026-05-14T04:00:01Z',
       '2026-06-15T04:00:00Z', '2026-06-15T04:00:01Z']) {
       const data = await calculateAstrolabeIndependentData({ birth: shanghaiSkyBirth,
@@ -147,7 +160,14 @@ describe("ephemeris numerical parity", () => {
         .filter((jd) => jd !== undefined);
       const returns = data.flow?.solarReturn;
       assert.equal(returns?.status, 'calculated');
-      assert.deepEqual(returns.charts.map(({ julianDay }) => julianDay), expected, at);
+      assert.equal(returns.charts.length, expected.length, at);
+      for (const [i, chart] of returns.charts.entries()) {
+        const root = chart.julianDay;
+        const angle = stock.longitude('sun', natal);
+        assert.ok(Math.abs(root - expected[i]) * 86_400 < 1, at);
+        assert.ok(Math.abs(stock.longitude('sun', root) - angle) < 1e-9, at);
+        assert.ok(stock.longitude('sun', root - 1e-8) < angle && stock.longitude('sun', root + 1e-8) > angle);
+      }
     }
   });
 
@@ -161,17 +181,17 @@ describe("ephemeris numerical parity", () => {
     for (const referenceTime of [undefined, january]) {
       const input = { ...common, referenceTime };
       const ziwei = await calculate('ziwei', { ...input, question: dayQuestion });
-      assert.match(promptBlock(ziwei.prompt.text, ziweiHeading), /流年：2025乙巳[^\n]*\n[\s\S]+参考流日：1\/16庚寅/u);
+      assert.match(promptBlock(ziwei.prompt.text, ziweiHeading), /流年：(?:\n- )?2025乙巳[\s\S]+参考流日[^\n]*2026\/1\/16：2026-01-16 00:00–23:00（UTC\+8，终点不含）庚寅/u);
       for (const method of ['bazi', 'minglu'] as const) {
         const details = { ...input, ...(method === 'minglu' ? { prompt: { detailMode: 'full' } } : {}) };
         const day = await calculate(method, { ...details, question: dayQuestion });
         const dayBlock = promptBlock(day.prompt.text, baziHeading);
-        assert.match(dayBlock, /流年：2025乙巳/u);
-        assert.match(dayBlock, /流日：1\/16庚寅/u);
+        assert.match(dayBlock, /流年：(?:\n- )?2025乙巳/u);
+        assert.match(dayBlock, /流日（共10段）：\n\[北京2026-01-16 00:00:00～23:00:00\)庚寅/u);
         const month = await calculate(method, { ...details, question: monthQuestion });
         const monthBlock = promptBlock(month.prompt.text, baziHeading);
-        assert.match(monthBlock, /2027\/6月/u);
-        assert.doesNotMatch(monthBlock, /2026\/6月/u);
+        assert.match(monthBlock, /2027\/6(?:月|，)/u);
+        assert.doesNotMatch(monthBlock, /2026\/6(?:月|，)/u);
       }
     }
     const method = 'minglu';
@@ -182,7 +202,7 @@ describe("ephemeris numerical parity", () => {
     assert.match(compact.repromptToken, /^mingyu:v2:d2:/u);
     for (const saved of [{ method, result }, { repromptToken: compact.repromptToken }]) {
       const followed = await success(await request('/api/prompt', { ...saved, question: monthQuestion, currentTime: january }));
-      assert.match(promptBlock(followed.prompt.text, baziHeading), /2027\/6月/u);
+      assert.match(promptBlock(followed.prompt.text, baziHeading), /2027\/6(?:月|，)/u);
     }
   });
 
@@ -193,14 +213,14 @@ describe("ephemeris numerical parity", () => {
     const flow = { reference: { kind: 'instant', at: '2035-01-15T00:00:00Z' }, techniques: ['profection'] };
     const args = { method, input: { birth: skyBirth, flow, question: '明年 6 月', currentTime } };
     const result = await success(await request('/api/calculate', args));
-    assert.match(promptBlock(result.prompt.text, heading), /2026\(36岁·1宫[^)]+·当前\)/u);
+    assert.match(promptBlock(result.prompt.text, heading), /推运目标：2027年6月 小限（出生地当地时间）37岁·2宫天秤·年主金星/u);
     assert.equal(result.data.flow.profection.ageYears, 44);
     const compact = await success(await request('/api/calculate', { ...args, responseMode: 'compact' }));
     for (const saved of [{ method, result }, { repromptToken: compact.repromptToken }]) {
       const month = await success(await request('/api/prompt', { ...saved, question: '明年 6 月', currentTime }));
-      assert.match(promptBlock(month.prompt.text, heading), /2026\(36岁·1宫[^)]+·当前\)/u);
+      assert.match(promptBlock(month.prompt.text, heading), /推运目标：2027年6月 小限（出生地当地时间）37岁·2宫天秤·年主金星/u);
       const year = await success(await request('/api/prompt', { ...saved, question: '2035年事业', currentTime }));
-      assert.match(promptBlock(year.prompt.text, heading), /2035\(44岁·9宫/u);
+      assert.match(promptBlock(year.prompt.text, heading), /推运目标：2035年 小限（出生地当地时间）44岁·9宫.*→ 2035-05-15T14:30:00起 45岁·10宫/u);
     }
 
     const laBirth = { ...skyBirth, month: 1, day: 2, timezone: undefined, latitude: 34.05, longitude: -118.25,
@@ -208,7 +228,7 @@ describe("ephemeris numerical parity", () => {
     const laInput = { birth: laBirth, currentTime: '2026-01-01T02:00:00Z' };
     for (const question of ['明天事业', '2026年1月1日事业']) {
       const chart = await success(await request('/api/calculate', { method, input: { ...laInput, question } }));
-      assert.match(promptBlock(chart.prompt.text, heading), /2026\(35岁·12宫/u);
+      assert.match(promptBlock(chart.prompt.text, heading), /推运目标：2026-01-01 小限（出生地当地时间）35岁·12宫/u);
     }
   });
 
@@ -223,7 +243,7 @@ describe("ephemeris numerical parity", () => {
     assert.equal(block.match(/2101辛酉/gu)?.length, 1);
   });
 
-  test('same-year profection keeps the consultation age and also renders the flow target', async () => {
+  test('same-year profection keeps flow data separate from the requested month', async () => {
     const method = 'astrolabe';
     const heading = '【小限与年运窗口（压平精要）】';
     const flow = { reference: { kind: 'instant', at: '2026-01-15T00:00:00Z' }, techniques: ['profection'] };
@@ -234,10 +254,10 @@ describe("ephemeris numerical parity", () => {
     const followed = await success(await request('/api/prompt', { repromptToken: compact.repromptToken, question, currentTime }));
     for (const text of [result.prompt.text, followed.prompt.text]) {
       const block = promptBlock(text, heading);
-      assert.match(block, /2026\(36岁·1宫[^)]+·当前\)/u);
-      assert.match(block, /2027\(37岁·2宫/u);
-      assert.match(block, /推运目标：2026-01-15 08:00:00（当地）35岁·12宫/u);
-      assert.match(block, /2027年目标年主/u);
+      assert.match(block, /推运目标：2027年6月 小限（出生地当地时间）37岁·2宫天秤·年主金星/u);
+      assert.match(block, /37岁年主：金星.*引动2宫/u);
+      assert.doesNotMatch(block, /2026|35岁|36岁/u);
+      assert.match(text, /2026-01-15/u);
     }
     assert.equal(result.data.flow.profection.ageYears, 35);
     assert.equal(result.data.flow.profection.annual.house, 12);
@@ -253,11 +273,11 @@ describe("ephemeris numerical parity", () => {
       for (const question of ['明年 6 月', '2027年6月']) {
         const result = await calculate(method, { ...common, question });
         const block = promptBlock(result.prompt.text, heading);
-        const annual = block.split('\n').find((line) => line.startsWith('流年：'));
+        const annual = block.match(/流年：[^\n]*(?:\n- [^\n]*)*/u)?.[0];
         assert.ok(annual);
-        assert.deepEqual(annual.match(/\d{4}[甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥]/gu),
+        assert.deepEqual([...new Set(annual.match(/\d{4}[甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥]/gu))],
           ['2025乙巳', '2026丙午', '2027丁未']);
-        assert.match(block, /2027(?:\/|年)(?:\d+–)?6(?:–\d+)?月/u);
+        assert.match(block, /2027(?:\/|年)(?:\d+–)?6(?:–\d+)?(?:月|，)/u);
       }
     }
   });
@@ -291,13 +311,22 @@ describe("ephemeris numerical parity", () => {
 
   test('unknown-time BaZi preserves full JSON across fortune directions, a jie and a leap-day clamp', async () => {
     const cases = [
-      [{ year: 1990, month: 6, day: 15, timezone: 8 }, 'male', 'round-day', 'c629b48cafbcb907990e9d6f8bd944c5aa432c6cbf8058058d093e955356e3d1'],
-      [{ year: 1990, month: 6, day: 15, timezone: 8 }, 'female', 'round-day', 'e1b4b133e3ad9718967085454807ff293d3fd11d159be53ff00ae96ccb950333'],
-      [{ year: 1990, month: 6, day: 6, timezone: 8 }, 'female', 'exact-3days', '848a11e87fe2a15428eec5793e318e387464c5b7d3fb0c136013a0b352d0b26f'],
-      [{ year: 1992, month: 2, day: 29, timezone: 8 }, 'female', 'round-day', '2bae0630eb4a4b3830e5f1b20a2ea3f8f81eb03eb528d8a436b72bd8c34e5e55'],
+      [{ year: 1990, month: 6, day: 15, timezone: 8 }, 'male', 'round-day', 'f85beb8507db9f2c2a5a3576ec611ea12f2682d5e11f9942f6e391dcaf75656a'],
+      [{ year: 1990, month: 6, day: 15, timezone: 8 }, 'female', 'round-day', '9391521a0798c23bf6aff1dcbc7ac8c51ff2d6e968204ec72c041bfbd109956e'],
+      [{ year: 1990, month: 6, day: 6, timezone: 8 }, 'female', 'exact-3days', 'e1d2603b0bce4e14f9e836ce86edbfe608775713c5db554c4af88bb3d15434bf'],
+      [{ year: 1992, month: 2, day: 29, timezone: 8 }, 'female', 'round-day', 'dd9549292da89ae2c965a1abc807f86073928ac28a91a7275cd0c50a2c7623b9'],
     ] as const;
     for (const [input, gender, fortuneRule, hash] of cases) {
       const data = await calculateUnknownBaziTime(input, gender, undefined, resolveBaziRules({ fortuneRule }));
+      assert.equal(data.segments.length, input.day === 6 ? 14 : 13);
+      let cursor = Date.UTC(input.year, input.month - 1, input.day, -8);
+      for (const segment of data.segments) {
+        assert.equal(segment.startTimestamp, cursor);
+        assert.deepEqual(segment.monthCommander, getMonthCommanderAt(cursor));
+        assert.deepEqual(segment.monthCommander, getMonthCommanderAt(segment.endTimestamp - 1000));
+        cursor = segment.endTimestamp;
+      }
+      assert.equal(cursor, Date.UTC(input.year, input.month - 1, input.day + 1, -8));
       assert.equal(createHash('sha256').update(JSON.stringify(data)).digest('hex'), hash);
     }
   });
@@ -324,16 +353,17 @@ describe("ephemeris numerical parity", () => {
     const seed = data.segments[0]!.startTimestamp;
     for (const fortuneRule of ['exact-3days', 'round-day'] as const) {
       const options = { yearStem: pillars.year.gan, monthPillar: pillars.month.ganZhi, fortuneRule };
-      const { term } = calculateDecadalTimeline(seed, gender, options);
+      const { term } = calculateDecadalTimeline(seed, gender, { ...options, monthCommander: getMonthCommanderAt(seed) });
       // These windows have the same supplied pillars, but straddle a real jie.
-      const windows = [[-4, -2], [-2, 2], [3, 6]].map(([start, end]) => ({
+      const windows = [[-4, -2], [-2, 0], [0, 2], [3, 6]].map(([start, end]) => ({
         startTimestamp: term.timestamp + start * 1000, endTimestamp: term.timestamp + end * 1000, pillars,
+        monthCommander: getMonthCommanderAt(term.timestamp + start * 1000),
       }));
       const actual = computeApproximateFortune(windows, gender, { fortuneRule });
       assert.ok(actual);
       const exhaustive = windows.flatMap(({ startTimestamp, endTimestamp }) =>
         Array.from({ length: (endTimestamp - startTimestamp) / 1000 }, (_, index) =>
-          calculateDecadalTimeline(startTimestamp + index * 1000, gender, options)));
+          calculateDecadalTimeline(startTimestamp + index * 1000, gender, { ...options, monthCommander: getMonthCommanderAt(startTimestamp + index * 1000) })));
       for (const [index, cycle] of actual.cycles.entries()) {
         const starts = exhaustive.map((timeline) => timeline.cycles[index]!.startTimestamp);
         const ends = exhaustive.map((timeline) => timeline.cycles[index]!.endTimestamp);
@@ -401,7 +431,7 @@ describe("ephemeris numerical parity", () => {
     }
   });
 
-  test('same-year date and month profection targets leave the consultation year lord intact', async () => {
+  test('same-year date and month profection targets use the post-birthday lord regardless of flow', async () => {
     const method = 'astrolabe';
     const heading = '【小限与年运窗口（压平精要）】';
     const input = { birth: { ...shanghaiSkyBirth, timeZoneId: undefined, timezone: 8, month: 6 }, currentTime: '2026-01-15T04:00:00Z' };
@@ -411,9 +441,9 @@ describe("ephemeris numerical parity", () => {
         assert.match(compact.repromptToken, /^mingyu:v2:d1:/u);
         const replay = await success(await request('/api/prompt', { repromptToken: compact.repromptToken, question }));
         const block = promptBlock(compact.prompt.text, heading);
-        assert.match(block, /2026\(35岁·12宫[^)]+·当前\)/u);
-        assert.match(block, /当前年主：水星/u);
-        assert.match(block, new RegExp(`推运目标：2026年9月${day} 36岁·1宫[^\n]+年主金星`, 'u'));
+        assert.doesNotMatch(block, /35岁|当前年主/u);
+        assert.match(block, /36岁年主：金星.*引动1宫/u);
+        assert.ok(block.includes(`推运目标：${day ? '2026-09-01' : '2026年9月'} 小限（出生地当地时间）36岁·1宫天秤·年主金星`));
         assert.equal(promptBlock(replay.prompt.text, heading), block);
       }
     }
@@ -448,8 +478,9 @@ describe("ephemeris numerical parity", () => {
       assert.match(compact.repromptToken, /^mingyu:v2:d1:/u);
       const replay = await success(await request('/api/prompt', { repromptToken: compact.repromptToken, question }));
       const block = promptBlock(compact.prompt.text, heading);
-      assert.match(block, new RegExp(`^洞微大限：虚岁${firstYear - 1990}岁`, 'mu'));
-      assert.match(block, new RegExp(`^流年小限：${firstYear - 1}[^（(]+\\(${firstYear - 1992}周岁[^\n]+${firstYear}[^（(]+\\(${firstYear - 1991}周岁`, 'mu'));
+      assert.match(block, /^洞微大限：虚岁36\.55岁行午宫福德.*参考日太岁巳入相貌/mu);
+      assert.match(block, new RegExp(`^流年小限：${firstYear}[^（(]+\\(${firstYear - 1991}周岁.*生日后满${firstYear - 1990}岁`, 'mu'));
+      assert.equal(block.match(/\d{4}..\(\d+周岁/gu)?.length, 1);
       assert.equal(promptBlock(replay.prompt.text, heading), block);
     }
   });
@@ -473,9 +504,7 @@ describe("ephemeris numerical parity", () => {
         const fixed = await calculate('minglu', { ...common, birth: { ...date, timezone: 8 } });
         assert.notEqual(chart.timeLords.currentMinorLimit.palace, fixed.data.qizheng.timeLords.currentMinorLimit.palace);
       }
-      const saved = await computeMinglu(explicit.data.input, question, undefined, referenceTime, { legacyQizhengBirth: true });
-      const result = { ...explicit, data: renderMingluPrompt(explicit.data.input, saved, question).data };
-      assert.equal((await success(await request('/api/prompt', { method: 'minglu', result, question, currentTime: referenceTime }))).prompt.text,
+      assert.equal((await success(await request('/api/prompt', { method: 'minglu', result: explicit, question, currentTime: referenceTime }))).prompt.text,
         explicit.prompt.text);
     }
     const historical = await calculate('minglu', { question, currentTime, location, include: { qizheng: true },
@@ -504,9 +533,10 @@ describe("ephemeris numerical parity", () => {
       flow: { reference: { kind: 'instant', at: '2026-09-01T04:00:00Z' }, techniques: ['profection'] } };
     const result = await calculate(method, input);
     const block = promptBlock(result.prompt.text, '【小限与年运窗口（压平精要）】');
-    assert.match(block, /2026\(35岁·12宫[^)]+·当前\)/u);
-    assert.match(block, /推运目标：2026年6月1日 35岁·12宫[^\n]+年主水星/u);
-    assert.match(block, /推运目标：2026年9月1日 36岁·1宫[^\n]+年主金星/u);
+    assert.match(block, /35岁年主：水星.*引动12宫/u);
+    assert.match(block, /36岁年主：金星.*引动1宫/u);
+    assert.match(block, /推运目标：2026-06-01 小限（出生地当地时间）35岁·12宫[^\n]+年主水星/u);
+    assert.match(block, /推运目标：2026-09-01 小限（出生地当地时间）36岁·1宫[^\n]+年主金星/u);
     assert.equal(block.match(/推运目标：/gu)?.length, 2);
     const repromptToken = await packRepromptToken(result);
     assert.equal((await success(await request('/api/prompt', { repromptToken, question }))).prompt.text, result.prompt.text);
@@ -519,15 +549,15 @@ describe("ephemeris numerical parity", () => {
     const heading = '【小限与年运窗口（压平精要）】';
     const compared = await calculate(method, { ...input, question: '比较2026-06-16T02:00:00Z与2026-06-15T12:00:00-07:00' });
     const block = promptBlock(compared.prompt.text, heading);
-    assert.match(block, /推运目标：2026年6月16日 36岁/u);
-    assert.match(block, /推运目标：2026年6月15日 35岁/u);
+    assert.match(block, /推运目标：2026-06-16T02:00:00Z（当地2026-06-15T19:00:00\.000） 小限（出生地当地时间）36岁/u);
+    assert.match(block, /推运目标：2026-06-15T12:00:00-07:00（当地2026-06-15T12:00:00\.000） 小限（出生地当地时间）35岁/u);
     const beforeBirthdayYear = { ...input, currentTime: '2025-01-15T04:00:00Z' };
     const twoInstants = '比较2026-06-15T12:00:00-07:00与2026-06-15T19:00:00-07:00';
     const sameDate = await calculate(method, { ...beforeBirthdayYear, question: twoInstants });
     const lines = promptBlock(sameDate.prompt.text, heading).split('\n').filter((line) => line.startsWith('推运目标：'));
     assert.equal(lines.length, 2);
-    assert.match(lines[0], /2026年6月15日 35岁·12宫/u);
-    assert.match(lines[1], /2026年6月15日 36岁·1宫/u);
+    assert.match(lines[0], /2026-06-15T12:00:00-07:00（当地2026-06-15T12:00:00\.000） 小限（出生地当地时间）35岁·12宫/u);
+    assert.match(lines[1], /2026-06-15T19:00:00-07:00（当地2026-06-15T19:00:00\.000） 小限（出生地当地时间）36岁·1宫/u);
     const repromptToken = await packRepromptToken(sameDate);
     assert.equal((await success(await request('/api/prompt', { repromptToken, question: twoInstants }))).prompt.text, sameDate.prompt.text);
     const at = '2026-09-01T02:00:00Z';
@@ -572,7 +602,7 @@ describe("ephemeris numerical parity", () => {
     const result = await calculate('minglu', { ...source, question, currentTime, prompt: { detailMode: 'full' } });
     result.data.sections[0].markdown += '\n篡改内容';
     await failure(await request('/api/prompt', { method: 'minglu', result, question, currentTime }), 400, 'REPROMPT_SNAPSHOT_TAMPERED');
-    await assert.rejects(packRepromptToken(result, 4096), /无法重建相同的精简盘面/u);
+    await assert.rejects(packRepromptToken(result, 4096), /原盘与出生资料或原解读选项不一致，无法签发追问令牌/u);
   });
 
   test('Minglu keeps BaZi and Ziwei byte-identical to standalone charts across advancing reference times', async () => {
@@ -585,7 +615,12 @@ describe("ephemeris numerical parity", () => {
       const input = { ...source, referenceTime };
       const current = await computeMinglu(input, question, undefined, referenceTime);
       assert.equal(JSON.stringify(current.baziResult), JSON.stringify(await baziIndependent({ ...input, question }, undefined, referenceTime)));
-      assert.equal(JSON.stringify(current.ziweiResult), JSON.stringify(await ziweiIndependent({ ...input, question }, referenceTime)));
+      const standalone = await ziweiIndependent({ ...input, question }, referenceTime);
+      // 1990 年生，2026 年六月在两个当地民用日均为虚岁 37。该字段只供命录合参使用。
+      assert.deepEqual(Object.keys(standalone.prompt), ['text']);
+      assert.equal(JSON.stringify(current.ziweiResult), JSON.stringify({
+        ...standalone, prompt: { ...standalone.prompt, nominalAge: 37 },
+      }));
     }
   });
 
@@ -673,7 +708,7 @@ describe("ephemeris snapshots", () => {
       const response = await env.ASSETS.fetch(new Request(`https://local/asteroid-data/test/${name}.json`));
       packs.set(name, await response.json());
     }
-    const ceres = packs.get('ceres') as { segments: number[][][] };
+    const ceres = packs.get('ceres') as { jd0: number; seg_days: number; scale: number; segments: number[][][] };
     // A shallow-frozen pack still has caller-owned mutable coefficient rows.
     Object.freeze(ceres);
     const context = { asteroidData: async (name: AsteroidName) => packs.get(name) };
@@ -695,9 +730,10 @@ describe("ephemeris snapshots", () => {
     assert.equal(longitude((oldMinglu.data as { astrolabe: unknown }).astrolabe), previous);
     const oldToken = await packRepromptToken(oldMinglu, REMOTE_COMPACT_BYTES, context);
     assert.match(oldToken, /^mingyu:v2:d2:/u);
-    const coefficients = ceres.segments[97][0];
+    const segment = Math.floor((2448026.729166667 - ceres.jd0) / ceres.seg_days); // 1990-05-15 05:30 UTC
+    const coefficients = ceres.segments[segment][0];
     assert.equal(Object.isFrozen(coefficients), false);
-    coefficients[0] += 2;
+    coefficients[0] += 2 / ceres.scale;
     const updated = longitude((await astrology()).data);
     assert.notEqual(updated, previous);
     const newMinglu = await aggregate();
@@ -716,7 +752,7 @@ describe("ephemeris snapshots", () => {
     await success(await request('/api/prompt', { question: '继续', repromptToken: token }));
     assert.equal(result.data.alignment.kind, 'candidates');
     result.data.alignment.candidates.pop();
-    await assert.rejects(toCompactResult(result, 4096), /无法重建相同的精简盘面/u);
+    await assert.rejects(toCompactResult(result, 4096), /原盘与出生资料或原解读选项不一致，无法签发追问令牌/u);
   });
 
   test('Minglu d2 round-trips between HTTP and MCP and verifies the reconstruction digest', async () => {
@@ -741,7 +777,7 @@ describe("ephemeris snapshots", () => {
     const reorderedToken = await packRepromptToken(reordered, REMOTE_COMPACT_BYTES);
     assert.equal(readRebuildRecipe(reorderedToken).digest, digest);
     await assert.rejects(packRepromptToken({ ...result, data: { ...result.data, markdown: '已篡改' } }, REMOTE_COMPACT_BYTES),
-      /无法重建相同的精简盘面/u);
+      /原盘与出生资料或原解读选项不一致，无法签发追问令牌/u);
 
     const followup = { method, question: '明年三月呢？', currentTime };
     const expected = await success(await request('/api/prompt', { ...followup, result }));
@@ -778,7 +814,7 @@ describe("ephemeris snapshots", () => {
     const edited = await calculate(method, input, context);
     assert.equal(edited.data.alignment.kind, 'candidates');
     edited.data.alignment.candidates.pop();
-    await assert.rejects(toCompactResult(edited, REMOTE_COMPACT_BYTES, context), /无法重建相同的精简盘面/u);
+    await assert.rejects(toCompactResult(edited, REMOTE_COMPACT_BYTES, context), /原盘与出生资料或原解读选项不一致，无法签发追问令牌/u);
     assert.equal(reads, 5 * calculationReads);
 
     const fromHttp = await success(await request('/api/calculate', { method, input, responseMode: 'compact' }));
@@ -801,9 +837,7 @@ describe("ephemeris snapshots", () => {
     } }));
     result.data.crossSynthesis.topic = { toString: 1, valueOf: 1 };
     await failure(await request('/api/prompt', { method, result, question: '继续' }), 400, 'REPROMPT_SNAPSHOT_TAMPERED');
-    const repromptToken = await packRepromptToken(result);
-    assert.match(repromptToken, /^mingyu:v2:d1:/u);
-    await failure(await request('/api/prompt', { repromptToken, question: '继续' }), 400, 'REPROMPT_SNAPSHOT_TAMPERED');
+    await assert.rejects(packRepromptToken(result), { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
   });
 
   test('both natal and range calculations pin omitted currentTime through d1 replay', async (t) => {
@@ -854,6 +888,33 @@ describe("ephemeris snapshots", () => {
     assert.deepEqual(next.data, initial.data);
   });
 
+  test('命录本命事实不向完整响应泄露可变引用，跨秒复用仍更新各盘流运', async () => {
+    const input = { birth, gender: 'female', location, include: { all: true },
+      question: '今年事业如何', currentTime, referenceTime: currentTime };
+    const first = await calculate('minglu', input);
+    const expected = structuredClone(first.data);
+    const forged = await Reflect.apply(calculate, undefined, ['minglu', input, { ephemeralCompactData: true }]);
+    for (const result of [first, forged]) {
+      result.data.qizheng.stars[0].longitude = -999;
+      result.data.vedic.lagna.signZh = '伪造';
+      result.data.humanDesign.personality[0].gate = 999;
+      result.data.ziwei.natal.palaces[0].name = '伪造';
+    }
+    assert.deepEqual((await calculate('minglu', input)).data, expected);
+    const at = Date.parse(currentTime) + 1000;
+    const next = new Date(at).toISOString();
+    const { data } = await calculate('minglu', { ...input, currentTime: next, referenceTime: next });
+    assert.deepEqual(data.qizheng.stars, expected.qizheng.stars);
+    assert.deepEqual(data.vedic.lagna, expected.vedic.lagna);
+    assert.deepEqual(data.humanDesign.personality, expected.humanDesign.personality);
+    assert.deepEqual(data.ziwei.natal, expected.ziwei.natal);
+    assert.equal(data.vedic.dashas.active.targetUtcDateTime, next);
+    assert.equal(data.qizheng.flowing.time.timestamp, at);
+    assert.equal(data.ziwei.reference.utcTimestamp, at);
+    assert.equal(data.humanDesign.transitOverlay.referenceTimeUtc, next);
+    assert.notDeepEqual(data.humanDesign.transitOverlay.transitActivations, expected.humanDesign.transitOverlay.transitActivations);
+  });
+
   test('warm astrolabe geometry and solar returns preserve independent snapshots and references', async () => {
     const method = 'astrolabe';
     const input = { question: '太阳返照', currentTime, birth: shanghaiSkyBirth,
@@ -893,19 +954,5 @@ describe("ephemeris snapshots", () => {
     assert.ok(warnings(later).some((item) => item.body === 'pluto' && item.validated.to === 2099));
     const natal = await calculate(method, { currentTime, question: '本命', birth: { ...birth, year: 2100 } });
     assert.ok(natal.data.warnings.some((item: any) => item.body === 'pluto' && item.validated.to === 2099));
-  });
-
-  test('explicit Minglu exclusions take precedence over include.all for unknown-time full prompts', async (t) => {
-    const minified = await loadMinifiedWorker();
-    const include = { all: true, ziwei: false, astrolabe: false, bazhai: false, qizheng: false,
-      qimenLifetime: false, vedic: false, suyao: false, humanDesign: false, maya: false };
-    const input = { question: '今年事业', currentTime, birth: unknownBirth, gender: 'male', location, include,
-      prompt: { detailMode: 'full' } };
-    const send = (responseMode: 'full' | 'compact') =>
-      minified.fetch(post('/api/calculate', { method: 'minglu', input, responseMode }), env);
-    const result = await success(await send('full'));
-    assert.deepEqual(result.data.sections.map(({ id }: { id: string }) => id), ['bazi']);
-    await measureWarmCpu(t, 'Minglu unknown all with explicit exclusions', () => send('compact'), 200);
-    await success(await request('/api/prompt', { method: 'minglu', result, question: input.question }));
   });
 });

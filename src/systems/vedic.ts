@@ -1,9 +1,15 @@
+import { forecastClockNote } from './astrology/western-clock';
+import { solarDiskNotices } from './astrology/ephemeris';
+import { detectVedicMinor } from './vedic/topic-focus';
+import { sanitizeMinorRomanceWording } from './minor-guard';
+import { natalPromptFacts } from './shared/natal-age';
 import { repromptFallbackOptions } from './shared/declarative';
 import { cloneJsonValue } from './shared/clone';
+import { MINGLU_PRIVATE_NATAL } from './minglu/cache-store';
 import { timestampToJulianDay } from './astronomy/ephemeris';
 import { parseIsoTimestamp } from './shared/fixed-offset-time';
 import type { z } from 'zod';
-import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
+import { assertSavedSnapshotMatch, savedSnapshotClock } from '../core/snapshot-verify';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import type { vedicInput } from '../schemas/index';
 import { normalizeVedicReferenceTime } from './vedic/ephemeris-range';
@@ -79,7 +85,7 @@ export function calculateVedicData(source: VedicSource, currentTime?: string) {
   return calculateVedicChart(source, currentTime);
 }
 
-async function calculateVedicChart(source: VedicSource, currentTime: string | undefined) {
+async function calculateVedicChart(source: VedicSource, currentTime: string | undefined, privateNatal?: typeof MINGLU_PRIVATE_NATAL) {
   const input = {
     birth: source.birth,
     ...(source.birth2 ? { birth2: source.birth2 } : {}),
@@ -102,14 +108,23 @@ async function calculateVedicChart(source: VedicSource, currentTime: string | un
     ashtApplicable, ashtMansion, ashtBirth, vimshottariTimeline, yoginiTimeline,
   });
 
-  // Copy cached natal facts before returning them. The transit and active periods
-  // were computed for this request and do not share mutable data with the cache.
-  const chart = cloneJsonValue({ ...natal.data, dashas: dashaFacts });
+  // 独立盘在此处复制，命录在总出口复制。过境和活动分运始终按本次参考时刻计算。
+  const base = { ...natal.data, dashas: dashaFacts };
+  const chart = privateNatal === MINGLU_PRIVATE_NATAL ? base : cloneJsonValue(base);
   const compatibility: { partner?: NonNullable<typeof partner>; synastry?: NonNullable<typeof synastry> } =
     partner && synastry ? cloneJsonValue({ partner, synastry }) : {};
+  const projections = (at: number, who: string) =>
+    solarDiskNotices(at, ['mercury','venus','mars','jupiter','saturn']).map(line=>who+line);
+  const ephemerisNotices = [
+    forecastClockNote,
+    ...projections(natalJdUt, partner ? '甲方本命：' : '本命：'),
+    ...(partner ? projections(partner.basis.julianDay,'乙方本命：') : []),
+    ...solarDiskNotices(targetJdUt,['jupiter','saturn']).map(line=>'过境：'+line),
+  ];
   return {
     input,
     ...chart,
+    ephemerisNotices,
     dashas: {
       ...chart.dashas,
       vimshottariTimeline: vimTimeline,
@@ -128,6 +143,7 @@ export type VedicData = Awaited<ReturnType<typeof calculateVedicChart>>;
 
 export function buildVedicPromptMeta(data: VedicData): PromptMeta {
   return {
+    ...natalPromptFacts(data.gochara?.referenceTime, data.input?.birth),
     uncertainTime: false,
     hasExactCrossBalance: false,
     isPaginated: false,
@@ -135,17 +151,18 @@ export function buildVedicPromptMeta(data: VedicData): PromptMeta {
   };
 }
 
-export async function vedic(input: Input, currentTime?: string) {
-  const data = await calculateVedicData(input, currentTime ?? input.currentTime);
+export async function vedic(input: Input, currentTime?: string, privateNatal?: typeof MINGLU_PRIVATE_NATAL) {
+  const data = await calculateVedicChart(input, currentTime ?? input.currentTime, privateNatal);
   const activeCount = data.yogas.verifiedList.filter((y) => y.present).length;
   const synastry = data.synastry;
+  const isMinor = synastry && detectVedicMinor(data, input.question);
   return {
     data,
     summary: {
       title: synastry ? '印度占星双盘' : '印度占星（Jyotish）',
       lines: synastry ? [
-        `八部合婚 ${synastry.totalScore}/${synastry.maxScore} 分 · ${synastry.grade}`,
-        synastry.manglikSummary,
+        `${isMinor ? '双人盘度对照' : '八部合婚'} ${synastry.totalScore}/${synastry.maxScore} 分 · ${synastry.grade}`,
+        isMinor ? sanitizeMinorRomanceWording(synastry.manglikSummary) : synastry.manglikSummary,
       ] : [
         `上升 ${data.lagna.signZh} · 月宿 ${data.dashas.birthMoonNakshatra.suyaoZh}(${data.dashas.birthMoonNakshatra.sanskrit})`,
         `命格已命中 ${activeCount} 项古典格局 · ${data.basis.ayanamsaLabel.split('（')[0]}`,
@@ -164,11 +181,8 @@ export async function promptForSavedVedic(
   currentTime?: string,
   savedCurrentTime?: string,
 ) {
-  const validationTime = typeof savedCurrentTime === 'string' && Number.isFinite(parseIsoTimestamp(savedCurrentTime))
-    ? savedCurrentTime
-    : currentTime;
-  const expected = await calculateVedicData(source, validationTime);
-  assertSavedSnapshotMatch(data, expected, '印占盘面与保存的出生资料不一致。', 1e-9);
+  const expected = await calculateVedicData(source, savedSnapshotClock(savedCurrentTime));
+  assertSavedSnapshotMatch(data, expected, '印占盘面与保存资料或当前计算口径不一致，请重新排盘。', 1e-9);
   const promptData = !source.referenceTime && currentTime && parseIsoTimestamp(currentTime) !== parseIsoTimestamp(expected.gochara.referenceTime)
     ? await calculateVedicData(source, currentTime) : expected;
   return { ...renderVedicData(promptData, question, options ?? repromptFallbackOptions(source.prompt), normalizeGrahaName), promptMeta: buildVedicPromptMeta(promptData) };

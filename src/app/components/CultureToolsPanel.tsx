@@ -1,3 +1,4 @@
+import '../../styles/culture-tools.css';
 import type { ReactNode } from 'react';
 import type { Method } from '../../core';
 import { Select, Input, Button, Textarea } from '../../components/ui/index';

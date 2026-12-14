@@ -4,6 +4,7 @@ import type { StaticDatasetLoader } from '../data/loaders/static-data';
 import type { ClassicExcerpt } from './classics/types';
 import { loadStaticDataset } from './static-data-loader';
 import { trigrams } from './trigrams';
+import { describeChange, selectChangePassages, zhouyiLineName } from './zhouyi-changes';
 
 export type Hexagram = { id: number; name: string; shortName: string; upper: string; lower: string; palace: string; guaCi: string; tuanCi: string; daXiang: string;
   wenYan?: string; yongCi?: string; yaos: Array<{ position: number; positionName: string; yaoCi: string; xiaoXiang: string; explanation?: string }>; sourceRevision: number };
@@ -96,9 +97,10 @@ export function hexagramClassics(originalName: string, changedName: string, movi
   const selected = original.yaos.filter((line) => moving.includes(line.position));
   if (selected.length !== new Set(moving).size) throw new Error('六爻动爻位置与周易资料不一致。');
   return [`本卦《${original.name}》卦辞：${original.guaCi}；${original.tuanCi}；${original.daXiang}`,
-    ...selected.map((line) => `${line.positionName}爻辞：${line.yaoCi}；${line.xiaoXiang}`),
+    ...selected.map((line) => `${zhouyiLineName(original, line.position)}爻辞：${line.yaoCi}；${line.xiaoXiang}`),
     ...(selected.length === 6 && original.yongCi ? [`${original.id === 1 ? '用九' : '用六'}：${original.yongCi}`] : []),
     ...(changed.id !== original.id ? [`变卦《${changed.name}》卦辞：${changed.guaCi}；${changed.daXiang}`] : []),
+    describeChange(selectChangePassages(original, changed, moving)),
     `经文来源：${formatZhouyiSource(source)}`].join('\n');
 }
 
@@ -130,7 +132,7 @@ function normalizeWingFilter(wing?: string): string[] | null {
   if (!wing) return null;
   const cleaned = wing.trim().replace(/[《》]/g, '');
   if (!cleaned) return null;
-  return WING_ALIASES[cleaned] ?? [cleaned];
+  return Object.hasOwn(WING_ALIASES, cleaned) ? WING_ALIASES[cleaned] : [cleaned];
 }
 
 export function normalizeTrigram(raw: unknown): string | null {

@@ -9,6 +9,7 @@ import {
 import { getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
 import { formatCivilDateTime, formatFixedTimezoneOffset } from '../shared/fixed-offset-time';
 import { parseQuestionContext } from '../question-context';
+import { formatPromptQuestion, joinPromptQuestion, promptInlineValue, quoteBodyQuestionHeadings, quotePromptSubheadings } from '../../prompt/prompt-question';
 import {
   evaluateHecanCorroborations,
   formatPairedCorroborationSection,
@@ -136,7 +137,7 @@ function buildMultiHecanContract(params: {
   const { computedSystems, question, alignmentStatus, hasUnknownTime,
     hasExactBaziZiweiBalance, hasAnyCorroboration, hasUnpairedSystems, includeClassics, isMinor, promptPrefs } = params;
   const custom = promptPrefs?.customFramework?.trim();
-  const customSection = custom ? `【用户自定义规则框架】\n${custom}` : '';
+  const customSection = custom ? `【用户自定义规则框架】\n${quotePromptSubheadings(custom)}` : '';
   if (promptPrefs?.enableContract === false) return customSection;
 
   const termRules = computedSystems.map((id) => SYSTEM_TERM_MAP[id]).join('、');
@@ -230,7 +231,7 @@ export function assembleFullHecanResult(params: {
 
   // Layer 1: 命主基准与合参范围
   const layer1Lines = [
-    `性别：${genderText}；出生：${formatBirthSummary(person)}`,
+    `性别：${genderText}；出生：${promptInlineValue(formatBirthSummary(person))}`,
     [
       `已选体系（共 ${computedSystems.length} 套）：${computedLabels.join('、') || '无'}`,
       flowYear ? `参考流年：${flowYear} 年` : '',
@@ -243,9 +244,9 @@ export function assembleFullHecanResult(params: {
       : alignment?.kind === 'incompatible'
         ? `时间对齐：不兼容（${alignment.reason}）`
         : '',
-    baziZiweiError ? `八字与紫微互证计算失败：${baziZiweiError}` : '',
+    baziZiweiError ? `八字与紫微互证计算失败：${promptInlineValue(baziZiweiError)}` : '',
     omitted.length > 0
-      ? `未纳入：${omitted.map((o) => `${o.label}（${o.reason}）`).join('、')}`
+      ? `未纳入：${omitted.map((o) => `${promptInlineValue(o.label)}（${promptInlineValue(o.reason)}）`).join('、')}`
       : '',
   ].filter(Boolean);
   const layer1 = `【命主基准与合参范围】\n${layer1Lines.join('\n')}`;
@@ -317,7 +318,7 @@ export function assembleFullHecanResult(params: {
     ? formatSections([{ title: '典籍参考', lines: classicLines.slice(0, 10) }]) : copy.emptyClassics;
 
   // Layer 5: 问题 + 定制契约
-  const questionSection = `【问题】\n${cleanQuestion}`;
+  const questionSection = formatPromptQuestion(cleanQuestion);
   const contractSection = buildMultiHecanContract({
     computedSystems,
     question: cleanQuestion,
@@ -331,8 +332,9 @@ export function assembleFullHecanResult(params: {
     promptPrefs: options?.promptPrefs,
   });
   const sections = [layer1, alignmentSection, layer2, layer3,
-    ...layer4Cards, classicsSection, contractSection, questionSection];
-  const text = formatSections(sections.map((body) => ({ lines: [body] })));
+    ...layer4Cards, classicsSection, contractSection];
+  const body = formatSections(sections.map((block) => ({ lines: [block] })));
+  const text = joinPromptQuestion(quoteBodyQuestionHeadings(body), questionSection);
 
   const charts: Partial<Record<HecanSystemId, unknown>> = {};
   for (const id of computedSystems) {

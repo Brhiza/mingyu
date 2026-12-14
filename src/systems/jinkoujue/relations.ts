@@ -1,8 +1,10 @@
 import { matchRules } from '../shared/declarative';
 import { isLiuhai, SANHE_GROUPS, TIAN_GAN_HE, type HeavenlyStem } from '../ganzhi-foundation';
 import { LU_SHEN, MONTH_TIAN_MA, SANHE_SHENSHA } from '../shared/shensha-tables';
-import { EARTHLY_BRANCHES, getBranchIndex, getDivinationTime, getHistoricalBeijingDateTimeParts, getSolarYmdDaySixtyCycle, isChong, isHe, isKe, isSheng, isXing } from '../calendar';
+import { EARTHLY_BRANCHES, getBranchIndex, getHistoricalBeijingDateTimeParts, getSolarYmdDaySixtyCycle, isChong, isHe, isKe, isSheng, isXing } from '../calendar';
+import type { futureDayReferences } from '../../router-model/relative-day';
 import { analyzeFourGreatVoid } from './evidence';
+import { getJinkoujueUseMonthState } from './chart';
 import type { JinkoujueData } from './types';
 import { getJinkouPosition } from './utils';
 
@@ -37,12 +39,13 @@ export function analyzeJinkoujueRelations(data: JinkoujueData, fourGreatVoid = a
   const shengCount = verticalPairs.filter((p) => p.kind === '上生下' || p.kind === '下生上').length;
   const keCount = verticalPairs.filter((p) => p.kind === '上克下' || p.kind === '下克上').length;
   const biCount = verticalPairs.filter((p) => p.kind === '比和').length;
+  const mixedDirection = verticalPairs.some(p => p.kind === '上生下') && verticalPairs.some(p => p.kind === '下生上');
   let chainPattern: string;
   if (verticalPairs.every((p) => p.kind === '上生下')) chainPattern = '上生下连环递生（人元递生至地分）';
   else if (verticalPairs.every((p) => p.kind === '下生上')) chainPattern = '下生上连环递生（地分递生至人元）';
   else if (biCount === 3) chainPattern = '四位同气比和';
-  else if (keCount === 3) chainPattern = '三段连环克战';
-  else if (keCount === 0) chainPattern = `顺生流通（生${shengCount}段、比和${biCount}段，无相邻克战）`;
+  else if (keCount === 3) chainPattern = '相邻三段克战';
+  else if (keCount === 0) chainPattern = `${mixedDirection ? '上下生向交错' : '相生兼比和'}（生${shengCount}段、比和${biCount}段，无相邻克战）`;
   else if (shengCount === 0) chainPattern = `克战偏重（克${keCount}段${biCount ? `、比和${biCount}段` : ''}，无相邻相生）`;
   else chainPattern = `生克交错（生${shengCount}段、克${keCount}段${biCount ? `、比和${biCount}段` : ''}）`;
 
@@ -68,7 +71,8 @@ export function analyzeJinkoujueRelations(data: JinkoujueData, fourGreatVoid = a
 
   const middlePositions = [guiShen, jiangShen];
   const allPositions = [renYuan, ...middlePositions, diFen];
-  const usePos = getJinkouPosition(data.positions, data.yinYangUse.usePosition) ?? jiangShen;
+  const usePos = getJinkouPosition(data.positions, data.yinYangUse.usePosition);
+  if (!usePos) throw new Error('金口诀发用位与四位资料不符。');
   const others = allPositions.filter((position) => position.name !== usePos.name);
   const influences = (positions: typeof allPositions, element: string, sheng: string, ke: string) => {
     const support: string[] = [];
@@ -87,6 +91,13 @@ export function analyzeJinkoujueRelations(data: JinkoujueData, fourGreatVoid = a
   const [assistHost, restrainHost] = influences(otherHostGuestPositions, diFen.element, '生', '克');
   const [useSupporters, useRestrainers] = influences(others, usePos.element, '生扶', '克制');
   const useStrong = usePos.seasonState === '旺' || usePos.seasonState === '相';
+  const { isMonthBreak } = getJinkoujueUseMonthState(usePos, data.ganzhi.month[1]);
+  const useLimits = [
+    ...usePos.constraints,
+    ...(fourGreatVoid.usePositionIsVoid ? [`落四大空亡（${fourGreatVoid.voidElement}）`] : []),
+    ...(isMonthBreak ? ['月破'] : []),
+    ...(useRestrainers.length ? [`受${useRestrainers.join('、')}`] : []),
+  ];
   const voidCondition = usePos.isVoid
     ? useStrong
       ? `用爻${usePos.name}（${usePos.branch}）落日旬空，但月令${usePos.seasonState}（旺相假空，待出空填实）`
@@ -115,6 +126,8 @@ export function analyzeJinkoujueRelations(data: JinkoujueData, fourGreatVoid = a
     assistHost,
     restrainHost,
     usePosition: usePos.name,
+    usePos,
+    useLimits,
     useStrong,
     useIsVoid: usePos.isVoid,
     useIsFourGreatVoid: fourGreatVoid.usePositionIsVoid,
@@ -129,25 +142,19 @@ const SANHE_ENTRIES = Object.entries(SANHE_GROUPS).map(
   ([bureau, members]) => [members[0] as string, members[1] as string, members[2] as string, bureau.replace('局', '')] as const,
 );
 
-export function resolveJinkouTargetDay(timestamp: number, question: string) {
-  const offsetDays = /(?:明天|明日|次日)/u.test(question) ? 1 : /后天/u.test(question) ? 2 : 0;
-  if (!offsetDays) return undefined;
-  const targetTs = timestamp + offsetDays * 86_400_000;
-  const parts = getHistoricalBeijingDateTimeParts(targetTs);
-  const dateStr = `${String(parts.year).padStart(4, '0')}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
-  const dayGanZhi = getSolarYmdDaySixtyCycle(parts.year, parts.month, parts.day, 12);
-  return {
-    label: offsetDays === 1 ? '明日' : '后天',
-    dateStr,
-    dayGanZhi,
-    dayBranch: dayGanZhi.slice(-1),
-  };
+export function resolveJinkouTargetDays(timestamp: number, days: ReturnType<typeof futureDayReferences>) {
+  return days.map(({ offset, label }) => {
+    const parts = getHistoricalBeijingDateTimeParts(timestamp + offset * 86_400_000);
+    const dateStr = `${String(parts.year).padStart(4, '0')}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
+    const dayGanZhi = getSolarYmdDaySixtyCycle(parts.year, parts.month, parts.day, 12);
+    return { label, dateStr, dayGanZhi, dayBranch: dayGanZhi.slice(-1) };
+  });
 }
 
 export function buildJinkoujueExtendedNotes(
   data: JinkoujueData,
   includeClassics?: boolean,
-  targetDay?: ReturnType<typeof resolveJinkouTargetDay>,
+  targetDays: ReturnType<typeof resolveJinkouTargetDays> = [],
 ): string {
   const { renYuan, guiShen, jiangShen, diFen } = data.positions;
   const branchPairs = [[guiShen, jiangShen], [jiangShen, diFen], [guiShen, diFen]];
@@ -179,20 +186,18 @@ export function buildJinkoujueExtendedNotes(
   const dayBranch = data.ganzhi.day[1] ?? '';
   const monthBranch = data.ganzhi.month[1] ?? '';
   const chartBranches = new Set([guiShen.branch, jiangShen.branch, diFen.branch]);
-  const poolWithContext = new Set([...chartBranches, monthBranch, ...(targetDay ? [targetDay.dayBranch] : [])]);
   for (const [b1, b2, b3, elem] of SANHE_ENTRIES) {
-    if (poolWithContext.has(b1) && poolWithContext.has(b2) && poolWithContext.has(b3)) {
-      const inChartCount = [b1, b2, b3].filter((b) => chartBranches.has(b)).length;
-      if (inChartCount >= 2) {
-        const srcs = [
-          [b1, b2, b3].includes(monthBranch) ? `月建${monthBranch}` : '',
-          targetDay && [b1, b2, b3].includes(targetDay.dayBranch) ? `${targetDay.label}${targetDay.dayGanZhi}(${targetDay.dayBranch})` : '',
-        ].filter(Boolean);
-        branchInteractions.push(`${b1}${b2}${b3}三合${elem}局（课内合${srcs.join('、') || '成局'}）`);
-      }
-    }
+    const missing = [b1, b2, b3].filter(b => !chartBranches.has(b));
+    if (missing.length > 1) continue;
+    const srcs = [
+      ...(missing[0] === monthBranch ? [`月建${monthBranch}`] : []),
+      ...targetDays.filter(d => d.dayBranch === missing[0]).map(d => `${d.label}${d.dayGanZhi}`),
+    ];
+    if (!missing.length || srcs.length) branchInteractions.push(
+      `${b1}${b2}${b3}三合${elem}局（${srcs.length ? `课内两支逢${srcs.join('或')}补齐` : '课内成局'}）`,
+    );
   }
-  if (targetDay) {
+  for (const targetDay of targetDays) {
     const voidHits = [guiShen, jiangShen, diFen].filter((p) => p.isVoid && p.branch === targetDay.dayBranch).map((p) => `${p.name}${p.branch}`);
     if (voidHits.length) branchInteractions.push(`${targetDay.label}支${targetDay.dayBranch}填实${voidHits.join('、')}旬空`);
   }
@@ -249,13 +254,8 @@ export function summarizeJinkoujueActionVerdict(data: JinkoujueData, fourGreatVo
     : rel.hostGuestRelation === '下生上' ? '主生客'
       : rel.hostGuestRelation === '上克下' ? '客克主(外压)'
         : rel.hostGuestRelation === '下克上' ? '主克客(我占主)' : '主客比和';
-  const useState = rel.useIsVoid || rel.useIsFourGreatVoid
-    ? `用爻${rel.usePosition}逢空（动势减力待出空）`
-    : rel.useStrong ? `用爻${rel.usePosition}旺相可用` : `用爻${rel.usePosition}休囚偏弱`;
-  const bridgeNote = rel.chainPattern.includes('顺生') || rel.chainPattern.includes('递生')
-    ? '四位顺生通关'
-    : rel.chainPattern.includes('克战')
-      ? (rel.verticalPairs.some((p) => p.kind === '上生下' || p.kind === '下生上') ? '虽见克战，幸得邻位生扶通关转化' : '克战无救，阻力较重')
-      : '';
-  return `动象总断：${moveNames.length ? `触发${moveNames.join('、')}` : '无五动三动'}；${hostNote}；${useState}${bridgeNote ? `；${bridgeNote}` : ''}。`;
+  const useState = rel.useLimits.length
+    ? `用爻${rel.usePosition}受限（${rel.useLimits.join('、')}）`
+    : `用爻${rel.usePosition}月令${rel.usePos.seasonState}`;
+  return `动象总断：${moveNames.length ? `触发${moveNames.join('、')}` : '无五动三动'}；${hostNote}；${useState}；${rel.chainPattern}。`;
 }

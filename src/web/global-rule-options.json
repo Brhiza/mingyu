@@ -9,7 +9,7 @@
       "kongWangMode": {"day": true, "day-and-year": true},
       "fortuneRule": {"exact-3days": true, "round-day": true},
       "includeExtraPalaces": true,
-      "mingGongMethod": {"traditional": true, "solar-position": true},
+      "mingGongMethod": {"traditional": true, "solar-position": true, "ziwei-sync": true},
       "yangRenMode": {"all-stems": true, "yang-only": true, "all-stems-guandai": true},
       "shenshaBaseMode": {"year-and-day": true, "day-only": true, "year-only": true},
       "xueTangMode": {"nayin": true, "stem-changsheng": true, "zheng-xuetang": true, "nayin-and-stem": true},
@@ -54,10 +54,12 @@
       "guiRenTable": {"jia-wu-geng-chou-wei": true, "jia-yang-wu-geng-niu": true},
       "dayNightMode": {"mao-you": true, "sunrise-sunset": true}
     },
+    "bazhai": {"yearBoundary": {"lichun": true, "lunar-new-year": true}},
     "xuankong": {"hourDunMode": {"solstice": true, "nearest-jiazi": true}},
     "almanac": {"screeningMode": {"standard": true, "strict": true}},
     "hecan": {"missingLocationPolicy": {"skip-coord-systems": true, "default-beijing": true}},
     "liuyao": {"ziHourMode": {"23:00": true, "00:00": true}},
+    "meihua": {"ziHourMode": {"23:00": true, "00:00": true}},
     "xiaoliuren": {"ziHourMode": {"00:00": true, "23:00": true}, "leapMonthMode": {"same": true, "next": true, "split-15": true}},
     "astro": {
       "houseSystem": {
@@ -90,7 +92,7 @@
     },
     "suyao": {
       "leapMonthPolicy": {"base_month": true, "split_15": true},
-      "oxMergeRule": {"nv": true, "dou": true}
+      "oxMergeRule": {"auto": true, "all-nv": true, "dou": true}
     },
     "humanDesign": {
       "nodeModel": {"true": true, "mean": true}

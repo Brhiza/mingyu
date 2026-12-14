@@ -1,7 +1,7 @@
 import { createAsyncGeneration } from '../../../lib/async-generation';
 import * as React from 'react';
 import type { Method } from '../../../core';
-import { resolveGlobalZoneOffsetAtDate, toWallClockPartsFromDate } from '../../../web/global-time';
+import { resolveGlobalZoneOffset, resolveGlobalZoneOffsetAtDate, toWallClockPartsFromDate } from '../../../web/global-time';
 import { loadGlobalRules } from '../../../web/web-settings';
 import { runCalculateInBackground } from '../../../workers/calc-runner';
 import { initialCalendarPlace } from './astro-calendar-place-store';
@@ -49,7 +49,9 @@ export function AstroCalendarPanel({ initialDate, onChange, onResult }: AstroCal
     if (next !== draft) setDraft(next);
     const payload = payloadFor(next);
     if (!payload) {
-      setStatus({ error: next.kind === 'solar-term' ? '请输入 1900–2199 年。' : '请检查日期、时刻与观测地点。' });
+      setStatus({ error: next.kind === 'solar-term' ? '请输入 1900–2199 年。' :
+        next.kind === 'lunar-conversion' ? '请检查年月日，换算范围为公历 1901 至 2100 年。' :
+        resolveGlobalZoneOffset(next.date, next.time, next.place, next.offset).error ?? '请检查日期、时刻与观测地点。' });
       return;
     }
     onChange?.('calendar', payload);
@@ -68,7 +70,7 @@ export function AstroCalendarPanel({ initialDate, onChange, onResult }: AstroCal
   }
 
   React.useLayoutEffect(() => {
-    void runCalculation(initialDay ? { ...draft, date: initialDay, year: initialDay.slice(0, 4) } : draft);
+    void runCalculation(initialDay ? { ...draft, conversion: undefined, date: initialDay, year: initialDay.slice(0, 4) } : draft);
     return () => { calculation.invalidate(); placePicker.invalidate(); };
     // Recalculate automatically only when the external date changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps

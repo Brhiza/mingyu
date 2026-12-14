@@ -1,5 +1,9 @@
+import { numberEvidence } from './school-algorithms/oracle-evidence';
+import { magneticPositionRule, magneticPositionScore } from './number-energy/weights';
 import tables from './data/number-energy.json';
 import { normalizeNumberEnergyInput, validateNumberEnergyInput } from '../core/number-energy-input';
+import { promptInlineValue } from '../prompt/prompt-question';
+import { createPromptDocument, documentPrompt, promptSectionsFromCopy } from '../prompt/prompt-document';
 import type { z } from 'zod';
 import type { numberEnergyInput } from '../schemas/index';
 import { inputError } from '../core/domain-error-base';
@@ -34,7 +38,7 @@ export function numberEnergyPair(left: string, right: string) {
     explanation: `${left}为${from.name}${from.symbol}，${right}为${to.name}${to.symbol}；${changedLineText}，大游年对应${name}、${definition.star}。` };
 }
 
-function calculateData(source: Source) {
+function calculateBase(source: Source) {
   const purpose = source.purpose ?? 'general', input = { value: source.value, purpose, ...(source.prompt ? { prompt: source.prompt } : {}) };
   const normalized = normalizeNumberEnergyInput(source.value);
   const error = validateNumberEnergyInput(normalized);
@@ -67,10 +71,15 @@ function calculateData(source: Source) {
     }
     previous = item;
   }
+  const pairByIndex = new Map<number, typeof pairs[number]>();
+  for (const pair of pairs) {
+    for (let i = pair.start + 1; i < pair.end; i++) pairByIndex.set(i, pair);
+  }
+  const firstEffective = sequence.findIndex(item => item.digit !== 0 && item.digit !== 5);
   const modifiers = sequence.filter((item) => item.digit === 0 || item.digit === 5).map((item) => {
-    const pair = pairs.find((value) => value.start < item.energyIndex && value.end > item.energyIndex);
-    const left = sequence.some((value) => value.energyIndex < item.energyIndex && value.digit !== 0 && value.digit !== 5);
-    const right = sequence.some((value) => value.energyIndex > item.energyIndex && value.digit !== 0 && value.digit !== 5);
+    const pair = pairByIndex.get(item.energyIndex);
+    const left = firstEffective >= 0 && firstEffective < item.energyIndex;
+    const right = previous && previous.energyIndex > item.energyIndex;
     const placement = pair ? '组内' : left ? '尾部' : right ? '头部' : '独立', effect = item.digit === 0 ? '隐藏' as const : '增强' as const;
     return { digit: item.digit as 0 | 5, position: item.energyIndex, effect, placement,
       relatedPair: pair ? { pair: pair.pair, span: pair.span, name: pair.name, start: pair.start, end: pair.end } : null,
@@ -94,7 +103,13 @@ function calculateData(source: Source) {
     magneticSummary: { pairCount: pairs.length, supportiveCount: pairs.filter((item) => item.nature === '助益').length, steadyCount: pairs.filter((item) => item.nature === '守成').length, challengingCount: pairs.filter((item) => item.nature === '考验').length },
     limitation: '八星与数理为民俗取象；号码频次不证明现实效果、个人经历或事件结果。数理资料和古籍来源仍需独立核验。' };
 }
-type Data = ReturnType<typeof calculateData>;
+type BaseData = ReturnType<typeof calculateBase>;
+function calculateData(source: Source) {
+  const data = calculateBase(source);
+  return { ...data, magneticChain: analyzeMagneticChainRelations(data) };
+}
+export type NumberEnergyData = ReturnType<typeof calculateData>;
+type Data = NumberEnergyData;
 
 export interface MagneticRemedyLink {
   startIndex: number;
@@ -121,13 +136,13 @@ export interface MagneticChainRelations {
   supportiveRatio: number;
   steadyRatio: number;
   challengingRatio: number;
-  positionWeightedScore: number;
+  positionWeightedScore: number | null;
   tailVerdict: string;
   remedyLinks: MagneticRemedyLink[];
   unrescuedRiskSegments: MagneticUnrescuedRiskSegment[];
 }
 
-export function analyzeMagneticChainRelations(data: Data): MagneticChainRelations {
+export function analyzeMagneticChainRelations(data: BaseData): MagneticChainRelations {
   const pairs = data.energyPairs;
   const totalPairs = data.magneticSummary.pairCount;
   const supportiveCount = data.magneticSummary.supportiveCount;
@@ -221,21 +236,8 @@ export function analyzeMagneticChainRelations(data: Data): MagneticChainRelation
     }
   }
 
-  // 数组位置权重衰减：首段 1.0、中段 1.5、末两段 2.5（尾号收敛影响力最大）；尾0隐化折减末段，尾5凸显强化末段
   const tailMod = data.modifiers.at(-1);
-  const tailZeroFactor = tailMod?.placement === '尾部' && tailMod.digit === 0 ? 0.5 : 1;
-  const tailFiveFactor = tailMod?.placement === '尾部' && tailMod.digit === 5 ? 1.2 : 1;
-  let weightedScore = 0;
-  let weightSum = 0;
-  pairs.forEach((p, i) => {
-    const isLast = i === pairs.length - 1;
-    const baseW = i >= pairs.length - 2 ? 2.5 : i >= Math.floor(pairs.length / 2) ? 1.5 : 1.0;
-    const w = isLast ? baseW * tailZeroFactor * tailFiveFactor : baseW;
-    const baseVal = p.nature === '助益' ? 1 : p.nature === '考验' ? -1.2 : 0.2;
-    weightedScore += baseVal * w;
-    weightSum += w;
-  });
-  const positionWeightedScore = weightSum > 0 ? Math.round((weightedScore / weightSum) * 50 + 50) : 50;
+  const positionWeightedScore = magneticPositionScore(pairs, tailMod?.placement === '尾部' ? tailMod.digit : undefined);
   const tailStar = pairs.at(-1);
   const tailModTag = tailMod?.placement === '尾部'
     ? (tailMod.digit === 0 ? '（尾0隐化/泄气）' : '（尾5凸显）')
@@ -259,13 +261,14 @@ export function analyzeMagneticChainRelations(data: Data): MagneticChainRelation
   };
 }
 
-export function formatMagneticChainRelations(data: Data, rel = analyzeMagneticChainRelations(data)): string {
+export function formatMagneticChainRelations(data: BaseData, rel = analyzeMagneticChainRelations(data)): string {
   if (rel.totalPairs === 0) {
-    return '有效卦数不足，未形成磁场衔接与制化关系。';
+    return '有效卦数不足，未形成磁场衔接与制化关系，不计算位置加权分。';
   }
   const lines: string[] = [
     `星性占比：共 ${rel.totalPairs} 组；助益星（天医/生气/延年）${rel.supportiveCount} 组（${rel.supportiveRatio}%）、守成星（伏位）${rel.steadyCount} 组（${rel.steadyRatio}%）、考验星（绝命/五鬼/六煞/祸害）${rel.challengingCount} 组（${rel.challengingRatio}%）；位置加权净分 ${rel.positionWeightedScore}/100（${rel.tailVerdict}）。`,
   ];
+  lines.push(magneticPositionRule);
   if (rel.remedyLinks.length > 0) {
     lines.push(
       `制化衔接链：${rel.remedyLinks
@@ -292,7 +295,7 @@ function render(data: Data, question: string, options: Input['prompt']) {
     const desc = firstSeen ? `${item.keywords.join('、')}：${item.meaning}` : `同取${item.name}之象`;
     return `${index + 1}. ${spanLabel}：${item.name}（${item.nature}）${item.modifiers.length ? `；夹数${item.modifiers.map((modifier) => `${modifier.digit}${modifier.effect}`).join('、')}` : ''}；${desc}`;
   });
-  const chainRel = analyzeMagneticChainRelations(data);
+  const chainRel = data.magneticChain;
   const chainRelationsText = formatMagneticChainRelations(data, chainRel);
   const topicFocus = buildNumberEnergyTopicFocus(data, chainRel, question);
   const digestLines = buildMethodSituationDigest('number-energy', data, question);
@@ -301,10 +304,10 @@ function render(data: Data, question: string, options: Input['prompt']) {
     .map((item) => {
       const seq = item.modifiers.map((m) => m.digit).join('');
       const cue = /^0+$/u.test(seq)
-        ? '连续 0 伏位隐伏延续（外显偏弱、转入内蓄）'
+        ? '连续 0 伏位隐伏延续（夹数取象，不另计伏位配对）'
         : /^5+$/u.test(seq)
-          ? '连续 5 叠加强化（显化力度倍增）'
-          : '0 与 5 交错桥接（先隐后显或先扬后藏，跨位缓冲）';
+          ? '连续 5 叠加强化（夹数取象，不另加配对或倍乘分数）'
+          : `0 与 5 交错桥接（按序${item.modifiers.map(m => m.effect).join('→')}，跨位缓冲）`;
       return `${item.span}（${item.name}）：含连续夹数「${seq}」，${cue}`;
     });
   const tailNote = data.energySequence.endsWith('0')
@@ -319,16 +322,23 @@ function render(data: Data, question: string, options: Input['prompt']) {
     ...data.modifiers.map((item) => `序列第${item.position + 1}位（${item.placement}）：${item.digit}，${item.meaning}`),
     ...consecutiveBridgeNotes.map((note) => `跨位桥接：${note}`),
   ];
-  const text = [
-    digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【号码资料】\n类型：${labels[data.input.purpose]}；号码：${data.input.value}；有效序列：${data.energySequence}${data.letterConversions.length ? `（${data.letterConversions.map((item) => `${item.letter}=${item.value}`).join('、')}）` : ''}。`,
-    `【八星配对】\n${pairs.join('\n') || '有效卦数不足，未形成八星配对。'}${data.magneticSegments.length ? `\n连续段：${data.magneticSegments.map((item) => `${item.name}${item.span}（${item.pairCount}组）`).join(' → ')}${tailNote}。` : ''}`,
-    `【磁场衔接与制化关系】\n${chainRelationsText}`,
-    topicFocus,
-    modifierLines.length ? `【0与5】\n${modifierLines.join('\n')}` : '',
-    `【数理取数】\n${numerologyText}`,
-    options?.subtopicId ? '【解读选择】\n号码能量；自定义范围。' : '', `【问题】\n${question}`].filter(Boolean).join('\n\n');
-  return { text };
+  const sections = promptSectionsFromCopy([
+    { title: '局势要点', lines: digestLines },
+    { title: '号码资料', lines: [
+      `类型：${labels[data.input.purpose]}；号码：${promptInlineValue(data.input.value)}；有效序列：${data.energySequence}${data.letterConversions.length ? `（${data.letterConversions.map((item) => `${item.letter}=${item.value}`).join('、')}）` : ''}。`,
+    ] },
+    { title: '八星配对', lines: [
+      pairs.join('\n') || '有效卦数不足，未形成八星配对。',
+      data.magneticSegments.length ? `连续段：${data.magneticSegments.map((item) => `${item.name}${item.span}（${item.pairCount}组）`).join(' → ')}${tailNote}。` : '',
+    ] },
+    { title: '磁场衔接与制化关系', lines: [chainRelationsText] },
+    { lines: [topicFocus] },
+    { title: '0与5', lines: modifierLines },
+    { title: '数理取数', lines: [data.formula, numerologyText] },
+    { lines: [numberEvidence(data, options?.schools)] },
+    { title: '解读选择', lines: [options?.subtopicId ? '号码能量；自定义范围。' : ''] },
+  ]);
+  return documentPrompt(createPromptDocument(sections, question));
 }
 export function numberEnergy(input: Input) {
   const data = calculateData(input);
@@ -336,6 +346,6 @@ export function numberEnergy(input: Input) {
 }
 export function promptForSavedNumberEnergy(data: unknown, source: Source, question: string, options?: Input['prompt']) {
   const expected = calculateData(source);
-  assertSavedSnapshotMatch(data, expected, '数字能量结果与输入号码不一致。');
+  assertSavedSnapshotMatch(data, expected, '数字能量结果与输入号码或磁场链不一致，请重新排盘。');
   return render(expected, question, options ?? source.prompt);
 }

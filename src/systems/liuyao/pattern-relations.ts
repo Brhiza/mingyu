@@ -1,11 +1,10 @@
 import tables from './data/liuyao-data.json';
 import { indexBy, kvLines, matchRules } from '../shared/declarative';
 import { renderNote } from '../school-algorithms/shared';
-import { getBranchWuxing, isChong, isHe, isKe, isSheng } from '../calendar';
-import { LIUHE_MAP } from '../ganzhi-foundation';
+import { getBranchWuxing, isChong, isHe } from '../calendar';
+import { getElementRelation, LIUHE_MAP } from '../ganzhi-foundation';
 import { classifyLiuyaoVoidStatus } from './line-strength';
 import { indexLiuyaoLines } from './line-index';
-import { findLiuyaoGuaShenMatches, getLiuyaoGuaShenBranch } from './chart';
 import { calculateLiuyaoShensha, formatLiuyaoShenshaSummary } from './shensha';
 import {
   collectActiveLineInteractions,
@@ -17,6 +16,7 @@ import {
 import { buildYingQiHints } from './pattern-timing';
 import type { LiuyaoData } from './types';
 import type { analyzeLiuyaoEvidence } from './evidence';
+import { selectLiuyaoUsefulLine } from './useful-line';
 export { summarizeYaoVerdicts } from './yao-verdicts';
 
 const worldResponseNotes = tables.worldResponseNotes;
@@ -32,11 +32,10 @@ function formatUsefulRole(label: string): string {
   return label.includes('用神') || label.includes('主') ? label : `用神${label}`;
 }
 
+const worldRelation = { 比和: '世应比和', 生: '世生应', 被生: '应生世', 克: '世克应', 被克: '应克世' } as const;
+
 function worldResponseRelations(world: Line, response: Line, allBranches?: ReadonlySet<string>) {
-  const relation: keyof typeof worldResponseNotes = world.wuxing === response.wuxing ? '世应比和'
-    : isSheng(world.wuxing, response.wuxing) ? '世生应'
-    : isSheng(response.wuxing, world.wuxing) ? '应生世'
-    : isKe(world.wuxing, response.wuxing) ? '世克应' : '应克世';
+  const relation: keyof typeof worldResponseNotes = worldRelation[getElementRelation(world.wuxing, response.wuxing)];
   const branchTags = matchRules({ world, response, allBranches }, worldResponseBranchRules);
   return { relation, branchTags };
 }
@@ -46,14 +45,9 @@ export function buildLiuyaoGuaShenAndShenshaSummary(
   options?: { onlyHitShensha?: boolean },
 ): string {
   const { isWorld: shiYao, isResponse: yingYao } = indexLiuyaoLines(data.yaosDetail);
-  const gs = data.guaShen;
-  const guaShenBranch =
-    (data as { guaShenBranch?: string }).guaShenBranch
-    ?? gs?.branch
-    ?? (shiYao ? getLiuyaoGuaShenBranch(shiYao.position, shiYao.yaoType === '阳') : undefined);
-  const guaShenLines = guaShenBranch ? findLiuyaoGuaShenMatches(data.yaosDetail, guaShenBranch) : [];
-  const voidNote = guaShenBranch && data.voidBranches.includes(guaShenBranch) ? '（逢旬空）' : '';
-  const hiddenGuaShen = guaShenBranch && !guaShenLines.length
+  const { guaShenBranch, guaShenAll: guaShenLines } = data;
+  const voidNote = data.voidBranches.includes(guaShenBranch) ? '（逢旬空）' : '';
+  const hiddenGuaShen = !guaShenLines.length
     ? (data.hiddenSpirits ?? []).filter((item) => item.najiaDizhi === guaShenBranch)
     : [];
   const hiddenNote = hiddenGuaShen.length
@@ -61,9 +55,7 @@ export function buildLiuyaoGuaShenAndShenshaSummary(
     : '';
   const guaShenText = guaShenLines.length
     ? guaShenLines.map((match) => renderNote(text.guaShenVisible, { ...match, voidNote }))
-    : [guaShenBranch
-        ? `月卦身：${guaShenBranch}${gs?.sixRelative ? `（${gs.sixRelative}）` : ''}，伏藏未上主卦${hiddenNote}${voidNote}（《卜筮正宗》以卦身不现主事体未显或尚缺依托）。`
-        : text.guaShenMissing];
+    : [renderNote(text.guaShenHidden, { branch: guaShenBranch, hiddenNote, voidNote })];
   let shiYingLine = '';
   if (shiYao && yingYao) {
     const allBranches = new Set(data.yaosDetail.map((y) => y.najiaDizhi));
@@ -104,6 +96,8 @@ export function buildLiuyaoPatternRelations(
     ? `独发（${lineLabel(movingYaos[0], false)}发动）`
     : `多动（共${movingYaos.length}爻明动：${movingYaos.map((line) => `${line.position}${line.sixRelative}${line.najiaDizhi}`).join('、')}）`);
   const relation = data.hexagramRelations;
+  const groupLabel = (formation: NonNullable<LiuyaoData['sanheWithDay']>) =>
+    formation.group + (formation.pendingConditions?.length ? '（三支齐，待解）' : '');
   const structureTags = [
     motionPattern,
     hiddenMoveYaos.length ? `暗动${hiddenMoveYaos.map((line) => lineLabel(line, false)).join('、')}` : '',
@@ -111,11 +105,9 @@ export function buildLiuyaoPatternRelations(
       relation?.original && `主卦${relation.original}`, relation?.changed && `变卦${relation.changed}`,
     ]),
     data.fanfuRelations?.labels?.join('、'),
-    data.sanheWithDay && `日合${data.sanheWithDay.group}`,
-    data.sanheWithMonth && `月合${data.sanheWithMonth.group}`,
-    ...(data.sanheInHexagramAll && data.sanheInHexagramAll.length > 1
-      ? data.sanheInHexagramAll.map(({ trigram, group }) => `${trigram}${group}`)
-      : [data.sanheInHexagram && `卦内${data.sanheInHexagram.group}`]),
+    data.sanheWithDay && `日合${groupLabel(data.sanheWithDay)}`,
+    data.sanheWithMonth && `月合${groupLabel(data.sanheWithMonth)}`,
+    ...data.sanheInHexagramAll.map(item => `${item.trigram}${groupLabel(item)}`),
   ].filter(Boolean);
 
   const mainPatternLine = `- 主线格局与世应：${structureTags.join('；')}。`;
@@ -144,12 +136,13 @@ export function buildLiuyaoPatternRelations(
       ? `世爻${lineLabel(shiYao, false)}`
       : '主轴爻';
   const targetPositions = new Set(targetVisibleYaos.map((line) => line.position));
-  const targetElem =
-    targetVisibleYaos[0]?.wuxing ?? targetHiddenSpirits[0]?.wuxing ?? shiYao?.wuxing ?? '';
+  // 未取用时仍展示世爻本身的月日、动变与空破，但不能据此立原忌或断用神应期。
+  const targetElem = selectedCandidate?.references[0]?.wuxing ?? '';
 
   const axisChains = collectTargetAxisChains({
+    primaryLine: selectLiuyaoUsefulLine(data.yaosDetail, selectedCandidate),
     data, clocks, monthBranch, dayBranch, monthElem, dayElem, activeYaos, movingYaos,
-    targetVisibleYaos, targetHiddenSpirits, targetPositions, targetElem, byPosition, shiYao, yingYao,
+    targetVisibleYaos, targetHiddenSpirits, targetPositions, targetElem, hiddenVerdicts: evidence.hiddenSpiritVerdicts, shiYao, yingYao,
   });
   const activeInteractions = collectActiveLineInteractions({
     activeYaos, monthBranch, dayBranch, targetElem,
@@ -183,19 +176,18 @@ export function buildLiuyaoPatternRelations(
 
   const yingQiHints = buildYingQiHints({
     data, monthBranch, dayBranch, activeYaos, movingYaos,
-    targetVisibleYaos, targetHiddenSpirits, targetElem, byPosition,
+    targetVisibleYaos: selectedCandidate ? targetVisibleYaos : [], targetHiddenSpirits, targetElem, byPosition,
     heBanHints: activeInteractions.heBanHints, question,
   });
 
   const hasChangedVoidOrBreak = activeYaos.some((y) => {
     const ch = y.changedYao;
-    if (!ch) return Boolean(y.isHuaMu);
+    if (!ch) return false;
     return Boolean(
       ch.isVoid
-      || y.isHuaMu
       || isChong(ch.dizhi, monthBranch)
       || isChong(ch.dizhi, dayBranch)
-      || (y.changeRelations ?? []).some((r) => (r as string) === '化空'),
+      || y.changeRelations?.includes('化空'),
     );
   });
   const hasAnyVoidBreakHidden = Boolean(
@@ -203,7 +195,9 @@ export function buildLiuyaoPatternRelations(
     || hasChangedVoidOrBreak
     || data.hiddenSpirits?.length,
   );
-  const rescueFallback = hasAnyVoidBreakHidden ? '暂无额外救应（须待出空/合破/透伏）' : '无空破伏藏';
+  const rescueFallback = data.yaosDetail.some(y => y.isRuMu || y.isRiJue || y.isHuaJue)
+    ? '核墓绝解除条件与生扶'
+    : hasAnyVoidBreakHidden ? '暂无额外救应（须待出空/合破/透伏）' : '无空破伏藏';
 
   return [mainPatternLine, ...kvLines([
     [`- 成事链（生扶与助力·${targetLabel}）`, `${supportChain.join('；') || text.support}。`],

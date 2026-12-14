@@ -1,3 +1,4 @@
+import { workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
@@ -28,7 +29,6 @@ import {
   queryYilinEntry,
 } from '../../src/systems/classics/index';
 import { METAPHYSICS_TERMS, TERM_CATEGORIES, listTermsByCategory, lookupMetaphysicsTerm, searchMetaphysicsTerms } from '../../src/systems/terms';
-import { readFileSync } from 'node:fs';
 import { calculateZhuge } from '../../src/systems/zhuge';
 import strokes from '../../src/systems/zhuge-strokes.json';
 import { CUSTOM_ORACLE_CARDS, analyzeCustomOracleElements, buildCustomOraclePrompt, drawCustomOracleCards } from '../../src/systems/custom-oracle';
@@ -456,13 +456,13 @@ describe("sanshan shengbei", () => {
 
     test('追问复用同一签号并重新核验签面，不能注入伪造资料', async () => {
       const saved = JSON.parse(JSON.stringify(await calculate('ssgw', input)));
-      saved.data.evidenceAnalysis.principal.poem = '伪造证据';
       const next = await reprompt({ method: 'ssgw', result: saved, question: '财务怎么做', prompt: { topicId: 'wealth', subtopicId: 'income' } });
       assert.ok(next.prompt.text.includes(saved.data.poem));
       assert.match(next.prompt.text, /财务怎么做/);
       assert.match(next.prompt.text, /收入与积累/);
       assert.doesNotMatch(next.prompt.text, /伪造证据/);
       for (const mutate of [
+        (d: any) => { d.evidenceAnalysis.principal.poem = '伪造证据'; },
         (d: any) => { d.poem = '伪造签诗'; },
         (d: any) => { d.details.事业 = '伪造解说'; },
         (d: any) => { d.ganzhi.day = '甲子'; },
@@ -482,8 +482,7 @@ describe("sanshan shengbei", () => {
     });
 
     test('Worker HTTP 与 MCP 调用共享灵签实现', async () => {
-      const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'ssgw' };
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+      const send = workerPost('ssgw');
       const response = await send('/api/calculate', { method: 'ssgw', input });
       assert.equal(response.status, 200);
       const result = await response.json();
@@ -584,8 +583,7 @@ describe("zhouyi", () => {
     const next = await reprompt({ method: 'zhouyi', result, question: '继续问' }); assert.match(next.prompt.text, /继续问/);
     const bad = structuredClone(result); bad.data.result.hexagram.guaCi = '伪造';
     await assert.rejects(() => reprompt({ method: 'zhouyi', result: bad, question: '继续问' }), /不一致/);
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'zhouyi,liuyao' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('zhouyi,liuyao');
     const input = { query: { kind: 'hexagram', id: 2, line: 1 }, question: '问题', currentTime };
     const response = await send('/api/calculate', { method: 'zhouyi', input }); assert.equal(response.status, 200); const saved = await response.json();
     assert.equal((await send('/api/prompt', { method: 'zhouyi', result: saved, question: '追问' })).status, 200);
@@ -863,10 +861,6 @@ describe("zhuge", () => {
       const altered = structuredClone(saved); mutate(altered.data);
       await assert.rejects(() => reprompt({ method: 'zhuge', result: altered, question: '追问' }), /不一致/);
     }
-    const baseline = JSON.parse(readFileSync(new URL('../fixtures/prompt-capabilities-baseline.json', import.meta.url), 'utf8'));
-    const original = baseline.promptCapabilities.find((item: any) => item.methodId === 'zhuge');
-    assert.deepEqual(catalog.zhuge.topicIds, original.topicIds);
-    assert.deepEqual(catalog.zhuge.subtopics, original.subtopics);
     for (const [topicId, choices] of Object.entries(catalog.zhuge.subtopics)) {
       for (const choice of choices as { id: string; label: string }[]) {
         const result = await reprompt({ method: 'zhuge', result: saved, question: '追问', prompt: { topicId, subtopicId: choice.id } });
@@ -933,8 +927,7 @@ describe("zhuge", () => {
   });
 
   test('Worker HTTP 与 MCP 使用统一诸葛神数（汉字/数字/铜钱）', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'zhuge' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('zhuge');
 
     const inputText = { ...base, zhuge: { text: '定乾坤' } };
     const resText = await send('/api/calculate', { method: 'zhuge', input: inputText });

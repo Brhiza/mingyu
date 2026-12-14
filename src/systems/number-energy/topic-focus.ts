@@ -163,7 +163,9 @@ export function buildNumberEnergyTopicFocus(
     return `【数能占事专轴·${rule.title}】\n${carrier}有效卦数不足，未形成八星配对；仅见80数理主数${data.primaryIndex}（${data.primaryNumerology.level}），难以按八星制化展开专轴判定。${rule.boundary ?? ''}`;
   }
 
-  const focusHits = formatStarHits(data.energyPairs, rule.focusStars);
+  const focusHits = formatStarHits(data.energyPairs.filter(pair => pair.nature === '助益'), rule.focusStars);
+  const steady = data.energyPairs.filter(pair => pair.nature === '守成' && rule.focusStars.includes(pair.name));
+  const steadyNote = steady.length ? `，守成命中 ${formatStarHits(steady, rule.focusStars)}` : '';
   const riskHits = formatStarHits(data.energyPairs, rule.riskStars);
 
   const relevantLinks = chainRel.remedyLinks.filter((link) =>
@@ -172,7 +174,7 @@ export function buildNumberEnergyTopicFocus(
   const linksToShow = relevantLinks.length ? relevantLinks : chainRel.remedyLinks;
   const remedyText = linksToShow.length
     ? `制化链：${linksToShow.map((l) => `${l.pattern}[${l.spans}]`).join('；')}`
-    : '制化链：无直接吉星制化承接';
+    : '制化链：未命中指定的制化组合';
 
   const keyRiskSegs = chainRel.unrescuedRiskSegments.filter((seg) =>
     seg.stars.some((s) => rule.riskStars.includes(s)),
@@ -180,7 +182,7 @@ export function buildNumberEnergyTopicFocus(
   const segsToShow = keyRiskSegs.length ? keyRiskSegs : chainRel.unrescuedRiskSegments;
   const riskSegText = segsToShow.length
     ? `未解连续风险段：${segsToShow.map((seg) => `第${seg.startIndex}–${seg.endIndex}组(${seg.spans.join('→')}·${seg.stars.join('→')})`).join('；')}`
-    : '未解连续风险段：无连续考验无制化段';
+    : '未解连续风险段：未见连续考验后缺少助益星衔接的段落（伏位可跨）';
 
   const embeddedZero = data.energyPairs.filter((p) => p.modifiers.some((m) => m.digit === 0)).map((p) => `${p.span}(${p.name})`);
   const embeddedFive = data.energyPairs.filter((p) => p.modifiers.some((m) => m.digit === 5)).map((p) => `${p.span}(${p.name})`);
@@ -195,7 +197,7 @@ export function buildNumberEnergyTopicFocus(
     tailEffect,
   ].filter(Boolean).join('；');
 
-  const line1 = `${carrier}「${rule.title}」定位（${rule.starRole}；防${rule.riskRole}）：助益命中 ${focusHits}，考验命中 ${riskHits}；80数理主数${data.primaryIndex}（${data.primaryNumerology.level}）。`;
+  const line1 = `${carrier}「${rule.title}」定位（${rule.starRole}；防${rule.riskRole}）：助益命中 ${focusHits}${steadyNote}，考验命中 ${riskHits}；80数理主数${data.primaryIndex}（${data.primaryNumerology.level}）。`;
   const line2 = `${remedyText}；${riskSegText}；0/5效应：${modEffects}。${rule.boundary ?? ''}`;
 
   return [`【数能占事专轴·${rule.title}】`, line1, line2].join('\n');

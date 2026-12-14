@@ -1,5 +1,6 @@
+import { setGlobal } from '../fixtures/browser';
 import assert from 'node:assert/strict';
-import { test, describe, type TestContext } from 'node:test';
+import { test, describe } from 'node:test';
 import { riseSet } from 'caelus';
 import { calculate } from '../../src/core';
 import { embeddedEphemeris } from '../../src/systems/astrology/ephemeris';
@@ -24,7 +25,7 @@ import { inputSchemas, methodIds } from '../../src/schemas/index';
 import { normalizeAgentToolInput } from '../../src/core/tool-input-normalizer';
 import { ACTIVE_CASE_ID_STORAGE_KEY, createDefaultPersonalCase, PERSONAL_CASES_STORAGE_KEY } from '../../src/web/workspace/case-codec';
 import { runAgentTurn } from '../../src/web/web-agent';
-import { GLOBAL_RULES_STORAGE_KEY } from '../../src/web/web-settings';
+import { GLOBAL_RULES_STORAGE_KEY, loadGlobalRules } from '../../src/web/web-settings';
 import worker from '../../src/worker';
 import { checkRemoteJsonPrefix, checkRemoteRequestStructure } from '../../src/core/worker-budget';
 
@@ -99,11 +100,13 @@ describe("request validation and transport", () => {
       Object.fromEntries(Object.entries(defaults).map(([key, signIndex]) => [key, {
         lon: signIndex * 30 + 12, signIndex, d9SignIndex: 1, isCombust: false, ...changes[key as GrahaKey],
       }])) as Record<GrahaKey, YogaPlacement>;
+    const phase = { waxing: false, mercuryBenefic: true };
     const rescue = (input: ReturnType<typeof chart>) =>
-      evaluateClassicalYogas(0, input).find(({ id }) => id === 'neechabhanga_raja')!;
+      evaluateClassicalYogas(0, input, { ...phase, waxing: (input.moon.lon - input.sun.lon + 360) % 360 < 180 })
+        .find(({ id }) => id === 'neechabhanga_raja')!;
     const cancelled = evaluateClassicalYogas(2, chart({
       jupiter: { signIndex: 7 }, rahu: { signIndex: 8 }, ketu: { signIndex: 2 },
-    })).find(({ id }) => id === 'kemadruma')!;
+    }), phase).find(({ id }) => id === 'kemadruma')!;
     assert.equal(cancelled.present, false);
     assert.equal(cancelled.cancelled, true);
     assert.equal(cancelled.status, 'suppressed');
@@ -380,15 +383,6 @@ describe("request bounds and security parity", () => {
     assert.equal(cancelled, 2);
   });
 
-  function setGlobal(t: TestContext, key: string, value: unknown) {
-    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { configurable: true, value });
-    t.after(() => {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    });
-  }
-
   const agentConfig = { baseUrl: 'https://model.example/v1', model: 'test' };
   function completion(delta: object, finishReason: string) {
     return new Response(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: finishReason }] })}\n\ndata: [DONE]\n\n`,
@@ -482,6 +476,13 @@ describe("request bounds and security parity", () => {
     let slot = 0;
     const submitted: { method: string; payload: unknown }[] = [];
     setGlobal(t, 'r4PanelTest', {
+      useGlobalRules: loadGlobalRules,
+      useEffect(effect: () => void, deps: unknown[]) {
+        const i = slot++;
+        const previous = slots[i] as unknown[] | undefined;
+        slots[i] = deps;
+        if (!previous || deps.some((value, j) => value !== previous[j])) effect();
+      },
       useState(initial: unknown) {
         const index = slot++;
         if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial;
@@ -499,7 +500,8 @@ describe("request bounds and security parity", () => {
     const loader = registerHooks({
       resolve(specifier, context, next) {
         if (context.parentURL?.endsWith('/BaziReversePanel.tsx')) {
-          const bindings = specifier === 'react' ? 'useState, useRef'
+          const bindings = specifier === 'react' ? 'useState, useRef, useEffect'
+            : specifier.endsWith('/PageSchoolSettingsButton') ? 'useGlobalRules'
             : specifier.endsWith('/calc-runner') ? 'runCalculateInBackground' : '';
           if (bindings) return { url: 'data:text/javascript,' + encodeURIComponent(
             `export const { ${bindings} } = globalThis.r4PanelTest;`), shortCircuit: true };

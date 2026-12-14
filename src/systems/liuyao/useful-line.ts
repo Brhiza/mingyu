@@ -6,20 +6,35 @@ type UsefulLine = Pick<LiuyaoYaoDetail, 'position' | 'sixRelative'> &
   };
 type Candidate = { references: readonly { source: '本卦' | '伏神'; position: number }[] };
 
+const priorities = [
+  ['明动优先', (line: UsefulLine) => Boolean(line.isChanging)],
+  ['暗动优先', (line: UsefulLine) => Boolean(!line.isChanging && line.isHiddenMove)],
+  ['不空不破优先', (line: UsefulLine) => !(line.isVoid || line.isMonthBreak || line.isDayBreak)],
+  ['持世优先', (line: UsefulLine) => Boolean(line.isWorld)],
+  ['临应优先', (line: UsefulLine) => Boolean(line.isResponse)],
+  ['旺相优先', (line: UsefulLine) => line.seasonState === '旺'],
+  ['旺相优先', (line: UsefulLine) => line.seasonState === '相'],
+] as const;
+
+function rank(line: UsefulLine) {
+  return priorities.reduce((value, [, test]) => value * 2 + Number(test(line)), 0);
+}
+
+/** 理由取与次选爻比较最先分出高低的规则。 */
+export function usefulLineReason(main: UsefulLine, others: UsefulLine[]) {
+  const runner = others.reduce((a, b) => rank(a) >= rank(b) ? a : b);
+  return priorities.find(([, test]) => test(main) !== test(runner))?.[0] ?? '同级按爻序';
+}
+
 /** 用神两现先取明动、次取暗动，再辨空破与持世临应，末以旺相定先后。 */
 export function selectLiuyaoUsefulLine<T extends UsefulLine>(
   lines: readonly T[], candidate?: Candidate | null, focusRelative?: string,
 ): T | undefined {
   const positions = candidate && new Set(candidate.references.filter((ref) => ref.source === '本卦').map((ref) => ref.position));
-  const priority = (line: UsefulLine) =>
-    (line.isChanging ? 64 : line.isHiddenMove ? 32 : 0)
-    + (line.isVoid || line.isMonthBreak || line.isDayBreak ? 0 : 16)
-    + (line.isWorld ? 8 : line.isResponse ? 4 : 0)
-    + (line.seasonState === '旺' ? 2 : line.seasonState === '相' ? 1 : 0);
   let selected: T | undefined;
   for (const line of lines) {
     if (positions ? !positions.has(line.position) : line.sixRelative !== focusRelative) continue;
-    if (!selected || priority(line) > priority(selected)) selected = line;
+    if (!selected || rank(line) > rank(selected)) selected = line;
   }
   return selected;
 }

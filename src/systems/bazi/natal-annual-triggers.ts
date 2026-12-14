@@ -1,18 +1,10 @@
 import type { BaziPillar, PillarName } from './pillars';
 import { buildFortuneEvidence } from './fortune-evidence';
+import { baziCycleWindows, baziYearWindow, type BaziFlowRules } from './flow-boundaries';
+import { formatBeijingInterval as baziIntervalText } from '../shared/flow-window';
 import { halfGroups } from './natal-facts';
 import { buildPillarFact } from './pillars';
 import { getYearSixtyCycle, type EarthRule } from '../ganzhi-foundation';
-import { BEIJING_TIMEZONE_HOURS, HOUR_MS, parseIsoTimestamp } from '../shared/civil-time';
-export function resolveBaziAnchorYear(referenceTime?: string | number, fallbackTimestamp?: number): number {
-  const ts = typeof referenceTime === 'number'
-    ? referenceTime
-    : typeof referenceTime === 'string'
-      ? parseIsoTimestamp(referenceTime)
-      : NaN;
-  const effective = Number.isFinite(ts) ? ts : (fallbackTimestamp ?? Date.now());
-  return new Date(effective + BEIJING_TIMEZONE_HOURS * HOUR_MS).getUTCFullYear();
-}
 
 /** 计算未来连续若干流年与指定（四柱或固定三柱）原局干支的确定性引动，避免牵涉未知柱位。 */
 export function formatRecentAnnualTriggersOnPillars(
@@ -22,6 +14,7 @@ export function formatRecentAnnualTriggersOnPillars(
   baseYear: number,
   count = 3,
   activeCycles?: ReadonlyArray<{ startTimestamp: number; endTimestamp: number; ganZhi: string; pillar?: BaziPillar }>,
+  rules?: BaziFlowRules,
 ): string {
   const dayGan = pillars.day.gan;
   const targetIds = new Set(positionsToCheck.map((pos) => `natal-${pos}`));
@@ -56,23 +49,27 @@ export function formatRecentAnnualTriggersOnPillars(
     }
     const cycleHitTags: string[] = [];
     if (activeCycles?.length) {
-      const midTs = Date.UTC(year, 5, 15);
-      const cov = activeCycles.find((c) => c.startTimestamp <= midTs && midTs < c.endTimestamp);
-      if (cov) {
+      const parts = baziCycleWindows(baziYearWindow(year, year + 1, rules), activeCycles);
+      for (const part of parts) {
+        const cov = part.cycle;
+        const prefix = parts.length > 1 ? baziIntervalText(part) : '';
+        if (!cov) {
+          if (part.uncertain || prefix) cycleHitTags.push(prefix + (part.uncertain ? '交运未定' : '无大运'));
+          continue;
+        }
         const cPillar = cov.pillar ?? buildPillarFact(cov.ganZhi, dayGan, false, earthRule);
         const cEvidence = buildFortuneEvidence(
           { year: cPillar, month: cPillar, day: cPillar, hour: cPillar },
           [{ id: 'year', ganZhi, pillar }],
         );
         const dayPair = cEvidence.comparisons.find((pair) => pair.target === 'natal-day');
-        for (const rel of dayPair?.relations ?? []) {
-          cycleHitTags.push(`${rel.name}大运${cov.ganZhi}`);
-        }
+        const relations: string[] = (dayPair?.relations ?? []).map(rel => rel.name);
         for (const half of halfGroups) {
           if (pillar.zhi !== cPillar.zhi && half.members.includes(pillar.zhi) && half.members.includes(cPillar.zhi)) {
-            cycleHitTags.push(`${half.members}半合${half.element}(合大运${cov.ganZhi})`);
+            relations.push(`${half.members}半合${half.element}`);
           }
         }
+        cycleHitTags.push(`${prefix}大运${cov.ganZhi}${relations.length ? '·' + relations.join('·') : ''}`);
       }
     }
     const allHits = [...new Set([...hits, ...cycleHitTags])];

@@ -5,6 +5,7 @@ import { gregorianToJdn } from '../shared/julian-day';
 import { TWENTY_EIGHT_STARS } from '../ganzhi-foundation';
 import {
   LUNAR_MONTH_MANSION_IDX,
+  suyaoMonthRule,
   merge28To27Index,
   sanjiuDistance,
   sanjiuRole,
@@ -20,6 +21,12 @@ import type {
 } from '../suyao';
 
 export const SUYAO_27_MANSIONS: readonly SuyaoMansionInfo[] = suyaoDataTables.SUYAO_27_MANSIONS as readonly SuyaoMansionInfo[];
+// 恒星黄道白羊起点为娄宿，表内以角宿为 0。
+const ashvini = SUYAO_27_MANSIONS.findIndex(mansion => mansion.name === '娄');
+export function siderealMansionIndex(nakshatraIndex: number) {
+  return normalizeDegrees(nakshatraIndex + ashvini, 27);
+}
+
 export const CHINESE_28_MANSIONS: readonly string[] = TWENTY_EIGHT_STARS;
 export const LUNAR_MONTH_DAY1_INDEX27: Record<number, number> = Object.fromEntries(
   LUNAR_MONTH_MANSION_IDX.map((index, monthIndex) => [monthIndex + 1, index]),
@@ -78,10 +85,7 @@ export function getLunarDayMansion(date: { year: number; month: number; day: num
   const rawMonth = lunarDayObj.getMonth();
   const lunarDayNum = lunarDayObj.getDay();
   const isLeapMonth = rawMonth < 0;
-  let effectiveMonth = Math.abs(rawMonth);
-  if (isLeapMonth && leapMonthPolicy === 'split_15' && lunarDayNum >= 16) {
-    effectiveMonth = effectiveMonth === 12 ? 1 : effectiveMonth + 1;
-  }
+  const { effectiveMonth } = suyaoMonthRule(rawMonth, lunarDayNum, leapMonthPolicy);
 
   const day1Idx27 = LUNAR_MONTH_DAY1_INDEX27[effectiveMonth];
   const lunarIdx27 = (day1Idx27 + lunarDayNum - 1) % 27;

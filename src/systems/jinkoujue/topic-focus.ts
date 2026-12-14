@@ -1,18 +1,13 @@
 import { isKe, isSheng } from '../calendar';
+import { PRECISE_BRANCH_DIRECTION as BRANCH_DIR } from '../shared/branch-directions';
+import { SHENG_BY_MAP } from '../ganzhi-foundation';
 import { parseQuestionContext, type QuestionTopic } from '../question-context';
 import { analyzeFourGreatVoid } from './evidence';
 import { analyzeJinkoujueRelations } from './relations';
 import type { JinkoujueData, JinkoujueMovement } from './types';
-import { getJinkouPosition } from './utils';
 
 type FocusTopic = Exclude<QuestionTopic, 'general'>;
 type MoveName = JinkoujueMovement['name'];
-
-const BRANCH_DIR: Record<string, string> = {
-  子: '正北', 丑: '东北偏北', 寅: '东北偏东', 卯: '正东',
-  辰: '东南偏东', 巳: '东南偏南', 午: '正南', 未: '西南偏南',
-  申: '西南偏西', 酉: '正西', 戌: '西北偏西', 亥: '西北偏北',
-};
 
 const WUXING_ORGAN: Record<string, { organ: string; nurture: string }> = {
   木: { organ: '肝胆筋脉', nurture: '疏泄条达、规律起居' },
@@ -22,7 +17,7 @@ const WUXING_ORGAN: Record<string, { organ: string; nurture: string }> = {
   水: { organ: '肾泌水液耳窍', nurture: '滋潜温养、避免过劳耗神' },
 };
 
-const SHENG_MOTHER: Record<string, string> = { 木: '水', 火: '木', 土: '火', 金: '土', 水: '金' };
+const SHENG_MOTHER: Record<string, string> = SHENG_BY_MAP;
 
 const GOD_CUE: Record<string, string> = {
   贵人: '贵人主高贵扶助与官府公门',
@@ -46,17 +41,14 @@ const TOPIC_TITLES: Record<FocusTopic, string> = {
 };
 
 /** 根据所问事项与金口诀四位、发用旺衰空亡、五动三动及四大空亡生成 2-3 行占事专轴；通用或空问题返回空串。 */
-export function buildJinkoujueTopicFocusBlock(data: JinkoujueData, question: string): string {
-  const trimmed = question.trim();
-  if (!trimmed) return '';
-  const ctx = parseQuestionContext(trimmed);
-  if (ctx.inferredTopic === 'general') return '';
-  const topic = ctx.inferredTopic as FocusTopic;
+export function buildJinkoujueTopicFocusBlock(data: JinkoujueData, question: string, selected?: QuestionTopic): string {
+  const topic = selected ?? parseQuestionContext(question.trim()).inferredTopic;
+  if (topic === 'general') return '';
 
   const { renYuan, guiShen, jiangShen, diFen } = data.positions;
   const fourGreatVoid = analyzeFourGreatVoid(data);
   const rel = analyzeJinkoujueRelations(data, fourGreatVoid);
-  const usePos = getJinkouPosition(data.positions, data.yinYangUse.usePosition) ?? jiangShen;
+  const { usePos } = rel;
   const god = guiShen.god ?? '';
   const moveNames = new Set<MoveName>(data.movements.map((m) => m.name));
   const hasMove = (...names: MoveName[]) => names.some((n) => moveNames.has(n));
@@ -64,8 +56,10 @@ export function buildJinkoujueTopicFocusBlock(data: JinkoujueData, question: str
 
   const useVoidNote = rel.useIsVoid || rel.useIsFourGreatVoid
     ? `用爻${usePos.name}(${usePos.element})涉${rel.useIsVoid ? '日旬空' : ''}${rel.useIsVoid && rel.useIsFourGreatVoid ? '兼' : ''}${rel.useIsFourGreatVoid ? `四大空亡${fourGreatVoid.voidElement}` : ''}（气虚待填）`
-    : `用爻${usePos.name}(${usePos.element}·${usePos.seasonState})不落空亡（${rel.useStrong ? '得令实可用' : '失令偏弱'}）`;
+    : `用爻${usePos.name}(${usePos.element}·${usePos.seasonState})不落空亡${rel.useLimits.length ? `（${rel.useLimits.join('、')}）` : ''}`;
   const fgvHits = fourGreatVoid.positions.filter((p) => p.isVoid).map((p) => p.name);
+  const guiVoid = guiShen.isVoid || fgvHits.includes('贵神');
+  const jiangVoid = jiangShen.isVoid || fgvHits.includes('将神');
   const fgvSummary = fourGreatVoid.voidElement
     ? fgvHits.length
       ? `四大空亡（${fourGreatVoid.voidElement}空）入${fgvHits.join('、')}`
@@ -97,13 +91,13 @@ export function buildJinkoujueTopicFocusBlock(data: JinkoujueData, question: str
           ? `见${moveNames.has('鬼动') ? '鬼动' : ''}${moveNames.has('鬼动') && moveNames.has('贼动') ? '、' : ''}${moveNames.has('贼动') ? '贼动' : ''}（主竞争掣肘或暗耗）`
           : `动象为${moveList}`;
       line2 = `官禄外位：贵神${god}${guiShen.branch}(${guiShen.element}·${guiShen.seasonState}${guiShen.isVoid ? '·旬空' : ''})，${GOD_CUE[god] ?? ''}；${moveNote}。`;
-      line3 = `${hostGuestCue}；${useVoidNote}；${fgvSummary}，${guiShen.isVoid ? '防官禄承诺虚悬待实' : '宜顺贵神与用爻节奏推进'}。`;
+      line3 = `${hostGuestCue}；${useVoidNote}；${fgvSummary}，${guiVoid || rel.useLimits.length ? '先核贵神和发用受限条件' : '宜顺贵神与用爻节奏推进'}。`;
       break;
     }
     case 'caifu': {
       const wealthMoves = [
         moveNames.has('财动') ? '财动（内克外主进财）' : '',
-        moveNames.has('妻动') ? '妻动（干方克将神得财）' : '',
+        ...data.movements.filter(m => m.name === '妻动').map(m => `妻动（${m.trigger}）`),
         moveNames.has('贼动') ? '贼动（外克内防耗损）' : '',
         moveNames.has('兄弟动') ? '兄弟动（防竞争分财）' : '',
       ].filter(Boolean).join('、') || `动象：${moveList}`;
@@ -113,7 +107,7 @@ export function buildJinkoujueTopicFocusBlock(data: JinkoujueData, question: str
           ? `${god}临贵神防账目暗耗或虚诺`
           : GOD_CUE[god] ?? '';
       line2 = `求财象数：${wealthMoves}；将神${jiangShen.stem ?? ''}${jiangShen.branch}(${jiangShen.element}·${jiangShen.seasonState}${jiangShen.isVoid ? '·旬空' : ''})；${godMoney}。`;
-      line3 = `${useVoidNote}；${fgvSummary}${fourGreatVoid.voidElement && fgvHits.includes('将神') ? '（财位逢空防折损或回款迟）' : ''}；财方参地分${diFenDir}、将神${jiangDir}。`;
+      line3 = `${useVoidNote}；${fgvSummary}${jiangVoid ? '（将神逢空防折损或回款迟）' : ''}；财方参地分${diFenDir}、将神${jiangDir}。`;
       break;
     }
     case 'ganqing': {
@@ -124,7 +118,7 @@ export function buildJinkoujueTopicFocusBlock(data: JinkoujueData, question: str
         moveNames.has('鬼动') || moveNames.has('贼动') ? '鬼/贼动（防摩擦疑虑）' : '',
       ].filter(Boolean).join('、') || `动象：${moveList}`;
       line2 = `情缘四位：内将神${jiangShen.branch}(${jiangShen.element}${jiangShen.isVoid ? '·空' : ''})对人元${renYuan.stem}(${renYuan.element})，贵神${god}${guiDir}（${GOD_CUE[god] ?? ''}）；${loveMoves}。`;
-      line3 = `${useVoidNote}；${jiangShen.isVoid || guiShen.isVoid ? '神将见空防承诺落空或心里留隙' : '神将不空主互动有实质落点'}；${hostGuestCue}。`;
+      line3 = `${useVoidNote}；${fgvSummary}；${jiangVoid || guiVoid ? '神将见空防承诺落空或心里留隙' : '神将未见旬空或四大空亡'}；${hostGuestCue}。`;
       break;
     }
     case 'guaishen': {
@@ -169,7 +163,7 @@ export function buildJinkoujueTopicFocusBlock(data: JinkoujueData, question: str
         ? `见${moveNames.has('父母动') ? '父母动（文书印绶助学）' : ''}${moveNames.has('官动') ? '官动（名次考录显象）' : ''}`
         : `动象：${moveList}；${god === '朱雀' || god === '青龙' || god === '贵人' ? `${god}利文书发挥` : GOD_CUE[god] ?? ''}`;
       line2 = `考学文书轴：${studyCue}；贵神${god}${guiShen.branch}(${guiShen.seasonState}${guiShen.isVoid ? '·旬空' : ''})；脉络呈${rel.chainPattern}。`;
-      line3 = `${useVoidNote}；${fgvSummary}，${rel.useIsVoid || guiShen.isVoid ? '防临场疏漏或文书位虚空，宜扎实复盘' : '文气落实，利稳步应试'}。`;
+      line3 = `${useVoidNote}；${fgvSummary}，${guiVoid || rel.useLimits.length ? '防临场疏漏，宜扎实复盘' : '结合文书动象核对考学条件'}。`;
       break;
     }
     case 'house':
@@ -190,7 +184,8 @@ export function buildJinkoujueTopicFocusBlock(data: JinkoujueData, question: str
       break;
     case 'decision':
       line2 = `进退机枢：以${usePos.name}发用（${useVoidNote}），${hostGuestCue}；动象为${moveList}。`;
-      line3 = `${fgvSummary}；${!rel.useIsVoid && !rel.useIsFourGreatVoid && rel.useStrong && !hasMove('鬼动', '贼动') ? '用爻实旺无贼鬼破局，可果断推进' : '用爻见空或休囚/遇贼鬼压制，宜暂缓蓄势、待出空填实再定'}。`;
+      line3 = `${fgvSummary}；${rel.useLimits.length ? '用爻受限，先核所列限制能否解除'
+        : hasMove('鬼动', '贼动') ? '用爻得令，仍核鬼动或贼动的牵制' : '用爻得令，未见贼动或鬼动，结合主客关系再定进退'}。`;
       break;
   }
 

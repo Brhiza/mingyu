@@ -14,7 +14,7 @@ export function formatBeijingTimestamp(iso: string): string {
   const ts = parseIsoTimestamp(iso);
   if (!Number.isFinite(ts)) return iso;
   const local = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(ts))).replace('T', ' ');
-  const fraction = /\.(\d+)Z$/i.exec(iso.trim())?.[1];
+  const fraction = /\.(\d+)(?:Z|[+-]\d{2}:?\d{2}(?::\d{2})?)$/i.exec(iso.trim())?.[1];
   return fraction && /[1-9]/.test(fraction) ? `${local}.${fraction}` : local;
 }
 
@@ -24,9 +24,8 @@ export function formatBeijingWindow(startIso: string, endIso: string): string | 
   const start = formatBeijingTimestamp(startIso);
   const end = formatBeijingTimestamp(endIso);
   if (start.endsWith(':00') && end.endsWith(':00')) {
-    return start.slice(0, 10) === end.slice(0, 10)
-      ? `${start.slice(0, 16)}–${end.slice(11, 16)}`
-      : `${start.slice(0, 16)}–${end.slice(5, 16)}`;
+    const endFrom = start.slice(0, 10) === end.slice(0, 10) ? 11 : start.slice(0, 4) === end.slice(0, 4) ? 5 : 0;
+    return `${start.slice(0, 16)}–${end.slice(endFrom, 16)}`;
   }
   return `${start.replace(/\.000$/, '')}–${end.replace(/\.000$/, '')}`;
 }

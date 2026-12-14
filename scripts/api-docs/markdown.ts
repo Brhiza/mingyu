@@ -94,7 +94,7 @@ export function renderApiDocsMarkdown(model: ApiDocsModel, baseUrl: string): str
       lines.push('```');
       lines.push('');
       if (entry.method === 'calendar') {
-        lines.push('其他 `calendar.kind` 示例：`solar-term`、`moon-phase`、`time-scales`、`true-solar`、`solar-illumination`：');
+        lines.push('历法查询支持 `lunar-conversion`、`solar-term`、`moon-phase`、`time-scales`、`true-solar`、`solar-illumination`。公农历互查按东八区民用日对照两份历表，范围以公历 1901 至 2100 年为准。');
         lines.push('');
         lines.push('```json');
         lines.push(JSON.stringify(calendarExamples, null, 2));

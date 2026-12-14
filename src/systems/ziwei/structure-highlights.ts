@@ -160,7 +160,7 @@ export function buildZiweiStructureHighlights(palaces: readonly StructurePalaceI
       `${name}${brightness === '不' ? '不得' : brightness ?? ''}${mutagen ? `·化${mutagen}` : ''}`).join('、') || '无主星';
     const names = new Set(getAllStars(p).map((s) => s.name));
     const localSha = [...SHA_AUX_STARS].some((sha) => names.has(sha));
-    return `${tag(p)}空宫借对宫${opposite.name}[${borrowed}]（借主星四化亮度·不借六煞禄存·力约七八折${localSha ? '，本宫见煞防破' : ''}）`;
+    return `${tag(p)}空宫借对宫${opposite.name}[${borrowed}]（借主星四化亮度·不借六煞禄存·借星只作参照${localSha ? '，本宫见煞防破' : ''}）`;
   });
 
   const flankingHits: string[] = [];
@@ -294,6 +294,10 @@ export function buildZiweiFocusPalaceSummary(
             ? (sIdx === palace.index ? '(借对)' : '(借合)')
             : role;
           sanFangMajors.push(`${m.name}${mut}${suffix}`);
+          // 合宫借其对宫时，来源宫不在本组三方四正内；只带主星生年化，不带源宫辅煞。
+          if (isBorrowed && m.mutagen && sIdx !== palace.index) {
+            natalMutagens.push(`${m.name}${mut}${suffix}`);
+          }
         }
       }
       const spStars = getAllStars(sp);

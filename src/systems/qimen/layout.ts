@@ -1,9 +1,11 @@
 import { fillText } from './rule-text';
 import catalog from './data/layout-catalog.json';
-import { getXunHead, SIXTY_CYCLE, getStemIndex } from '../ganzhi-foundation';
+import { getXunHead, getStemIndex } from '../ganzhi-foundation';
+import { SIXTY_CYCLE_INDEX as cycleIndexes } from '../shared/ganzhi-constants';
 import { mod } from '../shared/declarative';
-import type { QimenJiuGongGe } from './types';
-import { QIMEN_PALACE_ELEMENTS, palaceStars as stars } from './palace';
+import type { QimenData, QimenJiuGongGe } from './types';
+import { HOME_DOOR_BY_GONG, QIMEN_PALACE_ELEMENTS, palaceStars as stars, palacePositions as positions, stemTombs } from './palace';
+import { CLOCKWISE_GONGS as path } from '../compass';
 
 export type QimenMethod = 'zhuanpan' | 'feipan';
 export type QimenFeipanMode = 'star-only' | 'all-fly';
@@ -20,15 +22,25 @@ export function resolveCenterPalaceTarget(isYangDun: boolean, centerPalace: Qime
   return centerPalace === 'yang-gen8-yin-kun2' && isYangDun ? 8 : 2;
 }
 
+export function describeDayHourJu(data: Pick<QimenData, 'juMethod' | 'timeInfo'>) {
+  const method = data.juMethod ?? data.timeInfo?.juMethod;
+  return method === 'zhirun' ? '置闰法' : method === 'maoshan' ? '茅山道人法' : '拆补法';
+}
+
+export function describeQimenLayout(data: Pick<QimenData, 'method' | 'isYangDun' | 'centerPalace' | 'feipanMode'>) {
+  if (data.method === 'feipan' && data.feipanMode === 'all-fly') return '飞盘法·九宫全飞（含中门、九神，中五不寄）';
+  const host = resolveCenterPalaceTarget(data.isYangDun, data.centerPalace) === 8 ? '艮八' : '坤二';
+  const policy = data.centerPalace === 'yang-gen8-yin-kun2' ? `阳艮阴坤·本局寄${host}` : '一律寄坤二';
+  if (data.method === 'feipan') return `飞盘法·星飞门转（九星实落，门神遇中${policy}）`;
+  return data.centerPalace === 'yang-gen8-yin-kun2' ? `转盘法·${policy}` : '转盘法';
+}
+
 const instruments = [...'戊己庚辛壬癸丁丙乙'];
-const path = catalog.path;
-const rotatingStars = catalog.rotatingStars;
-const doors = catalog.doors;
-const feipanDoors = catalog.feipanDoorsByPalace;
+const rotatingStars = path.map(gong => stars[gong - 1]);
+const doors = path.map(gong => HOME_DOOR_BY_GONG[gong]);
+const feipanDoors = positions.map((_, index) => index === 4 ? '中门' : HOME_DOOR_BY_GONG[index + 1]);
 const feipanGods = catalog.feipanGods;
 const gods = catalog.gods;
-const positions = catalog.positions;
-const cycleIndexes = new Map(SIXTY_CYCLE.map((pillar, index) => [pillar, index]));
 const starIndexes = new Map(stars.map((star, index) => [star, index]));
 const instrumentIndexes = new Map(instruments.map((stem, index) => [stem, index]));
 const doorIndexes = new Map(doors.map((door, index) => [door, index]));
@@ -64,15 +76,25 @@ export function getDunJiaStem(ganZhi: string) {
   return index % 10 === 0 ? instruments[Math.floor(index / 10)] : ganZhi[0];
 }
 
+export function describeQimenStem(cycle?: string) {
+  if (!cycle) return '';
+  return cycle[0] === '甲' ? `甲（${cycle}遁${getDunJiaStem(cycle)}）` : cycle[0];
+}
+
+/** 地盘中干随转盘所选寄宫。飞盘实落中五，不能沿用寄坤的转盘默认。 */
+export function findDiPanByStem(data: QimenData, stem?: string) {
+  if (!stem) return;
+  const palace = data.jiuGongGe.find(p => p.diPan.stem === stem);
+  if (palace?.gong !== 5 || data.method === 'feipan') return palace;
+  const target = resolveCenterPalaceTarget(data.isYangDun, data.centerPalace);
+  return data.jiuGongGe.find(p => p.gong === target) ?? palace;
+}
+
 /** 根据时柱干支计算所属旬首及遁仪（如 甲子戊）。 */
 export function formatQimenXunHead(hourGanzhi?: string): string | undefined {
-  if (!hourGanzhi) return undefined;
-  const index = cycleIndexes.get(hourGanzhi);
-  if (index === undefined) return undefined;
-  const xunIndex = Math.floor(index / 10);
-  const xunStemBranch = getXunHead(hourGanzhi);
-  const hiddenYi = instruments[xunIndex];
-  return xunStemBranch && hiddenYi ? `${xunStemBranch}${hiddenYi}` : undefined;
+  if (!hourGanzhi || !cycleIndexes.has(hourGanzhi)) return undefined;
+  const head = getXunHead(hourGanzhi);
+  return head + getDunJiaStem(head);
 }
 
 /** 旬首所遁六仪在地盘的宫位决定值符和值使。 */
@@ -91,18 +113,17 @@ export function getZhiFuZhiShiByGanZhi(
   return { zhiFu, zhiShi, xunShouPalace };
 }
 
-const hourTombs: Record<string, { gong: number; name: string }> = catalog.hourTombs;
-
 /** 仅时家检查六甲、六癸、时干入墓和五不遇。 */
 export function checkSpecialHourConditions(hour: string, day: string) {
   const index = cyclePosition(hour), hourStem = hour[0], dayStem = day[0];
   const isLiuJiaHour = index % 10 === 0, isLiuGuiHour = index % 10 === 9;
-  const tomb = hourTombs[hour], isShiGanRuMu = Boolean(tomb);
+  const tomb = stemTombs[hourStem];
+  const isShiGanRuMu = tomb?.branch === hour[1];
   const isWuBuYuShi = getStemIndex(hourStem) === (getStemIndex(dayStem) + 6) % 10;
   let description = '';
   if (isLiuJiaHour) description += catalog.hourConditions.jia;
   if (isLiuGuiHour) description += catalog.hourConditions.gui;
-  if (tomb) description += fillText(catalog.hourConditions.tomb, [tomb.name, hour, hourStem, tomb.gong, hour[1]]);
+  if (isShiGanRuMu) description += fillText(catalog.hourConditions.tomb, ['乙丙丁'.includes(hourStem) ? '三奇时干入墓' : '时干入墓', hour, hourStem, tomb.palace, hour[1]]);
   if (isWuBuYuShi) description += fillText(catalog.hourConditions.wuBuYu, [dayStem, hourStem]);
   return { isLiuJiaHour, isLiuGuiHour, isShiGanRuMu, isWuBuYuShi, description };
 }

@@ -1,3 +1,4 @@
+import { baziRulesSchema } from './natal-rules';
 import { z } from 'zod';
 import { supportsClassicalReferences, type Method, type MethodWithClassics } from '../method-meta';
 import { parseWholeSecondIso } from '../core/whole-second-iso';
@@ -56,12 +57,6 @@ export const calendarClock = z.object({
   ...civilTimeZones,
 }).strict();
 
-export const divinationPrompt = {
-  topicId: z.string().optional().describe('主题 ID；需符合该术数的提示词目录。'),
-  subtopicId: z.string().optional().describe('子主题 ID，需属于所选主题。'),
-  scope: z.string().optional().describe('解读范围 ID，需符合该术数的提示词目录。'),
-};
-
 export const divinationRange = z.object({
   start: isoTime.describe('含起点，必须携带 UTC 偏移，精度为整秒。'),
   end: isoTime.describe('不含终点，必须携带 UTC 偏移，区间最长两小时。'),
@@ -88,16 +83,15 @@ export const baziBirth = z.object({
   timeStandard: z.enum(['civil', 'true-solar']).optional(), longitude: longitude.optional(),
 }).strict().refine(validTrueSolarLongitude, '真太阳时须提供经度；民用时间不接受经度');
 
-export const baziZiHourRules = z.object({
-  ziHourMode: z.enum(['23:00', 'split-zi']).optional().describe('默认 23 点换日；split-zi 分早晚子时，零点换日。'),
-  nightZiStemMode: z.enum(['next-day', 'current-day']).optional().describe('分早晚子时时，晚子时干默认按次日日干起；current-day 按当日日干起。'),
-}).strict().optional();
+export const baziZiHourRules = baziRulesSchema.pick({
+  yearBoundary: true, solarTermMode: true, ziHourMode: true, nightZiStemMode: true,
+}).optional();
 
 export const baziBirthRange = z.object({
   start: isoTime.describe('范围起点，含；需带 UTC 偏移，精度为整秒。'), end: isoTime.describe('范围终点，不含；需带 UTC 偏移，最长两小时。'),
   ...civilTimeZones,
   timeStandard: z.enum(['civil', 'true-solar']).optional(), longitude: longitude.optional(),
-  rules: baziZiHourRules.describe('从四柱反推传入的换日和晚子时起时干口径。'),
+  rules: baziZiHourRules.describe('从四柱反推传入的换年、交节、换日和晚子时起时干口径。'),
   pillars: z.object({ year: z.string().length(2), month: z.string().length(2), day: z.string().length(2), hour: z.string().length(2) }).strict().optional().describe('可选四柱反推来源，仅用于标准北京时间；整个范围须与来源一致。'),
 }).strict().refine(({ start, end, timeStandard }) => {
   const a = parseWholeSecondIso(start), b = parseWholeSecondIso(end);
@@ -117,6 +111,9 @@ export const targetDateSchema = z.object({
 }).strict().refine(({ year, month, day }) => z.iso.date().safeParse(`${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`).success, '目标公历日期不存在。');
 
 export const comparisonPageSchema = z.object({ offset: z.number().int().min(0).optional(), limit: integer(1, 200).optional() }).strict().optional().describe('候选变化事实分页；默认从 0 开始，每页 100 条。');
+
+export const mingGuaYearBoundary = z.enum(['lichun', 'lunar-new-year']).optional()
+  .describe('八宅命卦年界。默认按立春瞬时，可对照农历新年（北京时间正月初一零点）。不改变八字年柱、玄空宅运及流年。');
 
 export const houseSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('mountain'), sitMountain: z.string().length(1) }).strict(),

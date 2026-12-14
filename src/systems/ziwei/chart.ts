@@ -1,24 +1,20 @@
 import catalog from './data/chart-catalog.json';
+import { usesGenderedShangShi } from './birth-offsets';
 import { resolveZiweiRules } from '../defaults';
 import { BRANCH_META, CHINESE_TIME, EARTHLY_BRANCHES, FIVE_ELEMENTS_CLASS_VALUE, HEAVENLY_STEMS, TIGER_RULE, TIME_RANGE, ZODIAC_BY_BRANCH, } from './constants';
 import { earthlyBranchToPalaceIndex, fixIndex, formatSolarDate, getSolarSign, getStemBranchSet, parseSolarDate, resolveZiweiEffectiveCalendar, solarToLunarInfo, type SimpleClockTime, type SimpleSolarDate } from './calendar';
 import { getAdjectiveStars, getBoshi12, getChangsheng12, getFiveElementsClass, getMajorStarStartIndices, getMajorStars, getMinorStars, getPalaceNames, getSoulAndBody, getYearly12 } from './stars';
-import type { EarthlyBranch, GenderLabel, MutagenTable, ZiweiAstrolabe, ZiweiEngineRules, ZiweiPalaceRaw } from './types';
+import type { EarthlyBranch, GenderLabel, ZiweiAstrolabe, ZiweiEngineRules, ZiweiPalaceRaw } from './types';
 
 export interface BuildZiweiAstrolabeInput {
   solarDate: SimpleSolarDate | string;
   timeIndex: number;
   gender: 'male' | 'female' | 'neutral' | GenderLabel;
   rules?: Partial<ZiweiEngineRules>;
-  mutagenTable?: MutagenTable;
   /** 可选精确时刻（用于 yearDivide / horoscopeDivide 为 exact 时按真实交节瞬时判定）。 */
   solarTermMoment?: SimpleSolarDate & SimpleClockTime;
   /** UTC 毫秒，交节按该瞬时的固定东八区钟表判定。 */
   solarTermTimestamp?: number;
-}
-
-export function normalizeZiweiRules(rules?: Partial<ZiweiEngineRules>): ZiweiEngineRules {
-  return resolveZiweiRules(rules);
 }
 
 function normalizeGender(gender: 'male' | 'female' | 'neutral' | GenderLabel): GenderLabel {
@@ -35,7 +31,7 @@ function getAgeStartIndex(yearBranch: EarthlyBranch): number {
 
 export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstrolabe {
   const date = typeof input.solarDate === 'string' ? parseSolarDate(input.solarDate) : input.solarDate;
-  const rules = normalizeZiweiRules({ ...input.rules, mutagenSchool: input.mutagenTable ?? input.rules?.mutagenSchool });
+  const rules = resolveZiweiRules(input.rules);
   const gender = normalizeGender(input.gender);
   const { effectiveDate, effectiveTimeIndex, rawTimeIndex } = resolveZiweiEffectiveCalendar(
     date,
@@ -144,9 +140,7 @@ export function buildZiweiAstrolabe(input: BuildZiweiAstrolabeInput): ZiweiAstro
   }
 
   const omittedGenderStars: Array<{ palace: string; stars: string[] }> = [];
-  const useZhongzhouShangShi = rules.shangShiMode === 'zhongzhou'
-    || (rules.shangShiMode === 'auto' && rules.algorithm === 'zhongzhou');
-  if (isNeutral && useZhongzhouShangShi) {
+  if (isNeutral && usesGenderedShangShi(rules.algorithm, rules.shangShiMode)) {
     omittedGenderStars.push(
       { palace: palaceNames[fixIndex(5 + activeSoulIndex)], stars: ['天伤'] },
       { palace: palaceNames[fixIndex(7 + activeSoulIndex)], stars: ['天使'] },

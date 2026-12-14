@@ -78,11 +78,10 @@ export function RuneCardFace({ card, def, art }: {
     reversed={reversed} />;
 }
 
-export function TraditionalCardFace({ width, doubleSix, name, children }: {
-  width: string; doubleSix?: boolean; name: string; children: React.ReactNode;
+export function TraditionalCardFace({ width, name, children }: {
+  width: string; name: string; children: React.ReactNode;
 }) {
-  return <div data-double-six={doubleSix ? '' : undefined}
-    style={{ display: 'grid', justifyItems: 'center', width: '100%', minWidth: 0, maxWidth: width }}>
+  return <div style={{ display: 'grid', justifyItems: 'center', width: '100%', minWidth: 0, maxWidth: width }}>
     <React.Suspense fallback={<span style={{ fontSize: '0.85rem' }}>{name}</span>}>{children}</React.Suspense>
   </div>;
 }

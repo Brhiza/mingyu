@@ -1,67 +1,44 @@
+import { natalCivilDay } from '../shared/natal-age';
 import { inferFortuneScope } from '../../router-model/fortune-scope';
-import { annualYearsForCivilScope } from '../bazi/fortune-compact';
-import { getNoonGregorianDaySixtyCycle } from '../calendar';
-import { EARTHLY_BRANCHES, getYearSixtyCycle } from '../ganzhi-foundation';
+import { annualYearsForCivilScope, requestedCivilMonthsNote } from '../bazi/fortune-compact';
+import { getYearSixtyCycle } from '../ganzhi-foundation';
 import { getLunarDayForSolarDate } from '../lunar-calendar';
 import { parseSolarDate } from './calendar';
-import { parseIsoTimestamp } from '../shared/civil-time';
+import type { CivilDateParts } from '../shared/civil-time';
+import { requestedZiweiDays, ziweiAgeWindows, ziweiAnnualPeriods, type ZiweiPromptFlow } from './horoscope-range';
+import { annualAgeParts, formatBeijingInterval, personalFlowScope } from '../shared/flow-window';
+import { ziweiDailyText } from '../daily-range';
 import type { ZiweiCalculationOptions, ZiweiExactData } from '../ziwei';
 import { resolveOppositePalaceIndex } from './palace-utils';
-import { getMutagensByStem, getPalaceNames } from './stars';
+import { getLuYangTuoMaIndex, getMutagensByStem, getPalaceNames } from './stars';
 import type { EarthlyBranch, HeavenlyStem } from './types';
 
 export interface ZiweiPromptFlowRuntime {
-  resolveCompactReference: (
-    data: ZiweiExactData,
-    refTs: number,
-  ) => Promise<{
-    civilWall: number;
-    yearly?: { heavenlyStem: string; earthlyBranch: string };
-    currentNominalAge?: number;
-  }>;
-  formatRequestedFlowMonths: (
-    data: ZiweiExactData,
-    months: ReturnType<typeof inferFortuneScope>['months'],
-    refTs?: number,
-    options?: { preserveWholeRefMonth?: boolean },
-  ) => Promise<string>;
+  resolveCompactReference: (data: ZiweiExactData, refTs: number, confirmedAt?: number) => Promise<ZiweiPromptFlow | undefined>;
+  formatRequestedFlowMonths: typeof import('./flow-months').formatRequestedFlowMonths;
 }
-
-const BEIJING_OFFSET_MS = 8 * 3_600_000;
-const LUCUN_BRANCH_BY_STEM: Record<string, EarthlyBranch> = {
-  甲: '寅', 乙: '卯', 丙: '巳', 戊: '巳', 丁: '午', 己: '午', 庚: '申', 辛: '酉', 壬: '亥', 癸: '子',
-};
 
 export async function buildCompactZiweiFortuneBlock(
   data: ZiweiExactData,
   question: string,
   includeDecadal: boolean,
   runtime: ZiweiPromptFlowRuntime,
+  refTs: number,
+  ref: CivilDateParts,
+  flow?: ZiweiPromptFlow,
   calcOptions?: ZiweiCalculationOptions,
-  referenceTime?: string,
 ): Promise<string> {
   const palaces = data.natal.palaces;
   if (!palaces.length || !palaces.every((p) => Array.isArray(p.decadal?.range) && p.decadal.range.length === 2 && p.decadal.range[0] > 0)) {
     return '';
   }
-  const fallbackTs = parseIsoTimestamp(referenceTime ?? '');
-  const refTs = data.reference?.utcTimestamp ?? (Number.isFinite(fallbackTs) ? fallbackTs : Date.now());
   const { effectiveDate } = data.basis;
-  const { civilWall, yearly, currentNominalAge } = data.reference
-    ? {
-        civilWall: parseIsoTimestamp(`${data.reference.localDateTime}Z`),
-        yearly: data.reference.layers.yearly,
-        currentNominalAge: data.reference.layers.age.nominalAge,
-      }
-    : data.input.birth.clock.kind === 'exact' && (data.input.gender as string) !== 'neutral'
-      ? await runtime.resolveCompactReference(data, refTs)
-      : { civilWall: refTs + BEIJING_OFFSET_MS, yearly: undefined, currentNominalAge: undefined };
-
-  const rawRefYear = new Date(civilWall).getUTCFullYear();
-  const refYearlyGz = yearly && yearly.heavenlyStem + yearly.earthlyBranch;
-  const refYear = [rawRefYear, rawRefYear - 1, rawRefYear + 1].find((year) => getYearSixtyCycle(year) === refYearlyGz) ?? rawRefYear;
+  const currentNominalAge = flow?.nominalAge;
+  const rawRefYear = ref.year;
+  const refYear = flow?.year ?? rawRefYear;
+  const civilBirthYear = natalCivilDay(data.basis.utcDateTime, data.input.birth).year;
   const birthYear = data.basis.rules.ageDivide === 'birthday'
-    ? Number(data.basis.localDateTime.slice(0, 4))
+    ? civilBirthYear
     : getLunarDayForSolarDate(parseSolarDate(effectiveDate)).getYear();
 
   const starPalaceMap = new Map<string, string>();
@@ -74,33 +51,34 @@ export async function buildCompactZiweiFortuneBlock(
   }
   const lines: string[] = [];
   const palacesByBranch = new Map(palaces.map((palace) => [palace.earthlyBranch, palace]));
-  const luYangTuoNote = (stemChar: string, prefix: '大' | '流') => {
-    const luBr = LUCUN_BRANCH_BY_STEM[stemChar];
-    if (!luBr) return '';
-    const luIdx = EARTHLY_BRANCHES.indexOf(luBr);
-    if (luIdx < 0) return '';
-    const yangBr = EARTHLY_BRANCHES[(luIdx + 1) % 12]!;
-    const tuoBr = EARTHLY_BRANCHES[(luIdx + 11) % 12]!;
-    const pName = (b: string) => palacesByBranch.get(b as EarthlyBranch)?.name ?? b;
-    return `${prefix}禄${luBr}(${pName(luBr)})/${prefix}羊${yangBr}(${pName(yangBr)})/${prefix}陀${tuoBr}(${pName(tuoBr)})`;
+  const luYangTuoNote = (stem: HeavenlyStem, branch: EarthlyBranch, prefix: '大' | '流') => {
+    const { luIndex, yangIndex, tuoIndex } = getLuYangTuoMaIndex(stem, branch);
+    const place = (index: number) => `${palaces[index].earthlyBranch}(${palaces[index].name})`;
+    return `${prefix}禄${place(luIndex)}/${prefix}羊${place(yangIndex)}/${prefix}陀${place(tuoIndex)}`;
   };
   let currentDecadalBlock = '';
   let currentDecadalPalace: (typeof palaces)[number] | undefined;
+  const firstAge = Math.min(...palaces.map((p) => p.decadal.range[0]));
+  const cycleShift = currentNominalAge && currentNominalAge >= firstAge ? Math.floor((currentNominalAge - firstAge) / 120) * 120 : 0;
   const sortedPalaces = [...palaces].sort((a, b) => a.decadal.range[0] - b.decadal.range[0]);
+  const shifted = (p: typeof palaces[number]) => p.decadal.range.map((age) => age + cycleShift);
+  if (includeDecadal && flow?.kind === 'childhood') {
+    const p = palaces[flow.decadal.index]!;
+    lines.push(`当前童限：虚岁${currentNominalAge}岁·本命${p.name}${p.heavenlyStem}${p.earthlyBranch}（未起大限）`);
+  }
   if (includeDecadal) {
-    const currentIdx = currentNominalAge !== undefined
-      ? sortedPalaces.findIndex((p) => currentNominalAge >= p.decadal.range[0] && currentNominalAge <= p.decadal.range[1])
-      : -1;
+    const currentIdx = flow?.kind === 'decadal' ? sortedPalaces.findIndex((p) => p.index === flow.decadal.index) : -1;
     if (currentIdx >= 0) currentDecadalPalace = sortedPalaces[currentIdx];
-    const windowEnd = currentIdx >= 8 ? Math.min(sortedPalaces.length, currentIdx + 2) : Math.min(sortedPalaces.length, 8);
-    const windowStart = Math.max(0, windowEnd - 8);
+    const currentBounds = currentDecadalPalace ? shifted(currentDecadalPalace) : undefined;
+    const currentSpans = currentBounds && flow ? await ziweiAgeWindows(data, flow.validFrom, [currentBounds[0]], false, birthYear,
+      currentBounds[1] - currentBounds[0] + 1) : [];
     const decadalLine = sortedPalaces
-      .slice(windowStart, windowEnd)
       .map((p) => {
-        const [start, end] = p.decadal.range;
-        const isCurrent = currentNominalAge !== undefined && currentNominalAge >= start && currentNominalAge <= end;
+        const [start, end] = shifted(p);
+        const isCurrent = p === currentDecadalPalace;
         const dMut = isCurrent ? getMutagensByStem(p.heavenlyStem as HeavenlyStem, data.basis.rules.mutagenSchool) : undefined;
-        const yearSpan = isCurrent && Number.isFinite(birthYear) ? `${birthYear + start - 1}-${birthYear + end - 1}年` : '';
+        const yearSpan = isCurrent && currentSpans.length
+          ? `${data.basis.rules.ageDivide === 'birthday' ? '公历生日' : '农历正月初一'}换岁，${currentSpans.map(formatBeijingInterval).join('、')}${birthYear + end > 2500 ? '（仅列至2500年末）' : ''}` : '';
         const jiOppIdx = dMut?.[3] && starPalaceIndexMap.has(dMut[3])
           ? resolveOppositePalaceIndex(starPalaceIndexMap.get(dMut[3])!)
           : -1;
@@ -112,18 +90,19 @@ export async function buildCompactZiweiFortuneBlock(
           : dMut && dMut[0] && dMut[3]
             ? `禄${dMut[0]}${starPalaceMap.get(dMut[0]) ? `@${starPalaceMap.get(dMut[0])}` : ''}/忌${dMut[3]}${starPalaceMap.get(dMut[3]) ? `@${starPalaceMap.get(dMut[3])}` : ''}${jiSuffix}`
             : '';
-        const lyt = isCurrent ? luYangTuoNote(p.heavenlyStem, '大') : '';
+        const lyt = isCurrent ? luYangTuoNote(p.heavenlyStem as HeavenlyStem, p.earthlyBranch as EarthlyBranch, '大') : '';
         const bracketContent = [yearSpan, mutPart, lyt].filter(Boolean).join('·');
         const dTag = bracketContent ? `[${bracketContent}]` : '';
         return `${p.name}${p.heavenlyStem}${p.earthlyBranch}(${start}-${end}${isCurrent ? '·当前' : ''})${dTag}`;
       })
       .join('｜');
     lines.push(`大限：${decadalLine}`);
-    if (currentIdx >= 1 && currentDecadalPalace) {
-      const prevDec = sortedPalaces[currentIdx - 1]!;
-      const [curStart] = currentDecadalPalace.decadal.range;
+    if ((currentIdx >= 1 || (currentIdx === 0 && cycleShift > 0)) && currentDecadalPalace) {
+      const prevDec = sortedPalaces.at(currentIdx - 1)!;
+      const prevAges = shifted(prevDec).map(age => age - (currentIdx === 0 ? 120 : 0));
+      const [curStart] = shifted(currentDecadalPalace);
       if (currentNominalAge !== undefined && currentNominalAge <= curStart + 1) {
-        lines.push(`大限交脱提示：虚岁${currentNominalAge}岁正值前限${prevDec.name}${prevDec.heavenlyStem}${prevDec.earthlyBranch}(${prevDec.decadal.range.join('-')}岁)→现限${currentDecadalPalace.name}${currentDecadalPalace.heavenlyStem}${currentDecadalPalace.earthlyBranch}(${currentDecadalPalace.decadal.range.join('-')}岁)交脱期（紫微大限以虚岁计，通行按农历正月初一/立春换限，部分流派按农历生日交脱；交脱前后一年兼参前限余气）。`);
+        lines.push(`大限交脱提示：虚岁${currentNominalAge}岁正值前限${prevDec.name}${prevDec.heavenlyStem}${prevDec.earthlyBranch}(${prevAges.join('-')}岁)→现限${currentDecadalPalace.name}${currentDecadalPalace.heavenlyStem}${currentDecadalPalace.earthlyBranch}(${shifted(currentDecadalPalace).join('-')}岁)交脱期（紫微大限以虚岁计，本盘按${data.basis.rules.ageDivide === 'birthday' ? '公历生日' : '农历正月初一'}换岁；交脱前后一年兼参前限余气）。`);
       }
     }
     if (currentDecadalPalace) {
@@ -140,14 +119,60 @@ export async function buildCompactZiweiFortuneBlock(
     }
   }
 
-  const scopeBirthYear = Number.isFinite(birthYear) ? birthYear : undefined;
-  const yearRange = { minYear: 1900, maxYear: 2500 };
-  const civilAnchor = civilWall - BEIJING_OFFSET_MS;
-  const civilScope = inferFortuneScope(question, rawRefYear, civilAnchor, scopeBirthYear, calcOptions?.timingMode, yearRange);
+  const scopeBirthYear = civilBirthYear;
+  // 紫微大限逐 120 岁循环，能排至 2500 年。超出具体生日上界的年龄仍由 ziweiAgeWindows 排除。
+  const yearRange = { minYear: 1900, maxYear: 2500, maximumAge: Math.max(100, 2500 - birthYear + 1) };
+  const firstDay = natalCivilDay(flow?.validFrom ?? data.basis.utcDateTime, data.input.birth);
+  const civilScope = personalFlowScope(
+    inferFortuneScope(question, rawRefYear, ref, scopeBirthYear, calcOptions?.timingMode, yearRange),
+    firstDay, '出生地',
+  );
+  if (civilScope.calendarPeriods) {
+    if (!civilScope.calendarPeriods.ranges.length) return civilScope.calendarPeriods.note;
+    lines.push(`${civilScope.calendarPeriods.note}流月按出生地民用日期裁剪，排盘换月仍依所选规则，流年仅作整年背景。`);
+  }
   if (civilScope.granularity === 'natal') return '';
-  const targetYears = annualYearsForCivilScope(civilScope, refYear, yearRange.maxYear);
-  const splitYearlyBullets = targetYears.length > 3;
-  const yearlyItems = targetYears.map((year) => {
+  const requestedMonths = requestedCivilMonthsNote(civilScope);
+  if (requestedMonths) lines.push(requestedMonths);
+  if (civilScope.springFestival) {
+    lines.push(`问期：${civilScope.reason}。春节以排盘日正月初一为界，流年仍依所选换年法，仅作整年背景。`);
+  }
+  const ages = civilScope.explicitAges ?? [];
+  const fullAge = civilScope.explicitAgeSystem === 'fullYears';
+  const ageSpans = flow && ages.length ? await ziweiAgeWindows(data, flow.validFrom, ages, fullAge, birthYear) : [];
+  if (ages.length) {
+    const rule = fullAge ? '周岁按出生地公历生日' : data.basis.rules.ageDivide === 'birthday' ? '虚岁按出生地公历生日' : '虚岁按排盘钟农历正月初一';
+    lines.push(`${civilScope.reason}，${rule}换岁，与本盘流年及大限取交集。`);
+    if (ages.some(age => !ageSpans.some(s => s.age === age))) lines.push('未能定位或超出排盘范围的年龄不作推断。');
+  }
+  const years = new Set(ages.length ? civilScope.explicitYears : annualYearsForCivilScope(civilScope, refYear, yearRange.maxYear));
+  // 按每段已经排出的年柱补足年界另一侧，不把目标日的公历年误当成其流年。
+  const daily = await requestedZiweiDays(data, civilScope.dates, flow?.validFrom, civilScope.springFestival, year => years.add(year));
+  const requestedYears = [...years].sort((a, b) => a - b);
+  const targetYears = requestedYears.filter(year => !flow || year >= flow.firstFlowYear);
+  const dayTokens = civilScope.dates.flatMap((d, index) => {
+    const rows = daily[index];
+    return rows?.length ? [`${d.year}/${d.month}/${d.day}：${rows.map(ziweiDailyText).join('、')}`] : [];
+  });
+  const months = civilScope.months.filter(m => m.year * 100 + m.month >= firstDay.year * 100 + firstDay.month);
+  if (requestedYears.length !== targetYears.length || dayTokens.length !== civilScope.dates.length || months.length !== civilScope.months.length) {
+    lines.push('已略去出生前的流运及没有有效区间的日期，出生所在年、月、日只论出生后时段。');
+  }
+  // 岁窗可能跨两个流年界，如正月初一先于立春、下一年又在立春后。
+  const periodYears = [...new Set([...targetYears, ...ageSpans.flatMap(s => [s.year - 1, s.year, s.year + 1])])].sort((a, b) => a - b);
+  const periods = flow ? await ziweiAnnualPeriods(data, flow.validFrom, periodYears) : [];
+  const ageLabels = ageSpans.map(s => ({ ...s, ageLabel: `${s.age}${fullAge ? '周岁' : '虚岁'}` }));
+  const yearlyParts = periodYears.flatMap<{ year: number; span: string; limit?: typeof periods[number] }>(year => {
+    const wholeYear = targetYears.includes(year);
+    const matches = periods.filter(item => item.year === year).flatMap(period => annualAgeParts(period, ageLabels, wholeYear));
+    if (!matches.length) return wholeYear ? [{ year, span: '' }] : [];
+    return matches.map(limit => ({
+      year, limit, span: limit.ageLabel || matches.length > 1 || limit.startTimestamp === flow?.validFrom || year === 2500
+        ? limit.ageLabel + formatBeijingInterval(limit) : '',
+    }));
+  });
+  const splitYearlyBullets = yearlyParts.length > 3;
+  const yearlyItems = yearlyParts.map(({ year, limit, span }) => {
     const ganZhi = getYearSixtyCycle(year);
     const stem = ganZhi[0] as HeavenlyStem;
     const branch = ganZhi[1];
@@ -169,18 +194,14 @@ export async function buildCompactZiweiFortuneBlock(
     const jiOppIdx = jiP.idx !== undefined ? resolveOppositePalaceIndex(jiP.idx) : undefined;
     const jiOppNatal = jiOppIdx !== undefined ? palaces[jiOppIdx]?.name ?? '' : '';
     const palHint = luP.nat && jiP.nat ? `[${fmtPlace(luP.nat, luP.flow)}/${fmtPlace(jiP.nat, jiP.flow)}]` : '';
-    const includeFullYearExtras = splitYearlyBullets || year === refYear;
-    const quanKe = includeFullYearExtras && quan && ke && quanP.nat && keP.nat
-      ? `·权${quan}@本${quanP.nat}/科${ke}@本${keP.nat}`
-      : '';
+    const quanKe = [
+      quan && `权${quan}${quanP.nat ? '@本' + quanP.nat : ''}`,
+      ke && `科${ke}${keP.nat ? '@本' + keP.nat : ''}`,
+    ].filter(Boolean).join('/');
     const jiOppText = jiOppNatal ? `·忌冲本${jiOppNatal}` : '';
-    const sihua = lu && ji ? `·禄${lu}/忌${ji}${palHint}${quanKe}${jiOppText}` : '';
-    const yearNominalAge = data.basis.rules.ageDivide === 'birthday' && year === refYear && currentNominalAge !== undefined
-      ? currentNominalAge
-      : Number.isFinite(birthYear) ? Math.max(1, year - birthYear + 1) : undefined;
-    const yearDecadalPalace = (yearNominalAge !== undefined
-      ? sortedPalaces.find((p) => yearNominalAge >= p.decadal.range[0] && yearNominalAge <= p.decadal.range[1])
-      : undefined) ?? currentDecadalPalace;
+    const sihua = lu && ji ? `·禄${lu}/忌${ji}${palHint}${quanKe ? '·' + quanKe : ''}${jiOppText}` : '';
+    const limitPalace = limit && palaces.find(p => p.index === limit.index);
+    const yearDecadalPalace = limit?.kind === 'decadal' ? limitPalace : undefined;
     const decMutagens = yearDecadalPalace
       ? getMutagensByStem(yearDecadalPalace.heavenlyStem as HeavenlyStem, data.basis.rules.mutagenSchool)
       : undefined;
@@ -199,31 +220,31 @@ export async function buildCompactZiweiFortuneBlock(
         ? `·⚠️大限${decJiStar}忌×流年${lu}禄同星交战`
         : '';
     const palacePart = `${targetPalace ? `落${targetPalace.name}${branch}` : `落${branch}宫`}${sameAsDecadal ? '·岁限同宫' : ''}${hitByDecJi ? `·⚠️大限忌冲${year}流命` : ''}${battleNote}`;
-    const yLyt = includeFullYearExtras ? luYangTuoNote(stem, '流') : '';
-    return `${year}${ganZhi}(${palacePart}${sihua}${yLyt ? `·${yLyt}` : ''})`;
+    const yLyt = luYangTuoNote(stem, branch as EarthlyBranch, '流');
+    const limitLabel = limitPalace ? `·${yearDecadalPalace ? '大限' : '童限'}叠本${limitPalace.name}${limitPalace.earthlyBranch}` : '';
+    return `${year}${ganZhi}${span}(${palacePart}${limitLabel}${sihua}${yLyt ? `·${yLyt}` : ''})`;
   });
   const singleYearLine = `流年：${yearlyItems.join('｜')}`;
-  lines.push(splitYearlyBullets || singleYearLine.length > 350 ? `流年：\n${yearlyItems.map((item) => `- ${item}`).join('\n')}` : singleYearLine);
+  if (yearlyItems.length) lines.push(splitYearlyBullets || singleYearLine.length > 350 ? `流年：\n${yearlyItems.map((item) => `- ${item}`).join('\n')}` : singleYearLine);
 
   const subParts: string[] = [];
-  const preserveWholeRefMonth = data.basis.rules.horoscopeDivide === 'exact'
-    || /\d{1,2}月|[正一二三四五六七八九十冬腊]+月/u.test(question);
-  const flowMonths = await runtime.formatRequestedFlowMonths(data, civilScope.months, refTs, { preserveWholeRefMonth });
+  const flowMonths = await runtime.formatRequestedFlowMonths(data, months, refTs, {
+    validFrom: flow?.validFrom, springFestival: civilScope.springFestival, calendarPeriods: civilScope.calendarPeriods,
+  });
   if (flowMonths) lines.push(`参考流月：\n${flowMonths}`);
-  if (civilScope.dates.length > 0) {
-    const dayTokens = civilScope.dates.map((d) => `${d.month}/${d.day}${getNoonGregorianDaySixtyCycle(d.year, d.month, d.day)}`);
+  if (dayTokens.length > 0) {
     if (dayTokens.length > 8) {
       if (subParts.length > 0) {
         lines.push(subParts.join('；'));
         subParts.length = 0;
       }
       const rows: string[] = [];
-      for (let i = 0; i < dayTokens.length; i += 8) {
-        rows.push(dayTokens.slice(i, i + 8).join('｜'));
+      for (let i = 0; i < dayTokens.length; i += 3) {
+        rows.push(dayTokens.slice(i, i + 3).join('｜'));
       }
-      lines.push(`参考流日（共${dayTokens.length}天）：\n${rows.join('\n')}`);
+      lines.push(`参考流日（出生地民用日期，按排盘钟分段，共${dayTokens.length}天）：\n${rows.join('\n')}`);
     } else {
-      subParts.push(`参考流日：${dayTokens.join('｜')}`);
+      subParts.push(`参考流日（出生地民用日期，按排盘钟分段）：${dayTokens.join('｜')}`);
     }
   }
   if (subParts.length > 0) lines.push(subParts.join('；'));

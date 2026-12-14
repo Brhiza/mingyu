@@ -1,15 +1,21 @@
 import { type FortuneTimingMode } from '../../router-model/fortune-timing-provider';
-import { resolveChinaDstCandidateClock } from '../birth-time';
-import { getNoonGregorianDaySixtyCycle, getSolarTermBoundaries, getSolarTermPillarsAt } from '../calendar';
-import { getYearMonthGanZhi, getYearSixtyCycle, getVoidBranches, isStemHe, type EarthRule } from '../ganzhi-foundation';
-import { BEIJING_TIMEZONE_HOURS, createTimezoneOffsetReader, getCivilDateTimeAtFixedOffset, HOUR_MS, parseIsoTimestamp } from '../shared/civil-time';
+import { chinaDstCivilOffsetAt } from '../birth-time';
+import { getSolarTermBoundaries, getSolarTermBoundary } from '../calendar';
+import { baziDaySegments } from '../daily-range';
+import { getYearSixtyCycle, getVoidBranches, isSheng, isStemHe, type EarthRule } from '../ganzhi-foundation';
+import { BEIJING_TIMEZONE_HOURS, createTimezoneOffsetReader, createUtcTimestamp, getBeijingYear as beijingYear, getCivilDateTimeAtFixedOffset, parseIsoTimestamp, shiftUtcTimestampByTimezone } from '../shared/civil-time';
 import { buildPillarFact, type BaziPillar, type PillarName } from './pillars';
 import { branchFormationGroups, branchesClash, comparePillars, halfGroups, stemElementOf } from './natal-facts';
 import { pillarPositions } from './pillar-labels';
-import type { calculateBaziFortune } from './fortune';
+import { baziAgeBoundaryLabel, intersectBaziFortuneYear, type calculateBaziFortune } from './fortune';
+import { baziAgeWindows, yearsInBaziWindow } from './age-windows';
+import { baziBeijingTermCut, baziCycleCuts, baziCycleTransitions, baziFlowAtBeijingInstant, baziFlowYearForPillar,
+  baziYearWindow, cycleAt, flowYearAtBeijingInstant, type BaziFlowRules } from './flow-boundaries';
+import { annualAgeParts, formatBeijingInterval as baziIntervalText, personalFlowScope, splitTimeWindow as splitBaziWindow } from '../shared/flow-window';
 import type { PatternRelationsResult } from './pattern-relations';
 import type { UsefulGodResult } from './useful-god';
 import { inferFortuneScope, type FortuneScope } from '../../router-model/fortune-scope';
+import { lunarYearStartBeijing } from '../lunar-calendar';
 import {
   annotateBoundStemClashTags,
   applyBranchFormationAvoidPenalty,
@@ -39,6 +45,7 @@ export interface CompactFortuneDynamicsInput {
   question?: string;
   referenceTime?: string | number;
   referenceYear?: number;
+  flowRules?: BaziFlowRules;
   timingMode?: FortuneTimingMode;
 }
 
@@ -51,12 +58,13 @@ export interface CompactFortuneStep extends FortuneSignal {
   isCurrent: boolean;
 }
 
-export interface CompactFortuneYear extends FortuneSignal { year: number }
-export interface CompactFortuneMonth extends CompactFortuneYear { month: number; termStartNote?: string }
+export interface CompactFortuneYear extends FortuneSignal { year: number; span?: string; cycleLabel?: string }
+export interface CompactFortuneMonth extends CompactFortuneYear { month: number; termStartNote?: string; annualLabel?: string }
 export interface CompactFortuneDay extends CompactFortuneMonth { day: number }
 
 export interface CompactFortuneDynamics {
   scope: FortuneScope;
+  omittedPeriods: boolean;
   favorableWuxing: string[];
   unfavorableWuxing: string[];
   dayun: CompactFortuneStep[];
@@ -64,48 +72,66 @@ export interface CompactFortuneDynamics {
   months: CompactFortuneMonth[];
   days: CompactFortuneDay[];
   bestDayun: CompactFortuneStep[];
-  cycleTransitions: Array<{ year: number; month: number; fromGanZhi: string; toGanZhi: string }>;
+  cycleTransitions: Array<{ timestamp: number; fromGanZhi: string; toGanZhi: string }>;
 }
 
-const BEIJING_OFFSET_MS = BEIJING_TIMEZONE_HOURS * HOUR_MS;
-const getGregorianMidMonthGanZhi = (year: number, month: number) =>
-  month === 1 ? getYearMonthGanZhi(year - 1, 11) : getYearMonthGanZhi(year, month - 2);
-const beijingYear = (timestamp: number) => new Date(timestamp + BEIJING_OFFSET_MS).getUTCFullYear();
 
 /** Keep requested calendar dates fixed while anchoring the annual context to the active pillar year. */
 export function annualYearsForCivilScope(scope: FortuneScope, annualYear: number, maxYear = 2100) {
-  const targeted = scope.focus === 'explicit-years' || scope.focus === 'explicit-dates' || scope.focus === 'full-month-days';
+  // 今明两年仍从本派现行年柱补月窗背景；远期或历史月则只用目标月份自己的年份。
+  const separateMonths = scope.explicitMonths?.some(({ year }) => year < scope.referenceYear || year > scope.referenceYear + 1);
+  const targeted = scope.calendarPeriods || scope.springFestival || separateMonths || scope.focus === 'explicit-years'
+    || scope.focus === 'explicit-dates' || (scope.granularity === 'day' && scope.years[0] !== scope.referenceYear);
   if (targeted || annualYear === scope.referenceYear || !scope.years.length) return [...new Set(scope.years)];
   const clamp = (year: number) => Math.min(maxYear, Math.max(1900, year));
-  const monthYears = scope.months.map(({ year }) => year);
-  const thirdYear = clamp(scope.referenceYear + 2);
-  const context = scope.focus === 'month-term'
-    ? [scope.referenceYear, clamp(scope.referenceYear + 1),
-      ...(scope.years.includes(thirdYear) && !monthYears.includes(thirdYear) ? [thirdYear] : [])]
-    : scope.years;
-  const years = context.map((year) => clamp(annualYear + year - scope.referenceYear));
-  return [...new Set([...years, ...monthYears, ...scope.dates.map(({ year }) => year)])].sort((a, b) => a - b);
+  // 背景流年从本派当前流年起排；公历日、月已定位，额外并入原年，不能挤掉中间流年。
+  const years = new Set(scope.years.map((_, offset) => clamp(annualYear + offset)));
+  for (const point of [...scope.dates, ...scope.months]) years.add(point.year);
+  return [...years].sort((a, b) => a - b);
 }
 
 export function resolveCompactFortuneWindow(input: Omit<CompactFortuneDynamicsInput, 'patternRelations'>) {
   const { chart, fortune, question = '', referenceTime } = input;
   const parsed = typeof referenceTime === 'string' ? parseIsoTimestamp(referenceTime) : NaN;
   const refTimestamp = typeof referenceTime === 'number' ? referenceTime : Number.isFinite(parsed) ? parsed : Date.now();
-  const refYear = input.referenceYear ?? getSolarTermPillarsAt(refTimestamp).solarTermYear;
+  const refYear = input.referenceYear ?? flowYearAtBeijingInstant(refTimestamp, input.flowRules);
   const { timeZoneId, timezone = BEIJING_TIMEZONE_HOURS } = chart.basis;
   const offsetAt = timeZoneId ? createTimezoneOffsetReader(timeZoneId) : (timestamp: number) =>
-    chart.input?.applyChinaDst && resolveChinaDstCandidateClock(timestamp).usedChinaDstCorrection ? 9 : timezone;
-  const civilAnchor = refTimestamp + (offsetAt(refTimestamp) - BEIJING_TIMEZONE_HOURS) * HOUR_MS;
+    chart.input?.applyChinaDst ? chinaDstCivilOffsetAt(timestamp) : timezone;
+  const civilAnchor = shiftUtcTimestampByTimezone(refTimestamp, offsetAt(refTimestamp) - BEIJING_TIMEZONE_HOURS);
   const civilYear = beijingYear(civilAnchor);
-  const civilBirthYear = new Date(fortune.birthTimestamp + offsetAt(fortune.birthTimestamp) * HOUR_MS).getUTCFullYear();
-  const civilScope = inferFortuneScope(question, civilYear, civilAnchor, civilBirthYear, input.timingMode);
+  const birth = getCivilDateTimeAtFixedOffset(new Date(fortune.birthTimestamp), offsetAt(fortune.birthTimestamp));
+  const civilScope = personalFlowScope(
+    inferFortuneScope(question, civilYear, civilAnchor, birth.year, input.timingMode),
+    getCivilDateTimeAtFixedOffset(new Date(fortune.birthTimestamp), BEIJING_TIMEZONE_HOURS), '北京',
+  );
   const scope = { ...civilScope, years: annualYearsForCivilScope(civilScope, refYear) };
-  return { refTimestamp, scope };
+  if (scope.dates.length) {
+    const years = new Set(scope.years);
+    for (const date of scope.dates) {
+      const start = createUtcTimestamp(date.year, date.month - 1, date.day, -BEIJING_TIMEZONE_HOURS);
+      const window = { startTimestamp: Math.max(start, fortune.birthTimestamp), endTimestamp: start + 86_400_000 };
+      if (window.endTimestamp > window.startTimestamp) {
+        for (const year of yearsInBaziWindow(window, input.flowRules)) years.add(year);
+      }
+    }
+    scope.years = [...years].sort((a, b) => a - b);
+  }
+  const full = scope.explicitAgeSystem === 'fullYears';
+  const ageWindows = (scope.explicitAges ?? []).flatMap(age =>
+    baziAgeWindows(age, full, birth, { timezone, timeZoneId, applyChinaDst: chart.input?.applyChinaDst },
+      fortune.birthTimestamp, chart.pillars.year.ganZhi, input.flowRules)
+      .map(span => ({ ...span, ageLabel: `${age}${full ? '周岁' : '虚岁'}` })));
+  if (scope.explicitAges?.length) {
+    scope.reason += full ? '，周岁按出生地公历生日换岁' : `，虚岁按原盘${baziAgeBoundaryLabel(input.flowRules?.yearBoundary)}换岁`;
+    scope.years = [...new Set([...scope.explicitYears, ...ageWindows.flatMap(span => yearsInBaziWindow(span, input.flowRules))])].sort((a, b) => a - b);
+  }
+  return { refTimestamp, scope, ageWindows, birthFlowYear: baziFlowYearForPillar(birth.year, chart.pillars.year.ganZhi) };
 }
 
 export function buildCompactFortuneDynamics(input: CompactFortuneDynamicsInput): CompactFortuneDynamics {
   const { chart, fortune, patternRelations } = input;
-  const { refTimestamp, scope } = resolveCompactFortuneWindow(input);
+  const { refTimestamp, scope, ageWindows, birthFlowYear } = resolveCompactFortuneWindow(input);
   const fav = new Set(chart.usefulGod.favorableWuxing);
   const unfav = new Set(chart.usefulGod.unfavorableWuxing);
   const dayMaster = chart.pillars.day.gan;
@@ -132,17 +158,16 @@ export function buildCompactFortuneDynamics(input: CompactFortuneDynamicsInput):
     return signal;
   };
 
-  const currentIdx = fortune.cycles.findIndex((cycle) => cycle.startTimestamp <= refTimestamp && refTimestamp < cycle.endTimestamp);
-  const dayunLimit = currentIdx >= 8 ? Math.min(fortune.cycles.length, currentIdx + 2) : 8;
-  const dayun = fortune.cycles.slice(0, dayunLimit).map((cycle): CompactFortuneStep => {
-    const startYear = beijingYear(cycle.startTimestamp);
-    const endYear = beijingYear(cycle.endTimestamp);
-    const startAge = fortune.startAge.years + cycle.index * 10;
+  // 各步换运和年界独立，十年运程可能与十一条流年相交。
+  const dayun = fortune.cycles.map((cycle): CompactFortuneStep => {
+    const startYear = flowYearAtBeijingInstant(cycle.startTimestamp, input.flowRules);
+    const endYear = flowYearAtBeijingInstant(cycle.endTimestamp - 1, input.flowRules);
+    const startAge = Math.max(1, startYear - birthFlowYear + 1);
+    const endAge = Math.max(1, endYear - birthFlowYear + 1);
     const isCurrent = cycle.startTimestamp <= refTimestamp && refTimestamp < cycle.endTimestamp;
-    const isCurrentOrNext = isCurrent || (currentIdx >= 0 && cycle.index === currentIdx + 1);
-    const { ganZhi, ...signal } = evaluate(cycle.ganZhi, cycle.pillar, true, isCurrentOrNext, true);
+    const { ganZhi, ...signal } = evaluate(cycle.ganZhi, cycle.pillar, true, true, true);
     signal.clashTags = annotateBoundStemClashTags(cycle.pillar, chart.pillars, boundStems, fav, unfav, signal.clashTags);
-    return { index: cycle.index, ganZhi, startAge, endAge: startAge + 9, startYear, endYear, isCurrent, ...signal };
+    return { index: cycle.index, ganZhi, startAge, endAge, startYear, endYear, isCurrent, ...signal };
   });
 
   const dmElement = chart.pillars.day.stemElement;
@@ -159,7 +184,33 @@ export function buildCompactFortuneDynamics(input: CompactFortuneDynamicsInput):
     : undefined;
   const dayVoids = new Set<string>(getVoidBranches(chart.pillars.day.ganZhi));
 
-  const years = scope.years.map((year): CompactFortuneYear => {
+  // 岁运、节月、流日均取北京时间半开区间。边界由年法、节法、子时法与个人交运各自决定。
+  const { yearBoundary, solarTermMode } = input.flowRules ?? {};
+  const cycleCuts = baziCycleCuts(fortune.cycles);
+  const lastEnd = fortune.cycles.at(-1)!.endTimestamp;
+  let omittedPeriods = ageWindows.some(window => window.endTimestamp > lastEnd)
+    || Boolean(scope.explicitAges?.length && !ageWindows.length);
+  const clip = (start: number, end: number) => {
+    const startTimestamp = Math.max(start, fortune.birthTimestamp);
+    const endTimestamp = Math.min(end, lastEnd);
+    if (start !== startTimestamp || end !== endTimestamp) omittedPeriods = true;
+    return { startTimestamp, endTimestamp };
+  };
+  const yearWindows = scope.years.flatMap(year => {
+    const interval = intersectBaziFortuneYear(year, [fortune], yearBoundary, solarTermMode);
+    if (!interval) { omittedPeriods = true; return []; }
+    return annualAgeParts({ year, ...interval }, ageWindows, !scope.explicitAges?.length || scope.explicitYears.includes(year));
+  });
+  const annualSlices = yearWindows.flatMap(window => {
+    const full = baziYearWindow(window.year, window.year + 1, input.flowRules);
+    return splitBaziWindow(window, cycleCuts).map(segment => ({
+      year: window.year,
+      coveringCycle: cycleAt(fortune.cycles, segment.startTimestamp),
+      span: !window.ageLabel && segment.startTimestamp === full.startTimestamp && segment.endTimestamp === full.endTimestamp
+        ? '' : window.ageLabel + baziIntervalText(segment),
+    }));
+  });
+  const years = annualSlices.map(({ year, coveringCycle, span }): CompactFortuneYear => {
     const yearGz = getYearSixtyCycle(year);
     const yearPillar = buildPillarFact(yearGz, dayMaster, false, chart.basis.earthRule);
     const base = evaluate(yearGz, yearPillar, true, true);
@@ -169,44 +220,33 @@ export function buildCompactFortuneDynamics(input: CompactFortuneDynamicsInput):
       const godLabel = soleVisibleSupport.tenGod.includes('印') ? '印' : '比';
       base.clashTags.push(`合去唯${godLabel}(辨假从)`);
     }
-    const midTs = Date.UTC(year, 5, 15);
-    const coveringCycle = fortune.cycles.find((c) => c.startTimestamp <= midTs && midTs < c.endTimestamp);
     if (coveringCycle) {
       applyYearCycleInteractions(base, yearPillar, coveringCycle.pillar, coveringCycle.ganZhi, chart.pillars, fav, unfav);
-      const isWeak = fav.has(dmElement) && !unfav.has(dmElement);
-      const isStrong = unfav.has(dmElement) && !fav.has(dmElement);
-      const supportEls = new Set([dmElement, ...pillarPositions.map((p) => chart.pillars[p]).filter((p) => p.tenGod.includes('印')).map((p) => p.stemElement)]);
+      // 岁运可以自带原局未透的印星。喜比与忌比只作取用条件，不能据此反推强弱。
+      const favorsCompanion = fav.has(dmElement) && !unfav.has(dmElement);
+      const avoidsCompanion = unfav.has(dmElement) && !fav.has(dmElement);
+      const supports = (element: string) => element === dmElement || isSheng(element, dmElement);
       let supportDelta = 0;
       let drainDelta = 0;
       for (const p of [coveringCycle.pillar, yearPillar]) {
         const stemW = 1;
         const branchW = 1.5;
-        if (supportEls.has(p.stemElement)) supportDelta += stemW;
+        if (supports(p.stemElement)) supportDelta += stemW;
         else drainDelta += stemW;
-        if (supportEls.has(p.branchElement)) supportDelta += branchW;
+        if (supports(p.branchElement)) supportDelta += branchW;
         else drainDelta += branchW;
       }
-      if (isWeak && supportDelta - drainDelta >= 2) {
+      if (favorsCompanion && supportDelta - drainDelta >= 2) {
         base.clashTags.push('岁运印比重助');
-      } else if (isStrong && drainDelta - supportDelta >= 2) {
-        base.clashTags.push('岁运重泄');
+      } else if (avoidsCompanion && drainDelta - supportDelta >= 2) {
+        base.clashTags.push('岁运克泄耗偏重');
       }
     }
-    return { year, ...base };
+    return { year, span, cycleLabel: coveringCycle ? `运${coveringCycle.ganZhi}` : '未起运', ...base };
   });
 
-  const cycleTransitions: CompactFortuneDynamics['cycleTransitions'] = [];
-  if (years.length) {
-    const minTs = Date.UTC(years[0]!.year, 0, 1);
-    const maxTs = Date.UTC(years.at(-1)!.year, 11, 31, 23, 59, 59);
-    for (let i = 1; i < fortune.cycles.length; i++) {
-      const c = fortune.cycles[i]!;
-      if (c.startTimestamp >= minTs && c.startTimestamp <= maxTs) {
-        const d = new Date(c.startTimestamp + BEIJING_OFFSET_MS);
-        cycleTransitions.push({ year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, fromGanZhi: fortune.cycles[i - 1]!.ganZhi, toGanZhi: c.ganZhi });
-      }
-    }
-  }
+  const cycleTransitions = baziCycleTransitions(fortune.cycles, yearWindows).map(({ previous, current }) =>
+    ({ timestamp: current.startTimestamp, fromGanZhi: previous.ganZhi, toGanZhi: current.ganZhi }));
 
   const isAutoSingleYearMonths = !scope.months.length
     && scope.focus === 'explicit-years'
@@ -215,27 +255,43 @@ export function buildCompactFortuneDynamics(input: CompactFortuneDynamicsInput):
   const effectiveMonths = scope.months.length
     ? scope.months
     : (isAutoSingleYearMonths ? Array.from({ length: 12 }, (_, idx) => ({ year: scope.explicitYears[0]!, month: idx + 1 })) : []);
-  const allMonths = effectiveMonths.map(({ year, month }): CompactFortuneMonth => {
-    const mgz = getGregorianMidMonthGanZhi(year, month);
+  const festival = scope.springFestival;
+  const festivalStart = festival ? lunarYearStartBeijing(festival.year) : undefined;
+  const midnight = (year: number, month: number, day = 1) => createUtcTimestamp(year, month - 1, day, -BEIJING_TIMEZONE_HOURS);
+  const monthSegments = effectiveMonths.flatMap(({ year, month }) => {
+    const from = Math.max(midnight(year, month), festival?.side === 'after' && festivalStart !== undefined ? festivalStart : -Infinity);
+    const until = Math.min(midnight(year, month + 1), festival?.side === 'before' && festivalStart !== undefined ? festivalStart : Infinity);
+    if (from >= until) return [];
+    const jie = baziBeijingTermCut(getSolarTermBoundary(year, month * 2 - 1).utcTimestamp, input.flowRules);
+    const annual = baziYearWindow(year, year + 1, input.flowRules);
+    const cuts = [jie, annual.startTimestamp, annual.endTimestamp, ...cycleCuts];
+    const ranges = scope.calendarPeriods?.ranges.map(({ start, end }) => ({
+      first: Math.max(from, midnight(start.year, start.month, start.day)),
+      last: Math.min(until, midnight(end.year, end.month, end.day + 1)),
+    })) ?? [{ first: from, last: until }];
+    return ranges.flatMap(({ first, last }) => first >= last ? [] :
+      splitBaziWindow(clip(first, last), cuts).map(part => ({ year, month, ...part })));
+  });
+  const months = monthSegments.map((part): CompactFortuneMonth => {
+    const { year, month, startTimestamp } = part;
+    // 起寅仍依立春节年，参与刑合的流年依所选年界，两者不可混用。
+    const { termTs, month: mgz, flowYear: annualYear, year: fyGz } = baziFlowAtBeijingInstant(startTimestamp, input.flowRules);
     const mp = buildPillarFact(mgz, dayMaster, false, chart.basis.earthRule);
     const base = evaluate(mgz, mp, true, true, false);
-    const solarYear = month === 1 ? year - 1 : year;
-    const fyGz = getYearSixtyCycle(solarYear);
     const fyPillar = buildPillarFact(fyGz, dayMaster, false, chart.basis.earthRule);
-    const cycleMidTs = Date.UTC(year, month - 1, 15);
-    const activeJie = getSolarTermBoundaries(cycleMidTs, 'jie').active;
+    const activeJie = getSolarTermBoundaries(termTs, 'jie').active;
     const termStartNote = activeJie
       ? (() => {
           const c = getCivilDateTimeAtFixedOffset(new Date(activeJie.utcTimestamp), BEIJING_TIMEZONE_HOURS);
           return `${c.month}/${c.day}${activeJie.term.getName()}`;
         })()
       : undefined;
-    const coveringCycle = fortune.cycles.find((c) => c.startTimestamp <= cycleMidTs && cycleMidTs < c.endTimestamp);
+    const coveringCycle = cycleAt(fortune.cycles, startTimestamp);
     const natalBranchesOnly = new Set(pillarPositions.map((p) => chart.pillars[p].zhi));
     const natalAndFlow = new Set([...natalBranchesOnly, fyPillar.zhi, ...(coveringCycle ? [coveringCycle.pillar.zhi] : [])]);
     const combinedMonth = new Set([...natalAndFlow, mp.zhi]);
     const yearMonthRels: string[] = [];
-    if (month === 1) yearMonthRels.push(`属${solarYear}腊月`);
+    const annualLabel = `流年${annualYear}${fyGz}`;
     const fyRels = comparePillars(mp, fyPillar);
     const hasTKDChongFy = fyRels.some((r) => r.kind === 'tiankediChong');
     const hasTriplePunishOn = (b1: string, b2: string) => TRIPLE_PUNISH_GROUPS.some((tp) =>
@@ -315,7 +371,7 @@ export function buildCompactFortuneDynamics(input: CompactFortuneDynamicsInput):
     for (const [s, count] of stemCounts) {
       if (count >= 2) {
         const sEl = stemElementOf(s);
-        monthPriorityRels.push(`两${s}争合流月${mp.gan}${fav.has(sEl) ? `(合绊喜${sEl})` : ''}`);
+        monthPriorityRels.push(`${count === 2 ? '两' : count + '个'}${s}争合流月${mp.gan}${fav.has(sEl) ? `(合绊喜${sEl})` : ''}`);
       }
     }
     base.clashTags = annotateBoundStemClashTags(mp, chart.pillars, boundStems, fav, unfav, base.clashTags);
@@ -326,25 +382,20 @@ export function buildCompactFortuneDynamics(input: CompactFortuneDynamicsInput):
     const prunedMerged = hasHighTierMulti
       ? rawMerged.filter((t) => !/^(?:刑[年月日时](?:\(缺[^)]+\))?|害[年月日时]|同支[年月日时])$/u.test(t))
       : rawMerged;
-    base.clashTags = prunedMerged.slice(0, 8);
+    base.clashTags = prunedMerged;
     applyBranchFormationAvoidPenalty(base, mp, fav, unfav);
-    return { year, month, ...(termStartNote ? { termStartNote } : {}), ...base };
+    return { year, month, span: baziIntervalText(part), cycleLabel: coveringCycle ? `运${coveringCycle.ganZhi}` : '未起运',
+      annualLabel, ...(termStartNote ? { termStartNote } : {}), ...base };
   });
 
-  const months = isAutoSingleYearMonths
-    ? allMonths
-        .map((m) => ({ m, priority: m.clashTags.length * 3 + Math.abs(m.favorableScore) + (m.triggersPathogen || m.triggersRemedy ? 2 : 0) }))
-        .sort((a, b) => b.priority - a.priority || a.m.month - b.m.month)
-        .slice(0, 4)
-        .map((x) => x.m)
-        .sort((a, b) => a.month - b.month)
-    : allMonths;
-  const days = scope.dates.map(({ year, month, day }) => {
-    const res = evaluate(getNoonGregorianDaySixtyCycle(year, month, day), undefined, true, true);
-    return { year, month, day, ...res, clashTags: res.clashTags.slice(0, 4) };
+  const days = scope.dates.flatMap(({ year, month, day }) => {
+    const parts = baziDaySegments({ year, month, day }, input.flowRules, fortune.birthTimestamp, lastEnd);
+    omittedPeriods ||= parts.some(p => !p.covered);
+    return parts.filter(p => p.covered).map(({ ganZhi, span }) =>
+      ({ year, month, day, span, ...evaluate(ganZhi, undefined, true, true) }));
   });
 
   const bestDayun = dayun.filter((step) => step.favorableScore > 0)
     .sort((a, b) => b.favorableScore - a.favorableScore || a.index - b.index).slice(0, 2);
-  return { scope, favorableWuxing: [...chart.usefulGod.favorableWuxing], unfavorableWuxing: [...chart.usefulGod.unfavorableWuxing], dayun, years, months, days, bestDayun, cycleTransitions };
+  return { scope, omittedPeriods, favorableWuxing: [...chart.usefulGod.favorableWuxing], unfavorableWuxing: [...chart.usefulGod.unfavorableWuxing], dayun, years, months, days, bestDayun, cycleTransitions };
 }

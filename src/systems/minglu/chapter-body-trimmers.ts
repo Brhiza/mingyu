@@ -45,6 +45,8 @@ function collapseDuplicatePatternTokens(line: string): string {
 
 export function compactTrimRootHeader(id: ChapterId, body: string, hasSplitNotice: boolean, full: boolean): string {
   if (id === 'bazi') {
+    // 折叠重复出生资料时仍保留分日、旬空、起运等实际采用的规则。
+    const ruleSummary = body.match(/排盘口径：[^。\n]+/u)?.[0];
     let stripped = body
       .replace(/(?:^|\n)(?:性别：[^；\n]*；|(?:乾造（男）|坤造（女）)；)?\s*(?:(?:出生当地钟表|出生)：)?\d{4}-\d{2}-\d{2}[^。\n]*。\s*/gu, '\n')
       .replace(/(?:^|\n)性别：[^；\n]*；\s*/gu, '\n')
@@ -62,11 +64,12 @@ export function compactTrimRootHeader(id: ChapterId, body: string, hasSplitNotic
         .replace(/出生时刻落于\s*1986–1991\s*年中国大陆历史夏令时区间（未启用校正）/u, '1986–1991年夏令时区间(未校)')
         .replace(/仅交运微差数日，可直接按原盘直断/u, '微差数日可依原盘断');
     }
+    if (ruleSummary && !stripped.includes(ruleSummary)) stripped = [ruleSummary, stripped].filter(Boolean).join('\n');
     return !full ? stripped : (stripped || body);
   }
   return body
     .replace(/(?:^|\n)(?:(?:性别|称谓|坐标|出生地)[：:\s][^；\n]*[；\s]*)*(?:出生|当地公历|阳历|农历|时区|排盘钟表|当地钟表|真太阳时)[：:\s][^\n。；]*[；。\n]\s*/gu, '\n')
-    .replace(/；?基准\d{4}-\d{2}-\d{2}（[^）]*）[；。]?\s*/gu, '')
+    .replace(/；?基准\d{4}-\d{2}-\d{2}(?:（[^）]*）)?(?:·(?:公历生日|农历正月初一|立春|冬至)换岁)?[；。]?\s*/gu, '')
     .replace(/；?参考日\s*\d{4}-\d{2}-\d{2}/gu, '')
     .replace(/^(?:⚠️\s*出生时刻落于[^\n]*|性别|称谓|坐标|出生|当地公历|阳历|农历|出生地|时区|排盘钟表|当地钟表|真太阳时)[：:\s]?[^\n]*(?:\n|$)/gmu, '')
     .trim() || body;
@@ -111,10 +114,10 @@ function trimChapterBody(
 
   if (id === 'astrolabe' && sectionId === 'astro-natal-aspects') {
     const pickTightestAspects = (items: readonly string[]) => {
-      const orbOf = (s: string) => Number(s.match(/偏差(\d+(?:\.\d+)?)°/)?.[1] ?? '99');
+      const orbOf = (s: string) => s.includes('偏差<') ? 0 : Number(s.match(/偏差(\d+(?:\.\d+)?)°/)?.[1] ?? '99');
       const isAuxPointAspect = (s: string) => /(?:凯龙|莉莉丝|北交|南交|福点|宿命|婚神|智神|谷神|灶神)/.test(s);
       const sorted = [...items].sort((a, b) => Number(isAuxPointAspect(a)) - Number(isAuxPointAspect(b)) || orbOf(a) - orbOf(b));
-      const tightest = sorted.slice(0, 6).map((s) => s.replace(/^- /, '').replace(/（偏差(\d+(?:\.\d+)?)°[^）]*）/u, '（偏差$1°）'));
+      const tightest = sorted.slice(0, 6).map((s) => s.replace(/^- /, '').replace(/（偏差(<?\d+(?:\.\d+)?)°[^）]*）/u, '（偏差$1°）'));
       return `${tightest.join('；')}（列紧前6条）`;
     };
     const rawLines = out.split('\n').map((line) => line.trim()).filter(Boolean);
@@ -128,7 +131,7 @@ function trimChapterBody(
     const items = cleanedLine.split('；').filter(Boolean);
     if (items.length > 6) {
       const keptRest = restLines.filter((line) => !line.startsWith('（') && line.length <= 120).slice(0, 1);
-      return [pickTightestAspects(items), ...keptRest].join('\n');
+      return [pickTightestAspects(items).replace(/（偏差(<?\d+\.\d+°)）/gu, '$1'), ...keptRest].join('\n');
     }
     return out;
   }
@@ -158,6 +161,11 @@ function trimChapterBody(
   if (id === 'qizheng') {
     if (index === 0) {
       out = out
+        .replace(/若出生地实行中国大陆历史夏令时，出生时刻落于 1986–1991 年中国大陆历史夏令时区间（当前未扣减1h）；若属夏令时钟表，按减1小时（标准东八区 /gu, '若属夏令时（当前未校），减1小时至东八区')
+        .replace(/(减1小时至东八区\d{2}:\d{2})）重算：命宫/gu, '$1重算：命宫')
+        .replace(/命宫不变，命度按备选时刻重算；另按原瞬时、经度/gu, '命宫不变；按原瞬时经度')
+        .replace(/单独换真太阳时为/gu, '真太阳时')
+        .replace(/原瞬时按当地日出日落判为(昼|夜)生，不随钟表换算改变/gu, '原瞬时按日出日落$1生')
         .replace(/^宫位取民用时间。\n?/u, '')
         .replace(/^三主定位：[^\n]+\n?/mu, '')
         .replace(/^焦点宫主飞宫：/mu, '飞宫：')
@@ -196,7 +204,7 @@ function trimChapterBody(
     if (sectionId === 'qimen-palaces') {
       return out
         .split('\n')
-        .filter((line) => !line.startsWith('焦点旺衰(') && !line.startsWith('中五：'))
+        .filter((line) => !line.startsWith('焦点旺衰(') && !line.startsWith('中五：寄干'))
         .map((line) => line
           .replace(/宫\([^)]+\)：/gu, ':')
           .replace(/天([甲乙丙丁戊己庚辛壬癸])(?:、([甲乙丙丁戊己庚辛壬癸]))?\/地([甲乙丙丁戊己庚辛壬癸])·/gu, '$1$2/$3·')
@@ -222,6 +230,11 @@ function trimChapterBody(
       for (const raw of out.split('\n')) {
         if (raw.startsWith('- 月相历元：') || raw.startsWith('- 上升：') || raw.startsWith('- 十分盘') || raw.startsWith('- 九分盘第7宫')) continue;
         const line = raw
+          .replace(/（Panchanga）/gu, '')
+          .replace(/·(?:Krishna|Shukla)/gu, '')
+          .replace(/\(平常落座·/gu, '(')
+          .replace(/入庙本垣/gu, '入庙')
+          .replace(/曜升入旺/gu, '曜升')
           .replace(/\(平常落座\)/gu, '')
           .replace(/（[^）]+）(?=\d足)/gu, '')
           .replace(/（[^）]*兼D9同宫会[^）]*）/gu, '')

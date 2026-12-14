@@ -1,21 +1,25 @@
+import { formatOrb } from '../astronomy/circle-math';
+import { axisSelectionNote } from './synastry-axes';
+import { promptSynastryNames } from '../../prompt/prompt-question';
+import { formatZodiacDegree } from '../astronomy/circle-math';
 import { kvLines } from '../shared/declarative';
-import { formatPromptInstant } from '../shared/fixed-offset-time';
+import { formatDerivedInstant, formatSkyInstant, jointSkyInstant } from '../shared/sky-clock';
 import type { z } from 'zod';
 import type { astrolabeSynastryIndependentInput } from '../../schemas/index';
 import { formatAstrolabeClassics } from '../astrolabe';
 import { scoreClassicalDignity, type ClassicalPlanet } from '../astrology/dignities';
 import { classicalRulers } from './compact-fortune';
 import { parseQuestionContext } from '../question-context';
-import { civilYmdFromIso, resolveIsMinor } from '../minor-guard';
+import { resolveNatalMinor } from '../shared/natal-age';
 import { buildMethodSituationDigest } from '../situation-digest';
 import type { SynastryRelationship } from '../focus-presets';
 import { formatAstroChartWarnings, formatAstroHouseSystem } from '../prompt-format';
-import { selectAnnualSyncAspects } from './annual-sync';
+import { synastrySchoolEvidence } from './synastry-school-evidence';
+import { annualContactLabel, annualWindowText, selectAnnualSyncAspects } from './annual-sync';
+import { forecastClockNote } from '../astrology/western-clock';
 import { buildAstrolabeSynastryTopicBlock } from './synastry-topic';
 import {
-  detectCompositePatterns,
   getSynastrySelectedPoints,
-  scoreAstrolabeSynastry,
   type AstrolabeChart,
   type AstrolabeSynastryData,
 } from '../astrolabe-synastry';
@@ -31,16 +35,13 @@ const CORE_POINT_PRIORITY = new Set([
 ]);
 
 function formatAnnualAspects(
-  aspects: AstrolabeSynastryData['transits'] extends infer T
-    ? T extends { toPerson1: infer A }
-      ? A
-      : never
-    : never,
+  aspects: NonNullable<AstrolabeSynastryData['annualSync']>['years'][number]['toPerson1'],
   sharedBodies: string[],
+  total = aspects.length,
 ) {
-  return selectAnnualSyncAspects(aspects as Parameters<typeof selectAnnualSyncAspects>[0], sharedBodies, 4)
-    .map((aspect) => `${aspect.transitName}${aspect.label}${aspect.natalName}`)
-    .join('、') || '无紧密相位';
+  const shown = selectAnnualSyncAspects(aspects, sharedBodies, 4);
+  const counts = shown.length === total ? '' : `（全量${total}、返回${aspects.length}、列${shown.length}）`;
+  return (shown.map(annualContactLabel).join('、') || '无紧密相位') + counts;
 }
 
 export function buildSynastryPatternRelations(data: AstrolabeSynastryData, label1: string, label2: string): string {
@@ -51,10 +52,11 @@ export function buildSynastryPatternRelations(data: AstrolabeSynastryData, label
   const hardAspects = data.aspects.filter((a) => a.type === 'square' || a.type === 'opposition');
   const lines: string[] = [];
 
-  const synScores = scoreAstrolabeSynastry(data.aspects, data.receptions);
+  const synScores = data.scores;
   lines.push(
-    `跨盘相位总览：当前返回 ${data.aspects.length} 条相位中，合相（能量聚焦）${conjunctions.length} 条、和谐相位（拱/六合吸引力）${softAspects.length} 条、困难相位（刑/冲磨合点）${hardAspects.length} 条。`,
-    `量化契合度评估：综合 ${synScores.overall}/100（情感共鸣 ${synScores.emotion}｜沟通默契 ${synScores.communication}｜长期稳定 ${synScores.stability}）。`,
+    `跨盘相位总览：全部命中 ${data.aspects.length} 条相位中，合相（能量聚焦）${conjunctions.length} 条、和谐相位（拱/六合吸引力）${softAspects.length} 条、困难相位（刑/冲磨合点）${hardAspects.length} 条。`,
+    `量化契合度评估：综合 ${synScores.overall}/100（情感共鸣 ${synScores.emotion}｜沟通默契 ${synScores.communication}｜长期稳定 ${synScores.stability}）。采用全部 ${data.counts.matchedAspects} 条跨盘相位及互容加权，属规则评分，不代表现实概率。`,
+    axisSelectionNote,
   );
 
   // 1. 专属合相（避免被拱/六合比值挤出展示）
@@ -66,11 +68,11 @@ export function buildSynastryPatternRelations(data: AstrolabeSynastryData, label
       return bBoth - aBoth || a.orbRatio - b.orbRatio;
     })
     .slice(0, 5);
-  const conjunctionList = topConjunctions.map((a) => `${label1}${a.person1Name}${a.label}${label2}${a.person2Name}（偏差${a.deviation.toFixed(2)}°）`);
+  const conjunctionList = topConjunctions.map((a) => `${label1}${a.person1Name}${a.label}${label2}${a.person2Name}（偏差${formatOrb(a.deviation, 2)}°）`);
   lines.push(
     conjunctionList.length > 3
       ? `合相能量聚焦：${conjunctionList[0]}\n${conjunctionList.slice(1).map((item) => `- ${item}`).join('\n')}`
-      : `合相能量聚焦：${conjunctionList.join('；') || '当前返回相位中未见核心星体/四轴合相'}。`,
+      : `合相能量聚焦：${conjunctionList.join('；') || '全部命中相位中未见核心星体/四轴合相'}。`,
   );
 
   // 2. 和谐相位（拱/六合，保底预留最多 2 条土星长期稳定拱/六合）
@@ -91,11 +93,11 @@ export function buildSynastryPatternRelations(data: AstrolabeSynastryData, label
     })
     .slice(0, Math.max(0, 6 - saturnSoft.length));
   const attractive = [...saturnSoft, ...restSoft].sort((a, b) => a.orbRatio - b.orbRatio);
-  const attractiveList = attractive.map((a) => `${label1}${a.person1Name}${a.label}${label2}${a.person2Name}（偏差${a.deviation.toFixed(2)}°）`);
+  const attractiveList = attractive.map((a) => `${label1}${a.person1Name}${a.label}${label2}${a.person2Name}（偏差${formatOrb(a.deviation, 2)}°）`);
   lines.push(
     attractiveList.length > 3
       ? `和谐相位吸引力与共振轴：${attractiveList[0]}\n${attractiveList.slice(1).map((item) => `- ${item}`).join('\n')}`
-      : `和谐相位吸引力与共振轴：${attractiveList.join('；') || '所选点位中未见核心星体/四轴的拱或六合共振'}。`,
+      : `和谐相位吸引力与共振轴：${attractiveList.join('；') || '全部命中相位中未见核心星体/四轴的拱或六合共振'}。`,
   );
 
   // 3. 困难相位磨合点与缓冲制衡
@@ -124,15 +126,15 @@ export function buildSynastryPatternRelations(data: AstrolabeSynastryData, label
         (s) => s.person2Point === a.person2Point && s.person1Point !== a.person1Point && outletBodies.has(s.person1Point),
       );
       const buffers = [
-        hasRec ? '有传统接纳/互溶缓和' : '',
+        hasRec ? '有传统接纳/互容缓和' : '',
         p1Soft ? `${label1}${a.person1Name}另与${label2}${p1Soft.person2Name}成${p1Soft.label}出口` : '',
         p2Soft ? `${label2}${a.person2Name}另与${label1}${p2Soft.person1Name}成${p2Soft.label}出口` : '',
       ].filter(Boolean);
-      return `${label1}${a.person1Name}${a.label}${label2}${a.person2Name}（偏差${a.deviation.toFixed(2)}°${buffers.length ? `；缓冲：${buffers.join('，')}` : '；无直接跨盘和谐出口或接纳缓冲'}）`;
+      return `${label1}${a.person1Name}${a.label}${label2}${a.person2Name}（偏差${formatOrb(a.deviation, 2)}°${buffers.length ? `；缓冲：${buffers.join('，')}` : '；全部命中相位中未见和谐出口或接纳缓冲'}）`;
     });
     lines.push(`困难相位磨合点与缓冲：\n${frictionNotes.map((note) => `- ${note}`).join('\n')}`);
   } else {
-    lines.push('困难相位磨合点与缓冲：当前返回相位中未见核心星体/四轴的刑相或冲相。');
+    lines.push('困难相位磨合点与缓冲：全部命中相位中未见核心星体/四轴的刑相或冲相。');
   }
 
   // 4. 双方十大星体元素互补与同频制衡
@@ -155,10 +157,12 @@ export function buildSynastryPatternRelations(data: AstrolabeSynastryData, label
   return lines.join('\n');
 }
 
-export function renderAstrolabeSynastryPrompt(data: AstrolabeSynastryData, question: string, options?: Input['prompt']) {
+export function renderAstrolabeSynastryPrompt(
+  data: AstrolabeSynastryData, question: string, options: Input['prompt'], evidence: AstrolabeSynastryData, now?: string,
+) {
+  const referenceTime = data.input.referenceTime ?? now;
   const isFull = Boolean(options?.schools?.some((s) => s === 'traditional' || s === 'hellenistic'));
-  const name1 = data.input.person1.name?.trim() || '第一人';
-  const name2 = data.input.person2.name?.trim() || '第二人';
+  const { person1: name1, person2: name2 } = promptSynastryNames(data.input);
   const label1 = name1 === name2 ? `第一人${name1}` : name1;
   const label2 = name1 === name2 ? `第二人${name2}` : name2;
 
@@ -190,14 +194,16 @@ export function renderAstrolabeSynastryPrompt(data: AstrolabeSynastryData, quest
         return [...saturnQuota.sort((a, b) => a.orbRatio - b.orbRatio), ...remaining.sort((a, b) => a.orbRatio - b.orbRatio)];
       })();
 
-  const patternText = buildSynastryPatternRelations(data, label1, label2);
+  const patternText = buildSynastryPatternRelations(evidence, label1, label2);
   const renderedPointIds = new Set<string>(CLASSICAL_AND_ANGLES);
   for (const a of shownAspects) {
     renderedPointIds.add(a.person1Point);
     renderedPointIds.add(a.person2Point);
   }
-  const aspectItems = shownAspects.map((a) => `${label1}${a.person1Name}与${label2}${a.person2Name}${a.label}（偏差${a.deviation.toFixed(2)}°）`);
-  const aspectTail = !isFull && data.aspects.length > shownAspects.length ? `（共${data.aspects.length}条，列核心${shownAspects.length}条）` : '';
+  const aspectItems = shownAspects.map((a) => `${label1}${a.person1Name}与${label2}${a.person2Name}${a.label}（偏差${formatOrb(a.deviation, 2)}°）`);
+  const aspectTail = data.counts.omittedAspects || options?.schools?.includes('modern')
+    ? `（全量${data.counts.matchedAspects}条，返回${data.aspects.length}条，本段列${shownAspects.length}条）`
+    : !isFull && data.aspects.length > shownAspects.length ? `（共${data.aspects.length}条，列核心${shownAspects.length}条）` : '';
   const aspects = aspectItems.length > 4
     ? `${aspectItems.map((item) => `- ${item}`).join('\n')}${aspectTail ? `\n${aspectTail}` : ''}`
     : `${aspectItems.join('；')}${aspectTail}`;
@@ -235,48 +241,41 @@ export function renderAstrolabeSynastryPrompt(data: AstrolabeSynastryData, quest
   const compShownAspects = data.composite
     ? (isFull ? data.composite.aspects : data.composite.aspects.slice(0, 10))
     : [];
-  const compAspectLines = compShownAspects.map((a) => `- ${a.point1Name}与${a.point2Name}${a.label}（偏差${a.deviation.toFixed(2)}°）`).join('\n');
+  const compAspectLines = compShownAspects.map((a) => `- ${a.point1Name}与${a.point2Name}${a.label}（偏差${formatOrb(a.deviation, 2)}°）`).join('\n');
   const compositeText = data.composite
-    ? `【组合中点盘】\n中点上升：${data.composite.ascendant.sign}${data.composite.ascendant.degreeInSign.toFixed(2)}°（${data.composite.model}）${(() => {
-        const compPatterns = detectCompositePatterns(data.composite.aspects);
+    ? `【组合中点盘】\n中点上升：${data.composite.ascendant.sign}${formatZodiacDegree(data.composite.ascendant.degreeInSign, 2)}°（${data.composite.model}）${(() => {
+        const compPatterns = data.composite.patterns;
         return compPatterns.length ? `\n组合盘核心格局：${compPatterns.join('；')}。` : '';
-      })()}\n中点星位：\n${chunkSyn(data.composite.points.map((pt) => `${pt.name}${pt.sign}${pt.degreeInSign.toFixed(2)}°（第${pt.house}宫）`), 4)}\n组合盘内部相位（前 ${compShownAspects.length}/${data.composite.totalAspects} 条）：\n${compAspectLines || '无命中相位'}`
+      })()}\n中点星位：\n${chunkSyn(data.composite.points.map((pt) => `${pt.name}${pt.sign}${formatZodiacDegree(pt.degreeInSign, 2)}°（第${pt.house}宫）`), 4)}\n组合盘内部相位（前 ${compShownAspects.length}/${data.composite.totalAspects} 条）：\n${compAspectLines || '无命中相位'}`
     : '';
-  const formatDerivedBlock = (heading: string, chart: NonNullable<AstrolabeSynastryData['davison']>) => {
-    const ptLines = chunkSyn(chart.points.map((pt) => `${pt.name}${pt.sign}${pt.degreeInSign.toFixed(2)}°${pt.house === undefined ? '' : `(第${pt.house}宫)`}${pt.retrograde ? '逆' : ''}`), 4);
-    const tightLines = chart.tightAspects.slice(0, 8).map((a) => `- ${a.point1Name}与${a.point2Name}${a.label}(${a.deviation.toFixed(2)}°)`);
+  const formatDerivedBlock = (heading: string, chart: NonNullable<AstrolabeSynastryData['davison']>, total = chart.tightAspects.length) => {
+    const ptLines = chunkSyn(chart.points.map((pt) => `${pt.name}${pt.sign}${formatZodiacDegree(pt.degreeInSign, 2)}°${pt.house === undefined ? '' : `(第${pt.house}宫)`}${pt.retrograde ? '逆' : ''}`), 4);
+    const tightLines = chart.tightAspects.slice(0, 8).map((a) => `- ${a.point1Name}与${a.point2Name}${a.label}(${formatOrb(a.deviation, 2)}°)`);
     const tightBlock = tightLines.length > 3 ? `\n${tightLines.join('\n')}` : tightLines.map((l) => l.slice(2)).join('；') || '无';
-    return `【${heading}】\n时空点：${formatPromptInstant(chart.utcDateTime)}，坐标(${Number(chart.coordinates.latitude).toFixed(2)}°, ${Number(chart.coordinates.longitude).toFixed(2)}°)${chart.coordinates.warning ? `（${chart.coordinates.warning}）` : ''}${chart.ascendant && chart.mc && chart.houseSystem ? `；${formatAstroHouseSystem(chart.houseSystem)}宫位${chart.houseSystemFallbackReason ? `（${chart.houseSystemFallbackReason}）` : ''}，ASC ${chart.ascendant.sign}${chart.ascendant.degreeInSign.toFixed(2)}°｜MC ${chart.mc.sign}${chart.mc.degreeInSign.toFixed(2)}°` : `；${chart.axisDegeneracyReason}`}\n落座与宫位：\n${ptLines}\n紧密相位：${tightBlock}`;
+    return `【${heading}】\n时空点：${formatDerivedInstant(chart.utcDateTime)}，坐标(${Number(chart.coordinates.latitude).toFixed(2)}°, ${Number(chart.coordinates.longitude).toFixed(2)}°)${chart.coordinates.warning ? `（${chart.coordinates.warning}）` : ''}${chart.ascendant && chart.mc && chart.houseSystem ? `；${formatAstroHouseSystem(chart.houseSystem)}宫位${chart.houseSystemFallbackReason ? `（${chart.houseSystemFallbackReason}）` : ''}，ASC ${chart.ascendant.sign}${formatZodiacDegree(chart.ascendant.degreeInSign, 2)}°｜MC ${chart.mc.sign}${formatZodiacDegree(chart.mc.degreeInSign, 2)}°` : `；${chart.axisDegeneracyReason}`}\n落座与宫位：\n${ptLines}\n紧密相位（不计三王星彼此相位，全量${total}条，返回${chart.tightAspects.length}条，本段列${tightLines.length}条）：${tightBlock}`;
   };
-  const davisonText = data.davison ? formatDerivedBlock('时空盘（Davison）', data.davison) : '';
+  const davisonText = data.davison ? formatDerivedBlock('时空盘（Davison）', data.davison, evidence.davison?.tightAspects.length) : '';
   const marksText = data.marks
-    ? `${formatDerivedBlock(`马克思盘（${label1}对${label2}）`, data.marks.person1ToPerson2)}\n\n${formatDerivedBlock(`马克思盘（${label2}对${label1}）`, data.marks.person2ToPerson1)}`
+    ? `${formatDerivedBlock(`马克思盘（${label1}对${label2}）`, data.marks.person1ToPerson2, evidence.marks?.person1ToPerson2.tightAspects.length)}\n\n${formatDerivedBlock(`马克思盘（${label2}对${label1}）`, data.marks.person2ToPerson1, evidence.marks?.person2ToPerson1.tightAspects.length)}`
     : '';
-  const fmtTransitList = (items: NonNullable<AstrolabeSynastryData['transits']>['toPerson1']) =>
+  const fmtTransitList = (items: NonNullable<AstrolabeSynastryData['transits']>['toPerson1'], total = items.length) =>
     items.length
-      ? `\n${items.map((t) => `- 流年${t.transitName}${t.label}本命${t.natalName}（偏差${t.deviation.toFixed(2)}°）`).join('\n')}`
+      ? `${items.length < total ? `（全量${total}条，返回并列前${items.length}条）` : ''}\n${items.map((t) => `- 流年${t.transitName}${t.label}本命${t.natalName}（偏差${formatOrb(t.deviation, 2)}°）`).join('\n')}`
       : '无紧密相位';
   const transitText = data.transits
-    ? `【双人行运合参（Transit）】\n参考时刻：${formatPromptInstant(data.transits.referenceTime, { timezone: data.charts.person1.basis.timezone, timeZoneId: data.input.person1.timeZoneId })}（容许度 ${data.transits.transitOrb}°）\n流年对${label1}本命：${fmtTransitList(data.transits.toPerson1)}\n流年对${label2}本命：${fmtTransitList(data.transits.toPerson2)}`
+    ? `【双人行运合参（Transit）】\n参考时刻：${jointSkyInstant(data.transits.referenceTime, data.input.person1, data.input.person2, [label1, label2])}（容许度 ${data.transits.transitOrb}°）\n流年对${label1}本命：${fmtTransitList(data.transits.toPerson1, evidence.transits?.toPerson1.length)}\n流年对${label2}本命：${fmtTransitList(data.transits.toPerson2, evidence.transits?.toPerson2.length)}`
     : '';
-  const schools = options?.schools?.map((school) => ({
-    modern: '现代占星：结合双方本命位置、组合中点盘和跨盘相位讨论互动。',
-    traditional: '传统占星：核对已列守护互容及伴随相位的接纳。',
-    hellenistic: '希腊古典：兼顾双方昼夜盘阵营与本命定位星互容互动。',
-    timing: data.transits ? '时机：结合已列双人流年行运相位讨论阶段议题。' : '时机：本次未提供参考时刻计算动态运限，不推断具体应期。',
-  })[school]).join('\n');
-
   const formatSeventhRuler = (chart: AstrolabeChart) => {
     const h7 = chart.houses[6];
     if (!h7) return '';
     const r7 = classicalRulers[h7.signIndex];
     const pt = chart.points.find((p) => p.id === r7.id);
-    return `；第7宫${h7.sign}${h7.degreeInSign.toFixed(1)}°(主${r7.name}→${pt ? `${pt.house}宫${pt.sign}` : ''})`;
+    return `；第7宫${h7.sign}${formatZodiacDegree(h7.degreeInSign, 1)}°(主${r7.name}→${pt ? `${pt.house}宫${pt.sign}` : ''})`;
   };
   const natal = (chart: AstrolabeChart) => {
     const pts = getSynastrySelectedPoints(chart, data.settings.points)
       .filter((pt) => isFull || data.settings.points.length <= 10 || renderedPointIds.has(pt.id))
-      .map((point) => `${point.name}${point.sign}${point.degreeInSign.toFixed(1)}°(${point.house}宫)`)
+      .map((point) => `${point.name}${point.sign}${formatZodiacDegree(point.degreeInSign, 1)}°(${point.house}宫)`)
       .join('；');
     return `${pts}${formatSeventhRuler(chart)}`;
   };
@@ -324,49 +323,51 @@ export function renderAstrolabeSynastryPrompt(data: AstrolabeSynastryData, quest
     },
   };
   let rel = parseQuestionContext(question).synastryRelationship ?? 'general';
-  const isMinorSyn = resolveIsMinor({
-    births: [data.input.person1, data.input.person2],
-    ref: civilYmdFromIso(data.input.referenceTime, true),
-    question,
-  });
+  const isMinorSyn = resolveNatalMinor([data.input.person1, data.input.person2], referenceTime, question);
   if (isMinorSyn && rel === 'marriage') rel = 'children';
   const scenario = astroScenarioMap[rel];
   const syncText = data.annualSync
     ? [
-        `【多年外行星行运同步（${data.annualSync.startYear}–${data.annualSync.endYear}）】`,
-        ...data.annualSync.years.map((item) =>
-          `${item.year}年（同引动：${item.sharedBodies.join('、') || '无'}）：对${label1}[${formatAnnualAspects(item.toPerson1, item.sharedBodies)}]；对${label2}[${formatAnnualAspects(item.toPerson2, item.sharedBodies)}]。`,
+        `【多年外行星行运同步（${data.annualSync.startYear}–${data.annualSync.endYear}，北京时间）】`,
+        ...data.annualSync.years.map((item, i) => item.validFrom === null ? `${item.year}年：双方尚未均出生，不计算同步。` :
+          `${item.year}年（同引动：${item.sharedBodies.join('、') || '无'}）：对${label1}[${formatAnnualAspects(item.toPerson1, item.sharedBodies, evidence.annualSync?.years[i]?.toPerson1.length)}]；对${label2}[${formatAnnualAspects(item.toPerson2, item.sharedBodies, evidence.annualSync?.years[i]?.toPerson2.length)}]。`
+          + annualWindowText(item.windows, isFull || Boolean(options?.schools?.includes('timing')))
         ),
         data.annualSync.limitation,
       ].join('\n')
     : '';
-  const situationLines = buildMethodSituationDigest('astrolabe-synastry', data, question);
+  const situationLines = buildMethodSituationDigest('astrolabe-synastry', {
+    ...data, input: { ...data.input, referenceTime },
+  }, question);
   const g1 = data.input.person1.gender === 'male' ? '（男）' : data.input.person1.gender === 'female' ? '（女）' : '';
   const g2 = data.input.person2.gender === 'male' ? '（男）' : data.input.person2.gender === 'female' ? '（女）' : '';
   const w1 = formatAstroChartWarnings(data.charts.person1.warnings);
   const w2 = formatAstroChartWarnings(data.charts.person2.warnings);
+  w1.push(...data.charts.person1.basis.solarProjection ?? []);
+  w2.push(...data.charts.person2.basis.solarProjection ?? []);
   const modeSuffix = [
     data.input.options?.termsMode === 'ptolemaic' ? '托勒密界' : '',
     data.input.options?.lotOfFortuneMode === 'ptolemy-constant' ? '恒定昼式福点' : '',
   ].filter(Boolean).join('；');
   const text = [
-    `【西洋星盘双人合盘】\n${label1}${g1} ${formatPromptInstant(data.charts.person1.basis.utcDateTime, { timezone: data.charts.person1.basis.timezone, timeZoneId: data.input.person1.timeZoneId })}，${formatAstroHouseSystem(data.charts.person1.basis.houseSystem)}宫位；${label2}${g2} ${formatPromptInstant(data.charts.person2.basis.utcDateTime, { timezone: data.charts.person2.basis.timezone, timeZoneId: data.input.person2.timeZoneId })}，${formatAstroHouseSystem(data.charts.person2.basis.houseSystem)}宫位${modeSuffix ? `（${modeSuffix}）` : ''}。`,
+    `【西洋星盘双人合盘】\n${label1}${g1} ${formatSkyInstant(data.charts.person1.basis.utcDateTime, { timezone: data.charts.person1.basis.timezone, timeZoneId: data.input.person1.timeZoneId })}，${formatAstroHouseSystem(data.charts.person1.basis.houseSystem)}宫位；${label2}${g2} ${formatSkyInstant(data.charts.person2.basis.utcDateTime, { timezone: data.charts.person2.basis.timezone, timeZoneId: data.input.person2.timeZoneId })}，${formatAstroHouseSystem(data.charts.person2.basis.houseSystem)}宫位${modeSuffix ? `（${modeSuffix}）` : ''}。`,
     situationLines.length ? `【局势要点】\n${situationLines.join('\n')}` : '',
     `【双方本命计算点】\n${label1}：${natal(data.charts.person1)}\n${label2}：${natal(data.charts.person2)}`,
     `【跨盘相位】\n${aspects || '未命中所选主要相位。'}`,
     data.settings.includeHouseOverlays ? `【双向落宫】\n${overlays || '没有可用落宫。'}` : '',
     `【传统接纳与互容】\n${receptions || '未见所列接纳与互容。'}`,
     `【相位格局与能量制衡关系】\n${patternText}`,
-    buildAstrolabeSynastryTopicBlock(data, rel === 'marriage' ? undefined : rel, question),
+    buildAstrolabeSynastryTopicBlock(evidence, rel === 'marriage' ? undefined : rel, question, referenceTime),
     compositeText,
     davisonText,
     marksText,
     transitText,
     syncText,
-    schools ? `【流派】\n${schools}` : '',
+    synastrySchoolEvidence(evidence, [label1, label2], options?.schools),
     formatAstrolabeClassics(options?.includeClassics),
     rel !== 'general' ? `【${scenario.label}重点】\n${scenario.focus}` : '',
-    w1.length || w2.length ? `【星历提醒】\n${[w1.length ? `${label1}：${w1.join('；')}` : '', w2.length ? `${label2}：${w2.join('；')}` : ''].filter(Boolean).join('；')}` : '',
+    ['【星历提醒】', forecastClockNote, w1.length ? `${label1}：${w1.join('；')}` : '',
+      w2.length ? `${label2}：${w2.join('；')}` : ''].filter(Boolean).join('\n'),
     `【问题】\n${question}`,
   ].filter(Boolean).join('\n\n');
   return { text };

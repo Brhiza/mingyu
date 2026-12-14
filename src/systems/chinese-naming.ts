@@ -4,7 +4,7 @@ import type { CharacterIndexLoader, CharacterShardLoader } from '../data/loaders
 import type { StaticDatasetLoader } from '../data/loaders/static-data';
 import { inputError } from '../core/domain-error-base';
 import type { PromptMeta } from '../prompt/prompt-meta';
-import { decodeChineseNamingSnapshot } from './chinese-naming-snapshot-codec';
+import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import { loadCharacterDictionary, type CharacterDictionary } from './characters';
 import {
   byScore,
@@ -14,6 +14,7 @@ import {
   han,
   homophonePenalty,
   namingDictionary,
+  namingPairShapeScore,
   namingReading,
   rankFreeDoubleNames,
 } from './chinese-naming-pool';
@@ -80,14 +81,11 @@ async function dataFor(
   const surnameMetas = surnameChars.map((char) => metadata(char)!);
   const surnameStrokes = surnameMetas.map((item) => item.kangxiStrokes);
   const lastSurnameMeta = surnameMetas.at(-1)!;
-  const allSurnameReadings = surnameChars.map((char, idx) => {
-    const meta = surnameMetas[idx]!;
-    const sr = getSurnameReading(surnameChars, idx, meta.simplified);
-    return sr === undefined ? characterReading(meta) : namingReading(sr);
-  });
-  const surnameReading = allSurnameReadings.at(-1)!;
+  // 默认只计相邻同音，名字首字与复姓末字相邻。
+  const lastReading = getSurnameReading(surnameChars, surnameChars.length - 1, lastSurnameMeta.simplified);
+  const surnameReading = lastReading === undefined ? characterReading(lastSurnameMeta) : namingReading(lastReading);
   const scoreStrokes = createSurnameStrokeScorer(surnameStrokes);
-  const birthContext = await birthForNaming(input.birth, input.birthRange, staticDataset);
+  const birthContext = await birthForNaming(input.birth, input.birthRange, staticDataset, input.baziRules);
   const preference = namingPreferences(input.preferredElements, birthContext);
   const selectionKey = JSON.stringify([
     surname, surnameStrokes, surnameReading.first, gender, length, limit, generation,
@@ -95,6 +93,8 @@ async function dataFor(
   ]);
 
   const selection = cache.selectNames(selectionKey, () => {
+    // 单字辈分名已唯一确定，不再从通用字池虚列无关候选字。
+    if (length === 1 && generation) return { names: [generation], pool: [generation] };
     const ranked = cache.rankedPool(gender, preference);
     const preferredKeys = new Set<string>();
     const preferredEntries = preferred.flatMap((char) => {
@@ -110,7 +110,7 @@ async function dataFor(
     const selectedEntries = [];
     let preferredIndex = 0;
     let baseIndex = 0;
-    while (length === 2 || !generation || selectedEntries.length < 80) {
+    while (preferredIndex < preferredEntries.length || baseIndex < ranked.length) {
       while (baseIndex < ranked.length && (preferredKeys.has(ranked[baseIndex].key) || forbidden.has(ranked[baseIndex].meta.simplified))) {
         baseIndex++;
       }
@@ -132,11 +132,8 @@ async function dataFor(
     const scoredNames: Array<{ given: string; score: number }> = [];
 
     if (length === 1) {
-      if (generation) scoredNames.push({ given: generation, score: 0 });
-      else {
-        for (const { char, meta, reading, score } of selectedEntries) {
-          scoredNames.push({ given: char, score: scoreStrokes(meta.kangxiStrokes) * 3 + score + homophonePenalty(surnameReading, reading) });
-        }
+      for (const { char, meta, reading, score } of selectedEntries) {
+        scoredNames.push({ given: char, score: scoreStrokes(meta.kangxiStrokes) * 3 + score + homophonePenalty(surnameReading, reading) });
       }
     } else if (generation && genMeta) {
       const isSecond = input.generationPosition === 'second';
@@ -146,8 +143,7 @@ async function dataFor(
         const [first, second] = isSecond ? [entry, fixed] : [fixed, entry];
         const a = first.meta;
         const b = second.meta;
-        const structureBonus = a.structure && b.structure && a.structure !== b.structure ? 6 : 0;
-        const score = scoreStrokes(a.kangxiStrokes, b.kangxiStrokes) * 2 + entry.score + structureBonus
+        const score = scoreStrokes(a.kangxiStrokes, b.kangxiStrokes) * 2 + entry.score + namingPairShapeScore(a, b)
           + homophonePenalty(first.reading, second.reading) + homophonePenalty(surnameReading, first.reading);
         scoredNames.push({ given: first.char + second.char, score });
       }
@@ -162,7 +158,7 @@ async function dataFor(
       return { names, pool };
     }
     // 保留候选字池的偏好顺序，并给按最终分入选的字预留位置。
-    const finalists = new Set(generation ? [] : names);
+    const finalists = new Set(names);
     let remaining = 80 - finalists.size;
     const pool: string[] = [];
     for (const { char } of selectedEntries) {
@@ -212,7 +208,10 @@ async function dataFor(
   });
   // 逐名摘要只用索引元数据与评分条件。释义分片仍按请求读取。
   const candidateText = selection.candidateText ??= formatCandidateText(candidates);
-  const data: NamingDataPayload = { input, birthContext, preference, unavailablePreferredCharacters, selectedCharacters: [...pool], candidates };
+  const selectionScope = length === 1 && generation
+    ? '单字辈分名已指定，仅分析该名。'
+    : `按本库起名用字、已收录偏好字及本次限制筛选，取综合分前${names.length}名。${length === 2 && !generation ? '同首字不限名额。' : ''}展示字池仅为节选。`;
+  const data: NamingDataPayload = { input, birthContext, preference, unavailablePreferredCharacters, selectedCharacters: [...pool], selectionScope, candidates };
   return { data, candidateText };
 }
 
@@ -256,6 +255,6 @@ export async function promptForSavedChineseNaming(
   const { data: expected, candidateText } = await dataFor(source, dict, loadShard, loadIndex, staticDataset);
   const analysis = analyzeChineseNamingRelations(expected);
   const { text: _text, ...relations } = analysis;
-  const snapshot = decodeChineseNamingSnapshot(data, expected, relations);
-  return renderChineseNamingPrompt(snapshot, question, options ?? source.prompt, dict, candidateText, analysis);
+  assertSavedSnapshotMatch(data, { ...expected, relations }, '起名结果与输入不一致，请重新排盘。');
+  return renderChineseNamingPrompt(expected, question, options ?? source.prompt, dict, candidateText, analysis);
 }

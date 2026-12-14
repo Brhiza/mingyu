@@ -1,5 +1,5 @@
 import { locateInCyclicIntervals, normalizeDegrees } from '../astronomy/circle-math';
-import { bracketedRoot, cyclicResidual } from '../astronomy/root-finder';
+import { monotoneJulianRoot, cyclicResidual } from '../astronomy/root-finder';
 import { NAKSHATRAS_27 } from './constants';
 
 const NAK_SPAN = 360 / 27;
@@ -44,8 +44,8 @@ export function locateAshtottariMansion(longitude: number) {
 export function calculateAshtottariBirth(natalJd: number, longitude: number, moonAt: (jd: number) => number) {
   const mansion = locateAshtottariMansion(longitude);
   const { start, end, lord, member, groupSize } = mansion;
-  const entry = bracketedRoot(cyclicResidual(moonAt, longitude, start), natalJd - 2, natalJd, 1e-8);
-  const exit = bracketedRoot(cyclicResidual(moonAt, longitude, end), natalJd, natalJd + 2, 1e-8);
+  const entry = monotoneJulianRoot(cyclicResidual(moonAt, longitude, start), natalJd - 2, natalJd);
+  const exit = monotoneJulianRoot(cyclicResidual(moonAt, longitude, end), natalJd, natalJd + 2);
   if (entry === null || exit === null) throw new Error('无法括定 Ashtottari 出生宿的月亮入宿与出宿时刻。');
   const elapsed = (member + (natalJd - entry) / (exit - entry)) / groupSize;
   return { mansion, startLord: lord, balanceYears: (1 - elapsed) * ASHTOTTARI_YEARS[lord] };

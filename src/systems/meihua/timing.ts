@@ -20,7 +20,9 @@ export function estimateYingQiText(params: {
   } else if (isKe(yongElement, tiElement)) {
     periods.push('用克体，外部事项对体卦形成压力，须先观察阻力是否缓解');
   } else if (isKe(tiElement, yongElement)) {
-    periods.push('体克用，体卦能够制约事项，但须核验投入和消耗是否可承受');
+    periods.push(seasonState === '旺' || seasonState === '相'
+      ? '体克用，体卦能够制约事项，但须核验投入和消耗是否可承受'
+      : '体克用而体失令，制用耗力，先观察生扶条件能否到位');
   } else if (isSheng(tiElement, yongElement)) {
     periods.push('体生用，体卦向事项泄气，可观察投入消耗与恢复条件');
   }
@@ -42,14 +44,14 @@ export function estimateYingQi(params: Parameters<typeof estimateYingQiText>[0] 
   interTi: Trigram;
   interYong: Trigram;
   directionTiming?: { totalWithTime: number; timeZhiIndex: number };
-  tiSeasonState?: string;
+  midStrained: boolean;
 }) {
-  const { ti, yong, changedTi, changedYong, interTi, interYong, directionTiming, tiSeasonState } = params;
+  const { ti, yong, changedTi, changedYong, interTi, interYong, directionTiming, midStrained } = params;
   const scale = '动事先验较近的时日，静事先验较远的月度；实际单位按事项期限核验';
   // 《梅花易数·先天后天论》：先天取卦气，后天方位用卦数加时数。
   const methodTriggers = directionTiming
     ? [{ kind: '方位数基数' as const, base: directionTiming.totalWithTime, scale, timeZhiIndex: directionTiming.timeZhiIndex,
-        condition: `物象卦数、方位卦数加时支序${directionTiming.timeZhiIndex}得${directionTiming.totalWithTime}${tiSeasonState === '旺' || tiSeasonState === '相' ? `（体${tiSeasonState}折半参考约${Math.max(1, Math.round(directionTiming.totalWithTime / 2))}）` : tiSeasonState ? `（体${tiSeasonState}宜延展参考约${directionTiming.totalWithTime}–${directionTiming.totalWithTime * 2}）` : ''}。${scale}` }]
+        condition: `物象卦数、方位卦数加时支序${directionTiming.timeZhiIndex}得${directionTiming.totalWithTime}。${scale}` }]
     : [...new Map([ti, yong, changedYong].map((gua) => [gua.name, gua])).values()].map(({ name, element }) => {
       const stems = HEAVENLY_STEMS.filter((stem) => STEM_WUXING[stem] === element);
       const branches = EARTHLY_BRANCHES.filter((branch) => BRANCH_WUXING[branch] === element);
@@ -75,7 +77,8 @@ export function estimateYingQi(params: Parameters<typeof estimateYingQiText>[0] 
       ...methodTriggers,
       ...windows,
       { kind: '互卦转折' as const, elements: interElements, condition: '体互' + interTi.name + '、用互' + interYong.name
-        + (interPressure ? '见克泄，观察中程约束是否解除或投入是否下降' : '观察中程配合、资源或外部条件是否实际接续') },
+        + (interPressure ? '见克泄，观察中程约束是否解除或投入是否下降'
+          : midStrained ? '见体弱制互耗力，观察中程生扶能否接续' : '观察中程配合、资源或外部条件是否实际接续') },
     ],
     boundary: '以上均为条件窗口，卦数与支月支日不确定应验日期。',
   };

@@ -1,18 +1,18 @@
 import { kvLines } from '../shared/declarative';
 import descriptorData from './data/evidence-descriptors.json';
 import type { QimenData, QimenJiuGongGe } from './types';
-import { KE_MAP, SHENG_MAP } from '../ganzhi-foundation';
+import { tryGetElementRelation } from '../ganzhi-foundation';
+import { activeLabels, getActiveGanZhi } from './scope';
+export { getActiveGanZhi };
 import { getDunJiaStem } from './layout';
 import { formatTianPanStars, formatTianPanStems, hasTianPanStar, hasTianPanStem } from './palace';
 import { PALACE_FACT_LIMITATION, PALACE_INSIGHT_FACT_LIMITATION, STEM_RELATION_FACT_LIMITATION } from './evidence-types';
 import type { QimenCandidateSource, QimenPalaceEvidence, QimenPalaceFact, QimenPalaceInsightFact, QimenStemRelationFact, QimenPatternEvidenceFact } from './evidence-types';
 import { formatQimenPatternBasis } from './evidence-patterns';
 
-const GENERATING: Record<string, string> = SHENG_MAP;
-const CONTROLLING: Record<string, string> = KE_MAP;
-
 export function describeRelation(from: QimenJiuGongGe, to: QimenJiuGongGe) {
-  if (from.element === to.element) {
+  const relation = tryGetElementRelation(from.element, to.element);
+  if (relation === '比和') {
     return {
       relation: '比和',
       status: '已归类' as const,
@@ -21,11 +21,9 @@ export function describeRelation(from: QimenJiuGongGe, to: QimenJiuGongGe) {
   }
   const fromLabel = from.name + from.element;
   const toLabel = to.name + to.element;
-  const fromGenerates = GENERATING[from.element] === to.element;
-  const toGenerates = GENERATING[to.element] === from.element;
-  const action = fromGenerates || toGenerates ? '生' : '克';
-  const forward = fromGenerates || (!toGenerates && CONTROLLING[from.element] === to.element);
-  if (forward || toGenerates || CONTROLLING[to.element] === from.element) {
+  if (relation) {
+    const action = relation === '生' || relation === '被生' ? '生' : '克';
+    const forward = relation === '生' || relation === '克';
     return {
       relation: forward ? `前宫${action}后宫` : `后宫${action}前宫`,
       status: '已归类' as const,
@@ -47,23 +45,8 @@ export const SCOPE_LABELS = descriptorData.SCOPE_LABELS;
 
 export type QimenEvidenceScope = NonNullable<QimenData['scope']>;
 
-const ACTIVE_SOURCE_BY_SCOPE = descriptorData.ACTIVE_SOURCE_BY_SCOPE as Record<QimenEvidenceScope, QimenCandidateSource>;
-
 export function getActiveSource(data: QimenData): QimenCandidateSource {
-  return ACTIVE_SOURCE_BY_SCOPE[data.scope ?? 'hour'];
-}
-
-export function getActiveGanZhi(data: QimenData): string {
-  switch (data.scope) {
-    case 'year':
-      return data.ganzhi.year;
-    case 'month':
-      return data.ganzhi.month;
-    case 'day':
-      return data.ganzhi.day;
-    default:
-      return data.ganzhi.hour;
-  }
+  return `${activeLabels[data.scope ?? 'hour']}落宫`;
 }
 
 export function collectCandidateSources(data: QimenData) {

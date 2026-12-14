@@ -1,4 +1,5 @@
 import tables from './data/ziwei-card-combinations.json';
+import { decisionArms, decisionCore } from './shared/decision-spread';
 import type { DrawnZiweiCard, ZiweiCardCombination } from './ziwei-cards-meta';
 
 type CombinationMeta = Omit<ZiweiCardCombination, 'cards'>;
@@ -72,4 +73,18 @@ export function findZiweiCardCombinations(drawn: DrawnZiweiCard[]): ZiweiCardCom
     const { cards, name = meta.name } = match(drawn);
     return cards.length ? [{ ...meta, name, cards }] : [];
   });
+}
+
+/** 决策核心同属两案。各案须用本案三张重新匹配，全阵全格在单案内可能仅为半格。 */
+export function decisionCombinationScope(ordered: readonly string[], members: readonly string[]) {
+  const [inA, inB] = decisionArms.map(({ pair }) => pair.some((i) => members.includes(ordered[i]!)));
+  if (inA && inB) return '跨案对照，不作任一单案成格';
+  return inA ? '甲案' : inB ? '乙案' : '共同核心';
+}
+
+export function decisionCombinations(drawn: DrawnZiweiCard[]) {
+  return decisionArms.map(({ branch, pair }) => {
+    const hits = findZiweiCardCombinations([drawn[decisionCore]!, ...pair.map((i) => drawn[i]!)]);
+    return `${branch}案：${hits.map(item => item.name).join('、') || '未命中已收录组合'}`;
+  }).join('；');
 }

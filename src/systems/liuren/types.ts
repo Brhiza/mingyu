@@ -1,4 +1,5 @@
 import type { NoblemanDayNightBasis } from '../nobleman-day-night';
+import type { TianyiDayNightTableId } from '../shared/tianyi';
 
 export type LiurenShehaiMode = 'depth' | 'meng-zhong-ji';
 
@@ -128,7 +129,7 @@ export interface LiurenData extends Partial<NoblemanDayNightBasis> {
   ganzhi: BaseGanZhi;
   /** Unix 时间戳（毫秒） */
   timestamp: number;
-  /** 本次起课实际采用的钟表时区偏移（分钟）；旧记录可缺省。 */
+  /** 本次起课实际采用的钟表时区偏移（分钟）。 */
   timezoneOffsetMinutes?: number;
   /** 真太阳时模式下用于节气、年/月柱与月将的实际占时戳（毫秒）。 */
   termReferenceTimestamp?: number;
@@ -140,7 +141,7 @@ export interface LiurenData extends Partial<NoblemanDayNightBasis> {
   /** 占时地支（起课时辰） */
   divinationBranch: string;
   /** 贵人起例口诀：默认 jia-wu-geng-chou-wei（甲戊庚牛羊）；jia-yang-wu-geng-niu 为古本甲羊戊庚牛。 */
-  guiRenTable?: 'jia-wu-geng-chou-wei' | 'jia-yang-wu-geng-niu';
+  guiRenTable?: TianyiDayNightTableId;
   /** 贵人临支 */
   noblemanBranch?: string;
   /** 贵人所临地盘 */

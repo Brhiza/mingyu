@@ -1,8 +1,12 @@
-import { mod, solarReturn, type HouseSystem } from 'caelus';
-import { julianDayToTimestamp, jdToUtcIso as iso, UNIX_EPOCH_JD as epoch, DAY_MS as dayMs } from '../astronomy/ephemeris';
+import { mod, type HouseSystem } from 'caelus';
+import { julianDayToRoundedTimestamp as solarReturnTimestamp, jdToUtcIso as iso } from '../shared/julian-day';
+import { monotoneJulianRoot } from '../astronomy/root-finder';
+import { signedDegreesDifference } from '../astronomy/circle-math';
 import { embeddedEphemeris, getEmbeddedEphemerisEpoch, refineStationMotion } from '../astrology/ephemeris';
 import { WESTERN_PLANETS as main, WESTERN_PLANET_NAMES_ZH as labels } from '../astrology/constants';
 import { chartAxesAt, westernChartAt } from '../astrology/geometry';
+import type { MajorAspectType } from '../astrology/natal-aspects';
+import type { AspectPhase } from '../astrology/aspects';
 
 const engine = embeddedEphemeris;
 const solarReturnByBirthday = new Map<string, number>();
@@ -11,9 +15,9 @@ export type FlowPosition = { id: string; name: string; longitude: number; speed?
 
 export type ReturnAspect = {
   moving: string; movingName: string; natal: string; natalName: string;
-  type: 'conjunction' | 'sextile' | 'square' | 'trine' | 'opposition';
+  type: MajorAspectType;
   label: string; angle: number; actualAngle: number; deviation: number; allowedOrb: number; strength: number;
-  phase: 'exact' | 'applying' | 'separating' | 'unknown' | null;
+  phase: AspectPhase | null;
 };
 type ReturnAspectsFn = (
   moving: FlowPosition[],
@@ -46,7 +50,7 @@ const aspectsByReturnChart = new WeakMap<CachedSolarReturnChart, {
   aspects: ReturnAspect[];
 }>();
 
-export const solarReturnTimestamp = (jd: number) => Math.round(julianDayToTimestamp(jd));
+export { solarReturnTimestamp };
 
 export function returnAngles(chart: ReturnType<typeof westernChartAt> | null) {
   if (!chart) return [];
@@ -59,59 +63,39 @@ export function returnAngles(chart: ReturnType<typeof westernChartAt> | null) {
 }
 
 export function solarReturnsNearReference(natalJd: number, referenceJd: number) {
-  const start = Math.max(natalJd - 1 / 86400, referenceJd - 370), end = referenceJd + 370;
-  const birth = new Date(Math.round(julianDayToTimestamp(natalJd)));
-  const firstYear = new Date((start - epoch - 5) * dayMs).getUTCFullYear();
-  const lastYear = new Date((end - epoch + 5) * dayMs).getUTCFullYear();
+  const start = Math.max(natalJd, referenceJd - 370), end = referenceJd + 370;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) return [];
   const target = engine.longitude('sun', natalJd);
-  const residual = (jd: number) => mod(engine.longitude('sun', jd) - target + 180, 360) - 180;
-  const verified: number[] = [];
-  for (let year = firstYear; year <= lastYear; year++) {
-    const birthday = new Date(birth);
-    birthday.setUTCFullYear(year);
-    const center = birthday.getTime() / dayMs + epoch;
-    // Keep Caelus' original one-day grid so its bisection yields the same JD.
-    const left = start + Math.floor(center - 5 - start), right = start + Math.ceil(center + 5 - start);
-    if (right < start || left > end) continue;
-    const a = residual(left), b = residual(right);
-    if (!(a < 0 && b > 0 && b - a < 180)) return solarReturn(engine, natalJd, start, end);
-    const clippedLeft = Math.max(start, left);
-    const steps = Math.floor(Math.min(right, end) - clippedLeft);
-    if (steps < 1) continue;
-    let lower = 0, upper = steps;
-    let low = clippedLeft === left ? a : residual(clippedLeft);
-    let high = clippedLeft + steps === right ? b : residual(clippedLeft + steps);
-    // In this short window the Sun moves forward across the target. Find the
-    // same pair of one-day samples as Caelus before passing it the bracket.
-    while (low < 0 && high > 0 && upper - lower > 1) {
-      const offset = Math.floor((lower + upper) / 2);
-      const value = residual(clippedLeft + offset);
-      if (value < 0) {
-        lower = offset;
-        low = value;
-      } else {
-        upper = offset;
-        high = value;
-      }
-    }
-    if (low < 0 && high > 0) {
-      const first = clippedLeft + lower, last = clippedLeft + upper;
-      const key = `${getEmbeddedEphemerisEpoch()}:${natalJd}:${year}`;
-      const cached = solarReturnByBirthday.get(key);
-      // Caelus' 45 bisections reduce the bracket to adjacent representable
-      // JDs. A shifted reference preserves the root inside a valid bracket.
-      if (cached !== undefined && cached > first && cached < last) {
-        verified.push(cached);
-      } else {
-        const [hit] = solarReturn(engine, natalJd, first, last);
-        if (hit === undefined) continue;
+  const residual = (jd: number) => {
+    const angle = signedDegreesDifference(engine.longitude('sun', jd), target);
+    if (!Number.isFinite(angle)) throw new Error('太阳返照所需的星历坐标无效。');
+    return angle;
+  };
+  // 太阳视黄经顺行，90 天内行弧小于半周。负转正为返照，正转负为对冲处的折线。
+  // 固定括区使相邻参考年复用同一根。交界根归右段，裁窗时包含两端与出生瞬间。
+  const hits: number[] = [];
+  const step = 90;
+  let left = Math.floor(start / step) * step;
+  let a = residual(left);
+  for (; left <= end; left += step) {
+    const right = left + step;
+    const b = residual(right);
+    if (a === 0 || (a < 0 && b > 0)) {
+      const key = `${getEmbeddedEphemerisEpoch()}:${natalJd}:${left}`;
+      let hit = solarReturnByBirthday.get(key);
+      if (hit === undefined) {
+        const root = left <= natalJd && natalJd < right ? natalJd :
+          monotoneJulianRoot(residual, left, right, a, b);
+        if (root === null) throw new Error('未能在太阳返照括区内求得交点。');
+        hit = root;
         if (solarReturnByBirthday.size >= 256) solarReturnByBirthday.delete(solarReturnByBirthday.keys().next().value!);
         solarReturnByBirthday.set(key, hit);
-        verified.push(hit);
       }
+      if (hit >= start && hit <= end) hits.push(hit);
     }
+    a = b;
   }
-  return verified.length ? verified : solarReturn(engine, natalJd, start, end);
+  return hits;
 }
 
 export function buildSolarReturnChartsResult(params: {

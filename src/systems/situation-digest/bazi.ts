@@ -33,7 +33,8 @@ function baziBalance(chart?: DigestRecord): string[] {
   const { pillars, strength, patternOverview, ordinaryPattern, usefulGod } = chart as Partial<BaziPatternInput>;
   if (!pillars || !(['year', 'month', 'day', 'hour'] as const).every((key) => pillars[key]?.gan)
     || !strength?.status || !strength.tendencies || !patternOverview?.pattern
-    || !patternOverview.source || !ordinaryPattern?.candidate || !usefulGod) return [];
+    || !patternOverview.source || !ordinaryPattern?.rule || !ordinaryPattern.candidate || !usefulGod
+    || (patternOverview.source === '普通月令取格候选' && !('ordinaryRule' in patternOverview))) return [];
   const { synergies, specialPatterns, conflictChains } = buildPatternRelations({ pillars, strength, patternOverview, ordinaryPattern, usefulGod });
   return digestFields([
     ['格局协同', synergies.slice(0, 2).map((item) => item.name).join('、')],
@@ -55,8 +56,7 @@ function readCharts(rec: DigestRecord, withZiwei: boolean): { bazi: DigestRecord
   const ziwei = withZiwei ? charts?.ziwei : undefined;
   if (!withZiwei) return { bazi, chart, unknown };
   const alignment = rec.alignment as { kind?: string; candidates?: Array<{ baziIndex: number; ziweiIndex: number }> } | undefined;
-  const inputIndex = (rec.input as { prompt?: { candidateIndex?: number } } | undefined)?.prompt?.candidateIndex;
-  const index = typeof rec.selectedCandidateIndex === 'number' ? rec.selectedCandidateIndex : inputIndex;
+  const index = (rec.input as { prompt?: { candidateIndex?: number } } | undefined)?.prompt?.candidateIndex;
   if (!chart && alignment?.kind === 'candidates' && typeof index === 'number') {
     const pair = alignment.candidates?.[index];
     const bz = bazi.unknown as { segments?: DigestRecord[] } | undefined;

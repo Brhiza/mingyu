@@ -36,7 +36,7 @@
     {"label":"八字×紫微结构化核验","none":["baziZiweiCorroboration.crossSystemBalance.incomparable.length"],"any":["baziZiweiCorroboration.crossSystemBalance.resonances.length","baziZiweiCorroboration.crossSystemBalance.complements.length","baziZiweiCorroboration.crossSystemBalance.tensions.length"],"text":"检出 {baziZiweiCorroboration.crossSystemBalance.resonances.length|0} 项同向条件、{baziZiweiCorroboration.crossSystemBalance.complements.length|0} 项互补线索、{baziZiweiCorroboration.crossSystemBalance.tensions.length|0} 项冲突/张力（仅限八字×紫微同确切出生时刻，其余体系独立呈现）。"}
   ],
   "numberEnergy": [
-    {"label":"磁场主线","all":["pairs.length"],"text":"起首「{pairs.0.span}」{pairs.0.name} → 收口「{last.span}」{last.name}（助益{magneticSummary.supportiveCount|0}/守成{magneticSummary.steadyCount|0}/考验{magneticSummary.challengingCount|0}；主数{primaryIndex}{level}）。"}
+    {"label":"磁场主线","all":["pairs.length"],"text":"首组「{pairs.0.span}」{pairs.0.name} → 末组「{last.span}」{last.name}{tail}（助益{magneticSummary.supportiveCount|0}/守成{magneticSummary.steadyCount|0}/考验{magneticSummary.challengingCount|0}；主数{primaryIndex}{level}）。"}
   ],
   "astrolabe": [
     {"label":"本命骨架","any":["asc","sun","moon"],"text":"{sect}，{asc}{sun}{moon}。"},

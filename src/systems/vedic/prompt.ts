@@ -1,3 +1,10 @@
+import { formatSandhiNotice } from './sandhi-notice';
+import { ingressLordComparison } from './ingress-lords';
+import { comparisonText } from '../shared/comparison-text';
+import { promptInlineValue } from '../../prompt/prompt-question';
+import { vedicDegree as degree } from './degree-precision';
+import { classifyVedicCombustion } from './yoga-evidence';
+import { formatPanchangaElongation, formatPanchangaYoga } from './panchanga';
 import type { z } from 'zod';
 import { formatSchoolGuidance } from '../../prompt/prompt-selection';
 import type { vedicInput } from '../../schemas/index';
@@ -5,7 +12,7 @@ import vedicData from '../classics/data/vedic.json';
 import { formatClassicExcerpts, type ClassicExcerpt } from '../classics/index';
 import { evaluateVedicSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
 import { bulletList, formatGenderLabel, formatSections, kvLines } from '../shared/declarative';
-import { formatPromptInstant } from '../shared/fixed-offset-time';
+import { formatSkyInstant } from '../shared/sky-clock';
 import { chinaDstAdvisory } from '../birth-time';
 import { sanitizeMinorRomanceWording } from '../minor-guard';
 import { buildMethodSituationDigest } from '../situation-digest';
@@ -23,10 +30,7 @@ import {
   buildVedicDashaAdjudication,
   buildVedicGocharaSection,
   buildVedicYogasAndCounterevidence,
-  classifyVedicCombustion,
-  computeVedicLunarPhase,
   evaluateD9DignityState,
-  evaluateVedicSandhiNotice,
   resolveVedicFocus,
   type VedicChartData,
 } from './adjudication';
@@ -74,9 +78,9 @@ export function renderVedicData(
 ) {
   const { name, gender, locationName } = data.input.birth;
   const birthMeta = kvLines([
-    ['称谓', name],
+    ['称谓', promptInlineValue(name)],
     ['性别', formatGenderLabel(gender) || undefined],
-    ['出生地', locationName],
+    ['出生地', promptInlineValue(locationName)],
   ]);
   birthMeta.push(`坐标 (${data.basis.coordinates.latitude}, ${data.basis.coordinates.longitude})`);
   const wantKp = Boolean(options?.schools?.includes('kp'));
@@ -91,28 +95,25 @@ export function renderVedicData(
     focusDisplayLabel,
     isMinor,
   } = resolveVedicFocus(data, question, options?.topic, isDetailed);
-  const sandhiNotice = evaluateVedicSandhiNotice(data);
-  const { sunLonAbs, moonSunElong, lunarWaxing, tithiNum, pakshaDay, pakshaLabel } = computeVedicLunarPhase(data);
-  const panchanga = (data as { panchanga?: import('./panchanga').VedicPanchanga }).panchanga;
-  const panchangaLine = panchanga
-    ? `- 五要历（Panchanga）：${panchanga.vara.zh}｜月相历元：${panchanga.tithi.pakshaZh}第${panchanga.tithi.pakshaDay}日（Tithi ${panchanga.tithi.number}·${panchanga.tithi.sanskrit}，日月距${moonSunElong.toFixed(1)}°）｜月宿${panchanga.nakshatra.zhCN}${panchanga.nakshatra.pada}足｜日曜${panchanga.nityaYoga.sanskrit}(${panchanga.nityaYoga.zh}·${panchanga.nityaYoga.nature})｜半月相${panchanga.karana.sanskrit}(${panchanga.karana.zh}·${panchanga.karana.kindZh})`
-    : `- 月相历元：${pakshaLabel} 第${pakshaDay}月日（Tithi ${tithiNum}，日月角距 ${moonSunElong.toFixed(1)}°）`;
+  const sandhiNotice = formatSandhiNotice(data);
+  const { panchanga } = data;
+  const elongation = formatPanchangaElongation(panchanga.tithi.elongationDeg, 1);
+  const yogaDegrees = formatPanchangaYoga(panchanga.nityaYoga.sumDeg, 1);
+  const panchangaLine = `- 五要历（Panchanga）：${panchanga.vara.zh}｜月相历元：${panchanga.tithi.pakshaZh}第${panchanga.tithi.pakshaDay}日（Tithi ${panchanga.tithi.number}·${panchanga.tithi.sanskrit}，日月黄经差${elongation}°）｜月宿${panchanga.nakshatra.zhCN}${panchanga.nakshatra.pada}足｜常瑜伽${panchanga.nityaYoga.sanskrit}(${panchanga.nityaYoga.zh}·${panchanga.nityaYoga.nature}，日月黄经和${yogaDegrees}°)｜半月相${panchanga.karana.sanskrit}(${panchanga.karana.zh}·${panchanga.karana.kindZh})`;
   const kpTag = (kp: { starLordZh: string; subLordZh: string; kpNumber: number }) =>
     (isDetailed || wantKp ? `，宿主${kp.starLordZh}·分主${kp.subLordZh}(KP${kp.kpNumber})` : '');
   const placementLines = [
-    `- 上升：${data.lagna.signZh}${data.lagna.signDeg.toFixed(1)}°${sandhiNotice}｜${data.lagna.nakshatra.zhCN}${data.lagna.nakshatra.pada}足${kpTag(data.lagna.kp)}｜D9 ${data.lagna.d9SignZh}${needD10 ? `｜D10 ${data.lagna.d10SignZh}` : ''}`,
+    `- 上升：${data.lagna.signZh}${degree(data.lagna, 1, wantKp || isDetailed ? data.lagna.kp : undefined)}°${sandhiNotice ? '（⚠️' + sandhiNotice + '）' : ''}｜${data.lagna.nakshatra.zhCN}${data.lagna.nakshatra.pada}足${kpTag(data.lagna.kp)}｜D9 ${data.lagna.d9SignZh}${needD10 ? `｜D10 ${data.lagna.d10SignZh}` : ''}`,
     panchangaLine,
     ...Object.values(data.grahas).map((g) => {
       const d9s = evaluateD9DignityState(g);
       const d9Tag = d9s !== '平' ? `(${d9s})` : g.dignityState === 'debilitated' ? '(脱陷)' : '';
-      const sunDist = g.key !== 'sun' && g.isCombust
-        ? classifyVedicCombustion(g.signIndex * 30 + g.signDeg, sunLonAbs).sep
-        : 99;
-      const combustFull = g.isCombust ? (sunDist > 5 ? `〔轻度日光·${sunDist.toFixed(1)}°>5°〕` : '〔日灼〕') : '';
-      const combustShort = g.isCombust ? (sunDist > 5 ? '·轻灼' : '·灼') : '';
+      const burn = g.isCombust ? classifyVedicCombustion(g.lon, data.grahas.sun.lon) : undefined;
+      const combustFull = burn ? (burn.isMild ? `〔轻度日光·${burn.mildEvidence}〕` : '〔日灼〕') : '';
+      const combustShort = burn ? (burn.isMild ? '·轻灼' : '·灼') : '';
       return isDetailed
-        ? `- ${g.zhName}：本命第${g.houseD1}宫 ${g.signZh} ${g.signDeg.toFixed(2)}°${g.retrograde ? '〔逆行〕' : ''}${combustFull}（${g.dignityZh}）｜${g.nakshatra.zhCN}第${g.nakshatra.pada}足，宿主${g.nakshatra.lordZh}·分主${g.kp.subLordZh}(KP${g.kp.kpNumber})｜九分盘第${g.d9House}宫${g.d9SignZh}${d9Tag}｜十分盘第${g.d10House}宫${g.d10SignZh}`
-        : `- ${g.zhName}：D1 ${g.houseD1}宫${g.signZh}${g.signDeg.toFixed(1)}°(${g.dignityZh}${g.retrograde ? '·逆' : ''}${combustShort})｜${g.nakshatra.zhCN}${g.nakshatra.pada}足(${g.nakshatra.lordZh})${wantKp ? `，宿主${g.nakshatra.lordZh}·分主${g.kp.subLordZh}(KP${g.kp.kpNumber})` : ''}｜D9 ${g.d9House}宫${g.d9SignZh}${d9Tag}${needD10 ? `｜D10 ${g.d10House}宫${g.d10SignZh}` : ''}`;
+        ? `- ${g.zhName}：本命第${g.houseD1}宫 ${g.signZh} ${degree(g, 2, g.kp)}°${g.retrograde ? '〔逆行〕' : ''}${combustFull}（${g.dignityZh}）｜${g.nakshatra.zhCN}第${g.nakshatra.pada}足，宿主${g.nakshatra.lordZh}·分主${g.kp.subLordZh}(KP${g.kp.kpNumber})｜九分盘第${g.d9House}宫${g.d9SignZh}${d9Tag}｜十分盘第${g.d10House}宫${g.d10SignZh}`
+        : `- ${g.zhName}：D1 ${g.houseD1}宫${g.signZh}${degree(g, 1, wantKp ? g.kp : undefined)}°(${g.dignityZh}${g.retrograde ? '·逆' : ''}${combustShort})｜${g.nakshatra.zhCN}${g.nakshatra.pada}足(${g.nakshatra.lordZh})${wantKp ? `，宿主${g.nakshatra.lordZh}·分主${g.kp.subLordZh}(KP${g.kp.kpNumber})` : ''}｜D9 ${g.d9House}宫${g.d9SignZh}${d9Tag}${needD10 ? `｜D10 ${g.d10House}宫${g.d10SignZh}` : ''}`;
     }),
   ].join('\n');
 
@@ -126,21 +127,22 @@ export function renderVedicData(
   const kpSummaryLines = (isDetailed || wantKp) ? (() => {
     const cuspSys = data.kp.cuspSystem === 'placidus' ? 'Placidus宫头' : '等宫兜底';
     const fmtCusp = (c: (typeof data.kp.cusps)[number]) =>
-      `${c.house}宫(${c.signZh}${c.signDeg.toFixed(1)}°:${c.signLordZh}/${c.starLordZh}/${c.subLordZh}#${c.kpNumber})`;
+      `${c.house}宫(${c.signZh}${degree(c, 1, c)}°:${c.signLordZh}/${c.starLordZh}/${c.subLordZh}/${c.subSubLordZh}#${c.kpNumber})`;
     const grahasText = (['sun', 'moon', 'mars', 'mercury', 'jupiter', 'venus', 'saturn', 'rahu', 'ketu'] as const)
       .map((k) => {
         const p = data.kp.grahas[k];
-        return `${GRAHA_NAMES[k].zh}(${p.signLordZh}/${p.starLordZh}/${p.subLordZh}#${p.kpNumber})`;
+        return `${GRAHA_NAMES[k].zh}(${p.signLordZh}/${p.starLordZh}/${p.subLordZh}/${p.subSubLordZh}#${p.kpNumber})`;
       })
       .join(' ');
     return [
-      `KP 1/249 宿分主（Sign/Star/Sub-Lord，${cuspSys}）：上升(${data.kp.lagna.signLordZh}/${data.kp.lagna.starLordZh}/${data.kp.lagna.subLordZh}#${data.kp.lagna.kpNumber})；${grahasText}。`,
+      `KP 1/249 宿分主（星座主/宿主/分主/细分主，${cuspSys}）：上升(${data.kp.lagna.signLordZh}/${data.kp.lagna.starLordZh}/${data.kp.lagna.subLordZh}/${data.kp.lagna.subSubLordZh}#${data.kp.lagna.kpNumber})；${grahasText}。`,
       `KP 1–6宫头分主：${data.kp.cusps.slice(0, 6).map(fmtCusp).join('｜')}。`,
       `KP 7–12宫头分主：${data.kp.cusps.slice(6, 12).map(fmtCusp).join('｜')}。`,
     ];
   })() : [];
+  const karakaDegrees = data.jaimini.charakarakas8.map(c => c.effectiveDeg);
   const jaiminiHouseLine = (isDetailed || wantJaimini)
-    ? `Jaimini 参数：Karakamsha ${data.jaimini.karakamsha.signZh}(合D1第${data.jaimini.karakamsha.houseFromD1Lagna}宫·D9第${data.jaimini.karakamsha.d9HouseFromD9Lagna}宫)；AL ${data.jaimini.arudhaLagna.signZh}(D1第${data.jaimini.arudhaLagna.houseD1}宫${data.jaimini.arudhaLagna.exceptionApplied ? '·BPHS例外校正' : ''})；UL ${data.jaimini.upapadaLagna.signZh}(D1第${data.jaimini.upapadaLagna.houseD1}宫${data.jaimini.upapadaLagna.exceptionApplied ? '·BPHS例外校正' : ''})；8星对照(含罗睺30-deg)：${data.jaimini.charakarakas8.map((c) => `${c.role}:${c.zhName}(${c.effectiveDeg.toFixed(1)}°)`).join('、')}。`
+    ? `Jaimini 参数：Karakamsha ${data.jaimini.karakamsha.signZh}(合D1第${data.jaimini.karakamsha.houseFromD1Lagna}宫·D9第${data.jaimini.karakamsha.d9HouseFromD9Lagna}宫)；AL ${data.jaimini.arudhaLagna.signZh}(D1第${data.jaimini.arudhaLagna.houseD1}宫${data.jaimini.arudhaLagna.exceptionApplied ? '·BPHS例外校正' : ''})；UL ${data.jaimini.upapadaLagna.signZh}(D1第${data.jaimini.upapadaLagna.houseD1}宫${data.jaimini.upapadaLagna.exceptionApplied ? '·BPHS例外校正' : ''})；8星对照(含罗睺30-deg)：${data.jaimini.charakarakas8.map((c) => `${c.role}:${c.zhName}(${comparisonText(c.effectiveDeg, 1, 0, 30, ...karakaDegrees)}°)`).join('、')}。`
     : '';
   const houseLines = [
     `${!isDetailed ? `焦点(${focusDisplayLabel})：` : ''}${visibleHouses
@@ -154,9 +156,9 @@ export function renderVedicData(
     jaiminiHouseLine,
   ].filter(Boolean).join('\n');
 
-  const { activeYogas, afflictionCounterLine, yogakarakaPrompt } = buildVedicYogasAndCounterevidence(data, lunarWaxing, sunLonAbs);
+  const { activeYogas, afflictionCounterLine, yogakarakaPrompt } = buildVedicYogasAndCounterevidence(data);
   const strengthLine = data.shadbala.ranking.map((entry) =>
-    `${entry.rank}.${GRAHA_NAMES[entry.key].zh} ${isDetailed ? entry.totalVirupas.toFixed(1) : Math.round(entry.totalVirupas)}/${entry.minimumVirupas}${entry.meetsMinimum ? '达标' : '未达'}`).join('；');
+    `${entry.rank}.${GRAHA_NAMES[entry.key].zh} ${comparisonText(entry.totalVirupas, isDetailed ? 1 : 0, entry.minimumVirupas)}/${entry.minimumVirupas}${entry.meetsMinimum ? '达标' : '未达'}`).join('；');
   const vargottamaLine = data.vargottama.matches.map(({ key, zhName, signZh, dignityState }) =>
     `${key === 'lagna' ? '上升' : zhName}${signZh}${dignityState === 'debilitated' ? '（同座仍落陷）' : ''}`).join('、');
   const d9ShiftTags = buildVedicD9ShiftTags(data.grahas);
@@ -235,16 +237,34 @@ export function renderVedicData(
 
   const { partner, synastry } = data;
   const synastrySection = partner && synastry ? (() => {
-    const sameScores = synastry.perspectiveScores.symmetric === synastry.p1AsGroomTotalScore
-      && synastry.perspectiveScores.symmetric === synastry.p2AsGroomTotalScore;
-    const scoreLine = sameScores
-      ? ''
-      : `无性别对称 ${synastry.perspectiveScores.symmetric} 分；${ASHTAKOOTA_PERSPECTIVE_LABELS.p1_as_groom} ${synastry.p1AsGroomTotalScore} 分；${ASHTAKOOTA_PERSPECTIVE_LABELS.p2_as_groom} ${synastry.p2AsGroomTotalScore} 分。`;
+    const { symmetric, p1_as_groom: first, p2_as_groom: second } = synastry.perspectiveBreakdown;
+    const differentFactors = first.varna !== second.varna || first.gana !== second.gana || first.gana !== symmetric.gana;
+    const sameTotal = symmetric.totalScore === first.totalScore && first.totalScore === second.totalScore;
+    const perspectiveDetail = (label: string, row: typeof first) =>
+      `${label} ${row.totalScore} 分（${row.grade}，月座等级${row.varna}、月宿性情${row.gana}）`;
+    const scoreLine = !differentFactors
+      ? `无性别对称、${ASHTAKOOTA_PERSPECTIVE_LABELS.p1_as_groom}、${ASHTAKOOTA_PERSPECTIVE_LABELS.p2_as_groom}同为 ${first.totalScore} 分，各分项一致。`
+      : [
+      sameTotal ? '三口径总分相同，分项有别。' : first.grade !== second.grade ? '甲乙视角会改变评级。' : '',
+      [perspectiveDetail('无性别对称', symmetric),
+        perspectiveDetail(ASHTAKOOTA_PERSPECTIVE_LABELS.p1_as_groom, first),
+        perspectiveDetail(ASHTAKOOTA_PERSPECTIVE_LABELS.p2_as_groom, second)].join('；') + '。',
+      '对称口径的月座等级取双向较高分，月宿性情查对称表。其余六项共用，豁免与互抵不回加分数。',
+    ].join('');
+    const neutralPerspective = synastry.perspective === 'symmetric' ? '平等对照视角'
+      : synastry.perspective === 'p1_as_groom' ? '甲方为基准' : '乙方为基准';
+    const partnerBirth = data.input.birth2;
+    const partnerDst = partnerBirth && chinaDstAdvisory(partnerBirth, '出生钟表可能含中国历史夏令时，请核对时区记录。');
     const lines = [
-      `甲方${data.input.birth.name?.trim() ? `（${data.input.birth.name.trim()}）` : ''}：上升${data.lagna.signZh}，月亮${data.grahas.moon.signZh}，${data.grahas.moon.nakshatra.zhCN}第${data.grahas.moon.nakshatra.pada}足。${isMinor ? '火位参考' : '火星煞'}：${describeManglik(manglik)}。`,
-      `乙方${data.input.birth2?.name?.trim() ? `（${data.input.birth2.name.trim()}）` : ''}：上升${partner.lagna.signZh}，月亮${partner.grahas.moon.signZh}，${partner.grahas.moon.nakshatra.zhCN}第${partner.grahas.moon.nakshatra.pada}足，九分盘月亮落${partner.grahas.moon.d9SignZh}。${isMinor ? '火位参考' : '火星煞'}：${describeManglik(partner.doshas.manglik)}。`,
-      `${isMinor ? '双人盘度对照' : '八部合婚'}（${isMinor ? '平等对照视角' : synastry.perspectiveLabel}）：${synastry.totalScore}/${synastry.maxScore} 分，${synastry.grade}。${isMinor ? '' : scoreLine}`,
-      ...(!isMinor && synastry.genderBasedPerspectiveLabel ? [`按双方填写的性别对应${synastry.genderBasedPerspectiveLabel}。`] : []),
+      `甲方${name?.trim() ? `（${promptInlineValue(name.trim())}）` : ''}：上升${data.lagna.signZh}，月亮${data.grahas.moon.signZh}，${data.grahas.moon.nakshatra.zhCN}第${data.grahas.moon.nakshatra.pada}足。${isMinor ? '火位参考' : '火星煞'}：${describeManglik(manglik)}。`,
+      `乙方${data.input.birth2?.name?.trim() ? `（${promptInlineValue(data.input.birth2.name.trim())}）` : ''}：上升${partner.lagna.signZh}，月亮${partner.grahas.moon.signZh}，${partner.grahas.moon.nakshatra.zhCN}第${partner.grahas.moon.nakshatra.pada}足，九分盘月亮落${partner.grahas.moon.d9SignZh}。${isMinor ? '火位参考' : '火星煞'}：${describeManglik(partner.doshas.manglik)}。`,
+      ...(partner.sandhi ? [`乙方校时：${formatSandhiNotice(partner)}`] : []),
+      ...(partnerBirth ? [
+        `乙方出生 ${formatSkyInstant(partner.basis.utcDateTime, partnerBirth)}；坐标 (${partner.basis.coordinates.latitude}, ${partner.basis.coordinates.longitude})。`,
+        ...(partnerDst ? [`乙方：${partnerDst}`] : []),
+      ] : []),
+      `${isMinor ? '双人盘度对照' : '八部合婚'}（${isMinor ? neutralPerspective : synastry.perspectiveLabel}）：${synastry.totalScore}/${synastry.maxScore} 分，${synastry.grade}。${isMinor ? '' : scoreLine}`,
+      ...(!isMinor && synastry.genderBasedPerspectiveLabel ? [`按双方填写的性别对应${synastry.genderBasedPerspectiveLabel}。本盘按所选口径计分。`] : []),
       synastry.kootas.map((item) => `${item.label} ${item.score}/${item.maxScore}`).join('；'),
       ...synastry.cancellationReasons.filter((reason) => reason !== synastry.manglikSummary),
       ...synastry.warnings.filter((warning) => warning !== synastry.manglikSummary),
@@ -278,7 +298,9 @@ export function renderVedicData(
   const grahaYuddhaLine = data.grahaYuddha?.length
     ? `\n行星战争(<=1°)：${data.grahaYuddha.map((w) => {
         const tv = yuddhaByPair.get(`${w.winner}:${w.loser}`);
-        return `${w.winnerZh}胜${w.loserZh}（距${w.separationDeg.toFixed(2)}°·纬${w.winnerLatDeg.toFixed(2)}°>${w.loserLatDeg.toFixed(2)}°${tv !== undefined ? `·力差转移${tv.toFixed(1)}v` : ''}）`;
+        const north = comparisonText(w.winnerLatDeg, 2, w.loserLatDeg);
+        const south = comparisonText(w.loserLatDeg, 2, w.winnerLatDeg);
+        return `${w.winnerZh}胜${w.loserZh}（距${comparisonText(w.separationDeg, 2, 0)}°·纬${north}°>${south}°${tv !== undefined ? `·力差转移${comparisonText(tv, 1, 0)}v` : ''}）`;
       }).join('；')}。`
     : '';
   const bhava = data.shadbala.bhavaBala;
@@ -289,21 +311,16 @@ export function renderVedicData(
   const pushkaraLine = pushkaraMatches.length
     ? pushkaraMatches.map((m) => `${m.key === 'lagna' ? '上升' : m.zhName}(${m.signZh}→D9${m.d9SignZh})`).join('、')
     : '无';
-  const shadbalaSection = `【七曜六力与同九分同座】\n六力（单位Virupa，60=1 Rupa；实际值/达标线）：${strengthLine}。\nVargottama：${vargottamaLine || '无'}；Pushkara Navamsha（吉祥九分）：${pushkaraLine}。${d9ShiftTags.length ? `\nD1↔D9升降：${d9ShiftTags.join('；')}。` : ''}${grahaYuddhaLine}${bhavaLine}`;
+  const ingress = data.shadbala.sankrantiLords;
+  const lordComparison = ingress && (isDetailed || ingress.fallback)
+    ? '\n' + ingressLordComparison(data.shadbala.lords, ingress, data.input.birth) : '';
+  const shadbalaSection = `【七曜六力与同九分同座】\n六力（单位Virupa，60=1 Rupa；实际值/达标线）：${strengthLine}。${lordComparison}\nVargottama：${vargottamaLine || '无'}；Pushkara Navamsha（吉祥九分）：${pushkaraLine}。${d9ShiftTags.length ? `\nD1↔D9升降：${d9ShiftTags.join('；')}。` : ''}${grahaYuddhaLine}${bhavaLine}`;
   const topicNote = options?.topic && options.topic !== 'life'
     ? `；焦点：${isMinor && (options.topic === 'relationship' || options.topic === 'marriage') ? '同伴人际' : ASTROLOGY_TOPIC_LABELS[options.topic]}`
     : '';
-  const dstNotice = chinaDstAdvisory({
-      year: data.input.birth.year,
-      month: data.input.birth.month,
-      day: data.input.birth.day,
-      hour: data.input.birth.hour,
-      minute: data.input.birth.minute ?? 0,
-      timezone: data.input.birth.timezone,
-      timeZoneId: data.input.birth.timeZoneId,
-    })
-    ? '\n⚠️ 出生时刻落于 1986–1991 年中国大陆历史夏令时区间（当前未启用校正），若为夏令时钟表，上升与分盘宫位须按减1小时核校。'
-    : '';
+  const dstAdvice = chinaDstAdvisory({ ...data.input.birth, minute: data.input.birth.minute ?? 0 },
+    '出生时刻落于 1986–1991 年中国大陆历史夏令时区间（当前未启用校正），若为夏令时钟表，上升与分盘宫位须按减1小时核校。');
+  const dstNotice = dstAdvice ? `\n⚠️ ${partner ? '甲方：' : ''}${dstAdvice}` : '';
   const suppressUntriggeredManglik = !partner
     && !hasRelCue
     && ['career', 'wealth', 'health'].includes(effectiveFocusTopic)
@@ -311,7 +328,8 @@ export function renderVedicData(
 
   return {
     text: formatSections([
-      { lines: [`${synastry ? '【印度占星双盘】' : '【印度占星（Jyotish）命盘】'}\n${birthMeta.join('；')}；出生 ${formatPromptInstant(data.basis.utcDateTime, { timezone: data.input.birth.timezone, timeZoneId: data.input.birth.timeZoneId })}；岁差：${data.basis.ayanamsaLabel.replace(/^Lahiri\s*/i, '拉希里')}；交点：${data.basis.nodeModel === 'true' ? '真交点' : '平交点'}；整宫制${topicNote}。${dstNotice}`] },
+      { lines: [`${synastry ? '【印度占星双盘】' : '【印度占星（Jyotish）命盘】'}\n${birthMeta.join('；')}；出生 ${formatSkyInstant(data.basis.utcDateTime, { timezone: data.input.birth.timezone, timeZoneId: data.input.birth.timeZoneId })}；岁差：${data.basis.ayanamsaLabel.replace(/^Lahiri\s*/i, '拉希里')}；交点：${data.basis.nodeModel === 'true' ? '真交点' : '平交点'}；整宫制${topicNote}。${dstNotice}`] },
+      { lines: data.ephemerisNotices },
       { title: '局势要点', lines: [
         synastry
           ? (isMinor
@@ -324,7 +342,7 @@ export function renderVedicData(
       { lines: [synastrySection ? `【${isMinor ? '双人缘分与成长互动' : '双人八部合婚'}】\n${synastrySection}` : ''] },
       { lines: [placementSection] },
       { title: '十二整宫与宫主飞宫', lines: [houseLines] },
-      { title: '命格枢纽与灵魂星', lines: [`- ${yogakarakaPrompt}\n- 灵魂星：${data.atmakaraka.zhName}（${data.atmakaraka.signZh}${data.atmakaraka.signDeg.toFixed(1)}°，D1第${data.atmakaraka.houseD1}宫·D9 ${data.atmakaraka.d9SignZh}）；AL ${data.jaimini.arudhaLagna.signZh}(第${data.jaimini.arudhaLagna.houseD1}宫)、UL ${data.jaimini.upapadaLagna.signZh}(第${data.jaimini.upapadaLagna.houseD1}宫)\n${keyDrishti || '- 本命暂未见跨宫对星照耀。'}\n- 七曜主星：${data.charakarakas.map(({ role, zhName }) => `${({ AK: '灵魂', AmK: '辅政', BK: '手足', MK: '母宅', PK: '子女', GK: '磨难', DK: isMinor ? '同伴' : '伴侣' } as Record<string, string>)[role] ?? role}${isDetailed ? '星' : ''}:${zhName}`).join('、')}；Karakamsha ${data.karakamshaLagna.signZh}(D1第${data.jaimini.karakamsha.houseFromD1Lagna}宫)${isDetailed || wantJaimini ? `；8星法${data.jaimini.charakarakas8.map((c) => `${c.role}:${c.zhName}`).join('、')}` : ''}。`] },
+      { title: '命格枢纽与灵魂星', lines: [`- ${yogakarakaPrompt}\n- 灵魂星：${data.atmakaraka.zhName}（${data.atmakaraka.signZh}${degree(data.grahas[data.atmakaraka.key as GrahaKey], 1)}°，D1第${data.atmakaraka.houseD1}宫·D9 ${data.atmakaraka.d9SignZh}）；AL ${data.jaimini.arudhaLagna.signZh}(第${data.jaimini.arudhaLagna.houseD1}宫)、UL ${data.jaimini.upapadaLagna.signZh}(第${data.jaimini.upapadaLagna.houseD1}宫)\n${keyDrishti || '- 本命暂未见跨宫对星照耀。'}\n- 七曜主星：${data.charakarakas.map(({ role, zhName }) => `${({ AK: '灵魂', AmK: '辅政', BK: '手足', MK: '母宅', PK: '子女', GK: '磨难', DK: isMinor ? '同伴' : '伴侣' } as Record<string, string>)[role] ?? role}${isDetailed ? '星' : ''}:${zhName}`).join('、')}；Karakamsha ${data.karakamshaLagna.signZh}(D1第${data.jaimini.karakamsha.houseFromD1Lagna}宫)${isDetailed || wantJaimini ? `；8星法${data.jaimini.charakarakas8.map((c) => `${c.role}:${c.zhName}`).join('、')}` : ''}。`] },
       { lines: [shadbalaSection] },
       { title: '古典格局实证', lines: [[activeYogas || copy.noYogas, afflictionCounterLine].filter(Boolean).join('\n')] },
       { title: 'Vimshottari 120年大运时间线', lines: [`- 出生月宿：${data.dashas.birthMoonNakshatra.zhCN}第${data.dashas.birthMoonNakshatra.pada}足，首运主星${data.dashas.birthMoonNakshatra.lordZh}（余运 ${data.dashas.birthMoonNakshatra.balanceYears} 年）\n${activeDashaLine}\n${vimLines}`] },

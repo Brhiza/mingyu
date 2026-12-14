@@ -1,17 +1,16 @@
-import { isKe, isSheng, STEM_WUXING, type HeavenlyStem } from '../ganzhi-foundation';
+import { getElementRelation, isKe, STEM_WUXING, type HeavenlyStem } from '../ganzhi-foundation';
 import { isGenericOverviewOnly, parseQuestionContext, stripNegatedClauses, type QuestionTopic } from '../question-context';
-import { getDunJiaStem } from './layout';
+import { describeQimenStem, findDiPanByStem, getDunJiaStem } from './layout';
+import { activeLabels, getActiveGanZhi, qimenHostScope } from './scope';
 import {
-  getQimenStemHarm, getTianPanStems, hasTianPanStar, hasTianPanStem,
-  isQimenGateHarm, QIMEN_PUNISHMENTS, stemTombs,
+  getQimenStemHarm, getTianPanStems, hasTianPanStem,
+  findTianPanByStem, findQimenDoor as findDoor, findQimenStar as findStar,
+  isQimenGateHarm, palaceStars, qimenPace, qimenSector, QIMEN_PUNISHMENTS, stemTombs,
 } from './palace';
 import type { QimenData, QimenJiuGongGe } from './types';
 
 export type QimenFocusTopic = Exclude<QuestionTopic, 'general'>;
 
-const HOME_STAR_BY_GONG: Record<number, string> = {
-  1: '天蓬', 2: '天芮', 3: '天冲', 4: '天辅', 5: '天禽', 6: '天心', 7: '天柱', 8: '天任', 9: '天英',
-};
 const ZANGFU_BY_ELEMENT: Record<string, string> = {
   木: '肝胆筋脉倾向', 火: '心血目神倾向', 土: '脾胃消化倾向', 金: '肺呼吸皮毛倾向', 水: '肾泌尿耳骨倾向',
 };
@@ -21,8 +20,6 @@ const TOPIC_LABELS: Record<QimenFocusTopic, string> = {
   litigation: '官司维权', family: '家人六亲', social: '人际贵人', decision: '抉择动静',
 };
 
-const QIMEN_INNER_YANG = new Set([1, 8, 3, 4]);
-const QIMEN_INNER_YIN = new Set([9, 2, 7, 6]);
 const LITIGATION_RE = /(?:官司|诉讼|仲裁|打官司|维权|法院|律师)/u;
 const HOUSE_RE = /(?:买房|卖房|租房|装修|风水|置业|住宅)/u;
 const FAMILY_RE = /(?:父母|长辈|子女|家宅|亲戚)/u;
@@ -55,38 +52,20 @@ export function resolveQimenFocusTopic(question: string): QimenFocusTopic | null
   return null;
 }
 
-const isInner = (data: QimenData, gong: number) => (data.isYangDun ? QIMEN_INNER_YANG : QIMEN_INNER_YIN).has(gong);
-const paceTag = (data: QimenData, gong: number) => gong === 5 ? '中宫' : isInner(data, gong) ? '内盘快近' : '外盘慢远';
-const findDoor = (data: QimenData, door: string) => data.jiuGongGe.find((p) => (data.method === 'feipan' || p.gong !== 5) && p.renPan.door === door);
-const findStar = (data: QimenData, star: string) => data.jiuGongGe.find((p) => (data.method === 'feipan' || p.gong !== 5) && hasTianPanStar(p, star));
 const findGod = (data: QimenData, god: string) => data.jiuGongGe.find((p) => (data.method === 'feipan' || p.gong !== 5) && p.shenPan.god === god);
-const effectiveStem = (cycle?: string) => !cycle ? undefined : cycle[0] === '甲' ? getDunJiaStem(cycle) : cycle[0];
-
-function findTianPanByStem(data: QimenData, stem?: string): QimenJiuGongGe | undefined {
-  if (!stem) return undefined;
-  return data.jiuGongGe.find((p) => p.gong !== 5 && hasTianPanStem(p, stem)) ?? data.jiuGongGe.find((p) => hasTianPanStem(p, stem));
-}
-
-function findDiPanByStem(data: QimenData, stem?: string): QimenJiuGongGe | undefined {
-  if (!stem) return undefined;
-  const outer = data.jiuGongGe.find((p) => p.gong !== 5 && p.diPan.stem === stem);
-  if (outer) return outer;
-  const center = data.jiuGongGe.find((p) => p.gong === 5 && p.diPan.stem === stem);
-  if (!center || data.method === 'feipan') return center;
-  const target = data.centerPalace === 'yang-gen8-yin-kun2' && data.isYangDun ? 8 : 2;
-  return data.jiuGongGe.find((p) => p.gong === target) ?? center;
-}
 
 function resolvePillars(data: QimenData) {
-  const yStem = effectiveStem(data.ganzhi.year);
-  const mStem = effectiveStem(data.ganzhi.month);
-  const dStem = effectiveStem(data.ganzhi.day);
-  const hStem = data.scope === 'hour' ? effectiveStem(data.ganzhi.hour) : undefined;
+  const hostScope = qimenHostScope(data.scope);
+  const hostCycle = data.ganzhi[hostScope];
+  const yStem = getDunJiaStem(data.ganzhi.year);
+  const mStem = hostScope === 'day' ? getDunJiaStem(data.ganzhi.month) : undefined;
+  const hostStem = getDunJiaStem(hostCycle);
+  const hStem = (data.scope ?? 'hour') === 'hour' ? getDunJiaStem(data.ganzhi.hour) : undefined;
   return {
-    yStem, mStem, dStem, hStem,
+    yStem, mStem, hostStem, hStem, hostCycle, hostLabel: activeLabels[hostScope],
     yP: findTianPanByStem(data, yStem),
     mP: findTianPanByStem(data, mStem),
-    dP: findTianPanByStem(data, dStem),
+    host: findTianPanByStem(data, hostStem),
     hP: findTianPanByStem(data, hStem),
   };
 }
@@ -110,16 +89,15 @@ function tagPalace(
   if (!palace) return `${label}[未落外盘]`;
   const name = opts?.compact ? palace.name.replace(/宫$/u, '') : palace.name;
   const dir = opts?.withDir && palace.direction ? `·${palace.direction}` : '';
-  const parts = [`${name}(${palace.element}${dir})`, paceTag(data, palace.gong), opts?.extra, ...collectHarms(data, palace, opts?.stems)].filter(Boolean);
+  const parts = [`${name}(${palace.element}${dir})`, qimenPace(data.isYangDun, palace.gong), opts?.extra, ...collectHarms(data, palace, opts?.stems)].filter(Boolean);
   return `${label}[${parts.join('·')}]`;
 }
 
-function elementRel(aName: string, aEl: string, bName: string, bEl: string): string {
-  if (aEl === bEl) return `${aName}与${bName}比和(${aEl})`;
-  if (isSheng(aEl, bEl)) return `${aName}(${aEl})生${bName}(${bEl})`;
-  if (isSheng(bEl, aEl)) return `${bName}(${bEl})生${aName}(${aEl})`;
-  if (isKe(aEl, bEl)) return `${aName}(${aEl})克${bName}(${bEl})`;
-  return `${bName}(${bEl})克${aName}(${aEl})`;
+function elementRel(aName: string, aEl: string, bName: string, bEl: string, short = false): string {
+  const relation = getElementRelation(aEl, bEl);
+  if (relation === '比和') return short ? `${aName}${bName}比和` : `${aName}与${bName}比和(${aEl})`;
+  const left = short ? aName : `${aName}(${aEl})`, right = short ? bName : `${bName}(${bEl})`;
+  return relation === '生' || relation === '克' ? left + relation + right : right + relation.slice(1) + left;
 }
 
 function relPair(aName: string, a: QimenJiuGongGe | undefined, bName: string, b: QimenJiuGongGe | undefined): string {
@@ -134,79 +112,76 @@ const stemRel = (aLabel: string, aStem: string, bLabel: string, bStem: string) =
 
 const TOPIC_BUILDERS: Record<QimenFocusTopic, (data: QimenData, compact: boolean) => string[]> = {
   shiye(data, compact) {
-    const kai = findDoor(data, '开门'), fu = findStar(data, data.zhiFu), { mP, dStem, dP } = resolvePillars(data);
+    const kai = findDoor(data, '开门'), fu = findStar(data, data.zhiFu);
+    const { mP, hostStem, host, hostCycle, hostLabel } = resolvePillars(data);
     if (compact) {
       const brief = (label: string, p: QimenJiuGongGe | undefined, stems?: string[]) => {
         if (!p) return `${label}未外`;
         const h = collectHarms(data, p, stems);
-        return `${label}${p.name.slice(0, 2)}${isInner(data, p.gong) ? '内' : '外'}${h.length ? h.join('') : ''}`;
+        return `${label}${p.name.slice(0, 2)}${qimenSector(data.isYangDun, p.gong)}${h.join('')}`;
       };
       const shortRel = (aName: string, a: QimenJiuGongGe | undefined, bName: string, b: QimenJiuGongGe | undefined) => {
         if (!a || !b) return '';
         if (a.gong === b.gong) return `${aName}${bName}同宫`;
-        if (a.element === b.element) return `${aName}${bName}比和`;
-        if (isSheng(a.element, b.element)) return `${aName}生${bName}`;
-        if (isSheng(b.element, a.element)) return `${bName}生${aName}`;
-        return isKe(a.element, b.element) ? `${aName}克${bName}` : `${bName}克${aName}`;
+        return elementRel(aName, a.element, bName, b.element, true);
       };
       const sameKf = Boolean(kai && fu && kai.gong === fu.gong);
-      const posPart = sameKf
-        ? `${brief('开符', kai)}/${brief(`日${dStem ?? ''}`, dP, dStem ? [dStem] : undefined)}`
-        : `${brief('开', kai)}/${brief('符', fu)}/${brief(`日${dStem ?? ''}`, dP, dStem ? [dStem] : undefined)}`;
-      const kd = shortRel('开', kai, '日', dP);
-      const fd = sameKf ? '' : shortRel('符', fu, '日', dP);
+      const shortHost = hostLabel[0];
+      const posPart = [sameKf ? brief('开符', kai) : `${brief('开', kai)}/${brief('符', fu)}`,
+        brief(shortHost + describeQimenStem(hostCycle), host, [hostStem])].join('/');
       const tri = [
         !sameKf ? shortRel('开', kai, '符', fu) : '',
-        sameKf ? (kd ? kd.replace(/^开/u, '开符') : '') : (fd && kd === fd ? kd.replace(/^[符开]/u, '开符') : `${fd}${kd && fd ? '·' : ''}${kd}`),
-        shortRel('月', mP, '日', dP),
+        !sameKf ? shortRel('符', fu, shortHost, host) : '',
+        shortRel(sameKf ? '开符' : '开', kai, shortHost, host),
+        shortRel('月', mP, shortHost, host),
       ].filter(Boolean);
       return [`- 专轴[${TOPIC_LABELS.shiye}]：${posPart}｜${tri.join('·')}`];
     }
-    const tri = [relPair('开门', kai, '值符', fu), relPair('值符', fu, '日干', dP), relPair('开门', kai, '日干', dP), relPair('月干同辈', mP, '日干', dP)].filter(Boolean);
+    const tri = [relPair('开门', kai, '值符', fu), relPair('值符', fu, hostLabel, host), relPair('开门', kai, hostLabel, host), relPair('月干同辈', mP, hostLabel, host)].filter(Boolean);
     return [
-      `- 专轴[${TOPIC_LABELS.shiye}]：${tagPalace(data, '开门', kai, { compact })}；${tagPalace(data, '值符', fu, { compact })}；${tagPalace(data, `日干${dStem ?? ''}`, dP, { compact, stems: dStem ? [dStem] : undefined })}。`,
+      `- 专轴[${TOPIC_LABELS.shiye}]：${tagPalace(data, '开门', kai, { compact })}；${tagPalace(data, '值符', fu, { compact })}；${tagPalace(data, hostLabel + describeQimenStem(hostCycle), host, { compact, stems: [hostStem] })}。`,
       `- 三角生克：${tri.join('；')}。`,
     ];
   },
   caifu(data, compact) {
-    const sheng = findDoor(data, '生门'), wu = findTianPanByStem(data, '戊'), { dStem, dP } = resolvePillars(data);
-    const tri = [relPair('生门', sheng, '甲子戊', wu), relPair('生门', sheng, '日干', dP), relPair('甲子戊', wu, '日干', dP)].filter(Boolean);
+    const sheng = findDoor(data, '生门'), wu = findTianPanByStem(data, '戊'), { hostStem, host, hostLabel } = resolvePillars(data);
+    const tri = [relPair('生门', sheng, '甲子戊', wu), relPair('生门', sheng, hostLabel, host), relPair('甲子戊', wu, hostLabel, host)].filter(Boolean);
     const wuFlags = wu ? [
       QIMEN_PUNISHMENTS['戊'] === wu.gong ? '戊击刑(震3)' : '',
       stemTombs['戊']?.palace === wu.gong ? '戊入墓(乾6)' : '',
       (data.voidPalaces ?? []).some((v) => v.palace === wu.gong) ? '戊宫空亡' : '',
     ].filter(Boolean) : [];
     return [
-      `- 专轴[${TOPIC_LABELS.caifu}]：${tagPalace(data, '生门(利润)', sheng, { compact })}；${tagPalace(data, '戊(本金)', wu, { compact, stems: ['戊'] })}；${tagPalace(data, '日干', dP, { compact, stems: dStem ? [dStem] : undefined })}。`,
+      `- 专轴[${TOPIC_LABELS.caifu}]：${tagPalace(data, '生门(利润)', sheng, { compact })}；${tagPalace(data, '戊(本金)', wu, { compact, stems: ['戊'] })}；${tagPalace(data, hostLabel, host, { compact, stems: [hostStem] })}。`,
       `- 三角生克与戊险：${tri.join('；')}｜${wuFlags.length ? `戊宫核查：${wuFlags.join('·')}` : '戊宫未见刑墓空'}。`,
     ];
   },
   ganqing(data, compact) {
     const yi = findTianPanByStem(data, '乙'), geng = findTianPanByStem(data, '庚'), he = findGod(data, '六合');
     const ding = findTianPanByStem(data, '丁'), bing = findTianPanByStem(data, '丙');
-    const { dStem, hStem, dP, hP } = resolvePillars(data);
+    const { hStem, host, hP } = resolvePillars(data);
     const keyGongs = new Set([yi?.gong, geng?.gong, he?.gong].filter((g): g is number => Boolean(g)));
     const interventions = [
       ding && keyGongs.has(ding.gong) ? `丁奇同入${ding.name}(留意女性/情绪介入)` : '',
       bing && keyGongs.has(bing.gong) ? `丙奇同入${bing.name}(留意男性/外情干扰)` : '',
     ].filter(Boolean);
-    const rels = [relPair('乙奇', yi, '庚金', geng), relPair('六合', he, '乙奇', yi), hStem ? relPair(`日干${dStem ?? ''}`, dP, `时干${hStem}`, hP) : ''].filter(Boolean);
+    const rels = [relPair('乙奇', yi, '庚金', geng), relPair('六合', he, '乙奇', yi), hStem ? relPair(`日干${describeQimenStem(data.ganzhi.day)}`, host, `时干${describeQimenStem(data.ganzhi.hour)}`, hP) : ''].filter(Boolean);
     return [
       `- 专轴[${TOPIC_LABELS.ganqing}]：${tagPalace(data, '乙奇', yi, { compact, stems: ['乙'] })}；${tagPalace(data, '庚金', geng, { compact, stems: ['庚'] })}；${tagPalace(data, '六合', he, { compact })}。`,
       `- 生克与介入：${rels.join('；')}｜${interventions.length ? interventions.join('；') : `丁(${ding?.name ?? '—'})、丙(${bing?.name ?? '—'})未与乙庚六合同宫`}。`,
     ];
   },
   academic(data, compact) {
-    const fuxing = findStar(data, '天辅'), jing = findDoor(data, '景门'), fu = findStar(data, data.zhiFu), { dStem, dP } = resolvePillars(data);
-    const rels = [relPair('天辅', fuxing, '日干', dP), relPair('景门', jing, '日干', dP), relPair('值符', fu, '日干', dP)].filter(Boolean);
+    const fuxing = findStar(data, '天辅'), jing = findDoor(data, '景门'), fu = findStar(data, data.zhiFu), { hostStem, host, hostLabel } = resolvePillars(data);
+    const rels = [relPair('天辅', fuxing, hostLabel, host), relPair('景门', jing, hostLabel, host), relPair('值符', fu, hostLabel, host)].filter(Boolean);
     return [
-      `- 专轴[${TOPIC_LABELS.academic}]：${tagPalace(data, '天辅', fuxing, { compact })}；${tagPalace(data, '景门', jing, { compact })}；${tagPalace(data, '日干', dP, { compact, stems: dStem ? [dStem] : undefined })}。`,
-      `- 生克与节奏：${rels.join('；')}；值符${fu?.name ?? '—'}(${fu ? paceTag(data, fu.gong) : '—'})。`,
+      `- 专轴[${TOPIC_LABELS.academic}]：${tagPalace(data, '天辅', fuxing, { compact })}；${tagPalace(data, '景门', jing, { compact })}；${tagPalace(data, hostLabel, host, { compact, stems: [hostStem] })}。`,
+      `- 生克与节奏：${rels.join('；')}；值符${fu?.name ?? '—'}(${fu ? qimenPace(data.isYangDun, fu.gong) : '—'})。`,
     ];
   },
   house(data, compact) {
-    const sheng = findDoor(data, '生门'), fu = findStar(data, data.zhiFu), si = findDoor(data, '死门'), { dP } = resolvePillars(data);
-    const rels = [relPair('生门(阳宅)', sheng, '值符(人)', fu), relPair('生门', sheng, '日干', dP), relPair('死门(地基)', si, '生门(阳宅)', sheng)].filter(Boolean);
+    const sheng = findDoor(data, '生门'), fu = findStar(data, data.zhiFu), si = findDoor(data, '死门'), { host, hostLabel } = resolvePillars(data);
+    const rels = [relPair('生门(阳宅)', sheng, '值符(人)', fu), relPair('生门', sheng, hostLabel, host), relPair('死门(地基)', si, '生门(阳宅)', sheng)].filter(Boolean);
     return [
       `- 专轴[${TOPIC_LABELS.house}]：${tagPalace(data, '生门(阳宅)', sheng, { compact, withDir: true })}；${tagPalace(data, '值符(人)', fu, { compact })}；${tagPalace(data, '死门(地基)', si, { compact })}。`,
       `- 宅人地基生克：${rels.join('；')}。`,
@@ -222,21 +197,21 @@ const TOPIC_BUILDERS: Record<QimenFocusTopic, (data: QimenData, compact: boolean
     ];
   },
   travel(data, compact) {
-    const kai = findDoor(data, '开门'), jing = findDoor(data, '景门'), { dStem, dP } = resolvePillars(data);
+    const kai = findDoor(data, '开门'), jing = findDoor(data, '景门'), { host, hostStem, hostLabel } = resolvePillars(data);
     const ma = data.horseStar?.palace ? data.jiuGongGe.find((p) => p.gong === data.horseStar!.palace) : undefined;
-    const blockers = [kai, ma, jing, dP].filter((p): p is QimenJiuGongGe => Boolean(p)).flatMap((p) => {
+    const blockers = [kai, ma, jing, host].filter((p): p is QimenJiuGongGe => Boolean(p)).flatMap((p) => {
       const hits = [p.shenPan.god === '白虎' ? '白虎' : '', p.shenPan.god === '玄武' ? '玄武' : '', p.renPan.door === '伤门' ? '伤门' : '', hasTianPanStem(p, '庚') ? '庚金' : ''].filter(Boolean);
       return hits.length ? [`${p.name}见${hits.join('/')}`] : [];
     });
-    const rels = [relPair('开门', kai, '日干', dP), relPair('马星', ma, '日干', dP), relPair('景门', jing, '日干', dP)].filter(Boolean);
+    const rels = [relPair('开门', kai, hostLabel, host), relPair('马星', ma, hostLabel, host), relPair('景门', jing, hostLabel, host)].filter(Boolean);
     return [
-      `- 专轴[${TOPIC_LABELS.travel}]：${tagPalace(data, '开门', kai, { compact, withDir: true })}；${tagPalace(data, '马星', ma, { compact })}；${tagPalace(data, '景门', jing, { compact })}；${tagPalace(data, '日干', dP, { compact, stems: dStem ? [dStem] : undefined })}。`,
+      `- 专轴[${TOPIC_LABELS.travel}]：${tagPalace(data, '开门', kai, { compact, withDir: true })}；${tagPalace(data, '马星', ma, { compact })}；${tagPalace(data, '景门', jing, { compact })}；${tagPalace(data, hostLabel, host, { compact, stems: [hostStem] })}。`,
       `- 动途与阻隔：${rels.join('；')}｜${blockers.length ? `行程防阻：${[...new Set(blockers)].join('、')}` : '焦点宫未见白虎/玄武/伤门/庚金同宫直阻'}。`,
     ];
   },
   lost(data, compact) {
-    const cycle = data.scope === 'hour' ? data.ganzhi.hour : data.scope === 'year' ? data.ganzhi.year : data.scope === 'month' ? data.ganzhi.month : data.ganzhi.day;
-    const tStem = effectiveStem(cycle), label = `${data.scope === 'hour' ? '时干' : data.scope === 'year' ? '年干' : data.scope === 'month' ? '月干' : '日干'}${tStem ?? ''}`;
+    const cycle = getActiveGanZhi(data);
+    const tStem = getDunJiaStem(cycle), label = activeLabels[data.scope ?? 'hour'] + describeQimenStem(cycle);
     const tP = findTianPanByStem(data, tStem), xuan = findGod(data, '玄武'), he = findGod(data, '六合'), peng = findStar(data, '天蓬');
     const tags = data.patternTags ?? [];
     const notes = [
@@ -251,7 +226,7 @@ const TOPIC_BUILDERS: Record<QimenFocusTopic, (data: QimenData, compact: boolean
     ];
   },
   litigation(data, compact) {
-    const fu = findStar(data, data.zhiFu), homeStar = fu ? HOME_STAR_BY_GONG[fu.gong] : undefined;
+    const fu = findStar(data, data.zhiFu), homeStar = fu ? palaceStars[fu.gong - 1] : undefined;
     const tianYi = homeStar ? findStar(data, homeStar) : undefined;
     const kai = findDoor(data, '开门'), jing = findDoor(data, '惊门'), jingDoc = findDoor(data, '景门'), baiHu = findGod(data, '白虎');
     const bias = [relPair('值符(原告)', fu, `天乙(被告·${homeStar ?? ''})`, tianYi), relPair('开门(法官)', kai, '值符(原告)', fu), relPair('开门(法官)', kai, '天乙(被告)', tianYi)].filter(Boolean);
@@ -261,55 +236,64 @@ const TOPIC_BUILDERS: Record<QimenFocusTopic, (data: QimenData, compact: boolean
     ];
   },
   family(data, compact) {
-    const { yStem, mStem, dStem, hStem, yP, mP, dP, hP } = resolvePillars(data);
-    const rels = [relPair(`年干长辈(${yStem ?? ''})`, yP, `日干(${dStem ?? ''})`, dP), relPair(`月干同辈(${mStem ?? ''})`, mP, `日干(${dStem ?? ''})`, dP), hStem ? relPair(`时干晚辈(${hStem})`, hP, `日干(${dStem ?? ''})`, dP) : ''].filter(Boolean);
+    const { yStem, mStem, hostStem, hStem, yP, mP, host, hP, hostCycle, hostLabel } = resolvePillars(data);
+    const anchor = `${hostLabel}(${describeQimenStem(hostCycle)})`;
+    const showYear = data.scope !== 'year';
+    const rels = [
+      showYear && relPair(`年干长辈(${describeQimenStem(data.ganzhi.year)})`, yP, anchor, host),
+      mStem && relPair(`月干同辈(${describeQimenStem(data.ganzhi.month)})`, mP, anchor, host),
+      hStem && relPair(`时干晚辈(${describeQimenStem(data.ganzhi.hour)})`, hP, anchor, host),
+    ].filter(Boolean);
     const nodes = [
-      tagPalace(data, `年干(${yStem ?? ''})`, yP, { compact, stems: yStem ? [yStem] : undefined }),
-      tagPalace(data, `月干(${mStem ?? ''})`, mP, { compact, stems: mStem ? [mStem] : undefined }),
-      tagPalace(data, `日干(${dStem ?? ''})`, dP, { compact, stems: dStem ? [dStem] : undefined }),
-      ...(hStem ? [tagPalace(data, `时干(${hStem})`, hP, { compact, stems: [hStem] })] : []),
+      ...(showYear ? [tagPalace(data, `年干(${describeQimenStem(data.ganzhi.year)})`, yP, { compact, stems: [yStem] })] : []),
+      ...(mStem ? [tagPalace(data, `月干(${describeQimenStem(data.ganzhi.month)})`, mP, { compact, stems: [mStem] })] : []),
+      tagPalace(data, anchor, host, { compact, stems: [hostStem] }),
+      ...(hStem ? [tagPalace(data, `时干(${describeQimenStem(data.ganzhi.hour)})`, hP, { compact, stems: [hStem] })] : []),
     ];
-    return [`- 专轴[${TOPIC_LABELS.family}]：${nodes.join('；')}。`, `- 六亲生克：${rels.join('；')}。`];
+    return [`- 专轴[${TOPIC_LABELS.family}]：${nodes.join('；')}。`, rels.length ? `- 六亲生克：${rels.join('；')}。` : '- 年家仅取年干主宫，不据日时干分断六亲。'];
   },
   social(data, compact) {
-    const fu = findStar(data, data.zhiFu), he = findGod(data, '六合'), { mStem, dStem, mP, dP } = resolvePillars(data);
-    const rels = [relPair('值符(贵人)', fu, '日干', dP), relPair('六合(盟友)', he, '日干', dP), relPair(`月干同辈(${mStem ?? ''})`, mP, '日干', dP)].filter(Boolean);
+    const fu = findStar(data, data.zhiFu), he = findGod(data, '六合'), { mStem, hostStem, mP, host, hostLabel } = resolvePillars(data);
+    const rels = [relPair('值符(贵人)', fu, hostLabel, host), relPair('六合(盟友)', he, hostLabel, host), mStem && relPair(`月干同辈(${describeQimenStem(data.ganzhi.month)})`, mP, hostLabel, host)].filter(Boolean);
     const guards = [
       ['庚', findTianPanByStem(data, '庚')] as const,
       ['玄武', findGod(data, '玄武')] as const,
       ['螣蛇', findGod(data, '螣蛇')] as const,
-    ].flatMap(([name, p]) => p && dP && (p.gong === dP.gong || isKe(p.element, dP.element)) ? [`${name}(${p.name})${p.gong === dP.gong ? '同宫' : '克日干'}`] : []);
+    ].flatMap(([name, p]) => p && host && (p.gong === host.gong || isKe(p.element, host.element)) ? [`${name}(${p.name})${p.gong === host.gong ? '同宫' : '克' + hostLabel}`] : []);
+    const nodes = [tagPalace(data, '值符(贵人)', fu, { compact }), tagPalace(data, '六合(盟友)', he, { compact }),
+      mStem && tagPalace(data, `月干(${describeQimenStem(data.ganzhi.month)})`, mP, { compact, stems: [mStem] }),
+      tagPalace(data, hostLabel, host, { compact, stems: [hostStem] })].filter(Boolean);
     return [
-      `- 专轴[${TOPIC_LABELS.social}]：${tagPalace(data, '值符(贵人)', fu, { compact })}；${tagPalace(data, '六合(盟友)', he, { compact })}；${tagPalace(data, `月干(${mStem ?? ''})`, mP, { compact, stems: mStem ? [mStem] : undefined })}；${tagPalace(data, '日干', dP, { compact, stems: dStem ? [dStem] : undefined })}。`,
-      `- 助力与暗防：${rels.join('；')}｜${guards.length ? `防阻：${guards.join('、')}` : '庚/玄武/螣蛇未直冲克日干'}。`,
+      `- 专轴[${TOPIC_LABELS.social}]：${nodes.join('；')}。`,
+      `- 助力与暗防：${rels.join('；')}｜${guards.length ? `防阻：${guards.join('、')}` : '庚/玄武/螣蛇未直冲克' + hostLabel}。`,
     ];
   },
   decision(data, compact) {
-    const { dStem, hStem, dP, hP } = resolvePillars(data), dayDi = findDiPanByStem(data, dStem);
+    const { hostStem, hostLabel, hStem, host, hP } = resolvePillars(data), hostDi = findDiPanByStem(data, hostStem);
     const fu = findStar(data, data.zhiFu), shi = findDoor(data, data.zhiShi);
-    const tianStem = dStem ?? dP?.tianPan.stem, diStem = dP?.diPan.stem;
-    const guestHostStem = tianStem && diStem ? stemRel('天盘(客)', tianStem, '地盘(主)', diStem) : '';
-    const guestHostGong = relPair('天盘日干(客动)', dP, '地盘日干(主守)', dayDi);
-    const dayHourRel = hStem ? relPair(`日干(${dStem ?? ''})`, dP, `时干(${hStem})`, hP) : '';
+    const diStem = host?.diPan.stem;
+    const guestHostStem = diStem ? stemRel('天盘(客)', hostStem, '地盘(主)', diStem) : '';
+    const guestHostGong = relPair(`天盘${hostLabel}(客动)`, host, `地盘${hostLabel}(主守)`, hostDi);
+    const dayHourRel = hStem ? relPair(`日干(${describeQimenStem(data.ganzhi.day)})`, host, `时干(${describeQimenStem(data.ganzhi.hour)})`, hP) : '';
     const fuShiRel = relPair('值符', fu, '值使', shi);
     const fuyin = (data.patternTags ?? []).some((t) => t.includes('伏吟'));
-    const fuIn = fu ? isInner(data, fu.gong) : false, shiIn = shi ? isInner(data, shi.gong) : false;
-    const dayHarms = dP ? collectHarms(data, dP, dStem ? [dStem] : undefined) : [];
-    const posture = fuyin || dayHarms.includes('空亡') || (!fuIn && !shiIn)
+    const fuSide = fu && qimenSector(data.isYangDun, fu.gong), shiSide = shi && qimenSector(data.isYangDun, shi.gong);
+    const harms = host ? collectHarms(data, host, [hostStem]) : [];
+    const posture = fuyin || harms.includes('空亡') || (fuSide === '外' && shiSide === '外')
       ? '先缓后动/利主守（伏吟、逢空或外盘偏缓，待填实明朗再动）'
-      : fuIn && shiIn && !dayHarms.length ? '利客动（符使俱内且日干无四害，宜主动推进）' : '审势择动（兼顾主客生克与条件落定再行）';
+      : fuSide === '内' && shiSide === '内' && host && !harms.length ? `利客动（符使俱内且${hostLabel}无四害，宜主动推进）` : '审势择动（兼顾主客生克与条件落定再行）';
     return [
       `- 专轴[${TOPIC_LABELS.decision}]：${[guestHostStem, guestHostGong].filter(Boolean).join('；')}｜${[dayHourRel, fuShiRel].filter(Boolean).join('；')}。`,
-      `- 节奏研判：符(${fu ? paceTag(data, fu.gong) : '—'})/使(${shi ? paceTag(data, shi.gong) : '—'})；${tagPalace(data, '日干', dP, { compact, stems: dStem ? [dStem] : undefined })}→${posture}。`,
+      `- 节奏研判：符(${fu ? qimenPace(data.isYangDun, fu.gong) : '—'})/使(${shi ? qimenPace(data.isYangDun, shi.gong) : '—'})；${tagPalace(data, hostLabel, host, { compact, stems: [hostStem] })}→${posture}。`,
     ];
   },
 };
 
 /** 生成奇门遁甲 12 类占事专轴用神生克与四害紧凑区段（仅具象占事触发，通用问句返回空串）。 */
-export function buildQimenTopicFocusBlock(data: QimenData, question: string, options?: { compact?: boolean }): string {
+export function buildQimenTopicFocusBlock(data: QimenData, question: string, options?: { compact?: boolean; focusTopic?: QuestionTopic }): string {
   if (!data?.jiuGongGe?.length) return '';
-  const topic = resolveQimenFocusTopic(question);
-  if (!topic) return '';
+  const topic = options?.focusTopic ?? resolveQimenFocusTopic(question);
+  if (!topic || topic === 'general') return '';
   const lines = [...TOPIC_BUILDERS[topic](data, Boolean(options?.compact))];
   if (topic !== 'guaishen' && parseQuestionContext(question).allTopics?.includes('guaishen')) {
     lines.push('- 医疗边界：奇门仅作传统象意参考，非医疗诊断，身体不适请及时就医。');

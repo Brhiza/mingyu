@@ -3,7 +3,8 @@ import { inputError } from '../../core/domain-error-base';
 import { getSolarTermBoundary } from '../calendar';
 import type { z } from 'zod';
 import type { qizhengInput } from '../../schemas/index';
-import { addCivilDays, createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset, parseIsoTimestamp, resolveCivilDayStart, resolveCivilDayWindow, resolveCivilTime } from '../shared/civil-time';
+import { createTimezoneOffsetReader, formatCivilDateTime, getCivilDateTimeAtFixedOffset, parseIsoTimestamp, resolveCivilDayWindow, resolveCivilTime } from '../shared/civil-time';
+import { skyCivilIntervals } from '../astronomy/civil-windows';
 
 type Input = z.infer<typeof qizhengInput>;
 type Flow = NonNullable<Input['flow']>;
@@ -35,19 +36,17 @@ export function resolveFlowTime(flow: Flow, birth: Input['birth']) {
   return { kind: flow.kind, flowYear, timestamp, utcDateTime: new Date(timestamp).toISOString(), localDateTime: formatCivilDateTime(local), timezone, note };
 }
 
-/** 年度按立春，月度与日度按当地公历边界；均为左闭右开区间，日度附带离散合法区间。 */
+/** 年度按立春，月度与日度按当地公历边界。跨午夜回拨时按实际日期归属分段。 */
 export function resolveFlowWindow(flow: Flow, birth: Input['birth'], target: ReturnType<typeof resolveFlowTime>) {
   if (flow.kind === 'year') return { mode: 'yearly' as const, startUtcMs: lichun(flow.year), endUtcMs: lichun(flow.year + 1) };
   const zone = birth.timeZoneId ? { timeZoneId: birth.timeZoneId } : { timezone: birth.timezone };
   const local = getCivilDateTimeAtFixedOffset(new Date(target.timestamp), target.timezone);
-  const startOfExistingDay = (year: number, month: number, day: number) => {
-    for (let offset = 0; offset <= 3; offset++) {
-      try { return resolveCivilDayStart({ ...addCivilDays({ year, month, day }, offset), ...zone }).utcTimestamp; }
-      catch (error) { if (!(error instanceof Error) || !error.message.includes('整日不存在')) throw error; }
-    }
-    throw new Error('无法确定流曜周期的当地日期边界。');
-  };
-  if (flow.kind === 'month') return { mode: 'monthly' as const, startUtcMs: startOfExistingDay(flow.year, flow.month, 1), endUtcMs: startOfExistingDay(flow.year, flow.month + 1, 1) };
+  if (flow.kind === 'month') {
+    const intervals = skyCivilIntervals({ year: flow.year, month: flow.month, day: 1 },
+      { year: flow.year + Number(flow.month === 12), month: flow.month % 12 + 1, day: 1 }, zone);
+    if (!intervals.length) throw inputError('流曜月份没有有效的当地日期。', 'flow');
+    return { mode: 'monthly' as const, startUtcMs: intervals[0].startUtcMs, endUtcMs: intervals.at(-1)!.endUtcMs, intervals };
+  }
   const window = resolveCivilDayWindow({ year: local.year, month: local.month, day: local.day, ...zone });
   return { mode: 'daily' as const, startUtcMs: window.startUtcMs, endUtcMs: window.endUtcMs, intervals: window.intervals };
 }

@@ -7,6 +7,9 @@ settings:
 overrides:
   esbuild: 0.28.1
 
+patchedDependencies:
+  caelus@0.24.1: 721acf7dca167f1c7beb161086a97ab9f3c0a84a39bc0919ba983c9443b6dc5d
+
 importers:
 
   .:
@@ -25,7 +28,7 @@ importers:
         version: 2.1.19
       caelus:
         specifier: 0.24.1
-        version: 0.24.1
+        version: 0.24.1(patch_hash=721acf7dca167f1c7beb161086a97ab9f3c0a84a39bc0919ba983c9443b6dc5d)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -2653,7 +2656,7 @@ snapshots:
 
   bytes@3.1.2: {}
 
-  caelus@0.24.1: {}
+  caelus@0.24.1(patch_hash=721acf7dca167f1c7beb161086a97ab9f3c0a84a39bc0919ba983c9443b6dc5d): {}
 
   call-bind-apply-helpers@1.0.2:
     dependencies:

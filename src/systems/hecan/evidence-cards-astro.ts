@@ -1,7 +1,10 @@
+import { siderealDisplayLongitude } from '../vedic/nakshatra';
 import { asArr, asNum, asRec, asStr, field, labelAt, names, records } from './read-chart';
 import copy from './data/evidence-copy.json';
 import { indexBy } from '../shared/declarative';
 import { ASTRO_HOUSE_SYSTEM_LABELS } from '../prompt-format';
+import { formatZodiacDegree } from '../astronomy/circle-math';
+import { MAJOR_ASPECT_TYPES } from '../astrology/natal-aspects';
 import { formatDispositorChain } from '../astrology/dignities';
 import { CENTERS_META, type CenterId, type CircuitGroupId } from '../human-design/constants';
 import { CIRCUIT_GROUP_LABELS, SUBCIRCUIT_LABELS } from '../human-design/circuitry';
@@ -50,13 +53,13 @@ export function buildAstrolabeEvidenceCard(
 
   const angleText = angles
     .filter((a) => ['asc', 'mc', 'desc', 'ic'].includes(asStr(a?.id)))
-    .map((a) => `${asStr(a?.name)}${asStr(a?.sign)}${Math.round(Number(a?.degreeInSign ?? 0))}°`)
+    .map((a) => `${asStr(a?.name)}${asStr(a?.sign)}${formatZodiacDegree(Number(a?.degreeInSign ?? 0), 0)}°`)
     .join('、');
 
   const pointText = points
     .filter((p) => MAIN_ASTRO_POINT_IDS.has(asStr(p?.id)))
     .map((p) => {
-      const deg = Math.round(Number(p?.degreeInSign ?? 0));
+      const deg = formatZodiacDegree(Number(p?.degreeInSign ?? 0), 0);
       const retro = p?.retrograde ? '逆' : '';
       const dig = asArr(p?.dignities).filter((x): x is string => typeof x === 'string').join('');
       const suffix = [retro, dig].filter(Boolean).join('·');
@@ -65,7 +68,7 @@ export function buildAstrolabeEvidenceCard(
     .join('；');
 
   const aspects = records(data.aspects)
-    .filter((a) => validAspectIds.has(asStr(a?.first)) && validAspectIds.has(asStr(a?.second)))
+    .filter((a) => MAJOR_ASPECT_TYPES.has(asStr(a?.type)) && validAspectIds.has(asStr(a?.first)) && validAspectIds.has(asStr(a?.second)))
     .sort((a, b) => Number(a?.deviation ?? 99) - Number(b?.deviation ?? 99))
     .slice(0, 12)
     .map((aspect) => `${pointName(aspect?.first)}${asStr(aspect?.name)}${pointName(aspect?.second)}(${Number(aspect?.deviation ?? 0).toFixed(1)}°)`);
@@ -84,6 +87,7 @@ export function buildAstrolabeEvidenceCard(
     aspects.length ? `▸ 紧密主相位（前${aspects.length}条）：${aspects.join('；')}` : '',
     prompt('pattern'),
     prompt('timing'),
+    asStr(asRec(asRec(data.flow)?.firdaria)?.summaryText),
     prompt('transits'),
   ].filter(Boolean).join('\n');
 }
@@ -226,7 +230,7 @@ export function buildSuyaoEvidenceCard(entry: HecanComputedEntry): string {
     `历法基准：公历 ${asStr(p1.solarDate)}｜农历${lunarDate?.isLeapMonth ? '闰' : ''}${String(lunarDate?.effectiveMonth ?? '?')}月${String(lunarDate?.day ?? '?')}日`,
     `农历查表宿（《宿曜经》卷下主流）：${asStr(lunarMan?.fullName)}（${asStr(lunarMan?.quadrant)} · ${asStr(lunarMan?.category7)} · 象「${asStr(lunarMan?.imageMetaphor)}」）`,
     clockProvided
-      ? `天文恒星月亮真宿：${asStr(siderealMan?.fullName)}（${asStr(siderealMan?.nakshatraSanskrit)} 第${String(siderealMan?.pada ?? '?')}足，黄经 ${asNum(siderealMan?.moonSiderealLon)?.toFixed(2) ?? '?'}°）`
+      ? `天文恒星月亮真宿：${asStr(siderealMan?.fullName)}（${asStr(siderealMan?.nakshatraSanskrit)} 第${String(siderealMan?.pada ?? '?')}足，黄经 ${siderealDisplayLongitude(asNum(siderealMan?.moonSiderealLon), 2)}°）`
       : '天文恒星月亮真宿：未提供准确出生时间，恒星真宿需精确出生时刻定位月亮黄经。',
     `七曜与值日宿：${asStr(weekday?.yaoName)}（${asStr(weekday?.planetZh)}）｜二十八宿值日「${asStr(dutyMan?.name28)}」（归并 ${asStr(dutyMan?.mergedName27)}）${specialTags.length ? `｜${specialTags.join('、')}` : ''}`,
     clockProvided

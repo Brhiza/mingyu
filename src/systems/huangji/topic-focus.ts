@@ -51,15 +51,17 @@ function yearStr(chart: HuangjiChartForFocus, value: number): string {
   return chart.input.calendar === '公元纪年（无公元0年）' ? formatHuangjiCivilYear(value) : String(value);
 }
 
-/** 根据占问场景生成【皇极占事专轴】；空问句或纯通用泛问返回空串。 */
-export function buildHuangjiTopicFocus(chart: HuangjiChartForFocus, question: string): string {
+/** 时机题按已排层次取证。年度与自定纪元不能凭题中日期补日时卦。 */
+export function buildHuangjiTopicFocus(chart: HuangjiChartForFocus, question: string, selection?: { topicId?: string; subtopicId?: string }): string {
   const q = question.trim();
-  if (!q) return '';
+  if (selection?.topicId === 'general') return '';
   const baseQ = stripQuestionBackground(q);
   const semantic = stripNegatedClauses(baseQ);
-  if (!semantic.trim() || isGenericOverviewOnly(semantic)) return '';
+  if (!selection?.topicId && (!semantic.trim() || isGenericOverviewOnly(semantic))) return '';
   const ctx = parseQuestionContext(q);
-  const theme = detectTheme(chart, ctx, semantic);
+  const theme = selection?.topicId === 'timing'
+    ? (chart.dateTimeForecast || chart.sixDayCycle) && selection.subtopicId !== 'yearly' ? 'timing_detail' : 'annual_trend'
+    : detectTheme(chart, ctx, semantic);
   if (!theme) return '';
 
   const { position, progress, forecast, eraTrend, dateTimeForecast, sixDayCycle } = chart;
@@ -89,6 +91,14 @@ export function buildHuangjiTopicFocus(chart: HuangjiChartForFocus, question: st
     ? '；涉及身心调养时仅作象理作息参考，不替代医疗诊断'
     : '';
   const boundary = `（边界提示：皇极经世仅为宏观周期与象理节奏参考，不作确定性事件预言或替代现实决策${healthNote}）`;
+
+  if (!forecast) {
+    return [
+      '【皇极占事专轴·自定义纪元】',
+      `周期定位：${posText}；${forecastLine}。`,
+      `仅按所设纪元与本世位置观察周期，不套通行卦序断事。${boundary}`,
+    ].join('\n');
+  }
 
   if (theme === 'timing_detail') {
     return [

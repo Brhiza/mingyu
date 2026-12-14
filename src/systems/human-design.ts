@@ -2,11 +2,12 @@ import reference from './human-design/data/human-design-reference.json';
 import type { Engine } from 'caelus';
 import { remember } from './fortune/cache';
 import { cloneJsonValue } from './shared/clone';
+import { MINGLU_PRIVATE_NATAL } from './minglu/cache-store';
 
-import { embeddedEphemeris } from './astrology/ephemeris';
+import { embeddedEphemeris, embeddedEphemerisLabel, getEmbeddedEphemerisEpoch, refineStationMotion, solarDiskNotices } from './astrology/ephemeris';
 import { julianDayToUtcIso, julianDayToLocalIso, timestampToJulianDay } from './shared/julian-day';
 import type { z } from 'zod';
-import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
+import { assertSavedSnapshotMatch, savedSnapshotClock } from '../core/snapshot-verify';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import type { humanDesignInput } from '../schemas/index';
 import { createTimezoneOffsetReader, formatFixedTimezoneOffset, parseIsoTimestamp, shiftUtcTimestampByTimezone } from './shared/civil-time';
@@ -20,6 +21,7 @@ import {
   type PlanetaryReturnResult,
   type ReturnBody,
 } from './human-design/cycles';
+import { analyzeBirthSensitivity, axisLongitude, axisSource } from './human-design/birth-sensitivity';
 import { renderHumanDesignPrompt } from './human-design/prompt';
 import {
   CHANNELS,
@@ -28,7 +30,6 @@ import {
   PLANET_ORDER,
   copyChannelMeta,
   type CenterId,
-  type HdBodyKey,
 } from './human-design/constants';
 import {
   analyzeBodyGraphFromActivations,
@@ -57,8 +58,6 @@ export {
   type PlanetaryActivation,
   type VariableArrow,
 };
-
-type PhysicalBody = Exclude<HdBodyKey, 'earth' | 'north_node' | 'south_node'>;
 
 // Ephemeris values are shared by natal charts, yearly returns and repeated transits.
 const returnLongitudeCache: Record<ReturnBody, Map<number, number>> = {
@@ -97,25 +96,29 @@ type NodeType = 'true_node' | 'mean_node';
 const activationCache: Record<NodeType, Map<number, PlanetaryActivation[]>> = {
   true_node: new Map(), mean_node: new Map(),
 };
-function computeThirteenActivations(engine: Engine, jdUt: number, nodeType: NodeType): PlanetaryActivation[] {
+function computeThirteenActivations(engine: Engine, jdUt: number, nodeType: NodeType, designSun?: number): PlanetaryActivation[] {
   const cache = activationCache[nodeType];
   const activations = remember(cache, jdUt, 256, () => {
-    const sunPos = engine.position('sun', jdUt, { zodiac: 'tropical' });
-    const nodePos = engine.position(nodeType, jdUt, { zodiac: 'tropical' });
-
-    const opposite = ({ lon, retrograde }: typeof sunPos) => ({ lon: mod360(lon + 180), retrograde });
-    const axes = { sun: sunPos, earth: opposite(sunPos), north_node: nodePos, south_node: opposite(nodePos) };
     return PLANET_ORDER.map((body) => {
-      const axis = axes[body as keyof typeof axes];
-      const { lon, retrograde } = axis ?? engine.position(body as PhysicalBody, jdUt, { zodiac: 'tropical' });
+      const source = axisSource(body, nodeType);
+      const position = refineStationMotion(engine.position(source, jdUt, { zodiac: 'tropical' }), engine, source, jdUt);
+      const lon = axisLongitude(body, position.lon);
+      const retrograde = position.retrograde;
       const substructure = longitudeToGateSubstructure(lon);
       return {
-        body, ...PLANET_META[body], lon: Number(mod360(lon).toFixed(4)), retrograde,
+        body, ...PLANET_META[body], lon, retrograde,
         center: GATES_META[substructure.gate].center, ...substructure,
       };
     });
   });
-  return activations.map((activation) => ({ ...activation }));
+  return activations.map((activation) => {
+    const { body } = activation;
+    if (designSun === undefined || (body !== 'sun' && body !== 'earth')) return { ...activation };
+    // 设计日地轴由出生太阳精确回退 88° 定义，不能让 JD 的末位残差翻转边界闸门。
+    const lon = axisLongitude(body, designSun);
+    const parts = longitudeToGateSubstructure(lon);
+    return { ...activation, lon, ...parts, center: GATES_META[parts.gate].center };
+  });
 }
 
 export { renderHumanDesignPrompt };
@@ -137,6 +140,7 @@ export interface CompositeChannelItem {
 }
 
 const singleHumanDesignCache = new Map<string, {
+  birthSensitivity: ReturnType<typeof analyzeBirthSensitivity>;
   basis: {
     natalJdUt: number;
     natalUtcIso: string;
@@ -151,12 +155,13 @@ const singleHumanDesignCache = new Map<string, {
     nodeModel: 'true' | 'mean';
     trueSolarTimeCorrection: Awaited<ReturnType<typeof correctBirthClock>>['correction'] | null;
     engine: string;
+    solarProjection?: string[];
   };
   personality: ReturnType<typeof computeThirteenActivations>;
   design: ReturnType<typeof computeThirteenActivations>;
 } & ReturnType<typeof analyzeBodyGraphFromActivations>>();
 
-async function computeSingleHumanDesign(birth: Input['birth'], nodeModel: 'true' | 'mean') {
+async function computeSingleHumanDesign(birth: Input['birth'], nodeModel: 'true' | 'mean', privateNatal?: typeof MINGLU_PRIVATE_NATAL) {
   const { year, month, day, hour, minute, second = 0, timezone, timeZoneId, longitude, useTrueSolarTime } = birth;
   const clock = { year, month, day, hour, minute, second, timezone, timeZoneId,
     ...(useTrueSolarTime ? { timeStandard: 'true-solar' as const, longitude } : {}) };
@@ -174,7 +179,7 @@ async function computeSingleHumanDesign(birth: Input['birth'], nodeModel: 'true'
   if (cached) {
     singleHumanDesignCache.delete(cacheKey);
     singleHumanDesignCache.set(cacheKey, cached);
-    return cloneJsonValue(cached);
+    return privateNatal === MINGLU_PRIVATE_NATAL ? cached : cloneJsonValue(cached);
   }
 
   const corrected = await correctBirthClock(clock, resolved);
@@ -189,7 +194,11 @@ async function computeSingleHumanDesign(birth: Input['birth'], nodeModel: 'true'
   const designUtcIso = julianDayToUtcIso(designRoot.designJdUt);
   const designTimestamp = parseIsoTimestamp(designUtcIso);
   const personality = computeThirteenActivations(engine, natalJdUt, nodeType);
-  const design = computeThirteenActivations(engine, designRoot.designJdUt, nodeType);
+  const design = computeThirteenActivations(engine, designRoot.designJdUt, nodeType, designRoot.targetSunLon);
+  const solarProjection = [
+    ...solarDiskNotices(natalJdUt, personality.map(p => p.body)).map(s => '个性盘' + s),
+    ...solarDiskNotices(designRoot.designJdUt, design.map(p => p.body)).map(s => '设计盘' + s),
+  ];
 
   const analysis = analyzeBodyGraphFromActivations({
     personalityActivations: personality,
@@ -198,27 +207,29 @@ async function computeSingleHumanDesign(birth: Input['birth'], nodeModel: 'true'
 
   const computed = {
     basis: {
-      natalJdUt: Number(natalJdUt.toFixed(8)),
+      natalJdUt,
       natalUtcIso: new Date(resolved.utcTimestamp).toISOString(),
       natalLocalIso: humanDesignLocalIso(natalJdUt, resolved.utcTimestamp, offsetAt(resolved.utcTimestamp)),
-      designJdUt: Number(designRoot.designJdUt.toFixed(8)),
+      designJdUt: designRoot.designJdUt,
       designUtcIso,
       designLocalIso: humanDesignLocalIso(designRoot.designJdUt, designTimestamp, offsetAt(designTimestamp)),
-      rollbackDays: Number((natalJdUt - designRoot.designJdUt).toFixed(4)),
-      targetDesignSunLon: Number(designRoot.targetSunLon.toFixed(6)),
-      actualDesignSunLon: Number(designRoot.actualSunLon.toFixed(6)),
+      rollbackDays: natalJdUt - designRoot.designJdUt,
+      targetDesignSunLon: designRoot.targetSunLon,
+      actualDesignSunLon: designRoot.actualSunLon,
       sunRootErrorDeg: designRoot.errorDeg,
       nodeModel,
       trueSolarTimeCorrection: birth.useTrueSolarTime ? corrected.correction ?? null : null,
-      engine: 'caelus 0.24.1',
+      engine: embeddedEphemerisLabel,
+      ...(solarProjection.length ? { solarProjection } : {}),
     },
     personality,
     design,
     ...analysis,
+    birthSensitivity: analyzeBirthSensitivity({ personality, design, ...analysis }, resolved.utcTimestamp, designRoot.designJdUt, nodeType),
   };
   if (singleHumanDesignCache.size >= 32) singleHumanDesignCache.delete(singleHumanDesignCache.keys().next().value!);
   singleHumanDesignCache.set(cacheKey, computed);
-  return cloneJsonValue(computed);
+  return privateNatal === MINGLU_PRIVATE_NATAL ? computed : cloneJsonValue(computed);
 }
 
 type SingleHdChart = Awaited<ReturnType<typeof computeSingleHumanDesign>>;
@@ -282,6 +293,7 @@ function buildCompositeHumanDesign(
     person2Name,
     person2: {
       basis: p2.basis,
+      birthSensitivity: p2.birthSensitivity,
       type: p2.type,
       authority: p2.authority,
       definition: p2.definition,
@@ -304,10 +316,20 @@ function buildCompositeHumanDesign(
   };
 }
 
-export async function calculateHumanDesignData(source: Source, defaultReferenceTime = new Date().toISOString()) {
+let cacheEpoch = getEmbeddedEphemerisEpoch();
+
+export async function calculateHumanDesignData(source: Source, defaultReferenceTime = new Date().toISOString(), privateNatal?: typeof MINGLU_PRIVATE_NATAL) {
+  const epoch = getEmbeddedEphemerisEpoch();
+  if (epoch !== cacheEpoch) {
+    for (const cache of Object.values(returnLongitudeCache)) cache.clear();
+    for (const cache of Object.values(activationCache)) cache.clear();
+    exactReturnCache.clear();
+    singleHumanDesignCache.clear();
+    cacheEpoch = epoch;
+  }
   const birth = source.birth;
   const nodeModel = source.options?.nodeModel ?? 'true';
-  const p1 = await computeSingleHumanDesign(birth, nodeModel);
+  const p1 = await computeSingleHumanDesign(birth, nodeModel, privateNatal);
   const p2 = source.birth2 ? await computeSingleHumanDesign(source.birth2, nodeModel) : null;
 
   const p1Name = birth.name?.trim() || '命主一';
@@ -319,7 +341,7 @@ export async function calculateHumanDesignData(source: Source, defaultReferenceT
   const engine = embeddedEphemeris;
   const nodeType = nodeModel === 'mean' ? 'mean_node' : 'true_node';
   const ephemeris = {
-    useOuterIndex: true,
+    useOuterIndex: epoch === 0,
     longitudeAt: returnLongitudeAt,
     findExactReturns,
     activationsAt: (utcMs: number) => computeThirteenActivations(engine, timestampToJulianDay(utcMs), nodeType),
@@ -362,8 +384,8 @@ export function buildHumanDesignPromptMeta(_data?: HumanDesignData): PromptMeta 
   };
 }
 
-export async function humanDesign(input: Input, now?: string) {
-  const data = await calculateHumanDesignData(input, now ?? input.currentTime);
+export async function humanDesign(input: Input, now?: string, privateNatal?: typeof MINGLU_PRIVATE_NATAL) {
+  const data = await calculateHumanDesignData(input, now ?? input.currentTime, privateNatal);
   return {
     data,
     summary: {
@@ -371,7 +393,7 @@ export async function humanDesign(input: Input, now?: string) {
       lines: data.composite
         ? [
             `${data.composite.person1Name}（${data.type.nameZh} ${data.profile.code}）× ${data.composite.person2Name}（${data.composite.person2.type.nameZh} ${data.composite.person2.profile.code}）`,
-            `合图 ${data.composite.centerRatioLabelZh} · 电磁 ${data.composite.channels.electromagnetic.length} / 伴侣 ${data.composite.channels.companionship.length} / 妥协 ${data.composite.channels.compromise.length}`,
+            `合图 ${data.composite.centerRatioLabelZh} · 电磁 ${data.composite.channels.electromagnetic.length} / 伴侣 ${data.composite.channels.companionship.length} / 主导 ${data.composite.channels.dominance.length} / 妥协 ${data.composite.channels.compromise.length}`,
           ]
         : [
             `${data.type.nameZh} · ${data.profile.code} ${data.profile.nameZh}`,
@@ -390,9 +412,7 @@ export async function promptForSavedHumanDesign(
   options?: Input['prompt'],
   savedCurrentTime?: string,
 ) {
-  const referenceTime = typeof savedCurrentTime === 'string' && Number.isFinite(parseIsoTimestamp(savedCurrentTime)) ? savedCurrentTime : undefined;
-  const expected = await calculateHumanDesignData(source, referenceTime);
-  assertSavedSnapshotMatch(data, expected, '人类图盘面与保存的出生资料不一致。', 1e-9);
-  const fallback = source.prompt ? { ...source.prompt } : undefined;
-  return { ...renderHumanDesignPrompt(expected, question, options ?? fallback), promptMeta: buildHumanDesignPromptMeta(expected) };
+  const expected = await calculateHumanDesignData(source, savedSnapshotClock(savedCurrentTime));
+  assertSavedSnapshotMatch(data, expected, '人类图盘面与保存资料或当前时刻精度不一致，请重新排盘。', 1e-9);
+  return { ...renderHumanDesignPrompt(expected, question, options ?? source.prompt), promptMeta: buildHumanDesignPromptMeta(expected) };
 }

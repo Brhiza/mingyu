@@ -136,12 +136,13 @@ export function FortuneScenarioConsole({
       </div>}
       {fourteenDayPicks && <div className="grid gap-2 rounded-[10px] border border-border bg-card p-3 text-xs">
         <div className="flex items-center justify-between">
-          <strong className="font-semibold text-foreground">未来 14 天最适合「{active.label}」的 3 天</strong>
+          <strong className="font-semibold text-foreground">未来 14 天「{active.label}」可选日（最多 3 天）</strong>
           {fourteenDayPicks.avoidDay && <button type="button" onClick={() => jumpToDay(fourteenDayPicks.avoidDay!)}
             className="cursor-pointer text-[11px] text-(--secondary-strong) hover:underline">
             避开 {fourteenDayPicks.avoidDay.label}（{fourteenDayPicks.avoidDay.score}分）
           </button>}
         </div>
+        {!fourteenDayPicks.bestDays.length && <span>可计算范围内暂无合适日期。</span>}
         <div className="grid grid-cols-1 gap-1.5 @[460px]:grid-cols-3">
           {fourteenDayPicks.bestDays.map((pick) => <button key={pick.dateKey} type="button" onClick={() => jumpToDay(pick)}
             className="flex cursor-pointer items-center justify-between gap-2 rounded-[8px] border border-(--success-text)/25 bg-(--success-text)/5 px-2.5 py-2 text-left transition-colors hover:border-primary-strong">

@@ -1,5 +1,4 @@
 {
   "TIANJIANG_ATTRIBUTES": {"贵人":{"wuxing":"土","yinYang":"阴","category":"贵人/官长","description":"神将之主，传统类神为贵人、官长"},"螣蛇":{"wuxing":"火","yinYang":"阴","category":"惊恐/怪异","description":"传统类象为惊恐、怪异"},"朱雀":{"wuxing":"火","yinYang":"阳","category":"文书/口舌","description":"传统类象为文书、信息、口舌"},"六合":{"wuxing":"木","yinYang":"阴","category":"和合/婚姻","description":"传统类象为婚姻、喜庆、交易、媒妁"},"勾陈":{"wuxing":"土","yinYang":"阳","category":"斗讼/勾留","description":"传统类象为斗讼、勾连、迟滞"},"青龙":{"wuxing":"木","yinYang":"阳","category":"财帛/喜庆","description":"传统类象为财帛、文字、官府、升迁、喜庆"},"天空":{"wuxing":"土","yinYang":"阳","category":"虚空/欺诈","description":"传统类象为虚空、欺诈"},"白虎":{"wuxing":"金","yinYang":"阳","category":"疾病/道路","description":"传统类象为疾病、孝服、道路、刑伤"},"太常":{"wuxing":"土","yinYang":"阴","category":"宴乐/印绶","description":"传统类象为文章、印绶、衣服、酒食、宴乐"},"玄武":{"wuxing":"水","yinYang":"阴","category":"盗贼/遗亡","description":"传统类象为盗贼、遗亡、隐秘"},"太阴":{"wuxing":"金","yinYang":"阴","category":"阴私/暗助","description":"传统类象为阴私、暗中相助"},"天后":{"wuxing":"水","yinYang":"阴","category":"妇人/恩泽","description":"传统类象为宫廷、妇人、婚姻、恩泽"}},
-  "DAY_STEM_RESIDENCE_MAP": {"甲":"寅","乙":"辰","丙":"巳","丁":"未","戊":"巳","己":"未","庚":"申","辛":"戌","壬":"亥","癸":"丑"},
-  "TIANJIANG": ["贵人", "螣蛇", "朱雀", "六合", "勾陈", "青龙", "天空", "白虎", "太常", "玄武", "太阴", "天后"]
+  "DAY_STEM_RESIDENCE_MAP": {"甲":"寅","乙":"辰","丙":"巳","丁":"未","戊":"巳","己":"未","庚":"申","辛":"戌","壬":"亥","癸":"丑"}
 }

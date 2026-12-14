@@ -46,7 +46,7 @@
       }
     },
     "reprompt": {
-      "description": "基于原盘继续追问。使用 calculate 返回的 repromptToken，或同时提供 method 与完整 result。",
+      "description": "基于原盘继续追问或更换解读流派。使用 calculate 返回的 repromptToken，或同时提供 method 与完整 result。随机占法沿用已选子术数及其解读选项，不重抽。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -56,7 +56,7 @@
           "question": {"type": "string", "description": "用户的追问问题"},
           "currentTime": {"type": "string", "description": "可选的追问参考时间，须含时区。", "format": "date-time"},
           "outputLanguage": {"type": "string", "description": "可选的解读语言标签或名称；省略时沿用原盘。", "maxLength": 64},
-          "prompt": {"type": "object", "description": "可选的提示词选项（如流派或焦点主题）", "additionalProperties": true}
+          "prompt": {"type": "object", "description": "不传沿用原盘，空对象恢复默认。用 get_method_schema 查 promptCatalog.schoolGuides，按 field 传已选选项的 id 数组，顺序即解读次序。更换解读法不会更改原排盘参数。", "additionalProperties": true}
         },
         "required": ["question"],
         "oneOf": [

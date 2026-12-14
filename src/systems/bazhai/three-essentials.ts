@@ -18,6 +18,21 @@ export function dedupeComparisonsByHouseGua(comparisons: Data['comparisons']) {
   }));
 }
 
+/** 同宅卦合并坐山，异宅卦和立春换年候选分别评价。 */
+export function bazhaiScopes(data: Data) {
+  const groups = dedupeComparisonsByHouseGua(data.comparisons);
+  if (groups.length) return groups.map(comparison => ({
+    comparison,
+    house: data.housePalaces.find(h => h.sitMountain === comparison.sitMountain),
+    ming: data.mingPalaces.find(m => m.year === comparison.year && m.gua === comparison.mingGua),
+    label: groups.length > 1 ? `${comparison.year == null ? '' : comparison.year + '年'}${comparison.mingGua}命·${comparison.sitLabel}山${comparison.houseGua}宅` : '',
+  }));
+  return data.mingPalaces.map(ming => ({
+    comparison: undefined, house: undefined, ming,
+    label: data.mingPalaces.length > 1 ? `${ming.year ?? ''}年${ming.gua}命` : '',
+  }));
+}
+
 export const LUCKY_STAR_RANK: Record<string, number> = { 生气: 4, 延年: 3, 天医: 2, 伏位: 1 };
 export const BED_STAR_RANK: Record<string, number> = { 延年: 4, 天医: 3, 伏位: 2, 生气: 1 };
 export const BAD_PRESS_RANK: Record<string, number> = { 绝命: 4, 五鬼: 3, 六煞: 2, 祸害: 1 };
@@ -77,7 +92,7 @@ function formatBazhaiScenarioLine(
 ): string {
   if (!scenario) return '';
   const targetByScenario: Record<FengshuiScenario, { title: string; stars: Record<string, number> }> = {
-    wealth: { title: '催财/财位', stars: { 生气: 4, 延年: 3, 天医: 2, 伏位: 1 } },
+    wealth: { title: '催财/财位', stars: LUCKY_STAR_RANK },
     academic: { title: '书房/学业', stars: { 生气: 4, 伏位: 3, 延年: 2, 天医: 1 } },
     love: { title: '桃花/感情和合', stars: { 延年: 4, 生气: 3, 天医: 2, 伏位: 1 } },
     health: { title: '健康/静养卧房', stars: { 天医: 4, 延年: 3, 伏位: 2, 生气: 1 } },

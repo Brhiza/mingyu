@@ -72,7 +72,14 @@ export function promptBlock(text: string, heading: string): string {
   return block;
 }
 
-export async function loadMinifiedWorker(): Promise<typeof worker> {
+// Identical data URLs already share one ESM instance. Build it once per test process.
+let minifiedWorker: Promise<typeof worker> | undefined;
+
+export function loadMinifiedWorker() {
+  return minifiedWorker ??= buildMinifiedWorker();
+}
+
+async function buildMinifiedWorker(): Promise<typeof worker> {
   const require = createRequire(import.meta.url);
   const { build } = createRequire(require.resolve('wrangler/package.json'))('esbuild') as {
     build(options: Record<string, unknown>): Promise<{ outputFiles: [{ contents: Uint8Array }] }>;
@@ -91,6 +98,29 @@ export async function loadMinifiedWorker(): Promise<typeof worker> {
 }
 
 export const WORKER_CPU_BUDGET_MS = process.env.CI ? 35 : 10;
+
+// Fixed windows avoid stopping on a lucky sample. Expand individual windows on failure.
+export async function measureCpuWindows(
+  t: TestContext, label: string, sampleWindow: (warmup: number) => Promise<{
+    cpu: ReturnType<typeof cpuPercentiles>; wall?: ReturnType<typeof cpuPercentiles>;
+  }>, initialWarmup: number, percentile: 'p50' | 'p95', limit: number,
+) {
+  const windows = [];
+  for (let index = 0; index < 3; index++) {
+    if (index) await new Promise(resolve => setTimeout(resolve, 150));
+    windows.push(await sampleWindow(index ? 0 : initialWarmup));
+  }
+  const median = (key: 'p50' | 'p95') => cpuPercentiles(windows.map(({ cpu }) => cpu[key])).p50;
+  const result = { p50: median('p50'), p95: median('p95') };
+  if (result[percentile] >= limit || !process.threadCpuUsage) {
+    windows.forEach(({ cpu, wall }, index) => {
+      t.diagnostic(`${label} window ${index + 1}: ${formatPercentiles(cpu)}` +
+        (wall ? `, wall ${formatPercentiles(wall)}` : ''));
+    });
+  }
+  t.diagnostic(`${label} median ${formatPercentiles(result)}, ${percentile} limit ${limit} ms`);
+  return result;
+}
 
 export async function measureWarmCpu(t: TestContext, label: string, send: () => Promise<Response>, status: number,
   initialWarmup = 5, limitMs = WORKER_CPU_BUDGET_MS, sampleCount = 7, budgetPercentile: 'p50' | 'p95' = 'p50',
@@ -117,16 +147,8 @@ export async function measureWarmCpu(t: TestContext, label: string, send: () => 
     return { cpu: cpuPercentiles(cpuSamples), wall: cpuPercentiles(wallSamples) };
   }
 
-  let sample = await sampleWindow(initialWarmup);
-  for (let attempt = 1; attempt <= 3 && sample.cpu[budgetPercentile] >= limitMs; attempt++) {
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    const retry = await sampleWindow(0);
-    t.diagnostic(`${label} ${cpuScope}: ${formatPercentiles(sample.cpu)} best so far, ${formatPercentiles(retry.cpu)} retry ${attempt}`);
-    if (retry.cpu[budgetPercentile] < sample.cpu[budgetPercentile]) sample = retry;
-  }
-  const { cpu, wall } = sample;
-  t.diagnostic(`${label}: ${sampleCount} HTTP ${status}, warm ${cpuScope} ${formatPercentiles(cpu)} ` +
-    `(${cpu.min.toFixed(3)}–${cpu.max.toFixed(3)} ms), warm wall ${formatPercentiles(wall)}`);
+  const cpu = await measureCpuWindows(t, `${label} (${sampleCount} HTTP ${status} per window, warm ${cpuScope})`,
+    sampleWindow, initialWarmup, budgetPercentile, limitMs);
   if (!process.threadCpuUsage) t.diagnostic('Thread CPU timing unavailable. Use the wall median for comparison.');
   assert.ok(cpu.p50 < limitMs, `${label} median warm ${cpuScope} was ${cpu.p50.toFixed(3)} ms`);
   if (budgetPercentile === 'p95') assert.ok(cpu.p95 < limitMs, `${label} P95 warm ${cpuScope} was ${cpu.p95.toFixed(3)} ms`);

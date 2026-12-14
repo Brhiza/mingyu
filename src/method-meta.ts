@@ -328,7 +328,7 @@ export const NON_CLASSICS_METHODS: ReadonlySet<Method> = new Set(
 );
 
 export const METHODS_WITHOUT_PROMPT_OPTIONS = [
-  'zhouyi', 'calendar', 'bazi-reverse', 'character-query', 'instant',
+  'calendar', 'bazi-reverse', 'character-query',
 ] as const satisfies readonly Method[];
 
 export type MethodWithoutPromptOptions = (typeof METHODS_WITHOUT_PROMPT_OPTIONS)[number];

@@ -1,7 +1,8 @@
 import { DataTable, KvGrid } from '../shared/BoardLayout';
 import { BoardDetailBar, BoardModalTrigger } from '../shared/BoardPrimitives';
 import { BoardClassicsTrigger } from '../shared/ClassicsCard';
-import { type UnknownRecord } from '../shared/types';
+import { asNumber, asRecord, asString, records, type UnknownRecord } from '../shared/types';
+import { formatOrb, formatZodiacDegree } from '../../../../systems/astronomy/circle-math';
 import { AstroSection, SPLIT } from './AstroLayout';
 import type { AstrolabeAspect } from './astrolabe-board-decode';
 import { aspectTone, aspectDetails, ASPECT_GLYPHS, type buildAstrolabeBoardModel } from './astrolabe-board-model';
@@ -13,6 +14,12 @@ export function AstrolabeDetails({ method, raw, details, simple }: {
   simple: boolean;
 }) {
   const { facts, patterns, flowRows, diagnostics, periodEvents, periodEventCount } = details;
+  const classical = asRecord(raw.classicalDignities);
+  const fixedStars = records(classical?.fixedStars).flatMap(star => {
+    const orb = asNumber(star.orbDeg), degree = asNumber(star.starDegreeInSign);
+    if (orb === undefined || degree === undefined) return [];
+    return [`${star.starNameZh}（${star.starSign}${formatZodiacDegree(degree, 2)}°）合${star.bodyNameZh}，偏差${formatOrb(orb, 2)}°`];
+  });
 
   return <>
     {!simple && (
@@ -24,6 +31,9 @@ export function AstrolabeDetails({ method, raw, details, simple }: {
       </div>
     )}
     {!!flowRows.length && <AstroSection title="推运与星限摘要" items={flowRows} />}
+    {!simple && !!fixedStars.length && <AstroSection title={asString(classical?.fixedStarRule) ?? '经典恒星'}>
+      <p>{fixedStars.join('；')}</p>
+    </AstroSection>}
     <BoardDetailBar>
       {!!periodEventCount && <BoardModalTrigger label="天象周期事件" title="周期扫描关键天象事件"
         badge={`${periodEventCount}条`} details={periodEvents} />}

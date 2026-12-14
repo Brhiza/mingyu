@@ -200,6 +200,8 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
           onInvalidate={() => { if (personRef.current.reverseSource) patch({ reverseSource: null }); }}
           onSelect={({ source, ...birth }) => patch({
             ...birth, calendar: 'solar', isLeapMonth: false, reverseSource: source,
+            timeReverseBirthRange: undefined, birthTimeKind: 'candidate-midpoint',
+            timezone: 8, timeZoneId: undefined, useTrueSolarTime: false, applyChinaDst: false,
           })} />
           : <>
             {form.isLunar && <div className="workspace-ui-form-row">
@@ -294,7 +296,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
             )}
           </>}
         {person.reverseSource && <div className={hintClass}>
-          {reverseSummary(person.reverseSource, preciseTime)}
+          {reverseSummary(person.reverseSource)}
         </div>}
         {showSaveToCaseOption && <div className="workspace-ui-form-row">
           <Checkbox id={`${role}-save-case-checkbox`} checked={form.saveToCase} label="排盘时同步保存到命例档案"
@@ -307,6 +309,6 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
   },
 );
 
-function reverseSummary({ pillars, intervalStart, intervalEnd }: NonNullable<PersonalCase['reverseSource']>, time: string) {
-  return `已选日期（四柱输入）：${pillars.year} ${pillars.month} ${pillars.day} ${pillars.hour}；候选区间 ${intervalStart} 至 ${intervalEnd}（起点含、终点不含）。采用区间起点 ${time || '代表时刻'}（北京时间）。`;
+function reverseSummary({ pillars, intervalStart, intervalEnd }: NonNullable<PersonalCase['reverseSource']>) {
+  return `四柱 ${pillars.year} ${pillars.month} ${pillars.day} ${pillars.hour}。北京时间 ${intervalStart} 至 ${intervalEnd}（不含终点）。支持区间的项目保留完整候选，其余按区间中点估算。`;
 }

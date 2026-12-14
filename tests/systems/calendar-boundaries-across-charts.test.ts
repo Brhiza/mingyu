@@ -1,3 +1,4 @@
+import { workerPost } from '../fixtures/worker';
 import { loadBrowserStyles, renderBoard } from '../web/render-board';
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
@@ -26,12 +27,11 @@ import { createLunarDateReader, getSolarDateFromLunarDate } from '../../src/syst
 import { resolveCivilDayStart, resolveCivilTime, resolveCivilDateThreshold, civilDateAtReference } from '../../src/systems/shared/civil-time';
 import { formatPromptInstant, createUtcTimestamp } from '../../src/systems/shared/fixed-offset-time';
 import { julianDayToLocalIso } from '../../src/systems/shared/julian-day';
-import { scanDiscreteTimeSegments } from '../../src/systems/shared/time-segments';
+import { birthTimeSegments } from '../../src/systems/shared/time-segments';
 import { noblemanDayNightRange, resolveNoblemanDayNight } from '../../src/systems/nobleman-day-night';
 import { getWuxingStrengthProfile } from '../../src/systems/ganzhi-wuxing';
 import { tianyiBranches, wenchangBranch, getYiMa } from '../../src/systems/shared/shensha-tables';
 import { lookupMetaphysicsTerm } from '../../src/systems/terms';
-import worker from '../../src/worker';
 import { getTrueSolarDayHour, projectTrueSolarClock } from '../../src/systems/shared/divination-clock';
 import { resolveCalendar } from '../../src/systems/huangji/datetime';
 import { createLunarDateReader as createZiweiLunarReader } from '../../src/systems/ziwei/calendar';
@@ -140,7 +140,7 @@ describe("calendar boundaries across charts", () => {
     loadBrowserStyles(t);
     const { AstrolabeSynastryBoard } = await import('../../src/app/components/boards/astro/AstrolabeSynastryBoard');
     const boardProps = { data: result.data, result };
-    const detailLabel = '完整相位、落宫与多年同步';
+    const detailLabel = '相位明细、落宫与多年同步';
     assert.ok((await renderBoard(AstrolabeSynastryBoard, boardProps)).includes(detailLabel));
     const detail = findBoardDetail(AstrolabeSynastryBoard(boardProps), detailLabel);
     assert.ok(detail);
@@ -173,9 +173,19 @@ describe("calendar boundaries across charts", () => {
     assert.ok(markup.includes(`当地 12:00 前 Kin ${before.kin}，12:00 起 Kin ${after.kin}`));
     assert.equal(markup.match(/class="maya-year-btn/g)?.length, 13);
 
-    for (const field of ['cycle', 'dayNode'] as const) {
+    // 午前本命 Kin 211，满 25 岁为 (211 + 25 × 105) mod 260 = 236，搭配当日 Kin 52 得 28。
+    assert.match(markup, /2025 流年与流日共振[^]*?Kin 28 /);
+    assert.match(result.prompt.text, /流年与流日共振 Kin 28 /);
+    assert.match(result.prompt.text, /流年与流日共振 Kin 29 /);
+    const next = await calculate('maya', { person1, question: '切换日期', targetDate: { year: 2026, month: 5, day: 15 } });
+    const updated = await renderBoard(MayaBoard, { method: 'maya', data: next.data, result: next });
+    assert.match(updated, /2026 流年与流日共振[^]*?Kin 238 /);
+    assert.match((await reprompt({ method: 'maya', result: next, question: '核对参考日期' })).prompt.text, /流年与流日共振 Kin 238 /);
+
+    for (const field of ['cycle', 'node', 'dayNode'] as const) {
       const sparse = json(result);
       if (field === 'cycle') delete sparse.data.personalYear.cycle;
+      else if (field === 'node') delete sparse.data.personalYear.node;
       else delete sparse.data.dailyTransit.dayNode;
       const html = await board(sparse);
       assert.match(html, /缺少个人流年资料/);
@@ -377,13 +387,15 @@ describe("calendar boundaries across charts", () => {
 
     const rangeStart = Date.parse('2024-06-20T00:00:00Z');
     const rangeEnd = Date.parse('2024-06-23T00:00:00Z');
-    const nobleman = noblemanDayNightRange(rangeStart, rangeEnd, {
-      dayNightMode: 'sunrise-sunset',
-      dayNightLocation: { latitude: 40, longitude: 0 },
-    });
-    assert.ok((nobleman.extraCuts?.length ?? 0) >= 6);
+    const settings = { dayNightMode: 'sunrise-sunset', latitude: 40, longitude: 0 } as const;
+    const nobleman = noblemanDayNightRange(rangeStart, rangeEnd, settings);
+    assert.deepEqual(nobleman.extraCuts?.map(t => new Date(t).getUTCHours()), [4, 19, 4, 19, 4, 19]);
+    const sunrise = nobleman.extraCuts![0];
+    const at = (t: number) => resolveNoblemanDayNight(t, '午', settings, nobleman.sunlight).dayNight;
+    assert.equal(at(sunrise - 1000), '夜占');
+    assert.equal(at(sunrise), '昼占');
 
-    assert.deepEqual([...scanDiscreteTimeSegments(60_000, 60_000, (t) => ({ key: t }))], []);
+    assert.deepEqual([...birthTimeSegments(60_000, 60_000, () => 8, (t) => ({ key: t }))], []);
 
     assert.throws(() => getNoonGregorianDaySixtyCycle(1500, 2, 29));
     const yinDefault = getWuxingStrengthProfile(['寅']);
@@ -437,8 +449,8 @@ describe("calendar boundaries across charts", () => {
       gender: 'male',
       referenceTime: '2026-06-01T12:00:00+08:00',
     });
-    assert.match(zwLateZi.prompt.text, /2024-2033年/);
-    assert.match(zwEarlyZi.prompt.text, /2024-2033年/);
+    assert.match(zwLateZi.prompt.text, /北京2024-02-09 23:00:00～2034-02-18 23:00:00/);
+    assert.match(zwEarlyZi.prompt.text, /北京2024-02-09 23:00:00～2034-02-18 23:00:00/);
 
     // 3. Pre-Gregorian Qimen preserves exact instant solar term across timezones and 1582 cutover
     const qm8 = generateQimen(new Date('1500-02-28T12:00:00Z'), 'zhuanpan', 'hour', 'maoshan', undefined, 480, undefined, { evidence: false, seasonality: false });
@@ -542,8 +554,7 @@ describe("calendar boundaries across charts", () => {
   });
 
   test('黄历、六爻与奇门的 HTTP 和 MCP 返回相同的分歧提示', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'almanac,liuyao,qimen,qimen-lifetime' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('almanac,liuyao,qimen,qimen-lifetime');
     const cases = [
       ['almanac', { question, currentTime, topic: 'travel', startDate: '2057-09-28', endDate: '2057-09-28' }],
       ['liuyao', { question, currentTime, range: { start: '2057-09-27T15:30:00Z', end: '2057-09-27T16:30:00Z' }, liuyao: { method: 'manual', yaos: [6, 7, 8, 9, 7, 8] } }],
@@ -877,23 +888,23 @@ describe("chinese calendar and chart primitives", () => {
     assert.throws(() => readMoon(Number.NaN), (e: unknown) => e instanceof DomainError);
   });
 
-  test('Layer 1 Hardening: divinationBoundaries 多年跨度不漏节气与公元 1–99 年 time-scales 防护', async () => {
+  test('divinationBoundaries 三年跨度不漏节气', async () => {
     const start = Date.UTC(2022, 0, 1);
     const end = Date.UTC(2025, 0, 1);
     const boundaries = await divinationBoundaries(start, end, { timeStandard: 'beijing' }, [0], []);
-    // 3 年跨度应有至少 70 个以上节气交节边界
     assert.ok(boundaries.length >= 72);
+  });
 
-    await assert.rejects(
-      () =>
-        calendarTool({
-          calendar: {
-            kind: 'time-scales',
-            time: { year: 50, month: 6, day: 15, hour: 12, minute: 0, second: 0, timezone: 0 },
-          },
-        }),
-      (e: unknown) => e instanceof DomainError,
-    );
+  test('时间尺度按 UTC 判断历史表起点，公元 50 年不能当作 1950 年', async () => {
+    const scales = (year: number, timezone: number) => calendarTool({
+      calendar: { kind: 'time-scales', time: { year, month: 1, day: 1, hour: 0, minute: 0, timezone } },
+    });
+    for (const [year, zone] of [[50, 0], [1899, 8]]) {
+      await assert.rejects(() => scales(year, zone), { code: 'INPUT_VALIDATION_ERROR', path: 'year' });
+    }
+    const { result } = (await scales(1899, 0)).data;
+    assert.equal(result.kind, 'time-scales');
+    assert.ok(Number.isFinite(result.deltaTSeconds));
   });
 
   test('Layer 1 Hardening: location 支持自治州简写及异常 limit 防护', () => {
@@ -993,9 +1004,11 @@ describe("calendar tool", () => {
 
   test('时间尺度区分 UTC、近似 UT1 和近似 TT；夏令时歧义不猜测', async () => {
     const j2000: any = (await call({ kind: 'time-scales', time: { year: 2000, month: 1, day: 1, hour: 12, minute: 0, timezone: 0 } })).data.result;
-    assert.equal(j2000.julianDayUtc, 2451545); assert.equal(j2000.approximateJulianDayUt1, j2000.julianDayUtc);
-    assert.ok(Math.abs(j2000.deltaTSeconds - 63.86) < 0.01);
-    assert.ok(Math.abs((j2000.approximateJulianDayTt - j2000.julianDayUtc) * 86400 - j2000.deltaTSeconds) < 0.0001);
+    assert.equal(j2000.julianDayUtc, 2451545);
+    assert.equal(j2000.ttMinusUtcSeconds, 64.184);
+    assert.ok(Math.abs(j2000.deltaTSeconds - 63.829) < 0.001);
+    assert.ok(Math.abs((j2000.approximateJulianDayUt1 - j2000.julianDayUtc) * 86400 - 0.355) < 0.001);
+    assert.ok(Math.abs((j2000.approximateJulianDayTt - j2000.approximateJulianDayUt1) * 86400 - j2000.deltaTSeconds) < 0.0001);
     const local = { year: 2024, month: 11, day: 3, hour: 1, minute: 30, timeZoneId: 'America/New_York' };
     await assert.rejects(() => call({ kind: 'time-scales', time: local }), /歧义/);
     const a: any = (await call({ kind: 'time-scales', time: { ...local, timezone: -4 } })).data.result;
@@ -1038,8 +1051,9 @@ describe("calendar tool", () => {
     assert.ok(repeated.apparentSolarNoons.every((event: any) => event.localDateTime.startsWith('1969-09-30T')));
   });
 
-  test('五种结果均可追问并拒绝篡改，HTTP 与 MCP 共用入口', async () => {
-    const cases = [{ kind: 'solar-term', year: 2024, index: 3 }, { kind: 'moon-phase', at: '2024-04-08T18:21:00Z' },
+  test('六种结果均可追问并拒绝篡改，HTTP 与 MCP 共用入口', async () => {
+    const cases = [{ kind: 'lunar-conversion', from: 'solar', year: 2057, month: 9, day: 28 },
+      { kind: 'solar-term', year: 2024, index: 3 }, { kind: 'moon-phase', at: '2024-04-08T18:21:00Z' },
       { kind: 'time-scales', time: { year: 2000, month: 1, day: 1, hour: 12, minute: 0, timezone: 0 } },
       { kind: 'true-solar', birth: { year: 2024, month: 2, day: 10, hour: 8, minute: 0, timezone: 8 }, longitude: 116.4 },
       { kind: 'solar-illumination', time: { year: 2024, month: 6, day: 21, hour: 12, minute: 0, timezone: 0 }, latitude: 40, longitude: 0 }];
@@ -1049,8 +1063,7 @@ describe("calendar tool", () => {
       saved.data.result.kind = '伪造';
       await assert.rejects(() => reprompt({ method: 'calendar', result: saved, question: '继续说明' }), /不一致/);
     }
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'calendar' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('calendar');
     for (const calendar of cases) {
       const response = await send('/api/calculate', { method: 'calendar', input: { question: '问题', calendar } });
       assert.equal(response.status, 200); const saved = await response.json();

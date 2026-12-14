@@ -1,11 +1,8 @@
 import type { Method } from '../method-meta';
 import data from './situation-digest/focus-presets.json';
 
-export const SYNASTRY_RELATIONSHIP_VALUES = [
-  'general', 'marriage', 'career', 'workplace', 'friendship',
-  'children', 'parents', 'siblings', 'mentor', 'inlaws',
-] as const;
-export type SynastryRelationship = (typeof SYNASTRY_RELATIONSHIP_VALUES)[number];
+import type { SynastryRelationship } from './synastry-relationships';
+export { isSynastryRelationship, SYNASTRY_RELATIONSHIP_VALUES, type SynastryRelationship } from './synastry-relationships';
 
 export interface SynastryRelationshipOption {
   value: SynastryRelationship;
@@ -15,10 +12,6 @@ export interface SynastryRelationshipOption {
 }
 
 export const SYNASTRY_RELATIONSHIP_OPTIONS = data.relationships as ReadonlyArray<SynastryRelationshipOption>;
-
-export function isSynastryRelationship(value: string): value is SynastryRelationship {
-  return SYNASTRY_RELATIONSHIP_OPTIONS.some((item) => item.value === value);
-}
 
 export function getSynastryRelationshipOption(value?: string): SynastryRelationshipOption {
   return SYNASTRY_RELATIONSHIP_OPTIONS.find((item) => item.value === value) ?? SYNASTRY_RELATIONSHIP_OPTIONS[0];

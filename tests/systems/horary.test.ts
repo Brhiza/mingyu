@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
-import worker from '../../src/worker';
+import { checkWorkerCalculation } from '../fixtures/worker';
 import { calculateHoraryData, CLASSICAL_PLANETS } from '../../src/systems/horary';
 import { DEFAULT_HORARY_ORBS, queryPairAspect } from '../../src/systems/horary/ephemeris-events';
 import { embeddedEphemeris } from '../../src/systems/astrology/ephemeris';
@@ -114,25 +114,7 @@ test('古典卜卦占星：典籍开关、流派切换、reprompt 防篡改与 W
   saved.data.planets.moon.house = 12;
   await assert.rejects(() => reprompt({ method: 'horary', result: saved, question: '追问' }), /不一致/);
 
-  const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'horary' };
-  const send = (path: string, body: unknown) =>
-    worker.fetch(
-      new Request(`https://local${path}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-        body: JSON.stringify(body),
-      }),
-      env,
-    );
-  const http = await send('/api/calculate', { method: 'horary', input });
-  assert.equal(http.status, 200);
-  const mcp = await send('/mcp', {
-    jsonrpc: '2.0',
-    id: 1,
-    method: 'tools/call',
-    params: { name: 'horary', arguments: input },
-  });
-  assert.equal(mcp.status, 200);
+  await checkWorkerCalculation('horary', input);
 });
 
 
@@ -284,31 +266,16 @@ test('古典卜卦按事项解释宫位、尊贵、月亮空亡与成相阻碍',
   const mismatchBlock = extractBlock(mismatchHouse.prompt.text, '【卜卦占事专轴·事业】');
   assert.match(mismatchBlock, /当前盘事体宫为第7宫\(不改原盘\)，事业古典常参第10宫/u);
 
-  // 扫描真实盘面命中月亮空亡 / 阻塞或日核焦伤，验证专轴准确反映
-  let testedVocOrBlocked = false;
-  const startMs = Date.parse('2026-10-12T00:00:00Z');
-  for (let h = 0; h < 60 && !testedVocOrBlocked; h++) {
-    const iso = new Date(startMs + h * 43 * 60_000).toISOString();
-    const chart = calculateHoraryData({
-      divinationTime: iso,
-      horary: { latitude: 39.9042, longitude: 116.4074, quesitedHouse: 2, houseSystem: 'regiomontanus' },
-    });
-    const perf = chart.significatorAspects.querentToQuesited?.perfection;
-    if (chart.voidOfCourse.isVoid && perf && perf.status !== 'perfects') {
-      const b = buildHoraryTopicFocusBlock(chart as never, '丢在办公室的钱包还能找回吗？');
-      assert.match(b, /月亮空亡/u);
-      assert.match(b, /受阻挠|被挫败|逆行撤回|出座未成/u);
-      testedVocOrBlocked = true;
-    }
-  }
-  if (!testedVocOrBlocked) {
-    const vocChart = calculateHoraryData({
-      divinationTime: '2026-10-13T12:00:00Z',
-      horary: { latitude: 39.9042, longitude: 116.4074, quesitedHouse: 2, houseSystem: 'regiomontanus' },
-    });
-    const b = buildHoraryTopicFocusBlock(vocChart as never, '丢在办公室的钱包还能找回吗？');
-    assertCompactAndSafe('卜卦·失物复核', b, '【卜卦占事专轴·失物】');
-  }
+  const chart = calculateHoraryData({
+    divinationTime: '2026-10-23T09:00:00Z',
+    horary: { latitude: 39.9042, longitude: 116.4074, quesitedHouse: 2, houseSystem: 'regiomontanus' },
+  });
+  assert.equal(chart.voidOfCourse.isVoid, true);
+  assert.equal(chart.significatorAspects.querentToQuesited?.perfection?.status, 'prohibited');
+  const lost = buildHoraryTopicFocusBlock(chart, '丢在办公室的钱包还能找回吗？');
+  assertCompactAndSafe('卜卦·失物复核', lost, '【卜卦占事专轴·失物】');
+  assert.match(lost, /月亮空亡/);
+  assert.match(lost, /受阻挠\(prohibited\)\[月亮\]/);
 });
 
 test('小六壬与古典卜卦 reprompt 快照重生成一致，且追问换题不破坏原盘快照', async () => {
@@ -372,6 +339,8 @@ test('复用小六壬盘面时按起课时间和口径核对历法及宫位', as
   }
   const changed = structuredClone(saved);
   changed.data.evidenceAnalysis.source = '伪造';
+  await assert.rejects(reprompt({ method: 'xiaoliuren', result: changed, question: '新问题' }), { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
+  changed.data.evidenceAnalysis = structuredClone(saved.data.evidenceAnalysis);
   changed.data.ganzhi = Object.fromEntries(Object.entries(changed.data.ganzhi).reverse());
   const prompt = await reprompt({ method: 'xiaoliuren', result: changed, question: '新问题' });
   assert.match(prompt.prompt.text, /新问题/);

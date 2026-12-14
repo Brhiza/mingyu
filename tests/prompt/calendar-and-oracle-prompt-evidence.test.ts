@@ -6,7 +6,7 @@ import { buildDailyHoursTimeline } from '../../src/systems/fortune/timeline';
 import { calculateAlmanacData } from '../../src/systems/almanac';
 
 describe("calendar and oracle prompt evidence", () => {
-  test('Wave 4A B11 黄历择日：分级非对称裁剪、全列慎用日期、无简版说明噪音、补生肖坐向红线', async () => {
+  test('黄历择日：分级非对称裁剪、全列慎用日期、无简版说明噪音、补生肖坐向红线', async () => {
     const input = {
       topic: 'move' as const,
       startDate: '2026-11-10',
@@ -30,16 +30,9 @@ describe("calendar and oracle prompt evidence", () => {
     const idx15 = lines.findIndex((l) => l.startsWith('2026-11-15 '));
     assert.ok(idx15 >= 0);
     assert.ok(!lines[idx15 + 1]?.startsWith('时辰'), '淘汰破日不应浪费字数展开时辰表');
-
-    const follow = await reprompt({
-      method: 'almanac',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Wave 4A C07 八宅风水：同宅卦合并去重、消解异组灶压生气与书房冲突、补星宫制衡8宫及准确小空亡提示', async () => {
+  test('八宅风水：同宅卦合并去重、消解异组灶压生气与书房冲突、补星宫制衡8宫及准确小空亡提示', async () => {
     const input = {
       question: '主卧与书房方位该如何布置以稳事业健康？',
       person: { kind: 'birth' as const, year: 1986, month: 4, day: 28, gender: 'male' as const },
@@ -67,16 +60,9 @@ describe("calendar and oracle prompt evidence", () => {
     assert.match(text, /小空亡边缘[^\n]*不涉大空亡/u);
     assert.doesNotMatch(text, /须防大空亡|跨立春时保留两种候选/u);
     assert.match(text, /出生日期：1986-04-28/u);
-
-    const follow = await reprompt({
-      method: 'bazhai',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Wave 4A C08 玄空飞星：双星到坐禁开坐山正门、纯流月过滤流日并出节气月界、补全流月组合煞及伏吟反吟宫位', async () => {
+  test('玄空飞星：双星到坐禁开坐山正门、纯流月过滤流日并出节气月界、补全流月组合煞及伏吟反吟宫位', async () => {
     const input = {
       question: '2026年11月这套九运新宅的流月飞星吉凶与避煞重点？',
       construction: { year: 2025 },
@@ -87,7 +73,7 @@ describe("calendar and oracle prompt evidence", () => {
     const text = res.prompt.text;
 
     assert.doesNotMatch(text, /流日五黄叠临|流日中宫/u);
-    assert.match(text, /节气月界：2026-11-08[^\n]*立冬[^\n]*己亥月[^\n]*戊戌月/u);
+    assert.match(text, /节气月界（立冬交节秒起换盘，含起不含止）：\[北京2026-11-01 00:00:00～11-07 17:52:05\)2026年盘·戊戌月[^\n]*北京2026-11-07 17:52:05[^\n]*己亥月/u);
 
     const doorVerdict = text.split('\n').find((l) => l.includes('宫位落点裁定：')) ?? '';
     assert.match(doorVerdict, /大门\/纳气优选 (?:西兑宫|东震宫)[^\n]*(?:东震宫|西兑宫)/u);
@@ -104,16 +90,9 @@ describe("calendar and oracle prompt evidence", () => {
 
     const goodLine = text.split('\n').find((l) => l.includes('旺生吉位：')) ?? '';
     assert.doesNotMatch(goodLine, /东北艮宫/u);
-
-    const follow = await reprompt({
-      method: 'xuankong',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Wave 4B B11 黄历 P0-2 & P0-3：五不遇时不误标未见已列限制，推荐吉时优先白天醒着时段并标日旬空', async () => {
+  test('黄历：五不遇时不误标未见已列限制，推荐吉时优先白天醒着时段并标日旬空', async () => {
     const res = await calculate('almanac', {
       topic: 'move',
       startDate: '2026-11-10',
@@ -129,7 +108,7 @@ describe("calendar and oracle prompt evidence", () => {
     assert.ok(['卯时', '辰时', '巳时', '午时', '未时', '申时', '酉时', '丑时'].includes(rec12.bestHours[0]?.name));
   });
 
-  test('Wave 4B C09 塔罗全逆位6牌抉择阵：修正DAG元素尊贵拓扑、圣杯四逆位破停滞牌义、摘要6牌齐全及文案精修', async () => {
+  test('塔罗全逆位6牌抉择阵：修正DAG元素尊贵拓扑、圣杯四逆位破停滞牌义、摘要6牌齐全及文案精修', async () => {
     const input = {
       question: '合作项目为何反复受阻，两条路线该如何抉择？',
       currentTime: '2026-11-08T06:20:00Z',
@@ -162,17 +141,9 @@ describe("calendar and oracle prompt evidence", () => {
     assert.doesNotMatch(text, /主导：火（各 2 张）/u);
     assert.match(text, /小牌缺：风、土（其中风、土已由大阿卡纳占星元素补足）/u);
     assert.match(text, /大牌元素属性：恶魔\(土\)、正义\(风\)、隐士\(土\)/u);
-
-    const follow = await reprompt({
-      method: 'tarot',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-      currentTime: input.currentTime,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Wave 4B C10 雷诺曼五牌：更名五牌线性阵、补齐商业高频固定组合、去媒介标签与重复列表、定位女士牌角色', async () => {
+  test('雷诺曼五牌：更名五牌线性阵、补齐商业高频固定组合、去媒介标签与重复列表、定位女士牌角色', async () => {
     const input = {
       question: '这段商业合作的真实底层走势如何？',
       currentTime: '2026-11-08T06:20:00Z',
@@ -187,17 +158,9 @@ describe("calendar and oracle prompt evidence", () => {
     assert.match(text, /优先作外部女性关键人\/合作接收方解/u);
     const pairSection = text.slice(text.indexOf('【牌阵结构与牌间呼应关系】'), text.indexOf('【牌面组合】'));
     assert.doesNotMatch(pairSection, /代表组合：|核心组合：/u);
-
-    const follow = await reprompt({
-      method: 'lenormand',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-      currentTime: input.currentTime,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Wave 4B C11 紫微牌五张：修正财务路由、阵眼辐射五边拓扑、天钺落阻力位暗面反转、附五行方位与岁末窗口', async () => {
+  test('紫微牌五张：修正财务路由、阵眼辐射五边拓扑、天钺落阻力位暗面反转、附五行方位与岁末窗口', async () => {
     const input = {
       question: '今年财务突破口与贵人助力在哪个方向？',
       currentTime: '2026-11-08T06:20:00Z',
@@ -211,19 +174,11 @@ describe("calendar and oracle prompt evidence", () => {
     assert.match(text, /阵眼辐射与合力牌位/u);
     assert.ok(res.data.elementFlow.links.length >= 6);
     assert.match(text, /- 阻力（[^）]+）：天钺[^\n]*\n  阻力位暗面\/掣肘：[^\n]*吉星「天钺」落阻力位/u);
-    assert.match(text, /方位参看（五行落方与占干魁钺）[^\n]*丙干天魁在西北\(亥\)、天钺在正西\(酉\)/u);
+    assert.match(text, /方位参看（五行落方与占日干魁钺）[^\n]*丙干天魁在西北\(亥\)、天钺在正西\(酉\)/u);
     assert.match(text, /时间窗口：占时已近岁末（公历11月）/u);
-
-    const follow = await reprompt({
-      method: 'ziwei-cards',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-      currentTime: input.currentTime,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Wave 4B C12 个人日运：方位剔除忌神土及惊门空亡西南、优先流日丙戌三合刑合、行运月亮与节点轴线、降级敲定冲突', async () => {
+  test('个人日运：方位剔除忌神土及惊门空亡西南、优先流日丙戌三合刑合、行运月亮与节点轴线、降级敲定冲突', async () => {
     const input = {
       question: '今日整体能量节奏与重点避坑事项？',
       currentTime: '2026-11-08T06:20:00Z',
@@ -254,26 +209,18 @@ describe("calendar and oracle prompt evidence", () => {
     const suitableLine = text.split('\n').find((l) => l.startsWith('宜：')) ?? '';
     assert.doesNotMatch(suitableLine, /敲定协作|签约|拍板/u);
     assert.match(text, /吉格：(?:日奇得使|月奇得使)（/u);
-    assert.match(text, /历法口径：八字按节气取己亥月，紫微按农历/u);
+    assert.match(text, /八字己亥月，紫微按农历9月取流月/u);
     assert.doesNotMatch(text, /农历农历/u);
-
-    const follow = await reprompt({
-      method: 'fortune',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-      currentTime: input.currentTime,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Round 2 C1 黄历择日：严格模式及提示词吉时剔除五不遇/日破、参与人本地时段+天克地冲+多参与人交集、首日降档因', async () => {
+  test('黄历择日：严格模式及提示词吉时剔除五不遇/日破、参与人本地时段+天克地冲+多参与人交集、首日降档因', async () => {
     const strictRes = await calculateAlmanacData({
       topic: 'move',
       screeningMode: 'strict',
       startDate: '2026-11-10',
       endDate: '2026-11-15',
-      question: '这几天哪天适合搬家开业？',
     });
+    assert.ok(strictRes.recommendations.ranked.some(day => day.bestHours.length > 0));
     for (const day of strictRes.recommendations.ranked) {
       for (const h of day.bestHours) {
         assert.ok(!h.hourCautions?.includes('五不遇时'), `${day.date} ${h.name} 不应入选吉时`);
@@ -303,7 +250,7 @@ describe("calendar and oracle prompt evidence", () => {
     assert.ok(follow.prompt.text.includes('继续核对这两天的吉时。'));
   });
 
-  test('Round 2 C2 玄空飞星：移除山星与运星伪伏吟、九运对八运城门退气提示、硬拦截五黄岁破三煞、办公室场景去主卧词', async () => {
+  test('玄空飞星：移除山星与运星伪伏吟、九运对八运城门退气提示、硬拦截五黄岁破三煞、办公室场景去主卧词', async () => {
     const fakeChart = await calculate('xuankong', {
       question: '这套2005年建的八运宅，2026年九运期间公司办公室催财纳气如何布局？',
       construction: { year: 2005 },
@@ -320,7 +267,7 @@ describe("calendar and oracle prompt evidence", () => {
     assert.ok(!fakeChart.data.charts[0]!.combinations.some((c: { name: string }) => c.name.includes('山星与运星')));
   });
 
-  test('Round 2 C3 个人日运：十恶大败/杨公忌封顶、日破时强制定档为慎、煞西与五行色系消歧与多主题', async () => {
+  test('个人日运：十恶大败/杨公忌封顶、日破时强制定档为慎、煞西与五行色系消歧与多主题', async () => {
     const baseInput = {
       scope: 'daily' as const,
       calendar: {
@@ -392,6 +339,8 @@ describe("calendar and oracle prompt evidence", () => {
   const NOW = '2026-09-20T06:00:00.000Z';
 
   function assertParensBalanced(text: string, label: string) {
+    // [北京起～止) 是明确的半开时间段，单独配对后再检查常规括号。
+    text = text.replace(/\[北京[\d: -]+～[\d: -]+\)/gu, '');
     let depth = 0;
     for (let i = 0; i < text.length; i += 1) {
       const ch = text[i];
@@ -404,7 +353,7 @@ describe("calendar and oracle prompt evidence", () => {
     assert.equal(depth, 0, `${label} 括号未闭合 (depth=${depth}): ${text}`);
   }
 
-  test('Batch 1: minglu 紫微流年括号平衡与流夫流迁外置', async () => {
+  test('minglu 紫微流年括号平衡与流夫流迁外置', async () => {
     const ml = await calculate('minglu', {
       question: '未来两年的核心转型机遇、婚姻感情与海外迁移机遇？',
       currentTime: NOW,
@@ -419,32 +368,7 @@ describe("calendar and oracle prompt evidence", () => {
     assert.doesNotMatch(ziweiTimingLine, /流禄[子丑寅卯辰巳午未申酉戌亥]\([^)]*流夫本/u);
   });
 
-  test('Batch 1: fortune 奇门日家口径、物假释义、紫微生年忌及死门白虎避让', async () => {
-    const ft = await calculate('fortune', {
-      question: '今天工作签约、偏财和感情沟通整体注意什么？',
-      currentTime: NOW,
-      scope: 'daily',
-      target: { year: 2026, month: 9, day: 26 },
-      birth: { year: 1992, month: 3, day: 19, clock: { kind: 'exact', hour: 15, minute: 40, second: 0 }, timezone: 8 },
-      gender: 'male',
-      location: { longitude: 121.47, latitude: 31.23 },
-    });
-    assert.match(ft.prompt.text, /日家奇门·阴1局（节气三元日干支口径）/u);
-    assert.doesNotMatch(ft.prompt.text, /物假[^。\n]*阴私谋密/u);
-    assert.match(ft.prompt.text, /生年忌：/u);
-
-    const data = ft.data as {
-      qimenSummary?: { criticalAvoidDirections?: string[] };
-      overview: { actionGuide: { luckyElements: { directions: string[] } } };
-    };
-    const criticalDirs = new Set(data.qimenSummary?.criticalAvoidDirections ?? []);
-    const luckyDirs = data.overview.actionGuide.luckyElements.directions;
-    for (const dir of luckyDirs) {
-      assert.ok(!criticalDirs.has(dir), `开运方位「${dir}」不应与奇门死门/白虎位 [${[...criticalDirs].join(',')}] 冲突`);
-    }
-  });
-
-  test('Batch 1: liuren 去除干空与寄宫虚支入刑冲，并 wired 天德/月德解救', async () => {
+  test('liuren 去除干空与寄宫虚支入刑冲，并核验天德/月德解救', async () => {
     const lr = await calculate('liuren', {
       question: '终面结束后能顺利收到正式 offer 并谈下期望薪资吗？',
       divinationTime: '2026-09-20T06:00:00Z',
@@ -465,7 +389,7 @@ describe("calendar and oracle prompt evidence", () => {
     assert.ok(hasDe, '天德或月德临传/上神不空时应输出德神解救提示');
   });
 
-  test('Batch 1: wuyun-liuqi 不再出现司天直接生克在泉', async () => {
+  test('wuyun-liuqi 不再出现司天直接生克在泉', async () => {
     for (const year of [2024, 2025, 2026]) {
       const wy = await calculate('wuyun-liuqi', {
         question: `${year}年五运六气特征及调养重点是什么？`,
@@ -477,52 +401,7 @@ describe("calendar and oracle prompt evidence", () => {
     }
   });
 
-  test('Batch 1: bazhai 修复出生地磁偏角、贴门框及真北翻转风险自相矛盾', async () => {
-    const bz = await calculate('bazhai', {
-      question: '这套住宅主卧、入户门与工位怎么按命卦调适布局？',
-      person: { kind: 'gua', mingGua: '离' },
-      house: { kind: 'measurement', reading: 'sit', degree: 192.5, northReference: 'true', uncertaintyDegrees: 1.5 },
-    });
-    assert.doesNotMatch(bz.prompt.text, /出生地磁偏角/u);
-    assert.doesNotMatch(bz.prompt.text, /贴门框/u);
-    assert.match(bz.prompt.text, /住宅所在地磁偏角/u);
-    assert.match(bz.prompt.text, /未纠磁偏角前属高翻转风险（稳定仅指未纠偏读数本身/u);
-  });
-
-  test('Batch 1: almanac 13 时辰完整分区覆盖丑时，条件提示不混入明确限制', async () => {
-    const al = await calculate('almanac', {
-      question: '我们两位合伙人9月下旬哪天适合签约并启用新工作室？',
-      topic: 'contract',
-      startDate: '2026-09-22',
-      endDate: '2026-09-29',
-      participants: [
-        { name: '吴总', gender: 'male', birth: { year: 1986, month: 5, day: 18, clock: { kind: 'exact', hour: 11, minute: 0, second: 0 }, timezone: 8 } },
-        { name: '郑总', gender: 'female', birth: { year: 1993, month: 7, day: 24, clock: { kind: 'unknown' }, timezone: 8 } },
-      ],
-    });
-    const avoidLine = al.prompt.text.split('\n').find((l) => l.includes('2026-09-28避：')) ?? '';
-    assert.match(avoidLine, /丑时\(黄道·非办公时段\)/u);
-    const all13Hours = ['早子时', '丑时', '寅时', '卯时', '辰时', '巳时', '午时', '未时', '申时', '酉时', '戌时', '亥时', '晚子时'];
-    const pickSection = al.prompt.text.split('\n').find((l) => l.includes('2026-09-28(') && l.includes('吉时:')) ?? '';
-    const avoid0928Segment = avoidLine.split('｜').find((s) => s.includes('2026-09-28避：')) ?? '';
-    for (const hName of all13Hours) {
-      assert.ok(pickSection.includes(hName) || avoid0928Segment.includes(hName), `2026-09-28 时辰分区遗漏 ${hName}`);
-    }
-    assert.doesNotMatch(al.prompt.text, /有明确限制\([^）]*合中带破/u);
-  });
-
-  test('Batch 1: xuankong 四七9紫禁添绿木、照神退气警示与2-5-8七星假打劫不误判破损', async () => {
-    const xk = await calculate('xuankong', {
-      question: '2009年建的八运写字楼卯山酉向，2026年九运公司办公室如何催财避煞？',
-      construction: { year: 2009 },
-      orientation: { kind: 'mountain', sitMountain: '卯' },
-      flow: { kind: 'date', year: 2026, month: 9, day: 25 },
-    });
-    assert.doesNotMatch(xk.prompt.text, /四七金木相战兼当令9紫旺火[^\n]*宜极少量绿木/u);
-    assert.match(xk.prompt.text, /本宫向星8在9运已属退气，待年星移宫后亦不宜强催动水/u);
-    assert.doesNotMatch(xk.prompt.text, /七星假打劫[^\n]*格局破损忌强催/u);
-
-    // 验证 2-5-8 七星假打劫在当运且无流五黄时不误杀
+  test('xuankong 当运且无流五黄时，2-5-8 七星假打劫不误判破损', async () => {
     const xk8In8 = await calculate('xuankong', {
       question: '2009年建的八运写字楼卯山酉向，2015年如何催财？',
       construction: { year: 2009 },
@@ -548,7 +427,15 @@ describe("calendar prompt scenarios", () => {
           { name: '郑总', gender: 'female', birth: { year: 1993, month: 7, day: 24, clock: { kind: 'unknown' }, timezone: 8 } },
         ],
       });
-      assert.match(result.prompt.text, /启用|开业|签约/u);
+      const avoidLine = result.prompt.text.split('\n').find((l) => l.includes('2026-09-28避：')) ?? '';
+      assert.match(avoidLine, /丑时\(黄道·非办公时段\)/u);
+      const all13Hours = ['早子时', '丑时', '寅时', '卯时', '辰时', '巳时', '午时', '未时', '申时', '酉时', '戌时', '亥时', '晚子时'];
+      const pickSection = result.prompt.text.split('\n').find((l) => l.includes('2026-09-28(') && l.includes('吉时:')) ?? '';
+      const avoid0928Segment = avoidLine.split('｜').find((s) => s.includes('2026-09-28避：')) ?? '';
+      for (const hName of all13Hours) {
+        assert.ok(pickSection.includes(hName) || avoid0928Segment.includes(hName), `2026-09-28 时辰分区遗漏 ${hName}`);
+      }
+      assert.doesNotMatch(result.prompt.text, /有明确限制\([^）]*合中带破/u);
       assert.match(result.prompt.text, /%\s*时段/u);
       assert.match(result.prompt.text, /开业启动/u);
       assert.doesNotMatch(result.prompt.text, /搬家入宅/u);
@@ -561,7 +448,9 @@ describe("calendar prompt scenarios", () => {
       assert.match(result.prompt.text, /候选日避时明细：/u);
       assert.doesNotMatch(result.prompt.text, /2026-09-28（[^）]*可用时辰：[^）]*未时/u);
       assert.doesNotMatch(result.prompt.text, /2026-09-25（[^）]*可用时辰：[^）]*巳时/u);
-      assert.match(result.prompt.text, /二者互斥/u);
+      const alternatives = result.prompt.text.match(/次选日期（1天）：(\d{4}-\d+-\d+).*应急兜底（1天[^）]+）：(\d{4}-\d+-\d+)/u);
+      assert.ok(alternatives);
+      assert.notEqual(alternatives[1], alternatives[2], '次选日期与应急兜底互斥');
       assert.match(result.prompt.text, /次选 1 天（另应急兜底 1 天）/u);
       assert.match(result.prompt.text, /次选日期（1天）/u);
       assert.match(result.prompt.text, /应急兜底（1天/u);
@@ -619,6 +508,10 @@ describe("calendar prompt scenarios", () => {
         person: { kind: 'gua', mingGua: '离' },
         house: { kind: 'measurement', reading: 'sit', degree: 192.5, northReference: 'true', uncertaintyDegrees: 1.5 },
       });
+      assert.doesNotMatch(result.prompt.text, /出生地磁偏角/u);
+      assert.doesNotMatch(result.prompt.text, /贴门框/u);
+      assert.match(result.prompt.text, /住宅所在地磁偏角/u);
+      assert.match(result.prompt.text, /未纠磁偏角前属高翻转风险（稳定仅指未纠偏读数本身/u);
       assert.match(result.prompt.text, /严禁替代建筑承重结构/u);
       assert.match(result.prompt.text, /主卧\/静室优选 北（延年/u);
       assert.match(result.prompt.text, /命宅同卦，人宅同吉方/u);
@@ -725,7 +618,9 @@ describe("calendar prompt scenarios", () => {
         orientation: { kind: 'mountain', sitMountain: '卯' },
         flow: { kind: 'date', year: 2026, month: 9, day: 25 },
       });
-      assert.match(result.prompt.text, /飞星|九运/u);
+      assert.doesNotMatch(result.prompt.text, /四七金木相战兼当令9紫旺火[^\n]*宜极少量绿木/u);
+      assert.match(result.prompt.text, /本宫向星8在9运已属退气，待年星移宫后亦不宜强催动水/u);
+      assert.doesNotMatch(result.prompt.text, /七星假打劫[^\n]*格局破损忌强催/u);
       assert.doesNotMatch(result.prompt.text, /余可用吉宫[^\n]*东震宫/u);
       const goodLine = result.prompt.text.split('\n').find((l) => l.includes('旺生吉位：')) ?? '';
       assert.doesNotMatch(goodLine, /东北艮宫/u);

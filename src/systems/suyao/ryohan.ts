@@ -1,8 +1,8 @@
 import copy from './suyao-interpretation.json';
 import suyaoDataTables from './suyao-tables.json';
-import { LunarMonth } from 'tyme4ts';
+import { LunarMonth, LunarYear } from 'tyme4ts';
 import { normalizeDegrees, shortestArcDegrees } from '../astronomy/circle-math';
-import type { SanjiuRole, SuyaoDistance, SuyaoMansionInfo, SuyaoOxMergeRule, SuyaoRelationType } from '../suyao';
+import type { SanjiuRole, SuyaoDistance, SuyaoMansionInfo, SuyaoOxMergeRule, SuyaoRelationType, SuyaoLeapMonthPolicy } from '../suyao';
 
 export const SUYAO_27_MANSIONS: readonly SuyaoMansionInfo[] = suyaoDataTables.SUYAO_27_MANSIONS as readonly SuyaoMansionInfo[];
 export const LUNAR_MONTH_MANSION_IDX = [11, 13, 15, 17, 19, 21, 24, 0, 2, 4, 7, 9] as const;
@@ -78,6 +78,26 @@ export function calculateSuyaoYearFlow(lunarYear: number, natalIndex: number, ox
   const mansion = getSuyaoYearMansion(lunarYear, oxMergeRule);
   // 旋转宿曜盘，以本命宿为起点，计算流年宿相对本命宿的位置。
   return { lunarYear, mansion, relation: evaluateSanKuWithRyohan(mansion.index27 - natalIndex, false) };
+}
+
+/** 以带符号的历月保持日期身份。闰月拆分只移动查表月，不改公历范围。 */
+export function suyaoMonthRule(signedMonth: number, day: number, policy: SuyaoLeapMonthPolicy) {
+  const split = signedMonth < 0 && policy === 'split_15';
+  const late = split && day >= 16;
+  const raw = Math.abs(signedMonth);
+  const effectiveMonth = late ? raw % 12 + 1 : raw;
+  const bounds: readonly [number, number] | undefined = split ? (late ? [16, 30] : [1, 15]) : undefined;
+  const key = late ? signedMonth - 12 : signedMonth;
+  const label = (signedMonth < 0 ? '闰' : '') + raw + '月' + (late ? '下半月（按' + effectiveMonth + '月）' : split ? '上半月' : '');
+  return { effectiveMonth, bounds, key, label };
+}
+
+export function suyaoCycleMonths(year: number, policy: SuyaoLeapMonthPolicy) {
+  return LunarYear.fromYear(year).getMonths().flatMap(month => {
+    const signedMonth = month.isLeap() ? -month.getMonth() : month.getMonth();
+    const days = signedMonth < 0 && policy === 'split_15' ? [1, 16] : [1];
+    return days.map(day => ({ signedMonth, ...suyaoMonthRule(signedMonth, day, policy) }));
+  });
 }
 
 export function calculateSuyaoMonthFlow(

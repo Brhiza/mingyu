@@ -1,11 +1,7 @@
 import { z } from 'zod';
-import { PROMPT_CATALOG as promptCatalog } from '../prompt/prompt-catalog';
-import type { Method } from '../method-meta';
-import { classicsPromptFields, divinationPrompt, longitude, uniqueSchools } from './shared';
+import { PROMPT_CATALOG as promptCatalog, catalogSubtopic } from '../prompt/prompt-catalog';
+import { classicsPromptFields, longitude, uniqueSchools } from './shared';
 
-export function optionalCastingPrompt<M extends Method>(method: M) {
-  return z.strictObject({ ...divinationPrompt, ...classicsPromptFields(method) }).optional();
-}
 export const castLongitude = longitude.optional().describe('真太阳时必填，经度东正西负。');
 export const sunTimeStandard = z.enum(['beijing', 'true-solar']).optional();
 export const solarLongitudeMessage = '真太阳时必须提供经度；北京时间不接受经度';
@@ -32,7 +28,18 @@ export function catalogSchoolIds<M extends CatalogMethodWithSchools>(method: M) 
 }
 
 export function castingPrompt<M extends CatalogMethodWithSchools>(method: M) {
-  return z.strictObject({ ...divinationPrompt, ...classicsPromptFields(method), schools: uniqueSchools(catalogSchoolIds(method)).optional() });
+  const { topicIds, subtopics, scopeIds } = promptCatalog[method];
+  const subtopicIds = Object.values(subtopics).flatMap(items => items.map(item => item.id));
+  return z.strictObject({
+    topicId: z.enum(topicIds).optional().describe('解读主题，省略时按本次问题取题。'),
+    subtopicId: z.enum(subtopicIds).optional().describe('子主题 ID，需属于所选主题。'),
+    scope: z.enum(scopeIds).optional().describe('解读范围，不改变实际排盘时间与起法。'),
+    ...classicsPromptFields(method),
+    schools: uniqueSchools(catalogSchoolIds(method)).optional(),
+  }).refine(value => {
+    const { topicId, subtopicId } = value as { topicId?: string; subtopicId?: string };
+    return subtopicId === undefined || !!catalogSubtopic(method, topicId, subtopicId);
+  }, { path: ['subtopicId'], message: '所选子主题不属于当前主题。' });
 }
 
 export const pointOrRange = ({ range, divinationTime }: { range?: unknown; divinationTime?: string }) => !range || !divinationTime;

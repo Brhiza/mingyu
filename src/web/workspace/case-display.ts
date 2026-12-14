@@ -1,4 +1,5 @@
 import { EARTHLY_BRANCHES } from '../../systems/shared/ganzhi-constants';
+import { civilShichenHours, civilShichenIndex } from '../../systems/shared/shichen';
 import { asRecord } from '../../lib/record-coerce';
 import { optionalString } from '../browser-storage';
 import type { PersonalCase } from './case-codec';
@@ -18,8 +19,8 @@ export const BIRTH_TIME_OPTIONS: readonly ShichenOption[] = Object.freeze(
   ([...EARTHLY_BRANCHES, '子'] as const).map((branch, index) => {
     const early = index === 0;
     const late = index === 12;
-    const hour = late ? 23 : 2 * index;
-    const start = early || late ? hour : hour - 1;
+    const { startHour: start, endHour } = civilShichenHours(index);
+    const hour = endHour - 1;
     return {
       index, branch, hour, minute: early || late ? 30 : 0,
       label: `${early ? '早' : late ? '晚' : ''}${branch}时`,
@@ -47,7 +48,7 @@ export function getBirthTimeDropdownOptions(allowUnknownTime = true): BirthTimeD
 export function getTimeIndexFromClock(hour: number, minute = 0): number {
   if (!Number.isInteger(hour) || !Number.isInteger(minute) || minute < 0 || minute > 59 || hour < 0 || hour > 24) return -1;
   if (hour === 24 && minute !== 0) return -1;
-  return Math.floor((hour + 1) / 2);
+  return civilShichenIndex(hour);
 }
 
 export function getTrueSolarTimeHintLabel(
@@ -109,6 +110,10 @@ export function buildBirthText(person: Pick<PersonalCase, 'year' | 'month' | 'da
 }
 
 export function formatBirthTimeText(person: Partial<PersonalCase>): string {
+  if (person.reverseSource) {
+    const { intervalStart, intervalEnd } = person.reverseSource;
+    return `北京时间 ${intervalStart} 至 ${intervalEnd}（不含终点）`;
+  }
   if (person.useTrueSolarTime || (person.birthHour !== '' && person.birthHour !== undefined && person.birthMinute !== '' && person.birthMinute !== undefined)) {
     if (person.birthHour === '' || person.birthHour === undefined || person.birthMinute === '' || person.birthMinute === undefined) {
       return '时间待补充';

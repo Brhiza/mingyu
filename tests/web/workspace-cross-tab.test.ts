@@ -1,7 +1,8 @@
+import { findProps, hookHarness, mockImports } from './react-harness';
+import { installHistoryDb } from '../fixtures/history-db';
+import { setGlobal, installStorage } from '../fixtures/browser';
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
-import { join } from 'node:path';
-import { test, type TestContext, describe } from 'node:test';
+import { test, describe } from 'node:test';
 import {
   ACTIVE_CASE_ID_STORAGE_KEY,
   COMPATIBILITY_RECORDS_STORAGE_KEY,
@@ -11,7 +12,6 @@ import {
   createDefaultPersonalCase,
 } from '../../src/web/workspace/case-codec';
 import { encodeBackupPayload } from '../../src/web/workspace/workspace-migrations';
-import { HISTORY_META_STORE, HISTORY_RESULT_STORE } from '../../src/web/workspace/history-db';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createSettingsWriteLock, withSettingsWriteLock, type SettingsLockToken } from '../../src/lib/settings-lock';
@@ -25,55 +25,10 @@ import { DISPLAY_THEME_MODE_STORAGE_KEY, THEME_CHANGED_EVENT } from '../../src/w
 import { subscribeSkinAssets, useSkinArtworkVersion } from '../../src/app/hooks/useSkinArtwork';
 
 describe("cross tab cases and history", () => {
-  function setGlobal(t: TestContext, name: string, value: unknown) {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
-    t.after(() => {
-      if (previous) Object.defineProperty(globalThis, name, previous);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
-
-  function mockImports(t: TestContext, modules: Record<string, Record<string, object>>) {
-    const registry = `r7-test:${t.name}`;
-    setGlobal(t, registry, modules);
-    const hook = registerHooks({
-      resolve(specifier, context, next) {
-        const parent = context.parentURL?.split('/').at(-1) ?? '';
-        const replacement = modules[parent]?.[specifier];
-        if (!replacement) return next(specifier, context);
-        const path = [registry, parent, specifier].map((part) => `[${JSON.stringify(part)}]`).join('');
-        const source = Object.keys(replacement).map((key) => `export const ${key} = globalThis${path}.${key};`).join('\n');
-        return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
-      },
-    });
-    t.after(() => hook.deregister());
-  }
-
-  const entry = '/assets/index-r7.js';
-
-  const theme = '/theme-init.js';
-  const script = 'export const ready = true;';
-  const corruptScript = script.replace('true', '????');
-
-  function memoryStorage(t: TestContext, beforeWrite = (_key: string) => {}) {
-    const values = new Map<string, string>();
-    const storage: Storage = {
-      get length() { return values.size; },
-      key: (index) => [...values.keys()][index] ?? null,
-      getItem: (key: string) => values.get(key) ?? null,
-      setItem(key: string, value: string) { beforeWrite(key); values.set(key, value); },
-      removeItem: (key: string) => values.delete(key),
-      clear: () => values.clear(),
-    };
-    setGlobal(t, 'localStorage', storage);
-    return storage;
-  }
-
   test('selecting case A preserves a birth edit to case B committed by another tab', async (t) => {
     let saveFromOtherTab: (() => void) | undefined;
     let blockRecencyWrite = false;
-    const storage = memoryStorage(t, (key) => {
+    const storage = installStorage(t, (key) => {
       if (key === PERSONAL_CASES_STORAGE_KEY && blockRecencyWrite) {
         throw new DOMException('Storage full', 'QuotaExceededError');
       }
@@ -120,7 +75,7 @@ describe("cross tab cases and history", () => {
   });
 
   test('cross-tab case saves preserve both edits and a later deletion through stale array writes', async (t) => {
-    const storage = memoryStorage(t);
+    const storage = installStorage(t);
     const { deletePersonalCase, loadPersonalCases, savePersonalCase, togglePersonalCasePin } = await import('../../src/web/workspace/cases-store');
     const { buildLocalDataBackupAsync, importLocalDataBackupAsync } = await import('../../src/web/workspace/data-backup');
     const old = '2020-01-01T00:00:00.000Z';
@@ -172,7 +127,7 @@ describe("cross tab cases and history", () => {
   });
 
   test('an evicted per-case record stays removed when capacity becomes available again', async (t) => {
-    const storage = memoryStorage(t);
+    const storage = installStorage(t);
     const { deletePersonalCase, loadPersonalCases, savePersonalCase } = await import('../../src/web/workspace/cases-store');
     const oldest = savePersonalCase({ name: 'Oldest' });
     const newer = new Date(Date.parse(oldest.updatedAt) + 1000).toISOString();
@@ -188,7 +143,7 @@ describe("cross tab cases and history", () => {
   });
 
   test('concurrent saves into the last personal-case slot survive backup, restore, and legacy 3-key migration', async (t) => {
-    const storage = memoryStorage(t);
+    const storage = installStorage(t);
     const { deletePersonalCase, loadPersonalCases, readStoredPersonalCaseRows, savePersonalCase } =
       await import('../../src/web/workspace/cases-store');
     const { buildLocalDataBackupAsync, importLocalDataBackupAsync } = await import('../../src/web/workspace/data-backup');
@@ -253,7 +208,7 @@ describe("cross tab cases and history", () => {
   });
 
   test('a concurrent save that loses the last slot preserves the winner cleanly in the single key', async (t) => {
-    const storage = memoryStorage(t);
+    const storage = installStorage(t);
     const { loadPersonalCases, savePersonalCase } = await import('../../src/web/workspace/cases-store');
     const originals = Array.from({ length: MAX_PERSONAL_CASES - 1 }, (_, index) =>
       createDefaultPersonalCase({ id: `pinned-${index}`, pinned: true, createdAt: '2020-01-01T00:00:00.000Z' }));
@@ -286,7 +241,7 @@ describe("cross tab cases and history", () => {
   });
 
   test('personal case mutations leave legacy cases intact after storage read failures', async (t) => {
-    const storage = memoryStorage(t);
+    const storage = installStorage(t);
     const { deletePersonalCase, loadPersonalCases, savePersonalCase, togglePersonalCasePin } =
       await import('../../src/web/workspace/cases-store');
     const originals = Array.from({ length: MAX_PERSONAL_CASES - 1 }, (_, index) =>
@@ -333,7 +288,7 @@ describe("cross tab cases and history", () => {
   });
 
   test('a capacity eviction aborts when another tab pins or preserves a fresher peer edit over older unpinned records', async (t) => {
-    const storage = memoryStorage(t);
+    const storage = installStorage(t);
     const { loadPersonalCases, savePersonalCase, togglePersonalCasePin } = await import('../../src/web/workspace/cases-store');
     const old = '2020-01-01T00:00:00.000Z';
     const older = '2019-01-01T00:00:00.000Z';
@@ -381,7 +336,7 @@ describe("cross tab cases and history", () => {
   });
 
   test('backup import rolls back its capacity eviction if another tab edits the candidate', async (t) => {
-    const storage = memoryStorage(t);
+    const storage = installStorage(t);
     const { loadPersonalCases, savePersonalCase } = await import('../../src/web/workspace/cases-store');
     const { importLocalDataBackupAsync } = await import('../../src/web/workspace/data-backup');
     const old = '2020-01-01T00:00:00.000Z';
@@ -413,7 +368,7 @@ describe("cross tab cases and history", () => {
 
   for (const action of ['edit', 'pin'] as const) {
     test(`an in-flight case ${action} respects a peer delete`, async (t) => {
-      const storage = memoryStorage(t);
+      const storage = installStorage(t);
       const { deletePersonalCase, loadPersonalCases, savePersonalCase, togglePersonalCasePin } =
         await import('../../src/web/workspace/cases-store');
       const person = savePersonalCase({ year: '1990' });
@@ -440,7 +395,7 @@ describe("cross tab cases and history", () => {
   }
 
   test('compatibility mutations preserve the stored records after failed or corrupt reads', async (t) => {
-    const storage = memoryStorage(t);
+    const storage = installStorage(t);
     const { deleteCompatibilityRecord, loadCompatibilityRecords, upsertCompatibilityRecord } =
       await import('../../src/web/workspace/cases-store');
     const first = upsertCompatibilityRecord({ name: '甲' }, { name: '乙' });
@@ -478,7 +433,7 @@ describe("cross tab cases and history", () => {
   });
 
   test('compatibility upsert, deletion and backup import preserve peer mutations', async (t) => {
-    const storage = memoryStorage(t);
+    const storage = installStorage(t);
     const { deleteCompatibilityRecord, loadCompatibilityRecords, upsertCompatibilityRecord } =
       await import('../../src/web/workspace/cases-store');
     const { buildLocalDataBackupAsync, importLocalDataBackupAsync } = await import('../../src/web/workspace/data-backup');
@@ -526,46 +481,9 @@ describe("cross tab cases and history", () => {
     assert.deepEqual(exported.map(({ id }) => id), [added.id]);
   });
 
-  function memoryHistoryDb(t: TestContext) {
-    const metadata = new Map<string, { id: string; independentDraw?: true }>();
-    const originals = new Map<string, { id: string; result: unknown }>();
-    const request = <T>(result: T) => {
-      const pending = { result, onsuccess() {} };
-      queueMicrotask(() => pending.onsuccess());
-      return pending;
-    };
-    const db = {
-      transaction() {
-        let aborted = false;
-        const tx = {
-          oncomplete() {},
-          onabort() {},
-          abort() {
-            aborted = true;
-            this.onabort();
-          },
-          objectStore(name: string) {
-            assert.ok(name === HISTORY_META_STORE || name === HISTORY_RESULT_STORE);
-            const rows = name === HISTORY_META_STORE ? metadata : originals;
-            return {
-              getAll: () => request([...rows.values()]),
-              get: (id: string) => request(rows.get(id)),
-              put: (row: { id: string; result: unknown }) => rows.set(row.id, structuredClone(row)),
-              delete: (id: string) => rows.delete(id),
-            };
-          },
-        };
-        setImmediate(() => { if (!aborted) tx.oncomplete(); });
-        return tx;
-      },
-    };
-    setGlobal(t, 'indexedDB', { open: () => request(db) });
-    return metadata;
-  }
-
   test('history saves and deletes migrate legacy local records once and operate solely on IndexedDB', async (t) => {
-    const storage = memoryStorage(t);
-    const database = memoryHistoryDb(t);
+    const storage = installStorage(t);
+    const { metadata: database } = installHistoryDb(t);
     const { deleteDivinationRecord, loadDivinationRecordResult, saveDivinationRecord } = await import('../../src/web/workspace/cases-store');
     const raw = JSON.stringify([{
       id: 'local-only', type: 'divination', method: 'tarot', question: '本地原盘',
@@ -587,8 +505,8 @@ describe("cross tab cases and history", () => {
   });
 
   test('async history import rejects unreadable or corrupt legacy local history before mutating IndexedDB', async (t) => {
-    const storage = memoryStorage(t);
-    const database = memoryHistoryDb(t);
+    const storage = installStorage(t);
+    const { metadata: database } = installHistoryDb(t);
     const { importLocalDataBackupAsync } = await import('../../src/web/workspace/data-backup');
     const record = {
       id: 'local-only', type: 'divination', method: 'tarot', question: '本地原盘',
@@ -630,8 +548,8 @@ describe("cross tab cases and history", () => {
   });
 
   test('backup export migrates local history once and falls back cleanly on SecurityError while rejecting non-policy read errors', async (t) => {
-    const storage = memoryStorage(t);
-    const database = memoryHistoryDb(t);
+    const storage = installStorage(t);
+    const { metadata: database } = installHistoryDb(t);
     const dbFactory = globalThis.indexedDB;
     const { exportAllDivinationRecordsForBackup, loadDivinationRecords, saveDivinationRecord } = await import('../../src/web/workspace/cases-store');
     const { buildLocalDataBackupAsync, downloadLocalDataBackupAsync } = await import('../../src/web/workspace/data-backup');
@@ -697,8 +615,8 @@ describe("cross tab cases and history", () => {
   });
 
   test('backup export fails on unreadable or corrupt local cases, sessions and settings', async (t) => {
-    const storage = memoryStorage(t);
-    memoryHistoryDb(t);
+    const storage = installStorage(t);
+    installHistoryDb(t);
     const dbFactory = globalThis.indexedDB;
     const {
       BACKUP_ARRAY_KEYS, BACKUP_SCALAR_KEYS, buildLocalDataBackupAsync,
@@ -772,62 +690,10 @@ describe("cross tab cases and history", () => {
     querySelector(tag: string) { return this.querySelectorAll(tag)[0] ?? null; }
   }
 
-  function reactHarness(t: TestContext) {
-    const slots: unknown[] = [];
-    const effects = new Map<number, { deps?: readonly unknown[]; cleanup?: () => void }>();
-    const queue: (() => void)[] = [];
-    let cursor = 0;
-    const useState = <T>(initial: T | (() => T)) => {
-      const slot = cursor++;
-      if (!(slot in slots)) slots[slot] = typeof initial === 'function' ? (initial as () => T)() : initial;
-      return [slots[slot] as T, (value: T | ((current: T) => T)) => {
-        slots[slot] = typeof value === 'function' ? (value as (current: T) => T)(slots[slot] as T) : value;
-      }] as const;
-    };
-    const useEffect = (run: () => void | (() => void), deps?: readonly unknown[]) => {
-      const slot = cursor++;
-      const previous = effects.get(slot);
-      if (deps && previous?.deps?.length === deps.length &&
-          deps.every((value, i) => Object.is(previous.deps?.[i], value))) return;
-      queue.push(() => {
-        previous?.cleanup?.();
-        const cleanup = run();
-        effects.set(slot, { deps, cleanup: cleanup || undefined });
-      });
-    };
-    t.after(() => [...effects.values()].reverse().forEach(({ cleanup }) => cleanup?.()));
-    return {
-      hooks: {
-        useState, useEffect, useLayoutEffect: useEffect,
-        useRef: <T>(current: T) => useState({ current })[0],
-        useCallback: <T>(callback: T) => useState(() => callback)[0],
-        useSyncExternalStore: <T>(_subscribe: unknown, getSnapshot: () => T) => getSnapshot(),
-      },
-      render<T>(component: () => T) {
-        cursor = 0;
-        const view = component();
-        queue.splice(0).forEach((run) => run());
-        return view;
-      },
-    };
-  }
-
-  function findReactProps(tree: unknown, predicate: (props: Record<string, unknown>) => boolean): Record<string, unknown> | undefined {
-    if (Array.isArray(tree)) {
-      for (const child of tree) {
-        const found = findReactProps(child, predicate);
-        if (found) return found;
-      }
-    } else if (tree && typeof tree === 'object' && 'props' in tree) {
-      const props = tree.props as Record<string, unknown>;
-      return predicate(props) ? props : findReactProps(props.children, predicate);
-    }
-  }
-
   test('backup import refreshes default chart, default divination method and settings saved after reopening', async (t) => {
-    const workspace = reactHarness(t);
-    const modal = reactHarness(t);
-    const storage = memoryStorage(t);
+    const workspace = hookHarness(t);
+    const modal = hookHarness(t);
+    const storage = installStorage(t);
     const root = new TestElement('html');
     setGlobal(t, 'document', { documentElement: root });
     setGlobal(t, 'window', Object.assign(new EventTarget(), { localStorage: storage, requestAnimationFrame: () => 1 }));
@@ -871,7 +737,7 @@ describe("cross tab cases and history", () => {
     }));
     assert.equal(backup.settingsRestored, 3);
     // The open form sees restored values even before its parent re-renders with updated preferences.
-    const updated = findReactProps(show(initial), (props) => 'draft' in props && 'colorScheme' in props);
+    const updated = findProps(show(initial), (props) => 'draft' in props && 'colorScheme' in props);
     assert.deepEqual(updated?.draft, next);
     assert.equal(updated?.colorScheme, 'dark');
     assert.deepEqual(current(), next);
@@ -879,7 +745,7 @@ describe("cross tab cases and history", () => {
     show();
     open = true;
     show();
-    const done = findReactProps(show(), (props) => props.children === '完成');
+    const done = findProps(show(), (props) => props.children === '完成');
     assert.equal(typeof done?.onClick, 'function');
     (done!.onClick as () => void)();
     assert.equal(open, false);

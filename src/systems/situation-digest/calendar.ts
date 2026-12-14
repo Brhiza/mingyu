@@ -52,13 +52,13 @@ export function digestWuyunLiuqi(rec: DigestRecord): string[] {
   const { shengFu, depression } = analysis;
   const sfDesc = shengFu.strength === '太过'
     ? `乘所胜${shengFu.excessOvercomesElement}，极亢防子气${shengFu.revengeElement}复`
-    : `胜气${shengFu.victoryElement}来乘，子气${shengFu.revengeElement}必复`;
+    : `胜气${shengFu.victoryElement}易来乘，胜甚则子气${shengFu.revengeElement}来复`;
   const steps = shengFu.revengeQiSteps.length ? `（潜在复气客气见第${shengFu.revengeQiSteps.join('、')}之气，须胜甚方动）` : '';
   const triggers = depression.depressionTriggers.length ? `；触发：${depression.depressionTriggers.join('；')}` : '';
   return [
     ...base,
     ...digestFields([
-      ['五郁胜复', `胜复：${sfDesc}${steps}；治则「${depression.rule.treatmentPrinciple}」${triggers}。`],
+      ['五郁胜复', `${sfDesc}${steps}；治则「${depression.rule.treatmentPrinciple}」${triggers}。`],
     ]),
   ];
 }
@@ -116,7 +116,8 @@ export function digestMaya(rec: DigestRecord): string[] {
   if (typeof rec.kin !== 'number' || !rec.kin || !textField(rec.fullName)) return [];
   const base = extractDigest(rec, rules.maya);
   const py = rec.personalYear as { status?: string; personalYearKin?: number; node?: { fullName?: string } } | undefined;
-  const comp = rec.composite as { relationshipHints?: string[] } | undefined;
+  const comp = rec.composite as { relationshipHints?: string[]; candidates?: unknown[] } | undefined;
+  const candidate = rec.natalKinCandidates || comp?.candidates ? '闰日时辰未定，以下按午前候选。' : '';
   const tags = [
     rec.isGap ? '星系激活门(GAP)' : '',
     rec.isMysticColumn ? '中央神秘脊柱' : '',
@@ -124,6 +125,7 @@ export function digestMaya(rec: DigestRecord): string[] {
     comp?.relationshipHints?.[0]?.replace(/[。.]+\s*$/u, '') ?? '',
   ].filter(Boolean);
   return [
+    ...(candidate ? [candidate] : []),
     ...base,
     ...digestFields([
       ['共时特征', tags.length > 0 && `${tags.join('；')}。`],

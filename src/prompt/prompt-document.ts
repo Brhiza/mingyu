@@ -1,6 +1,6 @@
 import type { SectionBlock } from '../systems/shared/declarative';
 import { parsePromptBlocks, renderPromptBlock, renderPromptBlocks, type ParsePromptBlocksOptions } from './prompt-blocks';
-import { formatPromptQuestion, joinPromptQuestion, splitPromptQuestion } from './prompt-question';
+import { formatPromptQuestion, joinPromptQuestion, quoteBodyQuestionHeadings, splitPromptQuestion } from './prompt-question';
 import { promptSectionId, type PromptSectionId } from './prompt-section-ids';
 
 interface SectionCopy {
@@ -14,6 +14,8 @@ export interface PromptSection extends SectionCopy {
   /** Preserve source formatting for direct engine consumers. */
   sourceSeparator?: string;
   sourceSuffix?: string;
+  /** 仅契约携带，不把用户原文或其他章节解释为时间约束。 */
+  window?: import('../router-model/relative-window').RelativeWindow;
 }
 
 export interface PromptDocument {
@@ -70,7 +72,8 @@ export function createPromptDocument(sections: readonly PromptSection[], questio
 
 export function renderPromptDocument(doc: PromptDocument, cleanBody?: (body: string) => string): string {
   const body = renderPromptBlocks(doc.sections);
-  return joinPromptQuestion(cleanBody ? cleanBody(body) : body, doc.question?.text ?? '');
+  const rendered = cleanBody ? cleanBody(body) : body;
+  return joinPromptQuestion(doc.question ? quoteBodyQuestionHeadings(rendered) : rendered, doc.question?.text ?? '');
 }
 
 function renderSourcePrompt(doc: PromptDocument): string {
@@ -78,7 +81,7 @@ function renderSourcePrompt(doc: PromptDocument): string {
   const body = sections.map((section, index) =>
     `${index ? section.sourceSeparator ?? '\n\n' : ''}${renderPromptBlock(section)}${section.sourceSuffix ?? ''}`,
   ).join('');
-  return [body, doc.question?.text].filter(Boolean).join('\n\n');
+  return [doc.question ? quoteBodyQuestionHeadings(body) : body, doc.question?.text].filter(Boolean).join('\n\n');
 }
 
 const sourceDocuments = new WeakMap<object, PromptDocument>();

@@ -4,7 +4,9 @@ import reference from '../tarot-data.json';
 import { formatSchoolGuidance, resolvePromptSelection } from '../../prompt/prompt-selection';
 import { evaluateTarotSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
 import { buildMethodSituationDigest } from '../situation-digest';
-import type { TarotSpreadId } from '../tarot-spreads-meta';
+import { TAROT_SPREAD_MAP, type TarotSpreadId } from '../tarot-spreads-meta';
+import { formatTarotLinks, getSpreadProgressionEdges, TAROT_SPREAD_TOPOLOGY } from './topology';
+import { decisionAdvice, decisionArms, decisionCore } from '../shared/decision-spread';
 import type { tarotInput } from '../../schemas/index';
 import type { z } from 'zod';
 import {
@@ -19,6 +21,7 @@ import {
   type TarotCard,
 } from './dignities';
 import { buildTarotTopicFocus } from './topic-focus';
+import { parseQuestionContext } from '../question-context';
 
 type Input = z.infer<typeof tarotInput>;
 const MINOR_ELEMENTS = tables.MINOR_ELEMENTS;
@@ -108,7 +111,7 @@ export function summarizeTarotRelations(
     : '';
   const elementSummary =
     maxMinor === 0
-      ? `全为大阿卡纳（${total} 张）${majorElemText}；四元素缺：${missingElements.length ? missingElements.join('、') : '无'}${majorCoveredMissing.length ? `（其中${majorCoveredMissing.join('、')}已由大阿卡纳占星元素补足）` : ''}${unbackedMissingCue}`
+      ? `全为大阿卡纳（${total} 张）${majorElemText}；四元素缺：${unbackedMissing.length ? unbackedMissing.join('、') : '无'}${unbackedMissingCue}`
       : `小牌四元素：火 ${elementCounts['火']}、水 ${elementCounts['水']}、风 ${elementCounts['风']}、土 ${elementCounts['土']}；主导：${dominantElements.join('/')}（${domCountTag}）；小牌缺：${missingElements.length ? missingElements.join('、') : '无'}${majorCoveredMissing.length ? `（其中${majorCoveredMissing.join('、')}已由大阿卡纳占星元素补足）` : ''}${unbackedMissingCue}${majorElemText}`;
 
   const courtCards = cards.filter(isCourtCard);
@@ -126,7 +129,7 @@ export function summarizeTarotRelations(
   }).length;
   const tensionSummary =
     reversedCards.length === 0
-      ? `全正位（${total}/${total} 张），能量外显直行`
+      ? `全正位（${total}/${total} 张），单凭正位不判顺逆`
       : reversedCards.length === total
         ? `全逆位（${total}/${total} 张），整体内化或受阻张力集中`
         : `正位 ${uprightCount} 张、逆位 ${reversedCards.length} 张（逆位占 ${reversedRatio}%），相邻正逆切换 ${orientationSwitches} 次；逆位落位：${reversedCards.map((c) => `${c.position}·${c.name}`).join('、')}`;
@@ -143,7 +146,10 @@ export function summarizeTarotRelations(
     arcSummary = `单牌聚焦：「${only.position}」${only.name}（${only.reversed ? '逆位' : '正位'}，${elementName(only)}）`;
   } else if (spreadType === 'decision' && total === 6) {
     const o = (c: TarotCard) => `${c.name}(${c.reversed ? '逆' : '正'})`;
-    arcSummary = `路径对照：现状·${o(cards[0]!)} → A线［${o(cards[1]!)}→${o(cards[2]!)}］ vs B线［${o(cards[3]!)}→${o(cards[4]!)}］；独立建议：${o(cards[5]!)}${adjacentSummary ? `；同支呼应统计：${adjacentSummary}` : ''}`;
+    const arms = decisionArms.map(({ letter, pair: [first, second] }) => `${letter}线［${o(cards[first]!)}→${o(cards[second]!)}］`);
+    arcSummary = `路径对照：现状·${o(cards[decisionCore]!)} → ${arms.join(' vs ')}；独立建议：${o(cards[decisionAdvice]!)}${adjacentSummary ? `；同支呼应统计：${adjacentSummary}` : ''}`;
+  } else if (spreadType && TAROT_SPREAD_TOPOLOGY[spreadType]) {
+    arcSummary = `关联路径：${formatTarotLinks(spreadType, cards.map((card) => card.position))}；关联位呼应统计：${adjacentSummary}`;
   } else {
     const first = cards[0]!;
     const last = cards[total - 1]!;
@@ -179,32 +185,26 @@ export function formatTarotDignityEvidence({ cards, elementalDignities, numerolo
     if (compact && item.label === '中和' && !item.reversedHostility && item.neighbors.length > 0) continue;
     const selfReversed = cards[item.index]?.orientation === '逆位';
     const selfHardship = Boolean(cards[item.index] && isHardshipTarotCard(cards[item.index]!));
-    const singleSideEdge = !compact && item.neighbors.length === 1;
-    const uprightSupportCount = item.neighbors.filter((n) =>
-      cards[n.index]?.orientation !== '逆位' && (n.relation === '相互助长' || n.relation === '同类强化'),
-    ).length;
-    const hasHostileNeighbor = item.neighbors.some((n) => n.baseWeight < 0);
-    const hasReversedSupportNeighbor = item.neighbors.some((n) => cards[n.index]?.orientation === '逆位' && n.baseWeight > 0);
+    const singleSideEdge = item.neighbors.length === 1;
+    const support = item.neighbors.filter((n) => n.baseWeight > 0);
+    const reversedSupport = support.filter((n) => cards[n.index]?.orientation === '逆位');
+    const supportText = item.neighbors.length === 2 && support.length === 2
+      ? '双侧元素相济'
+      : `${item.neighbors.length}个邻位中${support.length}个助益`;
     const baseLabel = item.neighbors.length === 0 && elementalDignities.length > 1
       ? '独立建议位（不参与分支元素夹克）'
       : singleSideEdge
-        ? `边位参考（仅单侧邻位呼应，不作独立尊贵裁定${selfReversed ? '；主牌逆位主内化/显化受阻' : ''}；尊贵主看中位牌）`
+        ? compact ? '边位参考·仅单侧呼应' : `边位参考（仅单侧邻位呼应，不作独立尊贵裁定${selfReversed ? '；主牌逆位主内化/显化受阻' : ''}；尊贵主看中位牌）`
         : selfReversed && item.tier === 'very_strong'
           ? (compact ? `${item.label}·逆位内滞` : '元素同频强旺但主牌逆位（能量内滞/过犹不及，非外显顺遂）')
           : selfReversed && item.tier === 'strengthened'
             ? (compact ? `${item.label}·逆位内化` : '邻位增力但主牌逆位（助力偏内化/未完全显化）')
             : !compact && item.neighbors.length >= 2 && item.tier === 'strengthened'
-              ? (uprightSupportCount >= 2
-                  ? '增力（双侧夹辅相助）'
-                  : hasHostileNeighbor && hasReversedSupportNeighbor
-                    ? '承压减力（一侧顺助，另侧邻牌逆位滞阻兼相制，效力打折）'
-                    : hasHostileNeighbor
-                      ? '承压减力（一侧助益，另侧邻牌相制互耗，效力打折）'
-                      : '双侧元素相济（能量底气充沛；显化阻力注：一侧邻牌逆位致助力落地偏缓）')
+              ? `${item.label}（${supportText}${reversedSupport.length ? `，其中${reversedSupport.length}个助益邻牌逆位，显化或有延迟` : ''}）`
               : item.label;
     const isEdgeHardshipBoost = singleSideEdge && !selfReversed && selfHardship && (item.tier === 'very_strong' || item.tier === 'strengthened');
     const effectiveLabel = isEdgeHardshipBoost
-      ? '边位参考（仅单侧邻位呼应，不作独立尊贵裁定；警讯牌逢邻位助益仅放大张力，非纯吉转顺）'
+      ? compact ? '边位参考·仅放大警讯张力' : '边位参考（仅单侧邻位呼应，不作独立尊贵裁定；警讯牌逢邻位助益仅放大张力，非纯吉转顺）'
       : !selfReversed && selfHardship && !singleSideEdge && (item.tier === 'very_strong' || item.tier === 'strengthened')
         ? `${baseLabel}（辛苦/警讯牌得势：仅放大张力与显化强度，非纯吉转顺）`
         : baseLabel;
@@ -225,22 +225,22 @@ export function formatTarotDignityEvidence({ cards, elementalDignities, numerolo
     lines.unshift('（注：以下按西洋四元素尊贵规则判别水土/火风相济、水火/风土相斥，严禁套用中国五行生克；冲突仲裁：元素尊贵定能量底气强弱，牌位正逆定显化顺逆，邻位增力可强底气但不可直接将逆位翻转为外显顺遂）');
   }
   const seqCues: string[] = [];
-  if (spreadType !== 'decision') {
-    for (let i = 0; i < cards.length - 1; i++) {
-      const a = cards[i]!;
-      const b = cards[i + 1]!;
-      const pa = parseTarotSuitPip(a.name);
-      const pb = parseTarotSuitPip(b.name);
-      if (!pa || !pb || pa.suit !== pb.suit || pb.rank !== pa.rank + 1) continue;
-      const aRev = a.orientation === '逆位';
-      const bRev = b.orientation === '逆位';
-      if (!aRev && bRev) {
-        seqCues.push(`顺连推进卡点：${a.position}·${a.name}(正) → ${b.position}·${b.name}(逆)（同组递进遇逆位受阻/阶段巩固未稳）`);
-      } else if (!aRev && !bRev) {
-        seqCues.push(`顺连推进：${a.position}·${a.name}(正) → ${b.position}·${b.name}(正)（同组顺势递进）`);
-      } else if (aRev && !bRev) {
-        seqCues.push(`顺连破阻：${a.position}·${a.name}(逆) → ${b.position}·${b.name}(正)（同组由滞转通）`);
-      }
+  for (const [from, to] of getSpreadProgressionEdges(spreadType, cards.length)) {
+    const a = cards[from]!;
+    const b = cards[to]!;
+    const pa = parseTarotSuitPip(a.name);
+    const pb = parseTarotSuitPip(b.name);
+    if (!pa || !pb || pa.suit !== pb.suit || pb.rank !== pa.rank + 1) continue;
+    const aRev = a.orientation === '逆位';
+    const bRev = b.orientation === '逆位';
+    if (!aRev && bRev) {
+      seqCues.push(`顺连推进卡点：${a.position}·${a.name}(正) → ${b.position}·${b.name}(逆)（同组递进遇逆位受阻/阶段巩固未稳）`);
+    } else if (!aRev && !bRev) {
+      seqCues.push(`顺连推进：${a.position}·${a.name}(正) → ${b.position}·${b.name}(正)（同组顺势递进）`);
+    } else if (aRev && bRev) {
+      seqCues.push(`双逆顺连：${a.position}·${a.name}(逆) → ${b.position}·${b.name}(逆)（同组递进两端均逆，分位核对各自阻力）`);
+    } else if (aRev && !bRev) {
+      seqCues.push(`顺连破阻：${a.position}·${a.name}(逆) → ${b.position}·${b.name}(正)（同组由滞转通）`);
     }
   }
   if (seqCues.length) {
@@ -289,7 +289,7 @@ export function analyzeTarotRelations(
   return { ...structure, text: [structure.text, formatTarotDignityEvidence(evidence, spreadType)].filter(Boolean).join('\n') };
 }
 
-export function summarizeTarotCompactStructure(cards: readonly TarotCard[]): string {
+export function summarizeTarotCompactStructure(cards: readonly TarotCard[], spreadType?: TarotSpreadId): string {
   if (cards.length <= 1) return '';
   const total = cards.length;
   const elementCounts: Record<string, number> = { 火: 0, 水: 0, 风: 0, 土: 0 };
@@ -313,7 +313,10 @@ export function summarizeTarotCompactStructure(cards: readonly TarotCard[]): str
   const miss = total >= 3 && unbackedMissing.length
     ? `缺${unbackedMissing.join('、')}${total === 3 ? '（3张小样本缺门仅作当前焦点侧重参考）' : '（该维度驱动偏隐）'}`
     : '';
-  return [`牌阵走向：首尾 ${first.name}(${first.reversed ? '逆' : '正'})→${last.name}(${last.reversed ? '逆' : '正'})`, majorShare, dom, majorNote, miss]
+  const structure = spreadType && TAROT_SPREAD_TOPOLOGY[spreadType]
+    ? `牌阵关联：${formatTarotLinks(spreadType, cards.map((card) => card.position))}`
+    : `牌阵走向：首尾 ${first.name}(${first.reversed ? '逆' : '正'})→${last.name}(${last.reversed ? '逆' : '正'})`;
+  return [structure, majorShare, dom, majorNote, miss]
     .filter(Boolean)
     .join('｜') + '。';
 }
@@ -331,6 +334,7 @@ export function renderTarotPrompt(params: {
 }) {
   const { spreadType, spreadName, deckSize, reversalMode, canonicalCards, evidence, rawData, question, options } = params;
   const selection = resolvePromptSelection('tarot', options);
+  const topic = selection?.focusTopic ?? parseQuestionContext(question).inferredTopic;
   const cards = canonicalCards.map((card) => {
     const elemTag = ELEMENT_LABELS[dignityElement(card)];
     const el = card.id <= 22
@@ -347,18 +351,21 @@ export function renderTarotPrompt(params: {
   const isMajorOnly = deckSize === 22;
   const schools = formatSchoolGuidance(options?.schools, reference.schools, copy.school);
   const digestLines = buildMethodSituationDigest('tarot', { spreadType, spreadName, cards: canonicalCards }, question);
-  const compactStruct = canonicalCards.length > 1 && canonicalCards.length <= 5 ? summarizeTarotCompactStructure(canonicalCards) : '';
+  const compactStruct = canonicalCards.length > 1 && canonicalCards.length <= 5 ? summarizeTarotCompactStructure(canonicalCards, spreadType) : '';
   const choiceStsCue = spreadType !== 'decision' && canonicalCards.length === 3 && /(?:还是|或|二选一|vs|留任.*跳槽|跳槽.*留任)/iu.test(question)
-    ? '\n牌阵基准提示：二选一议题当前抽用 3 张圣三角牌阵（仅反映当前整体处境脉络与主线趋向，未含双线独立对照牌支）；请先依已抽 3 张给出基准走向与观察点评估，严禁为未抽牌选项脑补牌意，并在末段建议改用「二选一牌阵（6张）」分线重测。'
+    ? `\n牌阵基准提示：二选一议题当前抽用 3 张${spreadName}（仅反映当前整体处境脉络与主线趋向，未含双线独立对照牌支）；请先依已抽 3 张给出基准走向与观察点评估，严禁为未抽牌选项脑补牌意，并在末段建议改用「${TAROT_SPREAD_MAP.decision.name}（${TAROT_SPREAD_MAP.decision.cardCount}张）」分线重测。`
     : '';
   const sections = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【占卜资料】\n牌阵：${spreadName}；共 ${canonicalCards.length} 张${isMajorOnly ? '（22 张大阿卡纳牌组）' : ''}${reversalMode === 'upright-only' ? '；仅正位' : ''}。\n${cards}${compactStruct ? `\n${compactStruct}` : ''}${choiceStsCue}`,
     canonicalCards.length > 5 ? `【牌阵结构与牌间呼应关系】\n${summarizeTarotRelations(canonicalCards, evidence, spreadType).text}` : '',
     `【元素尊贵与牌阶群聚】\n${formatTarotDignityEvidence(evidence, spreadType)}`,
-    buildTarotTopicFocus(canonicalCards, evidence, spreadType, question),
+    buildTarotTopicFocus(canonicalCards, evidence, spreadType, topic),
     selection ? `【解读选择】\n${selection.section}` : '',
-    formatSchoolAlgorithmSection(evaluateTarotSchoolAlgorithms(rawData, options?.schools)),
+    formatSchoolAlgorithmSection(evaluateTarotSchoolAlgorithms({ ...rawData, spreadType }, options?.schools)),
+    options?.schools?.some(id => id === 'marseille' || id === 'golden-dawn')
+      ? '牌名、牌位、方向及原图均依本次实抽。异体系按牌名对照，序号为各自体系内编号，不改牌库 ID 或另抽牌。'
+      : '',
     schools,
     options?.includeClassics ? copy.classics : '',
   ].filter(Boolean);

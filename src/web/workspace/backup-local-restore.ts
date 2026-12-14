@@ -172,7 +172,7 @@ export function restoreLocalItems(
         !readStoredPersonalCaseRows(storage, {}).some((row) => decodePersonalCase(row)?.id === rawValue)) {
         throw new Error();
       }
-      if ((key === DISPLAY_THEME_MODE_STORAGE_KEY && rawValue !== 'light' && rawValue !== 'dark') ||
+      if ((key === DISPLAY_THEME_MODE_STORAGE_KEY && rawValue !== 'auto' && rawValue !== 'light' && rawValue !== 'dark') ||
           (key === DRAWER_PINNED_STORAGE_KEY && rawValue !== '0' && rawValue !== '1') ||
           (key === AGENT_ACTIVE_SESSION_KEY && !rawValue.trim())) throw new Error();
 

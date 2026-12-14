@@ -157,7 +157,7 @@ function movementProfile(element: WuyunElement, toneStrength: WuyunToneStrength)
 
 /**
  * 主运木火土金水年年不变；各音太少由本年中运所在五音向前后相生推定。
- * 客运以中运为初运，按五行相生轮转，并沿五音太少相生次序逐步交替。
+ * 客运以中运为初运，按五行相生轮转，太少取同五行主运，逐步交替法仅作异说对照。
  */
 function buildMovementSteps(annualMovement: AnnualMovement, year?: number): WuyunMovementStep[] {
   const annualIndex = CANONICAL_HOST_MOVEMENT_ORDER.indexOf(annualMovement.element);

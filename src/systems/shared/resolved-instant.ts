@@ -69,6 +69,11 @@ export function trueSolarClockTimestamp(utcTimestamp: number, longitude: number,
   return Math.floor((utcTimestamp + (longitude * 4 + equationOfTimeMinutes) * 60_000) / 1000) * 1000;
 }
 
+/** 先按当地真太阳时取整秒，再转换为东八区接口读取的时间戳，避免两种加法在秒界分叉。 */
+export function trueSolarBeijingTimestamp(utcTimestamp: number, longitude: number, equationOfTimeMinutes: number) {
+  return trueSolarClockTimestamp(utcTimestamp, longitude, equationOfTimeMinutes) - BEIJING_TIMEZONE_HOURS * 3_600_000;
+}
+
 /** 将唯一 UTC 瞬时按经度与均时差投影为当地整秒真太阳时只读视图。 */
 export function projectInstantToTrueSolarClock(utcTimestamp: number, longitude: number, equationOfTimeMinutes: number) {
   const clockTimestamp = trueSolarClockTimestamp(utcTimestamp, longitude, equationOfTimeMinutes);

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Engine, julianDay } from 'caelus';
-import { embeddedData } from 'caelus/data-embedded';
+import { julianDay } from 'caelus';
+import { embeddedEphemeris as exactEngine } from '../../src/systems/astrology/ephemeris';
 import { calculate, reprompt } from '../../src/core';
-import worker from '../../src/worker';
+import { checkWorkerCalculation } from '../fixtures/worker';
 import { inputSchemas } from '../../src/schemas/index';
 import { findExactLongitudePasses } from '../../src/systems/human-design/cycles';
 import { buildCompatibilityChartPayload, buildPersonalChartPayload } from '../../src/web/workspace/chart-payloads';
@@ -150,20 +150,7 @@ test('人类图：端到端 1990-05-15 北京排盘、reprompt 防篡改、Worke
   saved.data.personality[0].gate = 41;
   await assert.rejects(() => reprompt({ method: 'human-design', result: saved, question: '追问' }), /不一致/);
 
-  const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'human-design' };
-  const send = (path: string, body: unknown) =>
-    worker.fetch(
-      new Request(`https://local${path}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-        body: JSON.stringify(body),
-      }),
-      env,
-    );
-  const http = await send('/api/calculate', { method: 'human-design', input: { birth, question: '测试' } });
-  assert.equal(http.status, 200);
-  const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'human-design', arguments: { birth, question: '测试' } } });
-  assert.equal(mcp.status, 200);
+  await checkWorkerCalculation('human-design', { birth, question: '测试' });
 });
 
 test('人类图：修复 toV2BirthPayload 转换，支持最小生日兼容与双人合图（电磁/伴侣/主导/妥协）', async () => {
@@ -331,7 +318,6 @@ test('人类图：晚年回归与参考时刻的星历边界返回状态', async
   assert.equal(result.data.lifeReturns.saturnReturns[1].status, 'partial_range');
 });
 
-const exactEngine = new Engine(embeddedData);
 const dayMs = 86_400_000;
 const realLongitude = (body: Parameters<typeof findExactLongitudePasses>[0], timestamp: number) =>
   exactEngine.longitude(body, timestamp / dayMs + 2_440_587.5);
@@ -387,10 +373,10 @@ test('人类图：慢行星索引与直接全扫描逐根一致，覆盖首尾�
 });
 
 test('人类图：慢行星折返在六小时内有双根，停驻相切为单根', () => {
-  for (const [body, iso, fromMaximum] of [
-    ['saturn', '2024-06-29T19:06:38.834Z', true],
-    ['uranus', '2024-01-27T07:34:46.251Z', false],
-    ['chiron', '2024-07-26T13:59:03.205Z', true],
+  for (const [body, iso, fromMaximum, turn] of [
+    ['saturn', '2024-06-29T19:06:38.834Z', true, '2024-06-29T19:06:40.068Z'],
+    ['uranus', '2024-01-27T07:34:46.251Z', false, '2024-01-27T07:34:42.623Z'],
+    ['chiron', '2024-07-26T13:58:55.205Z', true, '2024-07-26T13:58:55.609Z'],
   ] as const) {
     const station = Date.parse(iso);
     const longitude = realLongitude(body, station);
@@ -401,10 +387,16 @@ test('人类图：慢行星折返在六小时内有双根，停驻相切为单�
     assert.deepEqual(indexed.passes.map(({ direction }) => direction), fromMaximum ? ['direct', 'retrograde'] : ['retrograde', 'direct']);
     assert.ok(indexed.passes[1].exactTimeMs - indexed.passes[0].exactTimeMs < 6 * 3_600_000);
     for (const [index, pass] of indexed.passes.entries()) assert.ok(Math.abs(pass.exactTimeMs - full.passes[index].exactTimeMs) < 1000);
-    const tangent = findExactLongitudePasses(body, longitude, start, end, realLongitude, 1, true);
+    // 保留原窗口与双根目标；新视位置的切点另据速度二分定位，且独立检查两侧黄经。
+    const at = Date.parse(turn), peak = realLongitude(body, at);
+    for (const dt of [-60_000,60_000]) {
+      assert.ok((peak - realLongitude(body, at + dt)) * (fromMaximum ? 1 : -1) > 0);
+    }
+    const tangent = findExactLongitudePasses(body, peak, start, end, realLongitude, 1, true);
     assert.equal(tangent.passes.length, 1);
     assert.equal(tangent.primaryPass?.direction, 'stationary');
     assert.ok(Math.abs(tangent.primaryPass!.exactTimeMs - station) < 5000);
+    assert.ok(Math.abs(tangent.primaryPass!.exactTimeMs - at) < 100);
   }
 });
 

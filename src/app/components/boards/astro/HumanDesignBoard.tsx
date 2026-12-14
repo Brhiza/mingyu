@@ -1,3 +1,4 @@
+import { WesternClockNote } from './WesternClockNote';
 import { useId, useState } from 'react';
 import type { PlanetaryReturnResult } from '../../../../systems/human-design/cycles';
 import { CENTERS_META, CHANNELS, type CenterId } from '../../../../systems/human-design/constants';
@@ -264,6 +265,9 @@ export function HumanDesignBoard({ method, data, result, personName }: BoardComp
         { text: [asString(profile?.code), asString(profile?.nameZh)].filter(Boolean).join(' '), tone: 'good' },
         { text: asString(chart.definition?.nameZh) ?? '' },
       ]} />
+    <WesternClockNote />
+    {strings(chart.basis?.solarProjection).map(text => <p className="wb-note-box" key={text}>{composite ? '命主一' : ''}{text}</p>)}
+    {strings(composite?.person2?.basis?.solarProjection).map(text => <p className="wb-note-box" key={'second'+text}>命主二{text}</p>)}
     <BoardMetaGrid items={[
       ['人生策略', stripEnParens(asString(type.strategyZh) ?? '—')],
       ['内在权威', stripEnParens(asString(chart.authority?.nameZh) ?? '—')],
@@ -271,7 +275,7 @@ export function HumanDesignBoard({ method, data, result, personName }: BoardComp
       ...(!simple ? [
         ['变量箭头', asString(chart.variables?.code) ?? '—'] as [string, string],
         ['正念 / 非我', `${stripEnParens(asString(type.signatureZh) ?? '')} / ${stripEnParens(asString(type.notSelfZh) ?? '')}`] as [string, string],
-        ['设计回溯', rollbackDays === undefined ? '—' : `-${rollbackDays} 天（太阳 -88°）`] as [string, string],
+        ['设计回溯', rollbackDays === undefined ? '—' : `-${Number(rollbackDays.toFixed(4))} 天（太阳 -88°）`] as [string, string],
       ] : []),
     ]} />
     {!simple && <TermChipsBar items={[stripEnParens(typeName), '内在权威', '人生角色', '能量中心']} category="人类图与玛雅" />}

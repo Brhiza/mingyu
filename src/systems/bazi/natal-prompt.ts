@@ -16,8 +16,8 @@ import { formatUsefulStrategy } from './useful-strategy';
 import { formatUsefulGod, type determineUsefulGod } from './useful-god';
 import { buildBaziTopicFocusBlock } from './topic-focus';
 import { buildClimateUrgencyNote, buildPatternRelations, formatPatternRelations, type PatternRelationsResult, } from './pattern-relations';
-import { civilYmdFromIso, resolveIsMinor } from '../minor-guard';
 import { formatBaziClimateMode } from '../prompt-format';
+import { mingGongLabels, selectedMingShen } from './rule-summary';
 
 type BasePillarChart = Awaited<ReturnType<typeof calculateBaziPillars>>;
 export type BaziNatalCoreSource = Omit<BasePillarChart, 'input' | 'basis' | 'extraPalaces'> & {
@@ -108,9 +108,9 @@ export function formatBaziCoreNatalSections(params: {
   question: string;
   fortune?: ReturnType<typeof calculateBaziFortune> | null;
   referenceTime?: string | number;
-  birthYear?: number;
-  birthDate?: { year: number; month?: number; day?: number };
-  isMinor?: boolean;
+  flowRules?: import('./flow-boundaries').BaziFlowRules & import('./shensha').BaziShenshaOptions;
+  isMinor: boolean;
+  natalOnly: boolean;
   precomputedPatternRelations?: PatternRelationsResult;
 }): { sections: string[]; patternRelations: PatternRelationsResult } {
   const {
@@ -122,15 +122,10 @@ export function formatBaziCoreNatalSections(params: {
     question,
     fortune,
     referenceTime,
-    birthYear,
-    birthDate,
-    isMinor,
+    natalOnly,
+    isMinor: effectiveIsMinor,
     precomputedPatternRelations,
   } = params;
-  const refIsoStr = typeof referenceTime === 'number' ? new Date(referenceTime).toISOString() : referenceTime;
-  const refCivil = civilYmdFromIso(refIsoStr, true);
-  const resolvedBirth = birthDate ?? (birthYear !== undefined ? { year: birthYear } : undefined);
-  const effectiveIsMinor = isMinor ?? resolveIsMinor({ birth: resolvedBirth, ref: refCivil, question });
   const facts = chart.natalFacts;
   const pillars = formatBaziPillarsLines(chart.pillars, isFull);
   const relations = facts.relations.map((item) =>
@@ -162,16 +157,11 @@ export function formatBaziCoreNatalSections(params: {
           ['胎息', ep.taiXi],
         ] as const).map(([label, p]) => `${label}：${p.ganZhi}（${p.tenGod}，${p.naYin}，旬空${p.voidBranches.join('、')}，长生${p.lifeStage}）`).join('；');
         const calibers = ep.mingGongCalibers;
-        const methodLabels = { traditional: '古法卯宫', solarPosition: '过宫按中气', ziweiSync: '紫微农历同步' } as const;
-        const activeLabel = calibers
-          ? (calibers.method === 'solar-position' ? methodLabels.solarPosition : calibers.method === 'ziwei-sync' ? methodLabels.ziweiSync : methodLabels.traditional)
-          : '';
-        const caliberLine = calibers
-          ? `\n命宫三口径对照（当前：${activeLabel}）：古法 ${calibers.traditional.ganZhi}｜过宫 ${calibers.solarPosition.ganZhi}｜紫微同步 命${calibers.ziweiSync.ganZhi}/身${calibers.ziweiSyncShenGong.ganZhi}。`
-          : '';
+        const activeLabel = mingGongLabels[calibers.method];
+        const caliberLine = `\n命宫三口径对照（当前：${activeLabel}）：古法 ${calibers.traditional.ganZhi}｜过宫 ${calibers.solarPosition.ganZhi}｜紫微同步 命${calibers.ziweiSync.ganZhi}/身${calibers.ziweiSyncShenGong.ganZhi}。`;
         return `【辅助宫位（命宫/身宫/胎元/胎息）】\n${baseItems}${caliberLine}`;
       })()
-    : '';
+    : selectedMingShen(chart.extraPalaces);
   const kongWangLine = kongWangMode === 'day-and-year'
     ? `\n旬空查法（年日互换）：日柱旬空 ${chart.pillars.day.voidBranches.join('、')}；年柱旬空 ${chart.pillars.year.voidBranches.join('、')}。`
     : '';
@@ -322,14 +312,17 @@ export function formatBaziCoreNatalSections(params: {
     isFull ? `【司权、病药与通关候选】\n${usefulStrategyText}` : '',
     `【用神裁定与落位】\n${formatUsefulGod(chart.usefulGod, { compact: !isFull })}`,
     buildBaziTopicFocusBlock({
-      chart: { ...chart, gender, ...(birthYear !== undefined ? { birthYear } : {}) },
+      chart: { ...chart, gender },
+      isMinor: effectiveIsMinor,
+      natalOnly,
       question,
       fortune: fortune ?? undefined,
       referenceTime,
+      flowRules: params.flowRules,
     }),
     `【十神分布】\n${distribution.join('；') || '无可用透藏记录。'}\n${wuxingSummary}${isFull ? '\n日干作为参照，不计作透出的比肩；数量不等于力量。' : ''}`,
   ];
   return { sections, patternRelations };
 }
 
-export { resolveBaziAnchorYear, formatRecentAnnualTriggersOnPillars } from './natal-annual-triggers';
+export { formatRecentAnnualTriggersOnPillars } from './natal-annual-triggers';

@@ -1,39 +1,31 @@
-import { getSolarTermPillarsAt } from '../calendar';
 import { getYearSixtyCycle } from '../ganzhi-foundation';
-import { getLunarDayAt, getLunarDayForSolarDate } from '../lunar-calendar';
-import { parseSolarDate } from './calendar';
-import { parseIsoTimestamp } from '../shared/civil-time';
 import { sanitizeMinorRomanceWording } from '../minor-guard';
-import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from '../shared/fixed-offset-time';
+import { formatZiweiWindow } from './window';
+import { restoreZiweiFlowClock } from './horoscope-sampler';
+export { formatZiweiWindow } from './window';
 import type { ZiweiExactData } from '../ziwei';
-import { buildThreeTierMutagenOverlay, formatScopeMutagens, formatThreeTierMutagenOverlay, locateScopeMutagens, } from '../ziwei-flying';
-import { buildZiweiHoroscopeOverlays, collectScopeHoroscopeStarEntries, formatHoroscopeStarEntries, formatZiweiHoroscopeOverlays, getMutagensByStem, getPalaceNames, type HeavenlyStem } from './index';
+import { formatScopeMutagens } from '../ziwei-flying';
+import { buildZiweiHoroscopeOverlays, collectScopeHoroscopeStarEntries, formatHoroscopeStarEntries, formatZiweiHoroscopeOverlays } from './index';
 import { formatZiweiPalaceNameTag, type ZiweiPromptOptions } from './rules-and-boundary';
 
 export const ZIWEI_SCOPES = ['decadal', 'yearly', 'monthly', 'daily', 'hourly', 'age'] as const;
 export const ZIWEI_SCOPE_LABELS = { decadal: '大限', yearly: '流年', monthly: '流月', daily: '流日', hourly: '流时', age: '小限' } as const;
 
-export function formatZiweiWindow(startTs: number, endTs: number, timezone: number): string {
-  const start = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(startTs), timezone)).replace('T', ' ');
-  const end = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(endTs), timezone)).replace('T', ' ');
-  const span = start.endsWith(':00') && end.endsWith(':00')
-    ? (start.slice(0, 10) === end.slice(0, 10) ? `${start.slice(0, 16)}–${end.slice(11, 16)}` : `${start.slice(0, 16)}–${end.slice(0, 16)}`)
-    : `${start} 至 ${end}`;
-  return `${span}（UTC${timezone >= 0 ? '+' : ''}${timezone}，终点不含）`;
-}
-
 export { buildCompactZiweiFortuneBlock, type ZiweiPromptFlowRuntime } from './compact-fortune';
 
 export function buildZiweiTimelineText(data: ZiweiExactData): string {
+  const zone = data.reference?.yearlyTimeline
+    ? restoreZiweiFlowClock(data)?.readCivilOffset ?? data.basis.timezone
+    : data.basis.timezone;
   return [
     data.decadalTimeline
-      ? `【十二大限】\n${data.decadalTimeline.map((step) => `${step.startAge}–${step.endAge}岁：${step.palaceName}（${step.heavenlyStem}${step.earthlyBranch}，叠本命${formatZiweiPalaceNameTag(data.natal.palaces[step.index]?.name)}，禄权科忌：${step.mutagens.join('·')}）`).join('\n')}`
+      ? `【十二大限】所叠本命宫、宫干支与禄权科忌依序列出。\n${data.decadalTimeline.map((step) => `${step.startAge}–${step.endAge}岁：${step.palaceName}${step.heavenlyStem}${step.earthlyBranch}，${step.mutagens.join('·')}`).join('\n')}`
       : '',
     data.reference?.yearlyTimeline
-      ? `【当前${data.reference.decadalPeriod.kind === 'childhood' ? '童限' : '大限十年'}流年时间线】\n${data.reference.yearlyTimeline.map((y) => `${y.solarYear}年（虚岁${y.age}岁${y.isReferenceInterval ? '，当前' : ''}）${y.ganZhi}〔${formatZiweiWindow(y.startTimestamp, y.endTimestamp, data.basis.timezone)}〕：流年命宫叠本命${formatZiweiPalaceNameTag(y.natalPalaceName)}，四化${y.mutagen.join('、')}`).join('\n')}`
+      ? `【当前${data.reference.decadalPeriod.kind === 'childhood' ? '童限' : '大限十年'}流年时间线】\n${data.reference.yearlyTimeline.map((y) => `${y.solarYear}年（虚岁${y.age}岁${y.isReferenceInterval ? '，当前' : ''}）${y.ganZhi}〔${formatZiweiWindow(y.startTimestamp, y.endTimestamp, zone)}〕：流年命宫叠本命${formatZiweiPalaceNameTag(y.natalPalaceName)}，四化${y.mutagen.join('、')}`).join('\n')}`
       : '',
     data.reference?.monthlyTimeline
-      ? `【${data.reference.monthlyTimeline.length === 12 ? '流年十二流月' : '流年含闰月的流月'}时间线】\n${data.reference.monthlyTimeline.map((m) => `${m.monthLabel}（${m.heavenlyStem}${m.earthlyBranch}）：流月命宫叠本命${formatZiweiPalaceNameTag(m.natalPalaceName)}；${formatScopeMutagens(m.mutagenPlacements, '流月')}`).join('\n')}`
+      ? `【${data.reference.monthsClippedAtBirth ? '流年流月（仅列出生后有交集的月份）' : data.reference.monthlyTimeline.length === 12 ? '流年十二流月' : '流年含闰月的流月'}时间线】\n${data.reference.monthlyTimeline.map((m) => `${m.monthLabel}（${m.heavenlyStem}${m.earthlyBranch}）：流月命宫叠本命${formatZiweiPalaceNameTag(m.natalPalaceName)}；${formatScopeMutagens(m.mutagenPlacements, '流月')}`).join('\n')}`
       : '',
   ].filter(Boolean).join('\n\n');
 }
@@ -103,7 +95,7 @@ export function buildZiweiDedupedFlowLines(params: {
         const natalName = palaces[layer.index]?.name ?? '';
         const civilYear = Number(data.reference!.localDateTime.split('-')[0]);
         const preSpringNote = key === 'yearly' && Number.isFinite(civilYear) && getYearSixtyCycle(civilYear) !== gz
-          ? `（参考日未过春节，流年仍属${gz}年）`
+          ? `（按${data.basis.rules.horoscopeDivide === 'exact' ? '立春交节瞬时' : '排盘日农历正月初一'}换年，参考时刻属${gz}年）`
           : '';
         const extraStars = key === 'yearly' && yearlyStarNote ? `；${yearlyStarNote}` : key === 'decadal' && decadalStarNote ? `；${decadalStarNote}` : '';
         return `${label}（${gz}·叠本命${natalName}）四化${preSpringNote}：${formatScopeMutagens(layer.mutagenPlacements, scopeTag)}${extraStars}。`;
@@ -123,57 +115,4 @@ export function buildZiweiDedupedFlowLines(params: {
     overlayText,
   ].filter(Boolean).join('\n');
   return isMinor ? sanitizeMinorRomanceWording(text) : text;
-}
-
-export function buildZiweiImplOverlayText(params: {
-  data: ZiweiExactData;
-  threeTierOverlayText: string;
-  compactBlock: string;
-  referenceTime?: string;
-  isMinor: boolean;
-}): string {
-  const { data, threeTierOverlayText, compactBlock, referenceTime, isMinor } = params;
-  if (threeTierOverlayText || data.reference || !compactBlock || data.input.birth.clock.kind !== 'exact') return '';
-  const refIsoTs = parseIsoTimestamp(referenceTime ?? '');
-  if (!Number.isFinite(refIsoTs)) return '';
-  const palaces = data.natal.palaces;
-  const birthCivil = parseSolarDate(data.basis.localDateTime.slice(0, 10));
-  const refCivil = getCivilDateTimeAtFixedOffset(new Date(refIsoTs), data.basis.timezone);
-  const lunarRefYear = getLunarDayAt(refIsoTs, data.basis.timezone).getYear();
-  const by = data.basis.rules.ageDivide === 'birthday'
-    ? birthCivil.year
-    : getLunarDayForSolarDate(parseSolarDate(data.basis.effectiveDate)).getYear();
-  const ry = data.basis.rules.ageDivide === 'birthday' ? refCivil.year : lunarRefYear;
-  const passedBirthday = refCivil.month > birthCivil.month || (refCivil.month === birthCivil.month && refCivil.day >= birthCivil.day);
-  const rawNomAge = ry - by + (data.basis.rules.ageDivide === 'birthday' && !passedBirthday ? 0 : 1);
-  const nomAge = Number.isFinite(by) && Number.isFinite(ry) ? Math.max(1, rawNomAge) : NaN;
-  const decPal = Number.isFinite(nomAge)
-    ? palaces.find((pal) => pal.decadal?.range?.length === 2 && nomAge >= pal.decadal.range[0] && nomAge <= pal.decadal.range[1])
-    : undefined;
-  if (!decPal) return '';
-  try {
-    const decMut = getMutagensByStem(decPal.heavenlyStem as HeavenlyStem, data.basis.rules.mutagenSchool);
-    const decLayer = locateScopeMutagens(palaces, {
-      name: '大限',
-      heavenlyStem: decPal.heavenlyStem,
-      mutagen: decMut,
-      palaceNames: getPalaceNames(decPal.index),
-    });
-    const yrCycle = data.basis.rules.horoscopeDivide === 'exact'
-      ? getSolarTermPillarsAt(refIsoTs).year
-      : getYearSixtyCycle(lunarRefYear);
-    const yrPal = palaces.find((p) => p.earthlyBranch === yrCycle[1]);
-    const yrStem = yrCycle[0] as HeavenlyStem;
-    const yrLayer = yrPal
-      ? locateScopeMutagens(palaces, {
-          name: '流年',
-          heavenlyStem: yrStem,
-          mutagen: getMutagensByStem(yrStem, data.basis.rules.mutagenSchool),
-          palaceNames: getPalaceNames(yrPal.index),
-        })
-      : undefined;
-    return formatThreeTierMutagenOverlay(buildThreeTierMutagenOverlay(palaces, decLayer, yrLayer, '大限', { isMinor }));
-  } catch {
-    return '';
-  }
 }

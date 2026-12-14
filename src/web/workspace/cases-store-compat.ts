@@ -82,7 +82,7 @@ function compatibilityRecordKey(first: PersonalCase, second: PersonalCase, relat
       person.birthHour, person.birthMinute, person.birthSecond,
       normalizeCoordinate(person.longitude, 'longitude'),
       normalizeCoordinate(person.latitude, 'latitude'),
-      normalizeTimeZone({ timeZoneId, timezone, disambiguationOffset }), person.useTrueSolarTime, person.timeReverseBirthRange,
+      normalizeTimeZone({ timeZoneId, timezone, disambiguationOffset }), person.useTrueSolarTime, person.timeReverseBirthRange, person.reverseSource,
     ];
   };
   return JSON.stringify([relationship, birth(first), birth(second)]);

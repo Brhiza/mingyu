@@ -70,7 +70,7 @@ export function buildSchoolConsensusSummary(
     if (zipingAvoid.includes(primaryClimate)) divergence('climate',
       { element: primaryClimate, ziping: zipingStance, tiaohou: tiaohouStance },
       { alternate: urgency === '极急' });
-    else if (zipingFav.includes(primaryClimate)) consensus.push(`扶抑与调候同向协同：均喜用「${primaryClimate}」，用神清纯度高`);
+    else if (zipingFav.includes(primaryClimate)) consensus.push(`扶抑与调候同向协同：均偏向「${primaryClimate}」，另核具体干支与清浊`);
   }
 
   if (zipingVerdict && geju) {
@@ -99,20 +99,22 @@ export function buildSchoolConsensusSummary(
     }
   }
 
-  if (!consensus.length && !divergences.length) {
-    const scores = withVerdict.map((e) => e.structuredVerdict.score).filter((s): s is number => typeof s === 'number');
+  const comparable = withVerdict.filter(e => e.structuredVerdict.score !== undefined);
+  if (!consensus.length && !divergences.length && comparable.length >= 2) {
+    const scores = comparable.map((e) => e.structuredVerdict.score).filter((s): s is number => typeof s === 'number');
     const spread = scores.length >= 2 ? Math.max(...scores) - Math.min(...scores) : 0;
-    const labels = withVerdict.map(({ label }) => label.replace('口径', ''));
+    const labels = comparable.map(({ label }) => label.replace('口径', ''));
     if (spread >= 15) {
-      const verdicts = withVerdict.map(({ structuredVerdict: { score, stance } }, i) =>
+      const verdicts = comparable.map(({ structuredVerdict: { score, stance } }, i) =>
         `${labels[i]}(${score ?? '-'}分·${stance})`).join(' vs ');
       divergence('general', { verdicts }, { schools: labels });
     } else {
-      const verdicts = withVerdict.map(({ structuredVerdict: { score } }, i) => `${labels[i]}${score ?? '-'}分`).join('／');
-      consensus.push(`所选${withVerdict.length}个流派整体评估趋势相近（${verdicts}）`);
+      const verdicts = comparable.map(({ structuredVerdict: { score } }, i) => `${labels[i]}${score ?? '-'}分`).join('／');
+      consensus.push(`所选${comparable.length}个流派整体评估趋势相近（${verdicts}）`);
     }
   }
 
+  if (!consensus.length && !divergences.length) return { consensus, divergences, formattedText: '' };
   const lines: string[] = ['【跨流派共识与分歧研判】'];
   if (consensus.length) {
     lines.push(`共识项：${consensus.join('；')}。`);

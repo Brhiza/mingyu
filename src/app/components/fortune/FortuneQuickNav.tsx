@@ -54,10 +54,11 @@ function buildWeekStrip(year: number, month: number, day: number, baziSummary?: 
     const y = date.getUTCFullYear();
     const m = date.getUTCMonth() + 1;
     const d = date.getUTCDate();
-    let rating: Rating = '平稳';
+    let rating: Rating | undefined;
     if (isAllowedYear(y)) {
       try {
-        rating = scoreSingleCalendarDay(y, m, d, baziSummary).rating;
+        const scored = scoreSingleCalendarDay(y, m, d, baziSummary);
+        if (!scored.generalOnly) rating = scored.rating;
       } catch {}
     }
     return { year: y, month: m, day: d, dateKey: `${y}-${pad2(m)}-${pad2(d)}`, weekdayShort, rating };
@@ -147,7 +148,7 @@ export function FortuneQuickNav({
             {cell.dateKey === todayKey ? '今' : cell.weekdayShort}
           </span>
           <strong className="font-mono text-[14px] font-semibold leading-tight tabular-nums">{cell.day}</strong>
-          <span className={cn('size-1.5 rounded-full', dotStyles[cell.rating])} aria-label={cell.rating} />
+          <span className={cn('size-1.5 rounded-full', cell.rating && dotStyles[cell.rating])} aria-label={cell.rating ?? '未评级'} />
         </StripButton>;
       }) : (monthly ? Array.from({ length: 12 }, (_, index) => index + 1) : years(targetYear - 3, 7)).map((value) => {
         const current = monthly ? targetYear === today.year && value === today.month : value === today.year;

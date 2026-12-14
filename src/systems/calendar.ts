@@ -1,6 +1,10 @@
 import tables from './data/calendar.json';
 import { inputError } from '../core/domain-error-base';
-import { DAY_MS, timestampToJulianDay } from './shared/julian-day';
+import { DAY_MS } from './shared/julian-day';
+import {
+  civilDayGanZhi, dayGanZhiAtHour, dayHourFromCivilDay, getJulianDaySixtyCycleIndex,
+  getProlepticGregorianDaySixtyCycle, prolepticGregorianDateToJulianDay,
+} from './shared/day-cycle';
 import { JulianDay, SolarDay, SolarTerm, SolarTime } from 'tyme4ts';
 import {
   BEIJING_TIMEZONE_HOURS,
@@ -13,8 +17,6 @@ import {
   HEAVENLY_STEMS as BASE_HEAVENLY_STEMS,
   EARTHLY_BRANCHES as BASE_EARTHLY_BRANCHES,
   JIE_TERM_MONTH_INDEX,
-  getHourSixtyCycle,
-  getSixtyCycleIndex,
   getSixtyCycleName,
   getSolarTermYearFromJie,
   getVoidBranches as baseGetVoidBranches,
@@ -39,34 +41,18 @@ export {
   isSanxing as isXing,
 } from './ganzhi-foundation';
 
-const DAY_GANZHI_ANCHOR_SOLAR = SolarDay.fromYmd(1900, 1, 1);
-const DAY_GANZHI_ANCHOR_INDEX = getSixtyCycleIndex('甲戌');
+export { getJulianDaySixtyCycleIndex, getProlepticGregorianDaySixtyCycle };
 const zhongqi: Record<string, string> = tables.zhongqi;
 
 /** 历表日期采用儒略历至 1582-10-04，格里历自 1582-10-15 起。子初进次日。 */
 export function getSolarYmdDaySixtyCycle(year: number, month: number, day: number, hour = 12): string {
-  return getSixtyCycleName(getJulianDaySixtyCycleIndex(SolarDay.fromYmd(year, month, day).getJulianDay().getDay()) + (hour >= 23 ? 1 : 0));
-}
-
-const DAY_GANZHI_ANCHOR_JDN = Math.floor(DAY_GANZHI_ANCHOR_SOLAR.getJulianDay().getDay() + 0.5);
-
-export function getJulianDaySixtyCycleIndex(julianDay: number): number {
-  const index = DAY_GANZHI_ANCHOR_INDEX + Math.floor(julianDay + 0.5) - DAY_GANZHI_ANCHOR_JDN;
-  return ((index % 60) + 60) % 60;
-}
-
-/** IANA 和 ISO 民用钟表使用外推格里历，含 1582-10-05 至 1582-10-14。 */
-export function getProlepticGregorianDaySixtyCycle(local: Pick<CivilDateTimeParts, 'year' | 'month' | 'day' | 'hour'>): string {
-  return getSixtyCycleName(getJulianDaySixtyCycleIndex(prolepticGregorianDateToJulianDay(local)) + (local.hour >= 23 ? 1 : 0));
+  const jd = SolarDay.fromYmd(year, month, day).getJulianDay().getDay();
+  return dayGanZhiAtHour(getSixtyCycleName(getJulianDaySixtyCycleIndex(jd)), hour);
 }
 
 export function getNoonGregorianDaySixtyCycle(year: number, month: number, day: number): string {
   validateCivilDate({ year, month, day });
-  return getProlepticGregorianDaySixtyCycle({ year, month, day, hour: 12 });
-}
-
-function prolepticGregorianDateToJulianDay({ year, month, day }: Pick<CivilDateTimeParts, 'year' | 'month' | 'day'>) {
-  return timestampToJulianDay(civilDateTimeToUtcTimestamp({ year, month, day }, 0));
+  return civilDayGanZhi({ year, month, day });
 }
 
 /** 将外推格里历的民用日期按连续日序映射到历表。 */
@@ -145,6 +131,13 @@ type SolarTermSelection = 'all' | 'jie' | 'zhongqi' | 'solstice';
 export function getSolarTermBoundary(year: number, index: number): SolarTermBoundary {
   const term = getSolarTerm(year, index);
   return { term, utcTimestamp: getUtcSolarTermTimestamp(term) };
+}
+
+/** 给定年界及半开候选时段。年界所在秒已经属于新年。 */
+export function yearsAtBoundary(year: number, start: number, end: number, boundary: number): number[] {
+  if (start >= end) return [];
+  if (end <= boundary) return [year - 1];
+  return start < boundary ? [year - 1, year] : [year];
 }
 
 /** 按顺序返回立春、其后各月交节及下一年的立春。 */
@@ -293,8 +286,7 @@ export function getSolarYmdHmsPillars(
 }
 
 export function getSolarDayHourPillars({ year, month, day, hour }: Pick<CivilDateTimeParts, 'year' | 'month' | 'day' | 'hour'>) {
-  const ganzhi = getSolarYmdDaySixtyCycle(year, month, day, hour);
-  return { day: ganzhi, hour: getHourSixtyCycle(ganzhi, hour) };
+  return dayHourFromCivilDay(getSolarYmdDaySixtyCycle(year, month, day), hour);
 }
 
 /** 分离读取年月柱（按交节时刻）与日时柱（按当地/排盘时钟）。 */
@@ -313,9 +305,14 @@ export function getDivinationTime(date: Date, timezoneOffsetMinutes = 480) {
   const local = getCivilDateTimeAtFixedOffset(date, timezoneOffsetMinutes / 60);
   validateCivilDate(local);
   const { year, month } = getSolarTermPillarsAt(timestamp);
-  const day = getProlepticGregorianDaySixtyCycle(local);
-  return { ganzhi: { year, month, day, hour: getHourSixtyCycle(day, local.hour) }, timestamp, timezoneOffsetMinutes };
+  return { ganzhi: { year, month, ...dayHourFromCivilDay(civilDayGanZhi(local), local.hour) }, timestamp, timezoneOffsetMinutes };
 }
+/** 冬至起偶数项为中气，随后一节沿用前一中气的月将。必须传实际已交节气。 */
+export function getMonthLeaderForSolarTerm(name: string): string | undefined {
+  const index = getSolarTermIndex(name);
+  return index < 0 ? undefined : zhongqi[SolarTerm.NAMES[index - index % 2]];
+}
+
 export function getMonthLeaderByZhongqi(timestamp: number) {
   const name = getSolarTermBoundaries(timestamp, 'zhongqi').active?.term.getName();
   if (!name || !zhongqi[name]) throw new Error('历表无法定位占时之前已交的中气。');

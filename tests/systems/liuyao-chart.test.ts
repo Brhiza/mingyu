@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateLiuyaoChart, getLiuyaoFanFuRelations } from '../../src/systems/liuyao/chart';
 import { castLiuyao, castYarrow } from '../../src/systems/liuyao/cast';
-import { getLiuyaoInHexagramSanhe } from '../../src/systems/liuyao/sanhe';
+import { collectLiuyaoInHexagramSanhe } from '../../src/systems/liuyao/sanhe';
 import { getDivinationTime } from '../../src/systems/calendar';
 import { calculate, reprompt } from '../../src/core';
-import worker from '../../src/worker';
+import { workerPost } from '../fixtures/worker';
 import reference from '../../src/systems/liuyao-reference.json';
 import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
 import { evaluateLiuyaoSchoolAlgorithms } from '../../src/systems/school-algorithms/liuyao';
@@ -29,11 +29,11 @@ test('萃之革的三合木局待未填实，月破与入墓也可延迟成局',
   const chart = generateLiuyaoChart(date, castLiuyao(date.getTime(), { method: 'manual', yaos: [6, 8, 6, 7, 7, 8] }));
   assert.equal(chart.originalName, '泽地萃');
   assert.equal(chart.changedName, '泽火革');
-  assert.equal(chart.sanheInHexagram?.group, '木局');
-  assert.match(chart.sanheInHexagram!.description, /亥卯未齐，待未填实/);
+  assert.equal(chart.sanheInHexagramAll[0]?.group, '木局');
+  assert.match(chart.sanheInHexagramAll[0]!.description, /亥卯未齐，待未填实/);
   assert.match(chart.sanheWithDay!.description, /待未填实/);
 
-  const result = getLiuyaoInHexagramSanhe([
+  const [result] = collectLiuyaoInHexagramSanhe([
     { position: 1, branch: '申', isChanging: true, isBroken: true },
     { position: 3, branch: '子', isChanging: true, isTomb: true },
     { position: 5, branch: '辰', isChanging: true },
@@ -71,22 +71,23 @@ test('地风升的月卦身同时落在三爻和上爻，沿用首个落点字�
   const chart = generateLiuyaoChart(date, castLiuyao(date.getTime(), liuyao));
   const matches = [3, 6].map((position) => ({ branch: '酉', sixRelative: '官鬼', position }));
   assert.equal(chart.originalName, '地风升');
-  assert.deepEqual(chart.guaShen, matches[0]);
+  assert.equal(chart.guaShenBranch, '酉');
   assert.deepEqual(chart.guaShenAll, matches);
 
   const prompt = { schools: ['bushizhengzong', 'huozhulin'] };
   const result = await calculate('liuyao', { question: '工作如何', divinationTime, liuyao, prompt });
   const saved = JSON.parse(JSON.stringify(result));
-  assert.deepEqual(saved.data.evidenceAnalysis.guaShenAll, matches);
+  assert.deepEqual(saved.data.guaShenAll, matches);
   for (const position of [3, 6]) {
     assert.ok(saved.prompt.text.includes(`月卦身：酉（官鬼），落第${position}爻`));
     for (const school of saved.data.evidenceAnalysis.schoolAlgorithms) {
       assert.ok(school.findings.some((finding: string) => finding.includes('月卦身酉') && finding.includes(`落第${position}爻`)));
     }
   }
-  delete saved.data.evidenceAnalysis.guaShenAll;
   const follow = await reprompt({ method: 'liuyao', result: saved, question: '追问' });
   assert.match(follow.prompt.text, /月卦身：酉（官鬼），落第6爻/);
+  saved.data.guaShenAll.pop();
+  await assert.rejects(reprompt({ method:'liuyao', result:saved, question:'追问' }), { code:'REPROMPT_SNAPSHOT_TAMPERED' });
 });
 
 test('六爻统一支持真太阳时经度校正与追问核验', async () => {
@@ -179,10 +180,7 @@ test('时间、手摇、随机三钱、手工爻及随机与手工蓍草均可�
 });
 
 test('Worker HTTP 与 MCP 使用 V2 起卦并复用保存的卦', async () => {
-  const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'liuyao' };
-  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, {
-    method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body),
-  }), env);
+  const send = workerPost('liuyao');
   for (const method of ['time', 'coins', 'yarrow']) {
     const response = await send('/api/calculate', { method: 'liuyao', input: { question: '问题', currentTime: instant, liuyao: { method } } });
     assert.equal(response.status, 200, method);
@@ -247,7 +245,7 @@ test('丑土遇巳日保留原始绝位，得令论生，休囚无气仍论绝',
 
 test('五种六爻问事模板保留盘面证据和提示词的对应关系', async () => {
   for (const topic of ['general', 'ganqing', 'shiye', 'caifu', 'guaishen'] as const) {
-    const result = await calculate('liuyao', { ...input, prompt: { liuyaoTemplate: topic, includeClassics: true, schools: ['huozhulin', 'zengshanbuyi'] } });
+    const result = await calculate('liuyao', { ...input, prompt: { topicId: ({ general: 'general', ganqing: 'relationship', shiye: 'career', caifu: 'wealth', guaishen: 'health' } as const)[topic], includeClassics: true, schools: ['huozhulin', 'zengshanbuyi'] } });
     const evidence = result.data.evidenceAnalysis;
     assert.equal(evidence.topic, topic);
     for (const field of ['generationFacts', 'timingConditions', 'counterEvidence', 'calculationChain', 'limitationFacts', 'summaryFact']) assert.ok(!(field in evidence), field);
@@ -269,7 +267,7 @@ test('五种六爻问事模板保留盘面证据和提示词的对应关系', as
 test('保存六爻盘面可切换问题与模板，伪造盘面会被拒绝', async () => {
   const saved = JSON.parse(JSON.stringify(await calculate('liuyao', input)));
   saved.data.evidenceAnalysis.lineFacts[0].promptText = '伪造证据';
-  const next = await reprompt({ method: 'liuyao', result: saved, question: '财务如何', prompt: { liuyaoTemplate: 'caifu' } });
+  const next = await reprompt({ method: 'liuyao', result: saved, question: '财务如何', prompt: { topicId: 'wealth' } });
   assert.ok(next.prompt.text.includes('财务如何'));
   assert.ok(next.prompt.text.includes(reference.templates.caifu.split('；')[0]));
   assert.ok(next.prompt.text.includes(saved.data.originalName));
@@ -307,7 +305,7 @@ test('增删术语对旬空日破的亥水统一作真空', async () => {
   const { data } = await calculate('liuyao', {
     question: '财运如何？', divinationTime: '2024-01-06T12:00:00+08:00',
     liuyao: { method: 'manual', yaos: [8, 8, 8, 8, 8, 8] },
-    prompt: { liuyaoTemplate: 'caifu', schools: ['zengshanbuyi'] },
+    prompt: { topicId: 'wealth', schools: ['zengshanbuyi'] },
   });
   const { constraints } = data.evidenceAnalysis.lineFacts[4];
   assert.ok(constraints.some((item) => item.includes('真空')));
@@ -321,7 +319,7 @@ test('家人之贲休囚巳火动化回头克，丑财没有这项原神生扶',
   const { data } = await calculate('liuyao', {
     question: '财运如何？', divinationTime: '2022-05-02T12:00:00+08:00',
     liuyao: { method: 'manual', yaos: [7, 8, 7, 8, 9, 7] },
-    prompt: { liuyaoTemplate: 'caifu', schools: ['bushizhengzong'] },
+    prompt: { topicId: 'wealth', schools: ['bushizhengzong'] },
   });
   const [wealth, source] = [data.evidenceAnalysis.lineFacts[1], data.evidenceAnalysis.lineFacts[4]];
   assert.equal(source.monthState.seasonState, '休');
@@ -351,9 +349,9 @@ test('liuyao schools 生成结构化流派算法口径核验并在追问时生�
   assert.deepEqual(algs.map((a: any) => a.school), ['zengshanbuyi', 'bushizhengzong', 'huozhulin']);
   assert.ok(algs.every((a: any) => Array.isArray(a.findings) && a.findings.length > 0));
   assert.match(result.prompt.text, /【流派算法口径核验】/);
-  assert.match(result.prompt.text, /增删卜易口径/);
-  assert.match(result.prompt.text, /卜筮正宗口径/);
-  assert.match(result.prompt.text, /火珠林口径/);
+  assert.match(result.prompt.text, /《增删卜易》口径/);
+  assert.match(result.prompt.text, /《卜筮正宗》口径/);
+  assert.match(result.prompt.text, /《火珠林》口径/);
 
   const reprompted = await reprompt({
     method: 'liuyao',
@@ -361,8 +359,8 @@ test('liuyao schools 生成结构化流派算法口径核验并在追问时生�
     question: '换卜筮正宗口径再看一次',
     prompt: { schools: ['bushizhengzong'] },
   });
-  assert.match(reprompted.prompt.text, /卜筮正宗口径/);
-  assert.doesNotMatch(reprompted.prompt.text, /增删卜易口径/);
+  assert.match(reprompted.prompt.text, /《卜筮正宗》口径/);
+  assert.doesNotMatch(reprompted.prompt.text, /《增删卜易》口径/);
 });
 
 const NOW = '2026-06-15T08:00:00.000Z';
@@ -432,7 +430,7 @@ test('六爻事业、家宅与健康专轴取用爻、宅位和病神并保持�
       question: '最近身体失眠生病调理恢复情况如何？',
       yaos: [6, 7, 8, 9, 7, 6],
       topic: 'guaishen',
-      patterns: [/主轴与病象：自占世/, /官鬼属/, /非医学诊断或超自然归因/, /医药与忌神：.*子孙/],
+      patterns: [/主轴与病象：自占世/, /官鬼属/, /非医学诊断或超自然归因/, /医药与制约：.*子孙/],
     },
   ];
 

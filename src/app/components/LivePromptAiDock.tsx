@@ -1,3 +1,4 @@
+import { querentConflict } from '../../web/workspace/querent-background';
 import * as React from 'react';
 import { CopyButton } from '../../components/ui/index';
 import { cn } from '../../lib/utils';
@@ -6,7 +7,7 @@ import { distillPromptForTier, stripQuestionSectionFromPrompt } from '../../prom
 import {
   normalizePromptTier, resolveInitialPromptTier, resolveVisiblePromptTiers, type PromptTier,
 } from '../../prompt/prompt-tiers';
-import { getYearSixtyCycle } from '../../systems/ganzhi-foundation';
+import { useQuerentReading } from './divination/useQuerentReading';
 import {
   DEFAULT_SUPPLEMENTARY_VALUES, formatSupplementaryAppendix, inferInspirationMode,
 } from '../../web/workspace/supplementary-info';
@@ -44,6 +45,7 @@ export function getDefaultPromptTier(supportsClassics = true): PromptTier {
 export interface LivePromptAiDockProps {
   method: LiveDockMethod;
   rawPromptText: string;
+  savedResult?: unknown;
   question: string;
   onChangeQuestion: (next: string) => void;
   promptTier: PromptTier;
@@ -57,15 +59,8 @@ export interface LivePromptAiDockProps {
   onOpenConnect?: () => void;
 }
 
-function formatBackground({ gender, date }: { gender: '' | '男' | '女'; date: string }) {
-  const year = Number(date.slice(0, 4));
-  const ganzhi = year >= 1800 && year <= 2200 ? `（${year}${getYearSixtyCycle(year)}年生）` : '';
-  const fields = [gender && `性别：${gender}`, date && `出生日期：${date}${ganzhi}`].filter(Boolean);
-  return fields.length ? `【问测人背景】\n${fields.join('；')}` : '';
-}
-
 export function LivePromptAiDock({
-  method, rawPromptText, question, onChangeQuestion, promptTier, onChangePromptTier,
+  method, rawPromptText, savedResult, question, onChangeQuestion, promptTier, onChangePromptTier,
   supportsClassics, isUpdatingPrompt, boardSignature, recordId, hideTierSelector, onUserEngage, onOpenConnect,
 }: LivePromptAiDockProps) {
   const modals = useWorkspaceModals();
@@ -92,18 +87,23 @@ export function LivePromptAiDock({
   }, [method, boardSignature, modals]);
 
   const tier = normalizePromptTier(promptTier, supportsClassics);
+  const caseKey = JSON.stringify([method, boardSignature, question.trim(), selectedCaseId, background]);
+  const [attached, setAttached] = React.useState('');
+  // 预选案例只供查看。换题、换盘、换人、改动资料均须重新明确附入。
+  const conflict = querentConflict(question, background);
+  const useBackground = !conflict && attached === caseKey;
+  React.useEffect(() => {
+    if (!useBackground && attached) setAttached('');
+  }, [attached, useBackground]);
+  const appendix = formatSupplementaryAppendix(useBackground ? { ...supplementary, ...background } : supplementary);
+  const reading = useQuerentReading(method, savedResult, question, appendix);
   const prompt = React.useMemo(() => {
-    if (isUpdatingPrompt || !rawPromptText) return '';
-    const distilled = distillPromptForTier(rawPromptText, tier);
-    const base = question.trim() ? distilled : stripQuestionSectionFromPrompt(distilled);
-    return appendPromptContext(
-      base,
-      [
-        formatBackground({ gender: background.gender, date: background.birthDate }),
-        formatSupplementaryAppendix(supplementary),
-      ].filter(Boolean).join('\n\n'),
-    );
-  }, [background.gender, background.birthDate, isUpdatingPrompt, question, rawPromptText, supplementary, tier]);
+    const text = reading?.text ?? rawPromptText;
+    if (isUpdatingPrompt || !text) return '';
+    const distilled = distillPromptForTier(text, tier);
+    const base = question.trim() || reading ? distilled : stripQuestionSectionFromPrompt(distilled);
+    return reading ? base : appendPromptContext(base, appendix);
+  }, [reading, appendix, isUpdatingPrompt, question, rawPromptText, tier]);
   const followUps = React.useMemo(() => method === 'custom-oracle' ? []
     : buildPromptFollowUps(method, null, 'general', new Date().getFullYear()), [method]);
 
@@ -137,6 +137,7 @@ export function LivePromptAiDock({
   };
 
   const renderBackgroundControl = (layout: 'inline' | 'rows') => (
+    <>
     <PromptBackgroundControl
       layout={layout}
       cases={cases}
@@ -144,9 +145,17 @@ export function LivePromptAiDock({
       onSelectCaseId={setSelectedCaseId}
       gender={background.gender}
       birthDate={background.birthDate}
+      birthYearFallback={background.birthYear}
       onChangeGender={(gender) => setManual((prev) => ({ ...prev, gender }))}
       onChangeBirthDate={(birthDate) => setManual((prev) => ({ ...prev, birthDate }))}
     />
+    {(background.gender || background.birthYear || background.birthDate) && <label className="inline-flex items-center gap-1 text-xs">
+      <input type="checkbox" disabled={!!conflict} checked={useBackground} onChange={event => setAttached(event.currentTarget.checked ? caseKey : '')} />
+      附入本题（性别与{background.birthCalendar ? '农历' : ''}生日）
+    </label>}
+    {conflict && <span role="alert" className="text-xs text-destructive">{conflict}</span>}
+    {reading?.error && <span role="alert" className="text-xs text-destructive">{reading.error}</span>}
+    </>
   );
 
   const visibleTiers = resolveVisiblePromptTiers(supportsClassics);

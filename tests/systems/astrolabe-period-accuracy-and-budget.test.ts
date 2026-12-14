@@ -1,220 +1,25 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
+import { loadMinifiedWorker, scanReference, kinds } from './astrolabe-period-reference';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
-import { lunarEclipses, solarEclipses } from 'caelus';
 import { astrolabeIndependentInput, astrolabeRangeInput } from '../../src/schemas/index';
 import { calculateAstrolabeIndependentData } from '../../src/systems/astrolabe';
 import type { Natal } from '../../src/systems/astrolabe-flow';
 import { createAstrolabePeriodCache, scanAstrolabePeriod } from '../../src/systems/astrolabe-period';
-import { embeddedEphemeris as engine } from '../../src/systems/astrology/ephemeris';
-import { WESTERN_SIGNS_ZH as signs, WESTERN_PLANET_NAMES_ZH as labels } from '../../src/systems/astrology/constants';
-import { houseAfterCusp } from '../../src/systems/astrology/geometry';
-import {
-  DAY_MS as day,
-  timestampToJulianDay as toJd,
-  julianDayToTimestamp as toMs,
-} from '../../src/systems/astronomy/ephemeris';
-import {
-  normalizeDegrees as norm,
-  signedDegreesDifference,
-  shortestArcDegrees,
-} from '../../src/systems/astronomy/circle-math';
-import { bracketedRoot, cyclicResidual, findStations, splitAtStations } from '../../src/systems/astronomy/root-finder';
-import {
-  createTimezoneOffsetReader,
-  formatCivilDateTime,
-  getCivilDateTimeAtFixedOffset,
-} from '../../src/systems/shared/civil-time';
+import { DAY_MS as day } from '../../src/systems/astronomy/ephemeris';
+import { normalizeDegrees as norm } from '../../src/systems/astronomy/circle-math';
 import {
   DEFAULT_ASTROLABE_PERIOD_BODIES as bodies,
+  countAstrolabePeriodSamples,
+  createRemoteAstrolabePeriodBudget,
   RemoteBudgetError,
   checkRemoteBudget,
 } from '../../src/core/worker-budget';
 import { calculate, reprompt } from '../../src/core';
 
 type Period = Parameters<typeof scanAstrolabePeriod>[0];
-type Birth = Parameters<typeof scanAstrolabePeriod>[1];
 type Body = NonNullable<Period['bodies']>[number];
 type Event = ReturnType<typeof scanAstrolabePeriod>['events'][number];
-
-const kinds: Event['kind'][] = ['transit_aspect', 'sky_aspect', 'station', 'sign_ingress', 'house_ingress', 'moon_phase', 'eclipse'];
-const rules = [
-  { id: 'conjunction', name: '合相', angle: 0 }, { id: 'sextile', name: '六合', angle: 60 },
-  { id: 'square', name: '刑相', angle: 90 }, { id: 'trine', name: '拱相', angle: 120 },
-  { id: 'opposition', name: '冲相', angle: 180 },
-] as const;
-const offsets = (angle: number) => angle === 0 || angle === 180 ? [angle] : [angle, -angle];
-const signBoundaries = signs.map((_, index) => index * 30);
-
-function referenceSamples() {
-  const cache = new Map<string, number>();
-  const atJd = (body: Body, jd: number) => {
-    const key = `${body}:${jd}`;
-    const existing = cache.get(key);
-    if (existing !== undefined) return existing;
-    const value = engine.longitude(body, jd);
-    cache.set(key, value);
-    return value;
-  };
-  return {
-    longitude: (body: Body, time: number) => atJd(body, toJd(time)),
-    speed: (body: Body, time: number) => {
-      const jd = toJd(time), h = 1 / 1440;
-      return signedDegreesDifference(atJd(body, jd + h), atJd(body, jd - h)) / (2 * h);
-    },
-  };
-}
-
-// Keep the full six-hour grid, all sign boundaries, and the original crossing
-// calculation. Each candidate constructs a residual before checking its signs.
-function scanReference(period: Period, birth: Birth, natal: Natal, samples = referenceSamples()): Event[] {
-  const scopeStart = Date.parse(period.start), scopeEnd = Date.parse(period.end), cursor = period.cursor ? Date.parse(period.cursor) : scopeStart;
-  const end = Math.min(scopeEnd, cursor + (period.pageDays ?? 7) * day);
-  const selected = period.bodies ?? bodies, selectedKinds = period.kinds ?? kinds;
-  const natalPoints = [...natal.points.filter((p) => bodies.includes(p.id as Body)), ...natal.derived.filter((p) => p.id === 'south_node'), ...natal.angles.filter((p) => p.id === 'asc' || p.id === 'mc')];
-  const { longitude, speed } = samples;
-  // The legacy midpoint was at most 5 ms from a bracketed root. Reuse its
-  // rounded second only when the whole uncertainty stays inside that second.
-  const aspectRoot = (left: number, right: number, f: (t: number) => number, a: number, b: number) => {
-    if (Math.abs(a) < 1e-10) return left;
-    if (Math.abs(b) < 1e-10) return right;
-    let previous = left, previousValue = a, current = right, value = b;
-    for (let i = 0; i < 6; i++) {
-      const estimate = current - value * ((current - previous) / (value - previousValue));
-      if (!(estimate > left && estimate < right)) break;
-      if (Math.abs(estimate - current) < 100) {
-        const second = Math.round(estimate / 1000) * 1000;
-        const lo = second - 490, hi = second + 490;
-        if (lo > left && hi < right && Math.sign(f(lo)) === Math.sign(a) && Math.sign(f(hi)) === Math.sign(b)) return second;
-        break;
-      }
-      previous = current; previousValue = value;
-      current = estimate; value = f(current);
-    }
-    return bracketedRoot(f, left, right, 10, a, b);
-  };
-  const crossing = (sample: (t: number) => number, left: number, right: number,
-    from: number, to: number, target: number, roundOnly: boolean) => {
-    const residual = cyclicResidual(sample, from, target);
-    const before = signedDegreesDifference(from, target);
-    const after = before + signedDegreesDifference(to, from);
-    if (Math.sign(before) === Math.sign(after)) return null;
-    return roundOnly ? aspectRoot(left, right, residual, before, after)
-      : bracketedRoot(residual, left, right, 10, before, after);
-  };
-  const offsetAt = birth.timeZoneId ? createTimezoneOffsetReader(birth.timeZoneId) : () => birth.timezone!;
-  const events: Event[] = [], seen = new Set<string>();
-  const add = (raw: number, fields: Omit<Event, 'utcTimestamp' | 'utcDateTime' | 'localDateTime' | 'timezone'>) => {
-    // Round before applying the half-open boundary, so neighboring pages
-    // consistently assign an event whose numerical root is near the boundary.
-    const utcTimestamp = Math.round(raw / 1000) * 1000;
-    if (utcTimestamp < cursor || utcTimestamp >= end) return;
-    const timezone = offsetAt(utcTimestamp);
-    const key = [fields.kind, fields.moving, fields.target, fields.aspect, fields.direction, fields.sign, fields.house, fields.phase, fields.eclipse, utcTimestamp].join(':');
-    if (seen.has(key)) return; seen.add(key);
-    events.push({ ...fields, utcTimestamp, utcDateTime: new Date(utcTimestamp).toISOString(), localDateTime: formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(utcTimestamp), timezone)), timezone });
-  };
-  const step = 6 * 3_600_000, times = [cursor - 60_000, cursor];
-  for (let t = cursor + step; t < end; t += step) times.push(t);
-  times.push(end, end + 60_000);
-  const scanSigns = selectedKinds.includes('sign_ingress');
-  const scanTransits = selectedKinds.includes('transit_aspect');
-  const scanHouses = selectedKinds.includes('house_ingress');
-  const needsFullGrid = scanTransits || scanHouses || selectedKinds.includes('station');
-  const turns = new Map<Body, number[]>();
-  if (needsFullGrid || scanSigns) {
-    for (const body of selected) {
-      const velocity = (time: number) => speed(body, time);
-      const found = findStations(times, velocity, 10);
-      if (selectedKinds.includes('station') && body !== 'sun' && body !== 'moon'
-        && (body !== 'true_node' || period.bodies?.includes(body))) {
-        for (const time of found) {
-          const before = velocity(time - 60_000), after = velocity(time + 60_000);
-          if (before * after < 0) add(time, { kind: 'station', moving: body, movingName: labels[body], direction: after < 0 ? 'retrograde' : 'direct' });
-        }
-      }
-      turns.set(body, found);
-    }
-  }
-  const houseCusps = natal.houses.map((house) => house.longitude);
-  for (const body of selected) {
-    const targets = scanSigns ? signBoundaries : [];
-    if (!scanTransits && !scanHouses && !targets.length) continue;
-    const stations = turns.get(body) ?? [];
-    const frames = splitAtStations(times, stations);
-    const sample = (t: number) => longitude(body, t);
-    for (let i = 1; i < frames.length; i++) {
-      const left = frames[i - 1], right = frames[i], from = sample(left), to = sample(right);
-      const arc = signedDegreesDifference(to, from);
-      const direction = arc < 0 ? 'retrograde' : 'direct';
-      const ingress = (target: number) => {
-        if (arc === 0) return null;
-        // A stationary touch at a cusp does not enter the other interval.
-        if ((stations.includes(left) && shortestArcDegrees(from, target) <= 1e-10) ||
-            (stations.includes(right) && shortestArcDegrees(to, target) <= 1e-10)) return null;
-        return crossing(sample, left, right, from, to, target, false);
-      };
-      if (scanTransits) for (const natalPoint of natalPoints) for (const rule of rules) for (const offset of offsets(rule.angle)) {
-        const t = crossing(sample, left, right, from, to, norm(natalPoint.longitude + offset), true);
-        if (t !== null) add(t, { kind: 'transit_aspect', moving: body, movingName: labels[body], target: natalPoint.id, targetName: natalPoint.name, aspect: rule.id, aspectName: rule.name, direction: offset < 0 ? 'negative' : 'positive' });
-      }
-      for (const boundary of targets) {
-        const sign = boundary / 30;
-        const t = ingress(boundary);
-        if (t !== null) add(t, { kind: 'sign_ingress', moving: body, movingName: labels[body], sign: signs[(sign + (arc < 0 ? 11 : 0)) % 12], direction });
-      }
-      if (scanHouses) for (const [index, cusp] of houseCusps.entries()) {
-        const t = ingress(cusp);
-        if (t !== null) {
-          const house = houseAfterCusp(houseCusps, index, arc < 0 ? -1 : 1);
-          add(t, { kind: 'house_ingress', moving: body, movingName: labels[body], house, direction });
-        }
-      }
-    }
-  }
-  const scanSky = selectedKinds.includes('sky_aspect');
-  const scanPhases = selectedKinds.includes('moon_phase');
-  const scanPair = (first: Body, second: Body, phases: boolean) => {
-    const sample = (t: number) => longitude(first, t) - longitude(second, t);
-    const relative = (t: number) => speed(first, t) - speed(second, t);
-    const frames = splitAtStations(times, findStations(times, relative, 10));
-    for (let k = 1; k < frames.length; k++) {
-      const left = frames[k - 1], right = frames[k], from = sample(left), to = sample(right);
-      for (const rule of rules) for (const offset of offsets(rule.angle)) {
-        const phase = phases && (offset === 0 ? '朔' : offset === 90 ? '上弦' : offset === 180 ? '望' : offset === -90 ? '下弦' : null);
-        const includeSky = scanSky && (!phases || (selected.includes(first) && selected.includes(second)));
-        if (!includeSky && !(scanPhases && phase)) continue;
-        const t = crossing(sample, left, right, from, to, offset, !phase);
-        if (t === null) continue;
-        if (includeSky) add(t, { kind: 'sky_aspect', moving: first, movingName: labels[first], target: second, targetName: labels[second], aspect: rule.id, aspectName: rule.name, direction: offset < 0 ? 'negative' : 'positive' });
-        if (scanPhases && phase) {
-          const moon = longitude('moon', t);
-          const touches = natalPoints.filter((p) => ['sun', 'moon', 'asc', 'mc', 'true_node', 'south_node'].includes(p.id)).flatMap((p) => {
-            const separation = shortestArcDegrees(moon, p.longitude);
-            return rules.filter((rule) => [0, 90, 180].includes(rule.angle)).flatMap((rule) => Math.abs(separation - rule.angle) <= 3 ? [{ point: p.id, pointName: p.name, aspect: rule.name, deviation: Math.abs(separation - rule.angle) }] : []);
-          }).sort((a, b) => a.deviation - b.deviation);
-          add(t, { kind: 'moon_phase', moving: first, movingName: labels[first], target: second, targetName: labels[second], phase, touches });
-        }
-      }
-    }
-  };
-  if (scanSky) for (let i = 0; i < selected.length; i++) for (let j = i + 1; j < selected.length; j++) {
-    const first = selected[i], second = selected[j];
-    if ((first === 'sun' && second === 'moon') || (first === 'moon' && second === 'sun')) continue;
-    scanPair(first, second, false);
-  }
-  if (scanPhases || (scanSky && selected.includes('sun') && selected.includes('moon'))) scanPair('moon', 'sun', true);
-  if (selectedKinds.includes('eclipse')) {
-    const startJd = toJd(cursor) - 0.75, endJd = toJd(end) + 0.75;
-    for (const event of solarEclipses(engine, startJd, endJd)) add(toMs(event.tMax), { kind: 'eclipse', moving: 'sun', movingName: '太阳', target: 'moon', targetName: '月亮', eclipse: `solar_${event.type}` });
-    for (const event of lunarEclipses(engine, startJd, endJd)) add(toMs(event.tMax), { kind: 'eclipse', moving: 'moon', movingName: '月亮', target: 'sun', targetName: '太阳', eclipse: `lunar_${event.type}` });
-  }
-  events.sort((a, b) => a.utcTimestamp - b.utcTimestamp || a.kind.localeCompare(b.kind) || (a.moving ?? '').localeCompare(b.moving ?? '') || (a.target ?? '').localeCompare(b.target ?? ''));
-  return events;
-}
 
 const birth = { year: 1990, month: 5, day: 15, hour: 14, minute: 30, latitude: 39.9, longitude: 116.4, timezone: 8 };
 const natal = await calculateAstrolabeIndependentData({ birth });
@@ -228,9 +33,29 @@ const fullBudgetChart: Period = { ...example, pageDays: 5, bodies: bodies.slice(
 const compatibilityChart: Period = { ...fullBudgetChart, bodies: bodies.filter((body) => body !== 'moon') };
 const range = { start: '1990-05-15T06:30:00Z', end: '1990-05-15T06:30:01Z', pageSize: 1 };
 
+test('省略星体与显式使用回传清单同盘，真交点同一格两次停驻均按原秒归页', () => {
+  const period: Period = { start: '2010-04-06T00:00:00Z', end: '2010-04-07T00:00:00Z', kinds: ['station'] };
+  const implicit = scanAstrolabePeriod(period, birth, natal);
+  assert.ok(implicit.bodies.includes('true_node'));
+  assert.deepEqual(implicit.events.map(e => [e.moving, e.direction, e.utcDateTime]), [
+    ['true_node', 'direct', '2010-04-06T08:02:36.000Z'],
+    ['true_node', 'retrograde', '2010-04-06T11:28:31.000Z'],
+  ]);
+  assert.deepEqual(implicit.events, scanReference(period, birth, natal));
+  assert.deepEqual(scanAstrolabePeriod({ ...period, bodies: implicit.bodies }, birth, natal), implicit);
+  const withoutNode = implicit.bodies.filter(body => body !== 'true_node');
+  assert.deepEqual(scanAstrolabePeriod({ ...period, bodies: withoutNode }, birth, natal).events, []);
+  const boundary = implicit.events[1].utcDateTime;
+  assert.deepEqual(scanAstrolabePeriod({ ...period, end: boundary }, birth, natal).events, implicit.events.slice(0, 1));
+  assert.deepEqual(scanAstrolabePeriod({ ...period, start: boundary }, birth, natal).events, implicit.events.slice(1));
+});
+
 test('optimized period events match the unculled scanner across dates and seven-day pages', () => {
   const periods: Period[] = [
     example,
+    ...['2055-09-03T04:17:19.000Z', '2025-02-28T16:00:00.000Z'].map(start => ({
+      ...compatibilityChart, start, end: new Date(Date.parse(start) + 5 * day).toISOString(),
+    })),
     { start: '2025-03-12T00:00:00Z', end: '2025-03-19T00:00:00Z' },
     { start: '2026-02-14T00:00:00Z', end: '2026-02-21T00:00:00Z', bodies: [...example.bodies!] },
     { start: '2025-11-01T00:00:00Z', end: '2025-11-08T00:00:00Z', bodies: ['moon', 'sun', 'mercury', 'saturn'] },
@@ -333,37 +158,32 @@ test('remote period budget accounts for lunar aspects, other bodies, and the eff
   assert.equal(astrolabeRangeInput.safeParse({ ...chartInput(example), range }).success, false);
 });
 
-async function loadMinifiedWorker(): Promise<{ default: typeof import('../../src/worker').default }> {
-  const require = createRequire(import.meta.url);
-  const { build } = createRequire(require.resolve('wrangler/package.json'))('esbuild') as {
-    build(options: Record<string, unknown>): Promise<{ outputFiles: [{ contents: Uint8Array }] }>;
-  };
-  const { outputFiles: [bundle] } = await build({
-    entryPoints: ['src/worker.ts'], bundle: true, minify: true, write: false,
-    platform: 'node', format: 'esm', target: 'es2022',
-    define: { __MINGYU_WORKER_ASSETS__: 'true', __MINGYU_BROWSER_ASSETS__: 'false' },
-    plugins: [{ name: 'period-benchmark', setup(build: {
-      onResolve(options: { filter: RegExp }, load: () => { path: string }): void;
-      onLoad(options: { filter: RegExp }, load: (args: { path: string }) => Promise<{ contents: string; loader: 'ts' }>): void;
-    }) {
-      build.onResolve({ filter: /^\.\.\/locales\/index\.js$/ }, () => ({ path: resolve('scripts/stubs/zod-locales.ts') }));
-      build.onLoad({ filter: /[\\/]astrolabe-period\.ts$/ }, async ({ path }) => {
-        const source = await readFile(path, 'utf8');
-        const defaultCache = 'samples = defaultSamples)';
-        assert.ok(source.includes(defaultCache));
-        return { contents: source.replace(defaultCache,
-          'samples = (globalThis.freshPeriodBenchmark ? createAstrolabePeriodCache() : defaultSamples))'), loader: 'ts' };
-      });
-    } }],
-  });
-  return import(`data:text/javascript;base64,${Buffer.from(bundle.contents).toString('base64')}`);
-}
+test('period cold sample guards charge distinct body and JD up to each exact cap', () => {
+  for (const [civil, asteroids, aspects, cap] of [
+    [true, true, 'lunar', 2600], [false, true, 'planetary', 4200], [true, false, undefined, 4200],
+    [false, false, 'lunar', 6200], [false, false, 'planetary', 7000], [false, false, undefined, 7600],
+  ] as const) {
+    const budget = createRemoteAstrolabePeriodBudget(civil, asteroids, aspects);
+    const sample = countAstrolabePeriodSamples(budget);
+    budget.charge(cap - 171);
+    sample('mars', 2451545);
+    sample('mars', 2451545);
+    sample('mars', 2451546);
+    assert.equal(budget.used, cap - 11);
+    assert.throws(() => sample('sun', 2451546), RemoteBudgetError);
+    assert.equal(budget.used, cap + 1);
+    const exact = createRemoteAstrolabePeriodBudget(civil, asteroids, aspects);
+    exact.charge(cap);
+    assert.equal(exact.used, cap);
+    assert.throws(() => exact.charge(1), RemoteBudgetError);
+  }
+});
 
 test('minified Worker bounds fresh ephemeris windows and warm requests', async (t) => {
   const { default: worker } = await loadMinifiedWorker();
-  const bench = globalThis as typeof globalThis & { freshPeriodBenchmark?: boolean };
-  t.after(() => { delete bench.freshPeriodBenchmark; });
-  const env = { ENABLED_METHODS: 'astrolabe,astrolabe-range', ASSETS: { fetch: async () => new Response('missing', { status: 404 }) } };
+  const bench = globalThis as typeof globalThis & { freshPeriodBenchmark?: boolean; lastPeriodWeight?: number };
+  t.after(() => { delete bench.freshPeriodBenchmark; delete bench.lastPeriodWeight; });
+  const { env } = await import('./ephemeris-fixtures');
   function request(method: 'astrolabe' | 'astrolabe-range', period: Period, options: { monthReference?: boolean; timeZoneId?: string; birthYear?: number } = {}) {
     const flow = { ...flowAt(period), ...(options.monthReference ? { reference: { kind: 'month', year: 2025, month: 3 } } : {}) };
     const clock = { ...birth, year: options.birthYear ?? birth.year,
@@ -372,14 +192,14 @@ test('minified Worker bounds fresh ephemeris windows and warm requests', async (
       method, input: { birth: clock, question: '问题', flow, ...(method === 'astrolabe-range' ? { range } : {}), prompt: { eventDetail: 'full' } },
     }) });
   }
-  const measure = async (req: Request) => {
+  const measure = async (req: Request, keepBody = false) => {
     const cpuUsage = process.threadCpuUsage ?? process.cpuUsage;
     const start = performance.now(), cpuStart = cpuUsage();
     const response = await worker.fetch(req, env);
     const elapsed = cpuUsage(cpuStart);
     const result = { status: response.status, cpu: (elapsed.user + elapsed.system) / 1_000, wall: performance.now() - start };
-    await response.arrayBuffer();
-    return result;
+    const body = await response.arrayBuffer();
+    return { ...result, body: keepBody ? body : undefined };
   };
   const shift = (period: Period, start: number): Period => ({ ...period, start: new Date(start).toISOString(),
     end: new Date(start + (period.pageDays ?? 7) * day).toISOString() });
@@ -417,16 +237,27 @@ test('minified Worker bounds fresh ephemeris windows and warm requests', async (
     bench.freshPeriodBenchmark = true;
     const windows = Array.from({ length: 21 }, (_, i) => shift(period, Date.UTC(1902 + i * 9, (i + index * 3) % 12, 2 + index, 4, i, 19)));
     const fresh = [], accepted: Period[] = [];
+    let maxWeight = 0;
+    const clock = timeZoneId ? { ...birth, timezone: undefined, timeZoneId } : birth;
+    const source = timeZoneId ? await calculateAstrolabeIndependentData({ birth: clock }) : natal;
     for (const window of windows) {
-      const sample = await measure(request(method, window, { timeZoneId }));
-      assert.ok(sample.status === 200 || sample.status === 422, `${name}: unexpected status ${sample.status}`);
-      if (sample.status === 200) { fresh.push(sample); accepted.push(window); }
+      delete bench.lastPeriodWeight;
+      const sample = await measure(request(method, window, { timeZoneId }), true);
+      assert.equal(sample.status, 200, `${name}: ${window.start}`);
+      const response = JSON.parse(new TextDecoder().decode(sample.body!));
+      const chart = method === 'astrolabe-range' ? response.data.branches[0].first : response.data;
+      assert.deepEqual(chart.flow.period.events, scanReference(window, clock, source), window.start);
+      assert.ok(Number(bench.lastPeriodWeight) > 0);
+      maxWeight = Math.max(maxWeight, Number(bench.lastPeriodWeight));
+      fresh.push(sample); accepted.push(window);
       if (window.start.startsWith('1911-02-02') || window.start.startsWith('2055-09-03')) {
-        assert.equal(sample.status, window.start.startsWith('1911-02-02') ? 200 : 422);
+        assert.equal(sample.status, 200);
         t.diagnostic(`${window.start}: HTTP ${sample.status}, ${sample.cpu.toFixed(3)} ms fresh CPU`);
       }
     }
-    assert.ok(accepted.length >= 6, `${name}: only ${accepted.length} fresh windows admitted`);
+    assert.equal(accepted.length, 21, name);
+    t.diagnostic(`${name} cold max weight ${maxWeight}`);
+    if (period === compatibilityChart) assert.ok(maxWeight <= 7000);
     bench.freshPeriodBenchmark = false;
     const warmWindow = accepted[0];
     await measure(request(method, warmWindow, { timeZoneId }));
@@ -456,9 +287,117 @@ test('minified Worker bounds fresh ephemeris windows and warm requests', async (
   }
   const dense = shift({ ...example, pageDays: 2, bodies: [...bodies] }, Date.parse('2025-03-13T12:00:00Z'));
   assert.doesNotThrow(() => checkRemoteBudget('astrolabe', { birth, flow: flowAt(dense) }));
-  assert.equal((await measure(request('astrolabe', dense))).status, 422);
+  const denseResult = await measure(request('astrolabe', dense), true);
+  assert.equal(denseResult.status, 200);
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(denseResult.body!)).data.flow.period.events, scanReference(dense, birth, natal));
+  const veryDense = shift(dense, Date.parse('2025-04-04T12:00:00Z'));
+  assert.doesNotThrow(() => checkRemoteBudget('astrolabe', { birth, flow: flowAt(veryDense) }));
+  const recoveredTwoDays = await measure(request('astrolabe', veryDense), true);
+  assert.equal(recoveredTwoDays.status, 200);
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(recoveredTwoDays.body!)).data.flow.period.events, scanReference(veryDense, birth, natal));
+  t.diagnostic(`${veryDense.start} recovered cold weight ${bench.lastPeriodWeight}`);
   const denseWithoutMoon = shift(compatibilityChart, Date.parse('1944-03-30T22:10:00Z'));
-  assert.equal((await measure(request('astrolabe', denseWithoutMoon, { birthYear: 1924 }))).status, 422);
+  const oldDense = await measure(request('astrolabe', denseWithoutMoon, { birthYear: 1924 }), true);
+  assert.equal(oldDense.status, 200);
+  const birth1924 = { ...birth, year: 1924 };
+  const natal1924 = await calculateAstrolabeIndependentData({ birth: birth1924 });
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(oldDense.body!)).data.flow.period.events,
+    scanReference(denseWithoutMoon, birth1924, natal1924));
+  const denseFiveDays = shift(compatibilityChart, Date.parse('1944-06-18T22:10:00Z'));
+  assert.doesNotThrow(() => checkRemoteBudget('astrolabe', { birth: birth1924, flow: flowAt(denseFiveDays) }));
+  const recovered = await measure(request('astrolabe', denseFiveDays, { birthYear: 1924 }), true);
+  assert.equal(recovered.status, 200);
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(recovered.body!)).data.flow.period.events,
+    scanReference(denseFiveDays, birth1924, natal1924));
+  const crowdedFiveDays = shift(compatibilityChart, Date.parse('1946-03-10T22:10:00Z'));
+  assert.doesNotThrow(() => checkRemoteBudget('astrolabe', { birth: birth1924, flow: flowAt(crowdedFiveDays) }));
+  const doubleCrossing = await measure(request('astrolabe', crowdedFiveDays, { birthYear: 1924 }), true);
+  assert.equal(doubleCrossing.status, 200);
+  const rows = scanReference(crowdedFiveDays, birth1924, natal1924);
+  assert.equal(rows.filter(row => row.kind === 'sky_aspect' && row.moving === 'jupiter' && row.target === 'true_node').length, 0);
+  assert.equal(rows.length, 6);
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(doubleCrossing.body!)).data.flow.period.events, rows);
+  t.diagnostic(`${crowdedFiveDays.start} recovered cold weight ${bench.lastPeriodWeight}`);
+  // 保留原窗。校准后木星与真交点不再越过目标角，另列两组确有往返的五日窗。
+  for (const [first, planet, times] of [
+    ['1905-09-09T22:10:00Z', 'uranus', ['1905-09-10T03:25:30.000Z','1905-09-13T13:24:36.000Z']],
+    ['1948-01-20T22:10:00Z', 'saturn', ['1948-01-21T03:07:35.000Z','1948-01-25T09:48:48.000Z']],
+  ] as const) {
+    const period = shift(compatibilityChart, Date.parse(first));
+    const expected = scanReference(period, birth1924, natal1924);
+    const actual = await measure(request('astrolabe', period, { birthYear:1924 }), true);
+    assert.equal(actual.status, 200);
+    assert.deepEqual(expected.filter(e => e.kind === 'sky_aspect' && e.moving === planet && e.target === 'true_node').map(e => e.utcDateTime), times);
+    assert.deepEqual(JSON.parse(new TextDecoder().decode(actual.body!)).data.flow.period.events, expected);
+  }
+  // 全历元日移扫描中出现的密集边界，特别是多个目标同时逼近半秒舍入边界。
+  for (const [dayStart, source, b, n] of [
+    ['1939-01-05T12:00:00Z', veryDense, birth, natal],
+    ['1941-05-10T12:00:00Z', veryDense, birth, natal],
+    ['1974-03-05T22:10:00Z', crowdedFiveDays, birth1924, natal1924],
+    ['2011-10-24T22:10:00Z', crowdedFiveDays, birth1924, natal1924],
+  ] as const) {
+    const window = shift(source, Date.parse(dayStart));
+    const observed = await measure(request('astrolabe', window, { birthYear: b.year }), true);
+    assert.equal(observed.status, 200, dayStart);
+    assert.deepEqual(JSON.parse(new TextDecoder().decode(observed.body!)).data.flow.period.events,
+      scanReference(window, b, n), dayStart);
+    t.diagnostic(`${dayStart} cold weight ${bench.lastPeriodWeight}`);
+  }
+  const options = { includeAsteroids: true, houseSystem: 'placidus', termsMode: 'ptolemaic', lotOfFortuneMode: 'ptolemy-constant' } as const;
+  const slow: Body[] = ['mars', 'saturn', 'uranus'];
+  const outer: Body[] = [...slow, 'jupiter', 'neptune', 'mercury'];
+  for (const [timeZoneId, year, cases] of [
+    ['Asia/Shanghai', 1924, [
+      ['2025-04-04', 7, slow],
+      ['2025-04-04', 2, ['moon', ...slow, 'jupiter', 'neptune']],
+      ['2025-04-04', 4, outer],
+      ['2025-04-04', 3, [...outer, 'true_node']],
+    ]],
+    // 早期日移审计在纽约窄档位触限的全部页面；固定输入，不存预期事件。
+    ['America/New_York', 1990, [
+      '1901-04-03', '1901-04-11', '1907-07-31', '1911-07-11', '1912-07-14', '1916-07-21', '1917-09-30',
+      '1920-04-18', '1923-04-07', '1923-05-07', '1926-02-12', '1926-10-27', '1936-04-21', '1937-07-12',
+      '1938-09-04', '1939-01-05', '1939-05-18', '1939-09-27', '1941-05-10', '1943-07-17', '1944-03-17', '1946-03-13',
+      '1949-03-14', '1952-08-12', '1952-10-03', '1953-10-15', '1954-01-04', '1955-01-08', '1955-08-24',
+      '1958-03-27', '1959-10-24', '1962-09-06', '1963-11-07', '1964-12-06', '1966-09-14', '1970-01-03',
+      '1972-09-22', '1975-10-04', '1979-11-11', '1981-03-28', '1983-06-24', '1984-11-08', '1988-06-21',
+      '1989-07-25', '1991-11-12', '1993-05-21', '1993-10-30', '1994-06-08', '1998-03-04', '1999-11-04',
+      '2002-01-28', '2005-12-30', '2010-12-20', '2012-01-22', '2015-02-25', '2025-04-20', '2032-07-15',
+      '2038-01-05', '2043-06-29', '2048-05-27', '2051-10-26', '2058-01-17', '2059-08-22', '2060-12-14',
+      '2063-09-21', '2065-03-14', '2066-08-20', '2068-10-17', '2070-05-03', '2071-04-29', '2075-03-02',
+      '2075-12-30', '2076-03-31', '2080-03-23', '2087-09-22', '2089-05-09', '2093-07-30', '2094-09-30',
+      '2095-09-20', '2095-12-26', '2097-02-03', '2097-04-11', '2097-07-08', '2098-05-30', '2098-07-27',
+      '2100-10-25',
+    ].map(date => [date, 1, bodies] as const)],
+  ] as const) {
+    const b = { ...birth, year, timezone: undefined, timeZoneId };
+    const source = await calculateAstrolabeIndependentData({ birth: b, options });
+    let maxWeight = 0;
+    for (const [date, pageDays, selected] of cases) {
+      const p = shift({ ...example, bodies: [...selected], pageDays }, Date.parse(date + 'T12:00:00Z'));
+      const input = { birth: b, options, question: '问题', flow: flowAt(p), prompt: { eventDetail: 'full' } };
+      delete bench.lastPeriodWeight;
+      const sample = await measure(new Request('https://local/api/calculate', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ method: 'astrolabe', input }),
+      }), true);
+      const label = `${timeZoneId} asteroids ${date} ${pageDays}d`;
+      assert.equal(sample.status, 200, label);
+      assert.ok(Number(bench.lastPeriodWeight) > 0 && Number(bench.lastPeriodWeight) <= 2600);
+      const actual = JSON.parse(new TextDecoder().decode(sample.body!)).data.flow.period.events;
+      assert.deepEqual(actual, scanReference(p, b, source), label);
+      if (date === '1944-03-17') {
+        assert.equal(actual.length, 17);
+        const simultaneous = (actual as Event[]).filter(e => e.utcDateTime === '1944-03-17T20:31:29.000Z');
+        assert.ok(simultaneous.some(e => e.kind === 'house_ingress' && e.moving === 'moon' && e.house === 10));
+        assert.ok(simultaneous.some(e => e.kind === 'transit_aspect' && e.moving === 'moon' && e.target === 'mc'));
+        assert.ok((actual as Event[]).some(e => e.kind === 'sky_aspect' && e.moving === 'uranus' &&
+          e.target === 'true_node' && e.utcDateTime === '1944-03-18T01:49:16.000Z'));
+      }
+      maxWeight = Math.max(maxWeight, Number(bench.lastPeriodWeight));
+    }
+    t.diagnostic(`${timeZoneId} asteroids ${cases.length} cold windows max weight ${maxWeight}`);
+  }
 });
 
 const vedicBaseBirth = {

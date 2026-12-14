@@ -1,9 +1,12 @@
 import { LunarMonth } from 'tyme4ts';
 import { inputError } from '../../core/domain-error-base';
+import { completedCivilYears } from '../shared/fixed-offset-time';
 import { EARTHLY_BRANCHES } from './constants';
 import { earthlyBranchToPalaceIndex, fixIndex, formatSolarDate, getStemBranchSet, parseSolarDate, resolveFlowYearDoujunIndex, resolveLeapMonthOffset, resolveZiweiEffectiveCalendar, solarToLunarInfo, type SimpleClockTime, type SimpleSolarDate } from './calendar';
 import { getHoroscopeStars, getMutagensByStem, getPalaceNames, getYearly12 } from './stars';
-import type { MutagenTable, ZiweiAstrolabe, ZiweiHoroscope } from './types';
+import type { ZiweiAstrolabe, ZiweiHoroscope } from './types';
+
+import { flowSpans } from './flow-spans';
 
 export interface BuildZiweiHoroscopeOptions {
   /** 可选精确参考时刻（用于 horoscopeDivide 为 exact 时按真实交节瞬时判定）。 */
@@ -14,7 +17,6 @@ export interface BuildZiweiHoroscopeOptions {
   birthBirthdayMonthDay?: { month: number; day: number };
   birthCivilDate?: SimpleSolarDate;
   referenceCivilDate?: SimpleSolarDate;
-  mutagenTable?: MutagenTable;
 }
 
 /** 分别计算换岁与流年分界，再求半开区间交集（支持跨午夜回拨产生的多段生辰区间）。 */
@@ -23,7 +25,7 @@ export async function buildZiweiYearlyIntervals(
   birthAgeYear: number,
   birthTimestamp: number,
   ageYearSpans: (year: number) => Promise<ReadonlyArray<{ startTimestamp: number; endTimestamp: number }>>,
-  flowYearStart: (year: number) => Promise<number>,
+  flowYearStart: (year: number) => Promise<number | readonly number[]>,
 ) {
   const intervals: Array<{ age: number; solarYear: number; startTimestamp: number; endTimestamp: number }> = [];
   for (let age = ageRange[0]; age <= ageRange[1]; age++) {
@@ -34,9 +36,12 @@ export async function buildZiweiYearlyIntervals(
       const end = span.endTimestamp;
       if (start >= end) continue;
       for (let solarYear = ageYear - 1; solarYear <= ageYear + 1; solarYear++) {
-        const startTimestamp = Math.max(start, await flowYearStart(solarYear));
-        const endTimestamp = Math.min(end, await flowYearStart(solarYear + 1));
-        if (startTimestamp < endTimestamp) intervals.push({ age, solarYear, startTimestamp, endTimestamp });
+        const spans = flowSpans(await flowYearStart(solarYear), await flowYearStart(solarYear + 1));
+        for (const flow of spans) {
+          const startTimestamp = Math.max(start, flow.startTimestamp);
+          const endTimestamp = Math.min(end, flow.endTimestamp);
+          if (startTimestamp < endTimestamp) intervals.push({ age, solarYear, startTimestamp, endTimestamp });
+        }
       }
     }
   }
@@ -75,9 +80,7 @@ export function buildZiweiHoroscope(
     const birthDate = options?.birthCivilDate ?? astrolabe.rawDates.birthSolarDate ?? parseSolarDate(astrolabe.solarDate);
     const birthday = options?.birthBirthdayMonthDay ?? birthDate;
     const referenceDate = options?.referenceCivilDate ?? date;
-    const beforeBirthday = referenceDate.month < birthday.month
-      || (referenceDate.month === birthday.month && referenceDate.day < birthday.day);
-    nominalAge = referenceDate.year - birthDate.year + 1 - Number(beforeBirthday);
+    nominalAge = completedCivilYears({ year: birthDate.year, month: birthday.month, day: birthday.day }, referenceDate) + 1;
   }
   if (nominalAge < 1) {
     throw inputError('独立紫微预览仅支持 1 岁及以上的有效运限。', 'referenceTime');
@@ -148,7 +151,7 @@ export function buildZiweiHoroscope(
     heavenlyStem: stem,
     earthlyBranch: branch,
     palaceNames: getPalaceNames(index),
-    mutagen: getMutagensByStem(stem, options?.mutagenTable ?? astrolabe.rules.mutagenSchool),
+    mutagen: getMutagensByStem(stem, astrolabe.rules.mutagenSchool),
     ...(scope ? { stars: getHoroscopeStars(stem, branch, scope, astrolabe.rules.kuiYueMode) } : {}),
   });
 

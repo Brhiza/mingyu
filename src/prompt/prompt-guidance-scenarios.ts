@@ -48,13 +48,19 @@ export function hasExactBaziZiweiCrossBalance(
 
 const DIVINATION_SCENARIO_RULE = '一事一占：依已列条件断应期，缺依据提示观察点；追问沿用原盘不重起。';
 
+const NATAL_RULES: Partial<Record<MethodFamily, string>> = guidanceRules.natalRules;
 const SCENARIO_RULES: Partial<Record<MethodFamily, string>> = {
   'sanshan-shengbei': DIVINATION_SCENARIO_RULE,
   'random-divination': DIVINATION_SCENARIO_RULE,
   ...guidanceRules.scenarioRules,
 };
 
-const SCENARIO_OVERRIDES: Partial<Record<Method, string>> = guidanceRules.scenarioOverrides;
+const SCENARIO_OVERRIDES: Partial<Record<Method, string>> = {
+  ...guidanceRules.scenarioOverrides,
+  // 同属 card-sign，不可按 family 将两种牌阵的读法混用。
+  tarot: guidanceRules.scenarioRules.tarot,
+  lenormand: guidanceRules.scenarioRules.lenormand,
+};
 
 export { extractExactAgeFromText as extractChartAge };
 const extractChartAge = extractExactAgeFromText;
@@ -66,7 +72,7 @@ export function getScenarioRule(
   exactCrossBalance: boolean,
   meta?: PromptMeta,
 ): string {
-  const age = extractChartAge(promptText);
+  const age = meta?.subjectAge !== undefined ? meta.subjectAge : extractChartAge(promptText);
   const youngChild = age !== null && age < 6;
   const isMinor = age !== null && age < 16;
   const isKnownAdult = age !== null && age >= 16;
@@ -74,9 +80,15 @@ export function getScenarioRule(
     const baseSyn = hasUncertainTimeSignal(method, promptText, meta)
       ? '双盘对照：先简述底色再析跨盘互动；多候选时分别说明差异，不私自选盘。'
       : '双盘对照：先简述各自底色再析跨盘互动与制衡，避免宿命恐吓。';
-    if (method === 'astrolabe-synastry'
-      && (promptText.includes('【组合中点盘】') || promptText.includes('【时空盘（Davison）】') || promptText.includes('【马克思盘'))) {
-      return `${baseSyn}合盘层级：比较盘断互动磨合与长稳，组合/时空盘看关系共同体趋势，马克思盘仅作双方主观心理补充、严禁混同现实事件。`;
+    if (method === 'astrolabe-synastry') {
+      const joint = [
+        /^【组合中点盘】$/mu.test(promptText) && '组合',
+        /^【时空盘（Davison）】$/mu.test(promptText) && '时空',
+      ].filter(Boolean).join('/');
+      const marks = /^【马克思盘（[^\r\n]+）】$/mu.test(promptText);
+      if (joint || marks) {
+        return `${baseSyn}合盘层级：比较盘断互动磨合与长稳${joint ? `，${joint}盘看关系共同体趋势` : ''}${marks ? '，马克思盘仅作双方主观心理补充、严禁混同现实事件' : ''}。`;
+      }
     }
     return baseSyn;
   }
@@ -118,10 +130,11 @@ export function getScenarioRule(
     }
     if (TRADITIONAL_DIVINATION_METHODS.has(method) || MACRO_LUCK_METHODS.has(method)) {
       const base = SCENARIO_OVERRIDES[method] ?? SCENARIO_RULES[family] ?? '';
-      const rangeGuard = '多分支范围：严禁私自选定单一分支，先述共同点与分化条件再核验。';
+      const rangeGuard = '区间内仅一支时说明稳定事实，不把代表时刻认作实占时刻。多分支范围：严禁私自选定单一分支，先述共同点与分化条件再核验。';
       return base ? `${rangeGuard}${base}` : rangeGuard;
     }
   }
+  if (meta?.hasTiming === false && NATAL_RULES[family]) return NATAL_RULES[family];
   const baseRule = SCENARIO_OVERRIDES[method] ?? SCENARIO_RULES[family] ?? '';
   if (FENGSHUI_METHODS.has(method) && !/(?:住宅|主卧|卧室|入户门|居家|客厅|灶位|厨房|睡床)/u.test(promptText)
     && /(?:办公|写字楼|公司|工位|店铺|商铺|门店|前台|办公室)/.test(promptText)) {
@@ -182,9 +195,22 @@ export function getReplyStructureRule(
   style: PromptReplyStyle,
   promptText: string,
   uncertainTime = false,
+  meta?: PromptMeta,
 ): string {
+  if (method === 'zhouyi' && /共匹配十翼/u.test(promptText)) {
+    return '输出格式：按本页篇章列出命中十翼文本和白话导读，注明版本，不补卦爻辞或未返回的篇章。';
+  }
+  if (method === 'zhouyi' && /共匹配 \d+ 卦/u.test(promptText)) {
+    return '输出格式：按卦名与命中字段列本页摘录，区分节选与全文，不补未展开的原文。';
+  }
+  if (method === 'character-query' && promptText.includes('【汉字筛选】')) {
+    return '输出格式：按筛选条件说明本页候选和已列字段，不为未返回的字推算笔画、读音或释义。';
+  }
   if (method === 'bazi-reverse' && !uncertainTime) {
     return formatMarkdownSectionsRule(['命中时段与边界结论', '盘面与节气核验', '候选特征简析', '下一步核实建议']);
+  }
+  if (uncertainTime && (TRADITIONAL_DIVINATION_METHODS.has(method) || MACRO_LUCK_METHODS.has(method))) {
+    return formatMarkdownSectionsRule(['范围内共同结论', '变化边界与各支依据', '核验与下一步建议'], { concise: style === 'concise' });
   }
   const fixed = REPLY_BY_METHOD[method] ?? REPLY_BY_GROUP.find(([methods]) => methods.has(method))?.[1];
   if (fixed) {
@@ -212,7 +238,7 @@ export function getReplyStructureRule(
     return `输出格式（专业详尽）：按「## 核心定调与现实对照」「## 深度拆解（${layerDesc}）」「## 阶段走势与触发条件」「## 阻力、流派边界与反证」「## 落地策略」五段输出。`;
   }
   if (uncertainTime) {
-    const age = extractChartAge(promptText);
+    const age = meta?.subjectAge !== undefined ? meta.subjectAge : extractChartAge(promptText);
     const isMinor = age !== null && age < 16;
     const isCrossJieqiKnownHour = method === 'bazi' && /月柱：不确定/.test(promptText) && /时柱：[^\n（]*?(?<!不确定)（|时柱：[^\n（]+；/.test(promptText) && !/时柱：不确定/.test(promptText);
     const isCrossEpoch = method === 'bazi' && /(?:【纪元\s*2|年柱：不确定|月柱：不确定|日柱：不确定)/.test(promptText);

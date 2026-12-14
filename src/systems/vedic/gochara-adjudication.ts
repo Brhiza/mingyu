@@ -1,7 +1,6 @@
-import { embeddedEphemeris } from '../astrology/ephemeris';
-import { zodiacSignIndex } from '../astronomy/circle-math';
-import { timestampToJulianDay } from '../astronomy/ephemeris';
-import { formatPromptInstant } from '../shared/fixed-offset-time';
+import { sharedSigns, vedicTransitYear } from './gochara-events';
+import { isVedicEphemerisYear } from './ephemeris-range';
+import { formatSkyInstant } from '../shared/sky-clock';
 import type { calculateVedicData } from '../vedic';
 import { GRAHA_NAMES, RASHIS } from './constants';
 import {
@@ -10,6 +9,7 @@ import {
   TRANSIT_OUTLOOK_LABELS,
   TRANSIT_WEIGHT_LABELS,
   relativeHouse,
+  vedicDoubleTransitEvidence,
 } from './dosha';
 
 export type VedicChartData = Awaited<ReturnType<typeof calculateVedicData>>;
@@ -34,11 +34,7 @@ export function buildVedicGocharaSection(
   const dashaVedhaNote = jupiter.vedhaActive && dasha.dashaTransitSynergy !== 'none'
     ? '木星阻滞削弱大运联动。'
     : '';
-  const doubleTransitEvidence = dasha.doubleTransitTargets ? [
-    ...(dasha.doubleTransitTargets.maha?.active ? [`大运主星${GRAHA_NAMES[dasha.doubleTransitTargets.maha.lord].zh}`] : []),
-    ...(dasha.doubleTransitTargets.antar?.active ? [`分运主星${GRAHA_NAMES[dasha.doubleTransitTargets.antar.lord].zh}`] : []),
-    ...dasha.doubleTransitTargets.houses.filter(({ active }) => active).map(({ house }) => `本命第${house}宫`),
-  ] : [];
+  const doubleTransitEvidence = vedicDoubleTransitEvidence(dasha);
   const dashaEvidence = dasha.lord
     ? `- 大运联动：当前主星为${GRAHA_NAMES[dasha.lord].zh}。${dasha.natalActivation
       ? (dasha.aspectFromJupiter === 1 ? '过境木星与大运主星本命同宫。' : `过境木星以${dasha.aspectFromJupiter}位眼照大运主星本命。`)
@@ -47,148 +43,65 @@ export function buildVedicGocharaSection(
   const savLabel = (sav: number) => (sav <= 25 ? '弱宫' : sav >= 30 ? '强宫' : '中平');
   const forwardIngressNote = (explicitYears.some((y) => y > refYear) || hasNextYear)
     ? (() => {
-        const targetEnd = Math.min(2099, Math.max(refYear + 1, ...explicitYears));
-        const startTs = Date.parse(referenceTime);
-        const endTs = Date.UTC(targetEnd, 11, 31, 12);
-        if (!Number.isFinite(startTs) || endTs <= startTs) return '';
-        const zodiac = data.basis.zodiacId;
-        const nodeBody = data.basis.nodeModel === 'mean' ? 'mean_node' : 'true_node';
-        const moonSign = data.grahas.moon.signIndex;
-        const lagnaSign = data.lagna.signIndex;
-        const bodies = [
-          { key: 'saturn' as const, body: 'saturn' as const, label: '土星' },
-          { key: 'jupiter' as const, body: 'jupiter' as const, label: '木星' },
-          { key: 'rahu' as const, body: nodeBody, label: '罗睺/计都' },
-        ];
-        const curSigns = new Map(bodies.map((b) => [b.key, zodiacSignIndex(embeddedEphemeris.longitude(b.body, timestampToJulianDay(startTs), { zodiac }))]));
-        const ingresses: string[] = [];
-        for (let t = startTs + 15 * 86_400_000; t <= endTs; t += 15 * 86_400_000) {
-          const jd = timestampToJulianDay(t);
-          for (const b of bodies) {
-            const si = zodiacSignIndex(embeddedEphemeris.longitude(b.body, jd, { zodiac }));
-            const prevSi = curSigns.get(b.key);
-            if (prevSi !== undefined && si !== prevSi) {
-              curSigns.set(b.key, si);
-              let lo = t - 15 * 86_400_000;
-              let hi = t;
-              for (let s = 0; s < 7; s++) {
-                const mid = (lo + hi) / 2;
-                const mSi = zodiacSignIndex(embeddedEphemeris.longitude(b.body, timestampToJulianDay(mid), { zodiac }));
-                if (mSi === prevSi) lo = mid;
-                else hi = mid;
-              }
-              const ym = new Date(hi).toISOString().slice(0, 7);
-              const signStep = (si - prevSi + 12) % 12;
-              if (b.key === 'rahu') {
-                const verb = signStep === 11 ? '逆行移入' : signStep === 1 ? '顺行回入' : '移入';
-                const ki = (si + 6) % 12;
-                const returnTag = si === data.grahas.rahu.signIndex ? '【罗计回归本命轴线】' : '';
-                ingresses.push(`${ym}罗睺${verb}${RASHIS[si].zhCN}(月${relativeHouse(si, moonSign)}/命${relativeHouse(si, lagnaSign)})·计都${verb}${RASHIS[ki].zhCN}(月${relativeHouse(ki, moonSign)}/命${relativeHouse(ki, lagnaSign)})${returnTag}`);
-              } else {
-                const verb = signStep === 11 ? '逆行回入' : '进';
-                const moonH = relativeHouse(si, moonSign);
-                const lagnaH = relativeHouse(si, lagnaSign);
-                const bav = data.ashtakavarga.bavBySign[b.key]?.[si];
-                const sav = data.ashtakavarga.savByHouse[lagnaH - 1];
-                const KAKSHYA_LORDS = ['saturn', 'jupiter', 'mars', 'sun', 'venus', 'mercury', 'moon', 'asc'] as const;
-                const exactDeg = ((embeddedEphemeris.longitude(b.body, timestampToJulianDay(hi), { zodiac }) % 30) + 30) % 30;
-                const kakshyaLord = KAKSHYA_LORDS[Math.min(7, Math.floor(exactDeg / 3.75))]!;
-                const kakshyaName = kakshyaLord === 'asc' ? '上升' : GRAHA_NAMES[kakshyaLord].zh;
-                const akTag = sav !== undefined
-                  ? `·${bav !== undefined ? `BAV${bav}/` : ''}SAV${sav}${sav <= 25 ? '弱' : sav >= 30 ? '强' : ''}(Kakshya:${kakshyaName})`
-                  : '';
-                const debTag = (b.key === 'saturn' && si === 0) || (b.key === 'jupiter' && si === 9) ? '·落陷' : '';
-                const shaniTag = b.key === 'saturn'
-                  ? ([12, 1, 2].includes(moonH) ? '·SadeSati' : (moonH === 8 || lagnaH === 8) ? '·AshtamaShani' : (moonH === 4 || [1, 4, 7, 10].includes(lagnaH)) ? '·KantakaShani' : '')
-                  : '';
-                const overlap = antarWindows.find((w) => hi >= w.startMs && hi < w.endMs);
-                const overlapTag = overlap ? `·叠${overlap.mahaZh}/${overlap.antarZh}分运` : '';
-                ingresses.push(`${ym}${b.label}${verb}${RASHIS[si].zhCN}(月${moonH}/命${lagnaH}${debTag}${shaniTag}${akTag}${overlapTag})`);
-              }
-            }
+        const candidates = futureTargetYears.filter(isVedicEphemerisYear);
+        if (!candidates.length) return '- 所问年份超出过境星历范围，不补推换座。';
+        // 每个目标年独立建立天体轨迹，远年问题不扫描中间无关年份。
+        const covered = candidates.map(y => vedicTransitYear(data, y));
+        const omitted = futureTargetYears.filter(year => !covered.some(c => c.year === year));
+        const moonSign = data.grahas.moon.signIndex, lagnaSign = data.lagna.signIndex;
+        const stamp = (t: number) => new Date(Math.floor(t)).toISOString().slice(0, 19).replace('T', ' ');
+        const shani = (si: number) => {
+          const moonH = relativeHouse(si, moonSign), lagnaH = relativeHouse(si, lagnaSign);
+          return [12, 1, 2].includes(moonH) ? '·SadeSati'
+            : moonH === 8 || lagnaH === 8 ? '·AshtamaShani'
+            : moonH === 4 || [1, 4, 7, 10].includes(lagnaH) ? '·KantakaShani' : '';
+        };
+        const hits = covered.flatMap(c => c.ingresses.map(({ at, direction, key, sign: si }) => {
+          const moonH = relativeHouse(si, moonSign), lagnaH = relativeHouse(si, lagnaSign);
+          if (key === 'rahu') {
+            const ki = (si + 6) % 12;
+            const verb = direction < 0 ? '逆行移入' : '顺行回入';
+            const tag = si === data.grahas.rahu.signIndex ? '【罗计同本命轴星座】' : '';
+            return `${stamp(at)}罗睺${verb}${RASHIS[si].zhCN}(月${moonH}/命${lagnaH})·计都${verb}${RASHIS[ki].zhCN}(月${relativeHouse(ki, moonSign)}/命${relativeHouse(ki, lagnaSign)})${tag}`;
           }
-        }
-        const nodeExactHits: string[] = [];
-        const natalNodeTargets = (['sun', 'moon', 'mars', 'mercury', 'jupiter', 'venus', 'saturn', 'rahu', 'ketu'] as const).map((k) => ({
-          k,
-          name: GRAHA_NAMES[k].zh,
-          sign: data.grahas[k].signIndex,
-          lon: data.grahas[k].signIndex * 30 + data.grahas[k].signDeg,
+          const bav = data.ashtakavarga.bavBySign[key]?.[si];
+          const sav = data.ashtakavarga.savByHouse[lagnaH - 1];
+          // 换座后的首个 Kakshya，顺行由0°入，逆行由30°下侧入。
+          const kakshya = direction < 0 ? '上升' : GRAHA_NAMES.saturn.zh;
+          const akTag = sav === undefined ? '' : `·${bav === undefined ? '' : `BAV${bav}/`}SAV${sav}${sav <= 25 ? '弱' : sav >= 30 ? '强' : ''}(Kakshya:${kakshya})`;
+          const deb = (key === 'saturn' ? si === 0 : si === 9) ? '·落陷' : '';
+          const overlap = antarWindows.find(w => at >= w.startMs && at < w.endMs);
+          const tag = overlap ? `·叠${overlap.mahaZh}/${overlap.antarZh}分运` : '';
+          return `${stamp(at)}${GRAHA_NAMES[key].zh}${direction < 0 ? '逆行回入' : '进'}${RASHIS[si].zhCN}(月${moonH}/命${lagnaH}${deb}${key === 'saturn' ? shani(si) : ''}${akTag}${tag})`;
         }));
-        const nodeSeen = new Set<string>();
-        for (const ty of futureTargetYears) {
-          const yStart = Date.UTC(ty, 0, 15, 12);
-          const yEnd = Date.UTC(ty, 11, 20, 12);
-          for (let t = Math.max(startTs, yStart); t <= yEnd; t += 15 * 86_400_000) {
-            const rLon = embeddedEphemeris.longitude(nodeBody, timestampToJulianDay(t), { zodiac });
-            const kLon = (rLon + 180) % 360;
-            const ym = new Date(t).toISOString().slice(0, 7);
-            for (const [nLabel, nLon] of [['罗', rLon], ['计', kLon]] as const) {
-              const nSign = zodiacSignIndex(nLon);
-              for (const nt of natalNodeTargets) {
-                if (nt.sign !== nSign) continue;
-                const diff = Math.abs(((nLon - nt.lon + 540) % 360) - 180);
-                if (diff <= 1.5 && !nodeSeen.has(`${ty}:${nLabel}:${nt.k}`)) {
-                  nodeSeen.add(`${ty}:${nLabel}:${nt.k}`);
-                  nodeExactHits.push(`${ym}${nLabel}合本命${nt.name}`);
-                }
-              }
-            }
-          }
-        }
-        const midTargetTs = Date.UTC(targetEnd, 6, 15, 12);
-        let midSnapshot = '';
-        if (targetEnd > refYear && midTargetTs > startTs) {
-          const midJd = timestampToJulianDay(midTargetTs);
-          const midSat = zodiacSignIndex(embeddedEphemeris.longitude('saturn', midJd, { zodiac }));
-          const midJup = zodiacSignIndex(embeddedEphemeris.longitude('jupiter', midJd, { zodiac }));
-          const midRahu = zodiacSignIndex(embeddedEphemeris.longitude(nodeBody, midJd, { zodiac }));
-          const midKetu = (midRahu + 6) % 12;
-          const midSatLagnaH = relativeHouse(midSat, lagnaSign);
-          const midJupLagnaH = relativeHouse(midJup, lagnaSign);
-          const satBav = data.ashtakavarga.bavBySign.saturn?.[midSat];
-          const satSav = data.ashtakavarga.savByHouse[midSatLagnaH - 1];
-          const jupBav = data.ashtakavarga.bavBySign.jupiter?.[midJup];
-          const jupSav = data.ashtakavarga.savByHouse[midJupLagnaH - 1];
-          const satAsp = new Set([0, 2, 6, 9].map((d) => (midSat + d) % 12));
-          const jupAsp = new Set([0, 4, 6, 8].map((d) => (midJup + d) % 12));
-          const dtLagna = [...satAsp].filter((s) => jupAsp.has(s)).map((s) => `命${relativeHouse(s, lagnaSign)}`).sort();
-          const dtMoon = [...satAsp].filter((s) => jupAsp.has(s)).map((s) => `月${relativeHouse(s, moonSign)}`).sort();
-          const dtSegments: Array<{ startM: number; endM: number; satSign: number; jupSign: number }> = [];
-          for (let m = 0; m < 12; m++) {
-            const mt = Date.UTC(targetEnd, m, 15, 12);
-            if (mt < startTs) continue;
-            const mJd = timestampToJulianDay(mt);
-            const mSat = zodiacSignIndex(embeddedEphemeris.longitude('saturn', mJd, { zodiac }));
-            const mJup = zodiacSignIndex(embeddedEphemeris.longitude('jupiter', mJd, { zodiac }));
-            const last = dtSegments.at(-1);
-            if (last && last.satSign === mSat && last.jupSign === mJup) {
-              last.endM = m + 1;
-            } else {
-              dtSegments.push({ startM: m + 1, endM: m + 1, satSign: mSat, jupSign: mJup });
-            }
-          }
-          const dtWindowText = dtSegments.map((seg) => {
-            const sAsp = new Set([0, 2, 6, 9].map((d) => (seg.satSign + d) % 12));
-            const jAsp = new Set([0, 4, 6, 8].map((d) => (seg.jupSign + d) % 12));
-            const shared = [...sAsp].filter((s) => jAsp.has(s));
-            const lagnaHits = shared.map((s) => relativeHouse(s, lagnaSign)).sort((a, b) => a - b);
-            const moonHits = shared.map((s) => relativeHouse(s, moonSign)).sort((a, b) => a - b);
-            const span = seg.startM === seg.endM ? `${seg.endM}月` : `${seg.startM}-${seg.endM}月`;
-            return `${span}(土${RASHIS[seg.satSign].zhCN}/木${RASHIS[seg.jupSign].zhCN}→${shared.length ? `命${lagnaHits.join('·')}/月${moonHits.join('·')}` : '无双照'})`;
-          }).join('；');
-          const midSatMoonH = relativeHouse(midSat, moonSign);
-          const midSatShani = [12, 1, 2].includes(midSatMoonH)
-            ? '·SadeSati'
-            : (midSatMoonH === 8 || midSatLagnaH === 8)
-              ? '·AshtamaShani'
-              : (midSatMoonH === 4 || [1, 4, 7, 10].includes(midSatLagnaH))
-                ? '·KantakaShani'
-                : '';
-          midSnapshot = `\n- ${targetEnd}年中过境快照：${targetEnd}-07-15，土${RASHIS[midSat].zhCN}(月${midSatMoonH}/命${midSatLagnaH}${midSat === 0 ? '·落陷' : ''}${midSatShani}·BAV${satBav}/SAV${satSav})、木${RASHIS[midJup].zhCN}(月${relativeHouse(midJup, moonSign)}/命${midJupLagnaH}${midJup === 9 ? '·落陷' : ''}·BAV${jupBav}/SAV${jupSav})、罗${RASHIS[midRahu].zhCN}/计${RASHIS[midKetu].zhCN}(命${relativeHouse(midRahu, lagnaSign)}/${relativeHouse(midKetu, lagnaSign)})；木土双照${[...dtLagna, ...dtMoon].join('/') || '无'}。${dtWindowText ? `\n- ${targetEnd}年木土双照窗口：${dtWindowText}。` : ''}`;
-        }
-        const nodeExactLine = nodeExactHits.length ? `\n- 目标年交点精确合本命：${nodeExactHits.slice(0, 4).join('、')}。` : '';
-        return `${ingresses.length ? `- 未来换座过境摘要：${ingresses.slice(0, 8).join('；')}。` : ''}${midSnapshot}${nodeExactLine}`;
+        const near = covered.flatMap(c => c.nodeHits).sort((a, b) => Number(b.exact) - Number(a.exact) || a.at - b.at);
+        const nodes = near.slice(0, 4).map(h => h.exact ? `${stamp(h.at)}${h.label}`
+          : `${stamp(h.at)}${h.label}（偏差${h.deviation < 0.005 ? '<0.005' : h.deviation.toFixed(3)}°）`);
+        const describeDouble = (shared: number[]) => {
+          const houses = (sign: number) => shared.map(s => relativeHouse(s, sign)).sort((a, b) => a - b).join('·');
+          return shared.length ? `命${houses(lagnaSign)}/月${houses(moonSign)}` : '无双照';
+        };
+        const segments = covered.map(c => {
+          const entries = c.doubleTransit.map(s =>
+            `${stamp(s.from).slice(5)}起(土${RASHIS[s.satSign].zhCN}/木${RASHIS[s.jupSign].zhCN}→${describeDouble(s.shared)})`);
+          return `- ${c.year}年木土双照（至下次换座或年末）：${entries.join('；')}。`;
+        });
+        const last = covered.at(-1)!;
+        const { saturn: sat, jupiter: jup, rahu } = last.reference;
+        const ketu = (rahu + 6) % 12;
+        const snapshot = (key: 'saturn' | 'jupiter', si: number) => {
+          const lagnaH = relativeHouse(si, lagnaSign);
+          const deb = (key === 'saturn' ? si === 0 : si === 9) ? '·落陷' : '';
+          return `${GRAHA_NAMES[key].zh}${RASHIS[si].zhCN}(月${relativeHouse(si, moonSign)}/命${lagnaH}${deb}${key === 'saturn' ? shani(si) : ''}·BAV${data.ashtakavarga.bavBySign[key]?.[si]}/SAV${data.ashtakavarga.savByHouse[lagnaH - 1]})`;
+        };
+        return [
+          '- 过境按 UTC，换座及合相由星历分停逆段数值求根，时间显示至秒。双照按木土换座分界。没有精确合相时列同座且偏差≤1.5°的最紧时点。',
+          omitted.length ? `- 超出星历范围，未补算${omitted.join('、')}年。` : '',
+          hits.length ? `- 目标年换座过境摘要（共${hits.length}条列${Math.min(8, hits.length)}条）：${hits.slice(0, 8).join('；')}。` : '- 目标年未检出木土与罗计换座。',
+          ...segments,
+          `- ${last.year}年中过境快照：${last.year}-07-15 12:00 UTC，${snapshot('saturn', sat)}、${snapshot('jupiter', jup)}、罗${RASHIS[rahu].zhCN}/计${RASHIS[ketu].zhCN}(命${relativeHouse(rahu, lagnaSign)}/${relativeHouse(ketu, lagnaSign)})；木土双照${describeDouble(sharedSigns(sat, jup))}。`,
+          nodes.length ? `- 目标年交点合相或近合（共${near.length}次列${nodes.length}次，精确成相优先）：${nodes.join('、')}。` : '- 目标年未检出罗计同座近合。',
+        ].filter(Boolean).join('\n');
       })()
     : '';
   const jupDesc = jupiter.vedhaActive
@@ -197,7 +110,7 @@ export function buildVedicGocharaSection(
       ? '中性磨合位'
       : `为${TRANSIT_OUTLOOK_LABELS[jupiterOutlook]}`;
   const baseSnapshotLines = [
-    `参考时刻（排盘基准日快照）：${formatPromptInstant(referenceTime, { timezone: data.input.birth.timezone, timeZoneId: data.input.birth.timeZoneId })}。以下当前过境以${data.partner ? '甲方' : '本命'}月亮与上升为基准${futureTargetYears.length ? `（已按提问年份优先前置未来过境节点与当年年中快照，下方基准日位置仅作对照）` : ''}。`,
+    `参考时刻（排盘基准日快照）：${formatSkyInstant(referenceTime, { timezone: data.input.birth.timezone, timeZoneId: data.input.birth.timeZoneId })}。以下当前过境以${data.partner ? '甲方' : '本命'}月亮与上升为基准${futureTargetYears.length ? `（已按提问年份优先前置未来过境节点与当年年中快照，下方基准日位置仅作对照）` : ''}。`,
     `- 土星：${saturn.signZh}，月亮起第${saturn.houseFromMoon}宫、上升起第${saturn.houseFromLagna}宫。${saturnStage}。单星吉点 ${saturn.bavBindus}(${TRANSIT_WEIGHT_LABELS[saturn.weight]})、宫位总吉点 ${saturn.savBindus}(${savLabel(saturn.savBindus)})。`,
     `- 木星：${jupiter.signZh}，月亮起第${jupiter.houseFromMoon}宫、上升起第${jupiter.houseFromLagna}宫，${jupDesc}。单星吉点 ${jupiter.bavBindus}(${TRANSIT_WEIGHT_LABELS[jupiter.weight]})、宫位总吉点 ${jupiter.savBindus}(${savLabel(jupiter.savBindus)})。${jupiter.vedhaActive ? `第${jupiter.vedhaHouse}宫见${jupiter.vedhaPlanets.map((planet) => GRAHA_NAMES[planet].zh).join('、')}形成过境阻滞。` : ''}`,
     dashaEvidence,

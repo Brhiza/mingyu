@@ -1,3 +1,4 @@
+import { castleGateStatus } from './castle-gate-status';
 import tables from './data/prompt.json';
 import type { z } from 'zod';
 import type { xuankongInput } from '../../schemas/index';
@@ -6,12 +7,12 @@ import { selectXuankongClassics } from '../classics/fengshui';
 import { formatClassicExcerpts } from '../classics/types';
 import { evaluateXuankongSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
 import { buildMethodSituationDigest } from '../situation-digest';
-import { getSolarTerm, getSolarTermPillarsAt, getSolarTermTime } from '../calendar';
-import { stripNegatedClauses, stripQuestionBackground } from '../question-context';
-import { formatCivilDate, pad2, resolveCivilTime } from '../shared/civil-time';
+import { xuankongFlowScope } from './flow-scope';
+import { formatCivilDate } from '../shared/civil-time';
 import { selectPalaceFocusStars } from './foundation';
-import { monthFlyingStar } from './flow';
-import { DOUBLE_STAR_META, formatZhengLing, starTimeliness } from './rules';
+import { formatSitMeasurement } from '../compass';
+import { monthFlyingStarSegments } from './flow';
+import { DOUBLE_STAR_META, HOURLY_STAR_SCOPE, formatZhengLing, NINE_STAR_SHORT, starTimeliness } from './rules';
 import { buildXuankongTopicFocus } from './topic-focus';
 import {
   buildXuankongFlowAlerts,
@@ -43,42 +44,21 @@ const schoolGuidance: Record<'shenshi' | 'wuchang', SchoolGuidanceEntry> = table
 
 function formatMonthJieBoundaryNote(monthFlow: NonNullable<XuankongData['flow']>['month']): string {
   if (!monthFlow) return '';
-  const mDate = monthFlow.date as { year: number; month: number; day: number };
-  const jie = getSolarTerm(mDate.year, mDate.month * 2 - 1);
-  const jieDayNum = getSolarTermTime(jie).getSolarDay().getDay();
-  const postDay = Math.min(28, jieDayNum + 1);
-  const preMonth = monthFlyingStar(mDate.year, mDate.month, 1);
-  const postMonth = monthFlyingStar(mDate.year, mDate.month, postDay);
-  if (preMonth.monthBranch === postMonth.monthBranch) return '';
-  const isPreJie = monthFlow.monthBranch === preMonth.monthBranch;
-  const altMonth = isPreJie ? postMonth : preMonth;
-  const curSampleDay = isPreJie ? 1 : postDay;
-  const altSampleDay = isPreJie ? postDay : 1;
-  const curPillar = getSolarTermPillarsAt(resolveCivilTime({ year: mDate.year, month: mDate.month, day: curSampleDay, hour: 12, minute: 0, second: 0, timezone: 8 }).utcTimestamp).month;
-  const altPillar = getSolarTermPillarsAt(resolveCivilTime({ year: mDate.year, month: mDate.month, day: altSampleDay, hour: 12, minute: 0, second: 0, timezone: 8 }).utcTimestamp).month;
-  const jieStr = `${pad2(mDate.month)}-${pad2(jieDayNum)}`;
-  if (isPreJie) {
-    return `节气月界：${mDate.year}-${pad2(mDate.month)}-${pad2(mDate.day)} 位于${jie.getName()}（${jieStr}）前之${curPillar}月（${monthFlow.starName}入中）；${jie.getName()}交节起（${jieStr}起）转属${altPillar}月（${altMonth.starName}入中）。`;
-  }
-  return `节气月界：${mDate.year}-${pad2(mDate.month)}-${pad2(mDate.day)} 位于${jie.getName()}（${jieStr}）后之${curPillar}月（${monthFlow.starName}入中）；公历 ${pad2(mDate.month)}-01 至${jie.getName()}交节前属${altPillar}月（${altMonth.starName}入中）。`;
+  const { year, month } = monthFlow.date;
+  const periods = monthFlyingStarSegments(year, month);
+  return `节气月界（${periods[0]!.jie}交节秒起换盘，含起不含止）：${periods.map(p =>
+    `${p.span}${p.solarTermYear}年盘·${p.monthGanZhi}月（${p.starName}入中）${p.monthBranch === monthFlow.monthBranch ? '〔所选时点〕' : ''}`
+  ).join('；')}。`;
 }
 
 export function renderXuankongPrompt(data: XuankongData, question: string, options?: Input['prompt']) {
-  const semanticQuestion = stripNegatedClauses(stripQuestionBackground(question));
-  const isOfficePrompt = isXuankongOfficeScenario(semanticQuestion);
+  const isOfficePrompt = isXuankongOfficeScenario(question);
   const flowYun = resolveXuankongEvaluationYun(data.flow?.year.year);
-  const hasMonthlyOnlyIntent = Boolean(data.flow?.month)
-    && /(?:流月|\d+\s*月|本月|下月|上月)/u.test(semanticQuestion)
-    && !/(?:流日|今日|今天|当日|当天|\d+\s*日|\d+\s*号|流时)/u.test(semanticQuestion);
-  const hasAnnualOnlyIntent = Boolean(data.flow?.year)
-    && /(?:20\d{2}\s*年|今年|明年|流年|九运|全年)/u.test(semanticQuestion)
-    && !/(?:流月|\d+\s*月|本月|下月|上月|流日|今日|今天|当日|当天|\d+\s*日|\d+\s*号|流时)/u.test(semanticQuestion);
-  const showMonthFlow = Boolean(data.flow?.month) && !hasAnnualOnlyIntent;
-  const showDayFlow = Boolean(data.flow?.day) && !hasMonthlyOnlyIntent && !hasAnnualOnlyIntent;
+  const { showMonthFlow, showDayFlow } = xuankongFlowScope(data.flow, question);
   const isMultiChart = data.charts.length > 1;
-  const jiuyunNote = isOfficePrompt
-    ? '九运换天心提醒：2024年交九运后，商业写字楼如未整栋翻建或改立大楼总向，仍依原建下卦论盘；如完成全栋翻建或重立外门总向则须按九运重新立极核盘（且实测立向偏离正中超3°须复核是否入兼向替卦）。'
-    : '九运换天心提醒：2024年交九运后，旧运建宅如未全面换顶大修/改门纳气仍依原建下卦论盘；如已完成屋顶重修或大改立向则须按九运重新立极核盘（且实测立向偏离正中超3°须复核是否入兼向替卦）。';
+  const originalMode = data.charts[0]?.mode ?? '下卦';
+  const renovation = isOfficePrompt ? '商业写字楼整栋翻建或改立大楼总向' : '旧宅全面换顶大修或大改立向';
+  const jiuyunNote = `九运换天心提醒：2024年立春交九运后，若未发生${renovation}，仍依原建${originalMode}论盘；如已改建须复核实际起运年。本盘按偏离山中线超过4.5°且不到7.5°核对兼向替卦，须计入测量误差。`;
   const charts = data.charts.map((chart) => {
     const yun = chart.period.yun;
     const evaluationYun = flowYun ?? yun;
@@ -90,10 +70,10 @@ export function renderXuankongPrompt(data: XuankongData, question: string, optio
       : '';
     const { sitting, facing } = chart.formationEvidence;
     const activeCastleInEval = evaluationYun !== yun
-      ? chart.castleGate.candidates.filter((c) => c.classification !== '未成城门' && c.evidence.waterStar === evaluationYun).map((c) => `${c.role}${c.mountain}方`)
+      ? chart.castleGate.candidates.filter((c) => castleGateStatus(c.classification, c.evidence.waterStar, yun, evaluationYun).activeWater).map((c) => `${c.role}${c.mountain}方`)
       : [];
     const gatePeriodNote = evaluationYun !== yun
-      ? `〔注：原建${yun}运城门于当前${evaluationYun}运已退气，九运纳气改重${evaluationYun}紫/${(evaluationYun % 9) + 1}白${activeCastleInEval.length ? `；惟${activeCastleInEval.join('、')}向星恰值${evaluationYun}运当令可参用` : ''}〕`
+      ? `〔注：原建${yun}运城门于当前${evaluationYun}运已退气，按${evaluationYun}运核对${NINE_STAR_SHORT[evaluationYun]}与${NINE_STAR_SHORT[(evaluationYun % 9) + 1]}${activeCastleInEval.length ? `；惟${activeCastleInEval.join('、')}向星恰值${evaluationYun}运当令可参用` : ''}〕`
       : '';
     const zhaoBlockNote = evaluateZhaoPalaceWaterBlock(chart, evaluationYun);
     return [`${chart.period.yuan}${yun}运（${chart.period.startYear}–${chart.period.endYear}），${chart.sitMountain}山${chart.facingMountain}向，${chart.mode}，${chart.formation}${candidateLabel}。`,
@@ -124,7 +104,7 @@ export function renderXuankongPrompt(data: XuankongData, question: string, optio
     ? (data.measurement.warnings.map((w) => w.replace(/。+$/u, '')).join('；') || '未跨二十四山边界')
     : '';
   const headerLines = [
-    data.measurement ? `修正后坐山${data.measurement.correctedDegree}°；${data.measurement.stability}；${warningsText}。` : '',
+    data.measurement && data.input.orientation.kind === 'degree' ? `${formatSitMeasurement(data.input.orientation, data.measurement)}${warningsText}。` : '',
     data.periodBoundary === '交界双候选' ? `运期跨立春交运边界，保留${data.charts.length}组候选。` : data.charts.length > 1 ? `共${data.charts.length}组候选盘。` : '',
   ].filter(Boolean);
   const schools = formatSchoolGuidance(options?.schools, schoolGuidance);
@@ -150,7 +130,7 @@ export function renderXuankongPrompt(data: XuankongData, question: string, optio
     : '';
   const jieNote = showMonthFlow ? formatMonthJieBoundaryNote(data.flow?.month ?? null) : '';
   const flowSection = data.flow
-    ? `【流年${showMonthFlow ? '流月' : ''}${showDayFlow ? '流日' : ''}${showDayFlow && data.flow.hour ? '流时' : ''}】\n年${data.flow.year.year}中宫${data.flow.year.centerStar}${showMonthFlow && data.flow.month ? `；月支${data.flow.month.monthBranch}中宫${data.flow.month.centerStar}` : ''}${showDayFlow && data.flow.day ? `；流日（${dayDateStr}）中宫${data.flow.day.centerStar}` : ''}${showDayFlow && data.flow.hour ? `；流时（${data.flow.hour.date.hour}时）${data.flow.hour.direction}中宫${data.flow.hour.centerStar}${data.input.hourDunMode === 'nearest-jiazi' ? `（${data.flow.hour.rule}）` : ''}` : ''}${jieNote ? `\n${jieNote}` : ''}`
+    ? `【流年${showMonthFlow ? '流月' : ''}${showDayFlow ? '流日' : ''}${showDayFlow && data.flow.hour ? '流时' : ''}】\n年${data.flow.year.year}中宫${data.flow.year.centerStar}${showMonthFlow && data.flow.month ? `；月支${data.flow.month.monthBranch}中宫${data.flow.month.centerStar}` : ''}${showDayFlow && data.flow.day ? `；流日（${dayDateStr}）中宫${data.flow.day.centerStar}` : ''}${showDayFlow && data.flow.hour ? `；流时（${data.flow.hour.clock}）${data.flow.hour.direction}中宫${data.flow.hour.centerStar}（${data.flow.hour.rule}）\n${HOURLY_STAR_SCOPE}` : ''}${showDayFlow && data.flow.day ? `\n${data.flow.day.rule}` : ''}${showMonthFlow && data.flow.month ? `\n${data.flow.month.rule}` : ''}${jieNote ? `\n${jieNote}` : ''}`
     : '';
   const text = [headerLines.length ? `【玄空飞星】\n${headerLines.join('\n')}` : '',
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',

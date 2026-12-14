@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 import { generateApiDocsHtml, generateApiDocsMarkdown } from '../../scripts/generate-api-docs';
 import { buildSkillZipBuffer, buildStandaloneCli } from '../../scripts/build-skill-package.mjs';
 import { bundleLicenseEntries } from '../../scripts/bundle-licenses.mjs';
-import { methodExamples } from '../../scripts/method-examples.mjs';
 import { methodIds } from '../../src/schemas/index';
 import { calculate } from '../../src/core';
 import { formatCaseLifeEventsForPrompt, normalizeCaseLifeEvents } from '../../src/web/workspace/cases-store';

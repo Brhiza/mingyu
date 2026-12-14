@@ -1,7 +1,8 @@
+import { assertCalculationParity, workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { calculate, reprompt } from '../../src/core';
-import worker from '../../src/worker';
+import { createMemoryStorage, installStorage } from '../fixtures/browser';
 import { calculateBaziPillars } from '../../src/systems/bazi/pillars';
 import { getCivilDateTimeAtFixedOffset } from '../../src/systems/shared/civil-time';
 import { buildDirectionCoverage } from '../../src/systems/bazi/direction-coverage';
@@ -9,7 +10,6 @@ import { mansionBoundaries, locateMansion } from '../../src/systems/qizheng/mans
 import { buildResultPageRepromptRequest } from '../../src/app/components/result/result-prompt';
 import { execFileSync } from 'node:child_process';
 import { type CompactableCalculationResult } from '../../src/core/compact';
-import { localStaticDataset } from '../../src/systems/static-data-local';
 import { normalizeAgentToolInput } from '../../src/core/tool-input-normalizer';
 import {
   exportAllDivinationRecordsForBackup,
@@ -25,6 +25,7 @@ describe("natal api", () => {
 
   test('独立八字预览输出四柱、司权、大运、岁运事实与条件限制', async () => {
     const result = await calculate('bazi', input);
+    assert.ok(result.data.chart && result.data.fortune && result.data.located);
     assert.equal(result.data.chart.pillars.day.ganZhi, '庚辰');
     assert.match(result.prompt.text, /【局势要点】/);
     assert.match(result.prompt.text, /【日主旺衰条件模型】/);
@@ -33,7 +34,7 @@ describe("natal api", () => {
     assert.match(result.prompt.text, /【用神裁定与落位】/);
     assert.ok(result.prompt.text.includes(result.data.chart.ordinaryPattern.candidate));
     assert.ok(result.prompt.text.includes(result.data.chart.strength.status));
-    assert.ok(result.data.chart.strength.roots.every((root: any) => typeof root.actionable === 'boolean'));
+    assert.ok(result.data.chart.strength.roots.every((root) => typeof root.actionable === 'boolean'));
     assert.equal(result.data.fortune.cycles.length, 12);
     assert.equal(result.data.located.year.ganZhi, '丙午');
     for (const section of ['【四柱】', '【本命结构】', '【十神分布】', '【大运】', '【指定时刻岁运】', '事业如何？']) assert.ok(result.prompt.text.includes(section), section);
@@ -43,7 +44,7 @@ describe("natal api", () => {
     for (const auditSection of ['【普通月令取格候选】', '【格局透干与根气条件】', '【司权、病药与通关候选】', '【通根与月令透干】', '【已迁移路线的格局排序】', '【取用基础取向】', '【调候条件协调】', '并非最终用神或喜忌']) {
       assert.ok(full.prompt.text.includes(auditSection), auditSection);
     }
-    if (full.data.chart.climate.candidates.length) assert.match(full.prompt.text, /说明：/);
+    if (full.data.chart?.climate.candidates.length) assert.match(full.prompt.text, /说明：/);
   });
 
   test('指定时辰与缺少性别不伪造大运，参数限制明确', async () => {
@@ -90,12 +91,8 @@ describe("natal api", () => {
   });
 
   test('Worker HTTP、MCP 与追问使用一致的独立八字', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'bazi' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
-    const http = await send('/api/calculate', { method: 'bazi', input });
-    assert.equal(http.status, 200); const saved = await http.json();
-    const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'bazi', arguments: input } });
-    assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+    const send = workerPost('bazi');
+    const saved = await assertCalculationParity(send, 'bazi', input);
     assert.equal((await send('/api/prompt', { method: 'bazi', result: saved, question: '继续问' })).status, 200);
     saved.data.chart.pillars.year.gan = '伪造';
     assert.equal((await send('/api/prompt', { method: 'bazi', result: saved, question: '继续问' })).status, 400);
@@ -104,7 +101,8 @@ describe("natal api", () => {
   test('五合化气的依据进入提示词，保存追问校验反证与根气', async () => {
     const source = { ...input, birth: { ...input.birth, day: 7 } };
     const result = await calculate('bazi', source);
-    const transformation = result.data.chart.transformation;
+    const transformation = result.data.chart?.transformation;
+    assert.ok(transformation);
     assert.equal(transformation.pattern, '丁壬化木格');
     assert.equal(transformation.status, '合绊（合而不化）');
     assert.match(result.prompt.text, /【日干五合化气】/);
@@ -116,49 +114,37 @@ describe("natal api", () => {
     await assert.rejects(() => reprompt({ method: 'bazi', result: saved, question: '继续问' }), /不一致/);
   });
 
-  test('曲直条件与格局排序进入提示词，追问会核对证据', async () => {
-    const source = { question: '问题', birth: { year: 1983, month: 3, day: 28, clock: { kind: 'exact', hour: 14, minute: 0, second: 0 }, timezone: 8 } };
-    const result = await calculate('bazi', source);
-    assert.equal(result.data.chart.quzhi.route, '亥卯未木局');
-    assert.equal(result.data.chart.quzhi.status, '条件成立');
-    assert.equal(result.data.chart.patternOverview.pattern, '曲直格');
-    assert.match(result.prompt.text, /【曲直格条件】/);
-    assert.match(result.prompt.text, /亥卯未木局.*条件成立/);
-    const saved = JSON.parse(JSON.stringify(result));
-    assert.match((await reprompt({ method: 'bazi', result: saved, question: '继续问' })).prompt.text, /亥卯未木局/);
-    saved.data.chart.quzhi.status = '存在反证';
-    await assert.rejects(() => reprompt({ method: 'bazi', result: saved, question: '继续问' }), /不一致/);
-  });
+  const patterns = [
+    { date: [1983, 3, 28, 14], field: 'quzhi', name: '曲直格', title: '曲直格条件', route: '亥卯未木局', evidence: /亥卯未木局.*条件成立/ },
+    { date: [1987, 2, 23, 8], field: 'conger', name: '从儿格', title: '从儿与从财条件', route: '三会食伤成气', evidence: /三会食伤成气：条件成立/ },
+    { date: [1981, 9, 13, 12], field: 'extreme', name: '从势格', title: '专旺与通用从格条件', route: '从势格', evidence: /从势格/ },
+  ] as const;
 
-  test('从儿和从财优先条件进入提示词并在追问时复核', async () => {
-    const source = { question: '问题', birth: { year: 1987, month: 2, day: 23, clock: { kind: 'exact', hour: 8, minute: 0, second: 0 }, timezone: 8 } };
-    const result = await calculate('bazi', source);
-    assert.equal(result.data.chart.conger.route, '三会食伤成气');
-    assert.equal(result.data.chart.conger.status, '条件成立');
-    assert.equal(result.data.chart.patternOverview.pattern, '从儿格');
-    assert.match(result.prompt.text, /【从儿与从财条件】/);
-    assert.match(result.prompt.text, /三会食伤成气：条件成立/);
-    const saved = JSON.parse(JSON.stringify(result));
-    assert.match((await reprompt({ method: 'bazi', result: saved, question: '继续问' })).prompt.text, /三会食伤成气/);
-    saved.data.chart.conger.status = '存在反证';
-    await assert.rejects(() => reprompt({ method: 'bazi', result: saved, question: '继续问' }), /不一致/);
-    const wealth = await calculate('bazi', { ...source, birth: { year: 2018, month: 5, day: 3, clock: { kind: 'exact', hour: 20, minute: 0, second: 0 }, timezone: 8 } });
+  for (const { date: [year, month, day, hour], field, name, title, route, evidence } of patterns) {
+    test(`${name}保留格局依据，追问拒绝篡改成立状态`, async () => {
+      const birth = { year, month, day, clock: { kind: 'exact', hour, minute: 0, second: 0 }, timezone: 8 };
+      const result = await calculate('bazi', { question: '问题', birth });
+      const saved = JSON.parse(JSON.stringify(result));
+      const chart = saved.data.chart;
+      assert.equal(chart.patternOverview.pattern, name);
+      assert.equal(chart[field].status, '条件成立');
+      assert.equal(field === 'extreme' ? chart[field].candidate : chart[field].route, route);
+      assert.ok(result.prompt.text.includes(`【${title}】`));
+      assert.match(result.prompt.text, evidence);
+      const follow = () => reprompt({ method: 'bazi', result: saved, question: '继续问' });
+      assert.ok((await follow()).prompt.text.includes(route));
+      chart[field].status = '存在反证';
+      await assert.rejects(follow, /不一致/);
+    });
+  }
+
+  test('四支本气皆财时从财格优先', async () => {
+    const birth = { year: 2018, month: 5, day: 3, clock: { kind: 'exact', hour: 20, minute: 0, second: 0 }, timezone: 8 };
+    const wealth = await calculate('bazi', { question: '问题', birth });
+    assert.ok(wealth.data.chart?.conger);
     assert.equal(wealth.data.chart.conger.competingWealth, '四支本气皆财');
     assert.equal(wealth.data.chart.patternOverview.pattern, '从财格');
     assert.match(wealth.prompt.text, /从财优先路线：四支本气皆财/);
-  });
-
-  test('通用从格的条件进入提示词并在追问时核对', async () => {
-    const source = { question: '问题', birth: { year: 1981, month: 9, day: 13, clock: { kind: 'exact', hour: 12, minute: 0, second: 0 }, timezone: 8 } };
-    const result = await calculate('bazi', source);
-    assert.equal(result.data.chart.extreme.candidate, '从势格');
-    assert.equal(result.data.chart.extreme.status, '条件成立');
-    assert.equal(result.data.chart.patternOverview.pattern, '从势格');
-    assert.match(result.prompt.text, /【专旺与通用从格条件】/);
-    const saved = JSON.parse(JSON.stringify(result));
-    assert.match((await reprompt({ method: 'bazi', result: saved, question: '继续问' })).prompt.text, /从势格/);
-    saved.data.chart.extreme.status = '存在反证';
-    await assert.rejects(() => reprompt({ method: 'bazi', result: saved, question: '继续问' }), /不一致/);
   });
 
   test('未知时辰保留交节与夏令时的候选，追问校验且拒绝指定岁运', async () => {
@@ -166,10 +152,10 @@ describe("natal api", () => {
     const result = await calculate('bazi', unknown);
     assert.equal(result.data.chart, null); assert.equal(result.data.fortune, null);
     assert.equal(result.data.unknown.common.year, null);
-    const strengths = [...new Set(result.data.unknown.segments.map((segment: any) => segment.strength.status))];
+    const strengths = [...new Set(result.data.unknown.segments.map((segment) => segment.strength.status))];
     assert.deepEqual(result.data.unknown.possibleStrengths, strengths);
     assert.equal(result.data.unknown.commonStrength, strengths.length === 1 ? strengths[0] : null);
-    const patterns = [...new Set(result.data.unknown.segments.map((segment: any) => segment.ordinaryPattern.candidate))];
+    const patterns = [...new Set(result.data.unknown.segments.map((segment) => segment.ordinaryPattern.candidate))];
     assert.deepEqual(result.data.unknown.possibleOrdinaryPatterns, patterns);
     assert.equal(result.data.unknown.commonOrdinaryPattern, patterns.length === 1 ? patterns[0] : null);
     for (const segment of result.data.unknown.segments) {
@@ -186,12 +172,13 @@ describe("natal api", () => {
     await assert.rejects(() => reprompt({ method: 'bazi', result: saved, question: '继续问' }), /不一致/);
     await assert.rejects(() => calculate('bazi', { ...unknown, gender: 'male', referenceTime: '2026-01-01T00:00:00Z' }));
     const fall = await calculate('bazi', { question: '问题', birth: { year: 2024, month: 11, day: 3, clock: { kind: 'unknown' }, timeZoneId: 'America/New_York' } });
+    assert.ok(fall.data.unknown);
     assert.equal(fall.data.unknown.source.endTimestamp - fall.data.unknown.source.startTimestamp, 25 * 3_600_000);
-    assert.deepEqual([...new Set(fall.data.unknown.segments.map((segment: any) => segment.timezone))], [-4, -5]);
+    assert.deepEqual([...new Set(fall.data.unknown.segments.map((segment) => segment.timezone))], [-4, -5]);
     const solar = await calculate('bazi', { question: '问题', birth: { ...unknown.birth, timeStandard: 'true-solar', longitude: 116.4 } });
-    assert.ok(solar.data.unknown.segments.some((segment: any) => segment.startTimestamp % 3_600_000 !== 0));
+    assert.ok(solar.data.unknown?.segments.some((segment) => segment.startTimestamp % 3_600_000 !== 0));
     const lunar = await calculate('bazi', { question: '问题', birth: { year: 2023, month: 2, day: 1, calendar: 'lunar', leapMonth: true, clock: { kind: 'unknown' }, timezone: 8 } });
-    assert.equal(lunar.data.unknown.source.solarDate, '2023-03-22');
+    assert.equal(lunar.data.unknown?.source.solarDate, '2023-03-22');
   });
 
   test('指定时辰跨立春时保留两种年月柱，支持真太阳时与追问', async () => {
@@ -214,6 +201,7 @@ describe("natal api", () => {
   test('独立双盘覆盖十种关系、双向十神及流派任务', async () => {
     for (const [relationship, label] of Object.entries({ general: '综合', marriage: '婚恋', career: '合伙', workplace: '职场', friendship: '友情', children: '子女', parents: '父母', siblings: '兄弟姐妹', mentor: '师生', inlaws: '姻亲' })) {
       const result = await calculate('bazi-synastry', { ...base, relationship, prompt: { schools: ['ziping', 'mangpai'] } });
+      assert.ok(result.data.compatibility);
       assert.equal(result.data.compatibility.comparisons.length, 16);
       assert.equal(result.data.compatibility.tenGodMappings.length, 8);
       assert.equal(result.data.compatibility.usefulGodCoverage.status, result.data.compatibility.finalUsefulGodCoverage.person1FromPerson2.status);
@@ -222,10 +210,13 @@ describe("natal api", () => {
       assert.ok(['双向喜用覆盖', '单向喜用覆盖', '未见喜用覆盖', '资料不足'].includes(result.data.compatibility.usefulGodComplementarity.level));
       assert.match(result.prompt.text, /互补等级：/);
       assert.doesNotMatch(result.prompt.text, /喜忌覆盖及双方岁运未计算/);
-      for (const chart of Object.values(result.data.charts) as any[]) assert.ok(result.prompt.text.includes(`旺衰模型${chart.strength.status}`));
+      for (const chart of Object.values(result.data.charts)) {
+        assert.ok(chart);
+        assert.ok(result.prompt.text.includes(`旺衰模型${chart.strength.status}`));
+        assert.ok(result.prompt.text.includes(`普通取格候选${chart.ordinaryPattern.candidate}`));
+      }
       assert.match(result.prompt.text, /【局势要点】/);
       assert.match(result.prompt.text, /【双方用神互补与盘面制衡】/);
-      for (const chart of Object.values(result.data.charts) as any[]) assert.ok(result.prompt.text.includes(`普通取格候选${chart.ordinaryPattern.candidate}`));
       for (const text of [...(relationship === 'general' ? [] : [`【${label}重点】`]), '【双向十神】', '【跨柱关系】', '子平派', '盲派', '双方如何相处？']) assert.ok(result.prompt.text.includes(text), text);
     }
   });
@@ -249,13 +240,15 @@ describe("natal api", () => {
     const lunar = { year: 2023, month: 2, day: 1, calendar: 'lunar', leapMonth: true, clock: { kind: 'exact', hour: 12, minute: 0, second: 0 }, timezone: 8 };
     const solar = { ...person2, timeZoneId: 'America/New_York', timezone: -4, timeStandard: 'true-solar', longitude: -74 };
     const mixed = await calculate('bazi-synastry', { question: '问题', person1: lunar, person2: solar });
+    assert.ok(mixed.data.charts.person1);
     assert.match(mixed.data.charts.person1.basis.localDateTime, /2023-03-22/);
     assert.match(mixed.prompt.text, /真太阳时/);
   });
 
   test('双人合盘保留各自日干化气及其状态', async () => {
     const result = await calculate('bazi-synastry', { ...base, person1: { ...person1, day: 7 } });
-    const transformation = result.data.charts.person1.transformation;
+    const transformation = result.data.charts.person1?.transformation;
+    assert.ok(transformation);
     assert.equal(transformation.status, '合绊（合而不化）');
     assert.ok(result.prompt.text.includes(`${transformation.pattern}（${transformation.status}）`));
   });
@@ -263,24 +256,20 @@ describe("natal api", () => {
   test('双盘保留双方曲直条件及格局排序', async () => {
     const first = { ...person1, year: 1983, month: 3, day: 28, clock: { kind: 'exact', hour: 14, minute: 0, second: 0 } };
     const result = await calculate('bazi-synastry', { ...base, person1: first });
-    assert.equal(result.data.charts.person1.patternOverview.pattern, '曲直格');
+    assert.equal(result.data.charts.person1?.patternOverview.pattern, '曲直格');
     assert.match(result.prompt.text, /曲直亥卯未木局（条件成立）/);
   });
 
   test('双盘保留从财优先条件及格局排序', async () => {
     const first = { ...person1, year: 2018, month: 5, day: 3, clock: { kind: 'exact', hour: 20, minute: 0, second: 0 } };
     const result = await calculate('bazi-synastry', { ...base, person1: first });
-    assert.equal(result.data.charts.person1.patternOverview.pattern, '从财格');
+    assert.equal(result.data.charts.person1?.patternOverview.pattern, '从财格');
     assert.match(result.prompt.text, /从财优先四支本气皆财/);
   });
 
   test('Worker HTTP 与 MCP 共用双盘与追问', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'bazi-synastry' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
-    const http = await send('/api/calculate', { method: 'bazi-synastry', input: base });
-    assert.equal(http.status, 200); const saved = await http.json();
-    const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'bazi-synastry', arguments: base } });
-    assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+    const send = workerPost('bazi-synastry');
+    const saved = await assertCalculationParity(send, 'bazi-synastry', base);
     assert.equal((await send('/api/prompt', { method: 'bazi-synastry', result: saved, question: '追问' })).status, 200);
   });
 
@@ -288,15 +277,18 @@ describe("natal api", () => {
     const first = { name: '甲', year: 2024, month: 2, day: 4, timezone: 8, clock: { kind: 'shichen', index: 8 }, candidateIndex: 0 };
     const second = { name: '乙', year: 2024, month: 11, day: 3, timeZoneId: 'America/New_York', clock: { kind: 'unknown' }, candidateIndex: 0 };
     const result = await calculate('bazi-synastry', { question: '问题', person1: first, person2: second });
+    assert.ok(result.data.charts.person1 && result.data.charts.person2 && result.data.compatibility);
     assert.deepEqual(result.data.compatibility.directionCoverage.person1FromPerson2, buildDirectionCoverage(result.data.charts.person1.usefulStrategy, result.data.charts.person2.pillars));
     assert.deepEqual(result.data.compatibility.directionCoverage.person2FromPerson1, buildDirectionCoverage(result.data.charts.person2.usefulStrategy, result.data.charts.person1.pillars));
     const a = result.data.charts.person1.candidate, b = result.data.charts.person2.candidate;
+    assert.ok(a && b);
     assert.ok(a.total >= 2); assert.ok(b.total >= 12);
     assert.equal(a.index, 0); assert.equal(a.nextIndex, 1);
-    assert.deepEqual([...new Set(b.candidates.map((item: any) => item.timezone))], [-4, -5]);
+    assert.deepEqual([...new Set(b.candidates.map((item) => item.timezone))], [-4, -5]);
     assert.match(result.prompt.text, /不能当作确定出生时刻或代表全部候选/);
     assert.match(result.prompt.text, /多候选时分别说明差异，不私自选盘/);
     const last = await calculate('bazi-synastry', { question: '问题', person1: { ...first, candidateIndex: a.total - 1 }, person2: second });
+    assert.ok(last.data.charts.person1?.candidate);
     assert.notEqual(result.data.charts.person1.pillars.year.ganZhi, last.data.charts.person1.pillars.year.ganZhi);
     assert.equal(last.data.charts.person1.candidate.nextIndex, null);
     const segment = last.data.charts.person1.candidate;
@@ -319,6 +311,7 @@ describe("natal api", () => {
       referenceTime: '2026-06-15T04:00:00Z',
     };
     const result = await calculate('bazi-synastry', withGenderAndRef);
+    assert.ok(result.data.charts.person1 && result.data.charts.person2 && result.data.compatibility);
     assert.ok(result.data.charts.person1.usefulGod);
     assert.ok(result.data.charts.person2.usefulGod);
     assert.ok(result.data.compatibility.finalUsefulGodCoverage.person1FromPerson2);
@@ -345,15 +338,16 @@ describe("natal api", () => {
       { dates: [person(2, 23), person(2, 14)], pillars: ['丁巳', '戊申'], kinds: ['liuhe', 'po', 'xing'], branch: '六合', pattern: '日柱合刑并见' },
     ]) {
       const result = await calculate('bazi-synastry', { ...base, person1: fixture.dates[0], person2: fixture.dates[1] });
+      assert.ok(result.data.compatibility);
       const { spousePalaceDeep: spouse, synastryBalance: balance, comparisons, combinations } = result.data.compatibility;
       assert.deepEqual([spouse.person1DayGanZhi, spouse.person2DayGanZhi], fixture.pillars);
       assert.deepEqual(spouse.relations.map(({ kind }: { kind: string }) => kind), fixture.kinds);
       assert.equal(spouse.branchRelation, fixture.branch);
       assert.equal(balance.dayPillarPattern, fixture.pattern);
-      if (fixture.kinds.includes('xing')) assert.match(spouse.judgment, /合刑并存/);
+      if (fixture.kinds.includes('xing')) assert.match(spouse.judgment, /地支六合.*地支另见相刑、相破/);
       assert.equal(balance.harmonyCount, combinations.length + comparisons.filter((pair: { relations: Array<{ kind: string }> }) => pair.relations.some(({ kind }: { kind: string }) => ['tianhe', 'liuhe'].includes(kind))).length);
       assert.equal(balance.clashHarmCount, comparisons.filter((pair: { relations: Array<{ kind: string }> }) => pair.relations.some(({ kind }: { kind: string }) => ['tianchong', 'liuchong', 'liuhai', 'xing'].includes(kind))).length);
-      if (fixture.branch === '六冲') assert.ok(balance.crossPillarModulations.some((line: string) => /冲中有合.*地支六合/.test(line)));
+      if (fixture.branch === '六冲') assert.ok(balance.crossPillarModulations.some((line: string) => /别柱缓冲.*六冲.*地支六合.*合解缓冲/.test(line)));
     }
   });
 
@@ -396,12 +390,8 @@ describe("natal api", () => {
   });
 
   test('HTTP 和 MCP 共享结果，保存盘篡改被拒绝', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'qizheng' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
-    const input = { question: '问题', birth }, response = await send('/api/calculate', { method: 'qizheng', input });
-    assert.equal(response.status, 200); const saved = await response.json();
-    const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'qizheng', arguments: input } });
-    assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+    const send = workerPost('qizheng');
+    const saved = await assertCalculationParity(send, 'qizheng', { question: '问题', birth });
     assert.equal((await send('/api/prompt', { method: 'qizheng', result: saved, question: '追问' })).status, 200);
     saved.data.mansionBoundaries[0].longitude += 1;
     assert.equal((await send('/api/prompt', { method: 'qizheng', result: saved, question: '追问' })).status, 400);
@@ -459,14 +449,8 @@ describe("natal api", () => {
     });
 
     test('Worker HTTP、MCP 计算与追问使用同一终身局', async () => {
-      const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'qimen-lifetime' };
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
-      const http = await send('/api/calculate', { method: 'qimen-lifetime', input });
-      assert.equal(http.status, 200);
-      const saved = await http.json();
-      const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'qimen-lifetime', arguments: input } });
-      assert.equal(mcp.status, 200);
-      assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+      const send = workerPost('qimen-lifetime');
+      const saved = await assertCalculationParity(send, 'qimen-lifetime', input);
       const followup = await send('/api/prompt', { method: 'qimen-lifetime', result: saved, question: '继续问' });
       assert.equal(followup.status, 200);
       const altered = structuredClone(saved); altered.data.stages[1].title = '伪造';
@@ -518,12 +502,8 @@ describe("calendar and residential api", () => {
   });
 
   test('已有资料追问重算核验，HTTP 和 MCP 返回一致', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'almanac' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
-    const http = await send('/api/calculate', { method: 'almanac', input }); assert.equal(http.status, 200);
-    const saved = await http.json();
-    const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'almanac', arguments: input } });
-    assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+    const send = workerPost('almanac');
+    const saved = await assertCalculationParity(send, 'almanac', input);
     assert.match((await reprompt({ method: 'almanac', result: saved, question: '继续问' })).prompt.text, /继续问/);
     saved.data.days[0].hours[0].match.support.push('伪造');
     assert.equal((await send('/api/prompt', { method: 'almanac', result: saved, question: '继续问' })).status, 400);
@@ -534,8 +514,8 @@ describe("calendar and residential api", () => {
 
     test('出生和测量均跨边界时完整保留命宅候选并生成提示词', async () => {
       const result = await calculate('bazhai', input);
-      assert.deepEqual(result.data.birth.years, [2023, 2024]);
-      assert.equal(result.data.measurement.stability, '宅卦不稳定');
+      assert.deepEqual(result.data.birth?.years, [2023, 2024]);
+      assert.equal(result.data.measurement?.stability, '宅卦不稳定');
       assert.equal(result.data.persons.length, 2); assert.equal(result.data.houses.length, 2);
       assert.equal(result.data.comparisons.length, 4);
       assert.ok(result.data.comparisons.every((item: any) => item.directions.length === 8));
@@ -546,7 +526,7 @@ describe("calendar and residential api", () => {
 
     test('直接命卦、磁北修正与输入错误和保存追问', async () => {
       const initial = await calculate('bazhai', { question: '问题', person: { kind: 'gua', mingGua: '坎' }, house: { kind: 'measurement', reading: 'sit', degree: 355, northReference: 'magnetic', magneticDeclinationDegrees: 10 } });
-      assert.equal(initial.data.measurement.correctedDegree, 5);
+      assert.equal(initial.data.measurement?.correctedDegree, 5);
       assert.equal(initial.data.houses[0].sitMountain, '子');
       const saved = JSON.parse(JSON.stringify(initial));
       assert.match((await reprompt({ method: 'bazhai', result: saved, question: '继续问' })).prompt.text, /继续问/);
@@ -560,12 +540,8 @@ describe("calendar and residential api", () => {
     });
 
     test('Worker HTTP 与 MCP 共享八宅结果和追问', async () => {
-      const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'bazhai' };
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
-      const http = await send('/api/calculate', { method: 'bazhai', input }); assert.equal(http.status, 200);
-      const saved = await http.json();
-      const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'bazhai', arguments: input } });
-      assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+      const send = workerPost('bazhai');
+      const saved = await assertCalculationParity(send, 'bazhai', input);
       assert.equal((await send('/api/prompt', { method: 'bazhai', result: saved, question: '继续' })).status, 200);
     });
   });
@@ -581,13 +557,14 @@ describe("calendar and residential api", () => {
       assert.deepEqual(result.data.bazhai, bazi.data); assert.deepEqual(result.data.xuankong, xuan.data);
       assert.equal(result.data.houses.length, 2); assert.equal(result.data.xuankong.charts.length, 4); assert.equal(result.data.links.length, 8);
       for (const link of result.data.links) {
-        const chart = result.data.xuankong.charts[link.xuanChartIndex];
+        const chart = xuan.data.charts[link.xuanChartIndex];
         assert.equal(link.sitMountain, chart.sitMountain); assert.equal(link.yun, chart.period.yun); assert.equal(link.xuanFormation, chart.formation);
-        const matching = result.data.bazhai.comparisons.find((row: any) => row.sitMountain === link.sitMountain && row.year === link.personYear && row.mingGua === link.mingGua);
+        const matching = bazi.data.comparisons.find((row) => row.sitMountain === link.sitMountain && row.year === link.personYear && row.mingGua === link.mingGua);
         assert.ok(matching); assert.equal(link.directions.length, 8);
         for (const direction of link.directions) {
-          const baziDirection = matching.directions.find((item: any) => item.direction === direction.direction);
-          const palace = chart.palaces.find((item: any) => item.direction === direction.direction);
+          const baziDirection: typeof matching.directions[number] | undefined = matching.directions.find((item) => item.direction === direction.direction);
+          const palace = chart.palaces.find((item) => item.direction === direction.direction);
+          assert.ok(baziDirection && palace);
           assert.equal(direction.ming, baziDirection.ming); assert.equal(direction.house, baziDirection.house);
           assert.deepEqual([direction.yunStar, direction.shanStar, direction.xiangStar, direction.yearStar, direction.monthStar], [palace.period, palace.mountain, palace.water, palace.yearStar, palace.monthStar]);
         }
@@ -606,18 +583,15 @@ describe("calendar and residential api", () => {
       assert.equal(houseOnly.data.housePalaces[0].palaces.length, 8);
       assert.match(houseOnly.prompt.text, /未提供居住人命卦/);
       const houseWithYear = await calculate('residential', { question: '问题', orientation: { kind: 'mountain', sitMountain: '子' }, construction: { year: 2008 } });
-      assert.equal(houseWithYear.data.bazhai, null); assert.equal(houseWithYear.data.xuankong.charts.length, 1);
+      assert.equal(houseWithYear.data.bazhai, null); assert.equal(houseWithYear.data.xuankong?.charts.length, 1);
       await assert.rejects(() => calculate('residential', { question: '问题', person: { kind: 'gua', mingGua: '坎' }, construction: { year: 2008 } }), /坐向/);
       await assert.rejects(() => calculate('residential', { question: '问题', orientation: { kind: 'mountain', sitMountain: '子' }, flow: { kind: 'year', year: 2026 } }), /建造年份/);
       await assert.rejects(() => calculate('residential', { question: '问题', orientation: { kind: 'degree', reading: 'sit', degree: 0, northReference: 'magnetic' } }));
     });
 
     test('统一结果支持追问校验，HTTP 与 MCP 内容一致', async () => {
-      const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'residential' };
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
-      const response = await send('/api/calculate', { method: 'residential', input }); assert.equal(response.status, 200); const saved = await response.json();
-      const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'residential', arguments: input } });
-      assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+      const send = workerPost('residential');
+      const saved = await assertCalculationParity(send, 'residential', input);
       assert.match((await reprompt({ method: 'residential', result: saved, question: '继续问' })).prompt.text, /继续问/);
       for (const change of [(d: any) => { d.links[0].mingHouseMatch = '伪造'; }, (d: any) => { d.xuankong.charts[0].plates.shan[0] = 99; }, (d: any) => { d.bazhai.persons[0].gua = '伪造'; }]) {
         const altered = structuredClone(saved); change(altered.data);
@@ -636,15 +610,15 @@ describe("calendar and residential api", () => {
       assert.match(result.prompt.text, /实际可用性须结合/);
       assert.equal(chart.palaces.length, 9);
       assert.ok(chart.palaces.every((p: any) => typeof p.dayStar === 'number'));
-      assert.equal(result.data.flow.hour, null);
+      assert.equal(result.data.flow?.hour, null);
       assert.match(result.prompt.text, /八运|8运/);
       assert.match(result.prompt.text, /住宅飞星如何/);
       assert.match(result.prompt.text, /流日/);
 
       const withHour = await calculate('xuankong', { ...input, flow: { ...input.flow, hour: 10 } });
-      assert.ok(withHour.data.flow.hour);
+      assert.ok(withHour.data.flow?.hour);
       assert.ok(withHour.data.charts[0].palaces.every((p: any) => typeof p.hourStar === 'number'));
-      assert.match(withHour.prompt.text, /流时（10时）/);
+      assert.match(withHour.prompt.text, /流时（10:00:00）/);
       const followed = await reprompt({ method: 'xuankong', result: JSON.parse(JSON.stringify(withHour)), question: '流时怎么看？' });
       assert.match(followed.prompt.text, /流时/);
     });
@@ -677,11 +651,8 @@ describe("calendar and residential api", () => {
     });
 
     test('保存追问重算核对所有候选，HTTP 与 MCP 保持一致', async () => {
-      const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'xuankong' };
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
-      const http = await send('/api/calculate', { method: 'xuankong', input }); assert.equal(http.status, 200); const saved = await http.json();
-      const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'xuankong', arguments: input } });
-      assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+      const send = workerPost('xuankong');
+      const saved = await assertCalculationParity(send, 'xuankong', input);
       assert.equal((await send('/api/prompt', { method: 'xuankong', result: saved, question: '追问' })).status, 200);
       const alteredGate = structuredClone(saved); alteredGate.data.charts[0].castleGate.candidates[0].arrivalStar = 99;
       assert.equal((await send('/api/prompt', { method: 'xuankong', result: alteredGate, question: '追问' })).status, 400);
@@ -696,20 +667,7 @@ describe("maya and chart protocol parity", () => {
   const currentTime = '2025-01-24T12:00:00+08:00';
   const divinationTime = '2025-01-24T11:45:00+08:00';
 
-  const env = { ASSETS: { async fetch(request: Request) {
-    const name = new URL(request.url).pathname.split('/').at(-1);
-    return name === 'bazi-climate-rules.json'
-      ? Response.json(await localStaticDataset('bazi-climate-rules'))
-      : new Response(null, { status: 404 });
-  } } };
-
-  function post(path: string, body: unknown) {
-    return worker.fetch(new Request(`https://mingyu.example${path}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-      body: JSON.stringify(body),
-    }), env);
-  }
+  const post = workerPost('maya');
 
   async function router(name: string, args: object) {
     const response = await post('/mcp?mode=router', {
@@ -722,9 +680,7 @@ describe("maya and chart protocol parity", () => {
     return result.structuredContent;
   }
 
-  // Archived d1 tokens contain the complete data tree, even for bazi-ziwei.
-
-  test('P1-1 玛雅的闰日午后与过境日期在 HTTP、CLI 和 MCP Router 一致', async () => {
+  test('玛雅的闰日午后与过境日期在 HTTP、CLI 和 MCP Router 一致', async () => {
     const person1 = { year: 2000, month: 2, day: 29, hour: 13, minute: 30, timezone: -8 };
     const input = { person1, question, currentTime: '2025-01-01T04:00:00Z' };
     const http = await post('/api/calculate', { method: 'maya', input });
@@ -753,20 +709,8 @@ describe("maya and chart protocol parity", () => {
     });
   });
 
-  test('P1-2 历史保存、备份导出和导入原样往返时间信封及无信封旧盘', async (t) => {
-    const memoryStorage = () => {
-      const data = new Map<string, string>();
-      return {
-        getItem: (key: string) => data.get(key) ?? null,
-        setItem: (key: string, value: string) => { data.set(key, value); },
-      } as Storage;
-    };
-    const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: memoryStorage() });
-    t.after(() => {
-      if (original) Object.defineProperty(globalThis, 'localStorage', original);
-      else Reflect.deleteProperty(globalThis, 'localStorage');
-    });
+  test('历史保存、备份导出和导入原样往返时间信封及无信封旧盘', async (t) => {
+    installStorage(t);
     const result = await calculate('meihua', {
       question, currentTime, divinationTime, meihua: { method: 'number', number: 135 },
     }) as CompactableCalculationResult;
@@ -779,7 +723,7 @@ describe("maya and chart protocol parity", () => {
     }
     const backup = await exportAllDivinationRecordsForBackup(undefined, { localOnly: true });
     assert.equal(backup.length, 2);
-    const restoreStorage = memoryStorage();
+    const restoreStorage = createMemoryStorage();
     assert.equal((await importDivinationRecords(JSON.parse(JSON.stringify(backup)), restoreStorage)).added, 2);
     const restored = decodeDivinationHistory(restoreStorage.getItem(DIVINATION_RECORDS_STORAGE_KEY));
     assert.equal(restored.length, 2);

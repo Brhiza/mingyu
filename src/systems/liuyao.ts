@@ -1,7 +1,10 @@
 import tables from './liuyao/data/liuyao-data.json';
+import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './shared/fixed-offset-time';
+import { projectTrueSolarClock } from './shared/divination-clock';
+import { resolveLiuyaoZiHourMode } from './defaults';
 import { formatSections } from './shared/declarative';
 import { buildLiuyaoGuaShenAndShenshaSummary, buildLiuyaoPatternRelations, summarizeYaoVerdicts } from './liuyao/pattern-relations';
-import { adjudicateHiddenSpirits } from './liuyao/hidden-spirit-verdict';
+import { inferLiuyaoFocus } from './liuyao/question-focus';
 import { reconstruct } from './liuyao/reconstruct';
 export { buildLiuyaoPatternRelations, summarizeYaoVerdicts } from './liuyao/pattern-relations';
 export { adjudicateHiddenSpirits } from './liuyao/hidden-spirit-verdict';
@@ -13,12 +16,14 @@ import { evaluateLiuyaoSchoolAlgorithms, formatSchoolAlgorithmSection } from './
 import type { z } from 'zod';
 import { castLiuyao } from './liuyao/cast';
 import { generateLiuyaoChart } from './liuyao/chart';
-import type { LiuyaoEvidenceTopic } from './liuyao/evidence-types';
+import { TABOO_ACTIVE_COUNTER_KEY, type LiuyaoEvidenceTopic } from './liuyao/evidence-types';
 import { analyzeLiuyaoEvidence } from './liuyao/evidence';
+import { liuyaoChangeLabels } from './liuyao/change-labels';
 import type { LiuyaoData } from './liuyao/types';
 import type { liuyaoInput } from '../schemas/index';
 import type { RuntimeContext } from '../core/runtime-context';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
+import { selectedCatalogTopic } from '../prompt/classical-topic';
 import {
   ensureYilinLoaded,
   formatClassicExcerpts,
@@ -40,28 +45,10 @@ const evidenceTopics: ReadonlySet<string> = new Set([
   'travel', 'family', 'social', 'decision',
 ]);
 
-const TEMPLATE_TO_TOPIC_ID: Partial<Record<string, 'relationship' | 'career' | 'wealth'>> = {
-  ganqing: 'relationship',
-  shiye: 'career',
-  caifu: 'wealth',
-};
-
-const TOPIC_ID_TO_LIUYAO_TEMPLATE: Partial<Record<string, LiuyaoEvidenceTopic>> = {
-  relationship: 'ganqing',
-  career: 'shiye',
-  wealth: 'caifu',
-  academic: 'academic',
-  family: 'family',
-  timing: 'general',
-  general: 'general',
-};
-
 function resolveTopic({ inferredTopic }: QuestionContext, options: Options, question = '') {
-  if (options?.liuyaoTemplate) return options.liuyaoTemplate;
-  if (options?.topicId && TOPIC_ID_TO_LIUYAO_TEMPLATE[options.topicId]) {
-    return TOPIC_ID_TO_LIUYAO_TEMPLATE[options.topicId]!;
-  }
-  if (inferredTopic === 'ganqing' && !/(?:感情|婚|恋|伴侣|对象|夫妻|桃花|姻缘|正缘|前任|暗恋|相亲|暧昧|分手|复合|复婚|离婚|配偶|另一半|表白|求婚|领证|情感)/u.test(question)) {
+  const topic = selectedCatalogTopic(options?.topicId, options?.subtopicId);
+  if (topic) return topic;
+  if (inferredTopic === 'ganqing' && !/(?:感情|婚|恋|伴侣|对象|夫妻|桃花|姻缘|正缘|前任|暗恋|相亲|暧昧|分手|复合|复婚|离婚|配偶|另一半|表白|求婚|领证|情感|[男女]朋友|男友|女友|老公|老婆|丈夫|妻子)/u.test(question)) {
     return 'general';
   }
   return evidenceTopics.has(inferredTopic ?? '') ? inferredTopic as LiuyaoEvidenceTopic : 'general';
@@ -69,30 +56,20 @@ function resolveTopic({ inferredTopic }: QuestionContext, options: Options, ques
 
 export function evidenceForQuestion(chart: Parameters<typeof analyzeLiuyaoEvidence>[0], question: string, options: Options) {
   const parsed = parseQuestionContext(question);
-  return buildLiuyaoEvidence(chart, {
-    topic: resolveTopic(parsed, options, question),
-    ...(question.includes('【求测背景】') && parsed.liuyaoRelative ? { usefulGodRelative: parsed.liuyaoRelative } : {}),
+  const topic = resolveTopic(parsed, options, question);
+  return analyzeLiuyaoEvidence(chart, {
+    topic, questionFocus: inferLiuyaoFocus(parsed, topic, options?.subtopicId),
     ...(options?.schools?.length ? { schools: options.schools } : {}),
   });
 }
 
-type Evidence = ReturnType<typeof analyzeLiuyaoEvidence> & { hiddenSpiritVerdicts?: ReturnType<typeof adjudicateHiddenSpirits> };
-
-export function buildLiuyaoEvidence(data: Parameters<typeof analyzeLiuyaoEvidence>[0], options: Parameters<typeof analyzeLiuyaoEvidence>[1]) {
-  return { ...analyzeLiuyaoEvidence(data, options), hiddenSpiritVerdicts: adjudicateHiddenSpirits(data) };
-}
+type Evidence = ReturnType<typeof analyzeLiuyaoEvidence>;
+export { analyzeLiuyaoEvidence as buildLiuyaoEvidence };
 
 export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question: string, options: Options, _now: string, timeLabel = '起卦', context?: RuntimeContext, includeQuestion = true) {
-  const selection = resolvePromptSelection('liuyao', options)
-    ?? (options?.liuyaoTemplate && options.liuyaoTemplate !== 'general'
-      ? (TEMPLATE_TO_TOPIC_ID[options.liuyaoTemplate]
-          ? resolvePromptSelection('liuyao', { topicId: TEMPLATE_TO_TOPIC_ID[options.liuyaoTemplate] })
-          : options.liuyaoTemplate === 'guaishen'
-            ? { section: '解读主题：身心\n分析范围：当前事项', task: '' }
-            : null)
-      : null);
-  const parsed = parseQuestionContext(question);
-  const template = resolveTopic(parsed, options, question);
+  const topicId = options?.topicId;
+  const selection = resolvePromptSelection('liuyao', options);
+  const template = evidence.topic;
   const schools = formatSchoolGuidance(options?.schools, reference.schools, {
     multiNote: tables.promptText.multiSchool,
   });
@@ -150,40 +127,25 @@ export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question
   }
   const actualChangeTypes: string[] = data.yaosDetail
     .filter((y) => y.isChanging)
-    .flatMap((y) => [y.changeDirection, ...(y.changeRelations ?? [])])
-    .filter((x): x is NonNullable<typeof x> => Boolean(x));
-  const structSummary = evidence.structureFacts.map((s) => s.promptText).join(' ');
-  const focusCandidate = evidence.selectedCandidate ?? evidence.candidates[0];
-  const focusConstraints = focusCandidate?.constraints ?? [];
-  let voidStatusHint: string | undefined;
-  let monthBreakConstraint: string | undefined;
-  for (const constraints of [focusConstraints, ...evidence.lineFacts.map((line) => line.constraints)]) {
-    for (const constraint of constraints) {
-      if (constraint.includes('本爻空亡')) voidStatusHint ??= constraint;
-      if (constraint.includes('月破')) monthBreakConstraint ??= constraint;
-    }
-    if (voidStatusHint && monthBreakConstraint) break;
-  }
-  const tabooCounter = evidence.counterEvidenceFacts.find((c) => c.key === 'liuyao:counter:taboo-active');
+    .flatMap(liuyaoChangeLabels);
+  const structures = [data.hexagramRelations?.original, data.hexagramRelations?.changed];
+  const tabooCounter = evidence.counterEvidenceFacts.find((c) => c.key === TABOO_ACTIVE_COUNTER_KEY);
   const classicExcerpts = options?.includeClassics
     ? formatClassicExcerpts(
         selectLiuyaoClassics({
           movingCount: changingCount,
           hasFuShen: evidence.hiddenSpiritFacts.length > 0,
-          category: options?.liuyaoTemplate
-            ? (template === 'general' ? undefined : template)
-            : (parsed.liuyaoCategory ?? (template === 'general' ? undefined : template)),
+          // 分类释义随已取证的题域。学业取父母，不能借事业的官鬼主用释义。
+          category: template === 'guaishen' ? 'health' : template,
+          selectedRelative: evidence.selectedCandidate?.relative,
           changeTypes: actualChangeTypes,
-          isSixClash: structSummary.includes('六冲'),
-          isSixHarmony: structSummary.includes('六合'),
-          fanFuYin: structSummary,
+          isSixClash: structures.includes('六冲卦'),
+          isSixHarmony: structures.includes('六合卦'),
+          fanFuYin: data.fanfuRelations?.labels.join('、'),
           originalHexagram: data.originalName,
           changedHexagram: data.changedName ?? data.originalName,
-          hasVoid: Boolean(voidStatusHint) || hasVoidYao,
-          voidStatus: voidStatusHint,
-          hasMonthBreak: Boolean(monthBreakConstraint) || hasMonthBreakYao,
-          monthBreakRescued: Boolean(monthBreakConstraint?.includes('有救')),
-          hasTabooClash: Boolean(tabooCounter),
+          lineFacts: evidence.lineFacts,
+          hasTabooClash: Boolean(evidence.selectedCandidate && tabooCounter),
           tabooMitigation: tabooCounter?.detail,
           schools: options.schools?.map((s) => reference.schools[s]?.label ?? s),
           zhouyiEdition,
@@ -193,39 +155,48 @@ export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question
         { showEmptyNote: true },
       )
     : '';
-  const digestLines = buildMethodSituationDigest('liuyao', { ...data, evidenceAnalysis: evidence }, question);
+  const digestLines = buildMethodSituationDigest('liuyao', { ...data, evidenceAnalysis: evidence }, question)
+    .map((line) => options?.includeClassics ? line : line.replace(/（共 (\d+) 爻发动）/u, '（$1动）'));
   const offsetMins = data.timezoneOffsetMinutes ?? 480;
-  const effectiveTs = data.timeContext
-    ? Math.floor((data.timestamp + data.timeContext.totalCorrectionMinutes * 60_000) / 1000) * 1000
-    : data.timestamp;
-  const clockStr = new Date(effectiveTs + offsetMins * 60_000).toISOString().slice(0, 19).replace('T', ' ');
+  const clock = data.timeContext
+    ? projectTrueSolarClock(data.timestamp, data.timeContext.longitude, data.timeContext.equationOfTimeMinutes)
+    : getCivilDateTimeAtFixedOffset(new Date(data.timestamp), offsetMins / 60);
+  const clockStr = formatCivilDateTime(clock).replace('T', ' ');
+  const ziHourMode = resolveLiuyaoZiHourMode(data.ziHourMode);
+  const casting = evidence.generationFact;
+  const preserveEvidence = Boolean(options?.includeClassics);
+  const generation = preserveEvidence || casting.method === 'time'
+    ? casting.promptText
+    : `${casting.method === 'manual' ? '手录' : `${casting.methodLabel}（${casting.sources[0]}）`}初至上：${casting.yaoValues.join('')}`;
   const timeDesc = data.timeContext
     ? `真太阳时(经度 ${data.timeContext.longitude}°)`
     : offsetMins === 480
       ? '北京时间'
       : `UTC${offsetMins >= 0 ? '+' : '-'}${String(Math.floor(Math.abs(offsetMins) / 60)).padStart(2, '0')}:${String(Math.abs(offsetMins) % 60).padStart(2, '0')}`;
-  const schoolAlgoEval = formatSchoolAlgorithmSection(evaluateLiuyaoSchoolAlgorithms({ ...data, evidenceAnalysis: evidence }, options?.schools));
-  const schoolAlgoLines = [
-    ...(schoolAlgoEval ? [schoolAlgoEval.replace(/^【流派算法口径核验】\n/, '')] : []),
-    ...(evidence.schoolAlgorithms?.length
-      ? evidence.schoolAlgorithms.map((item) => `${item.label}：卦身口径＝${item.guaShenRule}；日冲口径＝${item.dayClashRule}；本盘核验：${item.findings.join('；')}。`)
-      : []),
-  ];
-  const schoolAlgorithmSection = schoolAlgoLines.length ? `【流派算法口径核验】\n${schoolAlgoLines.join('\n')}` : '';
-  const hiddenVerdicts = (evidence.hiddenSpiritVerdicts ?? adjudicateHiddenSpirits(data))
+  const schoolAlgorithms = evaluateLiuyaoSchoolAlgorithms({ ...data, evidenceAnalysis: evidence }, options?.schools);
+  const schoolAlgorithmSection = formatSchoolAlgorithmSection(schoolAlgorithms.map((item) => {
+    const details = evidence.schoolAlgorithms?.find(row => row.school === item.school);
+    if (!details) return item;
+    return { ...item, findings: [
+      ...item.findings,
+      `卦身口径＝${details.guaShenRule}；日冲口径＝${details.dayClashRule}`,
+      ...details.findings,
+    ] };
+  }));
+  const hiddenVerdicts = evidence.hiddenSpiritVerdicts
     .map((item) => `第${item.position}爻${item.sixRelative}${item.branch} ${item.verdict}${item.conditions.length ? `，条件 ${item.conditions.join('、')}` : ''}${item.counters.length ? `，反证 ${item.counters.join('、')}` : ''}${item.pending.length ? `，尚待：${item.pending.map((s) => s.replace(/^待/u, '')).join('、')}` : ''}`);
   const hiddenLines = evidence.hiddenSpiritFacts.map((item) =>
     item.promptText.replace(/；出伏仍需结合日月、动爻及旺衰综合核验$/, ''),
   );
   const yaoVerdicts = summarizeYaoVerdicts(data, evidence, question);
-  const onlyHitShensha = (options as { detailMode?: string } | undefined)?.detailMode !== 'full' && !options?.includeClassics;
-  const preserveEvidence = Boolean(options?.includeClassics);
+  const onlyHitShensha = !preserveEvidence;
   const structureNote = preserveEvidence
     ? evidence.structureFacts.map((fact) => stripLiuyaoFanfuTextbookGloss(fact.promptText)).join('；')
     : '';
-  const selectedKey = evidence.selectionFact.selectedCandidateKey;
-  const selectedCand = selectedKey ? evidence.candidates.find((c) => c.key === selectedKey) : undefined;
-  const templateTitle = options?.liuyaoTemplate ? reference.templates[options.liuyaoTemplate]?.split('；')[0] : '';
+  const selectedCand = evidence.selectedCandidate;
+  const selectedKey = selectedCand?.key;
+  const templateTitle = topicId && topicId !== 'timing' && Object.hasOwn(reference.templates, template)
+    ? reference.templates[template as keyof typeof reference.templates].split('；')[0] : '';
   const auxCandText = evidence.candidates
     .filter((c) => c.key !== selectedKey && !/^(?:通用主轴|世爻主轴|应爻辅轴|动爻触发第\d+爻)$/u.test(c.label))
     .map((c) => c.references.length
@@ -248,7 +219,8 @@ export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question
   const patternRelationsText = buildLiuyaoPatternRelations(data, evidence, question);
   const compactPatternRelations = preserveEvidence
     ? patternRelationsText
-    : patternRelationsText.replace(/，克力受限/gu, '减力');
+    : patternRelationsText.replace(/，克力受限/gu, '减力')
+      .replace(/（(生扶与助力|克制与损耗)·([^）]+)）/gu, (term, role, label) => label === selectedCand?.label ? `（${role}）` : term);
   const hasTabooInRelations = patternRelationsText.includes('忌神') && patternRelationsText.includes('克制');
   const formatCounterPrompt = (text: string) => text
     .replace(/^([^：]+?)(?:忌神动克反证|限制)：/u, '$1：')
@@ -307,7 +279,7 @@ export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question
   const yaoHeader = showRawHiddenLines || hiddenVerdicts.length > 0 ? '【逐爻与伏神】' : '【逐爻】';
   const sections = [
     formatSections([{ title: '局势要点', lines: digestLines }]),
-    `【时间】\n${timeLabel}：${clockStr}（${timeDesc}）`,
+    `【时间】\n${timeLabel}：${clockStr}（${timeDesc}，${ziHourMode} 换日${clock.hour === 23 ? ziHourMode === '00:00' ? '，晚子时干取当日' : '，晚子时干取次日' : ''}）\n${generation}`,
     `【卦盘】\n主卦：${data.originalName}；变卦：${data.changedName}；互卦：${data.interName}；${preserveEvidence ? `卦宫：${data.palace.name}（${data.palace.wuxing}），${data.palaceStage}` : `${data.palace.name}(${data.palace.wuxing})${data.palaceStage}`}${structureNote ? `；结构：${structureNote}` : ''}${preserveEvidence ? '。' : ''}\n干支：${[data.ganzhi.year, data.ganzhi.month, data.ganzhi.day, data.ganzhi.hour].join(' ')}；${preserveEvidence ? '旬空' : '空'}：${data.voidBranches.join('、')}${preserveEvidence ? '。' : ''}\n${compactGuaShenHeader}`,
     `${yaoHeader}\n${evidence.lineFacts.map((item) => compactLineFact(item.promptText)).join('\n')}${showRawHiddenLines ? `\n伏神：${hiddenLines.join('；')}` : ''}${hiddenVerdicts.length ? `\n伏神出用裁决：\n${hiddenVerdicts.map((v) => `- ${v}`).join('\n')}` : ''}`,
     `【用神与作用链】\n${useGodBlock}`,

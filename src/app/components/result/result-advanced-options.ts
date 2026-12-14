@@ -119,10 +119,9 @@ export function buildPersonalAdvancedPayloadOptions(
       qimenLifetimeOptions.periodRange = clampDateRange(opts.qimenPeriodStartDate, opts.qimenPeriodEndDate, 31 * 365);
     }
     if (opts.qimenStageModel || opts.qimenAgeSystem || opts.qimenAnchorRule) {
-      const model = opts.qimenStageModel || 'decadalGanzhi';
       qimenLifetimeOptions.stagePolicy = {
-        model,
-        ...(model !== 'decadalGanzhi' && opts.qimenAnchorRule ? { anchorRule: opts.qimenAnchorRule } : {}),
+        ...(opts.qimenStageModel ? { model: opts.qimenStageModel } : {}),
+        ...(opts.qimenStageModel && opts.qimenStageModel !== 'decadalGanzhi' && opts.qimenAnchorRule ? { anchorRule: opts.qimenAnchorRule } : {}),
         ...(opts.qimenAgeSystem ? { ageSystem: opts.qimenAgeSystem } : {}),
       };
     }

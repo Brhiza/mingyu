@@ -4,8 +4,8 @@ import { inputError } from '../core/domain-error-base';
 import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import { degreeToSitting, measureSitDirection, mountainTrigram } from './compass';
 import { resolveXuankongMode } from './defaults';
-import { calculateXuanKongPlate, resolveEffectivePeriod, resolvePeriod, solarTermYearCandidates } from './xuankong/foundation';
-import { dayFlyingStar, hourFlyingStar, monthFlyingStar, yearFlyingStar } from './xuankong/flow';
+import { calculateXuanKongPlate, resolvePeriod, solarTermYearCandidates, xuankongCycleIndex } from './xuankong/foundation';
+import { dateFlyingStars, yearFlyingStar } from './xuankong/flow';
 import { castleGate } from './xuankong/castle-gate';
 import {
   buildXuankongFlowAlerts,
@@ -29,7 +29,7 @@ export function calculateXuankongData(source: Source) {
   if ((month === undefined) !== (day === undefined)) throw inputError('建造或起运月日须同时提供。', 'construction');
   const birth = month !== undefined && day !== undefined ? solarTermYearCandidates({ year, month, day, timezone: 8 }) : null;
   const periodYears = birth ? birth.years : resolvePeriod(year).boundaryUncertain ? [year - 1, year] : [year];
-  const uniqueYears = periodYears.filter((value, index, all) => all.findIndex((other) => resolveEffectivePeriod(other).startYear === resolveEffectivePeriod(value).startYear) === index);
+  const uniqueYears = periodYears.filter((value, index) => !index || xuankongCycleIndex(value) !== xuankongCycleIndex(periodYears[index - 1]));
   const orientation = input.orientation;
   const measurement = orientation.kind === 'degree' ? measureSitDirection({ ...orientation, degree: degreeToSitting(orientation.degree, orientation.reading) }) : null;
   if (mode === '替卦' && measurement && (
@@ -43,14 +43,7 @@ export function calculateXuankongData(source: Source) {
   const flow = input.flow?.kind === 'year'
     ? { year: yearFlyingStar(input.flow.year), month: null, day: null, hour: null }
     : input.flow?.kind === 'date'
-      ? (() => {
-          const monthPlate = monthFlyingStar(input.flow.year, input.flow.month, input.flow.day, input.flow.hour);
-          const dayPlate = dayFlyingStar(input.flow.year, input.flow.month, input.flow.day, input.flow.hour);
-          const hourPlate = input.flow.hour !== undefined
-            ? hourFlyingStar(input.flow.year, input.flow.month, input.flow.day, input.flow.hour, input.hourDunMode)
-            : null;
-          return { year: monthPlate.yearPlate, month: monthPlate, day: dayPlate, hour: hourPlate };
-        })()
+      ? dateFlyingStars(input.flow, input.hourDunMode)
       : null;
   const evaluationYun = resolveXuankongEvaluationYun(flow?.year.year);
   const charts = uniqueYears.flatMap((effectiveYear) => sits.map((sit) => {

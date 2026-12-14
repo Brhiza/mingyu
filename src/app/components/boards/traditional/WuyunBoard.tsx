@@ -98,7 +98,10 @@ export function WuyunChart({ data }: { data: WuyunData }) {
         const kind = asString(step?.hostGuestRelation?.kind);
         const fireOrder = asString((step?.hostGuestRelation as { fireOrder?: unknown } | undefined)?.fireOrder);
         const role = asString(step?.guestRole);
-        const dates = step?.gregorianStart && step?.gregorianEnd ? joinText([step.gregorianStart, step.gregorianEnd], ' ~ ') : undefined;
+        const boundary = step?.boundaryTime;
+        const dates = boundary
+          ? `北京时间 ${boundary.startBeijing} 起，至 ${boundary.endBeijingExclusive} 前`
+          : undefined;
         return {
           title: `${asString(step?.label) ?? '气步'}${role ? `（${role}）` : ''}`,
           tone: role ? 'good' : undefined,

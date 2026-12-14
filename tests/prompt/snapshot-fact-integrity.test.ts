@@ -64,8 +64,10 @@ describe("snapshot fact integrity", () => {
         const altered = structuredClone(result);
         changeFact(altered.data, path);
         await assert.rejects(reprompt({ method, result: altered, question, currentTime }), tampered, path);
-        const alteredToken = await packRepromptToken(altered);
-        await assert.rejects(reprompt({ method, repromptToken: alteredToken, question, currentTime }), tampered, path);
+        await assert.rejects(async () => {
+          const alteredToken = await packRepromptToken(altered);
+          return reprompt({ method, repromptToken: alteredToken, question, currentTime });
+        }, tampered, path);
       }
     });
   }
@@ -253,7 +255,7 @@ describe("reprompt tamper and compact", () => {
       const { pointSnapshotTime: _original, ...original } = result.data;
       const { pointSnapshotTime: _replacement, ...swapped } = replacement.data;
       const stripped = { ...envelope, data: original };
-      const missingBasis = { code: tampered.code, path: 'result.data.pointSnapshotTime.version' };
+      const missingBasis = { code: tampered.code, path: 'result.pointTimeInput' };
       assert.match((await reprompt({ ...followup, method, result })).prompt.text, /2030/);
       await assert.rejects(reprompt({ ...followup, method, result: stripped }), missingBasis);
       await assert.rejects(reprompt({ ...followup, repromptToken: await packRepromptToken(stripped) }), missingBasis);
@@ -270,7 +272,7 @@ describe("reprompt tamper and compact", () => {
       const { timeBasis: _basis, pointTimeInput: _input, ...stripped } = result;
       const { data } = stripped;
       await assert.rejects(reprompt({ ...followup, method, result: stripped }),
-        { code: tampered.code, path: 'result.timeBasis.source' });
+        { code: tampered.code, path: 'result.pointTimeInput' });
       await assert.rejects(reprompt({ ...followup, method, result: { ...result, data: { ...data, timeContext: { ...data.timeContext, referenceTimestamp: data.timeContext.referenceTimestamp + 10_000 } } } }), tampered);
       await assert.rejects(reprompt({ ...followup, method, result: { ...result, data: { ...data, pointSnapshotTime: { ...data.pointSnapshotTime, version: 999 } } } }),
         { code: tampered.code, path: 'result.data.pointSnapshotTime.version' });
@@ -281,7 +283,7 @@ describe("reprompt tamper and compact", () => {
     await assert.rejects(reprompt({ ...followup, method: 'xiaoliuren', result: { ...current, timeBasis: { ...current.timeBasis, source: 'explicit' } } }), { code: tampered.code });
     const explicit = await calculate('xiaoliuren', { question, currentTime, divinationTime: otherTime });
     const { data: { pointSnapshotTime: _savedTime, ...legacyData }, ...envelope } = explicit;
-    await assert.rejects(reprompt({ ...followup, method: 'xiaoliuren', result: { ...envelope, data: legacyData } }), { code: tampered.code, path: 'result.data.pointSnapshotTime.version' });
+    await assert.rejects(reprompt({ ...followup, method: 'xiaoliuren', result: { ...envelope, data: legacyData } }), { code: tampered.code, path: 'result.data.pointSnapshotTime' });
   });
 
   test('remote d2 checks early and reuses a verified snapshot only for its prepared request', async () => {
@@ -393,8 +395,7 @@ describe("reprompt tamper and compact", () => {
     assert.doesNotMatch(result.prompt.text, /UTC\+08:00/);
   });
 
-  test('六爻读端回放旧单值关系，拒绝伪造关系并保留当前数组格式', async () => {
-    const { getPrimaryLiuyaoChangeRelation } = await import('../../src/systems/liuyao/change');
+  test('六爻读端拒绝旧单值关系，拒绝伪造关系并保留当前数组格式', async () => {
     const method = 'liuyao';
     const liuyao = { method: 'manual', yaos: [8, 8, 8, 9, 6, 6] };
     for (const range of [undefined, { start: currentTime, end: '2026-06-15T04:20:00Z' }]) {
@@ -404,13 +405,14 @@ describe("reprompt tamper and compact", () => {
       for (const { yaosDetail } of charts) {
         for (const line of yaosDetail) {
           assert.equal(Object.hasOwn(line, 'changeRelation'), false);
-          line.changeRelation = getPrimaryLiuyaoChangeRelation(line.changeRelations);
+          line.changeRelation = line.changeRelations[0] ?? null;
           delete line.changeRelations;
         }
       }
       const expected = await reprompt({ ...followup, method, result });
-      assert.deepEqual(await reprompt({ ...followup, method, result: legacy }), expected);
-      assert.deepEqual(await reprompt({ ...followup, repromptToken: await packRepromptToken(legacy) }), expected);
+      assert.deepEqual(await reprompt({ ...followup, repromptToken: await packRepromptToken(result) }), expected);
+      await assert.rejects(reprompt({ ...followup, method, result: legacy }), { code: tampered.code });
+      await assert.rejects(reprompt({ ...followup, repromptToken: await packRepromptToken(legacy) }), { code: tampered.code });
       const line = charts[0].yaosDetail.find((item: { isChanging: boolean }) => item.isChanging);
       line.changeRelation = 'forged';
       await assert.rejects(reprompt({ ...followup, method, result: legacy }), { code: tampered.code });
@@ -424,7 +426,8 @@ describe("reprompt tamper and compact", () => {
     const { relations, ...v1 } = result.data;
     const { crossHomophoneConflictCount, crossHomophoneCandidates, tabooConflictCount, tabooAlerts, ...v2 } = relations;
     for (const data of [v1, { ...v1, relations: v2 }]) {
-      assert.deepEqual(await reprompt({ ...followup, method, result: { ...result, data } }), expected);
+      await assert.rejects(reprompt({ ...followup, method, result: { ...result, data } }), {code:tampered.code, message:/不一致.*重新排盘/});
+      assert.deepEqual(await reprompt({ ...followup, method, result: JSON.parse(JSON.stringify(result)) }), expected);
     }
     assert.ok([crossHomophoneConflictCount, crossHomophoneCandidates, tabooConflictCount, tabooAlerts].every((field) => field !== undefined));
     const partial = { ...result, data: { ...v1, relations: { ...v2, crossHomophoneConflictCount } } };

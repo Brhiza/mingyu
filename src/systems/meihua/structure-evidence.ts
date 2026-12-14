@@ -116,11 +116,12 @@ function stateEvidence(role: '体' | '用', state: string) {
   return { support: [], constraints: [] };
 }
 
-function mutualRelation(role: '体互' | '用互', element: string, originalElement: string) {
+function mutualRelation(role: '体互' | '用互', element: string, originalElement: string, tiStrong: boolean) {
   switch (relationOf(element, originalElement)) {
     case '比和': return { label: `${role}与原体比和`, supports: true };
     case '用生体': return { label: `${role}生原体`, supports: true };
-    case '体克用': return { label: `原体克${role}`, supports: true, constraint: `原体制约${role}可能伴随消耗` };
+    case '体克用': return { label: `原体克${role}`, supports: tiStrong,
+      constraint: tiStrong ? `原体制约${role}可能伴随消耗` : `原体失令，制约${role}耗力` };
     case '体生用': return { label: `原体生${role}`, supports: false, constraint: `原体生${role}而泄耗` };
     case '用克体': return { label: `${role}克原体`, supports: false, constraint: `${role}克原体` };
     default: return { label: `${role}与原体关系未定`, supports: false, constraint: `${role}与原体关系未定` };
@@ -137,13 +138,18 @@ function createStage(params: {
   monthBranch: string;
   basis: string;
   originalTi?: MeihuaData['tiGua'];
+  balance: MeihuaData['analysis']['timelineTrend']['balance'];
 }): MeihuaStageEvidence {
+  const { tiStrong, startOk, endEffectiveOk } = params.balance;
   const mutual = params.originalTi && [
-    mutualRelation('体互', params.ti.element, params.originalTi.element),
-    mutualRelation('用互', params.yong.element, params.originalTi.element),
+    mutualRelation('体互', params.ti.element, params.originalTi.element, tiStrong),
+    mutualRelation('用互', params.yong.element, params.originalTi.element, tiStrong),
   ];
   const relation = mutual ? mutual.map(({ label }) => label).join('、') : relationOf(params.yong.element, params.ti.element);
-  const relationItems = relationEvidence[relation] ?? unknownRelationEvidence;
+  const controlLimited = relation === '体克用' && !(params.stage === 'result' ? endEffectiveOk : startOk);
+  const relationItems = controlLimited
+    ? { support: [], constraints: [tiStrong ? '克泄多于生扶，终局制用耗力' : '体卦失令，制用耗力'] }
+    : relationEvidence[relation] ?? unknownRelationEvidence;
   const tiState = getSeasonState(params.ti.element, params.monthBranch);
   const yongState = getSeasonState(params.yong.element, params.monthBranch);
   const tiItems = stateEvidence('体', tiState);
@@ -174,7 +180,7 @@ function createStage(params: {
   };
   const stateText = mutual
     ? `体互月令${tiState}、用互月令${yongState}；${stage.basis.replace(/。$/u, '')}`
-    : `体${tiState}、用${yongState}`;
+    : `体${tiState}、用${yongState}${controlLimited ? '；' + relationItems.constraints[0] : ''}`;
   stage.promptText = `${formatStage(stage)}（${stateText}）${stage.status === '卦象资料缺失' ? '；卦象结构资料未记录' : ''}`;
   return stage;
 }
@@ -276,7 +282,7 @@ export function buildTransitionFacts(stages: MeihuaStageEvidence[]): MeihuaTrans
 export function buildStages(data: MeihuaData, monthBranch: string) {
   const stage = (key: MeihuaEvidenceStageKey, hexagram: string, ti: MeihuaData['tiGua'], yong: MeihuaData['yongGua'],
     basis: string, hasHexagram = true) => createStage({
-    stage: key, label: stageDefinitions[key].label, hexagram, ti, yong, monthBranch, basis,
+    stage: key, label: stageDefinitions[key].label, hexagram, ti, yong, monthBranch, basis, balance: data.analysis.timelineTrend.balance,
     originalTi: key === 'process' ? data.tiGua : undefined,
     hexagramFactKey: hasHexagram ? `meihua:hexagram:${key}` : null,
   });

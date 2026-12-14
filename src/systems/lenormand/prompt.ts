@@ -2,11 +2,12 @@ import type { z } from 'zod';
 import type { lenormandInput } from '../../schemas/index';
 import copy from '../data/lenormand-interpretation.json';
 import reference from '../lenormand-data.json';
-import { formatSchoolGuidance, resolvePromptSelection } from '../../prompt/prompt-selection';
+import { formatSchoolGuidance, type resolvePromptSelection } from '../../prompt/prompt-selection';
+import type { QuestionTopic } from '../question-context';
 import { evaluateLenormandSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
 import { indexBy } from '../shared/declarative';
 import { buildMethodSituationDigest } from '../situation-digest';
-import type { GrandTableauLayout } from '../lenormand';
+import type { GrandTableauLayout, GrandTableauGeometry } from '../lenormand';
 import {
   analyzeLenormandRelations,
   cardValence,
@@ -18,7 +19,7 @@ import {
   type LenormandLayout,
   type LenormandSpread,
 } from './relations';
-import { buildLenormandTopicFocus } from './topic-focus';
+import { buildLenormandTopicFocus, lenormandTopicIds } from './topic-focus';
 
 const externalSlotPattern = /外在|对方|助力|环境|他人|合作/u;
 
@@ -39,12 +40,16 @@ export function renderLenormandPrompt(params: {
   cards: LenormandCard[];
   combinations: LenormandCombination[];
   layout: LenormandLayout[];
+  adjacentCount: number;
+  geometry?: GrandTableauGeometry;
   grandTableauLayout?: GrandTableauLayout;
   question: string;
+  topic: QuestionTopic;
+  selection: ReturnType<typeof resolvePromptSelection>;
   options?: z.infer<typeof lenormandInput>['prompt'];
 }) {
   const { spreadType, spreadName, cards, combinations, layout, grandTableauLayout, question, options } = params;
-  const selection = resolvePromptSelection('lenormand', options);
+  const { topic, selection } = params;
   const schools = formatSchoolGuidance(options?.schools, reference.schools, copy.school).replaceAll('Petit Lenormand ', '小雷诺曼');
   const cardText = cards.map((card, index) => `${card.position}：${card.name}（#${card.id}）；关键词：${card.keywords.join('、')}；核心牌义：${card.meaning}${card.house ? `；落第${index + 1}宫（${card.house}宫）` : ''}${card.row ? `；第${card.row}排第${card.column}列` : ''}`).join('\n');
   const cardByName = indexBy(cards, ({ name }) => name);
@@ -84,13 +89,13 @@ export function renderLenormandPrompt(params: {
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【占卜资料】\n牌阵：${spreadName}；共 ${cards.length} 张。${spreadType === 'three' ? ` ${insights.netLine}` : ''}${personCue}\n${cardText}${adjacentPairLine ? `\n${adjacentPairLine}` : ''}${mirrorHints ? `\n${mirrorHints}` : ''}`,
     spreadType !== 'three' && spreadType !== 'single'
-      ? `【牌阵结构与牌间呼应关系】\n${analyzeLenormandRelations(spreadType, cards, combinations, { suppressPairsSummary: hasAdjacentLine }).text}`
+      ? `【牌阵结构与牌间呼应关系】\n${analyzeLenormandRelations(spreadType, cards, combinations, { suppressPairsSummary: hasAdjacentLine, adjacentCount: params.adjacentCount }).text}`
       : '',
     layoutText ? `【布局关系】\n${layoutText}` : '',
     combinationText ? `【牌面组合】\n${combinationText}` : '',
-    buildLenormandTopicFocus(spreadType, cards, combinations, question),
+    buildLenormandTopicFocus(spreadType, cards, combinations, topic),
     selection ? `【解读选择】\n${selection.section}` : '',
-    formatSchoolAlgorithmSection(evaluateLenormandSchoolAlgorithms({ spreadType, cards }, combinations.length, options?.schools)),
+    formatSchoolAlgorithmSection(evaluateLenormandSchoolAlgorithms({ spreadType, cards, combinations, grandTableauLayout, geometry: params.geometry, focusIds: lenormandTopicIds(topic) }, combinations.length, options?.schools)),
     schools,
     options?.includeClassics ? copy.classics : '',
   ].filter(Boolean);

@@ -1,5 +1,5 @@
 import { asRecord } from '../../lib/record-coerce';
-import { isSynastryRelationship, type SynastryRelationship } from '../../systems/focus-presets';
+import { isSynastryRelationship, type SynastryRelationship } from '../../systems/synastry-relationships';
 import type { PersonalCase } from './cases-store';
 import { formatCompatPrecisionNote, inspectPersonBirthCompleteness } from './birth-completeness';
 import type { CompatibilityChartTabId } from './chart-tabs';

@@ -4,14 +4,33 @@ export type RuneAett = 'freyr' | 'heimdall' | 'tyr';
 export type RuneSpreadType = 'single' | 'three' | 'five' | 'nine';
 export type ThreeSpreadMode = 'time' | 'situation';
 
-export function analyzeRunesAettsAndTension(drawn: readonly DrawnRune[]) {
+type RuneEvidence = { reversed: boolean; rune: Pick<RuneDefinition, 'aett' | 'elementZh' | 'reversible'> };
+
+const AETT_LABEL: Record<RuneAett, string> = {
+  freyr: '弗雷(行动资源)',
+  heimdall: '海姆达尔(骤变考验)',
+  tyr: '提尔(秩序抉择)',
+};
+
+function summarizeAetts(counts: Record<RuneAett, number>, total: number): string {
+  const aetts = Object.keys(counts) as RuneAett[];
+  const majority = aetts.find((aett) => counts[aett] > total / 2);
+  const missing = total >= 3 ? aetts.filter((aett) => !counts[aett]).map((aett) => AETT_LABEL[aett].split('(')[0]) : [];
+  if (majority) return `埃特重心：${AETT_LABEL[majority]}×${counts[majority]}${missing.length ? `（缺${missing.join('、')}）` : ''}`;
+  if (total && counts.freyr === counts.tyr && counts.freyr === counts.heimdall) return `三埃特各${counts.freyr}枚齐备均衡`;
+  return `埃特分布：${aetts.map((aett) => `${AETT_LABEL[aett]}×${counts[aett]}`).join('、')}，无单一埃特过半`;
+}
+
+export function analyzeRunesAettsAndTension(drawn: readonly RuneEvidence[]) {
   const aettCounts: Record<RuneAett, number> = { freyr: 0, heimdall: 0, tyr: 0 };
   const elems = new Set<string>();
+  const elementCounts: Record<string, number> = {};
   let reversed = 0;
   let symmetric = 0;
   for (const d of drawn) {
     aettCounts[d.rune.aett] += 1;
     elems.add(d.rune.elementZh);
+    elementCounts[d.rune.elementZh] = (elementCounts[d.rune.elementZh] ?? 0) + 1;
     if (d.reversed) reversed += 1;
     if (!d.rune.reversible) symmetric += 1;
   }
@@ -27,7 +46,7 @@ export function analyzeRunesAettsAndTension(drawn: readonly DrawnRune[]) {
     hasEarth && (elems.has('水') || elems.has('冰/水')) ? '水土相涵（稳固承载或易生泥滞）' : '',
     hasAir && (elems.has('冰') || elems.has('冰/水')) ? '风冰凛冽（思绪清醒但偏冷峻）' : '',
   ].filter(Boolean);
-  return { aettCounts, elems, reversed, symmetric, hasFire, hasIceOrWater, interactions };
+  return { aettCounts, aettSummary: summarizeAetts(aettCounts, drawn.length), elementCounts, elems, reversed, symmetric, hasFire, hasIceOrWater, interactions };
 }
 
 export interface RuneDefinition {
@@ -61,9 +80,9 @@ export interface DrawnRune {
 
 export const RUNES_SCHOOL_LABELS = {
   'elder-futhark': {
-    label: '古弗萨克传统意象派（Elder Futhark 符义与正逆位）',
-    task: '逐符结合牌位职责、正逆位（对称不可逆符结合默克位警示）与古诺尔斯原义解析处境。',
-    basis: '24 枚古弗萨克卢恩符文核心诗意（Rune Poems）与正逆位传统',
+    label: '古弗萨克传统意象派（Elder Futhark 24 符）',
+    task: '按符位和本盘启用的方向规则解读。对称符的警示属于象征含义，不计作抽得逆位。',
+    basis: '符集取古弗萨克 24 字母。符义参照后世符诗意象，方向和元素采用本工具解读规则。',
   },
   aettir: {
     label: '三埃特与元素流变派（Freyr / Heimdall / Tyr）',

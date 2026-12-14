@@ -1,4 +1,5 @@
 import catalog from './data/chart-catalog.json';
+import { activeLabels, isQimenScope } from './scope';
 import { BEIJING_TIMEZONE_HOURS, getUtcDateTimeParts, shiftUtcTimestampByTimezone } from '../shared/civil-time';
 import { SANHE_SHENSHA } from '../shared/shensha-tables';
 // 时局计算及证据由 V2 维护；格局和天文证据仍使用旧模块。
@@ -28,10 +29,8 @@ function resolveQimenBranchPalace(
   return { branch, palace, name: index.byGong[palace]?.name || `${palace}宫` };
 }
 
-const activeLabels = catalog.activeLabels;
-
 function assertQimenScope(scope: QimenScope): void {
-  if (typeof scope !== 'string' || !Object.hasOwn(activeLabels, scope)) {
+  if (!isQimenScope(scope)) {
     throw new Error(`未知的奇门排盘级别: ${String(scope)}`);
   }
 }
@@ -46,6 +45,28 @@ function mapClassicPatterns(
     summary: p.summary,
     palaces: p.palace ? [p.palace] : [],
   }));
+}
+
+function arrangePeriodBoard(
+  activeGanZhi: string, ju: { isYangDun: boolean; juShu: number }, method: QimenMethod,
+  centerPalace: QimenCenterPalace = 'kun2', feipanMode: QimenFeipanMode = 'star-only',
+) {
+  const { zhiFu, zhiShi } = getZhiFuZhiShiByGanZhi(
+    activeGanZhi, ju, centerPalace, method === 'feipan' ? feipanMode : 'star-only',
+  );
+  const jiuGongGe = arrangeJiuGongGe(ju.isYangDun, ju.juShu, zhiFu, zhiShi,
+    { hour: activeGanZhi }, method, centerPalace, feipanMode);
+  return { zhiFu, zhiShi, jiuGongGe, palaceIndex: indexQimenPalaces(jiuGongGe) };
+}
+
+/** 流年已按真实立春切分，年家格局只依该三元年和布盘法，不另取代表时刻。 */
+export function annualQimenPatterns(
+  year: number, yearGanZhi: string, { method, centerPalace, feipanMode }: QimenData,
+) {
+  const { palaceIndex, ...context } = arrangePeriodBoard(
+    yearGanZhi, getYearQimenJuShu(yearGanZhi, year), method ?? 'zhuanpan', centerPalace, feipanMode,
+  );
+  return mapClassicPatterns(getClassicPatterns({ ...context, yearGanZhi }, palaceIndex));
 }
 
 export function generateQimen(
@@ -92,27 +113,12 @@ export function generateQimen(
       }
     : rawJushuResult;
   const { isYangDun, juShu, yuan, actualJieQi, jieQi: juTerm } = jushuResult;
-  const { zhiFu, zhiShi } = getZhiFuZhiShiByGanZhi(
-    activeGanZhi,
-    jushuResult,
-    centerPalace,
-    method === 'feipan' ? feipanMode : 'star-only',
-  );
+  const { zhiFu, zhiShi, jiuGongGe, palaceIndex } =
+    arrangePeriodBoard(activeGanZhi, jushuResult, method, centerPalace, feipanMode);
   const specialConditions = scope === 'hour'
     ? checkSpecialHourConditions(activeGanZhi, ganzhi.day)
     : { isLiuJiaHour: false, isLiuGuiHour: false, isShiGanRuMu: false, isWuBuYuShi: false, description: '' };
 
-  const jiuGongGe = arrangeJiuGongGe(
-    isYangDun,
-    juShu,
-    zhiFu,
-    zhiShi,
-    { hour: activeGanZhi },
-    method,
-    centerPalace,
-    feipanMode,
-  );
-  const palaceIndex = indexQimenPalaces(jiuGongGe);
   if (scope === 'day') checkDayRuMu(ganzhi.day, palaceIndex, specialConditions);
   enrichLiuGuiTianWang(specialConditions, palaceIndex);
 

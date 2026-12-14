@@ -1,3 +1,5 @@
+import { mayaResonance } from './resonance';
+import { promptInlineValue } from '../../prompt/prompt-question';
 import { parseQuestionContext, stripNegatedClauses, stripQuestionBackground, type QuestionTopic } from '../question-context';
 import { civilYmdFromIso, resolveIsMinor, sanitizeMinorRomanceWording } from '../minor-guard';
 import type { SynastryRelationship } from '../focus-presets';
@@ -26,9 +28,6 @@ const TOPIC_TITLES: Record<FocusTopic, string> = {
   decision: '抉择',
 };
 
-const analogId = (sealId: number) => ((18 - sealId) % 20 + 20) % 20 + 1;
-const antipodeId = (sealId: number) => (sealId - 1 + 10) % 20 + 1;
-const wavespellIdx = (kin: number) => Math.floor((kin - 1) / 13) + 1;
 
 function resolveRelContext(topic: QuestionTopic, semantic: string, rel?: SynastryRelationship, isMinor = false): RelContext {
   if (rel === 'children' || rel === 'parents') return 'parentChild';
@@ -43,14 +42,7 @@ function resolveRelContext(topic: QuestionTopic, semantic: string, rel?: Synastr
 }
 
 function describeResonance(data: MayaData, other: KinNode, fallbackComposite?: string): string {
-  const tags: string[] = [];
-  if (wavespellIdx(other.kin) === data.wavespell.index) tags.push('同波符');
-  if (other.tone.id === data.tone.id) tags.push(`同${data.tone.nameZh}调性`);
-  if (other.seal.id === data.seal.id) tags.push('同图腾');
-  if (other.seal.id === analogId(data.seal.id)) tags.push('支持位共振');
-  if (other.seal.id === antipodeId(data.seal.id)) tags.push('挑战位张力');
-  if (other.kin + data.kin === 261) tags.push('隐藏推动共振');
-  if (other.seal.id === data.oracle.guide.seal.id) tags.push('指引位呼应');
+  const tags = mayaResonance(data, other);
   return tags.length ? tags.join('、') : (fallbackComposite ? `跨能量共振(合成${fallbackComposite})` : '跨能量互动');
 }
 
@@ -93,7 +85,7 @@ export function buildMayaTopicFocusBlock(data: MayaData, question: string): stri
           ? '亲密关系共时：支持位滋养情感默契，挑战位与隐藏推动提示在磨合张力中保持各自调性呼吸感'
           : '双人共时重在依循合盘印记与各自波符节拍互相补位';
     const healthDisclaimer = ctx.inferredTopic === 'guaishen' ? '（共时节律参考，非医疗诊断）' : '';
-    const line2 = `${data.person1Name}(${tone.nameZh}${seal.nameZh}) × ${c.partnerName}(${c.partnerFullName}) → 合盘Kin ${c.compositeKin}「${c.compositeNode.fullName}」（${c.relationshipHints.join('；')}）。`;
+    const line2 = `${promptInlineValue(data.person1Name)}(${tone.nameZh}${seal.nameZh}) × ${promptInlineValue(c.partnerName)}(${c.partnerFullName}) → 合盘Kin ${c.compositeKin}「${c.compositeNode.fullName}」（${c.relationshipHints.join('；')}）。`;
     const line3 = `${relCue}；${timingLine}。${healthDisclaimer}`;
     const block = [`【玛雅占事专轴·${titleLabel}】`, line2, line3].join('\n');
     return isMinor ? sanitizeMinorRomanceWording(block) : block;

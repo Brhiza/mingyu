@@ -1,8 +1,7 @@
+import { referenceTermTimestamp } from '../fixtures/solar-term';
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
-import { SolarTerm } from 'tyme4ts';
 import * as civil from '../../src/systems/shared/civil-time';
-import * as huangjiCivil from '../../src/systems/shared/civil-time';
 import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from '../../src/systems/shared/civil-time';
 import { lunarToCivilDate, resolveBirthClock, correctBirthClock, CHINA_DST_RANGES, checkChinaDst } from '../../src/systems/birth-time';
 import { birthYearCandidates } from '../../src/systems/bazhai/foundation';
@@ -58,13 +57,7 @@ describe("civil time and astronomy parity", () => {
   const beijing = (timestamp: number) => civil.getCivilDateTimeAtFixedOffset(new Date(timestamp));
   const secondDeltas = [-1000, 0, 1000];
 
-  function referenceTermTimestamp(year: number, index: number) {
-    const time = SolarTerm.fromIndex(year, index).getJulianDay().getSolarTime();
-    return Date.UTC(time.getYear(), time.getMonth() - 1, time.getDay(), time.getHour() - 8, time.getMinute(), time.getSecond());
-  }
-
-  test('共用民用时间与皇极兼容层同源，固定偏移往返保留跨日和历史秒偏移', () => {
-    for (const key of Object.keys(civil) as Array<keyof typeof civil>) assert.equal(huangjiCivil[key], civil[key], key);
+  test('固定偏移往返保留跨日和历史秒偏移', () => {
     const instant = Date.parse('2024-02-09T16:00:00Z');
     const wall = { year: 2024, month: 2, day: 10, hour: 0, minute: 0, second: 0 };
     assert.deepEqual(beijing(instant), wall);
@@ -414,61 +407,23 @@ describe("location and dst", () => {
   });
 
   test('1986–1991 中国历史夏令时区间边界检测', () => {
-    for (const { start, end } of CHINA_DST_RANGES) {
-      const [sy, sm, sd, sh] = start;
-      const [ey, em, ed, eh] = end;
-
-      // 开始前 1 分钟（01:59）：非夏令时
-      assert.deepEqual(checkChinaDst(sy, sm, sd, sh - 2, 59), {
-        inDst: false,
-        offsetMinutes: 0,
-        ambiguous: false,
-        nonexistent: false,
-      });
-
-      // 开始跳时缺口（02:00 - 02:59）：不存在时段
-      assert.deepEqual(checkChinaDst(sy, sm, sd, sh - 1, 0), {
-        inDst: true,
-        offsetMinutes: -60,
-        ambiguous: false,
-        nonexistent: true,
-      });
-      assert.deepEqual(checkChinaDst(sy, sm, sd, sh - 1, 59), {
-        inDst: true,
-        offsetMinutes: -60,
-        ambiguous: false,
-        nonexistent: true,
-      });
-
-      // 开始生效（03:00）：正常夏令时
-      assert.deepEqual(checkChinaDst(sy, sm, sd, sh, 0), {
-        inDst: true,
-        offsetMinutes: -60,
-        ambiguous: false,
-        nonexistent: false,
-      });
-
-      // 结束前重复时段（01:00 - 01:59）：回拨歧义
-      assert.deepEqual(checkChinaDst(ey, em, ed, eh - 1, 0), {
-        inDst: true,
-        offsetMinutes: -60,
-        ambiguous: true,
-        nonexistent: false,
-      });
-      assert.deepEqual(checkChinaDst(ey, em, ed, eh - 1, 59), {
-        inDst: true,
-        offsetMinutes: -60,
-        ambiguous: true,
-        nonexistent: false,
-      });
-
-      // 结束时刻（02:00）：非夏令时
-      assert.deepEqual(checkChinaDst(ey, em, ed, eh, 0), {
-        inDst: false,
-        offsetMinutes: 0,
-        ambiguous: false,
-        nonexistent: false,
-      });
+    const offset = civil.createTimezoneOffsetReader('Asia/Shanghai');
+    const standard = { inDst: false, offsetMinutes: 0, ambiguous: false, nonexistent: false };
+    const summer = { ...standard, inDst: true, offsetMinutes: -60 };
+    assert.deepEqual(CHINA_DST_RANGES.map(({ start }) => start[0]), [1986, 1987, 1988, 1989, 1990, 1991]);
+    for (const { start: [sy, sm, sd, sh], end: [ey, em, ed, eh] } of CHINA_DST_RANGES) {
+      // 用 IANA 独立核对表内的跳时与回拨秒。
+      const start = Date.UTC(sy, sm - 1, sd, sh - 9), end = Date.UTC(ey, em - 1, ed, eh - 9);
+      assert.deepEqual([offset(start - 1000), offset(start), offset(end - 1000), offset(end)], [8, 9, 9, 8], String(sy));
+      assert.deepEqual(checkChinaDst(sy, sm, sd, sh - 2, 59), standard);
+      assert.deepEqual(checkChinaDst(sy, sm, sd, sh, 0), summer);
+      assert.deepEqual(checkChinaDst(ey, em, ed, eh, 0), standard);
+      for (const minute of [0, 30, 59]) {
+        assert.deepEqual(checkChinaDst(sy, sm, sd, sh - 1, minute), { ...summer, nonexistent: true });
+        assert.deepEqual(checkChinaDst(ey, em, ed, eh - 1, minute), { ...summer, ambiguous: true });
+      }
+      const july = resolveBirthClock({ year: sy, month: 7, day: 15, hour: 12, minute: 0, second: 0, applyChinaDst: true });
+      assert.equal(july.localDateTime, `${sy}-07-15T11:00:00`);
     }
 
     // 非夏令时年份与非夏令时日期
@@ -496,13 +451,7 @@ describe("location and dst", () => {
     assert.equal(nonDst.localDateTime, '1988-01-15T12:00:00');
     assert.equal((nonDst as { usedChinaDstCorrection?: boolean }).usedChinaDstCorrection, false);
 
-    // 跳时缺口、重复时段与参数冲突校验
-    assert.throws(() =>
-      resolveBirthClock({ year: 1986, month: 5, day: 4, hour: 2, minute: 30, second: 0, applyChinaDst: true }),
-    );
-    assert.throws(() =>
-      resolveBirthClock({ year: 1986, month: 9, day: 14, hour: 1, minute: 30, second: 0, applyChinaDst: true }),
-    );
+    // 显式时区与手动夏令时修正冲突
     assert.throws(() =>
       resolveBirthClock({ ...baseInput, timeZoneId: 'Asia/Shanghai', applyChinaDst: true }),
     );

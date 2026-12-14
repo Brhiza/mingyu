@@ -1,6 +1,7 @@
 import { asArray, asNumber, asRecord, asString, type UnknownRecord } from '../../../../lib/record-coerce';
 import {
   BEIJING_TIMEZONE_HOURS,
+  formatCandidateInterval,
   formatCivilDateTime,
   getUtcDateTimeParts,
   shiftUtcTimestampByTimezone,
@@ -116,4 +117,19 @@ export function formatCandidateClock(
     clock = formatCivilDateTime(getUtcDateTimeParts(shifted));
   }
   return includeDate ? clock.replace('T', ' ') : clock.slice(-8, -3);
+}
+
+export function candidateWindows(rows: readonly {
+  startTimestamp?: unknown; endTimestamp?: unknown; timezone?: unknown; localStart?: unknown;
+}[]) {
+  const mixedOffsets = rows.some((row) => row.timezone !== rows[0]?.timezone);
+  return rows.map((row) => {
+    const { startTime, endTime } = formatCandidateInterval(
+      formatCandidateClock(row.startTimestamp, row.timezone, row.localStart, true),
+      formatCandidateClock(row.endTimestamp, row.timezone, undefined, true),
+    );
+    const tz = asNumber(row.timezone);
+    const offset = mixedOffsets && tz !== undefined ? ` UTC${tz >= 0 ? '+' : ''}${tz}` : '';
+    return { startTime, endTime, label: startTime + offset, span: `${startTime}–${endTime}${offset}` };
+  });
 }

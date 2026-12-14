@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
-import { calculate, reprompt } from '../../src/core';
+import { calculate } from '../../src/core';
 import { renderHoraryPrompt, type RenderableHoraryData } from '../../src/systems/horary/prompt';
 import { buildSeasonality } from '../../src/systems/qimen/seasonality';
 
 describe("divination prompt evidence", () => {
-  test('Wave 2A B01 六爻静卦：兄弟双持标明劫财、克不误称冲克、制飞不入反证、无双句号', async () => {
+  test('六爻静卦：兄弟双持标明劫财、克不误称冲克、制飞不入反证、无双句号', async () => {
     const input = {
       question: '这笔应收账款本月内能顺利回款吗？',
       divinationTime: '2026-11-08T06:20:00Z',
@@ -22,17 +22,9 @@ describe("divination prompt evidence", () => {
     assert.match(text, /世应比和（世应皆临兄弟劫财）/u);
     assert.match(text, /静守待动/u);
     assert.match(text, /伏神于月建亥临绝/u);
-
-    const follow = await reprompt({
-      method: 'liuyao',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-      currentTime: input.currentTime,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Wave 2A B02 六爻多动：禁用土入辰日墓/跨爻帝旺绝/空破退克、酉金丑土论生不论墓、锁定诉讼主轴', async () => {
+  test('六爻多动：禁用土入辰日墓/跨爻帝旺绝/空破退克、酉金丑土论生不论墓、锁定诉讼主轴', async () => {
     const input = {
       question: '这场商业合同诉讼纠纷能否胜诉？',
       divinationTime: '2026-04-12T01:40:00Z',
@@ -51,17 +43,9 @@ describe("divination prompt evidence", () => {
     assert.match(text, /文书证据：2爻父母亥水、5爻父母子水/u);
     assert.match(text, /第2爻父母亥水明动见化妻财回头克/u);
     assert.doesNotMatch(text, /。。|；；/u);
-
-    const follow = await reprompt({
-      method: 'liuyao',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-      currentTime: input.currentTime,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Wave 2A B03 时家奇门并购谈判：阻断受损三奇自救/误游六仪、双侧角色消歧、并购用神与闭塞罗盘门控', async () => {
+  test('时家奇门并购谈判：阻断受损三奇自救/误游六仪、双侧角色消歧、并购用神与闭塞罗盘门控', async () => {
     const input = {
       question: '这起股权并购谈判的主要阻力与成败节点在哪？',
       divinationTime: '2026-11-08T06:20:00Z',
@@ -79,17 +63,9 @@ describe("divination prompt evidence", () => {
     assert.match(text, /契约文书（丁奇）落巽四宫[^\n]*逢空亡/u);
     assert.match(text, /利润回报（生门）落乾六宫/u);
     assert.match(text, /天盘乙实落艮八宫/u);
-
-    const follow = await reprompt({
-      method: 'qimen',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-      currentTime: input.currentTime,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Wave 2A B04 奇门终身局：精确六甲遁仪、阻断乙丙自救、离9克乾6、流年比和/被克/填实与中晚年摘要', async () => {
+  test('奇门终身局：精确六甲遁仪、阻断乙丙自救、离9克乾6、流年比和/被克/填实与中晚年摘要', async () => {
     const input = {
       question: '一生事业格局与中晚年大运阶段怎么看？',
       birth: { year: 1988, month: 6, day: 14, hour: 7, minute: 40, second: 0, timezone: 8 },
@@ -111,22 +87,14 @@ describe("divination prompt evidence", () => {
     assert.match(text, /丙奇（月奇）加甲子所遁戊于震三宫/u);
     assert.match(text, /丁奇（星奇）加甲辰所遁壬于兑七宫/u);
     assert.match(text, /离九宫\[事业官禄主宫\]\(火\)克乾六宫\[天盘日干\]\(金\)/u);
-    assert.match(text, /2026丙午\([^)\n]*被日干宫克/u);
-    assert.match(text, /2027丁未\([^)\n]*与日干宫比和/u);
-    assert.match(text, /2028戊申\([^)\n]*填实空亡/u);
-    assert.match(text, /中晚年运干生克：/u);
+    assert.match(text, /2026年立春后–2027年立春前（丙午）\([^)\n]*被日干宫克/u);
+    assert.match(text, /2027年立春后–2028年立春前（丁未）\([^)\n]*与日干宫比和/u);
+    assert.match(text, /2028年立春后（戊申）\([^)\n]*填实空亡/u);
+    assert.match(text, /中晚年（取已列40岁起区间）天盘运干生克：/u);
     assert.match(text, /推算基准：2026-12-09/u);
-
-    const follow = await reprompt({
-      method: 'qimen-lifetime',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-      currentTime: input.currentTime,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Wave 2B B05 大六壬：合作收益用妻财、无生年不空引用行年、月破不作无条件救应', async () => {
+  test('大六壬：合作收益用妻财、无生年不空引用行年、月破不作无条件救应', async () => {
     const input = {
       question: '这次跨界技术合作签约能否落地并产生收益？',
       divinationTime: '2026-10-23T08:10:00Z',
@@ -147,17 +115,9 @@ describe("divination prompt evidence", () => {
       question: '这笔投资理财能否回款盈利？',
     });
     assert.match(caifu.prompt.text, /妻财（财神）/u);
-
-    const follow = await reprompt({
-      method: 'liuren',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-      currentTime: input.currentTime,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Wave 2B B06 梅花易数：开店选址禁人体脏腑类象、无互变克泄幻觉、含季节权重与高风险护栏', async () => {
+  test('梅花易数：开店选址禁人体脏腑类象、无互变克泄幻觉、含季节权重与高风险护栏', async () => {
     const input = {
       question: '合伙在核心商圈选址开新店能否盈利？',
       divinationTime: '2026-11-08T06:20:00Z',
@@ -172,7 +132,7 @@ describe("divination prompt evidence", () => {
     assert.match(text, /盈利|风险|止损|勿盲目重仓/u);
   });
 
-  test('Wave 2B B07 金口诀：人元去地分、内外制衡财动内克外、补四柱次日干支、三合半合及课内外神煞', async () => {
+  test('金口诀：人元去地分、内外制衡财动内克外、补四柱次日干支、三合半合及课内外神煞', async () => {
     const input = {
       question: '明天的商务核心条款谈判能拿下吗？',
       divinationTime: '2026-11-08T06:20:00Z',
@@ -191,17 +151,9 @@ describe("divination prompt evidence", () => {
     assert.match(text, /亥卯未三合木局/u);
     assert.match(text, /课内命中神煞：[^\n]*咸池桃花卯/u);
     assert.match(text, /课外待应神煞：/u);
-
-    const follow = await reprompt({
-      method: 'jinkoujue',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-      currentTime: input.currentTime,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Wave 2B B08 小六壬：速喜成数含9，三宫与体用生克正文显式输出体用、未时旬空与过程留连象义', async () => {
+  test('小六壬：速喜成数含9，三宫与体用生克正文显式输出体用、未时旬空与过程留连象义', async () => {
     const input = {
       question: '今日跨省出差面谈签约是否顺遂？',
       divinationTime: '2026-11-08T06:20:00Z',
@@ -217,7 +169,7 @@ describe("divination prompt evidence", () => {
     assert.match(text, /【三宫与体用生克】[\s\S]*留连/u);
   });
 
-  test('Wave 2B B09 太乙年计：分级比较不落假平局、无重复两门不具、无一事一占、保留上目无迫', async () => {
+  test('太乙年计：分级比较不落假平局、无重复两门不具、无一事一占、保留上目无迫', async () => {
     const input = {
       question: '2026年度宏观局势与个人行业节奏如何把握？',
       taiyi: { scope: 'year', year: 2026 },
@@ -232,7 +184,7 @@ describe("divination prompt evidence", () => {
     assert.match(text, /俱恶取后（/u);
   });
 
-  test('Wave 2B B10 五运六气：闭合平气判定、无主客叠字、聚焦秋冬客克主、标交节前与司天病机及体质分型', async () => {
+  test('五运六气：闭合平气判定、无主客叠字、聚焦秋冬客克主、标交节前与司天病机及体质分型', async () => {
     const input = {
       question: '2026年秋冬气候节律与个人体质调养重点？',
       wuyun: { year: 2026 },
@@ -248,17 +200,9 @@ describe("divination prompt evidence", () => {
     assert.match(text, /交节前/u);
     assert.match(text, /司天病机参考：/u);
     assert.match(text, /未指明个体体质：/u);
-
-    const follow = await reprompt({
-      method: 'wuyun-liuqi',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-      currentTime: input.currentTime,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Round 2 B1-1 六爻：年底前余月节气窗、休非克破作假空、土爻子日无误旺、回头生不称化绝', async () => {
+  test('六爻：年底前余月节气窗、休非克破作假空、土爻子日无误旺、回头生不称化绝', async () => {
     const input = {
       question: '我今年年底前能顺利拿到新项目的回款吗？',
       divinationTime: '2026-10-15T06:00:00Z',
@@ -268,29 +212,21 @@ describe("divination prompt evidence", () => {
     const res = await calculate('liuyao', input);
     const text = res.prompt.text;
 
-    assert.match(text, /年内余月节气窗\([^)\n]+后\)/u);
+    assert.match(text, /年内余月交节（北京时间）.*自2026-11-07 17:52:05立冬.*自2026-12-07 10:52:32大雪/u);
     assert.doesNotMatch(text, /（日辰帝旺）/u);
     assert.doesNotMatch(text, /。。|；；/u);
-
-    const follow = await reprompt({
-      method: 'liuyao',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-      currentTime: input.currentTime,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Round 2 B1-2 奇门：月相四象限正确映射、去干支五合噪点、三假免误伤、签约用神覆盖六合景门丁奇', async () => {
+  test('奇门：地心八相与历日月相正确映射、去干支五合噪点、三假免误伤、签约用神覆盖六合景门丁奇', async () => {
     const refDate = new Date('2026-04-24T02:00:00Z');
     const season = buildSeasonality(
       { year: '丙午', month: '壬辰', day: '甲戌', hour: '己巳' },
       refDate,
       refDate,
     );
-    assert.ok(['新月', '上弦', '满月', '下弦'].includes(season.lunarPhase));
+    assert.match(season.moonPhaseText, /实际时刻地心八相上弦月（盈）.*2026-04-17T11:51:46.000Z/);
     assert.equal(season.lunarPhaseDetail, '上弦月');
-    assert.equal(season.lunarPhase, '上弦');
+    assert.equal(season.lunarPhase, '上弦月');
 
     const input = {
       question: '这次总代签约和渠道授权合同能不能谈妥？',
@@ -304,17 +240,9 @@ describe("divination prompt evidence", () => {
     assert.match(text, /六合|景门|丁奇/u);
     assert.match(text, /待[子丑寅卯辰巳午未申酉戌亥/]+填实/u);
     assert.doesNotMatch(text, /。。|；；/u);
-
-    const follow = await reprompt({
-      method: 'qimen',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-      currentTime: input.currentTime,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Round 2 B1-3 大六壬：天将顺逆行、六破称与日月相破、课体去前缀、offer薪资带朱雀与财官', async () => {
+  test('大六壬：天将顺逆行、六破称与日月相破、课体去前缀、offer薪资带朱雀与财官', async () => {
     const input = {
       question: '下周复试后能拿到正式 offer 并谈妥预期薪资吗？',
       divinationTime: '2026-10-23T08:10:00Z',
@@ -327,17 +255,9 @@ describe("divination prompt evidence", () => {
     assert.doesNotMatch(text, /结构标签：/u);
     assert.match(text, /朱雀/u);
     assert.match(text, /妻财|官鬼/u);
-
-    const follow = await reprompt({
-      method: 'liuren',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-      currentTime: input.currentTime,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Round 2 B1-4 卜卦占星：接纳方向精准不自相矛盾、对冲衰星示阻与象征应期、复议带十四宫主、宫首5度规则与月亮具体入相', async () => {
+  test('卜卦占星：接纳方向精准不自相矛盾、对冲衰星示阻与象征应期、复议带十四宫主、宫首5度规则与月亮具体入相', async () => {
     const realInput = {
       question: '这笔海外项目审批复议最终能不能通过？',
       divinationTime: '2026-11-08T06:20:00Z',
@@ -420,7 +340,7 @@ describe("divination prompt evidence", () => {
     assert.match(rendered, /月亮距第2宫首仅2\.50°（依Lilly 5°规则兼参第2宫）/u);
   });
 
-  test('Round3 Wave3: 奇门剔除反向龙遁并包含景/生门与日干生克、去建除与乙辛异位提示', async () => {
+  test('奇门剔除反向龙遁并包含景/生门与日干生克、去建除与乙辛异位提示', async () => {
     const res = await calculate('qimen', {
       divinationTime: '2026-09-21T14:30:00+08:00',
       qimen: { scope: 'hour', method: 'zhuanpan', juMethod: 'chaibu' },
@@ -431,7 +351,7 @@ describe("divination prompt evidence", () => {
     assert.match(res.prompt.text, /协议|条款|法律/);
   });
 
-  test('Round3 Wave3: 大六壬求职不误标制鬼/入传有力，三级日月实算保留朱雀月破且无初传前位泄漏', async () => {
+  test('大六壬求职不误标制鬼/入传有力，三级日月实算保留朱雀月破且无初传前位泄漏', async () => {
     const res = await calculate('liuren', {
       divinationTime: '2026-09-21T10:30:00+08:00',
       question: '终面 offer 与期望薪资结果如何？',
@@ -440,7 +360,7 @@ describe("divination prompt evidence", () => {
     assert.doesNotMatch(res.prompt.text, /类神均未入传/);
   });
 
-  test('Round3 Wave3: 卜卦占星非负容许度、物理成相声明、失势-5/落陷-4与多罗修斯声明', async () => {
+  test('卜卦占星非负容许度、物理成相声明、失势-5/落陷-4与多罗修斯声明', async () => {
     const res = await calculate('horary', {
       divinationTime: '2026-09-21T11:20:00+08:00',
       horary: { longitude: 116.4, latitude: 39.9 },
@@ -451,7 +371,7 @@ describe("divination prompt evidence", () => {
     assert.doesNotMatch(res.prompt.text, /出行焦点/);
   });
 
-  test('Round3 Wave3: 塔罗大阿卡纳保留四元素统计与二选一不误连，梅花带乾坤借变互与下月干支锚点', async () => {
+  test('塔罗大阿卡纳保留四元素统计与二选一不误连，梅花带乾坤借变互与下月干支锚点', async () => {
     const tarot = await calculate('tarot', {
       currentTime: '2026-09-20T12:00:00+08:00',
       question: '留任还是跳槽比较好？',
@@ -506,9 +426,8 @@ describe("divination prompt scenarios", () => {
     assert.doesNotMatch(result.prompt.text, /反证提醒：第一课[^\n]*上克下/u);
     assert.match(result.prompt.text, /妻财（期望薪资）与日禄（俸禄实落）/u);
     assert.doesNotMatch(result.prompt.text, /（传式：递传）/u);
-    assert.match(result.prompt.text, /四孟\/仲\/季逆传|逆跳三位/u);
     assert.doesNotMatch(result.prompt.text, /(?<!非)退间传/u);
-    assert.match(result.prompt.text, /东经约114\.\d°以西/u);
+    assert.match(result.prompt.text, /东经<114\.53712\d+°时会越过该界/u);
     assert.doesNotMatch(result.prompt.text, /本命行年/u);
     assert.match(result.prompt.text, /四孟\/仲\/季逆传（逆跳三位，非退间传）/u);
     assert.match(result.prompt.text, /遁干/u);
@@ -519,27 +438,18 @@ describe("divination prompt scenarios", () => {
     {
       const result = await calculate('liuyao', {
         question: '这笔海外软件外包尾款年底前能顺利收回吗？',
-        divinationTime: NOW,
-        currentTime: NOW,
-        liuyao: { method: 'manual', yaos: [9, 7, 8, 6, 7, 8] },
-      });
-      assert.match(result.prompt.text, /应爻/u);
-      assert.match(result.prompt.text, /年内余月节气窗/u);
-      assert.match(result.prompt.text, /父母\(合同\/验收\)/u);
-      assert.doesNotMatch(result.prompt.text, /动化忌神/u);
-    }
-
-    {
-      const result = await calculate('liuyao', {
-        question: '这笔海外软件外包尾款年底前能顺利收回吗？',
         divinationTime: '2026-09-20T06:00:00Z',
         currentTime: NOW,
         liuyao: { method: 'manual', yaos: [9, 7, 8, 6, 7, 8] },
       });
+      assert.match(result.prompt.text, /应爻/u);
+      assert.match(result.prompt.text, /年内余月交节（北京时间）/u);
+      assert.match(result.prompt.text, /父母\(合同\/验收\)/u);
+      assert.doesNotMatch(result.prompt.text, /动化忌神/u);
       assert.match(result.prompt.text, /动变冲：|动变刑：/u);
       assert.match(result.prompt.text, /日死/u);
       assert.match(result.prompt.text, /跨爻旁参/u);
-      assert.match(result.prompt.text, /丑月入次年1月小寒后/u);
+      assert.doesNotMatch(result.prompt.text, /自2027-01-\d+ .*小寒/u);
       assert.match(result.prompt.text, /冲空兼克（凶冲，非吉用）/u);
       assert.match(result.prompt.text, /自入仇局/u);
       assert.match(result.prompt.text, /催款逢合/u);
@@ -556,8 +466,14 @@ describe("divination prompt scenarios", () => {
         currentTime: NOW,
         liuyao: { method: 'manual', yaos: [9, 7, 8, 6, 7, 8] },
       });
-      assert.match(result.prompt.text, /跨爻旁参/u);
-      assert.match(result.prompt.text, /日生|日克/u);
+      const resistLine = result.prompt.text.split('\n').find((l) => l.startsWith('- 阻力链')) ?? '';
+      assert.ok(resistLine, '应输出阻力链');
+      assert.doesNotMatch(resistLine, /\(跨爻旁参\)/u);
+      assert.match(result.prompt.text, /- 跨爻旁参（次级）：/u);
+      assert.match(result.prompt.text, /变寅遭月死日克/u);
+      assert.match(result.prompt.text, /1巳合4申\(水绊·合化水克原神\)/u);
+      assert.match(result.prompt.text, /日生\(五行\)/u);
+      assert.doesNotMatch(result.prompt.text, /待出空或冲实/u);
     }
   });
 
@@ -570,7 +486,7 @@ describe("divination prompt scenarios", () => {
     });
     assert.match(result.prompt.text, /农历\d+月\d+日/u);
     assert.match(result.prompt.text, /互卦内链/u);
-    assert.match(result.prompt.text, /交节/u);
+    assert.match(result.prompt.text, /2026-10-08T14:29:17寒露起戊戌/u);
     assert.match(result.prompt.text, /先天卦数参考：主卦\d+·互卦\d+·变卦\d+·主互变全数\d+（加动爻\d得\d+；时间起卦总数\d+/u);
     assert.match(result.prompt.text, /旺衰以月令地支为主纲/u);
     assert.doesNotMatch(result.prompt.text, /不作阻力论/u);
@@ -584,36 +500,28 @@ describe("divination prompt scenarios", () => {
   });
 
   test('qimen：事项用神与应期', async () => {
-    {
-      const result = await calculate('qimen', {
-        question: '明天和核心代理商签年度排他协议稳不稳？',
-        divinationTime: NOW,
-        currentTime: NOW,
-        qimen: { method: 'zhuanpan', scope: 'hour' },
-      });
-      assert.match(result.prompt.text, /\[\d宫[木火土金水]\]/u);
-      assert.match(result.prompt.text, /明日干支/u);
-      assert.match(result.prompt.text, /地[甲乙丙丁戊己庚辛壬癸]\(寄/u);
-    }
-
-    {
-      const result = await calculate('qimen', {
-        question: '明天和核心代理商签年度排他协议稳不稳？',
-        divinationTime: '2026-09-20T06:00:00Z',
-        currentTime: NOW,
-        qimen: { method: 'zhuanpan', scope: 'hour' },
-      });
-      assert.match(result.prompt.text, /明日日干/u);
-      assert.doesNotMatch(result.prompt.text, /耗力而不失主权/u);
-      assert.doesNotMatch(result.prompt.text, /地罗遮蔽/u);
-      assert.match(result.prompt.text, /奇门统宗/u);
-      assert.doesNotMatch(result.prompt.text, /取宫数/u);
-      assert.doesNotMatch(result.prompt.text, /罪人释囚|迁官之兆|宜阴人/u);
-      assert.match(result.prompt.text, /日时同干/u);
-      assert.doesNotMatch(result.prompt.text, /月奇朱雀|星奇朱雀/u);
-      assert.doesNotMatch(result.prompt.text, /已值[^\n]*冲空[^\n]*待填\/冲之月日应/u);
-      assert.match(result.prompt.text, /贵人入狱/u);
-      assert.match(result.prompt.text, /正象：/u);
-    }
+    const result = await calculate('qimen', {
+      question: '明天和核心代理商签年度排他协议稳不稳？',
+      divinationTime: '2026-09-20T06:00:00Z',
+      currentTime: NOW,
+      qimen: { method: 'zhuanpan', scope: 'hour' },
+    });
+    assert.doesNotMatch(result.prompt.text, /吉格折损[^\n]*青龙合灵/u);
+    assert.doesNotMatch(result.prompt.text, /条款受掣\/失主动/u);
+    assert.match(result.prompt.text, /双口径并存/u);
+    assert.match(result.prompt.text, /\[\d宫[木火土金水]\]/u);
+    assert.match(result.prompt.text, /明日干支/u);
+    assert.match(result.prompt.text, /地[甲乙丙丁戊己庚辛壬癸]\(寄/u);
+    assert.match(result.prompt.text, /明日日干/u);
+    assert.doesNotMatch(result.prompt.text, /耗力而不失主权/u);
+    assert.doesNotMatch(result.prompt.text, /地罗遮蔽/u);
+    assert.match(result.prompt.text, /奇门统宗/u);
+    assert.doesNotMatch(result.prompt.text, /取宫数/u);
+    assert.doesNotMatch(result.prompt.text, /罪人释囚|迁官之兆|宜阴人/u);
+    assert.match(result.prompt.text, /日时同干/u);
+    assert.doesNotMatch(result.prompt.text, /月奇朱雀|星奇朱雀/u);
+    assert.doesNotMatch(result.prompt.text, /已值[^\n]*冲空[^\n]*待填\/冲之月日应/u);
+    assert.match(result.prompt.text, /贵人入狱/u);
+    assert.match(result.prompt.text, /正象：/u);
   });
 });

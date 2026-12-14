@@ -1,5 +1,6 @@
 import '../shared/boards-common.css';
 import { cn } from '../../../../lib/utils';
+import { decisionCombinationScope, decisionCombinations } from '../../../../systems/ziwei-card-combinations';
 import { getSkinZiweiCardUrl, getSkinZiweiCombinationUrl, getSkinZiweiSihuaUrl } from '../../../../web/remote-assets';
 import {
   ZIWEI_CARDS, ZIWEI_CARD_DECK_LABELS, ZIWEI_CARD_GROUP_LABELS,
@@ -133,7 +134,8 @@ export function ZiweiCardsBoard({ data, result }: BoardComponentProps) {
     if (!name || !description || (kind !== 'auspicious' && kind !== 'caution' && kind !== 'balance')) return [];
     const id = asString(combo?.id)?.trim().toLowerCase();
     const members = strings(combo?.cards).flatMap((key) => names.get(key) ?? []);
-    return [{ badge: badges[kind], title: members.length ? `${name}（${members.join(' · ')}）` : name, description,
+    const extraText = board.spread === 'decision' ? decisionCombinationScope([...names.keys()], strings(combo?.cards)) : undefined;
+    return [{ badge: badges[kind], title: members.length ? `${name}（${members.join(' · ')}）` : name, description, extraText,
       artwork: id && /^[a-z0-9-]+$/.test(id) ? { src: theme && getSkinZiweiCombinationUrl(theme, id),
         localSrc: getLocalZiweiArtworkUrl(`combinations/${id}.webp`), alt: `${name}格局牌面`, version } : undefined }];
   });
@@ -144,12 +146,13 @@ export function ZiweiCardsBoard({ data, result }: BoardComponentProps) {
       description: sihuaMeanings[siHua], extraText: position, artwork: { src: theme && getSkinZiweiSihuaUrl(theme, slug),
         localSrc: getLocalZiweiArtworkUrl(`sihua/${slug}.webp`), alt: `${siHua}牌面`, version } }];
   });
-  const label = combos.length ? (sihua.length ? '星曜组合与四化牌象' : '星曜组合与制衡') : '当日四化牌象';
+  const source = board.siHuaStemSource === 'manual' ? '指定' : board.siHuaStemSource === 'divination-day' ? '占日' : '';
+  const label = combos.length ? (sihua.length ? '星曜组合与四化牌象' : '星曜组合与制衡') : `${source ? source + '干' : ''}四化牌象`;
   const stem = asString(board.siHuaStem);
   return <BoardShell ariaLabel="紫微牌看板" className="wb-align-triggers">
     <BoardHeader title={`紫微牌 · ${spread}`}
       subtitle={[ZIWEI_CARD_DECK_LABELS[deck], `${drawn.length}张牌`, formatCardDrawMethodLabel(asString(board.drawMethod))].filter(Boolean).join(' · ')}
-      badges={[{ text: stem ? `四化 ${stem}（${board.siHuaStemSource === 'manual' ? '指定' : '占日'}）` : '四化关闭', tone: stem ? 'accent' : 'neutral' },
+      badges={[{ text: stem ? `四化 ${stem}${source ? `（${source}）` : ''}` : '四化关闭', tone: stem ? 'accent' : 'neutral' },
         { text: combos.length ? `星曜组合 ${combos.length} 组` : '', tone: 'good' }]} />
     <CardSpreadToolbar pills={(['木', '火', '土', '金', '水'] as const).flatMap((tone) =>
       asNumber(elements[tone]) ? [{ text: `${tone} ×${asNumber(elements[tone])}`, tone }] : [])} />
@@ -165,6 +168,9 @@ export function ZiweiCardsBoard({ data, result }: BoardComponentProps) {
             detailLines: star.cautionMeaning ? [`警示 · ${star.cautionMeaning}`] : undefined }} />;
       })}
     </CardSpreadGrid>
+    {board.spread === 'decision' && drawn.length === 5 && <p className="text-sm leading-relaxed">
+      分案取共同核心，跨案不并格。{decisionCombinations(board.drawn)}
+    </p>}
     {!!(combos.length || sihua.length) && <BoardModalTrigger label={label} title={`紫微牌${label}详析`}
       badge={`${combos.length + sihua.length}项`} renderContent={() => <CardComboList entries={[...combos, ...sihua]} />} />}
   </BoardShell>;

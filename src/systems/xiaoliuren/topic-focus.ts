@@ -53,11 +53,11 @@ const WUXING_ORGAN: Record<string, { organ: string; nurture: string }> = {
 };
 
 const LOST_HINTS: Record<PalaceName, string> = {
-  大安: '大安青龙主物未远失，多在稳静室内或西南/正东近处，寻回度高',
-  留连: '留连玄武主物被遮滞于南方或西南东北角落，寻回偏慢宜急细翻找',
-  速喜: '速喜朱雀主物在明处或经人手转递（正南/申午未方位），问讯路人易见，寻回度较高',
-  赤口: '赤口白虎主物落正西或金属杂物旁，须防急寻受损或牵扯争执',
-  小吉: '小吉六合主物在正北/西南熟处或被收拢妥放，得人助力较易寻回',
+  大安: '大安青龙取静，先查常放处',
+  留连: '留连玄武取滞，宜细查遮挡处',
+  速喜: '速喜朱雀取消息，可询问经手人',
+  赤口: '赤口白虎提示防急寻受损或牵扯争执',
+  小吉: '小吉六合取和合，可请人协寻',
   空亡: '空亡勾陈主物落虚暗或已移位散失，寻回度偏低（宜复核日旬空与时支落点）',
 };
 
@@ -89,12 +89,9 @@ function describeTiYong(tiEl: string, yongEl: string, hName: PalaceName, hourBra
 }
 
 /** 根据所问事项与小六壬三宫递进、六神、体用生克、方位成数及月令旬空生成 3 行占事专轴；通用或空问题返回空串。 */
-export function buildXiaoliurenTopicFocusBlock(data: XiaoliurenTopicData, question: string): string {
-  const trimmed = question.trim();
-  if (!trimmed) return '';
-  const ctx = parseQuestionContext(trimmed);
-  if (ctx.inferredTopic === 'general') return '';
-  const topic = ctx.inferredTopic as FocusTopic;
+export function buildXiaoliurenTopicFocusBlock(data: XiaoliurenTopicData, question: string, selected?: QuestionTopic): string {
+  const topic = selected ?? parseQuestionContext(question.trim()).inferredTopic;
+  if (topic === 'general') return '';
 
   const mName = data.sequence.month.name as PalaceName;
   const dName = data.sequence.day.name as PalaceName;
@@ -125,7 +122,7 @@ export function buildXiaoliurenTopicFocusBlock(data: XiaoliurenTopicData, questi
   const mToH = tryGetElementRelation(mMeta.element, hMeta.element);
   const crossRestrainNote = mToH === '克' ? `；初宫${mName}(${mMeta.element})克制末宫${hName}(${hMeta.element})，开头有阻` : '';
   const jiDampenNote = hVal === '吉' && (hourBranchVoid || (!strong && tiYongRel === '被克'))
-    ? '（吉宫逢空/休囚受克减力，名顺实缓）'
+    ? `（吉宫遇${[hourBranchVoid && '用支旬空', !strong && tiYongRel === '被克' && '失令受克'].filter(Boolean).join('、')}减力，名顺实缓）`
     : '';
   const baseCond = `时宫${hName}${hMeta.element}(${monthBranch}月${hourSeason})，${tiYongDesc}${jiDampenNote}${crossRestrainNote}`;
   const favorable = tiYongRel === '比和' || tiYongRel === '被生' || (tiYongRel === '克' && strong);
@@ -159,10 +156,12 @@ export function buildXiaoliurenTopicFocusBlock(data: XiaoliurenTopicData, questi
       line3 = `调养要点：${hVal === '吉' ? `${hName}${hMeta.deity}偏安和` : `${hName}${hMeta.deity}防${hName === '赤口' ? '急躁外伤' : hName === '留连' ? '湿滞迁延' : '气虚劳耗'}`}；${restrainers.length ? `受${restrainers.join('、')}牵动，宜` : '未见强克，宜'}${organ.nurture}（${voidTag}；参${dirNum}）。`;
       break;
     }
-    case 'lost':
+    case 'lost': {
+      const verse = data.primary.verse.split(/[，。；]/u).find(line => line.includes('失物'));
       line2 = `寻物递进：${sanGong}；${baseCond}，${voidTag}。`;
-      line3 = `寻回度与线索：${LOST_HINTS[hName]}；首查时宫${dirNum}，次查过程日宫${dName}(${dMeta.direction}·成数${dMeta.numbers.join('/')})。`;
+      line3 = `寻回度与线索：${verse ? `本课歌诀「${verse}」；` : ''}${LOST_HINTS[hName]}；另列宫位方数：时宫${dirNum}，过程日宫${dName}(${dMeta.direction}·成数${dMeta.numbers.join('/')})，与歌诀分读。`;
       break;
+    }
     case 'litigation':
       line2 = `讼势递进：${sanGong}；${baseCond}。`;
       line3 = `官非专象：${LITIGATION_HINTS[hName]}；${favorable ? '己方气势尚可据理守持' : '外势压制宜先稳证避锐'}，${voidTag}，文书方位看${dirNum}。`;
@@ -189,7 +188,7 @@ export function buildXiaoliurenTopicFocusBlock(data: XiaoliurenTopicData, questi
       break;
     case 'decision':
       line2 = `抉择递进：${sanGong}；${baseCond}。`;
-      line3 = `进退取舍：${hVal === '吉' && favorable ? `${hName}${hMeta.deity}得令护体，可顺势定夺推进` : hVal === '凶阻' || hourBranchVoid ? `${hName}${hMeta.deity}伴${hourBranchVoid ? '旬空' : '凶阻'}，宜暂缓大动先补实条件` : `走势${trend}、体用${tiYongRel}，宜小步试行再定全局`}；${voidTag}，方位成数参${dirNum}。`;
+      line3 = `进退取舍：${hVal === '吉' && favorable && strong && !hourBranchVoid ? `${hName}${hMeta.deity}得令护体，可顺势定夺推进` : hVal === '凶阻' || hourBranchVoid ? `${hName}${hMeta.deity}伴${hourBranchVoid ? '旬空' : '凶阻'}，宜暂缓大动先补实条件` : `走势${trend}、体用${tiYongRel}，宜小步试行再定全局`}；${voidTag}，方位成数参${dirNum}。`;
       break;
   }
 

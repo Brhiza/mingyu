@@ -167,7 +167,8 @@ export function AdvancedFields({ session, hasBaziDaily, hasAstro, hasQizheng, ha
             <span className="font-semibold">行限模型</span>
             <Select size="sm" aria-label="选择行限模型" className="w-auto min-w-32" value={opts.qimenStageModel}
               options={QIMEN_STAGE_MODELS}
-              onValueChange={(v) => patch({ qimenStageModel: v as '' | QimenStageModel })} />
+              onValueChange={(v) => patch({ qimenStageModel: v as '' | QimenStageModel,
+                ...(!v || v === 'decadalGanzhi' ? { qimenAnchorRule: '' as const } : {}) })} />
             <span className="font-semibold">起运口径</span>
             <Select size="sm" aria-label="选择起运年龄口径" className="w-auto min-w-28" value={opts.qimenAgeSystem}
               options={QIMEN_AGE_SYSTEMS}

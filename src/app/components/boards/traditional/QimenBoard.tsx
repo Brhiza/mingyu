@@ -1,5 +1,6 @@
 import { cn } from '../../../../lib/utils';
-import { formatQimenXunHead, resolveCenterPalaceTarget } from '../../../../systems/qimen/layout';
+import { describeQimenLayout, formatQimenXunHead, resolveCenterPalaceTarget } from '../../../../systems/qimen/layout';
+import { activeLabels, isQimenScope } from '../../../../systems/qimen/scope';
 import { getQimenStemHarm, isQimenGateHarm, QIMEN_PALACE_ELEMENTS } from '../../../../systems/qimen/palace';
 import { LUOSHU_DIR_BY_EARTH } from '../../../../systems/xuankong/rules';
 import { DetailList, TagList } from '../shared/BoardLayout';
@@ -24,7 +25,7 @@ function readQimenPalace(raw: UnknownRecord, gong: number, voids: Set<number | u
   return { gong, name: asString(raw.name) ?? `${gong}宫`, direction: asString(raw.direction) ?? LUOSHU_DIR_BY_EARTH[gong],
     element: asString(raw.element) ?? QIMEN_PALACE_ELEMENTS[gong], star, companionStar, god, door, stem, companion,
     earth: asString(asRecord(raw.diPan)?.stem), hidden: asString(asRecord(raw.anGan)?.stem),
-    void: voids.has(gong), horse: horse === gong, fu: Boolean(fu && (star === fu || companionStar === fu || god === '值符')),
+    void: voids.has(gong), horse: horse === gong, fu: Boolean(fu && (star === fu || companionStar === fu)),
     shi: Boolean(shi && shi === door), gateHarm: isQimenGateHarm(door, gong),
     harm: getQimenStemHarm(stem, gong), companionHarm: getQimenStemHarm(companion, gong) };
 }
@@ -35,12 +36,12 @@ function QimenCell({ palace, centerLabel, simple = false }: { palace: QimenPalac
   const doorTone = palace.gateHarm || /^(伤门|死门|惊门)$/.test(door ?? '') ? 'text-destructive'
     : /^(休门|生门|开门)$/.test(door ?? '') ? 'text-(--success-text)' : '';
   return <>
-    <div className={cellRow}><strong className={palace.fu ? 'text-primary-strong' : undefined}>{god ?? (gong === 5 ? '中宫' : '—')}</strong>
+    <div className={cellRow}><strong className={god === '值符' ? 'text-primary-strong' : undefined}>{god ?? (gong === 5 ? '中宫' : '—')}</strong>
       <span className="text-[0.64rem] text-muted-foreground">
         {[!simple && hidden && `暗${hidden}`, palace.shi && '使', palace.void && '空', palace.horse && '马'].filter(Boolean).join(' · ')}
       </span></div>
     <div className={cellRow}>
-      <b>{[star, companionStar].filter(Boolean).join('/') || '—'}</b>
+      <b className={palace.fu ? 'text-primary-strong' : undefined}>{[star, companionStar].filter(Boolean).join('/') || '—'}</b>
       <b className={`font-serif ${simple ? '' : harmStyles[harm]}`}>{stem || '—'}{companion && <small className={simple ? '' : harmStyles[companionHarm]}>/{companion}</small>}</b>
     </div>
     <div className={cellRow}><strong className={cn(doorTone, palace.shi && 'underline underline-offset-2')}>{door ?? centerLabel ?? '—'}</strong>
@@ -64,14 +65,20 @@ function QimenChart({ data, lifetime, personName }: { data: UnknownRecord; lifet
   }));
   if (!palaces.size) return null;
   const initial = [...palaces.values()].find(({ fu: isFu }) => isFu)?.gong ?? palaces.keys().next().value ?? 5;
-  const xun = asString(time?.xunShou) ?? asString(data.xunShou) ?? formatQimenXunHead(asString(ganzhi?.hour));
+  const scope = isQimenScope(data.scope) ? data.scope : 'hour';
+  const xun = formatQimenXunHead(asString(ganzhi?.[scope])) ?? asString(time?.xunShou) ?? asString(data.xunShou);
   const ju = asString(time?.juMethod) ?? asString(data.juMethod);
   const panMethod = asString(data.panMethod) ?? asString(data.method);
   const centerRule = data.centerPalace === 'yang-gen8-yin-kun2' ? data.centerPalace : undefined;
   const centerLabel = panMethod === 'feipan'
     ? data.feipanMode === 'all-fly' ? '九宫全飞' : '九星飞布'
     : resolveCenterPalaceTarget(data.isYangDun === true, centerRule) === 8 ? '寄艮八' : '寄坤二';
-  const methods = new Map([['feipan', '飞盘'], ['zhuanpan', '转盘'], ['zhirun', '置闰'], ['maoshan', '茅山'], ['chaibu', '拆补']]);
+  const allFly = panMethod === 'feipan' && data.feipanMode === 'all-fly';
+  const layoutLabel = describeQimenLayout({
+    isYangDun: data.isYangDun === true, method: panMethod === 'feipan' ? 'feipan' : 'zhuanpan',
+    centerPalace: centerRule, feipanMode: allFly ? 'all-fly' : undefined,
+  });
+  const methods = new Map([['zhirun', '置闰'], ['maoshan', '茅山'], ['chaibu', '拆补']]);
   const [classic, patterns, combos] = readFields(data, records, 'classicPatterns', 'patternDetails', 'patternCombos');
   const special = asString(asRecord(data.specialConditions)?.description);
   const patternCount = patterns.length + classic.length + combos.length;
@@ -88,7 +95,7 @@ function QimenChart({ data, lifetime, personName }: { data: UnknownRecord; lifet
   return <>
     <BoardHeader title={title} action={<BoardDensityToggle />}
       subtitle={[asString(time?.solarTerm), asString(time?.epoch), time?.fuTou && `符头${asString(time.fuTou)}`,
-        xun && `旬首${xun}`, methods.get(panMethod ?? ''), methods.get(ju ?? ''),
+        xun && `${activeLabels[scope]}旬首${xun}`, layoutLabel, scope === 'year' || scope === 'month' ? '三元阴遁' : methods.get(ju ?? ''),
         formatGanzhi(ganzhi)].filter(Boolean).join(' · ')}
       badges={[{ text: fu ? `值符 ${fu}` : '', tone: 'accent' }, { text: shi ? `值使 ${shi}` : '', tone: 'good' },
         { text: voidBranches.length ? `空亡 ${voidBranches.join('')}` : '', tone: 'warn' }, { text: asString(horse?.name) ? `马星 ${asString(horse?.name)}` : '' }]} />
@@ -102,8 +109,8 @@ function QimenChart({ data, lifetime, personName }: { data: UnknownRecord; lifet
           <strong>{PALACE_SYMBOLS[gong]} {palace.name}（{palace.direction || '中央'} · 五行{palace.element || '土'}）</strong>
           <BoardMetaGrid items={[
             ['中五', gong === 5 ? centerLabel : undefined],
-            ['八神', palace.god ?? '—'], ['九星', [palace.star, palace.companionStar].filter(Boolean).join('/') || '—'],
-            ['八门', palace.door ?? '—'], ['天盘干', [palace.stem, palace.companion].filter(Boolean).join('/') || '—'],
+            [allFly ? '九神' : '八神', palace.god ?? '—'], ['九星', [palace.star, palace.companionStar].filter(Boolean).join('/') || '—'],
+            [allFly ? '九门' : '八门', palace.door ?? '—'], ['天盘干', [palace.stem, palace.companion].filter(Boolean).join('/') || '—'],
             ['地盘干', palace.earth ?? '—'], ['暗干', palace.hidden],
             ['十干克应', relations.filter((item) => asNumber(item.gong) === gong).map((item) =>
               `${asString(item.heavenStem) ?? ''}+${asString(item.earthStem) ?? ''}：${asString(item.pattern) ?? asString(item.relation) ?? ''}`).join('；')],
@@ -125,8 +132,9 @@ function QimenChart({ data, lifetime, personName }: { data: UnknownRecord; lifet
     <BoardMetaGrid items={[
       ...(!simple ? [
         ['应期参考', asString(timing?.summary) ?? asString(timing?.description) ?? strings(timing?.candidates).join('、')] as const,
-        ['月令节气', [season?.currentJieQi, season?.seasonalElement, season?.seasonRelationDescription, season?.lunarPhase, season?.dayOfficer]
+        ['月令节气', [season?.currentJieQi, season?.seasonalElement, season?.seasonRelationDescription, season?.dayOfficer]
           .map(asString).filter(Boolean).join(' · ')] as const,
+        ['起局月相', asString(season?.moonPhaseText)] as const,
       ] : []),
       ['吉利方位', [...strings(directionData?.auspicious), ...good.map(directionalText)].filter(Boolean).join('、')],
       ['忌避方位', [...strings(directionData?.inauspicious), ...bad.map(directionalText),

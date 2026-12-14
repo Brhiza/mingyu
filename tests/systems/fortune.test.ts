@@ -13,10 +13,8 @@ import { scoreSingleCalendarDay, buildMonthlyTimeline, buildDailyHoursTimeline }
 import { buildFortuneDecisionFlow, computeSevenDayRhythm, type FortuneFlowInput } from '../../src/systems/fortune/reading-flow';
 import { packRepromptToken } from '../../src/core/compact';
 import { methodExamples } from '../../scripts/method-examples.mjs';
-import { getYearSixtyCycle, isKe } from '../../src/systems/ganzhi-foundation';
+import { getYearSixtyCycle } from '../../src/systems/ganzhi-foundation';
 import { inferFortuneScope } from '../../src/router-model/fortune-scope';
-import { getDunJiaStem } from '../../src/systems/qimen/layout';
-import { doorElements, hasTianPanStem } from '../../src/systems/qimen/palace';
 import { getMutagensByStem, type HeavenlyStem } from '../../src/systems/ziwei/index';
 import { buildFortuneOverview } from '../../src/systems/fortune/scoring/overview';
 import { buildFortuneTopicLens } from '../../src/systems/fortune/topic-focus';
@@ -37,7 +35,16 @@ describe("fortune", () => {
   test('月运评分依据如实显示优慎净贡献和流月刑太岁', async () => {
     const getFactors = async (year: number, month: number) =>
       (await calculate('fortune', { scope: 'monthly', target: { year, month }, question: '月运如何？' })).data.overview.scoreFactors;
-    const june = (await getFactors(2032, 6)).find(({ label }) => label === '本月吉凶分布均衡（优选 7 天 · 慎用 6 天）');
+    const reported = (await getFactors(2032, 6)).find(({ label }) => label.includes('本月优选日充足'));
+    const days = buildMonthlyTimeline(2032, 6).days;
+    assert.deepEqual(['优选','慎用'].map(k => days.filter(d => d.rating === k).length), [7, 5]);
+    assert.equal(reported?.impact, 0.5); // (7-5-1) × 0.45，标签展示至一位小数
+    const state = createScoreState('monthly');
+    const { scoreCalendar } = await import('../../src/systems/fortune/scoring/calendar');
+    const ordinary = days.find(d => d.rating === '平' || (d.rating !== '优选' && d.rating !== '慎用'))!;
+    const amended = days.map(day => day === ordinary ? { ...day, rating: '慎用' as const } : day);
+    scoreCalendar({scope:'monthly',calendar:getFortuneCalendar(2032,6,15),monthlyDays:amended} as Parameters<typeof scoreCalendar>[0], state);
+    const june = state.factors.find(({ label }) => label === '本月吉凶分布均衡（优选 7 天 · 慎用 6 天）');
     assert.equal(june?.impact, 0);
     assert.equal(june.sentiment, 'neutral');
     const december = (await getFactors(1903, 12)).find(({ label }) => label === '流月气机「刑太岁」');
@@ -93,7 +100,8 @@ describe("fortune", () => {
     const input = { question: '走势如何？', target: { year: 2026, month: 1 } };
     const { data } = await calculate('fortune', { ...input, scope: 'yearly' });
     assert.equal(data.targetLabel, '2026年');
-    assert.deepEqual(data.input.target, { year: 2026, month: 1, day: 15 });
+    assert.deepEqual(data.input.target, input.target);
+    assert.equal(data.calendar.day, 15);
     assert.equal(data.calendar.year, 2027);
     assert.equal(data.calendar.ganzhi.year, '丙午');
     assert.equal(data.calendar.nayin.year, '天河水');
@@ -167,7 +175,11 @@ describe("fortune", () => {
     }) as any;
 
     assert.equal(personalizedYearly.data.timeline.months.length, 12);
-    assert.ok(personalizedYearly.data.timeline.months.some((m: any) => Boolean(m.ziweiPalace)));
+    for (const month of personalizedYearly.data.timeline.months) {
+      assert.ok(month.segments.every((s: any) => Boolean(s.ziweiPalace)));
+      const palaces = new Set(month.segments.map((s: any) => s.ziweiPalace));
+      assert.equal(month.ziweiPalace, palaces.size === 1 ? month.segments[0].ziweiPalace : undefined);
+    }
   });
 
   test('运势模块对未知时辰案例与早于出生日期的情况做优雅降级，并严格校验日期与追问篡改', async () => {
@@ -467,7 +479,7 @@ describe("fortune", () => {
         months: [
           { monthIndex: 1, jieName: '立春', startDate: '2026-02-04', endDate: '2026-03-04', monthGanZhi: '庚寅', ziweiPalace: '疾厄', score: 70, trend: '平', note: '' },
           { monthIndex: 2, jieName: '惊蛰', startDate: '2026-03-05', endDate: '2026-04-04', monthGanZhi: '辛卯', ziweiPalace: '仆役', score: 70, trend: '平', note: '' },
-        ],
+        ].map(m => ({ ...m, segments: [m] })),
       },
     });
     const rel = verdicts.find((v) => v.key === 'relationship')!;
@@ -865,7 +877,7 @@ describe("fortune", () => {
       { name: '午时', range: '11:00-13:00', ganzhi: '庚午', twelveStar: '明堂', score: 78, rating: '吉', note: '明堂黄道' },
       { name: '申时', range: '15:00-17:00', ganzhi: '壬申', twelveStar: '金匮', score: 68, rating: '平', note: '平稳' },
       { name: '戌时', range: '19:00-21:00', ganzhi: '甲戌', twelveStar: '天刑', score: 54, rating: '慎', note: '天刑' },
-    ]);
+    ].map(h => ({...h, shichenRange:h.range, durationSeconds:7200})));
 
     assert.deepEqual(periods.map((p) => p.label), ['上午', '下午', '晚间']);
     assert.equal(periods[0]!.tone, 'good');
@@ -918,18 +930,18 @@ describe("fortune compaction", () => {
   }
 
   test('西洋星盘小限以洛杉矶后天为推运目标，跨过生日', async () => {
-    await assertAstrolabeTargets('后天运势', '2026-06-14T19:00:00Z', [/^推运目标：2026年6月16日 36岁·1宫/]);
+    await assertAstrolabeTargets('后天运势', '2026-06-14T19:00:00Z', [/^推运目标：2026-06-16 小限（出生地当地时间）36岁·1宫天秤·年主金星$/]);
   });
 
   test('西洋星盘小限优先采用明示的时间戳和日期，保留生日两侧的推运目标', async () => {
     const currentTime = '2025-01-15T04:00:00Z';
     await assertAstrolabeTargets('比较2026-06-15T12:00:00-07:00与2026-06-15T19:00:00-07:00，下周三再评估', currentTime, [
-      /^推运目标：2026年6月15日 35岁·12宫/,
-      /^推运目标：2026年6月15日 36岁·1宫/,
+      /^推运目标：2026-06-15T12:00:00-07:00（当地2026-06-15T12:00:00\.000） 小限（出生地当地时间）35岁·12宫处女·年主水星$/,
+      /^推运目标：2026-06-15T19:00:00-07:00（当地2026-06-15T19:00:00\.000） 小限（出生地当地时间）36岁·1宫天秤·年主金星$/,
     ]);
     await assertAstrolabeTargets('比较2026年6月15日与2026年6月16日，本周三再评估', currentTime, [
-      /^推运目标：2026年6月15日 35岁·12宫/,
-      /^推运目标：2026年6月16日 36岁·1宫/,
+      /^推运目标：2026-06-15 小限（出生地当地时间）35岁·12宫处女·年主水星 → 2026-06-15T14:30:00起 36岁·1宫天秤·年主金星$/,
+      /^推运目标：2026-06-16 小限（出生地当地时间）36岁·1宫天秤·年主金星$/,
     ]);
   });
 
@@ -939,7 +951,7 @@ describe("fortune compaction", () => {
   ]) {
     test(`西洋星盘小限优先采用公历日期（${question}）`, async () => {
       await assertAstrolabeTargets(question, '2026-06-15T19:00:00Z', [
-        /^推运目标：2026年6月16日 36岁·1宫/,
+        question.includes('T19:00') ? /^推运目标：2026-06-16T19:00:00-07:00（当地2026-06-16T19:00:00\.000） 小限（出生地当地时间）36岁·1宫天秤·年主金星$/ : /^推运目标：2026-06-16 小限（出生地当地时间）36岁·1宫天秤·年主金星$/,
       ]);
     });
   }
@@ -980,7 +992,9 @@ describe("fortune compaction", () => {
       const result = await calculate(method, { ...methodExamples[method], currentTime, question });
       const block = extractSection(result.prompt.text, header);
       assert.match(block, /^流年：2010庚寅.*2011辛卯/m);
-      assert.match(block, /^(?:参考)?流日：5\/14甲子.*｜5\/15乙丑.*｜5\/16丙寅/m);
+      for (const [day, branch] of [[14, '甲子'], [15, '乙丑'], [16, '丙寅']] as const) {
+        assert.match(block, new RegExp('2010-05-' + day + ' 00:00(?::00)?[～–]23:00[^）)]*[）)]' + branch));
+      }
     }
   });
 
@@ -1020,8 +1034,9 @@ describe("fortune compaction", () => {
       ] as const) {
         const result = await calculate(method, { ...methodExamples[method], currentTime, question });
         const block = extractSection(result.prompt.text, header);
-        const dayLine = block.match(/^(?:参考)?流日：(.+)$/m)?.[1] ?? '';
-        assert.deepEqual(dayLine.match(/\d{1,2}\/\d{1,2}/g), ['5/15', '6/16', `${month}/${day}`], `${method} ${question}\n${block}`);
+        const dayLine = block.slice(block.lastIndexOf('流日')).split('：').slice(1).join('：');
+        const dates = [...dayLine.matchAll(/(\d{4})-(\d\d)-(\d\d) 00:00(?::00)?[～–]/g)].map(([,y,m,d]) => [Number(y), Number(m), Number(d)]);
+        assert.deepEqual(dates, [[2010, 5, 15], [2011, 6, 16], [2012, month, day]], method + ' ' + question);
       }
     }
   });
@@ -1048,14 +1063,15 @@ describe("fortune compaction", () => {
 
   test('无效农历日期不会作为公历流日或流月', () => {
     const refDate = { year: 2026, month: 6, day: 20 };
-    const expected = inferFortuneScope('看运势', undefined, refDate);
     for (const question of [
       '看农历2026年5月31日运势',
       '看农历2026-05-31运势',
       '看阴历2026/05/31运势',
       '看农历2026.05.31运势',
     ]) {
-      assert.deepEqual(inferFortuneScope(question, undefined, refDate), expected, question);
+      const invalid = inferFortuneScope(question, undefined, refDate);
+      assert.deepEqual([invalid.dates, invalid.months, invalid.years, invalid.calendarPeriods?.ranges], [[],[],[],[]]);
+      assert.match(invalid.calendarPeriods!.note, /未取用.*核实农历年/);
     }
   });
 
@@ -1066,7 +1082,7 @@ describe("fortune compaction", () => {
       return extractSection(result.prompt.text, '【岁运动态与格局引动（压平精要）】');
     };
     const gregorian = await baziSection('看公历2026年6月29日运势');
-    assert.match(gregorian, /6\/29甲戌/);
+    assert.match(gregorian, /北京2026-06-29 00:00:00～23:00:00\)甲戌/);
     for (const question of [
       '看农历2026年5月15日运势',
       '看阴历2026年5月15日运势',
@@ -1076,10 +1092,10 @@ describe("fortune compaction", () => {
       '看阴历2026.05.15运势',
     ]) {
       assert.equal(await baziSection(question), gregorian, question);
-      await assertAstrolabeTargets(question, currentTime, [/^推运目标：2026年6月29日 36岁·1宫/]);
+      await assertAstrolabeTargets(question, currentTime, [/^推运目标：2026-06-29 小限（出生地当地时间）36岁·1宫天秤·年主金星$/]);
     }
     const nextYear = await baziSection('看公历2027年6月19日运势');
-    assert.match(nextYear, /6\/19己巳/);
+    assert.match(nextYear, /北京2027-06-19 00:00:00～23:00:00\)己巳/);
     const question = '看明年的农历5月15日运势';
     assert.equal(await baziSection(question), nextYear);
     assert.deepEqual(inferFortuneScope(question, undefined, { year: 2026, month: 6, day: 20 }).anchorDate, {
@@ -1087,29 +1103,27 @@ describe("fortune compaction", () => {
     });
   });
 
-  test('西洋星盘原生输出超紧凑 2 行小限年运块，支持 Annual Profection 与推运附注', async () => {
+  test('西洋星盘明确年份给出当地生日换限及两侧年主；只选择行运时不补小限', async () => {
     const birth = { year: 1992, month: 6, day: 15, hour: 10, minute: 30, latitude: 31.23, longitude: 121.47, timezone: 8 };
     const natal = await calculate('astrolabe', {
       birth,
-      question: '我2026年事业和感情怎么样？',
+      currentTime: '2026-09-20T04:00:00Z', question: '我2026年事业和感情怎么样？',
     });
     const block = extractSection(natal.prompt.text, '【小限与年运窗口（压平精要）】');
     const lines = block.split('\n');
     assert.ok(lines.length >= 2 && lines.length <= 3, '小限与年运窗口应保持 2–3 行紧凑输出');
     assert.ok(block.length >= 80 && block.length <= 280, `区块长度应紧凑（实际 ${block.length}）`);
-    assert.equal(ISO_RE.test(lines[0]), false, '压平小限年运主行不应包含 ISO 时间戳');
+    assert.equal(lines[0], '推运目标：2026年 小限（出生地当地时间）33岁·10宫双子·年主水星 → 2026-06-15T10:30:00起 34岁·11宫巨蟹·年主月亮');
 
-    // 1992年生在2026年为34周岁，34 % 12 + 1 = 11 宫；2025年33岁为10宫，2027年35岁为12宫
+    // 生日两侧的整宫年主独立列示，明确单年不混入下一年的 35 岁。
     const h10 = natal.data.houses[9];
     const h11 = natal.data.houses[10];
-    const h12 = natal.data.houses[11];
+
     assert.ok(lines[0].includes(`33岁·10宫${h10.sign}·年主`), lines[0]);
-    assert.ok(lines[0].includes(`2026(34岁·11宫${h11.sign}·年主`), lines[0]);
-    assert.ok(lines[0].includes(`35岁·12宫${h12.sign}·年主`), lines[0]);
-    const lordLine = lines.at(-1)!;
-    assert.match(lordLine, /^当前年主：/);
-    assert.match(lordLine, /每年06-15换限/);
-    assert.match(lordLine, /行运/);
+    assert.ok(lines[0].includes(`起 34岁·11宫${h11.sign}·年主`), lines[0]);
+    assert.doesNotMatch(block, /35岁·12宫/);
+    assert.match(lines[1], /^33岁年主：水星.*引动10宫/);
+    assert.match(lines[2], /^34岁年主：月亮.*引动11宫/);
 
     // 追问未来五年应自动扩窗至 5 年且不破坏 reprompt 校验
     const fiveYear = await reprompt({
@@ -1122,29 +1136,34 @@ describe("fortune compaction", () => {
     assert.equal(yearHeaders.length, 5, '未来五年提问应输出 5 个目标年份');
     assert.equal(ISO_RE.test(fiveBlock.split('\n')[0]), false);
 
-    // 带推运快照时，以推运参考年为准并在第 2 行附注行运焦点
+    // 用户只选行运时须保留行运快照，不应另做年主。
     const withFlow = await calculate('astrolabe', {
       birth,
-      question: '今年运势如何？',
+      question: '今年运势如何？', currentTime: '2026-09-20T04:00:00Z',
       flow: { reference: { kind: 'year', year: 2026 }, techniques: ['transit'] },
     });
-    const flowBlock = extractSection(withFlow.prompt.text, '【小限与年运窗口（压平精要）】');
-    const flowLines = flowBlock.split('\n');
-    assert.ok(flowLines.length >= 2 && flowLines.length <= 3);
-    assert.ok(flowLines[0].includes('2026(34岁·11宫') && flowLines[0].includes('·当前)'), flowLines[0]);
-    assert.match(flowLines.at(-1)!, /行运焦点：|行运快照已附/);
-    assert.equal(ISO_RE.test(flowLines[0]), false);
+    assert.ok(withFlow.data.flow?.transit);
+    assert.doesNotMatch(withFlow.prompt.text, /【小限与年运窗口|年主：/u);
+    assert.match(withFlow.prompt.text, /行运|过境/u);
+    const both = await calculate('astrolabe', {
+      birth, question: '2026年运势如何？', currentTime: '2026-09-20T04:00:00Z',
+      flow: { reference: { kind: 'year', year: 2026 }, techniques: ['transit', 'profection'] },
+    });
+    assert.equal(extractSection(both.prompt.text, '【小限与年运窗口（压平精要）】'), block);
+    assert.ok(both.data.flow?.transit);
+    assert.equal(both.data.flow?.profection?.status, 'calculated');
   });
 
   test('七政四余原生输出超紧凑 2 行行限与流年小限块，含精准干支与恩用仇难标注', async () => {
     const birth = { year: 1990, month: 5, day: 15, hour: 14, minute: 30, second: 0, latitude: 39.9, longitude: 116.4, timezone: 8 };
     const natal = await calculate('qizheng', {
       birth,
-      question: '我2026年到2028年事业财运走势？',
+      currentTime: '2026-09-20T04:00:00Z', question: '我2026年到2028年事业财运走势？',
     });
     const block = extractSection(natal.prompt.text, '【行限与流年小限（压平精要）】');
-    const lines = block.split('\n');
-    assert.equal(lines.length, 2, '七政行限压平块应严格为 2 行');
+    const [scopeNote, ...lines] = block.split('\n');
+    assert.equal(scopeNote, '仅列参考行限与出生后有效问期所涉公历年的年度背景，不作所问月或逐日断语。');
+    assert.equal(lines.length, 2, '七政行限压平数据应严格为 2 行');
     assert.ok(block.length >= 90 && block.length <= 260, `区块长度应紧凑（实际 ${block.length}）`);
     assert.equal(ISO_RE.test(block), false, '压平小限块不应包含 ISO 时间戳');
     assert.match(lines[0], /^洞微大限：/);
@@ -1302,9 +1321,9 @@ describe("fortune compaction", () => {
       assert.match(lines[1], /^大限：/);
       assert.match(lines[2], /^流年：/);
 
-      // 8 步大限，且精确标出 1 处 ·当前
+      // 覆盖全部十二步大限，且精确标出 1 处 ·当前
       const decadalItems = lines[1].replace(/^大限：/, '').split('｜');
-      assert.equal(decadalItems.length, 8);
+      assert.equal(decadalItems.length, 12);
       const currentMarks = decadalItems.filter((item) => item.includes('·当前'));
       assert.equal(currentMarks.length, 1);
 
@@ -1334,7 +1353,7 @@ describe("fortune compaction", () => {
 
       // 零 ISO 时间戳，极度紧凑
       assert.doesNotMatch(block, /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
-      assert.ok(block.length >= 120 && block.length <= 460, `长度异常: ${block.length}`);
+      assert.ok(block.length >= 120 && block.length * 11 <= 460 * (decadalItems.length + yearItems.length), `长度异常: ${block.length}`);
     });
 
     test('紫微斗数随问题动态切换中期多年/流月/流日，支持 reprompt，未知时辰不编造', async () => {
@@ -1364,7 +1383,8 @@ describe("fortune compaction", () => {
         question: '这几天哪一天适合签约？',
       });
       const dayBlock = extractSection(dayFollow.prompt.text, '【运限动态与流年四化（压平精要）】');
-      assert.match(dayBlock, /参考流日：/);
+      assert.match(dayBlock, /参考流日（出生地民用日期，按排盘钟分段）：/);
+      assert.deepEqual(dayBlock.match(/2026\/5\/\d+：/g), [15,16,17,18,19].map(d => '2026/5/' + d + '：'));
 
       // 未知时辰候选汇总不强行编造压平运限块
       const unknown = await calculate('ziwei', {
@@ -1377,14 +1397,12 @@ describe("fortune compaction", () => {
     });
 
     test('奇门终身局紧邻【阶段运限】输出压平阶段（含·当前）与流年天盘真实落宫', async () => {
-      const result = await calculate('qimen-lifetime', {
-        birth: qimenBirth,
-        gender: 'male',
-        stagePolicy: { model: 'decadalGanzhi' },
-        topics: ['career', 'wealth'],
-        question: '未来三年事业财运如何？',
-        currentTime: '2026-05-15T04:00:00Z',
+      const forecast = (day: number) => calculate('qimen-lifetime', {
+        birth: { ...qimenBirth, day }, gender: 'male',
+        stagePolicy: { model: 'decadalGanzhi' }, topics: ['career', 'wealth'],
+        question: '未来三年事业财运如何？', currentTime: '2026-05-15T04:00:00Z',
       });
+      const result = await forecast(15);
 
       // 紧邻【阶段运限】之后出现
       const idxStage = result.prompt.text.indexOf('【阶段运限】');
@@ -1393,7 +1411,7 @@ describe("fortune compaction", () => {
 
       const block = extractSection(result.prompt.text, '【阶段运限与流年落宫（压平精要）】');
       const lines = block.split('\n');
-      assert.equal(lines.length, 3); // 标题 + 阶段 + 流年
+      assert.equal(lines.length, 8); // 标题、阶段、起始年立春前及五个立春后窗口
       assert.match(lines[1], /^阶段：/);
       assert.match(lines[2], /^流年：/);
 
@@ -1403,39 +1421,24 @@ describe("fortune compaction", () => {
       assert.equal(currentStages.length, 1);
 
       // 校验流年天盘干落宫、门星及空亡/门迫/击刑标注
-      const yearItems = lines[2].replace(/^流年：/, '').split('｜');
+      assert.match(lines[2], /2026年立春前（乙巳）.*至2026-02-04 04:02:08/);
+      const yearItems = lines.slice(3);
       assert.equal(yearItems.length, 5); // "未来三年" 触发 medium-term 5 年窗
-      const voidSet = new Set((result.data.baseChart.voidPalaces ?? []).map((v: any) => v.palace));
-      const punishments: Record<string, number> = { 戊: 3, 己: 2, 庚: 8, 辛: 9, 壬: 4, 癸: 4 };
-
-      for (const [idx, year] of [2026, 2027, 2028, 2029, 2030].entries()) {
-        const gz = getYearSixtyCycle(year);
-        const stem = gz[0];
-        const lookup = stem === '甲' ? getDunJiaStem(gz) : stem;
-        const palace =
-          result.data.baseChart.jiuGongGe.find((p: any) => p.gong !== 5 && hasTianPanStem(p, lookup)) ??
-          result.data.baseChart.jiuGongGe.find((p: any) => hasTianPanStem(p, lookup));
-        assert.ok(palace);
-        const door = palace.renPan.door || '';
-        const star =
-          palace.tianPan.companionStem === lookup && palace.tianPan.companionStar
-            ? palace.tianPan.companionStar
-            : palace.tianPan.star;
-
-        assert.ok(yearItems[idx].includes(`${year}${gz}`), yearItems[idx]);
-        assert.ok(yearItems[idx].includes(`落${palace.name}`), yearItems[idx]);
-        assert.ok(yearItems[idx].includes(`${door}${star}`), yearItems[idx]);
-        if (voidSet.has(palace.gong)) assert.ok(yearItems[idx].includes('空亡'), yearItems[idx]);
-        if (door && doorElements[door] && isKe(doorElements[door], palace.element)) {
-          assert.ok(yearItems[idx].includes('门迫'), yearItems[idx]);
-        }
-        if (punishments[lookup] === palace.gong) {
-          assert.ok(yearItems[idx].includes('击刑'), yearItems[idx]);
-        }
-      }
+      const expected = [
+        /2026年立春后–2027年立春前（丙午）.*天盘丙落离九宫·景门天芮/,
+        /2027年立春后–2028年立春前（丁未）.*天盘丁落乾六宫·开门天蓬/,
+        /2028年立春后–2029年立春前（戊申）.*天盘戊落震三宫·伤门天辅·击刑/,
+        /2029年立春后–2030年立春前（己酉）.*天盘己落离九宫·景门天禽/,
+        /2030年立春后（庚戌）.*天盘庚落兑七宫·惊门天心·空亡/,
+      ];
+      for (const [index, pattern] of expected.entries()) assert.match(yearItems[index], pattern);
+      assert.doesNotMatch(yearItems.join(''), /门迫/);
+      const previous = await forecast(14);
+      const other = extractSection(previous.prompt.text, '【阶段运限与流年落宫（压平精要）】');
+      assert.match(other, /2028年立春后–2029年立春前（戊申）.*落兑七宫·景门天辅·门迫/);
 
       assert.doesNotMatch(block, /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
-      assert.ok(block.length >= 120 && block.length <= 420, `长度异常: ${block.length}`);
+      assert.ok(yearItems.every(row => row.includes('起点含、终点不含') && row.length <= 140), `长度异常: ${block.length}`);
     });
 
     test('奇门终身局支持甲年遁仪、四柱四限、scope=natal 省略与 reprompt 动态切窗', async () => {
@@ -1450,8 +1453,8 @@ describe("fortune compaction", () => {
       const block = extractSection(result.prompt.text, '【阶段运限与流年落宫（压平精要）】');
       assert.match(block, /·当前/);
       // 2024甲辰 -> 甲辰遁壬
-      assert.match(block, /2024甲辰\(天盘甲遁壬落/);
-      assert.match(block, /2026丙午\(天盘丙落/);
+      assert.match(block, /2024年立春后（甲辰）\(天盘甲遁壬落/);
+      assert.match(block, /2026年立春后（丙午）\(天盘丙落/);
 
       // reprompt 校验数据一致性并切换目标年份
       const followup = await reprompt({
@@ -1460,7 +1463,7 @@ describe("fortune compaction", () => {
         question: '2029年怎么样？',
       });
       const followBlock = extractSection(followup.prompt.text, '【阶段运限与流年落宫（压平精要）】');
-      assert.match(followBlock, /2029己酉\(天盘己落/);
+      assert.match(followBlock, /2029年立春后（己酉）\(天盘己落/);
 
       // scope: natal 不输出阶段运限压平块
       const natalOnly = await calculate('qimen-lifetime', {
@@ -1776,9 +1779,14 @@ describe("fortune differentiation", () => {
       yearlyScores.push(res.data.overview.overallScore);
       if (y === 2026) {
         const mScores = res.data.timeline.months.map((m: any) => m.score);
-        const trends = new Set(res.data.timeline.months.map((m: any) => m.trend));
+        const trends = new Set(res.data.timeline.months.flatMap((m: any) => m.segments.map((s: any) => s.trend)));
+        for (const month of res.data.timeline.months) {
+          const weighted = month.segments.reduce((sum: number, s:any) => sum + s.score * (s.endTimestamp - s.startTimestamp), 0);
+          assert.equal(month.score, Math.round(weighted / (month.endTimestamp - month.startTimestamp)));
+          assert.equal(month.trend, month.score >= 78 ? '旺' : month.score >= 62 ? '平' : '谨');
+        }
         assert.ok(Math.max(...mScores) - Math.min(...mScores) >= 18, `通用年运12流月极差应>=18，实际 ${mScores.join(',')}`);
-        assert.ok(trends.has('旺') && trends.has('谨'), `通用年运12流月应同时含旺与谨，实际 ${[...trends].join(',')}`);
+        assert.ok(trends.has('旺') && trends.has('谨'), `通用年运12流月各细段应同时含旺与谨，实际 ${[...trends].join(',')}`);
       }
     }
     const yearlyMean = yearlyScores.reduce((a, b) => a + b, 0) / yearlyScores.length;
@@ -2292,8 +2300,12 @@ describe("fortune and divination evidence", () => {
       birth: { year: 1990, month: 5, day: 15, hour: 14, minute: 30, timezone: 8, latitude: 39.9, longitude: 116.4 },
     });
     const html = await renderBoard(VedicBoard, { method: 'vedic', data });
-    assert.match(html, /1990-05-15 至 1990-08-23/);
-    assert.match(html, /0\.27 年/);
+    assert.match(html, /1990-05-15T06:30:00\.000Z 至 1990-08-23T17:55:16\.520Z（UTC，不含终点）/);
+    // 太阳大运剩余比例扣除尚未到来的木、土、水、计、金五段。
+    const years = 6 * (21 - data.grahas.moon.lon * 3/40 - (16 + 19 + 17 + 7 + 20)/120);
+    assert.equal(new Date(Date.UTC(1990,4,15,6,30) + Math.round(years * 365.25 * 86400000)).toISOString(),
+      '1990-08-23T17:55:16.520Z');
+    assert.match(html, /0\.28 年/);
     assert.doesNotMatch(html, /1989-09/);
   });
 

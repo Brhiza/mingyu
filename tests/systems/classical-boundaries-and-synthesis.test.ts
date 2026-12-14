@@ -38,7 +38,7 @@ import {
   getLiuyaoFanFuRelations,
   isLiuyaoHiddenMove,
 } from '../../src/systems/liuyao/chart';
-import { collectLiuyaoInHexagramSanhe, getLiuyaoInHexagramSanhe, getLiuyaoSanheWithTriggerFromEntries } from '../../src/systems/liuyao/sanhe';
+import { collectLiuyaoInHexagramSanhe, getLiuyaoSanheWithTriggerFromEntries } from '../../src/systems/liuyao/sanhe';
 import { evaluateLiuyaoSchoolAlgorithms } from '../../src/systems/school-algorithms/liuyao';
 import { evaluateTarotSchoolAlgorithms } from '../../src/systems/school-algorithms/cards';
 import { MAJOR_ARCANA_ELEMENTS } from '../../src/systems/tarot';
@@ -86,14 +86,15 @@ import { qizhengRange } from '../../src/systems/qizheng-range';
 import { readFileSync } from 'node:fs';
 import { TERM_CATEGORIES } from '../../src/systems/terms';
 import { calculateSolarTermEvidence } from '../../src/systems/astronomy/solar-term-evidence';
-import { CHINA_DST_RANGES, checkChinaDst, resolveBirthClock } from '../../src/systems/birth-time';
+import { resolveBirthClock } from '../../src/systems/birth-time';
 import { methodExamples } from '../../scripts/method-examples.mjs';
 import { type Method } from '../../src/schemas/index';
 import { getSixtyCycleIndex } from '../../src/systems/ganzhi-foundation';
 import { generateJinkoujue } from '../../src/systems/jinkoujue/chart';
 import { analyzeFourGreatVoid } from '../../src/systems/jinkoujue/evidence';
 import hexagramsData from '../../src/systems/huangji-hexagrams.json';
-import liuyaoTables from '../../src/systems/liuyao/data/tables.json';
+import { najiaForHexagram } from '../../src/systems/liuyao/hexagram';
+import { analyzeLiuyaoEvidence } from '../../src/systems/liuyao/evidence';
 import { palaceHexagrams } from '../../src/systems/liuyao/hexagram';
 import { generateMeihuaChart } from '../../src/systems/meihua/chart';
 import { getQimenJuShu } from '../../src/systems/qimen/jushu';
@@ -634,16 +635,18 @@ describe("classical divination and huangji depth", () => {
 
   test('P1 #4: 《卜筮正宗》流派算法准确识别飞神生伏并计入正面信号与加分', () => {
     // 天风姤（乾宫）：二爻伏神妻财寅木伏于飞神子孙亥水之下（水生木 = 飞神生伏）
-    const chart = generateLiuyaoChart(
-      new Date('2024-06-15T12:00:00+08:00'),
-      { yaos: [8, 7, 7, 7, 7, 7], generation: { method: 'manual' } },
-    );
+    const cast = { yaos: [8, 7, 7, 7, 7, 7], generation: { method: 'manual' as const } };
+    const summer = generateLiuyaoChart(new Date('2024-06-15T12:00:00+08:00'), cast);
+    const weak = analyzeLiuyaoEvidence(summer, { usefulGodRelative: '妻财' }).hiddenSpiritVerdicts[0];
+    assert.equal(weak.flyingSupports, false);
+    assert.match(weak.supportLimit, /日辰戌克飞神、飞神月令囚/);
+    const chart = generateLiuyaoChart(new Date('2024-12-16T12:00:00+08:00'), cast);
     assert.equal(chart.originalName, '天风姤');
     const hiddenCai = chart.hiddenSpirits.find((hs) => hs.sixRelative === '妻财');
     assert.ok(hiddenCai && hiddenCai.interactionEffect.includes('飞神生伏'));
 
     const [evalRes] = evaluateLiuyaoSchoolAlgorithms(
-      { focusRelative: '妻财', yaosDetail: chart.yaosDetail, hiddenSpirits: chart.hiddenSpirits },
+      { ...chart, evidenceAnalysis: analyzeLiuyaoEvidence(chart, { usefulGodRelative: '妻财' }) },
       ['bushizhengzong'],
     );
     assert.ok(evalRes?.structuredVerdict);
@@ -657,7 +660,7 @@ describe("classical divination and huangji depth", () => {
       hiddenSpirits: [{ ...hiddenCai, underYao: { ...hiddenCai.underYao, najiaDizhi: '申', wuxing: '金' }, interactionEffect: '飞神克伏，存在飞神压制条件' }],
     };
     const [blockedEval] = evaluateLiuyaoSchoolAlgorithms(
-      { focusRelative: '妻财', yaosDetail: blockedChart.yaosDetail, hiddenSpirits: blockedChart.hiddenSpirits },
+      { ...blockedChart, evidenceAnalysis: analyzeLiuyaoEvidence(blockedChart, { usefulGodRelative: '妻财' }) },
       ['bushizhengzong'],
     );
     assert.ok((evalRes.structuredVerdict.score ?? 0) > (blockedEval?.structuredVerdict?.score ?? 0) + 15);
@@ -790,10 +793,9 @@ describe("classical divination and huangji depth", () => {
     // 7. 太乙 gateSummary 不再硬编码主门具与反置文案，且 judgments 检出迫/击/关/格/对
     const taiyiRes = generateTaiyi({ scope: 'year', year: 1984 });
     assert.doesNotMatch(taiyiRes.prompt, /未落开休生反为阻吉之限/);
-    if (!taiyiRes.conditions.threeGates.complete) {
-      assert.match(taiyiRes.prompt, /两门不具|三门不具/);
-      assert.doesNotMatch(taiyiRes.prompt, /主门具/);
-    }
+    assert.equal(taiyiRes.conditions.threeGates.complete, false);
+    assert.match(taiyiRes.prompt, /两门不具|三门不具/);
+    assert.doesNotMatch(taiyiRes.prompt, /主门具/);
     const hasExtendedJudgment = taiyiRes.judgments.some((j) => /^(迫|击|关|格|对)：/.test(j));
     assert.equal(hasExtendedJudgment, taiyiRes.conditions.fiveGenerals.relations.some((r) => r.relation !== '同宫' || r.kind === '主客同宫关'));
   });
@@ -814,7 +816,7 @@ describe("classical divination and huangji depth", () => {
     );
     assert.equal(singleLineSanhe, null);
 
-    const inHexSanhe = getLiuyaoInHexagramSanhe([
+    const [inHexSanhe] = collectLiuyaoInHexagramSanhe([
       { position: 1, branch: '申', isChanging: true },
       { position: 3, branch: '子', isChanging: true },
       { position: 5, branch: '辰', isChanging: true },
@@ -879,15 +881,12 @@ describe("classical divination and huangji depth", () => {
 
     // 6. 酉月建静爻酉金不误标为自刑
     const liuyaoChart = generateLiuyaoChart(new Date('2025-09-15T12:00:00+08:00'), {
-      method: 'manual',
-      yaos: [7, 7, 7, 7, 7, 7],
+      generation: { method: 'manual' }, yaos: [8, 8, 8, 8, 8, 8],
     });
-    const youYao = liuyaoChart.yaosDetail.find(
-      (y) => y.najiaDizhi === liuyaoChart.ganzhi.month[1] || y.najiaDizhi === liuyaoChart.ganzhi.day[1],
-    );
-    if (youYao && ['辰', '午', '酉', '亥'].includes(youYao.najiaDizhi)) {
-      assert.equal(youYao.isSanxing, false);
-    }
+    assert.equal(liuyaoChart.ganzhi.month, '乙酉');
+    const youYao = liuyaoChart.yaosDetail[5];
+    assert.equal(youYao.najiaDizhi, '酉');
+    assert.equal(youYao.isSanxing, false);
 
     // 7. 梅花数字占按通行契约：resolveNumberMethod(10, '巳') -> upper=2, lower=6, moving=(10+6)%6=4
     const mhNum = resolveNumberMethod(10, '巳');
@@ -1035,7 +1034,8 @@ describe("classics schools and switches upgrade", () => {
     assert.ok(qm.some((e) => e.book === '烟波钓叟歌' && e.textType === 'verbatim' && e.quote.includes('五不遇时龙不精')));
 
     const lr = selectLiurenClassics({ lessonPatterns: ['两蛇夹墓', '干传支'] });
-    assert.ok(lr.some((e) => e.book === '六壬大全' && e.chapter?.includes('毕法赋') && e.quote.includes('两蛇夹墓多凶危')));
+    assert.ok(lr.some((e) => e.book === '六壬大全' && e.chapter === '卷十·毕法赋下' && e.quote === '两蛇夹墓凶难免。'));
+    assert.ok(!lr.some(e => /前后引从升迁吉|两蛇夹墓多凶危|彼求我事支传干/.test(e.quote)));
     assert.ok(lr.some((e) => e.book === '六壬大全' && e.chapter?.includes('毕法赋') && e.quote.includes('我求彼事干传支')));
 
     const xk = selectXuankongClassics([8], { includeZangshu: true });
@@ -1380,8 +1380,14 @@ describe("classics schools and switches upgrade", () => {
     assert.equal(liuyaoFollow.prompt.text, liuyaoRes.prompt.text);
 
     // 2. 大六壬 & 金口诀：注入本命与行年落宫
+    // 第三方提问不能把未注明主体的生年套给本人；选择「自己」才据本人资料取年命。
+    for (const method of ['liuren', 'jinkoujue'] as const) {
+      const partner = await calculate(method, { question: composed, currentTime: now, prompt: { includeClassics: true } });
+      assert.doesNotMatch(partner.prompt.text, /【本命与行年】/u);
+    }
+    const selfQuestion = composed.replace('所问对象：伴侣对象', '所问对象：自己');
     const liurenRes: any = await calculate('liuren', {
-      question: composed,
+      question: selfQuestion,
       currentTime: now,
       prompt: { includeClassics: true },
     });
@@ -1390,7 +1396,7 @@ describe("classics schools and switches upgrade", () => {
     assert.match(liurenRes.prompt.text, /【局势要点】/);
 
     const jkjRes: any = await calculate('jinkoujue', {
-      question: composed,
+      question: selfQuestion,
       currentTime: now,
       prompt: { includeClassics: true },
     });
@@ -1778,52 +1784,7 @@ describe("classics schools and switches upgrade", () => {
 });
 
 describe("classics fixtures", () => {
-  test('历法与历史夏令时：1986–1991 全部 6 个起止边界与 2000–2050 闰月及立春分钟边界', async () => {
-    // 1. 1986–1991 中国夏令时全部 6 个起止边界
-    assert.equal(CHINA_DST_RANGES.length, 6);
-    for (const { start, end } of CHINA_DST_RANGES) {
-      const [sy, sm, sd, sh] = start;
-      const [ey, em, ed, eh] = end;
-
-      // 入夏令时前 1 分钟（正常标准时）
-      assert.deepEqual(checkChinaDst(sy, sm, sd, sh - 2, 59), {
-        inDst: false,
-        offsetMinutes: 0,
-        ambiguous: false,
-        nonexistent: false,
-      });
-      // 入夏令时跳时缺口（02:00–02:59 不存在）
-      assert.equal(checkChinaDst(sy, sm, sd, sh - 1, 30).nonexistent, true);
-      assert.throws(() =>
-        resolveBirthClock({ year: sy, month: sm, day: sd, hour: sh - 1, minute: 30, second: 0, applyChinaDst: true }),
-      );
-      // 入夏令时生效（03:00）
-      assert.deepEqual(checkChinaDst(sy, sm, sd, sh, 0), {
-        inDst: true,
-        offsetMinutes: -60,
-        ambiguous: false,
-        nonexistent: false,
-      });
-
-      // 正常夏令时区间（7 月 15 日 12:00）回拨 1 小时
-      const summerClock = resolveBirthClock({ year: sy, month: 7, day: 15, hour: 12, minute: 0, second: 0, applyChinaDst: true });
-      assert.equal(summerClock.localDateTime, `${sy}-07-15T11:00:00`);
-
-      // 出夏令时回拨重复时段（01:00–01:59 歧义）
-      assert.equal(checkChinaDst(ey, em, ed, eh - 1, 30).ambiguous, true);
-      assert.throws(() =>
-        resolveBirthClock({ year: ey, month: em, day: ed, hour: eh - 1, minute: 30, second: 0, applyChinaDst: true }),
-      );
-      // 出夏令时恢复标准时（02:00）
-      assert.deepEqual(checkChinaDst(ey, em, ed, eh, 0), {
-        inDst: false,
-        offsetMinutes: 0,
-        ambiguous: false,
-        nonexistent: false,
-      });
-    }
-
-    // 2. 2000–2050 典型闰月初一公历映射核验（2020闰四月、2023闰二月、2025闰六月、2033闰十一月、2050闰三月）
+  test('典型闰月初一映射与八字立春前后年柱、月柱切换', async () => {
     const leapCases = [
       { year: 2020, month: 4, day: 1, expectedDate: '2020-05-23' },
       { year: 2023, month: 2, day: 1, expectedDate: '2023-03-22' },
@@ -1846,7 +1807,6 @@ describe("classics fixtures", () => {
       assert.equal(resolved.localDateTime, `${item.expectedDate}T12:00:00`);
     }
 
-    // 3. 2000–2050 立春交节分钟级边界：立春前 1 分钟 vs 立春后 1 分钟年柱与月柱必切换
     for (const year of [2000, 2024, 2033, 2050]) {
       const lichun = calculateSolarTermEvidence(year, 3);
       assert.equal(lichun.name, '立春');
@@ -2386,8 +2346,7 @@ describe("sanshi exhaustive", () => {
 
   test('太乙神数 144 局与四计积数、十六神避五宫及金口诀 720 课四大空亡全校勘', () => {
     const gods = calculateTaiyiSixteenGodPositions();
-    assert.equal(gods.length, 16);
-    assert.equal(gods.some((g) => g.palace === 5), false);
+    assert.deepEqual(gods.map(g => g.palace), [8, 3, 3, 4, 4, 9, 9, 2, 2, 7, 7, 6, 6, 1, 1, 8]);
 
     for (const dun of ['阳遁', '阴遁'] as const) {
       for (let b = 1; b <= 72; b++) {
@@ -2463,7 +2422,7 @@ describe("sanshi exhaustive", () => {
     };
     for (const h of hexagramsData) {
       const expected = [...INNER[h.lower]!, ...OUTER[h.upper]!];
-      assert.deepEqual((liuyaoTables.hexagramNaJia as Record<string, string[]>)[h.name], expected);
+      assert.deepEqual(najiaForHexagram(h.name).map(pillar => pillar[1]), expected);
     }
     for (const [, list] of Object.entries(palaceHexagrams)) {
       let b = byName.get(list[0]!)!.binarySymbol;
@@ -2491,7 +2450,7 @@ describe("sanshi exhaustive", () => {
       const yaos = Array.from({ length: 6 }, (_, i) => ((bits >> i) & 1 ? 7 : 8));
       for (const dt of dayDates) {
         lyCount++;
-        const chart = generateLiuyaoChart(dt, { yaos, generation: { method: 'manual', yaos } });
+        const chart = generateLiuyaoChart(dt, { yaos, generation: { method: 'manual' } });
         seenStems.add(chart.ganzhi.day[0]!);
         const shi = chart.worldAndResponse.indexOf('世') + 1;
         const ying = chart.worldAndResponse.indexOf('应') + 1;

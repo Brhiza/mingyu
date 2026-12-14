@@ -1,17 +1,15 @@
 {
-  "tombStems": {"辰": "癸", "戌": "丁", "丑": "辛", "未": "乙"},
-  "tombClashPartner": {"辰": "戌", "戌": "辰", "丑": "未", "未": "丑"},
   "specialGejuRule": {"mode": "顺势特殊格", "xiangshen": ["顺势五行"], "breakers": ["逆势冲克五行"], "rescues": ["通关转化之神"]},
-  "defaultGejuRule": {"mode": "月外取用", "xiangshen": ["正官", "七杀", "正财", "偏财", "食神", "伤官"], "breakers": ["比肩", "劫财"], "rescues": ["正官", "七杀", "食神"]},
   "gejuRules": [
+    {"names": ["jian-lu", "比肩"], "rule": {"mode": "月外取用", "xiangshen": ["正官", "七杀", "正财", "偏财", "食神", "伤官"], "breakers": ["比肩", "劫财"], "rescues": ["正官", "七杀", "食神"]}},
     {"names": ["正官"], "rule": {"mode": "顺用", "xiangshen": ["正财", "偏财", "正印", "偏印"], "breakers": ["伤官", "七杀"], "rescues": ["正印", "偏印", "食神"]}},
-    {"names": ["七杀", "偏官"], "rule": {"mode": "逆用", "xiangshen": ["食神", "正印", "偏印"], "breakers": ["正财", "偏财"], "rescues": ["正印", "偏印", "比肩", "劫财"]}},
+    {"names": ["七杀"], "rule": {"mode": "逆用", "xiangshen": ["食神", "正印", "偏印"], "breakers": ["正财", "偏财"], "rescues": ["正印", "偏印", "比肩", "劫财"]}},
     {"names": ["正财", "偏财"], "rule": {"mode": "顺用", "xiangshen": ["食神", "伤官", "正官"], "breakers": ["比肩", "劫财"], "rescues": ["正官", "食神", "伤官"]}},
     {"names": ["正印"], "rule": {"mode": "顺用", "xiangshen": ["正官", "七杀", "比肩", "劫财"], "breakers": ["正财", "偏财"], "rescues": ["正官", "比肩", "劫财"]}},
-    {"names": ["偏印", "枭"], "rule": {"mode": "逆用", "xiangshen": ["偏财", "正财", "正官"], "breakers": ["食神"], "rescues": ["偏财", "正财"]}},
+    {"names": ["偏印"], "rule": {"mode": "逆用", "xiangshen": ["偏财", "正财", "正官"], "breakers": ["食神"], "rescues": ["偏财", "正财"]}},
     {"names": ["食神"], "rule": {"mode": "顺用", "xiangshen": ["正财", "偏财", "比肩"], "breakers": ["偏印"], "rescues": ["偏财", "正财"]}},
     {"names": ["伤官"], "rule": {"mode": "逆用", "xiangshen": ["正印", "偏印", "正财", "偏财"], "breakers": ["正官"], "rescues": ["正财", "偏财", "正印"]}},
-    {"names": ["刃", "劫财"], "rule": {"mode": "月外取用", "xiangshen": ["七杀", "正官"], "breakers": ["比肩", "劫财"], "rescues": ["七杀", "正官", "食神"]}}
+    {"names": ["month-blade", "劫财"], "rule": {"mode": "月外取用", "xiangshen": ["七杀", "正官"], "breakers": ["比肩", "劫财"], "rescues": ["七杀", "正官", "食神"]}}
   ],
   "climateSeasons": [
     {"branches": ["亥", "子", "丑"], "nature": "冬令极寒", "urgency": "极急", "preferred": ["火", "木"], "risk": "水冷金寒/湿冻失温", "score": 48},

@@ -129,7 +129,8 @@ export function buildDirectionFacts(
 }
 
 export function buildCandidateDirectionFacts(candidates: QimenPalaceEvidence[]) {
-  return candidates.slice(0, 4).map((item) => directionFact('candidate', {
+  // 全部外宫均可作为方位映射；飞盘实落中宫仍属宫位证据，不指定外部方向。
+  return candidates.filter(item => item.gong !== 5).map((item) => directionFact('candidate', {
     gong: item.gong, name: item.name, direction: item.direction, use: null,
     reasons: item.sources.map((source) => `候选来源：${source}`),
   }, item));

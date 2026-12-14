@@ -2,7 +2,7 @@ import { verifyPointSnapshotTime } from './snapshot-verifier';
 import { inputSchemas, qimenScopeMatches, randomDivinationMethods, repromptInput, type Method } from '../../schemas/index';
 import { interpretSnapshotError, requireSavedInput, withPromptMeta, type RepromptArgs, type RepromptHandler, type RepromptOutput } from './shared';
 import { DomainError, fromZodError, unsupportedMethod } from '../../core/domain-error';
-import { randomTaiyiYear } from '../../systems/random-divination';
+import { matchesRandomChartDefaults, randomTaiyiYear } from '../../systems/random-divination';
 
 const randomDivinationHandler: RepromptHandler = async ({ request, data, currentTime, promptOptions, context }) => {
   const selected = randomDivinationMethods.find((method) => method === data.selectedMethod);
@@ -33,6 +33,9 @@ const randomDivinationHandler: RepromptHandler = async ({ request, data, current
     if (actual !== Date.parse(originalTime)) {
       throw mismatch('data.timestamp', '子盘实际起盘时间与随机占法原计算时间不一致。');
     }
+  }
+  if (!matchesRandomChartDefaults(selected, chart)) {
+    throw mismatch('data', '随机占法子盘与默认起法、时制或抽取来源不一致。');
   }
   const handler: RepromptHandler = divinationHandlers[selected];
   try {
@@ -137,7 +140,7 @@ export const divinationHandlers = {
   }),
   meihua: pointOrRangeHandler('meihua', '梅花', () => import('../../systems/meihua'), {
     runRange: async (_engine, { data, currentTime, context }, input) =>
-      (await import('../../systems/meihua-range')).promptForMeihuaRange(data, input, currentTime, context),
+      withPromptMeta((await import('../../systems/meihua-range')).promptForMeihuaRange(data, input, currentTime, context), { uncertainTime: true }),
     runPoint: (engine, { request, data, currentTime, context }, options) =>
       engine.promptForMeihua(data, request.question, options, currentTime, context),
   }),
@@ -165,14 +168,15 @@ export const divinationHandlers = {
   },
   xiaoliuren: pointOrRangeHandler('xiaoliuren', '小六壬', () => import('../../systems/xiaoliuren'), {
     runRange: async (_engine, { data, currentTime }, input) =>
-      (await import('../../systems/xiaoliuren-range')).promptForXiaoliurenRange(data, input, currentTime),
+      withPromptMeta((await import('../../systems/xiaoliuren-range')).promptForXiaoliurenRange(data, input, currentTime), { uncertainTime: true }),
     runPoint: (engine, { request, data, currentTime }, options) =>
       engine.promptForXiaoliuren(data, request.question, options, currentTime),
   }),
-  tarot: withOptions('tarot', () => import('../../systems/tarot'), (engine, { request, data, currentTime }, options) =>
-    engine.promptForTarot(data, request.question, options, currentTime, request.result.currentTime)),
-  lenormand: withOptions('lenormand', () => import('../../systems/lenormand'), (engine, { request, data, currentTime }, options) =>
-    engine.promptForLenormand(data, request.question, options, currentTime, request.result.currentTime)),
+  tarot: withOptions('tarot', () => import('../../systems/tarot'), (engine, { request, data }, options) =>
+    engine.promptForTarot(data, request.question, options, request.result.currentTime)),
+  lenormand: withOptions('lenormand', () => import('../../systems/lenormand'), (engine, { request, data }, options) =>
+    engine.promptForLenormand(data, request.question, options, request.result.currentTime,
+      inputSchemas.lenormand.shape.prompt.parse(request.result.promptOptions))),
   ssgw: withOptions('ssgw', () => import('../../systems/ssgw'), (engine, { request, data, currentTime, context }, options) =>
     engine.promptForSsgw(data, request.question, options, currentTime, context?.staticDataset, request.result.currentTime)),
   'sanshan-shengbei': withOptions('sanshan-shengbei', () => import('../../systems/sanshan-shengbei'), (engine, { request, data, currentTime }, options) =>
@@ -185,12 +189,12 @@ export const divinationHandlers = {
     engine.promptForSavedZiweiCards(data, request.question, options, currentTime, request.result.currentTime)),
   yapai: withOptions('yapai', () => import('../../systems/yapai'), (engine, { request, data, currentTime }, options) =>
     engine.promptForSavedYapai(data, request.question, options, currentTime, request.result.currentTime)),
-  horary: async ({ request, data, currentTime, promptOptions }) => {
+  horary: async ({ request, data, promptOptions }) => {
     requireSavedInput(data, '卜卦占星结果缺少原始起盘输入。');
     const engine = await import('../../systems/horary');
     const schema = inputSchemas.horary;
     const { divinationTime, horary } = data.input;
     const input = schema.parse({ question: request.question, divinationTime, horary, prompt: schema.shape.prompt.parse(promptOptions) });
-    return engine.promptForSavedHorary(data, input, currentTime);
+    return engine.promptForSavedHorary(data, input);
   },
 } satisfies Partial<Record<Method, RepromptHandler>>;

@@ -30,23 +30,12 @@ export function useWorkspaceDialogs() {
     setSettingsInitialTab(tab);
     setSettingsOpen(true);
   }, []);
-  const [installGuideOpen, setInstallGuideOpen] = React.useState(false);
   const [caseEditorState, setCaseEditorState] = React.useState<{
     open: boolean;
     editingCase: PersonalCase | null;
   }>({ open: false, editingCase: null });
   const pwa = usePwaStatus();
-  const handleInstallPwa = React.useCallback(async () => {
-    if (pwa.isStandalone) return;
-    if (pwa.canNativeInstall) {
-      const outcome = await promptNativeInstall();
-      if (outcome === 'unavailable') {
-        setInstallGuideOpen(true);
-      }
-      return;
-    }
-    setInstallGuideOpen(true);
-  }, [pwa.canNativeInstall, pwa.isStandalone]);
+  const handleInstallPwa: (() => void) | undefined = pwa.canNativeInstall && !pwa.isStandalone ? promptNativeInstall : undefined;
   const closeCasesDrawer = () => {
     setDrawerTab(null);
     setDrawerFillTarget(null);
@@ -58,7 +47,6 @@ export function useWorkspaceDialogs() {
     ...(drawerTab === 'cases' ? [{ id: 'cases', dismiss: closeCasesDrawer }] : []),
     ...(caseEditorState.open ? [{ id: 'case-editor', dismiss: closeCaseEditor }] : []),
     ...(settingsOpen ? [{ id: 'settings', dismiss: closeSettings }] : []),
-    ...(installGuideOpen ? [{ id: 'install-guide', dismiss: () => setInstallGuideOpen(false) }] : []),
   ];
   const { consumePopState: consumeModalBackPopState, parkGuard: parkModalHistoryGuard } =
     useModalBackDismiss(reactModalLayers);
@@ -120,7 +108,6 @@ export function useWorkspaceDialogs() {
     setCaseEditorState, pwa, handleInstallPwa, openSettings, rangeScanContext, sharedPlaceModal,
     personFormReady, chartError, setSettingsOpen, setTimeReverseContext, setRangeScanContext,
     setPersonFormReady, divinationLatestPayloadRef, customOracleRestorePayload, almanacPreset, setAlmanacPreset,
-    drawerTab, drawerFillTarget, caseEditorState, settingsOpen, settingsInitialTab, installGuideOpen,
-    setInstallGuideOpen,
+    drawerTab, drawerFillTarget, caseEditorState, settingsOpen, settingsInitialTab,
   };
 }

@@ -9,6 +9,7 @@ export interface FortuneFlowInput {
   mode?: 'personalized' | 'general';
   calendar: Pick<FortuneCalendarContext, 'year' | 'month' | 'day' | 'ganzhi'>;
   baziSummary?: MinimalBaziDayContext | null;
+  timelineNatal?: MinimalBaziDayContext;
   overview: {
     overallScore: number;
     overallTier: string;
@@ -20,7 +21,7 @@ export interface FortuneFlowInput {
   timeline: {
     hours?: Omit<DailyHourSlice, 'tenGod'>[];
     days?: Array<Omit<MonthlyDaySlice, 'weekdayIndex' | 'dayOfficer' | 'twelveStar' | 'tenGod'>>;
-    months?: Array<Pick<YearlyMonthSlice, 'monthIndex' | 'jieName' | 'startDate' | 'endDate' | 'monthGanZhi' | 'score' | 'trend' | 'note'>>;
+    months?: Array<Pick<YearlyMonthSlice, 'generalOnly' | 'monthIndex' | 'jieName' | 'startDate' | 'endDate' | 'span' | 'monthGanZhi' | 'score' | 'trend' | 'note'>>;
   };
 }
 
@@ -153,7 +154,7 @@ function buildMonthlyWindows(
 function buildYearlyWindows(months: NonNullable<FortuneFlowInput['timeline']['months']>): FortuneKeyWindow[] {
   const format = (month: typeof months[number], tone: FortuneKeyWindow['tone']): FortuneKeyWindow => ({
     key: `y-${tone}-${month.monthIndex}`, label: `${tone === 'caution' ? '留意 ' : ''}${month.jieName} · ${month.monthGanZhi}月`,
-    range: `${month.startDate.slice(5)} ~ ${month.endDate.slice(5)}`, tone,
+    range: month.span, tone,
     usage: month.note || (tone === 'good' ? copy.yearGood : copy.yearCaution),
   });
   const strongest = months.filter(({ trend }) => trend === '旺').sort((a, b) => b.score - a.score).slice(0, 2);
@@ -178,7 +179,7 @@ export function computeSevenDayRhythm(
       const tag = tone === 'neutral' ? `${scored.dayOfficer}日` : scored.tag;
       return { ...card, status: copy.status[tone], tone, focus: `${scored.dayGanZhi} · ${tag}（${scored.score}分），${copy.dayFocus[tone]}` };
     } catch {
-      return { ...card, status: '平稳', tone: 'neutral', focus: '按日常节奏稳步推进' };
+      return { ...card, status: '缺资料', tone: 'neutral', focus: '该日历法资料无法计算，未评级。' };
     }
   });
 }
@@ -188,7 +189,7 @@ function buildWeeklyRhythm(
 ): FortuneRhythmCard[] {
   const cards: FortuneRhythmCard[] = [];
   for (let start = 0; start < days.length; start += 7) {
-    const chunk = days.slice(start, start + 7);
+    const chunk = days.slice(start, start + 7).filter(d => !d.generalOnly);
     if (!chunk.length) continue;
     const weekNum = Math.floor(start / 7) + 1;
     const first = chunk[0]!;
@@ -214,7 +215,7 @@ function buildWeeklyRhythm(
 function buildSeasonalRhythm(
   months: NonNullable<FortuneFlowInput['timeline']['months']>,
 ): FortuneRhythmCard[] {
-  return copy.seasons.map((title, index) => ({ title, slice: months.slice(index * 3, index * 3 + 3) }))
+  return copy.seasons.map((title, index) => ({ title, slice: months.slice(index * 3, index * 3 + 3).filter(m => !m.generalOnly) }))
     .filter((b) => b.slice.length > 0)
     .map((b, idx) => {
       const avg = Math.round(b.slice.reduce((s, m) => s + m.score, 0) / b.slice.length);
@@ -247,9 +248,9 @@ export function buildFortuneDecisionFlow(
 
   // 关键窗口先算出，方便行动建议精准引用清醒时段
   const keyWindows = {
-    daily: () => buildDailyWindows(timeline.hours ?? []),
-    monthly: () => buildMonthlyWindows(timeline.days ?? []),
-    yearly: () => buildYearlyWindows(timeline.months ?? []),
+    daily: () => buildDailyWindows(timeline.hours?.filter(sample => !sample.generalOnly) ?? []),
+    monthly: () => buildMonthlyWindows(timeline.days?.filter(sample => !sample.generalOnly) ?? []),
+    yearly: () => buildYearlyWindows(timeline.months?.filter(sample => !sample.generalOnly) ?? []),
   }[scope]();
 
   const joinPhrases = (parts: ReadonlyArray<string | false | undefined>) => parts
@@ -284,7 +285,7 @@ export function buildFortuneDecisionFlow(
 
   // 后续节奏
   const rhythmCards = {
-    daily: () => computeSevenDayRhythm(calendar.year, calendar.month, calendar.day, baziSummary),
+    daily: () => computeSevenDayRhythm(calendar.year, calendar.month, calendar.day, data.timelineNatal ?? baziSummary),
     monthly: () => buildWeeklyRhythm(timeline.days ?? []),
     yearly: () => buildSeasonalRhythm(timeline.months ?? []),
   }[scope]();

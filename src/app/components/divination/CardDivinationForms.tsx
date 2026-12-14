@@ -5,6 +5,7 @@ import type { ZiweiCardDeckScope, ZiweiCardSpread, ZiweiCardThreeMode } from '..
 import type { YapaiSpread } from '../../../systems/yapai-meta';
 import type { DrawMode } from './card-draw-types';
 import { createRunesDraw, createYapaiDraw, createZiweiCardsDraw } from './divination-form-helpers';
+import { lenormandDrawTime, tarotDrawTime } from './divination-form-draws';
 import type { DrawnCardItem } from './divination-catalog';
 import { CardStudioForm } from './DivinationStudioForm';
 import { useDivinationFormFields, type DivinationFormOptions } from './useDivinationFormFields';
@@ -12,13 +13,13 @@ import { buildTarotSettings, buildLenormandSettings, buildRuneSettings, buildZiw
 
 type GetDrawTime<Spread> = (spread: Spread, cards: DrawnCardItem[]) => string | undefined;
 
-function useDeckDraw<Spread extends string>(defaultSpread: Spread, defaultMode: DrawMode, timestamp?: GetDrawTime<Spread>) {
+function useDeckDraw<Spread extends string>(defaultSpread: Spread, defaultMode: DrawMode, timestamp: GetDrawTime<Spread>) {
   const [spreadId, setSpread] = useState(defaultSpread);
   const [mode, changeMode] = useState(defaultMode);
   const [{ drawn, drawnAt }, setDraw] = useState<{ drawn: DrawnCardItem[]; drawnAt?: string }>({ drawn: [] });
   const changeSpread = (id: string) => setSpread(id as Spread);
   const updateDrawnCards = useCallback((cards: DrawnCardItem[]) => {
-    setDraw({ drawn: cards, drawnAt: timestamp?.(spreadId, cards) });
+    setDraw({ drawn: cards, drawnAt: timestamp(spreadId, cards) });
   }, [spreadId, timestamp]);
   return { drawnAt, settings: { spreadId, mode, drawn, changeMode, changeSpread, updateDrawnCards } };
 }
@@ -35,12 +36,12 @@ export function TarotDivinationForm(options: DivinationFormOptions) {
   );
   const [tarotReversalMode, onChangeTarotReversalMode] = useState(() =>
     initial?.reversalMode && tarotReversals.has(initial.reversalMode) ? initial.reversalMode : casting.tarotReversalMode);
-  const { settings } = useDeckDraw<string>('three', casting.tarotDefaultDrawMode);
+  const { settings, drawnAt: tarotDrawnAt } = useDeckDraw<string>('three', casting.tarotDefaultDrawMode, tarotDrawTime);
   const { spreadId: tarotSpreadId, mode: tarotDrawMode, drawn: tarotDrawnCards } = settings;
   const majorOnly = tarotDeckScope === 'major';
   const methodState = useMemo(() => ({
-    method: 'tarot' as const, tarotSpreadId, tarotDeckScope, tarotDrawMode, tarotReversalMode, tarotDrawnCards,
-  }), [tarotSpreadId, tarotDeckScope, tarotDrawMode, tarotReversalMode, tarotDrawnCards]);
+    method: 'tarot' as const, tarotSpreadId, tarotDeckScope, tarotDrawMode, tarotReversalMode, tarotDrawnCards, tarotDrawnAt,
+  }), [tarotSpreadId, tarotDeckScope, tarotDrawMode, tarotReversalMode, tarotDrawnCards, tarotDrawnAt]);
 
   return <CardStudioForm fields={fields} options={options} methodState={methodState}
     settings={{ ...settings, majorOnly, drawOptions: { majorOnly, reversalMode: tarotReversalMode } }}
@@ -53,11 +54,12 @@ export function TarotDivinationForm(options: DivinationFormOptions) {
 export function LenormandDivinationForm(options: DivinationFormOptions) {
   const fields = useDivinationFormFields(options);
   const [lenormandGrandTableauLayout, onChangeLenormandGrandTableauLayout] = useState<GrandTableauLayout>('9x4');
-  const { settings } = useDeckDraw<string>('three', fields.globalPrefs.casting.lenormandDefaultDrawMode);
+  const { settings, drawnAt: lenormandDrawnAt } = useDeckDraw<string>('three', fields.globalPrefs.casting.lenormandDefaultDrawMode, lenormandDrawTime);
   const { spreadId: lenormandSpreadId, mode: lenormandDrawMode, drawn: lenormandDrawnCards } = settings;
   const methodState = useMemo(() => ({
     method: 'lenormand' as const, lenormandSpreadId, lenormandGrandTableauLayout, lenormandDrawnCards, lenormandDrawMode,
-  }), [lenormandSpreadId, lenormandGrandTableauLayout, lenormandDrawnCards, lenormandDrawMode]);
+    lenormandDrawnAt,
+  }), [lenormandSpreadId, lenormandGrandTableauLayout, lenormandDrawnCards, lenormandDrawMode, lenormandDrawnAt]);
 
   return <CardStudioForm fields={fields} options={options} methodState={methodState}
     settings={{

@@ -4,9 +4,8 @@ import {
   type DateTimeGlobalLocationValue,
   type DateTimeShichenSelection,
 } from '../../../components/ui/DateTimePickerModal';
-import { shiftDateTimeByMinutes } from '../../../components/ui/date-picker-utils';
 import {
-  formatUtcOffsetTag,
+  formatUtcOffsetTag, shiftZonedClock,
   isOverseasZone,
   resolveGlobalZoneOffset,
   type TimeRegionScope,
@@ -31,6 +30,8 @@ export interface UnifiedTimeProps {
   onChangeTimeMode: (mode: 'current' | 'custom' | 'range') => void;
   onChangeCustomDate?: (next: string) => void;
   onChangeCustomTime?: (next: string) => void;
+  rangeEndOffset?: number;
+  onChangeRangeEndOffset?: (offset?: number) => void;
   onChangeRangeEndDate?: (next: string) => void;
   onChangeRangeEndTime?: (next: string) => void;
   onSelectCustomMoment?: (nextDate: string, nextTime: string) => void;
@@ -89,6 +90,8 @@ interface UnifiedModalControllerProps {
     | 'onChangeTimeMode'
     | 'onChangeCustomDate'
     | 'onChangeCustomTime'
+    | 'rangeEndOffset'
+    | 'onChangeRangeEndOffset'
     | 'onChangeRangeEndDate'
     | 'onChangeRangeEndTime'
     | 'onSelectCustomMoment'
@@ -141,21 +144,31 @@ export function UnifiedDateTimeModal({
     onChangeUseTrueSolar, onChangePlace,
   } = props;
 
-  const zoneMeta = resolveGlobalZoneOffset(activeDate, activeTime, { timeZoneId: placeTimeZoneId, timezone: placeTimezone }, placeTimezone);
+  const editingEnd = pickerTarget === 'end';
+  const zone = { timeZoneId: placeTimeZoneId, timezone: placeTimezone };
+  const zoneMeta = resolveGlobalZoneOffset(editingEnd ? endDate : activeDate, editingEnd ? endTime : activeTime,
+    zone, editingEnd ? props.rangeEndOffset ?? placeTimezone : placeTimezone);
   const overseas = placeRegion === 'overseas' || isOverseasZone({ timezone: zoneMeta.offsetHours, timeZoneId: placeTimeZoneId });
   const zoneTag = overseas ? `当地时间 · ${formatUtcOffsetTag(zoneMeta.offsetHours)}` : '北京时间';
 
   const applyLocation = (next?: DateTimeGlobalLocationValue) => {
     if (!next) return;
     if (next.useTrueSolar !== useTrueSolar) onChangeUseTrueSolar(next.useTrueSolar);
+    const sameZone = next.placeTimeZoneId === placeTimeZoneId && Boolean(placeTimeZoneId);
+    if (editingEnd) props.onChangeRangeEndOffset?.(next.placeTimezone);
+    else if (!sameZone) props.onChangeRangeEndOffset?.(undefined);
     onChangePlace(next.placeDisplayName, next.placeLongitude, next.placeLatitude, {
-      timezone: next.placeTimezone,
+      timezone: editingEnd && sameZone ? placeTimezone : next.placeTimezone,
       timeZoneId: next.placeTimeZoneId,
       isOverseas: next.region === 'overseas',
     });
   };
 
   const commitSingle = (nextDate: string, nextTime: string) => {
+    if (isRange && onSelectRangeWindow) {
+      onSelectRangeWindow(nextDate, nextTime, endDate, endTime);
+      return;
+    }
     if (onSelectCustomMoment) {
       onSelectCustomMoment(nextDate, nextTime);
       return;
@@ -166,7 +179,7 @@ export function UnifiedDateTimeModal({
   };
 
   const handleConfirmShichen = (sel: DateTimeShichenSelection) => {
-    applyLocation(sel.location);
+    props.onChangeRangeEndOffset?.(undefined);
     if (supportRange && onSelectRangeWindow) {
       onSelectRangeWindow(sel.date, sel.startTime, sel.endDate, sel.endTime);
     } else if (supportRange && onChangeRangeEndDate && onChangeRangeEndTime) {
@@ -190,14 +203,14 @@ export function UnifiedDateTimeModal({
       date={pickerTarget === 'end' ? endDate : activeDate}
       time={pickerTarget === 'end' ? endTime : activeTime}
       minDate={isRange && pickerTarget === 'end' ? activeDate : undefined}
-      maxDate={isRange && pickerTarget === 'end' ? shiftDateTimeByMinutes(activeDate, activeTime, 120).date : undefined}
+      maxDate={isRange && pickerTarget === 'end' ? shiftZonedClock(activeDate, activeTime, 120, zone).date : undefined}
       showNowAction={pickerTarget === 'start' && Boolean(onRefreshCurrent)}
       allowShichen={pickerTarget === 'start'}
-      initialPrecision={isRange && pickerTarget === 'start' ? 'shichen' : 'minute'}
+      initialPrecision="minute"
       quickActions={isRange && pickerTarget === 'end' ? [
-        { label: '+30分', onSelect: () => shiftDateTimeByMinutes(activeDate, activeTime, 30) },
-        { label: '+1小时', onSelect: () => shiftDateTimeByMinutes(activeDate, activeTime, 60) },
-        { label: '+2小时', onSelect: () => shiftDateTimeByMinutes(activeDate, activeTime, 120) },
+        { label: '+30分', onSelect: () => shiftZonedClock(activeDate, activeTime, 30, zone) },
+        { label: '+1小时', onSelect: () => shiftZonedClock(activeDate, activeTime, 60, zone) },
+        { label: '+2小时', onSelect: () => shiftZonedClock(activeDate, activeTime, 120, zone) },
       ] : undefined}
       globalLocation={{
         region: overseas ? 'overseas' : 'domestic',
@@ -221,12 +234,11 @@ export function UnifiedDateTimeModal({
         onClose();
       }}
       onCancel={onClose}
-      onConfirm={(nextDate, nextTime, nextLocation) => {
-        applyLocation(nextLocation);
+      onConfirm={(nextDate, nextTime) => {
         if (pickerTarget === 'end') {
           onChangeRangeEndDate?.(nextDate);
           onChangeRangeEndTime?.(nextTime);
-          onChangeTimeMode('range');
+          if (!isRange) onChangeTimeMode('range');
         } else {
           commitSingle(nextDate, nextTime);
         }

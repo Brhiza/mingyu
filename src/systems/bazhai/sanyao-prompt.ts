@@ -43,6 +43,11 @@ export function extractSanYaoAndCourtsFromQuestion(question: string): {
   };
 }
 
+function formatDaYouNianChain(gua: string) {
+  const chain = deriveDaYouNianChain(gua);
+  return `大游年翻卦（${chain.baseGua}宫${chain.baseDirection}起·上→中→初→中→上→中→初）：${chain.steps.map((s) => `${s.flippedLine}→${s.toGua}${s.direction}(${s.label})`).join('、')}。`;
+}
+
 /** 统一格式化大游年翻卦链、阳宅三要门主灶定格与多进穿宫核验，供八宅与住宅合参复用。 */
 export function formatYangZhaiSanYaoPromptLines(params: {
   baseGuaForChain?: string;
@@ -56,12 +61,7 @@ export function formatYangZhaiSanYaoPromptLines(params: {
   courts?: readonly string[];
 }): string[] {
   const lines: string[] = [];
-  if (params.baseGuaForChain) {
-    const chain = deriveDaYouNianChain(params.baseGuaForChain);
-    lines.push(
-      `大游年翻卦（${chain.baseGua}宫${chain.baseDirection}起·上→中→初→中→上→中→初）：${chain.steps.map((s) => `${s.flippedLine}→${s.toGua}${s.direction}(${s.label})`).join('、')}。`,
-    );
-  }
+  if (params.baseGuaForChain) lines.push(formatDaYouNianChain(params.baseGuaForChain));
   const sanYao = analyzeYangZhaiSanYao({
     door: params.door,
     master: params.master,
@@ -74,7 +74,8 @@ export function formatYangZhaiSanYaoPromptLines(params: {
   const tabooText = sanYao.taboos.length
     ? `；忌讳：${sanYao.taboos.map((t) => `${t.title}(${t.remedy})`).join('；')}`
     : '；未触犯火烧天门/水火相射等三要重忌';
-  lines.push(`${prefix}${sanYao.verdict.summary}${tabooText}。`);
+  const facing = !params.stoveFacing && !params.isTheoreticalFallback ? '；灶口朝向未提供，未判向吉' : '';
+  lines.push(`${prefix}${sanYao.verdict.summary.replace(/。$/u, '')}${tabooText}${facing}。`);
   if (params.courts?.length) {
     const multi = deriveMultiCourtDaYouNian(params.door, params.courts);
     lines.push(
@@ -87,27 +88,26 @@ export function formatYangZhaiSanYaoPromptLines(params: {
 /** 为八宅独立推演提取大游年翻卦链、阳宅三要与多进穿宫摘要行。 */
 export function buildBazhaiSanYaoLines(params: {
   question: string;
-  firstComparison?: { sitMountain: string; houseGua: string; mingGua: string; year: number | null; match: string };
+  comparison?: { sitMountain: string; houseGua: string; mingGua: string; year: number | null; match: string };
   houseLuckyDirs: readonly string[];
-  mingLuckyDirs: readonly string[];
   bedDir?: string;
   stoveDir?: string;
   fallbackGua?: string;
 }): string[] {
   const parsed = extractSanYaoAndCourtsFromQuestion(params.question);
-  if (params.firstComparison) {
+  if (params.comparison) {
     const door = parsed.door ?? params.houseLuckyDirs[0];
     const master = parsed.master ?? params.bedDir;
     const stove = parsed.stove ?? params.stoveDir;
     if (door && master && stove) {
       return formatYangZhaiSanYaoPromptLines({
-        baseGuaForChain: params.firstComparison.houseGua,
+        baseGuaForChain: params.comparison.houseGua,
         door,
         master,
         stove,
-        stoveFacing: parsed.stoveFacing ?? (params.firstComparison.match === '同组' ? params.houseLuckyDirs[0] : params.mingLuckyDirs[0]),
-        house: params.firstComparison.houseGua,
-        mingGua: params.firstComparison.mingGua,
+        stoveFacing: parsed.stoveFacing,
+        house: params.comparison.houseGua,
+        mingGua: params.comparison.mingGua,
         isTheoreticalFallback: !parsed.explicitSanYao,
         courts: parsed.courts,
       });
@@ -124,13 +124,5 @@ export function buildBazhaiSanYaoLines(params: {
       courts: parsed.courts,
     });
   }
-  return params.fallbackGua
-    ? formatYangZhaiSanYaoPromptLines({
-        baseGuaForChain: params.fallbackGua,
-        door: params.fallbackGua,
-        master: params.fallbackGua,
-        stove: params.fallbackGua,
-        isTheoreticalFallback: true,
-      }).slice(0, 1)
-    : [];
+  return params.fallbackGua ? [formatDaYouNianChain(params.fallbackGua)] : [];
 }

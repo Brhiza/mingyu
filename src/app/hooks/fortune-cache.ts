@@ -37,7 +37,7 @@ export interface FortuneQueryParams {
   selectedCase: PersonalCase | null;
 }
 
-const HOME_FORTUNE_PREVIEW_PREFIX = 'mingyu.home.fortune.v6:';
+const HOME_FORTUNE_PREVIEW_PREFIX = 'mingyu.home.fortune.v13:';
 
 type FortuneCacheEntry = { result: FortuneCacheResult; hasPrompt: boolean };
 const resultCache = new ResultCache<FortuneCacheEntry>(20);

@@ -1,7 +1,9 @@
+import { starCardEvidence } from './school-algorithms/oracle-evidence';
+import { ziweiCardFlowSummary } from './ziwei-cards/flow-summary';
+import { decisionArms, decisionForkEdges } from './shared/decision-spread';
 import { makeSnapshotTimeBasis, parseSnapshotTime, verifySnapshotTime } from '../prompt/reprompt/snapshot-verifier';
 import type { z } from 'zod';
-import { formatBeijingDateTime, parseIsoTimestamp } from './shared/fixed-offset-time';
-import { stripNegatedClauses, stripQuestionBackground } from './question-context';
+import { formatBeijingDateTime } from './shared/fixed-offset-time';
 import { formatSchoolGuidance } from '../prompt/prompt-selection';
 import { ziweiCardsInput } from '../schemas/divination';
 import { getProlepticGregorianDaySixtyCycle } from './calendar';
@@ -16,7 +18,7 @@ import {
   buildZiweiCardsTopicFocus,
   buildZiweiCardsYearEndNote,
 } from './ziwei-cards/topic-focus';
-import { findZiweiCardCombinations } from './ziwei-card-combinations';
+import { decisionCombinationScope, decisionCombinations, findZiweiCardCombinations } from './ziwei-card-combinations';
 import { MUTAGEN_LABELS, STEM_MUTAGENS } from './ziwei/constants';
 import {
   ZIWEI_CARD_DECK_LABELS,
@@ -71,25 +73,10 @@ export interface ZiweiCardsData {
 }
 
 // 核心连两案入口，各案机会与代价相连，同类位置跨案平行比较。
-const decisionEdges = [[0, 1], [0, 3], [1, 2], [3, 4], [1, 3], [2, 4]] as const;
+const [armA, armB] = decisionArms;
+const decisionEdges = [...decisionForkEdges, [armA.pair[0], armB.pair[0]], [armA.pair[1], armB.pair[1]]] as const;
 // 五张局以阵眼(0)辐射根基(1)/助力(2)/阻力(3)/趋势(4)，并考察助力与阻力互制后共同汇聚趋势。
 const fiveEdges = [[0, 1], [0, 2], [0, 3], [0, 4], [2, 3], [2, 4], [3, 4]] as const;
-
-const WUXING_CARD_DIRS: Readonly<Record<string, string>> = {
-  木: '正东/东南',火: '正南',土: '中宫/西南·东北',金: '正西/西北',水: '正北',
-};
-const KUI_YUE_DIRS: Readonly<Record<string, { kui: string; yue: string }>> = {
-  甲: { kui: '东北(丑)', yue: '西南(未)' },
-  戊: { kui: '东北(丑)', yue: '西南(未)' },
-  庚: { kui: '东北(丑)', yue: '西南(未)' },
-  乙: { kui: '正北(子)', yue: '西南(申)' },
-  己: { kui: '正北(子)', yue: '西南(申)' },
-  丙: { kui: '西北(亥)', yue: '正西(酉)' },
-  丁: { kui: '西北(亥)', yue: '正西(酉)' },
-  壬: { kui: '正东(卯)', yue: '东南(巳)' },
-  癸: { kui: '正东(卯)', yue: '东南(巳)' },
-  辛: { kui: '正南(午)', yue: '东北(寅)' },
-};
 
 function analyzeElementFlow(drawn: DrawnZiweiCard[], spread?: ZiweiCardSpread) {
   const edges = spread === 'decision'
@@ -186,22 +173,18 @@ function buildData(
   });
 
   const elementFlow = analyzeElementFlow(drawn, spread);
-  const noMajorNote = groupCounts.major === 0 ? ['全辅煞无主星：须借外缘或内耗主导，忌独断硬推。'] : [];
   return {
     spread, spreadNameZh: nameZh, ...(threeMode ? { threeMode } : {}), deckScope,
     enableSihua, siHuaStem, siHuaStemSource, timestamp, drawMethod: drawMethods[snapshot.selectionMode],
     snapshot, drawn, elementCounts, groupCounts,
     combinations: findZiweiCardCombinations(drawn),
-    elementFlow: {
-      ...elementFlow,
-      mainControls: [...noMajorNote, ...elementFlow.mainControls],
-    },
+    elementFlow,
   };
 }
 
 const savedSnapshotSchema = ziweiCardsInput.pick({ ziweiCards: true, divinationTime: true });
 
-function verifySavedData(value: unknown, savedCurrentTime?: string): ZiweiCardsData {
+function verifySavedData(value: unknown, savedCurrentTime: string): ZiweiCardsData {
   const fail = '防篡改校验失败：紫微牌快照与重算盘面不一致。';
   const reject = () => new DomainError('REPROMPT_SNAPSHOT_TAMPERED', fail, { path: 'result.data' });
   if (!value || typeof value !== 'object') throw reject();
@@ -241,17 +224,17 @@ function verifySavedData(value: unknown, savedCurrentTime?: string): ZiweiCardsD
     throw reject();
   }
   verifySnapshotTime(expected.timestamp, timeBasis, savedCurrentTime, '防篡改校验失败：紫微牌占时与原计算时间资料不一致。');
-  if (sameJsonValue(data, expected)) return expected;
-  throw reject();
+  if (!sameJsonValue(data, expected)) throw reject();
+  return expected;
 }
 
 export function summarizeZiweiCardsBalance(data: ZiweiCardsData): string {
   const sihuaHits = data.drawn.filter((item) => item.siHua).map((item) => `${item.positionName}·${item.card.nameZh}[${item.siHua}]`);
   const supportCount = data.groupCounts.auspicious ?? 0;
   const cautionCount = data.groupCounts.malefic ?? 0;
-  const starTilt = supportCount > cautionCount ? '吉辅占优' : cautionCount > supportCount ? '煞曜偏显' : '吉煞均衡';
-  const flowTilt = data.elementFlow.counts.相生 > data.elementFlow.counts.相克 ? '流转偏顺'
-    : data.elementFlow.counts.相克 > data.elementFlow.counts.相生 ? '克制偏重' : '生克相衡';
+  const starTilt = !supportCount && !cautionCount ? '全主星，未见吉辅或煞曜'
+    : supportCount > cautionCount ? '吉辅占优' : cautionCount > supportCount ? '煞曜偏显' : '吉煞均衡';
+  const flowTilt = ziweiCardFlowSummary(data.elementFlow);
   return `牌阵总断：${starTilt}（主${data.groupCounts.major}/吉${supportCount}/煞${cautionCount}）；${flowTilt}${sihuaHits.length ? `；四化引动：${sihuaHits.join('、')}` : ''}。`;
 }
 
@@ -282,20 +265,26 @@ function renderPrompt(data: ZiweiCardsData, question: string, options: Input['pr
     .filter((group) => data.groupCounts[group] > 0)
     .map((group) => `${ZIWEI_CARD_GROUP_LABELS[group]}${data.groupCounts[group]}`).join(' · ');
   const meanings = { auspicious: '助力', caution: '警示', balance: '制衡' } as const;
-  const combinations = data.combinations.map(({ name, kind, cards, note }) =>
-    `- ${name}（${meanings[kind]}｜${cards.map((id) => cardById.get(id)?.nameZh).join('、')}）：${note}`,
-  ).join('\n');
+  const combinations = data.combinations.map(({ name, kind, cards, note }) => {
+    const scope = data.spread === 'decision' ? `｜${decisionCombinationScope(data.snapshot.cardIds, cards)}` : '';
+    return `- ${name}（${meanings[kind]}｜${cards.map((id) => cardById.get(id)?.nameZh).join('、')}${scope}）：${note}`;
+  }).join('\n');
   const digestLines = buildMethodSituationDigest('ziwei-cards', data, question);
   const verdictLine = summarizeZiweiCardsBalance(data);
   const directionNote = buildZiweiCardsDirectionNote(data, question);
   const yearEndNote = buildZiweiCardsYearEndNote(data.snapshot.divinationTime, question);
+  const beijing = formatBeijingDateTime(new Date(data.timestamp));
   const headMeta = [
     data.deckScope === 'major' ? `牌组：${ZIWEI_CARD_DECK_LABELS[data.deckScope]}` : '',
-    `占时：${data.snapshot.divinationTime.endsWith('Z') ? `${formatBeijingDateTime(new Date(parseIsoTimestamp(data.snapshot.divinationTime)))}（北京时间）` : data.snapshot.divinationTime}`,
+    `占时：${data.snapshot.divinationTime.endsWith('Z') ? `${beijing}（北京时间）` : data.snapshot.divinationTime}`,
+    data.siHuaStemSource === 'divination-day'
+      ? `占日按北京时间 ${beijing.slice(0, 10)} 取干，零时换日。`
+      : '',
     yearEndNote,
     `四化天干：${four}`,
     elements ? `五行：${elements}` : '',
     groups ? `星群：${groups}` : '',
+    !data.groupCounts.major ? '全辅煞无主星：按实际辅煞牌位参看，不补造主星。' : '',
     directionNote,
   ].filter(Boolean).join('\n');
   return {
@@ -311,7 +300,9 @@ ${data.spread === 'decision' ? '抉择牌位' : data.spread === 'five' ? '阵眼
 ${data.elementFlow.links.map(({ from, to, elements, relation }) => `- ${from}（${elements[0]}）${relation === '比和' ? '↔' : '→'} ${to}（${elements[1]}）：${relation}`).join('\n')}`
         : '',
       combinations ? `【经典组合与制衡】\n${combinations}` : '',
+      data.spread === 'decision' ? `【两案分别取共同核心复核】\n${decisionCombinations(data.drawn)}` : '',
       buildZiweiCardsTopicFocus(data, question),
+      starCardEvidence(data, options?.schools),
       formatSchoolGuidance(options?.schools, ZIWEI_CARDS_SCHOOL_LABELS),
       `【问题】
 ${question}`,
@@ -347,7 +338,7 @@ export async function ziweiCards(input: Input, now = new Date().toISOString(), r
 }
 
 export async function promptForSavedZiweiCards(
-  value: unknown, question: string, options: Input['prompt'], now = new Date().toISOString(), savedCurrentTime?: string,
+  value: unknown, question: string, options: Input['prompt'], now: string, savedCurrentTime: string,
 ) {
   const data = verifySavedData(value, savedCurrentTime);
   const parsedOptions = ziweiCardsInput.shape.prompt.parse(options);

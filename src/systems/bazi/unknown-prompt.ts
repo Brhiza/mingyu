@@ -1,3 +1,7 @@
+import { formatBaziRuleSummary, selectedMingShen } from './rule-summary';
+import { formatBaziDailyRangeBlock, type ResolvedDailyRange } from '../daily-range';
+import { candidateAge, natalCivilDay } from '../shared/natal-age';
+import { baziAgeBoundaryLabel, baziFlowYearForPillar, resolveFlowYearAndGanZhi } from './fortune';
 import type { z } from 'zod';
 import type { baziIndependentInput } from '../../schemas/index';
 import { trueSolarTime } from '../astronomy/true-solar';
@@ -6,10 +10,9 @@ import { resolveBaziRules } from '../defaults';
 import { formatBaziGenderLabel } from './natal-facts';
 import { formatSchoolAlgorithmSection } from '../school-algorithms';
 import { parseIsoTimestamp } from '../shared/civil-time';
-import { formatCivilDate, getCivilDateTimeAtFixedOffset } from '../shared/fixed-offset-time';
-import { computeExactAge, resolveIsMinor } from '../minor-guard';
+import { formatCandidateInterval, formatCivilDateTime, getCivilDateTimeAtFixedOffset } from '../shared/fixed-offset-time';
 import { summarizeClimate } from './climate';
-import { formatBaziCoreNatalSections, formatBaziPillarsLines, formatBaziWuxingSummary, resolveBaziAnchorYear, } from './natal-prompt';
+import { formatBaziCoreNatalSections, formatBaziPillarsLines, formatBaziWuxingSummary, } from './natal-prompt';
 import { pillarPositions as positions, pillarLabels as labels, shortPillarLabels as shortLabels } from './pillar-labels';
 import { baziPromptTask } from './prompt-options';
 import { buildSchoolConsensusSummary, evaluateBaziSchoolAlgorithms } from './school-algorithms';
@@ -33,11 +36,13 @@ const KEY_UNKNOWN_HOUR_SHENSHA = new Set([
 
 export function renderUnknownBaziPrompt(params: {
   unknown: UnknownBaziResult;
+  dailyRange?: ResolvedDailyRange;
   input: UnknownBaziSource;
   digestLines: string[];
   question: string;
   options: Options;
   referenceTime?: string;
+  natalOnly: boolean;
   climateDetail: (id: string) => string;
   selectNatalClassics: (chart: UnknownBaziSegment, opts: { schools?: NonNullable<Options>['schools']; isUnknownTime?: boolean }) => ClassicSelection;
 }): { text: string } {
@@ -47,24 +52,31 @@ export function renderUnknownBaziPrompt(params: {
   const range = input.birthRange;
   const genderLabel = formatBaziGenderLabel(input.gender);
   const sourceTz = unknown.segments[0]?.timezone ?? 8;
-  const refStr = referenceTime ?? input.referenceTime;
+  const lastSegment = unknown.segments.at(-1)!;
+  const mixedOffsets = unknown.segments.some((segment) => segment.timezone !== sourceTz);
+  const refStr = input.referenceTime ?? referenceTime;
   const parsedRef = refStr ? parseIsoTimestamp(refStr) : NaN;
   const anchorTs = Number.isFinite(parsedRef) ? parsedRef : Date.now();
-  const anchorYear = resolveBaziAnchorYear(refStr, undefined);
-  const refCivil = getCivilDateTimeAtFixedOffset(new Date(anchorTs), sourceTz);
-  const parsedSolar = /^(-?\d+)-(\d{2})-(\d{2})$/.exec(unknown.source.solarDate ?? '');
-  const birthYmd = parsedSolar
-    ? { year: Number(parsedSolar[1]), month: Number(parsedSolar[2]), day: Number(parsedSolar[3]) }
-    : { year: unknown.input.year, month: unknown.input.month, day: unknown.input.day };
-  const approxAge = computeExactAge(birthYmd, refCivil);
-  const isMinor = resolveIsMinor({ birth: birthYmd, ref: refCivil, question });
+  const notConfirmed = anchorTs < lastSegment.endTimestamp - 1000;
+  const natalOnly = params.natalOnly || notConfirmed;
+  const timingNotice = !params.natalOnly && notConfirmed
+    ? '参考时刻早于最后一个可能的出生瞬时，不作共同岁运推断。' : '';
+  const anchorYear = resolveFlowYearAndGanZhi(anchorTs, input.rules?.yearBoundary, input.rules?.solarTermMode).flowYear;
+  const zone = { timezone: sourceTz, ...(input.birth ?? range) };
+  const refCivil = natalCivilDay(anchorTs, zone);
+  const birth = natalCivilDay(unknown.segments[0]!.startTimestamp, zone);
+  const { age, isMinor, first } = candidateAge(unknown.segments, zone, refCivil, question);
   const minorHeaderNote = isMinor
-    ? `\n当前实龄约 ${Math.max(0, approxAge)} 岁（${approxAge < 6 ? '幼童' : '未成年'}，参考年份${anchorYear}年）：免以过往成人大事直断或考时，请聚焦先天禀赋与早年照护环境。`
+    ? `\n${age === null ? '可能未成年' : `当前实龄约 ${age} 岁（${age < 6 ? '幼童' : '未成年'}，参考年份${refCivil.year}年）`}：免以过往成人大事直断或考时，请聚焦先天禀赋与早年照护环境。`
     : '';
   const dstNote = detectUnknownChinaDstNote(unknown, input);
-  const refDateText = formatCivilDate(refCivil);
+  const birthPillar = unknown.common.year;
+  const nominalAge = !natalOnly && input.gender && birthPillar && age !== null
+    ? Math.max(1, anchorYear - baziFlowYearForPillar(birth.year, birthPillar) + 1)
+    : undefined;
+  const ageAnchor = first?.anchor(nominalAge, baziAgeBoundaryLabel(input.rules?.yearBoundary)) ?? '';
 
-  const boundaryClockHint = buildUnknownBoundaryClockHint(unknown, sourceTz, shichen, range);
+  const boundaryClockHint = buildUnknownBoundaryClockHint(unknown, input.rules, shichen, range);
   const civilEotNote = unknown.input.timeStandard !== 'true-solar'
     ? (() => {
         const midTs = Math.floor((unknown.source.startTimestamp + unknown.source.endTimestamp) / 2);
@@ -72,15 +84,18 @@ export function renderUnknownBaziPrompt(params: {
         return Math.abs(midEot) >= 5 ? `（当日均时差${midEot >= 0 ? '+' : ''}${midEot.toFixed(0)}分，折真太阳时仍需加减均时差与经度差）` : '';
       })()
     : '';
+  const dailySection = !params.natalOnly && params.dailyRange
+    ? formatBaziDailyRangeBlock(params.dailyRange, unknown.segments.map(seg => seg.pillars), lastSegment.endTimestamp - 1000, input.rules) : '';
   const baseHeader = [
+    `排盘口径：${formatBaziRuleSummary(input.rules)}`,
     genderLabel ? `性别：${genderLabel}` : '',
-    range ? '指定出生范围' : `公历日 ${unknown.source.solarDate}`,
+    range ? '指定出生范围' : isFull ? `公历日 ${unknown.source.solarDate}` : '',
     !range ? (shichen ? `选择当地民用钟表 ${String(shichen.startHour).padStart(2, '0')}:00 至 ${String(shichen.endHour).padStart(2, '0')}:00（终点不含）` : '时辰未知') : '',
     `按${unknown.input.timeStandard === 'true-solar' ? `真太阳时，经度 ${unknown.input.longitude}°` : `当地民用时间${civilEotNote}`}`,
-    `基准${refDateText}（约${Math.max(0, approxAge)}岁）`,
-    `${range ? '所选范围' : ''}${isFull ? ` ${iso(unknown.source.startTimestamp)} 至 ${iso(unknown.source.endTimestamp)}（终点不含）` : formatTzWindow(unknown.source.startTimestamp, unknown.source.endTimestamp, sourceTz, true)}`,
+    ageAnchor.slice(1),
+    `${range ? '所选范围' : ''}${isFull ? ` ${iso(unknown.source.startTimestamp)} 至 ${iso(unknown.source.endTimestamp)}（终点不含）` : formatTzWindow(unknown.segments[0]!.startTimestamp, lastSegment.endTimestamp, sourceTz, true, lastSegment.timezone)}`,
     isFull ? `排除 ${unknown.source.excludedSeconds} 秒` : '',
-  ].filter(Boolean).join('；') + `。${boundaryClockHint}${range?.pillars ? '四柱来源已核对所有分段。' : ''}${range ? unknown.limitation : ''}`;
+  ].filter(Boolean).join('；') + `。${boundaryClockHint}${range?.pillars ? '四柱来源已核对所有分段。' : ''}${range && !isFull && unknown.segments.length > 1 ? unknown.limitation : ''}`;
 
   // 分支 A：单段确定时辰 / 单段范围 → 合并进入精确盘同等深度的本命渲染管线
   if (unknown.segments.length === 1) {
@@ -96,15 +111,16 @@ export function renderUnknownBaziPrompt(params: {
       climateDetail,
       question,
       referenceTime: refStr,
-      birthYear: birthYmd.year,
-      birthDate: birthYmd,
+      flowRules: input.rules,
+      natalOnly,
       isMinor,
     });
-    const approxSection = formatSingleShichenFortune({
+    const approxSection = natalOnly ? timingNotice : formatSingleShichenFortune({
       unknown,
       seg,
       gender: input.gender,
       earthRule: input.rules?.earthRule,
+      rules: input.rules,
       anchorTs,
       anchorYear,
     });
@@ -115,6 +131,7 @@ export function renderUnknownBaziPrompt(params: {
     const consensus = buildSchoolConsensusSummary(schoolEvals);
     const text = [
       `【八字出生时段】\n${baseHeader}${singleNote}${minorHeaderNote}`,
+      dailySection,
       digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
       ...natalSections,
       approxSection,
@@ -148,7 +165,9 @@ export function renderUnknownBaziPrompt(params: {
   const clustersSection = buildUnknownBaziClusters({
     epochs,
     anchorYear,
-    birthYear: unknown.input.year,
+    age,
+    isMinor,
+    natalOnly,
     earthRule: input.rules?.earthRule,
     question,
   });
@@ -163,8 +182,7 @@ export function renderUnknownBaziPrompt(params: {
     : '';
 
   const fixedPositions = (['year', 'month', 'day'] as const).filter((p) => Boolean(unknown.common[p]));
-  const epochDayStems = [...new Set(epochs.map((ep) => ep.dayGanZhi[0]).filter(Boolean))];
-  const approxFortuneSection = formatUnknownMultiFortune({
+  const approxFortuneSection = natalOnly ? timingNotice : formatUnknownMultiFortune({
     unknown,
     gender: input.gender,
     rules: resolveBaziRules(input.rules),
@@ -172,11 +190,11 @@ export function renderUnknownBaziPrompt(params: {
     anchorYear,
     isFull,
     fixedPositions,
-    epochDayStemsCount: epochDayStems.length,
   });
 
   const fixedThreePillarTopicFocus = epochs.length === 1 && !unknown.common.hour
     ? buildFixedThreePillarTopicFocus({
+        shenshaBaseMode: input.rules?.shenshaBaseMode,
         question,
         epoch: epochs[0]!,
         gender: input.gender,
@@ -189,6 +207,7 @@ export function renderUnknownBaziPrompt(params: {
   if (isFull) {
     const text = [
       `【八字出生时段】\n${baseHeader}${unknown.limitation}${dstNote}${minorHeaderNote}`,
+      dailySection,
       digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
       `【稳定与候选】\n${common}；月令司权：${unknown.commonMonthCommander ?? `不确定（${unknown.possibleMonthCommanders.join('、')}）`}；旺衰模型：${unknown.commonStrength ?? `不确定（${unknown.possibleStrengths.join('、')}）`}；普通取格候选：${unknown.commonOrdinaryPattern ?? `不确定（${unknown.possibleOrdinaryPatterns.join('、')}）`}。`,
       clustersSection,
@@ -208,7 +227,7 @@ export function renderUnknownBaziPrompt(params: {
     const eAnchor = segs[0]!;
     const eFirst = epoch.items[0]!;
     const eLast = epoch.items.at(-1)!;
-    const eWindow = formatTzWindow(eFirst.seg.startTimestamp, eLast.seg.endTimestamp, eAnchor.timezone);
+    const eWindow = formatTzWindow(eFirst.seg.startTimestamp, eLast.seg.endTimestamp, eAnchor.timezone, false, eLast.seg.timezone);
     const idxRange = epoch.items.length > 1 ? `候${eFirst.idx + 1}–${eLast.idx + 1}` : `候${eFirst.idx + 1}`;
     const ymdPositions = ['year', 'month', 'day'] as const;
     const isSingleSegEpoch = !isKnownHourCrossJieqi && segs.length === 1;
@@ -240,11 +259,12 @@ export function renderUnknownBaziPrompt(params: {
         : `${shortLabels[item.position]}${item.stem}${item.tenGod}(${item.harmony.length ? '合绊' : '制'})`);
 
     const rowLines = epoch.items.map(({ idx, seg }, subIdx) => {
-      const s = getCivilDateTimeAtFixedOffset(new Date(seg.startTimestamp), seg.timezone);
-      const e = getCivilDateTimeAtFixedOffset(new Date(seg.endTimestamp), seg.timezone);
-      const hhmm = (p: { hour: number; minute: number }) => `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`;
-      const endHhmm = e.hour === 0 && e.minute === 0 && seg.endTimestamp > seg.startTimestamp ? '24:00' : hhmm(e);
-      const timeSlot = `${hhmm(s)}–${endHhmm}`;
+      const { startTime, endTime } = formatCandidateInterval(
+        formatCivilDateTime(seg.localStart),
+        formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(seg.endTimestamp), seg.timezone)),
+      );
+      const offset = mixedOffsets ? ` UTC${seg.timezone >= 0 ? '+' : ''}${seg.timezone}` : '';
+      const timeSlot = `${startTime}–${endTime}${offset}`;
       const hourText = `时柱${seg.pillars.hour.ganZhi}(${seg.pillars.hour.tenGod}·${seg.pillars.hour.hiddenStems.map((x) => `${x.stem}${x.tenGod}`).join('')})`;
       const hourRelItems = seg.natalFacts.relations.filter((item) => item.positions.includes('hour'));
       const tkdcPairs = new Set(hourRelItems.filter((r) => r.name === '天克地冲').map((r) => r.positions.join(',')));
@@ -271,6 +291,7 @@ export function renderUnknownBaziPrompt(params: {
       const exposedTag = hourExposed.length ? `透${seg.pillars.hour.gan}` : '';
       return [
         `${idx + 1}｜${timeSlot} ${hourText}`,
+        selectedMingShen(seg.extraPalaces),
         hourTriggers.length ? `引[${hourTriggers.join('/')}]` : '',
         hourShenshaText !== '无要星' ? `煞[${hourShenshaText}]` : '',
         varying,
@@ -312,6 +333,7 @@ export function renderUnknownBaziPrompt(params: {
 
   const text = [
     `【八字出生时段】\n${baseHeader}${dstNote}${minorHeaderNote}`,
+    dailySection,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【稳定与候选】\n${common}；月令司权：${unknown.commonMonthCommander ?? `不确定（${unknown.possibleMonthCommanders.join('、')}）`}；旺衰模型：${unknown.commonStrength ?? `不确定（${unknown.possibleStrengths.join('、')}）`}；普通取格候选：${unknown.commonOrdinaryPattern ?? `不确定（${unknown.possibleOrdinaryPatterns.join('、')}）`}。`,
     clustersSection,

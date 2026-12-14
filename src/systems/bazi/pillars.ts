@@ -23,11 +23,13 @@ import {
   getTenStar,
   getVoidBranches,
   getYearSixtyCycle,
+  getYinOffsetGanZhi,
   stepSixtyCycle,
 } from '../ganzhi-foundation';
 import type { StaticDatasetLoader } from '../../data/loaders/static-data';
 import { resolveBaziRules } from '../defaults';
-import { civilDayHour } from '../shared/divination-clock';
+import { resolveBaziDayHour } from './day-hour';
+import { adjustedLunarMonthIndex, ziweiSoulBodyOffsets } from '../ziwei/birth-offsets';
 import { getMonthCommanderAt, type BaziCommanderMode } from './season';
 import { buildNatalFacts } from './natal-facts';
 import type { BaziPatternMode } from './pattern';
@@ -100,7 +102,7 @@ export interface BaziExtraPalaces {
   shenGong: BaziPillar;
   taiYuan: BaziPillar;
   taiXi: BaziPillar;
-  mingGongCalibers?: {
+  mingGongCalibers: {
     method: NonNullable<BaziRules['mingGongMethod']>;
     traditional: BaziPillar;
     solarPosition: BaziPillar;
@@ -122,37 +124,26 @@ export function resolveBaziTermTimestamp(
   timeZoneId?: string,
 ) {
   if (solarTermMode !== 'civil-day') return utcTimestamp;
-  if (timeZoneId?.trim()) {
-    const offset = createTimezoneOffsetReader(timeZoneId)(utcTimestamp);
-    const local = getCivilDateTimeAtFixedOffset(new Date(utcTimestamp), offset);
-    return resolveCivilDayWindow({ year: local.year, month: local.month, day: local.day, timeZoneId }).endUtcMs - 1000;
-  }
-  const offsetMs = timezoneOffset * 3_600_000;
-  const d = new Date(utcTimestamp + offsetMs);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59) - offsetMs;
+  const zone = timeZoneId?.trim();
+  const offset = zone ? createTimezoneOffsetReader(zone)(utcTimestamp) : timezoneOffset;
+  const { year, month, day } = getCivilDateTimeAtFixedOffset(new Date(utcTimestamp), offset);
+  return resolveCivilDayWindow({ year, month, day, timezone: offset, timeZoneId: zone || undefined }).endUtcMs - 1000;
 }
 
-export function resolveBaziYearGanZhi(termTimestamp: number, defaultYear: string, yearBoundary?: BaziRules['yearBoundary'], timezoneOffset = 8) {
+export function resolveBaziYearGanZhi(termTimestamp: number, defaultYear: string, yearBoundary?: BaziRules['yearBoundary'], timezoneOffset = 8, civilTimestamp = termTimestamp) {
   if (!yearBoundary || yearBoundary === 'lichun') return defaultYear;
   if (yearBoundary === 'lunar-new-year') {
-    return getYearSixtyCycle(toSolarTimeAtOffset(termTimestamp, timezoneOffset).getSolarDay().getLunarDay().getYear());
+    // 跨时区回拨时，当地日末与出生刻的 UTC 偏移可能不同。正月初一只认出生当地日期。
+    return getYearSixtyCycle(toSolarTimeAtOffset(civilTimestamp, timezoneOffset).getSolarDay().getLunarDay().getYear());
   }
   // tyme4ts 的 SolarTime.getTerm() 以北京时间标定，此处传入已按当地时区折算过 civil-day 的 termTimestamp 并投影到 +8 查当前节气。
   const termName = toSolarTimeAtOffset(termTimestamp, 8).getTerm().getName();
   return termName === '冬至' || termName === '小寒' || termName === '大寒' ? stepSixtyCycle(defaultYear, 1) : defaultYear;
 }
 
-export function resolveBaziDayHour(
-  clock: Pick<ReturnType<typeof getCivilDateTimeAtFixedOffset>, 'year' | 'month' | 'day' | 'hour'>,
-  rules: Pick<BaziRules, 'ziHourMode' | 'nightZiStemMode'>,
-) {
-  const dayHour = civilDayHour(clock);
-  if (rules.ziHourMode !== 'split-zi' || clock.hour !== 23) return dayHour;
-  const earlyZi = civilDayHour({ ...clock, hour: 0 });
-  return { day: earlyZi.day, hour: rules.nightZiStemMode === 'current-day' ? earlyZi.hour : dayHour.hour };
-}
+export { resolveBaziDayHour };
 
-function buildExtraPalaces(
+export function buildExtraPalaces(
   names: PillarNames,
   termTimestamp: number,
   dayMaster: string,
@@ -180,17 +171,17 @@ function buildExtraPalaces(
         return ziweiClock.ziHourMode !== 'split-zi' && ziweiClock.hour === 23 ? st.next(3600) : st;
       })()
     : toSolarTimeAtOffset(termTimestamp);
-  const lunarDay = ziweiSolarTime.getLunarHour().getLunarDay();
+  // 晚子进日已经由八字时制决定。此处只取排盘日，不能再由时辰对象改一次日界。
+  const lunarDay = ziweiSolarTime.getSolarDay().getLunarDay();
   const rawLunarMonth = lunarDay.getMonth();
-  const effectiveLunarMonth = rawLunarMonth < 0
-    ? (lunarDay.getDay() <= 15 ? Math.abs(rawLunarMonth) : (Math.abs(rawLunarMonth) % 12) + 1)
-    : rawLunarMonth;
-  const ziweiMonthOffset = effectiveLunarMonth - 1;
-  const ziweiSoulOffset = ((ziweiMonthOffset - hourBranchIdx) % 12 + 12) % 12;
-  const ziweiBodyOffset = (ziweiMonthOffset + hourBranchIdx) % 12;
+  // 八字的紫微同步法固定闰月十六日起算下月，不继承其他盘的闰月选项。
+  const ziweiMonthOffset = adjustedLunarMonthIndex({
+    lunarMonth: Math.abs(rawLunarMonth), lunarDay: lunarDay.getDay(), isLeap: rawLunarMonth < 0,
+  }, hourBranchIdx, 'split-15');
+  const { soulIndex: ziweiSoulOffset, bodyIndex: ziweiBodyOffset } = ziweiSoulBodyOffsets(ziweiMonthOffset, hourBranchIdx);
 
   const pillarFromYinOffset = (offset: number) =>
-    buildPillarFact(getSixtyCycleName(yearStemIdx * 12 + offset + 2), dayMaster, false, earthRule);
+    buildPillarFact(getYinOffsetGanZhi(yearStemIdx, offset), dayMaster, false, earthRule);
 
   const traditionalMing = pillarFromYinOffset(traditionalOffset);
   const solarPosMing = pillarFromYinOffset(solarPosOffset);
@@ -286,7 +277,7 @@ export async function resolveBaziPillarClock(birth: BaziBirth, rules?: BaziRules
   const calculationClock = getCivilDateTimeAtFixedOffset(new Date(corrected), resolved.timezone);
   const dayHour = resolveBaziDayHour(calculationClock, resolvedRules);
   const names: PillarNames = {
-    year: resolveBaziYearGanZhi(termTimestamp, actual.ganzhi.year, resolvedRules.yearBoundary, civilTimezone),
+    year: resolveBaziYearGanZhi(termTimestamp, actual.ganzhi.year, resolvedRules.yearBoundary, civilTimezone, resolved.utcTimestamp),
     month: actual.ganzhi.month,
     day: dayHour.day,
     hour: dayHour.hour,

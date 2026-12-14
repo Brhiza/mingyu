@@ -1,7 +1,10 @@
+import { formatOrb } from '../astronomy/circle-math';
 import { isGenericOverviewOnly, parseQuestionContext, stripNegatedClauses, stripQuestionBackground } from '../question-context';
-import { civilYmdFromIso, resolveIsMinor, sanitizeMinorRomanceWording } from '../minor-guard';
+import { resolveNatalMinor } from '../shared/natal-age';
+import { sanitizeMinorRomanceWording } from '../minor-guard';
 import type { AstrolabeSynastryData } from '../astrolabe-synastry';
 import { classicalRulers } from './compact-fortune';
+import { promptSynastryNames } from '../../prompt/prompt-question';
 
 export type AstrolabeSynastryTopicKey =
   | 'marriage'
@@ -202,20 +205,19 @@ export function buildAstrolabeSynastryTopicBlock(
   data: AstrolabeSynastryData,
   relationship?: string,
   question = '',
+  referenceTime = data.input.referenceTime,
 ): string {
   let rel = resolveAstrolabeSynastryRelationship(relationship, question);
   if (rel === 'general') return '';
 
   // 未成年保护：若任一方实龄 < 16 岁或含明确未成年线索，婚恋/旧爱/婚配均降格为亲缘/同伴互动
-  const refCivil = civilYmdFromIso(data.input.referenceTime, true);
-  const isMinor = resolveIsMinor({ births: [data.input.person1, data.input.person2], ref: refCivil, question });
+  const isMinor = resolveNatalMinor([data.input.person1, data.input.person2], referenceTime, question);
   if (isMinor && (rel === 'romance' || rel === 'ex' || rel === 'marriage')) {
     rel = 'children';
   }
 
   const spec = ASTROLABE_SYNASTRY_SPECS[rel];
-  const name1 = data.input.person1.name?.trim() || '第一人';
-  const name2 = data.input.person2.name?.trim() || '第二人';
+  const { person1: name1, person2: name2 } = promptSynastryNames(data.input);
   const label1 = name1 === name2 ? `第一人${name1}` : name1;
   const label2 = name1 === name2 ? `第二人${name2}` : name2;
 
@@ -239,7 +241,7 @@ export function buildAstrolabeSynastryTopicBlock(
     .filter(aspectFilter)
     .sort((a, b) => a.deviation - b.deviation)
     .slice(0, 4)
-    .map((a) => `${label1}${a.person1Name}${a.label}${label2}${a.person2Name}(${a.deviation.toFixed(1)}°)`);
+    .map((a) => `${label1}${a.person1Name}${a.label}${label2}${a.person2Name}(${formatOrb(a.deviation, 1)}°)`);
 
   const focusReceptions = data.receptions
     .filter((r) => (priorityPlanets.has(r.person1Point) || r.person1Point === r7_1)
@@ -258,7 +260,7 @@ export function buildAstrolabeSynastryTopicBlock(
     const compAsp = data.composite.aspects
       .filter((a) => spec.compositeIds.includes(a.point1) && spec.compositeIds.includes(a.point2))
       .slice(0, 2)
-      .map((a) => `${a.point1Name}${a.label}${a.point2Name}(${a.deviation.toFixed(1)}°)`);
+      .map((a) => `${a.point1Name}${a.label}${a.point2Name}(${formatOrb(a.deviation, 1)}°)`);
     if (compAsp.length) compParts.push(`盘内${compAsp.join('、')}`);
   }
 

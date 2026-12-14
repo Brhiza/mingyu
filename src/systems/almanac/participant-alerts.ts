@@ -1,6 +1,9 @@
 import { getBranchIndex, isBranch, isLiuchong, isStemChong, ZODIACS } from '../ganzhi-foundation';
 import { formatPromptInstant } from '../shared/fixed-offset-time';
+import { chinaDstCivilOffsetAt } from '../birth-time';
+import { promptInlineValue } from '../../prompt/prompt-question';
 import type { calculateAlmanacData } from '../almanac';
+import { computeOutcomeRatios, conflictCoverage, coverageText } from './participant-evidence';
 
 export type AlmanacData = Awaited<ReturnType<typeof calculateAlmanacData>>;
 
@@ -10,15 +13,8 @@ const OPPOSITE_DIRECTION: Record<string, string> = {
   东北: '西南', 西南: '东北', 东南: '西北', 西北: '东南',
 };
 
-function computeOutcomeRatios(
-  outcomes: readonly { intervals?: readonly { startTimestamp: number; endTimestamp: number }[] }[],
-): number[] {
-  const durations = outcomes.map((o) => {
-    const span = o.intervals?.reduce((sum, it) => sum + Math.max(0, it.endTimestamp - it.startTimestamp), 0) ?? 0;
-    return span > 0 ? span : 1;
-  });
-  const totalDuration = durations.reduce((sum, d) => sum + d, 0) || 1;
-  return durations.map((d) => d / totalDuration);
+function coverageLabels(items: ReturnType<typeof conflictCoverage>, prefix: string) {
+  return items.map(({ label, common, ratio }) => prefix + label + (common ? '' : `(${coverageText(ratio)}时段)`));
 }
 
 export function formatOutcomeBranchConflicts(
@@ -27,32 +23,16 @@ export function formatOutcomeBranchConflicts(
 ): string[] {
   if (!outcomes.length) return [];
   const labelOf = (c: { scope: string; targetBranch: string; type: string }) => `${c.scope === 'year' ? '年' : '日'}支${c.targetBranch}${c.type}`;
-  if (outcomes.length === 1) {
-    return [...new Set(outcomes[0]!.conflicts.map((c) => `${prefixName}${labelOf(c)}`))];
-  }
-  const ratios = computeOutcomeRatios(outcomes);
-  const labelRatios = new Map<string, number>();
-  for (let i = 0; i < outcomes.length; i++) {
-    const seenInOutcome = new Set(outcomes[i]!.conflicts.map(labelOf));
-    for (const lbl of seenInOutcome) {
-      labelRatios.set(lbl, (labelRatios.get(lbl) ?? 0) + ratios[i]!);
-    }
-  }
-  const common: string[] = [];
-  const conditional: string[] = [];
-  for (const [lbl, ratio] of labelRatios.entries()) {
-    if (ratio >= 0.99) {
-      common.push(`${prefixName}${lbl}`);
-    } else {
-      conditional.push(`${lbl}(约${Math.max(1, Math.round(ratio * 100))}%时段)`);
-    }
-  }
-  if (conditional.length >= 2) {
-    common.push(`${prefixName}${conditional.join('／')}（二者互斥）`);
-  } else if (conditional.length === 1) {
-    common.push(`${prefixName}${conditional[0]}`);
-  }
-  return common;
+  return coverageLabels(conflictCoverage(outcomes, o => o.conflicts.map(labelOf)), prefixName);
+}
+
+function stemBranchHits(person: AlmanacData['participants'][number], stem: string, branch: string, name = '') {
+  return coverageLabels(conflictCoverage(person.variants, v => {
+    const hits: string[] = [];
+    if (stem && v.yearStem && isStemChong(stem, v.yearStem) && isLiuchong(branch, v.yearBranch)) hits.push(`年柱${v.yearStem}${v.yearBranch}天克地冲`);
+    if (stem && v.dayStem && isStemChong(stem, v.dayStem) && isLiuchong(branch, v.dayBranch)) hits.push(`日柱${v.dayStem}${v.dayBranch}天克地冲`);
+    return hits;
+  }), name);
 }
 
 /** 汇总单日针对全部参与人的天克地冲及年日支冲刑害破冲突。 */
@@ -65,16 +45,11 @@ export function collectParticipantDayConflicts(
   const branch = day.ganzhi.day[1] ?? '';
   const out: string[] = [];
   for (const p of participants) {
+    if (day.participation?.excludedIds.includes(p.id)) continue;
     const rel = p.relationsByBranch.find((item) => item.candidateBranch === branch);
-    const hits = rel ? formatOutcomeBranchConflicts(rel.outcomes, p.name) : [];
-    const tkdcHits = p.variants.flatMap((v) => {
-      const res: string[] = [];
-      const ys = (v as { yearStem?: string }).yearStem;
-      const ds = (v as { dayStem?: string }).dayStem;
-      if (stem && ys && isStemChong(stem, ys) && isLiuchong(branch, v.yearBranch)) res.push(`${p.name}年柱${ys}${v.yearBranch}天克地冲`);
-      if (stem && ds && isStemChong(stem, ds) && isLiuchong(branch, v.dayBranch)) res.push(`${p.name}日柱${ds}${v.dayBranch}天克地冲`);
-      return res;
-    });
+    const name = promptInlineValue(p.name);
+    const hits = rel ? formatOutcomeBranchConflicts(rel.outcomes, name) : [];
+    const tkdcHits = stemBranchHits(p, stem, branch, name);
     for (const h of [...tkdcHits, ...hits]) {
       if (!out.includes(h)) out.push(h);
     }
@@ -98,8 +73,11 @@ export function formatAlmanacParticipantAlerts(
   selectedDays?: readonly AlmanacData['days'][number][],
 ): string[] {
   const personLines = participants.map((participant) => {
+    if (selectedDays?.length && selectedDays.every(day => day.participation?.excludedIds.includes(participant.id))) {
+      return `参与人编号${participant.id}：所选日期无可确认其已出生的完整候选时辰，不作日级比对。`;
+    }
     const fmtClock = (ts: number) => formatPromptInstant(new Date(ts).toISOString(), {
-      timezone: participant.basis.timezone ?? 8,
+      timezone: participant.basis.applyChinaDst ? chinaDstCivilOffsetAt(ts) : participant.basis.timezone ?? 8,
       timeZoneId: participant.basis.timeZoneId,
     });
     const variantRatios = participant.variants.length > 1
@@ -107,7 +85,7 @@ export function formatAlmanacParticipantAlerts(
       : [1];
     const variants = participant.variants.map((variant, i) => {
       const pctNote = participant.variants.length > 1
-        ? `·约${Math.max(1, Math.round((variantRatios[i] ?? 0) * 100))}%候选时段`
+        ? `·${coverageText(variantRatios[i]!)}候选时段`
         : '';
       return `${participant.variants.length > 1 ? `候选${i + 1}：` : ''}年支${variant.yearBranch}、日支${variant.dayBranch}${variant.intervals.length ? `（${variant.intervals.map((interval) => `${fmtClock(interval.startTimestamp)}至${fmtClock(interval.endTimestamp)}（不含终点）`).join('、')}${pctNote}）` : ''}`;
     }).join('；');
@@ -115,25 +93,18 @@ export function formatAlmanacParticipantAlerts(
       const ratios = item.outcomes.length > 1 ? computeOutcomeRatios(item.outcomes) : [1];
       const outcomeParts = item.outcomes.flatMap((outcome, i) => {
         if (!outcome.conflicts.length) return [];
-        const pct = Math.max(1, Math.round((ratios[i] ?? 0) * 100));
-        const prefix = item.outcomes.length > 1 ? `候选${i + 1}[${pct}%时段]:` : '';
+        const prefix = item.outcomes.length > 1 ? `候选${i + 1}[${coverageText(ratios[i]!)}时段]:` : '';
         return [`${prefix}${outcome.conflicts.map((conflict) => `${conflict.scope === 'year' ? '年' : '日'}支${conflict.targetBranch}${conflict.type}${'detail' in conflict ? `:${conflict.detail}` : ''}`).join('、')}`];
       });
       return outcomeParts.length ? [`${item.candidateBranch}支（${item.stability}：${outcomeParts.join('/')}）`] : [];
     });
     const hitDates = (selectedDays ?? []).flatMap((day) => {
+      if (day.participation?.excludedIds.includes(participant.id)) return [];
       const stem = day.ganzhi.day[0];
       const branch = day.ganzhi.day[1];
       const rel = participant.relationsByBranch.find((item) => item.candidateBranch === branch);
       const hits = rel ? formatOutcomeBranchConflicts(rel.outcomes) : [];
-      const tkdcHits = participant.variants.flatMap((v) => {
-        const res: string[] = [];
-        const ys = (v as { yearStem?: string }).yearStem;
-        const ds = (v as { dayStem?: string }).dayStem;
-        if (stem && ys && isStemChong(stem, ys) && isLiuchong(branch, v.yearBranch)) res.push(`年柱${ys}${v.yearBranch}天克地冲`);
-        if (stem && ds && isStemChong(stem, ds) && isLiuchong(branch, v.dayBranch)) res.push(`日柱${ds}${v.dayBranch}天克地冲`);
-        return res;
-      });
+      const tkdcHits = stemBranchHits(participant, stem, branch);
       const uniqueHits = [...new Set([...tkdcHits, ...hits])];
       return uniqueHits.length ? [`${day.date}(${day.ganzhi.day}日:${uniqueHits.join('、')})`] : [];
     });
@@ -152,10 +123,16 @@ export function formatAlmanacParticipantAlerts(
     };
     const conflictText = conflictItems.length ? chunkJoin(conflictItems, 4, '；') : '十二地支均无直接冲刑害破';
     const hitText = hitDates.length ? `\n所选日期命中冲突：${chunkJoin(hitDates, 5, '、')}。` : '';
-    return `${participant.name}（${participant.basis.precision}${participant.basis.excludedSeconds ? `；排除${participant.basis.excludedSeconds}秒` : ''}）：${variants}。${baziText}\n命中冲刑害破地支：${conflictText}。${hitText}`;
+    const basis = [participant.basis.precision,
+      participant.basis.excludedSeconds && `排除${participant.basis.excludedSeconds}秒`,
+      participant.basis.applyChinaDst && '按中国历史夏令时表核时',
+      participant.basis.trueSolarLongitude !== undefined && `八字用真太阳时（经度${participant.basis.trueSolarLongitude}°）`,
+    ].filter(Boolean).join('；');
+    return `${promptInlineValue(participant.name)}（${basis}）：${variants}。${baziText}\n命中冲刑害破地支：${conflictText}。${hitText}`;
   });
   if (participants.length >= 2 && selectedDays?.length) {
     const safeSharedDays = selectedDays.filter((day) => {
+      if (day.participation?.excludedIds.length) return false;
       const branch = day.ganzhi.day[1];
       return participants.every((p) => {
         const rel = p.relationsByBranch.find((item) => item.candidateBranch === branch);
@@ -165,7 +142,9 @@ export function formatAlmanacParticipantAlerts(
     personLines.push(
       safeSharedDays.length
         ? `多参与人共同无直接冲刑害破交集日（${safeSharedDays.length}天）：${safeSharedDays.slice(0, 10).map((d) => `${d.date}(${d.ganzhi.day})`).join('、')}`
-        : '多参与人交集提示：所选日期中暂无所有参与人均零地支冲刑害破之日，须按主事人优先避开天克地冲及正冲。',
+        : selectedDays.every(day => day.participation?.excludedIds.length)
+          ? '所选日期无全员已出生的完整候选时辰，不计算共同交集。'
+          : '多参与人交集提示：所选日期中暂无所有参与人均零地支冲刑害破之日，须按主事人优先避开天克地冲及正冲。',
     );
   }
   return personLines;

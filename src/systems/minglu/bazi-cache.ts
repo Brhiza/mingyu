@@ -1,6 +1,6 @@
 import { formatDecadalCycleLines } from '../bazi/fortune-compact';
 import { createPromptDocument, parsePromptSections, readPromptDocument } from '../../prompt/prompt-document';
-import { baziIndependent, baziIndependentWithRelations, calculateBaziDataWithNatal, calculateBaziNatalFacts, renderBaziCompactTiming, renderBaziResultWithRelations, } from '../bazi';
+import { baziIndependent, baziIndependentWithRelations, calculateBaziIndependentData, calculateBaziNatalFacts, renderBaziCompactTiming, renderBaziResultWithRelations, } from '../bazi';
 import { buildPatternRelations } from '../bazi/pattern-relations';
 import type { RuntimeContext } from '../../core/runtime-context';
 import type { FortuneTimingMode } from '../../router-model/fortune-timing-provider';
@@ -13,15 +13,15 @@ const recentBaziNatal = new Map<string, Promise<{
   facts: Awaited<ReturnType<typeof calculateBaziNatalFacts>>;
   relations: ReturnType<typeof buildPatternRelations>;
 }>>();
-const recentBaziFlows = new Map<string, Awaited<ReturnType<typeof calculateBaziDataWithNatal>>>();
-const recentBaziFlowHours = new Map<string, Awaited<ReturnType<typeof calculateBaziDataWithNatal>>>();
+const recentBaziFlows = new Map<string, Awaited<ReturnType<typeof calculateBaziIndependentData>>>();
+const recentBaziFlowHours = new Map<string, Awaited<ReturnType<typeof calculateBaziIndependentData>>>();
 
 async function readBaziFlow(
   natalKey: string, input: Parameters<typeof baziIndependent>[0], currentTime: string | undefined,
   context: RuntimeContext | undefined, facts: Awaited<ReturnType<typeof calculateBaziNatalFacts>>,
 ) {
   const { referenceTime, rules, timelineYear } = input;
-  const calculate = () => calculateBaziDataWithNatal(input, context, currentTime, facts);
+  const calculate = () => calculateBaziIndependentData(input, context, currentTime, facts);
   const timestamp = referenceTime ? parseIsoTimestamp(referenceTime) : NaN;
   if (rules || timelineYear !== undefined || !referenceTime || !Number.isSafeInteger(timestamp) || timestamp % 1_000) {
     return reuseMingluChart(recentBaziFlows, JSON.stringify([natalKey, referenceTime, timelineYear]), calculate, rotatingChartLimit);
@@ -73,6 +73,10 @@ export async function mingluBazi(input: Parameters<typeof baziIndependent>[0], c
 }
 
 export function mingluBaziTiming(computed: MingluComputed, question: string) {
+  if (question === computed.baziQuestion && computed.patternRelations) {
+    const timing = readPromptDocument(computed.baziResult.prompt).sections.find(section => section.id === 'bazi-timing-summary');
+    if (timing) return `${timing.header}\n${timing.body}`;
+  }
   return computed.patternRelations
     ? renderBaziCompactTiming(computed.baziResult.data, computed.patternRelations, question, computed.subsystemSources.currentTime, computed.timingMode)
     : '';

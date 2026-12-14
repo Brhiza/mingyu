@@ -138,7 +138,8 @@ export function calculateTransitOverlay(
   };
 }
 
-// Saved V2 charts used the calendar-year window and this fixed sampling grid.
+export const designSunTarget = (sun: number) => mod360(sun - 88);
+
 export function calculateLifeReturns(
   natalMs: number,
   referenceMs: number,
@@ -184,7 +185,7 @@ export function calculateLifeReturns(
     return { year: y, result, pass: result.primaryPass };
   };
   const designFor = (pass: ReturnPass | null) => pass && sunLongitude !== null ? findExact(
-    'sun', sunLongitude - 88, pass.exactTimeMs - 95 * MS_PER_DAY, pass.exactTimeMs - 82 * MS_PER_DAY, 13,
+    'sun', designSunTarget(sunLongitude), pass.exactTimeMs - 95 * MS_PER_DAY, pass.exactTimeMs - 82 * MS_PER_DAY, 13,
   ) : null;
 
   const natalYear = natal.getUTCFullYear();

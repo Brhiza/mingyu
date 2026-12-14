@@ -1,9 +1,11 @@
+import type { IngressLords } from './ingress-lords';
+import { detectGrahaYuddha, type GrahaYuddhaPair } from './analysis';
 import shadbalaData from './shadbala-tables.json';
 import { embeddedEphemeris } from '../astrology/ephemeris';
-import { solarDayNightArc } from '../astrology/planetary-hour';
+import { localSolarDayNumber, solarArcPartition, solarDayNightArc } from '../astrology/planetary-hour';
 import { WEEKDAY_PLANET_RULERS as WEEKDAY_LORDS, CHALDEAN_PLANET_ORDER as HORA_ORDER } from '../astrology/constants';
-import { julianDayToTimestamp } from '../astronomy/ephemeris';
-import { createTimezoneOffsetReader, type CivilTimeZoneInput } from '../shared/civil-time';
+import { jdnToUtcMidnight } from '../shared/julian-day';
+import type { CivilTimeZoneInput } from '../shared/civil-time';
 import { normalizeDegrees as mod, shortestArcDegrees as distance, zodiacSignIndex as signOf } from '../astronomy/circle-math';
 import { ASHTAKAVARGA_PLANETS, type AshtakavargaPlanet as Planet } from './ashtakavarga';
 import { GRAHA_DIGNITY_RULES, isMoolatrikona, RASHIS } from './constants';
@@ -52,7 +54,7 @@ export interface ShadbalaInput {
   /** Confirmed contact window at birth; null is an assessed non-eclipse. */
   eclipseAtBirth?: 'solar' | 'lunar' | null;
   /** 可选：恒星黄道太阳入宫法（Sankranti）月主与年主。 */
-  sankrantiLords?: { masa: Planet; varsha: Planet; masaIngressJd: number; varshaIngressJd: number };
+  sankrantiLords?: IngressLords;
 }
 
 const COVERAGE = shadbalaData.COVERAGE;
@@ -118,16 +120,13 @@ export function aspectVirupas(angle: number, special: readonly number[]): number
 function timeLords({ julianDay, longitude, solarArc, zone }: ShadbalaInput) {
   const localDay = julianDay + 0.5 + longitude / 360 - 6 / 24;
   const sunrise = solarArc?.sunrise !== undefined ? (solarArc.sunrise ?? undefined) : (solarArc?.isDay ? solarArc.start : undefined);
-  const offsetAtSunrise = sunrise !== undefined && zone?.timeZoneId
-    ? createTimezoneOffsetReader(zone.timeZoneId)(Math.round(julianDayToTimestamp(sunrise)))
-    : zone?.timezone ?? longitude / 15;
-  const day = sunrise === undefined ? localDay : sunrise + 0.5 + offsetAtSunrise / 24;
+  const day = sunrise === undefined ? localDay : localSolarDayNumber(sunrise, longitude, zone);
   const vara = WEEKDAY_LORDS[mod(Math.floor(day) + 1, 7)];
-  const date = new Date((Math.floor(day) - 2_440_588) * 86_400_000);
+  const date = new Date(jdnToUtcMidnight(Math.floor(day)));
   const firstWeekday = mod(date.getUTCDay() - date.getUTCDate() + 1, 7);
   date.setUTCMonth(0, 1);
   const hour = solarArc && sunrise !== undefined
-    ? (solarArc.isDay ? 0 : 12) + Math.max(0, Math.min(11, Math.floor(12 * (julianDay - solarArc.start) / (solarArc.end - solarArc.start))))
+    ? (solarArc.isDay ? 0 : 12) + solarArcPartition(julianDay, solarArc, 12).index
     : Math.floor(mod(localDay, 1) * 24);
   const hora = HORA_ORDER[(HORA_ORDER.indexOf(vara) + hour) % 7];
   return { vara, hora, masa: WEEKDAY_LORDS[firstWeekday], varsha: WEEKDAY_LORDS[date.getUTCDay()] };
@@ -139,7 +138,7 @@ const TRIBHAGA_LORDS = ['mercury', 'sun', 'saturn', 'moon', 'venus', 'mars'] as 
 function tribhagaSegment({ julianDay, solarArc, apparentSolarHour }: ShadbalaInput) {
   const lordAt = (index: number) => TRIBHAGA_LORDS[index];
   if (solarArc && julianDay >= solarArc.start && julianDay < solarArc.end) {
-    const third = Math.min(2, Math.floor(3 * (julianDay - solarArc.start) / (solarArc.end - solarArc.start)));
+    const third = solarArcPartition(julianDay, solarArc, 3).index;
     return { lord: lordAt((solarArc.isDay ? 0 : 3) + third), basis: 'apparent-sunrise-sunset-arc' as const };
   }
   const third = Math.floor(mod(apparentSolarHour - 6, 24) / 4);
@@ -198,8 +197,7 @@ function motionalStrength(key: Planet, speed: number, kala: ReturnType<typeof te
   return { state: 'direct', gati, virupas: clamp60(15 + 15 * movingRatio) } as const;
 }
 
-const YUDDHA_PLANETS = ['mars', 'mercury', 'jupiter', 'venus', 'saturn'] as const;
-type YuddhaPlanet = (typeof YUDDHA_PLANETS)[number];
+type YuddhaPlanet = GrahaYuddhaPair['winner'];
 const BIMBA_DIAMETERS: Readonly<Record<YuddhaPlanet, number>> = {
   mars: 9.4,
   mercury: 6.6,
@@ -208,12 +206,7 @@ const BIMBA_DIAMETERS: Readonly<Record<YuddhaPlanet, number>> = {
   saturn: 158.0,
 };
 
-export interface YuddhaBalaTransfer {
-  winner: YuddhaPlanet;
-  loser: YuddhaPlanet;
-  separationDeg: number;
-  winnerLatDeg: number;
-  loserLatDeg: number;
+export interface YuddhaBalaTransfer extends GrahaYuddhaPair {
   transferVirupas: number;
 }
 
@@ -315,33 +308,14 @@ export function calculateShadbala(input: ShadbalaInput) {
 
   const prelimByKey = Object.fromEntries(preliminary.map((entry) => [entry.key, entry.prelimSum])) as Record<Planet, number>;
   const yuddhaDelta = Object.fromEntries(PLANETS.map((key) => [key, 0])) as Record<Planet, number>;
-  const yuddhaWars: YuddhaBalaTransfer[] = [];
-  for (let i = 0; i < YUDDHA_PLANETS.length; i++) {
-    for (let j = i + 1; j < YUDDHA_PLANETS.length; j++) {
-      const aKey = YUDDHA_PLANETS[i]!;
-      const bKey = YUDDHA_PLANETS[j]!;
-      const a = planets[aKey];
-      const b = planets[bKey];
-      if (a.lat === undefined || b.lat === undefined || !Number.isFinite(a.lat) || !Number.isFinite(b.lat)) continue;
-      const sep = distance(a.lon, b.lon);
-      if (sep > 1.0) continue;
-      const aWins = a.lat >= b.lat;
-      const winner = aWins ? aKey : bKey;
-      const loser = aWins ? bKey : aKey;
-      const bimbaDiff = Math.abs(BIMBA_DIAMETERS[winner] - BIMBA_DIAMETERS[loser]);
-      const transfer = bimbaDiff > 0 ? Math.abs(prelimByKey[winner] - prelimByKey[loser]) / bimbaDiff : 0;
-      yuddhaDelta[winner] += transfer;
-      yuddhaDelta[loser] -= transfer;
-      yuddhaWars.push({
-        winner,
-        loser,
-        separationDeg: Number(sep.toFixed(4)),
-        winnerLatDeg: Number((aWins ? a.lat : b.lat).toFixed(4)),
-        loserLatDeg: Number((aWins ? b.lat : a.lat).toFixed(4)),
-        transferVirupas: Number(transfer.toFixed(4)),
-      });
-    }
-  }
+  const yuddhaWars: YuddhaBalaTransfer[] = detectGrahaYuddha(planets).map((event) => {
+    const { winner, loser } = event;
+    const bimbaDiff = Math.abs(BIMBA_DIAMETERS[winner] - BIMBA_DIAMETERS[loser]);
+    const transferVirupas = bimbaDiff > 0 ? Math.abs(prelimByKey[winner] - prelimByKey[loser]) / bimbaDiff : 0;
+    yuddhaDelta[winner] += transferVirupas;
+    yuddhaDelta[loser] -= transferVirupas;
+    return { ...event, transferVirupas };
+  });
 
   const ranking = preliminary.map((entry) => {
     const components = {

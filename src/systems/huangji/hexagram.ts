@@ -2,12 +2,13 @@ import { inputError } from '../../core/domain-error-base';
 import referenceData from './data/hexagram-data.json';
 import hexagramsData from '../huangji-hexagrams.json';
 import { indexBy } from '../shared/declarative';
-export type HexagramData = (typeof hexagramsData)[number];
+import { flipLine, fromBottomUpLines, toBottomUpLines } from '../shared/hexagram-lines';
+import { getHexagramByBinary, hexagramsByName, type HexagramData } from '../shared/hexagrams';
+export { fromBottomUpLines, toBottomUpLines } from '../shared/hexagram-lines';
+export { getHexagramByBinary, getRelatedHexagrams, type HexagramData } from '../shared/hexagrams';
 
 const PURE_HEXAGRAM_NAMES: Record<string, string> = referenceData.PURE_HEXAGRAM_NAMES;
 
-const hexagramsByName = indexBy(hexagramsData, (item) => item.name);
-const hexagramsByBinary = indexBy(hexagramsData, (item) => item.binarySymbol);
 const hexagramsById = indexBy(hexagramsData, (item) => item.id);
 const pureNames = new Map(Object.entries(PURE_HEXAGRAM_NAMES).map(([short, full]) => [full, short]));
 const hexagramsBySuffix = new Map<string, HexagramData>();
@@ -31,12 +32,6 @@ export function getHexagramByShortName(shortName: string): HexagramData {
   return found;
 }
 
-export function getHexagramByBinary(binarySymbol: string): HexagramData {
-  const found = hexagramsByBinary.get(binarySymbol);
-  if (!found) throw new Error(`缺少皇极经世卦画资料：${binarySymbol}。`);
-  return found;
-}
-
 export function shortHexagramName(hexagram: HexagramData): string {
   return pureNames.get(hexagram.name) ?? hexagram.name.slice(2);
 }
@@ -53,36 +48,10 @@ export function summarizeHexagram(hexagram: HexagramData) {
   };
 }
 
-export function toBottomUpLines(binarySymbol: string): string[] {
-  return [
-    binarySymbol[3],
-    binarySymbol[4],
-    binarySymbol[5],
-    binarySymbol[0],
-    binarySymbol[1],
-    binarySymbol[2],
-  ];
-}
-
-export function fromBottomUpLines(lines: string[]): string {
-  return `${lines.slice(3, 6).join('')}${lines.slice(0, 3).join('')}`;
-}
-
-export function getRelatedHexagrams(hexagram: HexagramData) {
-  const lines = toBottomUpLines(hexagram.binarySymbol);
-  const byLines = (value: string[]) => getHexagramByBinary(fromBottomUpLines(value));
-  return {
-    mutual: byLines([...lines.slice(1, 4), ...lines.slice(2, 5)]),
-    opposite: byLines(lines.map((line) => line === '1' ? '0' : '1')),
-    reversed: byLines([...lines].reverse()),
-  };
-}
-
 export function flipHexagramLine(hexagram: HexagramData, line: number): HexagramData {
   assertHexagramLine(line);
-  const lines = toBottomUpLines(hexagram.binarySymbol);
-  lines[line - 1] = lines[line - 1] === '1' ? '0' : '1';
-  return getHexagramByBinary(fromBottomUpLines(lines));
+  const lines = toBottomUpLines(hexagram.binarySymbol).map(Number);
+  return getHexagramByBinary(fromBottomUpLines(flipLine(lines, line)));
 }
 
 export function assertHexagramLine(line: number) {

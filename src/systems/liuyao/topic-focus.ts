@@ -1,6 +1,14 @@
+import { isProxyDivination } from '../shared/querent-gender';
+import { getElementRelation as elementRelation } from '../ganzhi-foundation';
+import { PRECISE_BRANCH_DIRECTION as BRANCH_DIRECTIONS } from '../shared/branch-directions';
 import { parseQuestionContext, stripNegatedClauses, stripQuestionBackground } from '../question-context';
+import { kinshipTargets, lostRelative, relationshipFocus, seekingMissingSubject } from './question-focus';
 import { SANHE_SHENSHA } from '../shared/shensha-tables';
-import { classifyLiuyaoVoidStatus, evaluateLiuyaoMonthBreakStatus, isEffectiveLiuyaoMover } from './line-strength';
+import { assessLiuyaoTransfer, classifyLiuyaoVoidStatus, evaluateLiuyaoMonthBreakStatus,
+  isUnimpededLiuyaoMover, sourceStageLimit } from './line-strength';
+import { godRelatives } from './god-roles';
+import { assessSchoolMove } from './school-focus';
+import { liuyaoChangeLabels } from './change-labels';
 import { indexLiuyaoLines } from './line-index';
 import { getSeasonState, isKe, isLiuchong, isLiuhai, isLiuhe, isSheng } from './relations';
 import { selectLiuyaoUsefulLine, summarizeMultiUsefulLines } from './useful-line';
@@ -10,10 +18,6 @@ import type { LiuyaoData, LiuyaoHiddenSpirit, LiuyaoYaoDetail } from './types';
 
 type Evidence = ReturnType<typeof analyzeLiuyaoEvidence>;
 
-const BRANCH_DIRECTIONS: Readonly<Record<string, string>> = {
-  子: '正北', 丑: '东北偏北', 寅: '东北偏东', 卯: '正东', 辰: '东南偏东', 巳: '东南偏南',
-  午: '正南', 未: '西南偏南', 申: '西南偏西', 酉: '正西', 戌: '西北偏西', 亥: '西北偏北',
-};
 const PALACE_DIRECTIONS: Readonly<Record<string, string>> = {
   乾: '西北·高处/公门', 坎: '正北·近水/暗处', 艮: '东北·山石/门旁', 震: '正东·木器/闹处',
   巽: '东南·通道/风口', 离: '正南·明处/电器', 坤: '西南·平地/柜内', 兑: '正西·缺口/金属',
@@ -21,8 +25,6 @@ const PALACE_DIRECTIONS: Readonly<Record<string, string>> = {
 const ORGAN_TENDENCIES: Readonly<Record<string, string>> = {
   木: '肝胆筋脉倾向', 火: '心血眼目炎热倾向', 土: '脾胃消化皮肤倾向', 金: '肺系呼吸骨骼倾向', 水: '肾系泌尿睡眠寒湿倾向',
 };
-const ELDER_RE = /(?:父母|爸|妈|父|母|爷|奶|外公|外婆|老人|长辈|公婆|婆婆)/u;
-const CHILD_RE = /(?:孩子|子女|儿子|女儿|闺女|宝宝|小孩|娃|备孕|怀孕|育儿|亲子)/u;
 const SPOUSE_RE = /(?:妻子|老婆|丈夫|老公|配偶|伴侣)/u;
 
 interface FocusContext {
@@ -38,11 +40,11 @@ function summarizeLineState(yao: LiuyaoYaoDetail, ctx: FocusContext): string {
     yao.isMonthBreak ? (evaluateLiuyaoMonthBreakStatus({ yao, dayBranch: ctx.dayBranch, activeYaos: ctx.activeYaos }).hasRescue ? '月破有救' : '月破无救') : '',
     yao.isDayBreak ? '日破' : '',
     yao.isVoid ? classifyLiuyaoVoidStatus({ yao, monthBranch: ctx.monthBranch, dayBranch: ctx.dayBranch, activeYaos: ctx.activeYaos }).status : '',
-    yao.isRiMu ? '入日墓' : '', yao.isDongMu ? '入动墓' : '', yao.isHuaMu ? '化墓' : '',
+    yao.isRiMu ? '入日墓' : '', yao.isDongMu ? '入动墓' : '', yao.isRiJue ? '日绝' : '',
   ].filter(Boolean);
   if (yao.isChanging) {
-    const ch = [yao.changeDirection, ...(yao.changeRelations ?? [])].filter(Boolean);
-    tags.push(ch.length ? `明动[${ch.slice(0, 2).join('·')}]` : '明动');
+    const ch = liuyaoChangeLabels(yao);
+    tags.push(ch.length ? `明动[${ch.join('·')}]` : '明动');
   } else {
     tags.push(yao.isHiddenMove ? '暗动' : '静');
   }
@@ -52,10 +54,11 @@ function summarizeLineState(yao: LiuyaoYaoDetail, ctx: FocusContext): string {
 function summarizeHidden(spirit: LiuyaoHiddenSpirit, ctx: FocusContext): string {
   const fly = ctx.byPosition.get(spirit.position);
   const season = ctx.monthBranch ? getSeasonState(spirit.wuxing, ctx.monthBranch) : '';
-  const rel = isSheng(spirit.underYao.wuxing, spirit.wuxing) ? '飞生伏'
+  const hidden = ctx.evidence.hiddenSpiritVerdicts.find(v => v.position === spirit.position && v.sixRelative === spirit.sixRelative);
+  const rel = hidden?.supportLimit || (hidden?.flyingSupports ? '飞生伏'
     : isKe(spirit.underYao.wuxing, spirit.wuxing) ? '飞克伏'
     : isSheng(spirit.wuxing, spirit.underYao.wuxing) ? '伏生飞'
-    : isKe(spirit.wuxing, spirit.underYao.wuxing) ? '伏克飞' : '比和';
+    : isKe(spirit.wuxing, spirit.underYao.wuxing) ? '伏克飞' : '比和');
   const tags = [
     season ? `月${season}` : '', rel, spirit.isVoid ? '伏空' : '',
     fly?.isVoid ? '飞空' : '', fly?.isMonthBreak ? '飞破' : '',
@@ -86,11 +89,6 @@ function formatRelativeBrief(relative: string, ctx: FocusContext): string {
   return `${relative}本卦伏神均未现`;
 }
 
-function elementRelation(a: string, b: string): string {
-  if (a === b) return '比和';
-  if (isSheng(a, b)) return '生';
-  return isSheng(b, a) ? '被生' : isKe(a, b) ? '克' : '被克';
-}
 
 function branchTags(a: string, b: string): string[] {
   return [isLiuhe(a, b) ? '六合' : '', isLiuchong(a, b) ? '六冲' : '', isLiuhai(a, b) ? '相害' : ''].filter(Boolean);
@@ -109,23 +107,25 @@ function worldResponseBrief(ctx: FocusContext): string {
 function describeWorldImpact(ctx: FocusContext): string {
   if (!ctx.shi) return '世爻未定';
   const impacts = ctx.activeYaos
-    .filter((y) => y.position !== ctx.shi!.position && isEffectiveLiuyaoMover(y))
-    .flatMap((y) => isSheng(y.wuxing, ctx.shi!.wuxing) ? [`${y.position}${y.sixRelative}动生世`]
+    .filter((y) => y.position !== ctx.shi!.position && isUnimpededLiuyaoMover(y, ctx.monthBranch))
+    .flatMap((y) => isSheng(y.wuxing, ctx.shi!.wuxing) && !sourceStageLimit(y, ctx.shi!) ? [`${y.position}${y.sixRelative}动生世`]
       : isKe(y.wuxing, ctx.shi!.wuxing) ? [`${y.position}${y.sixRelative}动克世`] : []);
   return `世${ctx.shi.position}${ctx.shi.sixRelative}${ctx.shi.najiaDizhi}(${summarizeLineState(ctx.shi, ctx)})${impacts.length ? `·${impacts.join('、')}` : ''}`;
 }
 
-function checkTabooMitigation(ctx: FocusContext, targetRel: string, tabooRel: string, rescueRel: string): string {
-  const taboos = ctx.activeYaos.filter((y) => y.sixRelative === tabooRel);
+function relativeTransfer(ctx: FocusContext, hit: ReturnType<typeof findPrimaryRelative>) {
+  return assessLiuyaoTransfer(ctx.activeYaos, hit.kind === 'visible' ? hit.line : hit, ctx.monthBranch);
+}
+
+function checkTabooMitigation(ctx: FocusContext, targetRel: string): string {
+  const { taboo: tabooRel, source: rescueRel } = godRelatives(targetRel);
+  const { taboos, readyTaboos, connected } = relativeTransfer(ctx, findPrimaryRelative(targetRel, ctx));
   if (!taboos.length) return `忌神${tabooRel}未发动克${targetRel}`;
-  const impaired = taboos.every((y) => y.isVoid || y.isMonthBreak || y.isDayBreak
-    || y.changeDirection === '化退神' || (y.changeRelations ?? []).some((r) => r === '回头克' || r === '化空'));
-  const rescueActive = ctx.activeYaos.some((y) => y.sixRelative === rescueRel && isEffectiveLiuyaoMover(y));
-  const selfRescue = ctx.activeYaos.some((y) => y.sixRelative === targetRel
-    && ((y.changeRelations ?? []).includes('回头生') || y.changeDirection === '化进神'));
+  const selfRescue = ctx.activeYaos.some(y => y.sixRelative === targetRel && y.isChanging
+    && assessSchoolMove(y, ctx.monthBranch).supported);
   const saves = [
-    impaired ? '自损减力' : '',
-    rescueActive ? `${rescueRel}动通关/制忌` : '',
+    !readyTaboos.length ? '自损减力' : '',
+    connected ? `${rescueRel}动通关` : '',
     selfRescue ? `${targetRel}自化进/回头生` : '',
   ].filter(Boolean);
   return `忌神${tabooRel}${taboos.map((y) => `${y.position}${y.najiaDizhi}`).join('、')}动(${saves.length ? saves.join('·') : '未见通关或自损救应'})`;
@@ -148,7 +148,7 @@ function compactRelativeTag(relative: string, ctx: FocusContext): string {
       y.seasonState ?? '',
       y.isVoid ? '空' : '',
       y.isMonthBreak ? '破' : '',
-      y.isRiMu || y.isDongMu || y.isHuaMu ? '墓' : '',
+      y.isRuMu ? '墓' : '', y.isRiJue || y.isHuaJue ? '绝' : '',
       y.isChanging ? '动' : y.isHiddenMove ? '暗' : '',
     ].filter(Boolean).join('');
     return `${relative.slice(0, 1)}${hit.pos}${hit.branch}${f}`;
@@ -157,12 +157,19 @@ function compactRelativeTag(relative: string, ctx: FocusContext): string {
 }
 
 function buildShiye(ctx: FocusContext): string[] {
+  const target = ctx.evidence.selectedCandidate?.relative;
+  if (target && target !== '官鬼') {
+    return [
+      `- 职场关系：${formatRelativeBrief(target, ctx)}；${checkTabooMitigation(ctx, target)}。`,
+      `- 岗位和文书辅参：${compactRelativeTag('官鬼', ctx)}｜${compactRelativeTag('父母', ctx)}｜${describeWorldImpact(ctx)}。`,
+    ];
+  }
   const shiTag = ctx.shi
     ? `世${ctx.shi.position}${ctx.shi.sixRelative.slice(0, 1)}${ctx.shi.najiaDizhi}${ctx.shi.seasonState ?? ''}${ctx.shi.isVoid ? '空' : ''}${ctx.shi.isChanging ? '动' : ctx.shi.isHiddenMove ? '暗' : ''}`
     : '世缺';
-  const childActive = ctx.activeYaos.filter((y) => y.sixRelative === '子孙');
+  const { taboos: childActive, connected } = relativeTransfer(ctx, findPrimaryRelative('官鬼', ctx));
   const childTag = childActive.length
-    ? `子${childActive.map((y) => `${y.position}`).join('/')}动${ctx.activeYaos.some((y) => y.sixRelative === '妻财') ? '财解' : ''}`
+    ? `子${childActive.map((y) => `${y.position}`).join('/')}动${connected ? '财解' : ''}`
     : '子静';
   return [`- 官：${compactRelativeTag('官鬼', ctx)}｜${compactRelativeTag('父母', ctx)}｜${shiTag}｜${childTag}`];
 }
@@ -170,15 +177,16 @@ function buildShiye(ctx: FocusContext): string[] {
 function buildAcademic(ctx: FocusContext): string[] {
   return [
     `- 印官主参：试卷${formatRelativeBrief('父母', ctx)}；名次${formatRelativeBrief('官鬼', ctx)}。`,
-    `- 世爻与制化：${describeWorldImpact(ctx)}；${checkTabooMitigation(ctx, '父母', '妻财', '官鬼')}。`,
+    `- 世爻与制化：${describeWorldImpact(ctx)}；${checkTabooMitigation(ctx, '父母')}。`,
   ];
 }
 
 function buildCaifu(ctx: FocusContext): string[] {
   const wealth = findPrimaryRelative('妻财', ctx);
-  const broActive = ctx.activeYaos.filter((y) => y.sixRelative === '兄弟');
+  const { taboos: broActive, readyTaboos, connected } = relativeTransfer(ctx, wealth);
+  const officerControls = readyTaboos.length && ctx.activeYaos.some(y => y.sixRelative === '官鬼' && isUnimpededLiuyaoMover(y, ctx.monthBranch));
   const broTag = broActive.length
-    ? `兄${broActive.map((y) => `${y.position}`).join('/')}动${ctx.activeYaos.some((y) => y.sixRelative === '官鬼') ? '官制' : ''}`
+    ? `兄${broActive.map((y) => `${y.position}`).join('/')}动${officerControls ? '官制' : ''}${connected ? '子孙通关' : ''}`
     : '兄静';
   let carry = '世缺';
   if (ctx.shi) {
@@ -193,14 +201,12 @@ function buildCaifu(ctx: FocusContext): string[] {
 }
 
 function buildGanqing(ctx: FocusContext): string[] {
-  const parsed = ctx.question ? parseQuestionContext(ctx.question) : undefined;
-  const maleCue = /(?:男友|男朋友|老公|丈夫|未婚夫|前夫|男方|男生)/u.test(ctx.semanticQuestion);
-  const femaleCue = /(?:女友|女朋友|老婆|妻子|未婚妻|前妻|女方|女生)/u.test(ctx.semanticQuestion);
-  const mode = parsed?.gender === '男' ? 'male' : parsed?.gender === '女' ? 'female'
-    : maleCue && !femaleCue ? 'female' : femaleCue && !maleCue ? 'male' : 'both';
-  const godLine = mode === 'male' ? `男占取妻财：${formatRelativeBrief('妻财', ctx)}`
-    : mode === 'female' ? `女占取官鬼：${formatRelativeBrief('官鬼', ctx)}`
-    : `性别未明双看：${formatRelativeBrief('妻财', ctx)}；${formatRelativeBrief('官鬼', ctx)}`;
+  const focus = relationshipFocus(parseQuestionContext(ctx.question));
+  const prefix = focus?.inferred ? '按伴侣称谓取象，不推断本人性别。参照传统' : '';
+  const godLine = focus?.relative === '妻财' ? `${prefix}男占取妻财：${formatRelativeBrief('妻财', ctx)}`
+    : focus?.relative === '官鬼' ? `${prefix}女占取官鬼：${formatRelativeBrief('官鬼', ctx)}`
+    : isProxyDivination(ctx.semanticQuestion) ? '代问，先核被问者与所问关系，不按提问人性别推定夫妻用神。世应仅作两端参照'
+    : `世应为主，妻财与官鬼只作辅助。性别未明双看：${formatRelativeBrief('妻财', ctx)}；${formatRelativeBrief('官鬼', ctx)}`;
   const lo = ctx.shi && ctx.ying ? Math.min(ctx.shi.position, ctx.ying.position) : 0;
   const hi = ctx.shi && ctx.ying ? Math.max(ctx.shi.position, ctx.ying.position) : 0;
   const blockers = ctx.data.yaosDetail.filter((y) => y.position > lo && y.position < hi && (y.isChanging || y.isHiddenMove));
@@ -230,20 +236,26 @@ function buildHouse(ctx: FocusContext): string[] {
 }
 
 function buildGuaishen(ctx: FocusContext): string[] {
-  const subjectPart = ELDER_RE.test(ctx.semanticQuestion) ? `代占长辈${compactRelativeTag('父母', ctx)}`
-    : CHILD_RE.test(ctx.semanticQuestion) ? `代占晚辈${compactRelativeTag('子孙', ctx)}`
+  const targets = kinshipTargets(ctx.semanticQuestion, parseQuestionContext(ctx.question).subjectRole);
+  const subjectPart = targets.length > 1 ? '多名亲属分看：' + targets.map(r => compactRelativeTag(r, ctx)).join('/')
+    : targets[0] === '父母' ? `代占长辈${compactRelativeTag('父母', ctx)}`
+    : targets[0] === '子孙' ? `代占晚辈${compactRelativeTag('子孙', ctx)}`
+    : targets[0] ? `代占亲属${compactRelativeTag(targets[0], ctx)}`
+    : /家人|亲属/u.test(ctx.semanticQuestion) ? '代占亲属未明，勿预设世爻为病者'
     : SPOUSE_RE.test(ctx.semanticQuestion) ? `代占配偶${compactRelativeTag('妻财', ctx)}/${compactRelativeTag('官鬼', ctx)}`
     : `自占${ctx.shi ? `世${ctx.shi.position}${ctx.shi.sixRelative.slice(0, 1)}${ctx.shi.najiaDizhi}${ctx.shi.seasonState ?? ''}` : '世未定'}`;
   const gui = findPrimaryRelative('官鬼', ctx);
   const child = findPrimaryRelative('子孙', ctx);
   const organ = gui.wuxing ? (ORGAN_TENDENCIES[gui.wuxing] ?? '脏腑参考').replace(/倾向$/u, '') : '';
   const organNote = gui.wuxing ? `官${gui.pos || ''}${gui.branch}·官鬼属${gui.wuxing}(${organ})` : '官鬼未显';
-  const childActive = child.kind === 'visible' && (child.line.isChanging || child.line.isHiddenMove);
-  const keGui = child.wuxing && gui.wuxing && isKe(child.wuxing, gui.wuxing) ? `子孙${childActive ? '发动' : ''}制鬼` : '子孙';
-  const parentTaboo = ctx.activeYaos.some((y) => y.sixRelative === '父母') ? '忌父动防克子孙' : '忌父未动';
+  const childActive = ctx.activeYaos.some(y => y.sixRelative === '子孙' && isUnimpededLiuyaoMover(y, ctx.monthBranch));
+  const keGui = childActive && child.wuxing && gui.wuxing && isKe(child.wuxing, gui.wuxing) ? '子孙发动制鬼' : '子孙';
+  const parents = ctx.activeYaos.filter(y => y.sixRelative === '父母');
+  // 父母克子孙是医药类象中的局部关系，不能据此把父母定成事项的忌神。
+  const parentEffect = parents.some(y => isUnimpededLiuyaoMover(y, ctx.monthBranch)) ? '父母动防克子孙' : parents.length ? '父母动而受制' : '父母未动';
   return [
-    `- 主轴与病象：${subjectPart}；${organNote}（非医学诊断或超自然归因）`,
-    `- 医药与忌神：${keGui}·${compactRelativeTag('子孙', ctx).replace(/^子/u, '子孙')}；${parentTaboo}`,
+    `- 主轴与病象：${subjectPart}；健康病神${organNote}（非医学诊断或超自然归因）`,
+    `- 医药与制约：${keGui}·${compactRelativeTag('子孙', ctx).replace(/^子/u, '子孙')}；${parentEffect}`,
   ];
 }
 
@@ -265,7 +277,11 @@ function buildTravel(ctx: FocusContext): string[] {
 }
 
 function buildLost(ctx: FocusContext): string[] {
-  const rel = /(?:证件|身份证|护照|合同|文件|证书|发票|作业|试卷|钥匙|病历|户口|书|本子|卡|票)/u.test(ctx.semanticQuestion) ? '父母' : '妻财';
+  if (seekingMissingSubject(ctx.semanticQuestion)) {
+    const relative = ctx.evidence.selectedCandidate?.relative;
+    return [`- 走失与寻人：${relative ? formatRelativeBrief(relative, ctx) : '所寻对象或亲属关系待确认，暂列世应'}。不据卦象推断实际位置或安危。`];
+  }
+  const rel = lostRelative(ctx.semanticQuestion);
   const hit = findPrimaryRelative(rel, ctx);
   const scope = hit.pos ? (hit.pos <= 3 ? '内卦(近处/室内)' : '外卦(远处/室外)') : '位置未显';
   const dir = hit.branch ? `${hit.branch}方(${BRANCH_DIRECTIONS[hit.branch] ?? ''})` : '方位待参';
@@ -304,19 +320,15 @@ function buildLitigation(ctx: FocusContext): string[] {
 }
 
 function buildFamily(ctx: FocusContext): string[] {
-  const targets = [
-    ELDER_RE.test(ctx.semanticQuestion) ? '父母' : '',
-    CHILD_RE.test(ctx.semanticQuestion) ? '子孙' : '',
-    /(?:兄弟|姐妹|哥哥|姐姐|弟弟|妹妹|手足|亲戚|大舅哥)/u.test(ctx.semanticQuestion) ? '兄弟' : '',
-    SPOUSE_RE.test(ctx.semanticQuestion) ? '妻财' : '',
-  ].filter(Boolean);
+  const relative = ctx.evidence.selectedCandidate?.relative;
+  const targets = relative ? [relative] : kinshipTargets(ctx.semanticQuestion, parseQuestionContext(ctx.question).subjectRole);
   const relNotes = (targets.length ? targets : ['父母', '子孙']).map((rel) => {
     const hit = findPrimaryRelative(rel, ctx);
     const link = hit.wuxing && ctx.shi ? `(${rel}与世${elementRelation(hit.wuxing, ctx.shi.wuxing)})` : '';
     return `${formatRelativeBrief(rel, ctx)}${link}`;
   });
   return [
-    `- 亲缘定位：${relNotes.join('；')}。`,
+    `- 亲缘定位：${targets.length === 1 ? '' : '亲属未唯一确定，分列候选。'}${relNotes.join('；')}。`,
     `- 世爻联动：${describeWorldImpact(ctx)}；${worldResponseBrief(ctx)}；${structureFlags(ctx.data)}。`,
   ];
 }

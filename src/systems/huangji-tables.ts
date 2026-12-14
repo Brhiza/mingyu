@@ -124,6 +124,6 @@ export function huangjiReference(input: ReferenceInput, now: string) {
 
 export function promptForHuangjiReference(data: Record<string, unknown>, input: ReferenceInput, now: string) {
   const result = query(input.huangji);
-  assertSavedSnapshotMatch(data.reference, result, '皇极资料表与查询条件不一致。');
+  assertSavedSnapshotMatch(data, { input: input.huangji, reference: result }, '皇极资料表与查询条件不一致。');
   return buildPrompt(result, input.question, now);
 }

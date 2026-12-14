@@ -1,15 +1,14 @@
+import { nearestLagnaChange } from './lagna-boundary';
 import copy from './data/vedic-interpretation.json';
 import chartTables from './chart-tables.json';
 import { fillTemplate } from '../shared/declarative';
 import { timestampToJulianDay } from '../astronomy/ephemeris';
-import { normalizeDegrees, normalizeLongitude as normalizeDeg, zodiacSignIndex as getSignIndex } from '../astronomy/circle-math';
+import { canonicalMeridian, normalizeDegrees, normalizeLongitude as normalizeDeg, zodiacSignIndex as getSignIndex } from '../astronomy/circle-math';
 import {
   DEG,
   gast,
   YOGINIS,
   startingYogini,
-  VIMSHOTTARI_ORDER,
-  VIMSHOTTARI_YEARS,
   dhanaYogas,
   kemadruma,
   rajaYogas,
@@ -18,8 +17,8 @@ import {
   YOGA_PLANETS,
   type Zodiac,
 } from 'caelus';
-import { embeddedEphemeris } from '../astrology/ephemeris';
-import { chartAxesAt, westernChartAt } from '../astrology/geometry';
+import { embeddedEphemeris, embeddedEphemerisLabel } from '../astrology/ephemeris';
+import { westernChartAt } from '../astrology/geometry';
 import { solarDayNightArc } from '../astrology/planetary-hour';
 import type { z } from 'zod';
 import { inputError } from '../../core/domain-error-base';
@@ -29,28 +28,28 @@ import { ASHTOTTARI_ORDER, ASHTOTTARI_YEARS, calculateAshtottariBirth, isAshtott
 import { ASHTAKAVARGA_PLANETS, calculateAshtakavarga, type AshtakavargaPlanet } from './ashtakavarga';
 import { calculateShadbala } from './shadbala';
 import { evaluateClassicalYogas, type YogaPlacement } from './yogas';
-import { locateNakshatraPada } from './nakshatra';
+import { oppositeSiderealLongitude, locateNakshatraPada } from './nakshatra';
 import { ASHTAKOOTA_PERSPECTIVE_LABELS, calculateAshtakoota } from './ashtakoota';
 import { isVedicEphemerisYear, VEDIC_EPHEMERIS_RANGE } from './ephemeris-range';
-import { evaluateVedicDoshas } from './dosha';
+import { evaluateManglik, evaluateVedicDoshas } from './dosha';
 import {
   GRAHA_NAMES,
   NAKSHATRAS_27,
   RASHIS,
   VEDIC_AYANAMSA_LABELS,
+  VIMSHOTTARI_ORDER,
+  VIMSHOTTARI_YEARS,
   YOGAKARAKA_BY_LAGNA,
   type AyanamsaSchool,
   type GrahaKey,
   type NodeModel,
 } from './constants';
 import {
-  buildCharakarakas,
   buildGrahaDrishtiNetwork,
   buildVedicHouses,
   dashaTimeline,
   dashamshaSignIndex,
   detectBirthEclipse,
-  detectGrahaYuddha,
   evaluateDignity,
   evaluateLagnaFunctionalRoles,
   formatVimTimeline,
@@ -77,7 +76,6 @@ async function calculateVedicNatal(birth: Input['birth'], options: Input['option
   const ayanamsa: AyanamsaSchool = options?.ayanamsa ?? 'lahiri';
   const zodiacId: Zodiac = `sidereal:${ayanamsa}`;
   const nodeModel: NodeModel = options?.nodeModel ?? 'true';
-  const nodeBodyKey = nodeModel === 'true' ? 'true_node' : 'mean_node';
 
   const clock = {
     year: birth.year,
@@ -93,11 +91,53 @@ async function calculateVedicNatal(birth: Input['birth'], options: Input['option
   const resolved = resolveBirthClock(clock);
   const corrected = await correctBirthClock(clock, resolved);
   const natalJdUt = timestampToJulianDay(resolved.utcTimestamp);
+  const natal = placementsAt(natalJdUt, birth, zodiacId, nodeModel);
+  const { signDeg, signIndex } = natal.lagna;
+  const nearEdge = signDeg < 1 || signDeg > 29;
+  const crossing = nearEdge ? nearestLagnaChange(resolved.utcTimestamp, birth.latitude, birth.longitude,
+    ayanamsa, signIndex) : undefined;
+  const neighbor = crossing && placementsAt(timestampToJulianDay(crossing.time), birth, zodiacId, nodeModel);
+  const sandhi = nearEdge ? {
+    boundary: signDeg < 1 ? 'start' as const : 'end' as const,
+    marginDeg: Math.min(signDeg, 30 - signDeg),
+    neighbor: crossing && neighbor && neighbor.lagna.signIndex === crossing.nextSign ? {
+      instant: new Date(crossing.time).toISOString(),
+      deltaSeconds: crossing.delta,
+      axisFlip: crossing.axisFlip,
+      signZh: neighbor.lagna.signZh,
+      d9SignZh: neighbor.lagna.d9SignZh,
+      manglik: evaluateManglik(neighbor.rawGrahas, crossing.nextSign, true),
+      previousFirstHouse: Object.values(natal.grahas).filter(g => g.houseD1 === 1)
+        .map(g => ({ planet: g.zhName, house: neighbor.grahas[g.key as GrahaKey].houseD1 })),
+    } : null,
+  } : undefined;
+  return {
+    ...natal, natalJdUt, ...(sandhi ? { sandhi } : {}),
+    basis: {
+      utcDateTime: new Date(resolved.utcTimestamp).toISOString(),
+      timezone: resolved.timezone,
+      julianDay: natalJdUt,
+      coordinates: {
+        latitude: birth.latitude,
+        longitude: birth.longitude,
+        accuracy: birth.coordinateAccuracy ?? 'unspecified',
+      },
+      ayanamsa,
+      ayanamsaLabel: VEDIC_AYANAMSA_LABELS[ayanamsa],
+      zodiacId,
+      nodeModel,
+      houseSystem: 'whole_sign' as const,
+      trueSolarTimeCorrection: corrected.correction ?? null,
+      engine: embeddedEphemerisLabel,
+    },
+  };
+}
 
+function placementsAt(natalJdUt: number, birth: Input['birth'], zodiacId: Zodiac, nodeModel: NodeModel) {
+  const nodeBodyKey = nodeModel === 'true' ? 'true_node' : 'mean_node';
   const engine = embeddedEphemeris;
-  const { degeneracyReason } = chartAxesAt(engine, natalJdUt, birth.latitude, birth.longitude);
-  if (degeneracyReason) throw inputError(degeneracyReason, 'birth.latitude');
-  const d1Chart = engine.chartAt(natalJdUt, birth.latitude, birth.longitude, {
+  // D1 与 KP 共用同一瞬时、同一岁差下的停逆精化，宫制各自保留。
+  const d1Chart = westernChartAt(engine, natalJdUt, birth.latitude, birth.longitude, {
     houseSystem: 'whole_sign',
     zodiac: zodiacId,
     aspects: {},
@@ -118,10 +158,13 @@ async function calculateVedicNatal(birth: Input['birth'], options: Input['option
     const name = key === 'lagna' ? { zh: '上升点（命宫）', sanskrit: 'Lagna' } : GRAHA_NAMES[key];
     const dignity = key === 'lagna' ? { state: 'neutral' as const, zh: '命宫基准点' }
       : evaluateDignity(key, signIndex, lon % 30);
+    const kp = locateKpSubLord(lon);
     const placement: VedicPlacement = {
       key, zhName: name.zh, sanskritName: name.sanskrit,
-      lon: Number(lon.toFixed(4)), signIndex, signZh, signSanskrit, signDeg: Number((lon % 30).toFixed(4)),
-      houseD1: wholeSignHouse(signIndex, lagnaSign), retrograde, speed: Number(speed.toFixed(4)),
+      // 分盘、KP、距日和过境共用原始黄经。只有展示层按需要取小数位。
+      lon, signIndex, signZh, signSanskrit,
+      signDeg: lon % 30,
+      houseD1: wholeSignHouse(signIndex, lagnaSign), retrograde, speed,
       nakshatra: { index, sanskrit, zhCN, suyaoZh, pada, lord, lordZh: GRAHA_NAMES[lord].zh },
       dignityState: dignity.state, dignityZh: dignity.zh,
       isCombust: key !== 'lagna' && isCombustToSun(key, lon, sunLon, retrograde),
@@ -129,43 +172,25 @@ async function calculateVedicNatal(birth: Input['birth'], options: Input['option
       isPushkaraNavamsha: isPushkaraNavamsha(lon),
       d9SignIndex, d9SignZh: RASHIS[d9SignIndex].zhCN, d9House: wholeSignHouse(d9SignIndex, lagnaD9),
       d10SignIndex, d10SignZh: RASHIS[d10SignIndex].zhCN, d10House: wholeSignHouse(d10SignIndex, lagnaD10),
-      kp: locateKpSubLord(lon),
+      kp,
     };
     return { placement, raw: { lon, signIndex, d9SignIndex, isCombust: placement.isCombust } };
   }
   const lagna = place('lagna', lagnaLon, 0, false).placement;
   const grahas = {} as Record<GrahaKey, VedicPlacement>;
   const rawGrahas = {} as Record<GrahaKey, YogaPlacement>;
-  for (const key of [...ASHTAKAVARGA_PLANETS, 'rahu', 'ketu'] as const) {
+  const grahaKeys = [...ASHTAKAVARGA_PLANETS, 'rahu', 'ketu'] as const;
+  for (const key of grahaKeys) {
     const isNode = key === 'rahu' || key === 'ketu';
     const body = d1Chart.bodies[isNode ? nodeBodyKey : key];
     if (isNode && !body) throw new Error(`印占盘面缺少交点：${nodeBodyKey}`);
-    const lon = key === 'ketu' ? normalizeDegrees(body.lon + 180) : body.lon;
+    const lon = key === 'ketu' ? oppositeSiderealLongitude(body.lon) : body.lon;
     const { placement, raw } = place(key, lon, body.speed, body.retrograde);
     grahas[key] = placement;
     rawGrahas[key] = raw;
   }
 
-  return {
-    lagna, grahas, rawGrahas, d1Chart, natalJdUt,
-    basis: {
-      utcDateTime: new Date(resolved.utcTimestamp).toISOString(),
-      timezone: resolved.timezone,
-      julianDay: natalJdUt,
-      coordinates: {
-        latitude: birth.latitude,
-        longitude: birth.longitude,
-        accuracy: birth.coordinateAccuracy ?? 'unspecified',
-      },
-      ayanamsa,
-      ayanamsaLabel: VEDIC_AYANAMSA_LABELS[ayanamsa],
-      zodiacId,
-      nodeModel,
-      houseSystem: 'whole_sign' as const,
-      trueSolarTimeCorrection: corrected.correction ?? null,
-      engine: 'caelus 0.24.1',
-    },
-  };
+  return { lagna, grahas, rawGrahas, d1Chart };
 }
 
 const ashtottariBirthCache = new Map<string, ReturnType<typeof calculateAshtottariBirth>>();
@@ -210,7 +235,7 @@ async function buildVedicNatal(
   const yogakarakaPlanets = YOGAKARAKA_BY_LAGNA[lagnaSignIndex] ?? [];
   const navamshaSigns = Object.fromEntries(ASHTAKAVARGA_PLANETS.map((key) => [key, grahas[key].d9SignIndex])) as Record<AshtakavargaPlanet, number>;
   const apparentSolarHour = normalizeDeg(gast(embeddedEphemeris.data, natalJdUt) / DEG +
-    basis.coordinates.longitude - d1Chart.bodies.sun.ra + 180) / 15;
+    canonicalMeridian(basis.coordinates.longitude) - d1Chart.bodies.sun.ra + 180) / 15;
   const eclipseAtBirth = detectBirthEclipse(natalJdUt, d1Chart.bodies.moon.lon, d1Chart.bodies.sun.lon);
   const solarArc = solarDayNightArc(embeddedEphemeris, natalJdUt, basis.coordinates.latitude, basis.coordinates.longitude);
   const zone = { timezone: birth.timezone, timeZoneId: birth.timeZoneId };
@@ -227,7 +252,9 @@ async function buildVedicNatal(
     sankrantiLords,
   });
   const panchanga = computeVedicPanchanga(rawGrahas.sun.lon, moonLon, shadbala.lords.vara);
-  const grahaYuddha = detectGrahaYuddha(d1Chart.bodies);
+  const grahaYuddha = shadbala.yuddhaWars.map(({ transferVirupas: _, ...event }) => ({
+    ...event, winnerZh: GRAHA_NAMES[event.winner].zh, loserZh: GRAHA_NAMES[event.loser].zh,
+  }));
   const grahaLongitudes = Object.fromEntries(
     (Object.keys(rawGrahas) as GrahaKey[]).map((key) => [key, rawGrahas[key].lon]),
   ) as Record<GrahaKey, number>;
@@ -275,7 +302,10 @@ async function buildVedicNatal(
       })),
   };
 
-  const { atmakaraka, charakarakas, karakamshaLagna } = buildCharakarakas(grahas, rawGrahas);
+  const charakarakas = jaimini.charakarakas7.map(({ role, key, zhName, signDeg, signIndex, d9SignIndex }) =>
+    ({ role, key, zhName, signDeg, signIndex, d9SignIndex }));
+  const atmakaraka = jaimini.charakarakas7[0]!;
+  const karakamshaLagna = { signIndex: jaimini.karakamsha.signIndex, signZh: jaimini.karakamsha.signZh };
   const houses = buildVedicHouses(lagnaSignIndex, grahas);
 
   const limitations = [...chartTables.limitations];
@@ -287,6 +317,7 @@ async function buildVedicNatal(
     basis: secondNatal.basis,
     lagna: secondNatal.lagna,
     grahas: secondNatal.grahas,
+    ...(secondNatal.sandhi ? { sandhi: secondNatal.sandhi } : {}),
     doshas: evaluateVedicDoshas(secondNatal.rawGrahas, secondNatal.lagna.signIndex),
     warnings: secondNatal.d1Chart.warnings,
   };
@@ -312,6 +343,7 @@ async function buildVedicNatal(
     data: {
       basis,
       panchanga,
+      ...(natal.sandhi ? { sandhi: natal.sandhi } : {}),
       lagna,
       grahas,
       houses,

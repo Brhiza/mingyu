@@ -19,6 +19,10 @@ export function nameReading(item: { pinyin?: string; surnameReading?: string }):
   return 'surnameReading' in item && typeof item.surnameReading === 'string' ? item.surnameReading : item.pinyin;
 }
 
+export function nameReadingTones(item: Pick<PhoneticNameChar, 'pinyin' | 'surnameReading'>) {
+  return allNameReadings(nameReading(item)).map(reading => `${reading}，${detectToneCategory(reading)}`);
+}
+
 export function baseNameReading(pinyin: string): string {
   return pinyin.toLowerCase().replace(/[üǖǘǚǜ]/gu, 'v').normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '').replace(/v/g, 'ü');
@@ -82,7 +86,7 @@ export function evaluatePhoneticsAndForm(chars: readonly PhoneticNameChar[]) {
       final,
       toneCat: detectToneCategory(reading),
       toneNum: detectToneNumber(reading),
-      simplified: c.simplifiedStrokes ?? c.kangxiStrokes,
+      simplified: c.simplifiedStrokes ?? null,
     };
   });
 
@@ -115,16 +119,22 @@ export function evaluatePhoneticsAndForm(chars: readonly PhoneticNameChar[]) {
   ].filter(Boolean);
 
   const simplifiedCounts = parsed.map((p) => p.simplified);
-  const simplifiedTotal = simplifiedCounts.reduce((sum, n) => sum + n, 0);
-  const hardChars = parsed.filter((p) => p.simplified >= 16).map((p) => `${p.char}(${p.simplified}画)`);
-  const simplifiedSpan = simplifiedCounts.length > 0 ? Math.max(...simplifiedCounts) - Math.min(...simplifiedCounts) : 0;
+  // 康熙数理笔画与实际简体书写笔画不可互补。
+  const knownCounts = simplifiedCounts.filter((value): value is number => value !== null);
+  const complete = knownCounts.length === simplifiedCounts.length;
+  const simplifiedTotal = complete ? knownCounts.reduce((sum, n) => sum + n, 0) : null;
+  const hardChars = parsed.filter((p) => p.simplified !== null && p.simplified >= 16).map((p) => `${p.char}(${p.simplified}画)`);
+  const simplifiedSpan = !complete ? null : knownCounts.length ? Math.max(...knownCounts) - Math.min(...knownCounts) : 0;
   const formWarnings = [
     hardChars.length ? `高笔画难写·${hardChars.map(bracketed).join('、')}` : '',
-    simplifiedSpan >= 10 ? `简笔跨度${simplifiedSpan}画` : '',
+    simplifiedSpan !== null && simplifiedSpan >= 10 ? `简笔跨度${simplifiedSpan}画` : '',
   ].filter(Boolean);
 
   return {
     simplifiedTotal,
+    simplifiedLabel: simplifiedTotal === null ? '简体总笔画待考' : `简体${simplifiedTotal}画`,
+    missingReading: parsed.some(item => !item.base),
+    toneLabel: tones.includes('平') && tones.includes('仄') ? '平仄错落' : tones.includes('待考') ? '平仄待考' : '平仄单一',
     simplifiedCounts,
     hardChars,
     simplifiedSpan,

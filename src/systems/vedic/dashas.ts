@@ -1,9 +1,10 @@
-import { julianDayToTimestamp, TROPICAL_YEAR_DAYS } from '../astronomy/ephemeris';
-import { VIMSHOTTARI_ORDER, VIMSHOTTARI_YEARS, YOGINI_LORDS, YOGINIS } from 'caelus';
+import { julianDayToRoundedTimestamp as dashaBoundaryMs, TROPICAL_YEAR_DAYS } from '../astronomy/ephemeris';
+import { YOGINI_LORDS, YOGINIS } from 'caelus';
 import { ASHTOTTARI_ORDER, ASHTOTTARI_YEARS } from './ashtottari';
-import { GRAHA_NAMES, type GrahaKey } from './constants';
+import { GRAHA_NAMES, VIMSHOTTARI_ORDER, VIMSHOTTARI_YEARS, type GrahaKey } from './constants';
+import { dashaSubdivisions, DAY_PER_DASHA_YEAR, type DashaPeriod } from './dasha-intervals';
 
-export const DAY_PER_DASHA_YEAR = 365.25;
+export { DAY_PER_DASHA_YEAR, type DashaPeriod };
 export const SAVANA_DASHA_YEAR_DAYS = 360;
 export const TROPICAL_DASHA_YEAR_DAYS = TROPICAL_YEAR_DAYS;
 
@@ -28,9 +29,7 @@ export interface VimshottariMahaPeriod {
   isActive: boolean;
 }
 
-export type DashaPeriod<Lord extends string> = { lord: Lord; start: number; end: number };
-
-export const dashaBoundaryMs = (jd: number) => Math.round(julianDayToTimestamp(jd));
+export { dashaBoundaryMs };
 
 export function dashaTime(jd: number, targetMs: number | undefined) {
   return targetMs === undefined ? jd : dashaBoundaryMs(jd);
@@ -71,17 +70,9 @@ export function dashaTimeline<Lord extends string>(
 export function activeSubdivision<Lord extends string>(
   parent: DashaPeriod<Lord>, order: readonly Lord[], years: Record<Lord, number>, targetJd: number, targetMs?: number,
 ) {
-  const first = order.indexOf(parent.lord);
-  const total = order.reduce((sum, lord) => sum + years[lord], 0);
   const target = targetMs ?? targetJd;
-  let start = parent.start;
-  let weight = 0;
-  for (let i = 0; i < order.length; i++) {
-    const lord = order[(first + i) % order.length];
-    weight += years[lord];
-    const end = i === order.length - 1 ? parent.end : parent.start + (parent.end - parent.start) * weight / total;
-    if (dashaTime(start, targetMs) <= target && target < dashaTime(end, targetMs)) return { lord, start, end };
-    start = end;
+  for (const period of dashaSubdivisions(parent, order, years)) {
+    if (dashaTime(period.start, targetMs) <= target && target < dashaTime(period.end, targetMs)) return period;
   }
   return undefined;
 }
@@ -179,7 +170,7 @@ export function computeAuxDashasAtJd(input: {
     start: idx === 0 ? p.endJd - yoginiYears[p.yogini] * DAY_PER_DASHA_YEAR : p.startJd,
     end: p.endJd,
   }));
-  const targetMs = Math.round(julianDayToTimestamp(input.targetJdUt));
+  const targetMs = dashaBoundaryMs(input.targetJdUt);
   const yPeriods = baseYogini.length
     ? extendDashaTimeline(baseYogini, YOGINIS, yoginiYears, input.targetJdUt, targetMs)
     : [];

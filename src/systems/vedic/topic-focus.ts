@@ -1,5 +1,6 @@
+import { comparisonText } from '../shared/comparison-text';
 import { isGenericOverviewOnly, parseQuestionContext, stripNegatedClauses, type QuestionTopic } from '../question-context';
-import { civilYmdFromIso, resolveIsMinor } from '../minor-guard';
+import { resolveNatalMinor } from '../shared/natal-age';
 import type { LagnaFunctionalRoles } from './analysis';
 import { GRAHA_DIGNITY_RULES, GRAHA_NAMES, RASHIS, type GrahaKey } from './constants';
 import { evaluateD9DignityState } from './dasha-adjudication';
@@ -51,13 +52,12 @@ const SYNASTRY_NEGATED_MARRIAGE_RE = /(?:不看|不算|别看|不要|不想看|�
 
 export function detectVedicMinor(data: VedicChartData, rawQuestion: string): boolean {
   const refIso = data.gochara?.referenceTime ?? data.dashas?.active?.targetUtcDateTime;
-  const refYmd = civilYmdFromIso(refIso, true);
   const parsedQ = parseQuestionContext(rawQuestion);
   const b1 = data.input?.birth ?? ((data as { birthYear?: number }).birthYear !== undefined
     ? { year: (data as { birthYear?: number }).birthYear! }
     : parsedQ.birthYear !== undefined ? { year: parsedQ.birthYear } : undefined);
   const b2 = data.input?.birth2;
-  return resolveIsMinor({ births: [b1, b2], ref: refYmd, question: rawQuestion });
+  return resolveNatalMinor([b1, b2], refIso, rawQuestion);
 }
 
 function resolvePrimaryVedicTopic(
@@ -124,7 +124,7 @@ function shadbalaTag(data: VedicChartData, key: GrahaKey): string {
   if (key === 'rahu' || key === 'ketu') return '影星';
   const entry = data.shadbala.ranking.find((r) => r.key === key);
   if (!entry) return '六力未详';
-  return `六力${Math.round(entry.totalVirupas)}/${entry.minimumVirupas}${entry.meetsMinimum ? '达标' : '未达标'}`;
+  return `六力${comparisonText(entry.totalVirupas, 0, entry.minimumVirupas)}/${entry.minimumVirupas}${entry.meetsMinimum ? '达标' : '未达标'}`;
 }
 
 function grahaAspectOffsets(key: GrahaKey): readonly number[] {
@@ -209,7 +209,9 @@ function buildKarakasAndVargaSummary(data: VedicChartData, topic: VedicFocusTopi
     const lagnaLordKey = data.lagnaFunctionalRoles.lagnaLord;
     const h6Rank = data.shadbala.ranking.find((r) => r.key === sixth.lord)?.totalVirupas ?? 0;
     const h1Rank = data.shadbala.ranking.find((r) => r.key === lagnaLordKey)?.totalVirupas ?? 0;
-    const balance = h1Rank >= h6Rank ? `命主${GRAHA_NAMES[lagnaLordKey].zh}(${Math.round(h1Rank)}v)≥6宫主${sixth.lordZh}(${Math.round(h6Rank)}v)` : `6宫主${sixth.lordZh}(${Math.round(h6Rank)}v)>命主${GRAHA_NAMES[lagnaLordKey].zh}(${Math.round(h1Rank)}v)`;
+    const self = `命主${GRAHA_NAMES[lagnaLordKey].zh}(${comparisonText(h1Rank, 0, h6Rank)}v)`;
+    const opponent = `6宫主${sixth.lordZh}(${comparisonText(h6Rank, 0, h1Rank)}v)`;
+    const balance = h1Rank >= h6Rank ? `${self}≥${opponent}` : `${opponent}>${self}`;
     const checkTargets = [1, 10, 11];
     const pressures = (['mars', 'saturn', 'rahu', 'ketu'] as const)
       .map((k) => {

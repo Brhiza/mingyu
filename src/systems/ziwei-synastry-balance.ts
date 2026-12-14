@@ -337,17 +337,19 @@ export function buildZiweiSynastryFlyingBalance(
   return { relationship, luPattern, p1ToP2Lu, p2ToP1Lu, jiModulations, coreOverlays };
 }
 
-/** 紫微合盘确定性量化契合度评分（0–100 分）。 */
+/** 紫微合盘规则分，按百分制展示，限幅至 20–98。 */
 export function scoreZiweiSynastry(balance: ZiweiSynastryFlyingBalance) {
+  const base = 55, floor = 20, ceiling = 98;
   const luScore = Math.min(25, balance.p1ToP2Lu.length * 4 + balance.p2ToP1Lu.length * 4 + (balance.luPattern === '双向互禄' ? 8 : 0));
   const overlayScore = Math.min(15, balance.coreOverlays.length * 3);
-  const bufferedJi = balance.jiModulations.filter((j) => j.status === '有缓冲').length;
+  const relief = balance.jiModulations.filter((j) => j.status === '有缓冲').length * 2;
   const rawJiPenalty = balance.jiModulations.reduce((sum, j) => sum + (j.status === '无明解' ? 6 : j.status === '叠忌承压' ? 5 : j.status === '吉煞并见（须防叠忌/交战）' ? 3 : 1), 0);
-  const score = Math.max(20, Math.min(98, 55 + luScore + overlayScore + bufferedJi * 2 - rawJiPenalty));
+  const raw = base + luScore + overlayScore + relief - rawJiPenalty;
+  const score = Math.max(floor, Math.min(ceiling, raw));
   const tier = score >= 80 ? '高契合' : score >= 65 ? '中高可磨合' : score >= 50 ? '喜忌交织' : '磨合阻力偏大';
   return {
     score,
     tier,
-    summary: `合盘量化契合度：${score}/100（${tier}｜互禄+${luScore}分、核心宫叠合+${overlayScore}分、冲忌压力-${rawJiPenalty}分）`,
+    summary: `合盘量化契合度：${score}/100（${tier}｜基数${base}分、互禄+${luScore}分、核心宫叠合+${overlayScore}分、缓冲+${relief}分、冲忌压力-${rawJiPenalty}分，合计${raw}分，限幅${floor}–${ceiling}）。规则分，非现实概率。`,
   };
 }

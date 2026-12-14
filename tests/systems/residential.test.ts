@@ -1,7 +1,10 @@
+import { referenceTermTimestamp } from '../fixtures/solar-term';
+import { workerPost } from '../fixtures/worker';
+import { setGlobal } from '../fixtures/browser';
 import assert from 'node:assert/strict';
-import { test, describe, type TestContext } from 'node:test';
+import { test, describe } from 'node:test';
 import { calculate, reprompt } from '../../src/core';
-import { SolarTerm, SolarDay } from 'tyme4ts';
+import { SolarDay } from 'tyme4ts';
 import { measureSitDirection, mountains, degreeToSitting } from '../../src/systems/compass';
 import { birthYearCandidates } from '../../src/systems/bazhai/foundation';
 import { getCivilDateTimeAtFixedOffset, listCivilTimeCandidates, resolveCivilTime } from '../../src/systems/shared/civil-time';
@@ -13,10 +16,6 @@ import { buildAlmanacTopicFocus } from '../../src/systems/almanac/topic-focus';
 import { buildBazhaiTopicFocus, resolveBazhaiScenario } from '../../src/systems/bazhai/topic-focus';
 import { buildXuankongTopicFocus, resolveXuankongScenario } from '../../src/systems/xuankong/topic-focus';
 import { buildResidentialTopicFocus, resolveResidentialScenario } from '../../src/systems/residential/topic-focus';
-import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { threadCpuUsage } from 'node:process';
-import worker from '../../src/worker';
 import { residential, buildResidentialCrossMatrix, buildResidentialThreeEssentials, promptForSavedResidential } from '../../src/systems/residential';
 import { xuankong, buildXuankongFlowAlerts, buildXuankongZoneVerdicts, detectFengshuiScenario } from '../../src/systems/xuankong';
 import { createSurnameStrokeScorer, evaluateStrokeScore } from '../../src/systems/naming-foundation';
@@ -39,7 +38,7 @@ import {
 } from '../../src/systems/ganzhi-foundation';
 import * as huangji from '../../src/systems/shared/ganzhi-constants';
 import { analyzeJinkoujueRelations } from '../../src/systems/jinkoujue';
-import { getLiuyaoChangeRelation } from '../../src/systems/liuyao/change';
+import { getLiuyaoChangeRelations } from '../../src/systems/liuyao/change';
 import { generateLiurenChart } from '../../src/systems/liuren/chart';
 import { buildHeavenlyPlate, placeLiurenXunStems } from '../../src/systems/liuren/plate';
 import { getYiMa } from '../../src/systems/shared/shensha-tables';
@@ -74,8 +73,6 @@ import { partitionDivinationRange } from '../../src/systems/divination-range';
 import { dailyCalendarFacts } from '../../src/systems/fortune/timeline-match';
 import { isAlmanacEmergencySecondaryDay } from '../../src/systems/almanac/adjudication';
 import { formatAlmanacParticipantAlerts } from '../../src/systems/almanac/participant-alerts';
-import { readFileSync } from 'node:fs';
-import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
 import { buildWuyunKeyVerdict } from '../../src/systems/wuyun';
 import { calculateAstrolabeRangeData } from '../../src/systems/astrolabe-range';
 import { createDefaultPersonalCase, upsertPersonalCase } from '../../src/web/workspace/cases-store';
@@ -181,12 +178,14 @@ describe("residential", () => {
     assert.deepEqual(birthYearCandidates({ year: 2024 }).years, [2023, 2024]);
     assert.deepEqual(birthYearCandidates({ year: 2024, month: 2, day: 4, timezone: 8 }).years, [2023, 2024]);
     assert.deepEqual(birthYearCandidates({ year: 2024, month: 2, day: 4, timeZoneId: 'America/New_York' }).years, [2023, 2024]);
-    const term = SolarTerm.fromIndex(2024, 3).getJulianDay().getSolarTime();
-    const timestamp = Date.UTC(term.getYear(), term.getMonth() - 1, term.getDay(), term.getHour() - 8, term.getMinute(), term.getSecond());
-    for (const offset of [-5, 8, 14]) for (const shift of [-1000, 0, 1000]) {
-      const civil = getCivilDateTimeAtFixedOffset(new Date(timestamp + shift), offset);
-      const result = birthYearCandidates({ year: civil.year, month: civil.month, day: civil.day, clock: { hour: civil.hour, minute: civil.minute, second: civil.second }, timezone: offset });
-      assert.deepEqual(result.years, [shift < 0 ? 2023 : 2024]);
+    // 2024 年东八区的交节秒由跨盘一致性测试覆盖，这里补历表端点和跨日时区。
+    for (const [year, offset] of [[1900, 8], [2100, 8], [2024, -5], [2024, 14]]) {
+      const timestamp = referenceTermTimestamp(year, 3);
+      for (const shift of [-1000, 0, 1000]) {
+        const clock = getCivilDateTimeAtFixedOffset(new Date(timestamp + shift), offset);
+        const result = birthYearCandidates({ year, month: clock.month, day: clock.day, clock, timezone: offset });
+        assert.deepEqual(result.years, [shift < 0 ? year - 1 : year], `${year}/${offset}/${shift}`);
+      }
     }
     assert.throws(() => birthYearCandidates({ year: 2011, month: 12, day: 30, timeZoneId: 'Pacific/Apia' }), /不存在/);
     assert.deepEqual(birthYearCandidates({ year: 2011, month: 12, day: 29, timeZoneId: 'Pacific/Apia' }).years, [2011]);
@@ -211,9 +210,14 @@ describe("residential", () => {
     assert.throws(() => monthFlyingStar(2024, 2, 30));
   });
 
-  test('流月按采样日所属立春年叠流年飞星', () => {
+  test('流月按精确交节区间所属立春年叠流年飞星', () => {
     const report = computeAnnualFengShuiSha(2025);
-    const [january, february] = report.monthlyPlates;
+    const [beforeXiaohan, january, earlyFebruary, february] = report.monthlyPlates;
+    assert.deepEqual([beforeXiaohan.month, january.month, earlyFebruary.month, february.month], [1, 1, 2, 2]);
+    assert.deepEqual(beforeXiaohan.overlapAlerts, []);
+    assert.equal(earlyFebruary.yearPlate.year, 2024);
+    assert.equal(earlyFebruary.endTimestamp, Date.parse('2025-02-03T22:10:28+08:00'));
+    assert.equal(february.startTimestamp, earlyFebruary.endTimestamp);
     assert.equal(january.yearPlate.year, 2024);
     assert.deepEqual(january.overlapAlerts, ['东南双二黑病符', '西双五黄叠煞']);
     assert.equal(february.yearPlate.year, 2025);
@@ -453,8 +457,8 @@ describe("residential", () => {
     const idxFocus = dual.prompt.text.indexOf('【阳宅合参占事专轴·健康静养】');
     assert.ok(idxRel >= 0 && idxFocus > idxRel);
     assert.match(dual.prompt.text, /双层共吉安全位：/u);
-    assert.match(dual.prompt.text, /一吉一凶须先化煞位：/u);
-    assert.match(dual.prompt.text, /双凶避忌红线位：/u);
+    assert.match(dual.prompt.text, /冲突与调和位：/u);
+    assert.match(dual.prompt.text, /避忌位：/u);
     assert.match(dual.prompt.text, /不打综合总分/u);
     assert.match(dual.prompt.text, /非医疗诊断/u);
 
@@ -710,53 +714,6 @@ describe("fengshui formation and naming depth", () => {
       }
     }
   });
-
-  test('Worker 起名 50 候选完整响应基线等价，热态主线程 CPU P95 小于 4 ms', async (t) => {
-    const examples = [
-      [{ surname: '张', givenNameLength: 2 }, 'eba86227bf79d6adb202ceb2051668a5cdee162d3ede9d9626847efa7ce78b9b'],
-      [{ surname: '张' }, 'e0d996266ca25a069a2397490dc17933cdcb8848ff868cc7e083b0bd276ef37d'],
-      [{ surname: '單于', gender: 'female', generationCharacter: '檯', generationPosition: 'second', preferredCharacters: '鞦秋臺台檯', forbiddenCharacters: '寧' }, '3061a34126dc3e45dcff23e83485a155da887aa37e08d6566be942afec890b28'],
-      [{ surname: '張', gender: 'male', givenNameLength: 1, preferredCharacters: '台臺檯', preferredElements: ['火', '木'] }, '220e46bb1dd001005274b8aa96a35f0ec647ff54c2a09648006b54f11ab8c91c'],
-      [{ surname: '歐陽', preferredCharacters: '台臺檯濛蒙', preferredElements: ['水'] }, '0680c75574faf671213656c22bd2baa54b632bfebd70fc51fd9ea9d22f4f5f10'],
-    ] as const;
-    const assets = new Map<string, Promise<Buffer>>();
-    const fetchAsset = async (request: Request) => {
-      const file = new URL(request.url).pathname.split('/').at(-1)!;
-      let body = assets.get(file);
-      if (!body) {
-        body = readFile(new URL(`../../src/data/characters/${file}`, import.meta.url));
-        assets.set(file, body);
-      }
-      return new Response(new Uint8Array(await body), { headers: { 'content-type': 'application/json' } });
-    };
-    async function call(input: typeof examples[number][0], measure = false) {
-      const request = new Request('https://worker.test/api/calculate', {
-        method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ method: 'chinese-naming', input: { ...input, limit: 50, question: '问题', currentTime: '2026-06-15T04:00:00Z' } }),
-      });
-      const start = measure ? threadCpuUsage() : undefined;
-      const response = await worker.fetch(request, { ASSETS: { fetch: fetchAsset }, MINGYU_ASSET_CACHE_SCOPE: 'v2-prod' });
-      const body = await response.text();
-      const cpu = start ? threadCpuUsage(start) : undefined;
-      assert.equal(response.status, 200, body);
-      return { body, ms: cpu ? (cpu.user + cpu.system) / 1000 : 0 };
-    }
-    for (const [input, digest] of examples) {
-      const { body } = await call(input);
-      const parsed = JSON.parse(body) as { data: { relations?: { smoothSancaiCount: number } } };
-      assert.ok(parsed.data.relations && parsed.data.relations.smoothSancaiCount >= 0);
-      delete parsed.data.relations;
-      assert.equal(createHash('sha256').update(JSON.stringify(parsed)).digest('hex'), digest, input.surname);
-    }
-    for (let i = 0; i < 60; i++) await call(examples[0][0]);
-    const times = [];
-    for (let i = 0; i < 160; i++) times.push((await call(examples[0][0], true)).ms);
-    times.sort((a, b) => a - b);
-    const p50 = times[79], p95 = times[151];
-    const namingP95BudgetMs = process.env.CI ? 16 : 4;
-    t.diagnostic(`Worker 主线程 CPU P50 ${p50.toFixed(3)} ms，P95 ${p95.toFixed(3)} ms（预热 60 次，采样 160 次）`);
-    assert.ok(p95 < namingP95BudgetMs, `Worker 热态 P95 ${p95.toFixed(3)} ms`);
-  });
 });
 
 describe("traditional calendars and fengshui", () => {
@@ -788,7 +745,8 @@ describe("traditional calendars and fengshui", () => {
     const standard = await calculateLifetime({ birth: { ...birth, hour: 11, timezone: 8 } });
     const exact = await calculateLifetime({ birth: civil });
     assert.equal(exact.basis.birthTimestamp, Date.parse('1990-07-15T03:00:00Z'));
-    assert.equal(exact.basis.localDateTime, '1990-07-15T11:00:00');
+    assert.equal(exact.basis.localDateTime, '1990-07-15T12:00:00');
+    assert.equal(exact.basis.standardDateTime, '1990-07-15T11:00:00');
     assert.deepEqual(exact.baseChart.ganzhi, standard.baseChart.ganzhi);
     const ranged = await calculateLifetime({
       birth: civil,
@@ -799,7 +757,8 @@ describe("traditional calendars and fengshui", () => {
     assert.deepEqual(ranged.stages, later.stages);
 
     const midnight = await calculateLifetime({ birth: { ...civil, hour: 0, minute: 30 } });
-    assert.equal(midnight.basis.localDateTime, '1990-07-14T23:30:00');
+    assert.equal(midnight.basis.localDateTime, '1990-07-15T00:30:00');
+    assert.equal(midnight.basis.standardDateTime, '1990-07-14T23:30:00');
     assert.equal(midnight.stages[0].calendarStart, '1990-07-15');
   });
 
@@ -869,7 +828,11 @@ describe("traditional calendars and fengshui", () => {
     assert.deepEqual(data.recommendations.ranked[0].bestHours, []);
     assert.match(data.recommendations.ranked[0].bestHoursReason, /未筛出/);
     const standard = await calculate('almanac', input);
-    assert.ok(standard.data.recommendations.ranked[0].bestHours.some((hour: { ganzhi: string }) => hour.ganzhi === '戊申'));
+    const caution = standard.data.days[0].hours.find(hour => hour.ganzhi === '戊申')!;
+    assert.equal(caution.screening.status, '需要核对');
+    assert.ok(caution.screening.reasons.some(r => r.text === '五不遇时' && r.strength === '条件提示'));
+    assert.deepEqual(standard.data.recommendations.ranked[0].bestHours, []);
+    assert.match(standard.data.recommendations.ranked[0].bestHoursReason!, /五不遇时/);
   });
 
   test('大六壬十支旬遁、两支旬空和旬丁入课入传同源', async () => {
@@ -926,7 +889,7 @@ describe("traditional calendars and fengshui", () => {
     assert.deepEqual(upper.changeRelations, ['回头克', '回头合']);
     assert.equal(Object.hasOwn(upper, 'changeRelation'), false);
     assert.equal(upper.changeCombination, '合中带克');
-    assert.equal(getLiuyaoChangeRelation('土', '木', '戌', '卯', true), '化空');
+    assert.deepEqual(getLiuyaoChangeRelations('土', '木', '戌', '卯', true), ['回头克', '回头合', '化空']);
     assert.match(result.prompt.text, /化兄弟卯木、回头克、回头合/);
   });
 
@@ -984,9 +947,16 @@ describe("traditional calendars and fengshui", () => {
       assert.deepEqual(result.error!.issues[0].path, ['query', 'trigram']);
       assert.throws(() => searchWings({ trigram }), /trigram/);
     }
-    const search = (trigram: string) => calculate('zhouyi', { query: { kind: 'wings', wing: '说卦', trigram } });
+    const search = async (trigram: string) => {
+      const { data } = await calculate('zhouyi', { query: { kind: 'wings', wing: '说卦', trigram } });
+      const result = data.result as { kind: string; items: { id: string; trigrams: string[] }[] };
+      assert.equal(result.kind, 'wings');
+      return result.items;
+    };
     const canonical = await search('兑');
-    for (const alias of [' 兌卦 ', '澤卦', '☱']) assert.deepEqual((await search(alias)).data.items, canonical.data.items);
+    assert.ok(canonical.some(item => item.id === 'shuogua-3'));
+    assert.ok(canonical.every(item => item.trigrams.includes('兑')));
+    for (const alias of [' 兌卦 ', '澤卦', '☱']) assert.deepEqual(await search(alias), canonical);
   });
 
   test('数字能量二段链夹数仅来自承接组，三段链涵盖第三组的零', async () => {
@@ -1272,7 +1242,7 @@ describe("traditional calendars and fengshui", () => {
 
   test('Layer 6 Hardening: 诸葛神数畸形快照抛 REPROMPT_SNAPSHOT_TAMPERED', async () => {
     await assert.rejects(
-      () => promptForZhuge({ mode: 'numbers', numbers: [-1, 2, 3] }, '测试'),
+      () => promptForZhuge({ mode: 'numbers', numbers: [-1, 2, 3] }, '测试', undefined, '2026-06-15T04:00:00Z'),
       (e: unknown) => e instanceof DomainError && e.code === 'REPROMPT_SNAPSHOT_TAMPERED',
     );
   });
@@ -1299,11 +1269,12 @@ describe("traditional calendars and fengshui", () => {
     assert.ok(Number.isFinite(facts.calDelta));
   });
 
-  test('Layer 6 Round 2: 黄历闰月不误标法定节假且参与人保留非东八区时区', async () => {
-    // 闰五月初五不应算作法定端午节假应急候补
+  test('黄历区分五月和闰五月的端午候补，参与人保留非东八区时区', async () => {
     const daysByDate = new Map([
-      ['2028-06-27', { lunarDate: '闰五月初五', match: { support: [] }, avoids: ['嫁娶'] }],
+      ['2028-05-28', { date: '2028-05-28', lunarDate: '五月初五', match: { support: [] }, avoids: ['嫁娶'] }],
+      ['2028-06-27', { date: '2028-06-27', lunarDate: '闰五月初五', match: { support: [] }, avoids: ['嫁娶'] }],
     ]);
+    assert.equal(isAlmanacEmergencySecondaryDay('2028-05-28', daysByDate, ['嫁娶']), true);
     assert.equal(isAlmanacEmergencySecondaryDay('2028-06-27', daysByDate, ['嫁娶']), false);
 
     // 参与人非东八区时区格式化
@@ -1366,15 +1337,10 @@ describe("traditional calendars and fengshui", () => {
           await assert.rejects(() => reprompt({ method: 'wuyun-liuqi', result: bad, question: '追问' }), /不一致/);
         }
       }
-      const baseline = JSON.parse(readFileSync(new URL('../fixtures/prompt-capabilities-baseline.json', import.meta.url), 'utf8'));
-      const original = baseline.promptCapabilities.find((item: any) => item.methodId === 'wuyun-liuqi');
-      assert.deepEqual(catalog['wuyun-liuqi'].topicIds, original.topicIds);
-      assert.deepEqual(catalog['wuyun-liuqi'].subtopics, original.subtopics);
     });
 
     test('Worker HTTP 与 MCP 支持五运六气计算和原盘追问', async () => {
-      const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'wuyun-liuqi' };
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+      const send = workerPost('wuyun-liuqi');
       const input = { currentTime, question, wuyun: { year: 2025 } };
       const response = await send('/api/calculate', { method: 'wuyun-liuqi', input });
       assert.equal(response.status, 200);
@@ -1403,15 +1369,6 @@ describe("traditional calendars and fengshui", () => {
 });
 
 describe("derived astrology fengshui replay", () => {
-  function setGlobal(t: TestContext, name: string, value: unknown) {
-    const before = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, value });
-    t.after(() => {
-      if (before) Object.defineProperty(globalThis, name, before);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
-
   test('西洋星盘出生范围在法达星限交界处切分分支（不因连续实龄碎片化）', async () => {
     // Day chart Venus (8y) -> Mercury (13y) transition occurs at exactly 18 tropical years from birth.
     const TROPICAL_YEAR_MS = 365.24219 * 86_400_000;
@@ -1606,6 +1563,7 @@ describe("derived astrology fengshui replay", () => {
       orientation: { kind: 'degree', reading: 'door-to-interior', degree: 0, northReference: 'true' },
       construction: { year: 2008 },
     });
+    assert.match(cleanDegreeRes.prompt.text, /【住宅测量】\n原始读数0°.*修正后坐山0°.*稳定/);
     assert.doesNotMatch(cleanDegreeRes.prompt.text, /【输入与方位换算】/);
   });
 

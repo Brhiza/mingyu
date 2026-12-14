@@ -35,7 +35,7 @@ export function buildInitialRangeSeed(person?: Partial<PersonalCase>) {
     if (!validation.ok) throw new Error(validation.message);
     birth = buildRangeBirth(seed);
   } catch (err) {
-    birth = buildRangeBirth({ ...seed, ...defaults, calendar: 'solar', isLeapMonth: false, timeReverseBirthRange: undefined, timeZoneId: undefined });
+    birth = buildRangeBirth({ ...seed, ...defaults, calendar: 'solar', isLeapMonth: false, reverseSource: null, timeReverseBirthRange: undefined, timeZoneId: undefined });
     dateError = err instanceof Error ? err.message : '请重新选择出生日期。';
   }
   const { year, month, day, hour: hhNum, minute: mmNum } = birth;

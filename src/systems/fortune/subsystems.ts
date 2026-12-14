@@ -1,6 +1,6 @@
 import reference from './data/fortune-reference.json';
 import type { resolveBirthClock } from '../birth-time';
-import type { ZiweiMonthlySample } from '../ziwei';
+import type { ZiweiMonthlySegment } from '../ziwei';
 import { isKe, isSheng } from '../ganzhi-foundation';
 import { remember } from './cache';
 import type { getYearlyMonthWindows } from './timeline';
@@ -152,7 +152,7 @@ export async function computePersonalZiwei(
 ): Promise<{
   summary: PersonalZiweiSummary | null;
   majorStars: string[];
-  monthlySamples?: ZiweiMonthlySample[];
+  monthlySegments?: ZiweiMonthlySegment[];
   omittedReason?: string;
 }> {
   if (!source.birth || !source.gender) {
@@ -161,10 +161,11 @@ export async function computePersonalZiwei(
   try {
     const { collectZiweiMajorStars, calculateZiweiIndependentData } = await import('../ziwei');
     const zwData = await calculateZiweiIndependentData({
+      rules: source.ziweiRules,
       birth: source.birth,
       gender: source.gender,
       ...(useReferenceTime ? { referenceTime: anchorIso } : {}),
-    }, yearlyMonthWindows?.map(({ midTs }) => midTs), undefined, undefined);
+    }, yearlyMonthWindows);
     if (!('unknown' in zwData) && zwData.reference) {
       const majorStars = collectZiweiMajorStars(zwData.natal.palaces);
       const layers = zwData.reference.layers;
@@ -180,6 +181,8 @@ export async function computePersonalZiwei(
       return {
         summary: {
           natalMingPalace: zwData.natal.soulBranch,
+          periodName: zwData.reference.decadalPeriod.kind === 'childhood' ? '童限' : '大限',
+          monthLabel: zwData.reference.monthLabel,
           ...(natalMutagens.length ? { natalMutagens } : {}),
           decadalPalace: palace('decadal'),
           decadalMutagens: mutagens('decadal'),
@@ -191,12 +194,12 @@ export async function computePersonalZiwei(
           dailyMutagens: mutagens('daily'),
         },
         majorStars,
-        monthlySamples: zwData.monthlySamples,
+        monthlySegments: zwData.monthlySegments,
       };
     }
     return 'unknown' in zwData
       ? { summary: null, majorStars: [], omittedReason: reference.omissions.ziweiClock }
-      : { summary: null, majorStars: [], monthlySamples: zwData.monthlySamples, omittedReason: reference.omissions.ziweiBeforeBirth };
+      : { summary: null, majorStars: [], monthlySegments: zwData.monthlySegments, omittedReason: reference.omissions.ziweiBeforeBirth };
   } catch (err) {
     return { summary: null, majorStars: [], omittedReason: err instanceof Error ? err.message : reference.omissions.ziweiFallback };
   }
@@ -209,6 +212,7 @@ export async function computePersonalAstrolabe(
   year: number,
   month: number,
   day: number,
+  anchorIso: string,
 ): Promise<{
   summary: PersonalAstrolabeSummary | null;
   omittedReason?: string;
@@ -224,8 +228,10 @@ export async function computePersonalAstrolabe(
     return { summary: null, omittedReason: reference.omissions.astroZone };
   }
   try {
-    const flowRef =
-      scope === 'daily'
+    // 保留日运的七星范围、月/年盘的独立当地正午基准。显式选月日时与历法基准同一瞬时。
+    const explicit = scope === 'monthly' ? source.target?.day !== undefined
+      : scope === 'yearly' && source.target?.month !== undefined;
+    const flowRef = explicit ? ({ kind: 'instant', at: anchorIso } as const) : scope === 'daily'
         ? ({ kind: 'day', year, month, day } as const)
         : scope === 'monthly'
           ? ({ kind: 'month', year, month } as const)
@@ -242,7 +248,10 @@ export async function computePersonalAstrolabe(
       reference: flowRef,
       techniques: scope === 'yearly' ? ['transit', 'solar-return'] : ['transit'],
     });
-    return { summary };
+    const referenceNote = explicit
+      ? `西洋行运取同一瞬时（${anchorIso}）。`
+      : `西洋行运取出生地当地${year}年${scope === 'yearly' ? 7 : month}月${scope === 'yearly' ? 1 : scope === 'monthly' ? 15 : day}日正午。`;
+    return { summary: { ...summary, referenceNote } };
   } catch (err) {
     return { summary: null, omittedReason: err instanceof Error ? err.message : reference.omissions.astroFallback };
   }

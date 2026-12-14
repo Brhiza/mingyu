@@ -4,6 +4,8 @@ export const calendarExamples = [
   { kind: 'time-scales', time: { year: 2000, month: 1, day: 1, hour: 12, minute: 0, timezone: 0 } },
   { kind: 'true-solar', birth: { year: 2024, month: 2, day: 10, hour: 8, minute: 0, timezone: 8 }, longitude: 116.4 },
   { kind: 'solar-illumination', time: { year: 2024, month: 6, day: 21, hour: 12, minute: 0, timezone: 0 }, latitude: 40, longitude: 0 },
+  { kind: 'lunar-conversion', from: 'solar', year: 2057, month: 9, day: 28 },
+  { kind: 'lunar-conversion', from: 'lunar', year: 2033, month: 11, day: 1, leapMonth: true },
 ];
 export const methodExamples = {
   instant: { type: 'bazi-ziwei', question: '问题' },
@@ -28,7 +30,7 @@ export const methodExamples = {
   'wuyun-liuqi': { question: '问题', wuyun: { year: 2025 } },
   'huangji-jingshi': { question: '问题', huangji: { mode: 'year', year: 2025 } },
   jinkoujue: { question: '问题', jinkoujue: { method: 'branch', branch: '午' } },
-  liuren: { question: '问题', prompt: { liurenTemplate: 'shiye' } },
+  liuren: { question: '问题', prompt: { topicId: 'career' } },
   meihua: { question: '问题', meihua: { method: 'number', number: 135 } },
   liuyao: { question: '问题', liuyao: { method: 'manual', yaos: [6, 7, 8, 9, 7, 8] } },
   taiyi: { question: '问题', taiyi: { scope: 'year', year: 2025 } },

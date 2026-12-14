@@ -15,7 +15,6 @@ import {
   splitSurname,
   getSurnameReading,
 } from '../../src/systems/naming-foundation';
-import { searchBaziDates } from '../../src/systems/bazi-reverse';
 import { analyzeChineseNameRelations } from '../../src/systems/chinese-name';
 import { evaluateNamingHomophonePenalty, chineseNaming } from '../../src/systems/chinese-naming';
 import { analyzeMagneticChainRelations, numberEnergy, numberEnergyPair } from '../../src/systems/number-energy';
@@ -184,25 +183,34 @@ describe("chinese naming", () => {
     assert.equal(manual.data.preference.source, '用户指定');
     assert.deepEqual(manual.data.analysis.preferredElements, ['木']);
     assert.deepEqual(manual.data.analysis.elementMatches, []);
-    assert.match(manual.prompt.text, /名字补益喜用：无/);
+    assert.match(manual.prompt.text, /指定五行木：名字命中无/);
+    assert.match(manual.prompt.text, /出生用神复核（水：喜）/);
     assert.doesNotMatch(manual.prompt.text, /(?:人|总)格水合喜用/);
   });
 
   test('evaluatePhoneticsAndForm 确定性检出双声、叠韵、三连上声、全平及繁简笔画跨度', () => {
+    const flat = evaluatePhoneticsAndForm([
+      { char: '林', pinyin: 'lín', kangxiStrokes: 8, simplifiedStrokes: 8 },
+      { char: '岚', pinyin: 'lán', kangxiStrokes: 12, simplifiedStrokes: 7 },
+    ]);
+    assert.deepEqual(flat.alliterationPairs, ['林岚(l)']);
+    assert.equal(flat.allFlat, true);
+    assert.ok(flat.soundWarnings.includes('全平偏直'));
+
     // 张景清: zhāng jǐng qīng -> 景清 叠韵 (ing)
     const rhymeCase = evaluatePhoneticsAndForm([
-      { char: '张', simplified: '张', traditional: '張', kangxiStrokes: 11, simplifiedStrokes: 7, wuxing: '火', common: true, structure: '左右', pinyin: 'zhāng', radical: '弓', isSurname: true, traditionalStrokes: 11, kangxiVolume: null, kangxiSection: null },
-      { char: '景', simplified: '景', traditional: '景', kangxiStrokes: 12, simplifiedStrokes: 12, wuxing: '木', common: true, structure: '上下', pinyin: 'jǐng', radical: '日', isSurname: false, traditionalStrokes: 12, kangxiVolume: null, kangxiSection: null },
-      { char: '清', simplified: '清', traditional: '清', kangxiStrokes: 12, simplifiedStrokes: 11, wuxing: '水', common: true, structure: '左右', pinyin: 'qīng', radical: '水', isSurname: false, traditionalStrokes: 12, kangxiVolume: null, kangxiSection: null },
+      { char: '张', pinyin: 'zhāng', kangxiStrokes: 11, simplifiedStrokes: 7 },
+      { char: '景', pinyin: 'jǐng', kangxiStrokes: 12, simplifiedStrokes: 12 },
+      { char: '清', pinyin: 'qīng', kangxiStrokes: 12, simplifiedStrokes: 11 },
     ]);
     assert.deepEqual(rhymeCase.rhymePairs, ['景清(ing)']);
     assert.equal(rhymeCase.simplifiedTotal, 30);
 
     // 李敏朗: lǐ mǐn lǎng -> 三连上声 + 全仄
     const thirdToneCase = evaluatePhoneticsAndForm([
-      { char: '李', simplified: '李', traditional: '李', kangxiStrokes: 7, simplifiedStrokes: 7, wuxing: '火', common: true, structure: '上下', pinyin: 'lǐ', radical: '木', isSurname: true, traditionalStrokes: 7, kangxiVolume: null, kangxiSection: null },
-      { char: '敏', simplified: '敏', traditional: '敏', kangxiStrokes: 11, simplifiedStrokes: 11, wuxing: '水', common: true, structure: '左右', pinyin: 'mǐn', radical: '攴', isSurname: false, traditionalStrokes: 11, kangxiVolume: null, kangxiSection: null },
-      { char: '朗', simplified: '朗', traditional: '朗', kangxiStrokes: 11, simplifiedStrokes: 10, wuxing: '火', common: true, structure: '左右', pinyin: 'lǎng', radical: '月', isSurname: false, traditionalStrokes: 11, kangxiVolume: null, kangxiSection: null },
+      { char: '李', pinyin: 'lǐ', kangxiStrokes: 7, simplifiedStrokes: 7 },
+      { char: '敏', pinyin: 'mǐn', kangxiStrokes: 11, simplifiedStrokes: 11 },
+      { char: '朗', pinyin: 'lǎng', kangxiStrokes: 11, simplifiedStrokes: 10 },
     ]);
     assert.equal(thirdToneCase.allOblique, true);
     assert.equal(thirdToneCase.threeThirdTones, true);
@@ -210,9 +218,9 @@ describe("chinese naming", () => {
 
     // 丁鑫耀: dīng xīn yào -> 简笔 2 + 24 + 20 含高笔画与跨度 >= 10
     const hardStrokeCase = evaluatePhoneticsAndForm([
-      { char: '丁', simplified: '丁', traditional: '丁', kangxiStrokes: 2, simplifiedStrokes: 2, wuxing: '火', common: true, structure: '独体', pinyin: 'dīng', radical: '一', isSurname: true, traditionalStrokes: 2, kangxiVolume: null, kangxiSection: null },
-      { char: '鑫', simplified: '鑫', traditional: '鑫', kangxiStrokes: 24, simplifiedStrokes: 24, wuxing: '金', common: true, structure: '品字', pinyin: 'xīn', radical: '金', isSurname: false, traditionalStrokes: 24, kangxiVolume: null, kangxiSection: null },
-      { char: '耀', simplified: '耀', traditional: '耀', kangxiStrokes: 20, simplifiedStrokes: 20, wuxing: '火', common: true, structure: '左右', pinyin: 'yào', radical: '羽', isSurname: false, traditionalStrokes: 20, kangxiVolume: null, kangxiSection: null },
+      { char: '丁', pinyin: 'dīng', kangxiStrokes: 2, simplifiedStrokes: 2 },
+      { char: '鑫', pinyin: 'xīn', kangxiStrokes: 24, simplifiedStrokes: 24 },
+      { char: '耀', pinyin: 'yào', kangxiStrokes: 20, simplifiedStrokes: 20 },
     ]);
     assert.equal(hardStrokeCase.simplifiedTotal, 46);
     assert.equal(hardStrokeCase.simplifiedSpan, 22);
@@ -284,7 +292,13 @@ describe("chinese naming", () => {
       question: '查火行常用字',
       query: { kind: 'search', wuxing: '火', limit: 3 },
     });
-    assert.match(cqPage.prompt.text, /未载入《康熙字典》原文及部首结构/);
+    assert.match(cqPage.prompt.text, /未载入《康熙字典》原文。/);
+    assert.doesNotMatch(cqPage.prompt.text, /未载入.*部首结构/);
+    assert.equal(cqPage.data.result.items.length, 3);
+    for (const item of cqPage.data.result.items) {
+      assert.ok(cqPage.prompt.text.includes(`康熙${item.kangxiStrokes}画，火，部首${item.radical ?? '待考'}，结构${item.structure ?? '待考'}`));
+      assert.ok(!('kangxiText' in item));
+    }
 
     // 4. zhouyi：search 分页显式展示省略与分页截断声明，禁止补造传注原文
     const zySearch: any = await calculate('zhouyi', {
@@ -879,7 +893,7 @@ describe("naming birth range", () => {
       currentTime: NOW,
     });
     assert.match(girl.prompt.text, /【音形义与三才喜忌制衡关系】[\s\S]*\n\n【起名占事专轴·新生女宝起名/);
-    assert.match(girl.prompt.text, /优先筛选前 3 组：1\. 林[\u4e00-\u9fff]+.*2\. 林[\u4e00-\u9fff]+.*3\. 林[\u4e00-\u9fff]+/);
+    assert.match(girl.prompt.text, /优先筛选前 3 组：1\. 候选1·林[\u4e00-\u9fff]+.*2\. 候选2·林[\u4e00-\u9fff]+.*3\. 候选3·林[\u4e00-\u9fff]+/);
     const girlFocus = girl.prompt.text.slice(
       girl.prompt.text.indexOf('【起名占事专轴'),
       girl.prompt.text.indexOf('【候选用字】'),
@@ -911,7 +925,8 @@ describe("naming birth range", () => {
       currentTime: NOW,
     });
     assert.match(wuxing.prompt.text, /【起名占事专轴·补五行喜用优先】/);
-    assert.match(wuxing.prompt.text, /补喜用|涉忌归零/);
+    assert.match(wuxing.prompt.text, /指定五行命中/);
+    assert.doesNotMatch(wuxing.prompt.text, /补喜用|涉忌归零/);
 
     const saved = JSON.parse(JSON.stringify(girl));
     const follow = await reprompt({
@@ -1101,7 +1116,7 @@ describe("naming birth range", () => {
       currentTime: NOW,
       question: '从这个纪元坐标看宏观时代阶段如何？',
     });
-    assert.match(coord.prompt.text, /【周期资料】[\s\S]*\n\n【皇极占事专轴·宏观时代阶段】/);
+    assert.match(coord.prompt.text, /【周期资料】[\s\S]*\n\n【皇极占事专轴·自定义纪元】\n周期定位：第1元·第2会·第3运·第11世第26年.*\n仅按所设纪元与本世位置观察周期，不套通行卦序断事/);
     assert.match(coord.prompt.text, /自定义纪元坐标模式/);
 
     const range = await calculate('huangji-jingshi', {
@@ -1110,7 +1125,10 @@ describe("naming birth range", () => {
       currentTime: NOW,
       question: '这两小时时段节点的事业节奏怎么看？',
     });
-    assert.equal((range.prompt.text.match(/【皇极占事专轴/g) ?? []).length, 0);
+    assert.equal(range.data.branches.length, 3);
+    assert.equal((range.prompt.text.match(/【皇极占事专轴·时段节点细推】/g) ?? []).length, range.data.branches.length);
+    const replay = await reprompt({ method: 'huangji-jingshi', result: range, currentTime: NOW, question: '这两小时时段节点的事业节奏怎么看？' });
+    assert.equal(replay.prompt.text, range.prompt.text);
 
     const saved = JSON.parse(JSON.stringify(sixDay));
     const follow = await reprompt({

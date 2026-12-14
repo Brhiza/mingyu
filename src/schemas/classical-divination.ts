@@ -1,6 +1,8 @@
 import { classicsPromptFields } from './shared';
+import { qimenLayoutFields } from './qimen-settings';
 import { z } from 'zod';
 import { randomDivinationMethods } from '../core/random-methods';
+import { TIANYI_TABLE_IDS } from '../systems/shared/tianyi';
 import { castingPrompt, castLongitude, pointOrRange, scopeNames, solarLongitudeMessage, sunTimeStandard } from './divination-shared';
 import { divinationRange, ianaZone, integer, isoTime, latitude, longitude, requiredQuestionBase, safeInteger, uniqueArray, uniqueSchools, utcOffset, validTrueSolarLongitude, } from './shared';
 
@@ -29,11 +31,9 @@ export const liuyaoInput = z.object({
   }).strict().refine(validTrueSolarLongitude, solarLongitudeMessage)
     .refine((value) => value.yarrowSplitSource === undefined || (value.method === 'yarrow' && value.yarrowSplits !== undefined),
       { path: ['yarrowSplitSource'], message: '蓍草分堆来源须随十八变分堆记录一起提供。' }).optional(),
-  prompt: z.object({
-    ...castingPrompt('liuyao').shape,
-    liuyaoTemplate: z.enum(['general', 'ganqing', 'shiye', 'caifu', 'guaishen']).optional(),
-  }).strict().optional(),
-}).strict().refine(pointOrRange, '范围起卦不能同时提供单一起卦时间').describe('六爻单事占问：支持手工爻值、三钱、蓍草和起卦时间范围；默认时间起卦是时间戳确定性模拟，不代表实摇或传统年月日时取数。');
+  prompt: castingPrompt('liuyao').optional(),
+}).strict()
+  .refine(pointOrRange, '范围起卦不能同时提供单一起卦时间').describe('六爻单事占问：支持手工爻值、三钱、蓍草和起卦时间范围；默认时间起卦是时间戳确定性模拟，不代表实摇或传统年月日时取数。');
 
 const noblemanDayNight = {
   dayNightMode: z.enum(['mao-you', 'sunrise-sunset']).optional().describe('默认卯至申为昼、酉至寅为夜；也可按实际占时与当地日出日落。'),
@@ -49,7 +49,7 @@ function validNoblemanLongitude(value: { timeStandard?: string; dayNightMode?: s
 const validNoblemanLatitude = ({ dayNightMode, latitude }: { dayNightMode?: string; latitude?: number }) =>
   dayNightMode === 'sunrise-sunset' || latitude === undefined;
 const singleCastTime = isoTime.optional().describe('实际起课时刻；省略时使用本次 currentTime。');
-const guiRenTable = z.enum(['jia-wu-geng-chou-wei', 'jia-yang-wu-geng-niu']).optional()
+const guiRenTable = z.enum(TIANYI_TABLE_IDS).optional()
   .describe('贵人起例口诀：默认 jia-wu-geng-chou-wei（甲戊庚牛羊）；jia-yang-wu-geng-niu 为古本甲羊戊庚牛。');
 const noblemanLongitudeMessage = '真太阳时必须提供经度；仅真太阳时或日出日落分界接受经度。';
 
@@ -63,11 +63,9 @@ export const liurenInput = z.object({
     guiRenTable,
   }).strict().refine(validNoblemanLongitude, noblemanLongitudeMessage)
     .refine(validNoblemanLatitude, '仅日出日落分界接受纬度。').optional(),
-  prompt: z.object({
-    ...castingPrompt('liuren').shape,
-    liurenTemplate: z.enum(['general', 'ganqing', 'shiye', 'caifu']).optional(),
-  }).strict().optional(),
-}).strict().refine(pointOrRange, '范围起课不能同时提供单一占时').describe('大六壬单事占问：按指定或当前时刻排四课三传，支持真太阳时及起课时间范围。');
+  prompt: castingPrompt('liuren').optional(),
+}).strict()
+  .refine(pointOrRange, '范围起课不能同时提供单一占时').describe('大六壬单事占问：按指定或当前时刻排四课三传，支持真太阳时及起课时间范围。');
 
 export const jinkoujueInput = z.object({
   ...requiredQuestionBase, divinationTime: singleCastTime,
@@ -116,8 +114,7 @@ export const wuyunInput = z.object({
     year: integer(1, 9999).optional().describe('公历年；按该年年中对应的年柱计算。'),
     yearGanZhi: z.string().trim().length(2).optional().describe('年干支；与年份至少提供一项，同时提供时须一致。'),
   }).strict().refine((value) => value.year !== undefined || value.yearGanZhi !== undefined, '必须提供公历年份或年干支'),
-  prompt: castingPrompt('wuyun-liuqi')
-    .refine((value) => value.scope === undefined || value.scope === 'yearly', '五运六气只支持年度分析范围').optional(),
+  prompt: castingPrompt('wuyun-liuqi').optional(),
 }).strict().describe('五运六气：按公历年份或年干支计算年度五运、六气与司天在泉。');
 
 export const huangjiInput = z.object({
@@ -141,8 +138,7 @@ export const huangjiInput = z.object({
       shiIndex: integer(2149, 2208).optional(),
     }).strict().refine((value) => value.table === 'historical-era' ? value.shiIndex !== undefined : value.shiIndex === undefined, '历史纪年表须提供经辰序号，其他资料表不接受经辰序号'),
   ]),
-  prompt: castingPrompt('huangji-jingshi')
-    .refine((value) => value.scope === undefined || value.scope === 'cycle', '皇极经世仅支持周期分析范围').optional(),
+  prompt: castingPrompt('huangji-jingshi').optional(),
 }).strict().refine((value) => value.huangji.mode !== 'reference' || !value.prompt || Object.keys(value.prompt).length === 0, '资料表查询不接受排盘主题、流派或时间范围选项')
   .refine((value) => value.huangji.mode === 'datetime' ? Boolean(value.range) !== Boolean(value.huangji.date) : !value.range, '年月日时模式须且只能提供单一时刻或范围；其他模式不接受范围').describe('皇极经世：计算值年、年月日时、自定义纪元或六日逐爻，也可查询固定资料表。');
 
@@ -167,8 +163,8 @@ export const meihuaInput = z.object({
     method: z.enum(['time', 'number', 'sound', 'character', 'direction', 'random']).optional().describe('时间、数字、声音、文字、方位物象或随机起卦；默认时间起卦。'),
     number: z.number().int().positive().optional().describe('数字起卦时提供正整数。'), soundCount: z.number().int().positive().optional().describe('声音起卦时提供声音次数。'),
     characterText: z.string().min(1).max(200).optional().describe('文字起卦原文；按 Unicode 字符计数。'), characterCount: integer(1, 100).optional().describe('未提供原文时可提供字数；一字提供左右笔画，二至三字提供逐字笔画，四至十字提供传统声数。'),
-    characterTones: z.array(integer(1, 4)).max(100).optional().describe('传统平、上、去、入声数 1–4，不等同于普通话四声。'),
-    characterStrokeCounts: z.array(z.number().int().positive()).max(100).optional(),
+    characterTones: z.array(integer(1, 4)).min(4).max(10).optional().describe('四至十字的传统平、上、去、入声数 1–4，不等同于普通话四声。原文与字数均省略时按数组长度计字。'),
+    characterStrokeCounts: z.array(z.number().int().positive()).min(2).max(3).optional().describe('二至三字的逐字笔画数。原文与字数均省略时按数组长度计字。'),
     characterLeftStrokes: z.number().int().positive().optional(), characterRightStrokes: z.number().int().positive().optional(),
     direction: z.enum(['northwest', 'west', 'south', 'east', 'southeast', 'north', 'northeast', 'southwest']).optional(),
     objectType: z.enum(['heaven', 'lake', 'fire', 'thunder', 'wind', 'water', 'mountain', 'earth']).optional(),
@@ -187,17 +183,14 @@ export const qimenInput = z.object({
   ...requiredQuestionBase, divinationTime: isoTime.optional(),
   range: divinationRange.optional(),
   qimen: z.object({
-    method: z.enum(['zhuanpan', 'feipan']).optional(),
-    feipanMode: z.enum(['star-only', 'all-fly']).optional().describe('飞盘细分子口径（仅 method=feipan 适用）：默认 star-only（九星飞宫、八门八神环转）；all-fly 为九星、八门、九神皆按洛书九宫飞布。'),
+    ...qimenLayoutFields,
     scope: z.enum(['hour', 'day', 'month', 'year']).optional().describe('hour、day、month、year 分别是时家、日家、月家、年家。'),
-    juMethod: z.enum(['chaibu', 'zhirun', 'maoshan']).optional().describe('拆补、置闰或茅山道人法，仅时家和日家可选。'),
-    centerPalace: z.enum(['kun2', 'yang-gen8-yin-kun2']).optional().describe('中五宫寄宫口径：默认 kun2（一律寄坤二）；yang-gen8-yin-kun2 为阳遁寄艮八、阴遁寄坤二。'),
     timeStandard: z.enum(['beijing', 'civil', 'true-solar']).optional().describe('默认北京时间；civil 使用指定时区；true-solar 使用经度校正日、时干支，节气仍按真实瞬时确定。'),
     longitude: castLongitude,
     timezone: z.number().min(-12).max(14).refine((value) => Math.abs(value * 60 - Math.round(value * 60)) < 1e-8, '时区偏移须精确到整分钟。').optional().describe('civil 模式可指定固定 UTC 偏移小时，与 timeZoneId 二选一。'),
     timeZoneId: ianaZone.describe('civil 模式可指定 IANA 时区，自动处理夏令时，与 timezone 二选一。'),
   }).strict().refine((value) => !value.feipanMode || value.method === 'feipan', 'feipanMode 仅适用于飞盘法（method=feipan）')
-    .refine((value) => !value.juMethod || !['month', 'year'].includes(value.scope ?? 'hour'), '月家和年家不能指定拆补或置闰')
+    .refine((value) => !value.juMethod || !['month', 'year'].includes(value.scope ?? 'hour'), '月家和年家不能指定拆补、置闰或茅山')
     .refine(validTrueSolarLongitude, '真太阳时必须提供经度；其他口径不接受经度')
     .refine((value) => value.timeStandard === 'civil' ? (value.timezone !== undefined) !== (value.timeZoneId !== undefined) : value.timezone === undefined && value.timeZoneId === undefined, 'civil 模式需要且只能提供 timezone 或 timeZoneId；其他口径不接受时区参数').optional(),
   prompt: castingPrompt('qimen').optional(),

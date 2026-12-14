@@ -1,4 +1,4 @@
-import { asRecord } from '../../../lib/record-coerce';
+import { resolveCalculationRequest } from '../../../web/workspace/calculation-request';
 import { methodLabels, type Method } from '../../../method-meta';
 import {
   resolveInitialPromptTier,
@@ -9,6 +9,7 @@ import {
 import { isBuiltinWebAiActive } from '../../../web/web-ai';
 import { loadGlobalRules } from '../../../web/web-settings';
 import { getSynastryRelationshipOption, type SynastryRelationship } from '../../../systems/focus-presets';
+import { parseDivinationAppendix, querentConflict } from '../../../web/workspace/querent-background';
 import { parseQuestionContext } from '../../../systems/question-context';
 import type { FortuneTimingMode } from '../../../router-model/fortune-scope';
 import type { CompatibilityChartTabId, SyncYearsPreset } from '../../../web/workspace/chart-payloads';
@@ -35,6 +36,7 @@ interface ResultStateData {
   includeClassics: boolean;
   promptDensityTier: PromptDensityTier;
   promptOptionsVersion: number;
+  schoolOverride?: import('../../../prompt/schools').SchoolSelections;
   selectedTimingMode: FortuneTimingMode;
   selectedOutputLanguage: string;
   latestRawPromptText: string;
@@ -123,8 +125,7 @@ export function createResultState(getFallback: ResultFallbackQuestion = getFallb
       referenceTime: state.referenceTime,
       timingMode: state.selectedTimingMode,
       promptDensityTier: state.promptDensityTier,
-      ...(state.selectedOutputLanguage && state.selectedOutputLanguage !== 'zh-CN'
-        ? { outputLanguage: state.selectedOutputLanguage } : {}),
+      outputLanguage: state.selectedOutputLanguage,
       ...(state.currentCtx.mode === 'compatibility' ? {
         relationship: state.compatRelationship,
         selectedCompatSystems: state.selectedCompatSystems,
@@ -136,16 +137,14 @@ export function createResultState(getFallback: ResultFallbackQuestion = getFallb
     method: Method,
     payload: Record<string, unknown>,
   ): Record<string, unknown> {
-    const { outputLanguage: _ol, ...rest } = payload;
-    const withLanguage = state.selectedOutputLanguage && state.selectedOutputLanguage !== 'zh-CN'
-      ? { ...rest, outputLanguage: state.selectedOutputLanguage }
-      : rest;
-    if (!supportsClassicalReferences(method)) return withLanguage;
-    return { ...withLanguage, prompt: { ...asRecord(withLanguage.prompt), includeClassics: state.includeClassics } };
+    return resolveCalculationRequest(method, payload, {
+      includeClassics: state.includeClassics, outputLanguage: state.selectedOutputLanguage,
+    });
   }
   const stripAppendixFromQuestion = (raw: string) => parseQuestionContext(raw).cleanQuestion;
 
   function hydrateSupplementaryFromQuestion(raw: string): Partial<SupplementaryInfoValues> {
+    if (state.currentCtx?.mode === 'divination') return parseDivinationAppendix(raw);
     const { gender, birthYear, subjectRole, lifeStageContext, timeHorizon } = parseQuestionContext(raw);
     const roles = ['自己', '伴侣对象', '家人长辈', '子女晚辈', '职场合作方'];
     const horizons = ['近期几天', '一三个月', '半年一年', '长期走向'];
@@ -167,8 +166,16 @@ export function createResultState(getFallback: ResultFallbackQuestion = getFallb
     );
     const label = state.currentCtx?.mode === 'compatibility'
       ? getSynastryRelationshipOption(state.compatRelationship).tagLabel : undefined;
-    const suppAppendix = formatSupplementaryAppendix(label === undefined
-      ? state.supplementary : { ...state.supplementary, compatRelationshipLabel: label });
+    const values = label === undefined ? state.supplementary : { ...state.supplementary, compatRelationshipLabel: label };
+    const blocked = state.currentCtx?.mode === 'divination' && querentConflict(base, values);
+    const suppAppendix = formatSupplementaryAppendix(blocked ? { ...values, pendingBackground: true } : values);
+    if (!blocked && state.currentCtx?.mode === 'divination') {
+      // 同题换派保留原题附言与非枚举对象，换题、撤销或重填资料后不复用。
+      const raw = state.currentCtx.question?.trim() || String(state.currentCtx.initialPayload?.question ?? '').trim();
+      if (raw && base === stripAppendixFromQuestion(raw) && suppAppendix === formatSupplementaryAppendix(parseDivinationAppendix(raw))) {
+        return raw;
+      }
+    }
     return suppAppendix ? `${base}\n\n${suppAppendix}` : base;
   }
 

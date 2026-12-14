@@ -1,7 +1,8 @@
 import type { NoblemanDayNightBasis } from '../nobleman-day-night';
+import type { TianyiDayNightTableId } from '../shared/tianyi';
 
 export type JinkoujueDivinationMethod = 'time' | 'branch' | 'number' | 'random';
-export type JinkoujueGuiRenTable = 'jia-wu-geng-chou-wei' | 'jia-yang-wu-geng-niu';
+export type JinkoujueGuiRenTable = TianyiDayNightTableId;
 
 export type JinkoujuePositionName = '地分' | '将神' | '贵神' | '人元';
 

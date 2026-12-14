@@ -1,6 +1,5 @@
-import outerPlanetIndexData from './outer-planet-index-tables.json';
+import { OUTER_COUNT, OUTER_ENVELOPE_UNITS_PER_DEGREE, outerRowHash } from './outer-planet-format';
 import { normalizeDegrees, signedDegreesDifference } from './circle-math';
-import { fnv1a32 } from '../shared/hash';
 import {
   OUTER_START_MS,
   OUTER_END_MS,
@@ -32,21 +31,20 @@ export interface OuterPlanetWindow {
   scanRequired?: true;
 }
 
-const ENVELOPE_UNITS_PER_DEGREE = 1024;
-// The existing Caelus 0.24.1 pack predates per-cell bytes. The current generator
-// audited all 4,895 cells of each series, reproduced every endpoint and station
-// seed, and bounded non-station cells by 65/1024°. The fingerprints bind those
-// results and the per-body station maxima to the audited payload.
-const auditedEnvelopes = outerPlanetIndexData.auditedEnvelopes;
-
-const indices = new Map<IndexedOuterPlanet, { longitudes: Uint16Array; stations: string; envelopes: string }>();
+type Row = { longitudes: string; stations: string; envelopes: string; hash: number };
+const indices = new Map<IndexedOuterPlanet, { packed: Row; longitudes: Uint16Array; stations: string; envelopes: string }>();
 const sampleTime = (i: number) => Math.min(OUTER_END_MS, OUTER_START_MS + i * OUTER_STEP_MS);
 
 function decodeIndex(body: IndexedOuterPlanet) {
+  const packed = OUTER_EPHEMERIS_TABLE[body];
   const cached = indices.get(body);
-  if (cached) return cached;
-  const packed: { longitudes: string; stations: string; envelopes?: string } = OUTER_EPHEMERIS_TABLE[body];
+  if (cached && cached.packed.hash === packed.hash && cached.packed.longitudes === packed.longitudes
+    && cached.packed.stations === packed.stations && cached.packed.envelopes === packed.envelopes) return cached;
+  if (outerRowHash(body, packed) !== packed.hash) return;
   const bytes = atob(packed.longitudes);
+  const stations = atob(packed.stations);
+  const envelopes = atob(packed.envelopes);
+  if (bytes.length !== OUTER_COUNT + 2 || stations.length !== OUTER_COUNT || envelopes.length !== OUTER_COUNT) return;
   const longitudes = new Uint16Array(bytes.length - 1);
   longitudes[0] = bytes.charCodeAt(0) | (bytes.charCodeAt(1) << 8);
   const circle = 360 * OUTER_UNITS_PER_DEGREE;
@@ -55,19 +53,7 @@ function decodeIndex(body: IndexedOuterPlanet) {
     delta += (bytes.charCodeAt(i + 1) << 24) >> 24;
     longitudes[i] = (longitudes[i - 1] + delta + circle) % circle;
   }
-  const stations = atob(packed.stations);
-  let envelopes = '';
-  if ('envelopes' in packed && typeof packed.envelopes === 'string') {
-    envelopes = atob(packed.envelopes);
-  } else {
-    const payload = [OUTER_END_MS, OUTER_START_MS, OUTER_STEP_MS, OUTER_UNITS_PER_DEGREE,
-      packed.longitudes, packed.stations].join(':');
-    const proof = auditedEnvelopes[body];
-    if (fnv1a32(payload) === proof.fingerprint) {
-      envelopes = Array.from(stations, (station) => String.fromCharCode(station.charCodeAt(0) ? proof.stationMargin : 65)).join('');
-    }
-  }
-  const index = { longitudes, stations, envelopes };
+  const index = { packed: { ...packed }, longitudes, stations, envelopes };
   indices.set(body, index);
   return index;
 }
@@ -82,7 +68,9 @@ export function findOuterPlanetWindows(
   const start = Math.max(fromMs, OUTER_START_MS), end = Math.min(toMs, OUTER_END_MS);
   if (start > end) return [];
   const width = Math.abs(endLongitude - startLongitude) >= 360 ? 360 : normalizeDegrees(endLongitude - startLongitude);
-  const { longitudes, stations, envelopes } = decodeIndex(body);
+  const index = decodeIndex(body);
+  if (!index) return [{ startMs: start, endMs: end, stationSeedMs: null, scanRequired: true }];
+  const { longitudes, stations, envelopes } = index;
   const cells = longitudes.length - 1;
   const first = Math.min(cells - 1, Math.floor((start - OUTER_START_MS) / OUTER_STEP_MS));
   const windows: OuterPlanetWindow[] = [];
@@ -99,7 +87,7 @@ export function findOuterPlanetWindows(
     const lon = longitudes[i] / OUTER_UNITS_PER_DEGREE;
     const from = signedDegreesDifference(lon, startLongitude);
     const to = from + signedDegreesDifference(longitudes[i + 1] / OUTER_UNITS_PER_DEGREE, lon);
-    const margin = bound / ENVELOPE_UNITS_PER_DEGREE;
+    const margin = bound / OUTER_ENVELOPE_UNITS_PER_DEGREE;
     const low = Math.min(from, to) - margin, high = Math.max(from, to) + margin;
     if (Math.ceil((low - width) / 360) > Math.floor(high / 360)) continue;
     windows.push({

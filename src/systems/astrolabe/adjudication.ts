@@ -1,21 +1,25 @@
+import { formatOrb } from '../astronomy/circle-math';
 import copy from './astrolabe-interpretation.json';
-import { parseIsoTimestamp } from '../shared/fixed-offset-time';
+import { formatCivilDate, parseIsoTimestamp } from '../shared/fixed-offset-time';
 import { isMinorAge } from '../minor-guard';
 import { type FortuneTimingMode } from '../../router-model/fortune-timing-provider';
-import { inferFortuneScope } from '../../router-model/fortune-scope';
-import { calendarProfectionAge, profectionCivilClock } from '../astrology/advanced';
-import { shortestArcDegrees, zodiacSignIndex } from '../astronomy/circle-math';
+import { allowsAstroSupplement, resolveAstroTimingWindow } from './annual-window';
+import { calendarProfectionAge, profectionPlacement } from '../astrology/profection';
+import { formatZodiacDegree, shortestArcDegrees, zodiacSignIndex } from '../astronomy/circle-math';
 import { evaluateAspectContact } from '../astrology/aspects';
 import { WESTERN_PLANETS, WESTERN_SIGNS_ZH } from '../astrology/constants';
-import { natalAspectRules, tieredAngleAspectOrb } from '../astrology/natal-aspects';
+import { evaluateNatalAngleAspects, MAJOR_ASPECT_TYPES, majorAspectRules } from '../astrology/natal-aspects';
 import { CLASSICAL_PLANETS, summarizeCoreHouseRulers } from '../astrology/dignities';
 import { parseQuestionContext, type QuestionTopic } from '../question-context';
-import { ascendantLongitude } from '../qizheng/positions';
+import { DEG } from 'caelus';
+import { chartAxesAt } from '../astrology/geometry';
+import { embeddedEphemeris } from '../astrology/ephemeris';
+import { timestampToJulianDay } from '../shared/julian-day';
 import { formatAstroHouseSystem } from '../prompt-format';
 import type { z } from 'zod';
 import type { astrolabeIndependentInput } from '../../schemas/index';
 import type { AstrolabeIndependentData, AstrolabeClassicalDignities } from '../astrolabe';
-import { classicalRulers, houseDomains } from './compact-fortune';
+import { astroHouseDomains, classicalRulers, houseDomains, natalSignPlacement } from './compact-basics';
 import { buildAstrolabePatternRelations } from './pattern-relations';
 
 export { buildAstrolabePatternRelations };
@@ -25,7 +29,7 @@ export type Data = AstrolabeIndependentData;
 export type ClassicalDignities = AstrolabeClassicalDignities;
 
 export const MAIN_PLANET_SET = new Set<string>(WESTERN_PLANETS);
-export const MAJOR_ASPECT_TYPES = new Set(['conjunction', 'opposition', 'square', 'trine', 'sextile']);
+export { MAJOR_ASPECT_TYPES };
 export const PERSONAL_PLANET_IDS = new Set(copy.personalPlanets);
 
 export function classicalPlacements(data: Data) {
@@ -84,28 +88,12 @@ export function evaluateNatalAspectAdjudication(
         return [...majors, ...minors.slice(0, minorQuota)].slice(0, 14);
       })();
 
-  const majorAngleRules = natalAspectRules.filter(([type]) => MAJOR_ASPECT_TYPES.has(type));
   const mainPoints = data.points.filter((p) => MAIN_PLANET_SET.has(p.id));
-  const targetAnglesForFeral = data.angles.filter((a) => a.id === 'asc' || a.id === 'mc');
-  const angleOrbForRule = tieredAngleAspectOrb;
-  const angleContacts = (() => {
-    const hits: Array<{ text: string; deviation: number }> = [];
-    for (const pt of data.points) {
-      if (!MAIN_PLANET_SET.has(pt.id)) continue;
-      for (const ang of targetAnglesForFeral) {
-        let best: { label: string; deviation: number } | undefined;
-        for (const [, label, targetAngle] of majorAngleRules) {
-          const maxOrb = angleOrbForRule(pt.id, targetAngle);
-          const c = evaluateAspectContact(pt.longitude, ang.longitude, targetAngle, maxOrb);
-          if (c.deviation <= maxOrb && (!best || c.deviation < best.deviation)) {
-            best = { label, deviation: c.deviation };
-          }
-        }
-        if (best) hits.push({ text: `${pt.name}${best.label}${ang.name}(${best.deviation.toFixed(2)}°)`, deviation: best.deviation });
-      }
-    }
-    return hits.sort((a, b) => a.deviation - b.deviation).slice(0, 4).map((h) => h.text);
-  })();
+  // 原盘 JSON 不带非枚举相位扩展。复盘按同一分层容许度还原，空相判定用截取前的全部命中。
+  const angleHits = (data.angleAspects ?? evaluateNatalAngleAspects(mainPoints, data.angles))
+    .filter(({ point }) => MAIN_PLANET_SET.has(point));
+  const angleContacts = angleHits.slice(0, 4)
+    .map((h) => `${h.pointName}${h.name}${h.angleName}(${formatOrb(h.deviation, 2)}°)`);
 
   const keyFeralCandidates = [...new Set(['sun', 'moon', ...(ascRulerId ? [ascRulerId] : []), ...WESTERN_PLANETS])];
   const wideMajorNotes: string[] = [];
@@ -113,14 +101,12 @@ export function evaluateNatalAspectAdjudication(
     const pt = mainPoints.find((p) => p.id === id);
     const hasShownMajor = prioritizedAspects.some((a) =>
       MAJOR_ASPECT_TYPES.has(a.type) && MAIN_PLANET_SET.has(a.first) && MAIN_PLANET_SET.has(a.second) && (a.first === id || a.second === id));
-    const hasMajor = data.aspects.some((a) =>
-      MAJOR_ASPECT_TYPES.has(a.type) && MAIN_PLANET_SET.has(a.first) && MAIN_PLANET_SET.has(a.second) && (a.first === id || a.second === id));
-    if (hasMajor && hasShownMajor) return [];
+    if (hasShownMajor) return [];
     let bestWide: { otherName: string; label: string; deviation: number } | undefined;
     if (pt) {
       for (const other of mainPoints) {
         if (other.id === id) continue;
-        for (const [, label, targetAngle, orb] of majorAngleRules) {
+        for (const { label, angle: targetAngle, orb } of majorAspectRules) {
           const luminaryBoost = (id === 'sun' || id === 'moon' || other.id === 'sun' || other.id === 'moon')
             && (targetAngle === 0 || targetAngle === 120 || targetAngle === 180) ? 2 : 0;
           const maxOrb = orb + luminaryBoost;
@@ -132,16 +118,13 @@ export function evaluateNatalAspectAdjudication(
       }
     }
     if (bestWide) {
-      if (!hasShownMajor && (id === 'sun' || id === 'moon' || id === ascRulerId)) {
+      if (id === 'sun' || id === 'moon' || id === ascRulerId) {
         const role = id === ascRulerId ? '（第1宫主）' : '';
-        wideMajorNotes.push(`${names[id] ?? id}${role}与${bestWide.otherName}${bestWide.label}（偏差${bestWide.deviation.toFixed(2)}°）`);
+        wideMajorNotes.push(`${names[id] ?? id}${role}与${bestWide.otherName}${bestWide.label}（偏差${formatOrb(bestWide.deviation, 2)}°）`);
       }
       return [];
     }
-    const hasAngleContact = pt ? targetAnglesForFeral.some((ang) => majorAngleRules.some(([, , targetAngle]) => {
-      const angOrb = angleOrbForRule(id, targetAngle);
-      return evaluateAspectContact(pt.longitude, ang.longitude, targetAngle, angOrb).deviation <= angOrb;
-    })) : false;
+    const hasAngleContact = angleHits.some(({ point }) => point === id);
     const role = id === ascRulerId ? '（第1宫主）' : '';
     return [hasAngleContact
       ? `${names[id] ?? id}${role}与其余九大星体间无容许度内托勒密主相位［空相（无紧主相位）；另见与四轴相位］`
@@ -154,7 +137,7 @@ export function evaluateNatalAspectAdjudication(
       if (!['sun', 'moon', ascRulerId].includes(a.id) && !['sun', 'moon', ascRulerId].includes(b.id)) continue;
       if (data.aspects.some((x) => (x.first === a.id && x.second === b.id) || (x.first === b.id && x.second === a.id))) continue;
       const isLuminary = a.id === 'sun' || a.id === 'moon' || b.id === 'sun' || b.id === 'moon';
-      for (const [type, label, targetAngle] of majorAngleRules) {
+      for (const { type, label, angle: targetAngle } of majorAspectRules) {
         const maxOrb = type === 'sextile'
           ? (isLuminary ? 5.0 : 4.2)
           : type === 'square'
@@ -163,7 +146,7 @@ export function evaluateNatalAspectAdjudication(
         const c = evaluateAspectContact(a.longitude, b.longitude, targetAngle, maxOrb);
         if (c.deviation <= maxOrb) {
           const role = a.id === ascRulerId ? '（第1宫主）' : '';
-          const entry = `${a.name}${role}与${b.name}${label}（偏差${c.deviation.toFixed(2)}°）`;
+          const entry = `${a.name}${role}与${b.name}${label}（偏差${formatOrb(c.deviation, 2)}°）`;
           if (!wideMajorNotes.some((w) => w.includes(`${a.name}`) && w.includes(`${b.name}${label}`))) {
             wideMajorNotes.push(entry);
           }
@@ -175,7 +158,7 @@ export function evaluateNatalAspectAdjudication(
   const aspectNote = !isFullFlow && data.aspects.length > prioritizedAspects.length
     ? `（共${data.aspects.length}条，列核心${prioritizedAspects.length}条）`
     : '';
-  const aspectItems = prioritizedAspects.map((a) => `${names[a.first]}与${names[a.second]}${a.name}（偏差${a.deviation.toFixed(2)}°${a.applying === null ? '' : a.applying ? '，入相' : '，出相'}）`);
+  const aspectItems = prioritizedAspects.map((a) => `${names[a.first]}与${names[a.second]}${a.name}（偏差${formatOrb(a.deviation, 2)}°${a.applying === null ? '' : a.applying ? '，入相' : '，出相'}）`);
   const aspectBody = aspectItems.length > 6
     ? `${aspectItems.map((item) => `- ${item}`).join('\n')}${aspectNote ? `\n${aspectNote}` : ''}`
     : `${aspectItems.join('；')}${aspectNote}`;
@@ -218,23 +201,26 @@ export function resolveAstrolabeFocusHouses(
   renderOptions: { referenceTime?: string; timingMode?: FortuneTimingMode } | undefined,
   isFullFlow: boolean,
 ) {
-  const baseFocusHouses = options?.topic && options.topic !== 'life'
-    ? (ASTRO_QUESTION_TOPIC_HOUSES[options.topic] ?? [1, 2, 5, 7, 10])
-    : (ASTRO_QUESTION_TOPIC_HOUSES[parseQuestionContext(question).inferredTopic] ?? [1, 2, 5, 7, 10]);
-  const parsedRefForHouses = parseIsoTimestamp(renderOptions?.referenceTime ?? data.flow?.reference.utcDateTime ?? '');
-  const refYmd = Number.isFinite(parsedRefForHouses)
-    ? new Date(profectionCivilClock(data.input.birth).toWall(parsedRefForHouses)).toISOString().slice(0, 10)
-    : '';
-  const profectionHouseIds = Number.isFinite(parsedRefForHouses)
-    ? (() => {
-        const natalTs = parseIsoTimestamp(data.basis.utcDateTime);
-        const ageNow = Math.max(0, calendarProfectionAge(natalTs, parsedRefForHouses, data.input.birth).years);
-        const refYear = new Date(profectionCivilClock(data.input.birth).toWall(parsedRefForHouses)).getUTCFullYear();
-        const scope = inferFortuneScope(question, refYear, parsedRefForHouses, data.input.birth.year, renderOptions?.timingMode);
-        if (scope.granularity === 'natal') return [];
-        return [(ageNow % 12) + 1, ((ageNow + 1) % 12) + 1];
-      })()
-    : [];
+  const inferred = parseQuestionContext(question).inferredTopic;
+  const topic = options?.topic && options.topic !== 'life' ? options.topic : inferred;
+  const baseFocusHouses = ASTRO_QUESTION_TOPIC_HOUSES[topic] ?? [1, 2, 5, 7, 10];
+  const timing = resolveAstroTimingWindow(data, question, renderOptions?.referenceTime, renderOptions?.timingMode);
+  const refYmd = timing ? formatCivilDate(timing.refDate) : '';
+  const profectionHouseIds: number[] = [];
+  if (timing?.canSupplement && timing.scope.granularity !== 'natal' && allowsAstroSupplement(data, 'profection')) {
+    const natalTs = parseIsoTimestamp(data.basis.utcDateTime);
+    const ageAt = (ts: number) => calendarProfectionAge(natalTs, ts, data.input.birth).years;
+    const ascSign = zodiacSignIndex(data.angles.find(({ id }) => id === 'asc')!.longitude);
+    if (timing.intervals) {
+      for (const { from, until } of timing.intervals) {
+        const last = ageAt(until - 1);
+        for (let age = ageAt(from); age <= last; age++) profectionHouseIds.push(profectionPlacement(ascSign, age).house);
+      }
+    } else {
+      const age = ageAt(timing.refTs);
+      profectionHouseIds.push(profectionPlacement(ascSign, age).house, profectionPlacement(ascSign, age + 1).house);
+    }
+  }
   const focusHouses = [...new Set([...baseFocusHouses, ...profectionHouseIds])].sort((a, b) => a - b);
   const remainingHouseRulersLine = !isFullFlow && data.houses.length > focusHouses.length
     ? `其余宫主：${data.houses.filter((h) => !focusHouses.includes(h.house)).map((h) => {
@@ -243,26 +229,12 @@ export function resolveAstrolabeFocusHouses(
         return pt ? `${h.house}宫${h.sign}(主${r.name}→${pt.house})` : `${h.house}宫${h.sign}(主${r.name})`;
       }).join('｜')}`
     : '';
-  const refYmdForMinor = Number.isFinite(parsedRefForHouses)
-    ? (() => {
-        const d = new Date(profectionCivilClock(data.input.birth).toWall(parsedRefForHouses));
-        return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
-      })()
-    : undefined;
-  const isMinor = isMinorAge(data.input.birth, refYmdForMinor);
-  const effectiveDomains = isMinor
-    ? houseDomains.map((d, i) => (i === 4 ? '创造·兴趣' : i === 6 ? '合作·人际' : d))
-    : houseDomains;
+  const effectiveDomains = astroHouseDomains(isMinorAge(data.input.birth, timing?.refDate));
   const houseRulerText = isFullFlow
     ? buildHouseRulerLines(data.houses, byId, effectiveDomains)
     : summarizeCoreHouseRulers(data.houses, data.points, data.aspects, dignities?.planets, effectiveDomains, focusHouses);
-  const primaryTopicHouse = options?.topic === 'career' || parseQuestionContext(question).inferredTopic === 'shiye'
-    ? 10
-    : options?.topic === 'relationship' || parseQuestionContext(question).inferredTopic === 'ganqing'
-      ? 7
-      : options?.topic === 'wealth' || parseQuestionContext(question).inferredTopic === 'caifu'
-        ? 2
-        : 10;
+  const primaryTopicHouse = topic === 'relationship' || topic === 'ganqing' ? 7
+    : topic === 'wealth' || topic === 'caifu' ? 2 : 10;
   const focusHouse = data.houses.find((h) => h.house === primaryTopicHouse);
   const focusHouseChainLine = focusHouse && !isFullFlow
     ? (() => {
@@ -281,7 +253,52 @@ export function resolveAstrolabeFocusHouses(
         return path.length ? `第${focusHouse.house}宫主（${focusHouse.sign}·${classicalRulers[focusHouse.signIndex].name}）定位链：${path.join('→')}。` : '';
       })()
     : '';
-  return { refYmd, remainingHouseRulersLine, houseRulerText, focusHouseChainLine };
+  const periods = timing?.scope.calendarPeriods;
+  const ageWindows = timing?.intervals?.filter(w => w.age !== undefined) ?? [];
+  const windowNote = [
+    periods?.note,
+    ageWindows.length && !allowsAstroSupplement(data, 'profection')
+      ? '年龄窗：' + ageWindows.slice(0, 5).map(w => w.label).join('；') + (ageWindows.length > 5 ? '（仅列前五段）' : '') : '',
+    ageWindows.length && timing?.requested.some(year => year > 2099)
+      ? '年龄依当地历法推算。返照补排止于2099年，过境补排止于2100年，超出部分不据此推断。' : '',
+    timing?.beforeBirth ? '参考时刻早于出生，不据此补排小限或行运。' : '',
+    timing?.intervals?.length === 0 && periods?.ranges.length !== 0 ? '所问区间内无出生后的有效时刻，不补排推运。' : '',
+    timing?.intervals ? '仅取出生后的有效区间。原盘参考时刻和整年返照仅供背景，不能代作所问区间的逐日推运。' : '',
+  ].filter(Boolean).join(' ');
+  return { refYmd, remainingHouseRulersLine, houseRulerText, focusHouseChainLine, windowNote, allowZrBackground: timing?.canSupplement ?? true };
+}
+
+/** 只报同一热带黄道能实际复算出的相邻整秒反例。极区可反向或退化，不外推恒速或宣称全局最近。 */
+function ascChangeEvidence(data: Data, original: number) {
+  const birth = parseIsoTimestamp(data.basis.utcDateTime);
+  const { latitude, longitude } = data.basis.coordinates;
+  if (!Number.isFinite(birth)) return '';
+  const at = (seconds: number) => {
+    const jd = timestampToJulianDay(birth + seconds * 1000);
+    const { axes } = chartAxesAt(embeddedEphemeris, jd, latitude, longitude);
+    return axes ? zodiacSignIndex(axes[0] / DEG) : undefined;
+  };
+  if (at(0) !== original) return '';
+  const examples = [-1, 1].flatMap(direction => {
+    let left = 0;
+    for (let step = 1; left < 1800; step = Math.min(1800, step * 2)) {
+      const sign = at(direction * step);
+      if (sign === undefined) break;
+      if (sign === original) { left = step; continue; }
+      let right = step, changed = sign;
+      while (right - left > 1) {
+        const mid = Math.floor((right + left) / 2);
+        const next = at(direction * mid);
+        if (next === undefined) return [];
+        if (next === original) left = mid;
+        else { right = mid; changed = next; }
+      }
+      return [{ direction, seconds: right, changed }];
+    }
+    return [];
+  });
+  const example = examples.sort((a, b) => a.seconds - b.seconds)[0];
+  return example ? `出生时刻${example.direction < 0 ? '提前' : '推迟'}${example.seconds}秒即为${WESTERN_SIGNS_ZH[example.changed]}。` : '';
 }
 
 /** 评估上升临界斜升换座、昼夜盘地平临界翻转、劫夺星座与混合宫制协调提示。 */
@@ -298,24 +315,8 @@ export function evaluateAstrolabeNatalBoundaries(
         shortestArcDegrees(sunForSect.longitude, (ascAngle.longitude + 180) % 360),
       )
     : Infinity;
-  const birthTsForAsc = parseIsoTimestamp(data.basis.utcDateTime);
-  const ascDegPerMin = ascAngle && Number.isFinite(birthTsForAsc)
-    ? (() => {
-        const a0 = ascendantLongitude(birthTsForAsc, data.basis.coordinates.latitude, data.basis.coordinates.longitude);
-        const a10 = ascendantLongitude(birthTsForAsc + 600_000, data.basis.coordinates.latitude, data.basis.coordinates.longitude);
-        const rate = shortestArcDegrees(a0, a10) / 10;
-        return rate > 0.05 ? rate : 0.25;
-      })()
-    : 0.25;
-  const ascEdgeDeg = ascAngle ? Math.min(ascAngle.degreeInSign, 30 - ascAngle.degreeInSign) : 99;
-  const ascEdgeMins = Math.max(1, Math.round(ascEdgeDeg / ascDegPerMin));
-  const ascEdgeDir = ascAngle
-    ? (ascAngle.degreeInSign < 1
-        ? `退入上一座${WESTERN_SIGNS_ZH[(zodiacSignIndex(ascAngle.longitude) + 11) % 12]}`
-        : `进入下一座${WESTERN_SIGNS_ZH[(zodiacSignIndex(ascAngle.longitude) + 1) % 12]}`)
-    : '换座';
   const ascEdgeWarning = ascAngle && (ascAngle.degreeInSign < 1 || ascAngle.degreeInSign > 29)
-    ? `\n⚠️ 上升点处于星座临界（${ascAngle.sign}${ascAngle.degreeInSign.toFixed(2)}°），出生时刻若偏差约${ascEdgeMins}分钟即可能换座（按当地斜升速率将${ascEdgeDir}）并改变上升主星与小限起宫。`
+    ? `\n⚠️ 上升点处于星座临界（${ascAngle.sign}${formatZodiacDegree(ascAngle.degreeInSign, 2)}°）。${ascChangeEvidence(data, ascAngle.signIndex)}换座会改变上升主星与小限起宫。`
     : '';
   const sectImpacts = [
     '福点与昼夜星体阵营',
@@ -325,42 +326,23 @@ export function evaluateAstrolabeNatalBoundaries(
   const sectEdgeWarning = sectDist <= 3
     ? `\n⚠️ 太阳距地平轴（ASC/DSC）仅 ${sectDist.toFixed(2)}°，出生时刻或出生地微差即可能翻转昼夜盘定式，影响${sectImpacts.join('、')}。`
     : '';
-  const interceptedDetails = (() => {
-    if (data.houses.length !== 12) return [] as string[];
-    const cuspCounts = new Map<string, number>();
-    for (const h of data.houses) cuspCounts.set(h.sign, (cuspCounts.get(h.sign) ?? 0) + 1);
-    const cuspsSorted = [...data.houses].sort((a, b) => a.house - b.house);
-    const houseAtLon = (lon: number) => {
-      for (let i = 0; i < 12; i++) {
-        const cur = cuspsSorted[i]!.longitude;
-        const next = cuspsSorted[(i + 1) % 12]!.longitude;
-        const span = ((next - cur + 360) % 360) || 360;
-        if ((lon - cur + 360) % 360 < span) return cuspsSorted[i]!.house;
-      }
-      return undefined;
-    };
-    return WESTERN_SIGNS_ZH.flatMap((sign, signIdx) => {
-      if (cuspCounts.has(sign)) return [];
-      const holder = houseAtLon(signIdx * 30 + 15);
-      const rule = classicalRulers[signIdx];
-      const rulerPt = byId.get(rule.id);
-      const modernPt = rule.modernId ? byId.get(rule.modernId) : undefined;
-      const rulerFly = rulerPt ? `${rule.name}飞第${rulerPt.house}宫·${rulerPt.sign}` : rule.name;
-      const modernFly = modernPt ? `，现代共管${rule.modernName}飞第${modernPt.house}宫·${modernPt.sign}` : '';
-      return [`劫夺${sign}［藏第${holder ?? '?'}宫内·守护${rulerFly}${modernFly}］`];
-    });
-  })();
-  const interceptionNotice = (() => {
-    if (data.houses.length !== 12) return '';
-    const cuspCounts = new Map<string, number>();
-    for (const h of data.houses) cuspCounts.set(h.sign, (cuspCounts.get(h.sign) ?? 0) + 1);
-    const intercepted = WESTERN_SIGNS_ZH.filter((s) => !cuspCounts.has(s));
-    if (!intercepted.length) return '';
-    const duplicated = WESTERN_SIGNS_ZH.filter((s) => (cuspCounts.get(s) ?? 0) >= 2);
-    return `\n劫夺星座：${intercepted.join('、')}${duplicated.length ? `（复现宫首星座：${duplicated.join('、')}）` : ''}。`;
-  })();
+  const intercepted: string[] = [], duplicated: string[] = [], interceptedDetails: string[] = [];
+  if (data.houses.length === 12) WESTERN_SIGNS_ZH.forEach((sign, signIdx) => {
+    const { cusps, holder } = natalSignPlacement(data.houses, sign, signIdx);
+    if (cusps.length > 1) duplicated.push(sign);
+    if (!holder) return;
+    intercepted.push(sign);
+    const rule = classicalRulers[signIdx];
+    const rulerPt = byId.get(rule.id);
+    const modernPt = rule.modernId ? byId.get(rule.modernId) : undefined;
+    const rulerFly = rulerPt ? `${rule.name}飞第${rulerPt.house}宫·${rulerPt.sign}` : rule.name;
+    const modernFly = modernPt ? `，现代共管${rule.modernName}飞第${modernPt.house}宫·${modernPt.sign}` : '';
+    interceptedDetails.push(`劫夺${sign}［藏第${holder}宫内·守护${rulerFly}${modernFly}］`);
+  });
+  const interceptionNotice = intercepted.length
+    ? `\n劫夺星座：${intercepted.join('、')}${duplicated.length ? `（复现宫首星座：${duplicated.join('、')}）` : ''}。` : '';
   const dualHouseCoord = data.basis.houseSystem !== 'whole_sign' && data.flow?.profection?.status === 'calculated'
-    ? `\n宫位基准协调：本命各宫落宫、四轴及宫主飞宫按${formatAstroHouseSystem(data.basis.houseSystem)}宫首为准；流年小限按整宫顺推年主宫次，双制各司其职而不混同。`
+    ? `\n宫位基准协调：本命落宫及宫主飞宫按${formatAstroHouseSystem(data.basis.houseSystem)}宫首为准，四轴取盘中实值；流年小限按整宫顺推年主宫次，双制各司其职而不混同。`
     : '';
   return { ascEdgeWarning, sectEdgeWarning, interceptedDetails, interceptionNotice, dualHouseCoord };
 }

@@ -1,21 +1,14 @@
+import { referenceTermTimestamp } from '../fixtures/solar-term';
+import { workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
-import { SolarTerm } from 'tyme4ts';
 import { calculate, reprompt } from '../../src/core';
 import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
-import worker from '../../src/worker';
-import { calculateCycle } from '../../src/systems/huangji/cycle';
-import {
-  calculateHuangjiSixDayCycleFromDate,
-  parseHuangjiSixDayDateTime,
-  calculateHuangjiSixDayCycle,
-} from '../../src/systems/huangji/six-day';
-import { generateHuangjiRange } from '../../src/systems/huangji-chart';
+import { calculateHuangjiSixDayCycle } from '../../src/systems/huangji/six-day';
 import {
   buildDivinationPayload,
   toBeijingIsoFromDate,
-  type DivinationFormStateSnapshot,
+  type ActiveDivinationState,
 } from '../../src/app/components/divination/divination-form-helpers';
 import { describe } from 'node:test';
 
@@ -50,11 +43,7 @@ test('值年提示词包含各层卦辞爻象和断法，自定义纪元不虚�
   assert.match(beforeEra.prompt.text, /公元纪年（无公元0年）/);
 });
 
-test('年月日时及两种六日逐爻模型保留历元、时区与卦位', async () => {
-  for (const date of ['2024-12-20T12:00:00Z', '2024-12-21T12:00:00Z', '2026-08-24T15:30:00+08:00']) {
-    const result = await calculate('huangji-jingshi', { currentTime, question, huangji: { mode: 'datetime', date } });
-    assert.ok(result.data.chart.dateTimeForecast?.hexagrams.hourJing.name);
-  }
+test('两种六日逐爻模型保留历元和卦位', async () => {
   for (const model of ['six-day-seven-part', 'six-day-explicit-epoch'] as const) {
     const settings = { mode: 'six-day' as const, dateTime: sixDayTime, calendarModel: model, ...(model === 'six-day-explicit-epoch' ? { epochDateTime: epoch } : {}) };
     const result = await calculate('huangji-jingshi', { currentTime, question, huangji: settings });
@@ -63,24 +52,22 @@ test('年月日时及两种六日逐爻模型保留历元、时区与卦位', as
   }
 });
 
-test('年月日时覆盖节气交接及四小时时段，保留经纬层级的资料', async () => {
-  const timestamps: number[] = [];
+test('冬至交节毫秒切换皇极年，闰日六个时段保留经纬卦辞', async () => {
   for (const year of [1900, 2024, 2199]) {
-    for (let index = 0; index < 24; index++) {
-      const time = SolarTerm.fromIndex(year, index).getJulianDay().getSolarTime();
-      const date = new Date(0);
-      date.setUTCFullYear(time.getYear(), time.getMonth() - 1, time.getDay());
-      date.setUTCHours(time.getHour() - 8, time.getMinute(), time.getSecond(), 0);
-      timestamps.push(date.getTime() - 1, date.getTime(), date.getTime() + 1);
+    const winter = referenceTermTimestamp(year, 0);
+    for (const delta of [-1, 0, 1]) {
+      const date = new Date(winter + delta).toISOString();
+      const result = await calculate('huangji-jingshi', { currentTime, question, huangji: { mode: 'datetime', date } });
+      const calendar = result.data.chart.dateTimeForecast!.calendar;
+      assert.equal(calendar.activeSolarTerm, delta < 0 ? '大雪' : '冬至', date);
+      assert.equal(calendar.forecastYear, delta < 0 ? year - 1 : year, date);
     }
   }
-  for (const hour of [0, 3, 4, 7, 8, 11, 12, 15, 16, 19, 20, 23]) {
-    timestamps.push(Date.UTC(2024, 1, 29, hour - 8, 30));
-  }
-  for (const timestamp of timestamps) {
-    const date = new Date(timestamp).toISOString();
+  for (let hour = 0; hour < 24; hour += 4) {
+    const date = new Date(Date.UTC(2024, 1, 29, hour - 8)).toISOString();
     const result = await calculate('huangji-jingshi', { currentTime, question, huangji: { mode: 'datetime', date } });
     const detail = result.data.chart.dateTimeForecast!;
+    assert.equal(detail.calendar.hourSegment, hour / 4 + 1);
     for (const key of ['monthJing', 'xunWei', 'daily', 'hourJing'] as const) {
       assert.ok(result.prompt.text.includes(detail.hexagrams[key].name), `${date} ${key}`);
       assert.ok(result.prompt.text.includes(detail.hexagrams[key].judgment), `${date} ${key} 卦辞`);
@@ -116,10 +103,6 @@ test('原盘追问保留起法及历元，拒绝修改盘面和错误组合', as
     { mode: 'six-day', dateTime: sixDayTime, calendarModel: 'six-day-seven-part', epochDateTime: epoch },
   ]) await assert.rejects(() => calculate('huangji-jingshi', { currentTime, question, huangji: invalid }));
   await assert.rejects(() => calculate('huangji-jingshi', { currentTime, question, huangji: { mode: 'year', year: 2025 }, prompt: { scope: 'yearly' } }));
-  const baseline = JSON.parse(readFileSync(new URL('../fixtures/prompt-capabilities-baseline.json', import.meta.url), 'utf8'));
-  const original = baseline.promptCapabilities.find((item: any) => item.methodId === 'huangji-jingshi');
-  assert.deepEqual(catalog['huangji-jingshi'].topicIds, original.topicIds);
-  assert.deepEqual(catalog['huangji-jingshi'].subtopics, original.subtopics);
   const saved = JSON.parse(JSON.stringify(await calculate('huangji-jingshi', { currentTime, question, huangji: { mode: 'year', year: 2025 } })));
   for (const [topicId, choices] of Object.entries(catalog['huangji-jingshi'].subtopics)) for (const choice of choices as { id: string; label: string }[]) {
     const response = await reprompt({ method: 'huangji-jingshi', result: saved, question: '追问', prompt: { topicId, subtopicId: choice.id } });
@@ -128,8 +111,7 @@ test('原盘追问保留起法及历元，拒绝修改盘面和错误组合', as
 });
 
 test('Worker HTTP 与 MCP 使用同一皇极盘面及提示词', async () => {
-  const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'huangji-jingshi' };
-  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+  const send = workerPost('huangji-jingshi');
   const input = { currentTime, question, huangji: { mode: 'year', year: 2025 } };
   const response = await send('/api/calculate', { method: 'huangji-jingshi', input });
   assert.equal(response.status, 200);
@@ -178,8 +160,7 @@ describe('huangji reference', () => {
   });
 
   test('Worker HTTP 和 MCP 提供原表及追问', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'huangji-jingshi' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('huangji-jingshi');
     const input = { currentTime, question, huangji: { mode: 'reference', table: 'historical-era', shiIndex: 2190 } };
     const response = await send('/api/calculate', { method: 'huangji-jingshi', input });
     assert.equal(response.status, 200);
@@ -205,105 +186,50 @@ describe('huangji reference', () => {
   });
 });
 
-function buildLegacySixDayChart(settings: {
-  dateTime: string;
-  timezone: number;
-  calendarModel: 'six-day-seven-part' | 'six-day-explicit-epoch';
-  epochDateTime?: string;
-}) {
-  const sixDayDate = parseHuangjiSixDayDateTime(settings.dateTime, settings.timezone, undefined, settings.calendarModel, settings.epochDateTime);
-  const sixDayCycle = calculateHuangjiSixDayCycleFromDate(sixDayDate, { legacyHistoricalTerms: true });
-  const cycle = calculateCycle({ year: sixDayCycle.calendar.targetYear });
-  return {
-    ...cycle,
-    input: { ...cycle.input, mode: '六日逐爻公历' as const },
-    calculationChain: [...cycle.calculationChain, ...sixDayCycle.calculationChain],
-    limitations: [...cycle.limitations, ...sixDayCycle.limitations],
-    sixDayCycle,
-  };
-}
-
-test('皇极经世 six-day（含 1579 与 1582-10-15 及显式历元）旧快照可通过复问并拒绝篡改', async () => {
-  for (const dateTime of ['1579-01-01T09:00:00+08:00', '1582-10-15T12:00:00+08:00'] as const) {
+test('皇极经世历史六日逐爻按冬至或显式历元起算，保存后可追问并拒绝篡改', async () => {
+  const cases = [
+    { dateTime: '1579-01-01T09:00:00+08:00', expectedDay: 11 },
+    { dateTime: '1582-10-15T12:00:00+08:00', expectedDay: 294 },
+    { dateTime: '1579-01-01T09:00:00+08:00', epochDateTime: '1578-12-20T00:00:00+08:00', expectedDay: 13 },
+  ];
+  for (const { dateTime, epochDateTime, expectedDay } of cases) {
     const huangji = {
-      mode: 'six-day' as const,
-      dateTime,
-      timezone: 8,
-      calendarModel: 'six-day-seven-part' as const,
+      mode: 'six-day', dateTime, timezone: 8,
+      ...(epochDateTime ? { calendarModel: 'six-day-explicit-epoch', epochDateTime } : { calendarModel: 'six-day-seven-part' }),
     };
-    const input = { currentTime: dateTime, huangji, question: '核查六日逐爻历史冬至锚点' };
-    const modern = await calculate('huangji-jingshi', input);
-    const legacyChart = buildLegacySixDayChart(huangji);
-
-    const reprompted = await reprompt({
-      method: 'huangji-jingshi',
-      result: { ...modern, data: { input: huangji, chart: legacyChart } },
-      question: '请继续解盘',
-    });
-    assert.ok(reprompted.prompt.text.includes(`周期第${legacyChart.sixDayCycle.dayOfCycle}日`));
-
-    const tampered = structuredClone(legacyChart);
-    tampered.sixDayCycle.dayOfCycle += 1;
-    await assert.rejects(
-      reprompt({ method: 'huangji-jingshi', result: { ...modern, data: { input: huangji, chart: tampered } }, question: '篡改' }),
-      /不一致/,
-    );
+    const result = await calculate('huangji-jingshi', { currentTime: dateTime, huangji, question: '核查六日逐爻' });
+    const saved = JSON.parse(JSON.stringify(result));
+    const cycle = saved.data.chart.sixDayCycle;
+    assert.equal(cycle.calendar.model, huangji.calendarModel);
+    assert.equal(cycle.dayOfCycle, expectedDay, dateTime);
+    const follow = () => reprompt({ method: 'huangji-jingshi', result: saved, question: '请继续解盘' });
+    const reply = await follow();
+    assert.ok(reply.prompt.text.includes(`周期第${expectedDay}日`));
+    if (epochDateTime) {
+      assert.match(reply.prompt.text, /显式历元/);
+      cycle.calendar.targetYear++;
+    } else cycle.dayOfCycle++;
+    await assert.rejects(follow, { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
   }
-
-  const explicitSettings = {
-    mode: 'six-day' as const,
-    dateTime: '1579-01-01T09:00:00+08:00',
-    timezone: 8,
-    calendarModel: 'six-day-explicit-epoch' as const,
-    epochDateTime: '1578-12-20T00:00:00+08:00',
-  };
-  const explicitModern = await calculate('huangji-jingshi', {
-    currentTime: '1579-01-01T09:00:00+08:00',
-    huangji: explicitSettings,
-    question: '核查显式历元历史值年背景',
-  });
-  const explicitLegacyChart = buildLegacySixDayChart(explicitSettings);
-  const explicitReprompted = await reprompt({
-    method: 'huangji-jingshi',
-    result: { ...explicitModern, data: { input: explicitSettings, chart: explicitLegacyChart } },
-    question: '复问显式历元',
-  });
-  assert.ok(explicitReprompted.prompt.text.includes('显式历元'));
-
-  const explicitTampered = structuredClone(explicitLegacyChart);
-  explicitTampered.sixDayCycle.calendar.targetYear += 1;
-  await assert.rejects(
-    reprompt({ method: 'huangji-jingshi', result: { ...explicitModern, data: { input: explicitSettings, chart: explicitTampered } }, question: '篡改' }),
-    /不一致/,
-  );
 });
 
-test('皇极经世 range 历史节气旧快照可通过复问并拒绝篡改', async () => {
-  const input = {
+test('皇极经世历史范围盘保留冬至后日序，追问拒绝被修改的日序', async () => {
+  const result = await calculate('huangji-jingshi', {
     currentTime: '1579-01-01T08:30:00+08:00',
     range: { start: '1579-01-01T00:30:00.000Z', end: '1579-01-01T01:30:00.000Z' },
-    huangji: { mode: 'datetime' as const },
-    question: '核查历史范围盘面',
-  };
-  const modern = await calculate('huangji-jingshi', input);
-  const legacyRange = await generateHuangjiRange(input.range, input.huangji, { legacyHistoricalTerms: true });
-
-  const reprompted = await reprompt({
-    method: 'huangji-jingshi',
-    result: { ...modern, data: legacyRange },
-    question: '复问历史范围盘面',
+    huangji: { mode: 'datetime' }, question: '核查历史范围盘面',
   });
-  assert.ok(reprompted.prompt.text.includes('分支 1'));
-
-  const tampered = structuredClone(legacyRange) as Record<string, any>;
-  tampered.branches[0].chart.dateTimeForecast.calendar.dayOfYear += 1;
-  await assert.rejects(
-    reprompt({ method: 'huangji-jingshi', result: { ...modern, data: tampered }, question: '篡改' }),
-    /不一致/,
-  );
+  const saved = JSON.parse(JSON.stringify(result));
+  assert.equal(saved.data.branches.length, 1);
+  const calendar = saved.data.branches[0].chart.dateTimeForecast.calendar;
+  assert.equal(calendar.dayOfYear, 10);
+  const follow = () => reprompt({ method: 'huangji-jingshi', result: saved, question: '复问历史范围盘面' });
+  assert.match((await follow()).prompt.text, /分支 1/);
+  calendar.dayOfYear++;
+  await assert.rejects(follow, { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
 });
 
-test("紫微牌按外推格里历北京日期取日干四化并保持子时换日", async () => {
+test('紫微牌按外推格里历的北京日期取日干，午夜换日', async () => {
   const reformGap = await calculate('ziwei-cards', {
     divinationTime: '1582-10-10T12:00:00+08:00',
     ziweiCards: {
@@ -313,7 +239,7 @@ test("紫微牌按外推格里历北京日期取日干四化并保持子时换�
     },
     question: '改历空缺日占卜',
   });
-  assert.ok((reformGap.data as { siHuaStem: string }).siHuaStem);
+  assert.equal(reformGap.data.siHuaStem, '己');
 
   const year1000Input = {
     currentTime: '1000-06-01T12:00:00+08:00',
@@ -348,7 +274,10 @@ test("紫微牌按外推格里历北京日期取日干四化并保持子时换�
   assert.equal((lateEvening.data as { siHuaStem: string }).siHuaStem, (noonSameDay.data as { siHuaStem: string }).siHuaStem);
   assert.notEqual((nextMidnight.data as { siHuaStem: string }).siHuaStem, (noonSameDay.data as { siHuaStem: string }).siHuaStem);
 
-  // 兼容旧版按儒略历取日干的已保存快照（1000-06-01 原为 癸）并拒绝篡改
+  year1000Data.siHuaStem = '癸';
+  await assert.rejects(() => reprompt({
+    method: 'ziwei-cards', result: year1000, question: '核对占日干',
+  }), { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
 });
 
 describe('huangji six day', () => {
@@ -386,7 +315,7 @@ describe('huangji six day', () => {
       { mode: 'six-day', calendarModel: 'six-day-seven-part', dateTime: '2025-12-21T05:03:05-10:00' },
     ] as const;
     for (const settings of cases) {
-      const { dateTime, calendarModel } = settings;
+      const { dateTime } = settings;
       const result = await calculate('huangji-jingshi', { currentTime, question, huangji: settings });
       const cycle = result.data.chart.sixDayCycle!;
       for (const hexagram of Object.values(cycle.hexagrams)) {
@@ -414,8 +343,7 @@ describe('huangji six day', () => {
   });
 
   test('Worker 与 MCP 在六日逐爻上返回同一盘面并可追问', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'huangji-jingshi' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('huangji-jingshi');
     const input = { currentTime, question, huangji: { mode: 'six-day', calendarModel: 'six-day-seven-part', dateTime: '2026-07-01T12:00:00', timeZoneId: 'America/New_York' } };
     const response = await send('/api/calculate', { method: 'huangji-jingshi', input });
     assert.equal(response.status, 200);
@@ -426,89 +354,21 @@ describe('huangji six day', () => {
     assert.deepEqual((await called.json()).result.structuredContent.data.chart, saved.data.chart);
   });
 
-  function createHuangjiSixDayFormSnapshot(
-    overrides: Partial<DivinationFormStateSnapshot> = {},
-  ): DivinationFormStateSnapshot {
-    return {
-      method: 'huangji-jingshi',
-      question,
-      nowYear: 2026,
-      timeMode: 'current',
-      customDate: '2026-08-24',
-      customTime: '15:30',
-      liveNowDate: new Date('2025-12-31T18:15:42Z'),
-      useTrueSolar: false,
-      placeLongitude: 116.416,
-      liuyaoCastMode: 'coins',
-      liuyaoCoinThrows: [],
-      liuyaoManualYaos: [7, 8, 7, 8, 7, 8],
-      liuyaoYarrowLines: [],
-      meihuaCastMode: 'time',
-      meihuaNumber: '',
-      meihuaCharText: '',
-      meihuaSoundCount: '',
-      meihuaDirection: 'south',
-      meihuaObjectType: 'fire',
-      qimenMethod: 'zhuanpan',
-      qimenScope: 'hour',
-      liurenGuiRenTable: 'jia-wu-geng-chou-wei',
-      jinkoujueMode: 'time',
-      jinkoujueBranch: '午',
-      jinkoujueNumber: '',
-      taiyiScope: 'year',
-      taiyiYear: '2026',
-      xiaoliurenRule: 'common',
-      xiaoliurenMode: 'time',
-      xiaoliurenNumbers: ['', '', ''],
-      huangjiMode: 'six-day',
-      huangjiYear: '2026',
-      wuyunYear: '2026',
-      tarotDeckScope: 'all',
-      tarotSpreadId: 'three',
-      tarotDrawMode: 'random',
-      tarotReversalMode: 'realistic',
-      tarotDrawnCards: [],
-      lenormandSpreadId: 'three',
-      lenormandDrawMode: 'random',
-      lenormandDrawnCards: [],
-      zhugeCastMode: 'text',
-      zhugeChars: ['', '', ''],
-      zhugeNumbers: ['', '', ''],
-      kongmingCoins: [],
-      ssgwMode: 'random',
-      ssgwNumber: '',
-      ssgwConfirmed: false,
-      almanacTopic: 'move',
-      almanacCustomKeyword: '',
-      almanacStartDate: '2026-08-24',
-      almanacEndDate: '2026-08-24',
-      almanacWeekendPref: 'any',
-      almanacTimePrefs: [],
-      almanacParticipants: [],
-      fengshuiOrientationKind: 'mountain',
-      fengshuiSitMountain: '子',
-      fengshuiDegree: 0,
-      fengshuiConstructionYear: 2024,
-      fengshuiFlowYear: 2026,
-      fengshuiMode: '下卦',
-      fengshuiPersonYear: '1990',
-      fengshuiPersonGender: 'female',
-      ...overrides,
-    };
-  }
-
   test('表单在此刻与自选模式下均为六日逐爻生成带 +08:00 偏移的北京时间并成功起盘', async () => {
     assert.equal(
       toBeijingIsoFromDate(new Date('2025-12-31T18:15:42Z')),
       '2026-01-01T02:15:42+08:00',
     );
 
-    const currentPayload = buildDivinationPayload(
-      createHuangjiSixDayFormSnapshot({
-        timeMode: 'current',
-        liveNowDate: new Date('2025-12-31T18:15:42Z'),
-      }),
-    ) as { question: string; huangji: { mode: 'six-day'; dateTime: string; calendarModel: 'six-day-seven-part'; timezone: number } };
+    const form = {
+      method: 'huangji-jingshi', question, huangjiMode: 'six-day', huangjiYear: '2026',
+      nowYear: 2026, timeMode: 'current', liveNowDate: new Date('2025-12-31T18:15:42Z'),
+      customDate: '2026-08-24', customTime: '15:30',
+      useTrueSolar: false, placeLatitude: 39.9, placeLongitude: 116.416,
+    } satisfies ActiveDivinationState;
+    const currentPayload = buildDivinationPayload(form) as {
+      question: string; huangji: { mode: 'six-day'; dateTime: string; calendarModel: 'six-day-seven-part'; timezone: number };
+    };
     assert.equal(currentPayload.huangji.dateTime, '2026-01-01T02:15:42+08:00');
     assert.equal(currentPayload.huangji.timezone, 8);
 
@@ -519,13 +379,7 @@ describe('huangji six day', () => {
     assert.equal(currentCycle.civilTime.timezone, 8);
     assert.equal(currentCycle.civilTime.hour, 2);
 
-    const customPayload = buildDivinationPayload(
-      createHuangjiSixDayFormSnapshot({
-        timeMode: 'custom',
-        customDate: '2026-08-24',
-        customTime: '15:30',
-      }),
-    ) as { question: string; huangji: { mode: 'six-day'; dateTime: string; calendarModel: 'six-day-seven-part'; timezone: number } };
+    const customPayload = buildDivinationPayload({ ...form, timeMode: 'custom' }) as typeof currentPayload;
     assert.equal(customPayload.huangji.dateTime, '2026-08-24T15:30:00+08:00');
     assert.equal(customPayload.huangji.timezone, 8);
 

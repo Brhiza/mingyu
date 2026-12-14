@@ -1,27 +1,29 @@
 import { inputError } from '../core/domain-error-base';
 import { fillTemplate } from './shared/declarative';
+import { positiveOneBased } from './shared/cyclic-count';
+import { civilShichenIndex, hourBranchIndex } from './shared/shichen';
 import copy from './data/xiaoliuren-interpretation.json';
 
 import tables from './data/xiaoliuren.json';
 import { makeSnapshotTimeBasis } from '../prompt/reprompt/snapshot-verifier';
 import { SolarTime } from 'tyme4ts';
 import { trueSolarTime } from './astronomy/true-solar';
-import { buildTrueSolarTimeContext } from './shared/divination-clock';
-import { getProlepticGregorianDaySixtyCycle, getSeasonState, getSolarTermPillarsAt, getVoidBranches } from './calendar';
-import { BRANCH_WUXING, getHourSixtyCycle, tryGetElementRelation } from './ganzhi-foundation';
+import { buildTrueSolarTimeContext, divinationLunarDayTimestamp, effectiveDivinationTimestamp } from './shared/divination-clock';
+import { getSeasonState, getSolarTermPillarsAt, getVoidBranches } from './calendar';
+import { BRANCH_WUXING, tryGetElementRelation } from './ganzhi-foundation';
+import { civilDayGanZhi, dayHourFromCivilDay } from './shared/day-cycle';
 import { getLunarDayAt } from './lunar-calendar';
-import { getCivilDateTimeAtFixedOffset, shiftUtcTimestampByTimezone } from './shared/civil-time';
+import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
 import type { z } from 'zod';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
 import { evaluateXiaoliurenSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
 import { buildMethodSituationDigest } from './situation-digest';
 import { buildXiaoliurenTopicFocusBlock } from './xiaoliuren/topic-focus';
-import { XIAOLIUREN_REFERENCE_CLASSICS, selectXiaoliurenClassics } from './classics/xiaoliuren';
+import { XIAOLIUREN_REFERENCE_CLASSICS, matchesXiaoliurenClassic, selectXiaoliurenClassics } from './classics/xiaoliuren';
 import { formatClassicExcerpts, formatReferenceClassics } from './classics/types';
 import { beijingLunarDateDiscrepancy } from './birth-time';
 import { resolveXiaoliurenZiHourMode } from './defaults';
-import { sameJsonValue } from '../core/json-value';
-import { snapshotTampered } from '../core/snapshot-verify';
+import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
 import { xiaoliurenInput } from '../schemas/divination';
 
 type Input = z.infer<typeof xiaoliurenInput>;
@@ -142,7 +144,7 @@ function createData(instant: Date, rule: Rule, settings?: NonNullable<Input['xia
   const ziHourMode = resolveXiaoliurenZiHourMode(settings?.ziHourMode);
   const leapMonthMode = settings?.leapMonthMode ?? 'same';
   const numbers = settings?.numbers;
-  if (numbers && numbers.some((n) => !Number.isInteger(n) || n < 1)) {
+  if (numbers && (numbers.length !== 3 || numbers.some((n) => !Number.isSafeInteger(n) || n < 1))) {
     throw inputError('三数起课须提供三个正整数。', 'xiaoliuren.numbers');
   }
   const useTrueSolar =
@@ -151,39 +153,37 @@ function createData(instant: Date, rule: Rule, settings?: NonNullable<Input['xia
   const effectiveTimestamp = correction?.effectiveTimestamp ?? instant.getTime();
   const wall = getCivilDateTimeAtFixedOffset(new Date(effectiveTimestamp));
   const { hour } = wall;
-  const lateZi = hour === 23;
-  const dayTimestamp = ziHourMode === '23:00' && lateZi ? shiftUtcTimestampByTimezone(effectiveTimestamp, 1) : effectiveTimestamp;
-  const dayWall = getCivilDateTimeAtFixedOffset(new Date(dayTimestamp));
+  const dayTimestamp = divinationLunarDayTimestamp(effectiveTimestamp, ziHourMode);
+  const discrepancy = beijingLunarDateDiscrepancy(dayTimestamp);
   const lunar = getLunarDayAt(dayTimestamp);
   const { year, month } = getSolarTermPillarsAt(instant.getTime());
   const pillars = {
     year, month,
     // 晚子时干按五鼠遁取次日子干，零点换日只约束农历日及日柱。
-    day: getProlepticGregorianDaySixtyCycle({ ...dayWall, hour: 12 }),
-    hour: getHourSixtyCycle(getProlepticGregorianDaySixtyCycle(wall), hour),
+    ...dayHourFromCivilDay(civilDayGanZhi(wall), hour, ziHourMode, 'next-day'),
   };
   const lunarMonth = Math.abs(lunar.getMonth());
   const lunarDay = lunar.getDay();
   const isLeapMonth = lunar.getMonth() < 0;
   const usesNextMonth = isLeapMonth && (leapMonthMode === 'next' || (leapMonthMode === 'split-15' && lunarDay > 15));
   const effectiveMonth = lunarMonth + Number(usesNextMonth);
-  const hourIndex = Math.floor((hour + 1) / 2);
-  const hourNumber = (hourIndex % 12) + 1;
+  const hourIndex = civilShichenIndex(hour);
+  const hourNumber = hourBranchIndex(hour) + 1;
   const offset = rule === 'duoneng' ? 1 : 0;
   const [monthSteps, daySteps, hourSteps] = (numbers ?? [effectiveMonth, lunarDay, hourNumber]).map(BigInt);
   const monthCount = monthSteps;
   const dayCount = monthSteps + daySteps - 1n + BigInt(offset);
   const hourCount = monthSteps + daySteps + hourSteps - 2n + BigInt(offset);
-  const dayBoundaryPrefix = correction ? `真太阳时（经度 ${correction.longitude.toFixed(2)}°）· ` : '';
-  const dayBoundary = `${dayBoundaryPrefix}${ziHourMode === '23:00' ? '东八区晚子时（23:00）换日' : '东八区民用日零点换日'}`;
+  const dayBoundaryPrefix = correction ? `真太阳时（经度 ${correction.longitude}°）· ` : '东八区';
+  const dayBoundary = `${dayBoundaryPrefix}${ziHourMode === '23:00' ? '晚子时（23:00）换日' : '零点换日'}`;
   const leapMonthRule = copy.leapMonthRule[leapMonthMode];
   const exactCount = (count: bigint) => count <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(count) : count.toString();
   const calculation = {
     lunarMonth, lunarDay, hourNumber,
     monthCount: exactCount(monthCount), dayCount: exactCount(dayCount), hourCount: exactCount(hourCount),
-    monthPalaceIndex: Number((monthCount - 1n) % 6n),
-    dayPalaceIndex: Number((dayCount - 1n) % 6n),
-    hourPalaceIndex: Number((hourCount - 1n) % 6n),
+    monthPalaceIndex: positiveOneBased(monthCount, 6) - 1,
+    dayPalaceIndex: positiveOneBased(dayCount, 6) - 1,
+    hourPalaceIndex: positiveOneBased(hourCount, 6) - 1,
     dayBoundary, leapMonthRule,
   };
   return {
@@ -217,7 +217,7 @@ function createData(instant: Date, rule: Rule, settings?: NonNullable<Input['xia
       const tiYongRelation = describeTiYong(hMeta.element, hourBranchElement, hName, hourBranch).detail;
       const combinationSummary = `三宫递推（月宫起因${mName}［${mMeta.nature}］→日宫过程${dName}［${dMeta.nature}］→时宫落点${hName}［${hMeta.nature}］）；${monthToDay}，${dayToHour}。`;
       return {
-        source: copy.source[rule],
+        source: numbers ? `三数起课（${rule === 'common' ? '通行顺数' : '隔宫起日'}，项目报数法）` : copy.source[rule],
         steps: copy.steps.map(({ stage, role, count, index }) => ({
           stage, count: calculation[count as 'monthCount' | 'dayCount' | 'hourCount'],
           index: calculation[index as 'monthPalaceIndex' | 'dayPalaceIndex' | 'hourPalaceIndex'],
@@ -237,10 +237,10 @@ function createData(instant: Date, rule: Rule, settings?: NonNullable<Input['xia
         },
         limitations: [
           '月宫（初/起因）和日宫（中/过程）反映顺数轨迹，时宫（末/结果）是本次主占得宫。',
-          `${dayBoundary}，${leapMonthRule}；晚子时干按次日日干起子。`,
+          `${dayBoundary}，${numbers ? '三数独立取宫，历日仅作背景' : leapMonthRule}；晚子时干按次日日干起子。`,
           '通行掌诀与隔宫起日（《多能鄙事》口径）起日口径不同，不能混用。',
           '歌诀与三宫体用生克为传统分类模型，应结合问题选取句义，不能直接当作现实必然事件。',
-          ...(beijingLunarDateDiscrepancy(effectiveTimestamp) ? [beijingLunarDateDiscrepancy(effectiveTimestamp)!] : []),
+          ...(discrepancy ? [discrepancy] : []),
         ],
         interpretationOrder: [...copy.interpretationOrder],
       };
@@ -251,15 +251,17 @@ function createData(instant: Date, rule: Rule, settings?: NonNullable<Input['xia
 export { createData as createXiaoliurenData, buildPrompt as buildXiaoliurenPrompt };
 export type { Data as XiaoliurenData };
 
+function lunarWarning(data: Data) {
+  return beijingLunarDateDiscrepancy(divinationLunarDayTimestamp(effectiveDivinationTimestamp(data), data.ziHourMode ?? '00:00'));
+}
+
 export function calculateXiaoliuren(input: Input, now: string) {
   const data = createData(new Date(input.divinationTime ?? now), input.xiaoliuren?.rule ?? 'common', input.xiaoliuren);
-  const effectiveTs = data.timeContext
-    ? Math.floor((data.timestamp + data.timeContext.totalCorrectionMinutes * 60_000) / 1000) * 1000
-    : data.timestamp;
+  const discrepancy = lunarWarning(data);
   const summary = {
     title: '小六壬起课结果',
     tags: [`起课口径：${data.ruleLabel}`, `占得宫：${data.primary.name}`, `时辰：${data.hourLabel}`],
-    lines: [`顺数轨迹：月宫${data.sequence.month.name}；日宫${data.sequence.day.name}；时宫${data.primary.name}`, `${data.calculation.dayBoundary}；${data.calculation.leapMonthRule}`, ...(beijingLunarDateDiscrepancy(effectiveTs) ? [beijingLunarDateDiscrepancy(effectiveTs)!] : [])],
+    lines: [`顺数轨迹：月宫${data.sequence.month.name}；日宫${data.sequence.day.name}；时宫${data.primary.name}`, `${data.calculation.dayBoundary}；${data.numbers ? '三数独立取宫，历日仅作背景' : data.calculation.leapMonthRule}`, ...(discrepancy ? [discrepancy] : [])],
   };
   return { timeBasis: makeSnapshotTimeBasis(now, input.divinationTime, '起盘时间无效。').timeBasis, data, summary, prompt: buildPrompt(data, input.question, input.prompt, now) };
 }
@@ -267,7 +269,7 @@ export function calculateXiaoliuren(input: Input, now: string) {
 const schoolGuidance = tables.schoolGuidance;
 
 export function promptForXiaoliuren(value: unknown, question: string, options: Input['prompt'], now: string) {
-  const data = (value && typeof value === 'object' ? value : undefined) as Data | undefined;
+  const data = (value && typeof value === 'object' ? value : undefined) as (Data & { pointSnapshotTime?: unknown }) | undefined;
   if (!data || !['common', 'duoneng'].includes(data.rule) || typeof data.timestamp !== 'number' || !Number.isFinite(data.timestamp)) throw snapshotTampered('小六壬盘面缺少起课时间或口径。');
   const settings = xiaoliurenInput.shape.xiaoliuren.parse({
     rule: data.rule,
@@ -277,23 +279,17 @@ export function promptForXiaoliuren(value: unknown, question: string, options: I
     ...(data.timeContext !== undefined ? { timeStandard: data.timeContext?.standard, longitude: data.timeContext?.longitude } : {}),
   });
   const canonical = createData(new Date(data.timestamp), settings?.rule ?? 'common', settings);
-  const fields = ['ruleLabel', 'method', 'methodLabel', 'lunarMonth', 'lunarDay', 'isLeapMonth', 'hourIndex', 'hourLabel', 'ganzhi', 'calculation', 'sequence', 'primary', 'palaceOrder'] as const;
-  const matchesTarget = (target: Data) => fields.every((field) => sameJsonValue(data[field], target[field]));
-  if (!matchesTarget(canonical)) throw snapshotTampered('小六壬盘面与起课时间或口径不一致。');
-  if ((data.ziHourMode ?? '00:00') !== (canonical.ziHourMode ?? '00:00') ||
-      (data.leapMonthMode ?? 'same') !== (canonical.leapMonthMode ?? 'same') ||
-      !sameJsonValue(data.numbers ?? null, canonical.numbers ?? null)) {
-    throw snapshotTampered('小六壬盘面起课设置与重算结果不一致。');
-  }
-  if (!sameJsonValue(data.timeContext ?? null, canonical.timeContext ?? null)) {
-    throw snapshotTampered('小六壬盘面真太阳时口径与起课时间不一致。');
-  }
+  const { pointSnapshotTime: _time, ...chart } = data;
+  assertSavedSnapshotMatch(chart, canonical, '小六壬盘面与起课时间或口径不一致。');
   return buildPrompt(canonical, question, options, now);
 }
 
 function buildPrompt(data: Data, question: string, options: Input['prompt'], now: string, includeQuestion = true) {
   const selection = resolvePromptSelection('xiaoliuren', options);
-  const schools = formatSchoolGuidance(options?.schools, schoolGuidance, {
+  const schools = formatSchoolGuidance(options?.schools, data.numbers ? {
+    ...schoolGuidance,
+    shunshu: '六宫顺数法：按所报三数及本盘起日口径复核三宫，以所得时宫回答问题。日历与时支不参与报数顺推。',
+  } : schoolGuidance, {
     heading: '断法',
     multiNote: '多口径合参：分别依据各口径判断，再比较共同点、分歧与对应盘面依据。',
   });
@@ -302,7 +298,7 @@ function buildPrompt(data: Data, question: string, options: Input['prompt'], now
         XIAOLIUREN_REFERENCE_CLASSICS,
         (entry) => {
           if (entry.id === 'xiaoliuren-yuxiaji-recursion') {
-            const matched = data.rule === 'common' && data.method === 'time';
+            const matched = matchesXiaoliurenClassic(data);
             return {
               matched,
               matchedCondition: `本次为通行掌诀（common）农历时间起课（${data.isLeapMonth ? '闰' : ''}${data.lunarMonth}月${data.lunarDay}日${data.hourLabel}），月宫${data.sequence.month.name}→日宫${data.sequence.day.name}→时宫${data.primary.name}`,
@@ -317,7 +313,7 @@ function buildPrompt(data: Data, question: string, options: Input['prompt'], now
       )
     : '';
   const classicExcerpts = options?.includeClassics
-    ? formatClassicExcerpts(selectXiaoliurenClassics(data.primary.name), '典籍片段', { showEmptyNote: true })
+    ? formatClassicExcerpts(selectXiaoliurenClassics(data.primary.name, data), '典籍片段')
     : '';
   const mDetail = data.evidenceAnalysis.palaceDetails.month;
   const hDetail = data.evidenceAnalysis.palaceDetails.hour;
@@ -335,19 +331,22 @@ function buildPrompt(data: Data, question: string, options: Input['prompt'], now
   });
   const methodNote = data.numbers ? `起课方式：三数起课（${data.numbers.join('、')}）；` : '';
   const digestLines = buildMethodSituationDigest('xiaoliuren', data, question);
-  const solarNote = data.timeContext ? `真太阳时·经度${data.timeContext.longitude}°；` : '';
+  const discrepancy = lunarWarning(data);
+  const wall = getCivilDateTimeAtFixedOffset(new Date(effectiveDivinationTimestamp(data)));
+  const clock = `${data.timeContext ? '真太阳钟表' : '北京时间'} ${formatCivilDateTime(wall).replace('T', ' ')}`;
+  const lateZi = wall.hour === 23 && (data.ziHourMode ?? '00:00') === '00:00' ? '；晚子时干取次日' : '';
+  const steps = [data.calculation.monthCount, data.calculation.dayCount, data.calculation.hourCount];
+  const solarNote = `${data.calculation.dayBoundary}；${data.numbers ? '三数独立取宫，历日仅作背景' : data.calculation.leapMonthRule}；`;
   const midPalaceLine = data.sequence.day.name !== data.primary.name
     ? `过程宫（日宫${data.sequence.day.name}）：${dDetail.nature}（${data.sequence.day.verse.split('，').slice(0, 2).join('，')}）。`
     : '';
   const voidSeasonLine = `时空旺衰与旬空：${monthBranch}月${data.primary.name}(${hDetail.element})月令${hourSeason}；${dayVoids.includes(hourBranch) ? `用支${hourBranch}时落日旬空（${dayVoids.join('、')}空）` : `日旬空${dayVoids.join('、') || '无'}，用支${hourBranch}不空`}。`;
   const sections = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【占卜资料】\n${methodNote}${solarNote}起课口径：${data.rule === 'duoneng' ? '隔宫起日递推（《多能鄙事》口径）' : '通行掌诀'}；农历${data.isLeapMonth ? '闰' : ''}${data.lunarMonth}月${data.lunarDay}日，${data.hourLabel}；干支：${Object.values(data.ganzhi).join(' ')}。\n月宫（初/起因）：${data.sequence.month.name}（${mDetail.deity}·${mDetail.direction}·${mDetail.yinYang}${mDetail.element}）；日宫（中/过程）：${data.sequence.day.name}（${dDetail.deity}·${dDetail.direction}·${dDetail.yinYang}${dDetail.element}）；时宫（末/主占）：${data.primary.name}（${hDetail.deity}、${hDetail.direction}、${hDetail.yinYang}${hDetail.element}、成数 ${hDetail.numbers.join('/')}）。\n掌诀：${data.primary.verse}`,
+    `【占卜资料】\n${clock}${lateZi}；${methodNote}${solarNote}起课口径：${data.rule === 'duoneng' ? '隔宫起日递推（《多能鄙事》口径）' : '通行掌诀'}；农历${data.isLeapMonth ? '闰' : ''}${data.lunarMonth}月${data.lunarDay}日，${data.hourLabel}；干支：${[data.ganzhi.year, data.ganzhi.month, data.ganzhi.day, data.ganzhi.hour].join(' ')}。\n月、日、时宫累计步数：${steps.join(' → ')}（从大安起一，六宫循环）。\n月宫（初/起因）：${data.sequence.month.name}（${mDetail.deity}·${mDetail.direction}·${mDetail.yinYang}${mDetail.element}）；日宫（中/过程）：${data.sequence.day.name}（${dDetail.deity}·${dDetail.direction}·${dDetail.yinYang}${dDetail.element}）；时宫（末/主占）：${data.primary.name}（${hDetail.deity}、${hDetail.direction}、${hDetail.yinYang}${hDetail.element}、成数 ${hDetail.numbers.join('/')}）。\n掌诀：${data.primary.verse}`,
     `【三宫与体用生克】\n${relAnalysis.text}\n${voidSeasonLine}${midPalaceLine ? `\n${midPalaceLine}` : ''}`,
-    buildXiaoliurenTopicFocusBlock(data, question),
-    beijingLunarDateDiscrepancy(data.timeContext ? Math.floor((data.timestamp + data.timeContext.totalCorrectionMinutes * 60_000) / 1000) * 1000 : data.timestamp)
-      ? `【历法差异】\n${beijingLunarDateDiscrepancy(data.timeContext ? Math.floor((data.timestamp + data.timeContext.totalCorrectionMinutes * 60_000) / 1000) * 1000 : data.timestamp)}`
-      : '',
+    buildXiaoliurenTopicFocusBlock(data, question, selection?.focusTopic),
+    discrepancy ? `【历法差异】\n${discrepancy}` : '',
     selection ? `【解读选择】\n${selection.section}` : '',
     formatSchoolAlgorithmSection(evaluateXiaoliurenSchoolAlgorithms(data, options?.schools)),
     schools,

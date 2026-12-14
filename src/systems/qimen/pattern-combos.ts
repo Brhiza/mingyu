@@ -1,8 +1,7 @@
 import catalog from './data/pattern-combos-catalog.json';
 import namedRules from './data/combo-names.json';
-import { stemPressureRules } from './data/combo-lookups.json';
 import { matchRules } from '../shared/declarative';
-import { pushBoardCombos } from './combo-board';
+import { pressuredStemElement, pushBoardCombos } from './combo-board';
 import { pushStrategicDirectionCombos, pushXingDeKaiHeCombo } from './combo-directions';
 import { emit, type ComboRuleName } from './combo-matcher';
 // 复合格局根据同一盘面和经典格局命中，不生成旧版内部评分。
@@ -261,8 +260,6 @@ function pushNamedCombos(ctx: IndexedComboContext, out: QimenPatternCombo[]): vo
   }
 }
 
-const stemPressureByName: Partial<Record<string, { palaces: number[] }>> = stemPressureRules;
-
 function qualifyAuspiciousCombo(combo: QimenPatternCombo, ctx: IndexedComboContext): QimenPatternCombo {
   if (combo.tone !== 'super-good') return combo;
   const { byGong, byDoor, byGod, byStar } = ctx.palaces;
@@ -283,7 +280,7 @@ function qualifyAuspiciousCombo(combo: QimenPatternCombo, ctx: IndexedComboConte
       facts.add(`${label}入墓`);
     }
     for (const stem of getTianPanStems(palace)) {
-      if (stemPressureByName[stem]?.palaces.includes(gong)) facts.add(`奇仪受制（${stem}）`);
+      if (pressuredStemElement(palace, stem)) facts.add(`奇仪受制（${stem}）`);
     }
     if (ctx.voidPalaces?.some((item) => item.palace === gong)) facts.add('旬空');
     if (facts.size) restraints.push(`${name}同宫见${[...facts].join('、')}`);

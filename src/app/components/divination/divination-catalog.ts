@@ -18,6 +18,11 @@ export type DrawnCardItem = {
 
 export type AlmanacParticipantDraft = {
   id: string; name: string; gender: '' | '男' | '女'; year: string; month: string; day: string; shichenIndex: string; calendar: 'solar' | 'lunar';
+  leapMonth?: boolean;
+  importedBirth?: {
+    exact?: { hour: number; minute: number; second: number };
+    timezone?: number; timeZoneId?: string; applyChinaDst?: boolean; trueSolarLongitude?: number;
+  };
 };
 
 export const MEIHUA_DIRECTIONS: ReadonlyArray<{ value: string; label: string; glyph: string }> = [

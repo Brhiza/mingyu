@@ -1,6 +1,7 @@
 import * as React from 'react';
 import '../shared/boards-common.css';
 import './natal-east.css';
+import { formatZiweiWindow } from '../../../../systems/ziwei/window';
 import { shortPillarLabels } from '../../../../systems/bazi/pillar-labels';
 import type { MethodData } from '../shared/method-types';
 import { readTypedBoardData } from '../shared/method-types';
@@ -45,9 +46,41 @@ export function EasternSynastry({
   if (!raw) return null;
   const people = names(raw), [first, second] = people, comparison = rec(raw.compatibility);
   const evidence = rec(rec(raw.selected)?.evidence), fallback = rec(rec(raw.selected)?.natal), charts = rec(raw.charts);
-  const natal = PEOPLE.map((key) => charts?.[key] ?? (ziwei ? fallback?.[key] : undefined));
+  const windows: [string, string][] = [];
+  const pendingBazi = !ziwei && !comparison && rec(raw.candidateComparison);
+  const pendingRows: Array<{ title: string; range: string }> = [];
+  const natal = PEOPLE.map((key, i) => {
+    const chart = rec(charts?.[key]);
+    if (!ziwei) {
+      const selected = rec(chart?.candidate);
+      const candidates = records(selected?.candidates ?? rec(raw.candidates)?.[key]);
+      const index = asNumber(selected?.index);
+      for (const row of candidates) {
+        const start = asNumber(row.startTimestamp), end = asNumber(row.endTimestamp), zone = asNumber(row.timezone);
+        if (start === undefined || end === undefined || zone === undefined) continue;
+        const span = formatZiweiWindow(start, end, zone);
+        const title = `${people[i]} · 候选索引 ${row.index}`;
+        const pillars = rec(row.pillars);
+        if (index === row.index) windows.push([title, span]);
+        if (pendingBazi) pendingRows.push({ title, range: `${span} · ${Object.keys(PILLARS).map(pos => str(pillars?.[pos])).join(' ')}` });
+      }
+      if (candidates.length && index === undefined) windows.push([people[i], `${candidates.length} 个出生候选，尚未选定`]);
+      return chart;
+    }
+    const unknown = rec(chart?.unknown);
+    if (!unknown) return chart ?? (ziwei ? fallback?.[key] : undefined);
+    const person = rec(rec(raw.input)?.[key]);
+    const index = asNumber(rec(raw.selected)?.[`${key}Index`]) ?? asNumber(person?.candidateIndex);
+    const rows = records(unknown.candidates);
+    const row = index === undefined ? undefined : rows[index];
+    const start = asNumber(row?.startTimestamp), end = asNumber(row?.endTimestamp), zone = asNumber(row?.timezone);
+    windows.push([people[i], start !== undefined && end !== undefined && zone !== undefined
+      ? `候选索引 ${index} · ${formatZiweiWindow(start, end, zone)}`
+      : `${str(rec(unknown.source)?.solarDate)} · ${rows.length} 个出生候选，尚未选定`]);
+    return fallback?.[key] ? { natal: fallback[key], rules: person?.rules } : chart;
+  });
   const overlays = records(evidence?.overlays), mutagens = records(evidence?.crossMutagens);
-  if (!natal.some(Boolean) && !(ziwei ? overlays.length : comparison)) return null;
+  if (!pendingBazi && !natal.some(Boolean) && !(ziwei ? overlays.length : comparison)) return null;
   const relation = rec(comparison?.dayMasterRelation), coverage = rec(comparison?.finalUsefulGodCoverage);
   const fortune = ziwei ? rec(raw.horoscopeComparison) : rec(comparison?.fortuneComparison);
   const sync = ziwei ? rec(raw.annualSync) : rec(comparison?.annualSync), years = records(sync?.years);
@@ -61,23 +94,27 @@ export function EasternSynastry({
     const syncLabel = str(row.syncAssessment);
     return { title: ziwei ? `${asNumber(row.year) ?? ''} 年` : `${asNumber(row.year) ?? ''} ${str(row.yearGanZhi)}年`,
       badge: ziwei ? rec(row.yearlyOverlap)?.sameBranch === true && badge('流年同支', 'accent') : badge(syncLabel),
-      range: (ziwei && asString(row.reason)) || joinNames((key) => {
+      range: asString(row.reason) || (asString(row.span) ? `${asString(row.span)} · ` : '') + joinNames((key) => {
         const p = rec(row[key]), spouse = strings(p?.spousePalaceRelations).join('、');
         return ziwei ? `限${str(p?.decadal, '—')} · 年${str(p?.yearly, '—')}`
-          : `运${str(p?.dayun, '—')}(${str(p?.yearTendency, '—')}${spouse ? `·日支${spouse}` : ''})`;
+          : `${p?.dayun === '童限' ? '童限' : `大运${str(p?.dayun, '—')}`}(${str(p?.yearTendency, '—')}${spouse ? `·日柱${spouse}` : ''})`;
       }) };
   };
   return <div className={STACK}>
     <BoardShell ariaLabel={ziwei ? '紫微合盘叠宫与四化摘要' : '八字合盘关系摘要'}>
       <BoardHeader title={ziwei ? '紫微斗数双盘合参' : '八字双人合盘对照'} subtitle={subtitle(result)} action={<BoardDensityToggle />} badges={[
         { text: `${first} × ${second}`, tone: 'accent' },
-        ...(ziwei ? [{ text: palaceCount ? `同支叠宫 ${palaceCount} 宫${overlayCount}` : '', tone: 'good' as const }, { text: `跨盘四化 ${mutagens.length} 项` }]
+        ...(ziwei ? [{ text: palaceCount ? `同支叠宫 ${palaceCount} 宫${overlayCount}` : '', tone: 'good' as const }, { text: evidence ? `跨盘四化 ${mutagens.length} 项` : `候选组合 ${asNumber(rec(raw.comparison)?.total) ?? '待定'} · 未选定双盘` }]
           : strings(rec(rec(result)?.summary)?.tags).map((text) => ({ text }))),
+        { text: pendingBazi ? `候选组合 ${pendingBazi.total} · 未选定双盘` : '' },
         { text: relation ? `日主：${PEOPLE.map((key) => str(relation[`${key}Stem`]) + str(relation[`${key}Element`])).join(' ↔ ')}` : '', tone: 'good' },
       ]} />
+      {windows.length > 0 && <BoardMetaGrid items={windows} />}
+      {pendingBazi && pendingRows.length > 0 && details('出生候选', '双方出生候选时段与四柱', String(pendingRows.length),
+        cardSection('按各自排盘时区列示', pendingRows, row => row))}
       {ziwei ? chips(mutagens.slice(0, simple ? 4 : 8).map((m) => ({ className: 'wb-badge-accent',
         text: `${m.sourcePerson === 'person1' ? first : second}${str(m.star)}化${str(m.mutagen)} → 入${m.targetPerson === 'person1' ? first : second}${str(m.targetPalace)}`,
-      }))) : <BoardMetaGrid items={[
+      }))) : comparison && <BoardMetaGrid items={[
         ...PEOPLE.map((key, i): [string, string] => {
           const other = PEOPLE[1 - i], otherName = people[1 - i], side = i ? 'Person2' : 'Person1';
           return relation ? [`${people[i]}视角`, `${otherName}日主为「${str(relation[`${other}As${side}TenGod`], '—')}」（${str(relation[`${key}To${i ? 'Person1' : 'Person2'}`])}）`]
@@ -94,7 +131,7 @@ export function EasternSynastry({
       ]} />}
       {!!(pairs.length || years.length) && details(ziwei ? '同支叠宫与流年同步' : '跨盘引动与多年同步',
         ziwei ? '紫微合盘同支叠宫对照与流年同步' : '八字双人跨盘干支引动与多年同步',
-        pairs.length ? `${pairs.length}${ziwei ? '宫' : '处'}` : ziwei ? undefined : `${years.length}年`, <>
+        pairs.length ? `${pairs.length}${ziwei ? '宫' : '处'}` : ziwei ? undefined : `${years.length}段`, <>
           {ziwei ? cardSection(`同支叠宫对照（共 ${pairs.length} 宫）`, pairs, (p) => ({
             title: `${str(p.earthlyBranch)}宫：${first}${str(p.sourcePalace)} ↔ ${second}${str(p.targetPalace)}`,
             range: `${first}：${strings(p.sourceMajorStars).join('·') || '无主星'} ｜ ${second}：${strings(p.targetMajorStars).join('·') || '无主星'}`,

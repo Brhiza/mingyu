@@ -10,14 +10,14 @@ const hasPython = spawnSync('python3', ['-c', 'import sys; sys.exit(sys.version_
 const nodeSource = `
 import { calculate, reprompt } from './examples/http-client.mjs';
 const result = await calculate('liuyao', { question: '原问题', currentTime: '2025-01-01T00:00:00Z', liuyao: { method: 'manual', yaos: [6,7,8,9,7,8] } });
-const followup = await reprompt('liuyao', result, '继续追问', { currentTime: '2030-01-01T00:00:00Z', prompt: { liuyaoTemplate: 'shiye' } });
+const followup = await reprompt('liuyao', result, '继续追问', { currentTime: '2030-01-01T00:00:00Z', prompt: { topicId: 'career' } });
 console.log(JSON.stringify({ result, followup }));`;
 const pythonSource = `
 import sys, json
 sys.path.insert(0, 'examples')
 from http_client import calculate, reprompt
 result = calculate('liuyao', {'question': '原问题', 'currentTime': '2025-01-01T00:00:00Z', 'liuyao': {'method': 'manual', 'yaos': [6,7,8,9,7,8]}})
-followup = reprompt('liuyao', result, '继续追问', current_time='2030-01-01T00:00:00Z', prompt={'liuyaoTemplate': 'shiye'})
+followup = reprompt('liuyao', result, '继续追问', current_time='2030-01-01T00:00:00Z', prompt={'topicId': 'career'})
 print(json.dumps({'result': result, 'followup': followup}))`;
 
 function run(command: string, args: string[], env: NodeJS.ProcessEnv): Promise<string> {
@@ -73,7 +73,7 @@ async function exercise(t: TestContext, language: 'node' | 'python') {
     assert.deepEqual(requests.map((item) => item.url), ['/prefix/api/calculate', '/prefix/api/prompt']);
     assert.ok(requests.every((item) => item.authorization === 'Bearer test-token'));
     assert.deepEqual(requests[1].body.result, result);
-    assert.deepEqual(requests[1].body.prompt, { liuyaoTemplate: 'shiye' });
+    assert.deepEqual(requests[1].body.prompt, { topicId: 'career' });
     assert.equal(requests[1].body.currentTime, '2030-01-01T00:00:00Z');
     const script = language === 'node' ? 'examples/http-client.mjs' : 'examples/http_client.py';
     const cli = JSON.parse(await run(command, [script, '初次问题', '后续问题'], env));

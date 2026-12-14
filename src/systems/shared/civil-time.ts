@@ -95,6 +95,24 @@ export function resolveCivilDayStart(input: CivilDateParts & CivilTimeZoneInput)
 
 type CivilDayInterval = { startUtcMs: number; endUtcMs: number; endExclusive: true };
 
+/** UTC 整秒半开区间内按偏移分段。每小时探测，遇跳时或回拨二分定位到第一秒。 */
+export function* civilOffsetSegments(startUtcMs: number, limit: number, readOffset: (timestamp: number) => number) {
+  for (let start = startUtcMs; start < limit;) {
+    const offset = readOffset(start);
+    let end = Math.min(start + HOUR_MS, limit);
+    if (readOffset(end - 1000) !== offset) {
+      let left = start;
+      while (end - left > 1000) {
+        const mid = left + Math.floor((end - left) / 2000) * 1000;
+        if (readOffset(mid) === offset) left = mid;
+        else end = mid;
+      }
+    }
+    yield { start, end, offset };
+    start = end;
+  }
+}
+
 function collectWallIntervals(
   wallStart: number,
   wallEnd: number | undefined,
@@ -117,23 +135,11 @@ function collectWallIntervals(
     const readOffset = createTimezoneOffsetReader(zone.timeZoneId);
     const probeEnd = wallEnd ?? wallStart;
     const limit = shiftUtcTimestampByTimezone(probeEnd, 36);
-    // Probe offsets hourly, then locate each IANA transition to the second.
-    for (let start = shiftUtcTimestampByTimezone(wallStart, -36); start < limit;) {
-      const offset = readOffset(start);
-      let end = Math.min(start + HOUR_MS, limit);
-      if (readOffset(end) !== offset) {
-        let left = start;
-        while (end - left > 1000) {
-          const mid = left + Math.floor((end - left) / 2000) * 1000;
-          if (readOffset(mid) === offset) left = mid;
-          else end = mid;
-        }
-      }
+    for (const { start, end, offset } of civilOffsetSegments(shiftUtcTimestampByTimezone(wallStart, -36), limit, readOffset)) {
       append(
         Math.max(start, shiftUtcTimestampByTimezone(wallStart, -offset)),
         wallEnd !== undefined ? Math.min(end, shiftUtcTimestampByTimezone(wallEnd, -offset)) : end,
       );
-      start = end;
     }
   }
   return intervals;

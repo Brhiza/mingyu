@@ -1,3 +1,7 @@
+import { lunarNodeLabel } from '../shared/sky-rule-labels';
+import { promptInlineValue } from '../../prompt/prompt-question';
+import { readingEvidence } from '../school-algorithms/format';
+import type { RuntimeContext } from '../../core/runtime-context';
 import { createPromptDocument, documentPrompt, promptSectionsFromCopy } from '../../prompt/prompt-document';
 import rules from '../data/minglu-copy.json';
 import { bulletList, kvLines } from '../shared/declarative';
@@ -5,12 +9,15 @@ import { formatCorroborationSection, formatCrossSystemBalanceSection } from '../
 import { parseQuestionContext, type QuestionTopic } from '../question-context';
 import { BAZI_COMPACT_TIMING_HEADING } from '../bazi';
 import { baziCompactTimingUsesDefaultWindow } from '../bazi/render';
-import { formatCivilDate } from '../shared/fixed-offset-time';
+import { formatCivilDate, formatCivilDateTime, getCivilDateTimeAtFixedOffset } from '../shared/fixed-offset-time';
+import { lunarToCivilDate } from '../birth-time';
+import { mingluRangeNotice } from '../shared/birth-range-midpoint';
 import { formatBaziGenderLabel } from '../bazi/natal-facts';
+import { mingGuaBoundaryLabel } from '../bazhai/foundation';
 import type { FortuneTimingMode } from '../../router-model/fortune-timing-provider';
 import { formatPairedCorroborationSection } from '../hecan/corroboration';
 import { buildMethodSituationDigest } from '../situation-digest';
-import { chapters, copyMingluComputed, mingluBaziTiming, topicLabels, withMingluQuestion, type MingluComputed, type MingluInput, type MingluPromptOptions, type MingluSource, } from './chart-cache';
+import { chapters, copyMingluComputed, mingluBaziTiming, topicLabels, readPrivateMingluComputed, renderMingluChapters, type MingluComputed, type MingluInput, type MingluPromptOptions, type MingluSource, } from './chart-cache';
 import { buildAnchorInfoText, buildMingluClassics, buildSections, buildSouthernHemisphereNote, computeBirthClockSplitNotice, mingluChapterSections, mingluPromptChapter, } from './chapter-trimmer';
 import { buildCrossSynthesis, collectMatchedGlossary, extractMingluDepth, resolveMingluSubjectAge, } from './synthesis';
 import { buildCompactTimingText } from './timing-digest';
@@ -22,23 +29,32 @@ const recentMingluRenders = new WeakMap<MingluComputed, {
   optionsKey: string;
   prepared: ReturnType<typeof prepareMingluRender>;
 }>();
-const recentMingluFollowups = new WeakMap<MingluComputed, { key: string; prompt: { text: string } }>();
+
+// 保存的计算证据和章节保持完整，按本次追问选择输出层级。
+const timingHeaders = new Set([
+  '【岁运神煞】', '【岁运引动证据】', '【运限】', '【十二大限】', '【阶段运限】', '【大运与流年】',
+  '【Vimshottari 120年大运时间线】', '【辅运参考】', '【土星与木星过境】', '【个人流年与五十二年四城堡】', '【每日过境合盘】',
+  '【古典法达星限】', '【推运参考】', '【推运限制】', '【太阳返照】', '【未来太阳返照补充】', '【多年度外行星过境扫描】',
+]);
+function isTimingSection({ id, header }: import('../../prompt/prompt-document').PromptSection) {
+  return id === 'bazi-timing-summary' || id === 'bazi-timing-snapshot' || id === 'bazi-cycles'
+    || id === 'ziwei-timing-summary' || id === 'suyao-timing' || timingHeaders.has(header)
+    || /^【(?:三代四化叠宫引动|当前大限|流年十二流月|流年含闰月|流年流月|阶段运限与流年|行运快照|年月小限|小限与年运窗口)/u.test(header);
+}
 
 export function prepareMingluRender(
   source: MingluSource,
   computed: MingluComputed,
   question: string,
   options?: MingluInput['prompt'],
-  providedSections?: ReturnType<typeof buildSections>,
 ) {
   const detailMode = options?.detailMode ?? 'compact';
   const topic = options?.topic ?? 'overview';
-  const { age, isMinor } = resolveMingluSubjectAge(computed, question);
+  const { age, date, isMinor } = resolveMingluSubjectAge(computed, question);
   const birthClockSplitNotice = computeBirthClockSplitNotice(source, computed);
-  const sections = providedSections ?? buildSections(
+  const sections = buildSections(
     computed,
     detailMode,
-    question,
     question,
     Boolean(birthClockSplitNotice),
     isMinor,
@@ -46,17 +62,19 @@ export function prepareMingluRender(
   const savedTiming = detailMode === 'full' && computed.baziResult.data.fortune
     ? mingluChapterSections(sections[0]).find(({ id }) => id === 'bazi-timing-summary')?.body ?? ''
     : undefined;
-  const defaultBaziWindow = !providedSections && savedTiming !== undefined && baziCompactTimingUsesDefaultWindow(
+  const defaultBaziWindow = savedTiming !== undefined && baziCompactTimingUsesDefaultWindow(
     computed.baziResult.data, question, computed.subsystemSources.currentTime, computed.timingMode,
   );
   const baziTimingQuestion = savedTiming !== undefined && !defaultBaziWindow
     && savedTiming !== mingluBaziTiming(computed, '').slice(BAZI_COMPACT_TIMING_HEADING.length + 1) ? question : undefined;
   const omittedText = computed.omitted.map((item) => `- **${item.system}**：${item.reason}`).join('\n');
   const depth = extractMingluDepth(computed);
-  const crossSynthesis = buildCrossSynthesis(computed, topic, depth, question);
+  const crossSynthesis = buildCrossSynthesis(computed, topic, depth, question, isMinor);
   const matchedGlossary = collectMatchedGlossary(computed, depth);
+  const rangeNotice = mingluRangeNotice(source);
   const markdown = [
     '# 命录综合资料',
+    ...(rangeNotice ? [rangeNotice] : []),
     ...sections.map((section) => `## ${section.title}\n\n${section.markdown}`),
     ...(omittedText ? [`## 未计算项目与原因\n\n${omittedText}`] : []),
   ].join('\n\n');
@@ -87,6 +105,7 @@ export function prepareMingluRender(
   };
 
   const renderPrompt = () => {
+    const natalOnly = computed.timingMode === 'natal';
     const { baziZiweiAlignment, baziZiweiCorroboration, directionConflicts } = crossSynthesis;
     const alignmentReason = baziZiweiAlignment?.kind === 'incompatible'
       ? `${baziZiweiAlignment.reason}（不可强行并盘互证）`
@@ -116,14 +135,17 @@ export function prepareMingluRender(
     const boundaryNotes = [
       !baziZiweiCorroboration && computed.ziweiResult && `- 八字×紫微互证边界：${alignmentReason}`,
       compactUnpaired,
+      computed.bazhaiResult && source.bazhaiYearBoundary && `- 八宅命卦年界：${mingGuaBoundaryLabel(source.bazhaiYearBoundary)}，与八字年柱独立。`,
       compactHousingBoundary,
       ...directionConflicts.slice(0, 3).map((conflict) => `- 跨体系方位权衡提示：${formatDirectionConflict(conflict)}。`),
     ].filter(Boolean);
 
     const compactTimingText = buildCompactTimingText(computed, question, detailMode, topic, isMinor);
+    const axes = crossSynthesis.dimensions.filter(dim => !natalOnly || dim.id !== 'timing');
+    const evidenceLabels = [['baziFocus', '八字'] as const, ...focusLabels];
     const synthesisText = [
       `【跨体系同题合参对照（${crossSynthesis.topicLabel}）】`,
-      ...crossSynthesis.dimensions.map((dim) => {
+      ...axes.map((dim) => {
         const skipWindowDup = detailMode !== 'full' && Boolean(compactTimingText) && dim.id === 'timing';
         const items = [
           !skipWindowDup && dim.baziFocus ? (detailMode !== 'full' ? `八字(${dim.baziFocus})` : `八字：${dim.baziFocus}`) : '',
@@ -160,15 +182,28 @@ export function prepareMingluRender(
       baziZiweiCorroboration: crossSynthesis.baziZiweiCorroboration,
     }, question);
 
+    // 总览下八字与紫微星盘的骨架已在逐体系同题对照列出，十体系精简档保留互证判据。
+    const compactDigest = detailMode !== 'full' && topic === 'overview' && sections.length >= 8
+      && crossSynthesis.baziZiweiCorroboration && digestLines.length > 2
+      ? digestLines.filter((line) => !/^(八字骨架|紫微与星盘)：/u.test(line))
+        .map((line) => line.replace('（仅限八字×紫微同确切出生时刻，其余体系独立呈现）', ''))
+      : digestLines;
+
     const birthChart = computed.baziResult.data.chart;
     const birthClockText = birthChart
-      ? birthChart.basis.localDateTime.replace('T', ' ').slice(0, 16)
+      ? formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(birthChart.basis.utcTimestamp),
+          birthChart.basis.civilTimezone ?? birthChart.basis.timezone)).replace('T', ' ').replace(/:00$/, '')
       : source.birth
-        ? formatCivilDate(source.birth)
+        ? formatCivilDate(source.birth.calendar === 'lunar'
+          ? lunarToCivilDate(source.birth.year, source.birth.month, source.birth.day, source.birth.leapMonth)
+          : source.birth)
         : '';
-    const anchorInfoText = buildAnchorInfoText(source, computed, age, isMinor);
+    const ageNeeded = computed.timingMode !== 'natal' && (detailMode === 'full' || Boolean(compactTimingText));
+    const baziAge = ageNeeded ? computed.baziResult.data.located?.smallFortune.nominalAge : undefined;
+    const ziweiAge = ageNeeded ? computed.ziweiResult?.prompt.nominalAge : undefined;
+    const anchorInfoText = buildAnchorInfoText(date, isMinor, age, baziAge, ziweiAge);
     const locationMeta = source.location
-      ? `；${source.location.locationName ?? ''}(${source.location.longitude.toFixed(1)}E,${source.location.latitude.toFixed(1)}N)`
+      ? `；${promptInlineValue(source.location.locationName)}(${Math.abs(source.location.longitude)}${source.location.longitude < 0 ? 'W' : 'E'},${Math.abs(source.location.latitude)}${source.location.latitude < 0 ? 'S' : 'N'})`
       : '';
     const inferredFocusMap: Partial<Record<QuestionTopic, string>> = isMinor
       ? {
@@ -210,17 +245,41 @@ export function prepareMingluRender(
           ? [`围绕问事焦点「${inferredTopics.join('＋')}」对照各体系，未计算项目不补造。`]
           : [];
 
+    // 交点模型作为命录提示附注，历史章节和其摘要仍按原结构核验。
+    const qizhengNode = lunarNodeLabel(computed.qizhengResult?.data.input.options?.nodeModel);
     const sources = promptSectionsFromCopy([
       { id: 'minglu-overview', title: '命录综合资料（V2 聚合）', lines: [
+        rangeNotice,
         `${source.gender === 'male' || source.gender === 'female' ? `性别：${formatBaziGenderLabel(source.gender)}；` : ''}${birthClockText ? `出生：${birthClockText}` : ''}${locationMeta}${anchorInfoText}；主题：${topicLabels[topic]}${detailMode === 'full' ? '；详略：完整' : ''}。`,
+        qizhengNode && `七政罗计取${qizhengNode}。`,
       ] },
-      { id: 'situation', title: '局势要点', lines: digestLines },
+      { id: 'situation', title: '局势要点', lines: compactDigest },
       { title: '南半球节令对照说明', lines: [southernHemisphereNote] },
       { title: '出生时间校正', lines: [
         computed.chinaDstBasis && `统一按中国历史夏令时回拨一小时，排盘钟表 ${computed.chinaDstBasis.localDateTime}。`,
         birthClockSplitNotice,
       ].filter(Boolean) as string[] },
       { lines: [synthesisText] },
+      { lines: [readingEvidence('minglu', options, {
+        duzhen: () => {
+          const anchors = evidenceLabels.flatMap(([key, label]) => {
+            const axis = axes.find(dim => dim[key]);
+            return axis ? [`${label}（${axis[key]}）`] : [];
+          });
+          return `依次核对${anchors.join('、') || '已列章节'}，分开说明各自的时基与证据。`;
+        },
+        hecan: () => {
+          const pairs = axes.map(dim => ({
+            label: dim.label,
+            facts: evidenceLabels.flatMap(([key, label]) => dim[key] ? [`${label}（${dim[key]}）`] : []),
+          }));
+          const pair = pairs.find(({ facts }) => facts.length > 1);
+          const contrast = pair ? `${pair.label}并列${pair.facts.slice(0, 2).join('、')}` : '同题资料不足，不作互证';
+          return `题域「${crossSynthesis.topicLabel}」，${contrast}。`
+            + (baziZiweiAlignment?.kind === 'exact' && baziZiweiCorroboration ? '八字与紫微可就已列同刻证据互参。' : alignmentReason)
+            + (directionConflicts.length ? `另有${directionConflicts.length}项方位分歧，须按场景区分。` : '');
+        },
+      })] },
     ]);
     const tail = promptSectionsFromCopy([
       { id: 'minglu-omissions', title: '未计算项目与原因', lines: [omittedText] },
@@ -228,7 +287,9 @@ export function prepareMingluRender(
       { lines: [classics] },
       { id: 'minglu-focus', title: '重点', lines: focusLines },
     ]);
-    return documentPrompt(createPromptDocument([...sources, ...sections.flatMap(mingluPromptChapter), ...tail], question || undefined));
+    const chaptersForPrompt = sections.flatMap(mingluPromptChapter);
+    const visible = natalOnly ? chaptersForPrompt.filter((s) => !isTimingSection(s)) : chaptersForPrompt;
+    return documentPrompt(createPromptDocument([...sources, ...visible, ...tail], question || undefined));
   };
   return { data, renderPrompt };
 }
@@ -239,9 +300,9 @@ export function renderMingluPrompt(...args: Parameters<typeof prepareMingluRende
 }
 
 export async function renderMingluFollowup(source: MingluSource, computed: MingluComputed,
-  question: string, options: MingluInput['prompt'], currentTime: string, timingMode?: FortuneTimingMode) {
-  const followup = await withMingluQuestion(computed, question, currentTime, timingMode, options?.detailMode === 'full');
-  return prepareMingluRender(source, followup, question, options).renderPrompt();
+  question: string, options: MingluInput['prompt'], currentTime: string, timingMode = computed.timingMode) {
+  const followup = await prepareMingluQuestion(source, computed, question, options, currentTime, timingMode);
+  return { text: followup.renderPrompt().text };
 }
 
 export function preparePrivateMinglu(source: MingluSource, computed: MingluComputed, options?: MingluPromptOptions) {
@@ -256,15 +317,22 @@ export function preparePrivateMinglu(source: MingluSource, computed: MingluCompu
   return prepared;
 }
 
-export async function renderPrivateMingluFollowup(source: MingluSource, computed: MingluComputed, question: string,
-  options: MingluPromptOptions, currentTime: string, timingMode: FortuneTimingMode) {
-  const key = JSON.stringify([question, options, currentTime, timingMode]);
-  const cached = recentMingluFollowups.get(computed);
-  if (cached?.key === key) return cached.prompt;
-  const stableOptions = options && copyMingluComputed(options);
-  const prompt = await renderMingluFollowup(copyMingluComputed(source), computed, question, stableOptions, currentTime, timingMode);
-  recentMingluFollowups.set(computed, { key, prompt });
-  return prompt;
+// 每份已核验的原盘只复用最近一次同钟、同模式的追问。选项仍由展示层独立匹配。
+const lastQuestion = new WeakMap<MingluComputed, MingluComputed>();
+
+export async function prepareMingluQuestion(source: MingluSource, original: MingluComputed, question: string,
+  options: MingluPromptOptions, currentTime: string, timingMode: FortuneTimingMode, context?: RuntimeContext) {
+  if (original.timingMode !== timingMode || original.subsystemSources.currentTime !== currentTime) {
+    const updated = await readPrivateMingluComputed(source, question, context, currentTime, { timingMode });
+    return preparePrivateMinglu(source, updated, options);
+  }
+  if (original.baziQuestion === question) return preparePrivateMinglu(source, original, options);
+  let updated = lastQuestion.get(original);
+  if (updated?.baziQuestion !== question) {
+    updated = await renderMingluChapters(original, question, context);
+    lastQuestion.set(original, updated);
+  }
+  return preparePrivateMinglu(source, updated, options);
 }
 
 export type MingluRendered = ReturnType<typeof renderMingluPrompt>;

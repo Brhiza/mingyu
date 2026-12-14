@@ -1,8 +1,9 @@
 import { formatQimenReference } from './qimen/prompt-reference';
+import { futureDaysForQuestion } from '../router-model/feature-query';
 import { formatPromptQuestion } from '../prompt/prompt-question';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import { qimenFactsSection } from './qimen/prompt-facts';
-import { describeRangeTimeStandard, renderDivinationRangePrompt, withoutCachedEvidence } from './divination-range';
+import { describeRangeTimeStandard, matchesDivinationRangeSnapshot, renderDivinationRangePrompt } from './divination-range';
 import { qimenPointSnapshotSchema, rangeBranchesSchema } from '../prompt/reprompt/contract';
 import { fromZodError } from '../core/domain-error';
 import { buildQimenTomorrowNote, estimateYingQi } from './qimen/ying-qi';
@@ -22,13 +23,13 @@ import {
   formatClassicExcerpts,
   selectQimenClassics,
 } from './classics/index';
-import { createTimezoneOffsetReader, formatFixedTimezoneOffset } from './shared/civil-time';
-import { getUtcDateTimeParts } from './shared/fixed-offset-time';
-import { getTongzongDayQimenJuShu } from './qimen/year-month';
+import { qimenRangeClock } from './qimen/range-clock';
+import { formatFixedTimezoneOffset } from './shared/civil-time';
+import { getTongzongDayComparison } from './qimen/year-month';
 import { buildMethodSituationDigest } from './situation-digest';
 import { getNoonGregorianDaySixtyCycle } from './calendar';
 import { LIUCHONG_MAP, LIUHE_MAP } from './ganzhi-foundation';
-import { branchPalaces, hasTianPanStar, QIMEN_PUNISHMENTS, stemTombs } from './qimen/palace';
+import { branchPalaces, findQimenDoor, findQimenStar, QIMEN_PUNISHMENTS, stemTombs } from './qimen/palace';
 import { buildQimenTopicFocusBlock } from './qimen/topic-focus';
 import {
   buildQimenActionableDirectionsText,
@@ -42,10 +43,8 @@ const scopes = { hour: 'hourly', day: 'daily', month: 'monthly', year: 'yearly' 
 
 function seasonalityText(data: QimenData) {
   const season = data.seasonality;
-  if (!season || !['hour', 'day'].includes(data.scope ?? '')) return '';
-  const lunarPhaseText = season.lunarPhaseDetail && season.lunarPhaseDetail !== season.lunarPhase
-    ? season.lunarPhaseDetail
-    : season.lunarPhase;
+  if (!season) return '';
+  if (data.scope === 'year' || data.scope === 'month') return `${season.moonPhaseText}，仅作起局背景，不参与年月家定局。`;
   const interactions = (data.scope === 'day'
     ? season.ganzhiInteractions.filter((item) => !item.pillars.includes('hour'))
     : season.ganzhiInteractions)
@@ -53,7 +52,7 @@ function seasonalityText(data: QimenData) {
   return [
     `季节${season.seasonalElement}`,
     `日干${season.dayStem}(${season.dayElement})·${season.seasonRelationDescription}`,
-    `月相${lunarPhaseText}`,
+    season.moonPhaseText,
     interactions.length ? `干支冲合：${interactions.map((item) => item.description
       .replace(/[。；]+$/, '')
       .replace(/，主[^；。]+/g, '')
@@ -101,7 +100,7 @@ function withCandidateTiming(data: QimenData, timing: ReturnType<typeof estimate
   } };
 }
 
-function buildPrompt(data: QimenData, question: string, options: Options, includeQuestion = true) {
+function buildPrompt(data: QimenData, question: string, options: Options, includeQuestion = true, days = futureDaysForQuestion(question)) {
   const evidence = data.evidenceAnalysis ?? analyzeQimenEvidence(data);
   const selection = resolvePromptSelection('qimen', options, scopes[data.scope!]);
   const schools = formatSchoolGuidance(options?.schools, reference.schools, {
@@ -130,12 +129,12 @@ function buildPrompt(data: QimenData, question: string, options: Options, includ
   const patternRelationsText = compactBoard && digestLines.some((l) => l.includes('全局约束：'))
     ? rawPatternRelations.replace(/^全局约束：[^\n]*\n?/gm, '')
     : rawPatternRelations;
-  const filteredCounters = evidence.counterEvidenceFacts
+  const counterOffsetMap = evidence.counterEvidenceFacts
     .filter((item) => !(compactBoard && item.promptText.includes('地罗遮蔽')
-      && data.jiuGongGe.find((p) => p.gong === item.gong)?.diPan.stem !== '壬'))
+      && data.jiuGongGe.find((p) => p.gong === item.gong)?.diPan.stem !== '壬'));
+  const filteredCounters = counterOffsetMap
     .map((item) => item.promptText.replace(/。、/g, '。').replace(/同宫，宜防阻力、口舌或反复。/gu, '、'))
-    .map((text) => text.replace(/：、/g, '：').replace(/、$/, ''))
-    .filter((text) => !/同宫，宜防阻力、口舌或反复。$/u.test(text));
+    .map((text) => text.replace(/：、/g, '：').replace(/、$/, ''));
   const actionableDirections = evidence.directionFacts.filter((item) => item.kind !== '候选宫方位');
   const matterFocus = resolveQimenMatterFocus(
     question,
@@ -145,15 +144,11 @@ function buildPrompt(data: QimenData, question: string, options: Options, includ
     data.ganzhi,
     data.horseStar?.palace,
     data.scope,
-    { isYangDun: data.isYangDun, zhiShi: data.zhiShi, extraRelations: evidence.relations, compact: compactBoard },
+    { isYangDun: data.isYangDun, method: data.method, centerPalace: data.centerPalace, zhiShi: data.zhiShi, extraRelations: evidence.relations, compact: compactBoard, focusTopic: selection?.focusTopic },
   );
   const focalGongs = new Set<number>(matterFocus.focalPalaces);
   const qimenRelations = analyzeQimenPatternRelations(data);
   const badNamesByGong = new Map(qimenRelations.badRescuePalaces.map((b) => [b.gong, new Set(b.badPatterns)]));
-  const counterOffsetMap = compactBoard
-    ? evidence.counterEvidenceFacts.filter((item) => !(item.promptText.includes('地罗遮蔽')
-        && data.jiuGongGe.find((p) => p.gong === item.gong)?.diPan.stem !== '壬'))
-    : evidence.counterEvidenceFacts;
   const positiveBalances: string[] = [];
   const scopedCounters = compactBoard && focalGongs.size
     ? (() => {
@@ -171,15 +166,13 @@ function buildPrompt(data: QimenData, question: string, options: Options, includ
           .replace(/宫位逢空（待填实或冲实）/gu, '逢空')
           .replace(/，仍须结合[^；。\n]+$/u, ''));
         const focalList = [...focalGongs].map((g) => data.jiuGongGe.find((p) => p.gong === g)).filter((p): p is QimenData['jiuGongGe'][number] => Boolean(p));
-        const hasKaiLiuHe = focalList.find((p) => ['开门', '生门', '休门'].includes(p.renPan.door) && ['值符', '太阴', '六合', '九地'].includes(p.shenPan.god));
-        if (hasKaiLiuHe) {
-          positiveBalances.push(`- 正象：${hasKaiLiuHe.name}${hasKaiLiuHe.renPan.door}+${hasKaiLiuHe.shenPan.god}`);
-        }
-        return cleaned.slice(0, 2);
+        const positive = focalList.filter((p) => ['开门', '生门', '休门'].includes(p.renPan.door) && ['值符', '太阴', '六合', '九地'].includes(p.shenPan.god));
+        if (positive.length) positiveBalances.push('- 正象：' + positive.map(p => p.name + p.renPan.door + '+' + p.shenPan.god).join('、'));
+        return cleaned;
       })()
     : filteredCounters;
-  const fu = data.jiuGongGe.find((palace) => hasTianPanStar(palace, data.zhiFu))?.gong;
-  const shi = data.jiuGongGe.find((palace) => palace.renPan.door === data.zhiShi)?.gong;
+  const fu = findQimenStar(data, data.zhiFu)?.gong;
+  const shi = findQimenDoor(data, data.zhiShi)?.gong;
   const timingPalace = matterFocus.primaryPalace ?? fu;
   const timingVoid = (data.voidPalaces ?? []).filter((v) => v.palace === timingPalace).map((v) => v.branch);
   const includeHeVoid = compactBoard
@@ -192,7 +185,7 @@ function buildPrompt(data: QimenData, question: string, options: Options, includ
     hasHorse: Boolean(data.horseStar && (data.horseStar.palace === timingPalace || data.horseStar.palace === shi)),
     hasVoid: timingVoid.length > 0, classicPatterns: data.classicPatterns ?? [], voidBranches: timingVoid,
   }, { chart: data, yongShenPalace: matterFocus.primaryPalace, ganzhi: data.ganzhi, includeHeVoid, timestamp: data.timestamp }) : undefined;
-  const tomorrowNote = buildQimenTomorrowNote(data, question, focalGongs, compactBoard);
+  const tomorrowNote = buildQimenTomorrowNote(data, days, focalGongs, compactBoard);
   const hasCandidateVoid = Boolean(timing?.candidateTriggers.some((t) => t.kind === '填实' || t.kind === '冲空'));
   const rawTimingLines = [...new Set([
     ...(compactBoard && tomorrowNote ? [tomorrowNote] : []),
@@ -244,14 +237,14 @@ function buildPrompt(data: QimenData, question: string, options: Options, includ
     || /(?:统宗|日家|三元|冬至|夏至|甲子|对照)/u.test(question)
   )
     ? (() => {
-        const tz = getTongzongDayQimenJuShu(getUtcDateTimeParts(new Date(data.timestamp + (data.timezoneOffsetMinutes ?? 480) * 60_000)));
+        const tz = getTongzongDayComparison(data);
         return `《统宗》日家对照：${tz.solstice}后${tz.cycleStartDayGanZhi}起${tz.yuan}${tz.isYangDun ? '阳遁' : '阴遁'}${tz.juShu}局（第${tz.daysIntoCycle}日；正盘仍按时家节气定局）`;
       })()
     : undefined;
   const sections = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     matterFocus.text,
-    buildQimenTopicFocusBlock(data, question, { compact: compactBoard }),
+    buildQimenTopicFocusBlock(data, question, { compact: compactBoard, focusTopic: selection?.focusTopic }),
     qimenFactsSection(data, evidence, 'setup', timeLine, { compact: compactBoard, extraSetupLine: tongzongDayLine }),
     special ? `【特殊条件】\n${special}` : '',
     season ? `【节令背景】\n${season}` : '',
@@ -272,42 +265,29 @@ function buildPrompt(data: QimenData, question: string, options: Options, includ
 }
 
 function rangePrompt(range: QimenRange, question: string, options: Options) {
-  const civil = range.input.qimen.timeStandard === 'civil', zone = range.input.qimen.timeZoneId;
-  const readOffset = civil && zone ? createTimezoneOffsetReader(zone) : undefined;
-  const format = (timestamp: number) => {
-    const offset = civil ? readOffset ? readOffset(timestamp) : range.input.qimen.timezone! : 8;
-    return `${new Date(timestamp + Math.round(offset * 3_600_000)).toISOString().slice(0, 19).replace('T', ' ')}（${civil ? `UTC${formatFixedTimezoneOffset(offset)}${zone ? `，${zone}` : ''}` : '北京时间'}）`;
-  };
+  const days = futureDaysForQuestion(question);
+  const civil = range.input.qimen.timeStandard === 'civil';
+  const format = qimenRangeClock(range.input.qimen);
   const branches: QimenRange['branches'] = [];
   const standard = civil ? `地方民用时（${range.source.timezone}）` : describeRangeTimeStandard(range.input.qimen);
   const { text } = renderDivinationRangePrompt({
     startTimestamp: range.source.startTimestamp,
     endTimestamp: range.source.endTimestamp,
-    headerNote: `按${standard}的时辰、日界及实际瞬时的节气、节令阶段切分，共 ${range.branches.length} 段。`,
+    headerNote: `按${standard}的时辰、日界及实际瞬时的节气、节令阶段、地心八相和四正交界秒切分，共 ${range.branches.length} 段。各段起局及距朔时间按首秒列出。`,
     branches: range.branches,
     formatTimestamp: format,
     renderBranch: (branch, _index, fmt) => {
-      const prompt = buildPrompt(branch.data, question, options, false);
+      const prompt = buildPrompt(branch.data, question, options, false, days);
       branches.push({ ...branch, data: withCandidateTiming(branch.data, prompt.timing) });
-      const phase = branch.data.scope === 'hour' || branch.data.scope === 'day'
-        ? `月相起止采样：${fmt(branch.moonPhaseEvidence.start.utcTimestamp)} ${branch.moonPhaseEvidence.start.eightPhaseName}，照明 ${branch.moonPhaseEvidence.start.illuminationPercent.toFixed(3)}%；${fmt(branch.moonPhaseEvidence.end.utcTimestamp)} ${branch.moonPhaseEvidence.end.eightPhaseName}，照明 ${branch.moonPhaseEvidence.end.illuminationPercent.toFixed(3)}%；月相连续变化，采样值只代表所标注时刻。`
-        : '';
+      const { start, end } = branch.moonPhaseEvidence;
+      const phase = `本段地心八相：${start.eightPhaseName}。几何照明（仅指所列时刻）：${fmt(start.utcTimestamp)} ${start.illuminationPercent.toFixed(3)}%`
+        + (start.utcTimestamp === end.utcTimestamp ? '' : `；${fmt(end.utcTimestamp)} ${end.illuminationPercent.toFixed(3)}%`);
       return [`${fmt(branch.startTimestamp)} 至 ${fmt(branch.endTimestamp)}（起点含、终点不含）`, phase, prompt.text].filter(Boolean).join('\n');
     },
     taskLine: '分别分析每个分支的共同点和差异，结论须标明适用时间段；不将任一分支当作整个范围的确定结果。',
     question,
   });
   return { text, branches };
-}
-
-function stripQimenRangeEvidence(range: QimenRange) {
-  return {
-    ...range,
-    branches: range.branches.map((branch) => ({
-      ...branch,
-      data: withoutCachedEvidence(branch.data as unknown as Record<string, unknown>),
-    })),
-  };
 }
 
 const savedRangeBranches = rangeBranchesSchema(qimenPointSnapshotSchema);
@@ -320,7 +300,7 @@ async function canonicalRange(value: unknown, input: Input): Promise<QimenRange>
   if (!branches.success) throw fromZodError(branches.error, ['result', 'data', 'branches']);
   if (!input.range) throw snapshotTampered('奇门范围结果缺少有效区间。');
   const expected = await generateQimenRange(input.range, input.qimen);
-  assertSavedSnapshotMatch(stripQimenRangeEvidence(data), stripQimenRangeEvidence(expected), '奇门范围结果与原始输入不一致。');
+  if (!matchesDivinationRangeSnapshot('qimen', data, expected)) throw snapshotTampered('奇门范围结果与原始输入不一致。');
   return expected;
 }
 

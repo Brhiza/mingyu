@@ -4,7 +4,7 @@ import type { RuntimeContext } from '../../core/runtime-context';
 import { browserAsteroidData } from '../../data/loaders/asteroid-data';
 import { isFrozenDataset } from '../../lib/frozen';
 import { WESTERN_PLANET_NAMES_ZH, WESTERN_PLANETS } from '../astrology/constants';
-import { embeddedEphemeris, refineStationMotion } from '../astrology/ephemeris';
+import { embeddedEphemeris, refineStationMotion, SupplementalEphemeris } from '../astrology/ephemeris';
 import { normalizeLongitude as normalize, zodiacSignIndex } from '../astronomy/circle-math';
 import { WESTERN_SIGNS_ZH as signs } from '../astrology/constants';
 
@@ -15,14 +15,8 @@ const frozenAsteroidPacks = new WeakSet<object>();
 export const mutableAsteroidEngines = new WeakSet<Engine>();
 const asteroidNames = ['ceres', 'pallas', 'juno', 'vesta'] as const;
 
-class AsteroidEngine extends Engine {
-  override ecliptic(body: string, jde: number) {
-    return asteroidNames.some((name) => name === body) ? super.ecliptic(body, jde) : baseEngine.ecliptic(body, jde);
-  }
-}
-
 function engineFromPacks([ceres, pallas, juno, vesta]: unknown[]) {
-  return new AsteroidEngine({ ...baseEngine.data, chebPacks: { ceres, pallas, juno, vesta } as EngineData['chebPacks'] });
+  return new SupplementalEphemeris({ ...baseEngine.data, chebPacks: { ceres, pallas, juno, vesta } as EngineData['chebPacks'] });
 }
 
 function isFrozenAsteroidPack(pack: unknown): pack is object {

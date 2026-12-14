@@ -104,10 +104,14 @@ export function usePersonFormCard({
     emitChange = true,
   ) => {
     const previous = personRef.current;
-    if (emitChange && nextPerson.id === previous.id && nextPerson.birthTimeKind === previous.birthTimeKind &&
+    if (emitChange && !nextPerson.reverseSource && nextPerson.id === previous.id && nextPerson.birthTimeKind === previous.birthTimeKind &&
         (nextPerson.birthHour !== previous.birthHour || nextPerson.birthMinute !== previous.birthMinute ||
           nextPerson.birthSecond !== previous.birthSecond || nextPerson.timeIndex !== previous.timeIndex)) {
       nextPerson = { ...nextPerson, birthTimeKind: undefined };
+    }
+    if (emitChange && previous.reverseSource && !nextPerson.reverseSource && !nextPerson.timeReverseBirthRange &&
+        nextPerson.birthTimeKind === 'candidate-midpoint') {
+      nextPerson = { ...nextPerson, birthTimeKind: undefined, birthHour: '', birthMinute: '', birthSecond: '', timeIndex: 'unknown' };
     }
     if (emitChange && previous.timeReverseBirthRange && nextPerson.timeReverseBirthRange === previous.timeReverseBirthRange &&
         (['year', 'month', 'day', 'calendar', 'isLeapMonth', 'birthHour', 'birthMinute', 'birthSecond',

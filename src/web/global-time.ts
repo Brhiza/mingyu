@@ -1,10 +1,11 @@
+import { civilShichenHours, civilShichenIndex } from '../systems/shared/shichen';
 import {
   civilDateTimeToUtcTimestamp,
   createTimezoneOffsetReader,
   formatFixedTimezoneOffset,
   getCivilDateTimeAtFixedOffset,
   listCivilTimeCandidates,
-  pad2,
+  pad2, validateCivilDate,
 } from '../systems/shared/civil-time';
 
 export type TimeRegionScope = 'domestic' | 'overseas';
@@ -69,6 +70,7 @@ export function formatUtcOffsetTag(offsetHours: number): string {
 }
 
 export function parseClockYmdHm(dateStr: string, timeStr: string): { year: number; month: number; day: number; hour: number; minute: number; second: number } | null {
+  if (typeof dateStr !== 'string' || typeof timeStr !== 'string') return null;
   const dMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
   const tMatch = /^(\d{1,2}):(\d{1,2})$/.exec(timeStr.trim());
   if (!dMatch || !tMatch) return null;
@@ -90,47 +92,38 @@ export function listRepeatedOffsetsForClock(dateStr: string, timeStr: string, ti
 }
 
 export function resolveGlobalZoneOffset(
-  dateStr: string,
-  timeStr: string,
-  zone?: { timeZoneId?: string; timezone?: number },
-  preferredOffset?: number,
-): { offsetHours: number; offsetMinutes: number; isDstRepeated: boolean; candidates: number[] } {
+  dateStr: string, timeStr: string,
+  zone?: { timeZoneId?: string; timezone?: number }, preferredOffset?: number,
+) {
   const zoneId = zone?.timeZoneId?.trim();
-  const candidates = listRepeatedOffsetsForClock(dateStr, timeStr, zoneId);
-  if (zoneId) {
-    if (candidates.length > 0) {
-      const matched = typeof preferredOffset === 'number' && Number.isFinite(preferredOffset)
-        ? candidates.find((c) => Math.abs(c - preferredOffset) <= 1 / 3600)
-        : undefined;
-      const offsetHours = matched ?? candidates[0]!;
-      return {
-        offsetHours,
-        offsetMinutes: Math.round(offsetHours * 60),
-        isDstRepeated: candidates.length > 1,
-        candidates,
-      };
-    }
-    try {
-      const clock = parseClockYmdHm(dateStr, timeStr);
-      const roughMs = clock ? civilDateTimeToUtcTimestamp(clock, 0) : Date.now();
-      const offsetHours = createTimezoneOffsetReader(zoneId)(roughMs);
-      return {
-        offsetHours,
-        offsetMinutes: Math.round(offsetHours * 60),
-        isDstRepeated: false,
-        candidates: [offsetHours],
-      };
-    } catch {
-      // Fallback if unknown IANA zone
-    }
+  const fallback = typeof zone?.timezone === 'number' && Number.isFinite(zone.timezone) ? zone.timezone : 8;
+  // Keep a numeric offset for the picker while it is being edited. Only valid clocks may be submitted.
+  function result(offsetHours: number, candidates: number[], error?: string) {
+    return { offsetHours, offsetMinutes: Math.round(offsetHours * 60), isDstRepeated: candidates.length > 1,
+      candidates, error };
   }
-  const offsetHours = typeof zone?.timezone === 'number' && Number.isFinite(zone.timezone) ? zone.timezone : 8;
-  return {
-    offsetHours,
-    offsetMinutes: Math.round(offsetHours * 60),
-    isDstRepeated: false,
-    candidates: [offsetHours],
-  };
+  const clock = parseClockYmdHm(dateStr, timeStr);
+  const invalid = () => result(fallback, [], '请选择有效的日期和时刻。');
+  if (!clock) return invalid();
+  try { validateCivilDate(clock); } catch { return invalid(); }
+  if (!zoneId) return result(fallback, [fallback]);
+  try {
+    const candidates = listCivilTimeCandidates({ ...clock, timeZoneId: zoneId }).map(item => item.offset);
+    if (!candidates.length) return result(fallback, [], '所选当地时刻不存在，可能处于夏令时跳时区间，请重新选择。');
+    const matched = candidates.find(offset => preferredOffset !== undefined && Math.abs(offset - preferredOffset) <= 1 / 3600);
+    return result(matched ?? candidates[0]!, candidates);
+  } catch {
+    return result(fallback, [], '无法识别所选时区，请重新选择地点。');
+  }
+}
+
+export function shiftZonedClock(date: string, time: string, minutes: number, zone: { timeZoneId?: string; timezone?: number }) {
+  const start = resolveGlobalZoneOffset(date, time, zone, zone.timezone);
+  if (start.error) return { date, time, offset: start.offsetHours };
+  const instant = new Date(Date.parse(toOffsetIso(date, time, start.offsetHours)) + minutes * 60_000);
+  const offset = resolveGlobalZoneOffsetAtDate(instant, zone);
+  const parts = toWallClockPartsFromDate(instant, offset);
+  return { date: parts.dateStr, time: parts.timeStr, offset };
 }
 
 export function resolveGlobalZoneOffsetAtDate(
@@ -210,8 +203,7 @@ export interface ShichenPickerOption {
 const SHICHEN_BRANCH_LABELS = ['早子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥', '晚子'] as const;
 
 export const SHICHEN_PICKER_OPTIONS: readonly ShichenPickerOption[] = SHICHEN_BRANCH_LABELS.map((name, idx) => {
-  const startHour = idx === 0 ? 0 : idx === 12 ? 23 : idx * 2 - 1;
-  const endHour = idx === 0 ? 1 : idx === 12 ? 24 : idx * 2 + 1;
+  const { startHour, endHour } = civilShichenHours(idx);
   const shortLabel = idx === 0 || idx === 12 ? name : `${name}时`;
   return {
     value: String(idx),
@@ -224,9 +216,7 @@ export const SHICHEN_PICKER_OPTIONS: readonly ShichenPickerOption[] = SHICHEN_BR
 
 export function hourToShichenIndex(hour: number): number {
   const safe = Math.min(23, Math.max(0, Math.floor(hour)));
-  if (safe === 0) return 0;
-  if (safe === 23) return 12;
-  return Math.floor((safe + 1) / 2);
+  return civilShichenIndex(safe);
 }
 
 export function shiftYmdDays(ymd: string, deltaDays: number): string {

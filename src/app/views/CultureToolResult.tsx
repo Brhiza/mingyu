@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/index';
 import { cn } from '../../lib/utils';
 import { WorkspaceSkeleton } from '../components/WorkspaceSkeleton';
 import type { CultureToolTabId } from '../components/culture/culture-types';
+import type { birthForNaming, namingPreferences } from '../../systems/naming-foundation';
 
 type Character = { char: string; kangxiStrokes?: number; wuxing?: string; definition?: string };
 type Detail = Omit<Character, 'char'> & {
@@ -120,8 +121,17 @@ export function CultureToolResult({ isLoading, errorMsg, idleGuideMsg, resultDat
       break;
     }
   }
+  const { birthContext, preference } = resultData as {
+    birthContext?: Awaited<ReturnType<typeof birthForNaming>>;
+    preference?: ReturnType<typeof namingPreferences>;
+  };
+  const range = birthContext?.rangeInput;
   return <>
     <header className="culture-tools-section-heading mb-4"><h2 className="m-0 font-sans text-[15px] font-bold text-foreground">{titles[activeTab]}</h2></header>
+    {birthContext?.precision === 'range' && <p className="mb-3 text-xs text-content-secondary">
+      {range ? `出生区间 [${range.start}, ${range.end})，` : '出生时刻未定，'}共 {birthContext.segments.length} 个候选时段。
+      {preference && `${preference.source}：${preference.stable.join('、') || '无共同取向'}${preference.conditional.length ? `，部分候选另取${preference.conditional.join('、')}` : ''}。`}
+    </p>}
     {report}
   </>;
 }

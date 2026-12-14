@@ -1,32 +1,13 @@
 import { type Engine, type Zodiac } from 'caelus';
-import { julianDayToTimestamp } from '../astronomy/ephemeris';
+import { julianDayToRoundedTimestamp } from '../shared/julian-day';
 import { WESTERN_SIGNS_ZH, WESTERN_PLANET_NAMES_ZH as PLANET_NAMES_ZH, TRADITIONAL_RULER_BY_SIGN } from './constants';
 import { embeddedEphemeris } from './ephemeris';
-import { normalizeDegrees, zodiacSignIndex as getSignIndex } from '../astronomy/circle-math';
-import { createTimezoneOffsetReader, HOUR_MS, type CivilTimeZoneInput } from '../shared/civil-time';
+import { canonicalMeridian, normalizeDegrees, wholeSignHouse, zodiacSignIndex as getSignIndex } from '../astronomy/circle-math';
+import type { CivilTimeZoneInput } from '../shared/civil-time';
+import { anniversaryAt, astroCivilClock as profectionCivilClock } from '../astronomy/target-windows';
+export { anniversaryAt, profectionCivilClock };
 
 // 年/月小限（Annual & Monthly Profections）
-
-export function anniversaryAt(natalMs: number, year: number) {
-  const birthday = new Date(natalMs);
-  const month = birthday.getUTCMonth();
-  birthday.setUTCFullYear(year);
-  if (birthday.getUTCMonth() !== month) birthday.setUTCDate(0);
-  return birthday.getTime();
-}
-
-export function profectionCivilClock(zone: CivilTimeZoneInput = {}) {
-  const offsetAt = zone.timeZoneId ? createTimezoneOffsetReader(zone.timeZoneId) : () => zone.timezone ?? 0;
-  const toWall = (instant: number) => instant + offsetAt(instant) * HOUR_MS;
-  const fromWall = (wall: number) => {
-    if (!zone.timeZoneId) return wall - offsetAt(wall) * HOUR_MS;
-    const candidates = [-36, 36].map((hours) => wall - offsetAt(wall + hours * HOUR_MS) * HOUR_MS);
-    // At a repeated clock time use the earlier occurrence. At a gap move forward by the offset change.
-    const exact = candidates.filter((instant) => toWall(instant) === wall);
-    return exact.length ? Math.min(...exact) : Math.max(...candidates);
-  };
-  return { toWall, fromWall };
-}
 
 export function calendarProfectionAge(natalMs: number, referenceMs: number, zone?: CivilTimeZoneInput) {
   if (referenceMs <= natalMs) {
@@ -44,6 +25,13 @@ export function calendarProfectionAge(natalMs: number, referenceMs: number, zone
   return { years: year - birthYear - Number(!completed), month: Math.max(0, Math.min(11, Math.floor(12 * (referenceMs - start) / (end - start)))) };
 }
 
+/** 步数可来自年限，或年限叠加已过的月限。均自上升所在整宫起算。 */
+export function profectionPlacement(ascSignIndex: number, steps: number) {
+  const house = normalizeDegrees(steps, 12) + 1;
+  const signIndex = normalizeDegrees(ascSignIndex + steps, 12);
+  return { house, signIndex, signZh: WESTERN_SIGNS_ZH[signIndex] };
+}
+
 export function calculateAstroProfection(
   natalJd: number,
   targetJd: number,
@@ -54,26 +42,27 @@ export function calculateAstroProfection(
   natalPlacements?: Pick<ReturnType<Engine['chartAt']>, 'angles' | 'bodies'>,
   zone?: CivilTimeZoneInput,
 ) {
-  const natalChart = natalPlacements ?? engine.chartAt(natalJd, latitude, longitude, {
+  const natalChart = natalPlacements ?? engine.chartAt(natalJd, latitude, canonicalMeridian(longitude), {
     houseSystem: 'whole_sign', zodiac, aspects: {},
   });
   const ascSignIndex = getSignIndex(natalChart.angles.asc);
 
   const { years: ageYears, month } = calendarProfectionAge(
-    Math.round(julianDayToTimestamp(natalJd)), Math.round(julianDayToTimestamp(targetJd)), zone);
+    julianDayToRoundedTimestamp(natalJd), julianDayToRoundedTimestamp(targetJd), zone);
   const placement = (steps: number) => {
-    const signIndex = normalizeDegrees(ascSignIndex + steps, 12);
+    const position = profectionPlacement(ascSignIndex, steps);
+    const { signIndex } = position;
     const lordKey = TRADITIONAL_RULER_BY_SIGN[signIndex].toLowerCase();
     const lordZh = PLANET_NAMES_ZH[lordKey] ?? lordKey;
     const body = natalChart.bodies[lordKey];
     const natalSignIndex = body ? getSignIndex(body.lon) : 0;
     const lordNatalState = {
       lordKey, lordZh, natalSignIndex, natalSignZh: body ? WESTERN_SIGNS_ZH[natalSignIndex] : '未知',
-      natalDegreeInSign: body ? Number((body.lon % 30).toFixed(2)) : 0,
-      natalWholeSignHouse: body ? ((natalSignIndex - ascSignIndex + 12) % 12) + 1 : 1,
+      natalDegreeInSign: body ? normalizeDegrees(body.lon, 30) : 0,
+      natalWholeSignHouse: body ? wholeSignHouse(natalSignIndex, ascSignIndex) : 1,
       retrograde: body?.retrograde ?? false,
     };
-    return { house: normalizeDegrees(steps, 12) + 1, signIndex, signZh: WESTERN_SIGNS_ZH[signIndex], lordKey, lordZh, lordNatalState };
+    return { ...position, lordKey, lordZh, lordNatalState };
   };
   const annual = placement(ageYears), monthly = placement(ageYears + month);
   return {

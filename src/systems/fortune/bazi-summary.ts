@@ -15,7 +15,9 @@ import {
   isStemHe,
 } from '../ganzhi-foundation';
 import { isValidTwoCharGanZhi as isValidGanZhi } from './calibration';
-import type { getFortuneCalendar } from './calendar';
+import { baziFlowAtBeijingInstant, type BaziFlowRules } from '../bazi/flow-boundaries';
+import { baziRulesForBirth } from '../bazi/range-rules';
+import { fortuneFlowLayers } from './flow-layers';
 import type { FortuneSource } from '../fortune';
 import type { BaziPillarHit, FortuneScope, PersonalBaziSummary } from './types';
 
@@ -49,7 +51,7 @@ export function enrichPersonalBaziSummary(
     : scope === 'monthly' ? summary.flowMonthGanZhi : summary.flowYearGanZhi;
   const scopeLabel = flowLabel(scope);
   const activeChangSheng = summary.dayMaster && isValidGanZhi(activePillar)
-    ? getLifeStage(summary.dayMaster, activePillar[1]!)
+    ? getLifeStage(summary.dayMaster, activePillar[1]!, { earthRule: summary.earthRule })
     : undefined;
   const isKongWang = isValidGanZhi(activePillar) && isValidGanZhi(summary.natalPillars.day)
     ? getVoidBranches(summary.natalPillars.day).includes(activePillar[1]! as ReturnType<typeof getVoidBranches>[number])
@@ -134,23 +136,54 @@ function natalBaziFacts(chart: NonNullable<Awaited<ReturnType<typeof import('../
 export async function computePersonalBazi(
   source: FortuneSource,
   scope: FortuneScope,
-  calendar: ReturnType<typeof getFortuneCalendar>,
   anchorIso: string,
   useReferenceTime: boolean,
+  anchorTs: number,
   context?: RuntimeContext,
-): Promise<PersonalBaziSummary | null> {
-  const { calculateBaziIndependentData } = await import('../bazi');
+) {
+  const { calculateBaziIndependentData } = await import('../bazi/data');
   const baziData = await calculateBaziIndependentData({
+    rules: { ...source.baziRules, includeExtraPalaces: false },
     ...(source.birth ? { birth: source.birth } : {}),
     ...(source.birthRange ? { birthRange: source.birthRange } : {}),
     ...(source.gender ? { gender: source.gender } : {}),
     ...(useReferenceTime ? { referenceTime: anchorIso } : {}),
   }, context);
 
+  // 只依据已经过时区、时辰与四柱筛选的有效整秒，半开区间的终点不算候选。
+  const segments = baziData.unknown?.segments;
+  const earliest = segments?.[0]?.startTimestamp ?? baziData.chart?.basis.utcTimestamp;
+  const latest = segments?.length ? segments[segments.length - 1]!.endTimestamp - 1000 : earliest;
+  const { yearBoundary, solarTermMode, ziHourMode, nightZiStemMode } = baziRulesForBirth(source.baziRules, source.birthRange) ?? {};
+  const flowRules = {
+    ...(yearBoundary ? { yearBoundary } : {}), ...(solarTermMode ? { solarTermMode } : {}),
+    ...(ziHourMode ? { ziHourMode } : {}), ...(nightZiStemMode ? { nightZiStemMode } : {}),
+  };
+  const summary = latest !== undefined && anchorTs < latest ? null : summarizeBazi(baziData, scope, anchorTs, flowRules);
+  return {
+    earliest,
+    latest,
+    summary: summary && { ...summary, ...(Object.keys(flowRules).length ? { flowRules } : {}),
+      ...(latest !== undefined ? { validFromTimestamp: latest } : {}) },
+  };
+}
+
+function summarizeBazi(
+  baziData: Awaited<ReturnType<typeof import('../bazi')['calculateBaziIndependentData']>>,
+  scope: FortuneScope,
+  anchorTs: number,
+  flowRules: BaziFlowRules,
+): PersonalBaziSummary | null {
+  const flowLayers = fortuneFlowLayers(scope);
+  const loc = baziData.located;
+  const flow = loc ? { year: loc.year.ganZhi, month: loc.month.ganZhi, day: loc.day.ganZhi }
+    : baziFlowAtBeijingInstant(anchorTs, flowRules);
+  const branchInteractions = (pillars: Record<'year' | 'month' | 'day' | 'hour', { ganZhi: string }>) =>
+    flowLayers.flatMap(layer => (['year', 'month', 'day', 'hour'] as const).flatMap(pos =>
+      summarizeBranchRelation(LAYER_LABELS[layer], flow[layer], LAYER_LABELS[`natal-${pos}`], pillars[pos].ganZhi)));
   if (baziData.chart) {
-    const { chart, located: loc } = baziData;
+    const { chart } = baziData;
     const natal = natalBaziFacts(chart);
-    const flow = loc ? { year: loc.year.ganZhi, month: loc.month.ganZhi, day: loc.day.ganZhi } : calendar.ganzhi;
     if (!loc) {
       const tenGod = (pillar: string) => getTenStar(chart.pillars.day.gan, pillar[0] ?? '甲');
       return {
@@ -158,9 +191,7 @@ export async function computePersonalBazi(
         dayunGanZhi: null,
         ...flowPillars(flow),
         flowTenGods: { year: tenGod(flow.year), month: tenGod(flow.month), day: tenGod(flow.day) },
-        interactions: (['year', 'month', 'day'] as const).flatMap((layer) =>
-          (['year', 'month', 'day', 'hour'] as const).flatMap((pos) =>
-            summarizeBranchRelation(LAYER_LABELS[layer], flow[layer], { year: '年柱', month: '月柱', day: '日柱', hour: '时柱' }[pos], natal.natalPillars[pos]))),
+        interactions: branchInteractions(chart.pillars),
         shenshaHits: [],
         precisionNote: reference.precision.fallback,
       } satisfies PersonalBaziSummary;
@@ -170,11 +201,7 @@ export async function computePersonalBazi(
       : scope === 'monthly'
         ? { month: 0, day: 1, year: 2, dayun: 3 }
         : { year: 0, dayun: 1, month: 2, day: 3 };
-    const allowedFlowLayers = scope === 'daily'
-      ? new Set(['year', 'month', 'day', 'dayun'])
-      : scope === 'monthly'
-        ? new Set(['year', 'month', 'dayun'])
-        : new Set(['year', 'dayun']);
+    const allowedFlowLayers = new Set<string>(['dayun', ...flowLayers]);
     const scopedComparisons = loc.evidence.comparisons.filter(
       (p) => (String(p.source).startsWith('natal') || allowedFlowLayers.has(p.source))
         && (String(p.target).startsWith('natal') || allowedFlowLayers.has(p.target)),
@@ -190,7 +217,6 @@ export async function computePersonalBazi(
       const dst = `${LAYER_LABELS[pair.target] ?? pair.target}${pair.targetGanZhi}`;
       return `${src}与${dst}：${pair.relations.map(({ name }) => name).join('、')}`;
     };
-    const activeBranch = flow[scopeLayer[scope]]?.[1] ?? '';
     const primaryComps = sortedComparisons
       .filter((p) => (p.source === scopeLayer[scope] || p.target === scopeLayer[scope]) && p.relations.length)
       .map(formatComp)
@@ -199,11 +225,15 @@ export async function computePersonalBazi(
       .filter((p) => p.source !== scopeLayer[scope] && p.target !== scopeLayer[scope] && p.relations.length)
       .map(formatComp)
       .filter(Boolean);
-    const activeFormations = loc.evidence.formations
-      .filter((f) => activeBranch && f.branches.includes(activeBranch))
+    // 只用本层允许的运柱补齐缺支。同一支可能由多层同时提供，不能因另有同支流时而漏判。
+    const formations = loc.evidence.formations.filter(f => f.branches.every(branch =>
+      f.participants.some(p => p.branch === branch && (p.layer.startsWith('natal-') || allowedFlowLayers.has(p.layer)))));
+    const inFocus = (f: typeof formations[number]) => f.triggers.some(t => t.layer === scopeLayer[scope]);
+    const activeFormations = formations
+      .filter(inFocus)
       .map((f) => `构成${f.branches.join('')}${f.name}${f.element}`);
-    const otherFormations = loc.evidence.formations
-      .filter((f) => !activeBranch || !f.branches.includes(activeBranch))
+    const otherFormations = formations
+      .filter(f => !inFocus(f))
       .map((f) => `构成${f.branches.join('')}${f.name}${f.element}`);
     const interactions = [...primaryComps, ...activeFormations, ...otherComps, ...otherFormations];
     const scopeShenshaLayer = loc.shensha.layers.find((layer) => layer.id === scopeLayer[scope]);
@@ -227,7 +257,6 @@ export async function computePersonalBazi(
   const dayMaster = unanimous(segments.map(({ pillars }) => pillars.day.gan));
   const commonFav = commonItems(segments.map(({ usefulGod }) => usefulGod.favorableWuxing));
   const commonUnfav = commonItems(segments.map(({ usefulGod }) => usefulGod.unfavorableWuxing));
-  const flow = calendar.ganzhi;
   const flowLayer = scopeLayer[scope];
   const candidateHits = segments.map(({ pillars }) => collectPillarHits({
     year: pillars.year.ganZhi,
@@ -248,12 +277,7 @@ export async function computePersonalBazi(
   });
   const unresolvedPillarRelations = [...new Set(candidateHits.flatMap((hits) => hits
     .filter((hit) => !sharedRelations.has(relationKey(hit))).map(({ layer }) => layer)))];
-  const interactions = commonItems(segments.map(({ pillars }) => [
-    ...summarizeBranchRelation('流日', flow.day, '日柱', pillars.day.ganZhi),
-    ...summarizeBranchRelation('流日', flow.day, '年柱', pillars.year.ganZhi),
-    ...summarizeBranchRelation('流月', flow.month, '日柱', pillars.day.ganZhi),
-    ...summarizeBranchRelation('流年', flow.year, '日柱', pillars.day.ganZhi),
-  ]));
+  const interactions = commonItems(segments.map(({ pillars }) => branchInteractions(pillars)));
   const flowTenGod = (ganzhi: string) => unanimous(segments.map(({ pillars }) => getTenStar(pillars.day.gan, ganzhi[0]!)));
   const voidBranch = unanimous(segments.map(({ pillars }) =>
     getVoidBranches(pillars.day.ganZhi).some((branch) => branch === flow[flowLayer][1])));

@@ -1,8 +1,9 @@
 import { withPromptMeta } from '../prompt/reprompt/shared';
-import copy from './qizheng/qizheng-interpretation.json';
+import { QIZHENG_SIGN_BRANCHES as signs } from './qizheng/sign-order';
 import qizhengData from './qizheng/qizheng-tables.json';
 import { indexBy, repromptFallbackOptions } from './shared/declarative';
 import { cloneJsonValue } from './shared/clone';
+import { MINGLU_PRIVATE_NATAL } from './minglu/cache-store';
 import { resolveFortuneTimingMode, type FortuneTimingMode, type FortuneTimingOptions } from '../router-model/fortune-timing-provider';
 import type { z } from 'zod';
 import type { qizhengInput } from '../schemas/index';
@@ -14,18 +15,19 @@ import { resolveQizhengOptions } from './defaults';
 import { birthTimezoneMinutes, correctBirthClock, normalizeChinaHistoricalDstOffset, resolveBirthClock } from './birth-time';
 import { getTwentyEightStarSevenStar } from './ganzhi-foundation';
 import { EARTHLY_BRANCHES, getVoidBranches } from './calendar';
-import { angularSeparation } from './astrology/aspects';
-import { locateInCyclicIntervals, normalizeDegrees, shortestArcDegrees } from './astronomy/circle-math';
+import { exactSky, starsAt, matchAspect, sortAspects, type FlowSky, type Star } from './qizheng/chart-geometry';
 import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
 import { mansionBoundaries, locateMansion } from './qizheng/mansions';
-import { ascendantLongitude, positionsAt, skyAt } from './qizheng/positions';
+import { resolveMingGong, qizhengBranchIndex } from './qizheng/ming-gong';
+import { normalizeLongitude, zodiacSignIndex } from './astronomy/circle-math';
+import { skyAt } from './qizheng/positions';
 import { resolveFlowTime, resolveFlowWindow } from './qizheng/flow-time';
 import { timeLords } from './qizheng/time-lords';
 import { decodeBrowserQizhengPeriodDataset, qizhengPeriodDataVersion, qizhengPeriodShardName, type QizhengPeriodShard } from '../data/loaders/qizheng-period-data';
 import type { RuntimeContext } from '../core/runtime-context';
 import { scanPeriodEvents, unpackPrecomputedYearlyWindow } from './qizheng/period-events';
 import { createSolarIlluminationCalculator, solarIllumination } from './astronomy/solar-illumination';
-import { QIZHENG_PALACE_RULERS as masters, evaluateQizhengDingDuAndFlanking, qizhengDignityLabels, qizhengDignityStates, qizhengEnNan, qizhengShensha, qizhengTenStemTransforms } from './qizheng/tradition';
+import { QIZHENG_PALACE_RULERS as masters, evaluateQizhengDingDuAndFlanking, qizhengEnNan, qizhengShensha, qizhengTenStemTransforms } from './qizheng/tradition';
 import { detectQizhengPatterns } from './qizheng/patterns';
 import { qizhengMoonPhase } from './qizheng/moon-phase';
 import { formatQizhengClock, qizhengUpgradeHighlights, renderQizhengData } from './qizheng/prompt';
@@ -34,70 +36,7 @@ export { renderQizhengData };
 
 type Input = z.infer<typeof qizhengInput>;
 type Source = Pick<Input, 'birth' | 'gender' | 'flow' | 'periodEvents' | 'options' | 'prompt'>;
-const signs = [...copy.signOrder];
 const palaces = qizhengData.palaces;
-const aspects = qizhengData.aspects as readonly { type: '同宫' | '六合' | '四正' | '三方' | '对照'; angle: 0 | 60 | 90 | 120 | 180; orb: number }[];
-
-type Palace = { palace: string; signIndex: number; signBranch: string };
-const FIVE_PLANET_KEYS = new Set(['水', '金', '火', '木', '土']);
-function starsAt(natalPalaces: ReadonlyMap<number, Palace>, { positions, boundaries, mansionLongitudes }: FlowSky) {
-  const sunLon = positions[0]?.longitude;
-  return positions.map((star) => {
-    // These longitudes come from the sorted, continuous mansion model. Share
-    // the longitude table across every star in this sample.
-    const target = normalizeDegrees(star.longitude);
-    const mansion = boundaries[locateInCyclicIntervals(target, mansionLongitudes, 1, 1e-9)];
-    const xiuDegree = shortestArcDegrees(target, mansion.longitude) <= 1e-9 ? 0 : normalizeDegrees(target - mansion.longitude);
-    const signIndex = Math.floor(target / 30) % 12, signBranch = signs[signIndex];
-    const dignityStates = star.key ? qizhengDignityStates(star.key, signBranch) : [];
-    const sunSep = star.key && FIVE_PLANET_KEYS.has(star.key) && sunLon !== undefined
-      ? Number(shortestArcDegrees(target, sunLon).toFixed(4))
-      : undefined;
-    const solarState = sunSep === undefined ? undefined
-      : sunSep <= 3 ? ('伏日焦伤' as const)
-        : sunSep <= 5 ? ('伏日' as const)
-          : ('显明' as const);
-    return { ...star, xiu: mansion.mansion, xiuDegree, sevenStar: getTwentyEightStarSevenStar(mansion.mansion), signIndex, signBranch,
-      palace: natalPalaces.get(signIndex)!.palace, dignityStates, dignity: star.key ? dignityStates.map((state) => qizhengDignityLabels[state]).join('/') || '平' : '—',
-      ...(solarState !== undefined ? { sunSeparationDeg: sunSep, solarState } : {}) };
-  });
-}
-type Star = ReturnType<typeof starsAt>[number];
-function matchAspect(first: Star, second: Star, cross: boolean) {
-  const angle = angularSeparation(first.longitude, second.longitude);
-  // The aspect windows are disjoint, so at most one rule can match.
-  const rule = aspects.find(({ angle: exact, orb }) => Math.abs(angle - exact) <= orb);
-  if (!rule) return [];
-  const deviation = Math.abs(angle - rule.angle);
-  const ratio = deviation / rule.orb;
-  return [{ star1: `${cross ? '流曜' : ''}${first.name}`, star2: `${cross ? '本命' : ''}${second.name}`, type: rule.type, exactAngle: rule.angle,
-    actualAngle: Number(angle.toFixed(4)), orb: Number(deviation.toFixed(4)), allowedOrb: rule.orb, orbRatio: Number(ratio.toFixed(4)),
-    closeness: ratio <= 1 / 3 ? '紧密' as const : ratio <= 2 / 3 ? '中等' as const : '宽松' as const,
-    precisionClass: first.precision === '现代天文计算' && second.precision === '现代天文计算' ? '同层现代天文' as const : '混合模型' as const }];
-}
-const sortAspects = (items: ReturnType<typeof matchAspect>) => items.sort((a, b) => a.orbRatio - b.orbRatio || a.orb - b.orb);
-
-type FlowSky = {
-  positions: ReturnType<typeof positionsAt>;
-  boundaries: ReturnType<typeof mansionBoundaries>;
-  mansionLongitudes: number[];
-};
-const recentSky = new Map<string, FlowSky>();
-
-function exactSky(timestamp: number, options: ReturnType<typeof resolveQizhengOptions>) {
-  // Geocentric samples depend only on the instant and node model. They contain
-  // no palaces or request-specific data, and starsAt copies them for each chart.
-  const key = `${options.nodeModel}:${timestamp}`;
-  let sky = recentSky.get(key);
-  if (!sky) {
-    const boundaries = mansionBoundaries(new Date(timestamp));
-    sky = { positions: positionsAt(timestamp, options), boundaries, mansionLongitudes: boundaries.map(({ longitude }) => longitude) };
-    if (recentSky.size >= 128) recentSky.delete(recentSky.keys().next().value!);
-    recentSky.set(key, sky);
-  }
-  return sky;
-}
-
 const recentSolarDays = new Map<string, ReturnType<typeof createSolarIlluminationCalculator>>();
 
 function natalIllumination(input: Parameters<typeof solarIllumination>[0]) {
@@ -112,7 +51,6 @@ function natalIllumination(input: Parameters<typeof solarIllumination>[0]) {
   return calculate(input);
 }
 type CalculationContext = Pick<RuntimeContext, 'qizhengPeriodData'> & {
-  solarIllumination?: typeof solarIllumination;
   moonPhase?: typeof qizhengMoonPhase;
   flowSky?: Map<string, FlowSky>;
   resolvedFlowTime?: ReturnType<typeof resolveFlowTime>;
@@ -133,6 +71,7 @@ function qizhengBirthBasis(
 }
 
 type QizhengCalculationOptions = {
+  privateNatal?: typeof MINGLU_PRIVATE_NATAL;
   resolvedInstant?: { timestamp: number; civilTimezone: number };
   verifyNatal?: (basis: ReturnType<typeof qizhengBirthBasis>, stars: Star[]) => void;
 };
@@ -183,11 +122,11 @@ export async function calculateQizhengData(source: Source, context?: Calculation
   const corrected = await correctBirthClock(clock, resolved), timestamp = resolved.utcTimestamp;
   const civilTimezone = ('civilTimezone' in resolved ? resolved.civilTimezone : undefined) ?? resolved.timezone;
   const wall = getCivilDateTimeAtFixedOffset(new Date(corrected.timestamp), resolved.timezone);
-  const timeBranchIndex = Math.floor((wall.hour + 1) / 2) % 12;
+  const timeBranchIndex = qizhengBranchIndex(wall.hour);
   const resolvedOptions = resolveQizhengOptions(source.options);
   const useAscendant = resolvedOptions.mingGongMethod === 'ascendant';
   const basis = qizhengBirthBasis(birth, resolved, civilTimezone, wall, corrected.correction, timeBranchIndex);
-  const cacheableNatal = !context?.solarIllumination && !context?.moonPhase;
+  const cacheableNatal = !context?.moonPhase;
   const natalKey = cacheableNatal
     ? JSON.stringify([timestamp, civilTimezone, resolved.timezone, birth.year, birth.month, birth.day, birth.latitude, birth.longitude, birth.timeZoneId ?? null, timeBranchIndex, resolvedOptions.nodeModel, resolvedOptions.mingGongMethod])
     : undefined;
@@ -198,30 +137,27 @@ export async function calculateQizhengData(source: Source, context?: Calculation
   } else {
     const natalSky = exactSky(timestamp, resolvedOptions);
     const { positions: locations, boundaries } = natalSky;
-    const sunSign = Math.floor((((locations[0].longitude % 360) + 360) % 360) / 30) % 12;
-    const moonSign = Math.floor((((locations[1].longitude % 360) + 360) % 360) / 30) % 12;
-    const rawAscLon = useAscendant ? ((ascendantLongitude(timestamp, birth.latitude, birth.longitude) % 360) + 360) % 360 : undefined;
-    const mingGong = useAscendant ? Math.floor(rawAscLon! / 30) % 12 : (sunSign - 3 + timeBranchIndex + 12) % 12;
+    const moonSign = zodiacSignIndex(normalizeLongitude(locations[1].longitude));
+    const { mingGong, mingDuDegreeInSign, mingDuLongitude } = resolveMingGong(
+      timestamp, birth, locations[0].longitude, timeBranchIndex, useAscendant,
+    );
     const shenGong = (moonSign - timeBranchIndex + 9 + 12) % 12;
     const twelvePalaces = palaces.map((palace, index) => ({ palace, signIndex: (mingGong + index) % 12, signBranch: signs[(mingGong + index) % 12] }));
     const palacesBySign = indexBy(twelvePalaces, (palace) => palace.signIndex);
     const stars = starsAt(palacesBySign, natalSky);
-    const sunDegreeInSign = locations[0].longitude % 30;
-    const mingDuDegreeInSign = useAscendant ? rawAscLon! % 30 : sunDegreeInSign;
-    const mingDuLongitude = useAscendant ? rawAscLon! : (mingGong * 30 + sunDegreeInSign) % 360;
     const mingDuMansion = locateMansion(mingDuLongitude, boundaries);
     const mingDu = {
       method: useAscendant ? ('地平真上升点（ASC）立命' as const) : ('太阳同度立命' as const),
-      longitude: Number(mingDuLongitude.toFixed(6)),
-      degreeInSign: Number(mingDuDegreeInSign.toFixed(6)),
+      longitude: mingDuLongitude,
+      degreeInSign: mingDuDegreeInSign,
       signBranch: signs[mingGong],
       xiu: mingDuMansion.xiu,
-      xiuDegree: Number(mingDuMansion.xiuDegree.toFixed(6)),
+      xiuDegree: mingDuMansion.xiuDegree,
       duZhu: getTwentyEightStarSevenStar(mingDuMansion.xiu),
     };
     const relations = sortAspects(stars.flatMap((first, index) => stars.slice(index + 1).flatMap((second) => matchAspect(first, second, false))));
     const solarInput = { timestamp, year: birth.year, month: birth.month, day: birth.day, latitude: birth.latitude, longitude: birth.longitude, timezone: resolved.timezone, timeZoneId: birth.timeZoneId };
-    const illumination = (context?.solarIllumination ?? natalIllumination)(solarInput);
+    const illumination = natalIllumination(solarInput);
     const moonPhase = (context?.moonPhase ?? qizhengMoonPhase)(timestamp);
     const mingZhu = masters[signs[mingGong]];
     const shensha = qizhengShensha(timestamp, civilTimezone, { hourBranch: EARTHLY_BRANCHES[timeBranchIndex] }, birth.timeZoneId, illumination.daylight);
@@ -240,7 +176,7 @@ export async function calculateQizhengData(source: Source, context?: Calculation
       qizhengNatalCache.set(natalKey, cachedNatal);
     }
   }
-  const natalPart = natalKey ? cloneJsonValue(cachedNatal) : cachedNatal;
+  const natalPart = natalKey && options?.privateNatal !== MINGLU_PRIVATE_NATAL ? cloneJsonValue(cachedNatal) : cachedNatal;
   const { boundaries, stars, mingGong, shenGong, mingZhu, mingDuDegreeInSign, mingDu, twelvePalaces, relations, illumination, moonPhase, shensha, enNan, tenStemTransforms, patterns, dingDuFlanking, sky } = natalPart;
   options?.verifyNatal?.(basis, stars);
   const palacesBySign = indexBy(twelvePalaces, (palace) => palace.signIndex);
@@ -313,8 +249,8 @@ export function buildQizhengPromptMeta(
   };
 }
 
-export async function qizheng(input: Input, context?: RuntimeContext, { timingMode }: FortuneTimingOptions = {}) {
-  const data = await calculateQizhengData(input, context);
+export async function qizheng(input: Input, context?: RuntimeContext, { timingMode }: FortuneTimingOptions = {}, privateNatal?: typeof MINGLU_PRIVATE_NATAL) {
+  const data = await calculateQizhengData(input, context, { privateNatal });
   const lines = [
     `命宫：${signs[data.mingGong]}，本命星曜${data.stars.length}颗。`,
     ...qizhengUpgradeHighlights(data, data.timeLords?.currentMajorLimit ?? null, Boolean(data.flowing)),
@@ -323,7 +259,7 @@ export async function qizheng(input: Input, context?: RuntimeContext, { timingMo
   return {
     data,
     summary: { title: '七政四余', lines },
-    prompt: renderQizhengData(data, input.question, input.prompt, input.currentTime, timingMode),
+    prompt: renderQizhengData(data, input.question, input.prompt, input.currentTime, timingMode, privateNatal ? 'embedded' : 'standalone'),
     promptMeta: buildQizhengPromptMeta(data, timingMode, input.prompt?.scope),
   };
 }

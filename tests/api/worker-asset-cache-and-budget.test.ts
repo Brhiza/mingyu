@@ -249,21 +249,40 @@ test('双盘按实际候选组合限制远端计算，本地保留双侧未知�
   }
 });
 
-test('共享星历保留 Caelus 原始数值，UTC 口径的行星时保持毫秒级精度', async () => {
+test('外部星历保持 Caelus 原值，内置十曜、真交点和真远地点按 DE440s 核验，UTC 行星时保持毫秒级精度', async () => {
   const { Engine, jdTT, julianDay, planetaryHour } = await import('caelus');
   const { embeddedData } = await import('caelus/data-embedded');
-  const { embeddedEphemeris } = await import('../../src/systems/astrology/ephemeris');
+  const { embeddedEphemeris, EmbeddedEphemeris } = await import('../../src/systems/astrology/ephemeris');
   const { solarPlanetaryHour } = await import('../../src/systems/astrology/planetary-hour');
   const reference = new Engine(embeddedData);
-  const points = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'true_node'];
+  // Planetary-hour algorithm reference at the same UT→TT mapping. Keep the
+  // raw external-engine equality test independent of this calibrated clock.
+  const hourReference = new Engine({ ...embeddedData, deltaTSeconds: embeddedEphemeris.data.deltaTSeconds });
+  const external = new EmbeddedEphemeris(embeddedData);
+  const points = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'true_node', 'true_lilith'];
+  // scripts/de440s-oracle.py directions(ts.tt_jd(...))，TT 取下方原 5 个 julianDay 的 jdTT。
+  const arcsecLimits = [0.5,1.2,0.5,0.5,0.5,0.8,0.8,1.5,2.5,3.5,0.02,16];
+  const referenceDegrees = new Map([
+    [1900, [280.32332692, 274.80775694, 259.21089331, 306.58167468, 283.9961484, 241.16853169, 267.73619728, 250.14853513, 85.21418385, 75.24857904, 260.26556229, 136.38948249]],
+    [1990, [54.07468361, 293.05634742, 38.05673212, 12.43819177, 348.08625877, 99.47875166, 295.2549558, 279.19203539, 284.35776595, 226.17664334, 310.26736859, 246.21772398]],
+    [2024, [18.81269955, 10.41476136, 25.1688406, 3.70658879, 342.58661568, 48.91357849, 344.39079239, 51.14055686, 358.16866676, 301.9608406, 15.62675824, 183.30193807]],
+    [2026, [89.82468474, 170.88123632, 113.49467529, 128.94637765, 54.51487808, 118.08406784, 13.69001714, 63.19703288, 4.34567903, 305.0663063, 331.91790129, 248.70153081]],
+    [2099, [279.75527808, 145.75880689, 286.65485426, 319.06794348, 29.18837285, 201.11683936, 205.58277213, 17.7376845, 167.29629619, 32.40761928, 349.86836595, 1.0344233]],
+  ]);
   for (const [year, month, day] of [[1900, 1, 1], [1990, 5, 15], [2024, 4, 8], [2026, 6, 21], [2099, 12, 31]]) {
     const jd = julianDay(year, month, day, 4, 0, 0);
     for (const body of points) {
-      assert.deepEqual(embeddedEphemeris.ecliptic(body, jdTT(jd)), reference.ecliptic(body, jdTT(jd)), `${year} ${body}`);
+      const raw = reference.ecliptic(body, jdTT(jd));
+      assert.deepEqual(external.ecliptic(body, jdTT(jd)), raw, `${year} ${body}`);
+      const position = embeddedEphemeris.ecliptic(body, jdTT(jd));
+      if (body === 'sun') assert.deepEqual(position, raw, `${year} ${body}`);
+      const index = points.indexOf(body);
+      const error = 3600 * Math.abs(position[0]*180/Math.PI - referenceDegrees.get(year)![index]);
+      assert.ok(error < arcsecLimits[index], `${year} ${body} ${error}″`);
     }
     for (const [latitude, longitude] of [[0, 0], [39.9, 116.4], [65, -21], [78.2, 15.6], [-66, -45]]) {
       const actual = solarPlanetaryHour(embeddedEphemeris, jd, latitude, longitude, { timezone: 0 });
-      const expected = planetaryHour(reference, jd, latitude, longitude);
+      const expected = planetaryHour(hourReference, jd, latitude, longitude);
       const location = `${year} ${latitude}`;
       if (actual && expected) {
         const { start, end, ...hour } = actual;

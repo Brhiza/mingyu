@@ -1,7 +1,7 @@
 import { renderPromptBlocks } from '../../prompt/prompt-blocks';
 import { parsePromptDocument, removeSections } from '../../prompt/prompt-document';
 import { distillPromptForUser } from '../../prompt/prompt-profile';
-import { movePromptQuestionToEnd } from '../../prompt/prompt-question';
+import { joinPromptQuestion, movePromptQuestionToEnd, promptInlineValue, quoteBodyQuestionHeadings } from '../../prompt/prompt-question';
 import { getSynastryRelationshipOption, type SynastryRelationship } from '../../systems/focus-presets';
 import type { PersonalCase } from './cases-store';
 import { formatCompatPrecisionNote, inspectPersonBirthCompleteness } from './birth-completeness';
@@ -68,10 +68,10 @@ const COMPAT_SUMMARIZERS: Record<CompatibilityChartTabId, CompatSummarizer> = {
     }
     const coreKootas = syn.kootas.filter(({ id }) => ['grahaMaitri', 'gana', 'bhakoot', 'nadi'].includes(id));
     return {
-      headline: `八部合婚 ${syn.totalScore}/${syn.maxScore} 分 · ${syn.grade}`,
+      headline: summaryLines[0] ?? `八部合婚 ${syn.totalScore}/${syn.maxScore} 分 · ${syn.grade}`,
       highlights: [
         coreKootas.map(({ label, score, maxScore }) => `${label} ${score}/${maxScore}`).join(' · '),
-        syn.manglikSummary,
+        summaryLines[1] ?? syn.manglikSummary,
         syn.warnings?.find((warning) => warning !== syn.manglikSummary) ?? syn.cancellationReasons?.find((reason) => reason !== syn.manglikSummary),
       ].filter((line): line is string => Boolean(line)),
     };
@@ -98,7 +98,12 @@ const COMPAT_SUMMARIZERS: Record<CompatibilityChartTabId, CompatSummarizer> = {
       compositeKin?: number;
       compositeNode?: { fullName?: string };
       relationshipHints?: string[];
+      candidates?: Array<{ kin: number; fullName: string; person1: { kin: number }; person2: { kin: number } }>;
     } | undefined;
+    if (comp?.candidates?.length) return {
+      headline: '合盘候选：' + [...new Set(comp.candidates.map(pair => 'Kin ' + pair.kin))].join('／'),
+      highlights: comp.candidates.map(pair => `甲 Kin ${pair.person1.kin} × 乙 Kin ${pair.person2.kin} → Kin ${pair.kin} ${pair.fullName}`),
+    };
     return {
       headline: comp?.compositeKin
         ? `合盘 Kin ${comp.compositeKin} · ${comp.compositeNode?.fullName ?? ''}`
@@ -169,17 +174,18 @@ export function assembleMultiCompatResult(params: {
     }
   }
 
-  const promptHeader = `【双人综合合盘总览】\n${p1Name} × ${p2Name} ｜ 关系场景：${relOpt.label} ｜ 已参合 ${cards.length} 项体系`;
+  const promptHeader = `【双人综合合盘总览】\n${promptInlineValue(p1Name)} × ${promptInlineValue(p2Name)} ｜ 关系场景：${relOpt.label} ｜ 已参合 ${cards.length} 项体系`;
 
-  const promptText = [
+  const promptBody = [
     promptHeader,
     `【合盘总览原则】\n按已选体系逐项交代依据，再围绕「${relOpt.label}」给出相处建议；各体系独立推演，严禁编造跨体系百分比或打分公式。`,
-    errors.length ? `【计算失败】\n${errors.map((error) => error.label).join('、')}。` : '',
+    errors.length ? `【计算失败】\n${errors.map((error) => promptInlineValue(error.label)).join('、')}。` : '',
     ...sections,
-    `【任务与提问】\n${question.trim() || `请综合以上体系依据，分析两人「${relOpt.label}」关系的契合点、磨合重点与务实建议。`}`,
   ]
     .filter(Boolean)
     .join('\n\n');
+  const task = question.trim() ? question : `请综合以上体系依据，分析两人「${relOpt.label}」关系的契合点、磨合重点与务实建议。`;
+  const promptText = joinPromptQuestion(quoteBodyQuestionHeadings(promptBody), `【任务与提问】\n${task}`);
 
   const data: MultiCompatData = {
     kind: 'multi-compat',

@@ -1,8 +1,8 @@
+import { referenceTermTimestamp } from '../fixtures/solar-term';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { SolarTerm } from 'tyme4ts';
 import { calculate, reprompt } from '../../src/core';
 import { createServer } from '../../src/mcp';
 import { searchBaziDates } from '../../src/systems/bazi-reverse';
@@ -31,8 +31,7 @@ test('跨年代、四季及时辰生成的四柱能够找到原始时刻', () =>
 
 test('交节前后与公历年度边界的原始时刻不会从反推结果丢失', () => {
   for (const year of [1900, 1964, 2024, 2100]) for (let offset = 0; offset < 12; offset++) {
-    const t = SolarTerm.fromIndex(year, 3).next(offset * 2).getJulianDay().getSolarTime();
-    const instant = createUtcTimestamp(t.getYear(), t.getMonth() - 1, t.getDay(), t.getHour() - 8, t.getMinute(), t.getSecond());
+    const instant = referenceTermTimestamp(year, 3 + offset * 2);
     for (const delta of [-1000, 0]) {
       const timestamp = instant + delta, civilYear = new Date(timestamp + 8 * 3_600_000).getUTCFullYear();
       if (civilYear < 1900 || civilYear > 2100) continue;

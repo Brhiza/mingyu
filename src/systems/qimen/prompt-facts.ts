@@ -3,7 +3,9 @@ import { STEM_WUXING, type HeavenlyStem } from '../ganzhi-foundation';
 import { formatSections } from '../shared/declarative';
 import { buildQimenStarDoorStateSummary, type QimenEvidenceAnalysis } from './evidence';
 import { SCOPE_LABELS } from './evidence-palaces';
+import { describeDayHourJu, describeQimenLayout, resolveCenterPalaceTarget } from './layout';
 import { getNamedStemPairPattern } from './stem-pairs';
+import { findQimenDoor, findQimenStar } from './palace';
 import type { QimenData } from './types';
 
 function compactStemPairText(text: string, isFocal: boolean, compact = false, palace?: QimenData['jiuGongGe'][number]): string {
@@ -125,15 +127,14 @@ export function qimenFactsSection(
   if (kind === 'setup') {
     const scope = data.scope ?? 'hour';
     const scopeLabel = SCOPE_LABELS[scope];
-    const layoutLabel = (data.method ?? 'zhuanpan') === 'feipan' ? '飞盘法' : '转盘法';
-    const juMethod = data.juMethod ?? (data.timeInfo?.juMethod as 'chaibu' | 'zhirun' | 'maoshan' | undefined) ?? 'chaibu';
-    const juMethodLabel = scope === 'year' || scope === 'month' ? '三元阴遁' : juMethod === 'zhirun' ? '置闰法' : juMethod === 'maoshan' ? '茅山道人法' : '拆补法';
+    const layoutLabel = describeQimenLayout(data);
+    const juMethodLabel = scope === 'year' || scope === 'month' ? '三元阴遁' : describeDayHourJu(data);
     const juTerm = data.timeInfo.juTerm || data.timeInfo.solarTerm;
     const juDesc = scope === 'year' || scope === 'month'
       ? `${data.ganzhi.year}年${data.timeInfo.epoch}阴遁${data.juShu}局`
       : `${juTerm}${data.timeInfo.epoch}·${data.isYangDun ? '阳遁' : '阴遁'}${data.juShu}局${juTerm !== data.timeInfo.solarTerm ? `（实节气${data.timeInfo.solarTerm}）` : ''}`;
-    const fuPalace = data.jiuGongGe.find((p) => p.tianPan.star === data.zhiFu || p.tianPan.companionStar === data.zhiFu)?.name ?? '';
-    const shiPalace = data.jiuGongGe.find((p) => p.renPan.door === data.zhiShi)?.name ?? '';
+    const fuPalace = findQimenStar(data, data.zhiFu)?.name ?? '';
+    const shiPalace = findQimenDoor(data, data.zhiShi)?.name ?? '';
     const { year, month, day, hour } = data.ganzhi;
     const fuPalaceText = options?.compact ? fuPalace.replace(/宫$/u, '') : fuPalace;
     const shiPalaceText = options?.compact ? shiPalace.replace(/宫$/u, '') : shiPalace;
@@ -144,24 +145,24 @@ export function qimenFactsSection(
     ] }]);
   }
   const focal = options?.focalGongs;
-  const centerHost = data.method !== 'feipan'
+  const earthHost = data.method !== 'feipan' ? resolveCenterPalaceTarget(data.isYangDun, data.centerPalace) : undefined;
+  const centerHost = earthHost
     ? data.jiuGongGe.find((p) => p.gong !== 5 && p.tianPan.companionStar === '天禽')?.name
-      ?? (data.centerPalace === 'yang-gen8-yin-kun2' && data.isYangDun ? '艮八宫' : '坤二宫')
-    : '';
+      ?? data.jiuGongGe.find(p => p.gong === earthHost)?.name
+    : undefined;
   return formatSections([{ title: '九宫', lines: [
     ...evidence.palaceFacts.map((fact) => {
       const palace = data.jiuGongGe.find((p) => p.gong === fact.gong);
       const compacted = compactStemPairText(fact.promptText, !options?.compact || !focal?.size || focal.has(fact.gong), Boolean(options?.compact), palace);
       if (fact.gong === 5 && centerHost) {
-        return compacted.replace(/^(中五：寄干[^（\n]+)$/u, `$1（天寄${centerHost.replace(/宫$/u, '')}·地坤二）`);
+        return compacted.replace(/^(中五：寄干[^（\n]+)$/u, `$1（天寄${centerHost.replace(/宫$/u, '')}·地${earthHost === 8 ? '艮八' : '坤二'}）`);
       }
-      if (fact.gong === 2 && data.method !== 'feipan') {
+      if (fact.gong === earthHost) {
         const centerEarth = data.jiuGongGe.find((p) => p.gong === 5)?.diPan.stem;
-        if (centerEarth && !compacted.includes(`(寄${centerEarth})`) && !compacted.includes(`地寄${centerEarth}`)) {
-          const kunPalace = data.jiuGongGe.find((p) => p.gong === 2);
-          const heaven = kunPalace?.tianPan.stem;
-          const centerPair = heaven && centerEarth !== kunPalace?.diPan.stem ? getNamedStemPairPattern(heaven, centerEarth) : undefined;
-          const pairLabel = centerPair && (!options?.compact || !focal?.size || focal.has(2)) && !compacted.includes(centerPair.name) ? `:${centerPair.name}` : '';
+        if (centerEarth && !/地[甲乙丙丁戊己庚辛壬癸]\(寄/u.test(compacted) && !compacted.includes(`地寄${centerEarth}`)) {
+          const heaven = palace?.tianPan.stem;
+          const centerPair = heaven && centerEarth !== palace?.diPan.stem ? getNamedStemPairPattern(heaven, centerEarth) : undefined;
+          const pairLabel = centerPair && (!options?.compact || !focal?.size || focal.has(earthHost)) && !compacted.includes(centerPair.name) ? `:${centerPair.name}` : '';
           return compacted.replace(/地([甲乙丙丁戊己庚辛壬癸])(?=[·；\s，]|$)/u, `地$1(寄${centerEarth}${pairLabel})`);
         }
       }

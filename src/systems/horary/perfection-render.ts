@@ -1,4 +1,5 @@
-import { jdToUtcIso, timestampToJulianDay } from '../astronomy/ephemeris';
+import { formatOrb } from '../astronomy/circle-math';
+import { timestampToJulianDay } from '../astronomy/ephemeris';
 import { zodiacSignIndex } from '../astronomy/circle-math';
 import { stripNegatedClauses, stripQuestionBackground } from '../question-context';
 import {
@@ -7,70 +8,43 @@ import {
   WESTERN_PLANET_NAMES_ZH as PLANET_ZH,
   type ClassicalPlanet,
 } from '../astrology/constants';
-import { formatPromptInstant } from '../shared/fixed-offset-time';
+import { horaryPerfectionState } from './perfection-state';
+import { blocksTransfer } from './moon-events';
+import { horaryRoles } from './significator-roles';
+import { formatHoraryTime } from './time-format';
 import {
   ASPECT_NAME_ZH,
-  DEFAULT_HORARY_ORBS,
-  queryPairAspect,
   type PlanetHoraryStatus,
-  type PlanetPositions,
 } from './ephemeris-events';
-import type { RenderableHoraryData } from './reception-render';
+import { horaryAspectLookup, type RenderableHoraryData } from './reception-render';
 
 export function adjudicateHoraryPerfectionPath(data: RenderableHoraryData, question = ''): string {
-  const sigPairs = [
-    { key: '1宫主↔事体主', asp: data.significatorAspects.querentToQuesited },
-    { key: '月亮↔事体主', asp: data.significatorAspects.moonToQuesited },
-    { key: '月亮↔1宫主', asp: data.significatorAspects.moonToQuerent },
-  ];
-  const applying = sigPairs.filter((x) => x.asp?.phase === 'applying' || x.asp?.phase === 'exact');
-  const directPerfect = applying.find((x) => !x.asp?.perfection || x.asp.perfection.status === 'perfects');
-  const blocked = applying.find((x) => x.asp?.perfection && ['prohibited', 'frustrated', 'refranation', 'sign_exit_before_perfection'].includes(x.asp.perfection.status));
-  const hasTransfer = data.lightTransfers.length > 0;
-  const fallbackPairs = data.significatorAspects.querentToQuesited
-    ? [data.significatorAspects.querentToQuesited.from, data.significatorAspects.querentToQuesited.to]
-    : [];
-  const coreSigs = new Set<ClassicalPlanet>(
-    [
-      ...(data.querentLord || data.quesitedLord ? [data.querentLord, data.quesitedLord] : fallbackPairs),
-      'moon' as const,
-      ...data.lightTransfers.map((t) => t.carrier),
-    ].filter((x): x is ClassicalPlanet => Boolean(x)),
-  );
-  const relevantMutuals = data.mutualReceptions.filter((m) => coreSigs.has(m.planetA) && coreSigs.has(m.planetB));
+  if (data.houseSystem === null) return '宫头退化，无法确定主客征象星，不作成事判断。';
+  const { gap } = horaryRoles(data.querentLord, data.quesitedLord);
+  if (gap) return `${gap}，不据此断成败或应期。`;
+  const { directPerfect, blocked, unresolved, relays, completed, relevantMutuals, quesitedHasPositive, lillyRejection }
+    = horaryPerfectionState(data);
   const hasMutual = relevantMutuals.length > 0;
-  const ql = data.querentLord && data.planets ? data.planets[data.querentLord] : undefined;
+  const ql = directPerfect?.asp && data.planets ? data.planets[directPerfect.asp.from] : undefined;
   const qs = data.quesitedLord && data.planets ? data.planets[data.quesitedLord] : undefined;
   const isDebilitated = (st: PlanetHoraryStatus | undefined) =>
     Boolean(st && (st.retrograde || st.dignityBreakdown.total < 0 || st.solarCondition === 'combust'));
-  const isSevereDebilitation = (st: PlanetHoraryStatus | undefined) => Boolean(
-    st && (st.dignityBreakdown.fall < 0 || st.dignityBreakdown.detriment < 0 || st.house === 6 || st.house === 8 || st.house === 12),
-  );
-  const quesitedHasPositive = hasMutual || (data.receptions ?? []).some((r) =>
-    (r.from === data.quesitedLord && (r.to === data.querentLord || r.to === 'moon'))
-    || (r.to === data.quesitedLord && (r.from === data.querentLord || r.from === 'moon') && r.isMajorReception));
-  const lillyRejection = Boolean(
-    directPerfect?.asp
-    && !quesitedHasPositive
-    && !hasMutual
-    && isSevereDebilitation(ql)
-    && isSevereDebilitation(qs)
-    && (directPerfect.asp.aspect === 'opposition' || directPerfect.asp.aspect === 'square' || directPerfect.asp.aspect === 'conjunction'),
-  );
   const parts: string[] = [];
   if (directPerfect?.asp) {
-    if (lillyRejection) {
-      parts.push(`${directPerfect.key}虽呈${ASPECT_NAME_ZH[directPerfect.asp.aspect] ?? directPerfect.asp.aspect}入相（容许度${directPerfect.asp.orb}°），但主征象星失势落陷/居弱宫且全无正向接纳互容——依 Lilly 断法属「无力承接、阻滞难成或退回整改」`);
+    if (directPerfect.asp.phase === 'exact') {
+      parts.push(`${directPerfect.key}起盘时已精确成相${lillyRejection ? '，双方失势且无正向接纳，难以承接' : ''}`);
+    } else if (lillyRejection) {
+      parts.push(`${directPerfect.key}虽呈${ASPECT_NAME_ZH[directPerfect.asp.aspect] ?? directPerfect.asp.aspect}入相（容许度${formatOrb(directPerfect.asp.orb)}°），但主征象星失势落陷/居弱宫且全无正向接纳互容——依 Lilly 断法属「无力承接、阻滞难成或退回整改」`);
     } else if (directPerfect.asp.aspect === 'opposition' && (isDebilitated(ql) || isDebilitated(qs))) {
-      parts.push(`${directPerfect.key}有对冲入相路径（容许度${directPerfect.asp.orb}°，主阻力偏大、拉扯折耗或成而后悔）`);
+      parts.push(`${directPerfect.key}有对冲入相路径（容许度${formatOrb(directPerfect.asp.orb)}°，主阻力偏大、拉扯折耗或成而后悔）`);
     } else {
-      parts.push(`${directPerfect.key}有入相成事路径（${ASPECT_NAME_ZH[directPerfect.asp.aspect] ?? directPerfect.asp.aspect}，容许度${directPerfect.asp.orb}°）`);
+      parts.push(`${directPerfect.key}有入相成事路径（${ASPECT_NAME_ZH[directPerfect.asp.aspect] ?? directPerfect.asp.aspect}，容许度${formatOrb(directPerfect.asp.orb)}°）`);
     }
-    if (!lillyRejection) {
-      parts.push(`象征应期参考：入相容许度${directPerfect.asp.orb}°可依征象星落宫（角快/续中/果缓）与星座（本位快/固定慢/变动居中）折算天/周/月级节点`);
+    if (!lillyRejection && directPerfect.asp.phase !== 'exact') {
+      parts.push(`象征应期参考：入相容许度${formatOrb(directPerfect.asp.orb)}°可依征象星落宫（角快/续中/果缓）与星座（本位快/固定慢/变动居中）折算天/周/月级节点`);
     }
-  } else if (hasTransfer) {
-    parts.push(`主征象无直成入相，由光线传递/收集间接牵线（${data.lightTransfers.length}条）`);
+  } else if (relays.length) {
+    parts.push(`主征象无直成入相，由光线传递/收集间接牵线（${relays.length}条）`);
   } else if (blocked?.asp) {
     const perf = blocked.asp.perfection!;
     const blockNote = perf.status === 'prohibited'
@@ -78,12 +52,15 @@ export function adjudicateHoraryPerfectionPath(data: RenderableHoraryData, quest
       : perf.status === 'frustrated'
         ? `被${PLANET_ZH[perf.blocker]}另行成相挫败（${PLANET_ZH[perf.intervened]}先与第三方形成${ASPECT_NAME_ZH[perf.aspect] ?? perf.aspect}）`
         : perf.status === 'refranation'
-          ? `因${PLANET_ZH[perf.blocker]}逆行停驻撤回失约`
+          ? `相对速度反转（${PLANET_ZH[perf.blocker]}变速主导），未成相即转为出相`
           : `因${'blocker' in perf ? PLANET_ZH[perf.blocker] : '征象星'}成相前先行换座出界`;
     parts.push(`${blocked.key}虽呈入相但遇阻断（${blockNote}）`);
+  } else if (unresolved) {
+    parts.push(`${unresolved.key}入相，未检出成相或阻断时刻，成事待核`);
   } else {
     parts.push('主征象星间未见容许度内托勒密入相');
   }
+  if (completed) parts.push(`已完成传光${completed}条，仅作前情`);
   if (qs && qs.retrograde && qs.solarCondition === 'combust' && !quesitedHasPositive) {
     parts.push('但事体主逆行且焦伤、无正向接纳（防退缩反悔或隐瞒实情）');
   } else if (qs?.retrograde || (data.planets?.saturn?.retrograde && (data.querentLord === 'saturn' || data.quesitedLord === 'saturn' || data.planets.saturn.house === 1 || data.planets.saturn.house === 7 || data.planets.saturn.house === 10))) {
@@ -92,7 +69,7 @@ export function adjudicateHoraryPerfectionPath(data: RenderableHoraryData, quest
   if (hasMutual) parts.push(`含${relevantMutuals.length}组互容缓和`);
   if (data.voidOfCourse.isVoid) parts.push('月亮空亡（进展易搁置或变化有限）');
   if (data.planets) {
-    const pos = Object.fromEntries(CLASSICAL_PLANETS.map((pl) => [pl, { lon: data.planets[pl].lon, speed: data.planets[pl].speed }])) as PlanetPositions;
+    const aspectFor = horaryAspectLookup(data);
     const roleMap = new Map<ClassicalPlanet, string[]>();
     const addRoleLabel = (role: string, pl: ClassicalPlanet | null) => {
       if (!pl) return;
@@ -111,10 +88,10 @@ export function adjudicateHoraryPerfectionPath(data: RenderableHoraryData, quest
       }
     }
     const unaspected = [...roleMap.entries()]
-      .filter(([pl]) => !CLASSICAL_PLANETS.some((o) => o !== pl && queryPairAspect(pl, o, pos, DEFAULT_HORARY_ORBS)))
+      .filter(([pl]) => !CLASSICAL_PLANETS.some((o) => o !== pl && aspectFor(pl, o)))
       .map(([pl, rList]) => `${rList.join('/')}${PLANET_ZH[pl]}`);
     if (unaspected.length) {
-      parts.push(`${unaspected.join('、')}全盘无托勒密主相位（孤悬无援）`);
+      parts.push(`${unaspected.join('、')}全盘无托勒密主相位${relays.length ? '（起盘容许度内，后续转接另看）' : '（孤悬无援）'}`);
     }
   }
   return `${parts.join('；')}。`;
@@ -123,25 +100,25 @@ export function adjudicateHoraryPerfectionPath(data: RenderableHoraryData, quest
 export function buildMoonBridgeNote(data: RenderableHoraryData, question: string): string {
   const last = data.moonFlow.lastAspect;
   const next = data.moonFlow.nextAspectBeforeSignExit;
-  if (!last || !next || last.other === next.other) return '';
+  if (!last || last.phase === 'exact' || !next || last.other === next.other) return '';
   const alreadyListed = data.lightTransfers.some((t) =>
     t.carrier === 'moon' && ((t.planetA === last.other && t.planetB === next.other) || (t.planetB === last.other && t.planetA === next.other)));
   if (alreadyListed) return '';
   const lastJd = last.julianDay;
   const nextJd = next.julianDay;
   const blockers = typeof lastJd === 'number' && typeof nextJd === 'number' && data.moonEvents?.length
-    ? data.moonEvents.filter((e) => typeof e.julianDay === 'number' && e.julianDay > lastJd + 1e-6 && e.julianDay < nextJd - 1e-6
-        && ((e.kind === 'exact_aspect' && e.other !== last.other && e.other !== next.other) || e.kind === 'ingress' || e.kind === 'station'))
+    ? data.moonEvents.filter((e) => typeof e.julianDay === 'number' && e.julianDay >= lastJd && e.julianDay <= nextJd
+        && blocksTransfer(e, 'moon', last.other, next.other))
     : [];
   const blockDesc = blockers.length
-    ? `（⚠️中间先遇${blockers.slice(0, 2).map((b) => b.kind === 'exact_aspect' ? `${ASPECT_NAME_ZH[b.aspect!] ?? b.aspect}${PLANET_ZH[b.other!]}` : b.kind === 'ingress' ? `${b.body ? PLANET_ZH[b.body] : '星'}换座` : `${b.body ? PLANET_ZH[b.body] : '星'}停逆`).join('、')}，谨防桥接中阻）`
-    : '（期间无他星插队/换座停逆阻断）';
+    ? `（⚠️中间先遇${blockers.map((b) => b.kind === 'exact_aspect' ? `${ASPECT_NAME_ZH[b.aspect!] ?? b.aspect}${PLANET_ZH[b.other!]}` : b.kind === 'ingress' ? `${b.body ? PLANET_ZH[b.body] : '星'}换座` : `${b.body ? PLANET_ZH[b.body] : '星'}停逆`).join('、')}，谨防桥接中阻）`
+    : '（仅据先后成相记录，未确认传光成立）';
   const subSig = /子公司|派生|分支|附属/u.test(stripNegatedClauses(stripQuestionBackground(question))) && data.cusps?.length === 12
     ? TRADITIONAL_RULER_BY_SIGN[zodiacSignIndex(data.cusps[4]!)]
     : null;
   const sigTargets = new Set<ClassicalPlanet>([data.querentLord, data.quesitedLord, subSig].filter((x): x is ClassicalPlanet => Boolean(x)));
   const isCoreBridge = sigTargets.has(last.other) && sigTargets.has(next.other) && last.other !== next.other;
-  const bridgeHead = isCoreBridge ? '月亮辅助传光链' : '月亮过境转承（非主征象传光，防他宫介入干扰）';
+  const bridgeHead = isCoreBridge ? '月亮与主征象先后成相' : '月亮过境转承（非主征象传光，防他宫介入干扰）';
   const hardAspectHint = isCoreBridge && (last.aspect === 'square' || last.aspect === 'opposition' || next.aspect === 'square' || next.aspect === 'opposition')
     ? '（硬相位传导·阻力与磨合偏重）'
     : '';
@@ -163,8 +140,7 @@ export function buildUpcomingMoonSeqLine(data: RenderableHoraryData): string {
       e.kind === 'exact_aspect'
       && Boolean(e.other && e.aspect)
       && typeof e.julianDay === 'number'
-      && e.julianDay > lowerBoundJd + 1e-6)
-    .slice(0, 5)
-    .map((e) => `${ASPECT_NAME_ZH[e.aspect!] ?? e.aspect}${PLANET_ZH[e.other!]}(${formatPromptInstant(jdToUtcIso(e.julianDay))})`);
+      && e.julianDay > lowerBoundJd)
+    .map((e) => `${ASPECT_NAME_ZH[e.aspect!] ?? e.aspect}${PLANET_ZH[e.other!]}(${formatHoraryTime(data, e.julianDay)})`);
   return futureExact.length ? `- 出座前月亮后续精确成相序：${futureExact.join(' → ')}［物理成相时刻，非现实事件日期］` : '';
 }

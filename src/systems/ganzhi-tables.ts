@@ -93,11 +93,18 @@ export const BRANCH_HIDDEN_STEMS: Record<EarthlyBranch, readonly HeavenlyStem[]>
 export const SHENG_MAP: Record<Wuxing, Wuxing> = tables.SHENG_MAP as typeof SHENG_MAP;
 export const KE_MAP: Record<Wuxing, Wuxing> = tables.KE_MAP as typeof KE_MAP;
 
+function inverseElements(mapping: Record<Wuxing, Wuxing>): Record<Wuxing, Wuxing> {
+  // 对外仍按木火土金水枚举，避免生克循环次序影响并列结果。
+  return Object.fromEntries(WUXING.map(target =>
+    [target, WUXING.find(source => mapping[source] === target)!],
+  )) as Record<Wuxing, Wuxing>;
+}
+
 /** 生我者（印星五行反查表） */
-export const SHENG_BY_MAP: Record<Wuxing, Wuxing> = tables.SHENG_BY_MAP as typeof SHENG_BY_MAP;
+export const SHENG_BY_MAP = inverseElements(SHENG_MAP);
 
 /** 克我者（官杀五行反查表） */
-export const KE_BY_MAP: Record<Wuxing, Wuxing> = tables.KE_BY_MAP as typeof KE_BY_MAP;
+export const KE_BY_MAP = inverseElements(KE_MAP);
 
 /** 二十四节气中十二节气（月令建寅起）对应的月序（0=寅月..11=丑月）。 */
 export const JIE_TERM_MONTH_INDEX: Readonly<Record<string, number>> = tables.JIE_TERM_MONTH_INDEX;

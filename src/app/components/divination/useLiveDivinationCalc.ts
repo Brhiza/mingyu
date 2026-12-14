@@ -5,9 +5,12 @@ import { warnDev } from '../../../lib/dev-log';
 import { createAsyncGeneration } from '../../../lib/async-generation';
 import type { Method } from '../../../method-meta';
 import { supportsPromptClassicsTier } from '../../../prompt/prompt-tiers';
+import { NO_RESULT_QUESTION } from '../../../prompt/prompt-question';
 import { applyGlobalRulesToPayload, GLOBAL_RULES_CHANGED_EVENT, GLOBAL_RULES_STORAGE_KEY, loadGlobalRules } from '../../../web/web-settings';
 import { preloadVisualBoardAssets } from '../boards/shared/board-registry';
-import { preloadCalculateEngine, runCalculateInBackground } from '../../../workers/calc-runner';
+import { preloadCalculateEngine, runCalculateInBackground, runRepromptInBackground } from '../../../workers/calc-runner';
+import { asRecord } from '../../../lib/record-coerce';
+import { schoolGroups } from '../../../prompt/schools';
 import type { PromptTier } from '../LivePromptAiDock';
 import { currentLiveDivinationSnapshot, useAutoDivinationHistory, type LiveDivinationSnapshot } from './useAutoDivinationHistory';
 
@@ -75,6 +78,22 @@ export function liveDivinationCacheKey(boardSignature: string, guidance: Rules['
   return JSON.stringify([boardSignature, guidance, tier, question]);
 }
 
+/** 已成局后变更解读选项，只更新提示词。复盘核验失败时不可静默重抽。 */
+export async function refreshLiveReading(
+  method: Method, saved: unknown, payload: Payload, guidance: Rules['prompt'], signal?: AbortSignal,
+) {
+  const previous = asRecord(saved);
+  if (!previous?.data || previous.method !== method) throw new Error('原盘资料缺失或与本次术数不一致，请核对后重新排盘。');
+  const promptOptions = asRecord(payload.prompt) ?? {};
+  const { currentTime, timeBasis, pointTimeInput, data, outputLanguage } = previous;
+  const next = await runRepromptInBackground<{ prompt: { text: string }; outputLanguage?: string }>({
+    method, currentTime, question: payload.question || NO_RESULT_QUESTION,
+    result: { method, currentTime, timeBasis, pointTimeInput, data, outputLanguage, promptOptions: previous.promptOptions },
+    prompt: promptOptions, outputLanguage: payload.outputLanguage ?? 'zh-CN',
+  }, { promptGuidance: guidance, signal });
+  return { ...previous, readingOptions: promptOptions, prompt: next.prompt, outputLanguage: next.outputLanguage };
+}
+
 interface BaseOptions {
   method: Method; enabled: boolean; payload: Payload;
 }
@@ -98,7 +117,9 @@ export interface UseLiveDivinationCalcResult {
 }
 
 export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): UseLiveDivinationCalcResult {
-  const { method, enabled, payload, preview } = options;
+  const { method, payload, preview } = options;
+  const clockError = typeof payload.clockError === 'string' ? payload.clockError : null;
+  const enabled = options.enabled && !clockError;
   const { question = '', promptTier, drawRevision = 0, autoSaveMode = 'immediate', preloadBoard = true } = options.preview ? {} : options;
   const [generation] = React.useState(createAsyncGeneration);
   const lastBoardSigRef = React.useRef('');
@@ -155,7 +176,9 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
     const retrying = skipCacheNonceRef.current !== consumedSkipNonceRef.current;
     if (retrying) consumedSkipNonceRef.current = skipCacheNonceRef.current;
     const boardChanged = lastBoardSigRef.current !== boardSignature || retrying;
-    const cached = retrying ? undefined : calcCache.read(cacheKey);
+    const reuse = !preview && !boardChanged && snapshot?.boardSignature === boardSignature
+      && snapshot.question === effectiveQuestion && schoolGroups(method).length ? snapshot : undefined;
+    const cached = retrying || (reuse && reuse.calculationKey !== calculationKey) ? undefined : calcCache.read(cacheKey);
     setProgress(cached ? 'idle' : (boardChanged || preview) ? 'board' : 'prompt');
     setError(null);
 
@@ -169,7 +192,9 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
           const finalPayload = prepareLiveDivinationPayload(
             method, preview ? parsed : { ...parsed, question: effectiveQuestion }, rules, effectiveTier,
           );
-          const result = await runCalculateInBackground(method, finalPayload, { promptGuidance: rules.prompt, signal });
+          const result = reuse
+            ? await refreshLiveReading(method, reuse.result, finalPayload, rules.prompt, signal)
+            : await runCalculateInBackground(method, finalPayload, { promptGuidance: rules.prompt, signal });
           value = { result, payload: finalPayload };
         }
         if (!isCurrent()) return;
@@ -215,7 +240,7 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
     rawPromptText: current?.prompt ?? '',
     loading: progress === 'board',
     updatingPrompt: progress === 'prompt' || (!preview && enabled && !error && !current),
-    error,
+    error: clockError ?? error,
     supportsClassics,
     boardSignature,
     recordId,

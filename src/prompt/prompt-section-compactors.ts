@@ -14,13 +14,17 @@ export function compactQizhengRangeHeader(body: string): string {
       ? `${beijingTimestamp(start)} 至 ${beijingTimestamp(end)}（UTC+08:00）` : match);
 }
 
+// 地名时区可能包含历史夏令时。显式的非东八区信息优先于中文默认值。
+function hasOtherZone(body: string): boolean {
+  return /\b(?:Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific|Etc)\/(?!Shanghai\b)|(?:UTC|GMT)\s*(?!\+0?8(?::00)?(?![\d.:]))[+-]\d/i.test(body);
+}
+
 /** 中文东八区或本土起卦【时间】段把独立 Z 时间戳转成北京时间；保留非北京时区与纯天文秒级时刻。 */
 export function compactTimeSectionForBeijing(body: string, chinese: boolean): string {
-  if (!chinese) return body;
+  if (!chinese || hasOtherZone(body)) return body;
   const isBeijingTimeSection =
-    /(?:历法时区|时区偏移[：:]?)\s*UTC\+0?8(?::00)?\b/.test(body)
-    || (/^起卦[：:]/.test(body) && /干支[：:]/.test(body)
-      && !/(?:America|Europe|Pacific|Australia|Africa|Atlantic)\/|UTC[-+](?!0?8(?::00)?\b)/i.test(body));
+    /(?:历法时区|时区偏移)[：:]?\s*UTC\+0?8(?::00)?(?![\d.:])/.test(body)
+    || (/^起卦[：:]/.test(body) && /干支[：:]/.test(body));
   if (!isBeijingTimeSection) return body;
   return body.replace(
     /(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)/g,
@@ -30,19 +34,22 @@ export function compactTimeSectionForBeijing(body: string, chinese: boolean): st
 
 const SECTION_COMPACTORS: ReadonlyMap<PromptSectionId, (body: string) => string> = new Map([
   ['bazi-candidate-spirits', (body) => {
-    let seenClimate = false;
+    const seenTail = new Map<string, string>();
     return body.split('\n').map((line) => {
-      if (!/^\d+｜/.test(line)) return line;
-      let compacted = line
+      const candidate = /^(\d+)｜/u.exec(line);
+      if (!candidate) return line;
+      const compacted = line
         .replace(/；(?:化气未见日干配合|曲直未命中|从儿未命中|从财优先未命中|通关未见候选)(?=；|$)/g, '')
-        .replace(/；调候有利[^；\n]+/g, '')
-        .replace(/；条件层有利[^；\n]+/g, '');
-      const climateMatch = compacted.match(/；节气[^；\n]+(?:；[^；\n]*)*/);
-      if (climateMatch) {
-        if (seenClimate) compacted = compacted.replace(climateMatch[0], '');
-        seenClimate = true;
+        .replace(/[；;]{2,}/g, '；').replace(/[；;]$/, '');
+      // 节气之后还含本候选的用神裁定、原局关系和调候依据。仅整段相同才可复用。
+      const start = compacted.indexOf('；节气');
+      if (start >= 0) {
+        const tail = compacted.slice(start);
+        const previous = seenTail.get(tail);
+        if (previous) return `${compacted.slice(0, start)}；节气、调候、取用及原局关系同候选${previous}`;
+        seenTail.set(tail, candidate[1]);
       }
-      return compacted.replace(/[；;]{2,}/g, '；').replace(/[；;]$/, '');
+      return compacted;
     }).join('\n');
   }],
 ]);
@@ -50,10 +57,9 @@ const SECTION_COMPACTORS: ReadonlyMap<PromptSectionId, (body: string) => string>
 /** 按标题表压缩用户向精炼正文的冗余描述与东八区时间窗。 */
 export function compactDistilledSection({ id, header, body }: PromptSection, chinese: boolean): string {
   let out = body;
-  const hasNonBeijingZone = /(?:America|Europe|Pacific|Australia|Africa|Atlantic)\/|UTC[-+](?!0?8(?::00)?\b)/i.test(body);
-  if (chinese && !hasNonBeijingZone) {
+  if (chinese && !hasOtherZone(body)) {
     out = out.replace(
-      /(?:UTC\s+)?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\s*至\s*(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)[；;，,\s]*当地\s*UTC\+8/g,
+      /(?:UTC\s+)?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\s*至\s*(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)[；;，,\s]*当地\s*UTC\+0?8(?::00)?(?![\d.:])/g,
       (match, start: string, end: string) => beijingWindowHm(start, end) ?? match,
     );
     if (id === 'bazi-birth-window') {

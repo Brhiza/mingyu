@@ -83,13 +83,13 @@ function mapSolarYearToLogicalDay(
     actualElapsedMilliseconds,
     yearLengthMilliseconds - 1,
   );
-  const logicalPosition =
-    (boundedElapsedMilliseconds * HUANGJI_LOGICAL_DAYS) / yearLengthMilliseconds;
-  const logicalElapsedDays = Math.min(HUANGJI_LOGICAL_DAYS - 1, Math.floor(logicalPosition));
+  // 单岁毫秒数乘 360 仍为安全整数。先取整商及余数，避免先除后减在岁末消去日内尾数。
+  const numerator = boundedElapsedMilliseconds * HUANGJI_LOGICAL_DAYS;
+  const remainder = numerator % yearLengthMilliseconds;
   return {
-    logicalPosition,
-    logicalElapsedDays,
-    logicalDayFraction: logicalPosition - logicalElapsedDays,
+    logicalPosition: numerator / yearLengthMilliseconds,
+    logicalElapsedDays: (numerator - remainder) / yearLengthMilliseconds,
+    logicalDayFraction: remainder / yearLengthMilliseconds,
     endpointClamped: actualElapsedMilliseconds >= yearLengthMilliseconds,
   };
 }

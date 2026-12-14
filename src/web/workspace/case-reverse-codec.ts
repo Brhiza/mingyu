@@ -1,4 +1,8 @@
 import { SIXTY_CYCLE } from '../../systems/shared/ganzhi-constants';
+import type { z } from 'zod';
+import type { baziBirthRange } from '../../schemas/shared';
+
+export type BaziReverseRangeRules = z.input<typeof baziBirthRange>['rules'];
 
 export interface BaziReversePillars {
   year: string;
@@ -9,6 +13,7 @@ export interface BaziReversePillars {
 
 export interface BaziReverseSource {
   pillars: BaziReversePillars;
+  rules?: BaziReverseRangeRules;
   intervalStart: string;
   intervalEnd: string;
   startTimestamp?: number;
@@ -44,9 +49,9 @@ export function decodeBaziReverseSource(raw: unknown): BaziReverseSource | null 
     const start = parseReverseEndpoint(intervalStart);
     const end = parseReverseEndpoint(intervalEnd);
     if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) return null;
-    if ((startTimestamp !== undefined && !Number.isSafeInteger(startTimestamp)) ||
-        (endTimestamp !== undefined && !Number.isSafeInteger(endTimestamp)) ||
-        (startTimestamp !== undefined && endTimestamp !== undefined && startTimestamp >= endTimestamp) ||
+    if ((startTimestamp !== undefined && startTimestamp !== start) ||
+        (endTimestamp !== undefined && endTimestamp !== end) ||
+        end - start > 7_200_000 ||
         (endExclusive !== undefined && endExclusive !== true) ||
         (timezone !== undefined && timezone !== 8 && timezone !== 'Asia/Shanghai') ||
         (offsetHours !== undefined && offsetHours !== 8)) return null;
@@ -106,7 +111,41 @@ export function decodeTimeReverseBirthRange(raw: unknown): TimeReverseBirthRange
   return { startTimestamp, endTimestamp, endExclusive, timeStandard, timezone, timeZoneId, longitude };
 }
 
-export function timeReverseRangePayload(range: TimeReverseBirthRange) {
-  const { startTimestamp, endTimestamp, endExclusive: _endExclusive, ...basis } = range;
-  return { ...basis, start: new Date(startTimestamp).toISOString(), end: new Date(endTimestamp).toISOString() };
+type CaseReverseRange = TimeReverseBirthRange & { pillars?: BaziReversePillars; rules?: BaziReverseRangeRules };
+
+type ReverseProfile = {
+  reverseSource?: BaziReverseSource | null;
+  timeReverseBirthRange?: TimeReverseBirthRange;
+};
+
+export function caseReverseRange(person: ReverseProfile): CaseReverseRange | undefined {
+  const source = person.reverseSource;
+  if (!source) return person.timeReverseBirthRange;
+  return {
+    startTimestamp: parseReverseEndpoint(source.intervalStart),
+    endTimestamp: parseReverseEndpoint(source.intervalEnd),
+    endExclusive: true, timeStandard: 'civil', timezone: 8,
+    pillars: source.pillars, rules: source.rules,
+  };
+}
+
+export function describeCaseRange(person?: ReverseProfile) {
+  if (!person) return '';
+  const range = caseReverseRange(person);
+  if (!range) return '';
+  const { start, end } = caseRangeEndpoints(range);
+  return `[${start}, ${end})`;
+}
+
+function caseRangeEndpoints(range: CaseReverseRange) {
+  const iso = (ts: number) => range.pillars
+    ? new Date(ts + 8 * 3600_000).toISOString().replace('.000Z', '+08:00')
+    : new Date(ts).toISOString().replace('.000Z', 'Z');
+  return { start: iso(range.startTimestamp), end: iso(range.endTimestamp) };
+}
+
+export function timeReverseRangePayload(range: CaseReverseRange) {
+  if (range.pillars && !range.rules) throw new RangeError('四柱候选缺少换年和换日口径，请重新反推并选择区间。');
+  const { startTimestamp: _start, endTimestamp: _end, endExclusive: _exclusive, ...basis } = range;
+  return { ...basis, ...caseRangeEndpoints(range) };
 }

@@ -1,3 +1,4 @@
+import { bridgeTopology } from './bridges';
 import reference from './data/human-design-reference.json';
 import copy from './data/human-design-interpretation.json';
 import { bulletList, kvLine, kvLines } from '../shared/declarative';
@@ -15,7 +16,9 @@ export function compositePrompt(data: HumanDesignData) {
     const { id, nameZh, kind, person1Gates, person2Gates, dominantSide } = channel;
     const suffix = kind === 'electromagnetic'
       ? `（${c.person1Name}出${person1Gates.join(',')} + ${c.person2Name}出${person2Gates.join(',')}）`
-      : kind === 'dominance' || kind === 'compromise' ? `（${c[dominantSide === 'person1' ? 'person1Name' : 'person2Name']}整条主导）` : '';
+      : kind === 'compromise'
+        ? `（${dominantSide === 'person1' ? c.person1Name : c.person2Name}整条主导，${dominantSide === 'person1' ? c.person2Name : c.person1Name}仅有闸门${(dominantSide === 'person1' ? person2Gates : person1Gates).join(',')}）`
+      : kind === 'dominance' ? `（${c[dominantSide === 'person1' ? 'person1Name' : 'person2Name']}整条主导）` : '';
     return `${id} ${nameZh}${suffix}`;
   };
   return bulletList(kvLines([
@@ -34,31 +37,29 @@ export function buildSplitTopologyLines(data: HumanDesignData): string[] {
   const components = definition.components;
   if (components.length < 2) return [];
 
-  const centerToComponent = new Map<CenterId, number>();
-  components.forEach((comp, idx) => comp.forEach((c) => centerToComponent.set(c, idx)));
+  const { centerToComponent, bridges, crossIslandChannels } = bridgeTopology(data);
   const islandDesc = components.map((comp, i) => `孤岛${i + 1}[${comp.map(centerName).join('、')}]`).join('；');
-  const natalSet = new Set(data.activatedGates.map((g) => g.gate));
-  const crossIslandChannels = CHANNELS.filter((ch) => {
-    const c0 = centerToComponent.get(ch.centers[0]);
-    const c1 = centerToComponent.get(ch.centers[1]);
-    return c0 !== undefined && c1 !== undefined && c0 !== c1;
-  });
-  const singleGateBridges = crossIslandChannels.filter((ch) => ch.gates.filter((g) => natalSet.has(g)).length === 1);
+  const split = components.length === 2 ? '二分' : definition.nameZh.replace(/人$/u, '');
+  const singleGateBridges = bridges.flatMap(b => b.channels);
   const motors = new Set<CenterId>(['solarPlexus', 'heart', 'sacral', 'root']);
   const motorShortCircuits = singleGateBridges
     .filter((ch) => (motors.has(ch.centers[0]) && (ch.centers[1] === 'throat' || ch.centers[1] === 'sacral'))
       || (motors.has(ch.centers[1]) && (ch.centers[0] === 'throat' || ch.centers[0] === 'sacral')))
     .map((ch) => ch.id);
   const shortCircuitHint = motorShortCircuits.length
-    ? `二分短路风险（单闸门桥接动力通道 ${motorShortCircuits.join('、')}，遇他人/流日易形成“伪显示者”效应：急于跳过内在权威直接发起或过载）`
+    ? `${split}短路风险（单闸门桥接动力通道 ${motorShortCircuits.join('、')}，遇他人/流日易形成“伪显示者”效应：急于跳过内在权威直接发起或过载）`
     : type.id === 'manifestingGenerator'
       ? (authority.id === 'emotional'
-        ? '二分显生提示：孤岛未接通时勿凭“伪显示者”冲动抢先发起，先等待回应并穿越情绪波达清晰后再投入且行动前告知'
-        : '二分显生提示：孤岛未接通时勿凭“伪显示者”冲动抢先发起，仍须由内在权威回应后定夺')
+        ? `${split}显生提示：孤岛未接通时勿凭“伪显示者”冲动抢先发起，先等待回应并穿越情绪波达清晰后再投入且行动前告知`
+        : `${split}显生提示：孤岛未接通时勿凭“伪显示者”冲动抢先发起，仍须由内在权威回应后定夺`)
       : '';
-  const bridgeLabel = singleGateBridges.length > 0
-    ? `简单二分（单闸门可桥接：${singleGateBridges.map((ch) => `${ch.id}缺${ch.gates.find((g) => !natalSet.has(g))}`).slice(0, 4).join('、')}；缺门为二分补全磁吸点，协作中易生急于拍板或补充依赖）`
-    : `广二分/Wide Split（跨孤岛无单闸门，需完整通道桥接：${crossIslandChannels.map((ch) => `${ch.id}${ch.nameZh}`).slice(0, 4).join('、') || '多步跨中心连接'}）`;
+  const bridgeLabel = components.length > 2
+    ? bridges.length
+      ? `单闸门桥接：${bridges.map(b => b.label + '连岛' + b.linked.join('、')).join('；')}。逐门只连所列孤岛。`
+      : '未见单闸门跨岛桥接，须经多门连接。'
+    : singleGateBridges.length > 0
+    ? `简单二分（单闸门可桥接：${bridges.map(b => b.label).join('、')}；缺门为二分补全磁吸点，协作中易生急于拍板或补充依赖）`
+    : `广二分/Wide Split（跨孤岛无单闸门，需完整通道桥接：${crossIslandChannels.map((ch) => `${ch.id}${ch.nameZh}`).join('、') || '多步跨中心连接'}）`;
   const sacralCompIdx = centerToComponent.get('sacral');
   const motorToThroatIsolated = type.id === 'manifestingGenerator' && sacralCompIdx !== undefined
     ? ['35-36', '21-45', '12-22'].filter((cid) => {
@@ -71,12 +72,12 @@ export function buildSplitTopologyLines(data: HumanDesignData): string[] {
     : '';
   const has3536 = data.definedChannels.some((ch) => ch.id === '35-36');
   const has4253 = data.definedChannels.some((ch) => ch.id === '42-53');
-  const islandSplitNote = has3536 && has4253 && components.length >= 2
+  const islandSplitNote = has3536 && has4253 && centerToComponent.get('throat') !== centerToComponent.get('root')
     ? '注：35-36（情绪-喉咙经历周期）与42-53（荐骨-根部成熟周期）分属不同孤岛，各自独立触发勿混同'
     : '';
 
   return [
-    `- 二分连通与桥接拓扑：${islandDesc}`,
+    `- ${split}连通与桥接拓扑：${islandDesc}`,
     `  - ${bridgeLabel}`,
     ...(shortCircuitHint ? [`  - ${shortCircuitHint}`] : []),
     ...(motorFuelNote ? [`  - ${motorFuelNote}`] : []),
@@ -89,7 +90,7 @@ const fmtShare = <Key extends string>(labels: Record<Key, string>, shares: Recor
     .map((key) => `${labels[key]} ${shares[key].count} 条（${(shares[key].ratio * 100).toFixed(1)}%）`).join('、');
 
 export function buildCenterAndChannelLines(data: HumanDesignData): string[] {
-  const { circuitryBalance: circuit, definition } = data;
+  const { circuitryBalance: circuit } = data;
   const gatesByCenter = new Map<CenterId, number[]>();
   for (const g of data.activatedGates) {
     const list = gatesByCenter.get(g.center) ?? [];
@@ -140,8 +141,7 @@ export function buildCenterAndChannelLines(data: HumanDesignData): string[] {
 
   const natalSet = new Set(data.activatedGates.map((g) => g.gate));
   const definedSet = new Set(data.definedCenters);
-  const centerToComponent = new Map<CenterId, number>();
-  definition.components.forEach((comp, idx) => comp.forEach((c) => centerToComponent.set(c, idx)));
+  const bridgeChannels = new Set(bridgeTopology(data).bridges.flatMap(b => b.channels.map(ch => ch.id)));
 
   const groupedHanging: Record<'跨岛单门桥接挂门' | '已定义中心悬空门' | '未定义中心休眠闸门', string[]> = {
     '跨岛单门桥接挂门': [],
@@ -150,16 +150,14 @@ export function buildCenterAndChannelLines(data: HumanDesignData): string[] {
   };
   for (const h of data.hangingGates) {
     const isDefinedCenter = definedSet.has(h.center);
-    const selfComp = centerToComponent.get(h.center);
     const partnerRecords = CHANNELS.filter((ch) => ch.gates.includes(h.gate))
       .map((ch) => {
         const partner = ch.gates[0] === h.gate ? ch.gates[1] : ch.gates[0];
         if (natalSet.has(partner)) return null;
         const otherCenter = ch.centers[0] === h.center ? ch.centers[1] : ch.centers[0];
-        const otherComp = centerToComponent.get(otherCenter);
         return {
           text: `缺${partner}通${centerName(otherCenter)}·${ch.id}${ch.nameZh}`,
-          crossIsland: isDefinedCenter && selfComp !== undefined && otherComp !== undefined && selfComp !== otherComp,
+          crossIsland: bridgeChannels.has(ch.id),
         };
       })
       .filter((x): x is { text: string; crossIsland: boolean } => Boolean(x));
@@ -190,25 +188,10 @@ export function buildCenterAndChannelLines(data: HumanDesignData): string[] {
     throat: '开放喉咙易抢话求注意',
     g: '开放自我与方向（G）中心随环境/伴侣切换身份与方向感（勿用固定标签自我设限，先择对场域与同行人）',
   };
-  const splitBridgesByCenter = new Map<CenterId, string[]>();
-  if (definition.components.length >= 2) {
-    for (const ch of CHANNELS) {
-      const i0 = centerToComponent.get(ch.centers[0]);
-      const i1 = centerToComponent.get(ch.centers[1]);
-      if (i0 !== undefined && i1 !== undefined && i0 !== i1 && ch.gates.filter((g) => natalSet.has(g)).length === 1) {
-        for (const c of ch.centers) {
-          const list = splitBridgesByCenter.get(c) ?? [];
-          list.push(ch.id);
-          splitBridgesByCenter.set(c, list);
-        }
-      }
-    }
-  }
   const conditioningLines = data.undefinedCenters.flatMap((c) => {
     const base = OPEN_CENTER_CONTRACT_HINTS[c];
     if (!base) return [];
     const gates = [...new Set(gatesByCenter.get(c) ?? [])].sort((a, b) => a - b);
-    const bridges = splitBridgesByCenter.get(c) ?? [];
     const taggedGates = gates.map((g) => `${g}${gateColorByNum.get(g)?.charAt(0) ?? ''}`);
     const dualGatesInCenter = gates.filter((g) => gateFocusByNum.get(g)?.isDual);
     const gateDensityNote = dualGatesInCenter.length
@@ -216,7 +199,6 @@ export function buildCenterAndChannelLines(data: HumanDesignData): string[] {
       : gates.length >= 1
         ? `（含休眠闸门${taggedGates.join('/')}，遇互补门易受牵引）`
         : '（完全空白无固定闸门，极易放大场域他者状态）';
-    const bridgeNote = bridges.length ? `［涉单门桥接${bridges.join('/')}，易放大补充急迫感］` : '';
     const incomingCrossGates = CHANNELS.flatMap((ch) => {
       const [c0, c1] = ch.centers;
       const [g0, g1] = ch.gates;
@@ -227,7 +209,7 @@ export function buildCenterAndChannelLines(data: HumanDesignData): string[] {
     const crossMagnetNote = incomingCrossGates.length
       ? `［跨中心磁吸指向：已定义${[...new Set(incomingCrossGates)].join('、')}］`
       : '';
-    return [`  - ${base}${gateDensityNote}${bridgeNote}${crossMagnetNote}`];
+    return [`  - ${base}${gateDensityNote}${crossMagnetNote}`];
   });
 
   const dual = data.activatedGates.filter(({ activationColor }) => activationColor === 'both').map(({ gate, nameZh }) => `${gate}（${nameZh}）`);

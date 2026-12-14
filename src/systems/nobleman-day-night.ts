@@ -1,6 +1,5 @@
-import { createSolarIlluminationCalculator, solarIllumination } from './astronomy/solar-illumination';
+import { createSolarAltitudeReader } from './astronomy/solar-illumination';
 import { assertBranch } from './ganzhi-foundation';
-import { getCivilDateTimeAtFixedOffset } from './shared/civil-time';
 
 export const DAYTIME_BRANCHES = new Set(['卯', '辰', '巳', '午', '未', '申']);
 
@@ -15,15 +14,11 @@ export type NoblemanDayNightBasis = {
 };
 
 const beijing = { longitude: 116.4074, latitude: 39.9042 };
-export type SunlightAt = (timestamp: number) => ReturnType<typeof solarIllumination>;
+export type SunlightAt = (timestamp: number) => number;
 
-export function createNoblemanSunlight(settings: NoblemanDayNightSettings, illuminate = solarIllumination): SunlightAt {
+function createNoblemanSunlight(settings: NoblemanDayNightSettings): SunlightAt {
   const { longitude = beijing.longitude, latitude = beijing.latitude } = settings;
-  const dayWindowTimezone = settings.longitude === undefined ? 8 : Math.max(-12, Math.min(14, Math.round(settings.longitude / 15)));
-  return (timestamp) => illuminate({
-    ...getCivilDateTimeAtFixedOffset(new Date(timestamp), dayWindowTimezone),
-    timestamp, latitude, longitude, timezone: dayWindowTimezone,
-  });
+  return createSolarAltitudeReader(latitude, longitude).daylightMarginAt;
 }
 
 export function resolveNoblemanDayNight(timestamp: number, hourBranch: string, settings?: NoblemanDayNightSettings, sunlight?: SunlightAt) {
@@ -39,7 +34,7 @@ export function resolveNoblemanDayNight(timestamp: number, hourBranch: string, s
   if (longitude !== undefined && (!Number.isFinite(longitude) || Math.abs(longitude) > 180)) {
     throw new Error('贵人昼夜分界经度必须在 -180 至 180 度之间。');
   }
-  const illumination = (sunlight ?? createNoblemanSunlight(settings))(timestamp);
+  const altitude = (sunlight ?? createNoblemanSunlight(settings))(timestamp);
   const basis: NoblemanDayNightBasis = {
     dayNightMode: 'sunrise-sunset',
     dayNightLocation: { ...(longitude !== undefined ? { longitude } : {}), ...(latitude !== undefined ? { latitude } : {}) },
@@ -49,7 +44,7 @@ export function resolveNoblemanDayNight(timestamp: number, hourBranch: string, s
     ? `北京参考点${coordinates}`
     : longitude === undefined || latitude === undefined ? `${coordinates}，缺省值采用北京参考坐标` : coordinates;
   return {
-    dayNight: illumination.daylight ? '昼占' as const : '夜占' as const,
+    dayNight: altitude >= 0 ? '昼占' as const : '夜占' as const,
     basis,
     rule: `按实际占时与当地日出日落分贵人昼夜（${reference}）。`,
   };
@@ -57,15 +52,20 @@ export function resolveNoblemanDayNight(timestamp: number, hourBranch: string, s
 
 export function noblemanDayNightRange(start: number, end: number, settings: NoblemanDayNightSettings) {
   if (settings.dayNightMode !== 'sunrise-sunset') return {};
-  const sunlight = createNoblemanSunlight(settings, createSolarIlluminationCalculator());
-  const days = [];
-  for (let cursor = start; cursor < end; ) {
-    const day = sunlight(cursor);
-    days.push(day);
-    cursor = day.window.endUtcMs;
+  const sunlight = createNoblemanSunlight(settings);
+  const extraCuts: number[] = [];
+  // 高度差的变化不超过地平坐标系内太阳上缘的角位移。以四倍周日运动
+  // （60°/小时，覆盖自转、公转、视差与视半径变化）给出最早可能触界的秒。
+  // 只跳过按此界仍不可能变号的整秒，临界处逐秒判，不要求区间两端异号。
+  const maxDegreesPerSecond = 4 * 360 / 86_400;
+  let previous: boolean | undefined;
+  for (let cursor = start; cursor < end;) {
+    const margin = sunlight(cursor);
+    const day = margin >= 0;
+    if (previous !== undefined && previous !== day) extraCuts.push(cursor);
+    previous = day;
+    cursor += Math.max(1, Math.floor(Math.abs(margin) / maxDegreesPerSecond)) * 1000;
   }
-  // 范围契约以整秒采样。亚秒交点归到第一个采用新贵人昼夜的秒。
-  const extraCuts = days.flatMap((day) => day.sunriseSunset.crossings.map(({ utcTimestamp }) => Math.ceil(utcTimestamp / 1000) * 1000));
   return { sunlight, extraCuts };
 }
 
@@ -73,6 +73,7 @@ export function readNoblemanDayNightBasis(data: Partial<NoblemanDayNightBasis>):
   if (data.dayNightMode === undefined && data.dayNightLocation === undefined) return {};
   const location = data.dayNightLocation;
   if (data.dayNightMode !== 'sunrise-sunset' || !location || typeof location !== 'object' || Array.isArray(location)
+      || Object.keys(location).some(key => key !== 'longitude' && key !== 'latitude')
       || (location.latitude !== undefined && (!Number.isFinite(location.latitude) || Math.abs(location.latitude) > 90))
       || (location.longitude !== undefined && (!Number.isFinite(location.longitude) || Math.abs(location.longitude) > 180))) {
     throw new Error('贵人昼夜分界缺少有效口径或经纬度。');

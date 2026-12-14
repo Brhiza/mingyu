@@ -1,8 +1,8 @@
 import copy from './data/human-design-interpretation.json';
 import type { Engine } from 'caelus';
-import { normalizeLongitude } from '../astronomy/circle-math';
+import { monotoneJulianRoot } from '../astronomy/root-finder';
 import { embeddedEphemeris } from '../astrology/ephemeris';
-import { mod360, signedAngleDiff } from './cycles';
+import { designSunTarget, mod360, signedAngleDiff } from './cycles';
 import { calculateCircuitryBalance } from './circuitry';
 import {
   AUTHORITY_META,
@@ -96,12 +96,16 @@ const BASES_PER_TURN = 360 * BASES_PER_DEGREE;
 const BASES_PER_GATE = 6 * 6 * 6 * 5;
 const MANDALA_START_INDEX = RAVE_MANDALA_START_DEG * BASES_PER_DEGREE;
 
-export function longitudeToGateSubstructure(lonDeg: number): GateSubstructure {
+function mandalaIndex(lonDeg: number) {
   const lon = Math.abs(lonDeg) <= 720 ? lonDeg : lonDeg % 360;
   let index = Math.floor(lon * BASES_PER_DEGREE);
   if (lon < index / BASES_PER_DEGREE) index--;
   else if (lon >= (index + 1) / BASES_PER_DEGREE) index++;
-  const offset = mod360(index - MANDALA_START_INDEX, BASES_PER_TURN);
+  return mod360(index - MANDALA_START_INDEX, BASES_PER_TURN);
+}
+
+export function longitudeToGateSubstructure(lonDeg: number): GateSubstructure {
+  const offset = mandalaIndex(lonDeg);
   const gate = RAVE_MANDALA_ORDER[Math.floor(offset / BASES_PER_GATE)];
   const line = Math.floor(offset / (6 * 6 * 5)) % 6 + 1;
   const color = Math.floor(offset / (6 * 5)) % 6 + 1;
@@ -116,34 +120,16 @@ export function solveDesignJulianDay(
   natalSunLon: number,
   engine: Engine = embeddedEphemeris,
 ): { designJdUt: number; targetSunLon: number; actualSunLon: number; errorDeg: number } {
-  const targetSunLon = mod360(natalSunLon - 88.0);
-  let lo = natalJdUt - 95.0;
-  let hi = natalJdUt - 82.0;
-
-  let jd = natalJdUt - 88.0 / 0.98564736;
-  if (jd <= lo || jd >= hi) jd = 0.5 * (lo + hi);
-
-  let actualSunLon = natalSunLon;
-  let err = 0;
-
-  for (let iter = 0; iter < 40; iter++) {
-    const pos = engine === embeddedEphemeris ? undefined : engine.position('sun', jd, { zodiac: 'tropical' });
-    actualSunLon = pos?.lon ?? engine.longitude('sun', jd);
-    err = signedAngleDiff(actualSunLon, targetSunLon);
-
-    if (err < 0) lo = jd;
-    else hi = jd;
-
-    if (Math.abs(err) < 1e-8 || hi - lo < 1e-10) break;
-
-    // Use Caelus' same UT samples and wrap, once we know another step is needed.
-    const sampledSpeed = pos?.speed ?? (normalizeLongitude(engine.longitude('sun', jd + 0.25) - engine.longitude('sun', jd - 0.25) + 540) - 180) / 0.5;
-    const speed = sampledSpeed > 0.5 && sampledSpeed < 1.5 ? sampledSpeed : 0.98564736;
-    const candidate = jd - err / speed;
-    jd = candidate > lo && candidate < hi ? candidate : 0.5 * (lo + hi);
-  }
-
-  return { designJdUt: jd, targetSunLon, actualSunLon, errorDeg: err };
+  const targetSunLon = designSunTarget(natalSunLon);
+  const longitude = (jd: number) => engine === embeddedEphemeris
+    ? engine.longitude('sun', jd) : engine.position('sun', jd, { zodiac: 'tropical' }).lon;
+  const residual = (jd: number) => signedAngleDiff(longitude(jd), targetSunLon);
+  const designJdUt = monotoneJulianRoot(residual, natalJdUt - 95, natalJdUt - 82);
+  const message = '人类图设计时刻的太阳黄经未收敛至出生前 88°，无法确定设计盘。';
+  if (designJdUt === null) throw new Error(message);
+  const actualSunLon = longitude(designJdUt), errorDeg = signedAngleDiff(actualSunLon, targetSunLon);
+  if (!Number.isFinite(errorDeg) || Math.abs(errorDeg) >= 1e-8) throw new Error(message);
+  return { designJdUt, targetSunLon, actualSunLon, errorDeg };
 }
 
 export const centerIds = Object.keys(CENTERS_META) as CenterId[];

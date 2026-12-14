@@ -10,14 +10,14 @@
     "祸害": ["禄存","土"]
   },
   "trigramProfiles": {
-    "乾": {"familyRole":"老父/长辈尊长","houseBranch":"戌乾亥","bodyParts":"首、骨、肺、大肠","element":"金"},
-    "坤": {"familyRole":"老母/主妇","houseBranch":"未坤申","bodyParts":"腹、脾胃、肌肉","element":"土"},
-    "震": {"familyRole":"长男/长房","houseBranch":"甲卯乙","bodyParts":"足、肝胆、筋脉","element":"木"},
-    "巽": {"familyRole":"长女/长房女","houseBranch":"辰巽巳","bodyParts":"股、胆气、呼吸神经","element":"木"},
-    "坎": {"familyRole":"中男/二房","houseBranch":"壬子癸","bodyParts":"耳、肾、泌尿血液","element":"水"},
-    "离": {"familyRole":"中女/二房女","houseBranch":"丙午丁","bodyParts":"目、心、小肠心血管","element":"火"},
-    "艮": {"familyRole":"少男/三房","houseBranch":"丑艮寅","bodyParts":"手、背、鼻、脾胃","element":"土"},
-    "兑": {"familyRole":"少女/三房女","houseBranch":"庚酉辛","bodyParts":"口舌、齿咽、肺支气管","element":"金"}
+    "乾": {"familyRole":"老父/长辈尊长","bodyParts":"首、骨、肺、大肠"},
+    "坤": {"familyRole":"老母/主妇","bodyParts":"腹、脾胃、肌肉"},
+    "震": {"familyRole":"长男/长房","bodyParts":"足、肝胆、筋脉"},
+    "巽": {"familyRole":"长女/长房女","bodyParts":"股、胆气、呼吸神经"},
+    "坎": {"familyRole":"中男/二房","bodyParts":"耳、肾、泌尿血液"},
+    "离": {"familyRole":"中女/二房女","bodyParts":"目、心、小肠心血管"},
+    "艮": {"familyRole":"少男/三房","bodyParts":"手、背、鼻、脾胃"},
+    "兑": {"familyRole":"少女/三房女","bodyParts":"口舌、齿咽、肺支气管"}
   },
   "bazhaiStarGuidance": {
     "生气": {"rank":"上吉（第一吉星）","domain":"生发活力、科名功名、添丁创富","layoutAdvice":"宜设大门、书房、办公位或主卧，灶口操作朝向此方主生发"},
@@ -29,8 +29,5 @@
     "六煞": {"rank":"次凶（第三凶星）","domain":"人际纠葛、情绪烦乱、琐碎牵绊","layoutAdvice":"传统慎设夫妻主卧或正门，多规划为洗手间、洗涤排水辅助区以保持干爽整洁"},
     "祸害": {"rank":"小凶（第四凶星）","domain":"日常口角、琐碎争执、精力分散","layoutAdvice":"传统慎作主卧或核心会客区，宜作次要通道、楼梯或杂物收纳区"}
   },
-  "guaNumbers": {"1":"坎","2":"坤","3":"震","4":"巽","6":"乾","7":"兑","8":"艮","9":"离"},
-  "palaceElements": {"坎":"水","艮":"土","震":"木","巽":"木","离":"火","坤":"土","兑":"金","乾":"金"},
-  "directions": ["北","东北","东","东南","南","西南","西","西北"],
-  "luck": ["伏位","生气","延年","天医"]
+  "luck": ["生气","延年","天医","伏位"]
 }

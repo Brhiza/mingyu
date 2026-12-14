@@ -1,8 +1,9 @@
 import { inputError } from '../../core/domain-error-base';
+import { positiveOneBased } from '../shared/cyclic-count';
 import reference from './data/gods-reference.json';
 import { SolarDay, SolarTime } from 'tyme4ts';
-import { getSolarTermTime } from '../calendar';
-import { getBranchIndex, getSixtyCycleIndex } from '../ganzhi-foundation';
+import { getSolarTermTime, getSolarYmdHmsPillars } from '../calendar';
+import { getBranchIndex, getSixtyCycleIndex, getStemIndex } from '../ganzhi-foundation';
 import { getBaseDayGods, getGodLuck } from './rules';
 
 export type AlmanacGodSource = 'xiejibianfang' | 'tongshu-folk';
@@ -83,33 +84,35 @@ export function getAlmanacDayGods(monthGanZhi: string, dayGanZhi: string): Alman
 }
 
 /** 日期查询以中国标准时间正午取月令；土王用事取四立前十八日。 */
-export function getAlmanacSolarDayGods(
+export function readAlmanacReference(
   solarDay: SolarDay,
   referenceTime = SolarTime.fromYmdHms(solarDay.getYear(), solarDay.getMonth(), solarDay.getDay(), 12, 0, 0),
-): AlmanacGodEntry[] {
+  jieAt?: Parameters<typeof getSolarYmdHmsPillars>[6],
+) {
   if (referenceTime.getSolarDay().toString() !== solarDay.toString()) {
     throw inputError('黄历参考时刻与查询日期必须是同一天。', 'referenceTime');
   }
-  const cycle = referenceTime.getSixtyCycleHour().getSixtyCycleDay();
-  const month = cycle.getMonth(), day = cycle.getSixtyCycle(), year = cycle.getYear();
+  const pillars = getSolarYmdHmsPillars(solarDay.getYear(), solarDay.getMonth(), solarDay.getDay(),
+    referenceTime.getHour(), referenceTime.getMinute(), referenceTime.getSecond(), jieAt);
+  const { month, day, year } = pillars;
   const fromTerm = referenceTime.getTerm(), dayTerm = solarDay.getTerm();
-  const seasonTerm = fromTerm.next((27 - fromTerm.getIndex()) % 6 || 6);
+  const seasonTerm = fromTerm.next(positiveOneBased(27 - fromTerm.getIndex(), 6));
   const seconds = getSolarTermTime(seasonTerm).subtract(referenceTime);
-  const season = Math.floor(month.getEarthBranch().next(-2).getIndex() / 3);
+  const season = Math.floor(((getBranchIndex(month[1]) + 10) % 12) / 3);
   const earthActive = seconds > 0 && seconds <= 18 * 86400;
-  const motherBranch = day.getEarthBranch().getName();
-  const gods = getAlmanacDayGods(month.getName(), day.getName()).filter((god) => god.name !== '母仓');
+  const motherBranch = day[1];
+  const gods = getAlmanacDayGods(month, day).filter((god) => god.name !== '母仓');
   if (reference.motherBranches[season].includes(motherBranch) || (earthActive && '巳午'.includes(motherBranch))) {
     gods.push({ name: '母仓', luck: '吉' });
   }
   for (const [name, offset] of [['四离', 0], ['四绝', 3]] as const) {
-    const next = dayTerm.next((24 + offset - dayTerm.getIndex()) % 6 || 6);
+    const next = dayTerm.next(positiveOneBased(24 + offset - dayTerm.getIndex(), 6));
     if (getSolarTermTime(next).getSolarDay().subtract(solarDay) === 1 && !gods.some((god) => god.name === name)) {
       gods.push({ name, luck: '凶', adjacentTerm: next.getName() });
     }
   }
-  const stem = year.getHeavenStem().getIndex() % 5, branch = year.getEarthBranch().getIndex();
-  const dayStem = day.getHeavenStem().getName(), dayBranch = day.getEarthBranch().getIndex();
+  const stem = getStemIndex(year[0]) % 5, branch = getBranchIndex(year[1]);
+  const dayStem = day[0], dayBranch = getBranchIndex(day[1]);
   const annual = [
     { name: '岁破', luck: '凶', applies: dayBranch === (branch + 6) % 12 },
     { name: '岁德', luck: '吉', applies: dayStem === reference.yearVirtue[stem] },
@@ -118,7 +121,12 @@ export function getAlmanacSolarDayGods(
   for (const { name, luck, applies } of annual) {
     if (applies && !gods.some((god) => god.name === name)) gods.push({ name, luck });
   }
-  return gods;
+  return { pillars, gods };
+}
+
+/** 历表只取值日神煞，通书民俗另由择日与运势日表合并。 */
+export function getAlmanacSolarDayGods(solarDay: SolarDay, referenceTime?: SolarTime): AlmanacGodEntry[] {
+  return readAlmanacReference(solarDay, referenceTime).gods;
 }
 
 const MAJOR_TABOO_GODS = new Set(reference.MAJOR_TABOO_GODS);

@@ -42,37 +42,7 @@ const trines = {
   金局: { yima: '亥', taohua: '午', huagai: '丑', jiangxing: '酉', jiesha: '寅', zaisha: '卯', mouxing: '未', wangshen: '申', yuede: '庚' },
 } as const;
 
-const tianyiDayNightStandard: Readonly<Record<string, { day: string; night: string }>> = {
-  甲: { day: '丑', night: '未' },
-  戊: { day: '丑', night: '未' },
-  庚: { day: '丑', night: '未' },
-  乙: { day: '子', night: '申' },
-  己: { day: '子', night: '申' },
-  丙: { day: '亥', night: '酉' },
-  丁: { day: '亥', night: '酉' },
-  壬: { day: '巳', night: '卯' },
-  癸: { day: '巳', night: '卯' },
-  辛: { day: '午', night: '寅' },
-};
-
-const tianyiDayNightAlternate: Readonly<Record<string, { day: string; night: string }>> = {
-  ...tianyiDayNightStandard,
-  甲: { day: '未', night: '丑' },
-  乙: { day: '申', night: '子' },
-  丙: { day: '酉', night: '亥' },
-  壬: { day: '卯', night: '巳' },
-  辛: { day: '寅', night: '午' },
-};
-
-export type TianyiDayNightTableId = 'jia-wu-geng-chou-wei' | 'jia-yang-wu-geng-niu';
-
-export const TIANYI_DAY_NIGHT_TABLES: Record<
-  TianyiDayNightTableId,
-  Readonly<Record<string, { day: string; night: string }>>
-> = {
-  'jia-wu-geng-chou-wei': tianyiDayNightStandard,
-  'jia-yang-wu-geng-niu': tianyiDayNightAlternate,
-};
+export { TIANYI_DAY_NIGHT_TABLES, type TianyiDayNightTableId } from './tianyi';
 
 type TrineShensha = typeof trines[keyof typeof trines] & { bureau: keyof typeof trines };
 export const SANHE_SHENSHA: Readonly<Partial<Record<string, TrineShensha>>> = Object.fromEntries(

@@ -1,7 +1,15 @@
+import { natalSchoolEvidence } from './shared/natal-school-evidence';
+import { evaluateBaziSchoolAlgorithms } from './bazi/school-algorithms';
+import { evaluateZiweiSchoolAlgorithms } from './school-algorithms/ziwei';
+import { formatBaziRuleSummary, selectedMingShen } from './bazi/rule-summary';
+import { formatZiweiRulesSummary } from './ziwei/rule-summary';
+import { resolveZiweiRules } from './defaults';
 import { formatPatternEvidence } from './bazi/pattern-evidence';
 import { baziSchools } from './bazi/prompt-options';
 import { buildBaziTopicFocusBlock } from './bazi/topic-focus';
-import { resolveBaziAnchorYear } from './bazi/natal-prompt';
+import { parseIsoTimestamp } from './shared/civil-time';
+import { baziNominalAge, resolveFlowYearAndGanZhi } from './bazi/fortune';
+import { resolveCompactZiweiReference } from './ziwei/horoscope-range';
 import { formatFortuneShensha } from './bazi/fortune-shensha';
 import { dedupeExcerpts, formatClassicExcerpts, selectBaziClassics } from './classics/index';
 import { parseQuestionContext } from './question-context';
@@ -10,10 +18,11 @@ import { selectZiweiClassicsForPalaces } from './ziwei';
 import { formatNatalFlying, formatScopeMutagens, formatZiweiFocusPalaceSummary } from './ziwei-flying';
 import { formatCorroborationSection, formatCrossSystemBalanceSection } from './bazi-ziwei-corroboration';
 import { buildBaziZiweiTopicCorroborationBlock } from './bazi-ziwei-topic-corroboration';
-import type { BaziZiweiData, BaziZiweiPromptInput, BaziZiweiTheme } from './bazi-ziwei';
+import type { BaziZiweiData, BaziZiweiTheme } from './bazi-ziwei';
 import { BAZI_ZIWEI_PILLAR_LABELS, buildBaziZiweiHeaderBlock, COMPACT_THEME_OWNED_PALACES, createBaziZiweiView, formatBaziZiweiPalaceLine, formatBaziZiweiShenshaSection, formatBaziZiweiUsefulSection, resolveBaziZiweiAgeContext, ZIWEI_SYNERGY_SCHOOL_COPY } from './bazi-ziwei-header';
-import { formatBaziZiweiCandidateWindow, renderUnknownBaziZiweiCandidates } from './bazi-ziwei-unknown';
-import { collectTimingLine } from './bazi-ziwei-prompt-timing';
+import { formatBaziZiweiCandidateWindow } from './bazi-ziwei-window';
+import { renderUnknownBaziZiweiCandidates } from './bazi-ziwei-unknown';
+import { baziZiweiDailyEvidence, collectTimingLine } from './bazi-ziwei-prompt-timing';
 
 const ALL_TWELVE_PALACE_NAMES = ['命宫', '兄弟', '夫妻', '子女', '财帛', '疾厄', '迁移', '仆役', '交友', '官禄', '田宅', '福德', '父母'] as const;
 const BAZI_TOPIC_ALIAS: Readonly<Record<string, string>> = {
@@ -25,33 +34,36 @@ const BAZI_TOPIC_ALIAS: Readonly<Record<string, string>> = {
   family: 'family',
 };
 
-export function renderBaziZiweiPrompt(params: {
+export async function renderBaziZiweiPrompt(params: {
   data: BaziZiweiData;
   themes: readonly BaziZiweiTheme[];
   question: string;
-  options?: BaziZiweiPromptInput;
   currentTime?: string;
-  resolveCandidate: (alignment: BaziZiweiData['alignment'], index: number | undefined) => unknown;
-  evalCorroboration: (
-    baziSeg: NonNullable<BaziZiweiData['charts']['bazi']['unknown']>['segments'][number],
-    ziweiChart: Extract<BaziZiweiData['charts']['ziwei'], { natal: unknown }>,
-  ) => NonNullable<BaziZiweiData['corroboration']>;
 }) {
-  const { data, themes, question, options, currentTime, resolveCandidate, evalCorroboration } = params;
+  const { data, themes, question, currentTime } = params;
+  const options = data.input.prompt;
   const { bazi, ziwei } = data.charts;
   const selected = options?.candidateIndex;
-  resolveCandidate(data.alignment, selected);
   const topic = options?.topic;
   const chosenThemes = topic ? themes.filter((item) => item.id === topic) : themes;
   const detail = options?.detailLevel ?? 'standard';
   const view = createBaziZiweiView(data);
   const anchorStrGlobal = data.input.referenceTime ?? currentTime;
 
+  const anchorTs = parseIsoTimestamp(anchorStrGlobal ?? '');
+  const beforeBirth = Boolean(bazi.chart && anchorTs < bazi.chart.basis.utcTimestamp);
+  const hasTiming = !beforeBirth && chosenThemes.some((theme) => theme.id === 'timing') && Number.isFinite(anchorTs);
+  const flow = hasTiming && !('unknown' in ziwei) ? await resolveCompactZiweiReference(ziwei, anchorTs) : undefined;
+  const requestedDays = hasTiming ? await baziZiweiDailyEvidence(data, question, anchorTs) : '';
+  const baziYear = flow && resolveFlowYearAndGanZhi(anchorTs, data.input.baziRules?.yearBoundary, data.input.baziRules?.solarTermMode).flowYear;
+  const agePair = flow && bazi.chart && bazi.fortune
+    ? { bazi: bazi.located?.smallFortune.nominalAge ?? baziNominalAge(bazi.chart, anchorTs, data.input.baziRules, baziYear), ziwei: flow.nominalAge }
+    : undefined;
+
   const renderDescribe = (index?: number, multiCandidateCompact = false, extraBalancePalaces: readonly string[] = []) => {
     const value = view(index);
     const printedPalaces = new Set<string>();
     const compactDedup = detail !== 'professional' && chosenThemes.length > 1;
-    const anchorYear = resolveBaziAnchorYear(anchorStrGlobal);
     const body = chosenThemes.flatMap((theme) => {
       const baziFacts = theme.pillars.map((key) => `${BAZI_ZIWEI_PILLAR_LABELS[key]}${value.pillars[key].ganZhi}${value.pillars[key].tenGod}`).join('、');
       const ownerList = compactDedup ? (COMPACT_THEME_OWNED_PALACES[theme.id] ?? theme.palaces) : theme.palaces;
@@ -64,8 +76,10 @@ export function renderBaziZiweiPrompt(params: {
         return [formatBaziZiweiPalaceLine(value.ziwei.palaces, palace, detail)];
       });
       let timing = '';
-      if (theme.id === 'timing') {
-        const { bzTimingText, zwTimingText } = collectTimingLine(value, data, anchorStrGlobal, anchorYear);
+      if (theme.id === 'timing' && beforeBirth) {
+        timing = '参考时刻在出生前，仅列本命，不推当时运限。';
+      } else if (theme.id === 'timing') {
+        const { bzTimingText, zwTimingText } = collectTimingLine(value, data, anchorTs, baziYear, flow);
         const bzPart = `八字${bzTimingText || '精确起运或岁运未计算'}`;
         const zwPart = `紫微${zwTimingText || '未指定运限参考时刻'}`;
         timing = bzPart.length + zwPart.length > 280 ? `${bzPart}\n  ${zwPart}` : `${bzPart}；${zwPart}`;
@@ -102,7 +116,8 @@ export function renderBaziZiweiPrompt(params: {
       data,
       value,
       detail,
-      anchorStr: anchorStrGlobal,
+      anchorStr: anchorStrGlobal, agePair,
+      candidateIndex: index,
     });
     if (multiCandidateCompact) {
       return [
@@ -122,19 +137,10 @@ export function renderBaziZiweiPrompt(params: {
     const extraPalaceSection = extraPalaceLines.length
       ? `\n\n【制衡引及宫位摘要】\n${extraPalaceLines.join('\n')}`
       : '';
-    return `【双系统盘面】\n${baziHeaderLine}\n${climateLine}\n${ziweiHeaderLine}${exactZiweiTimingNote}\n\n${body}${extraPalaceSection}\n\n${ziweiFocusSummary ? `紫微焦点宫三方飞星汇总：\n${ziweiFocusSummary}\n\n` : ''}【紫微相关宫位的本命宫干四化】\n${formatNatalFlying(relevantPalaces)}`;
+    return `【双系统盘面】\n${baziHeaderLine}\n${climateLine}\n${ziweiHeaderLine}${exactZiweiTimingNote}\n\n${body}${extraPalaceSection}\n\n${ziweiFocusSummary ? `紫微焦点宫三方飞星汇总：\n${ziweiFocusSummary}\n\n` : ''}【紫微相关宫位的本命宫干四化】\n${formatNatalFlying(relevantPalaces, compactDedup)}`;
   };
 
-  const activeCorroboration = data.alignment.kind === 'exact'
-    ? data.corroboration
-    : selected !== undefined
-      ? (selected === data.input.prompt?.candidateIndex && data.corroboration
-          ? data.corroboration
-          : evalCorroboration(
-              bazi.unknown!.segments[data.alignment.candidates[selected]!.baziIndex]!,
-              ('unknown' in ziwei ? ziwei.unknown.candidates[data.alignment.candidates[selected]!.ziweiIndex]!.chart : ziwei),
-            ))
-      : undefined;
+  const activeCorroboration = data.corroboration;
   const sameBranchGuiHint = activeCorroboration && (data.alignment.kind === 'exact' || selected !== undefined) && !activeCorroboration.guiRen.isDoubleBlessed
     ? (() => {
         const v = data.alignment.kind === 'exact' ? view() : view(selected);
@@ -149,7 +155,7 @@ export function renderBaziZiweiPrompt(params: {
         return hits.length ? `\n同支旁注：${[...new Set(hits)].join('；')}` : '';
       })()
     : '';
-  const hasCompactTiming = Boolean(data.alignment.kind === 'exact' && anchorStrGlobal);
+  const hasCompactTiming = Boolean(!beforeBirth && data.alignment.kind === 'exact' && anchorStrGlobal);
   const corroborationText = activeCorroboration
     ? `${formatCorroborationSection(activeCorroboration, { hasCompactTiming })}${sameBranchGuiHint}`
     : '当前未锁定单一出生时辰，严禁合并跨盘互证；核定时辰后可展开对应单盘互证。';
@@ -172,7 +178,7 @@ export function renderBaziZiweiPrompt(params: {
     facts = `【合参出生候选 ${selected}】\n${formatBaziZiweiCandidateWindow(item)}；八字候选 ${item.baziIndex}、紫微候选 ${item.ziweiIndex}。该区间并非确定出生时刻。\n\n${renderDescribe(selected, false, balanceExtraPalaces)}`;
   } else {
     const unknownIsMinor = data.alignment.candidates.length > 0
-      ? resolveBaziZiweiAgeContext(view(0), anchorStrGlobal, data.input.birth?.timeZoneId).isMinor
+      ? resolveBaziZiweiAgeContext(view(0), anchorStrGlobal, data.input.birth).isMinor
       : false;
     const unknownRes = renderUnknownBaziZiweiCandidates({
       data,
@@ -188,6 +194,15 @@ export function renderBaziZiweiPrompt(params: {
     topicOverviewSection = unknownRes.topicOverviewSection;
   }
 
+  const focused = data.alignment.kind === 'candidates' && selected !== undefined ? data.alignment.candidates[selected] : undefined;
+  const activeBazi = focused ? bazi.unknown?.segments[focused.baziIndex] : bazi.chart;
+  const auxiliary = selectedMingShen(activeBazi?.extraPalaces);
+  const activeZiwei = 'unknown' in ziwei ? (focused ? ziwei.unknown.candidates[focused.ziweiIndex]?.chart : undefined) : ziwei;
+  const candidateNote = '未选定对齐时段，只比较候选共性，不代取第一盘。';
+  const bzEvidence = activeBazi
+    ? natalSchoolEvidence(options?.baziSchools, [{ name: '八字', chart: activeBazi }], evaluateBaziSchoolAlgorithms).join('\n') : candidateNote;
+  const zwEvidence = activeZiwei
+    ? natalSchoolEvidence(options?.ziweiSchools, [{ name: '紫微', chart: activeZiwei }], evaluateZiweiSchoolAlgorithms).join('\n') : candidateNote;
   const bzSchools = options?.baziSchools?.map((school) => `${baziSchools[school].label}：${baziSchools[school].task}`).join('\n');
   const zwSchools = options?.ziweiSchools?.map((school) => ZIWEI_SYNERGY_SCHOOL_COPY[school]).join('\n');
   const useful = formatBaziZiweiUsefulSection(data, view, selected, detail);
@@ -197,9 +212,9 @@ export function renderBaziZiweiPrompt(params: {
       ? formatPatternEvidence(view(selected).patternEvidence)
       : '格局透干根气随各候选而定，锁定单一候选后展开。';
   const shenshaIsMinor = data.alignment.kind === 'exact'
-    ? resolveBaziZiweiAgeContext(view(), anchorStrGlobal, data.input.birth?.timeZoneId).isMinor
+    ? resolveBaziZiweiAgeContext(view(), anchorStrGlobal, data.input.birth).isMinor
     : data.alignment.candidates.length > 0
-      ? resolveBaziZiweiAgeContext(view(selected ?? 0), anchorStrGlobal, data.input.birth?.timeZoneId).isMinor
+      ? resolveBaziZiweiAgeContext(view(selected ?? 0), anchorStrGlobal, data.input.birth).isMinor
       : false;
   const shensha = formatBaziZiweiShenshaSection(data, view, selected, detail, { isMinor: shenshaIsMinor });
   const timingShensha = (!topic || topic === 'timing') && data.alignment.kind === 'exact' && bazi.located
@@ -251,12 +266,7 @@ export function renderBaziZiweiPrompt(params: {
         return formatClassicExcerpts(selectedExcerpts, '典籍片段', { showEmptyNote: true });
       })()
     : '';
-  const digestPayload = activeCorroboration && activeCorroboration !== data.corroboration
-    ? { ...data, corroboration: activeCorroboration, ...(selected !== undefined ? { selectedCandidateIndex: selected } : {}) }
-    : selected !== undefined
-      ? { ...data, selectedCandidateIndex: selected }
-      : data;
-  const situationLines = buildMethodSituationDigest('bazi-ziwei', digestPayload, question);
+  const situationLines = buildMethodSituationDigest('bazi-ziwei', data, question);
   const calendarWarnings = data.limitations.filter((line) => /香港天文台|历表|相差一天/u.test(line));
   const activeView = data.alignment.kind === 'exact'
     ? view()
@@ -264,7 +274,7 @@ export function renderBaziZiweiPrompt(params: {
       ? view(selected)
       : undefined;
   const activeAgeCtx = activeView
-    ? resolveBaziZiweiAgeContext(activeView, anchorStrGlobal)
+    ? resolveBaziZiweiAgeContext(activeView, anchorStrGlobal, data.input.birth)
     : undefined;
   const normalizedBaziTopic = topic ? (BAZI_TOPIC_ALIAS[topic] ?? topic) : undefined;
   const topicFocusBlock = data.alignment.kind === 'exact'
@@ -280,7 +290,9 @@ export function renderBaziZiweiPrompt(params: {
         },
         question,
         explicitTopic: normalizedBaziTopic,
-        fortune: data.charts.bazi.fortune ?? undefined,
+        fortune: beforeBirth ? undefined : data.charts.bazi.fortune ?? undefined,
+        natalOnly: beforeBirth,
+        flowRules: data.input.baziRules,
         referenceTime: data.input.referenceTime ?? (data.charts.bazi.located ? data.charts.bazi.located.timestamp : currentTime),
         isMinor: activeAgeCtx?.isMinor,
       })
@@ -302,10 +314,13 @@ export function renderBaziZiweiPrompt(params: {
     situationLines.length ? `【局势要点】\n${situationLines.join('\n')}` : '',
     calendarWarnings.length ? `【历法差异】\n${calendarWarnings.join('\n')}` : '',
     facts,
+    auxiliary ? `八字辅助宫位：${auxiliary}。${data.input.baziRules?.mingGongMethod === 'ziwei-sync' ? '此法独立采用八字年干及日界、闰月十六日起算次月，不跟随下列紫微盘的闰月、换日或天地人盘设置。' : ''}` : '',
+    `【合参排盘口径】\n八字：${formatBaziRuleSummary(data.input.baziRules)}。\n紫微：${formatZiweiRulesSummary(resolveZiweiRules(data.input.ziweiRules))}。\n两盘按各自的年界和日界取值。下列解读法只改变论证视角，不能替换原盘。`,
     preClusterSection,
     topicOverviewSection,
     `【八字本命神煞】\n${shensha}`,
     timingShensha ? `【八字岁运神煞】\n${timingShensha}` : '',
+    requestedDays,
     `【八字取用条件候选】\n${useful}`,
     topicFocusBlock,
     topicCorroborationBlock,
@@ -318,8 +333,8 @@ export function renderBaziZiweiPrompt(params: {
       : [
           `【跨体系互证与制衡】\n${activeCorroboration ? `${corroborationText}\n${crossSystemBalanceText}` : '当前未锁定单一出生时辰，严禁合并跨盘互证；核定时辰后可展开对应单盘互证。'}`,
         ]),
-    bzSchools ? `【八字口径】\n${bzSchools}` : '',
-    zwSchools ? `【紫微口径】\n${zwSchools}` : '',
+    bzSchools ? `【八字口径】\n${bzSchools}\n${bzEvidence}` : '',
+    zwSchools ? `【紫微口径】\n${zwSchools}\n${zwEvidence}` : '',
     classics,
     needsHealthBoundary ? '【安全边界】\n传统取象不能替代医疗判断（非医疗诊断）。' : '',
     `【问题】\n${question}`,

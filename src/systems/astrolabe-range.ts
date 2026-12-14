@@ -2,9 +2,10 @@ import { resolveFortuneTimingMode, type FortuneTimingMode, type FortuneTimingOpt
 import type { RangeMetric } from '../core/range-metrics';
 import { defaultAstrolabeRangePageSize } from '../core/range-page';
 import { parsePromptBlocks, renderPromptBlocks } from '../prompt/prompt-blocks';
+import { addedBranchLines, absentBranchHeaders, formatRangeWindow, formatRangePage } from './shared/range/branch-prompt';
 import { dedupeRangeBlockHeader } from './shared/range-scanner';
 import { resolveBirthRangePage, scanBirthRangePage } from './shared/range/birth-page';
-import { formatPromptInstant } from './shared/fixed-offset-time';
+import { formatSkyInstant } from './shared/sky-clock';
 import type { z } from 'zod';
 import type { astrolabeRangeInput } from '../schemas/index';
 import type { AstrolabeFlowCache } from './astrolabe-flow';
@@ -14,7 +15,7 @@ import { checkRemoteRangeMetricCount } from '../core/worker-budget';
 import { replaySavedRange } from '../core/range/saved-snapshot';
 import { parseIsoTimestamp } from './shared/resolved-instant';
 import { calculateAstrolabeIndependentData, formatAstrolabeClassics, renderAstrolabeIndependentData } from './astrolabe';
-import { astrolabePeriodOccurrences, astrolabeRangeFingerprint, astrolabeRangeSamples, legacyAstrolabeRangeSnapshot } from './astrolabe/range-evidence';
+import { astrolabePeriodOccurrences, astrolabeRangeFingerprint, astrolabeRangeSamples } from './astrolabe/range-evidence';
 import { astroEventLabels, astroEventDirections, astroEclipseLabels } from './astrology/event-labels';
 import { ASTRO_BODY_LABELS } from './prompt-format';
 import { buildMethodSituationDigest } from './situation-digest';
@@ -65,28 +66,27 @@ function formatAstrolabeRangeMetricLine(key: string, v: AstrolabeRangeMetric, tz
   }
   if (key === 'flow.secondary.progressedTimestamp' || key === 'flow.tertiary.progressedTimestamp') {
     const label = key === 'flow.secondary.progressedTimestamp' ? '次限' : '三限';
-    return `${label}推进时刻：${formatPromptInstant(new Date(v.min).toISOString(), tzOpts)} 至 ${formatPromptInstant(new Date(v.max).toISOString(), tzOpts)}`;
+    return `${label}推进时刻：${formatSkyInstant(new Date(v.min).toISOString(), tzOpts)} 至 ${formatSkyInstant(new Date(v.max).toISOString(), tzOpts)}`;
   }
   const srMatch = /^flow\.solarReturn\.(\d+)\.timestamp$/.exec(key);
   if (srMatch) {
-    return `第 ${Number(srMatch[1]) + 1} 次太阳返照时刻：${formatPromptInstant(new Date(v.min).toISOString(), tzOpts)} 至 ${formatPromptInstant(new Date(v.max).toISOString(), tzOpts)}`;
+    return `第 ${Number(srMatch[1]) + 1} 次太阳返照时刻：${formatSkyInstant(new Date(v.min).toISOString(), tzOpts)} 至 ${formatSkyInstant(new Date(v.max).toISOString(), tzOpts)}`;
   }
   return `${key}：${v.min} 至 ${v.max}${v.circularPeriod ? `（圆周 ${v.circularPeriod}）` : ''}`;
 }
 
 export function renderAstrolabeRange(data: AstrolabeRangeData, question: string, options?: Input['prompt'], referenceTime?: string, timingMode?: FortuneTimingMode) {
   const tzOpts = { timezone: data.input.birth.timezone, timeZoneId: data.input.birth.timeZoneId };
-  const page = data.range.complete
-    ? '已覆盖整个区间。'
-    : `当前展示第 ${data.range.startIndex} 至 ${data.range.endIndex - 1} 秒区间，总区间共 ${data.range.totalSeconds} 秒，${data.range.nextCursor === null ? '已至区间末尾（没有下一页）' : '未覆盖其余秒数不作推演'}。`;
-  const span = `${formatPromptInstant(data.range.startUtc, tzOpts)} 至 ${formatPromptInstant(data.range.endUtc, tzOpts)}`;
-  const header = `【西洋星盘出生范围】\n${span}（不含终点），共 ${data.range.totalSeconds} 秒；${page}\n${data.limitation}`;
+  const { span } = formatRangeWindow(data.range.startUtc, data.range.endUtc, tzOpts);
+  const header = `【西洋星盘出生范围】\n${span}（不含终点），共 ${data.range.totalSeconds} 秒；${formatRangePage(data.range)}\n${data.limitation}`;
   const chosen = options ?? data.input.prompt;
-  const classics = formatAstrolabeClassics(chosen?.includeClassics);
+  const classics = formatAstrolabeClassics(chosen?.includeClassics, data.branches[0]?.first, chosen?.schools);
+  const classicalScope = chosen?.schools?.some(id => id === 'traditional' || id === 'hellenistic')
+    ? '古典尊贵、恒星紧合及各点落宫按各分支首秒核对，未逐秒列出者不可外推为全段不变。'
+    : '';
   const branchOptions = chosen?.includeClassics ? { ...chosen, includeClassics: false } : chosen;
   const seenHeaders = new Set<string>();
   const baseBlocksByHeader = new Map<string, string>();
-  const baseLinesByHeader = new Map<string, Set<string>>();
   const branchDiffSummaries: string[] = [];
   const branches = data.branches.map((branch, index) => {
     const selected = Object.entries(branch.metrics).filter(([key]) => /^points\.(asc|mc|desc|ic|sun|moon)\.longitude$/.test(key) || /^flow\.(solarReturn\.\d+\.timestamp|solarArc\.arcDegrees|(?:secondary|tertiary)\.progressedTimestamp)$/.test(key));
@@ -95,7 +95,7 @@ export function renderAstrolabeRange(data: AstrolabeRangeData, question: string,
     const shown = chosen?.eventDetail === 'full' ? occurrences : occurrences.slice(0, 20);
     const eventBlock = period ? dedupeRangeBlockHeader({
       header: '【周期事件出生范围】',
-      body: `${formatPromptInstant(period.page.start, tzOpts)} 至 ${formatPromptInstant(period.page.end, tzOpts)}（不含终点）；${period.page.nextCursor ? `下一周期页游标：${period.page.nextCursor}` : '该周期没有下一页'}。共 ${occurrences.length} 项，列出 ${shown.length} 项；时刻是该分支出生秒采样的最早至最晚。\n${shown.map(({ identity, sequence, event }) => {
+      body: `${formatSkyInstant(period.page.start, tzOpts)} 至 ${formatSkyInstant(period.page.end, tzOpts)}（不含终点）；${period.page.nextCursor ? `下一周期页游标：${period.page.nextCursor}` : '该周期没有下一页'}。共 ${occurrences.length} 项，列出 ${shown.length} 项；时刻是该分支出生秒采样的最早至最晚。\n${shown.map(({ identity, sequence, event }) => {
         const metric = branch.metrics[`flow.period.events.${identity}.utcTimestamp`];
         if (!metric) throw new Error('周期事件缺少时间范围。');
         const details = [event.movingName, event.targetName ? `${event.kind === 'transit_aspect' ? '本命' : ''}${event.targetName}` : undefined, event.aspectName, event.sign, event.house ? `第${event.house}宫` : undefined, event.direction ? astroEventDirections[event.direction] ?? event.direction : undefined, event.phase, event.eclipse ? astroEclipseLabels[event.eclipse] ?? event.eclipse : undefined].filter(Boolean).join(' ');
@@ -104,7 +104,7 @@ export function renderAstrolabeRange(data: AstrolabeRangeData, question: string,
           if (!value) throw new Error('周期事件缺少本命触及范围。');
           return `${touch.pointName}${touch.aspect}偏差${value.min.toFixed(4)}°至${value.max.toFixed(4)}°`;
         }).join('、');
-        return `${astroEventLabels[event.kind]} ${details}（同类第${sequence + 1}次）：${formatPromptInstant(new Date(metric.min).toISOString(), tzOpts)} 至 ${formatPromptInstant(new Date(metric.max).toISOString(), tzOpts)}${touches ? `；${touches}` : ''}`;
+        return `${astroEventLabels[event.kind]} ${details}（同类第${sequence + 1}次）：${formatSkyInstant(new Date(metric.min).toISOString(), tzOpts)} 至 ${formatSkyInstant(new Date(metric.max).toISOString(), tzOpts)}${touches ? `；${touches}` : ''}`;
       }).join('\n') || '本页无所选事件。'}\n${period.limitations.join('\n')}`,
     }, seenHeaders, index) : null;
     const rawBranchBlocks = parsePromptBlocks(
@@ -118,10 +118,6 @@ export function renderAstrolabeRange(data: AstrolabeRangeData, question: string,
       for (const b of rawBranchBlocks) {
         if (b.header) {
           baseBlocksByHeader.set(b.header, b.body);
-          baseLinesByHeader.set(
-            b.header,
-            new Set(b.body.split('\n').map((line) => line.trim()).filter(Boolean)),
-          );
         }
       }
       branchBlocks = rawBranchBlocks.map((b) => dedupeRangeBlockHeader(b, seenHeaders, index));
@@ -134,25 +130,22 @@ export function renderAstrolabeRange(data: AstrolabeRangeData, question: string,
           omittedCount++;
           continue;
         }
-        const baseLines = b.header ? baseLinesByHeader.get(b.header) : undefined;
         let nextBlock = b;
-        if (baseLines) {
+        if (baseBody !== undefined) {
           const allLines = b.body.split('\n');
-          const diffLines = allLines.filter((line) => {
-            const trimmed = line.trim();
-            return trimmed.length > 0 && !baseLines.has(trimmed);
-          });
-          if (diffLines.length === 0) {
+          const baseLines = baseBody.split('\n');
+          const additions = addedBranchLines(baseLines, allLines);
+          if (additions?.length === 0) {
             omittedCount++;
             continue;
           }
-          if (diffLines.length < allLines.length) {
+          if (additions) {
             lineDiffedCount++;
-            nextBlock = { ...b, body: diffLines.join('\n') };
+            nextBlock = { ...b, body: '在分支 1 基础上新增：\n' + additions.join('\n') };
           }
-          if (keyDiffSamples.length < 2 && diffLines[0]) {
-            const label = b.header ? b.header.replace(/[【】]/g, '') : '差异';
-            keyDiffSamples.push(`${label}：${diffLines[0].trim()}`);
+          const sample = additions?.[0] ?? allLines.find((line, i) => line !== baseLines[i]);
+          if (keyDiffSamples.length < 2 && sample) {
+            keyDiffSamples.push(`${b.header.replace(/[【】]/g, '')}：${sample.trim()}`);
           }
         }
         branchBlocks.push(dedupeRangeBlockHeader(nextBlock, seenHeaders, index));
@@ -162,6 +155,10 @@ export function renderAstrolabeRange(data: AstrolabeRangeData, question: string,
         `- 分支 ${index + 1}（第 ${branch.startIndex}–${branch.endIndex - 1} 秒）：同分支1省 ${omittedCount} 项、行级缩减 ${lineDiffedCount} 项；${diffNote}`,
       );
     }
+    const projectionRemoved = index && data.branches[0].first.basis.solarProjection?.some(
+      line => !branch.first.basis.solarProjection?.includes(line));
+    const missingNote = index ? absentBranchHeaders(baseBlocksByHeader.keys(), rawBranchBlocks)
+      + (projectionRemoved ? '日面投影状态已变，不沿用分支 1 的凌日或遮掩提示。' : '') : '';
     const metricsBlock = dedupeRangeBlockHeader({
       header: '【连续指标】',
       body: metrics,
@@ -169,7 +166,7 @@ export function renderAstrolabeRange(data: AstrolabeRangeData, question: string,
     return renderPromptBlocks([
       {
         header: `【${data.range.complete ? '区间' : '候选'}分支 ${index + 1}】`,
-        body: `第 ${branch.startIndex} 至 ${branch.endIndex - 1} 秒；下列为首秒盘，实际范围见指标。${omittedCount || lineDiffedCount ? `（与分支 1 相同 ${omittedCount} 项已省，${lineDiffedCount} 项仅列差异行）` : ''}`,
+        body: `第 ${branch.startIndex} 至 ${branch.endIndex - 1} 秒；下列为首秒盘，实际范围见指标。${missingNote}${omittedCount || lineDiffedCount ? `（与分支 1 相同 ${omittedCount} 项已省，${lineDiffedCount} 项仅列差异行）` : ''}`,
       },
       ...branchBlocks,
       metricsBlock,
@@ -181,7 +178,7 @@ export function renderAstrolabeRange(data: AstrolabeRangeData, question: string,
   const crossBranchBlock = branchDiffSummaries.length >= 2
     ? `【跨分支核心差异对照】\n${branchDiffSummaries.join('\n')}`
     : '';
-  const text = [header, digestBlock, classics, crossBranchBlock, ...branches, `【问题】\n${question}`].filter(Boolean).join('\n\n');
+  const text = [header, classicalScope, digestBlock, classics, crossBranchBlock, ...branches, `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }
 export function buildAstrolabeRangePromptMeta(
@@ -218,7 +215,6 @@ export async function promptForSavedAstrolabeRange(data: unknown, input: Input, 
       const { collectAstrolabeRange } = await import('../core/astrolabe-range-client');
       return (await collectAstrolabeRange(source, (page) => calculateAstrolabeRangeData(page, context))).data;
     },
-    legacySnapshot: legacyAstrolabeRangeSnapshot,
   });
   return { ...renderAstrolabeRange(expected, question, options, referenceTime, timingMode), promptMeta: buildAstrolabeRangePromptMeta(expected, timingMode) };
 }

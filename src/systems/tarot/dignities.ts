@@ -2,6 +2,9 @@ import copy from '../data/tarot-interpretation.json';
 import tables from '../data/tarot-evidence.json';
 import reference from '../tarot-data.json';
 import type { TarotSpreadId } from '../tarot-spreads-meta';
+import { getSpreadNeighborIndices, TAROT_SPREAD_TOPOLOGY } from './topology';
+
+export { getSpreadAdjacentEdges, getSpreadNeighborIndices, TAROT_SPREAD_TOPOLOGY } from './topology';
 
 const majorDeck = reference.cards.filter((card) => card.type === '大阿卡纳');
 
@@ -42,44 +45,6 @@ const ELEMENT_RELATIONS = copy.ELEMENT_RELATIONS as Record<string, string>;
 export type DignityReversalStrategy = 'preserve' | 'attenuate';
 const DIGNITY_LABELS = tables.DIGNITY_LABELS;
 export type DignityTier = keyof typeof DIGNITY_LABELS;
-
-/** 为非线性牌阵定义显式邻接与演化边，避免跨互斥分支或跨建议位错算元素夹克。 */
-export const TAROT_SPREAD_TOPOLOGY: Partial<Record<TarotSpreadId, {
-  neighbors: ReadonlyArray<readonly number[]>;
-  edges: ReadonlyArray<readonly [number, number]>;
-}>> = {
-  decision: {
-    // 0 现状 ↔ 1 选择A ↔ 2 A结果；0 现状 ↔ 3 选择B ↔ 4 B结果；5 最佳建议为超然独立建议位
-    neighbors: [[1, 3], [0, 2], [1], [0, 4], [3], []],
-    edges: [[0, 1], [1, 2], [0, 3], [3, 4]],
-  },
-  relationship: {
-    // 0 你的状态 ↔ 2 你的需求 ↔ 4 关系核心；1 对方的状态 ↔ 3 对方的需求 ↔ 4 关系核心；4 关系核心 ↔ 5 关系走向
-    neighbors: [[2], [3], [0, 4], [1, 4], [2, 3, 5], [4]],
-    edges: [[0, 2], [1, 3], [2, 4], [3, 4], [4, 5]],
-  },
-  fourElements: {
-    // 0 核心与 1火/2水/3风/4土 呈星形辐射
-    neighbors: [[1, 2, 3, 4], [0], [0], [0], [0]],
-    edges: [[0, 1], [0, 2], [0, 3], [0, 4]],
-  },
-};
-
-export function getSpreadNeighborIndices(spreadType: TarotSpreadId | undefined, index: number, total: number): number[] {
-  const graph = spreadType ? TAROT_SPREAD_TOPOLOGY[spreadType] : undefined;
-  if (graph && index < graph.neighbors.length) {
-    return graph.neighbors[index]!.filter((i) => i >= 0 && i < total);
-  }
-  return [index - 1, index + 1].filter((i) => i >= 0 && i < total);
-}
-
-export function getSpreadAdjacentEdges(spreadType: TarotSpreadId | undefined, total: number): Array<readonly [number, number]> {
-  const graph = spreadType ? TAROT_SPREAD_TOPOLOGY[spreadType] : undefined;
-  if (graph) {
-    return graph.edges.filter(([a, b]) => a < total && b < total);
-  }
-  return Array.from({ length: Math.max(0, total - 1) }, (_, i) => [i, i + 1] as const);
-}
 
 export function elementName(card: Pick<TarotCard, 'element'>) {
   return card.element.split('（')[0]!;

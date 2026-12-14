@@ -29,6 +29,13 @@ export function homophonePenalty(a: NamingReading, b: NamingReading) {
   if (a.first && a.first === b.first) return -50;
   return a.base && a.base === b.base ? -30 : 0;
 }
+const MAX_PAIR_SHAPE_SCORE = 6;
+/** 固定辈分字只限制候选位置，双字之间的形体取分与自由组合一致。 */
+export function namingPairShapeScore(a: CharacterDetail, b: CharacterDetail) {
+  const structureBonus = a.structure && b.structure && a.structure !== b.structure ? MAX_PAIR_SHAPE_SCORE : 0;
+  const radicalPenalty = a.radical && a.radical === b.radical ? -4 : 0;
+  return structureBonus + radicalPenalty;
+}
 export function evaluateNamingHomophonePenalty(aPinyin?: string, bPinyin?: string): number {
   return homophonePenalty(namingReading(aPinyin), namingReading(bPinyin));
 }
@@ -125,7 +132,7 @@ export function namingDictionary(dict: CharacterDictionary) {
 export type NamingEntry = ReturnType<ReturnType<typeof createNamingDictionary>['makeEntry']>;
 type ScoredPair = { given: string; score: number; firstIndex: number; secondIndex: number };
 
-/** Exact best two per first glyph, then global top limit. Entries are in stable descending score order. */
+/** 全字池前 limit。字分已稳定降序，字形最多加 6 分，同音只扣分；同分仍须比较原索引。 */
 export function rankFreeDoubleNames(
   entries: readonly NamingEntry[],
   scoreStrokes: ReturnType<typeof createSurnameStrokeScorer>,
@@ -146,52 +153,41 @@ export function rankFreeDoubleNames(
   const byPairRank = (a: ScoredPair, b: ScoredPair) =>
     b.score - a.score || a.firstIndex - b.firstIndex || a.secondIndex - b.secondIndex;
   const bucketPlans = new Map<number, Array<{ indices: number[]; strokeScore: number; bound: number }>>();
-  const bestByFirst = new Map<string, ScoredPair[]>();
-  let winners: ScoredPair[] = [];
+  const winners: ScoredPair[] = [];
+  if (limit < 1) return winners;
   for (const [firstIndex, first] of entries.entries()) {
     const strokes = first.meta.kangxiStrokes;
     let plan = bucketPlans.get(strokes);
     if (!plan) {
       plan = [...buckets].map(([secondStrokes, indices]) => {
         const strokeScore = scoreStrokes(strokes, secondStrokes) * 2;
-        return { indices, strokeScore, bound: strokeScore + entries[indices[0]].score + 6 };
+        return { indices, strokeScore, bound: strokeScore + entries[indices[0]].score + MAX_PAIR_SHAPE_SCORE };
       }).sort((a, b) => b.bound - a.bound);
       bucketPlans.set(strokes, plan);
     }
     let firstCrossPenalty = 0;
     for (const r of nonAdjacentSurnameReadings) firstCrossPenalty += homophonePenalty(r, first.reading);
     const subtotal = first.score + homophonePenalty(surnameReading, first.reading) + firstCrossPenalty;
-    const cutoff = winners[limit - 1]?.score ?? -Infinity;
-    if (subtotal + plan[0].bound < cutoff) continue;
-    const best = bestByFirst.get(first.meta.simplified) ?? [];
     for (const { indices, strokeScore, bound } of plan) {
-      if (subtotal + bound < Math.max(cutoff, best[1]?.score ?? -Infinity)) break;
+      if (subtotal + bound < (winners[limit - 1]?.score ?? -Infinity)) break;
       for (const secondIndex of indices) {
         const second = entries[secondIndex];
-        const ceiling = subtotal + strokeScore + second.score + 6;
-        if (ceiling < Math.max(cutoff, best[1]?.score ?? -Infinity)) break;
+        const base = subtotal + strokeScore + second.score;
+        const cutoff = winners[limit - 1]?.score ?? -Infinity;
+        if (base + MAX_PAIR_SHAPE_SCORE < cutoff) break;
         if (first.meta.simplified === second.meta.simplified) continue;
-        const structureBonus = first.meta.structure && second.meta.structure && first.meta.structure !== second.meta.structure ? 6 : 0;
-        const radicalPenalty = first.meta.radical && second.meta.radical && first.meta.radical === second.meta.radical ? -4 : 0;
         let secondCrossPenalty = 0;
         if (allSurnameReadings) {
           for (const r of allSurnameReadings) secondCrossPenalty += homophonePenalty(r, second.reading);
         }
-        const score = ceiling - 6 + structureBonus + radicalPenalty + homophonePenalty(first.reading, second.reading) + secondCrossPenalty;
+        const score = base + namingPairShapeScore(first.meta, second.meta) + homophonePenalty(first.reading, second.reading) + secondCrossPenalty;
         if (score < cutoff) continue;
         const pair = { given: first.char + second.char, score, firstIndex, secondIndex };
-        if (best.length === 2 && byPairRank(pair, best[1]) >= 0) continue;
-        best.push(pair);
-        best.sort(byPairRank);
-        if (best.length > 2) best.pop();
+        if (winners.length === limit && byPairRank(pair, winners[limit - 1]) >= 0) continue;
+        const pos = winners.findIndex(other => byPairRank(pair, other) < 0);
+        winners.splice(pos < 0 ? winners.length : pos, 0, pair);
+        if (winners.length > limit) winners.pop();
       }
-    }
-    if (!best.length) continue;
-    bestByFirst.set(first.meta.simplified, best);
-    const additions = best.filter((pair) => pair.firstIndex === firstIndex);
-    if (additions.length) {
-      const retained = winners.filter((pair) => entries[pair.firstIndex].meta.simplified !== first.meta.simplified);
-      winners = [...retained, ...best].sort(byPairRank).slice(0, limit);
     }
   }
   return winners;

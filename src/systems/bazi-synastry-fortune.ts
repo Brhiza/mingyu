@@ -1,14 +1,21 @@
 import { inferFortuneScope } from '../router-model/fortune-scope';
 import { EARTHLY_BRANCHES, getYearSixtyCycle, isLiuchong, isStemHe } from './ganzhi-foundation';
 import { resolveBaziRules } from './defaults';
+import { synastryYearIntervals, synastryYearSignals, synastryYearWindow } from './bazi-synastry-signals';
 import { calculateBaziFortune, locateBaziFortune } from './bazi/fortune';
+import { baziCycleTransitions, cycleAt } from './bazi/flow-boundaries';
+import { formatDecadalAge } from './bazi/decadal-window';
+import { chinaParts } from './luck';
 import { annualYearsForCivilScope } from './bazi/fortune-compact';
-import { branchFormationGroups, comparePillars, getSpouseTenGods } from './bazi/natal-facts';
+import { yearsInBaziWindow } from './bazi/age-windows';
+import { formatBeijingInterval } from './shared/flow-window';
+import { synastryCivilWindows, synastryCoverage, withinSynastryWindows } from './synastry-windows';
+import { branchFormationGroups, comparePillars } from './bazi/natal-facts';
 import { pillarLabels as labels, pillarPositions as positions } from './bazi/pillar-labels';
 import { buildPillarFact } from './bazi/pillars';
 import { parseQuestionContext } from './question-context';
-import { BEIJING_TIMEZONE_HOURS, formatCivilDate, getCivilDateTimeAtFixedOffset, HOUR_MS, parseIsoTimestamp } from './shared/civil-time';
-import { hongluanBranch, SANHE_SHENSHA, tianxiBranch, wenchangBranch } from './shared/shensha-tables';
+import { formatCivilDate, formatCivilDateTime, parseIsoTimestamp } from './shared/civil-time';
+import { topicYearStarsAt, type BaziShenshaOptions } from './bazi/shensha';
 import { resolveSynastryRelationship, WEALTH_TREASURY_BY_DAY_ELEMENT } from './bazi-synastry-topic';
 import type { BaziSynastryData } from './bazi-synastry';
 
@@ -17,15 +24,9 @@ type PersonId = typeof personIds[number];
 type ExactSynastryChart = NonNullable<BaziSynastryData['charts']['person1']>;
 type YearPillarFact = ReturnType<typeof buildPillarFact>;
 
-function romanceStarsAtBranch(natalYearBranch: string, targetBranch: string): string[] {
-  const hongluan = hongluanBranch(natalYearBranch) ?? '';
-  const tianxi = tianxiBranch(natalYearBranch) ?? '';
-  const taohua = SANHE_SHENSHA[natalYearBranch]?.taohua ?? '';
-  return [
-    targetBranch === hongluan ? '红鸾' : '',
-    targetBranch === tianxi ? '天喜' : '',
-    targetBranch === taohua ? '桃花' : '',
-  ].filter(Boolean);
+function romanceStarsAtBranch(chart: ExactSynastryChart, targetBranch: string, rules: BaziShenshaOptions) {
+  const { hongluan, tianxi, taohua } = topicYearStarsAt(chart.pillars, targetBranch, rules);
+  return [hongluan ? '红鸾' : '', tianxi ? '天喜' : '', taohua ? '桃花' : ''].filter(Boolean);
 }
 
 function collectTenGodCategories(yp: YearPillarFact) {
@@ -48,14 +49,16 @@ function collectRelationshipYearSignals(
   c2: ExactSynastryChart,
   yp1: YearPillarFact,
   yp2: YearPillarFact,
+  rules: BaziShenshaOptions,
+  persons: { person1: string; person2: string },
 ): string[] {
   const notes: string[] = [];
   if (effectiveRel === 'marriage') {
-    const r1 = romanceStarsAtBranch(c1.pillars.year.zhi, yBr);
-    const r2 = romanceStarsAtBranch(c2.pillars.year.zhi, yBr);
+    const r1 = romanceStarsAtBranch(c1, yBr, rules);
+    const r2 = romanceStarsAtBranch(c2, yBr, rules);
     if (r1.length && r2.length) {
-      const shared = (['红鸾', '天喜', '桃花'] as const).filter((s) => r1.includes(s) || r2.includes(s));
-      if (shared.length) notes.push(`流年${shared.join('/')}双造同值引动(${yBr})`);
+      notes.push(r1.join('/') === r2.join('/') ? `流年${r1.join('/')}双造同值引动(${yBr})`
+        : `流年${yBr}引动：${persons.person1}值${r1.join('/')}，${persons.person2}值${r2.join('/')}`);
     }
     return notes;
   }
@@ -92,8 +95,8 @@ function collectRelationshipYearSignals(
   if (effectiveRel === 'children' || effectiveRel === 'mentor') {
     const g1 = collectTenGodCategories(yp1);
     const g2 = collectTenGodCategories(yp2);
-    const wc1 = wenchangBranch(c1.pillars.year.gan) === yBr || wenchangBranch(c1.pillars.day.gan) === yBr;
-    const wc2 = wenchangBranch(c2.pillars.year.gan) === yBr || wenchangBranch(c2.pillars.day.gan) === yBr;
+    const wc1 = topicYearStarsAt(c1.pillars, yBr, rules).wenchang;
+    const wc2 = topicYearStarsAt(c2.pillars, yBr, rules).wenchang;
     const tags: string[] = [];
     if (g1.cats.has('印') && g2.cats.has('印')) tags.push('印星');
     if (g1.cats.has('食') && g2.cats.has('食')) tags.push('食伤');
@@ -117,34 +120,42 @@ export function renderBaziSynastryAutoFortune(
   persons: { person1: string; person2: string },
   question: string,
   currentTime?: string,
-): string {
+  restrictRomance = false,
+): { text: string; hasTiming: boolean } {
   const { charts, compatibility } = data;
-  if (!compatibility || !charts.person1 || !charts.person2) return '';
-  if (compatibility.fortuneComparison || compatibility.annualSync) return '';
+  const unavailable = (text = '') => ({ text, hasTiming: false });
+  if (!compatibility || !charts.person1 || !charts.person2) return unavailable();
+  if (compatibility.fortuneComparison || compatibility.annualSync) return unavailable();
   const anchorStr = data.input.referenceTime ?? currentTime;
   const rawAnchorTs = anchorStr ? parseIsoTimestamp(anchorStr) : NaN;
-  if (!Number.isFinite(rawAnchorTs)) return '';
+  if (!Number.isFinite(rawAnchorTs)) return unavailable();
   const anchorTs = Math.floor(rawAnchorTs / 1000) * 1000;
-  if (charts.person1.candidate || charts.person2.candidate) return '';
-  if (!data.input.person1.gender || !data.input.person2.gender) return '';
+  if (charts.person1.candidate || charts.person2.candidate) return unavailable();
+  if (!data.input.person1.gender || !data.input.person2.gender) return unavailable();
 
   const rules = resolveBaziRules(data.input.rules);
-  const civil = getCivilDateTimeAtFixedOffset(new Date(anchorTs), BEIJING_TIMEZONE_HOURS);
+  const civil = chinaParts(anchorTs);
   const refDateStr = formatCivilDate(civil);
   const scope = inferFortuneScope(question, civil.year, anchorTs);
-  const targetYears = annualYearsForCivilScope(scope, civil.year).slice(0, 4);
-  const fortuneCache = new Map<PersonId, ReturnType<typeof calculateBaziFortune>>();
-
+  if (scope.calendarPeriods && !scope.calendarPeriods.ranges.length) return unavailable(scope.calendarPeriods.note);
+  const getFortune = (chart: ExactSynastryChart, gender: 'male' | 'female') => {
+    if (chart.candidate !== null) return undefined;
+    const fortune = calculateBaziFortune(chart, gender, rules);
+    if (anchorTs < fortune.birthTimestamp || anchorTs >= fortune.cycles.at(-1)!.endTimestamp) return undefined;
+    return { fortune, located: locateBaziFortune(chart, fortune, anchorTs, rules) };
+  };
+  const first = getFortune(charts.person1, data.input.person1.gender);
+  const second = getFortune(charts.person2, data.input.person2.gender);
+  if (!first || !second) return unavailable('【双方当前大运与目标流年参考】\n基准日期：' + refDateStr + '。基准时刻在双方共同覆盖的岁运范围外，不作同步推演。');
+  const windows = synastryCivilWindows(scope);
+  const targetYears = windows ? [...new Set(windows.flatMap(window => yearsInBaziWindow(window, rules)))]
+    : annualYearsForCivilScope(scope, first.located.flowYear);
+  const annual = targetYears.flatMap(year => synastryYearIntervals(year, first.fortune, second.fortune, rules))
+    .flatMap(period => withinSynastryWindows(period, windows))
+    .map(period => ({ ...period, span: formatBeijingInterval(period) }));
   const fmtSide = (id: PersonId) => {
     const chart = charts[id]!;
-    if (chart.candidate !== null) return '';
-    const exactChart = { ...chart, input: { ...chart.input, clock: chart.input.clock } };
-    const gender = data.input[id].gender!;
-    const fortune = 'fortune' in chart && chart.fortune
-      ? chart.fortune
-      : calculateBaziFortune(exactChart, gender, { fortuneRule: rules.fortuneRule, solarTermMode: rules.solarTermMode });
-    fortuneCache.set(id, fortune);
-    const located = locateBaziFortune(exactChart, fortune, anchorTs, rules);
+    const { fortune, located } = id === 'person1' ? first : second;
     const fav = new Set(chart.usefulGod.favorableWuxing);
     const unfav = new Set(chart.usefulGod.unfavorableWuxing);
     const senseTag = (stemEl: string, branchEl: string) => {
@@ -153,21 +164,13 @@ export function renderBaziSynastryAutoFortune(
       return `${s}${stemEl}/${b}${branchEl}`;
     };
     const curCycle = located.cycle;
-    const startAgeBase = fortune.startAge.years + (curCycle?.index ?? 0) * 10;
-    const endAgeVal = startAgeBase + (fortune.startAge.months >= 6 ? 10 : 9);
-    const startAgeNote = fortune.startAge.months ? `·${fortune.startAge.years}岁${fortune.startAge.months}月起运` : '';
-    const curAgeRange = curCycle ? `${startAgeBase}-${endAgeVal}岁${startAgeNote}` : '';
-    const cycleSpan = curCycle ? `${new Date(curCycle.startTimestamp + BEIJING_TIMEZONE_HOURS * HOUR_MS).getUTCFullYear()}-${new Date(curCycle.endTimestamp + BEIJING_TIMEZONE_HOURS * HOUR_MS).getUTCFullYear()}年` : '';
-    const minTs = targetYears.length ? Date.UTC(targetYears[0]!, 0, 1) : 0;
-    const maxTs = targetYears.length ? Date.UTC(targetYears.at(-1)!, 11, 31, 23, 59, 59) : 0;
-    const transitions: string[] = [];
-    for (let i = 1; i < fortune.cycles.length; i++) {
-      const c = fortune.cycles[i]!;
-      if (targetYears.length && c.startTimestamp >= minTs && c.startTimestamp <= maxTs) {
-        const d = new Date(c.startTimestamp + BEIJING_TIMEZONE_HOURS * HOUR_MS);
-        transitions.push(`${d.getUTCFullYear()}/${d.getUTCMonth() + 1}月${fortune.cycles[i - 1]!.ganZhi}→${c.ganZhi}`);
-      }
-    }
+    const cycleSpan = curCycle
+      ? `第${curCycle.index + 1}步，北京时间${formatCivilDateTime(chinaParts(curCycle.startTimestamp))}至${formatCivilDateTime(chinaParts(curCycle.endTimestamp))}（终点不含）`
+      : '';
+    const transitions = baziCycleTransitions(fortune.cycles, annual).map(({ previous, current }) => {
+      const d = chinaParts(current.startTimestamp);
+      return `北京${formatCivilDateTime(d)} ${previous.ganZhi}→${current.ganZhi}`;
+    });
     const transitionText = transitions.length ? `；交脱：${transitions.join('、')}` : '';
     const cycleBranches = new Set([...positions.map((pos) => chart.pillars[pos].zhi), ...(curCycle ? [curCycle.pillar.zhi] : [])]);
     const cycleAvoidFormedEl = curCycle
@@ -186,10 +189,10 @@ export function renderBaziSynastryAutoFortune(
         })()
       : '';
     const cycleText = curCycle
-      ? `当前大运${curCycle.ganZhi}(${curAgeRange}，${cycleSpan}，${cycleSense})`
+      ? `当前大运${curCycle.ganZhi}(${formatDecadalAge(fortune.startAge)}起运，${cycleSpan}，${cycleSense})`
       : '童限';
     const natalBranches = new Set(positions.map((pos) => chart.pillars[pos].zhi));
-    const yearsSummary = targetYears.map((y) => {
+    const yearsSummary = annual.map(({ year: y, startTimestamp, span }) => {
       const gz = getYearSixtyCycle(y);
       const yp = buildPillarFact(gz, chart.pillars.day.gan, false, rules.earthRule);
       const dayHits = comparePillars(yp, chart.pillars.day)
@@ -201,8 +204,7 @@ export function renderBaziSynastryAutoFortune(
           .filter((r) => r.kind === 'tianhe' || r.kind === 'tianchong')
           .map((r) => `${r.kind === 'tianhe' ? '合' : '冲'}${posLabel}${chart.pillars[pos].gan}`);
       });
-      const midTs = Date.UTC(y, 5, 15);
-      const yCycle = fortune.cycles.find((c) => c.startTimestamp <= midTs && midTs < c.endTimestamp);
+      const yCycle = cycleAt(fortune.cycles, startTimestamp);
       const cycleHits = yCycle
         ? [
             ...(curCycle && yCycle.ganZhi !== curCycle.ganZhi
@@ -211,7 +213,6 @@ export function renderBaziSynastryAutoFortune(
             ...comparePillars(yp, yCycle.pillar)
               .filter((r) => ['fuyin', 'tiankediChong', 'liuchong', 'tianchong', 'tianhe'].includes(r.kind))
               .map((r) => `${r.name}大运${yCycle.ganZhi}`),
-            ...(isStemHe(yp.gan, yCycle.pillar.gan) && !comparePillars(yp, yCycle.pillar).some((r) => r.kind === 'tianhe') ? [`合大运${yCycle.ganZhi}`] : []),
           ]
         : [];
       const natalWithCycle = new Set([...natalBranches, ...(yCycle ? [yCycle.pillar.zhi] : [])]);
@@ -231,11 +232,12 @@ export function renderBaziSynastryAutoFortune(
         })
         .map((g) => `${g.members}${g.name}${fav.has(g.element) ? '喜' : unfav.has(g.element) ? '忌' : ''}${g.element}`);
       const notes = [`透${yp.tenGod}`, senseTag(yp.stemElement, yp.branchElement), ...dayHits, ...natalStemHits, ...cycleHits, ...formHits, ...cycleFormHits].join('·');
-      return `${y}${gz}(${notes})`;
+      return `${y}${gz}${span}(${yCycle ? yCycle.ganZhi + '运' : '童限'}·${notes})`;
     }).join('；');
     return `${persons[id]}：${cycleText}${transitionText}；流年：${yearsSummary}`;
   };
-  const effectiveRel = resolveSynastryRelationship(data.input.relationship, question);
+  const relationship = resolveSynastryRelationship(data.input.relationship, question);
+  const effectiveRel = restrictRomance && ['general', 'marriage', 'inlaws'].includes(relationship) ? 'children' : relationship;
   const qCtx = effectiveRel === 'general' ? parseQuestionContext(question) : undefined;
   const deviatedFromMarriage = Boolean(
     qCtx
@@ -247,12 +249,9 @@ export function renderBaziSynastryAutoFortune(
   const p1Text = fmtSide('person1');
   const p2Text = fmtSide('person2');
   const crossTimingLine = (() => {
-    const f1 = fortuneCache.get('person1');
-    const f2 = fortuneCache.get('person2');
-    if (!f1 || !f2) return '';
+    const f1 = first.fortune, f2 = second.fortune;
     const syms: string[] = [];
-    const cur1 = locateBaziFortune({ ...charts.person1!, input: { ...charts.person1!.input, clock: charts.person1!.input.clock } }, f1, anchorTs, rules).cycle;
-    const cur2 = locateBaziFortune({ ...charts.person2!, input: { ...charts.person2!.input, clock: charts.person2!.input.clock } }, f2, anchorTs, rules).cycle;
+    const cur1 = first.located.cycle, cur2 = second.located.cycle;
     for (const [owner, cycle, otherName, otherDay] of [
       [persons.person1, cur1, persons.person2, charts.person2!.pillars.day] as const,
       [persons.person2, cur2, persons.person1, charts.person1!.pillars.day] as const,
@@ -266,19 +265,15 @@ export function renderBaziSynastryAutoFortune(
       }
     }
     const gonghe = compatibility.spousePalaceDeep.gonghe;
-    const archedMatch = !gonghe ? compatibility.spousePalaceDeep.judgment.match(/暗拱([木火土金水])(?:局)?(?:[（(]待([^）)]+)填实)?/) : null;
-    const missingMatch = !gonghe ? (compatibility.spousePalaceDeep.judgment.match(/待[^）)\n]*?([子丑寅卯辰巳午未申酉戌亥])填实/)
-      ?? compatibility.spousePalaceDeep.judgment.match(/填实([子丑寅卯辰巳午未申酉戌亥])/)) : null;
-    const archedEl = gonghe?.element ?? archedMatch?.[1];
-    const missingBr = gonghe?.missingBranch ?? missingMatch?.[1];
-    for (const y of targetYears) {
+    const archedEl = gonghe?.element;
+    const missingBr = gonghe?.missingBranch;
+    for (const { year: y, startTimestamp, span } of annual) {
       const yGz = getYearSixtyCycle(y);
       const yBr = yGz[1]!;
       const yp1 = buildPillarFact(yGz, charts.person1!.pillars.day.gan, false, rules.earthRule);
       const yp2 = buildPillarFact(yGz, charts.person2!.pillars.day.gan, false, rules.earthRule);
-      const midTs = Date.UTC(y, 5, 15);
-      const c1 = f1.cycles.find((c) => c.startTimestamp <= midTs && midTs < c.endTimestamp);
-      const c2 = f2.cycles.find((c) => c.startTimestamp <= midTs && midTs < c.endTimestamp);
+      const c1 = cycleAt(f1.cycles, startTimestamp);
+      const c2 = cycleAt(f2.cycles, startTimestamp);
       const yrCrossNotes: string[] = [];
       const crossHitsFor = (owner: string, cycle: typeof cur1 | undefined, otherName: string, otherChart: NonNullable<typeof charts.person1>) => {
         if (!cycle) return;
@@ -329,47 +324,24 @@ export function renderBaziSynastryAutoFortune(
           yrCrossNotes.push(`${fillers}填实双方日支暗拱「${elTone}」${fuyin1}${fuyin2}`);
         }
       }
-      const hasSpouseStar = (gender: 'male' | 'female' | undefined, tenGod: string, mainTenGod?: string) => {
-        const targets = getSpouseTenGods(gender);
-        return targets.includes(tenGod) || (mainTenGod ? targets.includes(mainTenGod) : false);
-      };
-      const isSpouseTriggerFor = (
-        gender: 'male' | 'female' | undefined,
-        cycle: typeof cur1 | undefined,
-        natalDay: typeof charts.person1.pillars.day,
-        yearPillar: typeof yp1,
-      ) => {
-        const yStar = hasSpouseStar(gender, yearPillar.tenGod, yearPillar.hiddenStems[0]?.tenGod);
-        const cStar = Boolean(cycle && hasSpouseStar(gender, cycle.pillar.tenGod, cycle.pillar.hiddenStems[0]?.tenGod));
-        const dayRels = comparePillars(yearPillar, natalDay);
-        const dayHarm = dayRels.some((r) => r.kind === 'liuhe' || r.kind === 'tianhe' || r.kind === 'fuyin');
-        const dayClash = dayRels.some((r) => r.kind === 'tiankediChong' || r.kind === 'liuchong');
-        return {
-          marriage: (yStar && (dayHarm || cStar)) || (dayHarm && !dayClash),
-          clash: dayClash,
-        };
-      };
-      if (allowMarriageTrigger) {
-        const t1 = isSpouseTriggerFor(data.input.person1.gender, c1, charts.person1!.pillars.day, yp1);
-        const t2 = isSpouseTriggerFor(data.input.person2.gender, c2, charts.person2!.pillars.day, yp2);
-        if (t1.marriage && t2.marriage && !t1.clash && !t2.clash) {
-          yrCrossNotes.push('同步动婚引动（双造同引配偶星或合动夫妻宫）');
-        } else if (t1.clash && t2.clash) {
-          yrCrossNotes.push('同步冲克共振（双造日柱同见流年冲克）');
-        }
-      } else {
-        const dayClash1 = comparePillars(yp1, charts.person1!.pillars.day).some((r) => r.kind === 'tiankediChong' || r.kind === 'liuchong');
-        const dayClash2 = comparePillars(yp2, charts.person2!.pillars.day).some((r) => r.kind === 'tiankediChong' || r.kind === 'liuchong');
-        if (dayClash1 && dayClash2) {
-          yrCrossNotes.push('同步冲克共振（双造日柱同见流年冲克）');
-        }
+      const t1 = synastryYearSignals(yp1, c1, charts.person1!, data.input.person1.gender);
+      const t2 = synastryYearSignals(yp2, c2, charts.person2!, data.input.person2.gender);
+      const { resonanceWindow } = synastryYearWindow(t1, t2);
+      if (resonanceWindow === '同步冲克高压') {
+        yrCrossNotes.unshift('同步冲克高压（双方同见日柱冲刑或流年忌神）');
+      } else if (allowMarriageTrigger && resonanceWindow) {
+        const pair = [t1, t2].map((item, index) => `${index ? persons.person2 : persons.person1}日柱${item.evidence.spousePalaceRelations.join('/') || '无直接合冲刑害'}`);
+        yrCrossNotes.unshift(`${resonanceWindow}（${pair.join('、')}）`);
       }
-      yrCrossNotes.push(...collectRelationshipYearSignals(effectiveRel, yBr, charts.person1!, charts.person2!, yp1, yp2));
+      yrCrossNotes.push(...collectRelationshipYearSignals(effectiveRel, yBr, charts.person1!, charts.person2!, yp1, yp2, rules, persons));
       if (yrCrossNotes.length) {
-        syms.push(`${y}${yGz}年：${[...new Set(yrCrossNotes)].slice(0, 4).join('；')}`);
+        syms.push(`${y}${yGz}年${span}：${[...new Set(yrCrossNotes)].join('；')}`);
       }
     }
     return syms.length ? `\n跨盘岁运联动：${syms.join('；')}。` : '';
   })();
-  return `【双方当前大运与目标流年参考】\n基准日期：${refDateStr}。\n${p1Text}\n${p2Text}${crossTimingLine}`;
+  const omitted = targetYears.filter(year => !annual.some(row => row.year === year));
+  const limits = omitted.length ? `；${omitted.join('/')} 年无共同岁运区间，略去` : '';
+  const periodNote = windows ? `${scope.calendarPeriods?.note ?? ''}按题中日期窗截取实际岁运，仅论大运及流年。${synastryCoverage(windows, annual)}` : '';
+  return { hasTiming: true, text: `【双方当前大运与目标流年参考】\n基准日期：${refDateStr}。按双方有效流年及交运分段（北京时，含起不含止）${limits}。${periodNote}\n${p1Text}\n${p2Text}${crossTimingLine}` };
 }

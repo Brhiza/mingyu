@@ -11,7 +11,9 @@ import { calculateTarot, analyzeTarotRelations } from '../../src/systems/tarot';
 import { calculateLenormand, analyzeLenormandRelations } from '../../src/systems/lenormand';
 import { chineseName } from '../../src/systems/chinese-name';
 import { chineseNaming, evaluateNamingHomophonePenalty } from '../../src/systems/chinese-naming';
-import { buildBaziSynastryPromptMeta } from '../../src/systems/bazi-synastry';
+import { buildBaziSynastryPromptMeta, type BaziSynastryData } from '../../src/systems/bazi-synastry';
+import type { SuyaoData } from '../../src/systems/suyao';
+import type { VedicData } from '../../src/systems/vedic';
 
 describe("cross chart relations", () => {
   const personA = {
@@ -62,7 +64,7 @@ describe("cross chart relations", () => {
         '日柱平和',
       ].includes(bal.dayPillarPattern),
     );
-    assert.ok(['合多于冲', '冲刑多于合', '合冲并见', '干支平和'].includes(bal.overallBalanceTag));
+    assert.ok(['净合多于冲刑害', '冲刑害多于净合', '净合与冲刑害相当', '未见所计合与冲刑害'].includes(bal.overallBalanceTag));
     assert.equal(typeof bal.harmonyCount, 'number');
     assert.equal(typeof bal.clashHarmCount, 'number');
 
@@ -195,70 +197,36 @@ describe("cross chart relations", () => {
     assert.match(digest[0], new RegExp(`综合分 ${fRes.data.overview.overallScore}`));
   });
 
-  test('situation-digest 精炼提炼八字、紫微、奇门、六爻、大六壬与梅花最新核心制衡关系', async () => {
-    // 1. 八字（核心制衡：格局协同/病药制衡）
-    const bz = (await calculate('bazi', {
-      birth: { year: 1990, month: 5, day: 15, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 }, timezone: 8 },
-      gender: 'male',
-      question: '事业格局如何？',
-    })) as any;
-    const bzDigest = buildMethodSituationDigest('bazi', bz.data, '事业格局如何？');
-    assert.ok(bzDigest.some((l) => l.startsWith('命局骨架：')));
-    assert.ok(bzDigest.some((l) => l.startsWith('核心制衡：')));
-
-    // 2. 紫微单盘（吉格受破 / 凶格救应 / 格局协同）
-    const zw = (await calculate('ziwei', {
-      birth: { year: 1990, month: 5, day: 15, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 }, timezone: 8 },
-      gender: 'male',
-      question: '格局成败如何？',
-    })) as any;
-    const zwDigest = buildMethodSituationDigest('ziwei', zw.data, '格局成败如何？');
-    assert.ok(zwDigest.some((l) => l.startsWith('命盘骨架：')));
-    assert.ok(zwDigest.some((l) => l.startsWith('格局制衡：')));
-
-    // 3. 奇门（含五不遇时 / 吉格折损 / 凶格救应）
-    const qm = (await calculate('qimen', {
-      currentTime: '2026-06-15T04:00:00Z',
-      divinationTime: '2026-06-15T04:00:00Z',
-      question: '这次合作能否顺利推进？',
-    })) as any;
-    const qmDigest = buildMethodSituationDigest('qimen', qm.data, '这次合作能否顺利推进？');
-    assert.ok(qmDigest.some((l) => l.startsWith('局势总览：')));
-    assert.ok(qmDigest.some((l) => l.startsWith('格局制衡：')));
-    // 显式测试五不遇时进入局势要点
-    const qmWubu = buildMethodSituationDigest(
-      'qimen',
-      { ...qm.data, specialConditions: { ...qm.data.specialConditions, isWuBuYuShi: true } },
-      '能否推进？',
-    );
-    assert.ok(qmWubu.some((l) => l.includes('五不遇时')));
-
-    // 4. 六爻（世应与动变制衡）
-    const ly = (await calculate('liuyao', {
-      currentTime: '2026-06-15T04:00:00Z',
-      liuyao: { method: 'manual', yaos: [7, 8, 9, 7, 8, 6] },
-      question: '近期求财能否落袋？',
-    })) as any;
-    const lyDigest = buildMethodSituationDigest('liuyao', ly.data, '近期求财能否落袋？');
-    assert.ok(lyDigest.some((l) => l.startsWith('制衡要点：')));
-
-    // 5. 大六壬（三传阶段制衡）
-    const lr = (await calculate('liuren', {
-      divinationTime: '2026-06-15T04:00:00Z',
-      question: '这笔项目推进走势如何？',
-    })) as any;
-    const lrDigest = buildMethodSituationDigest('liuren', lr.data, '这笔项目推进走势如何？');
-    assert.ok(lrDigest.some((l) => l.startsWith('三传制衡：')));
-
-    // 6. 梅花易数（三阶段走势与月令制衡）
-    const mh = (await calculate('meihua', {
-      currentTime: '2026-06-15T04:00:00Z',
-      meihua: { method: 'time' },
-      question: '这次沟通结果如何？',
-    })) as any;
-    const mhDigest = buildMethodSituationDigest('meihua', mh.data, '这次沟通结果如何？');
-    assert.ok(mhDigest.some((l) => l.startsWith('阶段制衡：')));
-  });
+  const natal = {
+    birth: { year: 1990, month: 5, day: 15, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 }, timezone: 8 },
+    gender: 'male',
+  };
+  for (const [method, question, input, facts] of [
+    ['bazi', '事业格局如何？', natal, [
+      /命局骨架：庚日主生于巳月.*七杀格/, /核心制衡：.*伤官佩印、杀印相生/,
+    ]],
+    ['ziwei', '格局成败如何？', natal, [
+      /命盘骨架：命宫戌（紫微、天相）/, /格局制衡：吉格受破：火贵格.*火星落陷/,
+    ]],
+    ['qimen', '这次合作能否顺利推进？', { divinationTime: '2026-06-15T20:00:00+08:00' }, [
+      /局势总览：阳遁9局.*天芮.*死门/, /格局制衡：.*五不遇时.*时干克日干.*吉格折损/,
+    ]],
+    ['liuyao', '近期求财能否落袋？', { liuyao: { method: 'manual', yaos: [7, 8, 9, 7, 8, 6] } }, [
+      /制衡要点：应生世.*第3爻兄弟化回头克.*第6爻官鬼化回头生/, /财运用神（入动墓）/,
+    ]],
+    ['liuren', '这笔项目推进走势如何？', {}, [
+      /三传制衡：子\(空\)→寅→辰.*初传落空/,
+    ]],
+    ['meihua', '这次沟通结果如何？', { meihua: { method: 'time' } }, [
+      /体用脉络：风雷益.*比和.*风泽中孚.*用克体/, /阶段制衡：.*先顺后阻.*助体1位、克泄1位、体克2位.*月令休/,
+    ]],
+  ] as const) {
+    test(`局势要点保留盘面制衡关系 · ${method}`, async () => {
+      const { data } = await calculate(method, { ...input, question, currentTime: '2026-06-15T04:00:00Z' });
+      const text = buildMethodSituationDigest(method, data, question).join('\n');
+      for (const fact of facts) assert.match(text, fact);
+    });
+  }
 
   const NOW = '2026-06-15T08:00:00.000Z';
 
@@ -457,7 +425,7 @@ describe("cross chart relations", () => {
     });
     assert.match(namingRes.prompt.text, /【音形义与三才喜忌制衡关系】/);
     assert.match(namingRes.prompt.text, /三才流通统计：/);
-    assert.match(namingRes.prompt.text, /音形义与谐音检查：/);
+    assert.match(namingRes.prompt.text, /按已知首读检查：平仄错落 \d+\/50 个；字形结构错落 \d+\/50 个；相邻同音\/近音冲突 \d+\/50 个/u);
     assert.match(namingRes.prompt.text, /喜忌五行制衡：/);
     assert.match(namingRes.prompt.text, /前列候选制衡速览：/);
     assert.ok(namingRes.prompt.text.length < 30000, `50 候选提示词应保持紧凑，实际长度 ${namingRes.prompt.text.length}`);
@@ -468,9 +436,6 @@ describe("synastry symmetry and digests", () => {
   const fixedNow = '2026-06-15T04:00:00Z';
 
   test('八字合盘对称性、有向性、年度同步与自动岁运配偶星各自日主基准', async () => {
-    // 1990-05-15 14:30 男 (庚午 辛巳 庚辰 癸未, 日主庚) vs 1992-08-12 09:00 女 (壬申 戊申 己未 己巳, 日主己)
-    // 2026 丙午年：对庚日主丙为七杀、午中丁己正官正印（无男方财星）；对己日主丙为正印、午为禄（无女方官杀）
-    // 另选 1990-02-10 10:00 甲日主男 + 1992-08-12 09:00 辛/己日主女，校验对调后全部指标严格对称/对调
     const pA = {
       name: '甲君',
       gender: 'male' as const,
@@ -493,14 +458,14 @@ describe("synastry symmetry and digests", () => {
       question: '请综合看两人合婚与多年流年同步情况',
       currentTime: fixedNow,
       relationship: 'marriage' as const,
-      syncYears: { startYear: 2026, endYear: 2028 },
+      syncYears: { startYear: 2029, endYear: 2031 },
     };
 
     const ab = await calculate('bazi-synastry', { ...baseInput, person1: pA, person2: pB });
     const ba = await calculate('bazi-synastry', { ...baseInput, person1: pB, person2: pA });
 
-    const cAB = ab.data.compatibility!;
-    const cBA = ba.data.compatibility!;
+    const cAB = (ab.data as BaziSynastryData).compatibility!;
+    const cBA = (ba.data as BaziSynastryData).compatibility!;
 
     // 对称指标严格一致
     assert.equal(cAB.synastryBalance.harmonyCount, cBA.synastryBalance.harmonyCount);
@@ -531,10 +496,14 @@ describe("synastry symmetry and digests", () => {
     assert.equal(cBA.synastryBalance.usefulDirection, dirSwap[cAB.synastryBalance.usefulDirection]);
 
     // 年度同步精确对称与对调
+    const windows = ['单边婚动引动', '同步冲克高压', undefined];
+    assert.equal(cAB.annualSync!.years.length, windows.length);
     assert.equal(cAB.annualSync!.years.length, cBA.annualSync!.years.length);
     for (let i = 0; i < cAB.annualSync!.years.length; i++) {
       const yAB = cAB.annualSync!.years[i]!;
       const yBA = cBA.annualSync!.years[i]!;
+      assert.ok(yAB.sampleTimestamp !== null && yBA.sampleTimestamp !== null);
+      assert.equal(yAB.resonanceWindow, windows[i]);
       assert.equal(yAB.year, yBA.year);
       assert.equal(yAB.yearGanZhi, yBA.yearGanZhi);
       assert.equal(yAB.syncAssessment, yBA.syncAssessment);
@@ -543,56 +512,20 @@ describe("synastry symmetry and digests", () => {
       assert.deepEqual(yAB.person2, yBA.person1);
     }
 
-    // 自动岁运参考（无 syncYears 时走 bazi-synastry-fortune.ts）：不同日主对调后“同步动婚引动/同步冲克共振”必须严格一致
-    const autoAB = await calculate('bazi-synastry', {
-      question: '2026年到2029年感情婚期走势如何？',
-      currentTime: '2026-06-15T04:00:00Z',
-      relationship: 'marriage',
-      person1: {
-        name: '甲男',
-        gender: 'male',
-        year: 1991,
-        month: 4,
-        day: 8,
-        clock: { kind: 'exact', hour: 10, minute: 0, second: 0 },
-        timezone: 8,
-      },
-      person2: {
-        name: '乙女',
-        gender: 'female',
-        year: 1993,
-        month: 10,
-        day: 12,
-        clock: { kind: 'exact', hour: 15, minute: 0, second: 0 },
-        timezone: 8,
-      },
-    });
-    const autoBA = await calculate('bazi-synastry', {
-      question: '2026年到2029年感情婚期走势如何？',
-      currentTime: '2026-06-15T04:00:00Z',
-      relationship: 'marriage',
-      person1: {
-        name: '乙女',
-        gender: 'female',
-        year: 1993,
-        month: 10,
-        day: 12,
-        clock: { kind: 'exact', hour: 15, minute: 0, second: 0 },
-        timezone: 8,
-      },
-      person2: {
-        name: '甲男',
-        gender: 'male',
-        year: 1991,
-        month: 4,
-        day: 8,
-        clock: { kind: 'exact', hour: 10, minute: 0, second: 0 },
-        timezone: 8,
-      },
-    });
-    const extractTriggers = (text: string) =>
-      [...text.matchAll(/(\d{4}\S{2}年：[^。\n]*(?:同步动婚引动|同步冲克共振)[^。\n]*)/g)].map((m) => m[1]);
-    assert.deepEqual(extractTriggers(autoAB.prompt.text), extractTriggers(autoBA.prompt.text));
+    // 戊申流年对丁巳日既合亦刑，不能只凭六合断同步，交换顺序不改变判定。
+    const man = { ...pA, year: 1991, month: 4, day: 8, clock: { ...pA.clock, hour: 10, minute: 0 } };
+    const woman = { ...pB, year: 1993, month: 10, day: 3, clock: { ...pB.clock, hour: 15 } };
+    for (const [person1, person2] of [[man, woman], [woman, man]]) {
+      const result = await calculate('bazi-synastry', {
+        question: '2026年到2029年感情婚期走势如何？', currentTime: fixedNow, relationship: 'marriage', person1, person2,
+      });
+      const annual = result.prompt.text.split('\n').find(line => line.startsWith('跨盘岁运联动：'));
+      assert.ok(annual);
+      const triggers = annual.split(/(?=\d{4}..年：)/).filter(line => line.includes('同步动婚引动'));
+      assert.deepEqual(triggers, []);
+      assert.match(annual, /2028戊申年\[北京2028-02-04 15:31:13～2029-02-03 21:20:47\)：单边婚动引动（[^）]*六合\/相破\/相刑/);
+      assert.match(annual, /2029己酉年/);
+    }
 
     // 未知出生时辰优雅降级
     const unknownRes = await calculate('bazi-synastry', {
@@ -765,20 +698,16 @@ describe("synastry symmetry and digests", () => {
     assert.equal(relAB.aRoleLabel, relBA.bRoleLabel);
     assert.equal(relAB.bRoleLabel, relBA.aRoleLabel);
 
-    // 猛恶宿居安位测试：找一对「猛恶宿为安方、非猛恶宿为坏方」的日期（如柳6[毒害]/鬼5/星7/参3[猛恶?]/尾3[猛恶?]）
-    // 直接构造：已知角(0)=和善，房(3)=和善，尾(5)=刚柔? 用日期实跑若命中猛恶居安，不应输出“猛恶宿居主导/坏位”
-    const pAn = { name: '安方甲', year: 1990, month: 2, day: 25, timezone: 8 }; // 农历二月初一 奎(13) -> d=0
-    const pHuai = { name: '坏方乙', year: 1990, month: 3, day: 10, timezone: 8 }; // 二月十四 翼(26)?
-    const checkAnHuai = await calculate('suyao', {
-      question: '关系配对',
-      currentTime: fixedNow,
-      person1: pAn,
-      person2: pHuai,
-    });
-    if (checkAnHuai.data.synastry?.lunarRelation.bSeesA === '安'
-      && checkAnHuai.data.person1.lunarMansion.category7.includes('猛恶')
-      && !checkAnHuai.data.person2.lunarMansion.category7.includes('猛恶')) {
-      assert.doesNotMatch(checkAnHuai.prompt.text, /猛恶宿居主导\/坏位/);
+    const star = { year: 1990, month: 3, day: 7, timezone: 8 };
+    for (const [day, role] of [[4, '安'], [10, '坏']] as const) {
+      const result = await calculate('suyao', {
+        question: '关系配对', currentTime: fixedNow, person1: star, person2: { ...star, day },
+      });
+      const { person1, synastry } = result.data as SuyaoData;
+      assert.equal(person1.lunarMansion.category7, '猛恶');
+      assert.equal(synastry?.lunarRelation.bSeesA, role);
+      assert.equal(result.prompt.text.includes('虽具猛恶宿性但居安位'), role === '安');
+      assert.equal(result.prompt.text.includes('猛恶宿居主导/坏位'), role === '坏');
     }
 
     // 未知出生时辰（未传 hour）优雅降级
@@ -858,11 +787,14 @@ describe("synastry symmetry and digests", () => {
     const abSym = await calculate('vedic', { question: '八部合婚如何？', currentTime: fixedNow, birth: vA, birth2: vB });
     const baSym = await calculate('vedic', { question: '八部合婚如何？', currentTime: fixedNow, birth: vB, birth2: vA });
 
-    assert.equal(abSym.data.synastry!.perspectiveScores.symmetric, baSym.data.synastry!.perspectiveScores.symmetric);
-    assert.equal(abSym.data.synastry!.p1AsGroomTotalScore, baSym.data.synastry!.p2AsGroomTotalScore);
-    assert.equal(abSym.data.synastry!.p2AsGroomTotalScore, baSym.data.synastry!.p1AsGroomTotalScore);
-    assert.equal(abSym.data.synastry!.mutual_manglik_cancellation, baSym.data.synastry!.mutual_manglik_cancellation);
-    assert.equal(abSym.data.synastry!.hasUnresolvedManglik, baSym.data.synastry!.hasUnresolvedManglik);
+    const forward = (abSym.data as VedicData).synastry!;
+    const reverse = (baSym.data as VedicData).synastry!;
+    assert.equal(forward.perspectiveScores.symmetric, reverse.perspectiveScores.symmetric);
+    assert.equal(forward.p1AsGroomTotalScore, reverse.p2AsGroomTotalScore);
+    assert.equal(forward.p2AsGroomTotalScore, reverse.p1AsGroomTotalScore);
+    assert.equal(forward.mutual_manglik_cancellation, reverse.mutual_manglik_cancellation);
+    assert.match(forward.manglikSummary, /第一方火星煞未获豁免/);
+    assert.match(reverse.manglikSummary, /第二方火星煞未获豁免/);
 
     const abGroom = await calculate('vedic', {
       question: '男方视角合婚',

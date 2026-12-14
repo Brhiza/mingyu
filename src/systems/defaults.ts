@@ -109,13 +109,9 @@ export function resolveBaziRules(rules?: BaziRules) {
 }
 
 export function resolveZiweiRules(rules?: Partial<ZiweiEngineRules>): ZiweiEngineRules {
-  const leapMonthMode = rules?.leapMonthMode ?? (
-    rules?.fixLeap === false ? 'same' : UNIVERSAL_DEFAULTS.ziwei.leapMonthMode
-  );
   return {
     algorithm: rules?.algorithm ?? UNIVERSAL_DEFAULTS.ziwei.algorithm,
-    fixLeap: leapMonthMode !== 'same',
-    leapMonthMode,
+    leapMonthMode: rules?.leapMonthMode ?? UNIVERSAL_DEFAULTS.ziwei.leapMonthMode,
     mutagenSchool: rules?.mutagenSchool ?? UNIVERSAL_DEFAULTS.ziwei.mutagenSchool,
     brightnessSchool: rules?.brightnessSchool ?? UNIVERSAL_DEFAULTS.ziwei.brightnessSchool,
     kuiYueMode: rules?.kuiYueMode ?? UNIVERSAL_DEFAULTS.ziwei.kuiYueMode,

@@ -1,5 +1,7 @@
 import { Fragment } from 'react';
 import { qizhengStarName } from '../../../../systems/qizheng/tradition';
+import { QIZHENG_SIGN_BRANCHES as SIGN_BRANCHES } from '../../../../systems/qizheng/sign-order';
+import { normalizeLongitude, signedLongitudeOffset } from '../../../../systems/astronomy/circle-math';
 import type { MethodData } from '../shared/method-types';
 import { buildWedgePath, polarXY, svgButton, WheelRings } from '../shared/WheelSvg';
 import { asNumber, asString, records, strings, type UnknownRecord } from '../shared/types';
@@ -10,7 +12,7 @@ export type QizhengPalace = QizhengData['twelvePalaces'][number];
 export type QizhengSelection = { star: number } | { palace: number } | null;
 export type QizhengRoles = ReturnType<typeof getRoles>;
 
-export const SIGN_BRANCHES = ['戌', '酉', '申', '未', '午', '巳', '辰', '卯', '寅', '丑', '子', '亥'] as const;
+export { SIGN_BRANCHES };
 const QUADRANTS = [
   ['east', '角亢氐房心尾箕'], ['north', '斗牛女虚危室壁'],
   ['west', '奎娄胃昴毕觜参'], ['south', '井鬼柳星张翼轸'],
@@ -87,7 +89,7 @@ function spacedStars(stars: readonly QizhengStar[]) {
   const entries = stars.flatMap((star, index) => {
     const value = asNumber(star.longitude);
     if (value === undefined) return [];
-    const longitude = (value % 360 + 360) % 360;
+    const longitude = normalizeLongitude(value);
     return [{ star, index, longitude, label: longitude }];
   }).sort((a, b) => a.longitude - b.longitude);
 
@@ -96,7 +98,7 @@ function spacedStars(stars: readonly QizhengStar[]) {
     for (const [index, entry] of entries.entries()) {
       for (let j = index + 1; j < entries.length; j += 1) {
         const other = entries[j];
-        const delta = (other.label - entry.label + 540) % 360 - 180;
+        const delta = signedLongitudeOffset(other.label, entry.label);
         const overlap = 14 - Math.abs(delta);
         if (overlap < 0.01) continue;
         const push = (delta < 0 ? -overlap : overlap) / 2;

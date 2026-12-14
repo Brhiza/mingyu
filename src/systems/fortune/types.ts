@@ -75,45 +75,76 @@ export interface FortuneOverview {
 export interface DailyHourSlice {
   name: string;
   range: string;
+  shichenRange: string;
+  durationSeconds: number;
   ganzhi: string;
+  personalGanZhi?: string;
   twelveStar: string;
+  generalOnly?: boolean;
   tenGod?: string;
-  score?: number;
+  score: number;
   rating: '吉' | '平' | '慎';
   note: string;
 }
 
-export interface MonthlyDaySlice {
-  date: string;
-  day: number;
-  weekday: string;
-  weekdayIndex: number;
-  lunarDate: string;
-  dayGanZhi: string;
-  dayOfficer: string;
-  twelveStar: string;
+export interface MonthlyDaySegment {
+  startTimestamp: number;
+  endTimestamp: number;
+  span: string;
+  personalYearGanZhi?: string;
+  personalMonthGanZhi?: string;
+  personalDayGanZhi?: string;
+  generalOnly?: boolean;
   tenGod?: string;
   score: number;
   rating: '优选' | '平稳' | '慎用';
   tag: string;
 }
 
-export interface YearlyMonthSlice {
+export interface MonthlyDaySlice {
+  segments: MonthlyDaySegment[];
+  date: string;
+  day: number;
+  weekday: string;
+  weekdayIndex: number;
+  lunarDate: string;
+  lunarDateWarning?: string;
+  dayGanZhi: string;
+  dayOfficer: string;
+  twelveStar: string;
+  generalOnly?: boolean;
+  tenGod?: string;
+  score: number;
+  rating: '优选' | '平稳' | '慎用';
+  tag: string;
+}
+
+export interface YearlyMonthSegment {
+  startTimestamp: number;
+  endTimestamp: number;
+  span: string;
   monthIndex: number;
   jieName: string;
   startDate: string;
   endDate: string;
   monthGanZhi: string;
-  sampleTime: string;
+  personalMonthGanZhi?: string;
+  personalYearGanZhi?: string;
+  lunarDateWarning?: string;
   wuyunQiStep?: string;
   wuyunQiRelation?: string;
-  ziweiLunarDate?: string;
+  generalOnly?: boolean;
   tenGod?: string;
   ziweiPalace?: string;
   ziweiMutagens?: string[];
   score: number;
   trend: FortuneTrend;
   note: string;
+}
+
+/** 月概览只保留全体有效分段共有的标签。具体盘面与正式规则分保存在 segments。 */
+export interface YearlyMonthSlice extends YearlyMonthSegment {
+  segments: YearlyMonthSegment[];
 }
 
 type DateParts = { year: number; month: number; day: number };
@@ -123,6 +154,7 @@ export interface FortuneCalendarContext extends DateParts {
   targetDate: string;
   weekday: string;
   lunarDate: string;
+  lunarDateWarning?: string;
   solarTerm: string;
   ganzhi: ThreePillars;
   nayin: ThreePillars;
@@ -147,6 +179,10 @@ export interface BaziPillarHit {
 }
 
 export interface PersonalBaziSummary {
+  earthRule?: import('../ganzhi-foundation').EarthRule;
+  flowRules?: import('../bazi/flow-boundaries').BaziFlowRules;
+  /** 仅在所有出生候选均已出生后参与个人采样。 */
+  validFromTimestamp?: number;
   dayMaster: string | null;
   dayMasterElement: string | null;
   strengthStatus: string;
@@ -176,16 +212,19 @@ export interface PersonalBaziSummary {
   precisionNote?: string;
 }
 
-type MutagenPlacement = { mutagen: string; star: string; targetPalace: string };
+type MutagenPlacement = { mutagen: string; star: string; targetPalace: string; scopePalace?: string };
 type ZiweiLayer = 'yearly' | 'monthly' | 'daily';
 export interface PersonalZiweiSummary extends Partial<Record<`${ZiweiLayer}Palace`, string>>, Record<`${ZiweiLayer}Mutagens`, MutagenPlacement[]> {
   natalMingPalace: string;
   natalMutagens?: MutagenPlacement[];
+  periodName: '童限' | '大限';
+  monthLabel: string;
   decadalPalace?: string;
   decadalMutagens?: MutagenPlacement[];
 }
 
 export interface PersonalAstrolabeSummary {
+  referenceNote: string;
   sunSign: string;
   moonSign: string;
   ascSign: string;

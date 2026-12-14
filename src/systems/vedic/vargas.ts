@@ -1,7 +1,7 @@
 import { normalizeDegrees, zodiacSignIndex } from '../astronomy/circle-math';
 import { GRAHA_NAMES, RASHIS, type GrahaKey } from './constants';
+import { locateNakshatraPada } from './nakshatra';
 
-const NAVAMSA_START = [0, 9, 6, 3] as const;
 const TRIMSAMSA_ODD = [[5, 0], [10, 10], [18, 8], [25, 2], [30, 6]] as const;
 const TRIMSAMSA_EVEN = [[5, 1], [12, 5], [20, 11], [25, 9], [30, 7]] as const;
 
@@ -22,6 +22,7 @@ function trimsamsaSignIndex(rasi: number, within: number): number {
 
 /** 计算指定恒星黄经在波罗奢罗分盘 D-n 中的星座索引（0–11，白羊=0）。 */
 export function vargaSignIndex(siderealLon: number, n: SupportedVarga): number {
+  if (n === 9) return locateNakshatraPada(siderealLon).d9SignIndex;
   const lon = normalizeDegrees(siderealLon);
   const rasi = zodiacSignIndex(lon);
   const within = lon - rasi * 30;
@@ -36,7 +37,6 @@ export function vargaSignIndex(siderealLon: number, n: SupportedVarga): number {
     case 3: return (rasi + 4 * div) % 12;
     case 4: return (rasi + 3 * div) % 12;
     case 7: return (rasi + (rasi % 2) * 6 + div) % 12;
-    case 9: return (NAVAMSA_START[rasi % 4] + div) % 12;
     case 10: return (rasi + (rasi % 2) * 8 + div) % 12;
     case 12: return (rasi + div) % 12;
     case 16: return ((rasi % 3) * 4 + div) % 12;

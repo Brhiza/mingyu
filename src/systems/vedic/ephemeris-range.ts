@@ -2,6 +2,7 @@ import { inputError } from '../../core/domain-error-base';
 
 const FIRST_YEAR = 1900;
 const LAST_YEAR = 2100;
+export const vedicEphemerisYears = { minYear: FIRST_YEAR, maxYear: LAST_YEAR } as const;
 
 export function isVedicEphemerisYear(year: number): boolean {
   return Number.isInteger(year) && year >= FIRST_YEAR && year <= LAST_YEAR;

@@ -5,6 +5,7 @@ export type CultureToolTabId =
 
 export type CalendarToolTabId =
   | 'solar-term'
+  | 'lunar-conversion'
   | 'moon-phase'
   | 'true-solar'
   | 'time-scales'

@@ -56,7 +56,7 @@ jobs:
       - name: 类型检查与单元测试
         run: |
           pnpm typecheck
-          pnpm test
+          pnpm test:full
 
       - name: 构建独立 CLI、Skill、Web、MCP 与验证
         run: |
@@ -64,7 +64,6 @@ jobs:
           pnpm build:skill
           pnpm build:web
           pnpm check:worker-profile
-          pnpm build:mcp
           pnpm build:cli-variant -- --preset=bazi
           node scripts/smoke-bazi-cli.mjs
           pnpm check:mcp-profile
@@ -86,6 +85,7 @@ jobs:
             unzip -q mingyu-mcp.zip -d "$extracted/mcp"
           )
           node scripts/smoke-release.mjs "$artifacts/mingyu.mjs" "$extracted/skill/mingyu" "$extracted/mcp"
+          node scripts/check-delivery-profile.mjs "$artifacts/mingyu.mjs" "$extracted/mcp"
 
       - name: 上传已验证的工作流产物
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

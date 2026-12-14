@@ -18,6 +18,7 @@ const hasBaziSummary = (ids: ReadonlySet<PromptSectionId>) =>
   ids.has('bazi-useful-god') && ids.has('bazi-pattern-relations');
 
 function isBriefDroppedSection({ header, id }: PromptSection, headers: ReadonlySet<string>, ids: ReadonlySet<PromptSectionId>): boolean {
+  if (header === '【相位格局与能量制衡关系】' && headers.has('【跨盘相位】')) return false;
   const hasVedicSynastry = headers.has('【双人八部合婚】') || headers.has('【双人缘分与成长互动】');
   if (hasVedicSynastry && ['【命格枢纽与灵魂星】', '【古典格局实证】', '【土星与木星过境】', '【火星煞与蛇局】', '【火位分布与蛇局】'].includes(header)) {
     return true;
@@ -27,7 +28,6 @@ function isBriefDroppedSection({ header, id }: PromptSection, headers: ReadonlyS
     || /^【马克思盘（/.test(header)
     || /^【分支 \d+ · (?:恩用仇难与星曜制衡关系|神煞)/.test(header)
     || (header === '【运限】' && headers.has('【运限动态与流年四化（压平精要）】'))
-    || (header === '【阶段运限】' && headers.has('【阶段运限与流年落宫（压平精要）】'))
     || (header === '【岁运引动证据】' && headers.has('【岁运动态与格局引动（压平精要）】'))
     || (header === '【奇门专轴用神生克】' && headers.has('【事项用神落宫】'))
     || /^【(?:问事专轴聚焦|固定三柱专轴聚焦|占事专轴核验|(?:六壬|梅花|金口诀|太乙|小六壬|卜卦|星盘|印占|七政|宿曜|人类图|玛雅|择日|八宅|玄空|阳宅合参|塔罗|雷诺曼|卢恩|紫微牌|牙牌|三山灵签|三山圣筶|诸葛|姓名|起名|数能|运气|皇极)占事专轴|星盘关系专轴|关系专轴计算|关系专轴合参|双盘同题互证)/.test(header)
@@ -68,11 +68,16 @@ function isChinesePrompt(doc: PromptDocument, outputLanguage?: string): boolean 
     return language === undefined || language === 'zh-TW';
   }
   return !doc.sections.some(({ id }) => id === 'output-language')
-    || doc.sections.some(({ body }) => body.includes('Traditional Chinese (zh-TW / 繁體中文)'))
-    || Boolean(doc.question?.text.includes('Traditional Chinese (zh-TW / 繁體中文)'));
+    || doc.sections.some(({ id, body }) => id === 'output-language' && body.includes('Traditional Chinese (zh-TW / 繁體中文)'));
 }
 
-const windowStart = /时间窗锁定：问题“[^”]+”指\s*(\d{4}-\d{2}-\d{2})\s*至\s*\d{4}-\d{2}-\d{2}/;
+function contractWindow(doc: PromptDocument) {
+  const contract = doc.sections.find(({ id }) => id === 'contract');
+  if (!contract || contract.window) return contract?.window;
+  // 兼容已经序列化为纯文本的旧提示词。不可从问题、称谓或自定义规则中提取窗口。
+  const match = /^(?:\d+\.\s*)?时间窗锁定：问题“[^”]+”指\s*(\d{4}-\d{2}-\d{2})\s*至\s*(\d{4}-\d{2}-\d{2})/m.exec(contract.body);
+  return match ? { start: match[1], endExclusive: match[2] } : undefined;
+}
 
 export function distillPromptDocument(doc: PromptDocument, options?: DistillPromptOptions): PromptDocument {
   const includeClassics = Boolean(options?.includeClassics);
@@ -83,8 +88,7 @@ export function distillPromptDocument(doc: PromptDocument, options?: DistillProm
   const hasBaziSummaryCore = hasBaziSummary(ids);
   const hasCompactDayun = ids.has('bazi-timing-summary');
   const hasMultiSystemSections = doc.sections.some(isPromptChapter);
-  const windowStartDate = doc.sections.map(({ body }) => windowStart.exec(body)?.[1]).find(Boolean)
-    ?? windowStart.exec(doc.question?.text ?? '')?.[1];
+  const window = contractWindow(doc);
   const chinese = isChinesePrompt(doc, options?.outputLanguage);
 
   const cleanedSections: PromptSection[] = [];
@@ -143,11 +147,11 @@ export function distillPromptDocument(doc: PromptDocument, options?: DistillProm
         const firstLine = body.split('\n')[0]?.trim();
         if (firstLine && /顺行|逆行|起运/.test(firstLine)) body = firstLine;
       }
-      if (windowStartDate && id === 'bazi-timing-snapshot') {
-        const snapDateMatch = /(\d{4}-\d{2}-\d{2})/.exec(body);
-        if (snapDateMatch && snapDateMatch[1]! < windowStartDate) {
+      if (window && id === 'bazi-timing-snapshot') {
+        const date = /(\d{4}-\d{2}-\d{2})/.exec(rawBody)?.[1];
+        if (date && (date < window.start || date >= window.endExclusive)) {
           if (mode === 'brief') continue;
-          body = `[⚠️ 此为窗外历史时刻快照（${snapDateMatch[1]} < ${windowStartDate}），勿作未来窗口断事依据]\n${body}`;
+          body = `[窗外快照（${date}），仅供对照]\n${body}`;
         }
       }
     }
@@ -308,8 +312,8 @@ export function profilePromptDocument(
   profile: PromptProfile,
   options?: { includeClassics?: boolean; outputLanguage?: string },
 ): PromptDocument {
-  if (profile === 'ultra-compact') return distillPromptDocument(doc, { mode: 'brief' });
-  if (profile === 'agent') return distillPromptDocument(doc, { mode: 'agent', includeClassics: options?.includeClassics });
+  if (profile === 'ultra-compact') return distillPromptDocument(doc, { mode: 'brief', outputLanguage: options?.outputLanguage });
+  if (profile === 'agent') return distillPromptDocument(doc, { ...options, mode: 'agent' });
   if (profile === 'user') return distillPromptDocument(doc, { ...options, preserveTimeZoneId: options?.outputLanguage === undefined });
   return doc;
 }

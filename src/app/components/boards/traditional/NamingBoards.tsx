@@ -1,3 +1,4 @@
+import { birthElementCheck, manualElementTarget } from '../../../../systems/naming/element-evidence';
 import { useState } from 'react';
 import type { MethodData } from '../shared/method-types';
 import { BadgeList, BoardTabs, DetailList } from '../shared/BoardLayout';
@@ -12,6 +13,7 @@ type NameCharItem = NameAnalysisData['chars'][number];
 type CharQueryResult = MethodData<'character-query'>;
 type CharQueryEnvelope = CharQueryResult & { result?: unknown };
 type CharacterCardDetail = Partial<NameCharItem> & {
+  surnameReading?: string;
   definition?: string | null;
   kangxiText?: string | null;
   kangxiVolume?: string | null;
@@ -31,14 +33,18 @@ function Choices({ labels, active, onSelect, label }: {
 
 function CharacterCards({ entries }: { entries: { detail: CharacterCardDetail; glyph?: string; volume?: string }[] }) {
   return <DetailList items={entries.map(({ detail, glyph, volume }) => ({
-    title: <><strong className="mr-2 font-serif text-xl" data-wuxing={asString(detail.wuxing)}>{glyph}</strong>{asString(detail.pinyin)}</>,
-    description: joinText([asString(detail.traditional) !== glyph ? asString(detail.traditional) : undefined, detail.wuxing,
+    title: <><strong className="mr-2 font-serif text-xl" data-wuxing={asString(detail.wuxing)}>{glyph}</strong>{detail.surnameReading ? `姓读 ${detail.surnameReading}` : asString(detail.pinyin)}</>,
+    description: joinText([detail.surnameReading && detail.pinyin !== detail.surnameReading ? asString(detail.pinyin) : undefined,
+      asString(detail.simplified) !== glyph ? asString(detail.simplified) : undefined,
+      asString(detail.traditional) !== glyph ? asString(detail.traditional) : undefined, detail.wuxing,
       strokeText(detail.kangxiStrokes), strokeText(detail.simplifiedStrokes, '简体'), detail.radical, detail.structure, volume]),
     quote: asString(detail.definition),
   }))} />;
 }
 
-function NameAnalysis({ analysis }: { analysis: NameAnalysisData }) {
+function NameAnalysis({ analysis, data }: { analysis: NameAnalysisData; data: NameResult | NamingResult }) {
+  const manual = data?.preference && manualElementTarget(data.preference);
+  const model = birthElementCheck(data?.birthContext, analysis.chars?.filter(c => !c.isSurname).map(c => c.wuxing) ?? []);
   const sancai = analysis?.sancai;
   const ev = analysis?.sancaiEvidence;
   const grids = analysis?.grids;
@@ -66,7 +72,8 @@ function NameAnalysis({ analysis }: { analysis: NameAnalysisData }) {
       <BoardMetaGrid items={[
         ['成功运 / 基础运', joinText([successLuck, foundationLuck], ' ｜ ')],
         ['音律平仄', joinText([tone?.pattern, tone?.rhythm])],
-        ['喜用五行补益', preferred.length ? `喜${preferred.join('、')}${matches.length ? `（命中${matches.join('、')}）` : ''}` : undefined],
+        ['命局取证', model || undefined],
+        [manual ? '用户指定五行' : '稳定五行方向', preferred.length ? `${preferred.join('、')}${matches.length ? `（命中${matches.join('、')}）` : ''}` : undefined],
       ]} />
     </BoardSection>}
     {!!items.length && <div className="grid grid-cols-2 gap-2 @[520px]:grid-cols-5">{items.map(({ key, label, item }) => <div className={panel} key={key}>
@@ -88,7 +95,7 @@ function NameAnalysis({ analysis }: { analysis: NameAnalysisData }) {
 }
 
 export function ChineseNameChart({ data }: { data: NameResult }) {
-  return <NameChartCore analysis={data?.analysis} />;
+  return <NameChartCore data={data} analysis={data?.analysis} />;
 }
 
 export function ChineseNamingChart({ data }: { data: NamingResult }) {
@@ -98,17 +105,19 @@ export function ChineseNamingChart({ data }: { data: NamingResult }) {
   if (!candidates.length) return null;
   const surname = asString(data?.input?.surname) ?? '';
   const analysis = candidates[active]?.analysis;
+  const warnings = data.relations?.phoneticWarnings?.[active];
   return <>
     <BoardHeader title="智能起名候选评估"
-      subtitle={surname ? `姓氏 ${surname} · 共 ${candidates.length} 组方案` : `共 ${candidates.length} 组方案`}
+      subtitle={`${surname ? '姓氏 ' + surname + ' · ' : ''}${data.selectionScope}`}
       badges={candidates.slice(0, 3).map((item) => ({ text: asString(item?.fullName) ?? '', tone: 'accent' as const }))} />
     <Choices label="起名候选" active={active} onSelect={setSelected}
       labels={candidates.map((item, index) => asString(item?.fullName) ?? `方案${index + 1}`)} />
-    {analysis && <NameAnalysis key={active} analysis={analysis} />}
+    {!!warnings?.length && <BoardMetaGrid items={[['音义提醒（按首读）', warnings.join('、')]]} />}
+    {analysis && <NameAnalysis key={active} analysis={analysis} data={data} />}
   </>;
 }
 
-function NameChartCore({ analysis }: { analysis?: NameAnalysisData }) {
+function NameChartCore({ analysis, data }: { analysis?: NameAnalysisData; data: NameResult }) {
   if (!analysis) return null;
   const name = joinText([analysis.surname, analysis.given], '') || '姓名';
   const sancai = analysis.sancai;
@@ -119,7 +128,7 @@ function NameChartCore({ analysis }: { analysis?: NameAnalysisData }) {
         { text: asString(sancai?.combo) ? `三才 ${asString(sancai?.combo)}` : '', tone: 'accent' },
         { text: level ?? '', tone: level?.includes('吉') ? 'good' : 'warn' },
       ]} />
-    <NameAnalysis analysis={analysis} />
+    <NameAnalysis analysis={analysis} data={data} />
   </>;
 }
 
@@ -129,17 +138,19 @@ export function CharacterChart({ data }: { data: CharQueryEnvelope }) {
   const entries = rawItems.flatMap((item) => {
     const rec = asRecord(item);
     if (!rec) return [];
-    const detail = (asRecord(rec.detail) ?? rec) as CharacterCardDetail;
-    const glyph = asString(detail.char) ?? asString(rec.char);
+    const detail = (asRecord(rec.detail) ?? (rec.detail === null ? { definition: '字典暂未收录这个字。' } : rec)) as CharacterCardDetail;
+    const glyph = asString(rec.char) ?? asString(detail.char);
     const volume = joinText([detail.kangxiVolume, detail.kangxiSection], ' ');
     return [{ detail, glyph, volume }];
   });
-  if (!entries.length) return null;
+  if (!entries.length) return Array.isArray(result.items) ? <BoardHeader title="汉字查询" subtitle="当前页无匹配汉字" /> : null;
   const sources = entries.filter(({ detail }) => asString(detail.kangxiText));
   const total = asNumber(result.totalKangxiStrokes);
   const name = asString(result.text);
   return <>
-    <BoardHeader title={name ? `汉字解析 · ${name}` : '汉字解析'} subtitle={`共 ${entries.length} 字`}
+    <BoardHeader title={name ? `汉字解析 · ${name}` : '汉字解析'} subtitle={Array.isArray(result.items)
+      ? `共 ${asNumber(result.total) ?? entries.length} 字 · 当前页 ${entries.length} 字`
+      : `共 ${entries.length} 字${result.totalKangxiStrokes === null ? ' · 缺字不合计笔画' : ''}`}
       badges={[{ text: total === undefined ? '' : `康熙总笔画 ${total}`, tone: 'accent' }]} />
     <CharacterCards entries={entries} />
     {!!sources.length && <BoardModalTrigger label="康熙字典原文" title={`康熙字典原典释义（${sources.map(({ glyph }) => glyph).join('')}）`}

@@ -1,4 +1,6 @@
 import type { ClassicExcerpt } from '../../../../systems/classics/types';
+import { liuyaoChangeLabels } from '../../../../systems/liuyao/change-labels';
+import { TABOO_ACTIVE_COUNTER_KEY, type LiuyaoLineFact } from '../../../../systems/liuyao/evidence-types';
 import { asArray, asNumber, asRecord, asString, recordLabels, records, strings } from './types';
 
 const cycleLevels = [['yuan', '元'], ['hui', '会'], ['yun', '运'], ['shi', '世']] as const;
@@ -22,9 +24,10 @@ async function loadHexagramClassics(
   changedName: string,
   moving: readonly number[],
 ) {
-  const [{ ensureYilinLoaded }, { ensureZhouyiLoaded, findHexagram }] = await Promise.all([
+  const [{ ensureYilinLoaded }, { ensureZhouyiLoaded, findHexagram }, { describeChange, selectChangePassages, zhouyiLineName }] = await Promise.all([
     import('../../../../systems/classics/yilin'),
     import('../../../../systems/zhouyi-text'),
+    import('../../../../systems/zhouyi-changes'),
   ]);
   const [{ hexagrams }, yilinEntries] = await Promise.all([ensureZhouyiLoaded(), ensureYilinLoaded()]);
   const zhouyiLines: string[] = [];
@@ -35,7 +38,8 @@ async function loadHexagramClassics(
   for (const position of moving) {
     const line = original.yaos.find((yao) => yao.position === position);
     if (!line) continue;
-    const label = method === 'liuyao' ? `${line.positionName}爻辞` : `动爻 ${line.positionName}`;
+    const name = zhouyiLineName(original, position);
+    const label = method === 'liuyao' ? `${name}爻辞` : `动爻 ${name}`;
     zhouyiLines.push(`${label}：${line.yaoCi}；${line.xiaoXiang}`);
   }
   const changed = changedName ? findHexagram(changedName, hexagrams) : undefined;
@@ -43,6 +47,7 @@ async function loadHexagramClassics(
     const image = method === 'liuyao' ? `；${changed.daXiang}` : '';
     zhouyiLines.push(`变卦《${changed.name}》卦辞：${changed.guaCi}${image}`);
   }
+  if (changed) zhouyiLines.push(describeChange(selectChangePassages(original, changed, moving)));
   return { yilinEntries, zhouyiLines };
 }
 
@@ -57,13 +62,30 @@ async function resolveHexagramMatch(method: 'liuyao' | 'meihua', rec: NonNullabl
     const yaosDetail = records(rec.yaosDetail);
     const changeTypes = yaosDetail
       .filter((y) => Boolean(y.isChanging))
-      .flatMap((y) => [asString(y.changeDirection), ...asArray(y.changeRelations).map(asString)])
-      .filter((x): x is string => Boolean(x));
+      .flatMap((y) => liuyaoChangeLabels({
+        changeDirection: asString(y.changeDirection), changeRelations: strings(y.changeRelations),
+        isHuaMu: y.isHuaMu === true, isHuaJue: y.isHuaJue === true,
+      }));
     const ev = asRecord(rec.evidenceAnalysis);
     const hiddenCount = asArray(ev?.hiddenSpiritFacts).length;
-    const structText = asArray(ev?.structureFacts)
-      .map((s) => asString(asRecord(s)?.promptText) ?? '')
-      .join(' ');
+    const selected = asRecord(ev?.selectedCandidate);
+    const taboo = records(ev?.counterEvidenceFacts).find(item => item.key === TABOO_ACTIVE_COUNTER_KEY);
+    const relations = asRecord(rec.hexagramRelations);
+    const structures = [relations?.original, relations?.changed];
+    const lineFacts: Pick<LiuyaoLineFact, 'position' | 'voidAssessment' | 'monthBreakAssessment'>[] = [];
+    for (const line of records(ev?.lineFacts)) {
+      const position = asNumber(line.position);
+      if (position === undefined) continue;
+      const vacancy = asRecord(line.voidAssessment);
+      const broken = asRecord(line.monthBreakAssessment);
+      lineFacts.push({
+        position,
+        ...(vacancy && (vacancy.status === '真空' || vacancy.status === '假空') && typeof vacancy.condition === 'string'
+          ? { voidAssessment: { status: vacancy.status, reasons: strings(vacancy.reasons), condition: vacancy.condition } } : {}),
+        ...(broken && typeof broken.hasRescue === 'boolean' && typeof broken.condition === 'string'
+          ? { monthBreakAssessment: { hasRescue: broken.hasRescue, reasons: strings(broken.reasons), condition: broken.condition } } : {}),
+      });
+    }
     const topic = asString(ev?.topic);
     const [{ selectLiuyaoClassics }, { yilinEntries, zhouyiLines }] = await Promise.all([
       import('../../../../systems/classics/liuyao'),
@@ -72,11 +94,15 @@ async function resolveHexagramMatch(method: 'liuyao' | 'meihua', rec: NonNullabl
     const excerpts = selectLiuyaoClassics({
       movingCount: changing.length,
       hasFuShen: hiddenCount > 0,
-      category: topic && topic !== 'general' ? topic : undefined,
+      category: topic === 'guaishen' ? 'health' : topic,
+      selectedRelative: asString(selected?.relative),
+      lineFacts,
+      hasTabooClash: Boolean(selected && taboo),
+      tabooMitigation: asString(taboo?.detail),
       changeTypes,
-      isSixClash: structText.includes('六冲'),
-      isSixHarmony: structText.includes('六合'),
-      fanFuYin: structText,
+      isSixClash: structures.includes('六冲卦'),
+      isSixHarmony: structures.includes('六合卦'),
+      fanFuYin: strings(asRecord(rec.fanfuRelations)?.labels).join('、'),
       originalHexagram: originalName || undefined,
       changedHexagram: changedName || undefined,
       yilinEntries,
@@ -235,7 +261,7 @@ export async function resolveBoardClassicsData(
       case 'xiaoliuren': {
         const pName = asString(asRecord(rec.primary)?.name) ?? '';
         const { selectXiaoliurenClassics } = await import('../../../../systems/classics/xiaoliuren');
-        return match('小六壬掌诀古义', selectXiaoliurenClassics(pName));
+        return match('小六壬掌诀古义', selectXiaoliurenClassics(pName, rec));
       }
       case 'taiyi': {
         const chart = asRecord(rec.chart) ?? rec;

@@ -1,8 +1,9 @@
 import { inputError } from '../../core/domain-error-base';
 import { getDivinationTime, getLichunYearBoundaries } from '../calendar';
 import { buildFortuneEvidence } from './fortune-evidence';
-import { baziChinaCivilMidnight, getBaziFortuneYearStart, type calculateBaziFortune } from './fortune';
-import { buildPillarFact, resolveBaziTermTimestamp, resolveBaziYearGanZhi, type BaziRules, type calculateBaziPillars } from './pillars';
+import { baziBeijingTermCut, cycleAt, getBaziFortuneYearStart } from './flow-boundaries';
+import { resolveFlowYearAndGanZhi, type calculateBaziFortune } from './fortune';
+import { buildPillarFact, resolveBaziTermTimestamp, type BaziRules, type calculateBaziPillars } from './pillars';
 
 type Chart = Awaited<ReturnType<typeof calculateBaziPillars>>;
 type Fortune = ReturnType<typeof calculateBaziFortune>;
@@ -19,7 +20,7 @@ export function calculateFortuneYear(
   const { yearBoundary = 'lichun', solarTermMode } = rules ?? {};
   const rawTerms = getLichunYearBoundaries(year);
   const terms = solarTermMode === 'civil-day'
-    ? rawTerms.map((term) => ({ ...term, timestamp: baziChinaCivilMidnight(term.timestamp) }))
+    ? rawTerms.map((term) => ({ ...term, timestamp: baziBeijingTermCut(term.timestamp, rules) }))
     : rawTerms;
   const yearStart = terms[0].timestamp, yearEnd = terms[12].timestamp;
   const start = Math.max(yearStart, fortune.birthTimestamp);
@@ -34,12 +35,12 @@ export function calculateFortuneYear(
   const segments = boundaries.slice(0, -1).map((timestamp, index) => {
     const endTimestamp = boundaries[index + 1];
     const monthIndex = terms.findIndex((term) => term.timestamp > timestamp) - 1;
-    const cycle = fortune.cycles.find((item) => item.startTimestamp <= timestamp && timestamp < item.endTimestamp) ?? null;
+    const cycle = cycleAt(fortune.cycles, timestamp) ?? null;
     const childhood = !!fortune.childhood && fortune.childhood.startTimestamp <= timestamp && timestamp < fortune.childhood.endTimestamp;
     if (monthIndex < 0 || monthIndex >= 12 || (!cycle && !childhood)) throw new Error('无法定位流月或大运区间。');
     const termTs = resolveBaziTermTimestamp(timestamp, solarTermMode);
     const ganZhi = getDivinationTime(new Date(termTs)).ganzhi;
-    const yearGanZhi = resolveBaziYearGanZhi(termTs, ganZhi.year, yearBoundary);
+    const { yearGanZhi } = resolveFlowYearAndGanZhi(timestamp, yearBoundary, solarTermMode);
     const flowYear = buildPillarFact(yearGanZhi, dayMaster, false, chart.basis.earthRule);
     const month = buildPillarFact(ganZhi.month, dayMaster, false, chart.basis.earthRule);
     const active = [

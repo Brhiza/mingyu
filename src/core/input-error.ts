@@ -35,6 +35,12 @@ function fieldLabel(key: string): string {
 
 function formatInputIssueMessage(issue: InputIssue, unknownKey?: string): string {
   if (issue.code === 'unrecognized_keys') {
+    if (unknownKey === 'liuyaoTemplate' || unknownKey === 'liurenTemplate') {
+      const choices = unknownKey === 'liuyaoTemplate' ? 'general、relationship、career、wealth、health' : 'general、relationship、career、wealth';
+      return `不支持 ${unknownKey}，请改用 prompt.topicId，可选 ${choices} 等主题。`;
+    }
+    if (unknownKey === 'fixLeap') return '不支持 fixLeap，请改用 leapMonthMode，可选 same、split-15 或 next。';
+    if (unknownKey === 'ziweiAlgorithm') return '不支持 ziweiAlgorithm，请改用 ziweiRules.algorithm，可选 default、zhongzhou 或 beipai。';
     const field = unknownKey === undefined ? '' : `（${shorten(fieldLabel(unknownKey), 80)}）`;
     return `包含未识别的字段${field}，请检查输入。`;
   }

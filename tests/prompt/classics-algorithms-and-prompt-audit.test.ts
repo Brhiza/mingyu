@@ -141,9 +141,11 @@ test('六爻：空亡、月破救应、忌神明动克用与救应、伏神及�
   assert.ok(withTaboo.some((e) => e.book === '黄金策' && e.textType === 'verbatim' && e.title === '日月主宰与原忌制化'));
   assert.equal(withoutTaboo.some((e) => e.title === '日月主宰与原忌制化'), false);
 
-  // 案例 C：旬空命中仅在 hasVoid=true 时触发《增删卜易·旬空章》原典
-  const withVoid = selectLiuyaoClassics({ hasVoid: true, voidStatus: '本爻空亡（真空倾向）' });
-  const withoutVoid = selectLiuyaoClassics({ hasVoid: false });
+  // 案例 C：只有逐爻旬空判据可触发《增删卜易·旬空章》原典。
+  const withVoid = selectLiuyaoClassics({ lineFacts: [
+    { position: 1, voidAssessment: { status: '真空', reasons: ['月破兼空'], condition: '无救应，出空前不可径断' } },
+  ] });
+  const withoutVoid = selectLiuyaoClassics({ lineFacts: [{ position: 1 }] });
   assert.ok(withVoid.some((e) => e.book === '增删卜易' && e.chapter === '卷二·旬空章' && e.textType === 'verbatim'));
   assert.equal(withoutVoid.some((e) => e.chapter === '卷二·旬空章'), false);
 });

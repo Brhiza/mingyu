@@ -1,3 +1,4 @@
+import { computeExactAge } from '../minor-guard';
 import type { LunarDay } from 'tyme4ts';
 import type { calculateSuyaoMonthEvidence, calculateSuyaoSiderealDayEvidence } from './timing-evidence';
 import suyaoDataTables from './suyao-tables.json';
@@ -17,8 +18,9 @@ const dateSpan = (span: readonly [SolarDay, SolarDay] | undefined): string =>
 export function formatSuyaoTiming(
   data: SuyaoData,
   monthEvidence: ReturnType<typeof calculateSuyaoMonthEvidence>,
-  siderealDay: ReturnType<typeof calculateSuyaoSiderealDayEvidence>,
+  siderealDay: ReturnType<typeof calculateSuyaoSiderealDayEvidence> | null,
   hasMonthOrCollabScope: boolean,
+  presentation: 'standalone' | 'embedded' = 'standalone',
 ): string {
   const describeRelation = (relation: SuyaoData['timing']['day']['relation']) =>
     `${relation.relation} · ${relation.distanceTier ?? '—'} · ${SANJIU_POLARITY_LABELS[relation.polarity]}`;
@@ -39,13 +41,12 @@ export function formatSuyaoTiming(
   const lunarMonthGregorian = dateSpan(monthEvidence.monthSpan);
   const ryohanGregorian = dateSpan(monthEvidence.ryohanSpan);
   const daysUntilRyohan = month.ryohan ? month.ryohan.startLunarDay - day.lunarDay : 0;
-  const siderealTimingLine = siderealDay
-    ? (() => {
-        const { relation, mansion } = siderealDay;
-        const rokugaiTag = day.isRyohan && relation.rokugai ? `（六害·${relation.rokugai}：${relation.note ?? ''}）` : '';
-        return `- 恒星真宿（${data.person1.siderealMansion.fullName}）同源流日对照：真宿流日(${mansion?.fullName ?? ''})${describeRelation(relation)}${rokugaiTag}（注：恒星真宿仅作同源天文流日对照，不与农历查表流年/流月跨系相减）。`;
-      })()
-    : '';
+  const siderealTimingLine = !siderealDay ? '' : !siderealDay.samples.length
+    ? '- ' + siderealDay.summary + '。'
+    : siderealDay.samples.map(({ relation, mansion, partner, offset }) => {
+        const fold = siderealDay.samples.length > 1 ? `当地正午重复（${offset}），` : '';
+        return `- ${fold}恒星真宿（${data.person1.siderealMansion.fullName}）同源流日对照：真宿流日(${mansion.fullName})${describeRelation(relation)}${partner ? '；乙方同刻对照：' + describeRelation(partner) : ''}（按${data.person2 ? '甲方' : '命主'}所在时区民用正午取月亮；恒星真宿只与同源真宿比较，不套用农历凌犯或六害）。`;
+      }).join('\n');
   const splitPhase = monthEvidence.splitLeapMonth ? (day.lunarDay < 16 ? '闰月上半月' : '闰月下半月') : '';
   const intervalLabel = splitPhase || '本月';
   const ryohanStatusTag = !month.ryohan
@@ -107,6 +108,7 @@ export function formatSuyaoTiming(
     `- 农历 ${year.lunarYear} 年值${year.mansion.fullName}，流年三九为${describeRelation(year.relation)}${bidirectional('流年', year.relation)}。`,
     `- 本月按农历月计（参考日对应农历 ${month.isLeapMonth ? '闰' : ''}${displayMonth}月${shiftedNote}${lunarMonthGregorian}），值${month.mansion.fullName}，流月三九为${describeRelation(month.relation)}${bidirectional('流月', month.relation)}。`,
     siderealTimingLine,
+    siderealDay?.samples.length && siderealDay.detail ? '- ' + siderealDay.detail + '。' : '',
     ...(crossNameGuardLine ? [crossNameGuardLine] : []),
     `- ${data.person2 ? `甲方（${data.person1.name}）` : ''}${referenceDate.year}年${referenceDate.month}月${referenceDate.day}日历表日宿为${day.mansion.fullName}，${describeRelation(day.relation)}。`,
     ...(data.person2 ? [
@@ -123,11 +125,16 @@ export function formatSuyaoTiming(
     nonRyohanCautionNote,
     day.relation.isReversed ? `- 凌犯判定：常规${SANJIU_POLARITY_LABELS[day.relation.normalPolarity]}，当日${SANJIU_POLARITY_LABELS[day.relation.polarity]}${day.relation.rokugai ? `，六害${day.relation.rokugai}，${day.relation.note}` : ''}。` : '',
     ...(() => {
-      const jy1 = calculateJiuyaoYear(data.person1.lunarDate.year, year.lunarYear);
-      const jy2 = data.person2 ? calculateJiuyaoYear(data.person2.lunarDate.year, year.lunarYear) : null;
       const lines: string[] = [];
-      if (jy1) lines.push(`- ${data.person2 ? `${data.person1.name}` : ''}虚岁${jy1.nominalAge}岁值${jy1.star}（${jy1.luck}：${jy1.tip}）；`);
-      if (jy2 && data.person2) lines.push(`- ${data.person2.name}虚岁${jy2.nominalAge}岁值${jy2.star}（${jy2.luck}：${jy2.tip}）。`);
+      for (const key of ['person1', 'person2'] as const) {
+        const person = data[key], birth = data.input[key];
+        if (!person || !birth) continue;
+        const star = calculateJiuyaoYear(person.lunarDate.year, year.lunarYear);
+        const age = computeExactAge(birth, referenceDate);
+        if (!star || age < 0) continue;
+        const exact = presentation === 'standalone' ? `${age}周岁/农历` : '';
+        lines.push(`- ${data.person2 ? person.name : ''}${exact}虚岁${star.nominalAge}岁值${star.star}（${star.luck}：${star.tip}）${key === 'person1' ? '；' : '。'}`);
+      }
       return lines;
     })(),
   ].filter(Boolean).join('\n');

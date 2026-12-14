@@ -8,6 +8,7 @@ import {
   FolderPlus,
   Info,
   LayoutGrid,
+  Monitor,
   Moon,
   RefreshCw,
   Settings,
@@ -17,8 +18,9 @@ import {
 import { formatGenderLabel } from '../../systems/shared/declarative';
 import { formatBirthTimeText, type PersonalCase } from '../../web/workspace/cases-store';
 import { subscribeDisplayThemeMode } from '../hooks/useWorkspacePreferences';
-import { getDisplayThemeMode, setDisplayThemeMode } from '../workspace-catalog';
-import { Badge, Button, Card, PageHeader, Switch } from '../../components/ui/index';
+import { getDisplayThemePreference, setDisplayThemeMode, type DisplayThemePreference } from '../workspace-catalog';
+import { ThemeModePicker } from './ThemeModePicker';
+import { Badge, Button, Card, PageHeader } from '../../components/ui/index';
 
 export interface MePageProps {
   activeCase: PersonalCase | null;
@@ -96,12 +98,12 @@ export function MePage({
   onOpenSettings,
   onOpenAbout,
 }: MePageProps) {
-  const [darkMode, setDarkMode] = React.useState<boolean>(() => getDisplayThemeMode() === 'dark');
-  React.useLayoutEffect(() => subscribeDisplayThemeMode(() => setDarkMode(getDisplayThemeMode() === 'dark')), []);
-
-  const handleToggleDarkMode = (checked: boolean) => {
-    setDarkMode(checked);
-    setDisplayThemeMode(checked ? 'dark' : 'light');
+  const [mode, setMode] = React.useState(getDisplayThemePreference);
+  React.useLayoutEffect(() => subscribeDisplayThemeMode(() => setMode(getDisplayThemePreference())), []);
+  const ModeIcon = mode === 'auto' ? Monitor : mode === 'dark' ? Moon : Sun;
+  const changeMode = async (next: DisplayThemePreference) => {
+    await setDisplayThemeMode(next);
+    setMode(getDisplayThemePreference());
   };
 
   const activeCaseSummary = activeCase
@@ -178,21 +180,17 @@ export function MePage({
           }
           onClick={onOpenConnect}
         />
-        <div className="flex min-h-[44px] items-center justify-between gap-2.5 px-3.5 py-2">
+        <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-2.5 px-3.5 py-2">
           <span className="flex min-w-0 items-center gap-3">
             <span
               aria-hidden="true"
               className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-soft)] text-[var(--accent-strong)]"
             >
-              {darkMode ? <Moon className="h-4 w-4" aria-hidden="true" /> : <Sun className="h-4 w-4" aria-hidden="true" />}
+              <ModeIcon className="h-4 w-4" aria-hidden="true" />
             </span>
-            <span className="truncate text-[13.5px] font-bold text-[var(--text-strong)]">深色模式</span>
+            <span className="truncate text-[13.5px] font-bold text-[var(--text-strong)]">主题模式</span>
           </span>
-          <Switch
-            aria-label="切换深色模式"
-            checked={darkMode}
-            onCheckedChange={handleToggleDarkMode}
-          />
+          <ThemeModePicker value={mode} onChange={changeMode} />
         </div>
         {settings.map(({ label, onClick, ...row }) => onClick && <MeRow key={label} label={label} onClick={onClick} {...row} />)}
       </Card>

@@ -15,7 +15,6 @@ import { birthTimezoneMinutes, correctBirthClock, normalizeChinaHistoricalDstOff
 import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
 import { resolveOffsetAtInstant } from './shared/resolved-instant';
 import { calculateQizhengData } from './qizheng';
-import { createSolarIlluminationCalculator } from './astronomy/solar-illumination';
 import { createQizhengMoonPhaseCalculator } from './qizheng/moon-phase';
 import { sampleLongitudes } from './qizheng/positions';
 import { resolveQizhengOptions } from './defaults';
@@ -38,6 +37,9 @@ export function qizhengRangeFingerprint(chart: Chart) {
     localDate: chart.basis.localDateTime.slice(0, 10), timezone: chart.basis.timezone, timeBranchIndex: chart.basis.timeBranchIndex, ...(chart.basis.civilTimezone !== undefined ? { civilTimezone: chart.basis.civilTimezone } : {}),
     mingGong: chart.mingGong, shenGong: chart.shenGong, mingZhu: chart.mingZhu, twelvePalaces: chart.twelvePalaces,
     mingDu: { xiu: chart.mingDu.xiu, duZhu: chart.mingDu.duZhu },
+    // 同宫且吊照类别未变，也可能跨过顶度 1° / 3° 的断点。偏差值另行逐秒累计。
+    dingDu: chart.dingDuFlanking.dingDuHits.map(({ star, target, tightness, sameSign, polarity }) =>
+      [star, target, tightness, sameSign, polarity]).sort(),
     tenStemTransforms: chart.tenStemTransforms, patterns: chart.patterns,
     stars: discreteStars(chart.stars), aspects: discreteAspects(chart.aspects),
     shensha: chart.shensha, enNan: chart.enNan,
@@ -60,8 +62,16 @@ export function qizhengRangeFingerprint(chart: Chart) {
 
 export function qizhengRangeSamples(chart: Chart): Array<[string, number, number?]> {
   const limits = chart.timeLords, major = limits?.currentMajorLimit;
+  const starMetrics = (stars: Chart['stars'], prefix: string) => stars.flatMap((star): Array<[string, number, number?]> => {
+    const key = `${prefix}.${star.name}`;
+    const metrics: Array<[string, number, number?]> = [[`${key}.longitude`, star.longitude, 360], [`${key}.xiuDegree`, star.xiuDegree]];
+    if (star.sunSeparationDeg !== undefined) metrics.push([`${key}.sunSeparationDeg`, star.sunSeparationDeg]);
+    return metrics;
+  });
   const metrics: Array<[string, number, number?]> = [
     ['mingDu.longitude', chart.mingDu.longitude, 360], ['mingDu.degreeInSign', chart.mingDu.degreeInSign], ['mingDu.xiuDegree', chart.mingDu.xiuDegree],
+    ...chart.dingDuFlanking.dingDuHits.map(({ star, target, orbDeg }): [string, number] =>
+      [`dingDu.${star}.${target}.orbDeg`, orbDeg]),
   ];
   if (major && limits) {
     for (const field of ['mingDegree', 'mingYears', 'totalCycleYears'] as const) {
@@ -74,9 +84,9 @@ export function qizhengRangeSamples(chart: Chart): Array<[string, number, number
   }
   return [
     ...(metrics),
-    ...chart.stars.flatMap((star): Array<[string, number, number?]> => [[`stars.${star.name}.longitude`, star.longitude, 360], [`stars.${star.name}.xiuDegree`, star.xiuDegree]]),
+    ...starMetrics(chart.stars, 'stars'),
     ...chart.aspects.flatMap((aspect): Array<[string, number, number?]> => [[`aspects.${aspect.star1}.${aspect.star2}.${aspect.type}.actualAngle`, aspect.actualAngle], [`aspects.${aspect.star1}.${aspect.star2}.${aspect.type}.orb`, aspect.orb]]),
-    ...(chart.flowing?.stars.flatMap((star): Array<[string, number, number?]> => [[`flowing.stars.${star.name}.longitude`, star.longitude, 360], [`flowing.stars.${star.name}.xiuDegree`, star.xiuDegree]]) ?? []),
+    ...(chart.flowing ? starMetrics(chart.flowing.stars, 'flowing.stars') : []),
     ...(chart.flowing?.transits.flatMap((aspect): Array<[string, number, number?]> => [[`flowing.transits.${aspect.star1}.${aspect.star2}.${aspect.type}.actualAngle`, aspect.actualAngle], [`flowing.transits.${aspect.star1}.${aspect.star2}.${aspect.type}.orb`, aspect.orb], [`flowing.transits.${aspect.star1}.${aspect.star2}.${aspect.type}.orbRatio`, aspect.orbRatio]]) ?? []),
     ...(chart.flowing?.period ? qizhengPeriodEventOccurrences(chart.flowing.period.events).map(({ identity, event }): [string, number] => [`period.events.${identity}.utcTimestamp`, event.utcTimestamp]) : []),
     ['sun.geometricAltitudeDegrees', chart.illumination.sun.geometricAltitudeDegrees], ['sun.azimuthDegrees', chart.illumination.sun.azimuthDegrees, 360],
@@ -106,7 +116,7 @@ async function calculateRange(input: Input, runtime?: RuntimeContext) {
   if (input.gender && resolvedFlowTime && (resolvedFlowTime.timestamp < lastInstant.utcMs || resolvedFlowTime.flowYear < lastInstant.civilParts.year)) {
     throw inputError('行限的流曜时刻不得早于出生时刻；出生范围的所有候选均须满足。', 'flow');
   }
-  const context = { qizhengPeriodData: runtime?.qizhengPeriodData, solarIllumination: createSolarIlluminationCalculator(), moonPhase: createQizhengMoonPhaseCalculator(), resolvedFlowTime,
+  const context = { qizhengPeriodData: runtime?.qizhengPeriodData, moonPhase: createQizhengMoonPhaseCalculator(), resolvedFlowTime,
     ...(input.flow && coverage.endIndex - coverage.startIndex > 1 ? { flowSky: new Map() } : {}) };
   const limitation = `逐秒采样仅覆盖本页；相邻页指纹相同的边界分支属于同一连续分支。连续指标为采样最小最大值；圆周指标相对分支首值展开，可能超出 0–360。${input.periodEvents ? '周期事件仅覆盖结果列出的星曜与相位；时间范围为出生采样所得最小值和最大值。' : '流曜仅为指定瞬时，未扫描周期事件。'}`;
   return scanBirthRangePage(window, qizhengRangePageInput(input), limitation, {
@@ -192,9 +202,8 @@ function checkSavedQizhengEndpoints(input: Input) {
       corrected = await correctBirthClock({ ...birth, second: birth.second ?? 0 }, { utcTimestamp: timestamp, timezone });
       correctedClocks.set(timestamp, corrected);
     }
-    const matchesClock = (clock: typeof corrected) => sameJsonValue(basis.trueSolarCorrection, clock.correction, 1e-9)
-      && sameJsonValue(basis.palaceClock, getCivilDateTimeAtFixedOffset(new Date(clock.timestamp), timezone));
-    if (!matchesClock(corrected)) throw mismatch();
+    if (!sameJsonValue(basis.trueSolarCorrection, corrected.correction, 1e-9)
+      || !sameJsonValue(basis.palaceClock, getCivilDateTimeAtFixedOffset(new Date(corrected.timestamp), timezone))) throw mismatch();
   };
 }
 

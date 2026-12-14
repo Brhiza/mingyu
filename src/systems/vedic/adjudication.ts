@@ -1,12 +1,9 @@
 import { parseQuestionContext, type QuestionTopic } from '../question-context';
-import { civilYmdFromIso, resolveIsMinor } from '../minor-guard';
+import { detectVedicMinor } from './topic-focus';
 import { fillTemplate } from '../shared/declarative';
-import { parseIsoTimestamp } from '../shared/fixed-offset-time';
-import { normalizeDegrees, shortestArcDegrees as angularDistance } from '../astronomy/circle-math';
-import { ascendantLongitude } from '../qizheng/positions';
+import { classifyVedicCombustion, isVedicYogaAffliction, MILD_COMBUSTION_DEG } from './yoga-evidence';
 import { GRAHA_DIGNITY_RULES, GRAHA_NAMES, RASHIS, type GrahaKey } from './constants';
 import { evaluateLagnaFunctionalRoles } from './analysis';
-import { MANGALIK_SEVERITY_LABELS, evaluateManglik } from './dosha';
 import { evaluateD9DignityState, describeVedicGrahaRuleRole, buildVedicDashaAdjudication } from './dasha-adjudication';
 import { buildVedicGocharaSection, type VedicChartData } from './gochara-adjudication';
 import copy from './data/vedic-interpretation.json';
@@ -18,29 +15,6 @@ export {
   evaluateD9DignityState,
   type VedicChartData,
 };
-
-export const DEEP_COMBUSTION_DEG = 3;
-export const MILD_COMBUSTION_DEG = 5;
-
-export interface VedicCombustionClassification {
-  sep: number;
-  isDeep: boolean;
-  isMild: boolean;
-  level: 'deep' | 'mild' | 'normal';
-}
-
-/** 统一判定行星相对太阳的燃烧角度与深/常/轻三档口径。 */
-export function classifyVedicCombustion(planetLon: number, sunLon: number): VedicCombustionClassification {
-  const sep = angularDistance(planetLon, sunLon);
-  const isDeep = sep <= DEEP_COMBUSTION_DEG;
-  const isMild = !isDeep && sep > MILD_COMBUSTION_DEG;
-  return {
-    sep,
-    isDeep,
-    isMild,
-    level: isDeep ? 'deep' : isMild ? 'mild' : 'normal',
-  };
-}
 
 const VEDIC_TOPIC_FOCUS: Record<string, { label: string; houses: readonly number[]; needD10: boolean }> = {
   relationship: { label: '感情婚恋', houses: [1, 5, 7, 11, 4, 8], needD10: false },
@@ -62,12 +36,7 @@ const VEDIC_TOPIC_FOCUS: Record<string, { label: string; houses: readonly number
 
 /** 结合主题选项与提问关键词解析印占焦点宫位与分盘展开层级。 */
 export function resolveVedicFocus(data: VedicChartData, question: string, topic?: string, isDetailed = false) {
-  const refIso = data.gochara?.referenceTime ?? data.dashas?.active?.targetUtcDateTime;
-  const isMinor = resolveIsMinor({
-    births: [data.input?.birth, (data.input as { birth2?: typeof data.input.birth } | undefined)?.birth2],
-    ref: civilYmdFromIso(refIso, true),
-    question,
-  });
+  const isMinor = detectVedicMinor(data, question);
   const parsedQ = parseQuestionContext(question);
   const rawFocusTopic: string = topic && topic !== 'life'
     ? topic
@@ -111,55 +80,6 @@ export function resolveVedicFocus(data: VedicChartData, question: string, topic?
   return { effectiveFocusTopic, hasRelCue, focusCfg, needD10, focusHouseSet, focusDisplayLabel, isMinor };
 }
 
-/** 评估上升点处于 Rashi Sandhi 交界时的换座风险与火星煞变化。 */
-export function evaluateVedicSandhiNotice(data: VedicChartData): string {
-  if (data.lagna.signDeg >= 1 && data.lagna.signDeg <= 29) return '';
-  const isStart = data.lagna.signDeg < 1;
-  const marginDeg = isStart ? data.lagna.signDeg : 30 - data.lagna.signDeg;
-  const birthTs = parseIsoTimestamp(data.basis.utcDateTime);
-  let approxMins = Math.max(1, Math.round(marginDeg * 4));
-  if (Number.isFinite(birthTs)) {
-    const { latitude: lat, longitude: lon } = data.basis.coordinates;
-    const asc0 = ascendantLongitude(birthTs, lat, lon);
-    const asc10 = ascendantLongitude(birthTs + 600_000, lat, lon);
-    const dAsc10 = ((asc10 - asc0 + 360) % 360);
-    if (dAsc10 > 0.1 && dAsc10 < 20) {
-      approxMins = Math.max(1, Math.round(marginDeg / (dAsc10 / 10)));
-    }
-  }
-  const adjIdx = (data.lagna.signIndex + (isStart ? 11 : 1)) % 12;
-  const adjSign = RASHIS[adjIdx].zhCN;
-  const adjManglik = evaluateManglik(data.grahas, adjIdx, true);
-  let manglikShift = '';
-  if (adjManglik.effectiveSeverity !== data.doshas.manglik.effectiveSeverity) {
-    if (data.doshas.manglik.effectiveSeverity === 'none' && adjManglik.hits.length) {
-      const lagnaHit = adjManglik.hits.find((h) => h.from === 'lagna') ?? adjManglik.hits[0]!;
-      manglikShift = `（换座后由无转为触发：火星落上升第${lagnaHit.house}宫，原始${MANGALIK_SEVERITY_LABELS[adjManglik.rawSeverity]}、经解救为${MANGALIK_SEVERITY_LABELS[adjManglik.effectiveSeverity]}）`;
-    } else if (adjManglik.effectiveSeverity === 'none') {
-      manglikShift = '（换座后火星煞解除）';
-    } else {
-      manglikShift = `（换座后火星煞变为${MANGALIK_SEVERITY_LABELS[adjManglik.effectiveSeverity]}）`;
-    }
-  }
-  const h1Planets = Object.values(data.grahas).filter((g) => g.houseD1 === 1).map((g) => g.zhName);
-  const d9AdjIdx = (data.lagna.d9SignIndex + (isStart ? 11 : 1)) % 12;
-  const shiftText = h1Planets.length
-    ? `；原1宫(${h1Planets.join('/')})将退入${isStart ? '2' : '12'}宫、既有格局及D9上升(${data.lagna.d9SignZh}→${RASHIS[d9AdjIdx].zhCN})均须重算`
-    : '';
-  return `（⚠️上升处${isStart ? '初度' : '末度'}Rashi Sandhi，距${adjSign}界仅${marginDeg.toFixed(2)}°/约${approxMins}分钟；若跨座换上升将改换${adjSign}盘及全盘宫主${manglikShift}${shiftText}）`;
-}
-
-export function computeVedicLunarPhase(data: VedicChartData) {
-  const sunLonAbs = data.grahas.sun.signIndex * 30 + data.grahas.sun.signDeg;
-  const moonLonAbs = data.grahas.moon.signIndex * 30 + data.grahas.moon.signDeg;
-  const moonSunElong = normalizeDegrees(moonLonAbs - sunLonAbs);
-  const lunarWaxing = moonSunElong > 0 && moonSunElong <= 180;
-  const tithiNum = Math.floor(moonSunElong / 12) + 1;
-  const pakshaDay = ((tithiNum - 1) % 15) + 1;
-  const pakshaLabel = lunarWaxing ? '白半月(盈月·Shukla)' : '黑半月(亏月·Krishna)';
-  return { sunLonAbs, moonSunElong, lunarWaxing, tithiNum, pakshaDay, pakshaLabel };
-}
-
 export function buildVedicD9ShiftTags(grahas: VedicChartData['grahas']): string[] {
   return Object.values(grahas).flatMap((g) => {
     if (g.key === 'rahu' || g.key === 'ketu') return [];
@@ -197,7 +117,8 @@ export function findVedicAxisDoshas(lagnaSignIndex: number, _houses?: VedicChart
   return { badhakaHouse, badhakaLord, kendradhipatiLords, kendradhipatiSet: new Set(kendradhipatiLords), roles };
 }
 
-export function buildVedicYogasAndCounterevidence(data: VedicChartData, lunarWaxing: boolean, sunLonAbs: number) {
+export function buildVedicYogasAndCounterevidence(data: VedicChartData) {
+  const lunarWaxing = data.panchanga.tithi.paksha === 'shukla';
   const { badhakaHouse, badhakaLord, kendradhipatiLords, kendradhipatiSet, roles } = findVedicAxisDoshas(
     data.lagna.signIndex,
     data.houses,
@@ -224,12 +145,7 @@ export function buildVedicYogasAndCounterevidence(data: VedicChartData, lunarWax
           : '';
         return `- ${cleanName}〔条件性象狮格〕：${y.evidence}（宽口径月木同宫/四正成象狮格；严口径因${notes || (lunarWaxing ? '月虽盈满但木星缺吉曜照援' : '亏月且木星缺吉曜照援')}${waningMoonNote}仅作条件参考）`;
       }
-      const hasMajorAffliction = !y.cancelled && y.counterevidence.some((c) =>
-        c.code === 'combustion'
-        || c.code === 'deep_combustion'
-        || c.code === 'debilitation'
-        || c.code === 'node_conjunction'
-        || /深度日灼|受日灼|轻度日光|落陷|逆行|罗睺|计都/u.test(c.text));
+      const hasMajorAffliction = !y.cancelled && y.counterevidence.some(isVedicYogaAffliction);
       const baseTag = y.cancelled ? '已破格' : !y.present && y.status === 'weakened' ? '条件性证据' : y.type + (y.status === 'suppressed' ? '格受压制' : '');
       return `- ${cleanName}〔${baseTag}${hasMajorAffliction ? '·受克减力' : ''}〕：${y.evidence}${notes ? `｜反证 ${notes}` : ''}`;
     })
@@ -246,9 +162,9 @@ export function buildVedicYogasAndCounterevidence(data: VedicChartData, lunarWax
   const combustFindings = Object.values(data.grahas)
     .filter((g) => g.isCombust && g.key !== 'sun')
     .map((g) => {
-      const { sep, isDeep, isMild } = classifyVedicCombustion(g.signIndex * 30 + g.signDeg, sunLonAbs);
-      const cLabel = isDeep ? '深度日灼' : isMild ? '轻度日光(>5°·不按严重灼伤论)' : '日灼';
-      return `${g.zhName}(D1第${g.houseD1}宫·距日${sep.toFixed(1)}°${cLabel})`;
+      const { degrees, isDeep, isMild } = classifyVedicCombustion(g.lon, data.grahas.sun.lon);
+      const cLabel = isDeep ? '深度日灼' : isMild ? `轻度日光(>${MILD_COMBUSTION_DEG}°·不按严重灼伤论)` : '日灼';
+      return `${g.zhName}(D1第${g.houseD1}宫·距日${degrees}°${cLabel})`;
     });
   const rahuHouseD1 = data.grahas.rahu.houseD1;
   const ketuHouseD1 = data.grahas.ketu.houseD1;

@@ -4,15 +4,17 @@ import type { ziweiIndependentInput } from '../../schemas/index';
 import { trueSolarTime } from '../astronomy/true-solar';
 import { selectZiweiClassics } from '../classics/index';
 import { parseQuestionContext, type QuestionTopic } from '../question-context';
-import { civilYmdFromIso, isMinorAge, resolveIsMinor } from '../minor-guard';
-import { getLunarDayAt } from '../lunar-calendar';
-import { addCivilDays, parseIsoTimestamp } from '../shared/civil-time';
-import { getCivilDateTimeAtFixedOffset } from '../shared/fixed-offset-time';
+import { resolveIsMinor } from '../minor-guard';
+import { alternateDstClock, previousShichenLongitude, shichenBoundaryMinutes } from '../shared/natal-boundary';
+import { parseIsoTimestamp, getCivilDateTimeAtFixedOffset, HOUR_MS } from '../shared/civil-time';
+import { natalAge, natalCivilDay } from '../shared/natal-age';
 import type { ZiweiExactData } from '../ziwei';
-import { readNatalAstrolabe } from './horoscope-range';
+import { timeIndex, restoreZiweiFlowClock, readZiweiHoroscope, readNatalAstrolabe } from './horoscope-sampler';
 import catalog from './data/independent-ziwei-catalog.json';
 import copy from './data/prompt-copy.json';
-import { getMutagensByStem, normalizeZiweiRules, type HeavenlyStem, type ZiweiEngineRules } from './index';
+import { resolveZiweiRules } from '../defaults';
+import { formatZiweiDstWarning, formatZiweiRulesSummary } from './rule-summary';
+export { formatZiweiRulesSummary, mutagenLabels } from './rule-summary';
 
 type Input = z.infer<typeof ziweiIndependentInput>;
 export type ZiweiPromptOptions = Input['prompt'];
@@ -35,14 +37,6 @@ export const ZIWEI_QUESTION_TOPIC_MAP: Partial<Record<QuestionTopic, ZiweiTopic>
 export const topicLabels: Record<ZiweiTopic, string> = copy.topicLabels;
 export const topicFocus: Record<ZiweiTopic, string> = copy.topicFocus;
 export const schoolTasks = copy.schoolTasks;
-export const mutagenLabels: Record<ZiweiEngineRules['mutagenSchool'], string> = copy.mutagenLabels;
-
-const algorithmLabels: Record<ZiweiEngineRules['algorithm'], string> = copy.algorithmLabels;
-const plateLabels: Record<ZiweiEngineRules['plateType'], string> = copy.plateLabels;
-const leapLabels: Record<ZiweiEngineRules['leapMonthMode'], string> = copy.leapLabels;
-const yearDivideLabels: Record<ZiweiEngineRules['yearDivide'], string> = copy.yearDivideLabels;
-const dayDivideLabels: Record<ZiweiEngineRules['dayDivide'], string> = copy.dayDivideLabels;
-
 export const MINOR_SUPPRESSED_TOPICS = new Set<ZiweiTopic>([
   'relationship',
   'relationship-push',
@@ -56,22 +50,7 @@ export function validateCandidateReferenceTime(timestamp: number, endTimestamp: 
   }
 }
 
-export function formatZiweiStarLabel(
-  star: { name: string; brightness?: string; mutagen?: string },
-  opts?: { parenBrightness?: boolean },
-): string {
-  const rawBright = star.brightness ?? '';
-  const bright = rawBright === '不' ? '不得' : rawBright;
-  const useParen = Boolean(opts?.parenBrightness || (rawBright === '不' && star.mutagen));
-  const brightPart = bright ? (useParen ? `(${bright})` : bright) : '';
-  return `${star.name}${brightPart}${star.mutagen ? `·化${star.mutagen}` : ''}`;
-}
-
-/** 格式化本命宫名并补齐“宫”字尾（避免命宫→命宫宫）。 */
-export function formatZiweiPalaceNameTag(name?: string): string {
-  if (!name) return '';
-  return name.endsWith('宫') ? name : `${name}宫`;
-}
+export { formatZiweiStarLabel, formatZiweiPalaceNameTag } from './palace-utils';
 
 /** Collect major star names from 命宫/身宫, falling back to all natal palaces if empty. */
 export function collectZiweiMajorStars(
@@ -153,67 +132,15 @@ export function selectZiweiClassicsForPalaces(
   });
 }
 
-export function formatZiweiRulesSummary(rules: ZiweiEngineRules): string {
-  const brightnessLabels: Record<ZiweiEngineRules['brightnessSchool'], string> = {
-    default: '标准庙旺',
-    quanshu: '《全书》庙旺口径',
-    zhongzhou: '中州星表庙旺口径',
-  };
-  return [
-    `${algorithmLabels[rules.algorithm]}安星`,
-    ...(rules.mutagenSchool !== 'default' ? [mutagenLabels[rules.mutagenSchool]] : []),
-    ...(rules.brightnessSchool !== 'default' ? [brightnessLabels[rules.brightnessSchool]] : []),
-    ...(rules.kuiYueMode === 'quanshu' ? ['《全书》辛年魁寅钺午'] : []),
-    ...(rules.shangShiMode === 'fixed' ? ['伤使固定仆疾'] : rules.shangShiMode === 'zhongzhou' ? ['伤使阴男阳女互换'] : []),
-    ...(rules.plateType !== 'heaven' ? [plateLabels[rules.plateType]] : []),
-    ...(rules.tianmaMode !== 'year' ? ['月马'] : []),
-    leapLabels[rules.leapMonthMode],
-    `年分界=${yearDivideLabels[rules.yearDivide] ?? rules.yearDivide}，运限分界=${yearDivideLabels[rules.horoscopeDivide] ?? rules.horoscopeDivide}，晚子日界=${dayDivideLabels[rules.dayDivide] ?? rules.dayDivide}${rules.ageDivide === 'birthday' ? '，年龄分界=按生辰' : ''}`,
-  ].join('；');
-}
+export const DEFAULT_ZIWEI_RULE_SUMMARY = formatZiweiRulesSummary(resolveZiweiRules());
 
-export const DEFAULT_ZIWEI_RULE_SUMMARY = formatZiweiRulesSummary(normalizeZiweiRules(undefined));
-
-export function resolveZiweiAgeInfo(data: ZiweiExactData, referenceTime?: string) {
-  const birthDateParts = data.basis.effectiveDate.split('-').map(Number);
-  const [by, bm, bd] = birthDateParts;
-  if (!Number.isFinite(by) || !Number.isFinite(bm) || !Number.isFinite(bd)) {
-    return { ageAnchorText: '', isMinor: false, birthYear: NaN, refYear: NaN };
-  }
-  let refDateText = '';
-  let ry = NaN;
-  let rm = NaN;
-  let rd = NaN;
-  if (data.reference?.localDateTime) {
-    refDateText = data.reference.localDateTime.slice(0, 10);
-    [ry, rm, rd] = refDateText.split('-').map(Number);
-  } else if (referenceTime) {
-    const parsedRefTs = parseIsoTimestamp(referenceTime);
-    if (Number.isFinite(parsedRefTs)) {
-      const civil = getCivilDateTimeAtFixedOffset(new Date(parsedRefTs), data.basis.timezone);
-      ry = civil.year;
-      rm = civil.month;
-      rd = civil.day;
-      refDateText = `${ry}-${String(rm).padStart(2, '0')}-${String(rd).padStart(2, '0')}`;
-    }
-  }
-  if (!refDateText || !Number.isFinite(ry)) {
-    return {
-      ageAnchorText: '',
-      isMinor: isMinorAge({ year: by, month: bm, day: bd }, civilYmdFromIso(undefined, true)),
-      birthYear: by,
-      refYear: NaN,
-    };
-  }
-  const passedBday = rm > bm || (rm === bm && rd >= bd);
-  const exactAge = Math.max(0, ry - by - (passedBday ? 0 : 1));
-  const nominalAge = data.reference?.layers.age.nominalAge ?? Math.max(1, ry - by + 1);
-  return {
-    ageAnchorText: `；基准${refDateText}（${exactAge}周岁/虚岁${nominalAge}岁）`,
-    isMinor: exactAge < 16,
-    birthYear: by,
-    refYear: ry,
-  };
+export function resolveZiweiAgeInfo(data: ZiweiExactData, referenceTime?: string, nominalAge = data.reference?.layers.age.nominalAge) {
+  const birth = natalCivilDay(data.basis.utcDateTime, data.input.birth);
+  const instant = data.reference?.utcTimestamp ?? parseIsoTimestamp(referenceTime ?? '');
+  const ref = Number.isFinite(instant) ? natalCivilDay(instant, data.input.birth) : undefined;
+  const { anchor, isMinor } = natalAge(birth, ref);
+  const rule = data.basis.rules.ageDivide === 'birthday' ? '公历生日' : '农历正月初一';
+  return { ageAnchorText: anchor(nominalAge, rule), isMinor, birthYear: birth.year, ref, refYear: ref?.year };
 }
 
 export function resolveZiweiFocusContext(question: string, options: ZiweiPromptOptions | undefined, isMinor: boolean) {
@@ -236,38 +163,16 @@ export function resolveZiweiFocusContext(question: string, options: ZiweiPromptO
   return { topic, focusTopic, focusPalaceNames, inferredQuestionTopic: parsedQuestion.inferredTopic, allQuestionTopics: parsedQuestion.allTopics ?? [], isMinor: effectiveMinor };
 }
 
-function formatZiweiAdjAnchor(
+async function formatZiweiAdjAnchor(
   data: ZiweiExactData,
-  adjIdx: number,
-  tag: string,
-  referenceTime?: string,
-  sourceHour?: number,
+  adjacent: { year: number; month: number; day: number; hour: number },
+  utcMs: number,
+  refTs?: number,
 ) {
-  const branchNames = ['早子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'] as const;
-  const g = (data.input.gender === 'male' || data.input.gender === 'female') ? data.input.gender : 'male';
-  let effDate = data.basis.effectiveDate;
-  let utcMs = 'utcTimestamp' in data.basis && typeof data.basis.utcTimestamp === 'number'
-    ? data.basis.utcTimestamp
-    : parseIsoTimestamp(data.basis.correctedLocalDateTime);
-  if (
-    adjIdx === 11
-    && ((sourceHour === 0) || (sourceHour === 23 && data.basis.rules.dayDivide === 'forward'))
-  ) {
-    const m = /^(-?\d+)-(\d{2})-(\d{2})$/u.exec(effDate.trim());
-    if (m) {
-      const prev = addCivilDays({ year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) }, -1);
-      effDate = `${String(prev.year).padStart(4, '0')}-${String(prev.month).padStart(2, '0')}-${String(prev.day).padStart(2, '0')}`;
-    }
-    utcMs -= 3_600_000;
-  } else if (adjIdx === 0 && sourceHour === 22 && data.basis.rules.dayDivide === 'forward') {
-    const m = /^(-?\d+)-(\d{2})-(\d{2})$/u.exec(effDate.trim());
-    if (m) {
-      const next = addCivilDays({ year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) }, 1);
-      effDate = `${String(next.year).padStart(4, '0')}-${String(next.month).padStart(2, '0')}-${String(next.day).padStart(2, '0')}`;
-    }
-    utcMs += 3_600_000;
-  }
-  const adj = readNatalAstrolabe(effDate, adjIdx, g, data.basis.rules, utcMs);
+  const branchNames = ['早子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥', '晚子'] as const;
+  const adjIdx = timeIndex(adjacent.hour);
+  // 年月交节按瞬时，换时及晚子日界只作用于盘面钟表，统一交给主引擎。
+  const adj = readNatalAstrolabe(adjacent, adjIdx, data.input.gender, data.basis.rules, utcMs);
   const palaceStars = (name: string) => {
     const p = adj.palaces.find((pal) => pal.name === name);
     if (!p) return '无';
@@ -276,81 +181,58 @@ function formatZiweiAdjAnchor(
     const oppStr = opp?.majorStars.map((s) => s.name).join('·') || '';
     return oppStr ? `空(借${oppStr})` : '空宫';
   };
-  const by = data.basis.rules.ageDivide === 'birthday'
-    ? Number(data.basis.effectiveDate.split('-')[0])
-    : getLunarDayAt(utcMs, data.basis.timezone).getYear();
-  const refYStr = data.reference?.localDateTime.split('-')[0] ?? (referenceTime ? String(getCivilDateTimeAtFixedOffset(new Date(parseIsoTimestamp(referenceTime) || Date.now()), data.basis.timezone).year) : '');
-  const ry = Number(refYStr);
-  const nomAge = data.reference?.layers.age.nominalAge ?? (Number.isFinite(by) && Number.isFinite(ry) ? Math.max(1, ry - by + 1) : NaN);
-  const decPal = Number.isFinite(nomAge)
-    ? adj.palaces.find((pal) => pal.decadal?.range?.length === 2 && nomAge >= pal.decadal.range[0] && nomAge <= pal.decadal.range[1])
-    : undefined;
-  const decMut = decPal ? getMutagensByStem(decPal.heavenlyStem as HeavenlyStem, data.basis.rules.mutagenSchool) : undefined;
-  const decNote = decPal
-    ? `；虚岁${nomAge}岁大限${decPal.name}${decPal.heavenlyStem}${decPal.earthlyBranch}(${decPal.decadal.range.join('–')}岁${decMut?.[0] && decMut?.[3] ? `·大限禄${decMut[0]}/忌${decMut[3]}` : ''})`
-    : '';
+  let decNote = '';
+  const birth = data.input.birth;
+  const clock = refTs !== undefined && refTs >= utcMs ? restoreZiweiFlowClock(data) : undefined;
+  if (refTs !== undefined && clock) {
+    // 备选时辰可能跨农历年界，必须对备选本命盘独立定位。
+    const { horoscope } = await readZiweiHoroscope(adj, clock, refTs, natalCivilDay(data.basis.utcDateTime, birth));
+    const { decadal, age } = horoscope;
+    const p = adj.palaces[decadal.index]!;
+    decNote = `；虚岁${age.nominalAge}岁${decadal.name}${p.name}${p.heavenlyStem}${p.earthlyBranch}(${decadal.range.join('–')}岁·禄${decadal.mutagen[0]}/忌${decadal.mutagen[3]})`;
+  }
   const classChanged = adj.fiveElementsClass !== data.natal.fiveElementsClass;
   const changeNote = classChanged
     ? '两盘主星与局数皆变'
     : `两盘宫位与主星重排（五行局同为${adj.fiveElementsClass}）`;
-  return `${tag}邻近${branchNames[adjIdx]}时备选对照：命宫${adj.earthlyBranchOfSoulPalace}（${palaceStars('命宫')}）、官禄（${palaceStars('官禄')}）、财帛（${palaceStars('财帛')}）、身宫${adj.earthlyBranchOfBodyPalace}、${adj.fiveElementsClass}${decNote}（换盘提醒：${changeNote}，其余宫星与四化未展开，待核实夏令时与经度后重排勿补造）。`;
+  return `邻近${branchNames[adjIdx]}时备选对照：命宫${adj.earthlyBranchOfSoulPalace}（${palaceStars('命宫')}）、官禄（${palaceStars('官禄')}）、财帛（${palaceStars('财帛')}）、身宫${adj.earthlyBranchOfBodyPalace}、${adj.fiveElementsClass}${decNote}（换盘提醒：${changeNote}，其余宫星与四化未展开，待核实夏令时与经度后重排勿补造）。`;
 }
 
-export function buildZiweiBoundaryAndDstNotices(data: ZiweiExactData, referenceTime?: string) {
+export async function buildZiweiBoundaryAndDstNotices(data: ZiweiExactData, refTs?: number) {
   const dstHasWarn = 'chinaDstWarning' in data.basis && Boolean(data.basis.chinaDstWarning);
-  const boundaryClockNotice = (() => {
+  const boundaryClockNotice = await (async () => {
     if (data.basis.trueSolarCorrection || data.input.birth.clock.kind !== 'exact') return '';
-    const m = data.basis.localDateTime.match(/T(\d{2}):(\d{2})/);
+    const m = data.basis.correctedLocalDateTime.match(/T(\d{2}):(\d{2})/);
     if (!m) return '';
     const hour = Number(m[1]);
     const minute = Number(m[2]);
-    const totalMin = hour * 60 + minute;
-    let minDist = Infinity;
-    for (let h = 1; h <= 23; h += 2) {
-      const cut = h * 60;
-      const d = Math.min(Math.abs(totalMin - cut), Math.abs(totalMin - (cut - 1440)), Math.abs(totalMin - (cut + 1440)));
-      if (d < minDist) minDist = d;
-    }
+    const { minDist } = shichenBoundaryMinutes(hour, minute);
     if (minDist > 35) return '';
-    const refIsoMs = parseIsoTimestamp(`${data.basis.localDateTime}Z`) - data.basis.timezone * 3_600_000;
+    const refIsoMs = parseIsoTimestamp(data.basis.utcDateTime);
     const eotMin = Number.isFinite(refIsoMs) ? Math.round(trueSolarTime(new Date(refIsoMs), 120).equationOfTimeMinutes) : 0;
     let adjLine = '';
     if (!dstHasWarn && minDist <= 20) {
-      const curIdx = Math.floor(((hour + 1) % 24) / 2);
-      const adjIdx = hour % 2 === 1 && minute <= 20 ? (curIdx + 11) % 12 : (curIdx + 1) % 12;
-      adjLine = `\n${formatZiweiAdjAnchor(data, adjIdx, '', referenceTime, hour)}`;
+      const shift = hour % 2 === 1 ? -HOUR_MS : HOUR_MS;
+      const adjacent = getCivilDateTimeAtFixedOffset(new Date(parseIsoTimestamp(`${data.basis.correctedLocalDateTime}Z`) + shift), 0);
+      adjLine = `\n${await formatZiweiAdjAnchor(data, adjacent, refIsoMs, refTs)}`;
     }
     return `\n⚠️ 临界时辰：距邻近换时仅 ${minDist} 分钟，叠加经度差与当日均时差（约${eotMin >= 0 ? '+' : ''}${eotMin}分）或跨时换命宫，请核对出生地经度。${adjLine}`;
   })();
 
-  const dstHeaderNotice = 'chinaDstWarning' in data.basis && data.basis.chinaDstWarning
-    ? (() => {
-        const base = data.basis.chinaDstWarning
-          .replace(/，请核对后在出生地选择中国城市.*$/, '')
-          .replace(/可能影响时柱、起运或命宫/u, '可能影响出生时辰与命身宫排布');
-        const cm = data.basis.correctedLocalDateTime.match(/T(\d{2}):(\d{2})/);
-        const hour = cm ? Number(cm[1]) : NaN;
-        const minute = cm ? Number(cm[2]) : NaN;
-        const branchIdx = (h: number) => Math.floor(((h + 1) % 24) / 2);
-        const shiftedH = (hour + 23) % 24;
-        const crosses = Number.isFinite(hour) && branchIdx(hour) !== branchIdx(shiftedH);
-        const nearShifted = Number.isFinite(hour) && shiftedH % 2 === 1 && minute <= 20;
-        const refIsoMs = parseIsoTimestamp(`${data.basis.localDateTime}Z`) - data.basis.timezone * 3_600_000;
-        const eotMin = Number.isFinite(refIsoMs) ? trueSolarTime(new Date(refIsoMs), 120).equationOfTimeMinutes : 0;
-        const nonDstCutLon = !data.basis.trueSolarCorrection && Number.isFinite(hour) && hour % 2 === 1 && minute <= 25
-          ? (data.basis.timezone * 15 + (0 - minute - eotMin) / 4).toFixed(1)
-          : '';
+  const warning = 'chinaDstWarning' in data.basis && data.basis.chinaDstWarning;
+  const dstHeaderNotice = warning
+    ? await (async () => {
+        const base = formatZiweiDstWarning(warning);
+        const alternate = !data.basis.trueSolarCorrection && alternateDstClock(data.basis.localDateTime);
+        if (!alternate) return `\n⚠️ ${base}。`;
+        const { adjacent, timestamp, crosses, shifted: { hour: shiftedH, minute, second } } = alternate;
+        const cut = crosses && minute <= 25
+          ? previousShichenLongitude(parseIsoTimestamp(data.basis.utcDateTime), data.basis.timezone, minute + second / 60)
+          : null;
         const shiftHint = crosses
-          ? `（若按夏令时减1小时为${String(shiftedH).padStart(2, '0')}:${String(minute).padStart(2, '0')}将退入前一时辰重排命身宫，须先核实出生是否属夏令时${nonDstCutLon ? `；即使非夏令时，叠均时${eotMin >= 0 ? '+' : ''}${eotMin.toFixed(1)}分，东经${nonDstCutLon}°以西折真太阳时亦退入前一时辰` : ''}）`
-          : nearShifted
-            ? `（若按夏令时减1小时为${String(shiftedH).padStart(2, '0')}:${String(minute).padStart(2, '0')}正卡换时边界，略偏西即退入前一时辰）`
-            : '';
-        let adjLine = '';
-        if (crosses || nearShifted) {
-          const curIdx = branchIdx(hour);
-          const adjIdx = crosses ? branchIdx(shiftedH) : (curIdx + 11) % 12;
-          adjLine = `\n${formatZiweiAdjAnchor(data, adjIdx, '', referenceTime, hour)}`;
-        }
+          ? `（若按夏令时减1小时为${String(shiftedH).padStart(2, '0')}:${String(minute).padStart(2, '0')}将退入前一时辰重排命身宫，须先核实出生是否属夏令时${cut ? `；即使非夏令时，叠均时${cut.eot >= 0 ? '+' : ''}${cut.eot.toFixed(1)}分，${cut.label}以西折真太阳时亦退入前一时辰` : ''}）`
+          : `（若按夏令时减1小时为${String(shiftedH).padStart(2, '0')}:${String(minute).padStart(2, '0')}，临近换时边界，另核经度与均时差）`;
+        const adjLine = `\n${await formatZiweiAdjAnchor(data, adjacent, timestamp, refTs)}`;
         return `\n⚠️ ${base}${shiftHint}。${adjLine}`;
       })()
     : '';

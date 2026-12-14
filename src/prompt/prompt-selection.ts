@@ -1,11 +1,12 @@
 import { selectedSchools } from '../systems/shared/school-selection';
 import { DomainError } from '../core/domain-error-base';
-import { PROMPT_CATALOG as catalog } from './prompt-catalog';
+import { PROMPT_CATALOG as catalog, catalogSubtopic, type PromptCatalogMethod } from './prompt-catalog';
 import { parsePromptSections, type PromptSection } from './prompt-document';
 import { methodLabels } from '../method-meta';
+import { selectedCatalogTopic } from './classical-topic';
 
-type Method = 'tarot' | 'lenormand' | 'xiaoliuren' | 'liuyao' | 'liuren' | 'jinkoujue' | 'taiyi' | 'wuyun-liuqi' | 'huangji-jingshi' | 'ssgw' | 'sanshan-shengbei' | 'zhuge' | 'meihua' | 'qimen';
 type Options = { topicId?: string; subtopicId?: string; scope?: string };
+export const AUTO_TOPIC_LABEL = '依本次问题自动识别';
 const topics: Record<string, string> = { general: '通用', relationship: '感情', career: '事业', wealth: '财运', health: '身心', family: '家庭', academic: '学业', timing: '时机' };
 const scopes: Record<string, string> = { event: '当前事项', hourly: '流时/时计', daily: '流日/日计', monthly: '流月/月计', yearly: '流年/年计', cycle: '周期', custom: '自定义范围' };
 
@@ -34,7 +35,7 @@ export function formatSchoolGuidance<K extends string>(
 }
 
 /** Resolve only actual choices; labels and task instructions come from one contract. */
-export function resolvePromptSelection(method: Method, options?: Options, defaultScope?: string) {
+export function resolvePromptSelection(method: PromptCatalogMethod, options?: Options, defaultScope?: string) {
   if (!options || (options.topicId === undefined && options.subtopicId === undefined && options.scope === undefined)) return null;
   const capability = catalog[method];
   const label = methodLabels[method];
@@ -42,8 +43,7 @@ export function resolvePromptSelection(method: Method, options?: Options, defaul
   if (!capability.topicIds.includes(topic)) {
     throw new DomainError('INPUT_VALIDATION_ERROR', `${label}不支持主题：${topic}`, { path: 'prompt.topicId' });
   }
-  const subtopics = capability.subtopics as Record<string, { id: string; label: string }[]>;
-  const subtopic = options.subtopicId === undefined ? undefined : subtopics[topic]?.find((item) => item.id === options.subtopicId);
+  const subtopic = options.subtopicId === undefined ? undefined : catalogSubtopic(method, topic, options.subtopicId);
   if (options.subtopicId !== undefined && !subtopic) {
     throw new DomainError('INPUT_VALIDATION_ERROR', '所选子主题不属于当前主题。', { path: 'prompt.subtopicId' });
   }
@@ -51,11 +51,15 @@ export function resolvePromptSelection(method: Method, options?: Options, defaul
   if (!capability.scopeIds.includes(scope)) {
     throw new DomainError('INPUT_VALIDATION_ERROR', `${label}不支持范围：${scope}`, { path: 'prompt.scope' });
   }
-  const topicLabel = topics[topic], scopeLabel = scopes[scope];
+  const topicLabel = options.topicId === undefined ? AUTO_TOPIC_LABEL : topics[topic];
+  const scopeLabel = scopes[scope];
+  const focusTopic = selectedCatalogTopic(options.topicId, options.subtopicId);
   return {
-    section: [`解读主题：${topicLabel}`, subtopic ? `主题细项：${subtopic.label}` : '', `分析范围：${scopeLabel}`].filter(Boolean).join('\n'),
-    // 【任务】已并入唯一权威的【解读与交付契约】，此处保留空串以平滑兼容各引擎调用点。
-    task: '',
+    focusTopic,
+    section: [`解读主题：${topicLabel}`, subtopic ? `主题细项：${subtopic.label}` : '', `分析范围：${scopeLabel}`,
+      options.topicId && topic !== 'general'
+        ? '本次依所选主题聚焦。原问涉及其他事项时分开说明，不改写问题或替换所选断法。' : '',
+    ].filter(Boolean).join('\n'),
   };
 }
 

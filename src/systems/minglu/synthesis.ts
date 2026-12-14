@@ -6,7 +6,8 @@ import { QIZHENG_PALACE_RULERS, qizhengStarName } from '../qizheng/tradition';
 import { indexAstrolabeNatal } from '../shared/natal-summary';
 import { describeQimenLifetimeTiming } from '../qimen-lifetime';
 import { lunarToCivilDate } from '../birth-time';
-import { civilDateAtReference, parseIsoTimestamp } from '../shared/civil-time';
+import { parseIsoTimestamp } from '../shared/civil-time';
+import { candidateAge, natalAge, natalCivilDay } from '../shared/natal-age';
 import { resolveIsMinor } from '../minor-guard';
 import { collectZiweiMajorStars } from '../ziwei';
 import { evaluateHecanCorroborations } from '../hecan/corroboration';
@@ -46,33 +47,19 @@ type SynthesisFocus = Partial<Record<keyof typeof emptyFocus, string | null>>;
 const synthesisDimension = (id: string, label: string, focus: SynthesisFocus) =>
   ({ id, label, ...emptyFocus, ...focus });
 
-export function resolveMingluSubjectAge(computed: MingluComputed, question = ''): { age: number | null; isMinor: boolean } {
-  const refIso = computed.subsystemSources.timingReference ?? computed.subsystemSources.currentTime;
-  if (!refIso || !Number.isFinite(parseIsoTimestamp(refIso))) {
-    return { age: null, isMinor: resolveIsMinor({ question }) };
-  }
-  const birth = computed.baziResult.data.input?.birth;
-  const tzOpt = birth?.timeZoneId
-    ? { timeZoneId: birth.timeZoneId }
-    : { timezone: birth?.timezone ?? 8 };
-  const ref = civilDateAtReference(refIso, tzOpt, 8);
-  let birthYmd: { year: number; month: number; day: number } | null = null;
-  if (birth?.calendar === 'lunar') {
-    const civil = lunarToCivilDate(birth.year, birth.month, birth.day, birth.leapMonth);
-    birthYmd = { year: civil.year, month: civil.month, day: civil.day };
-  } else if (birth) {
-    birthYmd = { year: birth.year, month: birth.month, day: birth.day };
-  } else {
-    const localMatch = computed.baziResult.data.chart?.basis.localDateTime?.match(/^(-?\d+)-(\d{2})-(\d{2})/u);
-    if (localMatch) {
-      birthYmd = { year: Number(localMatch[1]), month: Number(localMatch[2]), day: Number(localMatch[3]) };
-    }
-  }
-  if (!birthYmd) return { age: null, isMinor: resolveIsMinor({ question }) };
-  let age = ref.year - birthYmd.year;
-  if (ref.month < birthYmd.month || (ref.month === birthYmd.month && ref.day < birthYmd.day)) age -= 1;
-  age = Math.max(0, age);
-  return { age, isMinor: resolveIsMinor({ birth: birthYmd, ref, question }) };
+export function resolveMingluSubjectAge(computed: MingluComputed, question = '') {
+  const { timingReference, currentTime } = computed.subsystemSources;
+  const ts = parseIsoTimestamp(timingReference ?? currentTime ?? '');
+  const { chart, input } = computed.baziResult.data;
+  const birth = input?.birth;
+  const zone = birth ?? input?.birthRange ?? chart?.basis ?? {};
+  const ref = Number.isFinite(ts) ? natalCivilDay(ts, zone) : undefined;
+  const candidates = computed.baziResult.data.unknown?.segments;
+  if (candidates?.length) return candidateAge(candidates, zone, ref, question);
+  const birthday = chart ? natalCivilDay(chart.basis.utcTimestamp, zone)
+    : birth?.calendar === 'lunar' ? lunarToCivilDate(birth.year, birth.month, birth.day, birth.leapMonth) : birth;
+  if (!birthday) return { age: null, isMinor: resolveIsMinor({ question }), date: '' };
+  return natalAge(birthday, ref, question);
 }
 
 export function buildCrossSynthesis(
@@ -80,8 +67,8 @@ export function buildCrossSynthesis(
   topic: NonNullable<NonNullable<MingluInput['prompt']>['topic']>,
   depth: ReturnType<typeof extractMingluDepth>,
   question = '',
+  isMinor = resolveMingluSubjectAge(computed, question).isMinor,
 ) {
-  const { isMinor } = resolveMingluSubjectAge(computed, question);
   const baziChart = computed.baziResult.data.chart;
   const ziweiData = computed.ziweiResult?.data;
   const ziweiExact = ziweiData && !('unknown' in ziweiData) ? ziweiData : null;
@@ -260,7 +247,9 @@ export function buildCrossSynthesis(
   return {
     topic,
     topicLabel: topicLabels[topic],
-    dimensions,
+    dimensions: mayaData?.natalKinCandidates ? dimensions.map((dimension) =>
+      dimension.mayaFocus ? { ...dimension, mayaFocus: '午前候选·' + dimension.mayaFocus } : dimension,
+    ) : dimensions,
     baziZiweiAlignment: corroborations.alignment ?? null,
     baziZiweiCorroboration: corroborations.baziZiwei ?? null,
     pairedCorroborations: corroborations.pairedCorroborations,

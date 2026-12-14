@@ -39,7 +39,7 @@ export interface KeCandidate {
   index?: number;
 }
 
-export type TaggedTransmissionResult = InitialTransmissionResult & { subPattern?: '缀瑕' | '独足' };
+export type TaggedTransmissionResult = InitialTransmissionResult & { subPattern?: '见机' | '察微' | '缀瑕' | '独足' };
 
 export function isSameYinYangAsDayStem(branch: string, dayStem: string) {
   return yangBranches.has(branch) === yangStems.has(dayStem);
@@ -149,14 +149,16 @@ function resolveMultipleCandidatePlan(
     return { initial: plan.biYongCandidates[0].lesson.upper, rule: `${name}法`, tag: directionTag ?? name };
   }
 
-  const { preferred, finalists, firstPool, classFirst, preferredUpper } = rankHarmCandidates(plan.sheHaiCandidates, context);
+  const { preferred, finalists, firstPool, classFirst, classRank } = rankHarmCandidates(plan.sheHaiCandidates, context);
   const initial = (preferred ?? finalists[0]).candidate.lesson.upper;
   const name = `${prefix}涉害`;
-  // 《六壬大全·涉害课》以涉害同深且孟仲季仍未分出时，取刚日干上、柔日支上为缀瑕。
-  const tied = classFirst ? finalists : firstPool;
-  return { initial, rule: `${name}法`, tag: directionTag ?? name,
-    ...(!prefix && tied.length > 1 && initial === preferredUpper ? { subPattern: '缀瑕' as const } : {}),
-  };
+  // 《大六壬探原》推演篇。仅同深者按孟仲再分，仍复等才属缀瑕。若选择孟仲优先，用实际裁决顺序。
+  const categoryDecided = classFirst ? firstPool.length === 1 : firstPool.length > 1 && finalists.length === 1;
+  const subPattern = directionTag ? undefined
+    : finalists.length > 1 && preferred ? '缀瑕'
+      : categoryDecided && classRank === 0 ? '见机'
+        : categoryDecided && classRank === 1 ? '察微' : undefined;
+  return { initial, rule: `${name}法`, tag: directionTag ?? name, ...(subPattern ? { subPattern } : {}) };
 }
 
 export function buildCandidateSelectionPlan(

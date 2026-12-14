@@ -1,23 +1,17 @@
 import tables from './rules-data.json';
 import { EARTHLY_BRANCHES, getYearSixtyCycle, type EarthlyBranch } from '../ganzhi-foundation';
-import { monthFlyingStar, yearFlyingStar } from './flow';
+import { monthFlyingStarSegments, solarYearPlate } from './flow';
+import { LUOSHU_DIR_BY_EARTH, LUOSHU_GRID_ORDER, xuankongPeriod, TRIGRAM_BY_EARTH } from './foundation';
+export { LUOSHU_DIR_BY_EARTH, LUOSHU_GRID_ORDER, TRIGRAM_BY_EARTH, xuankongCycleIndex } from './foundation';
+export { BAZHAI_LUCKY_SET } from '../bazhai/dayounian';
 
-export const LUOSHU_GRID_ORDER = [4, 9, 2, 3, 5, 7, 8, 1, 6] as const;
+export const HOURLY_STAR_SCOPE = '流时星单列参考，不计入方位仲裁。仲裁依原局与已列流年、流月、流日。';
 
-export const LUOSHU_DIR_BY_EARTH: Record<number, string> = tables.LUOSHU_DIR_BY_EARTH;
 export const EARTH_BY_LUOSHU_DIR: Record<string, number> = Object.fromEntries(
   Object.entries(LUOSHU_DIR_BY_EARTH).map(([earth, dir]) => [dir, Number(earth)]),
 );
 
-export function xuankongCycleIndex(year: number): number {
-  return Math.floor((year - 1864) / 20);
-}
-
-export const TRIGRAM_BY_EARTH: Record<number, string> = tables.TRIGRAM_BY_EARTH;
-
 export const NINE_STAR_SHORT: Record<number, string> = tables.NINE_STAR_SHORT;
-
-export const BAZHAI_LUCKY_SET: ReadonlySet<string> = new Set(['生气', '延年', '天医', '伏位']);
 
 type ZhengLingFields<T> = { zheng: T; ling: T; zhao: T };
 type ZhengLingEntry = ZhengLingFields<number> | {
@@ -120,13 +114,9 @@ export interface AnnualFengShuiSha {
     tone: 'good' | 'warn' | 'neutral';
     avoidDigging: boolean;
   }>;
-  monthlyPlates: Array<{
+  monthlyPlates: Array<ReturnType<typeof monthFlyingStarSegments>[number] & {
     month: number;
-    monthBranch: string;
-    centerStar: number;
     starName: string;
-    plate: number[];
-    yearPlate: ReturnType<typeof monthFlyingStar>['yearPlate'];
     fiveEarth: number;
     twoEarth: number;
     overlapAlerts: string[];
@@ -152,8 +142,9 @@ const ANNUAL_STAR_EFFECT = tables.ANNUAL_STAR_EFFECT as Record<number, {
   tag: string; tone: 'good' | 'warn' | 'neutral'; avoidDigging: boolean;
 }>;
 
-export function computeAnnualFengShuiSha(year: number): AnnualFengShuiSha {
-  const safeYear = Math.min(2100, Math.max(1900, Math.round(year)));
+/** 大运、太岁及动土提示均按同一立春年盘生成。 */
+export function annualFengShuiOverview(yearStarRes: ReturnType<typeof solarYearPlate>) {
+  const safeYear = yearStarRes.year;
   const ganZhi = getYearSixtyCycle(safeYear);
   const yearBranch = ganZhi[1] as EarthlyBranch;
   const branchIdx = EARTHLY_BRANCHES.indexOf(yearBranch);
@@ -162,8 +153,7 @@ export function computeAnnualFengShuiSha(year: number): AnnualFengShuiSha {
   const taiSuiPlace = BRANCH_TO_PLACE[yearBranch]!;
   const suiPoPlace = BRANCH_TO_PLACE[oppBranch]!;
   const sanSha = resolveSanShaByBranch(yearBranch);
-  const yearStarRes = yearFlyingStar(safeYear);
-  const currentYun = ((xuankongCycleIndex(safeYear) % 9) + 9) % 9 + 1;
+  const currentYun = xuankongPeriod(safeYear).yun;
 
   const annualPalaces = LUOSHU_GRID_ORDER.map((earth) => {
     const star = yearStarRes.plate[earth - 1]!;
@@ -188,9 +178,25 @@ export function computeAnnualFengShuiSha(year: number): AnnualFengShuiSha {
     };
   });
 
-  const monthlyPlates = Array.from({ length: 12 }, (_, idx) => {
-    const month = idx + 1;
-    const mStar = monthFlyingStar(safeYear, month, 15);
+  return {
+    ganZhi,
+    yearBranch,
+    taiSui: { branch: yearBranch, ...taiSuiPlace },
+    suiPo: { branch: oppBranch, ...suiPoPlace },
+    sanSha,
+    annualCenterStar: yearStarRes.centerStar,
+    annualPlate: yearStarRes.plate,
+    annualPalaces,
+  };
+}
+
+export function computeAnnualFengShuiSha(year: number): AnnualFengShuiSha {
+  // A valid January 1900 reading belongs to the preceding Li Chun year.
+  const safeYear = Math.min(2100, Math.max(1899, Math.round(year)));
+  const overview = annualFengShuiOverview(solarYearPlate(safeYear));
+
+  const monthlyPlates = Array.from({ length: 12 }, (_, idx) => idx + 1).flatMap(month =>
+    monthFlyingStarSegments(safeYear, month).map(mStar => {
     const fiveEarth = mStar.plate.indexOf(5) + 1;
     const twoEarth = mStar.plate.indexOf(2) + 1;
     const overlapAlerts: string[] = [];
@@ -207,27 +213,17 @@ export function computeAnnualFengShuiSha(year: number): AnnualFengShuiSha {
     }
     return {
       month,
-      monthBranch: mStar.monthBranch,
-      centerStar: mStar.centerStar,
+      ...mStar,
       starName: mStar.starName ?? `${mStar.centerStar}`,
-      plate: mStar.plate,
-      yearPlate: mStar.yearPlate,
       fiveEarth,
       twoEarth,
       overlapAlerts,
     };
-  });
+  }));
 
   return {
     year: safeYear,
-    ganZhi,
-    yearBranch,
-    taiSui: { branch: yearBranch, ...taiSuiPlace },
-    suiPo: { branch: oppBranch, ...suiPoPlace },
-    sanSha,
-    annualCenterStar: yearStarRes.centerStar,
-    annualPlate: yearStarRes.plate,
-    annualPalaces,
+    ...overview,
     monthlyPlates,
   };
 }
@@ -241,7 +237,7 @@ export function evaluatePalaceFiveTwoSha(
 ) {
   const pair = DOUBLE_STAR_META[`${stars.mountain}${stars.water}`];
   const hasFive = hasFiveSha(stars, { yun, flow: [stars.year, stars.month, stars.day] });
-  const hasTwo = hasTwoSha(stars, { yun, flow: [stars.year, stars.month], ignoreNineYunNatal: options?.ignoreNineYunNatal });
+  const hasTwo = hasTwoSha(stars, { yun, flow: [stars.year, stars.month, stars.day], ignoreNineYunNatal: options?.ignoreNineYunNatal });
   const riskLabels: string[] = [];
   if (stars.mountain === 5 && yun !== 5) riskLabels.push(style === 'detailed' ? '山星五黄' : '山五黄');
   if (stars.water === 5 && yun !== 5) riskLabels.push(style === 'detailed' ? '向星五黄' : '向五黄');
@@ -253,6 +249,7 @@ export function evaluatePalaceFiveTwoSha(
     if (stars.water === 2 && yun !== 2) riskLabels.push(yun === 9 ? '向星二黑（九运进气仍防病符余气）' : '向星二黑');
     if (stars.year === 2) riskLabels.push('流年二黑叠临');
     if (stars.month === 2) riskLabels.push('流月二黑叠临');
+    if (stars.day === 2) riskLabels.push('流日二黑叠临');
     if (pair?.kind === 'bad') riskLabels.push(pair.label);
   } else {
     if (stars.month === 5) riskLabels.push('月五黄');
@@ -261,6 +258,7 @@ export function evaluatePalaceFiveTwoSha(
     if (stars.water === 2 && yun !== 2 && yun !== 9) riskLabels.push('向二黑');
     if (stars.year === 2) riskLabels.push('年二黑');
     if (stars.month === 2) riskLabels.push('月二黑');
+    if (stars.day === 2) riskLabels.push('日二黑');
   }
   return { pair, hasFive, hasTwo, riskLabels };
 }

@@ -1,3 +1,4 @@
+import { setGlobal, createMemoryStorage } from '../fixtures/browser';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test, type TestContext, describe } from 'node:test';
@@ -107,12 +108,6 @@ import { createEmptyAgentSession, commitAgentSessions, loadAgentSessions, mergeC
 import { hasReportContent } from '../../src/web/web-report';
 
 describe("backup and asset recovery", () => {
-  function replaceGlobal(t: TestContext, key: string, value: unknown) {
-    const original = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
-    t.after(() => original ? Object.defineProperty(globalThis, key, original) : Reflect.deleteProperty(globalThis, key));
-  }
-
   function lockManager() {
     const queues = new Map<string, Promise<unknown>>();
     return {
@@ -138,10 +133,10 @@ describe("backup and asset recovery", () => {
     const locks = lockManager();
     const window = Object.assign(new EventTarget(), { localStorage: storage, navigator: { locks } });
     const emitStorage = (key: string) => window.dispatchEvent(Object.assign(new Event('storage'), { key }));
-    replaceGlobal(t, 'window', window);
-    replaceGlobal(t, 'localStorage', storage);
-    replaceGlobal(t, 'navigator', window.navigator);
-    replaceGlobal(t, 'indexedDB', undefined);
+    setGlobal(t, 'window', window);
+    setGlobal(t, 'localStorage', storage);
+    setGlobal(t, 'navigator', window.navigator);
+    setGlobal(t, 'indexedDB', undefined);
     return { storage, emitStorage, locks };
   }
 
@@ -154,11 +149,11 @@ describe("backup and asset recovery", () => {
       queueMicrotask(() => request.onsuccess());
       return request;
     };
-    replaceGlobal(t, 'createImageBitmap', async (blob: Blob) => {
+    setGlobal(t, 'createImageBitmap', async (blob: Blob) => {
       if (!Buffer.from(await blob.arrayBuffer()).equals(png)) throw new Error('decode failed');
       return { width: 1, height: 1, close() {} };
     });
-    replaceGlobal(t, 'indexedDB', {
+    setGlobal(t, 'indexedDB', {
       open() {
         return request({
           close() {},
@@ -437,12 +432,12 @@ describe("backup and asset recovery", () => {
         : Response.json(manifest);
     const preheat = warmAssetPackageInBackground(packageId, { origin, fetcher, cacheStorage: b });
     await oldWrite.promise;
-    const delayed: typeof fetch = async (input, init) => {
+    const delayed: typeof fetch = async (input) => {
       if (String(input).includes('/logo.webp')) {
         networkStarted.resolve();
         await finishNetwork.promise;
       }
-      return fetcher(input, init);
+      return fetcher(input);
     };
     const download = ensureAssetPackage(packageId, { origin, fetcher: delayed, cacheStorage: c });
     const rejected = assert.rejects(download, { name: 'AbortError' });
@@ -463,15 +458,6 @@ describe("backup and asset recovery", () => {
     assert.deepEqual(await (await a.open(ASSET_CACHE_NAME)).keys(), []);
     assert.equal((await ensureAssetPackage(packageId, { origin, fetcher, cacheStorage: b })).downloaded, 1);
   });
-
-  function setGlobal(t: TestContext, name: string, value: unknown) {
-    const before = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, value });
-    t.after(() => {
-      if (before) Object.defineProperty(globalThis, name, before);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
 
   function setupMemoryStorage(t: TestContext, blockedKeys = new Set<string>()) {
     const entries = new Map<string, string>();
@@ -595,30 +581,6 @@ describe("backup and asset recovery", () => {
     assert.equal(lookupMetaphysicsTerm('太阳', { category: '紫微' })?.term, '太阳星');
   });
 
-  function createMemoryStorage(initial: Record<string, string> = {}): Storage {
-    const map = new Map<string, string>(Object.entries(initial));
-    return {
-      get length() {
-        return map.size;
-      },
-      clear() {
-        map.clear();
-      },
-      getItem(key: string) {
-        return map.has(key) ? map.get(key)! : null;
-      },
-      key(index: number) {
-        return Array.from(map.keys())[index] ?? null;
-      },
-      removeItem(key: string) {
-        map.delete(key);
-      },
-      setItem(key: string, value: string) {
-        map.set(key, String(value));
-      },
-    };
-  }
-
   test('本地数据备份默认排除 AI 密钥等敏感字段，保留档案、历史与偏好', async () => {
     const storage = createMemoryStorage({
       'mingyu.v2.personal.cases': JSON.stringify([{ id: 'c1', name: '张三' }]),
@@ -683,30 +645,6 @@ describe("backup and asset recovery", () => {
 });
 
 describe("legacy sydf import", () => {
-  function createMemoryStorage(initial: Record<string, string> = {}): Storage {
-    const map = new Map<string, string>(Object.entries(initial));
-    return {
-      get length() {
-        return map.size;
-      },
-      clear() {
-        map.clear();
-      },
-      getItem(key: string) {
-        return map.has(key) ? map.get(key)! : null;
-      },
-      key(index: number) {
-        return Array.from(map.keys())[index] ?? null;
-      },
-      removeItem(key: string) {
-        map.delete(key);
-      },
-      setItem(key: string, value: string) {
-        map.set(key, String(value));
-      },
-    };
-  }
-
   test('shiyue-oracle 路由别名归一及历史卡片保留「时月神谕」名称', () => {
     assert.equal(normalizeDivinationAlias('shiyue-oracle'), 'custom-oracle');
     assert.equal(normalizeDivinationAlias('custom-oracle'), 'custom-oracle');
@@ -1177,23 +1115,6 @@ describe("legacy sydf import", () => {
 });
 
 describe("workspace restore and remote skins", () => {
-  function setGlobal(t: TestContext, key: string, value: unknown) {
-    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-    t.after(() => {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    });
-  }
-
-  function memoryStorage() {
-    const entries = new Map<string, string>();
-    return { getItem: (key: string) => entries.get(key) ?? null,
-      setItem: (key: string, value: string) => entries.set(key, value),
-      removeItem: (key: string) => entries.delete(key),
-    } as Storage;
-  }
-
   function memoryCacheStorage() {
     const buckets = new Map<string, Map<string, Response>>();
     const key = (request: RequestInfo | URL) => request instanceof Request ? request.url : String(request);
@@ -1291,7 +1212,7 @@ describe("workspace restore and remote skins", () => {
   });
 
   test('共享合盘历史恢复保留关系，快照同时匹配双人模式与记录身份', (t) => {
-    setGlobal(t, 'localStorage', memoryStorage());
+    setGlobal(t, 'localStorage', createMemoryStorage());
     const person = createDefaultPersonalCase({ name: '甲' });
     const partner = createDefaultPersonalCase({ name: '乙' });
     const record = upsertCompatibilityRecord(person, partner, { method: 'maya', relationship: 'career' });
@@ -1322,8 +1243,8 @@ describe("workspace restore and remote skins", () => {
   });
 
   test('恢复单项合盘快照同时传回流年、同步预设、关系和分项选择', async (t) => {
-    const sessionStorage = memoryStorage();
-    const localStorage = memoryStorage();
+    const sessionStorage = createMemoryStorage();
+    const localStorage = createMemoryStorage();
     setGlobal(t, 'localStorage', localStorage);
     setGlobal(t, 'window', { sessionStorage, history: { state: null } });
     const person1 = createDefaultPersonalCase({ id: 'p1', year: '1990' });
@@ -1396,7 +1317,7 @@ describe("workspace restore and remote skins", () => {
 
   test('无 IndexedDB 时更新与新增历史保留本次盘面和其他记录盘面', async (t) => {
     setGlobal(t, 'indexedDB', undefined);
-    setGlobal(t, 'localStorage', memoryStorage());
+    setGlobal(t, 'localStorage', createMemoryStorage());
     const save = (id: string, value: number) => saveDivinationRecord({
       id, method: 'tarot', inputJson: JSON.stringify({ id }), question: id, result: { data: { value } },
     });
@@ -1408,7 +1329,7 @@ describe("workspace restore and remote skins", () => {
   });
 
   test('两个并发轮次按 ID 提交各自完整工具消息组，保留当前历史', () => {
-    const storage = memoryStorage();
+    const storage = createMemoryStorage();
     const session = createEmptyAgentSession();
     const pending = (id: string) => ({ id, role: 'assistant' as const, content: '', createdAt: session.createdAt });
     session.messages = [
@@ -1533,7 +1454,7 @@ describe("workspace restore and remote skins", () => {
   test('清缓存后可手动重试离线准备，基础就绪包含默认牌背', async (t) => {
     const cacheStorage = memoryCacheStorage();
     const cardBack = '/cards/lenormand/back.webp';
-    const storage = memoryStorage();
+    const storage = createMemoryStorage();
     setGlobal(t, 'window', { caches: cacheStorage });
     setGlobal(t, 'caches', cacheStorage);
     setGlobal(t, 'localStorage', storage);
@@ -1579,7 +1500,7 @@ describe("workspace restore and remote skins", () => {
       files,
     });
 
-    setGlobal(t, 'localStorage', memoryStorage());
+    setGlobal(t, 'localStorage', createMemoryStorage());
     setGlobal(t, 'navigator', {
       serviceWorker: { controller: { state: 'activated' } },
     });

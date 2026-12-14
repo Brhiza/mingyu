@@ -2,10 +2,7 @@ import chartRules from './data/chart-rules.json';
 // 大六壬课盘：共用 V2 历法，按天地盘、四课、九宗门和三传计算。
 import type { LiurenData, LiurenShehaiMode, LiurenTransmission } from './types';
 import {
-  getDivinationTime,
-  getMonthLeaderByZhongqi,
   getSolarTermName,
-  getVoidBranches,
   getBranchWuxing,
   getSeasonState,
 } from '../calendar';
@@ -13,7 +10,9 @@ import { buildHeavenlyPlate, DIZHI, describeRelation, getDayStemResidence, getNo
 import { buildFourLessons, resolveInitialTransmission, type ResolveTransmissionContext } from './lessons';
 import { resolveLiurenClassicalRules } from './classical-rules';
 import { buildLiurenFocusEvidence, buildLiurenTimingEvidence, buildTransmissionDetail, buildTransmissionNote, getLiurenGuaTiFacts, getPatternTag, getTransmissionPattern } from './transmission';
-import { resolveNoblemanDayNight, type NoblemanDayNightSettings, type SunlightAt } from '../nobleman-day-night';
+import type { NoblemanDayNightSettings, SunlightAt } from '../nobleman-day-night';
+import { renSetup } from '../shared/ren-setup';
+import { TIANYI_STANDARD } from '../shared/tianyi';
 import { buildShenShaFacts } from './shensha';
 import { getLifeStage, getXunHead } from '../ganzhi-foundation';
 import type { TaggedTransmissionResult } from './lesson-candidates';
@@ -51,20 +50,11 @@ export function resolveLiurenLessonChart(context: ResolveTransmissionContext, xu
 }
 
 export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, options?: NoblemanDayNightSettings & { guiRenTable?: LiurenGuiRenTable; shehaiMode?: LiurenShehaiMode; sunlight?: SunlightAt }): LiurenChart {
-  const guiRenTable: LiurenGuiRenTable = options?.guiRenTable ?? 'jia-wu-geng-chou-wei';
-  const clock = getDivinationTime(customDate);
-  const actual = termReferenceDate ? getDivinationTime(termReferenceDate) : clock;
-  const { timestamp, timezoneOffsetMinutes } = clock;
-  const ganzhi = { ...clock.ganzhi, year: actual.ganzhi.year, month: actual.ganzhi.month };
-  const dayStem = ganzhi.day.charAt(0);
+  const { guiRenTable, timestamp, timezoneOffsetMinutes, ganzhi, dayStem, hourBranch, termTimestamp,
+    dayNight, basis, rule, monthLeader, xunKong } = renSetup(customDate, termReferenceDate, options);
   const dayBranch = ganzhi.day.charAt(1);
   const hourStem = ganzhi.hour.charAt(0);
-  const hourBranch = ganzhi.hour.charAt(1);
-  const termTimestamp = termReferenceDate?.getTime() ?? timestamp;
-  const { dayNight, basis, rule } = resolveNoblemanDayNight(termTimestamp, hourBranch, options, options?.sunlight);
-  const monthLeader = getMonthLeaderByZhongqi(termTimestamp);
   const noblemanBranch = getNoblemanBranch(dayStem, dayNight, guiRenTable);
-  const xunKong = getVoidBranches(ganzhi.day);
   const heavenlyPlate = placeLiurenXunStems(buildHeavenlyPlate({
     monthLeader,
     divinationBranch: hourBranch,
@@ -193,7 +183,7 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
     timestamp,
     timezoneOffsetMinutes,
     ...(termReferenceDate ? { termReferenceTimestamp: termTimestamp } : {}),
-    ...(guiRenTable === 'jia-yang-wu-geng-niu' ? { guiRenTable } : {}),
+    ...(guiRenTable !== TIANYI_STANDARD ? { guiRenTable } : {}),
     ...(basis ? { ...basis, dayNightRule: rule } : {}),
     ...(options?.shehaiMode === 'meng-zhong-ji' ? { shehaiMode: options.shehaiMode } : {}),
     dayNight,

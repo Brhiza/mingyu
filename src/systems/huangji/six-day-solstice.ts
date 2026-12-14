@@ -1,5 +1,6 @@
 import { inputError } from '../../core/domain-error-base';
-import { getProlepticGregorianDaySixtyCycle, getSolarTermBoundary } from '../calendar';
+import { getSolarTermBoundary } from '../calendar';
+import { civilDayGanZhi } from '../shared/day-cycle';
 import { getCivilDateTimeAtFixedOffset, getHistoricalTimezoneOffsetAt, resolveCivilDayStart, type resolveCivilTime } from '../shared/civil-time';
 import { getSixtyCycleIndex } from '../ganzhi-foundation';
 
@@ -25,7 +26,7 @@ function resolveWinterSolsticeDayStart(
   const localTermTime = getCivilDateTimeAtFixedOffset(new Date(term.utcTimestamp), dayStartTimezone);
   const zone = target.timeZoneId ? { timeZoneId: target.timeZoneId } : { timezone: dayStartTimezone };
   const dayStart = resolveCivilDayStart({ ...localTermTime, ...zone });
-  const dayGanZhi = getProlepticGregorianDaySixtyCycle({ ...localTermTime, hour: 0 });
+  const dayGanZhi = civilDayGanZhi(localTermTime);
   const { hour, minute, second } = dayStart.localTime;
   const dayBoundary = hour === 0 && minute === 0 && second === 0 ? '当地子半' : '当地日首个实际时刻';
   return {

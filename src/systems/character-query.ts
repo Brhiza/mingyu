@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import type { characterQueryInput } from '../schemas/index';
 import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import type { PromptMeta } from '../prompt/prompt-meta';
+import { promptInlineValue } from '../prompt/prompt-question';
 import { lookupCharacters, searchCharacters } from './characters';
 import { summarizeMultiCharNumerology } from './naming-foundation';
 import { wrapLinesByItem } from './prompt-format';
@@ -40,12 +41,27 @@ function render(data: Data, question: string) {
       `字义：${(detail.definition ?? '待考').replace(/。；/g, '。')}${detail.strokeNote ? `\n笔画说明：${detail.strokeNote}` : ''}`,
       ...('kangxiText' in detail ? [`康熙字典原文：${detail.kangxiText ? `\n${formatKangxiText(detail.kangxiText)}` : '未收录。'}`] : []),
     ].join('\n');
-  }).join('\n\n') : 'items' in data.result ? data.result.items.map((item) => `${item.char}（${item.pinyin ?? '待考'}，${item.kangxiStrokes}画，${item.wuxing ?? '五行待考'}）：${item.definition ?? '字义待考'}`).join('\n') || '当前页无匹配汉字。' : '';
-  const section = 'items' in data.result ? `共 ${data.result.total} 字${data.result.items.length ? `（当前第 ${data.result.offset + 1}–${data.result.offset + data.result.items.length} 字${data.result.nextOffset !== null ? `，下一页起点 ${data.result.nextOffset}` : ''}）` : ''}；仅含摘要字段，未载入《康熙字典》原文及部首结构。` : '';
-  const multiCharSummary = 'characters' in data.result
-    ? summarizeMultiCharNumerology(data.result.characters.flatMap((c) => (c.detail ? [{ char: c.char, kangxiStrokes: c.detail.kangxiStrokes, wuxing: c.detail.wuxing, radical: c.detail.radical }] : [])))
+  }).join('\n\n') : 'items' in data.result ? data.result.items.map((item) =>
+    `${item.char}（${item.pinyin ?? '待考'}，康熙${item.kangxiStrokes}画，${item.wuxing ?? '五行待考'}，部首${item.radical ?? '待考'}，结构${item.structure ?? '待考'}）：${item.definition ?? '字义待考'}`,
+  ).join('\n') || '当前页无匹配汉字。' : '';
+  const section = 'items' in data.result
+    ? `共 ${data.result.total} 字${data.result.items.length ? `（当前第 ${data.result.offset + 1}–${data.result.offset + data.result.items.length} 字${data.result.nextOffset !== null ? `，下一页起点 ${data.result.nextOffset}` : ''}）` : ''}；仅含摘要字段，未载入《康熙字典》原文。`
+    : data.query.kind === 'text' && data.query.includeReferences === false ? '本次查询未载入《康熙字典》原文。' : '';
+  const multiCharSummary = 'characters' in data.result && data.result.characters.length > 1
+    ? data.result.totalKangxiStrokes === null
+      ? `未收录${data.result.unknownCharacters.join('、')}，不合计全串笔画、数理或相邻五行关系。`
+      : summarizeMultiCharNumerology(data.result.characters.flatMap((c) => (c.detail ? [{ char: c.char, kangxiStrokes: c.detail.kangxiStrokes, wuxing: c.detail.wuxing, radical: c.detail.radical }] : [])))
     : '';
-  const body = [section, entries, multiCharSummary ? `【多字测字辅助参考】\n${multiCharSummary}` : ''].filter(Boolean).join('\n');
+  const filters = data.query.kind === 'search' ? [
+    data.query.commonOnly === false ? '全字库' : '仅常用字',
+    data.query.strokes && `康熙${data.query.strokes}画`,
+    data.query.strokesMin && `最少${data.query.strokesMin}画`,
+    data.query.strokesMax && `最多${data.query.strokesMax}画`,
+    data.query.wuxing && `五行${data.query.wuxing}`,
+    data.query.radical && `部首${promptInlineValue(data.query.radical)}`,
+    data.query.pinyin && `拼音前缀${data.query.pinyin}`,
+  ].filter(Boolean).join('，') : '';
+  const body = [filters, section, entries, multiCharSummary ? `【多字测字辅助参考】\n${multiCharSummary}` : ''].filter(Boolean).join('\n');
   const text = [
     body ? ('items' in data.result ? `【汉字筛选】\n${body}` : body) : '',
     `【问题】\n${question}`,

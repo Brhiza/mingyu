@@ -11,7 +11,9 @@ export interface TaiyiModelInfo {
 export interface TaiyiResult {
   scope: TaiyiScope;
   ganZhi: string;
-  dateTime: string;
+  /** 年计只保留公历年号。其余计式另给出完整起局钟表。 */
+  year?: number;
+  dateTime?: string;
   /** 真太阳时起局时，用于节气与年月干支的实际占时。 */
   termReferenceDateTime?: string;
   accumulatedValue: number;

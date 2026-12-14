@@ -3,6 +3,8 @@
  * @description 统一提供六十甲子、纳音、空亡、十二长生、天干合冲、地支刑冲合害破、藏干及带权五行统计。
  */
 
+import { hourBranchIndex } from './shared/shichen';
+import { getMonthStemIndex, getHourStemIndex } from './shared/ganzhi-constants';
 import {
   BRANCH_WUXING,
   BRANCH_YINYANG,
@@ -151,14 +153,20 @@ export function getYearSixtyCycle(year: number): string {
   return getSixtyCycleName(year - 4);
 }
 
+export { getHourStemIndex, getMonthStemIndex };
+
+/** 从寅位顺数月柱或宫干支。传入的年干依各盘原有年界选取。 */
+export function getYinOffsetGanZhi(yearStemIndex: number, monthIndex: number): string {
+  return `${HEAVENLY_STEMS[getMonthStemIndex(yearStemIndex, monthIndex)]}${EARTHLY_BRANCHES[(2 + monthIndex) % 12]}`;
+}
+
 /** 按五虎遁计算指定公历干支年的第 monthIndex（0=寅月..11=丑月）月柱干支。 */
 export function getYearMonthGanZhi(year: number, monthIndex: number): string {
   if (!Number.isInteger(monthIndex) || monthIndex < 0 || monthIndex > 11) {
     throw new Error('月序须在 0 至 11 之间。');
   }
   const yearStemIdx = getSixtyCycleIndex(getYearSixtyCycle(year)) % 10;
-  const janStemIdx = ((yearStemIdx % 5) * 2 + 2) % 10;
-  return `${HEAVENLY_STEMS[(janStemIdx + monthIndex) % 10]}${EARTHLY_BRANCHES[(2 + monthIndex) % 12]}`;
+  return getYinOffsetGanZhi(yearStemIdx, monthIndex);
 }
 
 /** 依据历表节气的年份与 0..23 索引换算所属立春节气年（小寒及之前归上一年）。 */
@@ -172,9 +180,8 @@ export function getHourSixtyCycle(dayGanZhi: string, hour: number): string {
   if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
     throw new Error(`小时须在 0 至 23 之间：${hour}`);
   }
-  const hourBranchIdx = hour === 23 ? 0 : Math.floor((hour + 1) / 2);
-  const startStemIdx = (dayStemIdx % 5) * 2;
-  return `${HEAVENLY_STEMS[(startStemIdx + hourBranchIdx) % 10]}${EARTHLY_BRANCHES[hourBranchIdx]}`;
+  const hourBranchIdx = hourBranchIndex(hour);
+  return `${HEAVENLY_STEMS[getHourStemIndex(dayStemIdx, hourBranchIdx)]}${EARTHLY_BRANCHES[hourBranchIdx]}`;
 }
 
 /** 返回指定干支年从寅月到丑月的十二流月干支。 */

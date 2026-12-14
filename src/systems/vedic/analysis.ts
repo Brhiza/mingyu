@@ -1,12 +1,13 @@
+import { inputError } from '../../core/domain-error-base';
+import type { IngressLords } from './ingress-lords';
 import chartTables from './chart-tables.json';
-import { julianDayToTimestamp } from '../astronomy/ephemeris';
 import { normalizeDegrees, normalizeLongitude as normalizeDeg, shortestArcDegrees as angularDistanceDeg, signedDegreesDifference } from '../astronomy/circle-math';
-import { bracketedRoot } from '../astronomy/root-finder';
+import { monotoneJulianRoot } from '../astronomy/root-finder';
 import { lunarEclipses, solarEclipses, type Zodiac } from 'caelus';
 import { WEEKDAY_PLANET_RULERS } from '../astrology/constants';
 import { embeddedEphemeris } from '../astrology/ephemeris';
-import { solarDayNightArc } from '../astrology/planetary-hour';
-import { createTimezoneOffsetReader, type CivilTimeZoneInput } from '../shared/civil-time';
+import { localSolarDayNumber, solarDayNightArc } from '../astrology/planetary-hour';
+import type { CivilTimeZoneInput } from '../shared/civil-time';
 import { ASHTAKAVARGA_PLANETS, type AshtakavargaPlanet } from './ashtakavarga';
 import type { evaluateVedicDoshas } from './dosha';
 import { GRAHA_DIGNITY_RULES, GRAHA_NAMES, RASHIS, YOGAKARAKA_BY_LAGNA, isMoolatrikona, type GrahaKey } from './constants';
@@ -42,43 +43,43 @@ export function dashamshaSignIndex(longitude: number): number {
 
 const GRAHA_YUDDHA_BODIES = ['mars', 'mercury', 'jupiter', 'venus', 'saturn'] as const;
 
-export interface GrahaYuddhaEvent {
+export interface GrahaYuddhaPair {
   winner: (typeof GRAHA_YUDDHA_BODIES)[number];
-  winnerZh: string;
   loser: (typeof GRAHA_YUDDHA_BODIES)[number];
-  loserZh: string;
   separationDeg: number;
   winnerLatDeg: number;
   loserLatDeg: number;
 }
 
+export interface GrahaYuddhaEvent extends GrahaYuddhaPair {
+  winnerZh: string;
+  loserZh: string;
+}
+
 /** 行星战争（Graha Yuddha）：火水木金土五星在黄经 1° 内相战，以黄纬偏北者为胜。 */
 export function detectGrahaYuddha(
-  bodies: Readonly<Record<string, { lon: number; lat: number } | undefined>>,
-): GrahaYuddhaEvent[] {
-  const wars: GrahaYuddhaEvent[] = [];
+  bodies: Readonly<Record<string, { lon: number; lat?: number } | undefined>>,
+): GrahaYuddhaPair[] {
+  const wars: GrahaYuddhaPair[] = [];
   for (let i = 0; i < GRAHA_YUDDHA_BODIES.length; i++) {
     for (let j = i + 1; j < GRAHA_YUDDHA_BODIES.length; j++) {
       const aKey = GRAHA_YUDDHA_BODIES[i]!;
       const bKey = GRAHA_YUDDHA_BODIES[j]!;
       const a = bodies[aKey];
       const b = bodies[bKey];
-      if (!a || !b) continue;
+      if (a?.lat === undefined || b?.lat === undefined || !Number.isFinite(a.lat) || !Number.isFinite(b.lat)) continue;
       const sep = angularDistanceDeg(a.lon, b.lon);
-      if (sep > 1.0) continue;
-      const aWins = a.lat >= b.lat;
+      // 等纬没有偏北者，不按遍历次序指定胜者或转移力量。
+      if (!(sep <= 1.0) || a.lat === b.lat) continue;
+      const aWins = a.lat > b.lat;
       const winner = aWins ? aKey : bKey;
       const loser = aWins ? bKey : aKey;
-      const wBody = aWins ? a : b;
-      const lBody = aWins ? b : a;
       wars.push({
         winner,
-        winnerZh: GRAHA_NAMES[winner].zh,
         loser,
-        loserZh: GRAHA_NAMES[loser].zh,
-        separationDeg: Number(sep.toFixed(4)),
-        winnerLatDeg: Number(wBody.lat.toFixed(4)),
-        loserLatDeg: Number(lBody.lat.toFixed(4)),
+        separationDeg: sep,
+        winnerLatDeg: aWins ? a.lat : b.lat,
+        loserLatDeg: aWins ? b.lat : a.lat,
       });
     }
   }
@@ -93,56 +94,47 @@ export function solveSankrantiLords(
   latitude: number,
   longitude: number,
   zone?: CivilTimeZoneInput,
-): { masa: AshtakavargaPlanet; varsha: AshtakavargaPlanet; masaIngressJd: number; varshaIngressJd: number } {
+): IngressLords {
   const sunAt = (jd: number) => embeddedEphemeris.longitude('sun', jd, { zodiac });
-  const findIngress = (targetLon: number, approxDaysBack: number) => {
-    const center = natalJdUt - approxDaysBack / 0.985647;
-    const lo = center - 6;
-    const hi = Math.min(natalJdUt, center + 6);
+  const findIngress = (targetLon: number) => {
     const residual = (jd: number) => signedDegreesDifference(sunAt(jd), targetLon);
-    const leftVal = residual(lo);
-    const rightVal = residual(hi);
-    if (leftVal <= 0 && rightVal >= 0) {
-      return bracketedRoot(residual, lo, hi, 1e-6, leftVal, rightVal) ?? center;
+    // 逐段回溯超过一个恒星年。每段太阳黄经顺行不足半周，排除对点的伪变号。
+    let right = natalJdUt, after = signedDegreesDifference(sunSiderealLon, targetLon);
+    for (let i = 0; i < 4; i++) {
+      const left = right - 93, before = residual(left);
+      if (before <= 0 && after >= 0) {
+        const root = monotoneJulianRoot(residual, left, right, before, after);
+        if (root !== null) return root;
+        break;
+      }
+      right = left;
+      after = before;
     }
-    return center;
+    throw inputError('太阳入座时刻未能求解，无法核实节入月主和年主。', 'birth');
   };
   const deg = normalizeDeg(sunSiderealLon);
   const signStart = Math.floor(deg / 30) * 30;
-  const masaIngressJd = findIngress(signStart, deg - signStart);
-  const varshaIngressJd = findIngress(0, deg);
-  const weekdayLordAt = (jd: number): AshtakavargaPlanet => {
-    const initialOffset = zone?.timeZoneId
-      ? createTimezoneOffsetReader(zone.timeZoneId)(Math.round(julianDayToTimestamp(jd)))
-      : zone?.timezone ?? longitude / 15;
-    const localMeanHour = normalizeDegrees((jd + 0.5 + longitude / 360) * 24, 24);
-    const localCivilHour = normalizeDegrees((jd + 0.5 + initialOffset / 24) * 24, 24);
-    const needExactSunrise = Math.abs(latitude) >= 60
-      || (localMeanHour >= 3 && localMeanHour <= 9)
-      || (localCivilHour >= 3 && localCivilHour <= 9);
-    const arc = needExactSunrise && Math.abs(latitude) < 89
-      ? solarDayNightArc(embeddedEphemeris, jd, latitude, longitude)
-      : null;
+  const masaIngressJd = findIngress(signStart);
+  const varshaIngressJd = signStart === 0 ? masaIngressJd : findIngress(0);
+  const fallback: Array<'masa' | 'varsha'> = [];
+  const weekdayLordAt = (jd: number, kind: 'masa' | 'varsha'): AshtakavargaPlanet => {
+    // 高纬夏季日出可早于 03:00。日界依据入宫瞬时之前的实际日出，不按固定钟点跳过求根。
+    const arc = solarDayNightArc(embeddedEphemeris, jd, latitude, longitude);
     const sunrise = arc?.sunrise ?? (arc?.isDay ? arc.start : undefined);
-    const offset = sunrise !== undefined && zone?.timeZoneId
-      ? createTimezoneOffsetReader(zone.timeZoneId)(Math.round(julianDayToTimestamp(sunrise)))
-      : initialOffset;
-    const day = sunrise === undefined
-      ? jd + 0.5 + offset / 24 - 6 / 24
-      : sunrise + 0.5 + offset / 24;
-    return WEEKDAY_PLANET_RULERS[normalizeDegrees(Math.floor(day) + 1, 7)];
+    if (sunrise === undefined) fallback.push(kind);
+    const day = localSolarDayNumber(sunrise ?? jd, longitude, zone, sunrise === undefined ? 6 : 0);
+    return WEEKDAY_PLANET_RULERS[normalizeDegrees(day + 1, 7)];
   };
   return {
-    masa: weekdayLordAt(masaIngressJd),
-    varsha: weekdayLordAt(varshaIngressJd),
-    masaIngressJd: Number(masaIngressJd.toFixed(6)),
-    varshaIngressJd: Number(varshaIngressJd.toFixed(6)),
+    masa: weekdayLordAt(masaIngressJd, 'masa'),
+    varsha: weekdayLordAt(varshaIngressJd, 'varsha'),
+    masaIngressJd,
+    varshaIngressJd,
+    ...(fallback.length ? { fallback } : {}),
   };
 }
 
-export function wholeSignHouse(signIndex: number, lagnaSignIndex: number): number {
-  return ((signIndex - lagnaSignIndex + 12) % 12) + 1;
-}
+export { wholeSignHouse } from '../astronomy/circle-math';
 
 export function normalizeGrahaName(raw: unknown): GrahaKey {
   const rawStr = String(raw ?? '').trim();
@@ -309,21 +301,6 @@ export function buildVedicHouses(lagnaSignIndex: number, grahas: Record<GrahaKey
       lordHouseD1: grahas[lord].houseD1,
     };
   });
-}
-
-export function buildCharakarakas(
-  grahas: Record<GrahaKey, VedicPlacement>,
-  rawGrahas: Record<GrahaKey, { lon: number }>,
-) {
-  const karakaRoles = ['AK', 'AmK', 'BK', 'MK', 'PK', 'GK', 'DK'] as const;
-  const karakaDegree = (key: AshtakavargaPlanet) => rawGrahas[key].lon % 30;
-  const rankedKarakas = [...ASHTAKAVARGA_PLANETS].sort((a, b) => karakaDegree(b) - karakaDegree(a))
-    .map((key) => grahas[key]);
-  const atmakaraka = rankedKarakas[0];
-  const charakarakas = rankedKarakas.map(({ key, zhName, signDeg, signIndex, d9SignIndex }, index) =>
-    ({ role: karakaRoles[index], key, zhName, signDeg, signIndex, d9SignIndex }));
-  const karakamshaLagna = { signIndex: atmakaraka.d9SignIndex, signZh: atmakaraka.d9SignZh };
-  return { atmakaraka, charakarakas, karakamshaLagna };
 }
 
 export interface LagnaFunctionalRoles {

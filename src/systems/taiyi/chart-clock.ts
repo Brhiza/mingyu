@@ -1,7 +1,8 @@
 import { DomainError, inputError } from '../../core/domain-error-base';
 import tables from './data/chart-data.json';
-import { assertSixtyCycle, getSixtyCycleIndex } from '../ganzhi-foundation';
-import { createUtcTimestamp, type CivilDateTimeParts } from '../shared/civil-time';
+import { assertSixtyCycle, getSixtyCycleIndex, getYearSixtyCycle } from '../ganzhi-foundation';
+import type { CivilDateTimeParts } from '../shared/civil-time';
+import { civilShichenIndex } from '../shared/shichen';
 import { SolarDay } from 'tyme4ts';
 import { BEIJING_TIMEZONE_HOURS, HOUR_MS, getUtcDateTimeParts } from '../shared/fixed-offset-time';
 import { getSplitSolarPillars, getSolarTermBoundaries, historicalBeijingLabelToUtcTimestamp } from '../calendar';
@@ -18,11 +19,6 @@ export interface TaiyiInput {
   ganZhi?: string;
   scope?: TaiyiScope;
   year?: number;
-}
-
-function createYearProbeDate(year: number): Date {
-  // 东八区 7 月 1 日正午，与下游 readCivilParts 的日期口径一致。
-  return new Date(createUtcTimestamp(year, 6, 1, 4));
 }
 
 // 民用字段固定按东八区读取，以保持各运行环境的积日与积时一致。
@@ -98,17 +94,19 @@ export function validateInput(input: TaiyiInput & { civilParts?: CivilDateTimePa
   if (typeof year !== 'number' || !Number.isSafeInteger(year) || year < 1 || year > 9999) {
     throw inputError('太乙年份必须是 1-9999 之间的整数。', 'taiyi.year');
   }
-  const date = input.date ?? createYearProbeDate(year);
+  const date = input.date;
   const termReferenceDate = input.termReferenceDate ?? date;
-  const pillars = getTaiyiGanZhiFromDate(date, termReferenceDate, input.civilParts);
-  const calculatedGanZhi = pillars[scope];
+  // 年计只输入年份，直接按公历年号纪干支。月计仍以实际占时所交的立春为年界。
+  const pillars = date ? getTaiyiGanZhiFromDate(date, termReferenceDate, input.civilParts) : undefined;
+  const yearGanZhi = pillars?.year ?? getYearSixtyCycle(year);
+  const calculatedGanZhi = pillars?.[scope] ?? yearGanZhi;
   if (input.ganZhi !== undefined) {
     assertSixtyCycle(input.ganZhi, '太乙干支');
     if (input.ganZhi !== calculatedGanZhi) {
       throw inputError(`太乙${SCOPE_LABELS[scope].title}干支与日期不一致：应为 ${calculatedGanZhi}。`, 'taiyi.ganZhi');
     }
   }
-  return { scope, year, date, civilParts: input.civilParts, termReferenceDate, ganZhi: input.ganZhi ?? calculatedGanZhi, yearGanZhi: pillars.year };
+  return { scope, year, date, civilParts: input.civilParts, termReferenceDate, ganZhi: calculatedGanZhi, yearGanZhi };
 }
 
 function alignToGanZhi(value: number, ganZhi: string): number {
@@ -120,21 +118,19 @@ function alignToGanZhi(value: number, ganZhi: string): number {
 
 export function calculateAccumulatedValue(
   scope: TaiyiScope,
-  date: Date,
+  date: Date | undefined,
   year: number,
   ganZhi: string,
   yearGanZhi: string,
   explicitParts?: CivilDateTimeParts,
 ): number {
   if (scope === 'year') return TAIYI_BASE_YEARS + year;
+  if (!date) throw inputError('太乙月、日、时计须提供起局日期。', 'taiyi.date');
   if (scope === 'month') {
     const monthOrder = TAIYI_MONTH_BRANCHES.indexOf(ganZhi[1]) + 1;
     if (monthOrder === 0) throw new Error(`太乙月建地支无效：${ganZhi}`);
-    const solarYear =
-      yearGanZhi ===
-      getTaiyiGanZhiFromDate(createYearProbeDate(year)).year
-        ? year
-        : year - 1;
+    const solarYear = [year, year - 1].find(candidate => getYearSixtyCycle(candidate) === yearGanZhi);
+    if (solarYear === undefined) throw inputError('太乙月计实际年柱与立春年界不一致。', 'taiyi.date');
     return (TAIYI_BASE_YEARS + solarYear - 1) * 12 + 2 + monthOrder;
   }
 
@@ -146,6 +142,6 @@ export function calculateAccumulatedValue(
   }
 
   const accumulatedDays = 708011105 + daysSince(date, 1900, 12, 21, explicitParts);
-  const timeIndex = Math.floor((readCivilParts(date, explicitParts).hour + 1) / 2);
+  const timeIndex = civilShichenIndex(readCivilParts(date, explicitParts).hour);
   return (accumulatedDays - 1) * 12 + timeIndex + 1;
 }

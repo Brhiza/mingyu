@@ -1,3 +1,4 @@
+import { bazhaiScopes } from './three-essentials';
 import type { BazhaiCalculationData } from '../bazhai';
 import { isGenericOverviewOnly, stripNegatedClauses, stripQuestionBackground } from '../question-context';
 import { guaGroup, trigramProfiles } from './foundation';
@@ -116,47 +117,46 @@ export function buildBazhaiTopicFocus(data: BazhaiCalculationData, question: str
   const badOrder = ['绝命', '五鬼', '六煞', '祸害'];
 
   const lines: string[] = [`【八宅占事专轴·${cfg.label}】`];
-  const mingScope = data.mingPalaces[0];
-  const mingGroup = mingScope ? guaGroup(mingScope.gua) : '';
-  const comp0 = data.comparisons[0];
+  for (const { comparison, house: houseScope, ming: mingScope, label } of bazhaiScopes(data)) {
+    if (label) lines.push(`候选：${label}`);
+    const mingGroup = mingScope ? guaGroup(mingScope.gua) : '';
 
-  if (data.housePalaces.length > 0 && comp0) {
-    const houseScope = data.housePalaces.find((h) => h.sitMountain === comp0.sitMountain) ?? data.housePalaces[0]!;
-    const houseGroup = guaGroup(houseScope.houseGua);
-    const matchText = comp0.match === '同组'
-      ? `命宅同属${mingGroup}（${mingScope?.gua}命配${houseScope.houseGua}宅·同组，人宅吉凶一致）`
-      : `命${mingScope?.gua}(${mingGroup})配${houseScope.houseGua}宅(${houseGroup})属异组，宜外门从宅、${isOffice ? '工位' : '床桌'}朝向从命`;
+    if (houseScope && comparison) {
+      const houseGroup = guaGroup(houseScope.houseGua);
+      const matchText = comparison.match === '同组'
+        ? `命宅同属${mingGroup}（${mingScope?.gua}命配${houseScope.houseGua}宅·同组，吉方同组、星名逐宫核对）`
+        : `命${mingScope?.gua}(${mingGroup})配${houseScope.houseGua}宅(${houseGroup})属异组，宜外门从宅、${isOffice ? '工位' : '床桌'}朝向从命`;
 
-    const primaryPool = comp0.match === '同组' ? houseScope.starPalaces : (mingScope?.starPalaces ?? houseScope.starPalaces);
-    const sortedLucky = cfg.starOrder
-      .map((lbl) => primaryPool.find((x) => x.label === lbl))
-      .filter((x): x is StarPalaceItem => Boolean(x));
-    const sortedBad = badOrder
-      .map((lbl) => houseScope.starPalaces.find((x) => x.label === lbl))
-      .filter((x): x is StarPalaceItem => Boolean(x));
+      const primaryPool = comparison.match === '同组' ? houseScope.starPalaces : (mingScope?.starPalaces ?? houseScope.starPalaces);
+      const sortedLucky = cfg.starOrder
+        .map((lbl) => primaryPool.find((x) => x.label === lbl))
+        .filter((x): x is StarPalaceItem => Boolean(x));
+      const sortedBad = badOrder
+        .map((lbl) => houseScope.starPalaces.find((x) => x.label === lbl))
+        .filter((x): x is StarPalaceItem => Boolean(x));
 
-    lines.push(`命宅适配：${matchText}；${cfg.guidance}。`);
-    lines.push(`主吉首选：${sortedLucky.slice(0, 3).map((x) => formatStarItem(x, false, withKinship)).join(' ＞ ')}。`);
-    lines.push(`宅卦避煞：${sortedBad.slice(0, 3).map((x) => formatStarItem(x, true, withKinship)).join('、')}（仅宜辅助收纳${isOffice ? '或机房杂物' : '或厨卫压煞'}）。`);
+      lines.push(`命宅适配：${matchText}；${cfg.guidance}。`);
+      lines.push(`主吉首选：${sortedLucky.slice(0, 3).map((x) => formatStarItem(x, false, withKinship)).join(' ＞ ')}。`);
+      lines.push(`宅卦避煞：${sortedBad.slice(0, 3).map((x) => formatStarItem(x, true, withKinship)).join('、')}（仅宜辅助收纳${isOffice ? '或机房杂物' : '或厨卫压煞'}）。`);
 
-    if (scenario === 'family') {
-      const kinshipSummary = houseScope.starPalaces
-        .filter((x) => x.label === '生气' || x.label === '延年' || x.label === '绝命' || x.label === '五鬼')
-        .map((x) => `${trigramProfiles[x.gua]?.familyRole ?? x.gua}(${x.direction}${x.gua}·${x.label})`)
-        .join('、');
-      if (kinshipSummary) lines.push(`六亲宫位映射：${kinshipSummary}。`);
+      if (scenario === 'family') {
+        const kinshipSummary = houseScope.starPalaces
+          .filter((x) => x.label === '生气' || x.label === '延年' || x.label === '绝命' || x.label === '五鬼')
+          .map((x) => `${trigramProfiles[x.gua]?.familyRole ?? x.gua}(${x.direction}${x.gua}·${x.label})`)
+          .join('、');
+        if (kinshipSummary) lines.push(`六亲宫位映射：${kinshipSummary}。`);
+      }
+    } else if (mingScope) {
+      const sortedLucky = cfg.starOrder
+        .map((lbl) => mingScope.starPalaces.find((x) => x.label === lbl))
+        .filter((x): x is StarPalaceItem => Boolean(x));
+      const sortedBad = badOrder
+        .map((lbl) => mingScope.starPalaces.find((x) => x.label === lbl))
+        .filter((x): x is StarPalaceItem => Boolean(x));
+      lines.push(`命卦定盘：${mingScope.gua}命（${mingGroup}命，未提供住宅坐向）；${cfg.guidance}。`);
+      lines.push(`个人主吉：${sortedLucky.slice(0, 3).map((x) => formatStarItem(x, false, withKinship)).join(' ＞ ')}。`);
+      lines.push(`个人避煞：${sortedBad.slice(0, 3).map((x) => formatStarItem(x, true, withKinship)).join('、')}。`);
     }
-  } else if (mingScope) {
-    const sortedLucky = cfg.starOrder
-      .map((lbl) => mingScope.starPalaces.find((x) => x.label === lbl))
-      .filter((x): x is StarPalaceItem => Boolean(x));
-    const sortedBad = badOrder
-      .map((lbl) => mingScope.starPalaces.find((x) => x.label === lbl))
-      .filter((x): x is StarPalaceItem => Boolean(x));
-    lines.push(`命卦定盘：${mingScope.gua}命（${mingGroup}命，未提供住宅坐向）；${cfg.guidance}。`);
-    lines.push(`个人主吉：${sortedLucky.slice(0, 3).map((x) => formatStarItem(x, false, withKinship)).join(' ＞ ')}。`);
-    lines.push(`个人避煞：${sortedBad.slice(0, 3).map((x) => formatStarItem(x, true, withKinship)).join('、')}。`);
   }
-
   return lines.join('\n');
 }

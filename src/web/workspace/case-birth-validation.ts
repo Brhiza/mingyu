@@ -1,6 +1,9 @@
-import { getHistoricalTimezoneOffsetAt, listCivilTimeCandidates, resolveCivilTime, validateCivilDate } from '../../systems/shared/civil-time';
-import { assertUnambiguousLunarBirthDate, lunarBirthCivilDate, lunarBirthMonthLength } from '../../systems/lunar-birth-date';
-import { enrichPlaceCoordinates, hasInvalidCaseTimeZone, normalizeTimeIndex, type PersonalCase, type TimeReverseBirthRange } from './case-codec';
+import { listCivilTimeCandidates, resolveCivilTime, validateCivilDate } from '../../systems/shared/civil-time';
+import { resolveTimeReverseMidpoint } from '../../systems/shared/birth-range-midpoint';
+export { candidateMidpointTimestamp, resolveTimeReverseMidpoint } from '../../systems/shared/birth-range-midpoint';
+import { lunarBirthDateWarning, lunarBirthToCivilDate, lunarBirthMonthLength } from '../../systems/lunar-birth-date';
+import { enrichPlaceCoordinates, hasInvalidCaseTimeZone, normalizeTimeIndex, type PersonalCase } from './case-codec';
+import { caseReverseRange } from './case-reverse-codec';
 
 export interface ValidatePersonalCaseOptions {
   label?: string;
@@ -19,6 +22,9 @@ export function validatePersonalCase(
   const label = options.label || '出生资料';
   if (options.inputMode === 'pillars' && !person.reverseSource) {
     return { ok: false, message: `请先为${label}选择一个可回填的四柱候选时段` };
+  }
+  if (person.reverseSource && (person.timeReverseBirthRange || !person.reverseSource.rules)) {
+    return { ok: false, message: '四柱候选来源冲突或缺少反推口径，请重新反推并选择区间。' };
   }
 
   const date = validatePersonalBirthDate(person, label);
@@ -45,12 +51,12 @@ export function validatePersonalCase(
 /** Check the exact clock after validating the complete birth date. */
 export function validatePersonalCaseCivilClock(person: Partial<PersonalCase>): ValidationResult {
   const clock = resolveCaseBirthClock(person);
-  if (clock.kind !== 'exact' || person.timeReverseBirthRange) return { ok: true };
+  if (clock.kind !== 'exact' || person.timeReverseBirthRange || person.reverseSource) return { ok: true };
   const { timeZoneId, timezone } = enrichPlaceCoordinates(person);
   try {
     const ymd = { year: Number(person.year), month: Number(person.month), day: Number(person.day) };
     const civilDate = person.calendar === 'lunar'
-      ? lunarBirthCivilDate(ymd.year, ymd.month, ymd.day, Boolean(person.isLeapMonth)) : ymd;
+      ? lunarBirthToCivilDate(ymd.year, ymd.month, ymd.day, Boolean(person.isLeapMonth)) : ymd;
     const local = { ...civilDate, ...clock };
     if (timeZoneId) {
       const candidates = listCivilTimeCandidates({ ...local, timeZoneId });
@@ -90,15 +96,13 @@ export function validatePersonalBirthDate(person: Partial<PersonalCase>, label =
   const isLeapMonth = calendar === 'lunar' && Boolean(person.isLeapMonth);
   try {
     if (calendar === 'lunar') {
-      assertUnambiguousLunarBirthDate(year, month, day, isLeapMonth);
+      const warning = lunarBirthDateWarning(year, month, day, isLeapMonth);
+      if (warning) return { ok: false, message: warning };
       if (day > lunarBirthMonthLength(year, month, isLeapMonth)) throw new Error('不存在的农历日期');
     } else {
       validateCivilDate({ year, month, day });
     }
-  } catch (err) {
-    if (calendar === 'lunar' && err instanceof Error && err.message.includes('2057')) {
-      return { ok: false, message: err.message };
-    }
+  } catch {
     return {
       ok: false,
       message:
@@ -116,26 +120,11 @@ export type V2BirthClock =
   | { kind: 'shichen'; index: number }
   | { kind: 'unknown' };
 
-export function candidateMidpointTimestamp(start: number, end: number): number {
-  return start + Math.floor((end - start) / 2000) * 1000;
-}
-
-export function resolveTimeReverseMidpoint(range: TimeReverseBirthRange) {
-  const timestamp = candidateMidpointTimestamp(range.startTimestamp, range.endTimestamp);
-  const timezone = range.timeZoneId
-    ? getHistoricalTimezoneOffsetAt(new Date(timestamp), range.timeZoneId)
-    : range.timezone ?? 8;
-  const local = new Date(timestamp + Math.round(timezone * 3600) * 1000);
-  return {
-    timestamp, timezone, year: local.getUTCFullYear(), month: local.getUTCMonth() + 1, day: local.getUTCDate(),
-    hour: local.getUTCHours(), minute: local.getUTCMinutes(), second: local.getUTCSeconds(),
-  };
-}
-
 export function resolveCaseBirthClock(person: Partial<PersonalCase>): V2BirthClock {
-  if (person.timeReverseBirthRange && !hasInvalidCaseTimeZone(person)) {
+  const range = caseReverseRange(person);
+  if (range && !hasInvalidCaseTimeZone(person)) {
     try {
-      const { hour, minute, second } = resolveTimeReverseMidpoint(person.timeReverseBirthRange);
+      const { hour, minute, second } = resolveTimeReverseMidpoint(range);
       return { kind: 'exact', hour, minute, second };
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;

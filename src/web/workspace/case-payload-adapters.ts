@@ -1,8 +1,10 @@
 import { mountains } from '../../systems/compass';
-import { isSynastryRelationship, type SynastryRelationship } from '../../systems/focus-presets';
-import { lunarBirthToCivilDate } from '../../systems/lunar-birth-date';
-import { hasExactBirthTime, readCaseBirthDate, resolveCaseBirthClock, resolveCaseTimeZoneFields, toV2BirthPayload } from './case-birth';
-import { enrichPlaceCoordinates, timeReverseRangePayload, type PersonalCase } from './case-codec';
+import { loadGlobalRules } from '../web-settings';
+import { isSynastryRelationship, type SynastryRelationship } from '../../systems/synastry-relationships';
+import { hasExactBirthTime, toV2BirthPayload } from './case-birth';
+import type { PersonalCase } from './case-codec';
+import { caseMingGuaBirth } from './bazhai-birth';
+import { caseReverseRange, timeReverseRangePayload } from './case-reverse-codec';
 import {
   calendarChartPerson,
   chartReferenceTime,
@@ -13,7 +15,6 @@ import {
   parseTargetDateObject,
   resolveCaseLocation,
   resolveSyncYearsRange,
-  toIsoBeijingRangeEndpoint,
   type BaziReverseRangeRules,
   type CompatibilityPayloadOptions,
   type PersonalPayloadOptions,
@@ -80,23 +81,9 @@ function calendarAdapter(tabId: 'maya' | 'suyao'): PersonalAdapter {
 
 export const PERSONAL_CASE_ADAPTERS: Readonly<Record<PersonalChartTabId | 'bazhai', PersonalAdapter>> = {
   bazi: ({ person, question, flowYear, flowRefIso, options }) => {
-    const { timeReverseBirthRange, reverseSource, gender } = person;
-    if (timeReverseBirthRange) return { question, birthRange: timeReverseRangePayload(timeReverseBirthRange), gender };
-    if (reverseSource) {
-      const { intervalStart, intervalEnd, pillars } = reverseSource;
-      const rules = (reverseSource as typeof reverseSource & { rules?: BaziReverseRangeRules }).rules;
-      return {
-        question,
-        birthRange: {
-          start: toIsoBeijingRangeEndpoint(intervalStart),
-          end: toIsoBeijingRangeEndpoint(intervalEnd),
-          timezone: 8,
-          pillars,
-          ...(rules ? { rules } : {}),
-        },
-        gender,
-      };
-    }
+    const { gender } = person;
+    const range = caseReverseRange(person);
+    if (range) return { question, birthRange: timeReverseRangePayload(range), gender };
     const birth = toV2BirthPayload(person, { method: 'bazi' });
     const timing = birth.clock.kind === 'exact'
       ? {
@@ -113,15 +100,13 @@ export const PERSONAL_CASE_ADAPTERS: Readonly<Record<PersonalChartTabId | 'bazha
   'qimen-lifetime': ({ person, question, options }) => {
     const qOpts = options?.qimenLifetimeOptions;
     const requestedPolicy = qOpts?.stagePolicy;
-    const stagePolicy = requestedPolicy
-      ? requestedPolicy.model === 'decadalGanzhi'
-        ? { model: 'decadalGanzhi' as const, ...(requestedPolicy.ageSystem ? { ageSystem: requestedPolicy.ageSystem } : {}) }
-        : {
-            model: requestedPolicy.model,
-            ...(requestedPolicy.anchorRule ? { anchorRule: requestedPolicy.anchorRule } : {}),
-            ...(requestedPolicy.ageSystem ? { ageSystem: requestedPolicy.ageSystem } : {}),
-          }
-      : { model: 'decadalGanzhi' as const };
+    // 明确选择十年干支和跟随全局是两种请求，不在后续合并时猜测默认来源。
+    const model = requestedPolicy?.model ?? loadGlobalRules().qimenLifetime.stageModel;
+    const stagePolicy = {
+      model,
+      ...(model !== 'decadalGanzhi' && requestedPolicy?.anchorRule ? { anchorRule: requestedPolicy.anchorRule } : {}),
+      ...(requestedPolicy?.ageSystem ? { ageSystem: requestedPolicy.ageSystem } : {}),
+    };
     return {
       question,
       birth: toV2BirthPayload(person, { method: 'qimen-lifetime' }),
@@ -187,35 +172,28 @@ export const PERSONAL_CASE_ADAPTERS: Readonly<Record<PersonalChartTabId | 'bazha
   bazhai: ({ person, question, options }) => {
     const configuredMountain = options?.bazhaiSitMountain;
     const sitMountain = configuredMountain && mountains.includes(configuredMountain) ? configuredMountain : '子';
-    const date = readCaseBirthDate(person);
-    const isLunar = person.calendar === 'lunar';
-    const civil = isLunar ? lunarBirthToCivilDate(date.year, date.month, date.day, Boolean(person.isLeapMonth)) : date;
-    const clock = resolveCaseBirthClock(person);
-    const placeInfo = enrichPlaceCoordinates(person);
+    const { trueSolarLongitude: _longitude, ...civil } = caseMingGuaBirth(person);
     return {
       question,
       person: {
         kind: 'birth',
         ...civil,
         gender: person.gender,
-        ...(clock.kind === 'exact'
-          ? { clock: { hour: clock.hour, minute: clock.minute, second: clock.second } }
-          : clock.kind === 'shichen'
-            ? { clock }
-            : {}),
-        ...resolveCaseTimeZoneFields(person, placeInfo),
       },
       house: { kind: 'mountain', sitMountain },
     };
   },
   minglu: ({ person, question, exact, flowRefIso, options }) => {
     const location = resolveCaseLocation(person, options?.locationPolicy);
+    const range = caseReverseRange(person);
     if (exact && person.useTrueSolarTime && !location) {
       throw new Error('真太阳时需要出生地经度。');
     }
     return {
       question,
-      birth: toV2BirthPayload(person, { method: 'minglu' }),
+      ...(range ? { birthRange: timeReverseRangePayload(range),
+        ...(options?.estimateMingluAtMidpoint ? { estimateAtMidpoint: true } : {}) }
+        : { birth: toV2BirthPayload(person, { method: 'minglu' }) }),
       gender: person.gender,
       ...(exact ? { referenceTime: flowRefIso } : {}),
       include: { all: true },
@@ -382,6 +360,11 @@ export function buildCaseMethodPayload(params: {
   relationship?: string;
 }): Record<string, unknown> {
   const { method, person, partner, question, relationship } = params;
+  const comparison = partner && isCompatibilityChartMethod(method);
+  if ((caseReverseRange(person) || (comparison && caseReverseRange(partner))) &&
+      (comparison || method === 'bazhai' || (isPersonalChartMethod(method) && method !== 'bazi' && method !== 'minglu'))) {
+    throw new Error('该盘不支持直接代入反推区间。请在工作台确认中点估算，或单独提供已核实的出生资料。');
+  }
   if (partner && isCompatibilityChartMethod(method)) {
     return buildCompatibilityChartPayload(person, partner, method, question, {
       relationship: relationship && isSynastryRelationship(relationship) ? relationship : 'general',

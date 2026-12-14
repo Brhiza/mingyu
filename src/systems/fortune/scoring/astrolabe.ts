@@ -19,7 +19,7 @@ export function scoreAstrolabe({ scope, astrolabe, isMinor }: ScoringInput, stat
   const addFactor = recordFactors(state, 'astrolabe');
   let delta = 0;
   for (const { movingName, aspectLabel, strength } of astrolabe.topAspects) {
-    const fraction = clampRange((strength ?? 50) / 100, 0.1, 1);
+    const fraction = clampRange(strength / 100, 0.1, 1);
     if (aspectLabel === '合相') {
       const benefic = copy.benefic.some((planet) => movingName.includes(planet));
       const malefic = copy.malefic.some((planet) => movingName.includes(planet));
@@ -45,12 +45,12 @@ export function scoreAstrolabe({ scope, astrolabe, isMinor }: ScoringInput, stat
     const targetProfile = angleMatch ?? (top.movingName.includes('月亮') ? copy.planetTopics.find(({ name }) => top.natalName.includes(name)) : undefined);
     const profile = targetProfile ?? copy.planetTopics.find(({ name }) => top.movingName.includes(name));
     const dim = (profile?.dim ?? 'decision') as DimId;
-    const orbVal = (top as typeof top & { orb?: number }).orb;
+    const orbVal = top.orb;
     const orbText = orbVal !== undefined ? `容许偏 ${orbVal.toFixed(1)}°` : `相位强度 ${Math.round(top.strength)}`;
     const values = { topic: profile?.topic ?? '阶段节奏转换', orbText };
     state.pushDimPolar({ [dim]: rule.dimScore }, 0.85);
     state.addDimReason(dim, 4, fillTemplate(rule.reason, values), rule.tip);
-    const impact = Math.sign(rule.impact) * Math.round(Math.abs(rule.impact) * ((top.strength ?? 60) / 100) * 10) / 10;
+    const impact = Math.sign(rule.impact) * Math.round(Math.abs(rule.impact) * (top.strength / 100) * 10) / 10;
     addFactor(`行运${top.movingName}${top.aspectLabel}本命${top.natalName}`, impact,
       rule.sentiment as 'positive' | 'caution', fillTemplate(rule.detail, values));
   }

@@ -1,8 +1,7 @@
-import catalog from '../data/lifetime-markers-catalog.json';
 import type { QimenData, QimenJiuGongGe } from '../types';
-import { STEM_WUXING } from '../../ganzhi-foundation';
+import { getSixRelative, getStemWuxing, type SixRelative } from '../../ganzhi-foundation';
 import { getDunJiaStem } from '../layout';
-import { branchPalaces, hasTianPanStar, hasTianPanStem } from '../palace';
+import { branchPalaces, findQimenDoor, findQimenStar, getTianPanStems, hasTianPanStem } from '../palace';
 
 export const lifetimeTopics = ['career', 'wealth', 'marriage', 'health', 'academic', 'relocation', 'family', 'children', 'partnership'] as const;
 export type LifetimeTopic = typeof lifetimeTopics[number];
@@ -57,22 +56,15 @@ export function extractPersonalMarkers(chart: QimenData): PersonalMarker[] {
     markers.push({ markerType: 'yearBranch', value: branch, palace: branchPalace, palaceName: name, layer: 'baseGong', traditionalSignificance: `年支本宫（${branch}在${name}）：身体元气与先天命基之寄托本原` });
   }
   addStem('day'); addStem('hour');
-  const star = chart.jiuGongGe.find((p) => hasTianPanStar(p, chart.zhiFu));
+  const star = findQimenStar(chart, chart.zhiFu);
   if (star) markers.push({ markerType: 'zhiFuStar', value: chart.zhiFu, palace: star.gong, palaceName: star.name, layer: 'tianPan', traditionalSignificance: `值符星落宫（${chart.zhiFu}）：一身大纲领，时代机遇与贵人庇佑之枢纽` });
-  const door = chart.jiuGongGe.find((p) => p.renPan.door === chart.zhiShi);
+  const door = findQimenDoor(chart, chart.zhiShi);
   if (door) markers.push({ markerType: 'zhiShiDoor', value: chart.zhiShi, palace: door.gong, palaceName: door.name, layer: 'renPan', traditionalSignificance: `值使门落宫（${chart.zhiShi}）：人事具体权柄、行动落地与办事主宰` });
   const companion = chart.jiuGongGe.find((p) => p.tianPan.companionStem);
   if (companion?.tianPan.companionStem) markers.push({ markerType: 'companionStem', value: companion.tianPan.companionStem, palace: companion.gong, palaceName: companion.name, layer: 'tianPan', traditionalSignificance: `天禽寄宫携干（${companion.tianPan.companionStem}）：中五厚土兼化之隐性能量` });
   return markers;
 }
 
-const stemElements: Record<string, string> = STEM_WUXING;
-const elements = catalog.elements;
-type Relative = '父母' | '子息' | '兄弟' | '官鬼' | '妻财';
-function sixRelative(subject: string, target: string): Relative {
-  const a = elements.indexOf(stemElements[subject] ?? '土'), b = elements.indexOf(stemElements[target] ?? '土');
-  return (['兄弟', '子息', '妻财', '官鬼', '父母'] as const)[(b - a + 5) % 5];
-}
 function palaceSummary(palace: QimenJiuGongGe, chart: QimenData) {
   const facts: string[] = [];
   if (palace.renPan.door) facts.push(`人盘${palace.renPan.door}`);
@@ -95,15 +87,18 @@ function palaceSummary(palace: QimenJiuGongGe, chart: QimenData) {
 
 /** 九类人生主题候选只说明盘面取象，不代表事件结论。 */
 export function buildTopicCandidates(chart: QimenData, gender?: 'male' | 'female', selected?: readonly LifetimeTopic[]): TopicCandidate[] {
-  const door = (name: string) => chart.jiuGongGe.find((p) => p.renPan.door === name)?.gong;
+  const door = (name: string) => findQimenDoor(chart, name)?.gong;
   const god = (name: string) => chart.jiuGongGe.filter((p) => p.shenPan.god === name).map((p) => p.gong);
-  const star = (name: string) => chart.jiuGongGe.find((p) => p.tianPan.star === name)?.gong;
+  const star = (name: string) => findQimenStar(chart, name)?.gong;
   const stem = (name: string) => chart.jiuGongGe.filter((p) => hasTianPanStem(p, name)).map((p) => p.gong);
-  const relatives: Record<Relative, number[]> = { 父母: [], 子息: [], 兄弟: [], 官鬼: [], 妻财: [] };
+  const relatives: Record<SixRelative, number[]> = { 父母: [], 子孙: [], 兄弟: [], 官鬼: [], 妻财: [] };
   const { stem: yearStem, heavenPalaces: yearPalaces } = resolvePillarStem(chart, 'year');
   const { heavenPalaces: hourPalaces } = resolvePillarStem(chart, 'hour');
-  for (const p of chart.jiuGongGe) for (const value of [p.tianPan.stem, p.tianPan.companionStem]) if (value) {
-    const list = relatives[sixRelative(yearStem, value)];
+  const yearElement = getStemWuxing(yearStem);
+  for (const p of chart.jiuGongGe) for (const value of getTianPanStems(p)) {
+    const relative = getSixRelative(yearElement, getStemWuxing(value));
+    if (!relative) continue;
+    const list = relatives[relative];
     if (!list.includes(p.gong)) list.push(p.gong);
   }
   const make = (topic: LifetimeTopic, topicName: string, primary: Array<number | undefined>, secondary: Array<number | undefined>, basis: string): TopicCandidate => {
@@ -129,7 +124,7 @@ export function buildTopicCandidates(chart: QimenData, gender?: 'male' | 'female
     make('academic', '学业进修', [...relatives.父母, star('天辅'), door('景门'), ...stem('丁')], god('九天'), '《统宗》生我者父母司学业文凭庇荫，天辅为文曲导师，景门司试卷考选，丁奇为文书玉印'),
     make('relocation', '居所差旅', [chart.horseStar?.palace, ...god('九天'), door('开门')], [door('伤门'), door('杜门')], '《烟波钓叟歌》天马为动应之神，九天主升迁远行迁徙，开门司通达，伤门司车马动迁'),
     make('family', '原生家庭', [...relatives.父母, door('休门')], yearPalaces.map((p) => p.gong), '《统宗》生我者为父母长辈，年干为宗族根基，休门为宅舍庇护之宫'),
-    make('children', '晚辈后嗣', [...relatives.子息, ...hourPalaces.map((p) => p.gong)], [door('生门')], '《统宗》我生者子息司晚辈团队，时干司晚运终局与具体事态产出'),
+    make('children', '晚辈后嗣', [...relatives.子孙, ...hourPalaces.map((p) => p.gong)], [door('生门')], '《统宗》我生者子息司晚辈团队，时干司晚运终局与具体事态产出'),
     make('partnership', '合伙合作', [...relatives.兄弟, ...god('六合')], [door('开门')], '《统宗》比肩者兄弟司同侪伙伴与合伙人，六合主契约协议合作共事'),
   ];
   return selected?.length ? candidates.filter((c) => selected.includes(c.topic)) : candidates;

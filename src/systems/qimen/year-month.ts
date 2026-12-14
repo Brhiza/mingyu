@@ -2,12 +2,14 @@ import { mod } from '../shared/declarative';
 import { SIXTY_CYCLE } from '../shared/ganzhi-constants';
 import {
   beijingSolarTimeToUtcTimestamp,
-  getHistoricalBeijingSolarDayAt,
+  getHistoricalBeijingDateTimeParts,
   getSolarTermBoundaries,
-  getSolarTermTime,
   solarTimeFromCivilParts,
 } from '../calendar';
-import { getQimenDayGanZhi } from './calendar-cache';
+import { getQimenDayGanZhi, qimenDayDifference } from './calendar-cache';
+import { qimenBirthSolarTermClock, qimenDay, qimenTermDay } from './jushu';
+import type { QimenData } from './types';
+import { BEIJING_TIMEZONE_HOURS, shiftUtcTimestampByTimezone } from '../shared/civil-time';
 
 const cycle = SIXTY_CYCLE;
 const baseYear = 1864;
@@ -44,10 +46,19 @@ const TONGZONG_DAY_JU = {
 } as const;
 const TONGZONG_YUAN_NAMES = ['上元', '中元', '下元'] as const;
 
+/** 正盘和异法对照共用实占时刻与所选钟表，定局公式各自独立。 */
+export function getTongzongDayComparison(data: QimenData) {
+  const offset = data.timezoneOffsetMinutes ?? 480;
+  const local = getHistoricalBeijingDateTimeParts(
+    shiftUtcTimestampByTimezone(data.timestamp, offset / 60 - BEIJING_TIMEZONE_HOURS),
+  );
+  return getTongzongDayQimenJuShu(local, data);
+}
+
 /**
  * 《奇门遁甲统宗》日家奇门冬夏至甲子三元循环对照：
  * 冬至后首个甲子日起阳遁一七四、夏至后首个甲子日起阴遁九三六，每六十日为一元；
- * 至日后未交新甲子前，仍承上一至节下元。
+ * 至日后未交新甲子前，仍承上一至节循环，超过三元时沿用下元。
  */
 export function getTongzongDayQimenJuShu(solar: {
   year: number;
@@ -56,24 +67,23 @@ export function getTongzongDayQimenJuShu(solar: {
   hour?: number;
   minute?: number;
   second?: number;
-}) {
+}, chart?: QimenData) {
   const parts = { hour: 12, minute: 0, second: 0, ...solar };
   const time = solarTimeFromCivilParts(parts);
-  const today = parts.hour >= 23 ? time.getSolarDay().next(1) : time.getSolarDay();
-  const timestamp = beijingSolarTimeToUtcTimestamp(time);
+  const today = qimenDay(time);
+  const timestamp = chart?.termReferenceTimestamp ?? chart?.timestamp ?? beijingSolarTimeToUtcTimestamp(time);
   const { active } = getSolarTermBoundaries(timestamp, 'solstice');
   if (!active) throw new Error('历表无法定位占时之前的冬至或夏至。');
 
-  const solsticeDay = (term: typeof active.term) => {
-    const t = getSolarTermTime(term);
-    return t.getHour() >= 23 ? t.getSolarDay().next(1) : t.getSolarDay();
-  };
-  const firstJiaZiOnOrAfter = (day: ReturnType<typeof getHistoricalBeijingSolarDayAt>) => {
+  const clock = chart?.timeContext
+    ? qimenBirthSolarTermClock(chart.timeContext.longitude, BEIJING_TIMEZONE_HOURS)
+    : undefined;
+  const solsticeDay = (term: typeof active.term) =>
+    qimenTermDay(term, chart?.timezoneOffsetMinutes, chart?.civilTime?.timeZoneId, clock);
+  const firstJiaZiOnOrAfter = (day: typeof today) => {
     const idx = cycleIndex(getQimenDayGanZhi(day), '日干支');
     return day.next((60 - idx) % 60);
   };
-  const dayDiff = (from: ReturnType<typeof getHistoricalBeijingSolarDayAt>, to: ReturnType<typeof getHistoricalBeijingSolarDayAt>) =>
-    Math.round(Number(to.getJulianDay()) - Number(from.getJulianDay()));
 
   const activeName = active.term.getName() as '冬至' | '夏至';
   const activeStart = firstJiaZiOnOrAfter(solsticeDay(active.term));
@@ -84,7 +94,7 @@ export function getTongzongDayQimenJuShu(solar: {
     cycleSolstice = prevTerm.getName() as '冬至' | '夏至';
     cycleStart = firstJiaZiOnOrAfter(solsticeDay(prevTerm));
   }
-  const daysElapsed = dayDiff(cycleStart, today);
+  const daysElapsed = qimenDayDifference(cycleStart, today);
   const yuanIndex = Math.min(2, Math.floor(daysElapsed / 60));
   const isYangDun = cycleSolstice === '冬至';
   return {

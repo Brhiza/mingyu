@@ -1,6 +1,7 @@
 import { DetailList, DetailSections } from '../shared/BoardLayout';
 import { BoardMetaGrid, BoardMiniCardGrid, BoardSection } from '../shared/BoardShell';
 import { BoardModalTrigger } from '../shared/BoardPrimitives';
+import { lifetimeScanBoundary } from '../../../../systems/qimen/scope';
 import { readFields, recordLabels, formatAge, joinText, asArray, asNumber, asRecord, asString, records, strings, type UnknownRecord } from '../shared/types';
 
 const lifetimeLayers = new Map([['tianPan', '天盘干'], ['diPan', '地盘干'], ['renPan', '人盘门'], ['baseGong', '本命落宫'], ['anGan', '暗干'], ['zhiFu', '值符'], ['zhiShi', '值使']]);
@@ -10,6 +11,25 @@ const lifetimeStageModels = new Map([['pillarFourLimits', '四柱分限'], ['pal
 const lifetimeAnchorLabels = new Map([['birthInstant', '出生时刻起限'], ['solarTermBoundary', '节气交节分限'], ['lunarNewYear', '正月初一起限']]);
 const lifetimeAgeLabels = new Map([['fullYears', '周岁实龄'], ['nominalAge', '传统虚岁']]);
 
+function stageSpan(record: UnknownRecord) {
+  const start = asString(record.startDateTime), end = asString(record.endDateTimeExclusive);
+  return start && end ? `[${start.replace('T', ' ')}, ${end.replace('T', ' ')})` : '';
+}
+
+function dynamicItem(fact: UnknownRecord, full: boolean) {
+  const interval = asRecord(fact.interval);
+  const dates = records(fact.dates);
+  const indices = (record: UnknownRecord) => asArray(record.stageIndices).join('、') || '无';
+  const hits = (full ? dates : dates.slice(0, 4)).map(d =>
+    `${asString(d.date) ?? ''}(${asString(d.ganzhi) ?? ''}${full ? `·阶段${indices(d)}` : ''})`).join('、');
+  return {
+    title: joinText([fact.label, fact.flowYear && `${fact.flowYear}年`, fact.palace !== undefined && `${fact.palace}宫`], ' · '),
+    description: [interval ? stageSpan(interval) : asString(fact.dateTime), `阶段 ${indices(fact)}`,
+      ...strings(fact.details), ...strings(fact.supports), ...strings(fact.constraints),
+      hits ? `命中${dates.length}日：${hits}${!full && dates.length > 4 ? '…' : ''}` : ''].filter(Boolean).join('；'),
+  };
+}
+
 export function QimenLifetime({ data, simple = false }: { data: UnknownRecord; simple?: boolean }) {
   const basis = asRecord(data.basis);
   const luck = asRecord(basis?.decadalLuck);
@@ -17,13 +37,14 @@ export function QimenLifetime({ data, simple = false }: { data: UnknownRecord; s
   const birthRange = asRecord(data.birthRange);
   const age = asRecord(luck?.startAge);
   const [markers, topics, stages, dynamicFacts] = readFields(data, records, 'personalMarkers', 'topicCandidates', 'stages', 'dynamicFacts');
+  const scanBoundary = lifetimeScanBoundary(asNumber(asRecord(dynamicFacts[0]?.interval)?.startTimestamp), asNumber(basis?.birthTimestamp));
   const start = asString(luck?.startDateTime);
   const rule = [asString(luck?.rule), asString(luck?.mapping)].filter(Boolean).join(' · ');
   const direction = asString(luck?.direction);
   const policyText = stagePolicy ? [
     lifetimeStageModels.get(asString(stagePolicy.model) ?? '') ?? asString(stagePolicy.model),
-    lifetimeAnchorLabels.get(asString(stagePolicy.anchorRule) ?? '') ?? asString(stagePolicy.anchorRule),
-    lifetimeAgeLabels.get(asString(stagePolicy.ageSystem) ?? '') ?? asString(stagePolicy.ageSystem),
+    stagePolicy.model === 'decadalGanzhi' ? '交节起运' : lifetimeAnchorLabels.get(asString(stagePolicy.anchorRule) ?? 'birthInstant'),
+    lifetimeAgeLabels.get(asString(stagePolicy.ageSystem) ?? 'fullYears'),
     asNumber(stagePolicy.yearsPerStage) ? `每阶${asNumber(stagePolicy.yearsPerStage)}年` : undefined,
   ].filter(Boolean).join(' · ') : undefined;
   const formatPalaceNumbers = (nums: unknown) =>
@@ -35,7 +56,7 @@ export function QimenLifetime({ data, simple = false }: { data: UnknownRecord; s
       ['起运岁数 / 时间', [age && formatAge({
         years: asNumber(age.years), months: asNumber(age.months), days: asNumber(age.days),
       }),
-        start?.replace(/^(.{10})T(.{5}).*$/, '$1 $2')].filter(Boolean).join(' · ')],
+        start?.replace('T', ' ')].filter(Boolean).join(' · ')],
       ...(birthRange ? [[
         '出生区间候选',
         `第 ${(asNumber(birthRange.index) ?? 0) + 1} / ${asNumber(birthRange.totalSamples) ?? '?'} 秒`,
@@ -45,8 +66,7 @@ export function QimenLifetime({ data, simple = false }: { data: UnknownRecord; s
       const ageStart = asNumber(stage.ageStart);
       const ageEnd = asNumber(stage.ageEnd);
       const gz = asString(stage.ganzhi);
-      const dateSpan = [asString(stage.calendarStart) ?? asString(stage.startDateTime)?.slice(0, 10),
-        asString(stage.calendarEnd) ?? asString(stage.endDateTimeExclusive)?.slice(0, 10)].filter(Boolean).join(' ~ ');
+      const dateSpan = stageSpan(stage);
       const associated = strings(stage.associatedMarkers);
       const supports = strings(stage.supportFacts);
       const constraints = strings(stage.constraintFacts);
@@ -66,13 +86,10 @@ export function QimenLifetime({ data, simple = false }: { data: UnknownRecord; s
       };
     }} />
     {!!dynamicFacts.length && <BoardSection title={`动态周期感应（共 ${dynamicFacts.length} 条）`}>
-      <DetailList items={dynamicFacts.slice(0, simple ? 6 : 16).map((fact) => {
-        const hitDates = records(fact.dates).slice(0, 4).map((d) => `${asString(d.date) ?? ''}(${asString(d.ganzhi) ?? ''})`).join('、');
-        return {
-          title: joinText([fact.label, fact.flowYear && `${fact.flowYear}年`, fact.palace !== undefined && `${fact.palace}宫`], ' · '),
-          description: [...strings(fact.details), ...strings(fact.supports), ...strings(fact.constraints), hitDates ? `命中日：${hitDates}` : ''].filter(Boolean).join('；'),
-        };
-      })} />
+      {scanBoundary && <p className="wb-note-box">{scanBoundary}</p>}
+      <DetailList items={dynamicFacts.slice(0, simple ? 6 : 16).map(fact => dynamicItem(fact, false))} />
+      <BoardModalTrigger label="查看全部动态事实与逐日命中" title="动态时间事实（区间含起点、不含终点）"
+        renderContent={() => <DetailList items={dynamicFacts.map(fact => dynamicItem(fact, true))} />} />
     </BoardSection>}
     {!!(rule || markers.length || topics.length) && <BoardModalTrigger label="个人标记、阶段依据与用神落宫" title="终身局个人标记、用神落宫与行限口径"
       renderContent={() => <>
@@ -101,8 +118,9 @@ export function QimenLifetime({ data, simple = false }: { data: UnknownRecord; s
             };
           })],
           ['阶段详注（支撑 / 限制）', stages.map((stage) => ({
-            title: asString(stage.title) ?? `第${(asNumber(stage.stageIndex) ?? 0) + 1}阶`,
+            title: `阶段 ${asNumber(stage.stageIndex)} · ${asString(stage.title)}`,
             description: [
+              stageSpan(stage),
               strings(stage.associatedMarkers).length ? `标记：${strings(stage.associatedMarkers).join('、')}` : '',
               strings(stage.supportFacts).length ? `助：${strings(stage.supportFacts).join('；')}` : '',
               strings(stage.constraintFacts).length ? `限：${strings(stage.constraintFacts).join('；')}` : '',

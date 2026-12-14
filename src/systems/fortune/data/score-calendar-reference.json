@@ -1,5 +1,4 @@
 {
-  "HUANGDAO_STARS": ["青龙","明堂","金匮","天德","玉堂","司命"],
   "HEIDAO_STARS": ["天刑","朱雀","白虎","天牢","玄武","勾陈"],
   "elDimMap": {"木":"career","火":"relationship","土":"wealth","金":"decision","水":"health"},
   "effects": {"huangdao":{"dims":{"decision":2.5,"relationship":1.5},"weight":0.7,"reasons":[["decision",2,"外界配合度较高，日常沟通与见人办事更容易顺手","关键沟通安排在白天"]]},"heidao":{"dims":{"health":-2.5,"decision":-2},"weight":0.7,"reasons":[["health",2,"杂事和情绪摩擦易偏多，重在留足缓冲","留足休息缓冲"]]},"auspiciousMansion":{"dims":{"career":2,"health":1},"weight":0.6,"reasons":[]},"inauspiciousMansion":{"dims":{"decision":-1.5,"health":-1.5},"weight":0.6,"reasons":[]},"gatheringOfGods":{"dims":{"wealth":2,"relationship":1.5},"weight":0.65,"reasons":[]},"taboos":{"dims":{"decision":-5,"wealth":-3,"health":-1},"weight":0.85,"reasons":[["decision",6,"今天外部阻力与变数偏多，重要签约和大额花销尽量往后放","先做内部准备，不急着落锤"]]}},

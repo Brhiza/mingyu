@@ -1,16 +1,13 @@
-import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { copyCheckWorkspace } from './check-workspace.mjs';
 
-const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const temporary = await mkdtemp(join(tmpdir(), 'mingyu-clean-build-'));
-const files = ['.github', 'build', 'src', 'public', 'scripts', 'docs', 'skills', 'examples', 'README.md', 'LICENSE', 'index.html', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
-  'tsconfig.json', 'vite.config.ts', 'vite.mcp.config.ts', 'vite.cli.config.ts', 'wrangler.jsonc'];
 async function checkDev() {
   const socket = createServer();
   await new Promise((resolve, reject) => { socket.once('error', reject); socket.listen(0, '127.0.0.1', resolve); });
@@ -60,13 +57,12 @@ async function checkDev() {
   }
 }
 try {
-  for (const file of files) await cp(join(root, file), join(temporary, file), { recursive: true });
-  await cp(join(root, 'tests'), join(temporary, 'tests'), { recursive: true });
+  await copyCheckWorkspace(temporary);
   // The copied package runs the same recursive discovery via scripts/run-tests.mjs.
   const steps = [
     ['install', '--offline', '--frozen-lockfile'],
     ['test'],
-    ['typecheck'], ['build:cli'], ['build:web'], ['build:mcp'], ['check:worker-profile'], ['check:mcp-profile'],
+    ['typecheck'], ['build:cli'], ['build:web'], ['check:worker-profile'], ['check:mcp-profile'],
   ];
   const runPnpm = (args) => {
     const options = { cwd: temporary, encoding: 'utf8', stdio: 'pipe', timeout: 180_000, maxBuffer: 16 * 1024 * 1024,

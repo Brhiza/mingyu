@@ -22,7 +22,6 @@ export type GenderLabel = '男' | '女' | '中性';
 
 export interface ZiweiEngineRules {
   algorithm: ZiweiAlgorithm;
-  fixLeap: boolean;
   leapMonthMode: LeapMonthMode;
   mutagenSchool: MutagenSchool;
   brightnessSchool: BrightnessSchool;

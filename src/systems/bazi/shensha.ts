@@ -1,7 +1,7 @@
 import { pillarPositions as positions } from './pillar-labels';
 import tables from './data/shensha-tables.json';
 import specialPatternRules from './data/special-pattern-rules.json';
-import { GUO_YIN, LU_SHEN as lu, MONTH_TIAN_DE, SANHE_SHENSHA, tianyiBranches, wenchangBranch } from '../shared/shensha-tables';
+import { GUO_YIN, LU_SHEN as lu, MONTH_TIAN_DE, SANHE_SHENSHA, hongluanBranch, tianxiBranch, tianyiBranches, wenchangBranch } from '../shared/shensha-tables';
 import { EARTHLY_BRANCHES, HEAVENLY_STEMS, TIAN_GAN_HE, type HeavenlyStem, getLifeStage, type EarthRule } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 
@@ -73,32 +73,49 @@ export interface BaziShenshaOptions {
   sanQiMode?: BaziSanQiMode;
   guChenMode?: BaziGuChenMode;
 }
+/** 仅用于原本按年、日两柱起例的神煞。红鸾、禄神等另循专法。 */
+export function shenshaBasePillars(mode?: BaziShenshaBaseMode): readonly ('year' | 'day')[] {
+  return mode === 'day-only' ? ['day'] : mode === 'year-only' ? ['year'] : ['year', 'day'];
+}
+
+/** 专题及合盘流年共用。这里只查目标支，不将流年视为原局第五柱。 */
+export function topicYearStarsAt(pillars: Pick<Pillars, 'year' | 'day'>, branch: string, rules?: BaziShenshaOptions) {
+  const bases = shenshaBasePillars(rules?.shenshaBaseMode);
+  return {
+    hongluan: branch === hongluanBranch(pillars.year.zhi),
+    tianxi: branch === tianxiBranch(pillars.year.zhi),
+    taohua: bases.some((key) => branch === SANHE_SHENSHA[pillars[key].zhi]?.taohua),
+    yima: bases.some((key) => branch === SANHE_SHENSHA[pillars[key].zhi]?.yima),
+    wenchang: bases.some((key) => branch === wenchangBranch(pillars[key].gan)),
+    tianyi: bases.some((key) => tianyiBranches(pillars[key].gan, rules?.tianYiMode)?.includes(branch)),
+  };
+}
+
+export function yangRenBranchOf(day: BaziPillar, options?: BaziShenshaOptions) {
+  const earthRule = options?.earthRule ?? day.earthRule;
+  const isYangDay = stems.indexOf(day.gan) % 2 === 0;
+  if (!isYangDay && options?.yangRenMode === 'yang-only') return undefined;
+  if (!isYangDay && options?.yangRenMode === 'all-stems-guandai') {
+    const guandaiEarthRule = earthRule === 'follow-water' ? 'follow-water' : 'follow-fire';
+    return EARTHLY_BRANCHES.find((branch) => getLifeStage(day.gan, branch, { earthRule: guandaiEarthRule }) === '冠带');
+  }
+  const wang = EARTHLY_BRANCHES.find((branch) => getLifeStage(day.gan, branch, { earthRule }) === '帝旺');
+  if (!wang) throw new Error('日干帝旺地支不可用。');
+  return wang;
+}
+
 /** 只列已迁移的查法，并保留命中位置、目标干支和起例。 */
 export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female', target?: BaziPillar, options?: BaziShenshaOptions) {
   const entries: Array<{ name: Name; position: PillarName; branch: string; targetKind: '干' | '支' | '柱'; target: string; basis: Basis[] }> = [];
   const earthRule = options?.earthRule ?? pillars.day.earthRule;
-  const lifeStageBranch = (stem: string, stage: '帝旺' | '长生' | '临官') =>
+  const lifeStageBranch = (stem: string, stage: '长生' | '临官') =>
     EARTHLY_BRANCHES.find((branch) => getLifeStage(stem, branch, { earthRule }) === stage);
-  const defaultWang = lifeStageBranch(pillars.day.gan, '帝旺');
-  if (!defaultWang) throw new Error('日干帝旺地支不可用。');
   const yangRenMode = options?.yangRenMode ?? 'all-stems';
-  const isYangDay = stems.indexOf(pillars.day.gan) % 2 === 0;
-  const guandaiEarthRule = earthRule === 'follow-water' ? 'follow-water' : 'follow-fire';
-  const wang = yangRenMode === 'yang-only'
-    ? (isYangDay ? defaultWang : undefined)
-    : yangRenMode === 'all-stems-guandai'
-      ? (isYangDay
-        ? defaultWang
-        : EARTHLY_BRANCHES.find((branch) => getLifeStage(pillars.day.gan, branch, { earthRule: guandaiEarthRule }) === '冠带'))
-      : defaultWang;
+  const wang = yangRenBranchOf(pillars.day, options);
   const kongWangMode = options?.kongWangMode ?? 'day';
   const kongWangPillars = kongWangMode === 'day-and-year' ? (['year', 'day'] as const) : (['day'] as const);
   const shenshaBaseMode = options?.shenshaBaseMode ?? 'year-and-day';
-  const basePillars: readonly ('year' | 'day')[] = shenshaBaseMode === 'day-only'
-    ? ['day']
-    : shenshaBaseMode === 'year-only'
-      ? ['year']
-      : ['year', 'day'];
+  const basePillars = shenshaBasePillars(shenshaBaseMode);
   const xueTangMode = options?.xueTangMode ?? 'nayin';
   const tianYiMode = options?.tianYiMode ?? 'standard';
   const tianGuanMode = options?.tianGuanMode ?? 'standard';
@@ -162,9 +179,8 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
         : byBranch(branchKey, source === 'base-other');
       add(name, '支', basis);
     }
-    const y = branches.indexOf(pillars.year.zhi);
-    add('红鸾', '支', yearBranch(branches[(3 - y + 12) % 12], true));
-    add('天喜', '支', yearBranch(branches[(9 - y + 12) % 12], true));
+    add('红鸾', '支', yearBranch(hongluanBranch(pillars.year.zhi) ?? '', true));
+    add('天喜', '支', yearBranch(tianxiBranch(pillars.year.zhi) ?? '', true));
     for (const [name, seasonBranches] of solitaryRules) {
       add(name, '支', guChenPillars.flatMap((pillar) => {
         const idx = tables.seasons.findIndex((value) => value.includes(pillars[pillar].zhi));

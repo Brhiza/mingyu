@@ -5,7 +5,8 @@ import type { QimenData, QimenJiuGongGe } from './types';
 import { RELATION_FACT_LIMITATION, COUNTER_FACT_LIMITATION, COUNTER_SUMMARY_LIMITATION, TIMING_SUMMARY_LIMITATION, DIRECTION_SUMMARY_LIMITATION, PALACE_COVERAGE_FACT_LIMITATION } from './evidence-types';
 import type { QimenCandidateSource, QimenPalaceEvidence, QimenPalaceCoverageFact, QimenPalaceRelationEvidence, QimenPatternEvidenceFact, QimenCounterEvidenceFact, QimenCounterSummaryFact, QimenTimingSummaryFact, QimenDirectionSummaryFact, QimenEvidenceAnalysis } from './evidence-types';
 import { buildPatternFacts } from './evidence-patterns';
-import { describeRelation, SCOPE_LABELS, getActiveSource, collectCandidateSources, appendToGroup, indexPalaceEvidence, buildPalaceEvidence, buildPalaceFact } from './evidence-palaces';
+import { describeRelation, getActiveSource, collectCandidateSources, appendToGroup, indexPalaceEvidence, buildPalaceEvidence, buildPalaceFact } from './evidence-palaces';
+import { isQimenScope } from './scope';
 import { buildTimingFacts, buildDirectionFacts, buildCandidateDirectionFacts } from './evidence-conditions';
 import { buildSetupFacts } from './evidence-setup';
 
@@ -26,7 +27,7 @@ export function buildCalculatedQimenEvidence(data: QimenData): QimenEvidenceAnal
 
 function collectEvidence(data: QimenData, index: QimenPalaceIndex): QimenEvidenceAnalysis {
   const scope = data.scope === undefined ? 'hour' : data.scope;
-  if (typeof scope !== 'string' || !Object.hasOwn(SCOPE_LABELS, scope)) {
+  if (!isQimenScope(scope)) {
     throw new Error(`未知的奇门排盘级别: ${String(scope)}`);
   }
   if (!data.jiuGongGe.length) {

@@ -1,6 +1,5 @@
-import catalog from './data/combo-board-catalog.json';
-import { getBranchWuxing, isKe as isControlling, isSheng as isGenerating, EARTHLY_BRANCHES as branches } from '../calendar';
-import { doorElements, getTianPanStars, getTianPanStems } from './palace';
+import { BRANCH_WUXING, getElementSeasonState, isKe, STEM_WUXING, tryGetElementRelation, type WuxingRelation } from '../ganzhi-foundation';
+import { eightDoorElements, getTianPanStars, getTianPanStems, starElements } from './palace';
 import type { QimenJiuGongGe } from './types';
 import type { BoardComboContext, QimenPatternCombo } from './pattern-combos';
 import { emit } from './combo-matcher';
@@ -21,45 +20,20 @@ interface HostGuestEntry {
   relation: HostGuestRelation;
 }
 
-const elements = catalog.elements;
-
 const hostGuestRelations = {
   星: indexHostGuestRelations('星'),
   门: indexHostGuestRelations('门'),
 };
 
 function indexHostGuestRelations(kind: GuestKind) {
-  const pairs = new Map<string, HostGuestRelation>();
-  for (const host of elements) {
-    for (const guest of elements) {
-      let relation: HostGuestRelation;
-      if (host === guest) {
-        relation = { text: `${kind}宫比和`, action: '和', advice: '势均' };
-      } else if (isGenerating(host, guest)) {
-        relation = { text: `宫生${kind}`, action: '生', advice: '利客' };
-      } else if (isGenerating(guest, host)) {
-        relation = { text: `${kind}生宫`, action: '生', advice: '利主' };
-      } else if (isControlling(guest, host)) {
-        relation = { text: `${kind}克宫`, action: '克', advice: '利客' };
-      } else {
-        relation = { text: `宫克${kind}`, action: '克', advice: '利主' };
-      }
-      pairs.set(host + guest, relation);
-    }
-  }
-  return pairs;
+  return {
+    比和: { text: `${kind}宫比和`, action: '和', advice: '势均' },
+    生: { text: `宫生${kind}`, action: '生', advice: '利客' },
+    被生: { text: `${kind}生宫`, action: '生', advice: '利主' },
+    被克: { text: `${kind}克宫`, action: '克', advice: '利客' },
+    克: { text: `宫克${kind}`, action: '克', advice: '利主' },
+  } satisfies Record<WuxingRelation, HostGuestRelation>;
 }
-
-type DoorSeasonQiState = '旺' | '相' | '休' | '囚' | '死';
-
-type StemPressureRule = {
-  stemElement: string;
-  palaceElement: string;
-  palaces: number[];
-  issue: string;
-};
-
-const stemPressureRules: Record<string, StemPressureRule> = ruleData.stemPressureRules;
 
 const stemObjectClues: Record<string, string> = ruleData.stemObjectClues;
 
@@ -69,22 +43,14 @@ const godObjectClues: Record<string, string> = ruleData.godObjectClues;
 
 const doorObjectClues: Record<string, string> = ruleData.doorObjectClues;
 
-const starElements: Record<string, string> = ruleData.starElements;
 
-const branchElements: Record<string, string> = Object.fromEntries(branches.map((branch) => [branch, getBranchWuxing(branch)]));
+const branchElements: Record<string, string> = BRANCH_WUXING;
+const stemElements: Record<string, string> = STEM_WUXING;
 
-/** 八门月令旺相休囚死（与 evidence-state.ts 同口径：当令为旺、令生为相、生令为休、克令为囚、令克为死）。 */
-function getDoorSeasonQiState(
-  doorElement: string,
-  monthElement: string,
-): DoorSeasonQiState | undefined {
-  if (!doorElement || !monthElement) return undefined;
-  if (doorElement === monthElement) return '旺';
-  if (isGenerating(monthElement, doorElement)) return '相';
-  if (isGenerating(doorElement, monthElement)) return '休';
-  if (isControlling(doorElement, monthElement)) return '囚';
-  if (isControlling(monthElement, doorElement)) return '死';
-  return undefined;
+/** 十干迫制按外八宫；壬癸临土只取坤艮，飞盘中五不作外宫。 */
+export function pressuredStemElement({ gong, element }: Pick<QimenJiuGongGe, 'gong' | 'element'>, stem: string) {
+  const stemElement = stemElements[stem];
+  return gong !== 5 && stemElement && isKe(element, stemElement) ? stemElement : undefined;
 }
 
 interface PalaceDescription {
@@ -92,10 +58,6 @@ interface PalaceDescription {
   key: string | number;
   text: string;
 }
-
-const doorSeasonStates = new Map(elements.flatMap((door) =>
-  elements.map((month) => [door + month, getDoorSeasonQiState(door, month)] as const),
-));
 
 function collectBoardCombos(ctx: BoardComboContext) {
   const monthElement = ctx.monthBranch ? branchElements[ctx.monthBranch] : undefined;
@@ -110,16 +72,17 @@ function collectBoardCombos(ctx: BoardComboContext) {
     const { gong, name, element, renPan, shenPan } = palace;
     const door = renPan.door;
     const god = shenPan.god;
-    const doorElement = doorElements[door];
-    const doorRelation = doorElement && hostGuestRelations.门.get(element + doorElement);
+    const doorElement = eightDoorElements[door];
+    const doorPair = doorElement && tryGetElementRelation(element, doorElement);
+    const doorRelation = doorPair && hostGuestRelations.门[doorPair];
     if (doorRelation) {
       const entry = { palace, guest: door, element: doorElement, relation: doorRelation };
       doors.push(entry);
       doorsByGong.set(gong, entry);
     }
     if (door && doorElement && monthElement) {
-      const state = doorSeasonStates.get(doorElement + monthElement);
-      if (state) seasons.push({ gong, key: gong, text: `${name}${door}属${doorElement}为${state}` });
+      const state = getElementSeasonState(monthElement, doorElement);
+      seasons.push({ gong, key: gong, text: `${name}${door}属${doorElement}为${state}` });
     }
 
     const stems = getTianPanStems(palace);
@@ -128,12 +91,12 @@ function collectBoardCombos(ctx: BoardComboContext) {
     for (const stem of stems) {
       const clue = stemObjectClues[stem];
       if (clue) clues.push(`天盘${stem}${clue}`);
-      const pressure = stemPressureRules[stem];
-      if (pressure?.palaces.includes(gong)) {
+      const stemElement = pressuredStemElement(palace, stem);
+      if (stemElement) {
         pressures.push({
           gong,
           key: gong,
-          text: `${name}天盘${stem}属${pressure.stemElement}临${pressure.palaceElement}宫，${pressure.issue}`,
+          text: `${name}天盘${stem}属${stemElement}临${element}宫，${stemElement}被${element}克`,
         });
       }
     }
@@ -141,7 +104,8 @@ function collectBoardCombos(ctx: BoardComboContext) {
       const clue = starObjectClues[star];
       if (clue) clues.push(star + clue);
       const starElement = starElements[star];
-      const relation = starElement && hostGuestRelations.星.get(element + starElement);
+      const starPair = starElement && tryGetElementRelation(element, starElement);
+      const relation = starPair && hostGuestRelations.星[starPair];
       if (relation) stars.push({ palace, guest: star, element: starElement, relation });
     }
     if (godObjectClues[god]) clues.push(god + godObjectClues[god]);

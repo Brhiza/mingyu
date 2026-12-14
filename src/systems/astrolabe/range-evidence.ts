@@ -1,4 +1,3 @@
-import { extendRangeBranch, type RangeBranch } from '../../core/range-page';
 import type { calculateAstrolabeIndependentData } from '../astrolabe';
 import { normalizeLongitude, zodiacSignIndex } from '../astronomy/circle-math';
 import { parseIsoTimestamp } from '../shared/resolved-instant';
@@ -106,7 +105,7 @@ export function astrolabeRangeFingerprint(chart: Chart) {
     patterns: chart.patterns.map((p) => [p.type, p.members.map((m) => m.id), p.apex?.id ?? null, p.sign ?? null, p.house ?? null]),
     receptions,
     minorReceptions: minorReceptions ?? [],
-    warnings: chart.warnings.map((w) => w.kind), flow: dynamicShape(chart) });
+    warnings: chart.warnings.map((w) => w.kind), solarProjection: chart.basis.solarProjection, flow: dynamicShape(chart) });
 }
 type Sample = [string, number, number?];
 export function astrolabeRangeSamples(chart: Chart): Sample[] {
@@ -167,23 +166,4 @@ export function astrolabeRangeSamples(chart: Chart): Sample[] {
     for (const touch of event.touches ?? []) add(`${prefix}.touch.${touch.point}.${touch.aspect}.deviation`, touch.deviation);
   }
   return values;
-}
-
-/** Reconstruct the saved format that omitted tertiary evidence from the branch summary. */
-export function legacyAstrolabeRangeSnapshot<D extends { branches: RangeBranch<Chart>[] }>(data: D): D | undefined {
-  if (!data.branches[0]?.first.flow?.tertiary) return undefined;
-  const branches: RangeBranch<Chart>[] = [];
-  for (const branch of data.branches) {
-    const shape = JSON.parse(branch.fingerprint) as { flow: { tertiary?: unknown } };
-    delete shape.flow.tertiary;
-    const fingerprint = JSON.stringify(shape);
-    const metrics = Object.fromEntries(Object.entries(branch.metrics).filter(([key]) => !key.startsWith('flow.tertiary.')));
-    const previous = branches.at(-1);
-    if (previous?.fingerprint === fingerprint) {
-      extendRangeBranch(previous, branch.endIndex, branch.last, metrics);
-    } else {
-      branches.push({ ...branch, fingerprint, metrics });
-    }
-  }
-  return { ...data, branches };
 }

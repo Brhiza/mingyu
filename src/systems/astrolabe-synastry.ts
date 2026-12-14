@@ -1,5 +1,7 @@
+import { axes, canonicalAxisId, retainAxisMatch } from './astrolabe/synastry-axes';
+import { matchTransitPoints, simultaneousTransits } from './astrolabe/annual-sky';
 import { indexBy } from './shared/declarative';
-import astrolabeSynastryData from './astrolabe/astrolabe-synastry-tables.json';
+import { synastryAspectRules as rules } from './astrology/natal-aspects';
 import { selectAnnualSyncAspects } from './astrolabe/annual-sync';
 import { antipodalMidpoint, areAntipodal, shortestArcDegrees } from './astronomy/circle-math';
 import { findMatchingAspectRule, toZodiacSignPosition } from './astrology/aspects';
@@ -15,23 +17,15 @@ import type { PromptMeta } from '../prompt/prompt-meta';
 import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import { calculateAstrolabeIndependentData, movingPositionsAt } from './astrolabe';
 import { houseAt } from './astrology/geometry';
-import { calculateDavisonChart, calculateMarksCharts } from './astrology/advanced';
+import { calculateDavisonChart, calculateMarksCharts, DERIVED_ASPECT_LIMIT } from './astrology/derived-charts';
 import { renderAstrolabeSynastryPrompt } from './astrolabe/synastry-prompt';
 
 type Input = z.infer<typeof astrolabeSynastryIndependentInput>;
 type Source = Pick<Input, 'person1' | 'person2' | 'referenceTime' | 'syncYears' | 'options' | 'prompt'>;
 type PointId = NonNullable<NonNullable<Input['options']>['points']>[number];
+const receptionNote = '古典七政互容按入庙、曜升或庙旺混合判定；单向接纳另须命中相位。接纳、评分和组合盘格局使用全部命中相位，明细条数上限只影响展示。';
 const defaults: PointId[] = [...WESTERN_PLANETS, 'chiron', 'juno', 'true_node', 'south_node', 'asc', 'mc', 'desc', 'ic'];
-const rules = astrolabeSynastryData.rules as ReadonlyArray<{
-  id: keyof NonNullable<NonNullable<Input['options']>['aspectOrbs']>;
-  label: string; angle: number; orb: number;
-}>;
 const seven = new Set<PointId>(CLASSICAL_PLANETS);
-const axes = [['asc', 'desc'], ['mc', 'ic'], ['true_node', 'south_node']] as const;
-const mirrorToPrimary = new Map<string, string>(axes.map(([primary, opposite]) => [opposite, primary]));
-const canonicalAxisId = (id: string) => mirrorToPrimary.get(id) ?? id;
-const mirrorPenalty = (firstId: string, secondId: string) =>
-  Number(mirrorToPrimary.has(firstId)) + Number(mirrorToPrimary.has(secondId));
 type AspectOrbs = Partial<Record<(typeof rules)[number]['id'], number>>;
 
 const circularMidpoint = (lon1: number, lon2: number) => antipodalMidpoint(lon1, lon2, 1e-9);
@@ -57,15 +51,8 @@ const compareOrbs = (a: { orbRatio: number; deviation: number }, b: typeof a) =>
   a.orbRatio - b.orbRatio || a.deviation - b.deviation;
 
 const transitBodies = new Set<string>([...WESTERN_PLANETS, 'true_node']);
-const outerTransitBodies = new Set<string>(['jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'true_node']);
-function matchTransitPoints(moving: Array<Pick<Point, 'id' | 'name' | 'longitude'>>, natalPoints: Point[], transitOrb: number) {
-  return moving.flatMap((tr) => natalPoints.flatMap((nat) => {
-    const aspect = findMatchingAspectRule(tr.longitude, nat.longitude, rules, () => transitOrb);
-    return aspect ? [{ transitBody: tr.id, transitName: tr.name, natalPoint: nat.id, natalName: nat.name, ...aspect }] : [];
-  })).sort((a, b) => a.deviation - b.deviation);
-}
 
-function buildCompositeChart(person1: Chart, person2: Chart, p1: Point[], p2: Point[], aspectOrbs: AspectOrbs, maxAspects: number) {
+function buildCompositeChart(person1: Chart, person2: Chart, p1: Point[], p2: Point[], aspectOrbs: AspectOrbs) {
   const axisLongitudes = new Map<string, number>();
   const ambiguousAxes = [];
   const primaryIds = axes.map(([id]) => id);
@@ -103,6 +90,7 @@ function buildCompositeChart(person1: Chart, person2: Chart, p1: Point[], p2: Po
   });
   const compositeByCanonical = new Map<string, {
     penalty: number;
+    mirror: number;
     entry: { point1: string; point2: string; point1Name: string; point2Name: string; label: string; angle: number; actualAngle: number; deviation: number; allowedOrb: number; orbRatio: number; type: string };
   }>();
   for (let i = 0; i < points.length; i++) {
@@ -114,13 +102,9 @@ function buildCompositeChart(person1: Chart, person2: Chart, p1: Point[], p2: Po
       const aspect = findMatchingAspectRule(first.longitude, second.longitude, rules, (rule) => aspectOrbs[rule.id] ?? rule.orb);
       if (!aspect) continue;
       const key = canonA < canonB ? `${canonA}:${canonB}` : `${canonB}:${canonA}`;
-      const penalty = mirrorPenalty(first.id, second.id);
       const entry = { point1: first.id, point2: second.id, point1Name: first.name, point2Name: second.name,
         ...aspect, orbRatio: aspect.deviation / aspect.allowedOrb };
-      const existing = compositeByCanonical.get(key);
-      if (!existing || penalty < existing.penalty || (penalty === existing.penalty && compareOrbs(entry, existing.entry) < 0)) {
-        compositeByCanonical.set(key, { penalty, entry });
-      }
+      retainAxisMatch(compositeByCanonical, key, first, second, entry);
     }
   }
   const matched = [...compositeByCanonical.values()].map(({ entry }) => entry).sort(compareOrbs);
@@ -131,8 +115,9 @@ function buildCompositeChart(person1: Chart, person2: Chart, p1: Point[], p2: Po
     ambiguousAxes,
     houses,
     points,
-    aspects: matched.slice(0, maxAspects),
+    aspects: matched,
     totalAspects: matched.length,
+    patterns: detectCompositePatterns(matched),
   };
 }
 async function calculateData(source: Source, context?: RuntimeContext) {
@@ -154,6 +139,7 @@ async function calculateData(source: Source, context?: RuntimeContext) {
   const aspectOrbsMap = Object.fromEntries(rules.map(({ id, orb }) => [id, input.options?.aspectOrbs?.[id] ?? orb]));
   const matchedByCanonical = new Map<string, {
     penalty: number;
+    mirror: number;
     entry: { person1Point: string; person2Point: string; person1Name: string; person2Name: string; label: string; angle: number; actualAngle: number; deviation: number; allowedOrb: number; orbRatio: number; type: string };
   }>();
   for (const first of p1) {
@@ -161,13 +147,9 @@ async function calculateData(source: Source, context?: RuntimeContext) {
       const aspect = findMatchingAspectRule(first.longitude, second.longitude, rules, (rule) => aspectOrbsMap[rule.id]);
       if (!aspect) continue;
       const key = `${canonicalAxisId(first.id)}:${canonicalAxisId(second.id)}`;
-      const penalty = mirrorPenalty(first.id, second.id);
       const entry = { person1Point: first.id, person2Point: second.id, person1Name: first.name, person2Name: second.name,
         ...aspect, orbRatio: aspect.deviation / aspect.allowedOrb };
-      const existing = matchedByCanonical.get(key);
-      if (!existing || penalty < existing.penalty || (penalty === existing.penalty && compareOrbs(entry, existing.entry) < 0)) {
-        matchedByCanonical.set(key, { penalty, entry });
-      }
+      retainAxisMatch(matchedByCanonical, key, first, second, entry);
     }
   }
   const matched = [...matchedByCanonical.values()].map(({ entry }) => entry).sort(compareOrbs);
@@ -203,14 +185,21 @@ async function calculateData(source: Source, context?: RuntimeContext) {
   const includeDavison = input.options?.includeDavison !== false;
   const includeMarks = input.options?.includeMarks !== false;
   const houseSystem = input.options?.houseSystem ?? 'placidus';
-  const composite = includeComposite ? buildCompositeChart(person1, person2, p1, p2, aspectOrbsMap, limit) : null;
+  const composite = includeComposite ? buildCompositeChart(person1, person2, p1, p2, aspectOrbsMap) : null;
   const site = ({ basis }: Chart, label: string) => ({ label, julianDay: basis.julianDay,
     latitude: basis.coordinates.latitude, longitude: basis.coordinates.longitude });
   const first = site(person1, input.person1.name?.trim() || '甲方');
   const second = site(person2, input.person2.name?.trim() || '乙方');
-  const davison = includeDavison ? calculateDavisonChart(first, second, houseSystem, 'tropical') : null;
-  const marks = includeMarks ? calculateMarksCharts(first, second, houseSystem, 'tropical') : null;
-  const transits = input.referenceTime ? (() => {
+  // 时空盘和双马盘独立于跨盘上限。保留原快照的 15 条明细，另传全量供提示词说明取样范围。
+  const allDavison = includeDavison ? calculateDavisonChart(first, second, houseSystem, 'tropical', undefined, Infinity) : null;
+  const allMarks = includeMarks ? calculateMarksCharts(first, second, houseSystem, 'tropical', undefined, Infinity) : null;
+  const displayed = (chart: ReturnType<typeof calculateDavisonChart>) => ({ ...chart, tightAspects: chart.tightAspects.slice(0, DERIVED_ASPECT_LIMIT) });
+  const davison = allDavison && displayed(allDavison);
+  const marks = allMarks && {
+    person1ToPerson2: displayed(allMarks.person1ToPerson2),
+    person2ToPerson1: displayed(allMarks.person2ToPerson1),
+  };
+  const allTransits = input.referenceTime ? (() => {
     const timestamp = parseIsoTimestamp(input.referenceTime!);
     const year = new Date(timestamp).getUTCFullYear();
     if (year < 1900 || year > 2100) throw inputError('推运参考时刻年份须在 1900 至 2100 年之间。', 'referenceTime');
@@ -229,43 +218,53 @@ async function calculateData(source: Source, context?: RuntimeContext) {
         degreeInSign: pt.degreeInSign,
         retrograde: pt.retrograde,
       })),
-      toPerson1: toPerson1.slice(0, 20),
-      toPerson2: toPerson2.slice(0, 20),
+      toPerson1, toPerson2,
     };
   })() : undefined;
-  const annualSync = input.syncYears ? (() => {
+  const transits = allTransits && {
+    ...allTransits, toPerson1: allTransits.toPerson1.slice(0, 20), toPerson2: allTransits.toPerson2.slice(0, 20),
+  };
+  const allAnnual = input.syncYears ? (() => {
     const transitOrb = 3;
+    const bothBornAt = Math.max(parseIsoTimestamp(person1.basis.utcDateTime), parseIsoTimestamp(person2.basis.utcDateTime));
     const years = Array.from({ length: input.syncYears!.endYear - input.syncYears!.startYear + 1 }, (_, i) => {
       const year = input.syncYears!.startYear + i;
-      const jd = timestampToJulianDay(Date.UTC(year, 5, 15, 4));
-      const moving = movingPositionsAt(jd, outerTransitBodies);
-      const all1 = matchTransitPoints(moving, p1, transitOrb);
-      const all2 = matchTransitPoints(moving, p2, transitOrb);
-      const person2Bodies = new Set(all2.map((hit) => hit.transitBody));
-      const sharedIds = new Set(all1.map((hit) => hit.transitBody).filter((id) => person2Bodies.has(id)));
-      const sharedBodies = moving.filter((point) => sharedIds.has(point.id)).map((point) => point.name);
-      return { year, sharedBodies, toPerson1: selectAnnualSyncAspects(all1, sharedBodies, 8), toPerson2: selectAnnualSyncAspects(all2, sharedBodies, 8) };
+      return simultaneousTransits(year, bothBornAt, p1, p2, transitOrb);
     });
     return {
       startYear: input.syncYears!.startYear,
       endYear: input.syncYears!.endYear,
       transitOrb,
       years,
-      limitation: '多年行运同步按每年公历6月15日外行星（木土天海冥及北交）对双方本命点的几何相位（容许度 3°）采样，不代表具体日度事件。',
+      limitation: '按北京公历年与双方出生后时段的交集计算。木土天海冥及北交同时引动双方（各≤3°）的同星窗口合并，过中指穿越任一对相位中心的等偏差点。双方明细各星列同刻最大偏差最小的一刻；无重叠则分别列单方最紧时点，不算同引动。时刻由星历数值求根，极近的连续折返可能未分开。',
     };
   })() : undefined;
-  return { input, charts: { person1, person2 }, settings: { points: [...ids], houseSystem, includeAsteroids,
+  const annualSync = allAnnual && {
+    ...allAnnual,
+    years: allAnnual.years.map(item => ({
+      ...item,
+      toPerson1: selectAnnualSyncAspects(item.toPerson1, item.sharedBodies, 8),
+      toPerson2: selectAnnualSyncAspects(item.toPerson2, item.sharedBodies, 8),
+    })),
+  };
+  const data = { input, charts: { person1, person2 }, settings: { points: [...ids], houseSystem, includeAsteroids,
     aspectOrbs: aspectOrbsMap, maxAspects: limit, includeHouseOverlays: input.options?.includeHouseOverlays !== false, includeComposite, includeDavison, includeMarks },
-    aspects, overlays, receptions, ...(composite ? { composite } : {}), ...(davison ? { davison } : {}), ...(marks ? { marks } : {}), ...(transits ? { transits } : {}), ...(annualSync ? { annualSync } : {}), counts: { selectedPoints1: p1.length, selectedPoints2: p2.length, evaluatedPairs: p1.length * p2.length,
+    scores: scoreAstrolabeSynastry(matched, receptions),
+    aspects, overlays, receptions, ...(composite ? { composite: { ...composite, aspects: composite.aspects.slice(0, limit) } } : {}), ...(davison ? { davison } : {}), ...(marks ? { marks } : {}), ...(transits ? { transits } : {}), ...(annualSync ? { annualSync } : {}), counts: { selectedPoints1: p1.length, selectedPoints2: p2.length, evaluatedPairs: p1.length * p2.length,
       matchedAspects: matched.length, returnedAspects: aspects.length, omittedAspects: matched.length - aspects.length, overlays: overlays.length },
     limitations: [
       transits ? '双人行运仅比较参考时刻流年星体对双方本命点的几何相位（容许度 3°），不直接断言事件结果。' : annualSync ? '已计算双人年度同步运限。未提供参考时刻，未计算双人行运快照。' : '未提供参考时刻时仅比较静态本命与组合中点盘，不计算动态行运。',
       '跨盘相位使用黄经最小夹角；落宫使用宫主十二宫头区间；组合中点盘采用最短圆弧黄经中点与中点上升等宫制。',
-      '守护互溶只判定不同古典七政交换入庙；单向接纳须伴随已命中相位，按入庙或曜升判断，基于全部命中相位而非截断列表。',
+      receptionNote,
       ...(matched.length > limit ? [`跨盘相位共 ${matched.length} 条，仅返回前 ${limit} 条（当前相位上限为 ${limit}，最高可设 200）。`] : []),
       ...new Set([...person1.limitations, ...person2.limitations])] };
+  // Keep the complete matches for topic selection and balancing evidence, without inflating the snapshot.
+  const evidence = { ...data, aspects: matched, ...(composite ? { composite } : {}),
+    ...(allDavison ? { davison: allDavison } : {}), ...(allMarks ? { marks: allMarks } : {}),
+    ...(allTransits ? { transits: allTransits } : {}), ...(allAnnual ? { annualSync: allAnnual } : {}) };
+  return { data, evidence };
 }
-export type AstrolabeSynastryData = Awaited<ReturnType<typeof calculateData>>;
+export type AstrolabeSynastryData = Awaited<ReturnType<typeof calculateData>>['data'];
 type Data = AstrolabeSynastryData;
 const render = renderAstrolabeSynastryPrompt;
 export function buildAstrolabeSynastryPromptMeta(data: Data): PromptMeta {
@@ -276,19 +275,19 @@ export function buildAstrolabeSynastryPromptMeta(data: Data): PromptMeta {
     hasTiming: Boolean(data.annualSync || data.transits || data.input.referenceTime || data.input.syncYears),
   };
 }
-export async function astrolabeSynastryIndependent(input: Input, context?: RuntimeContext) {
-  const data = await calculateData(input, context);
+export async function astrolabeSynastryIndependent(input: Input, context?: RuntimeContext, now?: string) {
+  const { data, evidence } = await calculateData(input, context);
   return {
     data,
-    summary: { title: '西洋星盘双人合盘', lines: [`跨盘相位 ${data.counts.returnedAspects}/${data.counts.matchedAspects}`, `双向落宫 ${data.counts.overlays} 条`, `传统接纳与互溶 ${data.receptions.length} 条`] },
-    prompt: render(data, input.question, input.prompt),
+    summary: { title: '西洋星盘双人合盘', lines: [`跨盘相位 ${data.counts.returnedAspects}/${data.counts.matchedAspects}`, `双向落宫 ${data.counts.overlays} 条`, `传统接纳与互容 ${data.receptions.length} 条`] },
+    prompt: render(data, input.question, input.prompt, evidence, now ?? input.currentTime),
     promptMeta: buildAstrolabeSynastryPromptMeta(data),
   };
 }
-export async function promptForSavedAstrolabeSynastryIndependent(data: unknown, source: Source, question: string, options?: Input['prompt'], context?: RuntimeContext) {
-  const expected = await calculateData(source, context);
-  assertSavedSnapshotMatch(data, expected, '西洋星盘双人合盘与保存的出生资料不一致。', 1e-9);
-  return { ...render(expected, question, options), promptMeta: buildAstrolabeSynastryPromptMeta(expected) };
+export async function promptForSavedAstrolabeSynastryIndependent(data: unknown, source: Source, question: string, options?: Input['prompt'], context?: RuntimeContext, now?: string) {
+  const { data: expected, evidence } = await calculateData(source, context);
+  assertSavedSnapshotMatch(data, expected, '西洋星盘双人合盘与保存资料或当前合盘口径不一致，请重新排盘。', 1e-9);
+  return { ...render(expected, question, options ?? source.prompt, evidence, now), promptMeta: buildAstrolabeSynastryPromptMeta(expected) };
 }
 
 const SCORE_PERSONAL_SET = new Set(['sun', 'moon', 'mercury', 'venus', 'mars', 'asc', 'desc', 'mc', 'ic']);
@@ -363,5 +362,5 @@ export function detectCompositePatterns(
       }
     }
   }
-  return patterns.slice(0, 4);
+  return patterns;
 }

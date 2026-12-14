@@ -1,21 +1,57 @@
 import catalog from './data/palace-catalog.json';
 import { isKe, type EarthlyBranch } from '../ganzhi-foundation';
-import type { QimenJiuGongGe } from './types';
+import { CLOCKWISE_GONGS as rotatingPath, TRIGRAM_BY_GONG } from '../compass';
+import { BRANCH_PALACE, TRIGRAM_DIRECTION } from '../shared/branch-directions';
+import { TRIGRAM_ELEMENTS } from '../trigrams';
+import type { QimenData, QimenJiuGongGe } from './types';
 
 type TianPanPalace = { tianPan: { star?: string; stem?: string; companionStar?: string; companionStem?: string } };
 
-export const QIMEN_PALACE_ELEMENTS: Record<number, string> = catalog.QIMEN_PALACE_ELEMENTS;
-export const branchPalaces: Record<string, number> = catalog.branchPalaces;
-export const QIMEN_PUNISHMENTS: Record<string, number> = catalog.QIMEN_PUNISHMENTS;
+export const QIMEN_PALACE_ELEMENTS: Record<number, string> = {
+  ...Object.fromEntries(rotatingPath.map(gong => [gong, TRIGRAM_ELEMENTS[TRIGRAM_BY_GONG[gong]]])), 5: '土',
+};
+export const branchPalaces: Record<string, number> = BRANCH_PALACE;
+/** 同一宫可含两支。击刑落宫与候冲刑支须据同一支。 */
+export const punishmentBranches: Record<string, EarthlyBranch> = { 戊: '卯', 己: '未', 庚: '寅', 辛: '午', 壬: '辰', 癸: '巳' };
+export const QIMEN_PUNISHMENTS: Record<string, number> = Object.fromEntries(
+  Object.entries(punishmentBranches).map(([stem, branch]) => [stem, branchPalaces[branch]]),
+);
 
 export const palaceStars = catalog.palaceStars;
+export const palacePositions = palaceStars.map((_, index) => {
+  const name = TRIGRAM_BY_GONG[index + 1] ?? '中';
+  return [`${name}${'一二三四五六七八九'[index]}宫`, TRIGRAM_DIRECTION[name] ?? '中央'] as const;
+});
+export const starElements: Record<string, string> = Object.fromEntries(
+  palaceStars.map((star, index) => [star, QIMEN_PALACE_ELEMENTS[index + 1]]),
+);
 export const doorPalaces: Record<string, number> = catalog.doorPalaces;
-export const doorElements: Record<string, string> = catalog.doorElements;
-export const QIMEN_INNER_GONGS: ReadonlySet<number> = new Set([1, 8, 3, 4]);
-export const HOME_DOOR_BY_GONG: Readonly<Record<number, string>> = {
-  1: '休门', 2: '死门', 3: '伤门', 4: '杜门', 6: '开门', 7: '惊门', 8: '生门', 9: '景门',
+/** 八门取象按门名判定。全飞时八门可落中五，中门也可落外宫。 */
+export const eightDoorElements: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(doorPalaces).map(([door, gong]) => [door, QIMEN_PALACE_ELEMENTS[gong]]),
+);
+export const doorElements: Record<string, string> = {
+  ...eightDoorElements,
+  中门: QIMEN_PALACE_ELEMENTS[5],
 };
-export const stemTombs: Record<string, { branch: EarthlyBranch; palace: number }> = catalog.stemTombs as Record<string, { branch: EarthlyBranch; palace: number }>;
+export const HOME_DOOR_BY_GONG: Readonly<Record<number, string>> = Object.fromEntries(
+  Object.entries(doorPalaces).map(([door, gong]) => [gong, door]),
+);
+export const stemTombs: Record<string, { branch: EarthlyBranch; palace: number }> = Object.fromEntries(
+  Object.entries(catalog.tombBranches).map(([stem, branch]) => [stem, { branch: branch as EarthlyBranch, palace: branchPalaces[branch] }]),
+);
+export const QIMEN_INNER_GONGS: ReadonlySet<number> = new Set(rotatingPath.slice(0, 4));
+
+/** 阳遁坎艮震巽为内，阴遁反之。中宫独立，不因阴阳遁而归内外。 */
+export function qimenSector(isYangDun: boolean, gong: number) {
+  if (gong === 5) return '中';
+  return isYangDun === QIMEN_INNER_GONGS.has(gong) ? '内' : '外';
+}
+
+export function qimenPace(isYangDun: boolean, gong: number) {
+  const sector = qimenSector(isYangDun, gong);
+  return sector === '中' ? '中宫' : sector === '内' ? '内盘快近' : '外盘慢远';
+}
 
 export function hasTianPanStar(palace: TianPanPalace, star: string) {
   return palace.tianPan.star === star || palace.tianPan.companionStar === star;
@@ -23,6 +59,15 @@ export function hasTianPanStar(palace: TianPanPalace, star: string) {
 export function hasTianPanStem(palace: TianPanPalace, stem: string) {
   return palace.tianPan.stem === stem || palace.tianPan.companionStem === stem;
 }
+export const findQimenDoor = (data: QimenData, door: string) => data.jiuGongGe.find((p) => (data.method === 'feipan' || p.gong !== 5) && p.renPan.door === door);
+export const findQimenStar = (data: QimenData, star: string) => data.jiuGongGe.find((p) => (data.method === 'feipan' || p.gong !== 5) && hasTianPanStar(p, star));
+
+/** 转盘优先取中宫所寄之宫，飞盘只有中宫命中时保留实落中宫。 */
+export function findTianPanByStem(data: QimenData, stem?: string): QimenJiuGongGe | undefined {
+  if (!stem) return undefined;
+  return data.jiuGongGe.find((p) => p.gong !== 5 && hasTianPanStem(p, stem)) ?? data.jiuGongGe.find((p) => hasTianPanStem(p, stem));
+}
+
 export function getTianPanStemForStar(palace: TianPanPalace, star: string) {
   return palace.tianPan.star === star ? palace.tianPan.stem : palace.tianPan.companionStar === star ? palace.tianPan.companionStem : undefined;
 }
@@ -42,10 +87,10 @@ export function getDoorElement(door: string) {
   return doorElements[door];
 }
 export function formatTianPanStars(palace: TianPanPalace) {
-  return [palace.tianPan.star, palace.tianPan.companionStar].filter(Boolean).join('、');
+  return getTianPanStars(palace).join('、');
 }
 export function formatTianPanStems(palace: TianPanPalace) {
-  return [palace.tianPan.stem, palace.tianPan.companionStem].filter(Boolean).join('、');
+  return getTianPanStems(palace).join('、');
 }
 
 export type QimenStemHarm = '刑墓' | '击刑' | '入墓' | '';

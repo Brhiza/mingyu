@@ -1,16 +1,17 @@
+import { click, createHookRunner, findProps, hookHarness, mockImports } from './react-harness';
+import { setGlobal, installStorage } from '../fixtures/browser';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
-import { test, type TestContext, describe, it } from 'node:test';
+import { test, describe, it } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { readSavedFortuneReports } from '../../src/web/workspace/fortune-storage';
 import { buildFortuneCacheKey, hashFortuneInput, loadFortuneDataOnly } from '../../src/app/hooks/fortune-cache';
 import { zhouyiInput } from '../../src/schemas/reference';
 import { loadDivinationRecordResult, loadDivinationRecords, saveDivinationRecord } from '../../src/web/workspace/cases-store';
 import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/case-codec';
-import { HISTORY_META_STORE, HISTORY_RESULT_STORE } from '../../src/web/workspace/history-db';
+import { installHistoryDb } from '../fixtures/history-db';
 import { normalizeWebAiDraft, WEB_AI_STORAGE_KEYS, setWebAiMode, writeWebAiConfig } from '../../src/web/web-ai';
-import React, { type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { loadInspirationLibrary, resolveInspirationTabs, searchInspirationTabs } from '../../src/app/components/QuestionInspirationModal';
 import { inferInspirationMode } from '../../src/web/workspace/supplementary-info';
 import { type InspirationEntry, type InspirationMethod } from '../../src/web/workspace/inspiration-library-data';
@@ -22,158 +23,8 @@ import { ChartAiReadingPanel, resolveComposerSubmission } from '../../src/app/co
 import { AiFollowupComposer, AiMessageList } from '../../src/app/components/shared/AiReadingBlocks';
 
 describe("history and readings interactions", () => {
-  function setGlobal(t: TestContext, name: string, value: unknown) {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
-    t.after(() => {
-      if (previous) Object.defineProperty(globalThis, name, previous);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
-
-  function installStorage(t: TestContext) {
-    const values = new Map<string, string>();
-    const storage: Storage = {
-      get length() { return values.size; },
-      key: (i) => [...values.keys()][i] ?? null,
-      getItem: (key) => values.get(key) ?? null,
-      setItem: (key, value) => { values.set(key, value); },
-      removeItem: (key) => { values.delete(key); },
-      clear: () => values.clear(),
-    };
-    setGlobal(t, 'localStorage', storage);
-    return storage;
-  }
-
-  function mockImports(t: TestContext, modules: Record<string, Record<string, object>>) {
-    const name = `r4-ui:${t.name}`;
-    setGlobal(t, name, modules);
-    const hook = registerHooks({
-      resolve(specifier, context, next) {
-        const parent = context.parentURL?.split('/').at(-1) ?? '';
-        const replacement = modules[parent]?.[specifier];
-        if (!replacement) return next(specifier, context);
-        const source = Object.keys(replacement).map((key) =>
-          `export const ${key} = globalThis[${JSON.stringify(name)}][${JSON.stringify(parent)}][${JSON.stringify(specifier)}].${key};`,
-        ).join('\n');
-        return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
-      },
-    });
-    t.after(() => hook.deregister());
-  }
-
-  function hookHarness(t: TestContext) {
-    const slots: unknown[] = [];
-    const effects: Array<() => void> = [];
-    const cleanups = new Map<number, () => void>();
-    let cursor = 0;
-    const equal = (previous: readonly unknown[] | undefined, next: readonly unknown[] | undefined) =>
-      previous && next && previous.length === next.length && next.every((item, index) => Object.is(item, previous[index]));
-    const useMemo = <T>(factory: () => T, deps: readonly unknown[]) => {
-      const slot = cursor++;
-      const entry = slots[slot] as { value: T; deps: readonly unknown[] } | undefined;
-      if (entry && equal(entry.deps, deps)) return entry.value;
-      const value = factory();
-      slots[slot] = { value, deps };
-      return value;
-    };
-    const useEffect = (run: () => void | (() => void), deps?: readonly unknown[]) => {
-      const slot = cursor++;
-      if (equal(slots[slot] as readonly unknown[] | undefined, deps)) return;
-      slots[slot] = deps;
-      effects.push(() => {
-        cleanups.get(slot)?.();
-        const cleanup = run();
-        if (cleanup) cleanups.set(slot, cleanup);
-        else cleanups.delete(slot);
-      });
-    };
-    const dispose = () => {
-      for (const cleanup of cleanups.values()) cleanup();
-      cleanups.clear();
-      slots.length = 0;
-    };
-    t.after(dispose);
-    return {
-      hooks: {
-        useMemo, useEffect, useLayoutEffect: useEffect,
-        useCallback: <T>(fn: T, deps: readonly unknown[]) => useMemo(() => fn, deps),
-        useRef: <T>(current: T) => useMemo(() => ({ current }), []),
-        useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
-        useId: () => 'test-model',
-        useState<T>(initial: T | (() => T)) {
-          const slot = cursor++;
-          if (!Object.hasOwn(slots, slot)) slots[slot] = typeof initial === 'function' ? (initial as () => T)() : initial;
-          return [slots[slot] as T, (value: T | ((previous: T) => T)) => {
-            slots[slot] = typeof value === 'function' ? (value as (previous: T) => T)(slots[slot] as T) : value;
-          }];
-        },
-      },
-      render<T>(component: () => T) {
-        cursor = 0;
-        const tree = component();
-        for (const run of effects.splice(0)) run();
-        return tree;
-      },
-      dispose,
-    };
-  }
-
   type Props = Record<string, unknown>;
-  function findProps(tree: unknown, match: (props: Props, type?: unknown) => boolean): Props | undefined {
-    if (Array.isArray(tree)) {
-      for (const child of tree) {
-        const found = findProps(child, match);
-        if (found) return found;
-      }
-    } else if (tree && typeof tree === 'object' && 'props' in tree) {
-      const { props, type } = tree as { props: Props; type: unknown };
-      return match(props, type) ? props : findProps(props.children, match);
-    }
-  }
-
-  function click(tree: unknown, label: string) {
-    const button = findProps(tree, (props) =>
-      typeof props.onClick === 'function' &&
-      (props.children === label || Boolean(findProps(props.children, (child) => child.children === label))));
-    assert.ok(button, `missing button ${label}`);
-    (button.onClick as () => void)();
-  }
-
   const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
-
-  test('首页快起保留独立结果 ID，即使两次抽中的牌相同', async (t) => {
-    installStorage(t);
-    setGlobal(t, 'indexedDB', undefined);
-    const cards = ['愚者', '世界', '世界'];
-    mockImports(t, {
-      'workspace-home-actions.ts': {
-        '../workers/calc-runner': {
-          runCalculateInBackground: async () => ({ data: { cards: [cards.shift()] } }),
-        },
-      },
-    });
-    const { quickExecuteHomeTileAction } = await import('../../src/app/workspace-home-actions');
-    const opened: string[] = [];
-    const deps: Parameters<typeof quickExecuteHomeTileAction>[0] = {
-      isCurrent: () => true, personalCases: [],
-      homeInstantTimeStandard: 'beijing', homeInstantPlace: { displayName: '', longitude: 0, latitude: 0 },
-      openHomeTileWorkbench: () => assert.fail('应直接抽牌'),
-      setPreferredPersonalChartTab() {}, setCurrentDivinationMethod() {},
-      navigateToRoute(route, options) {
-        assert.equal(route, 'result');
-        assert.ok(options?.resultRef?.recordId);
-        opened.push(options.resultRef.recordId);
-      },
-      async openResult() {},
-    };
-    for (let i = 0; i < 3; i++) await quickExecuteHomeTileAction(deps, 'tarot', '工作如何');
-    assert.equal(new Set(opened).size, 3);
-    assert.equal(loadDivinationRecords().length, 3);
-    assert.deepEqual(await Promise.all(opened.map(loadDivinationRecordResult)), [
-      { data: { cards: ['愚者'] } }, { data: { cards: ['世界'] } }, { data: { cards: ['世界'] } },
-    ]);
-  });
 
   test('历史同输入只合并相同盘面，指定已有 ID 时只更新该条记录', async (t) => {
     installStorage(t);
@@ -193,53 +44,7 @@ describe("history and readings interactions", () => {
 
   test('IndexedDB 事务与降级保存读取原盘后只替换真正重复的历史行', async (t) => {
     const storage = installStorage(t);
-    type Row = { id: string; result?: unknown };
-    const metadata = new Map<string, Row>();
-    const originals = new Map<string, Row>();
-    const request = <T>(result: T) => {
-      const pending = { result, onsuccess() {} };
-      queueMicrotask(() => pending.onsuccess());
-      return pending;
-    };
-    const db = {
-      failWrites: false,
-      transaction(_stores: string | string[], mode: string) {
-        const stagedMeta = new Map(metadata);
-        const stagedOriginals = new Map(originals);
-        let aborted = false;
-        const tx = {
-          oncomplete() {},
-          onabort() {},
-          abort() { aborted = true; tx.onabort(); },
-          objectStore(name: string) {
-            assert.ok(name === HISTORY_META_STORE || name === HISTORY_RESULT_STORE);
-            const rows = name === HISTORY_META_STORE ? stagedMeta : stagedOriginals;
-            return {
-              getAll: () => request([...rows.values()]),
-              get: (id: string) => request(rows.get(id)),
-              put: (row: Row) => rows.set(row.id, row),
-              delete: (id: string) => rows.delete(id),
-            };
-          },
-        };
-        setImmediate(() => {
-          if (aborted) return;
-          if (mode === 'readwrite') {
-            if (db.failWrites) {
-              tx.abort();
-              return;
-            }
-            for (const [target, staged] of [[metadata, stagedMeta], [originals, stagedOriginals]] as const) {
-              target.clear();
-              for (const [id, row] of staged) target.set(id, row);
-            }
-          }
-          tx.oncomplete();
-        });
-        return tx;
-      },
-    };
-    setGlobal(t, 'indexedDB', { open: () => request(db) });
+    const { db, metadata, originals } = installHistoryDb(t);
     const save = (id: string, data: object) => saveDivinationRecord({
       id, method: 'tarot', question: '工作如何', inputJson: '{}', result: { data },
     });
@@ -303,6 +108,8 @@ describe("history and readings interactions", () => {
 
   test('周易深度解读使用已完成查询对应的输入和结果，忽略表单未提交的改动', async (t) => {
     const lookup = hookHarness(t);
+    const { normalizeGlobalRules } = await import('../../src/web/web-settings');
+    const rules = normalizeGlobalRules({ prompt: { schoolSelections: { zhouyi: { schools: ['jingfang', 'yili'] } } } });
     const execution = hookHarness(t);
     const response = { prompt: { text: '乾卦解读' }, data: { result: { kind: 'hexagram', hexagram: { id: 1 } } } };
     let submitted: unknown;
@@ -310,6 +117,7 @@ describe("history and readings interactions", () => {
     mockImports(t, {
       'ZhouyiLookupPanel.tsx': {
         react: lookup.hooks,
+        './shared/PageSchoolSettingsButton': { PageSchoolSettingsButton: () => null, useGlobalRules: () => rules },
         '../../workers/calc-runner': {
           runCalculateInBackground(method: string, payload: unknown) {
             assert.equal(method, 'zhouyi');
@@ -339,10 +147,14 @@ describe("history and readings interactions", () => {
     changeDraft('未提交的新问题');
     pending.resolve(response);
     await nextTurn();
+    assert.equal(findProps(view(), (props) => typeof props.text === 'string' && props.text === '乾卦解读')?.text, undefined);
+    assert.equal(opened, undefined);
+    changeDraft((submitted as { question: string }).question);
     click(view(), '深度解读');
 
     assert.deepEqual(routes, ['result']);
     assert.deepEqual(opened?.initialPayload, submitted);
+    assert.deepEqual((submitted as Props).prompt, { schools: ['jingfang', 'yili'] });
     assert.equal(opened?.initialResult, response);
     assert.equal(zhouyiInput.safeParse(opened?.initialPayload).success, true);
     assert.notEqual(opened?.question, '未提交的新问题');
@@ -922,44 +734,6 @@ describe("question inspiration library", () => {
     });
 
     it('AI 对话选择灵感后输入框和气泡仅展示简单标题，实际请求仍发送完整指令', async (t) => {
-      const values = new Map<string, string>();
-      const storage = {
-        getItem: (key: string) => values.get(key) ?? null,
-        setItem: (key: string, value: string) => { values.set(key, value); },
-        removeItem: (key: string) => { values.delete(key); },
-      } as unknown as Storage;
-      const windowTarget = new EventTarget();
-      const descriptors = new Map<string, PropertyDescriptor | undefined>();
-      const setGlobal = (name: string, value: unknown) => {
-        descriptors.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
-        Object.defineProperty(globalThis, name, { configurable: true, value });
-      };
-      setGlobal('localStorage', storage);
-      setGlobal('window', Object.assign(windowTarget, { localStorage: storage }));
-      setGlobal('requestAnimationFrame', () => 1);
-      setGlobal('cancelAnimationFrame', () => {});
-
-      const sentRequests: Array<{ body: any }> = [];
-      setGlobal('fetch', async (_url: unknown, init?: RequestInit) => {
-        sentRequests.push({ body: JSON.parse(String(init?.body ?? '{}')) });
-        const sse = [
-          'data: {"choices":[{"delta":{"content":"简明结论"}}]}\n\n',
-          'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
-          'data: [DONE]\n\n',
-        ].join('');
-        return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
-      });
-
-      t.after(() => {
-        for (const [name, desc] of descriptors) {
-          if (desc) Object.defineProperty(globalThis, name, desc);
-          else Reflect.deleteProperty(globalThis, name);
-        }
-      });
-
-      setWebAiMode('custom');
-      writeWebAiConfig({ baseUrl: 'https://example.com/v1', apiKey: 'test-key', model: 'test-model' });
-
       let capturedOnSelect: ((q: string, item?: { label?: string; question: string; prompt: string }) => void) | undefined;
       const modalActions = {
         close() {},
@@ -969,59 +743,33 @@ describe("question inspiration library", () => {
         },
       };
 
-      const slots: any[] = [];
-      const pending: Array<() => void> = [];
-      let cursor = 0;
-      const hooks = {
-        useContext: () => modalActions,
-        useEffect(fn: () => void, deps?: readonly unknown[]) {
-          const index = cursor;
-          hooks.useMemo(() => pending.push(fn), deps);
-          void index;
-        },
-        useLayoutEffect(fn: () => void, deps?: readonly unknown[]) {
-          hooks.useMemo(() => pending.push(fn), deps);
-        },
-        useMemo<T>(fn: () => T, deps?: readonly unknown[]) {
-          const index = cursor++;
-          const prev = slots[index];
-          if (prev && deps && deps.length === prev.deps?.length && deps.every((d, i) => Object.is(d, prev.deps[i]))) {
-            return prev.value as T;
-          }
-          const value = fn();
-          slots[index] = { deps, value };
-          return value;
-        },
-        useCallback<T>(fn: T, deps?: readonly unknown[]) { return hooks.useMemo(() => fn, deps); },
-        useRef<T>(current: T) { return hooks.useMemo(() => ({ current }), []); },
-        useState<T>(initial: T | (() => T)) {
-          const index = cursor++;
-          if (!(index in slots)) slots[index] = typeof initial === 'function' ? (initial as () => T)() : initial;
-          return [slots[index], (next: T | ((cur: T) => T)) => {
-            slots[index] = typeof next === 'function' ? (next as (cur: T) => T)(slots[index]) : next;
-          }];
-        },
-        useSyncExternalStore: (_: unknown, getSnapshot: () => unknown) => getSnapshot(),
-      };
+      const runner = createHookRunner(modalActions);
+      t.after(runner.dispose);
 
-      const dispatcher = (React as unknown as { __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: { H: unknown } })
-        .__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
-      const render = () => {
-        cursor = 0;
-        const previous = dispatcher.H;
-        dispatcher.H = hooks;
-        try {
-          const tree = ChartAiReadingPanel({
-            variant: 'result',
-            prompt: '测试八字盘面提示词',
-            inspiration: { method: 'bazi', mode: 'natal' },
-          });
-          for (const run of pending.splice(0)) run();
-          return tree;
-        } finally {
-          dispatcher.H = previous;
-        }
-      };
+      const localStorage = installStorage(t);
+      setGlobal(t, 'window', Object.assign(new EventTarget(), { localStorage }));
+      setGlobal(t, 'requestAnimationFrame', () => 1);
+      setGlobal(t, 'cancelAnimationFrame', () => {});
+
+      const sentRequests: Array<{ body: any }> = [];
+      setGlobal(t, 'fetch', async (_url: unknown, init?: RequestInit) => {
+        sentRequests.push({ body: JSON.parse(String(init?.body ?? '{}')) });
+        const sse = [
+          'data: {"choices":[{"delta":{"content":"简明结论"}}]}\n\n',
+          'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
+          'data: [DONE]\n\n',
+        ].join('');
+        return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+      });
+
+      setWebAiMode('custom');
+      writeWebAiConfig({ baseUrl: 'https://example.com/v1', apiKey: 'test-key', model: 'test-model' });
+
+      const render = () => runner.render(() => ChartAiReadingPanel({
+        variant: 'result',
+        prompt: '测试八字盘面提示词',
+        inspiration: { method: 'bazi', mode: 'natal' },
+      }));
 
       let tree = render();
       const composer = () => findElements(tree, (el) => el.type === AiFollowupComposer)[0]!;

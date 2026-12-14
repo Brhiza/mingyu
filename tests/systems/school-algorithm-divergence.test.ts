@@ -1,3 +1,5 @@
+import { buildSchoolChart } from '../fixtures/bazi';
+import { collectLiuyaoPendingSanhe } from '../../src/systems/liuyao/sanhe';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
@@ -5,19 +7,6 @@ import { parsePromptDocument } from '../../src/prompt/prompt-document';
 import { webExamples } from '../../src/web/web-examples';
 import { computeWorkbenchSnapshot } from '../../src/app/components/fengshui/fengshui-engine';
 import { createDefaultHouseProfile } from '../../src/app/components/fengshui/fengshui-store';
-import { buildPillarFacts } from '../../src/systems/bazi/pillars';
-import { buildNatalFacts } from '../../src/systems/bazi/natal-facts';
-import { buildDayMasterStrength } from '../../src/systems/bazi/strength';
-import { buildOrdinaryPattern, summarizePattern } from '../../src/systems/bazi/pattern';
-import { buildTransformation } from '../../src/systems/bazi/transformation';
-import { buildQuzhi } from '../../src/systems/bazi/quzhi';
-import { buildCongEr } from '../../src/systems/bazi/conger';
-import { buildExtremePattern } from '../../src/systems/bazi/extreme';
-import { buildUsefulBaseline } from '../../src/systems/bazi/useful-baseline';
-import { buildClimateCandidates, ensureClimateRulesLoaded } from '../../src/systems/bazi/climate';
-import { resolveClimate } from '../../src/systems/bazi/climate-decision';
-import { buildPatternEvidence } from '../../src/systems/bazi/pattern-evidence';
-import { determineUsefulGod } from '../../src/systems/bazi/useful-god';
 import { buildSchoolConsensusSummary, evaluateBaziSchoolAlgorithms } from '../../src/systems/bazi/school-algorithms';
 import {
   evaluateLiurenSchoolAlgorithms,
@@ -59,7 +48,6 @@ import { liuren } from '../../src/systems/liuren';
 import { meihua } from '../../src/systems/meihua';
 import { describe } from 'node:test';
 
-await ensureClimateRulesLoaded();
 
 
 
@@ -198,55 +186,8 @@ test('风水工作台住户卡、八宅比较与九宫落星采用同一立春�
   assert.equal(north.starName, '左辅');
 });
 
-function buildBaziChart(
-  names: { year: string; month: string; day: string; hour: string },
-  commanderStem: string,
-  overrides?: {
-    strengthStatus?: string;
-    currentJieqi?: string;
-  },
-) {
-  const pillars = buildPillarFacts(names);
-  const natalFacts = buildNatalFacts(pillars, commanderStem);
-  const strength = {
-    ...buildDayMasterStrength(pillars, commanderStem),
-    ...(overrides?.strengthStatus ? { status: overrides.strengthStatus } : {}),
-  };
-  const ordinaryPattern = buildOrdinaryPattern(pillars, commanderStem);
-  const transformation = buildTransformation(pillars, strength);
-  const quzhi = buildQuzhi(pillars);
-  const conger = buildCongEr(pillars, strength, commanderStem);
-  const extreme = buildExtremePattern(pillars, strength, commanderStem, quzhi, conger);
-  const patternOverview = summarizePattern(ordinaryPattern, transformation, quzhi, conger, extreme);
-  const patternEvidence = buildPatternEvidence(pillars, patternOverview, commanderStem, strength.status);
-  const usefulBaseline = buildUsefulBaseline(pillars, strength, patternOverview, transformation);
-  const climate = buildClimateCandidates(pillars, strength, patternOverview, overrides?.currentJieqi);
-  const climateDecision = resolveClimate(climate.candidates, usefulBaseline);
-  const usefulGod = determineUsefulGod({
-    pillars,
-    strength,
-    patternOverview,
-    patternEvidence,
-    transformation,
-    climate,
-    climateDecision,
-    monthCommander: { stem: commanderStem },
-  });
-  return {
-    pillars,
-    monthCommander: { branch: pillars.month.zhi, stem: commanderStem },
-    natalFacts,
-    strength,
-    ordinaryPattern,
-    patternOverview,
-    patternEvidence,
-    climate,
-    usefulGod,
-  };
-}
-
 test('同盘五流派各自产出独立 structuredVerdict 且焦点与立场真正分化', () => {
-  const chart = buildBaziChart(
+  const chart = buildSchoolChart(
     { year: '丙寅', month: '戊辰', day: '甲戌', hour: '丁卯' },
     '戊',
   );
@@ -278,13 +219,13 @@ test('同盘五流派各自产出独立 structuredVerdict 且焦点与立场真�
 test('新派月令空亡反断重算：月支落日空改看年支引发旺衰反转，并与子平派产出分歧根因', () => {
   // 甲子日旬空戌、亥；月柱乙亥（月支亥水生木、传统可判身强），年柱庚申（年支申金克甲木），日支子虽生但设时柱辛酉强克
   // 在传统强行设身强对照下，新派因月支亥落日空改看年支申金（七杀克身）+ 时干辛（正官克身），重算转为新派身弱！
-  const chart = buildBaziChart(
+  const chart = buildSchoolChart(
     { year: '庚申', month: '乙亥', day: '甲戌', hour: '辛未' },
     '壬',
     { strengthStatus: '身强' },
   );
   // 校验甲戌日旬空为申、酉；改为甲子日（旬空戌、亥）确保月支亥落日空，年支申金克身、日支子虽生但时干辛酉克身
-  const chartVoidMonth = buildBaziChart(
+  const chartVoidMonth = buildSchoolChart(
     { year: '庚申', month: '己亥', day: '甲子', hour: '辛酉' },
     '壬',
     { strengthStatus: '身强' },
@@ -311,23 +252,30 @@ test('新派月令空亡反断重算：月支落日空改看年支引发旺衰�
 });
 
 test('格局派独立算法：区分上格清纯 vs 破格待救，且独立算出相神与破格忌神', () => {
-  // 正官格配财印无伤官七杀：上格清纯（甲日主生于酉月正官，年干己正财、时干癸正印护官）
-  const pureChart = buildBaziChart(
+  // 甲日主生于酉月，辛为正官。丁伤官透出，另有癸印。
+  const pureChart = buildSchoolChart(
     { year: '己丑', month: '癸酉', day: '甲辰', hour: '丁卯' },
     '辛',
   );
-  // 改为无伤官丁火的版本，彻底清纯：时柱壬申/癸亥
-  const pureOfficer = buildBaziChart(
+  // 去掉伤官，原四柱财印虽透，正官辛仍只在支藏。
+  const hiddenOfficer = buildSchoolChart(
     { year: '己丑', month: '癸酉', day: '甲子', hour: '己巳' },
     '辛',
   );
+  // 1993-09-20 巳时，月干辛正官已透，年干癸印、时干己财护官。
+  const pureOfficer = buildSchoolChart(
+    { year: '癸酉', month: '辛酉', day: '甲辰', hour: '己巳' },
+    '辛',
+  );
   // 正官格见伤官丁火且无印星救应：破格待救
-  const brokenOfficer = buildBaziChart(
+  const brokenOfficer = buildSchoolChart(
     { year: '丙午', month: '丁酉', day: '甲午', hour: '丁卯' },
     '辛',
   );
   assert.ok(pureChart.pillars.day.gan);
 
+  const [hiddenGeju] = evaluateBaziSchoolAlgorithms(hiddenOfficer, ['geju']);
+  assert.match(hiddenGeju.structuredVerdict!.stance, /格神暗藏待透/);
   const [pureGeju] = evaluateBaziSchoolAlgorithms(pureOfficer, ['geju']);
   const [brokenGeju] = evaluateBaziSchoolAlgorithms(brokenOfficer, ['geju']);
 
@@ -342,15 +290,15 @@ test('格局派独立算法：区分上格清纯 vs 破格待救，且独立算�
 
 test('调候派独立算法：冬令极寒(极急喜火) vs 夏令极燥(极急喜水) vs 仲春(从缓)，并检出调候与扶抑冲突', () => {
   // 冬令子月极寒
-  const winterChart = buildBaziChart({ year: '壬子', month: '壬子', day: '甲子', hour: '癸酉' }, '癸');
+  const winterChart = buildSchoolChart({ year: '壬子', month: '壬子', day: '甲子', hour: '癸酉' }, '癸');
   // 夏令午月极燥，庚金身弱（扶抑喜土金忌水，但调候极急喜水）
-  const summerConflict = buildBaziChart(
+  const summerConflict = buildSchoolChart(
     { year: '丙午', month: '甲午', day: '庚寅', hour: '丁亥' },
     '丁',
     { strengthStatus: '身弱', currentJieqi: '芒种' },
   );
   // 仲春卯月从缓
-  const springChart = buildBaziChart({ year: '乙卯', month: '己卯', day: '甲午', hour: '丙寅' }, '乙');
+  const springChart = buildSchoolChart({ year: '乙卯', month: '己卯', day: '甲午', hour: '丙寅' }, '乙');
 
   const [winterTiaohou] = evaluateBaziSchoolAlgorithms(winterChart, ['tiaohou']);
   const [springTiaohou] = evaluateBaziSchoolAlgorithms(springChart, ['tiaohou']);
@@ -374,11 +322,11 @@ test('调候派独立算法：冬令极寒(极急喜火) vs 夏令极燥(极急�
 
 test('盲派做功量化评分引擎：主位开财库+化用高分 vs 宾位冲穿反制扣分', () => {
   // 壬水日主：戌为火库即主位财库，辰戌冲开财库 + 食伤生财化用
-  const highWorkChart = buildBaziChart({ year: '丙寅', month: '戊辰', day: '壬戌', hour: '丁卯' }, '戊');
+  const highWorkChart = buildSchoolChart({ year: '丙寅', month: '戊辰', day: '壬戌', hour: '丁卯' }, '戊');
   // 甲木日主：戌为火库(食伤库)、辰为水库(印库)，不误归为财官库，主轴落入以体冲穿制用做功
-  const tombTypeChart = buildBaziChart({ year: '丙寅', month: '戊辰', day: '甲戌', hour: '丁卯' }, '戊');
+  const tombTypeChart = buildSchoolChart({ year: '丙寅', month: '戊辰', day: '甲戌', hour: '丁卯' }, '戊');
   // 宾位子水与主位未土相穿（子未害），且无开库制宾
-  const lowWorkChart = buildBaziChart({ year: '壬子', month: '壬子', day: '甲寅', hour: '甲子' }, '癸');
+  const lowWorkChart = buildSchoolChart({ year: '壬子', month: '壬子', day: '甲寅', hour: '甲子' }, '癸');
 
   const [highMang] = evaluateBaziSchoolAlgorithms(highWorkChart, ['mangpai']);
   const [tombMang] = evaluateBaziSchoolAlgorithms(tombTypeChart, ['mangpai']);
@@ -435,7 +383,8 @@ test('非八字核心术数（紫微/奇门/六爻/大六壬/梅花）流派均�
   // 3. 六爻三流派（《增删卜易》 vs 《卜筮正宗》 vs 《火珠林》）
   const lyEvals = evaluateLiuyaoSchoolAlgorithms(
     {
-      focusRelative: '妻财',
+      evidenceAnalysis: { selectedCandidate: { relative: '妻财', references: [{ source: '本卦', position: 2 }] }, hiddenSpiritVerdicts: [] },
+      ganzhi: { month:'甲寅', day:'丙午' }, sanheInHexagramAll: [], pendingSanhe: [],
       yaosDetail: [
         { position: 1, sixRelative: '子孙', sixGod: '青龙', najiaDizhi: '寅', wuxing: '木', isChanging: true, changeDirection: '化进神', seasonState: '旺' },
         { position: 2, sixRelative: '妻财', sixGod: '朱雀', najiaDizhi: '午', wuxing: '火', isWorld: true, seasonState: '相' },
@@ -585,9 +534,9 @@ test('V5 西占流派：五层互容、定位星链、阿拉伯点昼夜、经�
   const bySchool = Object.fromEntries(evals.map((e) => [e.school, e.findings.join('\n')]));
   assert.match(bySchool.traditional, /五层互容接纳/);
   assert.match(bySchool.traditional, /定位星链/);
-  assert.match(bySchool.traditional, /经典恒星\(50\.29″\/年岁差\)/);
+  assert.match(bySchool.traditional, /经典恒星（J2000黄经纬转至当日，含岁差、章动、周年光行差及太阳引力偏折，未计自行和视差）/);
   assert.match(bySchool.hellenistic, /福点落位/);
-  assert.match(bySchool.hellenistic, /阿拉伯点\((?:昼式|夜式翻转)\)/);
+  assert.match(bySchool.hellenistic, /阿拉伯点\(原盘普拉西德制，[^)]*昼式[^)]*\)/);
   assert.match(bySchool.timing, /黄道释放\(ZR\)/);
   assert.match(bySchool.modern, /元素重心/);
 });
@@ -704,8 +653,10 @@ test('V5 紫微流派：三合/飞星/钦天四化接通运曜流曜叠宫（双
   assert.ok(singleEval.structuredVerdict!.riskSignals.some((s) => /羊陀夹忌|忌冲/.test(s)));
 
   const evals = evaluateZiweiSchoolAlgorithms(patched, ['sanhe', 'feixing', 'sihua']);
-  assert.match(evals[0]!.findings.join('\n'), /运曜叠：/);
-  assert.doesNotMatch(evals[1]!.findings.join('\n'), /运曜叠：/);
+  for (const [i, school] of (['sanhe', 'feixing', 'sihua'] as const).entries()) {
+    assert.deepEqual(evals[i], evaluateZiweiSchoolAlgorithms(patched, [school])[0]);
+    assert.ok(evals[i]!.findings.some(line => line.includes('羊陀夹忌') && line.includes('运曜流曜叠宫：')));
+  }
 });
 
 test('V5 奇门、六爻、大六壬、金口诀、太乙、梅花流派深层接轨', async () => {
@@ -735,6 +686,7 @@ test('V5 奇门、六爻、大六壬、金口诀、太乙、梅花流派深层�
   const lyEvals = evaluateLiuyaoSchoolAlgorithms(
     {
       ...lyRes.data,
+      pendingSanhe: collectLiuyaoPendingSanhe([{ position: 1, najiaDizhi: '申' }, { position: 3, najiaDizhi: '子' }], []),
       yaosDetail: [
         { position: 1, sixRelative: '父母', najiaDizhi: '申', wuxing: '金', isChanging: true, seasonState: '旺' },
         { position: 2, sixRelative: '官鬼', najiaDizhi: '子', wuxing: '水', isChanging: false, seasonState: '休' },
@@ -743,8 +695,7 @@ test('V5 奇门、六爻、大六壬、金口诀、太乙、梅花流派深层�
         { position: 5, sixRelative: '官鬼', najiaDizhi: '寅', wuxing: '木', isChanging: true, seasonState: '旺' },
         { position: 6, sixRelative: '子孙', najiaDizhi: '巳', wuxing: '火', isResponse: true, seasonState: '相' },
       ],
-      focusRelative: '官鬼',
-      evidenceAnalysis: undefined,
+      evidenceAnalysis: { selectedCandidate: { relative: '官鬼', references: [{ source: '本卦', position: 2 }, { source: '本卦', position: 5 }] }, hiddenSpiritVerdicts: [] },
     },
     ['zengshanbuyi', 'bushizhengzong'],
   );
@@ -1089,7 +1040,6 @@ test('紫微斗数四流派深度推演：三合强弱救应、飞星离心向�
 test('奇门遁甲三流派深度推演：盘式、值符值使、日干时干生克、门迫击刑入墓空亡与应期指向', async () => {
   const result = await qimen(
     {
-      datetime: '2026-06-15T10:30:00+08:00',
       qimen: { method: 'zhuanpan', scope: 'hour', juMethod: 'chaibu' },
       question: '此次合作推进是否顺利？',
       prompt: { schools: ['gongwei', 'geju', 'zhuke'] },
@@ -1119,8 +1069,7 @@ test('奇门遁甲三流派深度推演：盘式、值符值使、日干时干�
 test('六爻《增删卜易》深化推演：月建日辰生克冲合、动变回头生克/进退、暗动日破旬空与吉凶应期', async () => {
   const result = await liuyao(
     {
-      datetime: '2026-06-15T10:30:00+08:00',
-      liuyao: { method: 'manual', yaos: [7, 8, 9, 7, 6, 8], usefulGodRelative: '妻财' },
+      liuyao: { method: 'manual', yaos: [7, 8, 9, 7, 6, 8] },
       question: '这笔投资近期能否见利？',
       prompt: { schools: ['zengshanbuyi', 'bushizhengzong', 'huozhulin'] },
     },
@@ -1128,7 +1077,11 @@ test('六爻《增删卜易》深化推演：月建日辰生克冲合、动变�
   );
 
   assert.ok(!('kind' in result.data));
-  const algos = result.data.evidenceAnalysis?.schoolAlgorithms ?? [];
+  const evidence = result.data.evidenceAnalysis;
+  assert.equal(evidence.selectionFact.topic, 'caifu');
+  assert.match(evidence.selectionFact.promptText, /4爻妻财午火/);
+  const algos = evidence.schoolAlgorithms;
+  assert.ok(algos);
   assert.equal(algos.length, 3);
 
   const zengshan = algos.find((a) => a.school === 'zengshanbuyi')!;
@@ -1141,7 +1094,6 @@ test('六爻《增删卜易》深化推演：月建日辰生克冲合、动变�
 test('大六壬与梅花易数流派深度推演：三传初末走势、体用生克比和与互变转折', async () => {
   const lr = await liuren(
     {
-      datetime: '2026-06-15T10:30:00+08:00',
       question: '此事后续发展如何？',
       prompt: { schools: ['keti', 'bifafu', 'leishen'] },
     },
@@ -1157,7 +1109,6 @@ test('大六壬与梅花易数流派深度推演：三传初末走势、体用�
 
   const mh = await meihua(
     {
-      datetime: '2026-06-15T10:30:00+08:00',
       meihua: { method: 'time' },
       question: '项目能否按期落地？',
       prompt: { schools: ['tiyong', 'xiangshu', 'yaoci'] },

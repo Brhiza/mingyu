@@ -1,3 +1,4 @@
+import { currentSignStory } from '../../../../systems/ssgw-story';
 import type { ReactNode } from 'react';
 import { BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
 import type { MethodData } from '../shared/method-types';
@@ -38,6 +39,7 @@ function colophon(data: { ganzhi?: { year?: unknown; month?: unknown; day?: unkn
 function SsgwBoard({ data }: { data: SsgwData }) {
   const title = asString(data?.title);
   const poem = asString(data?.poem);
+  const story = asString(data?.story);
   if (!title && !poem) return null;
   const details = asRecord(data.details) ?? {};
   const text = (key: string) => asString(details[key]);
@@ -60,9 +62,9 @@ function SsgwBoard({ data }: { data: SsgwData }) {
       ['感情', [...new Set([text('感情'), text('婚姻')])].filter(Boolean).join(' ')],
       ['学业', text('学业')], ['健康', text('健康')], ['宜', text('行动建议')], ['忌', text('风险提醒')],
     ]} />
-    <CardMetaDetails label="古本解曰与典故出处" title={`${lot} · ${poeticTitle}`} items={[
+    <CardMetaDetails label="签谱解说与典故" title={`${lot} · ${poeticTitle}`} items={[
       ['解签总论', overview], ['逐句释义', verses.join('\n')], ['圣意诗诀', text('诗意') ?? text('圣意')],
-      ['仙机指迷', text('仙机')], ['签语提醒', text('提醒')], ['典故出处', asString(data.story) ?? text('故事')],
+      ['仙机指迷', text('仙机')], ['签语提醒', text('提醒')], ['典故参考', story && num !== undefined ? currentSignStory(story, num) : text('故事')],
     ]} />
   </BoardShell>;
 }
@@ -94,7 +96,7 @@ function ZhugeBoard({ data }: { data: ZhugeData }) {
     <SlipPaper brand="诸葛神数" title={`第${asNumber(data.number) ?? ''}${coins ? '卦' : '签'}${coins && name ? ` · ${name}` : ''}`}
       seal={coins ? grade ?? '三十二课' : '神数灵签'}
       subtitle={coins ? symbol : [text ? `测字「${text}」` : numbers.length === 3 ? `报数「${numbers.join(' · ')}」` : '',
-        sum !== undefined && `合数 ${sum}`, sourceSummary].filter(Boolean).join(' · ')}>
+        sum !== undefined && `合数 ${String(sum).padStart(3, '0')}`, sourceSummary].filter(Boolean).join(' · ')}>
       {coins ? <div className="flex flex-wrap justify-center gap-2">
         {draws.map((draw, index) => {
           const mark = asString(draw?.symbol);
@@ -129,6 +131,7 @@ function ShengbeiBoard({ data }: { data: ShengbeiData }) {
   const timing = data.timingClues;
   const tripod = target.tripod;
   const traces = Array.isArray(evolution?.recastTraces) ? evolution.recastTraces : [];
+  const unsettled = traces.some(t => t.status === 'pending' || t.status === 'suspended');
   const baseJu = asNumber(base.juNumber) ?? 0;
   const targetJu = asNumber(target.juNumber) ?? baseJu;
   const baseBalance = asNumber(base.balance) ?? 0;
@@ -137,14 +140,15 @@ function ShengbeiBoard({ data }: { data: ShengbeiData }) {
   const formations = Array.isArray(data.formations) ? data.formations : [];
   return <BoardShell ariaLabel="牌阵与灵签卡片" className="wb-align-triggers">
     <SlipPaper brand="三山圣筶" title={baseJu === targetJu ? `第 ${baseJu} / 81 局` : `第 ${baseJu} 局 → 第 ${targetJu} 局`}
-      subtitle={asString(evolution?.mode)} seal={asString(patrol.name) ?? '文营'} muted={patrol.id === 'anmiao'}
+      subtitle={joinText([asString(evolution?.mode), unsettled && '活眼未落，之局与营盘暂列'])} seal={asString(patrol.name)} muted={patrol.id === 'anmiao'}
       footer={colophon(data, draw === 'manual' ? '录入真筶' : draw === 'interactive' ? '亲掷四筶' : '随机起局',
         asString(timing?.window) ?? asString(data.solarTerm?.currentJie))}>
       <div className="sssb-board-slots grid grid-cols-2 gap-2 @[500px]:grid-cols-4">{slots.map((slot, index) => {
         const kind = slot?.kind === 'laugh' || slot?.kind === 'yin' ? slot.kind : 'sacred';
         const trace = traces.find((item) => asNumber(item?.slot) === asNumber(slot?.slot));
         const labels = strings(trace?.labels);
-        const replay = labels.length ? `复：${labels.join('→')}` : asString(trace?.finalLabel);
+        const status = trace?.status === 'pending' ? '（待续掷）' : trace?.status === 'suspended' ? '（重笑悬眼）' : '';
+        const replay = labels.length ? `复：${labels.join('→')}${status}` : asString(trace?.finalLabel);
         return <div key={index} className="flex flex-col items-center justify-between gap-1 rounded-lg border border-border bg-popover px-2.5 py-2 text-center text-xs">
           <strong>{asString(slot?.seat)}</strong><small>{asString(slot?.domain)}</small>
           <div className="flex" aria-hidden="true">{cupFaces[kind].map((face, side) =>

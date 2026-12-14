@@ -1,4 +1,4 @@
-import type { LiuyaoInHexagramSanheResult } from './sanhe';
+import type { LiuyaoInHexagramSanheResult, LiuyaoPendingSanhe, LiuyaoSanheResult } from './sanhe';
 import type { castYarrow } from './cast';
 import type { LiuyaoFullChangeRelation } from './change';
 
@@ -15,8 +15,10 @@ export interface BaseYaoDetail {
   isChanging: boolean;
 }
 
-export type LiuyaoChangeRelation =
-  '回头生' | '回头克' | '回头冲' | '化空' | '比和' | '化泄' | '化耗';
+export type LiuyaoHiddenMoveBasis =
+  | { kind: '月令旺相'; seasonState: '旺' | '相' }
+  | { kind: '旬空冲起' }
+  | { kind: '明动生扶'; positions: number[] };
 
 interface LiuyaoLineIdentity {
   position: number;
@@ -34,11 +36,13 @@ export interface LiuyaoYaoDetail extends BaseYaoDetail, LiuyaoLineIdentity {
   isVoid: boolean;
   /** 是否与日辰相冲；结合动静、月破、月令旺相和旬空冲起区分暗动、日破或动爻受冲。 */
   isDayClash?: boolean;
-  /** 静爻受日冲而未具暗动资格；暗动需综合月破、月令旺相或旬空冲起判定，动爻受冲读取 isDayClash。 */
+  /** 静爻受日冲而未具暗动资格，动爻受冲读取 isDayClash。 */
   isDayBreak?: boolean;
   isMonthBreak?: boolean;
-  /** 非月破静爻受日冲，且月令旺相或旬空冲起；旬空身份仍保留。 */
+  /** 非月破静爻受日冲，且月令旺相、旬空冲起或得有效明动生扶；旬空身份仍保留。 */
   isHiddenMove?: boolean;
+  hiddenMoveBasis?: LiuyaoHiddenMoveBasis[];
+  changeCombination?: '合中带克';
   seasonState?: '旺' | '相' | '休' | '囚' | '死' | '平';
   changeDirection?: '化进神' | '化退神' | null;
   /** 动变五行/冲关系与化空可以并见，按原关系在前、化空在后保存。 */
@@ -67,8 +71,14 @@ export interface LiuyaoYaoDetail extends BaseYaoDetail, LiuyaoLineIdentity {
   changedLifeStage?: string;
   /** 本爻是否入卦中明动墓库。 */
   isDongMu?: boolean;
+  /** 经过动墓资格、论生不论墓等条件筛选后，能使本爻入墓的明动爻位。 */
+  dongMuPositions?: number[];
   /** 本爻发动后是否变入自身五行墓库。 */
   isHuaMu?: boolean;
+  /** 十二长生原位另存。土爻有气遇巳火时论生，不据原位断日绝、化绝。 */
+  isRiJue?: boolean;
+  isHuaJue?: boolean;
+  receivesSiFire?: boolean;
   shiErGong?: string;
   isRiMu?: boolean;
 }
@@ -125,12 +135,6 @@ export interface BaseHexagramData {
   timestamp: number;
 }
 
-interface LiuyaoSanheDescription {
-  group: string;
-  members: string[];
-  description: string;
-}
-
 export interface LiuyaoGuaShenMatch {
   branch: string;
   sixRelative: string;
@@ -138,7 +142,7 @@ export interface LiuyaoGuaShenMatch {
 }
 
 export interface LiuyaoData extends BaseHexagramData {
-  /** 起卦时实际采用的民用时区偏移；旧盘未记录时保持原有结构核验。 */
+  /** 起卦时实际采用的民用时区偏移（分钟）。 */
   timezoneOffsetMinutes?: number;
   /** 早晚子时换日口径：默认 23:00（23点换日柱）；00:00 为0点换日柱。 */
   ziHourMode?: '23:00' | '00:00';
@@ -195,19 +199,20 @@ export interface LiuyaoData extends BaseHexagramData {
   isChaotic?: boolean;
   chaoticReason?: string;
   /** 与日支的三合局 */
-  sanheWithDay?: LiuyaoSanheDescription | null;
+  sanheWithDay?: LiuyaoSanheResult | null;
   /** 与月建的三合局 */
-  sanheWithMonth?: LiuyaoSanheDescription | null;
+  sanheWithMonth?: LiuyaoSanheResult | null;
   /** 卦内动变爻自成三合局 */
-  sanheInHexagram?: LiuyaoSanheDescription | null;
-  sanheInHexagramAll?: LiuyaoInHexagramSanheResult[];
+  sanheInHexagramAll: LiuyaoInHexagramSanheResult[];
+  pendingSanhe: LiuyaoPendingSanhe[];
   /** 爻中的三刑 */
   sanxingInYaos?: Array<{
     branches: string[];
     type: string;
   }>;
-  /** 月卦身的首个落点。完整落点见 evidenceAnalysis.guaShenAll。 */
-  guaShen?: LiuyaoGuaShenMatch | null;
+  /** 月卦身地支独立保留，未上卦时落点列表为空。 */
+  guaShenBranch: string;
+  guaShenAll: LiuyaoGuaShenMatch[];
   timeContext?: {
     standard: 'true-solar';
     longitude: number;

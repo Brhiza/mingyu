@@ -1,12 +1,11 @@
-import type { z } from 'zod';
 import { inferFortuneScope } from '../../router-model/fortune-scope';
-import type { baziIndependentInput } from '../../schemas/birth';
+import { mayaShichen } from '../../systems/maya/birth-time';
 import type { SynastryRelationship } from '../../systems/focus-presets';
 import { loadGlobalRules } from '../web-settings';
 import { resolveCaseBirthClock, toV2BirthPayload } from './case-birth';
 import { enrichPlaceCoordinates, type PersonalCase } from './case-codec';
 
-export type BaziReverseRangeRules = NonNullable<z.input<typeof baziIndependentInput>['birthRange']>['rules'];
+export type { BaziReverseRangeRules } from './case-reverse-codec';
 export type SyncYearsPreset = 'none' | 'next3' | 'next5' | 'around5' | 'next10';
 
 export type DailyRangeOption =
@@ -29,13 +28,14 @@ export interface QimenLifetimeAdvancedOptions {
   topics?: QimenLifetimeTopicId[];
   periodRange?: { startDate: string; endDate: string };
   stagePolicy?: {
-    model: QimenStageModel;
+    model?: QimenStageModel;
     anchorRule?: QimenStageAnchorRule;
     ageSystem?: QimenStageAgeSystem;
   };
 }
 
 export interface PersonalPayloadOptions {
+  estimateMingluAtMidpoint?: boolean;
   bazhaiSitMountain?: string;
   flowYear?: number | null;
   referenceTime?: string;
@@ -79,12 +79,6 @@ export function chartReferenceTime(year?: number | null, referenceTime?: string,
   }
   const validFallback = hasValidReferenceTime(fallbackTime) ? fallbackTime : undefined;
   return validRef ?? validFallback ?? new Date(Math.floor(Date.now() / 1000) * 1000).toISOString().replace('.000Z', 'Z');
-}
-
-export function toIsoBeijingRangeEndpoint(value: string): string {
-  const trimmed = value.trim();
-  const match = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})$/.exec(trimmed);
-  return match ? `${match[1]}T${match[2]}+08:00` : trimmed;
 }
 
 export function midyearDate(year: number) {
@@ -176,12 +170,13 @@ export function calendarChartPerson(
   const birth = toV2BirthPayload(person, { method });
   const { name, year, month, day, hour, minute, second, timeZoneId, timezone } = birth;
   const date = { ...(name ? { name } : {}), year, month, day };
-  const includeClock = chart === 'maya'
-    ? resolveCaseBirthClock(person).kind === 'exact'
-    : withClock || Boolean(person.timeReverseBirthRange);
+  const clock = chart === 'maya' ? resolveCaseBirthClock(person) : undefined;
+  const includeClock = clock
+    ? clock.kind === 'exact'
+    : withClock || Boolean(person.timeReverseBirthRange || person.reverseSource);
   return {
     ...date,
-    ...(includeClock ? { hour, minute, second } : {}),
+    ...(includeClock ? { hour, minute, second } : mayaShichen(date, clock)),
     ...(timeZoneId ? { timeZoneId } : {}),
     ...(timezone !== undefined ? { timezone } : {}),
   };

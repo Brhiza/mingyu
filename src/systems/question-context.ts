@@ -1,11 +1,13 @@
 import data from './situation-digest/question-terms.json';
 import type { SynastryRelationship } from './focus-presets';
-import { CONTRAST_PIVOT_SRC, NEGATED_CLAUSE_RE } from '../router-model/feature-query';
+import { stripNegatedClauses, stripQuestionBackground } from '../router-model/feature-query';
+export { stripNegatedClauses, stripQuestionBackground } from '../router-model/feature-query';
 import { getMultiTaskPredictor } from '../router-model/runtime-hook';
-import { TOPIC_TO_LIUYAO_CATEGORY, TOPIC_TO_QIMEN_INTENT, type TopicId } from '../router-model/topic-domain-map';
+import { TOPIC_TO_LIUYAO_CATEGORY, TOPIC_TO_QIMEN_INTENT, type TopicId, type LiuyaoTopicCategory, type QimenMatterIntent } from '../router-model/topic-domain-map';
+import { declaredQuerentGender, isProxyDivination } from './shared/querent-gender';
 
 export type QuestionTopic = TopicId;
-export type LiuyaoSixRelative = '妻财' | '官鬼' | '父母' | '子孙' | '兄弟';
+export type LiuyaoSixRelative = import('./ganzhi-wuxing').SixRelative;
 
 export interface ParsedQuestionContext {
   rawQuestion: string;
@@ -18,17 +20,15 @@ export interface ParsedQuestionContext {
   inferredTopic: QuestionTopic;
   secondaryTopic?: QuestionTopic;
   allTopics?: QuestionTopic[];
-  liuyaoCategory?: 'wealth' | 'career' | 'marriage' | 'health' | 'travel' | 'lost' | 'litigation' | 'house';
+  liuyaoCategory?: LiuyaoTopicCategory;
   liuyaoRelative?: LiuyaoSixRelative;
   liuyaoRelativeReason?: string;
-  qimenMatterIntent?: 'wealth' | 'career' | 'relationship' | 'health' | 'academic' | 'travel';
+  qimenMatterIntent?: QimenMatterIntent;
   synastryRelationship?: SynastryRelationship;
 }
 
 const scoringRules = data.topicScores.map((row) => ({
   topic: row.topic as QuestionTopic,
-  liuyao: row.liuyaoCategory as ParsedQuestionContext['liuyaoCategory'],
-  qimen: row.qimenMatterIntent as ParsedQuestionContext['qimenMatterIntent'],
   roles: row.roles ?? [],
   patterns: [row.strong, row.normal, row.weak].map((pattern) => pattern ? new RegExp(pattern, 'g') : undefined),
 }));
@@ -38,27 +38,9 @@ const synastryRules = data.synastry.map(({ pattern, relationship }) => ({
 }));
 
 const GENERIC_PUNCT_RE = /[\s，。！？、；：“”‘’（）()【】\[\]《》<>—…·.,!?;:'"~`@#$%^&*+=/\\|-]+/gu;
-const QUESTION_BACKGROUND_RE = /\n*【(?:求测背景|求测人|现状与已知前提|期望目标与现实限制|补充背景|当前情况|当前状态|已知事实|期望结果|现实限制)】[\s\S]*$/u;
-const CONTRAST_PIVOT_NEGATED_RE = new RegExp(
-  `(?:(?<!看)不看|(?<!算)不算|不要看|不要算|别看|别算|不是给我|不是问|不是关于|并非|无关|根本不想|不问|不想看|不想算|不想问|不想排|不要问|别问|别拿|别跟我(?:扯|提|谈|说)|(?<!要)不要|(?<!用)不用|不需要|无需看|不用看|别提|排除|而非)(?:(?!(?:${CONTRAST_PIVOT_SRC}|[，。；！？,\\n])).){0,32}`,
-  'gu',
-);
 const GENERIC_PLACEHOLDER_RE = /^(?:住宅资料|完整依据|只看这天|原?问题|追问)$/u;
 const GENERIC_FEELING_RE = /^(?:请(?:问|帮我)?|帮我|帮忙|麻烦)?(?:最近|近期|这几天|这阵子|今年|整体|总体)*(?:感觉|总觉得|好像|有点|有些)*(?:不太顺|不大顺|不顺|挺顺|顺不顺)(?:帮我|请帮我|麻烦)?(?:看看|看一下|看下|分析一下|解一下|解读一下)?$/u;
 const GENERIC_CORE_RE = /^(?:请(?:问|帮我|帮忙)?|能不能|可不可以|可以|麻烦|我?想|只看|单纯看|随便)?(?:帮我|帮我们|帮忙)?(?:看看|看一下|看下|整体看看|综合看看|全面看看|解读一下|解读|分析一下|全面分析|综合分析|整体分析|起几个)?(?:我们(?:俩|两个|两人)?(?:的)?|双方(?:的)?|(?:这|那)?(?:几[支张个次套]?|[个套张支次场副对局])?)?(?:今年|明年|全年|近期|最近|这几天|这阵子|今日|今天|目前|当下|整体|总体|综合|全面)*(?:结果|情况|近况|状态|运势|走势|形势|变化|吉凶|宜忌|命盘|盘面|盘|局面|局|卦象|卦|签文|签诗|灵签|签|牌面|牌|号码|名字|房子|住宅|居家|布局与太岁|太岁与布局|布局|太岁|风水|阳宅|玄空|飞星|八宅|黄历|五运六气|双人合盘|合盘|同组|异组|整体|总体|综合|全面)?(?:的)?(?:整体|总体|综合|全面)?(?:结果|情况|近况|状态|运势|走势|形势|变化|吉凶|宜忌)?(?:怎么看|怎么解|怎么样|如何|好不好|行不行|吉不吉|吉利吗|顺不顺|如何看|如何解|如何解读|如何相处|怎么相处|相处怎么样|相处如何|分析一下|全面分析|整体看看|综合看看|解读一下|看看|看一下|看下)?$/u;
-
-/** 剥离前端附加的【求测背景】等结构体，提取纯粹提问原文。 */
-export function stripQuestionBackground(text: string): string {
-  return text.trim().replace(QUESTION_BACKGROUND_RE, '').trim();
-}
-
-/** 统一剥离否定子句，遭遇转折枢纽（如“只看/但/改看”）或标点时立即截断，供全局与各体系共用。 */
-export function stripNegatedClauses(text: string): string {
-  if (!/[不别非无排]/u.test(text)) return text;
-  return text
-    .replace(CONTRAST_PIVOT_NEGATED_RE, ' ')
-    .replace(NEGATED_CLAUSE_RE, ' ');
-}
 
 let cachedPredictorRef: ReturnType<typeof getMultiTaskPredictor> | undefined;
 const PARSED_CONTEXT_CACHE = new Map<string, ParsedQuestionContext>();
@@ -91,6 +73,19 @@ function matchTagValue(question: string, label: string): string | undefined {
     TAG_LABEL_PATTERNS.set(label, pattern);
   }
   return pattern.exec(question)?.[1]?.trim() || undefined;
+}
+
+/** 命理查找可用宽松性别线索。六爻、六壬取用只认求测人自述或明确标签。 */
+export function divinationSubject(ctx: Pick<ParsedQuestionContext, 'cleanQuestion' | 'rawQuestion'>) {
+  const text = stripNegatedClauses(ctx.cleanQuestion);
+  const proxy = isProxyDivination(text);
+  // 只认独立的求测人字段，避免截到“对方性别”“孩子性别”或另一人资料的字段。
+  const backgrounds = ctx.rawQuestion.match(/【求测背景】[^\n]*/gu);
+  const fields = backgrounds?.map(line => line.slice('【求测背景】'.length)).join('｜') ?? ctx.rawQuestion;
+  const tags = [...fields.matchAll(/(?:^|[｜|])\s*性别\s*[:：]\s*([男女])(?=\s*(?:[｜|\n]|$))/gmu)];
+  const tag = tags.length === 1 && (backgrounds || /^\s*性别/u.test(tags[0][0])) ? tags[0][1] : undefined;
+  const gender: ParsedQuestionContext['gender'] = proxy ? undefined : declaredQuerentGender(text) ?? (tag === '男' || tag === '女' ? tag : undefined);
+  return { text, proxy, gender } as const;
 }
 
 function relativeRule(
@@ -191,8 +186,6 @@ export function parseQuestionContext(rawQuestion = ''): ParsedQuestionContext {
   let inferredTopic: QuestionTopic = primary?.topic ?? 'general';
   let secondaryTopic = secondary?.topic;
   let clearedByNeural = false;
-  let liuyaoCategory = primary?.liuyao ?? secondary?.liuyao;
-  let qimenMatterIntent = primary?.qimen ?? secondary?.qimen;
 
   const neuralInput = semanticForTopic.trim();
   const neuralPred = predictor && neuralInput ? predictor(neuralInput) : undefined;
@@ -212,8 +205,6 @@ export function parseQuestionContext(rawQuestion = ''): ParsedQuestionContext {
       if (secondaryTopic === inferredTopic) {
         secondaryTopic = ranked.find((r) => r.topic !== inferredTopic && r.score >= 2)?.topic;
       }
-      liuyaoCategory = TOPIC_TO_LIUYAO_CATEGORY[inferredTopic] ?? liuyaoCategory;
-      qimenMatterIntent = TOPIC_TO_QIMEN_INTENT[inferredTopic] ?? qimenMatterIntent;
     } else if (
       neuralPred.topic.top === 'general' &&
       primary &&
@@ -225,12 +216,14 @@ export function parseQuestionContext(rawQuestion = ''): ParsedQuestionContext {
       inferredTopic = 'general';
       secondaryTopic = undefined;
       clearedByNeural = true;
-      liuyaoCategory = undefined;
-      qimenMatterIntent = undefined;
     }
   }
 
-  const rule = relativeRule(subjectRole, gender, inferredTopic, liuyaoCategory, cleanQuestion, semantic);
+  // 模型改判和纯规则共用最终主副题，避免保留已被替换的旧主类。
+  const liuyaoCategory = TOPIC_TO_LIUYAO_CATEGORY[inferredTopic] ?? TOPIC_TO_LIUYAO_CATEGORY[secondaryTopic ?? 'general'];
+  const qimenMatterIntent = TOPIC_TO_QIMEN_INTENT[inferredTopic] ?? TOPIC_TO_QIMEN_INTENT[secondaryTopic ?? 'general'];
+  const subject = divinationSubject({ rawQuestion: trimmed, cleanQuestion });
+  const rule = relativeRule(subjectRole, subject.gender, inferredTopic, liuyaoCategory, subject.text, semantic);
   const relative = rule ? data.relatives[rule] : undefined;
   const synastryRaw = tag('合盘场景') ?? tag('关系定位') ?? cleanQuestion;
   const synastryText = stripNegatedClauses(synastryRaw);

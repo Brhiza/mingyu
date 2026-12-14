@@ -1,6 +1,7 @@
+import { ignoreComponentCss } from './react-harness';
+import { setGlobal, createMemoryStorage } from '../fixtures/browser';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
-import { resolve } from 'node:path';
 import { test, type TestContext, describe } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -341,33 +342,6 @@ describe("workspace codecs and transactions", () => {
   });
 
   describe('workspace async and restore', () => {
-    function setGlobal(t: TestContext, key: string, value: unknown) {
-      const previous = Object.getOwnPropertyDescriptor(globalThis, key);
-      Object.defineProperty(globalThis, key, { value, configurable: true });
-      t.after(() => previous ? Object.defineProperty(globalThis, key, previous) : Reflect.deleteProperty(globalThis, key));
-    }
-
-    function memoryStorage(): Storage {
-      const values = new Map<string, string>();
-      return {
-        get length() { return values.size; },
-        clear: () => values.clear(),
-        key: (index) => [...values.keys()][index] ?? null,
-        getItem: (key) => values.get(key) ?? null,
-        setItem: (key, value) => { values.set(key, value); },
-        removeItem: (key) => { values.delete(key); },
-      };
-    }
-
-    function ignoreComponentCss(t: TestContext) {
-      const hook = registerHooks({
-        load(url, context, nextLoad) {
-          return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : nextLoad(url, context);
-        },
-      });
-      t.after(() => hook.deregister());
-    }
-
     function deferred() {
       let resolve!: () => void;
       const promise = new Promise<void>((done) => { resolve = done; });
@@ -442,7 +416,7 @@ describe("workspace codecs and transactions", () => {
     });
 
     test('备份补盘比较结构化核心输入和身份字段，保留本地记录', async () => {
-      const storage = memoryStorage();
+      const storage = createMemoryStorage();
       const key = 'mingyu.v2.history.records';
       const original = { data: { cards: [1, 2, 3] } };
       const row = { id: 'one', method: 'tarot', question: '问题', caseId: 'A', inputJson: '{"options":{"count":3,"cards":[1,2,3]},"spread":"three"}' };
@@ -463,7 +437,7 @@ describe("workspace codecs and transactions", () => {
     });
 
     test('合盘按双方地点及时制查重，匹配旧记录时继续使用它的 ID', (t) => {
-      const storage = memoryStorage();
+      const storage = createMemoryStorage();
       setGlobal(t, 'localStorage', storage);
       const first = createDefaultPersonalCase({ name: '甲', longitude: 0, latitude: 0, timezone: 0 });
       const second = createDefaultPersonalCase({ name: '乙', longitude: 116.4, latitude: 39.9, timezone: 8 });
@@ -482,7 +456,7 @@ describe("workspace codecs and transactions", () => {
     });
 
     test('过期恢复任务与术式不一致的历史链接均不会打开原盘', async (t) => {
-      const storage = memoryStorage();
+      const storage = createMemoryStorage();
       setGlobal(t, 'localStorage', storage);
       const result = { data: { cards: [1, 2, 3] } };
       storage.setItem('mingyu.v2.history.records', JSON.stringify([{
@@ -590,15 +564,6 @@ describe("workspace codecs and transactions", () => {
 });
 
 describe("workspace failure recovery", () => {
-  function setGlobal(t: TestContext, name: string, value: unknown) {
-    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, value });
-    t.after(() => {
-      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
-
   function installStorage(t: TestContext) {
     const values = new Map<string, string>();
     const denied = new Set<string>();

@@ -1,11 +1,14 @@
-import advancedData from './advanced-tables.json';
+import { findMatchingAspectRule } from './aspects';
+import { synastryAspectRules } from './natal-aspects';
 import copy from './data/advanced-interpretation.json';
 import { hasDegenerateAxes, polarAxisDegeneracy, snapWholeSignCusps, westernChartAt } from './geometry';
 import { type Engine, DEG, type HouseSystem, type Zodiac } from 'caelus';
 import { jdToUtcIso as jdToIsoUtc } from '../astronomy/ephemeris';
 import { WESTERN_SIGNS_ZH, WESTERN_PLANET_NAMES_ZH as PLANET_NAMES_ZH, WESTERN_PLANETS } from './constants';
 import { embeddedEphemeris } from './ephemeris';
-import { normalizeDegrees, shortestArcDegrees as lonDeltaDeg, zodiacSignIndex as getSignIndex } from '../astronomy/circle-math';
+import { canonicalMeridian as canonicalLongitude, normalizeDegrees, zodiacSignIndex as getSignIndex } from '../astronomy/circle-math';
+
+export const DERIVED_ASPECT_LIMIT = 15;
 
 export interface GeoMidpointResult {
   latitude: number;
@@ -16,8 +19,6 @@ export interface GeoMidpointResult {
 }
 
 type GeoVector = readonly [number, number, number];
-
-const canonicalLongitude = (longitude: number) => longitude === 180 ? -180 : longitude;
 
 function unitGeoVector(latitude: number, longitude: number): GeoVector {
   if (hasDegenerateAxes(latitude)) return [0, 0, Math.sign(latitude)];
@@ -30,7 +31,7 @@ function geoMidpoint(a: GeoVector, b: GeoVector, fallbackLongitude: number) {
   const x = a[0] + b[0], y = a[1] + b[1], z = a[2] + b[2];
   const horizontal = Math.hypot(x, y), length = Math.hypot(horizontal, z);
   if (length < 1e-12) {
-    const longitude = Number((((fallbackLongitude + 540) % 360) - 180).toFixed(6));
+    const longitude = canonicalLongitude(fallbackLongitude);
     return {
       geo: { latitude: 0, longitude, isAntipodalDegenerate: true, warning: copy.antipodalWarning },
       vector: unitGeoVector(0, longitude),
@@ -43,11 +44,10 @@ function geoMidpoint(a: GeoVector, b: GeoVector, fallbackLongitude: number) {
     };
   }
   const latitude = Math.atan2(z, horizontal) / DEG;
-  const roundedLatitude = Number(latitude.toFixed(6));
   return {
     geo: {
-      latitude: hasDegenerateAxes(roundedLatitude) ? latitude : roundedLatitude,
-      longitude: Number((Math.atan2(y, x) / DEG).toFixed(6)),
+      latitude,
+      longitude: canonicalLongitude(Math.atan2(y, x) / DEG),
       isAntipodalDegenerate: false,
       warning: null,
     },
@@ -59,8 +59,6 @@ export function sphericalGeoMidpoint(latA: number, lonEastA: number, latB: numbe
   return geoMidpoint(unitGeoVector(latA, lonEastA), unitGeoVector(latB, lonEastB), (canonicalLongitude(lonEastA) + canonicalLongitude(lonEastB)) / 2).geo;
 }
 
-const SYNASTRY_ASPECT_RULES = advancedData.SYNASTRY_ASPECT_RULES as readonly { type: string; label: string; angle: number; orb: number }[];
-
 export function buildDerivedChartSummary(
   title: string,
   jdUt: number,
@@ -68,12 +66,13 @@ export function buildDerivedChartSummary(
   houseSystem: HouseSystem = 'placidus',
   zodiac: Zodiac = 'tropical',
   engine: Engine = embeddedEphemeris,
+  aspectLimit = DERIVED_ASPECT_LIMIT,
 ) {
   const degenerate = geo.isPolarDegenerate || hasDegenerateAxes(geo.latitude);
   const chart = degenerate ? null : westernChartAt(engine, jdUt, geo.latitude, geo.longitude, { houseSystem, zodiac });
   const position = (longitude: number) => {
     const lon = normalizeDegrees(longitude), signIndex = getSignIndex(lon);
-    return { longitude: Number(lon.toFixed(4)), signIndex, sign: WESTERN_SIGNS_ZH[signIndex], degreeInSign: Number((lon % 30).toFixed(2)) };
+    return { longitude: lon, signIndex, sign: WESTERN_SIGNS_ZH[signIndex], degreeInSign: lon % 30 };
   };
   const axis = (longitude: number) => {
     const { signIndex: _signIndex, ...formatted } = position(longitude);
@@ -94,7 +93,7 @@ export function buildDerivedChartSummary(
     point1Name: string;
     point2Name: string;
     label: string;
-    type?: typeof SYNASTRY_ASPECT_RULES[number]['type'];
+    type?: string;
     deviation: number;
   }> = [];
 
@@ -104,22 +103,17 @@ export function buildDerivedChartSummary(
       const a = bodies[i];
       const b = bodies[j];
       if (generationalOuter.has(a.id) && generationalOuter.has(b.id)) continue;
-      const diff = lonDeltaDeg(a.longitude, b.longitude);
-      for (const rule of SYNASTRY_ASPECT_RULES) {
-        const deviation = Math.abs(diff - rule.angle);
-        if (deviation <= rule.orb) {
-          tightAspects.push({
-            point1: a.id,
-            point2: b.id,
-            point1Name: a.name,
-            point2Name: b.name,
-            label: rule.label,
-            type: rule.type,
-            deviation: Number(deviation.toFixed(2)),
-          });
-          break;
-        }
-      }
+      const hit = findMatchingAspectRule(a.longitude, b.longitude, synastryAspectRules, (rule) => rule.orb);
+      if (!hit) continue;
+      tightAspects.push({
+        point1: a.id,
+        point2: b.id,
+        point1Name: a.name,
+        point2Name: b.name,
+        label: hit.label,
+        type: hit.type,
+        deviation: hit.deviation,
+      });
     }
   }
   tightAspects.sort((x, y) => x.deviation - y.deviation);
@@ -151,7 +145,7 @@ export function buildDerivedChartSummary(
     angles,
     houses,
     points: bodies.map(({ id, name, longitude, house, retrograde }) => ({ id, name, ...position(longitude), house, retrograde })),
-    tightAspects: tightAspects.slice(0, 15),
+    tightAspects: tightAspects.slice(0, aspectLimit),
   };
 }
 
@@ -161,6 +155,7 @@ export function calculateDavisonChart(
   houseSystem: HouseSystem = 'placidus',
   zodiac: Zodiac = 'tropical',
   engine: Engine = embeddedEphemeris,
+  aspectLimit = DERIVED_ASPECT_LIMIT,
 ) {
   const jdDavison = (person1.julianDay + person2.julianDay) / 2;
   const geoDavison = sphericalGeoMidpoint(
@@ -169,7 +164,7 @@ export function calculateDavisonChart(
     person2.latitude,
     person2.longitude,
   );
-  return buildDerivedChartSummary(copy.davisonTitle, jdDavison, geoDavison, houseSystem, zodiac, engine);
+  return buildDerivedChartSummary(copy.davisonTitle, jdDavison, geoDavison, houseSystem, zodiac, engine, aspectLimit);
 }
 
 export function calculateMarksCharts(
@@ -178,6 +173,7 @@ export function calculateMarksCharts(
   houseSystem: HouseSystem = 'placidus',
   zodiac: Zodiac = 'tropical',
   engine: Engine = embeddedEphemeris,
+  aspectLimit = DERIVED_ASPECT_LIMIT,
 ) {
   const jdDavison = (person1.julianDay + person2.julianDay) / 2;
   const a = unitGeoVector(person1.latitude, person1.longitude);
@@ -192,6 +188,6 @@ export function calculateMarksCharts(
   };
   const marks = (person: typeof person1, other: typeof person2, vector: GeoVector) =>
     buildDerivedChartSummary(`${person.label}对${other.label} 马克思盘（内心投射盘）`,
-      (person.julianDay + jdDavison) / 2, marksGeo(person, vector), houseSystem, zodiac, engine);
+      (person.julianDay + jdDavison) / 2, marksGeo(person, vector), houseSystem, zodiac, engine, aspectLimit);
   return { person1ToPerson2: marks(person1, person2, a), person2ToPerson1: marks(person2, person1, b) };
 }

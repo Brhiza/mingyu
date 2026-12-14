@@ -1,10 +1,25 @@
 import { inputError } from '../core/domain-error-base';
-import { normalizeDegrees as normalizeDeg, shortestArcDegrees } from './astronomy/circle-math';
+import { normalizeDegrees as normalize, shortestArcDegrees as distance } from './astronomy/circle-math';
+import { HOUTIAN_TRIGRAM_NUMBERS } from './trigrams';
 /** 正北 0°、顺时针的二十四山；各山中心间隔 15°。 */
 export const mountains = [...'子癸丑艮寅甲卯乙辰巽巳丙午丁未坤申庚酉辛戌乾亥壬'] as readonly string[];
 export const trigrams = [...'坎艮震巽离坤兑乾'] as readonly string[];
-const normalize = (degree: number) => normalizeDeg(degree);
-const distance = (a: number, b: number) => shortestArcDegrees(a, b);
+export const CLOCKWISE_GONGS = trigrams.map(name => HOUTIAN_TRIGRAM_NUMBERS[name]);
+export const TRIGRAM_BY_GONG: Readonly<Record<number, string>> = Object.fromEntries(
+  trigrams.map((name, i) => [CLOCKWISE_GONGS[i], name]),
+);
+export const TRIGRAM_DIRECTION: Readonly<Record<string, string>> = Object.fromEntries(
+  trigrams.map((name, i) => [name, ['正北', '东北', '正东', '东南', '正南', '西南', '正西', '西北'][i]]),
+);
+export const SHORT_TRIGRAM_DIRECTION: Readonly<Record<string, string>> = Object.fromEntries(
+  trigrams.map(name => [name, TRIGRAM_DIRECTION[name].replace(/^正/u, '')]),
+);
+
+/** 每宫三山按地、天、人元龙排列，坎宫从壬山起。五黄不自带坐山。 */
+export function mountainAtGong(gong: number, yuan: number) {
+  const ring = CLOCKWISE_GONGS.indexOf(gong);
+  return ring < 0 ? undefined : mountains[(ring * 3 + yuan + 23) % 24];
+}
 
 export function mountainTrigram(mountain: string) {
   const index = mountains.indexOf(mountain);
@@ -18,12 +33,21 @@ export function describeMountain(sitMountain: string) {
   return { sitMountain, facingMountain, houseGua };
 }
 
-export const degreeToSitting = (degree: number, reading?: string) => {
+function assertDegree(degree: number) {
   if (!Number.isFinite(degree) || degree < 0 || degree > 360) throw inputError('罗盘度数须在 0 至 360 度之间。');
-  return reading === 'facing' ? normalize(degree + 180) : normalize(degree);
+}
+
+/** 到指定山的扇区距离。山界处对两侧均为零。 */
+export function mountainSectorDistance(degree: number, index: number) {
+  return Math.max(0, distance(degree, index * 15) - 7.5);
+}
+
+export const degreeToSitting = (degree: number, reading?: string) => {
+  assertDegree(degree);
+  return normalize(reading === 'facing' ? degree + 180 : degree);
 };
 export function mountainAt(degree: number) {
-  if (!Number.isFinite(degree) || degree < 0 || degree > 360) throw inputError('罗盘度数须在 0 至 360 度之间。');
+  assertDegree(degree);
   const normalized = normalize(degree), index = Math.floor(normalize(normalized + 7.5) / 15);
   const startDegree = normalize(index * 15 - 7.5), endDegree = normalize(index * 15 + 7.5);
   const nearLow = distance(normalized, startDegree) < 1e-10;
@@ -40,7 +64,7 @@ export function mountainAt(degree: number) {
 /** 角度以坐山方向输入；测量误差范围含端点，恰在分界时保留两侧。 */
 export function measureSitDirection(input: { degree: number; northReference?: 'unspecified' | 'true' | 'magnetic'; magneticDeclinationDegrees?: number; uncertaintyDegrees?: number }) {
   const { degree } = input, reference = input.northReference ?? 'unspecified', declination = input.magneticDeclinationDegrees, uncertainty = input.uncertaintyDegrees ?? 0;
-  if (!Number.isFinite(degree) || degree < 0 || degree > 360) throw inputError('罗盘度数须在 0 至 360 度之间。');
+  assertDegree(degree);
   if (!['unspecified', 'true', 'magnetic'].includes(reference)) throw inputError('北向基准无效。');
   if (!Number.isFinite(uncertainty) || uncertainty < 0 || uncertainty > 45) throw inputError('测量误差须在 0 至 45 度之间。');
   if (reference === 'magnetic' ? declination === undefined || !Number.isFinite(declination) || Math.abs(declination) > 30 : declination !== undefined) throw inputError('仅磁北读数须提供 -30 至 30 度的磁偏角。');
@@ -64,7 +88,8 @@ export function measureSitDirection(input: { degree: number; northReference?: 'u
     : jianXiang.extendsBeyondLowerPlate
       ? '读数或误差范围偏离山中线超过 4.5°（常规下卦界外，部分玄空流派按兼向替卦起星论，请结合实地核定）。'
       : undefined;
-  const candidates = mountains.flatMap((sitMountain, index) => distance(corrected, index * 15) <= uncertainty + 7.5 + 1e-10 ? [{ sitMountain, facingMountain: mountains[(index + 12) % 24], houseGua: mountainTrigram(sitMountain), isCenterReading: index === primary.index }] : []);
+  const candidates = mountains.flatMap((sitMountain, index) => mountainSectorDistance(corrected, index) <= uncertainty + epsilon
+    ? [{ ...describeMountain(sitMountain), isCenterReading: index === primary.index }] : []);
   const houseGuas = [...new Set(candidates.map((item) => item.houseGua))];
   return { input: { degree, northReference: reference, magneticDeclinationDegrees: declination ?? null, uncertaintyDegrees: uncertainty },
     correctedDegree: corrected, primary, candidates, houseGuas, jianXiang,
@@ -77,3 +102,14 @@ export function measureSitDirection(input: { degree: number; northReference?: 'u
 
 }
 
+/** 保留向首的原始读数，避免把已转过 180° 的坐山误标为输入。 */
+export function formatSitMeasurement(
+  raw: { reading: 'sit' | 'facing' | 'door-to-interior'; degree: number },
+  measurement: ReturnType<typeof measureSitDirection>,
+) {
+  const source = raw.reading === 'facing' ? '住宅朝向' : raw.reading === 'sit' ? '住宅坐山' : '大门朝屋内';
+  const { northReference, magneticDeclinationDegrees, uncertaintyDegrees } = measurement.input;
+  const reference = northReference === 'magnetic' ? `磁北基准，磁偏角${magneticDeclinationDegrees}°`
+    : northReference === 'true' ? '真北基准' : '未指定北向基准';
+  return `原始读数${raw.degree}°，来源${source}；${reference}；修正后坐山${measurement.correctedDegree}°；误差±${uncertaintyDegrees}°；${measurement.stability}。`;
+}

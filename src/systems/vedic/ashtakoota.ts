@@ -168,24 +168,23 @@ export function calculateAshtakoota(
   const ganaReverse = GANA_DIRECTED_MATRIX[g2][g1];
   const bhakoot = calcBhakoot(r1, r2, p1.d9RashiIndex, p2.d9RashiIndex);
   const nadi = calcNadi(p1, p2);
-  const scores: Record<keyof typeof KOOTA_META, number> = {
-    varna: perspective === 'symmetric' ? Math.max(varnaForward, varnaReverse)
-      : perspective === 'p2_as_groom' ? varnaReverse : varnaForward,
-    vashya,
-    tara: tara.score,
-    yoni,
-    grahaMaitri,
-    gana: perspective === 'symmetric' ? GANA_SYMMETRIC_MATRIX[g1][g2]
-      : perspective === 'p2_as_groom' ? ganaReverse : ganaForward,
-    bhakoot: bhakoot.score,
-    nadi: nadi.score,
+  const common = { vashya, tara: tara.score, yoni, grahaMaitri, bhakoot: bhakoot.score, nadi: nadi.score };
+  const fixed = Object.values(common).reduce((sum, score) => sum + score, 0);
+  const breakdown = (varna: number, gana: number) => {
+    const totalScore = fixed + varna + gana;
+    return { varna, gana, totalScore, grade: ashtakootaGrade(totalScore) };
   };
+  const perspectiveBreakdown = {
+    symmetric: breakdown(Math.max(varnaForward, varnaReverse), GANA_SYMMETRIC_MATRIX[g1][g2]),
+    p1_as_groom: breakdown(varnaForward, ganaForward),
+    p2_as_groom: breakdown(varnaReverse, ganaReverse),
+  };
+  const { varna, gana, totalScore, grade } = perspectiveBreakdown[perspective];
+  const scores = { ...common, varna, gana };
 
   const kootas = (Object.keys(KOOTA_META) as (keyof typeof KOOTA_META)[])
     .map((id) => ({ id, ...KOOTA_META[id], score: scores[id] }));
-  const totalScore = kootas.reduce((sum, koota) => sum + koota.score, 0);
   const maxScore = kootas.reduce((sum, koota) => sum + koota.maxScore, 0);
-  const undirected = vashya + tara.score + yoni + grahaMaitri + bhakoot.score + nadi.score;
 
   const cancellationReasons = [
     ...bhakoot.cancellationReasons.map((reason) => `宫距煞豁免：${reason}`),
@@ -210,13 +209,14 @@ export function calculateAshtakoota(
     kootas,
     totalScore,
     maxScore,
-    grade: ashtakootaGrade(totalScore),
-    p1AsGroomTotalScore: undirected + varnaForward + ganaForward,
-    p2AsGroomTotalScore: undirected + varnaReverse + ganaReverse,
+    grade,
+    perspectiveBreakdown,
+    p1AsGroomTotalScore: perspectiveBreakdown.p1_as_groom.totalScore,
+    p2AsGroomTotalScore: perspectiveBreakdown.p2_as_groom.totalScore,
     perspectiveScores: {
-      symmetric: undirected + Math.max(varnaForward, varnaReverse) + GANA_SYMMETRIC_MATRIX[g1][g2],
-      p1_as_groom: undirected + varnaForward + ganaForward,
-      p2_as_groom: undirected + varnaReverse + ganaReverse,
+      symmetric: perspectiveBreakdown.symmetric.totalScore,
+      p1_as_groom: perspectiveBreakdown.p1_as_groom.totalScore,
+      p2_as_groom: perspectiveBreakdown.p2_as_groom.totalScore,
     },
     yoni: { p1: { ...yoni1 }, p2: { ...yoni2 }, score: yoni, rule: '同兽异性 4 分，同兽同性 3 分，异兽按对称动物矩阵。性别取自月宿。' },
     tara,

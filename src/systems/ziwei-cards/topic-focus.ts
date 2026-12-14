@@ -1,14 +1,13 @@
 import { TIANYI_DAY_NIGHT_TABLES } from '../shared/shensha-tables';
+import { BRANCH_DIRECTION } from '../shared/branch-directions';
 import { parseIsoTimestamp } from '../shared/fixed-offset-time';
 import { parseQuestionContext, stripNegatedClauses, stripQuestionBackground, type QuestionTopic } from '../question-context';
 import type { ZiweiCardsData } from '../ziwei-cards';
+import { ziweiCardFlowSummary } from './flow-summary';
+import { decisionArms } from '../shared/decision-spread';
 
 const WUXING_CARD_DIRS: Readonly<Record<string, string>> = {
   木: '正东/东南', 火: '正南', 土: '中宫/西南·东北', 金: '正西/西北', 水: '正北',
-};
-const BRANCH_DIRECTION: Readonly<Record<string, string>> = {
-  子: '正北', 丑: '东北', 寅: '东北', 卯: '正东', 辰: '东南', 巳: '东南',
-  午: '正南', 未: '西南', 申: '西南', 酉: '正西', 戌: '西北', 亥: '西北',
 };
 
 export function buildZiweiCardsDirectionNote(data: ZiweiCardsData, question: string): string {
@@ -23,7 +22,8 @@ export function buildZiweiCardsDirectionNote(data: ZiweiCardsData, question: str
   const kyText = ky
     ? `；${data.siHuaStem}干天魁在${BRANCH_DIRECTION[ky.day] ?? ''}(${ky.day})、天钺在${BRANCH_DIRECTION[ky.night] ?? ''}(${ky.night})`
     : '';
-  return `方位参看（五行落方与占干魁钺）：${starDirs}${kyText}。`;
+  const stemSource = data.siHuaStemSource === 'manual' ? '手定干' : '占日干';
+  return `方位参看（五行落方${ky ? `与${stemSource}魁钺` : ''}）：${starDirs}${kyText}。`;
 }
 
 export function buildZiweiCardsYearEndNote(divinationTime: string, question: string): string {
@@ -148,14 +148,14 @@ function formatStarHit(item: ZiweiCardsData['drawn'][number], isCaution = false)
 
 function summarizeDecisionBranches(data: ZiweiCardsData): string | null {
   if (data.spread !== 'decision' || data.drawn.length < 5) return null;
-  const [, aGain, aCost, bGain, bCost] = data.drawn;
-  const describeSide = (label: string, gain: typeof aGain, cost: typeof aCost) => {
+  const arms = decisionArms.map(({ branch, pair: [first, second] }) => {
+    const gain = data.drawn[first]!, cost = data.drawn[second]!;
     const gainTag = `${gain.card.nameZh}${gain.siHua ? `[${gain.siHua}]` : ''}(${gain.card.groupZh}/${gain.card.element})`;
     const costTag = `${cost.card.nameZh}${cost.siHua ? `[${cost.siHua}]` : ''}(${cost.card.groupZh}/${cost.card.element})`;
     const costWarn = cost.card.group === 'auspicious' ? '代价暗藏人情或依赖成本' : cost.card.group === 'malefic' ? '代价显性承压需设止损' : '代价在于资源或角色重配';
-    return `${label}：机会${gainTag} vs 代价${costTag}（${costWarn}）`;
-  };
-  return `双线对照：${describeSide('甲案', aGain, aCost)}；${describeSide('乙案', bGain, bCost)}。`;
+    return `${branch}案：机会${gainTag} vs 代价${costTag}（${costWarn}）`;
+  });
+  return `双线对照：${arms.join('；')}。`;
 }
 
 /** 生成紫微牌 12 类占事专轴提示；通用或空问句返回空串。 */
@@ -181,14 +181,10 @@ export function buildZiweiCardsTopicFocus(data: ZiweiCardsData, question: string
       ? `${data.siHuaStem}干四化命中：${sihuaHits.join('、')}`
       : `${data.siHuaStem}干四化未直接落入本阵牌面`;
 
-  const flowDir = data.elementFlow.counts.相生 > data.elementFlow.counts.相克
-    ? `五行生克偏顺（生${data.elementFlow.counts.相生}克${data.elementFlow.counts.相克}）`
-    : data.elementFlow.counts.相克 > data.elementFlow.counts.相生
-      ? `五行克制偏重（生${data.elementFlow.counts.相生}克${data.elementFlow.counts.相克}${data.elementFlow.mainControls.length ? `，主克${data.elementFlow.mainControls.join('、')}` : ''}）`
-      : `五行生克相衡（生${data.elementFlow.counts.相生}克${data.elementFlow.counts.相克}）`;
+  const flowDir = ziweiCardFlowSummary(data.elementFlow, true);
 
   const starLines = [
-    `焦点星曜命中：${focusHits.length ? focusHits.join('、') : '本阵未见本主题典型焦点星曜，宜依牌位主星实象论断'}。`,
+    `焦点星曜命中：${focusHits.length ? focusHits.join('、') : '本阵未见本主题典型焦点星曜，宜依实抽牌位与星情论断'}。`,
     cautionHits.length ? `掣肘/警示星曜：${cautionHits.join('、')}。` : '掣肘/警示星曜：本阵未见本主题典型煞忌叠压。',
   ];
   const decisionLine = summarizeDecisionBranches(data);
@@ -208,7 +204,7 @@ export function buildZiweiCardsTopicFocus(data: ZiweiCardsData, question: string
     ...starLines,
     ...(nobleCue ? [nobleCue] : []),
     ...(decisionLine ? [decisionLine] : []),
-    `四化与流向：${sihuaStatus}（${axis.sihuaHint}）；${flowDir}。`,
+    `四化与流向：${sihuaStatus}${sihuaHits.length ? `（取义参考，仅限命中项：${axis.sihuaHint}）` : ''}；${flowDir}。`,
     `落点核验：${axis.guidance}。`,
   ].join('\n');
 }

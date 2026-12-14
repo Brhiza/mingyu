@@ -1,10 +1,13 @@
 import '../shared/boards-common.css';
+import { instantSkyRules } from '../../../../systems/shared/instant-sky-rules';
 import './natal-east.css';
 import { shortPillarLabels } from '../../../../systems/bazi/pillar-labels';
-import { DetailSection } from '../shared/BoardLayout';
+import { useState } from 'react';
+import { formatBaziZiweiCandidateWindow } from '../../../../systems/bazi-ziwei-window';
+import { BoardTabs, DetailSection } from '../shared/BoardLayout';
 import { BoardDensityToggle } from '../shared/board-density';
 import { BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
-import { asArray, asRecord as rec, asString, formatPersonalBoardTitle, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
+import { candidateWindows, asArray, asRecord as rec, asString, formatPersonalBoardTitle, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
 import { readTypedBoardData } from '../shared/method-types';
 import { BaziNatalBoard } from './BaziBoard';
 import { EasternSynastry } from './EasternSynastry';
@@ -24,9 +27,16 @@ const THEMES = [
 
 export function BaziZiweiBoard({ method, data, result, personName }: BoardComponentProps) {
   const raw = readTypedBoardData<'bazi-ziwei'>({ data, result });
+  const [preview, setPreview] = useState<{ data: typeof raw; index: number }>();
   if (!raw) return null;
   const charts = raw.charts;
-  const corroboration = raw.corroboration;
+  const aligned = raw.alignment?.kind === 'candidates' ? raw.alignment.candidates : [];
+  const chosen = raw.input?.prompt?.candidateIndex;
+  const index = preview?.data === raw ? preview.index : chosen ?? 0;
+  const active = aligned[index];
+  const span = active ? formatBaziZiweiCandidateWindow(active) : '';
+  const windows = candidateWindows(aligned);
+  const corroboration = !active || chosen === index ? raw.corroboration : undefined;
   const balance = corroboration?.crossSystemBalance;
   const sha = corroboration?.shaYao;
   const gui = corroboration?.guiRen;
@@ -44,6 +54,16 @@ export function BaziZiweiBoard({ method, data, result, personName }: BoardCompon
   })));
   const hasTopSummary = Boolean(corroboration || themes.length > 0);
   return <div className={STACK}>
+    {active && <div className="grid min-w-0 gap-2">
+      {aligned.length > 1 && <BoardTabs tabList label="合参交集时段切换" className="bazi-candidate-tabs max-w-full"
+        options={windows.map((item, value) => ({ value, label: `${value} · ${item.label}` }))}
+        active={index} onSelect={next => setPreview({ data: raw, index: next })} />}
+      <p className="text-xs leading-relaxed text-content-secondary">
+        合参候选 {index} · {span} · 八字候选 {active.baziIndex}、紫微候选 {active.ziweiIndex}。
+        {chosen === undefined ? '提示词比较全部时段，这里仅预览一组。'
+          : chosen === index ? '当前提示词采用此交集，具体出生时刻未定。' : `仅切换预览，原盘提示词仍采用合参候选 ${chosen}。`}
+      </p>
+    </div>}
     {hasTopSummary && <BoardShell ariaLabel="八字与紫微斗数合参互证摘要">
       <BoardHeader title={formatPersonalBoardTitle('八字 · 紫微斗数双盘合参互证', personName, '八字紫微合参')} subtitle={asString(corroboration?.summary)}
         action={<BoardDensityToggle />} badges={[
@@ -61,8 +81,8 @@ export function BaziZiweiBoard({ method, data, result, personName }: BoardCompon
         }))}
       </>)}
     </BoardShell>}
-    <BaziNatalBoard method={method} data={charts?.bazi ?? raw} result={result} personLabel={personName} showDensityToggle={!hasTopSummary} />
-    <ZiweiNatalBoard method="ziwei" data={charts?.ziwei ?? raw} result={result} personLabel={personName} showClassics={false} showDensityToggle={false} />
+    <BaziNatalBoard aligned={active && { index: active.baziIndex, span }} method={method} data={charts?.bazi ?? raw} result={result} personLabel={personName} showDensityToggle={!hasTopSummary} />
+    <ZiweiNatalBoard aligned={active && { index: active.ziweiIndex, span }} method="ziwei" data={charts?.ziwei ?? raw} result={result} personLabel={personName} showClassics={false} showDensityToggle={false} />
   </div>;
 }
 
@@ -77,13 +97,14 @@ export function InstantBoard({ data, result }: BoardComponentProps) {
   const basis = rec(raw.basis);
   const chart = rec(bazi);
   if (!bazi && !ziwei && !astrolabe && !qizheng) return null;
-  const payload = chart && basis ? { ...chart, basis: {
+  const payload = chart && basis ? { ...chart, input: { rules: raw.input?.baziRules }, basis: {
     ...basis, precision: 'instant', utcTimestamp: Date.parse(str(basis.utcDateTime)),
     calculationClock: chart.calculationClock, trueSolar: chart.trueSolar, timeStandard: raw.input?.timeStandard,
   } } : bazi;
   return <div className={STACK}>
     {!!bazi && <BaziNatalBoard method="bazi" data={payload} result={undefined} showClassics={false} showDensityToggle />}
     {!!ziwei && <ZiweiNatalBoard method="ziwei" data={ziwei} result={undefined} showClassics={false} showDensityToggle={!bazi} />}
+    {(astrolabe || qizheng) && <p className="text-xs leading-relaxed text-content-secondary">{instantSkyRules(raw)}</p>}
     {!!astrolabe && <ChartPreview method="astrolabe" data={astrolabe} showDensityToggle={!bazi && !ziwei} />}
     {!!qizheng && <ChartPreview method="qizheng" data={qizheng} showDensityToggle={!bazi && !ziwei && !astrolabe} />}
   </div>;

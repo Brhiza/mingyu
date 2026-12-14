@@ -107,6 +107,7 @@ export function invalidateResultState(
 ): void {
   Object.assign(state, {
     latestPayload: {},
+    schoolOverride: undefined,
     latestResult: null,
     latestRawPromptText: '',
     latestFollowUps: [],

@@ -9,7 +9,7 @@
   "relativeCandidates": {
     "shiye": [{"label": "事业用神", "relative": "官鬼", "reason": "事业工作以官鬼为用神。"}, {"label": "文书辅证", "relative": "父母", "reason": "父母爻作为文书、单位与消息辅证。"}],
     "caifu": [{"label": "财运用神", "relative": "妻财", "reason": "财运交易以妻财为用神。"}, {"label": "财源辅证", "relative": "子孙", "reason": "子孙爻作为财源与经营能力辅证。"}],
-    "guaishen": [{"label": "怪异事项候选", "relative": "官鬼", "reason": "仅按传统取官鬼为候选，不能据此证明超自然原因。"}],
+    "guaishen": [{"label": "身心困扰候选", "relative": "官鬼", "reason": "仅按传统取官鬼为候选，不能据此诊断疾病或证明超自然原因。"}],
     "litigation": [{"label": "官非用神", "relative": "官鬼", "reason": "官非讼诉以官鬼为官司对手/公门压力主参。"}, {"label": "文书证据", "relative": "父母", "reason": "父母爻作为合同、诉状与裁决文书辅证。"}],
     "academic": [{"label": "学业用神", "relative": "父母", "reason": "学业考评与证书以父母为用神。"}, {"label": "官禄辅证", "relative": "官鬼", "reason": "官鬼爻作为录取、考核门槛与名次辅证。"}],
     "house": [{"label": "家宅用神", "relative": "父母", "reason": "家宅屋宇与签约置业以父母为用神。"}, {"label": "资财辅证", "relative": "妻财", "reason": "妻财爻作为置业资金、装修支出与收益辅证。"}],
@@ -69,7 +69,6 @@
     "huozhulin": {"label": "火珠林口径", "guaShenRule": "兼参月卦身与卦宫归属（游魂/归魂定体象）", "dayClashRule": "古法重日辰冲静爻之引动，需在旺衰边界细辨冲起与冲散"}
   },
   "LIUYAO_EFFECTIVE_LIFE_STAGES": ["长生","帝旺","墓","绝"],
-  "ELEMENTS": ["木","火","土","金","水"],
   "lineCoverageText": {"完整":"六爻资料完整覆盖初爻至上爻，可逐爻核验","缺少爻位":"六爻资料缺少第{missing}爻，不得补造缺失爻内容","爻位异常":"六爻位置异常：重复{duplicate}；越界{invalid}"},
   "hiddenCoverageText": {"有伏神":"当前记录{count}条伏神与飞神配对事实","无伏神":"当前结果明确记录伏神数组为空，不补造伏神","字段缺失":"旧结果未提供伏神字段，不能据此断定无伏神，也不得反推伏神位置"},
   "structure": {"hexagram":{"key":"hexagram-relation","kind":"整卦六合六冲","sources":["主卦与变卦六支六合、六冲完整性核验"]},"fanfu":{"kind":"反吟伏吟","sources":["主卦与变卦内外卦纳甲地支反吟伏吟核验"]},"special":{"kind":"特殊卦象","sources":["六爻动静数量、乾坤用爻与特殊卦象核验"]},"chaotic":{"key":"chaotic","kind":"特殊卦象","sources":["动爻数量与乱动条件核验"]},"day":{"key":"sanhe-day","kind":"日辰三合","sources":["当前动爻、变爻与日支三合成员完整性核验"]},"month":{"key":"sanhe-month","kind":"月建三合","sources":["当前动爻、变爻与月支三合成员完整性核验"]},"hexagramSanhe":{"key":"sanhe-hexagram","kind":"卦内三合","sources":["当前卦内动爻、暗动爻及变爻三合成员完整性核验"]},"chaoticDefault":"当前卦象标记为乱动结构"},

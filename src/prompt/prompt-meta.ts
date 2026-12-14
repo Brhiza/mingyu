@@ -1,8 +1,11 @@
 import type { PromptSubjectMeta } from './prompt-topics';
 
 export interface PromptMeta extends PromptSubjectMeta {
+  schoolReading?: string;
+  /** 出生地民用参考日及周岁。null 表示无法确定实龄，禁止从运限年龄反推。 */
+  referenceDay?: import('../systems/shared/fixed-offset-time').CivilDateParts;
+  subjectAge?: number | null;
   uncertainTime?: boolean;
-  hasTiming?: boolean;
   isPaginated?: boolean;
   hasExactCrossBalance?: boolean;
 }

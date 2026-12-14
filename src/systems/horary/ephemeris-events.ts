@@ -7,7 +7,9 @@ import {
   WESTERN_PLANET_NAMES_ZH as PLANET_ZH,
   type ClassicalPlanet,
 } from '../astrology/constants';
-import { cyclicResidual } from '../astronomy/root-finder';
+import { sampledPlanetRate } from '../astrology/ephemeris';
+import { angularVelocity, bracketedRoot, cyclicResidual, MOTION_HALF_STEP_DAYS as velocityStep } from '../astronomy/root-finder';
+import { velocityTurns } from '../astronomy/longitude-arc';
 import {
   ASPECT_NAME_ZH,
   CAZIMI_DEG,
@@ -43,7 +45,9 @@ import {
   type ZodiacElement,
 } from './radicality-dignity';
 import {
+  EXACT_ASPECT_TOLERANCE_DEG,
   eventRoot,
+  horaryOrbDegrees,
   scanHoraryMoonEvents,
   translationsFromEvents,
   wrapHoraryAngle as wrap,
@@ -114,14 +118,14 @@ export function queryPairAspect(
   const angle = wrap(lonA - lonB);
   const phaseOrb = Math.abs(angle) - aspDef.deg;
   const closing = (phaseOrb >= 0 ? 1 : -1) * (angle >= 0 ? 1 : -1) * (speedA - speedB);
-  const phase = Math.abs(phaseOrb) < 1e-9 ? 'exact' : speedA === speedB ? 'unknown' : closing < 0 ? 'applying' : 'separating';
+  const phase = Math.abs(phaseOrb) < EXACT_ASPECT_TOLERANCE_DEG ? 'exact' : speedA === speedB ? 'unknown' : closing < 0 ? 'applying' : 'separating';
   return {
     from: a,
     to: b,
     aspect: aspDef.name,
     aspectDeg: aspDef.deg,
-    orb: Number(Math.abs(orb).toFixed(3)),
-    separation: Number(distance.toFixed(3)),
+    orb: horaryOrbDegrees(orb),
+    separation: distance,
     phase,
   };
 }
@@ -145,6 +149,31 @@ function nearestAspectTarget(delta: number, angle: number) {
     ? angle : -angle;
 }
 
+/** 速度单位为度/日。先分到一小时，同号且仍可能折返时继续细分。 */
+function turnsInCell(sample: (time: number) => number, left: number, right: number, acceleration: number,
+  rate = (time: number) => angularVelocity(sample, time)) {
+  return velocityTurns(left, right, sample, rate, acceleration, 1 / 24, 1);
+}
+
+function firstContactInCell(
+  sample: (time: number) => number, target: number, left: number, right: number, acceleration: number,
+  skipInitial: boolean, backward = false,
+) {
+  const residual = cyclicResidual(sample, sample(left), target);
+  const a = residual(left), b = residual(right);
+  if (a * b > 0 && Math.min(Math.abs(a), Math.abs(b)) > acceleration * (right - left) ** 2 / 8 + 1e-9) return null;
+  const turns = turnsInCell(sample, left, right, acceleration);
+  const cuts = [left, ...turns.filter(t => t > left && t < right), right];
+  for (let i = 1; i < cuts.length; i++) {
+    const index = backward ? cuts.length - i : i;
+    const lo = cuts[index - 1], hi = cuts[index];
+    const before = residual(lo), after = residual(hi);
+    if (before * after > 0 || before === after || (skipInitial && lo === left && before === 0)) continue;
+    return { exact: eventRoot(lo, hi, before, after, residual), side: Math.sign(before || -after) };
+  }
+  return null;
+}
+
 /** Find the first exact event that resolves an applying leg. */
 export function evaluateSignificatorPerfection(
   engine: Pick<Engine, 'longitude'>, raw: PlanetPositions, jd: number, aspect: HoraryAspectRecord,
@@ -159,14 +188,11 @@ export function evaluateSignificatorPerfection(
   const residual = cyclicResidual(deltaAt, initialDelta, target);
   const closingSide = Math.sign(residual(jd));
   const recipient = -closingSide * raw[from].speed >= closingSide * raw[to].speed ? to : from;
-  const velocities = (body: ClassicalPlanet, time: number) => {
-    const step = 1 / 1440;
-    return wrap(at(body, time + step) - at(body, time - step)) / (2 * step);
-  };
+  const velocities = (body: ClassicalPlanet, time: number) => sampledPlanetRate(engine,body, t => at(body, t), time);
   const relativeVelocity = (time: number) => velocities(from, time) - velocities(to, time);
   const candidates = [from, to].flatMap((body) => CLASSICAL_PLANETS
     .filter((other) => other !== from && other !== to && !(body === recipient && other === otherCollectionLeg))
-    .map((other) => ({ body, other, delta: raw[body].lon - raw[other].lon, speed: raw[body].speed - raw[other].speed,
+    .map((other) => ({ body, other,
       acceleration: maxAcceleration[body] + maxAcceleration[other] })));
   let before = residual(jd);
   for (let left = jd; left < jd + 120; left += 0.5) {
@@ -176,53 +202,61 @@ export function evaluateSignificatorPerfection(
     const consider = (event: SignificatorPerfection) => {
       if (!first || event.julianDay < first.julianDay) first = event;
     };
-    if (before * after <= 0) {
-      consider({ status: 'perfects', julianDay: eventRoot(left, right, before, after, residual) });
-    }
-    for (const body of [from, to]) {
-      const start = at(body, left), end = at(body, right);
-      const sign = zodiacSignIndex(start);
-      if (sign === zodiacSignIndex(end)) continue;
-      const boundary = (sign + Number(wrap(end - start) > 0)) * 30;
-      const atBoundary = (time: number) => wrap(at(body, time) - boundary);
-      consider({ status: 'sign_exit_before_perfection', blocker: body,
-        julianDay: eventRoot(left, right, wrap(start - boundary), wrap(end - boundary), atBoundary) });
-    }
-
-    const speedBound = (maxAcceleration[from] + maxAcceleration[to]) * (right - left);
-    if (before * after > 0 && Math.abs(after - before) <= speedBound) {
-      const startSpeed = relativeVelocity(left), endSpeed = relativeVelocity(right);
-      if (closingSide * startSpeed <= 0 && closingSide * endSpeed > 0) {
-        const turn = eventRoot(left, right, startSpeed, endSpeed, relativeVelocity, 1e-6);
-        const atTurn = residual(turn);
-        if (before * atTurn <= 0) {
-          consider({ status: 'perfects', julianDay: eventRoot(left, turn, before, atTurn, residual) });
-        } else {
-          const changeFrom = velocities(from, right) - velocities(from, left);
-          const changeTo = velocities(to, right) - velocities(to, left);
-          const moving = closingSide * changeFrom >= -closingSide * changeTo ? from : to;
-          const speedAt = (time: number) => velocities(moving, time);
-          const stationStart = Math.max(jd, turn - 7), stationEnd = turn + 7;
-          const a = speedAt(stationStart), b = speedAt(stationEnd);
-          consider({ status: 'refranation', blocker: moving, julianDay: turn,
-            stationJulianDay: a * b < 0 ? eventRoot(stationStart, stationEnd, a, b, speedAt, 1e-6) : null });
-        }
+    const turns = turnsInCell(deltaAt, left, right, maxAcceleration[from] + maxAcceleration[to]);
+    // 入相后同侧残差反增，实际端速变号优先于星历加速度上界的剪枝。
+    if (!turns.length && before * after > 0 && Math.abs(after) > Math.abs(before)) {
+      const firstRate = relativeVelocity(left), lastRate = relativeVelocity(right);
+      if (closingSide * firstRate <= 0 && closingSide * lastRate > 0) {
+        const turning = bracketedRoot(relativeVelocity, left, right, 1 / 86_400_000, firstRate, lastRate);
+        if (turning !== null) turns.push(turning);
       }
     }
-    for (const { body, other, delta, speed, acceleration } of candidates) {
-      const endDays = right - jd;
-      const drift = speed * (left - jd);
-      const margin = acceleration * endDays ** 2 / 2 + Math.abs(speed) * (right - left);
-      if (!aspectTargets.some(({ target }) => Math.abs(wrap(delta + drift - target)) <= margin)) continue;
+    let lo = left, error = before;
+    for (const hi of [...turns.filter(t => t > left && t < right), right]) {
+      const next = hi === right ? after : residual(hi);
+      if (error * next <= 0) {
+        consider({ status: 'perfects', julianDay: eventRoot(lo, hi, error, next, residual) });
+        break;
+      }
+      if (turns.includes(hi) && closingSide * relativeVelocity(hi + velocityStep) > 0) {
+        const changeFrom = velocities(from, hi) - velocities(from, lo);
+        const changeTo = velocities(to, hi) - velocities(to, lo);
+        const moving = closingSide * changeFrom >= -closingSide * changeTo ? from : to;
+        const stationStart = Math.max(jd, hi - 7), stationEnd = hi + 7;
+        const nearby = turnsInCell(t => at(moving, t), stationStart, stationEnd, maxAcceleration[moving], t => velocities(moving, t));
+        nearby.sort((a, b) => Math.abs(a - hi) - Math.abs(b - hi));
+        consider({ status: 'refranation', blocker: moving, julianDay: hi, stationJulianDay: nearby[0] ?? null });
+        break;
+      }
+      lo = hi;
+      error = next;
+    }
+    for (const body of [from, to]) {
+      const sample = (t: number) => at(body, t);
+      const changes = turnsInCell(sample, left, right, maxAcceleration[body], t => velocities(body, t));
+      let start = left;
+      for (const until of [...changes.filter(t => t > left && t < right), right]) {
+        const lon = sample(start), end = sample(until);
+        const sign = zodiacSignIndex(lon);
+        if (sign !== zodiacSignIndex(end)) {
+          const boundary = (sign + Number(wrap(end - lon) > 0)) * 30;
+          const atBoundary = (time: number) => wrap(sample(time) - boundary);
+          const time = eventRoot(start, until, wrap(lon - boundary), wrap(end - boundary), atBoundary);
+          if (!changes.includes(time)) {
+            consider({ status: 'sign_exit_before_perfection', blocker: body, julianDay: time });
+            break;
+          }
+        }
+        start = until;
+      }
+    }
+    for (const { body, other, acceleration } of candidates) {
       const relative = (time: number) => at(body, time) - at(other, time);
-      const start = relative(left), end = relative(right);
-      const motion = wrap(end - start);
-      if (motion === 0) continue;
       for (const contact of aspectTargets) {
-        const a = wrap(start - contact.target), b = a + motion;
-        if (a * b > 0 || (a === 0 && left === jd)) continue;
-        const exact = eventRoot(left, right, a, b, (time) => wrap(relative(time) - contact.target));
-        const bodyApplies = -Math.sign(a) * wrap(at(body, right) - at(body, left)) > Math.sign(a) * wrap(at(other, right) - at(other, left));
+        const hit = firstContactInCell(relative, contact.target, left, right, acceleration, left === jd);
+        if (!hit) continue;
+        const { exact, side } = hit;
+        const bodyApplies = -side * velocities(body, exact) > side * velocities(other, exact);
         consider({ status: body === recipient && bodyApplies ? 'frustrated' : 'prohibited',
           julianDay: exact, blocker: other, intervened: body, aspect: contact.name });
       }
@@ -242,22 +276,21 @@ function carrierSequence(
     const direction = aspect.phase === 'applying' ? 1 : -1;
     const sample = (t: number) => at(carrier, t) - at(aspect.to, t);
     const target = nearestAspectTarget(sample(jd), aspect.aspectDeg);
-    const residual = cyclicResidual(sample, sample(jd), target);
+    const acceleration = maxAcceleration[carrier] + maxAcceleration[aspect.to];
     const carrierSign = zodiacSignIndex(raw[carrier].lon);
     const otherSign = zodiacSignIndex(raw[aspect.to].lon);
-    let time = jd, value = residual(time);
+    let time = jd;
     for (let i = 1; i <= 60; i++) {
       const next = jd + direction * i / 2;
-      const after = residual(next);
-      if (value * after <= 0) {
-        const julianDay = direction > 0 ? eventRoot(time, next, value, after, residual)
-          : eventRoot(next, time, after, value, residual);
-        return { kind: 'exact_aspect', julianDay, other: aspect.to, aspect: aspect.aspect as ExactAspect['aspect'], aspectDeg: aspect.aspectDeg, orbDeg: Math.abs(aspect.orb) };
+      const left = Math.min(time, next), right = Math.max(time, next);
+      // 同格内可能成相、折返、再成相。回溯取离现在最近的一次，前推取第一次。
+      const contact = firstContactInCell(sample, target, left, right, acceleration, false, direction < 0);
+      if (contact) {
+        return { kind: 'exact_aspect', julianDay: contact.exact, other: aspect.to, aspect: aspect.aspect as ExactAspect['aspect'], aspectDeg: aspect.aspectDeg, orbDeg: Math.abs(aspect.orb) };
       }
-      if (Math.abs(after) >= Math.abs(value) ||
+      if (turnsInCell(sample, left, right, acceleration).length ||
           zodiacSignIndex(at(carrier, next)) !== carrierSign || zodiacSignIndex(at(aspect.to, next)) !== otherSign) break;
       time = next;
-      value = after;
     }
     return null;
   };
@@ -267,34 +300,20 @@ function carrierSequence(
   if (!eventB) return [];
   const [from, to] = eventA.julianDay <= eventB.julianDay ? [eventA, eventB] : [eventB, eventA];
   const relevant = [carrier, from.other, to.other];
-  const otherTargets = CLASSICAL_PLANETS.filter((body) => !relevant.includes(body)).flatMap((body) => {
-    const delta = raw[carrier].lon - raw[body].lon;
-    const speed = raw[carrier].speed - raw[body].speed;
-    const left = from.julianDay - jd, right = to.julianDay - jd;
-    const error = (maxAcceleration[carrier] + maxAcceleration[body]) * Math.max(left ** 2, right ** 2) / 2;
-    const estimatedStart = speed * left, estimatedEnd = speed * right;
-    const min = Math.min(estimatedStart, estimatedEnd) - error;
-    const max = Math.max(estimatedStart, estimatedEnd) + error;
-    const targets = aspectTargets.filter(({ target }) => {
-      const distance = wrap(target - delta);
-      return (min <= distance && distance <= max) || (min <= distance + 360 && distance + 360 <= max) ||
-        (min <= distance - 360 && distance - 360 <= max);
-    });
-    return targets.length ? [{ body, targets }] : [];
-  });
+  const otherTargets = CLASSICAL_PLANETS.filter(body => !relevant.includes(body));
   for (let left = from.julianDay; left < to.julianDay;) {
     const right = Math.min(left + 0.5, to.julianDay);
     for (const body of relevant) {
-      if (Math.floor(at(body, left) / 30) !== Math.floor(at(body, right) / 30)) {
+      if (zodiacSignIndex(at(body, left)) !== zodiacSignIndex(at(body, right))
+        || turnsInCell(t => at(body, t), left, right, maxAcceleration[body],
+          t => sampledPlanetRate(engine, body, atTime => at(body, atTime), t)).length) {
         return [];
       }
     }
-    for (const { body, targets } of otherTargets) {
+    for (const body of otherTargets) {
       const sample = (time: number) => at(carrier, time) - at(body, time);
-      const before = sample(left), after = sample(right);
-      for (const { target } of targets) {
-        const a = wrap(before - target), b = a + wrap(after - before);
-        if (a * b <= 0 && a !== b) return [];
+      for (const { target } of aspectTargets) {
+        if (firstContactInCell(sample, target, left, right, maxAcceleration[carrier] + maxAcceleration[body], false)) return [];
       }
     }
     left = right;

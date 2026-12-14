@@ -1,4 +1,8 @@
+import { includesMingluSystem } from '../systems/shared/minglu-systems';
+import { instantSchoolApplies } from '../systems/shared/instant-schools';
+import { INSTANT_ZIWEI_OMIT, NATAL_FOCUS_KEYS } from '../systems/shared/natal-rule-keys';
 import globalRuleOptions from './global-rule-options.json';
+import { normalizeSchoolPreferences, selectedSchoolOptions, type SchoolPreferences } from '../prompt/schools/preferences';
 import { warnDev } from '../lib/dev-log';
 import { asRecord } from '../lib/record-coerce';
 import { applyStorageChanges, requireBrowserStorage, storageChanges } from './browser-storage';
@@ -47,7 +51,9 @@ type GlobalRuleGroups = {
   [Group in keyof typeof GLOBAL_RULES]: RuleValues<(typeof GLOBAL_RULES)[Group]>;
 };
 
-export interface GlobalRulesSettings extends GlobalRuleGroups {}
+export interface GlobalRulesSettings extends GlobalRuleGroups {
+  prompt: GlobalRuleGroups['prompt'] & { schoolSelections?: SchoolPreferences };
+}
 
 export const DEFAULT_GLOBAL_RULES: GlobalRulesSettings = Object.fromEntries(
   Object.entries(GLOBAL_RULES).map(([group, rules]) => [
@@ -86,7 +92,7 @@ function promptPreset(
 
 export const PROMPT_PRESETS: ReadonlyArray<PromptPresetDefinition> = [
   promptPreset('standard', '标准平衡（默认）', '完整盘面 + 智能岁运 + 通俗分节结论，无古籍/废话干扰'),
-  promptPreset('brief', '精简速读', '核心骨架与关键要点，省约一半字数、快问快答更省额', {
+  promptPreset('brief', '精简速读', '精简说明和重复推导，保留关键证据。字数随盘面和所选流派而变', {
     defaultTier: 'brief', replyStyle: 'concise',
   }),
   promptPreset('classics', '典籍深研', '附带核验古籍原文与分层深挖，适合研读命理推演脉络', {
@@ -134,12 +140,10 @@ export function normalizeGlobalRules(value: unknown): GlobalRulesSettings {
   const settings = Object.fromEntries(
     (Object.keys(GLOBAL_RULES) as Array<keyof GlobalRulesSettings>).map((group) => [group, mergeGroup(group, parsed[group])]),
   ) as unknown as GlobalRulesSettings;
-  const rawZiwei = asRecord(parsed.ziwei);
-  if (rawZiwei?.fixLeap === false && rawZiwei.leapMonthMode === undefined) {
-    settings.ziwei.leapMonthMode = 'same';
-  }
   if (asRecord(parsed.prompt)?.defaultTier === undefined && settings.prompt.includeClassics) settings.prompt.defaultTier = 'deep';
   settings.prompt.preset = detectPromptPreset(settings.prompt);
+  const preferences = normalizeSchoolPreferences(asRecord(parsed.prompt)?.schoolSelections);
+  if (Object.keys(preferences).length) settings.prompt.schoolSelections = preferences;
   return settings;
 }
 
@@ -195,8 +199,22 @@ type PayloadRuleTarget =
   | { group: NestedRuleGroup; key: string; parent?: 'person1' | 'person2' }
   | { key: string; read: (settings: GlobalRulesSettings, payload: PayloadFields) => unknown };
 
-function readQimenJuMethod(settings: GlobalRulesSettings): 'zhirun' | undefined {
-  return settings.qimen.juMethod === 'zhirun' ? 'zhirun' : undefined;
+function lifetimeLayoutRules(minglu: boolean): PayloadRuleTarget[] {
+  const methodKey = minglu ? 'qimenMethod' : 'method';
+  const modeKey = minglu ? 'qimenFeipanMode' : 'feipanMode';
+  const enabled = (payload: PayloadFields) => !minglu || includesMingluSystem(payload.include, 'qimenLifetime');
+  const flying = (settings: GlobalRulesSettings, payload: PayloadFields) =>
+    (payload[methodKey] ?? settings.qimenLifetime.method) === 'feipan';
+  return [
+    { key: methodKey, read: ({ qimenLifetime }, payload) => enabled(payload) ? qimenLifetime.method : undefined },
+    { key: minglu ? 'qimenJuMethod' : 'juMethod', read: ({ qimen }, payload) => enabled(payload) ? qimen.juMethod : undefined },
+    { key: modeKey, read: (settings, payload) => enabled(payload) && flying(settings, payload)
+      && settings.qimen.feipanMode === 'all-fly' ? 'all-fly' : undefined },
+    { key: minglu ? 'qimenCenterPalace' : 'centerPalace', read: (settings, payload) => {
+      if (!enabled(payload) || (flying(settings, payload) && (payload[modeKey] ?? settings.qimen.feipanMode) === 'all-fly')) return;
+      return settings.qimen.centerPalace;
+    } },
+  ];
 }
 
 const xuankongHourRule: PayloadRuleTarget = {
@@ -215,24 +233,29 @@ const PAYLOAD_RULE_TARGETS: Partial<Record<Method, readonly PayloadRuleTarget[]>
     { group: 'ziwei', key: 'rules', parent: 'person1' },
     { group: 'ziwei', key: 'rules', parent: 'person2' },
   ],
-  'bazi-ziwei': [{ group: 'ziwei', key: 'ziweiRules' }],
+  'bazi-ziwei': [{ group: 'bazi', key: 'baziRules' }, { group: 'ziwei', key: 'ziweiRules' }],
+  fortune: [{ group: 'bazi', key: 'baziRules' }, { group: 'ziwei', key: 'ziweiRules' }],
+  'chinese-name': [{ group: 'bazi', key: 'baziRules' }],
+  'chinese-naming': [{ group: 'bazi', key: 'baziRules' }],
   minglu: [
     { group: 'bazi', key: 'baziRules' },
     { group: 'ziwei', key: 'ziweiRules' },
     { group: 'qizheng', key: 'qizhengOptions' },
-    { key: 'qimenJuMethod', read: readQimenJuMethod },
+    { group: 'vedic', key: 'vedicOptions' },
+    { group: 'suyao', key: 'suyaoOptions' },
+    { group: 'humanDesign', key: 'humanDesignOptions' },
+    ...lifetimeLayoutRules(true),
+    { key: 'bazhaiYearBoundary', read: ({ bazhai }) => bazhai.yearBoundary },
     { group: 'astro', key: 'astroOptions' },
+    { key: 'firdariaSchool', read: ({ astro }, { referenceTime, include }) =>
+      referenceTime && includesMingluSystem(include, 'astrolabe') ? astro.firdariaSchool : undefined },
   ],
-  instant: [{
-    key: 'ziweiAlgorithm',
-    read: ({ ziwei }, { type }) => type === 'ziwei' || type === 'bazi-ziwei' ? ziwei.algorithm : undefined,
-  }],
+  instant: [{ group: 'astro', key: 'astroOptions' }, { group: 'qizheng', key: 'qizhengOptions' }, { group: 'bazi', key: 'baziRules' }, { group: 'ziwei', key: 'ziweiRules' }],
   qizheng: [{ group: 'qizheng', key: 'options' }],
   'qizheng-range': [{ group: 'qizheng', key: 'options' }],
   qimen: [{ group: 'qimen', key: 'qimen' }],
   'qimen-lifetime': [
-    { key: 'juMethod', read: readQimenJuMethod },
-    { key: 'method', read: ({ qimenLifetime }) => qimenLifetime.method !== 'zhuanpan' ? qimenLifetime.method : undefined },
+    ...lifetimeLayoutRules(false),
     {
       key: 'stagePolicy',
       read: ({ qimenLifetime }) => {
@@ -250,6 +273,7 @@ const PAYLOAD_RULE_TARGETS: Partial<Record<Method, readonly PayloadRuleTarget[]>
   residential: [xuankongHourRule],
   almanac: [{ key: 'screeningMode', read: ({ almanac }) => almanac.screeningMode }],
   liuyao: [{ group: 'liuyao', key: 'liuyao' }],
+  meihua: [{ group: 'meihua', key: 'meihua' }],
   xiaoliuren: [{ group: 'xiaoliuren', key: 'xiaoliuren' }],
   astrolabe: [{ group: 'astro', key: 'options' }],
   'astrolabe-range': [{ group: 'astro', key: 'options' }],
@@ -270,12 +294,23 @@ function collectNestedRuleDiff(
     .filter(([key, fallback]) => current[key] !== fallback)
     .map(([key]) => [key, current[key]]));
   if (group === 'ziwei') delete diff.includeTimeline;
+  if (group === 'bazi' && ['instant', 'fortune', 'chinese-name', 'chinese-naming'].includes(method)) {
+    for (const key of Object.keys(diff)) {
+      if (!(key in NATAL_FOCUS_KEYS) && !(key === 'fortuneRule' && method === 'fortune')) delete diff[key];
+    }
+  }
+  if (method === 'instant' && group === 'ziwei') {
+    for (const key of Object.keys(INSTANT_ZIWEI_OMIT)) delete diff[key];
+  }
+  // auto 省略选项，值日归女、值年归斗。只有明确选择均归女时才向引擎传 nv。
+  if (group === 'suyao' && diff.oxMergeRule === 'all-nv') diff.oxMergeRule = 'nv';
   if (group === 'astro') delete diff.firdariaSchool;
   if (group === 'vedic' && existing.__hasPartner !== true) delete diff.perspective;
   if (method === 'astrolabe-synastry' && group === 'astro') delete diff.includeAsteroids;
   if (group === 'qimen') {
     if (existing.scope === 'month' || existing.scope === 'year') delete diff.juMethod;
     if (existing.method !== 'feipan') delete diff.feipanMode;
+    else if ((existing.feipanMode ?? diff.feipanMode) === 'all-fly') delete diff.centerPalace;
   }
   if (
     (group === 'liuren' || group === 'jinkoujue')
@@ -305,14 +340,25 @@ export function applyGlobalRulesToPayload(
     const { key } = target;
     if ('read' in target) {
       const value = target.read(settings, payload);
-      const canOverrideQimenStage = key === 'stagePolicy' && method === 'qimen-lifetime'
-        && asRecord(payload.stagePolicy)?.model === 'decadalGanzhi' && Object.keys(asRecord(payload.stagePolicy) ?? {}).length === 1;
-      if (value !== undefined && (payload[key] === undefined || canOverrideQimenStage) && value !== target.read(DEFAULT_GLOBAL_RULES, payload)) {
+      if (value !== undefined && payload[key] === undefined && value !== target.read(DEFAULT_GLOBAL_RULES, payload)) {
         patch[key] = value;
       }
       continue;
     }
 
+    if (method === 'minglu') {
+      const system = target.group === 'astro' ? 'astrolabe' : target.group;
+      if ((system === 'astrolabe' || system === 'qizheng' || system === 'vedic' || system === 'humanDesign' || system === 'suyao')
+        && !includesMingluSystem(payload.include, system)) continue;
+    }
+    if (method === 'instant') {
+      const type = target.group === 'astro' ? 'astrolabe' : target.group;
+      if (payload.type !== type && !(payload.type === 'bazi-ziwei' && (type === 'bazi' || type === 'ziwei'))) continue;
+    }
+    if (method === 'fortune' || method === 'chinese-name' || method === 'chinese-naming') {
+      if (!payload.birth && !payload.birthRange) continue;
+      if (target.group === 'ziwei' && (!payload.birth || !payload.gender)) continue;
+    }
     const container = target.parent ? asRecord(payload[target.parent]) : payload;
     if (!container) continue;
     const existing = asRecord(container[key]) ?? {};
@@ -328,9 +374,17 @@ export function applyGlobalRulesToPayload(
     else patch[key] = merged;
   }
 
+  if (method === 'bazhai' || method === 'residential') {
+    const person = asRecord(payload.person);
+    if (person?.kind === 'birth' && person.yearBoundary === undefined && settings.bazhai.yearBoundary !== DEFAULT_GLOBAL_RULES.bazhai.yearBoundary) {
+      patch.person = { ...person, yearBoundary: settings.bazhai.yearBoundary };
+    }
+  }
   if (method === 'bazi-reverse' && (payload.rules === undefined || asRecord(payload.rules))) {
-    const { ziHourMode, nightZiStemMode } = settings.bazi;
-    patch.rules = { ziHourMode, nightZiStemMode, ...asRecord(payload.rules) };
+    const { ziHourMode, nightZiStemMode, yearBoundary, solarTermMode } = settings.bazi;
+    patch.rules = { ziHourMode, nightZiStemMode,
+      ...(yearBoundary !== 'lichun' && { yearBoundary }), ...(solarTermMode !== 'exact-instant' && { solarTermMode }),
+      ...asRecord(payload.rules) };
   }
 
   const reversalMode = settings.casting.tarotReversalMode;
@@ -372,11 +426,20 @@ export function applyGlobalRulesToPayload(
   const includeClassics = settings.prompt.includeClassics;
   const isHuangjiReference =
     method === 'huangji-jingshi' && asRecord(payload.huangji)?.mode === 'reference';
+  const schools = selectedSchoolOptions(method, settings.prompt.schoolSelections?.[method]);
+  if (method === 'instant' && schools.schools) {
+    schools.schools = schools.schools.filter(id => instantSchoolApplies(payload.type, id));
+    if (!schools.schools.length) delete schools.schools;
+  }
+  if (!isHuangjiReference && Object.keys(schools).length) {
+    // 明确传入的同名字段（含空数组）优先于浏览器偏好。
+    patch.prompt = { ...schools, ...asRecord(payload.prompt) };
+  }
   if (
     supportsIncludeClassics && !isHuangjiReference && !NON_CLASSICS_METHODS.has(method)
     && (includeClassics || includeClassics !== DEFAULT_GLOBAL_RULES.prompt.includeClassics)
   ) {
-    const prompt = asRecord(payload.prompt) ?? {};
+    const prompt = asRecord(patch.prompt ?? payload.prompt) ?? {};
     patch.prompt = { includeClassics, ...prompt };
   }
 

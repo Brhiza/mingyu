@@ -131,7 +131,7 @@ export function buildTaiyiChart(input: TaiyiInput & { civilParts?: CivilDateTime
   const accumulatedValue = calculateAccumulatedValue(scope, date, year, ganZhi, yearGanZhi, civilParts);
   const entryYears = positiveOneBased(accumulatedValue, 360);
   const bureau = positiveOneBased(accumulatedValue, 72);
-  const solstice = scope === 'hour' ? getTaiyiSolsticeBoundaries(termReferenceDate).active : undefined;
+  const solstice = scope === 'hour' && termReferenceDate ? getTaiyiSolsticeBoundaries(termReferenceDate).active : undefined;
   if (scope === 'hour' && !solstice) throw new Error('无法定位太乙时计起积的二至。');
   const yinYang: TaiyiDun = solstice?.term.getIndex() === 12 ? '阴遁' : '阳遁';
   const { taiyiPosition, taiyiPalace, wenChangPosition, shiJiPosition, jiShenPosition, setEyePosition,
@@ -188,11 +188,11 @@ export function buildTaiyiChart(input: TaiyiInput & { civilParts?: CivilDateTime
   const sixteenGods = CANONICAL_TAIYI_16_GODS.map(({ branch, name }) => ({ branch, god: name }));
   const taiyiProfile = CANONICAL_TAIYI_PALACES[taiyiPalace];
   const scopeInfo = SCOPE_LABELS[scope];
-  const dateTime = formatTaiyiDateTime(readCivilParts(date, civilParts));
+  const dateTime = date ? formatTaiyiDateTime(readCivilParts(date, civilParts)) : undefined;
   const termReferenceDateTime = input.termReferenceDate
-    ? formatTaiyiDateTime(readCivilParts(termReferenceDate, input.termReferenceParts)) : undefined;
+    ? formatTaiyiDateTime(readCivilParts(input.termReferenceDate, input.termReferenceParts)) : undefined;
   const fields = {
-    scope, ganZhi, dateTime, ...(termReferenceDateTime ? { termReferenceDateTime } : {}),
+    scope, ganZhi, ...(dateTime ? { dateTime } : { year }), ...(termReferenceDateTime ? { termReferenceDateTime } : {}),
     accumulatedValue, accumulatedLabel: scopeInfo.accumulated, entryYears, yinYang, bureau,
     taiyiPosition, taiyiPalace, taiyiGua: taiyiProfile.gua, taiyiDir: taiyiProfile.dir,
     wenChangPosition, wenChangPalace, shiJiPosition, shiJiPalace, jiShenPosition, jiShenPalace,
@@ -234,7 +234,7 @@ export function buildTaiyiChart(input: TaiyiInput & { civilParts?: CivilDateTime
     `【太乙神数 · ${scopeInfo.title}】`,
     scope === 'year'
       ? `分析目标：${year}年年计。`
-      : `分析目标：${dateTime}（东八区）起局的${scopeInfo.title}盘。`,
+      : `分析目标：${dateTime}（${termReferenceDateTime ? '真太阳钟表' : '东八区'}）起局的${scopeInfo.title}盘。`,
     ...(termReferenceDateTime
       ? [`节气与年月干支参照实际占时：${termReferenceDateTime}（东八区）。`]
       : []),

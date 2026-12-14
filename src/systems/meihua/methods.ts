@@ -6,6 +6,7 @@ import { getYearSixtyCycle } from '../ganzhi-foundation';
 import type { MeihuaCalculation, MeihuaDirection, MeihuaObjectType, MeihuaSettings } from './types';
 import { EARTHLY_BRANCHES as dizhi } from '../calendar';
 import { randomContext } from '../random';
+import { positiveOneBased } from '../shared/cyclic-count';
 
 export interface MeihuaMethodResult {
   upperTrigramIndex: number;
@@ -31,7 +32,7 @@ const readLunarDate = createLunarDateReader();
 
 function lunarDateParts(date: SolarDay) {
   const lunar = readLunarDate(date);
-  return [getYearSixtyCycle(lunar.year)[1], Math.abs(lunar.signedMonth), lunar.day] as const;
+  return [getYearSixtyCycle(lunar.year)[1], Math.abs(lunar.signedMonth), lunar.day, lunar.signedMonth < 0] as const;
 }
 
 function assertIntegerRange(value: number, label: string, min: number, max: number): void {
@@ -47,23 +48,19 @@ export function resolveTimeMethod(
   ganzhi: DivinationGanzhi,
   date: SolarDay,
 ): MeihuaMethodResult {
-  const [yearZhi, month, day] = lunarDateParts(date);
+  const [yearZhi, month, day, isLeapMonth] = lunarDateParts(date);
   assertIntegerRange(month, '农历月份', 1, 12);
   assertIntegerRange(day, '农历日期', 1, 30);
   const timeZhi = ganzhi.hour.substring(1, 2);
   const timeZhiIndex = branchIndices.get(timeZhi);
   if (!timeZhiIndex) throw new Error(`梅花易数无法识别时支 "${ganzhi.hour}"。`);
-  const yearZhiIndex = branchIndices.get(yearZhi) ?? 0;
+  const yearZhiIndex = branchIndices.get(yearZhi);
+  if (!yearZhiIndex) throw new Error(`梅花易数无法识别农历年支 "${yearZhi}"。`);
   const base = yearZhiIndex + month + day;
   const total = base + timeZhiIndex;
-  return methodResult(base % 8 || 8, total % 8 || 8, total % 6 || 6, {
-    method: '年月日时起卦法', methodKey: 'time', yearZhi, yearZhiIndex, month, day, timeZhi, timeZhiIndex,
+  return methodResult(positiveOneBased(base, 8), positiveOneBased(total, 8), positiveOneBased(total, 6), {
+    method: '年月日时起卦法', methodKey: 'time', yearZhi, yearZhiIndex, month, day, isLeapMonth, timeZhi, timeZhiIndex,
   });
-}
-
-function recordSum(value: number, timeIndex: number) {
-  if (value <= Number.MAX_SAFE_INTEGER - timeIndex) return { totalWithTime: value + timeIndex };
-  return { totalWithTimeExact: (BigInt(value) + BigInt(timeIndex)).toString() };
 }
 
 const countedMethods = tables.countedMethods;
@@ -73,15 +70,17 @@ function resolveCountedMethod(method: keyof typeof countedMethods, count: number
   positiveSafeInteger(count, spec.validation);
   const timeZhiIndex = branchIndices.get(timeBranch);
   if (!timeZhiIndex) throw new Error(`${spec.timing}无法识别起卦时辰`);
-  // Reduce before adding to preserve exact remainders for inputs near MAX_SAFE_INTEGER.
-  const timeRemainder = timeZhiIndex % 8;
+  // 同一个精确总数用于下卦、动爻及复盘取证，不先相加再纠正舍入。
+  const total = count <= Number.MAX_SAFE_INTEGER - timeZhiIndex
+    ? count + timeZhiIndex : BigInt(count) + BigInt(timeZhiIndex);
   return methodResult(
-    count % 8 || 8,
-    (spec.sumForLower ? (count % 8 + timeRemainder) % 8 : timeRemainder) || 8,
-    (count % 6 + timeZhiIndex % 6) % 6 || 6,
+    positiveOneBased(count, 8),
+    positiveOneBased(spec.sumForLower ? total : timeZhiIndex, 8),
+    positiveOneBased(total, 6),
     {
       method: spec.label, methodKey: method, [spec.input]: count,
-      timeZhi: timeBranch, timeZhiIndex, ...recordSum(count, timeZhiIndex),
+      timeZhi: timeBranch, timeZhiIndex,
+      ...(typeof total === 'bigint' ? { totalWithTimeExact: total.toString() } : { totalWithTime: total }),
     },
   );
 }
@@ -109,7 +108,7 @@ export function resolveCharacterMethod(settings: MeihuaSettings): MeihuaMethodRe
   if (textCharacters && textCharacters.length === 0) throw inputError('字数起卦的文字不能为空', 'meihua.characterText');
 
   const characterCount = positiveSafeInteger(
-    settings.characterCount ?? textCharacters?.length ?? settings.characterStrokeCounts?.length,
+    settings.characterCount ?? textCharacters?.length ?? settings.characterStrokeCounts?.length ?? settings.characterTones?.length,
     '字数起卦的字符数',
   );
   if (characterCount > 100) throw inputError('字数起卦的字符数必须不超过100', 'meihua.characterCount');
@@ -161,7 +160,7 @@ export function resolveCharacterMethod(settings: MeihuaSettings): MeihuaMethodRe
   }
 
   const totalNumber = sum([upperNumber, lowerNumber], '字数起卦的总取数');
-  return methodResult(upperNumber % 8 || 8, lowerNumber % 8 || 8, totalNumber % 6 || 6, {
+  return methodResult(positiveOneBased(upperNumber, 8), positiveOneBased(lowerNumber, 8), positiveOneBased(totalNumber, 6), {
     method: '字数起卦法',
     methodKey: 'character',
     ...(characterText ? { characterText } : {}),
@@ -186,7 +185,7 @@ export function resolveDirectionMethod(
   const timeZhiIndex = branchIndices.get(timeBranch) ?? 0;
   if (timeZhiIndex <= 0) throw new Error('方位起卦无法识别起卦时辰');
   const totalWithTime = objectTrigramIndex + directionTrigramIndex + timeZhiIndex;
-  const movingYaoIndex = totalWithTime % 6 || 6;
+  const movingYaoIndex = positiveOneBased(totalWithTime, 6);
   return methodResult(objectTrigramIndex, directionTrigramIndex, movingYaoIndex, {
     method: '方位取象起卦法',
     methodKey: 'direction',

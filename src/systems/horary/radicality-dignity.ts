@@ -1,7 +1,7 @@
 import copy from '../astrology/data/horary-interpretation.json';
 import horaryDataTables from '../astrology/horary-tables.json';
 import type { Engine } from 'caelus';
-import { normalizeDegrees, normalizeLongitude as normDeg, zodiacSignIndex } from '../astronomy/circle-math';
+import { normalizeDegrees, zodiacSignIndex } from '../astronomy/circle-math';
 import {
   TRADITIONAL_RULER_BY_SIGN,
   WESTERN_PLANET_NAMES_ZH as PLANET_ZH,
@@ -15,14 +15,18 @@ import {
   DIURNAL_SECT_PLANETS as DIURNAL_PLANETS,
   UNDER_BEAMS_DEG,
 } from '../astrology/dignities';
-import { CLASSICAL_DIGNITY_SCORING, classicalRulersAt } from '../astrology/dignities';
+import { CLASSICAL_DIGNITY_SCORING, classicalRulersAt, type TermsMode } from '../astrology/dignities';
 import type { CivilTimeZoneInput } from '../shared/civil-time';
 import { solarPlanetaryHour } from '../astrology/planetary-hour';
 import { matchRules } from '../shared/declarative';
 
 export type HoraryHouseSystem = 'regiomontanus' | 'alcabitius' | 'whole_sign';
+export function horaryHouseLabel(system: HoraryHouseSystem) {
+  return horaryDataTables.HOUSE_SYSTEM_ZH[system] + (system === 'whole_sign' ? '' : '宫位制');
+}
 export type ZodiacElement = 'fire' | 'earth' | 'air' | 'water';
 export type PlanetPositions = Record<ClassicalPlanet, { lon: number; speed: number }>;
+export const HORARY_OOB_LIMIT_DEG = 23.4393;
 
 export const HORARY_SCHOOL_LABELS = horaryDataTables.HORARY_SCHOOL_LABELS;
 
@@ -57,6 +61,7 @@ export interface PlanetHoraryStatus {
   solarCondition: 'cazimi' | 'combust' | 'under_beams' | null;
   inSect: boolean;
   viaCombusta: boolean;
+  declinationDeg: number;
   outOfBounds?: boolean;
   besieged?: boolean;
   dignities: string[];
@@ -85,7 +90,7 @@ export interface MoonAspectScanItem {
   aspect: string;
   aspectDeg: number;
   orbDeg: number;
-  phase: 'applying' | 'separating';
+  phase: 'applying' | 'separating' | 'exact';
   julianDay: number;
 }
 
@@ -134,20 +139,20 @@ export const aspectTargets = PTOLEMAIC_ASPECTS.flatMap(({ name, deg }) =>
 export { CAZIMI_DEG, COMBUST_DEG, DIURNAL_PLANETS, UNDER_BEAMS_DEG };
 
 export function signFromLon(lon: number) {
-  const n = normDeg(lon);
+  const n = normalizeDegrees(lon);
   const idx = zodiacSignIndex(n);
   return { sign: SIGNS_ORDER[idx]!, signIndex: idx, signDeg: n - idx * 30 };
 }
 
 export function formatSignDeg(signZh: string, signDeg: number): string {
   const totalMin = Math.round(signDeg * 60);
-  if (totalMin >= 1800) {
-    const idx = SIGNS_ORDER.findIndex((s) => SIGN_ZH[s] === signZh);
-    if (idx >= 0) {
-      const nextSign = SIGNS_ORDER[(idx + 1) % 12]!;
-      return `${SIGN_ZH[nextSign] ?? nextSign} 0°00'`;
+  // 整度可能换界、换面或跨过燃烧之路端点，不能把临界两侧都报成整度。
+  if (totalMin % 60 === 0 && !Number.isInteger(signDeg)) {
+    for (let digits = 3; digits <= 8; digits++) {
+      const text = signDeg.toFixed(digits);
+      if (!Number.isInteger(Number(text))) return `${signZh} ${text}°`;
     }
-    return `${signZh} 29°59'`;
+    return `${signZh} ${signDeg}°`;
   }
   const d = Math.floor(totalMin / 60);
   const m = totalMin % 60;
@@ -155,7 +160,7 @@ export function formatSignDeg(signZh: string, signDeg: number): string {
 }
 
 export function isViaCombusta(lon: number): boolean {
-  const n = normDeg(lon);
+  const n = normalizeDegrees(lon);
   return n >= 195 && n <= 225;
 }
 
@@ -192,6 +197,12 @@ export function evaluateRadicality(
 }
 
 type Rulers = ReturnType<typeof classicalRulersAt>;
+
+/** 卜卦沿用 Lilly 水象三分主，日夜皆火星；西占本命仍独立按 Dorotheus 取主。 */
+export function horaryRulersAt(longitude: number, dayChart: boolean, termsMode: TermsMode): Rulers {
+  const rulers = classicalRulersAt(longitude, dayChart, termsMode);
+  return zodiacSignIndex(longitude) % 4 === 3 ? { ...rulers, triplicity: 'mars' } : rulers;
+}
 export type RulersByPlanet = Record<ClassicalPlanet, Rulers>;
 
 const receptionDignities = copy.receptionDignities as Record<ReceptionDetail['dignitiesHeld'][number], Exclude<keyof Rulers, 'detriment' | 'fall'>>;

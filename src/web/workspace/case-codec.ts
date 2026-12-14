@@ -1,6 +1,6 @@
 import { asNumber, asRecord, asString } from '../../lib/record-coerce';
 import { optionalString, pickStringFields, readJsonRecord } from '../browser-storage';
-import { isSynastryRelationship, type SynastryRelationship } from '../../systems/focus-presets';
+import { isSynastryRelationship, type SynastryRelationship } from '../../systems/synastry-relationships';
 import type { ExtractedBirthTimeKind } from '../../router-model/birth-extractor';
 import { caseRowId } from './archive-merge';
 import {

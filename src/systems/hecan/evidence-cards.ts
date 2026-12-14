@@ -160,6 +160,8 @@ function buildQimenEvidenceCard(entry: HecanComputedEntry): string {
 
   const base = asRec(data.baseChart);
   if (!base) return '';
+  const policy = asArr(asRec(entry.result.summary)?.lines)
+    .filter((line): line is string => typeof line === 'string' && /^(?:排局口径|阶段模型)：/u.test(line));
   const dun = `${base.isYangDun ? '阳遁' : '阴遁'}${String(base.juShu ?? '')}局`;
   const zhiFu = asStr(base.zhiFu);
   const zhiShi = asStr(base.zhiShi);
@@ -190,6 +192,7 @@ function buildQimenEvidenceCard(entry: HecanComputedEntry): string {
 
   return [
     `局象：${dun} · 值符${zhiFu} · 值使${zhiShi}${horse ? ` · 马星${horse}` : ''}${voidPalaces ? ` · 空亡${voidPalaces}` : ''}`,
+    policy.join(' · '),
     markers.length ? `▸ 个人标记：\n${markers.join('\n')}` : '',
     topics.length ? `▸ 事项用神落宫：${topics.join('｜')}` : '',
     prompt('pattern'),

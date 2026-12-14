@@ -3,11 +3,12 @@ import { inputError } from '../../core/domain-error-base';
 import type { liuyaoInput } from '../../schemas/index';
 import { randomContext } from '../random';
 import { fnv1a32 } from '../shared/hash';
+import { positiveOneBased } from '../shared/cyclic-count';
 
 type Options = NonNullable<z.infer<typeof liuyaoInput>['liuyao']>;
 type Coin = 2 | 3;
 type Yao = 6 | 7 | 8 | 9;
-type CoinThrow = { coins: [Coin, Coin, Coin]; total: Yao };
+export type CoinThrow = { coins: [Coin, Coin, Coin]; total: Yao };
 type Change = { initial: number; left: number; right: number; hanging: 1; leftRemainder: number; rightRemainder: number; removed: number; remaining: number };
 type YarrowSplitSource = NonNullable<Options['yarrowSplitSource']>;
 
@@ -20,7 +21,7 @@ type Yarrow = {
   lines: { changes: Change[]; value: Yao }[];
   yaos: Yao[];
   samplingModel: typeof yarrowSamplingModels[YarrowSplitSource];
-  splitSource?: YarrowSplitSource;
+  splitSource: YarrowSplitSource;
 };
 type Generation = { method: 'time' | 'manual' | 'coins' | 'yarrow'; coinSource?: 'user-record' | 'simulated'; coinThrows?: CoinThrow[]; yarrow?: Yarrow };
 
@@ -50,8 +51,8 @@ export function castYarrowLine(splits: readonly number[] = [], source?: () => nu
     }
     if (!Number.isInteger(left) || left < 1 || left > remaining - 2) throw inputError(`第${line + 1}爻第${turn + 1}变左堆须为1至${remaining - 2}的整数。`, 'liuyao.yarrowSplits');
     const right = remaining - left;
-    const leftRemainder = ((left - 1) % 4) + 1;
-    const rightRemainder = ((right - 2) % 4) + 1;
+    const leftRemainder = positiveOneBased(left, 4);
+    const rightRemainder = positiveOneBased(right - 1, 4); // 右堆先挂一
     const removed = 1 + leftRemainder + rightRemainder;
     changes.push({ initial: remaining, left, right, hanging: 1, leftRemainder, rightRemainder, removed, remaining: remaining - removed });
     remaining -= removed;
@@ -66,11 +67,21 @@ export function castYarrow(splits?: readonly number[], splitSource?: YarrowSplit
   }
   if (splits !== undefined && (!Array.isArray(splits) || splits.length !== 18)) throw inputError('蓍草分堆记录必须恰好包含十八变。', 'liuyao.yarrowSplits');
   const lines = Array.from({ length: 6 }, (_, line) => castYarrowLine(splits?.slice(line * 3, line * 3 + 3), undefined, line));
+  const source = splitSource ?? (splits ? 'user-record' : 'simulated');
   return {
     lines, yaos: lines.map((line) => line.value),
-    samplingModel: yarrowSamplingModels[splitSource ?? (splits ? 'user-record' : 'simulated')],
-    ...(splitSource !== undefined ? { splitSource } : {}),
+    samplingModel: yarrowSamplingModels[source],
+    splitSource: source,
   };
+}
+
+function coinThrow(coins: CoinThrow['coins']): CoinThrow {
+  return { coins, total: (coins[0] + coins[1] + coins[2]) as Yao };
+}
+
+export function castThreeCoins(random: ReturnType<typeof randomContext>): CoinThrow {
+  const coin = (): Coin => random.integer(2) === 0 ? 2 : 3;
+  return coinThrow([coin(), coin(), coin()]);
 }
 
 export function castLiuyao(timestamp: number, options: Options = {}): { yaos: Yao[]; generation: Generation } {
@@ -94,17 +105,13 @@ export function castLiuyao(timestamp: number, options: Options = {}): { yaos: Ya
     if (!Array.isArray(options.coinThrows) || options.coinThrows.length !== 6) throw inputError('六爻手摇记录必须恰好包含 6 爻。', 'liuyao.coinThrows');
     for (const [index, item] of options.coinThrows.entries()) {
       if (!item || !Array.isArray(item.coins) || item.coins.length !== 3 || !item.coins.every((coin) => coin === 2 || coin === 3)) throw inputError(`第${index + 1}爻必须包含三枚有效铜钱。`, 'liuyao.coinThrows');
-      const coins = [...item.coins] as [Coin, Coin, Coin];
-      const total = coins.reduce<number>((sum, value) => sum + value, 0) as Yao;
-      if (total !== item.total) throw inputError(`第${index + 1}爻的铜钱合计与爻值不一致。`, 'liuyao.coinThrows');
-      coinThrows.push({ coins, total });
+      const recorded = coinThrow([...item.coins] as CoinThrow['coins']);
+      if (recorded.total !== item.total) throw inputError(`第${index + 1}爻的铜钱合计与爻值不一致。`, 'liuyao.coinThrows');
+      coinThrows.push(recorded);
     }
   } else {
     const random = randomContext(method === 'time' ? timeSource(timestamp) : undefined);
-    for (let i = 0; i < 6; i++) {
-      const coins = Array.from({ length: 3 }, () => random.integer(2) === 0 ? 2 : 3) as [Coin, Coin, Coin];
-      coinThrows.push({ coins, total: coins.reduce<number>((sum, coin) => sum + coin, 0) as Yao });
-    }
+    for (let i = 0; i < 6; i++) coinThrows.push(castThreeCoins(random));
   }
   const yaos = coinThrows.map((item) => item.total);
   return method === 'time' ? { yaos, generation: { method } }

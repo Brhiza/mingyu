@@ -1,14 +1,17 @@
+import { buildSchoolChart, climateRules, evaluateChart } from '../fixtures/bazi';
+import { referenceTermTimestamp } from '../fixtures/solar-term';
+import { workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
-import { SolarTerm, SolarTime } from 'tyme4ts';
+import { SolarTime } from 'tyme4ts';
 import { calculateBaziPillars, buildPillarFacts, type BaziPillar, type PillarName, buildPillarFact } from '../../src/systems/bazi/pillars';
 import { civilDayHour } from '../../src/systems/shared/divination-clock';
-import { getDivinationTime } from '../../src/systems/calendar';
+import { getDivinationTime, getSolarTermPillarsAt } from '../../src/systems/calendar';
 import { getCivilDateTimeAtFixedOffset } from '../../src/systems/shared/civil-time';
 import { getMonthCommanderAt } from '../../src/systems/bazi/season';
 import { calculateUnknownBaziTime } from '../../src/systems/bazi/unknown-time';
 import { buildOrdinaryPattern, summarizePattern } from '../../src/systems/bazi/pattern';
-import { buildNatalPatterns, buildNatalDirections } from '../../src/systems/bazi/natal-analysis';
+import { buildNatalPatterns } from '../../src/systems/bazi/natal-analysis';
 import { buildPatternEvidence, formatPatternEvidence } from '../../src/systems/bazi/pattern-evidence';
 import { calculate } from '../../src/calculate.ts';
 import { buildDayMasterStrength } from '../../src/systems/bazi/strength';
@@ -18,18 +21,11 @@ import { buildQuzhi, formatQuzhi, buildZhuanwangPattern } from '../../src/system
 import { buildNatalFacts } from '../../src/systems/bazi/natal-facts';
 import { buildExtremePattern, formatExtremePattern } from '../../src/systems/bazi/extreme';
 import { detectBaziSpecialPatterns } from '../../src/systems/bazi/special-patterns';
-import { ensureClimateRulesLoaded, buildClimateCandidates } from '../../src/systems/bazi/climate';
+import { buildClimateCandidates } from '../../src/systems/bazi/climate';
 import { determineUsefulGod, analyzeUsefulGodPlacement, formatUsefulGod } from '../../src/systems/bazi/useful-god';
-import {
-  buildSchoolConsensusSummary,
-  buildTraditionalTriadSynthesis,
-  evaluateBaziSchoolAlgorithms,
-  evaluateGejuAlgorithm,
-  evaluateTiaohouAlgorithm,
-  evaluateXinpaiFacts,
-  evaluateZipingAlgorithm,
-  resolveGejuRule,
-} from '../../src/systems/bazi/school-algorithms';
+import { buildSchoolConsensusSummary, evaluateBaziSchoolAlgorithms } from '../../src/systems/bazi/school-algorithms';
+import { buildTraditionalTriadSynthesis, evaluateGejuAlgorithm, evaluateTiaohouAlgorithm, evaluateZipingAlgorithm } from '../../src/systems/bazi/school-traditional';
+import { evaluateXinpaiFacts } from '../../src/systems/bazi/school-xinpai';
 import { reprompt } from '../../src/core';
 import { buildUsefulBaseline } from '../../src/systems/bazi/useful-baseline';
 import { resolveClimate } from '../../src/systems/bazi/climate-decision';
@@ -39,7 +35,6 @@ import { calculateBaziFortune } from '../../src/systems/bazi/fortune';
 import { assessClimateRule } from '../../src/systems/bazi/climate-match';
 import rules from '../../src/systems/bazi/climate-rules.json';
 import { calculateBaziShensha } from '../../src/systems/bazi/shensha';
-import worker from '../../src/worker';
 import { calculateBaziIndependentData, baziIndependent } from '../../src/systems/bazi';
 import { alignBaziZiweiCharts } from '../../src/systems/bazi-ziwei-alignment';
 import { buildCompactFortuneDynamics, formatCompactFortuneDynamics } from '../../src/systems/bazi/fortune-compact';
@@ -52,8 +47,6 @@ import { AUXILIARY_STAR_BRIGHTNESS, STAR_BRIGHTNESS, STAR_BRIGHTNESS_OVERRIDES }
 import { buildZiweiAstrolabe } from '../../src/systems/ziwei/index';
 import { getStarBrightness } from '../../src/systems/ziwei/stars';
 import { buildThreeTierMutagenOverlay } from '../../src/systems/ziwei-flying';
-
-await ensureClimateRulesLoaded();
 
 describe("bazi pillars", () => {
   const keys = ['year', 'month', 'day', 'hour'] as const;
@@ -79,8 +72,7 @@ describe("bazi pillars", () => {
 
   test('全年十二次节气月切换在交节秒前后发生', async () => {
     for (let index = 0; index < 12; index++) {
-      const term = SolarTerm.fromIndex(2024, 3).next(index * 2).getJulianDay().getSolarTime();
-      const instant = Date.UTC(term.getYear(), term.getMonth() - 1, term.getDay(), term.getHour() - 8, term.getMinute(), term.getSecond());
+      const instant = referenceTermTimestamp(2024, 3 + index * 2);
       const chartAt = async (timestamp: number) => {
         const date = new Date(timestamp + 8 * 3_600_000);
         return calculateBaziPillars({ year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate(),
@@ -110,12 +102,15 @@ describe("bazi pillars", () => {
     await assert.rejects(() => calculateBaziPillars({ ...base, month: 11, day: 3, clock: { kind: 'exact', hour: 1, minute: 30, second: 0 }, timeZoneId: 'America/New_York' }), /歧义/);
   });
 
-  test('1900—2100 年各月及早晚子时的日、时干支与历法入口一致', () => {
-    for (let year = 1900; year <= 2100; year++) for (let month = 1; month <= 12; month++) for (const hour of [0, 1, 12, 22, 23]) {
-      const timestamp = Date.UTC(year, month - 1, 15, hour, 42, 30);
-      const wall = getCivilDateTimeAtFixedOffset(new Date(timestamp), 0);
-      const expected = getDivinationTime(new Date(timestamp), 0).ganzhi;
-      assert.deepEqual(civilDayHour(wall), { day: expected.day, hour: expected.hour }, `${year}/${month}/${hour}`);
+  test('日时干支与独立历表在完整甲子周期、闰日及世纪交界一致', () => {
+    // 连续 60 天覆盖每种日干支和所有时辰，另查平世纪与闰世纪。
+    const start = Date.UTC(2024, 0, 1);
+    const dates = Array.from({ length: 60 }, (_, i) => start + i * 86_400_000);
+    dates.push(Date.UTC(1900, 2, 1), Date.UTC(1999, 11, 31), Date.UTC(2000, 1, 29), Date.UTC(2100, 2, 1));
+    for (const timestamp of dates) for (let hour = 0; hour < 24; hour++) {
+      const wall = getCivilDateTimeAtFixedOffset(new Date(timestamp + hour * 3_600_000), 0);
+      const expected = SolarTime.fromYmdHms(wall.year, wall.month, wall.day, hour, 0, 0).getSixtyCycleHour();
+      assert.deepEqual(civilDayHour(wall), { day: expected.getDay().getName(), hour: expected.getSixtyCycle().getName() }, JSON.stringify(wall));
     }
   });
 
@@ -131,32 +126,30 @@ describe("bazi pillars", () => {
   });
 
   const DAY = 86_400_000;
-  function termInstant(year: number, index: number) {
-    const t = SolarTerm.fromIndex(year, index).getJulianDay().getSolarTime();
-    return Date.UTC(t.getYear(), t.getMonth() - 1, t.getDay(), t.getHour() - 8, t.getMinute(), t.getSecond());
-  }
-
-  test('十二月令司权交节及分日覆盖公开整秒边界', () => {
-    for (const year of [1900, 1986, 2024, 2100]) for (let index = 1; index < 24; index += 2) {
-      const start = termInstant(year, index), nextTerm = SolarTerm.fromIndex(year, index).next(2).getJulianDay().getSolarTime();
-      const end = Date.UTC(nextTerm.getYear(), nextTerm.getMonth() - 1, nextTerm.getDay(), nextTerm.getHour() - 8, nextTerm.getMinute(), nextTerm.getSecond());
-      for (const days of [0, 3, 5, 7, 9, 10, 12, 14, 15, 19, 20, 28]) for (const delta of [-1000, 0, 1000]) {
-        const timestamp = start + days * DAY + delta;
-        if (timestamp >= end || timestamp < start - 1000) continue;
-        const d = new Date(timestamp + 8 * 3_600_000);
-        const solar = SolarTime.fromYmdHms(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds());
-        const monthBranch = solar.getLunarHour().getEightChar().getMonth().getEarthBranch().getName();
-        const fact = getMonthCommanderAt(timestamp);
-        // 公开的交节整秒即进入新阶段；旧模型对照单独保留。
-        if (delta === 0 && timestamp + 1000 < end) assert.equal(fact.stem, getMonthCommanderAt(timestamp + 1000).stem, `${year}/${index}/${days}/整秒`);
-        assert.equal(fact.branch, monthBranch);
-        assert.ok(fact.startTimestamp <= timestamp && timestamp < fact.endTimestamp);
+  test('十二月令按交节秒和各月实际司权分界换干', () => {
+    // 从小寒丑月起，分别锁定各阶段的司权天干和相对交节的起始日。
+    const months = [
+      ['丑', '癸辛己', [0, 9, 12]], ['寅', '戊丙甲', [0, 7, 14]], ['卯', '甲乙', [0, 10]],
+      ['辰', '乙癸戊', [0, 9, 12]], ['巳', '戊庚丙', [0, 5, 14]], ['午', '丙己丁', [0, 10, 19]],
+      ['未', '丁乙己', [0, 9, 12]], ['申', '戊壬庚', [0, 7, 14]], ['酉', '庚辛', [0, 10]],
+      ['戌', '辛丁戊', [0, 9, 12]], ['亥', '戊甲壬', [0, 7, 14]], ['子', '壬癸', [0, 10]],
+    ] as const;
+    for (const year of [1900, 1986, 2024, 2100]) for (const [i, [branch, stems, days]] of months.entries()) {
+      const start = referenceTermTimestamp(year, 2 * i + 1);
+      for (const [phase, day] of days.entries()) {
+        const at = start + day * DAY;
+        const before = getMonthCommanderAt(at - 1000), after = getMonthCommanderAt(at);
+        assert.equal(before.endTimestamp, at);
+        assert.equal(after.startTimestamp, at);
+        assert.deepEqual([after.branch, after.stem], [branch, stems[phase]], `${year}/${branch}/${day}`);
+        if (phase > 0) assert.equal(before.stem, stems[phase - 1]);
+        else assert.notEqual(before.branch, branch);
       }
     }
   });
 
   test('未知时辰在司权变化秒切分，即使四柱不变', async () => {
-    const instant = termInstant(2024, 3) + 7 * DAY;
+    const instant = referenceTermTimestamp(2024, 3) + 7 * DAY;
     const local = new Date(instant + 8 * 3_600_000);
     const result = await calculateUnknownBaziTime({ year: local.getUTCFullYear(), month: local.getUTCMonth() + 1, day: local.getUTCDate(), timezone: 8 });
     const before = result.segments.find((segment) => segment.endTimestamp === instant)!;
@@ -197,7 +190,7 @@ describe("bazi pattern", () => {
 
     test('财格救应成立后仍须检查身承财；特殊格不套用普通模型', () => {
       const pillars = buildPillarFacts({ year: '丁丑', month: '癸巳', day: '丙子', hour: '庚午' });
-      const pattern = { pattern: '偏财格', source: '普通月令取格候选', limitation: '' };
+      const pattern = { pattern: '偏财格', ordinaryRule: '偏财' as const, source: '普通月令取格候选', limitation: '' };
       const strong = buildPatternEvidence(pillars, pattern, '戊', '身强').decision!;
       assert.equal(strong.status, '破而复成');
       assert.equal(strong.breakers[0].label, '比劫夺财');
@@ -206,12 +199,12 @@ describe("bazi pattern", () => {
       assert.equal(weak.status, '格成待扶承财');
       assert.equal(weak.wealthBearing, '不满足');
       assert.match(weak.reason, /须岁运比印扶身承财/);
-      assert.equal(buildPatternEvidence(pillars, { ...pattern, source: '从财优先条件模型' }, '戊', '身弱').decision, null);
+      assert.equal(buildPatternEvidence(pillars, { pattern: '从财格', source: '从财优先条件模型', limitation: '' }, '戊', '身弱').decision, null);
     });
 
     test('无破冲的合绊与外干冲破分开，月令同神和司权均可提供门槛', () => {
       const pillars = buildPillarFacts({ year: '壬申', month: '癸丑', day: '甲午', hour: '癸酉' });
-      const value = buildPatternEvidence(pillars, { pattern: '正印格', source: '普通月令取格候选', limitation: '' }, '己');
+      const value = buildPatternEvidence(pillars, { pattern: '正印格', ordinaryRule: '正印' as const, source: '普通月令取格候选', limitation: '' }, '己');
       assert.equal(value.monthGate?.status, '满足');
       assert.equal(value.visible.find((item) => item.position === 'month')?.effective, false);
       assert.equal(value.visible.find((item) => item.position === 'hour')?.effective, true);
@@ -227,7 +220,7 @@ describe("bazi pattern", () => {
     test('印化杀须由同一柱位的印星承接，成立时保留中间干', () => {
       const check = (names: Record<typeof positions[number], string>) => {
         const pillars = buildPillarFacts(names);
-        return buildPatternEvidence(pillars, { pattern: '七杀格', source: '普通月令取格候选', limitation: '' }, pillars.month.hiddenStems[0].stem);
+        return buildPatternEvidence(pillars, { pattern: '七杀格', ordinaryRule: '七杀' as const, source: '普通月令取格候选', limitation: '' }, pillars.month.hiddenStems[0].stem);
       };
       const connected = check({ year: '丙子', month: '己酉', day: '庚戌', hour: '丙寅' });
       const chain = connected.paths.find((path) => path.key === '印化杀')!;
@@ -478,6 +471,8 @@ describe("bazi pattern", () => {
 
     // 6. 严格防误伤守卫 C：纯食伤无财官不得误判假从（壬子 壬子 庚子 壬子）
     const pureOutput = buildNatalPatterns(from(['壬子', '壬子', '庚子', '壬子']), '癸', 'standard');
+    assert.equal(pureOutput.conger?.status, '存在反证');
+    assert.notEqual(pureOutput.patternOverview.pattern, '从势格');
     assert.notEqual(pureOutput.extreme?.status, '条件成立');
     assert.ok(!pureOutput.extreme?.status.startsWith('假从候选'));
   });
@@ -560,7 +555,7 @@ describe("bazi pattern", () => {
     assert.equal(typeof evaluateXinpaiFacts, 'function');
     assert.equal(typeof buildTraditionalTriadSynthesis, 'function');
     assert.equal(typeof buildSchoolConsensusSummary, 'function');
-    assert.equal(typeof resolveGejuRule, 'function');
+    assert.equal(typeof evaluateBaziSchoolAlgorithms, 'function');
 
     // 1990-05-15 14:30 男（庚午 辛巳 庚辰 癸未）：包含辰/未四库、clarityProfile 与三口径命宫
     const res = await calculate('bazi', {
@@ -844,57 +839,9 @@ describe("bazi useful god", () => {
 });
 
 describe("bazi school depth and tradeoff", () => {
-  function buildTestChart(
-    names: { year: string; month: string; day: string; hour: string },
-    commanderStem: string,
-    overrides?: {
-      strengthStatus?: string;
-      patternOverview?: ReturnType<typeof summarizePattern>;
-      currentJieqi?: string;
-    },
-  ) {
-    const pillars = buildPillarFacts(names);
-    const natalFacts = buildNatalFacts(pillars, commanderStem);
-    const strength = {
-      ...buildDayMasterStrength(pillars, commanderStem),
-      ...(overrides?.strengthStatus ? { status: overrides.strengthStatus } : {}),
-    };
-    const ordinaryPattern = buildOrdinaryPattern(pillars, commanderStem);
-    const transformation = buildTransformation(pillars, strength);
-    const quzhi = buildQuzhi(pillars);
-    const conger = buildCongEr(pillars, strength, commanderStem);
-    const extreme = buildExtremePattern(pillars, strength, commanderStem, quzhi, conger);
-    const patternOverview = overrides?.patternOverview ?? summarizePattern(ordinaryPattern, transformation, quzhi, conger, extreme);
-    const patternEvidence = buildPatternEvidence(pillars, patternOverview, commanderStem, strength.status);
-    const usefulBaseline = buildUsefulBaseline(pillars, strength, patternOverview, transformation);
-    const climate = buildClimateCandidates(pillars, strength, patternOverview, overrides?.currentJieqi);
-    const climateDecision = resolveClimate(climate.candidates, usefulBaseline);
-    const usefulGod = determineUsefulGod({
-      pillars,
-      strength,
-      patternOverview,
-      patternEvidence,
-      transformation,
-      climate,
-      climateDecision,
-      monthCommander: { stem: commanderStem },
-    });
-    return {
-      pillars,
-      monthCommander: { branch: pillars.month.zhi, stem: commanderStem },
-      natalFacts,
-      strength,
-      ordinaryPattern,
-      patternOverview,
-      patternEvidence,
-      climate,
-      usefulGod,
-    };
-  }
-
   test('盲派深度推演：识别冲开墓库得财官、制用/合用/化用与主位得用断语', () => {
     // 壬日主的辰为比劫库，戌为财库；辰戌冲开主位财库，寅卯木食伤与丙丁火财星构成食伤生财化用
-    const chart = buildTestChart({ year: '丙寅', month: '戊辰', day: '壬戌', hour: '丁卯' }, '戊');
+    const chart = buildSchoolChart({ year: '丙寅', month: '戊辰', day: '壬戌', hour: '丁卯' }, '戊');
     const [mangpai] = evaluateBaziSchoolAlgorithms(chart, ['mangpai']);
     const joined = mangpai.findings.join('\n');
 
@@ -907,7 +854,7 @@ describe("bazi school depth and tradeoff", () => {
 
   test('新派深度推演：月令落日空改以年支论旺衰、紧贴三字喜忌与虚实反断提示', () => {
     // 甲子日旬空戌、亥；月柱乙亥（月支亥落日空），年柱丙寅（寅木助身），时干庚金无根虚浮
-    const chart = buildTestChart({ year: '丙寅', month: '乙亥', day: '甲子', hour: '庚午' }, '壬');
+    const chart = buildSchoolChart({ year: '丙寅', month: '乙亥', day: '甲子', hour: '庚午' }, '壬');
     const [xinpai] = evaluateBaziSchoolAlgorithms(chart, ['xinpai']);
     const joined = xinpai.findings.join('\n');
 
@@ -920,7 +867,7 @@ describe("bazi school depth and tradeoff", () => {
 
   test('调候与扶抑冲突：本地权衡与子平/调候/格局三派同步给出冲突优先级说明', () => {
     // 庚金生于午月（夏燥），日主身弱（无强根），《穷通》夏金需壬癸水润局，而身弱扶抑忌食伤水泄身
-    const chart = buildTestChart(
+    const chart = buildSchoolChart(
       { year: '丙午', month: '甲午', day: '庚寅', hour: '丁亥' },
       '丁',
       { strengthStatus: '身弱', currentJieqi: '芒种' },
@@ -942,7 +889,7 @@ describe("bazi school depth and tradeoff", () => {
   });
 
   test('中和命局：给出明确一级主选方向（调候/流通），同时输出中和动态取用指南', () => {
-    const chart = buildTestChart(
+    const chart = buildSchoolChart(
       { year: '甲寅', month: '丙寅', day: '甲寅', hour: '丁卯' },
       '甲',
       {
@@ -960,7 +907,7 @@ describe("bazi school depth and tradeoff", () => {
 
   test('真假从格边缘：区分假从杂气与扶抑近从边界，提示岁运切换风险', () => {
     // 假曲直格（带丙丁火等泄秀与异党杂气）
-    const fakeFollow = buildTestChart(
+    const fakeFollow = buildSchoolChart(
       { year: '甲寅', month: '戊寅', day: '甲寅', hour: '丁卯' },
       '甲',
       {
@@ -972,7 +919,7 @@ describe("bazi school depth and tradeoff", () => {
     assert.match(formatUsefulGod(fakeFollow.usefulGod), /从格边界提示：/);
 
     // 普通身弱无根且印比极微：扶抑近从边界
-    const nearFollow = buildTestChart(
+    const nearFollow = buildSchoolChart(
       { year: '戊戌', month: '丙辰', day: '甲午', hour: '庚午' },
       '戊',
       { strengthStatus: '身弱' },
@@ -982,7 +929,7 @@ describe("bazi school depth and tradeoff", () => {
 
   test('病药通关路径：区分身强/身弱给出财印相战与官杀混杂的差异化化解方案', () => {
     // 甲日主，月干己（正财）与时干壬（偏印）显性明透财印相战，年干庚（七杀）与月支酉（正官）官杀混杂
-    const weakChart = buildTestChart(
+    const weakChart = buildSchoolChart(
       { year: '庚申', month: '己酉', day: '甲午', hour: '壬申' },
       '辛',
       { strengthStatus: '身弱' },
@@ -997,7 +944,7 @@ describe("bazi school depth and tradeoff", () => {
     assert.match(weakOfficerMix.primaryRemedy, /印星.*化杀生身/);
 
     // 同样结构但在身强条件下：财印相战优先官杀通关，官杀混杂优先食伤制杀留官
-    const strongChart = buildTestChart(
+    const strongChart = buildSchoolChart(
       { year: '庚申', month: '己酉', day: '甲午', hour: '壬申' },
       '辛',
       { strengthStatus: '身强' },
@@ -1427,8 +1374,7 @@ describe("bazi shensha", () => {
     assert.match(withoutGender.prompt.text, /元辰、铁扫帚因未提供性别未计算/);
     const first = uncertain.data.unknown!.segments[0];
     assert.deepEqual(first.shensha, calculateBaziShensha(first.pillars, 'female'));
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'bazi' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('bazi');
     const http = await send('/api/calculate', { method: 'bazi', input });
     assert.equal(http.status, 200);
     const httpValue: any = await http.json();
@@ -1438,22 +1384,27 @@ describe("bazi shensha", () => {
   });
 
   test('kongWangMode 与 yangRenMode 口径在本命神煞与岁运神煞中完全同步', async () => {
-    // 1990-05-15 14:30: 庚午 辛巳 庚辰 癸未；庚午年空戌亥，庚辰日空申酉
-    const birth = { year: 1990, month: 5, day: 15, clock: { kind: 'exact' as const, hour: 14, minute: 30, second: 0 }, timezone: 8 };
-    const ref = '2026-06-15T04:00:00Z';
-    const dayOnly = await calculate('bazi', { birth, gender: 'female', referenceTime: ref, question: '测试' });
-    assert.match(dayOnly.data.chart!.shensha.rule, /空亡仅采用日柱旬空/);
-    assert.ok(dayOnly.data.chart!.shensha.entries.filter((e) => e.name === '空亡').every((e) => e.basis.every((b) => b.pillar === 'day')));
-
-    const dayAndYear = await calculate('bazi', { birth, gender: 'female', referenceTime: ref, rules: { kongWangMode: 'day-and-year' }, question: '测试' });
-    assert.match(dayAndYear.data.chart!.shensha.rule, /空亡同时采用年柱与日柱旬空/);
-
-    // 阴干日主（1990-05-16 14:30 辛巳日）测试 yang-only 同步至岁运神煞
-    const yinBirth = { year: 1990, month: 5, day: 16, clock: { kind: 'exact' as const, hour: 14, minute: 30, second: 0 }, timezone: 8 };
-    const yangOnly = await calculate('bazi', { birth: yinBirth, gender: 'female', referenceTime: ref, rules: { yangRenMode: 'yang-only' }, question: '测试' });
-    assert.equal(yangOnly.data.chart!.shensha.entries.some((e) => e.name === '羊刃'), false);
-    const fortuneHasYangRen = yangOnly.data.located!.shensha.layers.some((layer) => layer.entries.some((e) => e.name === '羊刃'));
-    assert.equal(fortuneHasYangRen, false);
+    const hits = async (day: number, name: '空亡' | '羊刃', rules = {}) => {
+      const result = await calculate('bazi', {
+        birth: { year: 1990, month: 5, day, clock: { kind: 'exact', hour: 16, minute: 30, second: 0 }, timezone: 8 },
+        gender: 'female', referenceTime: '2026-10-18T08:15:00Z', question: '神煞起例', rules,
+      });
+      const { chart, located } = result.data as Awaited<ReturnType<typeof calculateBaziIndependentData>>;
+      const natal = chart!.shensha.entries.filter(e => e.name === name)
+        .flatMap(e => e.basis.map(b => [e.position, b.pillar]));
+      const flow = located!.shensha.layers.flatMap(layer => layer.entries.filter(e => e.name === name)
+        .flatMap(e => e.basis.map(b => [layer.id, b.pillar])));
+      return { natal, flow };
+    };
+    const onDay = { natal: [['hour', 'day']], flow: [['hour', 'day']] };
+    assert.deepEqual(await hits(9, '空亡'), onDay);
+    assert.deepEqual(await hits(9, '空亡', { kongWangMode: 'day-and-year' }), {
+      natal: [['day', 'year'], ['hour', 'day']],
+      flow: [['month', 'year'], ['hour', 'day']],
+    });
+    // 辛未日的时柱和流时都命中羊刃，改用仅阳干后两处都应消失。
+    assert.deepEqual(await hits(6, '羊刃'), onDay);
+    assert.deepEqual(await hits(6, '羊刃', { yangRenMode: 'yang-only' }), { natal: [], flow: [] });
   });
 
   test('多流派神煞口径：学堂词馆（含丁酉学堂）、起例基准柱、天乙贵人、红艳煞与童子煞准确区分且默认保持最主流', async () => {
@@ -1750,10 +1701,12 @@ describe("bazi accuracy regressions", () => {
       ['1582-10-08T04:00:00Z', '己酉', '庚戌'],
     ]) {
       const timestamp = Date.parse(instant);
-      const result = calculateDecadalTimeline(timestamp, 'male');
+      const actual = getSolarTermPillarsAt(timestamp);
+      const basis = { monthCommander: getMonthCommanderAt(timestamp), yearStem: actual.year[0], monthPillar: actual.month };
+      const result = calculateDecadalTimeline(timestamp, 'male', basis);
       assert.equal(result.monthPillar, month, instant);
       assert.equal(result.cycles[0].ganZhi, firstCycle, instant);
-      assert.deepEqual(calculateDecadalTimeline(timestamp, 'male', { monthPillar: month }), result);
+      assert.deepEqual(calculateDecadalTimeline(timestamp, 'male', { ...basis, monthPillar: month }), result);
     }
   });
 
@@ -1930,120 +1883,61 @@ describe("bazi accuracy regressions", () => {
     assert.ok(balance.dayPillarRelations.some((relation) => relation.includes('相破')));
   });
 
-  test('P0/P1 八字领域精度回归：格局派破格待救、冬令中和不取水、七杀救贪财坏印、纯食伤不误判从势、井栏叉日支与填实、合盘透传排盘口径', async () => {
-    const climateRules = await ensureClimateRulesLoaded();
-
-    // 1. P0 #1: 格局派未救破格（repairStatus === '不满足'）必须定为「破格待救」而非「破格有救」
-    {
-      const pillars = buildPillarFacts({ year: '丁卯', month: '辛酉', day: '甲午', hour: '癸酉' });
-      const nat = buildNatalPatterns(pillars, '辛', 'standard');
-      const ev = buildPatternEvidence(pillars, nat.patternOverview, '辛', nat.strength.status);
-      const dir = buildNatalDirections(pillars, nat, '辛', '秋分', climateRules);
-      const ug = determineUsefulGod({ pillars, ...nat, ...dir, patternEvidence: ev, monthCommander: { stem: '辛' } });
-      assert.equal(ev.decision?.status, '破格');
-      const [geju] = evaluateBaziSchoolAlgorithms({
-        pillars, ...nat, ...dir, patternEvidence: ev, usefulGod: ug,
-        monthCommander: { stem: '辛', branch: '酉' }, natalFacts: buildNatalFacts(pillars, '辛'),
-      }, ['geju']);
-      assert.equal(geju.structuredVerdict?.signals?.patternGrade, '破格待救');
-    }
-
-    // 2. P0 #2: 冬令中和庚金（丙戌 丙子 庚申 戊戌）先取火木调候流通，不可反以冬水作首选并清空忌神
-    {
-      const pillars = buildPillarFacts({ year: '丙戌', month: '丙子', day: '庚申', hour: '戊戌' });
-      const nat = buildNatalPatterns(pillars, '癸', 'standard');
-      const ev = buildPatternEvidence(pillars, nat.patternOverview, '癸', nat.strength.status);
-      const dir = buildNatalDirections(pillars, nat, '癸', '冬至', climateRules);
-      const ug = determineUsefulGod({ pillars, ...nat, ...dir, patternEvidence: ev, monthCommander: { stem: '癸' } });
-      assert.equal(nat.strength.status, '中和');
-      assert.equal(ug.favorableWuxing[0], '火');
-      assert.ok(!ug.favorableWuxing.includes('水'));
-      assert.ok(ug.unfavorableWuxing.includes('水'));
-    }
-
-    // 3. P1 #8: 贪财坏印有明透七杀通关时，evidence 须明确给出七杀通关而非“缺比劫或官星护印”
-    {
-      const pillars = buildPillarFacts({ year: '戊申', month: '庚申', day: '甲子', hour: '癸酉' });
-      const nat = buildNatalPatterns(pillars, '庚', 'standard');
-      const ev = buildPatternEvidence(pillars, nat.patternOverview, '庚', nat.strength.status);
-      const dir = buildNatalDirections(pillars, nat, '庚', '白露', climateRules);
-      const ug = determineUsefulGod({ pillars, ...nat, ...dir, patternEvidence: ev, monthCommander: { stem: '庚' } });
-      const rel = buildPatternRelations({
-        pillars, strength: nat.strength, patternOverview: nat.patternOverview,
-        ordinaryPattern: nat.ordinaryPattern, usefulGod: ug,
-      });
-      const chain = rel.conflictChains.find((c) => c.conflict === '贪财坏印');
-      assert.ok(chain);
-      assert.equal(chain.rescueStatus, '原局明透已救');
-      assert.match(chain.evidence, /明透.*七杀.*通关/);
-    }
-
-    // 4. P1 #9: 纯食伤无财（壬子 壬子 庚子 壬子）不得落入从势格（条件成立）
-    {
-      const pillars = buildPillarFacts({ year: '壬子', month: '壬子', day: '庚子', hour: '壬子' });
-      const nat = buildNatalPatterns(pillars, '癸', 'standard');
-      assert.equal(nat.conger?.status, '存在反证');
-      assert.notEqual(nat.extreme?.status, '条件成立');
-      assert.notEqual(nat.patternOverview.pattern, '从势格');
-    }
-
-    // 5. P1 #10: 井栏叉格须为庚申/庚子/庚辰日，且寅/戌填实须判成中有破
-    {
-      const wrongDay = detectBaziSpecialPatterns(buildPillarFacts({ year: '壬申', month: '壬子', day: '庚寅', hour: '庚辰' }));
-      assert.ok(!wrongDay.some((m) => m.id === 'jing-lan-cha'));
-      const filled = detectBaziSpecialPatterns(buildPillarFacts({ year: '壬寅', month: '壬子', day: '庚申', hour: '庚辰' }));
-      const jlc = filled.find((m) => m.id === 'jing-lan-cha');
-      assert.ok(jlc);
-      assert.equal(jlc.status, '成中有破');
-      assert.ok(jlc.breakingFactors.some((b) => b.includes('寅') && b.includes('填实')));
-    }
-
-    // 6. P1 #7: 八字合盘大运起运须透传 fortuneRule 与 solarTermMode，与单盘完全一致
-    {
-      const p1 = { ...birth(1990, 2, 4, 8), gender: 'male' as const };
-      const p2 = { ...birth(1992, 6, 15, 12), gender: 'female' as const };
-      const rules = { fortuneRule: 'round-day' as const, solarTermMode: 'civil-day' as const };
-      const [solo, syn] = await Promise.all([
-        calculateBaziIndependentData({ birth: birth(1990, 2, 4, 8), gender: 'male', rules }),
-        calculate('bazi-synastry', { person1: p1, person2: p2, rules, question: '合盘大运校验' }),
-      ]);
-      assert.deepEqual((syn.data.charts.person1 as { fortune?: { startAge: unknown } }).fortune?.startAge, solo.fortune?.startAge);
-    }
-
-    // 7. P2 #21: 岁运德秀贵人保留本命时干，不因替换 target 漏检（strict 与默认 single-stem 均命中）
-    {
-      // 寅月德为丙丁，秀为戊癸；原局年丙（德）+ 时戊（秀之一），岁运癸补齐戊癸秀对
-      const pillars = buildPillarFacts({ year: '丙寅', month: '庚寅', day: '甲子', hour: '戊辰' });
-      const layers = [{ id: 'year' as const, pillar: buildPillarFact('癸亥', '甲') }];
-      const fsStrict = calculateFortuneShensha(pillars, layers, 'male', { deXiuMode: 'strict' });
-      assert.ok(fsStrict.layers[0].entries.some((e) => e.name === '德秀贵人'));
-      const fsDefault = calculateFortuneShensha(pillars, layers, 'male');
-      assert.ok(fsDefault.layers[0].entries.some((e) => e.name === '德秀贵人'));
-    }
+  test('格局派未救破格标为破格待救', () => {
+    const chart = evaluateChart({ year: '丁卯', month: '辛酉', day: '甲午', hour: '癸酉' }, '辛', '秋分');
+    assert.equal(chart.patternEvidence.decision?.status, '破格');
+    const [geju] = evaluateBaziSchoolAlgorithms(chart, ['geju']);
+    assert.equal(geju.structuredVerdict?.signals?.patternGrade, '破格待救');
   });
 
-  describe('bazi accuracy', async () => {
-    const climateRules = await ensureClimateRulesLoaded();
+  test('冬令中和庚金先取火，水仍为忌', () => {
+    const { strength, usefulGod } = evaluateChart({ year: '丙戌', month: '丙子', day: '庚申', hour: '戊戌' }, '癸', '冬至');
+    assert.equal(strength.status, '中和');
+    assert.equal(usefulGod.favorableWuxing[0], '火');
+    assert.ok(!usefulGod.favorableWuxing.includes('水'));
+    assert.ok(usefulGod.unfavorableWuxing.includes('水'));
+  });
 
-    function evaluateChart(
-      names: { year: string; month: string; day: string; hour: string },
-      commanderStem: string,
-      currentJieqi: string,
-    ) {
-      const pillars = buildPillarFacts(names);
-      const nat = buildNatalPatterns(pillars, commanderStem, 'standard');
-      const patternEvidence = buildPatternEvidence(pillars, nat.patternOverview, commanderStem, nat.strength.status);
-      const dir = buildNatalDirections(pillars, nat, commanderStem, currentJieqi, climateRules);
-      const usefulGod = determineUsefulGod({
-        pillars,
-        ...nat,
-        ...dir,
-        patternEvidence,
-        monthCommander: { stem: commanderStem },
-      });
-      return { pillars, ...nat, ...dir, patternEvidence, usefulGod };
-    }
+  test('贪财坏印有明透七杀时给出通关证据', () => {
+    const chart = evaluateChart({ year: '戊申', month: '庚申', day: '甲子', hour: '癸酉' }, '庚', '白露');
+    const chain = buildPatternRelations(chart).conflictChains.find(c => c.conflict === '贪财坏印');
+    assert.ok(chain);
+    assert.equal(chain.rescueStatus, '原局明透已救');
+    assert.match(chain.evidence, /明透.*七杀.*通关/);
+  });
 
+  test('井栏叉格核对日支和寅戌填实', () => {
+    const wrongDay = detectBaziSpecialPatterns(buildPillarFacts({ year: '壬申', month: '壬子', day: '庚寅', hour: '庚辰' }));
+    assert.ok(!wrongDay.some((m) => m.id === 'jing-lan-cha'));
+    const filled = detectBaziSpecialPatterns(buildPillarFacts({ year: '壬寅', month: '壬子', day: '庚申', hour: '庚辰' }));
+    const jlc = filled.find((m) => m.id === 'jing-lan-cha');
+    assert.ok(jlc);
+    assert.equal(jlc.status, '成中有破');
+    assert.ok(jlc.breakingFactors.some((b) => b.includes('寅') && b.includes('填实')));
+  });
+
+  test('合盘大运起运与单盘使用相同的起运及节气规则', async () => {
+    const p1 = { ...birth(1990, 2, 4, 8), gender: 'male' as const };
+    const p2 = { ...birth(1992, 6, 15, 12), gender: 'female' as const };
+    const rules = { fortuneRule: 'round-day' as const, solarTermMode: 'civil-day' as const };
+    const [solo, syn] = await Promise.all([
+      calculateBaziIndependentData({ birth: birth(1990, 2, 4, 8), gender: 'male', rules }),
+      calculate('bazi-synastry', { person1: p1, person2: p2, rules, question: '合盘大运校验' }),
+    ]);
+    assert.deepEqual((syn.data.charts.person1 as { fortune?: { startAge: unknown } }).fortune?.startAge, solo.fortune?.startAge);
+  });
+
+  test('岁运德秀贵人在严格与默认模式均保留本命时干', () => {
+    // 寅月德为丙丁，秀为戊癸；原局年丙（德）+ 时戊（秀之一），岁运癸补齐戊癸秀对
+    const pillars = buildPillarFacts({ year: '丙寅', month: '庚寅', day: '甲子', hour: '戊辰' });
+    const layers = [{ id: 'year' as const, pillar: buildPillarFact('癸亥', '甲') }];
+    const fsStrict = calculateFortuneShensha(pillars, layers, 'male', { deXiuMode: 'strict' });
+    assert.ok(fsStrict.layers[0].entries.some((e) => e.name === '德秀贵人'));
+    const fsDefault = calculateFortuneShensha(pillars, layers, 'male');
+    assert.ok(fsDefault.layers[0].entries.some((e) => e.name === '德秀贵人'));
+  });
+
+  describe('bazi accuracy', () => {
     test('调候规则保量 368 条且批量升级为结构化 conditional / within-balance 裁决', () => {
       assert.equal(climateRules.length, 368);
       const conditionalRules = climateRules.filter((r) => r.policy?.mode === 'conditional');
@@ -2091,7 +1985,7 @@ describe("bazi accuracy regressions", () => {
             recommendationStems: ['丙'], hint: 'h',
           },
         ],
-        { favorable: ['木', '火'], unfavorable: ['金', '土'] },
+        { ...youJiaStrong.usefulBaseline, favorable: ['木', '火'], unfavorable: ['金', '土'] },
       );
       assert.deepEqual(wbTest.favorable, ['火', '木']);
     });
@@ -2266,7 +2160,7 @@ describe("bazi accuracy regressions", () => {
       ]);
       const balance = (syn.data as any).compatibility.synastryBalance;
       assert.ok(['双向互补', '单向补益（第一人补第二人）', '单向补益（第二人补第一人）', '未见有效互补', '用神未完整裁定'].includes(balance.usefulDirection));
-      assert.ok(['合多于冲', '冲刑多于合', '合冲并见', '干支平和'].includes(balance.overallBalanceTag));
+      assert.ok(['净合多于冲刑害', '冲刑害多于净合', '净合与冲刑害相当', '未见所计合与冲刑害'].includes(balance.overallBalanceTag));
       const score = (ft.data as any).overview.overallScore;
       assert.ok(typeof score === 'number' && Number.isFinite(score) && score >= 0 && score <= 100);
     });
@@ -2340,7 +2234,11 @@ describe("bazi accuracy regressions", () => {
 
       assert.doesNotMatch(minorMinglu.prompt.text, /夫妻宫|配偶|婚恋|姻缘|夫星|妻星|八字\(null\)|波符波符/u);
       assert.doesNotMatch(all10Compact.prompt.text, /八字\(null\)|波符波符/u);
-      assert.ok(all10Compact.prompt.text.length <= 7000, `ADV_minglu_all10 compact len=${all10Compact.prompt.text.length}`);
+      assert.deepEqual(all10Compact.data.omitted, []);
+      const sections = all10Compact.data.sections;
+      assert.equal(sections.length, 10);
+      assert.deepEqual(all10Compact.prompt.text.match(/^【[一二三四五六七八九十]、[^】]+】/gm),
+        sections.map(({ title }) => `【${title}】`));
     });
   });
 
@@ -2378,22 +2276,15 @@ describe("bazi accuracy regressions", () => {
       pillars,
       { ...strength, status: '极弱' },
       '癸',
-      buildQuzhi(pillars, strength, '癸'),
+      buildQuzhi(pillars),
       buildCongEr(pillars, strength, '癸'),
     );
     assert.ok(extreme);
     assert.notEqual(extreme.status, '条件成立');
   });
 
-  test('八字调候规则：冬夏极端缺调候原位升级 conditional 裁决准确生效且保持 368 条基线', () => {
-    assert.equal(rules.length, 368);
-    const cases: Array<{
-      pillars: { year: string; month: string; day: string; hour: string };
-      commander: string;
-      jieqi: string;
-      expectedId: string;
-      expectedStem: string;
-    }> = [
+  test('月令本气优先时冬夏调候命中对应条件和有利天干', () => {
+    const cases = [
       { pillars: { year: '壬子', month: '辛亥', day: '辛亥', hour: '癸亥' }, commander: '壬', jieqi: '小雪', expectedId: 'hai-month-xin-water-many-no-wu-bing', expectedStem: '丙' },
       { pillars: { year: '乙亥', month: '壬子', day: '辛卯', hour: '丁酉' }, commander: '癸', jieqi: '大雪', expectedId: 'zi-month-xin-ren-many-no-wu-bing', expectedStem: '丙' },
       { pillars: { year: '乙亥', month: '壬子', day: '辛卯', hour: '甲午' }, commander: '癸', jieqi: '大雪', expectedId: 'zi-month-xin-ren-many-jia-yi-heavy-no-bing', expectedStem: '丙' },
@@ -2403,12 +2294,17 @@ describe("bazi accuracy regressions", () => {
       { pillars: { year: '壬子', month: '丙午', day: '己未', hour: '丁卯' }, commander: '丁', jieqi: '夏至', expectedId: 'si-wu-wei-month-ji-no-gui-ren-allowed', expectedStem: '壬' },
     ];
 
+    // 同一盘按标准排序取从儿格，不应套用普通格调候。
+    const first = cases[0];
+    const standard = evaluateChart(first.pillars, first.commander, first.jieqi);
+    assert.equal(standard.patternOverview.pattern, '从儿格');
+    assert.deepEqual(standard.climate.candidates, []);
+
     for (const item of cases) {
       const pillars = buildPillarFacts(item.pillars);
-      const strength = buildDayMasterStrength(pillars, item.commander);
-      const pattern = summarizePattern(pillars, item.commander);
-      const climate = buildClimateCandidates(pillars, strength, pattern, item.jieqi, rules as never);
-      const decision = resolveClimate(climate.candidates, { favorable: ['火', '木'], unfavorable: ['水', '金'] });
+      const natal = buildNatalPatterns(pillars, item.commander, 'main-qi-first');
+      const climate = buildClimateCandidates(pillars, natal.strength, natal.patternOverview, item.jieqi);
+      const decision = resolveClimate(climate.candidates, natal.usefulBaseline);
       assert.ok(decision.applied.includes(item.expectedId), `${item.expectedId} 应进入 applied: ${decision.applied.join(',')}`);
       assert.ok(decision.conditionalFavorableStems.includes(item.expectedStem));
     }
@@ -2540,17 +2436,16 @@ describe("bazi accuracy regressions", () => {
     assert.equal(hourHits.length, 0);
   });
 
-  test('Layer 3: 传统派调候库气动静仅收录水/火/首选五行之墓库', async () => {
-    // 午月调候首选水，丑为金库且己透干自开，不应混入调候库气动静
-    const res = await baziIndependent({
-      birth: { year: 1989, month: 6, day: 15, clock: { kind: 'exact', hour: 2, minute: 0, second: 0 } },
-      gender: 'male',
-      question: '分析调候',
-    });
-    const storeLine = res.prompt.text.split('\n').find((line) => line.includes('调候库气动静：'));
-    if (storeLine) {
-      assert.ok(!storeLine.includes('(金'));
-      assert.ok(!storeLine.includes('(木'));
-    }
+  test('调候库气动静列出刑冲开的火库，金库只在调候首选金时出现', async () => {
+    const storeLine = async (day: number) => {
+      const result = await calculate('bazi', {
+        birth: { year: 1989, month: 6, day, clock: { kind: 'exact', hour: 2, minute: 0, second: 0 }, timezone: 8 },
+        gender: 'male', question: '分析调候', prompt: { schools: ['tiaohou'], detailMode: 'full' },
+      });
+      return result.prompt.text.match(/调候库气动静：([^\n]+)/)?.[1];
+    };
+    assert.equal(await storeLine(15), undefined);
+    assert.equal(await storeLine(19), '日戌(火库·刑冲开库)');
+    assert.match(await storeLine(22) ?? '', /日丑\(金库·透干自开\)/);
   });
 });

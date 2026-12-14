@@ -1,7 +1,10 @@
+import type { GlobalRulesSettings } from '../../../web/web-settings';
 import { residential } from '../../../systems/residential';
-import { bazhaiPalaces, bazhaiStarGuidance, birthYearCandidates, compareMingHouse, mingGuaForYear, trigramProfiles } from '../../../systems/bazhai/foundation';
-import { measureSitDirection, mountainTrigram, mountains } from '../../../systems/compass';
+import { guaGroup, mingGuaBoundaryLabel, bazhaiPalaces, bazhaiStarGuidance, birthYearCandidates, compareMingHouse, mingGuaForYear, trigramProfiles } from '../../../systems/bazhai/foundation';
+import { describeMountain } from '../../../systems/compass';
 import { resolveXuankongEvaluationYun } from '../../../systems/xuankong';
+import { castleGateStatus } from '../../../systems/xuankong/castle-gate-status';
+import { xuankongFlowScope } from '../../../systems/xuankong/flow-scope';
 import { LUOSHU_DIR_BY_EARTH, LUOSHU_GRID_ORDER, TRIGRAM_BY_EARTH,
   evaluatePalaceFiveTwoSha, formatZhengLing, isGoodStarTime, starTimeliness, xuankongCycleIndex,
 } from '../../../systems/xuankong/rules';
@@ -52,7 +55,7 @@ function buildFlowInput(profile: HouseProfile) {
     return {
       kind: 'date' as const, year: inRange(year!, 1900, 2100),
       month: inRange(month!, 1, 12), day: inRange(day!, 1, 31),
-      ...(profile.flowHour !== undefined ? { hour: profile.flowHour } : {}),
+      ...(profile.flowHour !== undefined ? { hour: profile.flowHour, minute: profile.flowMinute ?? 0, second: profile.flowSecond ?? 0 } : {}),
     };
   }
   return { kind: 'year' as const, year: inRange(profile.flowYear, 1900, 2100) };
@@ -61,23 +64,28 @@ function buildFlowInput(profile: HouseProfile) {
 function residentBirthDetails(member: ResidentMember) {
   if (!member.birthMonth || !member.birthDay) return {};
   return { month: member.birthMonth, day: member.birthDay, ...(member.clock && { clock: member.clock }),
-    ...(member.timeZoneId ? { timeZoneId: member.timeZoneId } : { timezone: member.timezone ?? 8 }),
+    ...(member.timeZoneId && { timeZoneId: member.timeZoneId }),
+    ...(member.timezone !== undefined || !member.timeZoneId ? { timezone: member.timezone ?? 8 } : {}),
     ...(member.applyChinaDst ? { applyChinaDst: true } : {}),
   };
 }
 
-function buildPersonInput(member: ResidentMember) {
+type FengRules = Pick<GlobalRulesSettings, 'bazhai' | 'xuankong'>;
+
+function buildPersonInput(member: ResidentMember, rules?: FengRules) {
   return { kind: 'birth' as const, year: Math.min(2100, Math.max(1900, member.birthYear)),
     gender: member.gender, ...residentBirthDetails(member),
+    ...(rules?.bazhai.yearBoundary === 'lunar-new-year' && { yearBoundary: rules.bazhai.yearBoundary }),
   };
 }
 
 function analyzeResident(
-  member: ResidentMember, primaryId: string, sitMountain: string, houseGua: string, houseGroup: '东四' | '西四',
+  member: ResidentMember, primaryId: string, sitMountain: string, houseGua: string, houseGroup: '东四' | '西四', rules?: FengRules,
+  previewYear?: number,
 ) {
-  const candidates = birthYearCandidates(buildPersonInput(member));
+  const candidates = birthYearCandidates(buildPersonInput(member, rules));
   const guas = candidates.years.map((y) => mingGuaForYear(y, member.gender));
-  const selectedBirthYear = Math.max(...candidates.years);
+  const selectedBirthYear = previewYear !== undefined && candidates.years.includes(previewYear) ? previewYear : Math.max(...candidates.years);
   const primaryGua = guas.find(({ year }) => year === selectedBirthYear)!;
   const comp = compareMingHouse(primaryGua.gua, sitMountain);
   const palacesForMing = bazhaiPalaces(primaryGua.gua);
@@ -90,7 +98,7 @@ function analyzeResident(
     luckyDirections.find((d) => d.label === lbl)?.direction ?? luckyDirections[0]?.direction ?? '—';
 
   const bestDoorDir = comp.match === '同组' ? `${findDir('生气')} / ${findDir('延年')}`
-    : `外局顺宅(${comp.directions.filter((d) => d.houseLuck === '吉').slice(0, 2).map((d) => d.direction).join('、')})`;
+    : `外局顺宅(${comp.directions.filter((d) => d.houseLuck === '吉').map((d) => d.direction).join('、')})`;
   const bestSleepDir = `${findDir('延年')} / ${findDir('天医')}`;
   const bestStudyDir = `${findDir('生气')} / ${findDir('伏位')}`;
 
@@ -98,7 +106,7 @@ function analyzeResident(
     ? `与${houseGua}宅同属${primaryGua.group}，人宅相生相合；卧室床头宜朝${findDir('延年')}或${findDir('天医')}，书桌办公宜向${findDir('生气')}。`
     : `命卦(${primaryGua.group})与${houseGua}宅(${houseGroup})异组；按“外事从宅、内事从命”法，大门客厅顺宅吉方，个人卧室及床头/书桌优先取命卦${findDir('延年')}、${findDir('生气')}。`;
   const boundaryNote = candidates.status === '交界双候选'
-    ? `立春候选为${guas.map(({ year, gua }) => `${year}年${gua}命`).join('、')}，当前按${primaryGua.year}年${primaryGua.gua}命预览。`
+    ? `${mingGuaBoundaryLabel(rules?.bazhai.yearBoundary)}候选为${guas.map(({ year, gua }) => `${year}年${gua}命`).join('、')}，当前按${primaryGua.year}年${primaryGua.gua}命预览。`
     : '';
 
   return {
@@ -109,9 +117,12 @@ function analyzeResident(
   };
 }
 
-export function computeWorkbenchSnapshot(profile: HouseProfile) {
+export type FengshuiPreview = { chart?: string; birthYears?: Record<string, number> };
+
+export function computeWorkbenchSnapshot(profile: HouseProfile, rules?: FengRules, preview?: FengshuiPreview) {
   const primaryResident = profile.residents.find((r) => r.id === profile.primaryResidentId)
-    ?? profile.residents[0] ?? { id: 'fallback', name: '宅主', birthYear: 1990, gender: 'male' as const };
+    ?? profile.residents[0];
+  if (!primaryResident) throw new Error('请先填写居住人资料再进行命宅比较。');
 
   const measurement = {
     reading: profile.degreeReading, degree: profile.degree, northReference: profile.northReference,
@@ -137,7 +148,8 @@ export function computeWorkbenchSnapshot(profile: HouseProfile) {
 
   let fallbackNotice: string | null = null;
   let effectiveMode: '下卦' | '替卦' = profile.xuankongMode;
-  const basePayload = { question, person: buildPersonInput(primaryResident), orientation, construction };
+  const basePayload = { question, person: buildPersonInput(primaryResident, rules), orientation, construction,
+    ...(rules?.xuankong.hourDunMode === 'nearest-jiazi' && { hourDunMode: rules.xuankong.hourDunMode }) };
   const payloadForMode = (mode: HouseProfile['xuankongMode']) =>
     ({ ...basePayload, mode, ...(mode === '替卦' && { confirmJianXiang: true }), flow });
   let residentialPayload = payloadForMode(effectiveMode);
@@ -156,30 +168,28 @@ export function computeWorkbenchSnapshot(profile: HouseProfile) {
 
   const resData = resResult.data;
   const charts = resData.xuankong?.charts ?? [];
-  const xkChart = charts.find((chart) => chart.isCenterReading) ?? charts[0];
+  const { showMonthFlow, showDayFlow } = xuankongFlowScope(resData.xuankong?.flow ?? null, question);
+  const chartKey = (chart: typeof charts[number]) => `${chart.period.startYear}-${chart.sitMountain}`;
+  const xkChart = charts.find(chart => chartKey(chart) === preview?.chart) ?? charts.find(chart => chart.isCenterReading) ?? charts[0];
+  const chartNotice = charts.length > 1 && xkChart
+    ? `宅运或坐向未唯一确定，共${charts.length}盘（${charts.map(c => `${c.period.yun}运${c.sitMountain}山`).join('、')}）。本页按${xkChart.period.yun}运${xkChart.sitMountain}山预览，房间建议仅适用于此盘。`
+    : null;
   const primaryHouse = resData.houses.find((house) => house.sitMountain === xkChart?.sitMountain)
-    ?? resData.houses.find((house) => 'isCenterReading' in house && house.isCenterReading) ?? resData.houses[0] ?? {
-    sitMountain: profile.sitMountain,
-    facingMountain: mountains[(mountains.indexOf(profile.sitMountain) + 12) % 24]!,
-    houseGua: mountainTrigram(profile.sitMountain),
-  };
+    ?? resData.houses.find((house) => 'isCenterReading' in house && house.isCenterReading)
+    ?? resData.houses[0] ?? describeMountain(profile.sitMountain);
 
   const sitMountain = xkChart?.sitMountain ?? primaryHouse.sitMountain;
   const facingMountain = xkChart?.facingMountain ?? primaryHouse.facingMountain;
   const houseGua = primaryHouse.houseGua;
-  const houseGroup = '坎离震巽'.includes(houseGua) ? ('东四' as const) : ('西四' as const);
-
-  const measurementInfo = resData.measurement ?? (profile.orientationKind === 'degree' ? measureSitDirection({
-    ...measurement,
-    degree: measurement.reading === 'facing' ? (measurement.degree + 180) % 360 : measurement.degree,
-  }) : null);
+  const houseGroup = guaGroup(houseGua);
+  const measurementInfo = resData.measurement;
 
   const yun = xkChart?.period.yun ?? 9;
   const evaluationYun = resolveXuankongEvaluationYun(resData.xuankong?.flow?.year.year) ?? yun;
   const yuan = xkChart?.period.yuan ?? '下元';
   const periodRange = xkChart ? `${xkChart.period.startYear}–${xkChart.period.endYear}` : '';
 
-  const primaryAnalysis = analyzeResident(primaryResident, primaryResident.id, sitMountain, houseGua, houseGroup);
+  const primaryAnalysis = analyzeResident(primaryResident, primaryResident.id, sitMountain, houseGua, houseGroup, rules, preview?.birthYears?.[primaryResident.id]);
   const primaryComp = resData.bazhai?.comparisons.find((item) =>
     item.sitMountain === sitMountain && item.year === primaryAnalysis.selectedBirthYear);
   const primaryMingPalace = resData.bazhai?.mingPalaces.find((item) => item.year === primaryAnalysis.selectedBirthYear);
@@ -212,7 +222,7 @@ export function computeWorkbenchSnapshot(profile: HouseProfile) {
     if (xp) {
       const { period, mountain, water, yearStar, monthStar, dayStar, hourStar } = xp;
       const { pair, hasFive: fiveSha, hasTwo: twoSha } = evaluatePalaceFiveTwoSha(
-        { mountain, water, year: yearStar, month: monthStar },
+        { mountain, water, year: yearStar, month: showMonthFlow ? monthStar : undefined, day: showDayFlow ? dayStar : undefined },
         evaluationYun,
         'short',
         { ignoreNineYunNatal: true },
@@ -265,11 +275,11 @@ export function computeWorkbenchSnapshot(profile: HouseProfile) {
     };
   });
 
-  const residentAnalyses = profile.residents.length ? [primaryAnalysis, ...profile.residents
+  const residentAnalyses = [primaryAnalysis, ...profile.residents
     .filter((member) => member.id !== primaryResident.id)
-    .map((member) => analyzeResident(member, primaryResident.id, sitMountain, houseGua, houseGroup))] : [];
+    .map((member) => analyzeResident(member, primaryResident.id, sitMountain, houseGua, houseGroup, rules, preview?.birthYears?.[member.id]))];
   const castleGateSummary = xkChart?.castleGate.candidates
-    .map((c) => `${c.role}${c.mountain}（${c.gongName}宫·${c.status}）`).join('；') || '暂无';
+    .map((c) => `${c.role}${c.mountain}（${c.gongName}宫·原局${c.status}·${castleGateStatus(c.classification, c.evidence.waterStar, yun, evaluationYun).label}）`).join('；') || '暂无';
   const { moveInYear } = profile;
   const moveInCycleNotice = moveInYear && xuankongCycleIndex(moveInYear) > xuankongCycleIndex(construction.year)
     ? `该房建于 ${construction.year} 年、于 ${moveInYear} 年入住或翻新（跨入新周期），整体主结构仍以建成年份为主，同时兼顾新周期运势变化。`
@@ -277,6 +287,8 @@ export function computeWorkbenchSnapshot(profile: HouseProfile) {
 
   return {
     sitMountain, facingMountain, houseGua, houseGroup,
+    selectedChart: xkChart && chartKey(xkChart),
+    chartOptions: charts.map(chart => ({ value: chartKey(chart), label: `${chart.period.yun}运${chart.sitMountain}山${chart.facingMountain}向` })),
     ...(measurementInfo ? { correctedDegree: measurementInfo.correctedDegree } : {}),
     stabilityText: measurementInfo?.stability ?? '坐山已定',
     measurementWarnings: measurementInfo?.warnings ?? [],
@@ -287,7 +299,7 @@ export function computeWorkbenchSnapshot(profile: HouseProfile) {
     zhengLing: formatZhengLing(evaluationYun),
     castleGateSummary,
     combinations: xkChart?.combinations ?? [],
-    fallbackNotice, moveInCycleNotice, palaces, residentAnalyses,
+    fallbackNotice, chartNotice, moveInCycleNotice, palaces, residentAnalyses,
     agreements: resData.agreements, advice: resData.advice, residentialPayload, rawResidentialResult: resResult,
   };
 }

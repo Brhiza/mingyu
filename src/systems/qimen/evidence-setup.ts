@@ -1,4 +1,5 @@
 import descriptorData from './data/evidence-descriptors.json';
+import { describeDayHourJu, describeQimenLayout } from './layout';
 import { fillText } from './rule-text';
 import { type QimenPalaceIndex } from './palace-index';
 import type { QimenData, QimenJiuGongGe } from './types';
@@ -26,10 +27,8 @@ function buildLeaderFact(
 export function buildSetupFacts(data: QimenData, index: QimenPalaceIndex, scope: QimenEvidenceScope) {
   const scopeLabel = SCOPE_LABELS[scope];
   const layoutMethod = data.method ?? 'zhuanpan';
-  const layoutMethodLabel = layoutMethod === 'feipan' ? '飞盘法' : '转盘法';
-  const juMethod =
-    data.juMethod ?? (data.timeInfo?.juMethod as 'chaibu' | 'zhirun' | 'maoshan' | undefined) ?? 'chaibu';
-  const juMethodLabel = juMethod === 'zhirun' ? '置闰法' : juMethod === 'maoshan' ? '茅山道人法' : '拆补法';
+  const layoutMethodLabel = describeQimenLayout(data);
+  const juMethodLabel = describeDayHourJu(data);
   const isYearOrMonth = scope === 'year' || scope === 'month';
   const setupMethodLabel = isYearOrMonth ? '三元阴遁定局' : juMethodLabel;
   const juTerm = data.timeInfo.juTerm || data.timeInfo.solarTerm;
@@ -42,7 +41,8 @@ export function buildSetupFacts(data: QimenData, index: QimenPalaceIndex, scope:
   const sourcesByRule = {
     setup: setup.setup,
     leaders: setup.leaders,
-    layout: layoutMethod === 'feipan' ? descriptorData.flyingLayoutSources : setup.layout,
+    layout: layoutMethod !== 'feipan' ? setup.layout : data.feipanMode === 'all-fly'
+      ? descriptorData.allFlyingLayoutSources : descriptorData.flyingLayoutSources,
     relations: descriptorData.sources.ruleSourceFacts,
   };
   const setupPromptText = isYearOrMonth

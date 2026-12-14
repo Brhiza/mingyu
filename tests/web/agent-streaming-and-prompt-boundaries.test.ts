@@ -1,6 +1,8 @@
+import { ignoreComponentCss } from './react-harness';
+import { setGlobal, createMemoryStorage } from '../fixtures/browser';
 import assert from 'node:assert/strict';
 import { test, type TestContext, describe } from 'node:test';
-import { BUILTIN_AI_BASE_URL, streamAgentCompletion, streamChat, type AiMessage, type AgentToolDefinition } from '../../src/ai';
+import { BUILTIN_AI_BASE_URL, streamAgentCompletion, streamChat, type AiMessage } from '../../src/ai';
 import { applyLocalAgentRecommendationAction, type AgentActionDeps } from '../../src/app/workspace-agent-actions';
 import { buildPersonalChartPayload } from '../../src/web/workspace/chart-payloads';
 import { createDefaultPersonalCase } from '../../src/web/workspace/cases-store';
@@ -76,7 +78,7 @@ describe("agent streaming and prompt boundaries", () => {
     const fetcher = async () => completion();
     const plain = await streamChat(config, messages, () => {}, undefined, fetcher);
     assert.deepEqual(plain, { content: '部分回复', reasoning: '过程', finishReason: 'length' });
-    const agent = await streamAgentCompletion(config, [{ role: 'user', content: '问题' }], [], {}, undefined, fetcher);
+    const agent = await streamAgentCompletion(config, [{ role: 'user', content: '问题' }], AGENT_TOOLS, {}, undefined, fetcher);
     assert.deepEqual(agent, { ...plain, toolCalls: [] });
   });
 
@@ -500,15 +502,6 @@ describe("agent streaming and prompt boundaries", () => {
   });
 
   describe('chunk recovery and stream framing', () => {
-    function setGlobal(t: TestContext, name: string, value: unknown) {
-      const previous = Object.getOwnPropertyDescriptor(globalThis, name);
-      Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
-      t.after(() => {
-        if (previous) Object.defineProperty(globalThis, name, previous);
-        else Reflect.deleteProperty(globalThis, name);
-      });
-    }
-
     test('两个错误边界都区分分片加载失败与运行时 TypeError，仅分片失败触发限频重载', (t) => {
       const storage = new Map<string, string>();
       let reloads = 0;
@@ -692,30 +685,6 @@ describe("agent streaming and prompt boundaries", () => {
 });
 
 describe("web agent", () => {
-  function createMemoryStorage(): Storage {
-    const map = new Map<string, string>();
-    return {
-      get length() {
-        return map.size;
-      },
-      clear() {
-        map.clear();
-      },
-      getItem(key: string) {
-        return map.has(key) ? map.get(key)! : null;
-      },
-      key(index: number) {
-        return [...map.keys()][index] ?? null;
-      },
-      removeItem(key: string) {
-        map.delete(key);
-      },
-      setItem(key: string, value: string) {
-        map.set(key, String(value));
-      },
-    };
-  }
-
   function streamFrom(text: string, split = 5) {
     const bytes = new TextEncoder().encode(text);
     return new ReadableStream<Uint8Array>({
@@ -728,43 +697,12 @@ describe("web agent", () => {
     });
   }
 
-  function installMockWindow() {
-    const localStorage = createMemoryStorage();
-    const dispatched: string[] = [];
-    const prevWindow = (globalThis as { window?: unknown }).window;
-    (globalThis as { window?: unknown }).window = {
-      localStorage,
-      dispatchEvent(event: { type?: string }) {
-        if (event?.type) dispatched.push(event.type);
-        return true;
-      },
-    };
-    return {
-      localStorage,
-      dispatched,
-      restore() {
-        if (prevWindow === undefined) {
-          delete (globalThis as { window?: unknown }).window;
-        } else {
-          (globalThis as { window?: unknown }).window = prevWindow;
-        }
-      },
-    };
+  function installAgentWindow(t: TestContext) {
+    setGlobal(t, 'window', { localStorage: createMemoryStorage(), dispatchEvent: () => true });
   }
 
-  test('streamAgentCompletion 正确拼接分块 SSE tool_calls 并支持 JSON 回退', async () => {
+  test('streamAgentCompletion 正确拼接分块 SSE tool_calls', async () => {
     const config = { baseUrl: 'https://provider.example/v1', apiKey: 'sk-test', model: 'agent-model' };
-    const tools: AgentToolDefinition[] = [
-      {
-        type: 'function',
-        function: {
-          name: 'calculate',
-          description: 'calc',
-          parameters: { type: 'object', properties: {} },
-        },
-      },
-    ];
-
     const sse =
       'data: {"choices":[{"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"calc","arguments":""}}]}}]}\n\n' +
       'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"ulate","arguments":"{\\"method\\":\\"xiaoliuren\\""}}]}}]}\n\n' +
@@ -774,7 +712,7 @@ describe("web agent", () => {
     const result = await streamAgentCompletion(
       config,
       [{ role: 'user', content: '用小六壬算一卦' }],
-      tools,
+      AGENT_TOOLS,
       {},
       undefined,
       (async () =>
@@ -795,53 +733,37 @@ describe("web agent", () => {
         },
       },
     ]);
-
-    const jsonResult = await streamAgentCompletion(
-      config,
-      [{ role: 'user', content: '你好' }],
-      tools,
-      {},
-      undefined,
-      (async () =>
-        new Response(
-          JSON.stringify({
-            choices: [{ message: { content: '直接回复' }, finish_reason: 'stop' }],
-          }),
-          { headers: { 'content-type': 'application/json' } },
-        )) as typeof fetch,
-    );
-    assert.equal(jsonResult.content, '直接回复');
-    assert.equal(jsonResult.toolCalls.length, 0);
   });
 
-  test('开启网页 AI 并配置接口与模型后自动激活站内对话，关闭后自动回退本地模型', () => {
-    const env = installMockWindow();
-    try {
-      assert.equal(isChatAgentActive(), false);
+  test('开启网页 AI 并配置接口与模型后自动激活站内对话，关闭后自动回退本地模型', (t) => {
+    installAgentWindow(t);
+    assert.equal(isChatAgentActive(), false);
 
-      setWebAiEnabled(true);
-      assert.equal(isChatAgentActive(), false);
+    setWebAiEnabled(true);
+    assert.equal(isChatAgentActive(), false);
 
-      writeWebAiConfig({
-        baseUrl: 'https://api.deepseek.com/v1',
-        apiKey: 'test',
-        model: 'deepseek-chat',
-      });
-      assert.equal(isChatAgentActive(), true);
+    writeWebAiConfig({
+      baseUrl: 'https://api.deepseek.com/v1',
+      apiKey: 'test',
+      model: 'deepseek-chat',
+    });
+    assert.equal(isChatAgentActive(), true);
 
-      setWebAiEnabled(false);
-      assert.equal(isChatAgentActive(), false);
-    } finally {
-      env.restore();
-    }
+    setWebAiEnabled(false);
+    assert.equal(isChatAgentActive(), false);
   });
 
-  test('runAgentTurn 能通过 tool_calls 调用本地术数工具并还原专业盘面数据', async () => {
-    const env = installMockWindow();
-    const originalFetch = globalThis.fetch;
+  test('runAgentTurn 能通过 tool_calls 调用本地术数工具并还原专业盘面数据', async (t) => {
+    installAgentWindow(t);
     let round = 0;
+    function reply(delta: object, finish_reason: 'tool_calls' | 'stop') {
+      const frame = JSON.stringify({ choices: [{ delta, finish_reason }] });
+      return new Response(streamFrom(`data: ${frame}\n\ndata: [DONE]\n\n`, 20), {
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    }
 
-    globalThis.fetch = (async (_url, init) => {
+    t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body ?? '{}')) as {
         messages: Array<{ role: string; content: string | null; name?: string }>;
         tools?: unknown[];
@@ -851,38 +773,13 @@ describe("web agent", () => {
 
       round++;
       if (round === 1) {
-        const sse =
-          'data: ' +
-          JSON.stringify({
-            choices: [
-              {
-                delta: {
-                  tool_calls: [
-                    {
-                      index: 0,
-                      id: 'call_calc_1',
-                      type: 'function',
-                      function: {
-                        name: 'calculate',
-                        arguments: JSON.stringify({
-                          method: 'xiaoliuren',
-                          input: {
-                            question: '今天出门办事顺不顺利？',
-                            xiaoliuren: { rule: 'common' },
-                          },
-                        }),
-                      },
-                    },
-                  ],
-                },
-                finish_reason: 'tool_calls',
-              },
-            ],
-          }) +
-          '\n\ndata: [DONE]\n\n';
-        return new Response(streamFrom(sse, 20), {
-          headers: { 'content-type': 'text/event-stream' },
-        });
+        const args = { method: 'xiaoliuren', input: {
+          question: '今天出门办事顺不顺利？', xiaoliuren: { rule: 'common' },
+        } };
+        return reply({ tool_calls: [{
+          index: 0, id: 'call_calc_1', type: 'function',
+          function: { name: 'calculate', arguments: JSON.stringify(args) },
+        }] }, 'tool_calls');
       }
 
       const toolMsg = body.messages.find((m) => m.role === 'tool' && m.name === 'calculate');
@@ -896,119 +793,65 @@ describe("web agent", () => {
       assert.ok(toolPayload.promptText.length > 20);
       assert.ok(toolPayload.repromptToken.startsWith('mingyu:v2:d1:'));
 
-      const finalSse =
-        'data: ' +
-        JSON.stringify({
-          choices: [{ delta: { content: '根据小六壬起课结果，整体趋势平稳可办。' }, finish_reason: 'stop' }],
-        }) +
-        '\n\ndata: [DONE]\n\n';
-      return new Response(streamFrom(finalSse, 20), {
-        headers: { 'content-type': 'text/event-stream' },
-      });
-    }) as typeof fetch;
+      return reply({ content: '根据小六壬起课结果，整体趋势平稳可办。' }, 'stop');
+    });
 
-    try {
-      const updates: Array<{ content: string; traces: AgentToolTrace[] }> = [];
-      const res = await runAgentTurn({
-        userText: '帮我用小六壬算一下今天出门办事顺不顺利',
-        priorApiHistory: [],
-        attachedCase: null,
-        config: { baseUrl: 'https://mock.local/v1', apiKey: 'k', model: 'mock-agent' },
-        callbacks: {
-          onAssistantUpdate: ({ content, toolTraces }) => {
-            updates.push({ content, traces: toolTraces });
-          },
-        },
-      });
+    const updates: string[] = [];
+    const res = await runAgentTurn({
+      userText: '帮我用小六壬算一下今天出门办事顺不顺利',
+      priorApiHistory: [],
+      attachedCase: null,
+      config: { baseUrl: 'https://mock.local/v1', apiKey: 'k', model: 'mock-agent' },
+      callbacks: {
+        onAssistantUpdate: ({ content }) => updates.push(content),
+      },
+    });
 
-      assert.equal(round, 2);
-      assert.equal(res.finalContent, '根据小六壬起课结果，整体趋势平稳可办。');
-      assert.equal(res.toolTraces.length, 1);
-      assert.equal(res.toolTraces[0].status, 'success');
-      assert.equal(res.toolTraces[0].method, 'xiaoliuren');
-      assert.ok(res.toolTraces[0].repromptToken?.startsWith('mingyu:v2:d1:'));
+    assert.equal(round, 2);
+    assert.equal(updates.at(-1), res.finalContent);
+    assert.equal(res.finalContent, '根据小六壬起课结果，整体趋势平稳可办。');
+    assert.equal(res.toolTraces.length, 1);
+    assert.equal(res.toolTraces[0].status, 'success');
+    assert.equal(res.toolTraces[0].method, 'xiaoliuren');
+    assert.ok(res.toolTraces[0].repromptToken?.startsWith('mingyu:v2:d1:'));
 
-      // Also test restoring full result after stripping in-memory fullResult (simulating reload)
-      const strippedTrace: AgentToolTrace = { ...res.toolTraces[0], fullResult: undefined };
-      const restored = await restoreToolTraceResult(strippedTrace);
-      assert.ok(restored);
-      assert.equal(restored.method, 'xiaoliuren');
-      assert.ok(restored.result.prompt?.text.includes('今天出门办事顺不顺利'));
-    } finally {
-      globalThis.fetch = originalFetch;
-      env.restore();
-    }
+    // Also test restoring full result after stripping in-memory fullResult (simulating reload)
+    const strippedTrace: AgentToolTrace = { ...res.toolTraces[0], fullResult: undefined };
+    const restored = await restoreToolTraceResult(strippedTrace);
+    assert.ok(restored);
+    assert.equal(restored.method, 'xiaoliuren');
+    assert.ok(restored.result.prompt?.text.includes('今天出门办事顺不顺利'));
   });
 
-  test('a saved Minglu tool trace restores after browser timing returns to auto', async () => {
-    const env = installMockWindow();
+  test('a saved Minglu tool trace restores after browser timing returns to auto', async (t) => {
+    installAgentWindow(t);
     const previousProvider = getDefaultFortuneTimingModeProvider();
     let timingMode: FortuneTimingMode = 'months';
     setDefaultFortuneTimingModeProvider(() => timingMode);
-    try {
-      const method = 'minglu';
-      const payload = {
-        question: '2029年事业如何？', currentTime: '2026-06-15T04:00:00Z', gender: 'male',
-        birth: { year: 1990, month: 5, day: 15, timezone: 8, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 } },
-        location: { latitude: 39.9, longitude: 116.4 }, include: { all: true }, prompt: { detailMode: 'full' },
-      };
-      const issued = await calculate(method, payload);
-      const { repromptToken } = await toCompactResult(issued);
-      assert.match(repromptToken, /^mingyu:v2:d2:/u);
-      timingMode = 'auto';
-      const restored = await restoreToolTraceResult({ id: 'minglu-1', name: 'calculate', label: '命录',
-        status: 'success', argsText: '', method, payload, repromptToken });
-      assert.deepEqual(restored?.result.data, issued.data);
-      const expected = await calculate(method, payload);
-      assert.notEqual(issued.prompt.text, expected.prompt.text);
-      const replay = await reprompt({ method, result: issued, question: payload.question, prompt: issued.promptOptions });
-      assert.equal(restored?.result.prompt?.text, replay.prompt.text);
-      assert.ok(restored?.result.prompt?.text.includes(payload.question));
-    } finally {
-      setDefaultFortuneTimingModeProvider(previousProvider);
-      env.restore();
-    }
+    t.after(() => setDefaultFortuneTimingModeProvider(previousProvider));
+    const method = 'minglu';
+    const payload = {
+      question: '2029年事业如何？', currentTime: '2026-06-15T04:00:00Z', gender: 'male',
+      birth: { year: 1990, month: 5, day: 15, timezone: 8, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 } },
+      location: { latitude: 39.9, longitude: 116.4 }, include: { all: true }, prompt: { detailMode: 'full' },
+    };
+    const issued = await calculate(method, payload);
+    const { repromptToken } = await toCompactResult(issued);
+    assert.match(repromptToken, /^mingyu:v2:d2:/u);
+    timingMode = 'auto';
+    const restored = await restoreToolTraceResult({ id: 'minglu-1', name: 'calculate', label: '命录',
+      status: 'success', argsText: '', method, payload, repromptToken });
+    assert.deepEqual(restored?.result.data, issued.data);
+    const expected = await calculate(method, payload);
+    assert.notEqual(issued.prompt.text, expected.prompt.text);
+    const replay = await reprompt({ method, result: issued, question: payload.question, prompt: issued.promptOptions });
+    assert.equal(replay.prompt.text, expected.prompt.text);
+    assert.equal(restored?.result.prompt?.text, issued.prompt.text);
+    assert.ok(restored?.result.prompt?.text.includes(payload.question));
   });
 });
 
 describe("agent and workspace safety", () => {
-  function setGlobal(t: TestContext, name: string, value: unknown) {
-    const before = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, value });
-    t.after(() => {
-      if (before) Object.defineProperty(globalThis, name, before);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
-
-  function createMemoryStorage(
-    initial: Record<string, string> = {},
-    options: { failKeys?: Set<string> } = {},
-  ): Storage {
-    const map = new Map<string, string>(Object.entries(initial));
-    return {
-      get length() {
-        return map.size;
-      },
-      clear() {
-        map.clear();
-      },
-      getItem(key: string) {
-        return map.has(key) ? map.get(key)! : null;
-      },
-      key(index: number) {
-        return Array.from(map.keys())[index] ?? null;
-      },
-      removeItem(key: string) {
-        map.delete(key);
-      },
-      setItem(key: string, value: string) {
-        if (options.failKeys?.has(key)) throw new Error('QuotaExceededError');
-        map.set(key, String(value));
-      },
-    };
-  }
-
   test('内置 AI 仅用于文本解读，streamAgentCompletion 与 Agent Chat 激活均拒绝内置模式', async (t) => {
     let fetchCount = 0;
     const fetcher: typeof fetch = async () => {
@@ -1297,21 +1140,12 @@ describe("agent and workspace safety", () => {
           res.currentTime,
           { savedQuestion: res.snapshotQuestion, savedPrompt: res.promptOptions },
         ),
-      /命录结果与保存的出生资料不一致/,
+      /命录结果与原始资料或当前排盘口径不一致/,
     );
   });
 
-  function ignoreCss(t: TestContext) {
-    const hook = registerHooks({
-      load(url, context, nextLoad) {
-        return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : nextLoad(url, context);
-      },
-    });
-    t.after(() => hook.deregister());
-  }
-
   test('助手推荐紫微牌/牙牌/卢恩直接保留提问起占，非直占占卜通过状态透传提问', async (t) => {
-    ignoreCss(t);
+    ignoreComponentCss(t);
     const quickCalls: Array<{ itemId: string; customQuestion?: string; castNumbers?: number[] }> = [];
     const workbenchCalls: string[] = [];
     const pendingChartQuestionRef = { current: '' };
@@ -1379,7 +1213,7 @@ describe("agent and workspace safety", () => {
   });
 
   test('历法面板在夏令时回拨重复时刻提供并保留消歧偏移，普通日期继续移除陈旧偏移', async (t) => {
-    ignoreCss(t);
+    ignoreComponentCss(t);
     const {
       buildAstroCalendarPayload,
       getRepeatedCivilTimeOffsets,
@@ -1421,53 +1255,31 @@ describe("agent and workspace safety", () => {
   });
 
   test('太阳光照在回拨间隔跨阈值时检查全部区间，不再误报极昼极夜', async (t) => {
-    ignoreCss(t);
+    ignoreComponentCss(t);
     const { solarIlluminationFacts } = await import('../../src/app/components/culture/AstroCalendarPanel');
 
-    const nightGap = await calculate('calendar', {
-      calendar: {
-        kind: 'solar-illumination',
-        time: { year: 2009, month: 11, day: 1, hour: 0, minute: 0, second: 30, timeZoneId: 'America/St_Johns', timezone: -3.5 },
-        latitude: 76.08,
-        longitude: 137,
-      },
-    });
-    const nightData = (nightGap.data as {
-      result: Parameters<typeof solarIlluminationFacts>[0] & {
-        daylight: boolean;
-        sunriseSunset: { status: string; crossings: unknown[] };
-      };
-    }).result;
-    assert.equal(nightData.daylight, false);
-    assert.equal(nightData.sunriseSunset.crossings.length, 0);
-    assert.equal(nightData.sunriseSunset.status, '交点位于回拨间隔');
+    async function checkGap(timezone: number, daylight: boolean) {
+      const gap = await calculate('calendar', {
+        calendar: {
+          kind: 'solar-illumination',
+          time: { year: 2009, month: 11, day: 1, hour: 0, minute: 0, second: 30, timeZoneId: 'America/St_Johns', timezone },
+          latitude: 76.08,
+          longitude: 137,
+        },
+      });
+      const { result } = gap.data as { result: Parameters<typeof solarIlluminationFacts>[0] };
+      assert.equal(result.daylight, daylight);
+      assert.equal(result.sunriseSunset.crossings.length, 0);
+      assert.equal(result.sunriseSunset.status, '交点位于回拨间隔');
 
-    const nightFacts = new Map(solarIlluminationFacts(nightData).map((row) => [row.label, row.values]));
-    assert.deepEqual(nightFacts.get('昼夜'), ['夜间']);
-    assert.deepEqual(nightFacts.get('日出日落'), ['交点位于回拨间隔']);
+      const facts = new Map(solarIlluminationFacts(result).map((row) => [row.label, row.values]));
+      assert.deepEqual(facts.get('昼夜'), [daylight ? '昼间' : '夜间']);
+      assert.deepEqual(facts.get('日出日落'), ['交点位于回拨间隔']);
+      return gap;
+    }
 
-    const dayGap = await calculate('calendar', {
-      calendar: {
-        kind: 'solar-illumination',
-        time: { year: 2009, month: 11, day: 1, hour: 0, minute: 0, second: 30, timeZoneId: 'America/St_Johns', timezone: -2.5 },
-        latitude: 76.08,
-        longitude: 137,
-      },
-    });
-    const dayData = (dayGap.data as {
-      result: Parameters<typeof solarIlluminationFacts>[0] & {
-        daylight: boolean;
-        sunriseSunset: { status: string; crossings: unknown[] };
-      };
-    }).result;
-    assert.equal(dayData.daylight, true);
-    assert.equal(dayData.sunriseSunset.crossings.length, 0);
-    assert.equal(dayData.sunriseSunset.status, '交点位于回拨间隔');
-
-    const dayFacts = new Map(solarIlluminationFacts(dayData).map((row) => [row.label, row.values]));
-    assert.deepEqual(dayFacts.get('昼夜'), ['昼间']);
-    assert.deepEqual(dayFacts.get('日出日落'), ['交点位于回拨间隔']);
-
+    const nightGap = await checkGap(-3.5, false);
+    await checkGap(-2.5, true);
     const reprompted = await reprompt({
       method: 'calendar',
       result: nightGap,

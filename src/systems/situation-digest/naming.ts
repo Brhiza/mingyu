@@ -1,25 +1,22 @@
+import { isSmoothNamingSancai, type NamingCandidate } from '../naming/sancai';
 import rules from './field-rules.json';
 import { arrayField, extractDigest } from './fields';
 import type { DigestRecord } from './types';
 
 export function digestChineseName(rec: DigestRecord): string[] {
-  const relations = rec.relations as { sancaiFlow?: string; toneSummary?: string; homophones?: string[];
-    charFavorableHits?: string[]; charAvoidHits?: string[]; charConditionalAvoidHits?: string[] } | undefined;
-  const { sancaiFlow, toneSummary, homophones, charFavorableHits, charAvoidHits, charConditionalAvoidHits } = relations ?? {};
+  const relations = rec.relations as { manualOverride?: boolean; sancaiFlow?: string; toneSummary?: string; homophones?: string[]; missingReading?: boolean;
+    tabooWarnings?: string[]; charConditionalHits?: string[]; charFavorableHits?: string[]; charAvoidHits?: string[]; charConditionalAvoidHits?: string[] } | undefined;
+  const { sancaiFlow, toneSummary, homophones, tabooWarnings, charConditionalHits, charFavorableHits, charAvoidHits, charConditionalAvoidHits } = relations ?? {};
   const joined = (label: string, items?: string[]) => items?.length ? label + items.join('、') : '';
-  const avoidAll = charAvoidHits?.length ? charAvoidHits : charConditionalAvoidHits;
+  const warnings = [...(homophones ?? []), ...(tabooWarnings ?? [])];
   return extractDigest({
     analysis: rec.analysis, relations, flow: sancaiFlow ? `（${sancaiFlow}）` : '', tone: toneSummary ? '；平仄：' + toneSummary : '',
-    homophones: joined('见', homophones) || '无冲突', fav: joined('；补喜用：', charFavorableHits), avoid: joined('；涉忌神：', avoidAll),
+    homophones: relations?.missingReading
+      ? (joined('见', warnings) || '待核') + '（读音不全，仅核已知首读）'
+      : joined('见', warnings) || '未检出冲突',
+    fav: joined(relations?.manualOverride ? '；命中指定五行：' : '；补喜用：', charFavorableHits) + joined('；条件喜用：', charConditionalHits),
+    avoid: joined('；涉忌神：', charAvoidHits) + joined('；条件涉忌：', charConditionalAvoidHits),
   }, rules.chineseName);
-}
-
-type NamingCandidate = { fullName?: string; analysis?: { sancaiEvidence?: { relations?: readonly { relation?: string }[] } } };
-
-export function isSmoothNamingSancai(candidate: NamingCandidate): boolean | undefined {
-  const [first, second] = candidate.analysis?.sancaiEvidence?.relations ?? [];
-  if (!first?.relation || !second?.relation) return undefined;
-  return [first.relation, second.relation].every((relation) => relation !== '克' && relation !== '被克');
 }
 
 export function digestChineseNaming(rec: DigestRecord): string[] {
@@ -31,12 +28,15 @@ export function digestChineseNaming(rec: DigestRecord): string[] {
     const smooth = candidates.map(isSmoothNamingSancai);
     if (!smooth.includes(undefined)) count = smooth.filter(Boolean).length;
   }
-  const stats = count === undefined ? '' : `（三才顺生 ${count} 组）`;
+  const stats = count === undefined ? '' : `（三才无相克 ${count} 组）`;
   return [`起名速览：共生成 ${candidates.length} 组候选${stats}，前列推荐：${candidates.slice(0, 4).map((c) => c.fullName).join('、')}。`];
 }
 
 export function digestNumberEnergy(rec: DigestRecord): string[] {
   const pairs = arrayField(rec.energyPairs);
   const level = (rec.primaryNumerology as { level?: string } | undefined)?.level;
-  return extractDigest({ ...rec, pairs, last: pairs.at(-1), level: level ? '·' + level : '' }, rules.numberEnergy);
+  if (!pairs.length && rec.primaryIndex) return [`八星未成对，仅取主数${rec.primaryIndex}${level ? '·' + level : ''}。`];
+  const suffix = typeof rec.energySequence === 'string' ? rec.energySequence.match(/[05]+$/)?.[0] : undefined;
+  const tail = suffix ? `，另有尾数${suffix}` : '';
+  return extractDigest({ ...rec, pairs, tail, last: pairs.at(-1), level: level ? '·' + level : '' }, rules.numberEnergy);
 }

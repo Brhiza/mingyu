@@ -1,7 +1,8 @@
 import { getBranchWuxing, getSeasonState, isChong, isKe, isSheng } from '../calendar';
 import { isLiuhai } from '../ganzhi-foundation';
-import { getShiErGong } from './life-stage';
+import { getShiErGong, hiddenEarthEndsAtSi } from './life-stage';
 import { indexLiuyaoLines } from './line-index';
+import { isUnimpededLiuyaoMover } from './line-strength';
 import type { LiuyaoData } from './types';
 
 function clashOrControlVerb(aBranch: string, aEl: string, bBranch: string, bEl: string): '冲克' | '冲' | '克' {
@@ -19,9 +20,7 @@ export function adjudicateHiddenSpirits(data: LiuyaoData) {
     { name: '月建', branch: month, element: getBranchWuxing(month) },
     { name: '日辰', branch: day, element: getBranchWuxing(day) },
   ];
-  const active = data.yaosDetail.filter((line) => (line.isChanging || line.isHiddenMove) &&
-    !line.isVoid && !line.isMonthBreak && !line.isDayBreak &&
-    !line.changeRelations?.includes('回头克') && line.changeDirection !== '化退神');
+  const active = data.yaosDetail.filter(line => isUnimpededLiuyaoMover(line, month));
   const { byPosition } = indexLiuyaoLines(data.yaosDetail);
   return hiddenSpirits.map((hidden) => {
     const { position, najiaDizhi: branch, wuxing: element, underYao: flying } = hidden;
@@ -35,7 +34,9 @@ export function adjudicateHiddenSpirits(data: LiuyaoData) {
       .map((item) => `${item.name}${item.branch}${clashOrControlVerb(item.branch, item.element, flying.najiaDizhi, flying.wuxing)}飞神`);
     for (const item of clocks) {
       const label = `${item.name}${item.branch}`;
-      if (item.element === element || isSheng(item.element, element)) conditions.push(`${label}生扶伏神`);
+      if (item.element === element || (isSheng(item.element, element) && !hiddenEarthEndsAtSi(element, item.branch, season))) {
+        conditions.push(`${label}生扶伏神`);
+      }
       const isDayVoidRise = item.name === '日辰' && hidden.isVoid && hiddenStrong && isChong(item.branch, branch) && !isKe(item.element, element);
       if (isDayVoidRise) {
         conditions.push(`${label}冲空起伏`);
@@ -45,20 +46,21 @@ export function adjudicateHiddenSpirits(data: LiuyaoData) {
       if (isLiuhai(item.branch, branch)) counters.push(`${label}与伏神相害`);
       const stage = getShiErGong(element, item.branch);
       if (stage === '墓' && element !== '土') traps.push(`伏神于${label}临${stage}`);
-      if (stage === '绝' && !(element === '土' && item.branch === '巳' && hiddenStrong)) {
+      if (stage === '绝' && (element !== '土' || hiddenEarthEndsAtSi(element, item.branch, season))) {
         traps.push(`伏神于${label}临${stage}`);
       }
       if (stage === '长生') conditions.push(`伏神于${label}得长生`);
     }
     const flyStage = getShiErGong(element, flying.najiaDizhi);
     if (flyStage === '墓' && element !== '土') traps.push(`伏神于飞神${flying.najiaDizhi}临${flyStage}`);
-    if (flyStage === '绝' && !(element === '土' && flying.najiaDizhi === '巳' && hiddenStrong)) {
+    const flyEndsEarth = hiddenEarthEndsAtSi(element, flying.najiaDizhi, season);
+    if (flyStage === '绝' && (element !== '土' || flyEndsEarth)) {
       traps.push(`伏神于飞神${flying.najiaDizhi}临${flyStage}`);
     }
     if (flyStage === '长生') conditions.push('伏神于飞神得长生');
     for (const line of active) {
       if (line.position === position) continue;
-      if (isSheng(line.wuxing, element)) conditions.push(`第${line.position}爻发动生伏`);
+      if (isSheng(line.wuxing, element) && !hiddenEarthEndsAtSi(element, line.najiaDizhi, season)) conditions.push(`第${line.position}爻发动生伏`);
       if (isKe(line.wuxing, element) || isChong(line.najiaDizhi, branch)) counters.push(`第${line.position}爻发动${clashOrControlVerb(line.najiaDizhi, line.wuxing, branch, element)}伏神`);
       if (isKe(line.wuxing, flying.wuxing) || isChong(line.najiaDizhi, flying.najiaDizhi)) flySuppression.push(`第${line.position}爻发动${clashOrControlVerb(line.najiaDizhi, line.wuxing, flying.najiaDizhi, flying.wuxing)}飞神`);
     }
@@ -66,14 +68,19 @@ export function adjudicateHiddenSpirits(data: LiuyaoData) {
     if (fly?.isMonthBreak) flySuppression.push('飞神月破');
     if (fly?.isDayBreak) flySuppression.push('飞神日破');
     if (fly?.seasonState && ['休', '囚', '死'].includes(fly.seasonState)) flySuppression.push(`飞神月令${fly.seasonState}`);
-    if (fly?.isRiMu || fly?.isDongMu || fly?.isHuaMu || fly?.isRuMu) flySuppression.push('飞神入墓');
-    if (fly?.dayLifeStage === '绝' || fly?.changedLifeStage === '绝') flySuppression.push('飞神临绝');
+    if (fly?.isRuMu) flySuppression.push('飞神入墓');
+    if (fly?.isRiJue || fly?.isHuaJue) flySuppression.push('飞神临绝');
     // 飞神受制时分别记录生源削弱与覆盖力减弱。
-    if (isSheng(flying.wuxing, element)) {
-      if (!flySuppression.length) conditions.push('飞神生伏');
-      else counters.push(`飞神生伏受限（${flySuppression.join('、')}）`);
-    }
+    const flyingGenerates = isSheng(flying.wuxing, element);
+    const supportLimit = !flyingGenerates ? ''
+      : flyEndsEarth ? '飞神生伏受限（土伏休囚，巳火论绝）'
+      : flySuppression.length ? `飞神生伏受限（${flySuppression.join('、')}）` : '';
+    const flyingSupports = flyingGenerates && !supportLimit;
+    if (flyingSupports) conditions.push('飞神生伏');
+    if (supportLimit) counters.push(supportLimit);
     conditions.push(...flySuppression);
+    let outburst = false;
+    let outburstLimit = '';
     if (isKe(flying.wuxing, element) || isLiuhai(flying.najiaDizhi, branch)) {
       if (flySuppression.length) counters.push('飞神克害伏神');
       else if (fly?.seasonState === '旺' || fly?.seasonState === '相') traps.push('旺相飞神克害伏神');
@@ -81,9 +88,11 @@ export function adjudicateHiddenSpirits(data: LiuyaoData) {
       if (!flySuppression.length) pending.push('待飞神受冲克或失势');
     } else if (isKe(element, flying.wuxing)) {
       const hasVitalBeforeOutburst = hiddenStrong || conditions.some((condition) => !flySuppression.includes(condition));
-      if (hasVitalBeforeOutburst) conditions.push('伏克飞神（出暴）');
+      outburst = hasVitalBeforeOutburst;
+      if (outburst) conditions.push('伏克飞神（出暴）');
       else {
-        counters.push('伏克飞神（休囚难出暴）');
+        outburstLimit = '伏克飞神（休囚难出暴）';
+        counters.push(outburstLimit);
         pending.push('待伏神旺相或得生扶方能出暴');
       }
     } else if (isSheng(element, flying.wuxing)) {
@@ -104,6 +113,7 @@ export function adjudicateHiddenSpirits(data: LiuyaoData) {
     if (!canEmerge) pending.push('待伏神得日月或有效动爻生扶');
     if (traps.length) pending.push('待解除伏神所受冲克、墓绝或飞神压制');
     const verdict = !canEmerge ? '难出或无用' : pending.length ? '待时出用' : '有用';
-    return { position, sixRelative: hidden.sixRelative, branch, verdict, conditions, counters, pending };
+    return { position, sixRelative: hidden.sixRelative, branch, verdict, conditions, counters, pending,
+      flyingSupports, supportLimit, outburst, outburstLimit };
   });
 }

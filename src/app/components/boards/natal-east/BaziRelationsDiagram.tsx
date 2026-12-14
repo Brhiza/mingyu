@@ -6,7 +6,7 @@ import { buildPillarFact } from '../../../../systems/bazi/pillars';
 import { getYearSixtyCycle } from '../../../../systems/ganzhi-foundation';
 import { DetailSection, TagList } from '../shared/BoardLayout';
 import { getWuxing } from '../shared/wuxing';
-import { formatFortuneLayerLabel } from './bazi-data';
+import { selectedFortuneFormations } from './bazi-selected-fortune';
 import type { BaziFortune } from './BaziFortuneFlow';
 import {
   buildBaziRelationGraph,
@@ -195,20 +195,7 @@ export function BaziRelationsDiagram({
   }, [flow, hideHour, simple]);
 
   const graph = useMemo(() => buildBaziRelationGraph(columns), [columns]);
-  const formations = useMemo(() => {
-    if (simple || flow.located?.flowYear !== flow.year) return [];
-    return (flow.located.evidence?.formations ?? []).map((formation) => {
-      const triggers = (formation.triggers ?? [])
-        .map(({ layer }) => formatFortuneLayerLabel(layer))
-        .filter(Boolean)
-        .join('/');
-      return [
-        `${formation.name ?? '成局'}${formation.element ? `(${formation.element})` : ''}`,
-        formation.branches?.join(''),
-        triggers && `· ${triggers}引动`,
-      ].filter(Boolean).join(' ');
-    }).filter(Boolean);
-  }, [flow.located, flow.year, simple]);
+  const formations = useMemo(() => simple ? [] : selectedFortuneFormations(flow, hideHour), [flow, hideHour, simple]);
 
   const hasRelations = graph.stemEdges.length > 0 || graph.branchEdges.length > 0;
   if (!hasRelations && formations.length === 0) return null;

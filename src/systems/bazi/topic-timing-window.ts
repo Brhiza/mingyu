@@ -1,8 +1,6 @@
 import {
-  EARTHLY_BRANCHES,
   getBranchWuxing,
   getHiddenMainStem,
-  getLifeStage,
   getSanxingPairType,
   getTenStar,
   getYearSixtyCycle,
@@ -11,8 +9,10 @@ import {
   isLiuhe,
   type EarthlyBranch,
 } from '../ganzhi-foundation';
-import { BEIJING_TIMEZONE_HOURS, HOUR_MS, parseIsoTimestamp } from '../shared/civil-time';
-import { hongluanBranch, SANHE_SHENSHA, tianxiBranch, wenchangBranch, YANG_REN } from '../shared/shensha-tables';
+import { baziCycleWindows, baziYearWindow, flowYearAtBeijingInstant, type BaziFlowRules } from './flow-boundaries';
+import { formatBeijingInterval as baziIntervalText } from '../shared/flow-window';
+import { parseIsoTimestamp } from '../shared/civil-time';
+import { topicYearStarsAt, yangRenBranchOf, type BaziShenshaOptions } from './shensha';
 import type { calculateBaziFortune } from './fortune';
 import { branchFormationGroups, branchesClash, stemElementOf } from './natal-facts';
 import { pillarPositions } from './pillar-labels';
@@ -36,44 +36,41 @@ const TRIPLE_XING_SETS: ReadonlyArray<{ members: readonly string[]; label: strin
   { members: ['丑', '戌', '未'], label: '丑戌未三刑' },
 ];
 
+export type TopicAnchor = string | number | { year: number; rules?: BaziFlowRules & BaziShenshaOptions };
+
 export function resolveAnchorYear(
   fortune: TopicTimingFortuneSlice | undefined,
-  referenceTime: string | number | undefined,
+  referenceTime: TopicAnchor | undefined,
 ): number | undefined {
+  if (typeof referenceTime === 'object') return referenceTime.year;
   if (referenceTime !== undefined) {
     const ts = typeof referenceTime === 'number' ? referenceTime : parseIsoTimestamp(referenceTime);
-    if (Number.isFinite(ts)) return new Date(ts + BEIJING_TIMEZONE_HOURS * HOUR_MS).getUTCFullYear();
+    if (Number.isFinite(ts)) return flowYearAtBeijingInstant(ts);
   } else if (fortune?.cycles.length) {
-    return new Date(fortune.cycles[0].startTimestamp + BEIJING_TIMEZONE_HOURS * HOUR_MS).getUTCFullYear();
+    return flowYearAtBeijingInstant(fortune.cycles[0].startTimestamp);
   }
   return undefined;
 }
 
 function collectTopicYearShenshaTags(params: {
+  rules?: BaziShenshaOptions;
   topic: string | undefined;
-  dayStem: string;
   branch: string;
   pillars: Record<PillarName, BaziPillar> | undefined;
   coveringCycle: TopicTimingFortuneSlice['cycles'][number] | undefined;
 }): string[] {
-  const { topic, dayStem, branch, pillars, coveringCycle } = params;
-  if (!topic) return [];
+  const { topic, branch, pillars, coveringCycle } = params;
+  if (!topic || !pillars) return [];
   const tags: string[] = [];
-
-  if (topic === 'ganqing' && pillars) {
-    if (branch === hongluanBranch(pillars.year.zhi)) tags.push('值红鸾');
-    if (branch === tianxiBranch(pillars.year.zhi)) tags.push('值天喜');
-    if (branch === SANHE_SHENSHA[pillars.year.zhi]?.taohua || branch === SANHE_SHENSHA[pillars.day.zhi]?.taohua) {
-      tags.push('值桃花');
-    }
-  } else if (topic === 'travel' && pillars) {
-    if (branch === SANHE_SHENSHA[pillars.year.zhi]?.yima || branch === SANHE_SHENSHA[pillars.day.zhi]?.yima) {
-      tags.push('值驿马');
-    }
-  } else if (topic === 'academic') {
-    const wcBranches = [wenchangBranch(dayStem), ...(pillars ? [wenchangBranch(pillars.year.gan)] : [])];
-    if (wcBranches.includes(branch)) tags.push('值文昌');
-  } else if ((topic === 'litigation' || topic === 'guaishen') && pillars) {
+  if (topic === 'ganqing' || topic === 'travel' || topic === 'academic') {
+    const stars = topicYearStarsAt(pillars, branch, params.rules);
+    if (topic === 'ganqing') {
+      if (stars.hongluan) tags.push('值红鸾');
+      if (stars.tianxi) tags.push('值天喜');
+      if (stars.taohua) tags.push('值桃花');
+    } else if (topic === 'travel' && stars.yima) tags.push('值驿马');
+    else if (topic === 'academic' && stars.wenchang) tags.push('值文昌');
+  } else if (topic === 'litigation' || topic === 'guaishen') {
     const natalBranches = new Set(pillarPositions.map((p) => pillars[p].zhi));
     const allBranches = new Set([...natalBranches, ...(coveringCycle ? [coveringCycle.pillar.zhi] : []), branch]);
     for (const grp of TRIPLE_XING_SETS) {
@@ -101,8 +98,7 @@ function collectTopicYearShenshaTags(params: {
         tags.push(`害${POS_SHORT(haiPos)}支`);
       }
     }
-    const yangRenBranch = EARTHLY_BRANCHES.find((b) => getLifeStage(dayStem, b, { earthRule: pillars.day.earthRule }) === '帝旺')
-      ?? YANG_REN[dayStem];
+    const yangRenBranch = yangRenBranchOf(pillars.day, params.rules);
     if (yangRenBranch) {
       if (natalBranches.has(yangRenBranch) && branchesClash(branch, yangRenBranch)) {
         tags.push(`羊刃冲(${yangRenBranch})`);
@@ -122,7 +118,7 @@ export function scanNextYearsWindow(
   targetBranch: string | undefined,
   targetTenGods: readonly string[],
   fortune: TopicTimingFortuneSlice | undefined,
-  referenceTime: string | number | undefined,
+  referenceTime: TopicAnchor | undefined,
   treasuryBranches?: readonly string[],
   pillars?: Record<PillarName, BaziPillar>,
   extraYearTags?: (ctx: TopicTimingYearContext) => string[],
@@ -137,9 +133,7 @@ export function scanNextYearsWindow(
   const formatCycleBase = (cycle: TopicTimingFortuneSlice['cycles'][number]) =>
     `${cycle.pillar.ganZhi}(干${elementRole(cycle.pillar.stemElement)}支${elementRole(cycle.pillar.branchElement)})`;
 
-  const anchorMidTs = Date.UTC(anchorYear, 5, 15);
-  const anchorCycle = fortune?.cycles.find((c) => c.startTimestamp <= anchorMidTs && anchorMidTs < c.endTimestamp);
-  const cyclePrefix = anchorCycle ? `大运${formatCycleBase(anchorCycle)}·` : '';
+  const rules = typeof referenceTime === 'object' ? referenceTime.rules : undefined;
 
   const notes: string[] = [];
   for (let offset = 0; offset < 3; offset++) {
@@ -149,8 +143,13 @@ export function scanNextYearsWindow(
     const branch = gz.slice(1, 2);
     const stemEl = stemElementOf(stem);
     const branchEl = getBranchWuxing(branch);
-    const midTs = Date.UTC(year, 5, 15);
-    const coveringCycle = fortune?.cycles.find((c) => c.startTimestamp <= midTs && midTs < c.endTimestamp);
+    const window = baziYearWindow(year, year + 1, rules);
+    const parts = baziCycleWindows(fortune ? {
+      startTimestamp: Math.max(window.startTimestamp, fortune.birthTimestamp),
+      endTimestamp: Math.min(window.endTimestamp, fortune.cycles.at(-1)!.endTimestamp),
+    } : window, fortune?.cycles);
+    for (const part of parts) {
+    const coveringCycle = part.cycle;
     const formedUnfav: string[] = [];
     if (pillars) {
       const natalBranches = new Set(pillarPositions.map((p) => pillars[p].zhi));
@@ -172,15 +171,13 @@ export function scanNextYearsWindow(
     else if (stemUnfav || branchUnfav) tags.push('忌神承压');
 
     if (formedUnfav.length) {
-      tags.push(formedUnfav[0]!);
+      tags.push(...formedUnfav);
       if (stemFav && !stemUnfav) tags.push('干喜为用·防支局暗耗');
       else if (branchFav && !branchUnfav) tags.push('支助仍防合局暗耗');
     }
 
     if (coveringCycle && gz === coveringCycle.pillar.ganZhi) {
       tags.push('岁运并临');
-    } else if (coveringCycle && anchorCycle && coveringCycle.pillar.ganZhi !== anchorCycle.pillar.ganZhi) {
-      tags.push(`入${formatCycleBase(coveringCycle)}`);
     }
 
     if (pillars) {
@@ -205,19 +202,19 @@ export function scanNextYearsWindow(
     }
     if (treasuryBranches?.some((tb) => branchesClash(branch, tb))) tags.push('冲开财库');
 
-    for (const st of collectTopicYearShenshaTags({ topic, dayStem, branch, pillars, coveringCycle })) {
+    for (const st of collectTopicYearShenshaTags({ topic, branch, pillars, coveringCycle,
+      rules: typeof referenceTime === 'object' ? referenceTime.rules : undefined })) {
       if (!tags.includes(st)) tags.push(st);
     }
 
     const extra = extraYearTags?.({ year, gz, stem, branch, coveringCycle }) ?? [];
     for (const item of extra) if (!tags.includes(item)) tags.push(item);
 
-    const maxCap = Math.max(formedUnfav.length ? 6 : 5, extra.length ? 5 : 4);
-    const selected = tags.length > maxCap && extra.length
-      ? [...tags.slice(0, maxCap - 1), extra[extra.length - 1]!]
-      : tags.slice(0, maxCap);
-    const deduped = [...new Set(selected)];
-    if (deduped.length) notes.push(`${year}${gz}(${deduped.join('·')})`);
+    const span = part.startTimestamp === window.startTimestamp && part.endTimestamp === window.endTimestamp ? '' : baziIntervalText(part);
+    if (coveringCycle) tags.unshift(`大运${formatCycleBase(coveringCycle)}`);
+    else if (fortune) tags.unshift('未起运');
+    if (tags.length) notes.push(`${year}${gz}${span}(${[...new Set(tags)].join('·')})`);
+    }
   }
-  return notes.length ? `${cyclePrefix}近3年：${notes.join('；')}` : '';
+  return notes.length ? `近3年：${notes.join('；')}` : '';
 }

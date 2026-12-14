@@ -1,3 +1,4 @@
+import { workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test, describe, type TestContext } from 'node:test';
@@ -109,7 +110,7 @@ describe("replay tokens and agent digests", () => {
         ...result,
         data: { ...result.data, markdown: '替换后的正文'.padEnd(Math.max(64, String(result.data.markdown ?? '').length + 1), '。') },
       }, REMOTE_COMPACT_BYTES),
-        /无法重建相同的精简盘面/);
+        /原盘与出生资料或原解读选项不一致，无法签发追问令牌/);
     }
   });
 
@@ -122,7 +123,7 @@ describe("replay tokens and agent digests", () => {
     const restored = await unpackRepromptToken(token);
     assert.deepEqual(JSON.parse(JSON.stringify(restored.data)), JSON.parse(JSON.stringify(result.data)));
     await assert.rejects(unpackRepromptToken(makeRecipeToken(oldRecipe)), /重建版本或资料无效/);
-    await assert.rejects(packRepromptToken({ ...result, data: { ...result.data, alignment: {} } }, 4096), /无法重建相同的精简盘面/);
+    await assert.rejects(packRepromptToken({ ...result, data: { ...result.data, alignment: {} } }, 4096), /原盘与出生资料或原解读选项不一致，无法签发追问令牌/);
     const exact = await calculate('bazi-ziwei', { question, currentTime, gender: 'female', referenceTime: currentTime,
       birth: { ...birth, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 } } }) as CompactableCalculationResult;
     const { timing, ...oldCorroboration } = exact.data.corroboration as Record<string, unknown>;
@@ -131,7 +132,7 @@ describe("replay tokens and agent digests", () => {
     const follow = { method: exact.method, currentTime, question };
     assert.ok((await reprompt({ ...follow, result: exact })).prompt.text.includes(question));
     await assert.rejects(reprompt({ ...follow, result: archived }), { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
-    await assert.rejects(packRepromptToken(archived, 4096), /无法重建相同的精简盘面/);
+    await assert.rejects(packRepromptToken(archived, 4096), /原盘与出生资料或原解读选项不一致，无法签发追问令牌/);
   });
 
   test('随机占法拒绝候选错配、范围子盘、实际时刻错配和跨北京时间年计', async () => {
@@ -151,11 +152,13 @@ describe("replay tokens and agent digests", () => {
       { ...taiyi, data: { ...taiyi.data, result: wrongYear } },
     ];
     for (const result of sources) {
+      const expectedCode = result.data.result === wrongTime || result.data.result === range
+        ? 'INPUT_VALIDATION_ERROR' : 'REPROMPT_SNAPSHOT_TAMPERED';
       for (const source of [{ method: result.method, result }, { repromptToken: await packRepromptToken(result) }]) {
         const response = await request('/api/prompt', { question, ...source });
         assert.equal(response.status, 400);
-        assert.equal((await response.json()).code, 'REPROMPT_SNAPSHOT_TAMPERED');
-        assert.equal((await mcp('reprompt', { question, ...source })).code, 'REPROMPT_SNAPSHOT_TAMPERED');
+        assert.equal((await response.json()).code, expectedCode);
+        assert.equal((await mcp('reprompt', { question, ...source })).code, expectedCode);
       }
     }
   });
@@ -367,8 +370,7 @@ describe("reprompt time", () => {
   });
 
   test('HTTP 和 MCP 追问共享参考时间语义，原牌面始终不变', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'tarot' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('tarot');
     const computed = await send('/api/calculate', { method: 'tarot', input: { question, currentTime: originalTime, tarot: { spread: 'three' } } });
     const result: any = await computed.json();
     const args = { method: 'tarot', result, question: '继续问' };
@@ -393,7 +395,7 @@ describe("reprompt time", () => {
       const cases = [
         ['tarot', { question, currentTime: now, tarot: { spread: 'three' }, prompt: { topicId: 'relationship', schools: ['rws'] } }],
         ['lenormand', { question, currentTime: now, lenormand: { spread: 'three' }, prompt: { topicId: 'career' } }],
-        ['liuyao', { question, currentTime: now, liuyao: { method: 'coins' }, prompt: { liuyaoTemplate: 'shiye' } }],
+        ['liuyao', { question, currentTime: now, liuyao: { method: 'coins' }, prompt: { topicId: 'career' } }],
         ['qizheng', { question, currentTime: now, birth, prompt: { topicId: 'career', subtopicId: 'job-change' } }],
         ['bazi', { question, currentTime: now, birth: { year: 1990, month: 5, day: 15, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 }, timezone: 8 }, prompt: { topic: 'career', schools: ['ziping'] } }],
         ['huangji-jingshi', { question, currentTime: now, huangji: { mode: 'year', year: 2025 }, prompt: { topicId: 'timing' } }],
@@ -423,8 +425,7 @@ describe("reprompt time", () => {
     });
 
     test('HTTP 和 MCP 追问沿用保存选项及原牌面', async () => {
-      const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'tarot' };
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+      const send = workerPost('tarot');
       const computed = await send('/api/calculate', { method: 'tarot', input: { question, currentTime: now, tarot: { spread: 'three' }, prompt: { topicId: 'relationship' } } });
       assert.equal(computed.status, 200);
       const saved: any = await computed.json();
@@ -451,10 +452,10 @@ describe("reprompt time", () => {
 
     test('相对流年追问按本轮时间同步正文与顶部锚点，省略时沿用存盘时间', async () => {
       for (const [method, input, pattern] of [
-        ['bazi', { birth, gender: 'male' }, '流月[^\\n]+{year}/3月'],
+        ['bazi', { birth, gender: 'male' }, '流月[\\s\\S]*?北京{year}-03-01 00:00:00'],
         ['ziwei', { birth, gender: 'male' }, '公历{year}/(?:\\d+–)?3(?:–\\d+)?月'],
-        ['astrolabe', { birth: astroBirth }, '小限年运：[^\\n]+{year}\\('],
-        ['astrolabe-range', { birth: astroBirth, range }, '小限年运：[^\\n]+{year}\\('],
+        ['astrolabe', { birth: astroBirth }, '推运目标：{year}年3月 小限'],
+        ['astrolabe-range', { birth: astroBirth, range }, '推运目标：{year}年3月 小限'],
         ['qizheng', { birth: astroBirth }, '流年[^\\n]+{year}'],
         ['qizheng-range', { birth: astroBirth, range }, '流年[^\\n]+{year}'],
       ] as const) {
@@ -505,17 +506,28 @@ describe("reprompt time", () => {
         const input = { birth, gender: 'male', question, rules: { mutagenSchool: 'quanshu', leapMonthMode } };
         const dailyRange = { startDate: '2023-04-05', endDate: '2023-04-06' };
         const result = await calculate('ziwei', { ...input, dailyRange, currentTime });
-        assert.deepEqual(result.data.dailySamples.map(({ index }: { index: number }) => index), indices);
+        assert.deepEqual(result.data.dailySegments.map(day => day[0].index), indices);
         for (const [i, at] of ['2023-04-05T04:00:00Z', '2023-04-06T04:00:00Z'].entries()) {
           const single = await calculate('ziwei', { ...input, referenceTime: at });
           const daily = single.data.reference.layers.daily;
-          const sample = result.data.dailySamples[i];
-          assert.deepEqual([sample.timestamp, sample.index, sample.jiStar], [Date.parse(at), daily.index, daily.mutagen[3]]);
+          const rows = result.data.dailySegments[i];
+          const sample = rows.find(s => s.startTimestamp <= Date.parse(at) && s.endTimestamp > Date.parse(at))!;
+          assert.deepEqual([sample.index, sample.jiStar], [daily.index, daily.mutagen[3]]);
+          let cursor = Date.parse(at) - 12*3600000;
+          for (const row of rows) {
+            assert.equal(row.startTimestamp, cursor);
+            for (const t of [cursor, row.endTimestamp-1000]) {
+              const ref = (await calculate('ziwei', { ...input, referenceTime:new Date(t).toISOString() })).data.reference!.layers.daily;
+              assert.deepEqual([row.index,row.jiStar],[ref.index,ref.mutagen[3]]);
+            }
+            cursor = row.endTimestamp;
+          }
+          assert.equal(cursor, Date.parse(at)+12*3600000);
           assert.ok(result.prompt.text.includes(`${sample.ganZhi}(${sample.natalPalaceName}·忌${sample.jiStar})`));
         }
-        assert.match((await reprompt({ method: 'ziwei', result, question })).prompt.text, /当地民用正午取样/);
+        assert.match((await reprompt({ method: 'ziwei', result, question })).prompt.text, /按出生地民用日期，依原盘换日、换月和出生下界分段/);
         const stripped = structuredClone(result);
-        delete stripped.data.dailySamples;
+        delete stripped.data.dailySegments;
         await assert.rejects(reprompt({ method: 'ziwei', result: stripped, question }), tampered);
       }
     });
@@ -569,9 +581,9 @@ describe("reprompt time", () => {
         liuyao: { method: 'manual', yaos: [6, 6, 7, 6, 6, 6] }, prompt: { schools: ['zengshanbuyi'] } });
       const line = result.data.yaosDetail[2];
       assert.deepEqual([line.seasonState, line.isHiddenMove, line.isDayBreak], ['死', true, false]);
-      assert.deepEqual(result.data.evidenceAnalysis.lineFacts[2].hiddenMoveBasis, [{ kind: '明动生扶', positions: [1, 4] }]);
+      assert.deepEqual(result.data.evidenceAnalysis.lineFacts[2].hiddenMoveBasis, [{ kind: '明动生扶', positions: [1] }]);
       const follow = await reprompt({ method: 'liuyao', result: JSON.parse(JSON.stringify(result)), question });
-      assert.match(follow.prompt.text, /第3爻兄弟申月令死，逢日冲暗动.*第4爻明动生扶/);
+      assert.match(follow.prompt.text, /第3爻兄弟申月令死，逢日冲暗动（依据：第1爻明动生扶）/);
       assert.doesNotMatch(follow.prompt.text, /第3爻兄弟申旺相逢日冲/);
       for (const [date, position, basis] of [
         ['2024-06-04', 2, { kind: '月令旺相', seasonState: '旺' }],

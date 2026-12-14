@@ -1,3 +1,4 @@
+import { makePalaces as makeZiweiPalaces, star as zStar } from '../fixtures/ziwei';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ALL_HECAN_SYSTEMS, assembleFullHecanResult, calculateFullHecan } from '../../src/systems/hecan/index';
@@ -27,8 +28,6 @@ import {
   analyzeZiweiPatternRelations,
   detectZiweiPatterns,
   formatZiweiPatternRelations,
-  type ZiweiPatternPalace,
-  type ZiweiPatternStar,
 } from '../../src/systems/ziwei-patterns';
 import { arrangeJiuGongGe, checkSpecialHourConditions } from '../../src/systems/qimen/layout';
 import {
@@ -589,36 +588,6 @@ test('P1-6: qizhengTenStemTransforms 暴露 rescuesMingViaDu 字段并准确判�
   assert.equal(waterItem.rescuesMingViaDu, true);
   assert.equal(fireItem.rescuesMingViaDu, false);
 });
-
-const BRANCHES = ['寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥', '子', '丑'] as const;
-const PALACE_NAMES = [
-  '命宫', '兄弟', '夫妻', '子女', '财帛', '疾厄',
-  '迁移', '仆役', '官禄', '田宅', '福德', '父母',
-] as const;
-
-const zStar = (name: string, extra?: Partial<ZiweiPatternStar>): ZiweiPatternStar => ({
-  name,
-  ...extra,
-});
-
-function makeZiweiPalaces(
-  soulIndex = 0,
-  overrides: Record<number, Partial<ZiweiPatternPalace>> = {},
-): ZiweiPatternPalace[] {
-  return Array.from({ length: 12 }, (_, index) => {
-    const nameIndex = (soulIndex - index + 12) % 12;
-    const base: ZiweiPatternPalace = {
-      index,
-      name: PALACE_NAMES[nameIndex],
-      isBodyPalace: index === soulIndex,
-      earthlyBranch: BRANCHES[index],
-      majorStars: [],
-      minorStars: [],
-      adjectiveStars: [],
-    };
-    return { ...base, ...overrides[index] };
-  });
-}
 
 test('紫微修复：火贵格三合本宫见煞不成立，火铃夹命归为凶格', () => {
   // 火贵格：命宫（0）坐擎羊时，三合三宫已见凶杀，不应命中火贵格

@@ -1,3 +1,4 @@
+import { workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { calculate, reprompt } from '../../src/core';
@@ -17,7 +18,6 @@ import { createServer } from '../../src/mcp';
 import { OUTPUT_LANGUAGE_HEADER, normalizeOutputLanguage } from '../../src/core/output-language';
 import { normalizeAgentToolInput } from '../../src/core/tool-input-normalizer';
 import { baziTopicIds, baziTopics, baziSchoolIds, baziSchools } from '../../src/systems/bazi/prompt-options';
-import { buildFortuneEvidence } from '../../src/systems/bazi/fortune-evidence';
 import { calculateBaziShensha, formatBaziShensha, formatBaziShenshaHits, partitionBaziShensha } from '../../src/systems/bazi/shensha';
 import { buildPillarFacts } from '../../src/systems/bazi/pillars';
 import { buildBaziPromptMeta } from '../../src/systems/bazi';
@@ -45,8 +45,7 @@ describe("prompt contract", () => {
   });
 
   test('HTTP 与 MCP 的文本和结构化返回均可复用原牌面追问', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'tarot' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('tarot');
     const input = { question: '原问题', currentTime: '2025-01-01T00:00:00Z', tarot: { spread: 'single', manualCards: [{ id: 1, reversed: false }] } };
     const http = await send('/api/calculate', { method: 'tarot', input }); assert.equal(http.status, 200); const a: any = await http.json();
     const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'tarot', arguments: input } });
@@ -139,10 +138,15 @@ describe("prompt contract", () => {
   });
 
   test('长范围简版缩短提示词，完整结构化结果不变', async () => {
-    const source = { ...input, endDate: '2024-01-30' };
+    const source = {
+      ...input, endDate: '2024-01-30',
+      participants: [{ name: '甲', birth: { year: 1990, month: 5, day: 15, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 }, timezone: 8 } }],
+    };
     const compact = await calculate('almanac', source);
     const full = await calculate('almanac', { ...source, prompt: { detailMode: 'full' } });
     assert.deepEqual(compact.data.days, full.data.days);
+    assert.ok(Array.isArray(compact.data.participants));
+    assert.equal(compact.data.participants[0].name, '甲');
     assert.deepEqual(compact.data.participants, full.data.participants);
     assert.ok(Buffer.byteLength(compact.prompt.text) < Buffer.byteLength(full.prompt.text) * 0.65);
     for (const day of compact.data.days) assert.ok(compact.prompt.text.includes(`${day.date} ${day.weekday}`), day.date);
@@ -199,6 +203,7 @@ describe("prompt contract", () => {
       const saved = await calculate('qizheng', input);
       const originalData = structuredClone(saved.data);
       const followup = await reprompt({ method: 'qizheng', result: saved, question: '是否换工作？', prompt: { topicId: 'career', subtopicId: 'job-change' } });
+      assert.match(followup.prompt.text, /事业（工作变动）/);
       assert.deepEqual(saved.data, originalData);
       const timing = await calculate('qizheng', { ...input, flow: { kind: 'year', year: 2026 }, prompt: { topicId: 'timing', subtopicId: 'yearly' } });
       assert.match(timing.prompt.text, /所选年度/);
@@ -206,8 +211,7 @@ describe("prompt contract", () => {
       const range = await calculate('qizheng-range', { ...input, range: { start: '1990-05-15T14:30:00+08:00', end: '1990-05-15T14:30:02+08:00' }, prompt: { topicId: 'health', subtopicId: 'body' } });
       assert.match(range.prompt.text, /无法从盘面确定疾病/);
       const args = { ...input, prompt: { topicId: 'career', subtopicId: 'job-change' } };
-      const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'qizheng' };
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+      const send = workerPost('qizheng');
       const http = await send('/api/calculate', { method: 'qizheng', input: args }); assert.equal(http.status, 200);
       const a: any = await http.json();
       const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'qizheng', arguments: args } }); assert.equal(mcp.status, 200);
@@ -497,7 +501,7 @@ describe("bazi prompt options", () => {
     const labels = ['大运', '流年', '流月', '流日', '流时'];
 
     test('本命和各岁运范围只使用选定层级及上层资料', async () => {
-      const original = await calculate('bazi', input);
+      const original = await calculate('bazi', { ...input, birth: { ...input.birth, day: 21 } });
       const natal = await reprompt({ method: 'bazi', result: original, question: '本命', prompt: { scope: 'natal' } });
       assert.doesNotMatch(natal.prompt.text, /【指定时刻岁运】|【大运】/);
       for (let index = 0; index < order.length; index++) {
@@ -508,11 +512,10 @@ describe("bazi prompt options", () => {
           if (k <= index) assert.ok(dynamic.includes(labels[k]), `${order[index]}/${labels[k]}`);
           else assert.ok(!dynamic.includes(labels[k]), `${order[index]}不应出现${labels[k]}`);
         }
-        const located = original.data.located, chart = original.data.chart;
-        const layers = [{ id: 'dayun' as const, pillar: located.cycle.pillar }, { id: 'year' as const, pillar: located.year }, { id: 'month' as const, pillar: located.month }, { id: 'day' as const, pillar: located.day }, { id: 'hour' as const, pillar: located.hour }].slice(0, index + 1).map((x) => ({ ...x, ganZhi: x.pillar.ganZhi }));
-        const evidence = buildFortuneEvidence(chart.pillars, layers);
-        for (const formation of evidence.formations) assert.ok(dynamic.includes(`${formation.branches.join('')} ${formation.name}${formation.element}`));
-        assert.equal((dynamic.match(/；补全来源：/g) ?? []).length, evidence.formations.length);
+        // 日柱戌、大运酉，到流日申才补全三会金局。
+        const includesDay = index >= order.indexOf('day');
+        assert.equal(dynamic.includes('申酉戌 三会局金'), includesDay, order[index]);
+        assert.equal(dynamic.includes('补全来源：大运酉、流日申'), includesDay, order[index]);
       }
     });
 
@@ -637,8 +640,7 @@ describe("bazi prompt options", () => {
 
   test('双盘提示词通过 HTTP 和远程 MCP 使用相同性别与神煞事实', async () => {
     const input = { person1: { ...person1, gender: 'female' }, person2, question: '双方如何相处？' };
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'bazi-synastry' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('bazi-synastry');
     const http = await send('/api/calculate', { method: 'bazi-synastry', input });
     assert.equal(http.status, 200); const first: any = await http.json();
     const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'bazi-synastry', arguments: input } });
@@ -719,7 +721,7 @@ describe("bazi prompt options", () => {
     assert.equal(split.data.unknown.segments.length, 2);
     assert.equal(buildBaziPromptMeta(split.data as any).uncertainTime, true);
     assert.match(split.prompt.text, /多候选考时：不私自选盘/);
-    assert.match(split.prompt.text, /【参考大运（按交节纪元分列）】/);
+    assert.match(split.prompt.text, /【参考大运（按年月日柱分列）】/);
   });
 
   test('全天未知时辰强化：常规日去重固定三柱、输出局势要点/基盘/预聚类与固定三柱近期流年', async () => {
@@ -735,8 +737,8 @@ describe("bazi prompt options", () => {
       '【稳定与候选】',
       '【考时预聚类与定盘核验锚点】',
       '【纪元 1（',
-      '【参考大运（区间估算，非精确起运）】',
-      '近期流年参考（仅计与固定柱之确定引动',
+      '【参考大运（按年月日柱分列）】',
+      '近期流年参考（分组引动，逐段只计组内共同行运',
     ]) {
       assert.ok(unkNormal.prompt.text.includes(heading), `缺少未知时辰强化块：${heading}`);
     }
@@ -766,7 +768,7 @@ describe("bazi prompt options", () => {
     });
     assert.match(unkCross.prompt.text, /【考时定盘观察锚点（幼童专属）】/);
     assert.doesNotMatch(unkCross.prompt.text, /婚恋|子女缘|职场晋升|现金流/);
-    assert.match(unkCross.prompt.text, /【参考大运（按交节纪元分列）】/);
+    assert.match(unkCross.prompt.text, /【参考大运（按年月日柱分列）】/);
     const saved = JSON.parse(JSON.stringify(unkNormal));
     const follow = await reprompt({ method: 'bazi', result: saved, question: '财运补充看看' });
     assert.match(follow.prompt.text, /问事锚点（财运）/);

@@ -1,3 +1,4 @@
+import { WesternClockNote } from './WesternClockNote';
 import { useMemo, useState } from 'react';
 import { TRADITIONAL_RULER_BY_SIGN, WESTERN_SIGNS_ZH } from '../../../../systems/astrology/constants';
 import { formatAstroHouseSystem } from '../../../../systems/prompt-format';
@@ -5,7 +6,7 @@ import { BoardTabs } from '../shared/BoardLayout';
 import { TermTrigger } from '../shared/BoardPrimitives';
 import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
 import { BoardHeader, BoardShell } from '../shared/BoardShell';
-import { buildWedgePath, toWheelPoint, ZodiacHouseWheelLayer, ZODIAC_WHEEL, svgButton } from '../shared/WheelSvg';
+import { buildWedgePath, toWheelPoint, zodiacHouseSectors, ZodiacHouseWheelLayer, ZODIAC_WHEEL, svgButton } from '../shared/WheelSvg';
 import { formatPersonalBoardTitle, strings, type BoardComponentProps } from '../shared/types';
 import { AstroPanel, AstroSection, AstroTable, SPLIT } from './AstroLayout';
 import { ASTRO_PLANET_GLYPHS } from './board-utils';
@@ -44,6 +45,8 @@ export function AstrolabeBoard({ method, data, result, personName, showDensityTo
         { text: houseSystem ? formatAstroHouseSystem(houseSystem) : '' },
         { text: chart.basis?.dayChart === undefined ? '' : chart.basis.dayChart ? '日生盘' : '夜生盘', tone: 'accent' },
       ]} />
+    <WesternClockNote />
+    {strings(chart.basis?.solarProjection).map(text => <p className="wb-note-box" key={text}>{text}</p>)}
     {model.kind === 'degenerate' && (
       <p className="wb-subtitle">{model.axisDegeneracyReason ?? '四轴退化，无法计算宫位。以下保留星体与相位。'}</p>
     )}
@@ -52,10 +55,9 @@ export function AstrolabeBoard({ method, data, result, personName, showDensityTo
         <svg className="astrolabe-svg mx-auto block h-auto w-full max-w-[440px]" viewBox="0 0 420 420" role="group"
           aria-label={fortune ? `西洋星盘图，福点位于${positionText(fortune)}` : '西洋星盘图'}>
           <ZodiacHouseWheelLayer variant="astrolabe" ascLongitude={ascLongitude} houses={houses} />
-          {houses.map(({ house, longitude }, index) => {
-            const span = (houses[(index + 1) % houses.length].longitude - longitude + 360) % 360;
-            const start = 270 - (longitude + span - ascLongitude);
-            const label = toWheelPoint(longitude + span / 2, ascLongitude, 144);
+          {zodiacHouseSectors(houses, ascLongitude).map(({ house, midpoint, start, span }) => {
+            if (!span) return null;
+            const label = toWheelPoint(midpoint, ascLongitude, 144);
             const selected = house === activeHouse || house === activePoint?.house;
             return <g key={house} className={`astrolabe-house-sector group${selected ? ' is-active' : ''}`}
               {...svgButton(`第${house}宫`, house === activeHouse, () => selectHouse(house))}>
@@ -144,7 +146,7 @@ export function AstrolabeBoard({ method, data, result, personName, showDensityTo
         ]} />}
       >
         {aspectView === 'list' ? (
-          <AstroTable rows={chart.aspects.slice(0, 16)} columns={[
+          <AstroTable rows={chart.aspects} columns={[
             ['星体相位', (a) => `${nameOf(a.first, a.firstName)} · ${a.name} · ${nameOf(a.second, a.secondName)}`],
             ['相位详情', aspectDetails],
           ]} rowClassName={(a) => aspectTone(a.type) === 'is-tense' ? 'text-primary-strong'

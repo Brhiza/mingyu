@@ -29,7 +29,7 @@ export function buildRebuildDigestPayload(envelope: RepromptEnvelope, data: Reco
     pointTimeInput: envelope.pointTimeInput,
     promptOptions: envelope.promptOptions,
     outputLanguage: envelope.outputLanguage,
-    snapshotQuestion: envelope.snapshotQuestion,
+    snapshotQuestion: envelope.method === 'minglu' ? envelope.snapshotQuestion : undefined,
     data,
   };
 }

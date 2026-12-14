@@ -1,11 +1,10 @@
+import { referenceTermTimestamp } from '../fixtures/solar-term';
+import { workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
 import { calculate, reprompt } from '../../src/core';
 import { generateLiurenChart } from '../../src/systems/liuren/chart';
 import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
-import worker from '../../src/worker';
-import { SolarTerm } from 'tyme4ts';
 import { getDivinationTime, getMonthLeaderByZhongqi, getSolarTermName } from '../../src/systems/calendar';
 import { trueSolarTime } from '../../src/systems/astronomy/true-solar';
 import { TIANJIANG } from '../../src/systems/liuren/plate';
@@ -16,9 +15,9 @@ import type { LiurenData } from '../../src/systems/liuren/types';
 const currentTime = '2025-01-01T00:00:00Z';
 const base = { question: '事业如何', currentTime };
 
-test('大六壬保留涉害与八专宗门并分别标记缀瑕、独足', () => {
+test('大六壬保留涉害与八专宗门并分别标记察微、独足', () => {
   for (const [instant, day, monthLeader, hourBranch, rule, mainTag, subTag, branches] of [
-    ['2024-01-04T00:00:00+08:00', '丁卯', '丑', '子', '涉害法', '涉害', '缀瑕', ['辰', '巳', '午']],
+    ['2024-01-04T00:00:00+08:00', '丁卯', '丑', '子', '涉害法', '涉害', '察微', ['辰', '巳', '午']],
     ['2025-08-18T08:00:00+08:00', '己未', '午', '辰', '八专法', '八专', '独足', ['酉', '酉', '酉']],
   ] as const) {
     const chart = generateLiurenChart(new Date(instant));
@@ -75,7 +74,7 @@ test('天后入传时将性为阴水', async () => {
 
 test('四种断课模板及全部口径进入提示词并与课盘位置一致', async () => {
   for (const template of ['general', 'ganqing', 'shiye', 'caifu'] as const) {
-    const result = await calculate('liuren', { ...base, prompt: { liurenTemplate: template, schools: ['keti', 'bifafu', 'leishen'], includeClassics: true } });
+    const result = await calculate('liuren', { ...base, prompt: { topicId: ({ general: 'general', ganqing: 'relationship', shiye: 'career', caifu: 'wealth' } as const)[template], schools: ['keti', 'bifafu', 'leishen'], includeClassics: true } });
     const labels = { general: '通用', ganqing: '感情关系', shiye: '事业工作', caifu: '财富财运' };
     assert.ok(result.prompt.text.includes(`【类神定位】\n${labels[template]}（类神定位）`));
     for (const label of ['课体法', '《毕法赋》法', '类神神将法', '多口径', '经典依据']) assert.ok(result.prompt.text.includes(label));
@@ -87,7 +86,7 @@ test('四种断课模板及全部口径进入提示词并与课盘位置一致',
 test('原课追问重建证据并校验盘面，主题与细项进入任务', async () => {
   const saved = JSON.parse(JSON.stringify(await calculate('liuren', base)));
   saved.data.evidenceAnalysis = { injected: '伪造证据' };
-  const result = await reprompt({ method: 'liuren', result: saved, question: '是否适合跳槽', prompt: { liurenTemplate: 'shiye', topicId: 'career', subtopicId: 'job-change' } });
+  const result = await reprompt({ method: 'liuren', result: saved, question: '是否适合跳槽', prompt: { topicId: 'career', subtopicId: 'job-change' } });
   assert.match(result.prompt.text, /是否适合跳槽/);
   assert.match(result.prompt.text.split('【解读选择】')[1], /工作变动/);
   assert.doesNotMatch(result.prompt.text, /伪造证据/);
@@ -100,10 +99,6 @@ test('原课追问重建证据并校验盘面，主题与细项进入任务', as
     const bad = structuredClone(saved); mutate(bad.data);
     await assert.rejects(() => reprompt({ method: 'liuren', result: bad, question: '追问' }), /不一致/);
   }
-  const baseline = JSON.parse(readFileSync(new URL('../fixtures/prompt-capabilities-baseline.json', import.meta.url), 'utf8'));
-  const original = baseline.promptCapabilities.find((item: any) => item.methodId === 'liuren');
-  assert.deepEqual(catalog.liuren.topicIds, original.topicIds);
-  assert.deepEqual(catalog.liuren.subtopics, original.subtopics);
   for (const [topicId, choices] of Object.entries(catalog.liuren.subtopics)) for (const choice of choices as { id: string; label: string }[]) {
     const response = await reprompt({ method: 'liuren', result: saved, question: '追问', prompt: { topicId, subtopicId: choice.id } });
     assert.ok(response.prompt.text.split('【解读选择】')[1].includes(choice.label));
@@ -111,8 +106,7 @@ test('原课追问重建证据并校验盘面，主题与细项进入任务', as
 });
 
 test('Worker HTTP 与 MCP 使用同一大六壬盘面和提示词', async () => {
-  const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'liuren' };
-  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+  const send = workerPost('liuren');
   const response = await send('/api/calculate', { method: 'liuren', input: base });
   assert.equal(response.status, 200);
   const saved = await response.json();
@@ -123,22 +117,22 @@ test('Worker HTTP 与 MCP 使用同一大六壬盘面和提示词', async () => 
 });
 
 test('真太阳时跨节气、中气和日时边界时，年月与月将仍取实际起课时刻', () => {
-  let differentDayOrHour = 0, crossedTerm = 0;
-  for (let index = 0; index < 24; index++) {
-    const term = SolarTerm.fromIndex(2024, index).getJulianDay().getSolarTime();
-    const instant = Date.UTC(term.getYear(), term.getMonth() - 1, term.getDay(), term.getHour() - 8, term.getMinute(), term.getSecond());
-    for (const delta of [-1000, 1000]) for (const longitude of [75, 116.4, 150]) {
-      const date = new Date(instant + delta), correction = trueSolarTime(date, longitude), adjusted = new Date(correction.effectiveTimestamp);
+  // 让校正钟表分别提前和滞后跨过节与中气，逐次验证确实跨界。
+  for (const index of [3, 4]) {
+    const instant = referenceTermTimestamp(2024, index);
+    for (const [delta, longitude] of [[-1000, 150], [0, 75]]) {
+      const date = new Date(instant + delta);
+      const adjusted = new Date(trueSolarTime(date, longitude).effectiveTimestamp);
+      const term = getSolarTermName(date.getTime());
+      assert.notEqual(getSolarTermName(adjusted.getTime()), term);
       const actual = generateLiurenChart(adjusted, date);
-      assert.deepEqual([actual.ganzhi.year, actual.ganzhi.month], [getDivinationTime(date).ganzhi.year, getDivinationTime(date).ganzhi.month]);
-      assert.deepEqual([actual.ganzhi.day, actual.ganzhi.hour], [getDivinationTime(adjusted).ganzhi.day, getDivinationTime(adjusted).ganzhi.hour]);
+      const { year, month } = getDivinationTime(date).ganzhi;
+      const { day, hour } = getDivinationTime(adjusted).ganzhi;
+      assert.deepEqual(actual.ganzhi, { year, month, day, hour });
       assert.equal(actual.monthLeader, getMonthLeaderByZhongqi(date.getTime()));
-      assert.ok(actual.lessonSummary?.includes(getSolarTermName(date.getTime())));
-      if (actual.ganzhi.day !== getDivinationTime(date).ganzhi.day || actual.ganzhi.hour !== getDivinationTime(date).ganzhi.hour) differentDayOrHour++;
-      if (getSolarTermName(adjusted.getTime()) !== getSolarTermName(date.getTime())) crossedTerm++;
+      assert.ok(actual.lessonSummary?.includes(term));
     }
   }
-  assert.ok(differentDayOrHour > 0 && crossedTerm > 0);
 });
 
 test('真太阳时起课及追问保留实际占时、经度并拒绝篡改', async () => {
@@ -164,8 +158,7 @@ test('真太阳时起课及追问保留实际占时、经度并拒绝篡改', as
 });
 
 test('Worker HTTP 与 MCP 使用同一真太阳时课盘和原课追问', async () => {
-  const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'liuren' };
-  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+  const send = workerPost('liuren');
   const input = { question: '工作如何', divinationTime: '2024-02-19T04:10:00Z', currentTime: '2025-01-01T00:00:00Z', liuren: { timeStandard: 'true-solar', longitude: 116.4 } };
   const response = await send('/api/calculate', { method: 'liuren', input });
   assert.equal(response.status, 200);

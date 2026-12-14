@@ -1,3 +1,4 @@
+import { siderealDisplayLongitude } from '../vedic/nakshatra';
 import { evaluateSchoolRules, signals } from './shared';
 import { buildAlmanacRecommendations, type DayForRecommendation } from '../almanac/screening';
 import type { SuyaoData } from '../suyao';
@@ -13,11 +14,14 @@ export function evaluateWuyunSchoolAlgorithms(
     zaiquan: { name: string; element?: string };
     annualRelation?: WuyunLiuqiCalculation['annualRelation'];
     movementSteps?: WuyunLiuqiCalculation['movementSteps'];
+    guestMovementDivergentSteps?: WuyunLiuqiCalculation['guestMovementDivergentSteps'];
     qiSteps?: WuyunLiuqiCalculation['qiSteps'];
     annualConformities?: { names?: string[] };
   },
   schools: readonly ('yunqi' | 'sitian' | 'kezhu')[] | undefined,
+  referenceTimestamp?: number,
 ) {
+  if (!schools?.length) return [];
   const yearGanZhi = result.input?.yearGanZhi ?? result.yearGanZhi;
   const { annualMovement } = result;
   const movementStrength = annualMovement.strength ?? annualMovement.excess;
@@ -31,8 +35,16 @@ export function evaluateWuyunSchoolAlgorithms(
     : undefined;
   const dep = analysis?.depression;
   const sf = analysis?.shengFu;
+  const movementLine = result.movementSteps?.length
+    ? '五运主客：' + result.movementSteps.map(({ label, hostMovement, guestMovement, hostGuestRelation }) =>
+        `${label}主${hostMovement.toneName}客${guestMovement.toneName}（${hostGuestRelation.kind}）`).join('、')
+    : '';
   const yunqiExtra = analysis
     ? signals(
+        movementLine,
+        result.guestMovementDivergentSteps && (result.guestMovementDivergentSteps.length
+          ? `重角羽与太少直替的客运分歧在第${result.guestMovementDivergentSteps.join('、')}步，主表按重角羽`
+          : '重角羽与太少直替的五步客运相同'),
         `五郁治则「${dep!.rule.treatmentPrinciple}」：${dep!.rule.clinicalGuidance}`,
         dep!.depressionTriggers.length ? `郁发触发：${dep!.depressionTriggers.join('；')}` : '',
         `胜复规律：${sf!.summary}${sf!.revengeQiSteps.length ? `（潜在复气客气见第${sf!.revengeQiSteps.join('、')}之气，须胜甚方动）` : ''}`,
@@ -45,12 +57,21 @@ export function evaluateWuyunSchoolAlgorithms(
         dep!.isSuppressedByZaiquan ? `下半年在泉${result.zaiquan.name}克制中运，防${dep!.targetElement}郁发` : '',
       )
     : [];
-  const mismatchSteps = result.qiSteps?.filter((q) =>
-    q.hostGuestRelation.kind === '主克客' || q.hostGuestRelation.kind === '客克主',
-  ).map((q) => `${q.label}(主${q.hostQi.name}/客${q.guestQi.name}·${q.hostGuestRelation.kind})`) ?? [];
-  const kezhuExtra = result.qiSteps?.length
-    ? [mismatchSteps.length ? `主客不相得步位：${mismatchSteps.join('、')}` : '六步主客气均呈顺化/平气，未见主客相克']
-    : [];
+  const timing = referenceTimestamp !== undefined && Number.isFinite(referenceTimestamp)
+    ? result.qiSteps?.map(({ label, boundaryTime }) => {
+        if (!boundaryTime) return label + '未换算';
+        const phase = referenceTimestamp < boundaryTime.startTimestamp ? '未交'
+          : referenceTimestamp < boundaryTime.endTimestampExclusive ? '当令' : '已过';
+        return label + phase;
+      }) : undefined;
+  const kezhuExtra = signals(
+    timing?.length && (result.qiSteps?.some(step => step.boundaryTime)
+      ? '相对本次提问时刻：' + timing.join('、')
+      : '本盘无公历交节时刻，不推当前步位'),
+    !schools?.includes('yunqi') && movementLine,
+    result.qiSteps?.length && '六步加临：' + result.qiSteps.map(({ label, hostQi, guestQi, hostGuestRelation: relation }) =>
+      `${label}(主${hostQi.name}/客${guestQi.name}·${relation.kind}${relation.fireOrder ? '·' + relation.fireOrder : ''})`).join('、'),
+  );
 
   return evaluateSchoolRules('wuyun', schools, 'kezhu', {
     yunqi: () => ({
@@ -73,25 +94,31 @@ function isFullAlmanacDay(day: { date: string }): day is AlmanacDayWithSources {
   return Array.isArray(candidate.gods) && Array.isArray(candidate.taboos) && Boolean(candidate.screening && candidate.traditionalFacts && candidate.hours);
 }
 
+type SchoolAlmanacRecommendations = {
+  preferredDays: Array<{ date: string }>;
+  cautionDays: Array<{ date: string }>;
+  ranked?: Array<{ date: string; tier: string; rankScore: number }>;
+};
+
 function buildOrthodoxAlmanacData<
-  T extends { recommendations: { preferredDays: Array<{ date: string }>; cautionDays: Array<{ date: string }> }; days: Array<{ date: string }> },
->(data: T): { filtered: T; folkHitDays: number; folkTabooNames: string[] } {
+  T extends { recommendations: SchoolAlmanacRecommendations; days: Array<{ date: string }> },
+>(data: T, calendar?: readonly AlmanacDayWithSources[]) {
   if (!data.days.length || !data.days.every(isFullAlmanacDay)) {
-    return { filtered: data, folkHitDays: 0, folkTabooNames: [] };
+    return { filtered: data, folkEvidence: null };
   }
-  let folkHitDays = 0;
-  const folkTabooNames = new Set<string>();
-  const orthodoxDays: AlmanacDayWithSources[] = data.days.map((day) => {
+  const hits: Array<{ date: string; names: string }> = [];
+  const selected = new Set(data.days.map(day => day.date));
+  // 先在连续日历（含末日次日）重算，后投影选中日期。不可将隔日选项当作相邻日。
+  const source = calendar ?? data.days;
+  const allDays: AlmanacDayWithSources[] = source.map((day) => {
     const folkGods = day.gods.filter((god) => god.source === 'tongshu-folk');
     const folkTaboos = day.taboos.filter((taboo) => taboo.basis === '通书民俗避忌');
-    if (folkGods.length || folkTaboos.length) {
-      folkHitDays += 1;
-      for (const g of folkGods) folkTabooNames.add(g.name);
-      for (const t of folkTaboos) folkTabooNames.add(t.name);
+    if (selected.has(day.date) && (folkGods.length || folkTaboos.length)) {
+      hits.push({ date: day.date, names: [...new Set([...folkGods, ...folkTaboos].map(g => g.name))].join('、') });
     }
     const gods = day.gods.filter((god) => god.source !== 'tongshu-folk');
     const taboos = day.taboos.filter((taboo) => taboo.basis !== '通书民俗避忌');
-    const reasons = day.screening.reasons.filter((reason) => !reason.text.includes('（通书民俗避忌）'));
+    const reasons = day.screening.reasons.filter((reason) => reason.source !== '主要大煞' || !reason.text.includes('（通书民俗避忌）'));
     const status = reasons.some((reason) => reason.strength === '明确限制')
       ? ('有明确限制' as const)
       : reasons.length
@@ -104,37 +131,55 @@ function buildOrthodoxAlmanacData<
       screening: { ...day.screening, reasons, status },
     };
   });
-  return {
-    filtered: { ...data, recommendations: buildAlmanacRecommendations(orthodoxDays) },
-    folkHitDays,
-    folkTabooNames: [...folkTabooNames],
+  const orthodoxDays = allDays.filter(day => selected.has(day.date));
+  const allRecommendations = buildAlmanacRecommendations(allDays);
+  const inView = (day: { date: string }) => selected.has(day.date);
+  const recommendations = {
+    ...allRecommendations,
+    preferredDays: allRecommendations.preferredDays.filter(inView),
+    secondaryDays: allRecommendations.secondaryDays.filter(inView),
+    cautionDays: allRecommendations.cautionDays.filter(inView),
+    ranked: allRecommendations.ranked.filter(inView),
   };
+  const before = new Map(data.recommendations.ranked?.map(row => [row.date, row]));
+  const after = new Map(recommendations.ranked.map(row => [row.date, row]));
+  const folkEvidence = hits.map(({ date, names }) => {
+    const a = before.get(date), b = after.get(date);
+    return { label: date + names, original: a && `${a.tier}(${a.rankScore})`, revised: b && `${b.tier}(${b.rankScore})` };
+  });
+  return { filtered: { ...data, days: orthodoxDays, recommendations }, folkEvidence };
 }
 
 export function evaluateAlmanacSchoolAlgorithms(
-  data: { recommendations: { preferredDays: Array<{ date: string }>; cautionDays: Array<{ date: string }> }; days: Array<{ date: string }> },
+  data: { recommendations: SchoolAlmanacRecommendations; days: Array<{ date: string }> },
   schools: readonly ('xiejibianfang' | 'tongshu')[] | undefined,
+  calendar?: readonly AlmanacDayWithSources[],
 ) {
-  const { filtered, folkHitDays, folkTabooNames } = buildOrthodoxAlmanacData(data);
-  const folkTag = folkHitDays
-    ? `剔除民俗忌日影响 ${folkHitDays} 天（${folkTabooNames.slice(0, 4).join('、')}）`
-    : '本范围未命中三娘煞/杨公忌等民俗忌日';
+  if (!schools?.length) return [];
+  const { filtered, folkEvidence } = buildOrthodoxAlmanacData(data, calendar);
+  const evidence = (excludeFolk: boolean) => {
+    if (!folkEvidence) return ['缺逐日神煞来源或初筛资料，无法分辨民俗项，不据原表宣称已剔除'];
+    const total = folkEvidence.length;
+    if (!total) return ['本范围未命中三娘煞/杨公忌等民俗忌日'];
+    const head = excludeFolk ? `剔除民俗忌日影响 ${total} 天（通书→剔除后）` : `民俗忌神命中 ${total} 天，共慎用 ${data.recommendations.cautionDays.length} 天`;
+    const details = folkEvidence.slice(0, 8).map(row => row.label + (row.original ? ' ' + row.original : '')
+      + (excludeFolk && row.revised ? '→' + row.revised : ''));
+    return [head + (total > details.length ? `，按日期列前${details.length}天` : '') + '：' + details.join('；')];
+  };
   return evaluateSchoolRules('almanac', schools, 'tongshu', {
-    xiejibianfang: () => ({ data: filtered, extra: [folkTag] }),
-    tongshu: () => ({
-      extra: [folkHitDays
-        ? `民俗忌神命中 ${folkHitDays} 天（${folkTabooNames.slice(0, 5).join('、')}），共慎用 ${data.recommendations.cautionDays.length} 天`
-        : '本范围未命中三娘煞/杨公忌等额外民俗忌日'],
-    }),
+    xiejibianfang: () => ({ data: filtered, extra: evidence(true) }),
+    tongshu: () => ({ extra: evidence(false) }),
   });
 }
 
 export function evaluateSuyaoSchoolAlgorithms(
-  data: Pick<SuyaoData, 'person1' | 'person2' | 'synastry' | 'targetDay' | 'timing'>,
-  schools: readonly ('lunar' | 'sidereal' | 'synastry')[] | undefined,
+  data: Pick<SuyaoData, 'person1' | 'person2' | 'synastry' | 'targetDay' | 'timing'> & Partial<Pick<SuyaoData, 'mansions28'>>,
+  schools: readonly ('lunar' | 'sidereal' | 'synastry' | 'yanqin')[] | undefined,
+  siderealDay?: { summary: string } | null,
 ) {
   if (!schools?.length) return [];
   const p1 = data.person1;
+  const hasNoonEstimate = !p1.clockProvided || data.person2?.clockProvided === false;
   const tags = p1.specialDayTags.length ? p1.specialDayTags.join('、') : '常规日';
   const timingSummary = data.timing
     ? `流年${data.timing.year.mansion.fullName}(${data.timing.year.relation.relation})／流月${data.timing.month.mansion.fullName}(${data.timing.month.relation.relation})／流日${data.timing.day.mansion.fullName}(${data.timing.day.relation.relation})${data.timing.day.isRyohan ? '·处凌犯期内' : ''}`
@@ -147,16 +192,26 @@ export function evaluateSuyaoSchoolAlgorithms(
       timingSummary,
     }),
     sidereal: () => ({
-      siderealSummary: `Lahiri 恒星真宿：${p1.siderealMansion.fullName}（${p1.siderealMansion.nakshatraSanskrit} Pada ${p1.siderealMansion.pada}，黄经 ${p1.siderealMansion.moonSiderealLon}°）`,
-      consistencySummary: p1.mismatchReason ? `双口径差异：${p1.mismatchReason}` : '双口径重合：农历查表宿与天文月亮真宿完全一致',
-      timingSummary,
+      siderealSummary: `Lahiri 恒星真宿：${p1.siderealMansion.fullName}（${p1.siderealMansion.nakshatraSanskrit} Pada ${p1.siderealMansion.pada}，黄经 ${siderealDisplayLongitude(p1.siderealMansion.moonSiderealLon)}°）${p1.clockProvided ? '' : '，出生时刻未知，正午估算'}`,
+      consistencySummary: `${p1.clockProvided ? '' : '正午示例下'}${p1.mismatchReason ? `双口径差异：${p1.mismatchReason}` : '双口径重合：农历查表宿与天文月亮真宿同宿'}`,
+      timingSummary: siderealDay?.summary ?? '本次未提供独立真宿流日，不能以农历查表流日代替',
     }),
+    yanqin: () => {
+      const mansions = data.mansions28;
+      if (!mansions) return { findings: ['原盘未留演禽资料，不用二十七宿替代'] };
+      const duty = (item: typeof mansions.targetDuty) => `${item.fullName}（${item.animal}·${item.animalElement}）`;
+      return { findings: [
+        `出生值日：甲${duty(mansions.person1.duty)}${mansions.person2 ? '，乙' + duty(mansions.person2.duty) : ''}`,
+        `参考日值日：${duty(mansions.targetDuty)}`,
+        ...(mansions.pair ? [mansions.pair.summary] : []),
+      ] };
+    },
     synastry: () => ({
       synastrySummary: data.synastry
-        ? `三九双口径对照：${data.synastry.relationTypeMatch ? '关系定性一致' : '农历查表与恒星实测结论分化，须分轨参断'}`
+        ? `三九双口径对照${hasNoonEstimate ? '（缺时方按正午示例，须核日内候选）' : ''}：${data.synastry.relationTypeMatch ? '关系定性一致' : '农历查表与恒星真宿结论分化，须分轨参断'}`
         : '单人本命模式（未提供乙方，暂不触发双人三九对照）',
       lunarDir: data.synastry ? `农历查表：${data.synastry.lunarRelation.directionSummary}` : '无双人农历关系',
-      siderealDir: data.synastry ? `恒星实测：${data.synastry.siderealRelation.directionSummary}` : '无双人恒星关系',
+      siderealDir: data.synastry ? `恒星${hasNoonEstimate ? '正午示例' : '真宿'}：${data.synastry.siderealRelation.directionSummary}` : '无双人恒星关系',
     }),
   });
 }

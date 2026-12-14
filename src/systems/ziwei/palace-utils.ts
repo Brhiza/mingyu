@@ -158,3 +158,38 @@ export function buildNatalPalaceRecords(
     };
   });
 }
+
+export function formatZiweiStarLabel(
+  star: { name: string; brightness?: string; mutagen?: string },
+  opts?: { parenBrightness?: boolean },
+): string {
+  const rawBright = star.brightness ?? '';
+  const bright = rawBright === '不' ? '不得' : rawBright;
+  const useParen = Boolean(opts?.parenBrightness || (rawBright === '不' && star.mutagen));
+  const brightPart = bright ? (useParen ? `(${bright})` : bright) : '';
+  return `${star.name}${brightPart}${star.mutagen ? `·化${star.mutagen}` : ''}`;
+}
+
+/** 格式化本命宫名并补齐“宫”字尾（避免命宫→命宫宫）。 */
+export function formatZiweiPalaceNameTag(name?: string): string {
+  if (!name) return '';
+  return name.endsWith('宫') ? name : `${name}宫`;
+}
+
+type ReferencePalace = {
+  index: number; name: string; earthlyBranch: string; isBodyPalace: boolean;
+  majorStars: readonly { name: string; brightness?: string; mutagen?: string }[];
+};
+
+/** 借曜只引用来源宫的实星。身宫是同一十二宫中的标记，不能多建一宫或重计分。 */
+export function formatMajorStarReference(palaces: readonly ReferencePalace[], palace: ReferencePalace): string {
+  const { stars, sourcePalace, isBorrowed } = resolveEffectivePalaceMajorStars(palaces, palace);
+  const names = stars.map(star => formatZiweiStarLabel(star)).join('、');
+  if (!names) return '本对均无主星';
+  return isBorrowed ? `空宫借对宫${sourcePalace!.name}（${names}）` : names;
+}
+
+export function formatBodyPalaceReference(palaces: readonly ReferencePalace[]): string {
+  const palace = palaces.find(p => p.isBodyPalace);
+  return palace ? `身宫同${palace.name}在${palace.earthlyBranch}（${formatMajorStarReference(palaces, palace)}，不另计星数）` : '';
+}

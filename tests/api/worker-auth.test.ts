@@ -19,7 +19,7 @@ import { detectBaziSpecialPatterns } from '../../src/systems/bazi/special-patter
 import { buildDayMasterStrength } from '../../src/systems/bazi/strength';
 import { calculateFullHecan, ALL_HECAN_SYSTEMS } from '../../src/systems/hecan/index';
 import { evaluateHecanCorroborations } from '../../src/systems/hecan/corroboration';
-import { evaluateMeihuaTimelineTrend } from '../../src/systems/meihua/chart';
+import { chartTimeline } from '../../src/systems/meihua/chart';
 import { calculateMayaData } from '../../src/systems/maya';
 import { calculateWuyunLiuqi, findLiuqiStepAt } from '../../src/systems/wuyun/index';
 import { dayFlyingStar } from '../../src/systems/xuankong/flow';
@@ -112,7 +112,7 @@ describe("security hardening", () => {
     const now = '2026-06-15T04:00:00Z';
     await assert.rejects(
       reprompt({ method: 'ssgw', result: { method: 'ssgw', currentTime: now, data: { number: 1, timestamp: Number.NaN, draw: { method: 'random' } } }, question: '测试' }),
-      /灵签结果缺少有效签号或求签方式/,
+      { code: 'INPUT_VALIDATION_ERROR', path: 'result.data.timestamp' },
     );
     await assert.rejects(
       reprompt({ method: 'lenormand', result: { method: 'lenormand', currentTime: now, data: { spreadType: 'single', spreadName: '单牌线索', cards: [null] } }, question: '测试' }),
@@ -120,11 +120,11 @@ describe("security hardening", () => {
     );
     await assert.rejects(
       reprompt({ method: 'xiaoliuren', result: { method: 'xiaoliuren', currentTime: now, data: { rule: 'common', timestamp: null, primary: {} } }, question: '测试' }),
-      { code: 'REPROMPT_SNAPSHOT_TAMPERED', path: 'result.data.timestamp' },
+      { code: 'REPROMPT_SNAPSHOT_TAMPERED', path: 'result.pointTimeInput' },
     );
     await assert.rejects(
       reprompt({ method: 'zhuge', result: { method: 'zhuge', currentTime: now, data: {} }, question: '测试' }),
-      /诸葛神数结果缺少有效取数或卦象资料/,
+      { code: 'INPUT_VALIDATION_ERROR', path: 'result.data.mode' },
     );
   });
 });
@@ -140,11 +140,13 @@ describe("worker and release integration", () => {
     const birth = { year: 2024, month: 3, day: 20, hour: 11, minute: 8, second: 6, latitude: 39.9, longitude: 116.4, timezone: 8 };
     const range = { start: '2024-03-20T03:08:06Z', end: '2024-03-20T03:08:11Z', pageSize: 2 };
     for (const { techniques, at, branches } of [
-      { techniques: ['astrocartography'], at: '2025-03-20T03:08:09Z', branches: [[0, 2], [2, 3], [3, 5]] },
+      { techniques: ['astrocartography'], at: '2025-03-20T03:08:09Z', branches: [[0, 2], [2, 5]] },
+      { techniques: ['astrocartography'], at: '2025-03-20T03:08:09Z', branches: [[0, 2], [2, 24], [24, 27]] },
       { techniques: ['profection', 'zodiacal-releasing'], at: '2024-03-20T03:08:07Z', branches: [[0, 2], [2, 5]] },
     ] as const) {
-      const input = astrolabeRangeInput.parse({ question, birth, range, flow: { reference: { kind: 'instant', at }, techniques } });
-      const charts = await Promise.all(Array.from({ length: 5 }, (_, index) =>
+      const length = branches.at(-1)![1];
+      const input = astrolabeRangeInput.parse({ question, birth, range: length === 5 ? range : { ...range, end:'2024-03-20T03:08:33Z' }, flow: { reference: { kind: 'instant', at }, techniques } });
+      const charts = await Promise.all(Array.from({ length }, (_, index) =>
         calculateAstrolabeIndependentData({ birth: { ...birth, second: birth.second + index }, flow: input.flow })));
       const { data } = await collectAstrolabeRange(input, (page) => calculateAstrolabeRangeData(page));
       assert.deepEqual(data.branches.map((branch) => [branch.startIndex, branch.endIndex]), branches);
@@ -154,8 +156,11 @@ describe("worker and release integration", () => {
         for (const chart of charts.slice(branch.startIndex, branch.endIndex)) assert.equal(branch.fingerprint, astrolabeRangeFingerprint(chart));
       }
       if (techniques[0] === 'astrocartography') {
-        const samples = charts.slice(3).map((chart) => chart.flow!.astrocartography!.bodyLines[0].mcLonEast);
-        const metric = data.branches[2].metrics['flow.astrocartography.bodyLines.sun.mcLonEast'];
+        const hasUranusDsc = charts.map(chart => chart.flow!.astrocartography!.cityHits.some(({city,hits}) =>
+          city === '纽约' && hits.some(({body,angle}) => body === 'uranus' && angle === 'DSC')));
+        assert.deepEqual(hasUranusDsc, charts.map((_, i) => i >= 2));
+        const samples = charts.slice(branches.at(-1)![0]).map((chart) => chart.flow!.astrocartography!.bodyLines[0].mcLonEast);
+        const metric = data.branches.at(-1)!.metrics['flow.astrocartography.bodyLines.sun.mcLonEast'];
         assert.deepEqual(metric, { first: samples[0], last: samples.at(-1), min: Math.min(...samples), max: Math.max(...samples), circularPeriod: 360 });
       } else {
         const calculated = charts[0];
@@ -383,7 +388,7 @@ describe("worker and release integration", () => {
     assert.deepEqual(bazhai.data.persons.map(({ year }) => year), [2023, 2024]);
   });
 
-  test('黄历晚子时按次日干支标出五不遇时，并在推荐排序扣分', async () => {
+  test('黄历晚子时按次日干支标出五不遇时，并从推荐排序剔除', async () => {
     const result = await calculate('almanac', { question, topic: 'move', startDate: '2026-01-15', endDate: '2026-01-15' });
     const day = result.data.days[0];
     const late = day.hours.at(-1)!;
@@ -394,30 +399,33 @@ describe("worker and release integration", () => {
     const comparisonHour = { ...late, name: '比较时段', ganzhi: '甲子' };
     const ranked = buildAlmanacRecommendations([{ ...day, hours: [late, comparisonHour] }]).ranked[0].bestHours;
     assert.equal(ranked[0].name, '比较时段');
-    assert.ok(ranked[1].hourCautions?.includes('五不遇时'));
+    assert.equal(ranked.length, 1);
+    assert.ok(!ranked.some(item => item.name === '晚子时'));
   });
 
   test('格局互制用结构化十神，六阴朝阳依据与梅花生克方向保留中文', () => {
     const pillars = buildPillarFacts({ year: '辛酉', month: '己未', day: '庚申', hour: '丁丑' });
     const strength = buildDayMasterStrength(pillars, '己');
-    const check = (candidate: string) => buildPatternRelations({
-      pillars, strength, ordinaryPattern: { candidate },
-      patternOverview: { pattern: candidate, source: '普通月令取格候选' },
+    const check = (candidate: string, rule: '劫财' | '正财') => buildPatternRelations({
+      pillars, strength, ordinaryPattern: { candidate, rule },
+      patternOverview: { pattern: candidate, ordinaryRule: rule, source: '普通月令取格候选' },
       usefulGod: { favorableWuxing: [] } as Parameters<typeof buildPatternRelations>[0]['usefulGod'],
     }).synergies.some(({ name }) => name === '财旺生官');
-    assert.equal(check('劫财格'), false);
-    assert.equal(check('杂气正财格'), true);
+    assert.equal(check('劫财格', '劫财'), false);
+    assert.equal(check('杂气正财格', '正财'), true);
+    assert.equal(check('正财格', '劫财'), false);
     const visible = [{ position: 'year' as const, stem: '辛', tenGod: '劫财', rooted: true, actionable: true, monthControlled: false, effective: true }];
-    const paths = buildPatternPaths(pillars, '显示文字', '普通月令取格候选', visible, [], '正财');
+    const paths = buildPatternPaths(pillars, '正财', visible, []);
     assert.ok(paths.some(({ key }) => key === '比劫泄秀生财'));
-    assert.deepEqual(buildPatternPaths(pillars, '假正财格', '普通月令取格候选', visible, []), []);
+    assert.deepEqual(buildPatternPaths(pillars, '假正财格' as never, visible, []), []);
     const special = detectBaziSpecialPatterns(buildPillarFacts({ year: '辛酉', month: '己亥', day: '辛丑', hour: '戊子' }));
     assert.match(special.find(({ id }) => id === 'liu-yin-zhao-yang')?.basis ?? '', /时干戊合子中癸，戊禄在巳引出丙火正官/);
-    const params = { tiElement: '木', originalYongElement: '水', changedYongElement: '木', interTiElement: '土' };
-    assert.deepEqual(evaluateMeihuaTimelineTrend({ ...params, interYongElement: '火' }), {
-      trend: '中途多阻', summary: '主卦用/体：用生体；互卦：原体克体互、原体生用互；变卦用/体：比和',
-    });
-    assert.equal(evaluateMeihuaTimelineTrend({ ...params, interYongElement: '水' }).trend, '始末顺畅');
+    const params = { tiElement: '木', originalYongElement: '水', changedTiElement: '木', changedYongElement: '木', interTiElement: '土' };
+    const trend = (interYongElement: string) => chartTimeline({ ...params, interYongElement }, '旺', '寅').timelineTrend;
+    assert.equal(trend('火').trend, '波动拉锯');
+    assert.equal(trend('火').balance.midHasDrain, true);
+    assert.equal(trend('火').summary, '主卦用/体：用生体；互卦：原体克体互、原体生用互；变卦用/体：比和');
+    assert.equal(trend('水').trend, '全程顺势');
   });
 
   test('双人八字在双方有效区间内取样，空交集逐年说明', async () => {
@@ -427,12 +435,14 @@ describe("worker and release integration", () => {
       syncYears: { startYear: 1999, endYear: 2001 },
     });
     const [beforeBirth, birthYear, nextYear] = data.compatibility!.annualSync!.years;
-    assert.equal(beforeBirth.sampleTimestamp, null);
+    assert.equal('startTimestamp' in beforeBirth, false);
     assert.match(beforeBirth.reason ?? '', /没有共同时间区间/);
-    assert.equal(birthYear.sampleTimestamp, Date.parse('2000-09-01T00:00:00Z'));
+    assert.equal(birthYear.startTimestamp, Date.parse('2000-09-01T00:00:00Z'));
     assert.equal(birthYear.yearGanZhi, '庚辰');
-    assert.equal(nextYear.sampleTimestamp, Date.parse('2001-06-15T04:00:00Z'));
-    assert.match(prompt.text, /1999 年：该立春流年与双方有效岁运没有共同时间区间/);
+    assert.equal(birthYear.endTimestamp, nextYear.startTimestamp);
+    assert.equal(nextYear.startTimestamp, Date.parse('2001-02-04T02:28:49+08:00'));
+    assert.equal(nextYear.endTimestamp, Date.parse('2002-02-04T08:24:05+08:00'));
+    assert.match(prompt.text, /1999 年：该流年与双方有效岁运没有共同时间区间/);
   });
 
   test('玛雅地球家族逐一核对 20 印记，雷诺曼对角按列后按行读方向', async () => {
@@ -469,7 +479,7 @@ describe("worker and release integration", () => {
     await assert.rejects(follow(lostMode), /抽牌方式与牌组或正逆位配置不一致/);
     const wrongOrder = await card(1);
     wrongOrder.data.draw.order[0].cardId = 23;
-    await assert.rejects(follow(wrongOrder), /抽牌记录不一致/);
+    await assert.rejects(follow(wrongOrder), /抽牌记录或牌阵分析与原牌序不一致/);
     await assert.rejects(calculate('runes', { question, currentTime, runes: { spread: 'single', allowReversed: false, manualRunes: [{ id: 'fehu', reversed: true }] } }), /禁止逆位/);
   });
 

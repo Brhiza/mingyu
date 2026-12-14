@@ -7,7 +7,7 @@ import { classifyLiuyaoVoidStatus, evaluateLiuyaoMonthBreakStatus, generateLiuya
 import { castLiuyao } from '../../src/systems/liuyao/cast';
 import { liuyao, buildLiuyaoEvidence } from '../../src/systems/liuyao';
 import { liuren } from '../../src/systems/liuren';
-import { evaluateMeihuaTimelineTrend, getMeihuaTiYongSeasonEvaluation, generateMeihuaChart } from '../../src/systems/meihua/chart';
+import { chartTimeline, getMeihuaTiYongSeasonEvaluation, generateMeihuaChart } from '../../src/systems/meihua/chart';
 import { meihua, buildMeihuaPatternRelations, consolidateMeihuaTiming } from '../../src/systems/meihua';
 import { computeDayangThreeChanges } from '../../src/app/components/divination/ManualCastStudio';
 import { createShuffledLenormandDeck, createShuffledRunesDeck, createShuffledTarotDeck, drawNext } from '../../src/interactive';
@@ -354,7 +354,7 @@ describe("divination rules", () => {
         question: '问近期求财进展如何',
         divinationTime: '2026-06-15T04:00:00.000Z',
         liuyao: { method: 'manual', yaos: [8, 8, 8, 7, 7, 7], timezoneOffsetMinutes: 480 },
-        prompt: { liuyaoTemplate: 'caifu' },
+        prompt: { topicId: 'wealth' },
       },
       NOW,
     );
@@ -373,15 +373,15 @@ describe("divination rules", () => {
         question: '问近期财运与投资收益',
         divinationTime: '2026-06-15T04:00:00.000Z',
         liuyao: { method: 'manual', yaos: [9, 7, 7, 7, 9, 7], timezoneOffsetMinutes: 480 },
-        prompt: { liuyaoTemplate: 'caifu' },
+        prompt: { topicId: 'wealth' },
       },
       NOW,
     );
     assert.match(movingRes.prompt.text, /【卦象组合与生克制衡关系】/);
     assert.match(movingRes.prompt.text, /主卦六冲卦/);
-    assert.match(movingRes.prompt.text, /原神第1爻子孙子水明动生扶/);
+    assert.match(movingRes.prompt.text, /原神第1爻子孙子水明动见化回头克、化空、月破、旬空，失令无力生用/);
     assert.match(movingRes.prompt.text, /忌神第5爻兄弟申金明动克制/);
-    assert.match(movingRes.prompt.text, /贪生忘克通关/);
+    assert.match(movingRes.prompt.text, /原忌虽同动但受制，未成通关/);
   });
 
   test('大六壬：修复己日日德错位（己德在寅而非亥），并输出【课传组合与干支制衡关系】', async () => {
@@ -405,35 +405,38 @@ describe("divination rules", () => {
   });
 
   test('梅花易数：修复体克用阶段走势判定，并输出【体用阶段演变与制衡关系】与党众对比', async () => {
-    // 1. 修复验证：本卦体克用（体木克用土），互卦水木生比，变卦水生木（用生体） -> 始末顺畅
-    const trend1 = evaluateMeihuaTimelineTrend({
+    // 1. 修复验证：本卦体克用（体木克用土），互卦水木生比，变卦水生木（用生体） -> 全程顺势
+    const trend1 = chartTimeline({
       tiElement: '木',
       originalYongElement: '土',
       interTiElement: '水',
       interYongElement: '木',
       changedYongElement: '水',
-    });
-    assert.equal(trend1.trend, '始末顺畅');
+      changedTiElement: '木',
+    }, '旺', '寅').timelineTrend;
+    assert.equal(trend1.trend, '全程顺势');
 
     // 2. 修复验证：本卦体克用 -> 变卦用克体 -> 先顺后阻
-    const trend2 = evaluateMeihuaTimelineTrend({
+    const trend2 = chartTimeline({
       tiElement: '木',
       originalYongElement: '土',
       interTiElement: '木',
       interYongElement: '火',
       changedYongElement: '金',
-    });
+      changedTiElement: '木',
+    }, '旺', '寅').timelineTrend;
     assert.equal(trend2.trend, '先顺后阻');
 
-    // 3. 修复验证：本卦用克体 -> 变卦体克用 -> 先难后易
-    const trend3 = evaluateMeihuaTimelineTrend({
+    // 3. 修复验证：本卦用克体 -> 变卦体克用 -> 先阻后通
+    const trend3 = chartTimeline({
       tiElement: '木',
       originalYongElement: '金',
       interTiElement: '水',
       interYongElement: '木',
       changedYongElement: '土',
-    });
-    assert.equal(trend3.trend, '先难后易');
+      changedTiElement: '木',
+    }, '旺', '寅').timelineTrend;
+    assert.equal(trend3.trend, '先阻后通');
 
     // 4. 月令体用衡定细化：体生用区分体旺承泄 vs 体衰泄重
     assert.match(getMeihuaTiYongSeasonEvaluation('体生用', '旺', '休'), /尚可承泄/);
@@ -628,7 +631,7 @@ describe("divination school algorithms", () => {
         isChanging: true,
         changeRelations: ['化泄'],
         changeDirection: null,
-        changedLifeStage: '绝',
+        changedLifeStage: '绝', isHuaJue: true,
       },
       dayBranch: '戌',
     });
@@ -845,8 +848,6 @@ describe("divination school algorithms", () => {
       ['辛亥', '亥', ['亥', '戌', '未']],
     ] as const;
     for (const [dayGz, branch, expected] of fuyinCases) {
-      // 找一个日干支匹配的时间并取伏吟时辰（月将等于占时）
-      const baseChart = generateLiurenChart(new Date('2025-02-04T04:00:00Z'));
       // 直接通过真实历日检索匹配 dayGz 与月将同支时刻以保证端到端
       let matchedChart: ReturnType<typeof generateLiurenChart> | undefined;
       const startMs = Date.parse('2025-01-01T00:00:00+08:00');
@@ -937,10 +938,9 @@ describe("divination school algorithms", () => {
     assert.doesNotMatch(lrTopicRes.prompt.text, /妻财爻|官鬼爻/u);
 
     // 4. 太乙：主门具补足逆向解释 + 和算显式标宫/位口径 + 无迫击不附“上目无迫”
-    const tyChart = generateTaiyi({ scope: 'hour', date: new Date('2026-06-01T04:00:00Z') });
-    if (tyChart.conditions.threeGates.complete) {
-      assert.match(tyChart.prompt, /太乙法以神目不临开、休、生三吉门方为无阻/u);
-    }
+    const tyChart = generateTaiyi({ scope: 'hour', date: new Date('2026-06-06T04:00:00Z') });
+    assert.equal(tyChart.conditions.threeGates.complete, true);
+    assert.match(tyChart.prompt, /太乙法以神目不临开、休、生三吉门方为无阻/u);
     const cleanAdj = formatTaiyiAdjudication({
       ...tyChart.adjudication,
       formations: [],
@@ -1057,7 +1057,7 @@ describe("divination school algorithms", () => {
       divinationTime: '2026-10-04T06:22:20Z',
       currentTime: '2026-10-04T06:22:20Z',
       liuyao: { method: 'manual', yaos: [8, 8, 9, 9, 8, 8] },
-      prompt: { liuyaoTemplate: 'ganqing' },
+      prompt: { topicId: 'relationship' },
     });
     assert.doesNotMatch(lyTemplateSync.prompt.text, /官鬼为主用神|事业焦点：/u);
     assert.match(lyTemplateSync.prompt.text, /【解读选择】\n解读主题：感情/u);
@@ -1072,7 +1072,7 @@ describe("divination school algorithms", () => {
     });
     const autoAnnualLine = qmlAutoSplit.prompt.text.split('\n').find((l) => l.startsWith('流年：')) ?? '';
     assert.doesNotMatch(autoAnnualLine, /\.000Z/u);
-    assert.match(autoAnnualLine, /［当地2026-01-01至2026-02-04/u);
+    assert.match(autoAnnualLine, /［当地2026-01-01 00:00:00\+08:00至2026-02-04 04:02:08\+08:00/u);
 
     const qmlPeriodSplit = await calculate('qimen-lifetime', {
       question: '终身事业财帛走势与2026–2027关键窗口期在哪里？',
@@ -1082,7 +1082,7 @@ describe("divination school algorithms", () => {
       periodRange: { startDate: '2026-01-01', endDate: '2027-12-31' },
     });
     const periodAnnualLine = qmlPeriodSplit.prompt.text.split('\n').find((l) => l.startsWith('流年：')) ?? '';
-    assert.match(periodAnnualLine, /起点含、终点不含］（当地2026-01-01至2026-02-04/u);
+    assert.match(periodAnnualLine, /起点含、终点不含］（当地2026-01-01 00:00:00\+08:00至2026-02-04 04:02:08\+08:00/u);
   });
 
   test('奇门遁甲：includeHeVoid 六合解空与《奇门遁甲统宗》日家三元对照接通', async () => {
@@ -1128,28 +1128,12 @@ describe("divination school algorithms", () => {
       qimen: { scope: 'day' },
       prompt: { schools: ['gongwei'], includeClassics: true },
     });
-    const tzRef = getTongzongDayQimenJuShu({ year: 2025, month: 5, day: 3 }, dayRes.data.ganzhi.day);
-    assert.ok(tzRef.juShu >= 1 && tzRef.juShu <= 9);
-    assert.match(dayRes.prompt.text, /《统宗》日家对照/);
-    assert.match(compactQimen.prompt.text, /《统宗》日家对照/);
+    for (const result of [dayRes, compactQimen]) {
+      assert.match(result.prompt.text, /《统宗》日家对照：冬至后甲子起下元阳遁4局（第129日/);
+    }
   });
 
-  test('八宅与阳宅合参：大游年翻卦、多进穿宫与阳宅三要接通提示词与流派算子', async () => {
-    const chain = deriveDaYouNianChain('巽');
-    assert.equal(chain.steps.length, 8);
-    assert.equal(chain.steps[0]?.label, '伏位');
-    const courts = deriveMultiCourtDaYouNian('巽', ['坎', '离']);
-    assert.equal(courts.length, 2);
-
-    const sanYao = analyzeYangZhaiSanYao({
-      door: '坎',
-      master: '巽',
-      stove: '震',
-      stoveFacing: '震',
-      sameRoomDoorStove: false,
-    });
-    assert.ok(sanYao.doorToMaster.summary.length > 0 && sanYao.verdict.summary.length > 0);
-
+  test('八宅与阳宅合参提示词展示大游年和门主灶核验依据', async () => {
     const bazhaiRes = await calculate('bazhai', {
       question: '大门朝东、主卧西北、厨房东北二进院怎么调？',
       person: { kind: 'gua', mingGua: '巽' },
@@ -1199,13 +1183,13 @@ describe("divination school algorithms", () => {
       ],
     });
     const person = almanacRes.data.participants[0];
-    // 2024-02-04 16:27 立春 & 23:00 换日：辰年占比 ~31% (中概率)、戌日占比 ~96% (高概率)、亥日占比 ~4% (低概率)
+    // 2024-02-04 16:27 立春 & 23:00 换日：辰年占比 ~31% (时段)、戌日占比 ~96% (时段)、亥日占比 ~4% (时段)
     const midReasons = participantScreeningReasons('戌', [person], 'day');
     const lowReasons = participantScreeningReasons('巳', [person], 'day');
     const highReasons = participantScreeningReasons('辰', [person], 'day');
-    assert.ok(midReasons.some((r) => r.strength === '条件提示' && /中概率·约\d+%时段/.test(r.text)));
-    assert.ok(lowReasons.some((r) => r.strength === '条件提示' && /低概率·约\d+%时段/.test(r.text)));
-    assert.ok(highReasons.some((r) => /高概率触发·约\d+%时段/.test(r.text)));
+    assert.ok(midReasons.some((r) => r.strength === '条件提示' && /年支辰冲\[约31%时段/.test(r.text)));
+    assert.ok(lowReasons.some((r) => r.strength === '条件提示' && /日支亥冲\[约4%时段/.test(r.text)));
+    assert.ok(highReasons.some((r) => r.strength === '条件提示' && /日支戌冲\[约96%时段/.test(r.text)));
     const alerts = formatAlmanacParticipantAlerts(almanacRes.data.participants, almanacRes.data.days).join('\n');
     assert.match(alerts, /约69%候选时段/);
     assert.match(alerts, /约27%候选时段/);
@@ -1276,8 +1260,7 @@ describe("divination school algorithms", () => {
         { position: 1, najiaDizhi: '亥' },
         { position: 4, najiaDizhi: '卯' },
       ],
-      '寅',
-      '午',
+      [],
     );
     assert.equal(pendingSanhe.length, 1);
     assert.equal(pendingSanhe[0]!.group, '木局');
@@ -1287,7 +1270,7 @@ describe("divination school algorithms", () => {
       {
         ganzhi: { year: '甲辰', month: '丙寅', day: '甲午', hour: '己巳' },
         xunKong: ['辰', '巳'],
-        hiddenSpirits: [],
+        hiddenSpirits: [], sanheInHexagramAll: [], pendingSanhe,
         changingYaos: [
           { position: 4, isChanging: true },
         ],
@@ -1460,7 +1443,7 @@ describe("traditional divination accuracy regressions", () => {
     const date = new Date('2026-02-15T04:00:00Z');
     const qianCast = castLiuyao(date.getTime(), { method: 'manual', yaos: [9, 7, 7, 7, 7, 7] });
     const qian = generateLiuyaoChart(date, qianCast);
-    assert.equal(qian.guaShen, null);
+    assert.deepEqual(qian.guaShenAll, []);
     assert.equal(qian.guaShenBranch, '巳');
     assert.match(buildLiuyaoGuaShenAndShenshaSummary(qian), /月卦身：巳/);
     const qianEv = analyzeLiuyaoEvidence(qian, { schools: ['bushizhengzong'] });
@@ -1577,12 +1560,13 @@ describe("traditional divination accuracy regressions", () => {
       days: Array<{
         gods: Array<{ name: string; luck: string }>;
         taboos: Array<{ name: string }>;
-        screening: { tier: string };
+        screening: { status: string; reasons: { source: string; text: string }[] };
       }>;
     }).days[0];
     assert.ok(day.gods.some((g) => g.name === '受死' && g.luck === '凶'));
     assert.ok(day.taboos.some((item) => item.name === '受死'));
-    assert.notEqual(day.screening.tier, '优选');
+    assert.equal(day.screening.status, '需要核对');
+    assert.ok(day.screening.reasons.some(reason => reason.source === '主要大煞' && reason.text.includes('受死')));
   });
 
   test('P1-18: 姓名分析与起名手动喜用覆盖生效，且优先用神裁定不将忌神当喜用', async () => {
@@ -1891,8 +1875,8 @@ describe("traditional divination accuracy regressions", () => {
       divinationTime: '2026-06-15T04:00:00Z',
       meihua: { method: 'number', number: 135 },
     });
-    assert.match(res.prompt.text, /目标月干支（2027年12月/);
-    assert.doesNotMatch(res.prompt.text, /目标月干支（2026年12月/);
+    assert.match(res.prompt.text, /目标月干支（北京时间，起止日期均含）：2027\/12\/1至2027\/12\/31：辛亥.*大雪起壬子/);
+    assert.doesNotMatch(res.prompt.text, /目标月干支.*2026\/12\//);
   });
 
   test('太乙神数72阴阳局表与冬至夏至真太阳时直使门连续性', async () => {

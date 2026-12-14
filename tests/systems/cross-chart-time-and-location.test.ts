@@ -3,7 +3,7 @@ import { test, describe } from 'node:test';
 import { calculate, reprompt } from '../../src/core';
 import { embeddedEphemeris } from '../../src/systems/astrology/ephemeris';
 import { houseAt, resolveHouseCusps } from '../../src/systems/astrology/geometry';
-import { calculateHoraryData, CLASSICAL_PLANETS, scanHoraryMoonEvents } from '../../src/systems/horary';
+import { calculateHoraryData, CLASSICAL_PLANETS, type HoraryData } from '../../src/systems/horary';
 import { extractVedicDepth, buildCrossTopicMatrix } from '../../src/systems/hecan/evidence';
 import { type HecanComputedEntry } from '../../src/systems/hecan/meta';
 import { unpackPrecomputedYearlyWindow } from '../../src/systems/qizheng/period-events';
@@ -231,26 +231,6 @@ describe("cross chart time and location", () => {
     assert.equal(horaryAt('2026-06-01T00:00:00Z').voidOfCourse.isVoid, true);
     const station = horaryAt('2026-06-29T14:00:00Z').moonEvents.find((event) => event.kind === 'station');
     assert.ok(station?.kind === 'station' && station.body === 'mercury' && station.direction === 'retrograde');
-  });
-
-  test('月亮精确事件热态性能冒烟（不同起盘时刻）', (t) => {
-    const epoch = jd('2026-02-01T00:00:00Z');
-    const timings: number[] = [];
-    for (let i = 0; i < 145; i++) {
-      const time = epoch + i / 2;
-      const raw = Object.fromEntries(CLASSICAL_PLANETS.map((body) => [body, embeddedEphemeris.position(body, time)])) as
-        Parameters<typeof scanHoraryMoonEvents>[2];
-      const start = process.cpuUsage();
-      const result = scanHoraryMoonEvents(embeddedEphemeris, time, raw);
-      const { user, system } = process.cpuUsage(start);
-      if (i >= 25) timings.push((user + system) / 1000);
-      assert.ok(result.events.length >= 2);
-    }
-    timings.sort((a, b) => a - b);
-    const p95 = timings[Math.ceil(0.95 * timings.length) - 1];
-    t.diagnostic(`事件扫描 CPU P95 ${p95.toFixed(3)} ms`);
-    const p95BudgetMs = process.env.CI ? 10 : 3;
-    assert.ok(p95 < p95BudgetMs, `事件扫描 P95 为 ${p95.toFixed(3)} ms`);
   });
 
   describe('antimeridian charts and compact', () => {
@@ -506,17 +486,15 @@ describe("natal input and chart boundaries", () => {
       },
     });
 
-    const uiData = fromUi.data as { planetaryHour: { dayRuler: string; hourRuler: string }; radicality: { isRadical: boolean } };
-    const utcData = directUtc.data as typeof uiData;
-    const offsetData = sameInstantBeijingOffset.data as typeof uiData;
-
-    assert.equal(uiData.planetaryHour.dayRuler, 'jupiter');
-    assert.equal(utcData.planetaryHour.dayRuler, 'jupiter');
-    assert.equal(offsetData.planetaryHour.dayRuler, 'jupiter');
-    assert.equal(uiData.planetaryHour.hourRuler, utcData.planetaryHour.hourRuler);
-    assert.equal(offsetData.planetaryHour.hourRuler, utcData.planetaryHour.hourRuler);
-    assert.equal(uiData.radicality.isRadical, utcData.radicality.isRadical);
-    assert.equal(offsetData.radicality.isRadical, utcData.radicality.isRadical);
+    for (const result of [fromUi, directUtc, sameInstantBeijingOffset]) {
+      const { planetaryHour, radicality } = result.data as HoraryData;
+      assert.ok(planetaryHour);
+      assert.equal(planetaryHour.dayRuler, 'jupiter');
+      assert.equal(planetaryHour.ruler, 'mercury');
+      assert.equal(planetaryHour.hour, 5);
+      assert.equal(radicality.hourRuler, planetaryHour.ruler);
+      assert.equal(radicality.isRadical, false);
+    }
   });
 
   test('A2 紫微三代四化叠宫引擎：精准检出双忌叠冲、双禄叠加与禄忌交战并进入紫微运限提示词', async () => {

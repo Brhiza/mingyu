@@ -3,6 +3,7 @@ import { randomDivinationInput } from '../schemas/divination';
 import { inputError } from '../core/domain-error-base';
 import { enabledRandomDivinationMethods, randomDivinationLabels, randomDivinationMethods } from '../core/random-methods';
 import type { RuntimeContext } from '../core/runtime-context';
+import { UNIVERSAL_DEFAULTS } from './defaults';
 import { randomContext } from './random';
 import { BEIJING_TIMEZONE_HOURS, HOUR_MS, parseIsoTimestamp } from './shared/fixed-offset-time';
 
@@ -69,4 +70,39 @@ export async function randomDivination(input: Input, currentTime: string, contex
   const { prompt, ...result } = await executeRaw(selectedMethod, selectedInput, context);
   return { data: { selectedMethod, candidates, result },
     summary: { title: `随机选用${randomDivinationLabels[selectedMethod]}`, lines: result.summary.lines }, prompt };
+}
+
+/** 随机入口不接受子盘参数。追问只核对默认起法，不重抽牌、签或筶。 */
+export function matchesRandomChartDefaults(method: RandomDivinationMethod, chart: Record<string, unknown>): boolean {
+  if (chart.timeContext || chart.civilTime || (chart.timezoneOffsetMinutes ?? 480) !== 480) return false;
+  const draw = chart.draw as { method?: string; deckSize?: number; reversalMode?: string } | undefined;
+  const calculation = chart.calculation as { methodKey?: string; ziHourMode?: string } | undefined;
+  switch (method) {
+    case 'liuyao':
+      return (chart.generation as { method?: string } | undefined)?.method === 'time'
+        && (chart.ziHourMode ?? UNIVERSAL_DEFAULTS.liuyao.ziHourMode) === UNIVERSAL_DEFAULTS.liuyao.ziHourMode;
+    case 'meihua':
+      return calculation?.methodKey === 'time' && calculation.ziHourMode === '23:00';
+    case 'xiaoliuren':
+      return chart.method === 'time' && chart.rule === 'common'
+        && (chart.leapMonthMode ?? 'same') === 'same'
+        && (chart.ziHourMode ?? UNIVERSAL_DEFAULTS.xiaoliuren.ziHourMode) === UNIVERSAL_DEFAULTS.xiaoliuren.ziHourMode;
+    case 'liuren':
+    case 'jinkoujue':
+      return (method !== 'jinkoujue' || chart.method === 'time') && !chart.dayNightMode
+        && !chart.guiRenTable && !chart.shehaiMode;
+    case 'qimen':
+      return chart.method === 'zhuanpan' && chart.scope === 'hour' && chart.juMethod === 'chaibu'
+        && !chart.centerPalace && !chart.feipanMode;
+    case 'tarot':
+    case 'lenormand':
+      return chart.spreadType === 'single' && !!draw && !Object.values(suppliedCardDrawMethods).some((name) => name === draw.method)
+        && (method === 'lenormand' || (draw.deckSize === 78 && draw.reversalMode === UNIVERSAL_DEFAULTS.tarot.reversalMode));
+    case 'ssgw':
+    case 'sanshan-shengbei':
+      return draw?.method === 'random' && (method === 'ssgw' || chart.timeStandard === 'beijing')
+        && (chart.timeBasis as { source?: string } | undefined)?.source === 'current-time';
+    case 'taiyi':
+      return !(chart.input as { ganZhi?: string } | undefined)?.ganZhi;
+  }
 }

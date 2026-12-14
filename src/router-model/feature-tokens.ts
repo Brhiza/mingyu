@@ -2,6 +2,7 @@ import featureRules from './feature-rules.json';
 import { compileRules, PHONE_NUMBER, PLATE_RE } from './text-patterns';
 import type { RouterInput } from './feature-methods';
 import { NEGATED_CLAUSE_RE, PHONE_GLOBAL, type prepareQuery } from './feature-query';
+import { relativeDayText } from './relative-day';
 
 function emitNgrams(tokens: string[], text: string, prefix = '') {
   const cleaned = text.replace(PHONE_GLOBAL, 'P').replace(/\d{4}年/g, 'Y年').replace(/\d+/g, 'N')
@@ -40,7 +41,7 @@ function pushPatternTokens(
   positiveText = text,
 ) {
   for (const [signal, pattern, required] of patterns) {
-    const source = signal === 'negation_cue' ? text : positiveText;
+    const source = signal === 'negation_cue' ? text : signal === 'time_short_horizon' ? relativeDayText(positiveText) : positiveText;
     if (pattern.test(source) && (!required || required.test(source))) tokens.push(`SEM:${signal}`);
   }
 }

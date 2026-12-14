@@ -1,3 +1,6 @@
+import { formatOrb } from '../astronomy/circle-math';
+import { horaryPerfectionState } from './perfection-state';
+import { horaryAspectRows, horaryRoles } from './significator-roles';
 import { zodiacSignIndex } from '../astronomy/circle-math';
 import {
   TRADITIONAL_RULER_BY_SIGN,
@@ -56,7 +59,7 @@ const PERFECTION_STATUS_ZH: Record<string, string> = {
   perfects: '成相',
   prohibited: '受阻挠(prohibited)',
   frustrated: '被挫败(frustrated)',
-  refranation: '逆行撤回(refranation)',
+  refranation: '未成相转为出相(refranation)',
   sign_exit_before_perfection: '出座未成',
 };
 
@@ -103,15 +106,16 @@ function summarizeAspect(label: string, asp: HoraryAspectRecord | null): string 
   const name = ASPECT_NAME_ZH[asp.aspect] ?? asp.aspect;
   if (asp.phase === 'applying') {
     const perf = asp.perfection;
-    if (!perf || perf.status === 'perfects') return `${label}${name}入相成相(${asp.orb}°)`;
+    if (!perf) return `${label}${name}入相待核(${formatOrb(asp.orb)}°)`;
+    if (perf.status === 'perfects') return `${label}${name}入相成相(${formatOrb(asp.orb)}°)`;
     const blocker = 'blocker' in perf ? PLANET_ZH[perf.blocker] : '';
     return `${label}${name}入相遇${PERFECTION_STATUS_ZH[perf.status] ?? perf.status}${blocker ? `[${blocker}]` : ''}`;
   }
-  return `${label}${name}${asp.phase === 'exact' ? '精确成相' : asp.phase === 'unknown' ? '同速持平' : '出相'}(${asp.orb}°)`;
+  return `${label}${name}${asp.phase === 'exact' ? '精确成相' : asp.phase === 'unknown' ? '同速持平' : '出相'}(${formatOrb(asp.orb)}°)`;
 }
 
 function resolveLostClues(data: RenderableHoraryData): string {
-  const target = data.quesitedLord ? data.planets?.[data.quesitedLord] : data.planets?.moon;
+  const target = data.quesitedLord ? data.planets?.[data.quesitedLord] : undefined;
   if (!target) return '宫位退化，难以定位方位';
   const dir = SIGN_DIR[target.signIndex] ?? '待查';
   const place = target.angularity === 'angular'
@@ -122,12 +126,13 @@ function resolveLostClues(data: RenderableHoraryData): string {
   const cover = target.solarCondition === 'combust' || target.solarCondition === 'under_beams'
     ? '；焦伤/日光掩蔽提示被遮盖压在暗处或近热源'
     : '';
-  const q2q = data.significatorAspects.querentToQuesited;
-  const m2q = data.significatorAspects.moonToQuesited;
-  const applyingClean = [q2q, m2q].some((a) => a?.phase === 'applying' && (!a.perfection || a.perfection.status === 'perfects'));
-  const blocked = [q2q, m2q].some((a) => a?.perfection && a.perfection.status !== 'perfects');
-  const recovery = applyingClean
-    ? '入相成相且未见阻断，寻回线索明确'
+  const { directPerfect, blocked, unresolved, lillyRejection, relays } = horaryPerfectionState(data);
+  const recovery = lillyRejection
+    ? '成相但失势且无正向接纳，寻回待核'
+    : directPerfect
+    ? `${directPerfect.key}${directPerfect.asp?.phase === 'exact' ? '起盘时已精确成相' : '入相成相'}，寻回有线索${blocked ? `；另见${blocked.key}受阻` : ''}`
+    : relays.length ? '见传光或收集，留意间接寻回线索'
+    : unresolved && !blocked ? '入相结果待核'
     : data.voidOfCourse.isVoid || blocked
       ? '月亮空亡或入相受阻，寻觅较周折易有遮蔽'
       : target.dignityBreakdown.total > 0 || target.angularity === 'angular'
@@ -147,7 +152,7 @@ function resolveHealthClues(data: RenderableHoraryData): string {
   const signTemp = focusSt ? ELEMENT_TEMPERAMENT[ELEMENTS[focusSt.signIndex % 4]!] : '平和';
   const planetTemp = focusSt ? PLANET_TEMPERAMENT[focusSt.planet] : '';
   const qTemp = ql ? ELEMENT_TEMPERAMENT[ELEMENTS[ql.signIndex % 4]!] : '';
-  const stress = [ql, h6St, moon]
+  const stress = [...new Set([ql, h6St, moon])]
     .filter((s): s is PlanetHoraryStatus => Boolean(s))
     .filter((s) => s.dignityBreakdown.total < 0 || s.retrograde || s.solarCondition === 'combust' || s.house === 6 || s.house === 8 || s.house === 12)
     .map((s) => `${s.nameZh}(${s.house ? `${s.house}宫` : ''}${s.solarCondition === 'combust' ? '焦伤' : s.retrograde ? '逆行' : s.dignityBreakdown.total < 0 ? '失弱' : '凶宫'})`);
@@ -157,7 +162,7 @@ function resolveHealthClues(data: RenderableHoraryData): string {
 /** 根据所问事项与古典卜卦宫位映射、尊贵分、后天宫位、互容接纳及成相阻碍生成 3 行占事专轴；通用或空问题返回空串。 */
 export function buildHoraryTopicFocusBlock(data: RenderableHoraryData, question: string): string {
   const trimmed = question.trim();
-  if (!trimmed) return '';
+  if (!trimmed || !data.houseSystem) return '';
   const ctx = parseQuestionContext(trimmed);
   if (ctx.inferredTopic === 'general') return '';
   const topic = ctx.inferredTopic as FocusTopic;
@@ -175,6 +180,8 @@ export function buildHoraryTopicFocusBlock(data: RenderableHoraryData, question:
     ? `当前盘取第${actualHouse}宫契合古典${cfg.title}征象宫${auxSummary ? `，辅参${auxSummary}` : ''}`
     : `当前盘事体宫为第${actualHouse}宫(不改原盘)，${cfg.title}古典常参第${cfg.houses.join('/')}宫[${cfg.houses.map((h) => `${h}宫${rulerOf(h) || ''}`).join('、')}]作辅助对照`;
 
+  const { gap } = horaryRoles(data.querentLord, data.quesitedLord);
+  if (gap) return `【卜卦占事专轴·${cfg.title}】\n${houseCompare}。${gap}，不由此推断成败或应期。`;
   const ascSummary = summarizePlanet('1宫主', data.querentLord, data);
   const qstSummary = summarizePlanet('事体主', data.quesitedLord, data);
   const moonSummary = summarizePlanet('月亮', 'moon', data, true);
@@ -190,12 +197,11 @@ export function buildHoraryTopicFocusBlock(data: RenderableHoraryData, question:
     .map((r) => `${PLANET_ZH[r.to]}接纳${PLANET_ZH[r.from]}`);
   const receptionSummary = [...mutuals, ...oneWayRecs].join('、') || '主征象无明显互容接纳';
 
-  const aspectItems = [
-    summarizeAspect('1宫主↔事体主:', data.significatorAspects.querentToQuesited),
-    summarizeAspect('月亮↔事体主:', data.significatorAspects.moonToQuesited),
-    summarizeAspect('月亮↔1宫主:', data.significatorAspects.moonToQuerent),
-  ].filter(Boolean);
-  const transferTag = data.lightTransfers.length ? `；传光/收集${data.lightTransfers.length}条` : '';
+  const aspectItems = horaryAspectRows(data.querentLord, data.quesitedLord)
+    .map(({ key, label, reason }) => reason ? '' : summarizeAspect(label.replaceAll(' ', '') + ':', data.significatorAspects[key]))
+    .filter(Boolean);
+  const { directPerfect, lillyRejection, relays, completed, blocked, unresolved } = horaryPerfectionState(data);
+  const transferTag = (relays.length ? `；传光/收集${relays.length}条` : '') + (completed ? `；既往传光${completed}条` : '');
   const aspectSummary = (aspectItems.join('；') || '主征象间无容许度内入出相位') + transferTag;
 
   let topicTail = '';
@@ -204,20 +210,14 @@ export function buildHoraryTopicFocusBlock(data: RenderableHoraryData, question:
   } else if (topic === 'lost') {
     topicTail = resolveLostClues(data);
   } else {
-    const hasCleanPerfect = [
-      data.significatorAspects.querentToQuesited,
-      data.significatorAspects.moonToQuesited,
-    ].some((a) => a?.phase === 'applying' && (!a.perfection || a.perfection.status === 'perfects'));
-    const hasBlock = [
-      data.significatorAspects.querentToQuesited,
-      data.significatorAspects.moonToQuesited,
-    ].some((a) => a?.perfection && a.perfection.status !== 'perfects');
-    const pathTone = hasCleanPerfect
-      ? '主征象见入相成相路径'
-      : data.lightTransfers.length > 0
+    const pathTone = lillyRejection ? '成相但双方失势且无正向接纳，难以承接'
+      : directPerfect
+      ? directPerfect.asp?.phase === 'exact' ? '主征象起盘时已精确成相' : '主征象见入相成相路径'
+      : relays.length > 0
         ? '由传光/收集间接促成'
-        : hasBlock
+        : blocked
           ? '入相途经阻挠/挫败/撤回或先出座，须防中变'
+          : unresolved ? '入相结果待核'
           : data.voidOfCourse.isVoid
             ? '月亮空亡且缺直成入相，事态易搁置少变'
             : '缺直接入相，重在尊贵强弱与互容调和';

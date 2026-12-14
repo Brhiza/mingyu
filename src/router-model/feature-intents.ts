@@ -1,3 +1,4 @@
+import { instantChartTypes } from '../systems/shared/instant-schools';
 import featureRules from './feature-rules.json';
 import { methodIds, methodLabels } from '../method-meta';
 import { compilePattern, compilePatterns, compileRules, type PatternRule } from './text-patterns';
@@ -48,8 +49,15 @@ export function matchExplicitMethod(rawQuery: string, query: string): MethodId |
   if (exactLabel) return exactLabel;
   const ruleMethod = RULE_METHOD_PATTERNS.find((rule) => matchesRuleMethod(query, rule))?.[0];
   if (ruleMethod) return ruleMethod;
-  const named = EXPLICIT_METHOD_PATTERNS.find((rule) =>
-    !rule[2]?.test(query) && matchesUnnegated(query, rule[1]) && (rule[0] !== 'fortune' || !matchDivinationIntent(query)));
+  const matchesNamed = (rule: PatternRule<MethodId>) =>
+    !rule[2]?.test(query) && matchesUnnegated(query, rule[1]) && (rule[0] !== 'fortune' || !matchDivinationIntent(query));
+  const named = EXPLICIT_METHOD_PATTERNS.find(matchesNamed);
+  if (named?.[0] === 'instant') {
+    // “按现在起一个奇门盘”指定了独立术数，不应退回默认即时八字。
+    const other = EXPLICIT_METHOD_PATTERNS.find(rule =>
+      !instantChartTypes.some(type => type === rule[0]) && rule[0] !== 'instant' && matchesNamed(rule));
+    if (other) return other[0];
+  }
   return named?.[0] ?? EXPLICIT_METHOD_LABELS.find(([label]) => query.includes(label))?.[1] ?? null;
 }
 

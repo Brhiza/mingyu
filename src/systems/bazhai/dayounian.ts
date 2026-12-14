@@ -1,6 +1,7 @@
 import { inputError } from '../../core/domain-error-base';
 import { isKe, isSheng } from '../calendar';
-import { mountains, mountainTrigram, trigrams } from '../compass';
+import { mountains, mountainTrigram, SHORT_TRIGRAM_DIRECTION as DIRECTION_BY_TRIGRAM, trigrams } from '../compass';
+import { findTrigramByBottomUpLines, TRIGRAM_ELEMENTS as PALACE_ELEMENTS, trigrams as trigramCatalog } from '../trigrams';
 import tables from './foundation-data.json';
 
 export type BazhaiTrigram = '坎' | '艮' | '震' | '巽' | '离' | '坤' | '兑' | '乾';
@@ -11,36 +12,21 @@ export type FlippedYaoLine = '本宫' | '上爻' | '中爻' | '初爻';
 export type StarPalaceRelation = '星与宫比和' | '星生宫' | '宫生星' | '星克宫' | '宫克星';
 
 /** 八卦三爻二进制编码：[初爻(下), 中爻, 上爻]，1=阳、0=阴。 */
-const TRIGRAM_BITS: Record<BazhaiTrigram, TrigramYaoBits> = {
-  乾: [1, 1, 1],
-  兑: [1, 1, 0],
-  离: [1, 0, 1],
-  震: [1, 0, 0],
-  巽: [0, 1, 1],
-  坎: [0, 1, 0],
-  艮: [0, 0, 1],
-  坤: [0, 0, 0],
-};
-
-const BITS_TO_TRIGRAM: Record<string, BazhaiTrigram> = Object.fromEntries(
-  Object.entries(TRIGRAM_BITS).map(([gua, bits]) => [bits.join(''), gua as BazhaiTrigram]),
+const TRIGRAM_BITS: Record<string, TrigramYaoBits> = Object.fromEntries(
+  Object.values(trigramCatalog).map(({ name, lines }) => [name, lines as [YaoBit, YaoBit, YaoBit]]),
 );
 
-const DIRECTION_BY_TRIGRAM: Record<BazhaiTrigram, string> = Object.fromEntries(
-  trigrams.map((gua, idx) => [gua, tables.directions[idx]!]),
-) as Record<BazhaiTrigram, string>;
-
 const TRIGRAM_BY_DIRECTION: Record<string, BazhaiTrigram> = Object.fromEntries(
-  tables.directions.map((dir, idx) => [dir, trigrams[idx] as BazhaiTrigram]),
+  trigrams.map(gua => [DIRECTION_BY_TRIGRAM[gua], gua as BazhaiTrigram]),
 );
 
 const STAR_ELEMENTS = tables.starElements as Record<BazhaiStarLabel, readonly string[]>;
-const PALACE_ELEMENTS = tables.palaceElements as Record<BazhaiTrigram, string>;
-const TRIGRAM_PROFILES = tables.trigramProfiles as Record<
-  BazhaiTrigram,
-  { familyRole: string; houseBranch: string; bodyParts: string; element: string }
->;
-const LUCKY_SET: ReadonlySet<string> = new Set(tables.luck);
+export const BAZHAI_LUCKY_SET: ReadonlySet<string> = new Set(tables.luck);
+
+export function guaGroup(gua: string) {
+  if (!trigrams.includes(gua)) throw inputError('命卦须为八卦之一。', 'person');
+  return '坎离震巽'.includes(gua) ? '东四' as const : '西四' as const;
+}
 
 /** 大游年翻卦法固定次序：本宫伏位起，依次翻 上→中→初→中→上→中→初，得 生气→五鬼→延年→六煞→祸害→天医→绝命。 */
 export const DA_YOU_NIAN_FLIP_SEQUENCE: ReadonlyArray<{
@@ -119,7 +105,7 @@ function calcStarPalaceRelation(starElement: string, palaceElement: string): Sta
 
 /** 将八卦名、八方位（如“正北”“东南”）或二十四山（如“子”“巽”）统一解析为规范八卦及五行属性。 */
 export function resolveBazhaiGua(raw: string): ResolvedBazhaiGua {
-  const cleaned = raw.trim().replace(/^正(?=[东南西北]$)/u, '').replace(/[宫方]$/u, '');
+  const cleaned = raw.trim().replace(/[宫方]$/u, '').replace(/^正(?=[东南西北]$)/u, '');
   let gua: BazhaiTrigram | undefined;
   if (trigrams.includes(cleaned)) {
     gua = cleaned as BazhaiTrigram;
@@ -131,13 +117,13 @@ export function resolveBazhaiGua(raw: string): ResolvedBazhaiGua {
   if (!gua) {
     throw inputError(`无法识别八宅方位或卦名：${raw}`, 'house');
   }
-  const profile = TRIGRAM_PROFILES[gua];
+  const profile = tables.trigramProfiles[gua];
   return {
     input: raw,
     gua,
     direction: DIRECTION_BY_TRIGRAM[gua],
     element: PALACE_ELEMENTS[gua],
-    group: '坎离震巽'.includes(gua) ? '东四' : '西四',
+    group: guaGroup(gua),
     familyRole: profile.familyRole,
     bodyParts: profile.bodyParts,
   };
@@ -147,16 +133,15 @@ export function resolveBazhaiGua(raw: string): ResolvedBazhaiGua {
 export function deriveDaYouNianChain(baseGuaOrDir: string): DaYouNianChain {
   const base = resolveBazhaiGua(baseGuaOrDir);
   let currentGua = base.gua;
-  let currentBits: [YaoBit, YaoBit, YaoBit] = [...TRIGRAM_BITS[base.gua]];
+  const currentBits: [YaoBit, YaoBit, YaoBit] = [...TRIGRAM_BITS[base.gua]];
   const steps: DaYouNianStep[] = [];
   const palaceMap = {} as Record<BazhaiTrigram, DaYouNianStep>;
 
   for (const spec of DA_YOU_NIAN_FLIP_SEQUENCE) {
     const fromGua = currentGua;
     if (spec.bitIndex !== null) {
-      currentBits = [...currentBits] as [YaoBit, YaoBit, YaoBit];
       currentBits[spec.bitIndex] = currentBits[spec.bitIndex] === 1 ? 0 : 1;
-      currentGua = BITS_TO_TRIGRAM[currentBits.join('')]!;
+      currentGua = findTrigramByBottomUpLines(currentBits)!.trigram.name as BazhaiTrigram;
     }
     const [starName, starElement] = STAR_ELEMENTS[spec.label];
     const palaceElement = PALACE_ELEMENTS[currentGua];
@@ -171,7 +156,7 @@ export function deriveDaYouNianChain(baseGuaOrDir: string): DaYouNianChain {
       label: spec.label,
       starName,
       starElement,
-      luck: LUCKY_SET.has(spec.label) ? '吉' : '凶',
+      luck: BAZHAI_LUCKY_SET.has(spec.label) ? '吉' : '凶',
       starPalaceRelation: calcStarPalaceRelation(starElement, palaceElement),
     };
     steps.push(entry);

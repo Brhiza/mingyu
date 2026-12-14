@@ -10,6 +10,7 @@ import type { PersonalCase } from './case-codec';
 import type { InspirationContextMode, InspirationMethod } from './inspiration-library-data';
 
 export interface QuerentBackground {
+  birthCalendar?: 'lunar' | 'leap-lunar';
   gender: '' | '男' | '女';
   birthDate: string;
   birthYear: string;
@@ -23,12 +24,16 @@ export function getCaseQuerentBackground(person: PersonalCase | null): QuerentBa
   const gender = formatGenderLabel(person.gender);
   return {
     gender,
+    ...(person.calendar === 'lunar' ? { birthCalendar: person.isLeapMonth ? 'leap-lunar' as const : 'lunar' as const } : {}),
     birthDate: validDate ? [year, month, day].map((value) => String(value).padStart(2, '0')).join('-') : '',
     birthYear: validYear ? String(year) : '',
   };
 }
 
 export type SupplementaryInfoValues = {
+  /** 案例可供本地预选，主动选择后才进入本次提示词。 */
+  pendingBackground?: boolean;
+  birthCalendar?: QuerentBackground['birthCalendar'];
   gender: '' | '男' | '女';
   birthDate?: string;
   birthYear: string;
@@ -112,12 +117,14 @@ export function formatSupplementaryAppendix(values: Partial<SupplementaryInfoVal
   const parts: string[] = [];
   const personMeta = [
     values.compatRelationshipLabel?.trim() ? `合盘场景：${values.compatRelationshipLabel.trim()}` : '',
-    values.gender?.trim() ? `性别：${values.gender.trim()}` : '',
-    values.birthDate?.trim()
+    !values.pendingBackground && values.gender?.trim() ? `性别：${values.gender.trim()}` : '',
+    values.pendingBackground ? '' : values.birthDate?.trim()
       ? `出生日期：${values.birthDate.trim()}`
       : values.birthYear?.trim()
         ? `出生年：${values.birthYear.trim()}年`
         : '',
+    !values.pendingBackground && values.birthCalendar && (values.birthDate || values.birthYear)
+      ? `历法：农历${values.birthCalendar === 'leap-lunar' ? '闰月' : ''}` : '',
     values.subjectRole?.trim() ? `所问对象：${values.subjectRole.trim()}` : '',
     values.lifeStageContext?.trim() ? `当前处境：${values.lifeStageContext.trim()}` : '',
     values.timeHorizon?.trim() ? `关注周期：${values.timeHorizon.trim()}` : '',

@@ -1,4 +1,6 @@
 import { dignityElement, ELEMENT_LABELS } from '../tarot/dignities';
+import { isPersonCard } from '../lenormand/neighbors';
+import { decisionCombinationScope } from '../ziwei-card-combinations';
 import { arrayField, digestFields, textField } from './fields';
 import type { DigestRecord } from './types';
 
@@ -36,8 +38,8 @@ export function digestTarot(rec: DigestRecord): string[] {
   const fmt = (c: (typeof cards)[number]) => `${position(c)}·${c.name ?? ''}${c.reversed ? '(逆)' : ''}`;
   const missingElems = ['火', '水', '风', '土'].filter((el) => !counts.has(el));
   const traits = [
-    major >= Math.ceil(cards.length / 2) ? '大阿卡纳占优（深层定调）' : '',
-    reversed >= Math.ceil(cards.length / 2) ? '逆位过半（内化阻力）' : '',
+    major > cards.length / 2 ? '大阿卡纳占优（深层定调）' : '',
+    reversed > cards.length / 2 ? '逆位过半（内化阻力）' : '',
     cards.length >= 3 && missingElems.length ? `缺${missingElems.join('、')}` : '',
   ].filter(Boolean);
   return digestFields([
@@ -53,7 +55,7 @@ function lenormandSpread(rec: DigestRecord, cards: Card[]): string[] {
   if (rec.spreadType === 'grandTableau') {
     const layout = (rec.evidenceAnalysis as { layout?: Array<{ kind?: string; detail?: string }> } | undefined)?.layout ?? [];
     const details = layout.filter((row) => ['人物牌近身', '四角定调', '宿命行'].includes(row.kind ?? '')).flatMap((row) => row.detail ?? []);
-    const people = cards.filter((card) => card.name === '男士' || card.name === '女士');
+    const people = cards.filter(isPersonCard);
     return [
       `大桌牌阵：${cards.length} 张${rec.grandTableauLayout ? `（${rec.grandTableauLayout}）` : ''}。`,
       ...(details.length ? details : people.map((card) => display(card) + '。')),
@@ -108,41 +110,46 @@ export function digestRunes(rec: DigestRecord): string[] {
     ({ rune, orientationLabel }: DrawnRune) => `${rune?.symbol ?? ''}${rune?.nameOldNorse ?? ''}(${orientationLabel ?? ''})`);
   const rev = drawn.filter((d) => (typeof d.reversed === 'boolean' ? d.reversed : d.orientation === 'reversed')).length;
   const elems = new Set(drawn.map((d) => d.rune?.elementZh).filter(Boolean));
+  const direction = rec.allowReversed === false ? '仅正位' : `逆位 ${rev}/${drawn.length}`;
   const hasLightFire = elems.has('光/火') || elems.has('火');
   const hasIceWater = elems.has('冰/水') || elems.has('冰') || elems.has('水');
   const tension = hasLightFire && hasIceWater ? '；光火与冰水交锋' : '';
   return [
     ...base,
     ...digestFields([
-      ['符阵结构', `元素[${[...elems].join('/') || '—'}]，逆位 ${rev}/${drawn.length}${tension}。`],
+      ['符阵结构', `元素[${[...elems].join('、') || '—'}]，${direction}${tension}。`],
     ]),
   ];
 }
 export function digestZiweiCards(rec: DigestRecord): string[] {
-  type DrawnCard = { card?: { nameZh?: string }; siHua?: string | null };
+  type DrawnCard = { card?: { id?: string; nameZh?: string }; siHua?: string | null };
   const drawn = arrayField<DrawnCard>(rec.drawn);
   if (!drawn.length) return [];
   const base = digestDraw('紫微牌主线', textField(rec.spreadNameZh, '紫微牌'), drawn,
     ({ card, siHua }: DrawnCard) => `${card?.nameZh ?? ''}${siHua ? `[${siHua}]` : ''}`);
-  const combos = arrayField<{ name?: string; kind?: string }>(rec.combinations).slice(0, 2)
-    .map((c) => `${c.name}(${c.kind === 'auspicious' ? '助' : c.kind === 'caution' ? '警' : '衡'})`).join('、');
+  const hits = arrayField<{ name?: string; kind?: string; cards?: string[] }>(rec.combinations);
+  const ids = drawn.map(({ card }) => card?.id ?? '');
+  const combos = hits.slice(0, 2).map((c) => {
+    const scope = rec.spread === 'decision' && c.cards ? `·${decisionCombinationScope(ids, c.cards)}` : '';
+    return `${c.name}(${c.kind === 'auspicious' ? '助' : c.kind === 'caution' ? '警' : '衡'}${scope})`;
+  }).join('、');
   const stem = textField(rec.siHuaStem);
   return [
     ...base,
     ...digestFields([
-      ['四化与组合', (stem || combos) && `${stem ? `${stem}干四化` : ''}${stem && combos ? '；' : ''}${combos ? `牌组：${combos}` : ''}。`],
+      ['四化与组合', (stem || combos) && `${stem ? `${stem}干四化` : ''}${stem && combos ? '；' : ''}${combos ? `牌组${hits.length > 2 ? `（共${hits.length}组，列前2）` : ''}：${combos}` : ''}。`],
     ]),
   ];
 }
 export function digestYapai(rec: DigestRecord): string[] {
   const base = digestDraw('牙牌主线', textField(rec.spreadNameZh, '牙牌神数'), rec.groups,
     ({ nameZh, result }: { nameZh?: string; result?: { nameZh?: string; grade?: string; openings?: number } }) =>
-      `${nameZh ?? ''}·${result?.nameZh ?? ''}(${result?.openings === 0 ? '零开，另行处理' : result?.grade ?? ''})`);
+      `${nameZh ?? ''}·${result?.nameZh ?? ''}${result?.openings === 0 ? '(零开，另行处理)' : result?.grade ? `(${result.grade})` : ''}`);
   if (!base.length) return [];
   const totalPips = typeof rec.totalPips === 'number' ? rec.totalPips : undefined;
   const classical = rec.classical as { totalOpenings?: number; rounds?: Array<{ openings?: number; grade?: string }> } | undefined;
   const roundsSummary = classical?.rounds?.length
-    ? `；三轮共${classical.totalOpenings ?? classical.rounds.reduce((s, r) => s + (r.openings ?? 0), 0)}开（${classical.rounds.map((r) => r.grade ?? '').filter(Boolean).join('/')}）`
+    ? `；三轮共${classical.totalOpenings ?? classical.rounds.reduce((s, r) => s + (r.openings ?? 0), 0)}开（${classical.rounds.map((r) => r.openings === 0 ? '零开' : r.grade ?? '').filter(Boolean).join('/')}）`
     : '';
   return [
     ...base,

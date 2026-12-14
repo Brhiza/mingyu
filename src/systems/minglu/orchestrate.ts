@@ -1,4 +1,5 @@
 import rules from '../data/minglu-copy.json';
+import { mayaShichen } from '../maya/birth-time';
 import { isChinaHistoricalDstZone, lunarToCivilDate, resolveBirthClock } from '../birth-time';
 import type { z } from 'zod';
 import type { RuntimeContext } from '../../core/runtime-context';
@@ -10,11 +11,12 @@ import type { baziIndependent } from '../bazi';
 import type { buildPatternRelations } from '../bazi/pattern-relations';
 import type { qizheng } from '../qizheng';
 import type { qimenLifetime } from '../qimen-lifetime';
-import type { ziweiIndependent } from '../ziwei';
+import type { prepareZiweiCalculation } from '../ziwei';
 import type { FortuneTimingMode } from '../../router-model/fortune-timing-provider';
 import { civilDateAtReference, createTimezoneOffsetReader, getCivilDateTimeAtFixedOffset, listCivilTimeCandidates } from '../shared/civil-time';
 import { isVedicEphemerisYear } from '../vedic/ephemeris-range';
 import { remember, rotatingChartLimit } from './cache-store';
+import { resolveRangeMidpoint } from '../shared/birth-range-midpoint';
 
 export type MingluInput = z.infer<typeof mingluInput>;
 export type MingluSource = Omit<MingluInput, 'question' | 'currentTime' | 'prompt'>;
@@ -32,7 +34,8 @@ export function resolveLocalYear(isoWithOffset: string, timeZoneId?: string, off
 }
 
 export type MingluLifetimeResult = Awaited<ReturnType<typeof qimenLifetime>>;
-export type MingluZiweiResult = Awaited<ReturnType<typeof ziweiIndependent>>;
+export type MingluLifetimeInput = Pick<Parameters<typeof qimenLifetime>[0], 'birth' | 'gender' | 'method' | 'juMethod' | 'centerPalace' | 'feipanMode' | 'question'>;
+export type MingluZiweiResult = Awaited<ReturnType<typeof prepareZiweiCalculation>>;
 export type MingluBaziResult = Awaited<ReturnType<typeof baziIndependent>>;
 export type MingluBaziChart = {
   baziResult: MingluBaziResult;
@@ -56,7 +59,7 @@ export interface MingluSubsystemRunners {
     datasetId?: number,
   ) => Promise<MingluBaziChart>;
   ziwei: (
-    input: Parameters<typeof ziweiIndependent>[0],
+    input: Parameters<typeof prepareZiweiCalculation>[0],
     currentTime: string | undefined,
     timingMode: FortuneTimingMode,
   ) => Promise<MingluZiweiResult>;
@@ -72,7 +75,7 @@ export interface MingluSubsystemRunners {
     timingMode: FortuneTimingMode,
   ) => Promise<MingluQizhengResult>;
   lifetime: (
-    input: Pick<Parameters<typeof qimenLifetime>[0], 'birth' | 'gender' | 'juMethod' | 'question'>,
+    input: MingluLifetimeInput,
     referenceTime: string,
     timingMode: FortuneTimingMode,
   ) => Promise<MingluLifetimeResult>;
@@ -94,6 +97,16 @@ function readExactBirthClock(birth: MingluSource['birth']) {
   return clock;
 }
 
+function midpointBirth(range: NonNullable<MingluSource['birthRange']>): NonNullable<MingluSource['birth']> {
+  const { year, month, day, hour, minute, second, timezone } = resolveRangeMidpoint(range);
+  return {
+    year, month, day, calendar: 'solar', clock: { kind: 'exact', hour, minute, second },
+    timezone, ...(range.timeZoneId ? { timeZoneId: range.timeZoneId } : {}),
+    timeStandard: range.timeStandard ?? 'civil',
+    ...(range.timeStandard === 'true-solar' ? { longitude: range.longitude } : {}),
+  };
+}
+
 export async function calculateMinglu(
   source: MingluSource,
   question: string,
@@ -104,7 +117,9 @@ export async function calculateMinglu(
   datasetId?: number,
 ) {
   const omitted: Array<{ system: string; reason: string }> = [];
-  const { birth, gender, location, referenceTime, include } = source;
+  const { gender, location, referenceTime, include } = source;
+  const birth = source.estimateAtMidpoint && source.birthRange ? midpointBirth(source.birthRange) : source.birth;
+  currentTime ??= new Date().toISOString();
   const timingReference = referenceTime ?? currentTime;
   const preResolvedBirth = readExactBirthClock(birth);
   const currentTimestamp = currentTime ? Date.parse(currentTime) : NaN;
@@ -119,10 +134,10 @@ export async function calculateMinglu(
     : undefined;
   const baziInput = {
     question,
-    birth,
+    birth: source.birth,
     birthRange: source.birthRange,
     gender,
-    referenceTime: baziReferenceTime,
+    referenceTime: source.birthRange ? undefined : baziReferenceTime,
     timelineYear: source.timelineYear,
     rules: source.baziRules,
   };
@@ -185,7 +200,7 @@ export async function calculateMinglu(
         : !location ? '未提供出生地经纬度，无法计算西洋星盘宫位与四轴。'
           : birth?.timezone === undefined && !birth?.timeZoneId ? '未提供固定时区偏移或 IANA 时区，无法组装西洋星盘。'
             : undefined);
-  const vedicSource = want('vedic') && !solarYearOverflowReason && !vedicRefOverflowReason && astronomicalBirth ? { question, birth: astronomicalBirth, referenceTime } : undefined;
+  const vedicSource = want('vedic') && !solarYearOverflowReason && !vedicRefOverflowReason && astronomicalBirth ? { question, birth: astronomicalBirth, referenceTime, ...(source.vedicOptions && { options: source.vedicOptions }) } : undefined;
   const historicalDst = usedChinaDstCorrection && birth?.applyChinaDst;
   const civilExactBirth = birth && resolved && localTime && (() => {
     const timezone = historicalDst ? 9 : birth.timezone;
@@ -210,11 +225,15 @@ export async function calculateMinglu(
   if (!astrolabeReason && astrolabeBirth && referenceTime && !astrolabeFlowInRange) {
     omitted.push({ system: '西洋星盘流运', reason: '参考时间超出西洋星盘推运支持范围（1900–2100 年），仅保留本命盘。' });
   }
+  if (!astrolabeReason && astrolabeBirth && source.firdariaSchool && !referenceTime) {
+    omitted.push({ system: '西洋星盘法达星限', reason: '已指定法达表，缺少推运参考时刻，未排主副限。' });
+  }
   const astrolabeSource = !astrolabeReason && astrolabeBirth
     ? { question, birth: astrolabeBirth, options: source.astroOptions,
         currentTime: astrolabeFlowInRange ? (referenceTime ?? currentTime) : currentTime,
         ...(referenceTime && astrolabeFlowInRange ? { flow: {
           reference: { kind: 'instant' as const, at: referenceTime },
+          ...(source.firdariaSchool && { firdariaSchool: source.firdariaSchool }),
           techniques: ['transit', 'solar-return', 'profection', 'firdaria'] as Array<'transit' | 'solar-return' | 'profection' | 'firdaria'>,
         } } : {}),
       }
@@ -223,7 +242,7 @@ export async function calculateMinglu(
     && listCivilTimeCandidates({ ...solarYmd, hour: 12, minute: 0, second: 0, timeZoneId: birth.timeZoneId }).length !== 1;
   const suyaoBirth = civilExactBirth ?? dateBirth;
   const suyaoSource = want('suyao') && !solarYearOverflowReason && !suyaoNoonUnavailable && suyaoBirth
-    ? { question, person1: suyaoBirth } : undefined;
+    ? { question, person1: suyaoBirth, ...(source.suyaoOptions && { options: source.suyaoOptions }) } : undefined;
   let qizhengBirth: Omit<Parameters<typeof qizheng>[0]['birth'], 'latitude' | 'longitude'> | undefined = civilBirth;
   if (resolved && civilExactBirth) {
     if (birth?.applyChinaDst) {
@@ -247,6 +266,7 @@ export async function calculateMinglu(
   });
   const humanDesignSource = want('humanDesign') && !solarYearOverflowReason && civilBirth ? {
     question,
+    ...(source.humanDesignOptions && { options: source.humanDesignOptions }),
     birth: {
       ...civilBirth,
       latitude: location?.latitude ?? 0,
@@ -256,7 +276,8 @@ export async function calculateMinglu(
       coordinateAccuracy: location ? ('user-provided' as const) : ('unspecified' as const),
     },
   } : undefined;
-  const mayaDateOnly = solarYmd && { ...solarYmd, timezone: birth?.timezone, timeZoneId: birth?.timeZoneId };
+  const mayaDateOnly = solarYmd && { ...solarYmd, ...mayaShichen(solarYmd, birth?.clock),
+    timezone: birth?.timezone, timeZoneId: birth?.timeZoneId };
   const mayaSource = want('maya') && !solarYearOverflowReason && mayaDateOnly ? {
     question,
     person1: civilExactBirth ? {
@@ -304,21 +325,27 @@ export async function calculateMinglu(
             },
         ...(source.house ? { house: source.house } : {}),
       };
+      if (source.bazhaiYearBoundary && input.person.kind === 'birth') input.person.yearBoundary = source.bazhaiYearBoundary;
       return runners.bazhai(input);
     }),
     want('qizheng') ? run('七政四余', !civilBirth ? missingExact : !location ? missingLocation : undefined,
       () => runners.qizheng(qizhengSourceAt(qizhengBirth!), context, timingMode)) : null,
-    want('qimenLifetime') ? run('奇门终身局', !civilBirth ? missingExact : undefined,
+    want('qimenLifetime') ? run('奇门终身局', !civilExactBirth ? missingExact : undefined,
       () => runners.lifetime({
         question,
         birth: {
-          ...civilBirth!,
+          // 奇门自行回拨排盘钟表，周年分限和年龄仍需原始民用日期。
+          ...civilExactBirth!,
+          ...(birth?.applyChinaDst ? { timezone: 8, applyChinaDst: true } : {}),
           ...(birth?.timeStandard ? { timeStandard: birth.timeStandard } : {}),
           ...(useTrueSolarTime ? { longitude: birth?.longitude } : {}),
         },
         ...(gender ? { gender } : {}),
         ...(source.qimenJuMethod ? { juMethod: source.qimenJuMethod } : {}),
-      }, referenceTime ?? currentTime ?? '2026-01-01T00:00:00.000Z', timingMode)) : null,
+        ...(source.qimenMethod ? { method: source.qimenMethod } : {}),
+        ...(source.qimenCenterPalace ? { centerPalace: source.qimenCenterPalace } : {}),
+        ...(source.qimenFeipanMode ? { feipanMode: source.qimenFeipanMode } : {}),
+      }, timingReference, timingMode)) : null,
     want('vedic') ? run('印度占星', !civilBirth ? missingExact : solarYearOverflowReason ?? vedicRefOverflowReason ?? (!location ? missingLocation : Math.abs(location.latitude) === 90 ? '地理极点无法确定完整印占命宫。' : undefined),
       () => runners.vedic(vedicSource!, timingReference, currentTime)) : null,
     want('suyao') ? run('宿曜占星', !dateBirth ? missingDay : suyaoNoonUnavailable

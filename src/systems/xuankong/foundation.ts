@@ -1,28 +1,30 @@
 import { inputError } from '../../core/domain-error-base';
 import tables from './foundation-data.json';
-import { SolarTerm } from 'tyme4ts';
-import { createUtcTimestamp, resolveCivilDayStart } from '../shared/civil-time';
-import { mountains, mountainTrigram, type measureSitDirection } from '../compass';
+import { getSolarTermBoundary, yearsAtBoundary } from '../calendar';
+import { resolveCivilDayWindow } from '../shared/civil-time';
+import { signedLongitudeOffset } from '../astronomy/circle-math';
+import { describeMountain, mountains, mountainAtGong, mountainTrigram, SHORT_TRIGRAM_DIRECTION, TRIGRAM_BY_GONG, type measureSitDirection } from '../compass';
+import { HOUTIAN_TRIGRAM_NUMBERS as trigramGong } from '../trigrams';
 import {
   detectXuankongCombinations,
   type PalaceKey,
   type XuankongPalaceResult,
 } from './combinations';
 
-const PALACE_DEFS: ReadonlyArray<{
-  key: PalaceKey;
-  name: string;
-  direction: string;
-  earth: number;
-  row: 0 | 1 | 2;
-  col: 0 | 1 | 2;
-}> = tables.PALACE_DEFS as typeof PALACE_DEFS;
+export const LUOSHU_GRID_ORDER = [4, 9, 2, 3, 5, 7, 8, 1, 6] as const;
+export const TRIGRAM_BY_EARTH: Record<number, string> = { ...TRIGRAM_BY_GONG, 5: '中' };
+export const LUOSHU_DIR_BY_EARTH: Record<number, string> = Object.fromEntries(
+  Object.entries(TRIGRAM_BY_EARTH).map(([earth, name]) => [earth, name === '中' ? '中' : SHORT_TRIGRAM_DIRECTION[name]]),
+);
+const PALACE_KEYS: readonly PalaceKey[] = ['kan', 'kun', 'zhen', 'xun', 'center', 'qian', 'dui', 'gen', 'li'];
+const PALACE_DEFS = LUOSHU_GRID_ORDER.map((earth, i) => ({
+  key: PALACE_KEYS[earth - 1], name: TRIGRAM_BY_EARTH[earth], direction: LUOSHU_DIR_BY_EARTH[earth], earth,
+  row: Math.floor(i / 3) as 0 | 1 | 2, col: (i % 3) as 0 | 1 | 2,
+}));
 
-const home: Record<number, readonly string[]> = tables.home;
 // 《沈氏玄空学》卷一〈论起星·挨星口诀〉。五组依次为贪狼、巨门、武曲、破军、右弼。
 // 武曲一组原文有“连戌”，右弼只有四山。二十四山中十三山实际换星，十一山保留原星。
 const substituteGroups = tables.substituteGroups as unknown as readonly (readonly [string, number])[];
-const trigramGong: Record<string, number> = tables.trigramGong;
 const MIN_CONSTRUCTION_YEAR = 1800;
 const MAX_CONSTRUCTION_YEAR = 2200;
 const forwardMountains = tables.forwardMountains;
@@ -72,12 +74,20 @@ export function flyStars(center: number, direction: Direction) {
   return result;
 }
 
-/** 按 1864 年一运的二十年周期；交运首年只给年份时保留交界双候选标记。 */
-export function resolvePeriod(year: number) {
+function assertConstructionYear(year: number) {
   if (!Number.isInteger(year) || year < MIN_CONSTRUCTION_YEAR || year > MAX_CONSTRUCTION_YEAR) {
     throw inputError('建造或起运年份须在 1800 至 2200 之间。', 'construction.year');
   }
-  return resolveEffectivePeriod(year);
+}
+
+/** 按 1864 年一运的二十年周期；交运首年只给年份时保留交界双候选标记。 */
+export function resolvePeriod(year: number) {
+  assertConstructionYear(year);
+  return xuankongPeriod(year);
+}
+
+export function xuankongCycleIndex(year: number) {
+  return Math.floor((year - 1864) / 20);
 }
 
 /** 立春前的最早公历输入可落入上一节气年。 */
@@ -85,7 +95,12 @@ export function resolveEffectivePeriod(year: number) {
   if (!Number.isInteger(year) || year < MIN_CONSTRUCTION_YEAR - 1 || year > MAX_CONSTRUCTION_YEAR) {
     throw inputError('有效节气年份超出建造或起运支持范围。', 'construction.year');
   }
-  const elapsed = Math.floor((year - 1864) / 20);
+  return xuankongPeriod(year);
+}
+
+/** 年盘与建造分开约束输入范围，运序及起止年同源。 */
+export function xuankongPeriod(year: number) {
+  const elapsed = xuankongCycleIndex(year);
   const yun = ((elapsed % 9) + 9) % 9 + 1;
   const startYear = 1864 + elapsed * 20;
   return {
@@ -102,7 +117,7 @@ function resolveMountainLeg(mountain: string, originalCenterStar: number) {
   const index = mountains.indexOf(mountain);
   if (index < 0) throw inputError('坐向须为二十四山。', 'orientation');
   const yuan = (index + 1) % 3;
-  const referenceMountain = originalCenterStar === 5 ? mountain : home[originalCenterStar]?.[yuan];
+  const referenceMountain = originalCenterStar === 5 ? mountain : mountainAtGong(originalCenterStar, yuan);
   if (!referenceMountain) throw new Error('无法确定飞星参考山。');
   return { referenceMountain, direction: mountainFlightDirection(referenceMountain) };
 }
@@ -138,16 +153,11 @@ function classify(yun: number, sit: number, facing: number, shan: number[], xian
 
 /** 按立春切分 1800–2200 年建造/起运年份候选（东八区基准，跨立春保留双候选）。 */
 export function solarTermYearCandidates(input: { year: number; month: number; day: number; timezone?: number }) {
-  if (!Number.isInteger(input.year) || input.year < MIN_CONSTRUCTION_YEAR || input.year > MAX_CONSTRUCTION_YEAR) {
-    throw inputError('建造或起运年份须在 1800 至 2200 之间。', 'construction.year');
-  }
+  assertConstructionYear(input.year);
   const timezone = input.timezone ?? 8;
-  const term = SolarTerm.fromIndex(input.year, 3).getJulianDay().getSolarTime();
-  const boundary = createUtcTimestamp(term.getYear(), term.getMonth() - 1, term.getDay(), term.getHour() - 8, term.getMinute(), term.getSecond());
-  const dayStart = resolveCivilDayStart({ year: input.year, month: input.month, day: input.day, timezone }).utcTimestamp;
-  const nextWall = new Date(createUtcTimestamp(input.year, input.month - 1, input.day) + 86_400_000);
-  const dayEnd = resolveCivilDayStart({ year: nextWall.getUTCFullYear(), month: nextWall.getUTCMonth() + 1, day: nextWall.getUTCDate(), timezone }).utcTimestamp;
-  const years = dayStart < boundary && dayEnd > boundary ? [input.year - 1, input.year] : [dayEnd <= boundary ? input.year - 1 : input.year];
+  const boundary = getSolarTermBoundary(input.year, 3).utcTimestamp;
+  const { startUtcMs, endUtcMs } = resolveCivilDayWindow({ year: input.year, month: input.month, day: input.day, timezone });
+  const years = yearsAtBoundary(input.year, startUtcMs, endUtcMs, boundary);
   return { years, status: years.length > 1 ? '交界双候选' as const : '已核定' as const };
 }
 
@@ -156,11 +166,11 @@ type Measurement = ReturnType<typeof measureSitDirection>;
 function resolveSubstituteSide(sitMountain: string, measurement?: Measurement | null) {
   if (!measurement || measurement.primary.mountain !== sitMountain) return undefined;
   const { correctedDegree, primary, input, jianXiang } = measurement;
-  const offset = ((correctedDegree - primary.centerDegree + 540) % 360) - 180;
+  const offset = signedLongitudeOffset(correctedDegree, primary.centerDegree);
   if (!offset) return undefined;
   const step = Math.sign(offset);
   const sittingNeighbor = mountains[(primary.index + step + 24) % 24];
-  const facingNeighbor = mountains[(primary.index + step + 36) % 24];
+  const facingNeighbor = describeMountain(sittingNeighbor).facingMountain;
   return {
     sittingNeighbor, facingNeighbor, offsetDegrees: offset, uncertaintyDegrees: input.uncertaintyDegrees,
     crossesTrigram: measurement.houseGuas.length > 1,
@@ -175,8 +185,8 @@ export function calculateXuanKongPlate(year: number, sitMountain: string, mode: 
   const period = resolveEffectivePeriod(year);
   const index = mountains.indexOf(sitMountain);
   if (index < 0 || !['下卦', '替卦'].includes(mode)) throw inputError('须提供有效二十四坐山及起法。', 'orientation');
-  const facingMountain = mountains[(index + 12) % 24];
-  const sitGong = trigramGong[mountainTrigram(sitMountain)];
+  const { facingMountain, houseGua } = describeMountain(sitMountain);
+  const sitGong = trigramGong[houseGua];
   const facingGong = trigramGong[mountainTrigram(facingMountain)];
   const yun = flyStars(period.yun, '顺飞');
   const mountainStar = yun[sitGong - 1];
@@ -216,8 +226,8 @@ export function calculateXuanKongPlate(year: number, sitMountain: string, mode: 
     water: xiang[def.earth - 1],
   }));
   const palaces = [...palaceGrid].sort((a, b) => a.earth - b.earth);
-  const facingPalace = PALACE_DEFS.find((def) => def.earth === facingGong)!.key;
-  const sittingPalace = PALACE_DEFS.find((def) => def.earth === sitGong)!.key;
+  const facingPalace = PALACE_KEYS[facingGong - 1];
+  const sittingPalace = PALACE_KEYS[sitGong - 1];
   const formationEvidence = {
     plateFormation,
     period: period.yun,

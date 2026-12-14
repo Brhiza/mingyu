@@ -86,10 +86,7 @@ const PUSHKARA_NAVA_BY_ELEMENT: readonly (readonly [number, number])[] = [
 
 /** 判定恒星黄经是否落入 24 格吉曜主导的 Pushkara Navamsha。 */
 export function isPushkaraNavamsha(siderealLon: number): boolean {
-  const lon = normalizeDegrees(siderealLon);
-  let padaIndex = Math.min(107, Math.floor((lon * 3) / 10));
-  if (lon < (padaIndex * 10) / 3) padaIndex--;
-  else if (lon >= ((padaIndex + 1) * 10) / 3) padaIndex++;
+  const { padaIndex } = locateNakshatraPada(siderealLon);
   const signIndex = Math.floor(padaIndex / 9);
   const slotInSign = padaIndex % 9;
   const pair = PUSHKARA_NAVA_BY_ELEMENT[signIndex % 4]!;
@@ -142,6 +139,24 @@ export interface VedicPanchanga {
   };
 }
 
+/** 保持 6° 半月相和 12° 月日同属原始区间。 */
+export function formatPanchangaElongation(degrees: number, digits: number) {
+  const text = degrees.toFixed(digits);
+  return Math.floor(Number(text) / 6) === Math.floor(degrees / 6) ? text : String(degrees);
+}
+
+/** 与月宿同为 27 等分，但常瑜伽取日月黄经之和。 */
+export function formatPanchangaYoga(degrees: number, digits: number) {
+  const text = degrees.toFixed(digits);
+  return locateNakshatraPada(Number(text)).index === locateNakshatraPada(degrees).index ? text : String(degrees);
+}
+
+// 每段左闭右开。仅在确实位于起点时才可报告余量 100%，段内不得舍入至 0%。
+function remainingInInterval(fraction: number) {
+  const rounded = Number(fraction.toFixed(4));
+  return rounded > 0 && rounded < 1 ? rounded : fraction;
+}
+
 /** 计算印占五要历（Panchanga）：Vara、Tithi、Nakshatra、Nitya Yoga、Karana。 */
 export function computeVedicPanchanga(
   sunSiderealLon: number,
@@ -163,7 +178,7 @@ export function computeVedicPanchanga(
   const tithiMeta = pakshaDay === 15
     ? (paksha === 'shukla' ? { sanskrit: 'Purnima', zh: '满月' } : { sanskrit: 'Amavasya', zh: '新月' })
     : TITHI_NAMES_15[pakshaDay - 1]!;
-  const remainingFraction = Number((1 - (elongation % 12) / 12).toFixed(4));
+  const remainingFraction = remainingInInterval(1 - (elongation % 12) / 12);
 
   // 3. Nakshatra + Pada
   const nakLoc = locateNakshatraPada(moonLon);
@@ -171,10 +186,7 @@ export function computeVedicPanchanga(
 
   // 4. Nitya Yoga = floor((Sun + Moon) / 13°20') + 1
   const sumDeg = normalizeDegrees(sunLon + moonLon);
-  let yogaIdx = Math.min(26, Math.floor((sumDeg * 3) / 40));
-  if (sumDeg < (yogaIdx * 40) / 3) yogaIdx--;
-  else if (sumDeg >= ((yogaIdx + 1) * 40) / 3) yogaIdx++;
-  yogaIdx = Math.max(0, Math.min(26, yogaIdx));
+  const yogaIdx = locateNakshatraPada(sumDeg).index;
   const yogaMeta = NITYA_YOGAS_27[yogaIdx]!;
 
   // 5. Karana (60 半月相：4 固定 + 7 循环×8)
@@ -203,7 +215,7 @@ export function computeVedicPanchanga(
       pakshaDay,
       sanskrit: tithiMeta.sanskrit,
       zh: tithiMeta.zh,
-      elongationDeg: Number(elongation.toFixed(4)),
+      elongationDeg: Number(formatPanchangaElongation(elongation, 4)),
       remainingFraction,
     },
     nakshatra: {
@@ -214,7 +226,7 @@ export function computeVedicPanchanga(
       pada: nakLoc.pada,
       lord: nakMeta.lord,
       lordZh: GRAHA_NAMES[nakMeta.lord].zh,
-      remainingFraction: Number(nakLoc.remaining.toFixed(4)),
+      remainingFraction: remainingInInterval(nakLoc.remaining),
     },
     nityaYoga: {
       number: yogaIdx + 1,
@@ -222,7 +234,7 @@ export function computeVedicPanchanga(
       sanskrit: yogaMeta.sanskrit,
       zh: yogaMeta.zh,
       nature: yogaMeta.nature,
-      sumDeg: Number(sumDeg.toFixed(4)),
+      sumDeg: Number(formatPanchangaYoga(sumDeg, 4)),
     },
     karana: {
       number: karanaNumber,

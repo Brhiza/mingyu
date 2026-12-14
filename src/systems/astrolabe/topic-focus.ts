@@ -1,5 +1,7 @@
+import { formatOrb } from '../astronomy/circle-math';
+import { formatZodiacDegree } from '../astronomy/circle-math';
 import { parseQuestionContext, type QuestionTopic } from '../question-context';
-import { civilYmdFromIso, resolveIsMinor } from '../minor-guard';
+import { resolveNatalMinor } from '../shared/natal-age';
 import {
   astroDignityLabels as dignityLabels,
   WESTERN_PLANETS,
@@ -7,6 +9,7 @@ import {
 import { calculateClassicalReceptions } from '../astrology/dignities';
 import type { AstrolabeClassicalDignities, AstrolabeIndependentData } from '../astrolabe';
 import { classicalPlacements, MAJOR_ASPECT_TYPES } from './adjudication';
+import { uniqueFlowAxisContacts } from './synastry-axes';
 import { classicalRulers, formatPointDignityAndSolar } from './compact-fortune';
 
 type Data = AstrolabeIndependentData & { classicalDignities?: AstrolabeClassicalDignities };
@@ -198,21 +201,21 @@ function buildFlowLinkageLine(
     if (inHouses.length) parts.push(`过境落专轴[${inHouses.join('、')}]`);
 
     const profLordKey = flow.profection?.status === 'calculated' ? flow.profection.annual.lordKey : undefined;
-    const tightHits = flow.transit.aspects
+    const tightHits = uniqueFlowAxisContacts(flow.transit.aspects)
       .filter((a) => a.deviation <= 3 && (focusIds.has(a.natal) || (profLordKey !== undefined && a.natal === profLordKey)))
       .sort((a, b) => a.deviation - b.deviation)
       .slice(0, 3)
-      .map((a) => `${a.movingName}${a.label}本命${a.natalName}(${a.deviation.toFixed(1)}°)`);
+      .map((a) => `${a.movingName}${a.label}本命${a.natalName}(${formatOrb(a.deviation, 1)}°)`);
     if (tightHits.length) parts.push(`紧触发[${tightHits.join('、')}]`);
   }
 
   if (flow.solarReturn?.status === 'calculated' && flow.solarReturn.charts.length) {
     const sr = flow.solarReturn.charts[flow.solarReturn.charts.length - 1]!;
-    const srHits = sr.natalAspects
-      .filter((a) => a.deviation <= 2 && focusIds.has(a.natal))
+    const srHits = uniqueFlowAxisContacts(sr.natalAspects)
+      .filter((a) => a.moving !== 'sun' && a.deviation <= 2 && focusIds.has(a.natal))
       .sort((a, b) => a.deviation - b.deviation)
       .slice(0, 2)
-      .map((a) => `返照${a.movingName}${a.label}本命${a.natalName}(${a.deviation.toFixed(1)}°)`);
+      .map((a) => `返照${a.movingName}${a.label}本命${a.natalName}(${formatOrb(a.deviation, 1)}°)`);
     if (srHits.length) parts.push(srHits.join('、'));
   }
 
@@ -266,14 +269,14 @@ function analyzeAstrolabeTopicSlice(
   });
   for (const angId of spec.angles) {
     const ang = data.angles.find((a) => a.id === angId);
-    if (ang) sigParts.push(`${ang.name}${ang.sign}${ang.degreeInSign.toFixed(1)}°`);
+    if (ang) sigParts.push(`${ang.name}${ang.sign}${formatZodiacDegree(ang.degreeInSign, 1)}°`);
   }
 
   const parts = data.classicalDignities?.arabicParts;
   const lotKey = isMinor && spec.lot === 'marriage' ? 'spirit' : spec.lot;
   const primaryLot = parts?.[lotKey];
   const lotNote = primaryLot
-    ? `${primaryLot.name}${primaryLot.sign}${primaryLot.degreeInSign.toFixed(1)}°${primaryLot.house ? `(${primaryLot.house}宫)` : ''}`
+    ? `${primaryLot.name}${primaryLot.sign}${formatZodiacDegree(primaryLot.degreeInSign, 1)}°${primaryLot.house ? `(${primaryLot.house}宫)` : ''}`
     : '';
 
   return { focusIds, rulerLines, focusReceptions, occText, occupantIds, sigParts, lotNote };
@@ -289,8 +292,7 @@ export function buildAstrolabeTopicFocusBlock(
   const rawTopics = resolveAstrolabeNatalTopics(question, options?.topic);
   if (!rawTopics.length) return '';
 
-  const refCivil = civilYmdFromIso(renderOptions?.referenceTime ?? data.flow?.reference.utcDateTime, true);
-  const isMinor = resolveIsMinor({ birth: data.input.birth, ref: refCivil, question });
+  const isMinor = resolveNatalMinor([data.input.birth], renderOptions?.referenceTime ?? data.flow?.reference.utcDateTime, question);
   const normalizedTopics = [...new Set(rawTopics.map((t): NatalTopicKey => (isMinor && t === 'ganqing' ? 'social' : t)))].slice(0, 2);
   const effectiveTopic = normalizedTopics[0]!;
   const secondaryTopic = normalizedTopics[1];
@@ -311,7 +313,7 @@ export function buildAstrolabeTopicFocusBlock(
     .filter((a) => focusIds.has(a.first) || focusIds.has(a.second) || occupantIds.has(a.first) || occupantIds.has(a.second))
     .sort((a, b) => Number(!MAJOR_ASPECT_TYPES.has(a.type)) - Number(!MAJOR_ASPECT_TYPES.has(b.type)) || a.deviation - b.deviation)
     .slice(0, 3)
-    .map((a) => `${names[a.first] ?? a.first}${a.name}${names[a.second] ?? a.second}(${a.deviation.toFixed(1)}°${a.applying === true ? '·入相' : a.applying === false ? '·出相' : ''})`);
+    .map((a) => `${names[a.first] ?? a.first}${a.name}${names[a.second] ?? a.second}(${formatOrb(a.deviation, 1)}°${a.applying === true ? '·入相' : a.applying === false ? '·出相' : ''})`);
 
   const flowLine = buildFlowLinkageLine(data, spec, focusIds);
   const line1 = `${spec.disclaimer ? `${spec.disclaimer} ` : ''}宫主：${rulerLines.join('；')}${focusReceptions.length ? `；接纳：${focusReceptions.join('、')}` : ''}。`;

@@ -1,4 +1,5 @@
 import type { GlobalRulesSettings } from '../../../web/web-settings';
+import { schoolMethods, type SchoolPreferences } from '../../../prompt/schools';
 import { isQuotaExceededError } from '../../../web/browser-storage';
 
 const PLACE_FIELDS = ['defaultPlaceDisplayName', 'defaultPlaceLongitude', 'defaultPlaceLatitude'] as const;
@@ -37,11 +38,25 @@ export function mergeRulesDraft(baseline: GlobalRulesSettings, draft: GlobalRule
   }
   latest.time = mergeSettingsFields(baseline.time, draft.time, latest.time, PLACE_FIELDS);
   // The preset is derived from the individual prompt settings.
+  const { schoolSelections: base, ...basePrompt } = baseline.prompt;
+  const { schoolSelections: changed, ...draftPrompt } = draft.prompt;
+  const selections: SchoolPreferences = { ...latest.prompt.schoolSelections };
+  for (const method of schoolMethods) {
+    const old = JSON.stringify(base?.[method]);
+    const next = JSON.stringify(changed?.[method]);
+    if (old === next) continue;
+    const saved = JSON.stringify(selections[method]);
+    if (saved !== old && saved !== next) throw new SettingsConflictError();
+    if (changed?.[method]) selections[method] = changed[method];
+    else delete selections[method];
+  }
   latest.prompt = mergeSettingsFields(
-    { ...baseline.prompt, preset: latest.prompt.preset },
-    { ...draft.prompt, preset: latest.prompt.preset },
+    { ...basePrompt, preset: latest.prompt.preset },
+    { ...draftPrompt, preset: latest.prompt.preset },
     latest.prompt,
   );
+  if (Object.keys(selections).length) latest.prompt.schoolSelections = selections;
+  else delete latest.prompt.schoolSelections;
   return latest;
 }
 

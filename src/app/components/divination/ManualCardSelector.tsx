@@ -1,6 +1,7 @@
+import { previewGeometry } from '../boards/cards/spread-geometry';
 import * as React from 'react';
 import { LabeledSelect, type DrawnCardItem } from './divination-shared';
-import type { CardDeck, DeckSettings, DeckStrategy, ManualCard, Spread } from './card-draw-types';
+import type { CardDeck, CardStudioMethod, DeckSettings, DeckStrategy, ManualCard, Spread } from './card-draw-types';
 import { cardTableSurfaceClass } from './studio-classes';
 
 export function applyManualRuneSelection(
@@ -49,7 +50,14 @@ export function replaceManualCard(
 ): DrawnCardItem[] {
   const next = [...drawn];
   const previous = next[index]!;
-  if (roundSize) {
+  if (!roundSize) {
+    const swap = drawn.findIndex((card, slot) => slot !== index && card.id === picked.id);
+    if (swap >= 0) {
+      next[swap] = { ...previous, position: drawn[swap].position };
+      next[index] = { ...drawn[swap], position: previous.position };
+      return next;
+    }
+  } else {
     const first = Math.floor(index / roundSize) * roundSize;
     const swap = next.findIndex((card, slot) => slot >= first && slot < first + roundSize && card.id === picked.id);
     if (swap >= 0) next[swap] = { ...next[swap]!, id: previous.id, name: previous.name };
@@ -58,16 +66,25 @@ export function replaceManualCard(
   return next;
 }
 
-export function ManualCardSelector({ drawn, spread, deck, strategy, roundSize, renderFace, onChange }: {
-  drawn: DrawnCardItem[]; spread: Spread; deck: readonly ManualCard[]; strategy: DeckStrategy;
+export function ManualCardSelector({ method, drawn, spread, deck, strategy, roundSize, renderFace, onChange }: {
+  method: CardStudioMethod; drawn: DrawnCardItem[]; spread: Spread; deck: readonly ManualCard[]; strategy: DeckStrategy;
   roundSize?: number; renderFace: CardDeck['renderFace']; onChange: DeckSettings['updateDrawnCards'];
 }) {
   const changeCard = strategy.manualPick ?? replaceManualCard;
+  const preview = drawn.slice(0, strategy.manualPreviewLimit ?? strategy.previewLimit ?? 6);
+  const layout = previewGeometry(method, spread.cardCount);
+  const grid = layout?.grid ?? 'grid-cols-[repeat(auto-fit,_minmax(88px,_118px))] justify-center max-[680px]:grid-cols-3';
   return <div className={cardTableSurfaceClass}>
     <div className="workspace-ui-form-body card-studio-manual-wrap w-[min(100%,_640px)]">
-      <div className="tarot-manual-preview-row grid grid-cols-[repeat(auto-fit,_minmax(88px,_118px))] justify-center gap-3 w-full max-[680px]:grid-cols-3 max-[680px]:gap-2" data-count={drawn.length}>
-        {drawn.slice(0, strategy.manualPreviewLimit ?? strategy.previewLimit ?? 6).map((card, index) => <React.Fragment key={index}>{renderFace(card)}</React.Fragment>)}
+      <div className={`tarot-manual-preview-row grid w-full min-w-0 gap-3 max-[680px]:gap-2 ${grid}`} data-count={drawn.length}>
+        {preview.map((card, index) => <div key={index} className="grid min-w-0 justify-items-center gap-1"
+          style={layout?.areas && { gridArea: layout.areas[index] }}>
+          {layout && <span className="text-center text-xs">{index + 1}. {spread.positions[index]}</span>}
+          {renderFace(card)}
+        </div>)}
       </div>
+      {preview.length < drawn.length && <span className="text-xs">图示前{preview.length}张，共{drawn.length}张，按下列全部牌位排盘。</span>}
+      {drawn.length > 1 && !strategy.uniqueManualCards && <span className="text-xs">选到已在阵内的牌时，两处自动互换，牌位不变。</span>}
       {drawn.slice(0, spread.cardCount).map((item, index) => {
         const position = spread.positions[index] ?? `第 ${index + 1} ${strategy.unit ?? '张'}`;
         const reversible = strategy.canReverse?.(item) ?? true;

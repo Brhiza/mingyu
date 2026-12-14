@@ -1,5 +1,6 @@
 import type { calculateBaziIndependentData } from './bazi';
 import type { buildPatternEvidence } from './bazi/pattern-evidence';
+import type { buildOrdinaryPattern, summarizePattern } from './bazi/pattern';
 import type { BaziPillar } from './bazi/pillars';
 import type { buildDayMasterStrength } from './bazi/strength';
 import type { UsefulGodResult } from './bazi/useful-god';
@@ -70,8 +71,8 @@ export interface BaziCorroborationInput {
   strength?: ({
     status?: string;
   } & Partial<ReturnType<typeof buildDayMasterStrength>>) | null;
-  patternOverview?: { pattern: string; source: string } | null;
-  ordinaryPattern?: { candidate: string } | null;
+  patternOverview?: ReturnType<typeof summarizePattern> | null;
+  ordinaryPattern?: ReturnType<typeof buildOrdinaryPattern> | null;
   patternEvidence?: { decision?: Pick<NonNullable<ReturnType<typeof buildPatternEvidence>['decision']>, 'status' | 'reason'> | null } | null;
   usefulGod?: UsefulGodResult | null;
   isThreePillars?: boolean;
@@ -133,8 +134,8 @@ export interface ZiweiCorroborationInput {
 export type FullBaziPatternInput = BaziCorroborationInput & {
   pillars: Record<BaziPillarKey, BaziPillar>;
   strength: ReturnType<typeof buildDayMasterStrength>;
-  patternOverview: { pattern: string; source: string };
-  ordinaryPattern: { candidate: string };
+  patternOverview: ReturnType<typeof summarizePattern>;
+  ordinaryPattern: ReturnType<typeof buildOrdinaryPattern>;
   usefulGod: UsefulGodResult;
 };
 

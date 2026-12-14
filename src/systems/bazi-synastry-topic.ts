@@ -1,8 +1,9 @@
 import { getSanxingPairType, isLiuchong, isStemHe } from './ganzhi-foundation';
 import { resolveBaziRules } from './defaults';
+import { promptSynastryNames } from '../prompt/prompt-question';
 import type { SynastryRelationship } from './focus-presets';
 import { isGenericOverviewOnly, parseQuestionContext, stripNegatedClauses, stripQuestionBackground } from './question-context';
-import { civilYmdFromIso, resolveIsMinor } from './minor-guard';
+import { natalCivilDay, resolveNatalMinor } from './shared/natal-age';
 import type { BaziSynastryData } from './bazi-synastry';
 import { pillarPositions } from './bazi/pillar-labels';
 import type { BaziPillar, PillarName } from './bazi/pillars';
@@ -26,10 +27,17 @@ const RELATIONSHIP_TITLES: Readonly<Record<Exclude<SynastryRelationship, 'genera
 
 const MARRIAGE_INTENT_RE = /(?:男女朋友|男朋友|女朋友|合婚|婚恋|结婚|领证|夫妻|婚姻|未婚夫|未婚妻|老公|老婆|相亲对象|复合|复婚|离婚)/u;
 
-export function isMinorSynastryCase(data: BaziSynastryData, question: string): boolean {
-  const refCivil = civilYmdFromIso(data.input.referenceTime, false)
-    ?? (data.input.syncYears?.startYear ? { year: data.input.syncYears.startYear, month: 6, day: 15 } : civilYmdFromIso(undefined, true));
-  return resolveIsMinor({ births: [data.input.person1, data.input.person2], ref: refCivil, question });
+export function isMinorSynastryCase(data: BaziSynastryData, question: string, currentTime?: string): boolean {
+  const reference = data.input.referenceTime ?? currentTime
+    ?? (data.input.syncYears ? `${data.input.syncYears.startYear}-06-15T12:00:00+08:00` : undefined);
+  const births = (['person1', 'person2'] as const).map(id => {
+    const person = data.input[id];
+    const chart = data.charts[id];
+    const instant = chart?.candidate?.startTimestamp ?? (chart && 'utcTimestamp' in chart.basis
+      ? chart.basis.utcTimestamp : data.candidates?.[id]?.[0]?.startTimestamp);
+    return instant === undefined ? person : { ...person, ...natalCivilDay(instant, person) };
+  });
+  return resolveNatalMinor(births, reference, question);
 }
 
 export function resolveSynastryRelationship(
@@ -252,15 +260,15 @@ function formatPeerRisk(chart: ExactChart, name: string, gender?: 'male' | 'fema
   return `${name}比劫${peerCount}处(${tier.label}·${tag})`;
 }
 
-export function buildBaziSynastryRelationshipBlock(data: BaziSynastryData, question: string): string {
+export function buildBaziSynastryRelationshipBlock(data: BaziSynastryData, question: string, currentTime?: string): string {
   let rel = resolveSynastryRelationship(data.input.relationship, question);
   if (rel === 'general' || !data.compatibility || !data.charts.person1 || !data.charts.person2) return '';
-  const isMinorCase = isMinorSynastryCase(data, question);
+  const isMinorCase = isMinorSynastryCase(data, question, currentTime);
   if (isMinorCase && (rel === 'marriage' || rel === 'inlaws')) rel = 'children';
 
   const { person1: c1, person2: c2 } = data.charts;
   const compat = data.compatibility;
-  const persons = { person1: data.input.person1.name?.trim() || '第一人', person2: data.input.person2.name?.trim() || '第二人' };
+  const persons = promptSynastryNames(data.input);
   const genders = { person1: data.input.person1.gender, person2: data.input.person2.gender };
   const crossShensha = analyzeCrossChartShensha(c1, c2, data.input.rules);
   const treasury = analyzeCrossWealthTreasury(c1, c2, persons, genders);

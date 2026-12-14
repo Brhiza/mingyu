@@ -1,3 +1,4 @@
+import { checkWorkerCalculation } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import { test, describe, type TestContext } from 'node:test';
 import { calculate, reprompt } from '../../src/core';
@@ -71,7 +72,7 @@ describe("card spread evidence", () => {
   test('随机结果的追问使用选中术数的提示词选项，可保存沿用并重置', async () => {
     for (const [method, prompt] of [
       ['tarot', { topicId: 'career', subtopicId: 'workplace', schools: ['rws'] }],
-      ['liuyao', { liuyaoTemplate: 'caifu' }],
+      ['liuyao', { topicId: 'wealth' }],
     ] as const) {
       const result = await calculate('random-divination', { question: '问题', currentTime, methods: [method] });
       const selected = await reprompt({ method: 'random-divination', result, currentTime, question: '继续', prompt });
@@ -201,8 +202,8 @@ describe("card spread evidence", () => {
     assert.ok(regenerated.prompt.text.includes('关系承诺、契约或婚约议题'));
     saved.data.combinations = [{ card1: '伪造', meaning: '伪造组合' }];
     saved.data.evidenceAnalysis = { fixedCombinations: [{ meaning: '伪造证据' }] };
-    const rebuilt = await reprompt({ method: 'lenormand', result: saved, question: '新问题' });
-    assert.doesNotMatch(rebuilt.prompt.text, /伪造/);
+    await assert.rejects(reprompt({ method: 'lenormand', result: saved, question: '新问题' }), /原牌阵不一致/);
+    saved.data = clean(result.data);
     saved.data.cards[0].name = '伪造';
     await assert.rejects(() => reprompt({ method: 'lenormand', result: saved, question: '新问题' }));
     const duplicate = clean(result);
@@ -281,6 +282,8 @@ describe("card spread evidence", () => {
     const saved = clean({ ...result, method: 'lenormand', currentTime: now, version: '2.0.0' });
     saved.data.evidenceAnalysis = { grandTableauGeometry: { indicators: ['伪造'] } };
     saved.data.layoutEvidence = ['伪造'];
+    await assert.rejects(reprompt({ method: 'lenormand', result: saved, question: '换个问法' }), /原牌阵不一致/);
+    saved.data = clean(result.data);
     const rebuilt = await reprompt({ method: 'lenormand', result: saved, question: '换个问法' });
     assert.match(rebuilt.prompt.text, /换个问法/);
     assert.match(rebuilt.prompt.text, /宿命行：从左至右合读钥匙→鱼→锚→十字架/);
@@ -293,14 +296,15 @@ describe("card spread evidence", () => {
     ]) {
       const invalid = clean(saved);
       mutate(invalid.data);
-      await assert.rejects(() => reprompt({ method: 'lenormand', result: invalid, question: '换个问法' }), /与标准牌面不一致/);
+      await assert.rejects(() => reprompt({ method: 'lenormand', result: invalid, question: '换个问法' }), /原牌阵不一致/);
     }
     const legacy = clean(await calculate('lenormand', { ...base, lenormand: { spread: 'grandTableau', manualCardIds: grandIds } }));
-    delete legacy.data.grandTableauLayout;
-    delete legacy.data.evidenceAnalysis;
     const legacyPrompt = await reprompt({ method: 'lenormand', result: legacy, question: '旧盘重读' });
     assert.match(legacyPrompt.prompt.text, /四角定调（九列四排）/);
     assert.doesNotMatch(legacyPrompt.prompt.text, /宿命行/);
+    delete legacy.data.grandTableauLayout;
+    delete legacy.data.evidenceAnalysis;
+    await assert.rejects(reprompt({ method: 'lenormand', result: legacy, question: '缺失几何' }));
 
     const publicEightCol = clean(await calculate('lenormand', {
       ...base,
@@ -327,7 +331,7 @@ describe("card spread evidence", () => {
         assert.equal(match?.relation, reverse ? undefined : '对角相邻');
         const saved = clean(result);
         [saved.data.draw.order[left], saved.data.draw.order[right]] = [saved.data.draw.order[right], saved.data.draw.order[left]];
-        await assert.rejects(() => reprompt({ method: 'lenormand', result: saved, question: '追问' }), /draw.order/);
+        await assert.rejects(() => reprompt({ method: 'lenormand', result: saved, question: '追问' }), /原牌阵不一致/);
       }
     }
   });
@@ -429,7 +433,7 @@ describe("card spread evidence", () => {
         counts: evaluateYapaiTriplet([tile(13), tile(30), tile(23)]).counts,
       };
       const saved = { ...legacy, integrity: createHash('sha256').update(JSON.stringify(legacy)).digest('hex') };
-      await assert.rejects(() => promptForSavedYapai(saved, question, undefined, now), /防篡改校验失败/);
+      await assert.rejects(() => promptForSavedYapai(saved, question, undefined, now, now), /防篡改校验失败/);
     });
 
     test('双牌检测文对、至尊对、杠、合十、去十余点与奇偶', () => {
@@ -509,7 +513,7 @@ describe("card spread evidence", () => {
       const later = '2026-12-01T08:00:00.000Z';
       for (const spread of ['classic-three', 'single-set', 'pair'] as const) {
         const { data } = await yapai(yapaiInput.parse({ question, yapai: { spread } }), now, () => 0);
-        const prompt = await promptForSavedYapai(JSON.parse(JSON.stringify(data)), '下一步应看什么？', { schools: ['fushu'] }, later);
+        const prompt = await promptForSavedYapai(JSON.parse(JSON.stringify(data)), '下一步应看什么？', { schools: ['fushu'] }, later, now);
         assert.ok(prompt.text.includes(YAPAI_SPREADS[spread].nameZh));
         assert.match(prompt.text, /下一步应看什么/);
       }
@@ -540,7 +544,7 @@ describe("card spread evidence", () => {
         await t.test(label, async () => {
           const tampered = structuredClone(data);
           change(tampered);
-          await assert.rejects(promptForSavedYapai(tampered, question, undefined, now), /防篡改校验失败/);
+          await assert.rejects(promptForSavedYapai(tampered, question, undefined, now, now), /防篡改校验失败/);
         });
       }
     });
@@ -568,9 +572,9 @@ describe("card spread evidence", () => {
       assert.match(prompt.text, /合计 138 开（辅助统计）/);
       assert.match(prompt.text, /第3轮｜46 开/);
       const saved = JSON.parse(JSON.stringify(data));
-      assert.match((await promptForSavedYapai(saved, question, undefined, now)).text, /杂五对/);
+      assert.match((await promptForSavedYapai(saved, question, undefined, now, now)).text, /杂五对/);
       saved.groups[2].result.sets[0].openings++;
-      await assert.rejects(promptForSavedYapai(saved, question, undefined, now), /防篡改校验失败/);
+      await assert.rejects(promptForSavedYapai(saved, question, undefined, now, now), /防篡改校验失败/);
 
       const input = { question, yapai: { spread: 'classical-full' as const, selectionMode: 'manual' as const, manualTileIds } };
       assert.equal((await yapai(yapaiInput.parse(input), now)).data.selectionMode, 'manual');
@@ -587,7 +591,7 @@ describe("card spread evidence", () => {
       const selected = await yapai(yapaiInput.parse({ question, yapai: { spread: 'pair', selectionMode: 'random', manualTileIds: [23, 24] } }), now);
       assert.equal(selected.data.selectionMode, 'random');
       assert.match(selected.prompt.text, /杂九对/);
-      assert.match((await promptForSavedYapai(selected.data, question, undefined, now)).text, /杂九对/);
+      assert.match((await promptForSavedYapai(selected.data, question, undefined, now, now)).text, /杂九对/);
     });
   });
 });
@@ -612,7 +616,8 @@ describe("tarot validation", () => {
     }
     const changed = structuredClone(saved);
     changed.data.evidenceAnalysis.adjacent = [{ first: '伪造' }];
-    const prompt = await reprompt({ method: 'tarot', result: changed, question: '新问题' });
+    await assert.rejects(reprompt({ method: 'tarot', result: changed, question: '新问题' }), /原牌序不一致/);
+    const prompt = await reprompt({ method: 'tarot', result: saved, question: '新问题' });
     assert.match(prompt.prompt.text, /新问题/);
     assert.doesNotMatch(prompt.prompt.text, /伪造/);
   });
@@ -667,7 +672,7 @@ describe("tarot validation", () => {
     assert.equal(attenuatedCenter.reversedHostility, true);
   });
 
-  test('同数与宫廷同阶覆盖四十二条规则，旧盘重建中文群聚提示', async () => {
+  test('同数与宫廷同阶覆盖四十二条规则，缺失群聚资料拒绝，完整盘重建中文群聚提示', async () => {
     const ranks = [...Array.from({ length: 10 }, (_, i) => String(i + 1)), 'Page', 'Knight', 'Queen', 'King'];
     assert.equal(NUMEROLOGY_CLUSTER_TABLE.length, 42);
     for (const rank of ranks) {
@@ -685,6 +690,8 @@ describe("tarot validation", () => {
       method: 'tarot', result: saved, question: '新问题',
       prompt: { schools: ['rws', 'yuansu', 'narrative', 'marseille'], includeClassics: true },
     };
+    await assert.rejects(reprompt(request), /evidenceAnalysis/);
+    saved.data = structuredClone(result.data);
     const rebuilt = await reprompt(request);
     assert.match(rebuilt.prompt.text, /同数·2张王牌/);
     assert.match(rebuilt.prompt.text, /同阶·3张侍从/);
@@ -704,7 +711,7 @@ describe("tarot validation", () => {
     for (const timestamp of [result.data.timestamp + 1, 'invalid', null]) {
       const saved = JSON.parse(JSON.stringify(result));
       saved.data.timestamp = timestamp;
-      await assert.rejects(() => reprompt({ method: 'tarot', result: saved, question: '追问' }), /时间戳/);
+      await assert.rejects(() => reprompt({ method: 'tarot', result: saved, question: '追问' }), /时间戳|盘面资料 \/ timestamp/);
     }
   });
 
@@ -813,13 +820,14 @@ describe("tarot validation", () => {
         question,
         currentTime: NOW,
         lenormand: { spread: 'nine', manualCardIds: nineCards },
-        prompt: { topicId: 'career', schools: ['combination'] },
+        prompt: { topicId: ({ 求财: 'wealth', 健康: 'health', 抉择: undefined } as const)[topic], schools: ['combination'] },
       });
       const text = res.prompt.text;
       const block = extractBlock(text, '【雷诺曼占事专轴·');
       assertSafeWestBlock(`雷诺曼·${topic}`, block, `【雷诺曼占事专轴·${topic}】`, topic === '健康');
       assert.ok(text.indexOf('【布局关系】') < text.indexOf('【雷诺曼占事专轴·'), '须插入在【布局关系】之后');
-      assert.ok(text.indexOf('【雷诺曼占事专轴·') < text.indexOf('【解读选择】'), '须插入在【解读选择】之前');
+      if (topic !== '抉择') assert.ok(text.indexOf('【雷诺曼占事专轴·') < text.indexOf('【解读选择】'), '须插入在【解读选择】之前');
+      else assert.doesNotMatch(text, /【解读选择】/u);
       assert.match(block, /九宫轴心：中心锚/u);
     }
 
@@ -1032,25 +1040,7 @@ describe("runes", () => {
       /非法卢恩符文/,
     );
 
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'runes' };
-    const send = (path: string, body: unknown) =>
-      worker.fetch(
-        new Request(`https://local${path}`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-          body: JSON.stringify(body),
-        }),
-        env,
-      );
-    const http = await send('/api/calculate', { method: 'runes', input });
-    assert.equal(http.status, 200);
-    const mcp = await send('/mcp', {
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'tools/call',
-      params: { name: 'runes', arguments: input },
-    });
-    assert.equal(mcp.status, 200);
+    await checkWorkerCalculation('runes', input);
 
     // selectionMode: 'interactive' 正确透传抽符方式，且禁止不传 manualRunes 时单独携带 selectionMode
     const interactiveRes = await calculate('runes', {
@@ -1093,7 +1083,7 @@ describe("runes", () => {
     ]) {
       const forged = JSON.parse(JSON.stringify(result));
       change(forged.data);
-      await assert.rejects(() => reprompt({ method: 'runes', result: forged, question: '追问' }), /结构与资料一致性校验失败/);
+      await assert.rejects(() => reprompt({ method: 'runes', result: forged, question: '追问' }), /结构与资料一致性校验失败|盘面资料 \/ (?:allowReversed|spreadType|spreadName|drawMethod|runes|timestamp|threeMode)/);
     }
   });
 
@@ -1520,11 +1510,13 @@ describe("seasonal and card boundaries", () => {
     const current = await calculate('sanshan-shengbei', input);
     const currentData = current.data as {
       ganzhi: { year: string; month: string; day: string; hour: string };
-      solarTerm: { nextJieName: string; nextJieDate: string };
+      solarTerm: { nextJieName: string; nextJieBeijing: string; nextJieTimestamp: number };
       timeBasis?: unknown;
     };
     assert.equal(currentData.ganzhi.day, '癸亥');
-    assert.equal(currentData.solarTerm.nextJieDate, '1582-10-09');
+    assert.equal(currentData.solarTerm.nextJieName, '寒露');
+    assert.equal(currentData.solarTerm.nextJieBeijing, '1582-10-09T01:18:40');
+    assert.equal(currentData.solarTerm.nextJieTimestamp, Date.parse('1582-10-09T01:18:40+08:00'));
   });
 
   test('非安全上下文缺少 crypto.subtle 时牙牌纯 JS SHA-256 兜底与原生摘要逐字节一致且支持跨环境追问', async (t) => {
@@ -1724,7 +1716,7 @@ describe("seasonal and card boundaries", () => {
     });
     assert.match(fullRes.prompt.text, /【牙牌占事专轴·求财】/);
     assert.match(fullRes.prompt.text, /第1轮/);
-    const idxGroups = fullRes.prompt.text.indexOf('【三副牌面】');
+    const idxGroups = fullRes.prompt.text.indexOf('【三轮牌面】');
     const idxTopic = fullRes.prompt.text.indexOf('【牙牌占事专轴·求财】');
     assert.ok(idxGroups >= 0 && idxTopic > idxGroups);
 

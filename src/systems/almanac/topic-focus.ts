@@ -2,7 +2,7 @@ import { isGenericOverviewOnly, parseQuestionContext, stripNegatedClauses } from
 import {
   classifyAlmanacHoliday,
   collectParticipantDayConflicts,
-  filterCleanAlmanacHours,
+  preferredAlmanacHours,
   formatClashSafetyHint,
   type AlmanacData,
 } from './adjudication';
@@ -122,7 +122,7 @@ function resolveAlmanacTopic(question: string): TopicSpec | null {
 }
 
 function isHolidayDay(day: AlmanacData['days'][number]): boolean {
-  return classifyAlmanacHoliday(day) !== null;
+  return day.mainlandHoliday ? day.mainlandHoliday.status === '放假' : classifyAlmanacHoliday(day) !== null;
 }
 
 function compactClashText(clash: string): string {
@@ -141,7 +141,7 @@ function formatDayPick(
   const gods = entry.keyAuspiciousGods.length
     ? entry.keyAuspiciousGods.slice(0, 2).join('/')
     : (day?.gods.filter((g) => g.luck === '吉').slice(0, 2).map((g) => g.name).join('/') || '');
-  const cleanHours = filterCleanAlmanacHours(entry.bestHours, wantWorkClock, day);
+  const cleanHours = preferredAlmanacHours(entry.bestHours, wantWorkClock);
   const hoursStr = cleanHours.slice(0, 2).map((h) => h.name).join('/') || '无合规吉时';
   return `${dateLabel}(${entry.dayOfficer}${dao}${gods ? `·${gods}` : ''}·${hoursStr})`;
 }
@@ -154,10 +154,10 @@ export function buildAlmanacTopicFocus(view: AlmanacData, question: string): str
   const rec = view.recommendations;
   const pool = [...rec.preferredDays, ...rec.secondaryDays];
   const usingCautionOnly = pool.length === 0;
-  const picks = (usingCautionOnly ? rec.cautionDays : pool).slice(0, 3);
-  if (!picks.length) return '';
-
   const dayByDate = new Map(view.days.map((d) => [d.date, d] as const));
+  const picks = (usingCautionOnly ? rec.cautionDays : pool)
+    .filter(entry => !dayByDate.get(entry.date)?.participation?.excludedIds.length).slice(0, 3);
+  if (!picks.length) return '';
   const tierLabel = rec.preferredDays.length ? '首选/次选' : usingCautionOnly ? '全段慎用备选' : '次选前3';
 
   const topDay = dayByDate.get(picks[0]!.date);
@@ -180,17 +180,20 @@ export function buildAlmanacTopicFocus(view: AlmanacData, question: string): str
     const d = dayByDate.get(p.date);
     return Boolean(d && isHolidayDay(d));
   });
+  const hasAdjustedWork = picks.some(p => dayByDate.get(p.date)?.mainlandHoliday?.status === '调休上班');
   const hasWeekend = picks.some((p) => {
     const d = dayByDate.get(p.date);
     return Boolean(d && (d.weekday === '星期六' || d.weekday === '星期日'));
   });
   const clockNote = hasHoliday
-    ? '含法定节假，办事先核营业/窗口'
-    : topic.wantWorkClock && hasWeekend
-      ? '含周末，办证/签约/就医优先工作日'
-      : topic.wantWorkClock
-        ? '优先工作日白天吉时'
-        : '避日煞方动用';
+    ? '含节期参考日，办事先核营业/窗口'
+    : topic.wantWorkClock && hasAdjustedWork
+      ? '含中国大陆调休上班日，办事先核当地窗口'
+      : topic.wantWorkClock && hasWeekend
+        ? '含周末，办证/签约/就医优先工作日'
+        : topic.wantWorkClock
+          ? '优先工作日白天吉时'
+          : '避日煞方动用';
 
   const medNote = topic.isMedical ? '；【传统择日参考·非医疗建议】' : '';
   const buildText = (shortDate: boolean, maxPicks: number) => {

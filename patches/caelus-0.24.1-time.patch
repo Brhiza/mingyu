@@ -1,0 +1,189 @@
+diff --git a/dist/src/core.d.ts b/dist/src/core.d.ts
+--- a/dist/src/core.d.ts
++++ b/dist/src/core.d.ts
+@@ -46,4 +46,5 @@
+ }
+ export interface EngineData {
++    deltaTSeconds?: (jdUt: number) => number;
+     vsop: Record<string, VsopSeries>;
+     nutation: number[][];
+@@ -112,5 +113,5 @@
+  */
+ export declare function deltaT(jdUt: number): number;
+-export declare function jdTT(jdUt: number): number;
++export declare function jdTT(jdUt: number, data?: Pick<EngineData, "deltaTSeconds">): number;
+ /**
+  * Heliocentric Earth of date, preferring `data.earthPack` over VSOP87D.
+diff --git a/dist/src/core.js b/dist/src/core.js
+--- a/dist/src/core.js
++++ b/dist/src/core.js
+@@ -115,6 +115,6 @@
+     return -20 + 32 * u * u;
+ }
+-export function jdTT(jdUt) {
+-    return jdUt + deltaT(jdUt) / 86400.0;
++export function jdTT(jdUt, data) {
++    return jdUt + (data?.deltaTSeconds?.(jdUt) ?? deltaT(jdUt)) / 86400.0;
+ }
+ // ---------------------------------------------------------------- VSOP87D
+diff --git a/dist/src/chart.js b/dist/src/chart.js
+--- a/dist/src/chart.js
++++ b/dist/src/chart.js
+@@ -235,5 +235,5 @@
+      *
+      * @param body A body id from {@link Engine.bodies}.
+-     * @param jde Julian Day in **TT** (Terrestrial Time), e.g. `jdTT(jdUt)`.
++     * @param jde Julian Day in **TT** (Terrestrial Time), e.g. `jdTT(jdUt, this.data)`.
+      * @returns `[lon, lat, dist]` — longitude and latitude in **radians** (true
+      *   equinox of date), distance in AU, or `null` distance for nodes and
+@@ -341,5 +341,5 @@
+             throw new Error(`no fixed-star catalog entry for '${name}'`);
+         const mode = parseZodiac(opts.zodiac ?? "tropical");
+-        const jde = jdTT(jdUt);
++        const jde = jdTT(jdUt, this.data);
+         const [lonR, latR] = starApparent(this.data, s, jde);
+         const [ra, dec] = equatorial(lonR, latR, trueObliquity(this.data, jde));
+@@ -424,5 +424,5 @@
+     }
+     lonLatOnly(body, jdUt, mode, topo) {
+-        const jde = jdTT(jdUt);
++        const jde = jdTT(jdUt, this.data);
+         let [lon, lat, dist] = this.ecliptic(body, jde);
+         if (topo !== null && dist !== null) {
+@@ -476,5 +476,5 @@
+      */
+     heliocentric(body, jdUt) {
+-        const jde = jdTT(jdUt);
++        const jde = jdTT(jdUt, this.data);
+         let l;
+         let b;
+@@ -532,5 +532,5 @@
+         const mode = parseZodiac(opts.zodiac ?? "tropical");
+         const topo = opts.topocentric ? opts.observer ?? null : null;
+-        const jde = jdTT(jdUt);
++        const jde = jdTT(jdUt, this.data);
+         let [lonR, latR, dist] = this.ecliptic(body, jde);
+         if (topo !== null && dist !== null) {
+@@ -704,5 +704,5 @@
+             cusps = H.housesWholeSign(asc);
+         }
+-        const jde = jdTT(jdUt);
++        const jde = jdTT(jdUt, this.data);
+         let shift = 0.0;
+         if (mode !== null)
+diff --git a/dist/src/houses.js b/dist/src/houses.js
+--- a/dist/src/houses.js
++++ b/dist/src/houses.js
+@@ -11,5 +11,5 @@
+ /** Greenwich apparent sidereal time. */
+ export function gast(data, jdUt) {
+-    const jde = jdTT(jdUt);
++    const jde = jdTT(jdUt, data);
+     const [dpsi] = nutation(data, jde);
+     const eps = trueObliquity(data, jde);
+@@ -37,5 +37,5 @@
+ /** Ascendant, MC, ARMC, obliquity. East longitude positive. */
+ export function angles(data, jdUt, latDeg, lonDeg) {
+-    const jde = jdTT(jdUt);
++    const jde = jdTT(jdUt, data);
+     const eps = trueObliquity(data, jde);
+     const armc = mod(gast(data, jdUt) + lonDeg * DEG, TWO_PI);
+diff --git a/dist/src/events.js b/dist/src/events.js
+--- a/dist/src/events.js
++++ b/dist/src/events.js
+@@ -18,5 +18,5 @@
+ const R0_ARCMIN = 34.076; // horizon refraction at 1010 hPa / 10 C (vs SE)
+ function topoAltHa(engine, body, jdUt, latDeg, lonDeg, altM) {
+-    const jde = jdTT(jdUt);
++    const jde = jdTT(jdUt, engine.data);
+     let [lon, lat, dist] = engine.ecliptic(body, jde);
+     const eps = trueObliquity(engine.data, jde);
+diff --git a/dist/src/pheno.js b/dist/src/pheno.js
+--- a/dist/src/pheno.js
++++ b/dist/src/pheno.js
+@@ -87,5 +87,5 @@
+         throw new Error(`pheno not available for '${body}'`);
+     }
+-    const jde = jdTT(jdUt);
++    const jde = jdTT(jdUt, engine.data);
+     const p = engine.position(body, jdUt);
+     const s = body === "sun" ? p : engine.position("sun", jdUt);
+@@ -124,5 +124,5 @@
+ /** Apparent minus mean solar time, minutes (Meeus ch. 28). */
+ export function equationOfTime(engine, jdUt) {
+-    const jde = jdTT(jdUt);
++    const jde = jdTT(jdUt, engine.data);
+     const t = (jde - J2000) / 365250.0;
+     const l0 = mod(280.4664567 + 360007.6982779 * t + 0.03032028 * t * t
+@@ -136,5 +136,5 @@
+  *  positive) and true altitude (deg). No refraction. */
+ export function azAlt(data, lonDeg, latDeg, jdUt, obsLat, obsLonEast) {
+-    const jde = jdTT(jdUt);
++    const jde = jdTT(jdUt, data);
+     const eps = trueObliquity(data, jde);
+     const [ra, dec] = equatorial(lonDeg * DEG, latDeg * DEG, eps);
+diff --git a/dist/src/eclipses.js b/dist/src/eclipses.js
+--- a/dist/src/eclipses.js
++++ b/dist/src/eclipses.js
+@@ -31,5 +31,5 @@
+ const DANJON = (1 + 1 / 85.0) * 0.99834;
+ function lunarGeom(engine, jd) {
+-    const jde = jdTT(jd);
++    const jde = jdTT(jd, engine.data);
+     const [slon, slat, sdist] = engine.ecliptic("sun", jde);
+     const [mlon, mlat, mdist] = engine.ecliptic("moon", jde);
+@@ -46,5 +46,5 @@
+ }
+ function solarGeom(engine, jd) {
+-    const jde = jdTT(jd);
++    const jde = jdTT(jd, engine.data);
+     const [slon, slat, sdist] = engine.ecliptic("sun", jde);
+     const [mlon, mlat, mdist] = engine.ecliptic("moon", jde);
+@@ -218,5 +218,5 @@
+  */
+ export function solarEclipseWhere(engine, jd) {
+-    const jde = jdTT(jd);
++    const jde = jdTT(jd, engine.data);
+     const { S, M } = sunMoonEq(engine, jde);
+     const SM = [M[0] - S[0], M[1] - S[1], M[2] - S[2]];
+@@ -243,5 +243,5 @@
+ /** Topocentric Sun/Moon angular separation and disk radii (rad) at a place. */
+ function topoCircs(engine, jd, latDeg, lonEastDeg, altM) {
+-    const jde = jdTT(jd);
++    const jde = jdTT(jd, engine.data);
+     const eps = trueObliquity(engine.data, jde);
+     const lst = mod(gast(engine.data, jd) + lonEastDeg * DEG, 2 * Math.PI);
+@@ -432,5 +432,5 @@
+  */
+ export function lunarEclipseLocal(engine, jd, latDeg, lonEastDeg) {
+-    const [mlon, mlat] = engine.ecliptic("moon", jdTT(jd));
++    const [mlon, mlat] = engine.ecliptic("moon", jdTT(jd, engine.data));
+     const [, altitude] = azAlt(engine.data, mlon / DEG, mlat / DEG, jd, latDeg, lonEastDeg);
+     return { altitude, visible: altitude > 0 };
+diff --git a/dist/src/skyview.js b/dist/src/skyview.js
+--- a/dist/src/skyview.js
++++ b/dist/src/skyview.js
+@@ -678,5 +678,5 @@
+     });
+     if (useDeep && deep) {
+-        const jde = jdTT(jdUt);
++        const jde = jdTT(jdUt, engine.data);
+         const found = [];
+         for (const name in deep.stars) {
+@@ -864,5 +864,5 @@
+         }
+         if (req.constellations && engine.data.constellations) {
+-            const jde = jdTT(jdUt);
++            const jde = jdTT(jdUt, engine.data);
+             const lines = [];
+             const toDate = (lo, la) => {
+diff --git a/dist/src/derived.js b/dist/src/derived.js
+--- a/dist/src/derived.js
++++ b/dist/src/derived.js
+@@ -192,5 +192,5 @@
+ export function outOfBoundsMargin(engine, body, jd) {
+     const dec = engine.position(body, jd).dec;
+-    const eps = meanObliquity(jdTT(jd)) / DEG;
++    const eps = meanObliquity(jdTT(jd, engine.data)) / DEG;
+     return Math.abs(dec) - eps;
+ }

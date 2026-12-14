@@ -57,7 +57,7 @@ export function evaluateBaziZiweiTiming(
     yearly: reference.layers.yearly,
     decadalLabel: decadalTierLabel,
   });
-  const horoscopeComparisons = horoscopeOverlays.slice(0, 4).map((item) => ({
+  const horoscopeComparisons = horoscopeOverlays.map((item) => ({
     kind: item.kind,
     label: item.label,
     natalPalace: item.natalPalace,
@@ -74,7 +74,6 @@ export function evaluateBaziZiweiTiming(
   const horoscopeStarHighlights = [...decStars, ...yrStars]
     .filter((entry) => KEY_HOROSCOPE_STAR_RE.test(entry.name)
       && (KEY_PALACE_NAMES.has(entry.natalPalace) || entry.natalPalace === decNatalPalace || entry.natalPalace === yrNatalPalace))
-    .slice(0, 8)
     .map((entry) => `${entry.name}@${entry.natalPalace}(${entry.branch})`);
 
   const depthParts: string[] = [];
@@ -84,20 +83,19 @@ export function evaluateBaziZiweiTiming(
       && active.some((item) => item.stem === '喜');
     depthParts.push(`成色:${clarity.truthStatus}·${clarity.clarityStatus}${activeFavRevealed ? '(岁运透喜引根)' : ''}`);
   }
-  const storeClashes = triggers.storehouseClashes.filter((s) => s.layer !== 'month');
+  const storeClashes = triggers.storehouseClashes.flatMap((item) =>
+    item.contributions.filter((entry) => entry.layer !== 'month').map((entry) => ({ item, entry })));
   const storeEntries = chart.usefulGod.storehouseProfile?.entries ?? [];
   if (storeClashes.length) {
-    const clashSummaries = storeClashes.slice(0, 2).map((sc) => {
+    const clashSummaries = storeClashes.map(({ item: sc, entry }) => {
       const matched = storeEntries.find((e) => e.position === sc.position);
       const roleTone = matched ? `${matched.wuxingTone}${matched.role}` : `${sc.storehouseElement}库`;
-      return `${sc.layer === 'dayun' ? '大运' : '流年'}${sc.clashingBranch}冲${sc.storehouse}(${roleTone})`;
+      return `${entry.layer === 'dayun' ? '大运' : '流年'}${entry.branch}${entry.relation === '六冲' ? '冲' : '刑'}${sc.storehouse}(${roleTone})`;
     });
     depthParts.push(`四库引动:${clashSummaries.join('、')}`);
   } else if (storeEntries.length) {
-    const activeFavStore = storeEntries.find((e) => e.wuxingTone === '喜用');
-    if (activeFavStore) {
-      depthParts.push(`四库:${activeFavStore.branch}${activeFavStore.tenGodRole}(${activeFavStore.openState})`);
-    }
+    const activeFavStores = storeEntries.filter((e) => e.wuxingTone === '喜用');
+    if (activeFavStores.length) depthParts.push(`四库:${activeFavStores.map(e => `${e.branch}${e.tenGodRole}(${e.openState})`).join('、')}`);
   }
   const baziDepthNote = depthParts.join('｜');
 

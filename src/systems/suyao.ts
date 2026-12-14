@@ -1,15 +1,15 @@
 import copy from './suyao/suyao-interpretation.json';
 import suyaoDataTables from './suyao/suyao-tables.json';
 import { matchRules } from './shared/declarative';
-import { timestampToJulianDay } from './astronomy/ephemeris';
-import { normalizeLongitude } from './astronomy/circle-math';
-import { nakshatraAt } from 'caelus';
+import { siderealMoonAt } from './suyao/sidereal';
+import { calculateSuyaoSiderealDayEvidence } from './suyao/timing-evidence';
 import { cloneJsonValue } from './shared/clone';
 import { remember } from './fortune/cache';
-import { embeddedEphemeris, getEmbeddedEphemerisEpoch } from './astrology/ephemeris';
-import { civilDateAtReference, parseIsoTimestamp, validateCivilDate } from './shared/civil-time';
+import { forecastClockNote } from './astrology/western-clock';
+import { getEmbeddedEphemerisEpoch } from './astrology/ephemeris';
+import { civilDateAtReference, validateCivilDate } from './shared/civil-time';
 import type { z } from 'zod';
-import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
+import { assertSavedSnapshotMatch, savedSnapshotClock } from '../core/snapshot-verify';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import type { suyaoInput } from '../schemas/index';
 import { lunarDateDiscrepancy, resolveBirthClock } from './birth-time';
@@ -50,6 +50,7 @@ import {
   getSuyaoYearMansion,
   isRyohanDay,
   merge28To27Index,
+  suyaoMonthRule,
 } from './suyao/ryohan';
 import {
   CHINESE_28_MANSIONS,
@@ -120,13 +121,12 @@ function lunarTableWarning(label: string, date: Pick<PersonInput, 'year' | 'mont
 function calculateSuyaoTiming(target: NonNullable<Input['targetDate']>, natalIndex: number, leapMonthPolicy: SuyaoLeapMonthPolicy, yearOxMergeRule: SuyaoOxMergeRule = 'dou') {
   validateCivilDate(target);
   const { lunarYear, rawMonth, effectiveMonth, lunarDayNum: lunarDay, lunarMansion } = getLunarDayMansion(target, leapMonthPolicy);
-  const dayBounds: readonly [number, number] | undefined = rawMonth < 0 && leapMonthPolicy === 'split_15'
-    ? (lunarDay >= 16 ? [16, 30] : [1, 15])
-    : undefined;
-  const month = calculateSuyaoMonthFlow(lunarYear, rawMonth, natalIndex, effectiveMonth, dayBounds);
+  const { bounds, key } = suyaoMonthRule(rawMonth, lunarDay, leapMonthPolicy);
+  const month = calculateSuyaoMonthFlow(lunarYear, rawMonth, natalIndex, effectiveMonth, bounds);
   const isRyohan = Boolean(month.ryohan && lunarDay >= month.ryohan.startLunarDay && lunarDay <= month.ryohan.endLunarDay);
   return {
     referenceDate: { year: target.year, month: target.month, day: target.day },
+    leapMonthPolicy, monthKey: key,
     year: { ...calculateSuyaoYearFlow(lunarYear, natalIndex, yearOxMergeRule), oxMergeRule: yearOxMergeRule },
     month,
     day: {
@@ -162,20 +162,17 @@ function calculateSingle(
   const calendarDate = person;
   const { lunarYear, rawMonth, effectiveMonth, lunarDayNum, isLeapMonth, lunarIdx27, lunarMansion } = getLunarDayMansion(calendarDate, leapMonthPolicy);
 
-  const engine = embeddedEphemeris;
-  const jdUt = timestampToJulianDay(clock.utcTimestamp);
-  const moonNak = nakshatraAt(engine, jdUt, 'moon', 'sidereal:lahiri');
-  const nakIdx = ((moonNak.index % 27) + 27) % 27;
-  const siderealIdx27 = (nakIdx + 14) % 27;
+  const moonNak = siderealMoonAt(clock.utcTimestamp);
+  const siderealIdx27 = moonNak.index27;
   const siderealMeta = SUYAO_27_MANSIONS[siderealIdx27];
-  const moonSiderealLon = Number(normalizeLongitude(engine.longitude('moon', jdUt, { zodiac: 'sidereal:lahiri' })).toFixed(4));
+  const moonSiderealLon = moonNak.longitude;
 
   const dualCaliberMatch = lunarIdx27 === siderealIdx27;
   const ringDiff = ((siderealIdx27 - lunarIdx27 + 13 + 27) % 27) - 13;
   const ringDiffDesc = ringDiff > 0 ? `进${ringDiff}宿` : `退${Math.abs(ringDiff)}宿`;
   const mismatchReason = dualCaliberMatch
     ? null
-    : `农历查表宿为【${lunarMansion.fullName}】，天文恒星月亮真宿为【${siderealMeta.fullName}】（相差${Math.abs(ringDiff)}宿，真宿较查表${ringDiffDesc}）。原因：《宿曜经》农历查表法按恒星月与朔望月均值历表以农历月日定宿（遇置闰、大小月及初一跳宿产生累计偏移），加之古宿度与现代 Lahiri 恒星黄道岁差基准及月球椭圆轨道速度差，实际可差 1–4 宿（本例相差 ${Math.abs(ringDiff)} 宿）。`;
+    : `农历查表宿为【${lunarMansion.fullName}】，天文恒星月亮真宿为【${siderealMeta.fullName}】（相差${Math.abs(ringDiff)}宿，真宿较查表${ringDiffDesc}）。原因：《宿曜经》农历查表法按恒星月与朔望月均值历表以农历月日定宿（遇置闰、大小月及初一跳宿产生累计偏移），加之古宿度与现代 Lahiri 恒星黄道岁差基准及月球椭圆轨道速度差，${Math.abs(ringDiff) > 4 ? '按二十七宿环的最短距离计差' : '实际可差 1–4 宿'}（本例相差 ${Math.abs(ringDiff)} 宿）。`;
 
   const { weekday, dutyMansion } = dutyAt(calendarDate, oxMergeRule);
   const specialDayTags = matchRules({ weekday: weekday.index, mansion: lunarIdx27 }, specialDayRules)
@@ -288,7 +285,10 @@ export async function calculateSuyaoData(source: Source, defaultDate: Date | str
       )
     : null;
 
-  const timing = calculateSuyaoTiming(referenceDate, person1.lunarMansion.index27, leapMonthPolicy, input.options?.oxMergeRule);
+  const timing = {
+    ...calculateSuyaoTiming(referenceDate, person1.lunarMansion.index27, leapMonthPolicy, input.options?.oxMergeRule),
+    sidereal: calculateSuyaoSiderealDayEvidence(referenceDate, input.person1, person1, person2),
+  };
   const natal28 = first.mansions28;
   const partner28 = second?.mansions28 ?? null;
   const mansions28 = {
@@ -319,6 +319,7 @@ export async function calculateSuyaoData(source: Source, defaultDate: Date | str
     targetDay,
     timing,
     mansions28,
+    siderealTimeNotice: '恒星真宿：' + forecastClockNote,
     limitations,
   };
 }
@@ -334,17 +335,18 @@ export function buildSuyaoPromptMeta(data: SuyaoData): PromptMeta {
   };
 }
 
-export async function suyao(input: Input, now?: string) {
+export async function suyao(input: Input, now?: string, presentation: 'standalone' | 'embedded' = 'standalone') {
   const ref = now ?? input.currentTime;
   const data = await calculateSuyaoData(input, ref);
+  const estimate = !data.person1.clockProvided || data.person2?.clockProvided === false ? '（正午示例）' : '';
   const lines = data.synastry
     ? [
         `农历：${data.person1.lunarMansion.fullName} × ${data.person2!.lunarMansion.fullName} → ${data.synastry.lunarRelation.distance ?? ''}${data.synastry.lunarRelation.relationType}`,
-        `恒星：${data.person1.siderealMansion.fullName} × ${data.person2!.siderealMansion.fullName} → ${data.synastry.siderealRelation.distance ?? ''}${data.synastry.siderealRelation.relationType}`,
+        `恒星${estimate}：${data.person1.siderealMansion.fullName} × ${data.person2!.siderealMansion.fullName} → ${data.synastry.siderealRelation.distance ?? ''}${data.synastry.siderealRelation.relationType}`,
       ]
     : [
         `农历本命宿：${data.person1.lunarMansion.fullName}（${data.person1.lunarMansion.category7}）`,
-        `恒星真宿：${data.person1.siderealMansion.fullName}（Pada ${data.person1.siderealMansion.pada}）· ${data.person1.weekday.yaoName}`,
+        `恒星真宿${estimate}：${data.person1.siderealMansion.fullName}（Pada ${data.person1.siderealMansion.pada}）· ${data.person1.weekday.yaoName}`,
       ];
   return {
     data,
@@ -352,7 +354,7 @@ export async function suyao(input: Input, now?: string) {
       title: data.mode === 'synastry' ? '宿曜双人关系' : '宿曜本命盘',
       lines: [...lines, ...data.limitations.filter((line) => line.startsWith(lunarTableWarningPrefix))],
     },
-    prompt: renderSuyaoData(data, input.question, input.prompt),
+    prompt: renderSuyaoData(data, input.question, input.prompt, presentation),
     promptMeta: buildSuyaoPromptMeta(data),
   };
 }
@@ -364,9 +366,7 @@ export async function promptForSavedSuyao(
   options?: Input['prompt'],
   savedCurrentTime?: string,
 ) {
-  const parsedTime = savedCurrentTime ? parseIsoTimestamp(savedCurrentTime) : Number.NaN;
-  const defaultDate = Number.isFinite(parsedTime) ? savedCurrentTime : undefined;
-  const expected = await calculateSuyaoData(source, defaultDate);
+  const expected = await calculateSuyaoData(source, savedSnapshotClock(savedCurrentTime));
   assertSavedSnapshotMatch(data, expected, '宿曜盘面与保存的出生资料不一致。', 1e-9);
   const fallback = source.prompt ? { ...source.prompt, includeClassics: false } : undefined;
   return { ...renderSuyaoData(expected, question, options ?? fallback), promptMeta: buildSuyaoPromptMeta(expected) };

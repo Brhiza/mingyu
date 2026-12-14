@@ -91,7 +91,7 @@ export function BaziPillarsTable({ flow, hideHour, tags = [], simple = false }: 
   useEffect(() => {
     setMode(baziDefaultColumns);
   }, [baziDefaultColumns]);
-  const { chart, located, activeCycle, inChildhood, annualPillar, selectedCycle, startAge,
+  const { chart, located, activeCycle, inChildhood, annualPillar, selectedCycle,
     birthFlowYear, cycleStartYears, year, month, months, locatedDay, activeDay, activeHour,
     earthRule, rules, gender } = flow;
   const fortuneShenshaLayers = located?.shensha?.layers ?? [];
@@ -119,9 +119,10 @@ export function BaziPillarsTable({ flow, hideHour, tags = [], simple = false }: 
   const hourPillar = make(activeHour?.ganZhi, located?.hour, sameDay) ?? located?.hour;
   const cycleStartYear = activeCycle ? (cycleStartYears[selectedCycle] ?? Number(formatYear(activeCycle.startTimestamp))) : undefined;
   const dayunCaption = activeCycle
-    ? (birthFlowYear !== undefined && cycleStartYear !== undefined
-      ? `${Math.max(1, cycleStartYear - birthFlowYear + 1)}岁`
-      : `${startAge + selectedCycle * 10}岁`)
+    ? activeCycle.latestStartTimestamp !== undefined ? `候选第${selectedCycle + 1}步`
+    : (birthFlowYear !== undefined && cycleStartYear !== undefined
+      ? `虚岁${Math.max(1, cycleStartYear - birthFlowYear + 1)}`
+      : `第${selectedCycle + 1}步`)
     : undefined;
   const fortuneColumns = [
     { key: 'dayun', layerId: 'dayun' as const, label: '大运', pillar: cyclePillar, layers: ['dayun', 'cycle'], caption: dayunCaption },
@@ -205,7 +206,7 @@ export function BaziPillarsTable({ flow, hideHour, tags = [], simple = false }: 
   ];
   const rows = simple
     ? allRows.filter(({ label }) => label === '命式' || label === '藏干')
-    : allRows;
+    : hideHour || !chart.shensha ? allRows.filter(({ label }) => label !== '神煞') : allRows;
   const displayTags = simple ? tags.slice(0, 2) : tags;
 
   return <>

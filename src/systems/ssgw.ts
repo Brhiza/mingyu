@@ -1,8 +1,9 @@
+import { readingEvidence } from './school-algorithms/format';
 import { isSnapshotTimestamp, makeSnapshotTimeBasis, verifySnapshotTime } from '../prompt/reprompt/snapshot-verifier';
+import { currentSignStory } from './ssgw-story';
 import { getDivinationTime } from './calendar';
 import { inputError } from '../core/domain-error-base';
-import { sameJsonValue } from '../core/json-value';
-import { snapshotTampered } from '../core/snapshot-verify';
+import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
 import type { z } from 'zod';
 import type { ssgwInput } from '../schemas/index';
 import { resolvePromptSelection } from '../prompt/prompt-selection';
@@ -32,7 +33,7 @@ function evidence(data: Data) {
   return {
     source: '项目原有三山国王签谱资料；签谱版本及典故来源尚待独立核验。',
     principal: { number: data.number, title: data.title, poem: data.poem },
-    supplementary: { story: data.story, interpretations: { ...data.details } },
+    supplementary: { story: currentSignStory(data.story, data.number), interpretations: { ...data.details } },
     limitations: [
       '签诗是本次签面原文；典故和分类解读是辅助材料，不能与签诗混为一谈。',
       '签谱版本、典故和解说多有后世流变与民间传抄，宜作为传统意象参考而非单一古籍原典。',
@@ -41,27 +42,9 @@ function evidence(data: Data) {
   };
 }
 
-function parseChineseSignNumber(token: string): number {
-  if (/^\d+$/u.test(token)) return Number(token);
-  const digits: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
-  if (token === '十') return 10;
-  const parts = token.split('十');
-  if (parts.length === 1) return digits[parts[0]] ?? Number.NaN;
-  const tens = parts[0] ? (digits[parts[0]] ?? Number.NaN) : 1;
-  const ones = parts[1] ? (digits[parts[1]] ?? Number.NaN) : 0;
-  return tens * 10 + ones;
-}
-
-function storyForPrompt(story: string, number: number) {
-  return story.split(/(?<=[。！？!?])\s*/u).map((sentence) => sentence.trim()).filter((sentence) => {
-    const references = [...sentence.matchAll(/第\s*(\d+|[一二三四五六七八九十]{1,3})\s*签/gu)];
-    return references.every((match) => parseChineseSignNumber(match[1]) === number) && !sentence.includes('全方位的多');
-  }).join('');
-}
-
 function buildPrompt(data: Data, question: string, options: Input['prompt'], now: string) {
   const selected = resolvePromptSelection('ssgw', options);
-  const story = storyForPrompt(data.story, data.number);
+  const story = currentSignStory(data.story, data.number);
   const detailEntries = Object.entries(data.details).filter(([, value]) => value.trim());
   const coreMeaning = data.details['此签核心']?.trim();
   const details = detailEntries
@@ -71,10 +54,21 @@ function buildPrompt(data: Data, question: string, options: Input['prompt'], now
   const digestLines = buildMethodSituationDigest('ssgw', data, question);
   const sections = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【签面】\n第${data.number}签（${data.title}）｜占时干支：${Object.values(data.ganzhi).join(' ')}\n签诗：${data.poem}`,
+    `【签面】\n第${data.number}签（${data.title}）｜占时干支：${[data.ganzhi.year, data.ganzhi.month, data.ganzhi.day, data.ganzhi.hour].join(' ')}\n签诗：${data.poem}`,
     story ? `【典故辅助资料】\n${story}` : '',
     details ? `【分类解说辅助资料】\n${details}` : '',
-    buildSsgwTopicFocus(data, question),
+    buildSsgwTopicFocus(data, question, selected?.focusTopic),
+    readingEvidence('ssgw', options, {
+      qianshi: () => {
+        const clauses = data.poem.split(/[，。；！？\s]+/u).filter(Boolean);
+        return clauses.length > 1
+          ? `第${data.number}签首句「${clauses[0]}」，末句「${clauses.at(-1)}」。从首尾对照主旨，分类解说不能充作原句。`
+          : `本签「${data.poem}」，不另分虚构前后段。`;
+      },
+      diangu: () => story
+        ? `只参第${data.number}签「${data.title}」所附典故。题域可参${detailEntries.map(([key]) => key).join('、') || '本签原文'}，典故来源未独立校勘。`
+        : `第${data.number}签没有可确认归属的典故，限于签面原文。`,
+    }),
     selected ? `【解读选择】\n${selected.section}` : '',
     options?.includeClassics ? '【来源说明】\n当前使用项目原有签谱资料；尚无经过独立核验的版本或典故出处，不补造经典出处。' : '',
     `【问题】\n${question}`,
@@ -120,13 +114,7 @@ export async function promptForSsgw(
   const sign = signs.find((item) => item.id === data.number);
   if (!sign) throw snapshotTampered('签号不在签谱中。');
   const canonical = makeData(sign, signs.length, data.timestamp, data.draw.method);
-  const details = data.details;
-  if (data.title !== canonical.title || data.poem !== canonical.poem || data.story !== canonical.story ||
-      !details || Object.keys(details).length !== Object.keys(canonical.details).length ||
-      Object.entries(canonical.details).some(([key, value]) => details[key] !== value) ||
-      data.draw.poolSize !== canonical.draw.poolSize || data.draw.selectedNumber !== data.number ||
-      !sameJsonValue(canonical.ganzhi, data.ganzhi)) {
-    throw snapshotTampered('签面、求签记录或时间资料与签号不一致。');
-  }
-  return buildPrompt({ ...canonical, ganzhi: data.ganzhi }, question, options, now);
+  const { timeBasis: _verified, ...chart } = data;
+  assertSavedSnapshotMatch(chart, { ...canonical, evidenceAnalysis: evidence(canonical) }, '签面、求签记录或时间资料与签号不一致。');
+  return buildPrompt(canonical, question, options, now);
 }

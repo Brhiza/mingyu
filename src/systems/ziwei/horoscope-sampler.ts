@@ -1,17 +1,16 @@
 import { inputError } from '../../core/domain-error-base';
-import { correctBirthClock, normalizeChinaHistoricalDstOffset, resolveChinaDstCandidateClock, type BirthClock } from '../birth-time';
-import { createTimezoneOffsetReader, getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
+import { civilShichenIndex as timeIndex } from '../shared/shichen';
+import { chinaDstCivilOffsetAt, correctBirthClock, normalizeChinaHistoricalDstOffset, type BirthClock } from '../birth-time';
+import { civilOffsetSegments, createTimezoneOffsetReader, getCivilDateTimeAtFixedOffset, parseIsoTimestamp, shiftUtcTimestampByTimezone } from '../shared/civil-time';
+export { formatCivilDateTime as wallTimestamp } from '../shared/fixed-offset-time';
+import type { ZiweiExactData } from '../ziwei';
 import { formatSolarDate as dateString } from './calendar';
 import { buildZiweiAstrolabe } from './chart';
 import { buildZiweiHoroscope } from './horoscope';
 import type { ZiweiEngineRules } from './types';
 
 export const BEIJING_OFFSET_MS = 8 * 3_600_000;
-export const timeIndex = (hour: number) => (hour === 23 ? 12 : Math.floor((hour + 1) / 2));
-export const wallTimestamp = (parts: Parameters<typeof dateString>[0] & { hour: number; minute: number; second: number }) => {
-  const clock = [parts.hour, parts.minute, parts.second].map((value) => String(value).padStart(2, '0')).join(':');
-  return `${dateString(parts)}T${clock}`;
-};
+export { timeIndex };
 
 export function createZiweiFlowClock(birth: BirthClock, timezone: number) {
   const zone = birth.timeZoneId?.trim();
@@ -19,35 +18,64 @@ export function createZiweiFlowClock(birth: BirthClock, timezone: number) {
   const readCivilOffset = zone
     ? createTimezoneOffsetReader(zone)
     : usesChinaDst
-      ? (timestamp: number) => (resolveChinaDstCandidateClock(timestamp).usedChinaDstCorrection ? 9 : 8)
+      ? chinaDstCivilOffsetAt
       : () => timezone;
+  const chartOffset = (ts: number) => usesChinaDst ? 8 : normalizeChinaHistoricalDstOffset(zone, readCivilOffset(ts), ts);
   const read = async (utcTimestamp: number, chartClock: boolean) => {
-    const civilOffset = readCivilOffset(utcTimestamp);
-    const offset = chartClock
-      ? (birth.applyChinaDst ? 8 : normalizeChinaHistoricalDstOffset(zone, civilOffset, utcTimestamp))
-      : civilOffset;
+    const offset = chartClock ? chartOffset(utcTimestamp) : readCivilOffset(utcTimestamp);
     const corrected = chartClock
       ? await correctBirthClock(birth, { utcTimestamp, timezone: offset })
       : { timestamp: utcTimestamp };
     return { offset, timestamp: corrected.timestamp, wall: getCivilDateTimeAtFixedOffset(new Date(corrected.timestamp), offset) };
   };
-  const boundary = async (wallMs: number, chartClock: boolean) => {
-    if (!zone && !usesChinaDst && (!chartClock || birth.timeStandard !== 'true-solar')) {
-      const offset = chartClock && birth.applyChinaDst ? 8 : timezone;
-      return (Math.ceil(wallMs / 1000) - Math.round(offset * 3600)) * 1000;
+  // UTC 单调递增，钟表却可能越过同一阈值三次（跨午夜回拨）。
+  // 只在偏移固定的区间内反求整秒交界，保留进入、退回、再次进入的全部切点。
+  const findThresholds = async (wallMs: number, chartClock: boolean) => {
+    const solar = chartClock && birth.timeStandard === 'true-solar';
+    const readOffset = chartClock ? chartOffset : readCivilOffset;
+    const lower = wallMs - 172_800_000, upper = wallMs + 172_800_000;
+    const parts: Array<{ start: number; end: number; offset: number }> = [];
+    if (zone || (!chartClock && usesChinaDst)) {
+      for (const part of civilOffsetSegments(lower, upper, readOffset)) {
+        const last = parts.at(-1);
+        if (last && last.offset === part.offset) last.end = part.end;
+        else parts.push(part);
+      }
+    } else parts.push({ start: lower, end: upper, offset: readOffset(wallMs) });
+
+    const cuts: number[] = [];
+    let after = false;
+    for (const { start, end, offset } of parts) {
+      const cutoff = shiftUtcTimestampByTimezone(wallMs, -offset);
+      let first = Math.max(start, Math.min(end, cutoff));
+      if (solar) {
+        let low = start / 1000 - 1, high = end / 1000;
+        while (high - low > 1) {
+          const mid = Math.floor((low + high) / 2);
+          const { timestamp } = await correctBirthClock(birth, { utcTimestamp: mid * 1000, timezone: offset });
+          if (timestamp < cutoff) low = mid;
+          else high = mid;
+        }
+        first = high * 1000;
+      }
+      if (after !== (first === start)) cuts.push(start);
+      if (first > start && first < end) cuts.push(first);
+      after = first < end;
     }
-    const center = wallMs / 1000;
-    let low = center - 172_800;
-    let high = center + 172_800;
-    while (high - low > 1) {
-      const mid = Math.floor((low + high) / 2);
-      const { offset, timestamp } = await read(mid * 1000, chartClock);
-      if (timestamp + offset * 3_600_000 < wallMs) low = mid;
-      else high = mid;
-    }
-    return high * 1000;
+    return cuts;
   };
-  return { read, boundary, readCivilOffset };
+  const civilCuts = new Map<number, Promise<number[]>>();
+  const chartCuts = new Map<number, Promise<number[]>>();
+  const thresholds = (wallMs: number, chartClock: boolean) => {
+    const cache = chartClock ? chartCuts : civilCuts;
+    const cached = cache.get(wallMs);
+    if (cached) return cached;
+    const result = findThresholds(wallMs, chartClock);
+    cache.set(wallMs, result);
+    return result;
+  };
+  const boundary = async (wallMs: number, chartClock: boolean) => (await thresholds(wallMs, chartClock))[0]!;
+  return { read, boundary, thresholds, readCivilOffset };
 }
 
 export async function readZiweiHoroscope(
@@ -94,6 +122,22 @@ export function readNatalAstrolabe(
   if (recentNatalAstrolabes.size >= 32) recentNatalAstrolabes.delete(recentNatalAstrolabes.keys().next().value!);
   recentNatalAstrolabes.set(key, chart);
   return chart;
+}
+
+export function restoreZiweiFlowClock(data: ZiweiExactData) {
+  const { birth } = data.input;
+  return birth.clock.kind === 'exact'
+    ? createZiweiFlowClock({ ...birth, ...birth.clock }, data.basis.timezone) : undefined;
+}
+
+/** 由原盘校正前后的钟表及原始时辰恢复运限。晚子换日只交给排盘引擎做一次。 */
+export function restoreZiweiFlowChart(data: ZiweiExactData) {
+  const clock = restoreZiweiFlowClock(data);
+  if (!clock) return;
+  const { correctedLocalDateTime, timeIndex, rules, utcDateTime } = data.basis;
+  const birthTimestamp = parseIsoTimestamp(utcDateTime);
+  const chart = readNatalAstrolabe(correctedLocalDateTime.slice(0, 10), timeIndex, data.input.gender, rules, birthTimestamp);
+  return { chart, clock, birthTimestamp };
 }
 
 export function createZiweiHoroscopeSampler(params: {

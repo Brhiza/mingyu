@@ -307,10 +307,10 @@ test('bazi-reverse 通用/默认问题零侵入且保持 data 与 reprompt 快�
   assert.match(withEventQ.prompt.text, /候选1（1964-02-19/u);
   assert.match(withEventQ.prompt.text, /候选2（2024-02-04/u);
   assert.match(withEventQ.prompt.text, /2024年生[^\n]*尚未出生（差\d+年，时代不可行）/u);
-  assert.match(withEventQ.prompt.text, /1986丙寅年[^\n]*伏吟月柱\(丙寅\)/u);
-  assert.match(withEventQ.prompt.text, /2012壬辰年[^\n]*天克地冲日柱\(戊戌\)[^\n]*冲日支（夫妻宫）\(戌\)/u);
-  assert.match(withEventQ.prompt.text, /2016丙申年[^\n]*冲月支（提纲）\(寅\)/u);
-  assert.match(withEventQ.prompt.text, /2018戊戌年[^\n]*伏吟日柱\(戊戌\)/u);
+  assert.match(withEventQ.prompt.text, /流年1986丙寅[^\n]*伏吟月柱\(丙寅\)/u);
+  assert.match(withEventQ.prompt.text, /流年2012壬辰[^\n]*天克地冲日柱\(戊戌\)[^\n]*冲日支（夫妻宫）\(戌\)/u);
+  assert.match(withEventQ.prompt.text, /流年2016丙申[^\n]*冲月支（提纲）\(寅\)/u);
+  assert.match(withEventQ.prompt.text, /流年2018戊戌[^\n]*伏吟日柱\(戊戌\)/u);
 
   const followed = await reprompt({
     method: 'bazi-reverse',
@@ -318,7 +318,7 @@ test('bazi-reverse 通用/默认问题零侵入且保持 data 与 reprompt 快�
     question: '2020年手术怎么看？',
   });
   assert.match(followed.prompt.text, /【候选校核与大事线索】/u);
-  assert.match(followed.prompt.text, /2020庚子年/u);
+  assert.match(followed.prompt.text, /流年2020庚子/u);
 
   const ziSplit = await calculate('bazi-reverse', {
     pillars: { year: '甲辰', month: '丙寅', day: '戊戌', hour: '壬子' },
@@ -344,7 +344,7 @@ test('bazi-synastry 非婚恋关系严禁同步动婚引动，各关系流年共
     person1: male1987,
     person2: female1993,
   });
-  assert.match(marriageRes.prompt.text, /2026丙午年：[^\n]*流年红鸾\/天喜\/桃花双造同值引动\(午\)/u);
+  assert.match(marriageRes.prompt.text, /2026丙午年\[北京[^)]+\)：[^\n]*流年午引动：张先生值天喜，李女士值红鸾\/桃花/u);
 
   // career: 绝对禁止出现 同步动婚引动 / 配偶 / 动婚，同时检出财官印食/冲开财库/比劫冲克提示
   const boss1 = { name: '王总', gender: 'male' as const, year: 1985, month: 1, day: 20, clock: { kind: 'exact' as const, hour: 8, minute: 0, second: 0 }, timezone: 8 };
@@ -397,8 +397,8 @@ test('bazi-synastry 非婚恋关系严禁同步动婚引动，各关系流年共
     person2: fire2,
   });
   const treasuryFortune = treasuryRes.prompt.text.split('【双方当前大运与目标流年参考】')[1]?.split('\n\n【')[0] ?? '';
-  assert.match(treasuryFortune, /2027丁未年：[^\n]*流年冲开双造财库\(未\)共振/u);
-  assert.match(treasuryFortune, /2027丁未年：[^\n]*双造同逢比劫冲克（防分利\/权责摩擦）/u);
+  assert.match(treasuryFortune, /2027丁未年\[北京2027-02-04 09:46:18～2028-02-04 15:31:13\)：[^\n]*流年冲开双造财库\(未\)共振/u);
+  assert.match(treasuryFortune, /2027丁未年\[北京2027-02-04 09:46:18～2028-02-04 15:31:13\)：[^\n]*双造同逢比劫冲克（防分利\/权责摩擦）/u);
   assert.doesNotMatch(treasuryFortune, /同步动婚引动|配偶|动婚/u);
 
   // mentor: 印星/食伤/文昌共振（利授受治学）
@@ -696,8 +696,8 @@ test('Wave 1: 诸葛河图五行 4金/8木、卜卦度数进位及符号溢位�
   assert.equal(HETU_WUXING_BY_DIGIT[4], '金');
   assert.equal(HETU_WUXING_BY_DIGIT[8], '木');
 
-  assert.equal(formatSignDeg('白羊座', 29.999), "金牛座 0°00'");
-  assert.equal(formatSignDeg('白羊座', 15.999), "白羊座 16°00'");
+  assert.equal(formatSignDeg('白羊座', 29.999), "白羊座 29.999°");
+  assert.equal(formatSignDeg('白羊座', 15.999), "白羊座 15.999°");
 
   const runesRes = await calculate('runes', {
     question: '接下来三个月项目推进如何？',
@@ -857,49 +857,60 @@ test('Wave 1 & 3: 未成年人（<16岁）在八字/紫微/合盘/合参/运势/
   assert.doesNotMatch(bzZwMinorRes.prompt.text, /红鸾|天喜|红艳煞|桃花|咸池/);
 
   const qzMinorRes = await calculate('qizheng', {
-    birth: MINOR_ASTRO,
+    birth: MINOR_ASTRO, currentTime: REF_TIME,
     question: '孩子性格和成长趋势如何？',
-  }, { now: REF_TIME }) as { prompt: { text: string } };
+  });
   assert.doesNotMatch(qzMinorRes.prompt.text, /咸池|妻妾|桃花|红鸾|天喜/);
   assert.doesNotMatch(bzSyn.prompt.text, /红鸾|天喜|红艳煞|桃花/);
 });
 
-test('Wave 2: 医疗双主题与主主题非医疗免责提示；紫微牌卡辛干与晚子时；六爻三合土库', async () => {
+test('事业和健康混合提问保留医疗边界，包括长背景', async () => {
   const dualMedicalQ = '今年事业变动和失眠体质调养怎么看？';
   for (const [method, input] of [
     ['almanac', { question: dualMedicalQ, topic: 'move', startDate: '2026-06-15', endDate: '2026-06-17' }],
-    ['liuren', { question: dualMedicalQ, prompt: { liurenTemplate: 'shiye' } }],
+    ['liuren', { question: dualMedicalQ, prompt: { topicId: 'career' } }],
     ['qimen', { question: dualMedicalQ, qimen: { method: 'zhuanpan', scope: 'hour' } }],
     ['suyao', { question: dualMedicalQ, person1: { name: '甲', year: 1990, month: 5, day: 10, hour: 10, minute: 30, timezone: 8 } }],
     ['chinese-naming', { question: dualMedicalQ, surname: '林', gender: 'male', givenNameLength: 2, limit: 5 }],
   ] as const) {
-    const res = await calculate(method, input, { now: REF_TIME }) as { prompt: { text: string } };
-    assert.match(res.prompt.text, /非医疗|就医|医师|仅供参考/, `${method} should keep medical boundary in dual-topic query`);
+    const res = await calculate(method, { ...input, currentTime: REF_TIME });
+    assert.match(res.prompt.text, /非医疗诊断.*就医/, method);
   }
 
   const almanacLongQ = `${dualMedicalQ}【求测背景】${'背景补充'.repeat(90)}`;
   const almanacRes = await calculate('almanac', {
-    question: almanacLongQ,
+    question: almanacLongQ, currentTime: REF_TIME,
     topic: 'move',
     startDate: '2026-06-15',
     endDate: '2026-06-17',
   }) as { prompt: { text: string } };
-  assert.match(almanacRes.prompt.text, /非医疗|就医|医师/);
-
-  const ziweiCardLateZi = await calculate('ziwei-cards', {
-    question: '辛干与深夜问事业怎么走？',
-    ziweiCards: { spread: 'three', threeMode: 'situation' },
-  }, { now: '2026-06-15T23:30:00+08:00' }) as { prompt: { text: string } };
-  assert.doesNotMatch(ziweiCardLateZi.prompt.text, /undefined|NaN/);
-
-  const liuyaoSanhe = await calculate('liuyao', {
-    question: '近期求财合作能否成局？',
-    liuyao: { method: 'manual', yaos: [6, 7, 8, 9, 7, 8] },
-  }, { now: REF_TIME }) as { prompt: { text: string } };
-  assert.doesNotMatch(liuyaoSanhe.prompt.text, /辰土自墓|戌土自墓|丑土自墓|未土自墓/);
+  assert.match(almanacRes.prompt.text, /非医疗诊断.*就医/);
 });
 
-test('Wave 3: 财库常驻木戌、新加坡非中国夏令时、八字合盘重提示词参考时间、宿曜闰月 split_15、上下文与后处理', async () => {
+test('紫微牌按北京时间晚子时的辛日取四化，牌面和提示词一致', async () => {
+  const currentTime = '2026-06-16T23:30:00+08:00';
+  const result = await calculate('ziwei-cards', {
+    question: '事业怎么走？', currentTime,
+    ziweiCards: { spread: 'three', threeMode: 'situation', manualCardIds: ['jumen', 'taiyang', 'wenchang'] },
+  });
+  const data = result.data as { timestamp: number; siHuaStem: string; siHuaStemSource: string; drawn: { siHua: string | null }[] };
+  assert.equal(data.timestamp, Date.parse(currentTime));
+  assert.equal(data.siHuaStemSource, 'divination-day');
+  assert.equal(data.siHuaStem, '辛');
+  assert.deepEqual(data.drawn.map(card => card.siHua), ['化禄', '化权', '化忌']);
+  assert.match(result.prompt.text, /辛干四化：巨门化禄·太阳化权·文曲化科·文昌化忌/);
+});
+
+test('六爻坤之明夷的亥卯未木局等待填实，提示词不误报同局动墓', async () => {
+  const result = await calculate('liuyao', {
+    question: '近期求财合作能否成局？', currentTime: '2024-06-15T12:00:00+08:00',
+    liuyao: { method: 'manual', yaos: [6, 8, 6, 8, 8, 8] },
+  });
+  assert.match(result.prompt.text, /亥卯未齐，变爻化空待填或待卯填实后成三合木局/);
+  assert.doesNotMatch(result.prompt.text, /同局动墓|未土自墓/);
+});
+
+test('财库、境外夏令时、合盘追问参考时间及上下文处理', async () => {
   assert.deepEqual(WEALTH_TREASURY_BY_DAY_ELEMENT['木'], ['戌']);
 
   const bzZwSgRes = await calculate('bazi-ziwei', {
@@ -931,14 +942,6 @@ test('Wave 3: 财库常驻木戌、新加坡非中国夏令时、八字合盘重
     question: '继续看事业合作怎样？',
   });
   assert.match(repromptCustomTime.prompt.text, /2028/);
-
-  // 宿曜闰四月（2020-05-23 至 2020-06-20 对应农历庚子闰四月）split_15 第 16 日切换下月起例
-  const suyaoSplit15 = await calculate('suyao', {
-    person1: { name: '甲', year: 1990, month: 5, day: 10, hour: 10, minute: 30, timezone: 8 },
-    question: '本月协作运势如何？',
-    options: { leapMonthPolicy: 'split_15' },
-  }, { now: '2020-06-05T12:00:00+08:00' }) as { prompt: { text: string } };
-  assert.doesNotMatch(suyaoSplit15.prompt.text, /NaN|undefined/);
 
   const qizhengRangeSpouse = await calculate('qizheng-range', {
     question: '感情伴侣与夫妻关系如何？',

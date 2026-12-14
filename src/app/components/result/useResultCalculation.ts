@@ -71,6 +71,11 @@ function createResultSession(callbacks: () => ResultPageOptions, updateView: (st
 
   function changePromptDraft(update: Partial<Pick<ResultState, 'questionDraft' | 'supplementary'>>, apply = false) {
     if (Object.keys(update).length) {
+      if (state.currentCtx?.mode === 'divination' && update.questionDraft !== undefined
+          && update.questionDraft.trim() !== state.questionDraft.trim()
+          && (state.supplementary.gender || state.supplementary.birthDate || state.supplementary.birthYear)) {
+        state.supplementary = { ...state.supplementary, pendingBackground: true };
+      }
       Object.assign(state, update);
       rt.promptDirty = true;
       render();
@@ -170,6 +175,14 @@ function createResultSession(callbacks: () => ResultPageOptions, updateView: (st
     setTiming(mode: FortuneTimingMode) {
       clearAutoStartAi(state, rt);
       state.selectedTimingMode = mode;
+      state.promptOptionsVersion++;
+      render();
+      void refreshPrompt();
+    },
+    setReadingSchools(options: NonNullable<ResultState['schoolOverride']>) {
+      if (state.currentCtx?.mode !== 'divination' || !state.latestResult?.data) return;
+      clearAutoStartAi(state, rt);
+      state.schoolOverride = options;
       state.promptOptionsVersion++;
       render();
       void refreshPrompt();

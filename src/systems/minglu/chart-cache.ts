@@ -1,6 +1,6 @@
-import { documentPrompt } from '../../prompt/prompt-document';
-import { remember, reuseMingluChart, rotatingChartLimit } from './cache-store';
-import { mingluBazi, retimeMingluBazi } from './bazi-cache';
+import { MINGLU_PRIVATE_NATAL, remember, reuseMingluChart, rotatingChartLimit } from './cache-store';
+import { mingluBazi } from './bazi-cache';
+import { renderBaziResultWithRelations } from '../bazi';
 import { isFrozenDataset } from '../../lib/frozen';
 import { birthTimezoneMinutes } from '../birth-time';
 import type { RuntimeContext } from '../../core/runtime-context';
@@ -15,8 +15,8 @@ import { renderMayaPrompt } from '../maya';
 import { buildQizhengPromptMeta, qizheng, renderQizhengData } from '../qizheng';
 import { buildQimenLifetimePromptMeta, qimenLifetime, renderQimenLifetime } from '../qimen-lifetime';
 import { resolveLifetimeFlowYear } from '../qimen/lifetime/dynamic';
-import { isQimenLifetimeStageActive } from '../qimen/lifetime/stages';
-import { buildZiweiPromptMeta, renderZiweiIndependentData, ziweiIndependent } from '../ziwei';
+import { qimenLifetimeReference } from '../qimen/lifetime/stages';
+import { buildZiweiPromptMeta, renderZiweiIndependentData, prepareZiweiCalculation } from '../ziwei';
 import { renderSuyaoData } from '../suyao/prompt';
 import { normalizeGrahaName } from '../vedic/analysis';
 import { renderVedicData } from '../vedic/prompt';
@@ -24,8 +24,7 @@ import { getSolarTermPillarsAt } from '../calendar';
 import { UNIVERSAL_DEFAULTS } from '../defaults';
 import { resolveFortuneTimingMode, type FortuneTimingMode, type FortuneTimingOptions } from '../../router-model/fortune-timing-provider';
 import { ensureClimateRulesLoaded } from '../bazi/climate';
-import { renderBaziPrompt } from '../bazi/render';
-import { civilDateAtReference, createTimezoneOffsetReader, HOUR_MS, parseIsoTimestamp, shiftUtcTimestampByTimezone } from '../shared/civil-time';
+import { civilDateAtReference, createTimezoneOffsetReader, parseIsoTimestamp, shiftUtcTimestampByTimezone } from '../shared/civil-time';
 import { calculateMinglu, type MingluAstrolabeResult, type MingluBazhaiResult, type MingluComputed, type MingluHumanDesignResult, type MingluLifetimeResult, type MingluMayaResult, type MingluQizhengResult, type MingluSource, type MingluSubsystemRunners, type MingluSuyaoResult, type MingluVedicResult, type MingluZiweiResult, } from './orchestrate';
 
 export { mingluBaziTiming, retimeMingluBazi } from './bazi-cache';
@@ -104,22 +103,16 @@ function lifetimeCaptionKey(
 ): string | null {
   const refTs = parseIsoTimestamp(referenceTime);
   if (!Number.isFinite(refTs)) return null;
-  const offset = data.basis.timeZoneId
-    ? createTimezoneOffsetReader(data.basis.timeZoneId)(refTs)
-    : data.basis.timezone;
-  const refDate = new Date(refTs + Math.round(offset * HOUR_MS));
-  const civilDate = refDate.toISOString().slice(0, 10);
-  const refYear = refDate.getUTCFullYear();
-  const currentStageIndex = data.stages.find((stage) => isQimenLifetimeStageActive(stage, refTs, civilDate))?.stageIndex ?? -1;
-  const { flowYear } = resolveLifetimeFlowYear(refTs, refYear);
-  return JSON.stringify([question, civilDate, timingMode, currentStageIndex, flowYear]);
+  const { refDate, refDateStr, current, beforeBirth } = qimenLifetimeReference(data, refTs);
+  const { flowYear } = resolveLifetimeFlowYear(refTs, refDate.getUTCFullYear());
+  return JSON.stringify([question, refDateStr, timingMode, beforeBirth, current?.stageIndex, flowYear]);
 }
 
 async function mingluLifetime(
-  input: Pick<Parameters<typeof qimenLifetime>[0], 'birth' | 'gender' | 'juMethod' | 'question'>,
+  input: Parameters<MingluSubsystemRunners['lifetime']>[0],
   referenceTime: string, timingMode: FortuneTimingMode,
 ) {
-  const key = JSON.stringify([input.birth, input.gender, input.juMethod]);
+  const key = JSON.stringify([input.birth, input.gender, input.juMethod, input.method, input.centerPalace, input.feipanMode]);
   const entry = recentLifetimeCharts.get(key);
   if (entry) {
     const captionKey = lifetimeCaptionKey(entry.chart.data, input.question, referenceTime, timingMode);
@@ -134,7 +127,7 @@ async function mingluLifetime(
   return chart;
 }
 
-function mingluZiweiKey(source: Omit<Parameters<typeof ziweiIndependent>[0], 'question' | 'currentTime'>, currentTime?: string) {
+function mingluZiweiKey(source: Omit<Parameters<typeof prepareZiweiCalculation>[0], 'question' | 'currentTime'>, currentTime?: string) {
   return JSON.stringify([source, source.dailyRange && currentTime]);
 }
 
@@ -156,17 +149,17 @@ function explicitZiweiHourKey(source: Parameters<typeof mingluZiweiKey>[0]) {
   return { key, timestamp, localDateTime, referenceTime };
 }
 
-async function mingluZiwei(input: Parameters<typeof ziweiIndependent>[0], currentTime: string | undefined,
+async function mingluZiwei(input: Parameters<typeof prepareZiweiCalculation>[0], currentTime: string | undefined,
   timingMode: FortuneTimingMode) {
   if (!validReferenceClock(currentTime) || input.birth.clock.kind !== 'exact') {
-    return ziweiIndependent(input, currentTime, { timingMode });
+    return prepareZiweiCalculation(input, currentTime, { timingMode });
   }
   const { question, currentTime: _currentTime, ...source } = input;
   const key = mingluZiweiKey(source, currentTime);
   const entry = recentZiweiCharts.get(key);
   if (entry) {
     const prompt = await ziweiCaption(entry, question, currentTime, timingMode);
-    return { ...entry.chart, prompt, promptMeta: buildZiweiPromptMeta(entry.chart.data, { timingMode }) };
+    return { ...entry.chart, prompt, promptMeta: buildZiweiPromptMeta(entry.chart.data, { timingMode }, currentTime) };
   }
   const hour = explicitZiweiHourKey(source);
   const hourly = hour && recentZiweiHours.get(hour.key);
@@ -178,10 +171,11 @@ async function mingluZiwei(input: Parameters<typeof ziweiIndependent>[0], curren
       input: { ...hourly.data.input, referenceTime: hour.referenceTime },
       reference: { ...reference, utcTimestamp: hour.timestamp, localDateTime: hour.localDateTime },
     };
-    const prompt = await renderZiweiIndependentData(updatedData, question, undefined, undefined, { timingMode }, hour.referenceTime);
+    // 飞化链只依本命十二宫与同一张盘的四化表。参考时刻、运限和问事仍按本次数据渲染。
+    const prompt = await renderZiweiIndependentData(updatedData, question, undefined, hourly.flyingTrace, { timingMode }, hour.referenceTime);
     return { ...hourly, data: updatedData, prompt, promptMeta: buildZiweiPromptMeta(updatedData, { timingMode }) };
   }
-  const result = await ziweiIndependent(input, currentTime, { timingMode });
+  const result = await prepareZiweiCalculation(input, currentTime, { timingMode });
   rememberChart(recentZiweiCharts, key, result, ziweiCaptionKey(result, question, currentTime, timingMode));
   if (hour) remember(recentZiweiHours, hour.key, result, rotatingChartLimit);
   return result;
@@ -197,33 +191,18 @@ const qizhengCaptionKey = ({ birth, flow }: MingluQizhengResult['data']['input']
   JSON.stringify([question, flow ?? civilDateAtReference(currentTime, birth, 8), timingMode]);
 const astrolabeCaptionKey = (question: string, currentTime: string, timingMode: FortuneTimingMode) => JSON.stringify([question, currentTime, timingMode]);
 
-export function mingluQizhengCaption(chart: MingluQizhengResult, question: string, currentTime: string, timingMode: FortuneTimingMode) {
-  const { input } = chart.data;
-  const entry = recentQizhengCharts.get(mingluQizhengKey(input));
-  const render = (result: MingluQizhengResult) => renderQizhengData(result.data, question, undefined, currentTime, timingMode);
-  return entry && validReferenceClock(currentTime) ? chartCaption(entry, qizhengCaptionKey(input, question, currentTime, timingMode), render) : render(chart);
-}
-
 async function mingluQizheng(input: Parameters<typeof qizheng>[0], context: RuntimeContext | undefined, timingMode: FortuneTimingMode) {
   const { question, currentTime } = input;
-  const calculate = () => qizheng(input, context, { timingMode });
+  const calculate = () => qizheng(input, context, { timingMode }, MINGLU_PRIVATE_NATAL);
   if (!validReferenceClock(currentTime)) return calculate();
   const result = await readCaptionedChart(recentQizhengCharts, mingluQizhengKey(input),
     qizhengCaptionKey(input, question, currentTime, timingMode), calculate,
-    ({ data }) => renderQizhengData(data, question, undefined, currentTime, timingMode));
+    ({ data }) => renderQizhengData(data, question, undefined, currentTime, timingMode, 'embedded'));
   return { ...result, promptMeta: buildQizhengPromptMeta(result.data, timingMode) };
 }
 
 function mingluAstrolabeKey({ birth, flow, options }: MingluAstrolabeResult['data']['input']) {
   return JSON.stringify([birth, flow, options, getEmbeddedEphemerisEpoch()]);
-}
-
-export function mingluAstrolabeCaption(chart: MingluAstrolabeResult, question: string, timingMode: FortuneTimingMode) {
-  const { currentTime, data: { input } } = chart;
-  const entry = input.options?.includeAsteroids ? undefined : recentAstrolabeCharts.get(mingluAstrolabeKey(input));
-  const render = (result: MingluAstrolabeResult) =>
-    renderAstrolabeIndependentData(result.data, question, undefined, { referenceTime: currentTime, timingMode });
-  return entry && validReferenceClock(currentTime) ? chartCaption(entry, astrolabeCaptionKey(question, currentTime, timingMode), render) : render(chart);
 }
 
 async function mingluAstrolabe(input: Parameters<typeof astrolabeForMinglu>[0], context: RuntimeContext | undefined, timingMode: FortuneTimingMode) {
@@ -249,27 +228,45 @@ async function ziweiCaption(entry: MingluChart<MingluZiweiResult>, question: str
   const captionKey = ziweiCaptionKey(entry.chart, question, currentTime, timingMode);
   const cached = entry.captions.get(captionKey);
   if (cached !== undefined) return cached;
-  const prompt = await renderZiweiIndependentData(entry.chart.data, question, undefined, undefined, { timingMode }, currentTime);
+  const prompt = await renderZiweiIndependentData(entry.chart.data, question, undefined, entry.chart.flyingTrace, { timingMode }, currentTime);
   remember(entry.captions, captionKey, prompt, 2);
   return prompt;
-}
-
-async function renderMingluZiwei(result: MingluZiweiResult, question: string, currentTime: string, timingMode: FortuneTimingMode) {
-  const key = mingluZiweiKey(result.data.input, currentTime);
-  const entry = recentZiweiCharts.get(key);
-  const prompt = entry ? await ziweiCaption(entry, question, currentTime, timingMode)
-    : await renderZiweiIndependentData(result.data, question, undefined, undefined, { timingMode }, currentTime);
-  return { ...result, prompt };
 }
 
 export const mingluTopicCaptions = {
   bazhai: ({ data }: MingluBazhaiResult, question: string, options?: Parameters<typeof bazhai>[0]['prompt']) =>
     renderBazhaiPrompt(data, question, options),
   vedic: ({ data }: MingluVedicResult, question: string) => renderVedicData(data, question, data.input.prompt, normalizeGrahaName),
-  suyao: ({ data }: MingluSuyaoResult, question: string) => renderSuyaoData(data, question, data.input.prompt),
+  suyao: ({ data }: MingluSuyaoResult, question: string) => renderSuyaoData(data, question, data.input.prompt, 'embedded'),
   humanDesign: ({ data }: MingluHumanDesignResult, question: string) => renderHumanDesignPrompt(data, question, data.input.prompt),
   maya: ({ data }: MingluMayaResult, question: string) => renderMayaPrompt(data, question, data.input.prompt),
 };
+
+// 同一参考时刻和模式只更新各章的问事内容。复用核验过的盘面，避免二次装载星历。
+export async function renderMingluChapters(original: MingluComputed, question: string, context?: RuntimeContext): Promise<MingluComputed> {
+  const { baziResult, ziweiResult, astrolabeResult, qizhengResult, qimenLifetimeResult, timingMode,
+    subsystemSources: { currentTime, timingReference } } = original;
+  const [bazi, ziweiPrompt] = await Promise.all([
+    renderBaziResultWithRelations({ ...baziResult.data.input, question }, baziResult.data,
+      context, currentTime, timingMode, original.patternRelations),
+    ziweiResult && renderZiweiIndependentData(ziweiResult.data, question, undefined, ziweiResult.flyingTrace, { timingMode }, currentTime),
+  ]);
+  const caption = <T extends { prompt: { text: string } }>(item: T | null, render: (item: T, question: string) => { text: string }) =>
+    item && { ...item, prompt: render(item, question) };
+  return {
+    ...original, ...bazi, baziQuestion: question, topicChapterQuestion: question,
+    ziweiResult: ziweiResult && ziweiPrompt ? { ...ziweiResult, prompt: ziweiPrompt } : null,
+    astrolabeResult: caption(astrolabeResult, (item) => renderAstrolabeIndependentData(item.data, question,
+      undefined, { referenceTime: item.data.flow ? timingReference : currentTime, timingMode })),
+    qizhengResult: caption(qizhengResult, (item) => renderQizhengData(item.data, question, undefined, currentTime, timingMode, 'embedded')),
+    qimenLifetimeResult: timingReference ? caption(qimenLifetimeResult, (item) => renderQimenLifetime(item.data, question, undefined, timingReference, timingMode)) : qimenLifetimeResult,
+    bazhaiResult: caption(original.bazhaiResult, mingluTopicCaptions.bazhai),
+    vedicResult: caption(original.vedicResult, mingluTopicCaptions.vedic),
+    suyaoResult: caption(original.suyaoResult, mingluTopicCaptions.suyao),
+    humanDesignResult: caption(original.humanDesignResult, mingluTopicCaptions.humanDesign),
+    mayaResult: caption(original.mayaResult, mingluTopicCaptions.maya),
+  };
+}
 
 const cachedRunners: MingluSubsystemRunners = {
   bazi: mingluBazi,
@@ -281,21 +278,21 @@ const cachedRunners: MingluSubsystemRunners = {
   lifetime: mingluLifetime,
   vedic: async ({ question, ...source }, timingReference, currentTime) => {
     const { vedic } = await import('../vedic');
-    const calculate = () => vedic({ ...source, question }, currentTime);
+    const calculate = () => vedic({ ...source, question }, currentTime, MINGLU_PRIVATE_NATAL);
     return timingReference ? readCaptionedChart(recentVedicCharts, JSON.stringify([source, timingReference]), question, calculate,
       (chart) => mingluTopicCaptions.vedic(chart, question)) : calculate();
   },
   suyao: async ({ question, ...source }, timingReference) => {
     const { suyao } = await import('../suyao');
-    const calculate = () => suyao({ ...source, question }, timingReference);
+    const calculate = () => suyao({ ...source, question }, timingReference, 'embedded');
     const date = timingReference && civilDateAtReference(timingReference, source.person1, 8);
     return date ? readCaptionedChart(recentSuyaoCharts, JSON.stringify([source, date, getEmbeddedEphemerisEpoch()]), question, calculate,
       (chart) => mingluTopicCaptions.suyao(chart, question)) : calculate();
   },
   humanDesign: async ({ question, ...source }, timingReference) => {
     const { humanDesign } = await import('../human-design');
-    const calculate = () => humanDesign({ ...source, question }, timingReference);
-    return timingReference ? readCaptionedChart(recentHumanDesignCharts, JSON.stringify([source, timingReference]), question, calculate,
+    const calculate = () => humanDesign({ ...source, question }, timingReference, MINGLU_PRIVATE_NATAL);
+    return timingReference ? readCaptionedChart(recentHumanDesignCharts, JSON.stringify([source, timingReference, getEmbeddedEphemerisEpoch()]), question, calculate,
       (chart) => mingluTopicCaptions.humanDesign(chart, question)) : calculate();
   },
   maya: async ({ question, ...source }, timingReference) => {
@@ -335,25 +332,4 @@ export async function readPrivateMingluComputed(
   if (!currentTime || (context?.asteroidData && includesMingluAsteroids(source))) return calculate();
   const key = JSON.stringify([source, question, currentTime, timingMode, datasetId, getEmbeddedEphemerisEpoch()]);
   return reuseMingluChart(recentMingluCharts, key, calculate);
-}
-
-export async function withMingluQuestion(computed: MingluComputed, question: string, currentTime: string,
-  timingMode = computed.timingMode, full = false) {
-  const { baziResult, ziweiResult, astrolabeResult, qizhengResult, qimenLifetimeResult } = computed;
-  const baziPrompt = full && question !== computed.baziQuestion
-    ? await renderBaziPrompt(baziResult.data, question, undefined, undefined,
-      'dynamicTriggers' in baziResult ? baziResult.dynamicTriggers : undefined,
-      computed.subsystemSources.currentTime, timingMode, computed.patternRelations)
-    : documentPrompt(retimeMingluBazi({ ...computed, timingMode }, question));
-  const ziwei = ziweiResult && await renderMingluZiwei(ziweiResult, question, currentTime, timingMode);
-  return {
-    ...computed,
-    timingMode,
-    baziQuestion: question,
-    baziResult: { ...baziResult, prompt: baziPrompt },
-    ziweiResult: ziwei,
-    astrolabeResult: astrolabeResult && { ...astrolabeResult, prompt: mingluAstrolabeCaption(astrolabeResult, question, timingMode) },
-    qizhengResult: qizhengResult && { ...qizhengResult, prompt: mingluQizhengCaption(qizhengResult, question, currentTime, timingMode) },
-    qimenLifetimeResult: qimenLifetimeResult && { ...qimenLifetimeResult, prompt: renderQimenLifetime(qimenLifetimeResult.data, question, undefined, computed.baziResult.data.input.referenceTime ?? currentTime, timingMode) },
-  } satisfies MingluComputed;
 }

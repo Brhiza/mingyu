@@ -1,3 +1,7 @@
+import { missingLifeYearNote, prepareQuestionPeriods, renderQuestionPeriods } from './liuren/life-year';
+import { futureDaysForQuestion } from '../router-model/feature-query';
+import { noblemanBasisText } from './nobleman-prompt';
+import { isTianyiTable } from './shared/tianyi';
 import { formatPromptQuestion } from '../prompt/prompt-question';
 import { LIUCHONG_MAP, SHENG_BY_MAP } from './ganzhi-foundation';
 import type { z } from 'zod';
@@ -9,7 +13,7 @@ import { analyzeFourGreatVoid, analyzeJinkoujueEvidence } from './jinkoujue/evid
 import {
   analyzeJinkoujueRelations,
   buildJinkoujueExtendedNotes,
-  resolveJinkouTargetDay,
+  resolveJinkouTargetDays,
   summarizeJinkoujueActionVerdict,
 } from './jinkoujue/relations';
 import { inputError } from '../core/domain-error-base';
@@ -25,7 +29,7 @@ import {
 } from './classics/index';
 import reference from './jinkoujue-reference.json';
 import { noblemanDayNightRange, readNoblemanDayNightBasis, type SunlightAt } from './nobleman-day-night';
-import { assertRangePillars, describeRangeTimeStandard, parseDivinationRange, partitionDivinationRange, renderDivinationRangePrompt, withoutCachedEvidence } from './divination-range';
+import { assertRangePillars, describeRangeTimeStandard, matchesDivinationRangeSnapshot, parseDivinationRange, partitionDivinationRange, renderDivinationRangePrompt, withoutCachedEvidence } from './divination-range';
 import { buildMethodSituationDigest } from './situation-digest';
 import { buildJinkoujueLifeYearSection } from './situation-digest/liuren';
 import { buildJinkoujueTopicFocusBlock } from './jinkoujue/topic-focus';
@@ -57,7 +61,7 @@ async function compute(date: Date, settings: Settings = {}, randomOutcome?: numb
 }
 
 
-function buildPrompt(data: Result, question: string, options: Input['prompt'], now: string, includeQuestion = true) {
+function buildPrompt(data: Result, question: string, options: Input['prompt'], now: string, includeQuestion = true, days = futureDaysForQuestion(question)) {
   const evidence = data.evidenceAnalysis;
   const fourGreatVoid = evidence.fourGreatVoid;
   const { monthBranch, branch: useBranch, monthJiangQi } = evidence.useMonthState;
@@ -95,16 +99,17 @@ function buildPrompt(data: Result, question: string, options: Input['prompt'], n
     : '';
   const lifeYearSection = buildJinkoujueLifeYearSection(
     question,
-    data.timestamp,
+    data.termReferenceTimestamp ?? data.timestamp,
     data.positions,
     data.xunKong,
   );
   const digestLines = buildMethodSituationDigest('jinkoujue', data, question);
-  const targetDay = resolveJinkouTargetDay(data.timestamp, question);
-  const targetDayLine = targetDay ? `目标日（${targetDay.label}）：${targetDay.dateStr} ${targetDay.dayGanZhi}日` : '';
+  const targetDays = resolveJinkouTargetDays(data.termReferenceTimestamp ?? data.timestamp, days);
+  const targetDayLine = targetDays.map(day => `目标日（${day.label}）：${day.dateStr} ${day.dayGanZhi}日`).join('；')
+    + (targetDays.length && data.timeContext ? '（按实际占时的北京时间日期）' : '');
   const setupLine = `四柱：${data.ganzhi.year} ${data.ganzhi.month} ${data.ganzhi.day} ${data.ganzhi.hour}；${data.calculation.methodLabel}；${data.dayNight}（贵人支${data.noblemanBranch}）；月将${data.monthLeader}；${data.yinYangUse.pattern}，以${data.yinYangUse.usePosition}发用`;
   const voidHeader = options?.includeClassics ? `${fourGreatVoid.source}，` : '';
-  const extendedNotes = buildJinkoujueExtendedNotes(data, options?.includeClassics, targetDay);
+  const extendedNotes = buildJinkoujueExtendedNotes(data, options?.includeClassics, targetDays);
   const monthQi = monthJiangQi ? `；月建将气${monthJiangQi}（${monthBranch}月${useBranch}将）` : '';
   const rawCounterItems = evidence.counterEvidenceFacts
     .filter((item) => item.type !== '四大空亡' && !/^(?:贵神|将神|地分)受.+克$/.test(item.promptText));
@@ -129,14 +134,14 @@ function buildPrompt(data: Result, question: string, options: Input['prompt'], n
   );
   const counterLines = [...otherCounterLines, ...mergedSeasonLines];
   const timingConditionsText = (() => {
-    const usePos = evidence.positions.find((p) => p.position === data.yinYangUse.usePosition) ?? evidence.positions[0];
+    const usePos = evidence.positions.find((p) => p.position === data.yinYangUse.usePosition);
     const parts: string[] = [];
     if (usePos) {
       const clash = usePos.branch ? LIUCHONG_MAP[usePos.branch as keyof typeof LIUCHONG_MAP] : undefined;
       if (usePos.isVoid && usePos.branch) {
         parts.push(`发用位「${usePos.position}（${usePos.branch}）」落日旬空（${data.xunKong.join('、')}空），须待出空填实或${clash ? `${clash}日/月` : ''}冲实触发`);
       } else if (usePos.branch) {
-        parts.push(`发用位「${usePos.position}（${usePos.branch}）」不空，先看${usePos.branch}值临或六合之期`);
+        parts.push(`发用位「${usePos.position}（${usePos.branch}）」不落日旬空，先看${usePos.branch}值临或六合之期`);
       }
       const genEl = SHENG_BY_MAP[usePos.element as keyof typeof SHENG_BY_MAP];
       if (genEl) parts.push(`得力窗口看生扶${usePos.element}之气（${genEl}、${usePos.element}日/月）`);
@@ -157,12 +162,12 @@ function buildPrompt(data: Result, question: string, options: Input['prompt'], n
   ].filter(Boolean).join('\n');
   const user = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    lifeYearSection,
-    `【起课与发用】\n${timeText}${targetDayLine ? `｜${targetDayLine}` : ''}\n${setupLine}${monthQi}`,
+    lifeYearSection || missingLifeYearNote(question, data.termReferenceTimestamp ?? data.timestamp),
+    `【起课与发用】\n${timeText}${targetDayLine ? `｜${targetDayLine}` : ''}\n${setupLine}${monthQi}\n起贵：${noblemanBasisText(data, data.calculation.dayNightRule)}；自${data.noblemanBranch}${data.calculation.noblemanDirection}至地分${data.diFenBranch}`,
     `【四位】\n${evidence.positions.map((item) => formatJinkoujuePositionPromptText({ ...item, name: item.position }, { includeElementBasis: false, omitNonVoid: true })).join('｜')}`,
     `【四大空亡】\n${fourGreatVoid.voidElement ? `${voidHeader}日柱${data.ganzhi.day}属${fourGreatVoid.xunHead}旬${fourGreatVoid.voidElement}空。四位核对 ${fourGreatVoid.positions.map((pos) => `${pos.name}${pos.element}${pos.isVoid ? '（空）' : ''}`).join('、')}，发用位${fourGreatVoid.usePositionIsVoid ? '落四大空亡' : '不涉四大空亡'}。` : `${voidHeader}日柱${data.ganzhi.day}属${fourGreatVoid.xunHead}旬（无四大空亡）。`}日旬空 ${data.xunKong.join('、')}。`,
     `【四位生克与主客制衡关系】\n${relationBlock}`,
-    buildJinkoujueTopicFocusBlock(data, question),
+    buildJinkoujueTopicFocusBlock(data, question, selection?.focusTopic),
     counterLines.length ? `【反证】\n${counterLines.join('；')}` : '',
     `【应期条件】\n${timingConditionsText}`,
     selection ? `【解读选择】\n${selection.section}` : '',
@@ -196,20 +201,21 @@ export async function generateJinkouRange(range: Range, settings: Settings = {},
   return { kind: 'range', input: { range, jinkoujue: settings }, source: { startTimestamp: start, endTimestamp: end, endExclusive: true, timezone: 'UTC+08:00' }, status: branches.length === 1 ? 'stable' : 'conditional', branches };
 }
 
-function rangePrompt(range: JinkouRange, question: string, options: Input['prompt'], now: string) {
+async function rangePrompt(range: JinkouRange, question: string, options: Input['prompt'], now: string) {
+  const days = futureDaysForQuestion(question);
+  const periods = await prepareQuestionPeriods(range.branches, question,
+    (timestamp, data) => compute(new Date(timestamp), range.input.jinkoujue, data.calculation.inputBase),
+    days.length > 0);
   return renderDivinationRangePrompt({
     startTimestamp: range.source.startTimestamp,
     endTimestamp: range.source.endTimestamp,
     headerNote: `按${describeRangeTimeStandard(range.input.jinkoujue)}计算日时，按实际起课时刻计算节气与月将。${range.input.jinkoujue.method === 'random' ? '所有分支复用同一次选出的地分。' : ''}`,
-    branches: range.branches,
-    renderBranch: (branch, _index, format) => `${format(branch.startTimestamp)} 至 ${format(branch.endTimestamp)}（起点含、终点不含）；以下课盘时间为该分支起点的代表时刻。\n${buildPrompt(branch.data, question, options, now, false).text}`,
+    branches: periods,
+    dedupe: periods.every(items => items.length === 1),
+    renderBranch: (items, _index, format) => renderQuestionPeriods(items, format, data => buildPrompt(data, question, options, now, false, days).text),
     taskLine: '分别比较各分支的共同点和差异，结论须标明适用时间段；不能把某一分支起点当作确定起课时刻。',
     question,
   });
-}
-
-function stripRangeEvidence(range: JinkouRange) {
-  return { ...range, branches: range.branches.map((branch) => ({ ...branch, data: withoutCachedEvidence(branch.data as unknown as Record<string, unknown>) })) };
 }
 
 export async function promptForJinkouRange(data: unknown, input: Input, now: string) {
@@ -219,8 +225,7 @@ export async function promptForJinkouRange(data: unknown, input: Input, now: str
   const random = input.jinkoujue?.method === 'random' ? saved.branches[0]?.data?.calculation?.inputBase : undefined;
   if (input.jinkoujue?.method === 'random' && (!Number.isInteger(random) || random! < 1 || random! > 12)) throw snapshotTampered('金口诀范围结果缺少有效的随机地分。');
   const expected = await generateJinkouRange(input.range, input.jinkoujue, random);
-  const savedClean = stripRangeEvidence(saved);
-  assertSavedSnapshotMatch(savedClean, stripRangeEvidence(expected), '金口诀范围结果与原始输入不一致。');
+  if (!matchesDivinationRangeSnapshot('jinkoujue', saved, expected)) throw snapshotTampered('金口诀范围结果与原始输入不一致。');
   return rangePrompt(expected, input.question, input.prompt, now);
 }
 
@@ -236,7 +241,7 @@ export async function jinkoujue(input: Input, now: string) {
   if (input.range) {
     const data = await generateJinkouRange(input.range, input.jinkoujue);
     return { data, summary: { title: '金口诀范围起课', tags: [data.status === 'stable' ? '课盘稳定' : '条件分支', `${data.branches.length} 段`], lines: data.branches.map((branch, index) => `分支 ${index + 1}：${new Date(branch.startTimestamp).toISOString()} 至 ${new Date(branch.endTimestamp).toISOString()}（终点不含）；地分${branch.data.diFenBranch}，月将${branch.data.monthLeader}`) },
-      prompt: rangePrompt(data, input.question, input.prompt, now), promptMeta: buildJinkoujuePromptMeta(true) };
+      prompt: await rangePrompt(data, input.question, input.prompt, now), promptMeta: buildJinkoujuePromptMeta(true) };
   }
   const data = await compute(new Date(input.divinationTime ?? now), input.jinkoujue);
   return {
@@ -256,7 +261,7 @@ export async function promptForJinkoujue(value: unknown, question: string, optio
     throw snapshotTampered('金口诀结果缺少有效起课资料。');
   }
   if (data.method === 'random' && data.calculation.inputBase > 12) throw snapshotTampered('金口诀随机地分无效。');
-  if (data.guiRenTable !== undefined && data.guiRenTable !== 'jia-wu-geng-chou-wei' && data.guiRenTable !== 'jia-yang-wu-geng-niu') {
+  if (data.guiRenTable !== undefined && !isTianyiTable(data.guiRenTable)) {
     throw snapshotTampered('金口诀结果包含不支持的贵人起例。');
   }
   // Recalculate from the recorded ground branch, without reconstructing a random process.

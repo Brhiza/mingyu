@@ -1,13 +1,13 @@
-import { namingReading } from '../chinese-naming-pool';
+import { birthElementCheck, manualElementTarget, namingElements } from './element-evidence';
 import type { NamingDataPayload } from '../chinese-naming-relations';
-import { evaluatePhoneticsAndForm, nameReading, type birthForNaming, type nameStructure } from '../naming-foundation';
+import { evaluatePhoneticsAndForm, type birthForNaming, type nameStructure } from '../naming-foundation';
 import {
   isGenericOverviewOnly,
   parseQuestionContext,
   stripNegatedClauses,
   stripQuestionBackground,
 } from '../question-context';
-import { isSmoothNamingSancai } from '../situation-digest/naming';
+import { isSmoothNamingSancai } from './sancai';
 import { civilYmdFromIso, hasMinorTextCue, resolveIsMinor } from '../minor-guard';
 
 type NameAnalysis = ReturnType<typeof nameStructure>;
@@ -34,8 +34,7 @@ export interface ChineseNameRelationsSummary {
 
 export interface ChineseNamingRelationsSummary {
   smoothSancaiCount: number;
-  crossHomophoneCandidates: string[];
-  tabooAlerts: string[];
+  phoneticWarnings: string[][];
 }
 
 const ADULT_CUE_RE = /(?:成年|工作|婚恋|结婚|上班|职场|跳槽|公职)/u;
@@ -46,25 +45,6 @@ function detectIsMinor(question: string, semantic: string, birthYear?: number, s
     return true;
   }
   return subjectRole === '子女晚辈' && !ADULT_CUE_RE.test(semantic);
-}
-
-function resolveBirthAvoidElements(
-  birthContext: NameBirthContext,
-  preference: { stable: string[]; source: string },
-): { favorableAll: string[]; avoidElements: string[] } {
-  const segments = birthContext?.segments ?? [];
-  const common = <T,>(pick: (seg: (typeof segments)[number]) => readonly T[]) =>
-    segments.length ? pick(segments[0]).filter((el) => segments.every((seg) => pick(seg).includes(el))) : [];
-  const stableUnfav = common((s) => s.unfavorable);
-  const usefulUnfav = common((s) => s.usefulGod.unfavorable);
-  const manual = preference.source === '用户指定' || preference.source.includes('手动');
-  const override = new Set(manual ? preference.stable : []);
-  const favorableAll = manual
-    ? [...new Set(preference.stable)]
-    : [...new Set([...preference.stable, ...(birthContext?.stableUsefulGod ?? [])])].filter((el) => !usefulUnfav.includes(el));
-  const rawAvoid = usefulUnfav.length ? usefulUnfav : stableUnfav;
-  const avoidElements = [...new Set(rawAvoid)].filter((el) => !override.has(el) && !favorableAll.includes(el));
-  return { favorableAll, avoidElements };
 }
 
 function gridTag(label: string, g: NameAnalysis['grids'][string]): string {
@@ -99,11 +79,13 @@ export function buildChineseNameTopicFocus(
 
   const { grids, sancaiEvidence, sancai, chars } = data.analysis;
   const pf = evaluatePhoneticsAndForm(chars);
-  const birthLine = data.birthContext || data.preference.source !== '未指定'
+  const birthLine = manualElementTarget(data.preference)
+    ? `指定五行命中：${relations.charFavorableHits.join('、') || '无'}；${birthElementCheck(data.birthContext, chars.filter(c => !c.isSurname).map(c => c.wuxing)) || '未据出生资料判断喜忌'}`
+    : data.birthContext || data.preference.source !== '未指定'
     ? `喜用命中：${relations.charFavorableHits.join('、') || '无'}；避忌冲突：${[...relations.charAvoidHits, ...relations.charConditionalAvoidHits].join('、') || '无'}${relations.gridCoordination.length ? `（${relations.gridCoordination.join('、')}）` : ''}`
     : '未附出生喜用资料，仅依三才五格与音形义评判';
-  const soundCheck = `${relations.toneSummary}，${relations.homophones.length ? `同近音：${relations.homophones.join('、')}` : '无同近音冲突'}${relations.tabooWarnings.length ? `，忌讳提醒：${relations.tabooWarnings.join('、')}` : ''}${pf.soundWarnings.length ? `，声韵：${pf.soundWarnings.join('、')}` : ''}`;
-  const writeCheck = `简体共${pf.simplifiedTotal}画${pf.hardChars.length ? `（高笔画字：${pf.hardChars.join('、')}）` : '（笔画适中易写）'}`;
+  const soundCheck = `${relations.toneSummary}，${relations.homophones.length ? `同近音：${relations.homophones.join('、')}` : pf.missingReading ? '读音待核' : '首读未见同近音冲突'}${relations.tabooWarnings.length ? `，忌讳提醒：${relations.tabooWarnings.join('、')}` : ''}${pf.soundWarnings.length ? `，声韵：${pf.soundWarnings.join('、')}` : ''}`;
+  const writeCheck = `${pf.simplifiedLabel}${pf.hardChars.length ? `（高笔画字：${pf.hardChars.join('、')}）` : pf.simplifiedTotal === null ? '' : '（笔画适中易写）'}`;
 
   let focusLine = '';
   let actionLine = '';
@@ -141,12 +123,13 @@ export function buildChineseNamingTopicFocus(
   data: NamingDataPayload,
   relations: ChineseNamingRelationsSummary,
   question: string,
-): string {
+): { text: string; selected: number[] } {
+  const empty = { text: '', selected: [] as number[] };
   const q = question.trim();
-  if (!q) return '';
+  if (!q) return empty;
   const baseQ = stripQuestionBackground(q);
   const semantic = stripNegatedClauses(baseQ);
-  if (!semantic.trim() || isGenericOverviewOnly(semantic)) return '';
+  if (!semantic.trim() || isGenericOverviewOnly(semantic)) return empty;
   const ctx = parseQuestionContext(q);
   const isMinor = detectIsMinor(q, semantic, data.birthContext?.input?.year ?? ctx.birthYear, ctx.subjectRole);
 
@@ -161,7 +144,7 @@ export function buildChineseNamingTopicFocus(
   const hasAdultRel = !isMinor && (ctx.inferredTopic === 'ganqing' || /婚恋|感情|姻缘|人际/u.test(semantic));
 
   if (!hasBiz && !hasNewborn && !hasRename && !hasCareer && !hasAcademic && !hasWuxing && !hasPhonetics && !hasHealth && !hasAdultRel) {
-    return '';
+    return empty;
   }
 
   let scene = '';
@@ -183,10 +166,10 @@ export function buildChineseNamingTopicFocus(
   else scene = '人际柔和适配';
 
   if (!data.candidates.length) {
-    return `【起名占事专轴·${scene}】\n当前限制条件下未生成可用候选，建议适度放宽字数或用字限制后再按「${scene}」筛选。`;
+    return { text: `【起名占事专轴·${scene}】\n当前限制条件下未生成可用候选，建议适度放宽字数或用字限制后再按「${scene}」筛选。`, selected: [] };
   }
 
-  const { favorableAll, avoidElements } = resolveBirthAvoidElements(data.birthContext, data.preference);
+  const { favorableAll, avoidElements, manual } = namingElements(data.birthContext, data.preference);
   const isJiLevel = (level?: string) => level === '大吉' || level === '吉';
 
   const ranked = data.candidates.map((candidate, index) => {
@@ -200,31 +183,28 @@ export function buildChineseNamingTopicFocus(
     const toneBalanced = pf.tones.includes('平') && pf.tones.includes('仄');
     const structCount = new Set(analysis.chars.map((c) => c.structure).filter(Boolean)).size;
     const structVaried = structCount > 1;
-    const readings = analysis.chars.map((c) => namingReading(nameReading(c)));
-    let hasCrossOrAdjHomophone = false;
-    for (let i = 0; i < readings.length; i += 1) {
-      for (let j = i + 1; j < readings.length; j += 1) {
-        if (readings[i]!.base && readings[i]!.base === readings[j]!.base) hasCrossOrAdjHomophone = true;
-      }
-    }
-    const flaggedInRel =
-      relations.crossHomophoneCandidates.some((s) => s.startsWith(`${candidate.fullName}(`))
-      || relations.tabooAlerts.some((s) => s.startsWith(candidate.fullName));
-    const noHomophoneTaboo = !hasCrossOrAdjHomophone && !flaggedInRel;
+    // 用全部候选逐名取证，不能在截断后的提醒文案中反查姓名。
+    const warnings = relations.phoneticWarnings[index];
+    const soundWeight = (clear: number, conflict: number) => warnings.length ? conflict : pf.missingReading ? 0 : clear;
 
     let priority = (isSmooth ? 14 : 0) + favHits.length * 10 + condHits.length * 4 - avoidHits.length * 20
-      + (toneBalanced ? 6 : 0) + (structVaried ? 5 : 0) + (noHomophoneTaboo ? 12 : -18) - pf.soundWarnings.length * 4;
+      + (toneBalanced ? 6 : 0) + (structVaried ? 5 : 0) + soundWeight(12, -18) - pf.soundWarnings.length * 4;
     if (hasWuxing) priority += favHits.length * 14 - avoidHits.length * 18;
     if (hasCareer) priority += (isJiLevel(analysis.grids.ren.level) ? 10 : 0) + (isJiLevel(analysis.grids.zong.level) ? 10 : 0);
-    if (hasAcademic || hasNewborn) priority += (isJiLevel(analysis.grids.di.level) ? 8 : 0) + (isJiLevel(analysis.grids.ren.level) ? 8 : 0) + (pf.hardChars.length === 0 ? 6 : -4);
-    if (hasPhonetics) priority += (toneBalanced ? 10 : 0) + (structVaried ? 6 : 0) + (noHomophoneTaboo ? 14 : -20) - pf.soundWarnings.length * 8;
+    if (hasAcademic || hasNewborn) priority += (isJiLevel(analysis.grids.di.level) ? 8 : 0) + (isJiLevel(analysis.grids.ren.level) ? 8 : 0) + (pf.hardChars.length ? -4 : pf.simplifiedTotal === null ? 0 : 6);
+    if (hasPhonetics) priority += (toneBalanced ? 10 : 0) + (structVaried ? 6 : 0) + soundWeight(14, -20) - pf.soundWarnings.length * 8;
     if (hasRename) priority += (isJiLevel(analysis.grids.ren.level) ? 8 : 0) + (isJiLevel(analysis.grids.zong.level) ? 8 : 0);
 
-    const favText = favorableAll.length || avoidElements.length
+    const check = manual || data.birthContext?.precision === 'range'
+      ? birthElementCheck(data.birthContext, givenChars.map(c => c.wuxing)) : '';
+    const favText = manual
+      ? `指定五行命中${favHits.join('、') || '无'}${check ? '｜' + check : ''}`
+      : check ? `${favHits.length ? '补喜用' + favHits.join('、') : '无共同喜用命中'}｜${check}`
+      : favorableAll.length || avoidElements.length
       ? `${favHits.length ? `补喜用${favHits.join('、')}` : condHits.length ? `补条件喜用${condHits.join('、')}` : '未中固定喜用'}｜${avoidHits.length ? `涉忌${avoidHits.join('、')}` : '涉忌归零'}`
       : `字五行${givenChars.map((c) => c.wuxing ?? '待考').join('/')}`;
-    const formText = `${toneBalanced ? '平仄错落' : '平仄单一'}/${structVaried ? '字形错落' : '结构同型'}/简${pf.simplifiedTotal}画`;
-    const soundText = noHomophoneTaboo && !pf.soundWarnings.length ? '无跨位谐音及忌字' : `${noHomophoneTaboo ? '无跨位谐音' : '含同近音或忌讳提醒'}${pf.soundWarnings.length ? `(${pf.soundWarnings[0]})` : ''}`;
+    const formText = `${pf.toneLabel}/${structVaried ? '字形错落' : analysis.chars.some(c => !c.structure) ? '结构待考' : '结构同型'}/${pf.simplifiedLabel}`;
+    const soundText = `${warnings.length ? warnings.join('、') : pf.missingReading ? '读音待核' : '首读未见同音或忌讳提醒'}${pf.soundWarnings.length ? `(${pf.soundWarnings[0]})` : ''}`;
     const gridFocus = hasCareer || hasRename
       ? `${gridTag('人格', analysis.grids.ren)}·${gridTag('总格', analysis.grids.zong)}`
       : `${gridTag('人格', analysis.grids.ren)}·${gridTag('地格', analysis.grids.di)}`;
@@ -232,19 +212,21 @@ export function buildChineseNamingTopicFocus(
     return {
       index,
       priority,
-      line: `${candidate.fullName}：三才${analysis.sancaiEvidence.combo}${isSmooth ? '顺通' : `含克(${analysis.sancai.level})`}｜${gridFocus}｜${favText}｜${formText}｜${soundText}`,
+      line: `${candidate.fullName}：三才${analysis.sancaiEvidence.combo}${isSmooth ? '无克' : `含克(${analysis.sancai.level})`}｜${gridFocus}｜${favText}｜${formText}｜${soundText}`,
     };
   }).sort((a, b) => b.priority - a.priority || a.index - b.index);
 
-  const top3 = ranked.slice(0, 3).map((item, idx) => `${idx + 1}. ${item.line}`).join('；');
+  const shortlist = ranked.slice(0, 3);
+  const top3 = shortlist.map((item, idx) => `${idx + 1}. 候选${item.index + 1}·${item.line}`).join('；');
   const guardParts = [
     isMinor ? '新生儿/未成年人起名仅评估三才五格、喜用平衡、音形易写与成长学业气韵，不涉成人话题' : '',
     hasHealth ? '注：起名用字与数理仅作民俗文化参考，不构成医疗诊断或健康评估' : '',
   ].filter(Boolean);
   const guard = guardParts.length ? `（${guardParts.join('；')}）` : '';
-  return [
+  const text = [
     `【起名占事专轴·${scene}】`,
-    `按「${scene}」从 ${data.candidates.length} 组候选中优先筛选前 3 组：${top3}。`,
+    `按「${scene}」从 ${data.candidates.length} 组候选中优先筛选前 ${shortlist.length} 组：${top3}。`,
     ...(guard ? [guard] : []),
   ].join('\n');
+  return { text, selected: shortlist.map(item => item.index) };
 }

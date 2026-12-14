@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { toast } from '../../components/ui/toast';
+import { repromptRecoveryMessage } from '../../core/reprompt-recovery';
 import { type AgentToolTrace } from '../../web/web-agent-storage';
 import type { LocalAgentApplyPayload } from '../components/AgentChatPanel';
 import type { useWorkspaceResultState } from './useWorkspaceResultState';
@@ -75,8 +76,8 @@ export function useWorkspaceAgentNavigation(
     const navigation = beginAgentNavigation();
     try {
       await action(await import('../workspace-agent-actions'), navigation);
-    } catch {
-      if (navigation.isCurrent()) toast.error(failure);
+    } catch (error) {
+      if (navigation.isCurrent()) toast.error(repromptRecoveryMessage(error) ?? failure);
     }
   }
 
@@ -95,7 +96,7 @@ export function useWorkspaceAgentNavigation(
       }, payload));
 
   const handleOpenVisualResultFromAgent = (trace: AgentToolTrace) =>
-    runAgentNavigation('无法打开盘面，请稍后重试。', ({ openVisualResultFromAgentAction }, navigation) =>
+    runAgentNavigation('无法核验原盘，记录已保留。请核对原始资料后重新排盘。', ({ openVisualResultFromAgentAction }, navigation) =>
       openVisualResultFromAgentAction(navigation, trace));
 
   return {

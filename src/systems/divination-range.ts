@@ -1,5 +1,8 @@
 import { inputError } from '../core/domain-error-base';
 import { sameJsonValue } from '../core/json-value';
+import { DERIVED_EVIDENCE_CHART_KEY } from '../core/method-capabilities';
+import type { Method } from '../method-meta';
+import { asRecord } from '../lib/record-coerce';
 import { formatPromptQuestion } from '../prompt/prompt-question';
 import { divinationBoundaries, type TrueSolarClockBasis } from './divination-boundaries';
 import { lunarDateDiscrepancy } from './birth-time';
@@ -9,10 +12,11 @@ import { formatBeijingDateTime, formatCivilDateTime, getCivilDateTimeAtFixedOffs
 export function buildDivinationRangeBackground(
   timestamp: number,
   wall: ReturnType<typeof getCivilDateTimeAtFixedOffset>,
+  lunarWall = wall,
 ) {
-  const lunar = getProlepticGregorianSolarDay(wall).getLunarDay();
+  const lunar = getProlepticGregorianSolarDay(lunarWall).getLunarDay();
   const month = lunar.getLunarMonth();
-  const lunarDateWarning = lunarDateDiscrepancy(wall);
+  const lunarDateWarning = lunarDateDiscrepancy(lunarWall);
   return {
     solar: { year: wall.year, month: wall.month, day: wall.day },
     ...(lunarDateWarning ? { lunarDateWarning } : {}),
@@ -128,19 +132,27 @@ export function withoutCachedEvidence<T extends Record<string, unknown>>(chart: 
   return rest;
 }
 
-export function matchesDivinationRangeSnapshot<
-  TBranch extends Record<string, unknown>,
-  TRange extends { branches: readonly TBranch[] },
->(
-  saved: TRange,
-  expected: TRange,
-  sameBranch: (savedBranch: TBranch, expectedBranch: TBranch) => boolean,
+/** 仅忽略精简令牌不保存、可按本次问题重建的证据。区间边界、分支背景及全部盘面字段必须一致。 */
+export function matchesDivinationRangeSnapshot(
+  method: Method,
+  saved: { branches: readonly unknown[] },
+  expected: { branches: readonly unknown[] },
 ): boolean {
+  const key = DERIVED_EVIDENCE_CHART_KEY[method];
+  if (!key || !Array.isArray(saved.branches)) return false;
   const { branches, ...metadata } = saved;
   const { branches: expectedBranches, ...expectedMetadata } = expected;
   return sameJsonValue(metadata, expectedMetadata)
     && branches.length === expectedBranches.length
-    && branches.every((branch, index) => Boolean(branch) && typeof branch === 'object' && !Array.isArray(branch) && sameBranch(branch, expectedBranches[index]));
+    && expectedBranches.every((branch, index) => {
+      const actual = asRecord(branches[index]), canonical = asRecord(branch);
+      if (!actual || !canonical) return false;
+      const { [key]: chart, ...interval } = actual;
+      const { [key]: expectedChart, ...expectedInterval } = canonical;
+      const a = asRecord(chart), b = asRecord(expectedChart);
+      return !!a && !!b && sameJsonValue(interval, expectedInterval)
+        && sameJsonValue(withoutCachedEvidence(a), withoutCachedEvidence(b));
+    });
 }
 
 export function renderDivinationRangePrompt<TBranch>(options: {

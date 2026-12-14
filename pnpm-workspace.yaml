@@ -6,3 +6,6 @@ overrides:
 allowBuilds:
   esbuild: true
   workerd: true
+
+patchedDependencies:
+  caelus@0.24.1: patches/caelus-0.24.1-time.patch

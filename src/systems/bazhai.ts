@@ -14,9 +14,10 @@ type Source = Pick<Input, 'person' | 'house'>;
 
 function calculateData(source: Source) {
   const input = { person: source.person, ...(source.house ? { house: source.house } : {}) };
-  const birth = input.person.kind === 'birth' ? birthYearCandidates(input.person) : null;
-  const persons = input.person.kind === 'gua' ? [{ gua: input.person.mingGua, group: guaGroup(input.person.mingGua), year: null }]
-    : birth!.years.map((year) => mingGuaForYear(year, input.person.kind === 'birth' ? input.person.gender : 'male'));
+  const { person } = input;
+  const birth = person.kind === 'birth' ? birthYearCandidates(person) : null;
+  const persons = person.kind === 'gua' ? [{ gua: person.mingGua, group: guaGroup(person.mingGua), year: null }]
+    : birth!.years.map(year => mingGuaForYear(year, person.gender));
   const measurement = input.house?.kind === 'measurement' ? { reading: input.house.reading, ...measureSitDirection(input.house) } : null;
   const houses = input.house?.kind === 'mountain' ? [describeMountain(input.house.sitMountain)]
     : measurement?.candidates ?? [];

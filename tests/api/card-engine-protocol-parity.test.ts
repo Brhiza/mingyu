@@ -75,7 +75,7 @@ test('牙牌重叠候选独立计开，96 张盘面可逐轮往返', async () =>
   const followup = await reprompt({ method: 'yapai', result: saved, question, currentTime: later });
   assert.equal(followup.currentTime, later);
   assert.match(followup.prompt.text, /ID 15、27、16.*正快，1 开/);
-  assert.match(followup.prompt.text, /【三副牌面】/);
+  assert.match(followup.prompt.text, /【三轮牌面】/);
   assert.doesNotMatch(followup.prompt.text, /【抽牌时间】/);
   await assert.rejects(
     reprompt({ method: 'yapai', result: { ...saved, currentTime: later }, question, currentTime: later }),
@@ -196,6 +196,8 @@ test('塔罗只读规范正逆位，雷诺曼核对抽牌时间，卢恩返回�
   const extraOrientation = JSON.parse(JSON.stringify(tarot));
   extraOrientation.data.cards[0].orientation = 'reversed';
   const body = { method: 'tarot', question, currentTime: later };
+  await assert.rejects(reprompt({ ...body, result: extraOrientation }), /与原牌序不一致/);
+  delete extraOrientation.data.cards[0].orientation;
   assert.deepEqual(await reprompt({ ...body, result: extraOrientation }), await reprompt({ ...body, result: tarot }));
   extraOrientation.data.cards[0].reversed = true;
   assert.equal((await post('/api/prompt', { ...body, result: extraOrientation })).status, 400);
@@ -207,7 +209,7 @@ test('塔罗只读规范正逆位，雷诺曼核对抽牌时间，卢恩返回�
     const result = { ...lenormand, data: { ...lenormand.data, timestamp } };
     const response = await post('/api/prompt', { ...followup, result });
     assert.equal(response.status, 400);
-    assert.match((await response.json()).error, /雷诺曼抽牌时间戳/);
+    assert.match((await response.json()).error, /雷诺曼抽牌时间戳|盘面资料 \/ timestamp/);
   }
   const runes = await calculate('runes', { ...methodExamples.runes, currentTime });
   const result = { ...runes, data: { ...runes.data, timestamp: Date.parse(later) } };

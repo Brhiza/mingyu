@@ -2,6 +2,9 @@ import { isGenericOverviewOnly, parseQuestionContext, stripNegatedClauses, strip
 import type { WuyunDepressionRevengeAnalysis } from './shengfu';
 import { evaluateWuyunClimateProfile, matchConstitutionWithClimate } from './climate-profile';
 import { findLiuqiStepAt } from './index';
+import { beijingQuestionDates } from '../shared/question-dates';
+import { civilDateTimeToUtcTimestamp, formatCivilDate, parseIsoTimestamp } from '../shared/fixed-offset-time';
+import tables from './data/annual-model.json';
 import type { LiuqiStep, WuyunElement, WuyunLiuqiCalculation } from './types';
 
 type ThemeKey = 'shengfu' | 'bias' | 'farming' | 'emotion' | 'constitution';
@@ -16,13 +19,34 @@ const ELEMENT_CLIMATE: Record<WuyunElement, string> = {
 
 const CONSTITUTION_RE = /(阳虚|阴虚|痰湿|湿热|气虚|血虚|偏寒|偏热|平和|气郁|血瘀|特禀)/u;
 
-function pickSeasonalOrders(question: string): number[] {
+export function pickSeasonalOrders(question: string): number[] {
+  question = question.replace(/春节|中秋节?|青春/gu, ' ');
   const orders = new Set<number>();
-  if (/春/u.test(question)) { orders.add(1); orders.add(2); }
+  // 先按节令定位。春分、夏至等不能再当宽泛的春、夏季重复匹配。
+  for (const [index, terms] of tables.CANONICAL_QI_STEP_SOLAR_TERMS.entries()) {
+    for (const term of terms) {
+      if (!question.includes(term)) continue;
+      question = question.replace(new RegExp('(?:节气)?' + term + '(?:节气|交节)?(前后|前夕|之前|以前|前|当天|当日|之后|后)?', 'gu'), (match, when: string | undefined) => {
+        // “雨水多”“有小雪”等天气词不据此定位节令。
+        if (!when && /^(雨水|小雪|大雪)$/u.test(match)) return match;
+        const crossing = terms[0] === term && when && /前|当天|当日/u.test(when);
+        if (crossing && index > 0) orders.add(index);
+        // 大寒以前属于上一年度，不能套本年终之气。
+        if (!crossing || /前后|当天|当日/u.test(when)) orders.add(index + 1);
+        return '';
+      });
+    }
+  }
+  // 四季按四立起，运气年从大寒起。冬令在首尾各占一段，不能只取立冬以后。
+  const sequence = tables.CANONICAL_QI_STEP_SOLAR_TERMS.flatMap((terms, i) =>
+    terms.map(name => ({ name, order: i + 1 })));
+  const seasonText = question.replaceAll('长夏', '');
+  let season = '冬';
+  for (const { name, order } of sequence) {
+    if (/^立[春夏秋冬]$/u.test(name)) season = name.slice(1);
+    if (seasonText.includes(season)) orders.add(order);
+  }
   if (/长夏/u.test(question)) orders.add(4);
-  else if (/夏/u.test(question)) { orders.add(2); orders.add(3); orders.add(4); }
-  if (/秋/u.test(question)) { orders.add(4); orders.add(5); }
-  if (/冬/u.test(question)) { orders.add(5); orders.add(6); }
   if (/上半年/u.test(question)) { orders.add(1); orders.add(2); orders.add(3); }
   if (/下半年/u.test(question)) { orders.add(4); orders.add(5); orders.add(6); }
   const stepMap: Array<[RegExp, number]> = [
@@ -32,9 +56,49 @@ function pickSeasonalOrders(question: string): number[] {
   return [...orders].sort((a, b) => a - b);
 }
 
+/** 问期只定位已排的六气，绝不以当下步位补另一个运气年。 */
+export function wuyunStepFocus(result: WuyunLiuqiCalculation, question: string, now: string) {
+  const ts = parseIsoTimestamp(now);
+  const dates = Number.isFinite(ts) ? beijingQuestionDates(question, ts, result.input.year) : undefined;
+  const text = dates?.text ?? stripNegatedClauses(stripQuestionBackground(question));
+  // 明确公历半年时按公历日期交集。未指公历的上、下半年仍从司天/在泉分三步。
+  if (dates && !dates.note) {
+    const halves = text.matchAll(/(?:(\d{4}|去|今|明|后)年\s*)?公历\s*(?:(\d{4}|去|今|明|后)年)?\s*([上下])半年/gu);
+    for (const [, before, after, half] of halves) {
+      const label = after ?? before;
+      const offsets = new Map([['去', -1], ['今', 0], ['明', 1], ['后', 2]]);
+      const year = !label ? result.input.year : offsets.has(label)
+        ? new Date(ts + 8 * 3_600_000).getUTCFullYear() + offsets.get(label)! : Number(label);
+      if (!year || year < 1900 || year > 2199) return { text, orders: [], note: '公历半年缺少可定位的公历年，不能据干支推定。' };
+      const upper = half === '上';
+      const start = { year, month: upper ? 1 : 7, day: 1 }, end = { year, month: upper ? 6 : 12, day: upper ? 30 : 31 };
+      dates.intervals.push({ start, end, from: civilDateTimeToUtcTimestamp(start, 8), until: civilDateTimeToUtcTimestamp(end, 8) + 86_400_000 });
+    }
+  }
+  if (dates && (dates.note || dates.intervals.length)) {
+    const first = result.qiSteps[0]?.boundaryTime;
+    const last = result.qiSteps.at(-1)?.boundaryTime;
+    const note = dates.note ?? '所问公历：' + dates.intervals.map(({ start, end }) =>
+      formatCivilDate(start) + (start === end ? '' : '至' + formatCivilDate(end))).join('、') + '。';
+    const orders = result.qiSteps.filter(({ boundaryTime }) => boundaryTime && dates.intervals.some(
+      ({ from, until }) => boundaryTime.startTimestamp < until && boundaryTime.endTimestampExclusive > from,
+    )).map(step => step.order);
+    const limitation = !first || !last ? '本盘缺少完整年度交节时刻，仅列已有交集。'
+      : !dates.intervals.length ? '未定位问期。'
+        : !orders.length ? '问期未落入本运气年。'
+          : dates.intervals.some(({ from, until }) => from < first.startTimestamp || until > last.endTimestampExclusive)
+            ? '仅列本运气年内的交集。' : '';
+    return { text, orders, note: note + limitation };
+  }
+  const orders = pickSeasonalOrders(text);
+  const note = !orders.length && /大寒(?:节气|交节)?(?:前(?!后)|以前|之前)/u.test(text)
+    ? '本年大寒交节前属上一运气年。' : '';
+  return { text, orders, note };
+}
+
 function formatQiBrief(step: LiuqiStep): string {
   const fire = step.hostGuestRelation.fireOrder ? `·${step.hostGuestRelation.fireOrder}` : '';
-  const dates = step.boundaryTime ? `${step.boundaryTime.startBeijing.slice(5, 10)}~${step.boundaryTime.endBeijingExclusive.slice(5, 10)}` : '';
+  const dates = step.boundaryTime ? `北京时间[${step.boundaryTime.startBeijing}, ${step.boundaryTime.endBeijingExclusive})` : '';
   return `${step.label}(${dates ? `${dates}·` : ''}主${step.hostQi.name}/客${step.guestQi.name}·${step.hostGuestRelation.kind}${fire})`;
 }
 
@@ -43,31 +107,35 @@ function detectTheme(rawQuestion: string, semantic: string): ThemeKey | undefine
   if (/五郁|胜复|郁发|复气|来复|太过|不及|平气|交司|郁滞|胜气/u.test(semantic)) return 'shengfu';
   if (/寒热|燥湿|偏寒|偏热|偏燥|偏湿|外寒内热|寒包火|水火|二火|暑热|温燥|寒燥|气候偏性/u.test(semantic)) return 'bias';
   if (/情绪|心情|肝郁|焦虑|失眠|睡眠|作息|熬夜|精神|情志|疏肝|静心|脾气|心烦/u.test(semantic)) return 'emotion';
-  if (
-    ctx.inferredTopic === 'guaishen'
-    || CONSTITUTION_RE.test(semantic)
-    || /养生|调养|调理|保健|防病|体质|食养|脏腑|脾胃|肺|肝|心|肾|长夏|上半年|下半年|[春夏秋冬]|[初二三四五终]之气/u.test(semantic)
-  ) {
-    return 'constitution';
-  }
+  // 明确提问优先于天气和季节背景。「春季农事」与「雨水多，脾胃怎么调养」不可互换。
+  if (CONSTITUTION_RE.test(semantic) || /养生|调养|调理|保健|防病|体质|食养|脏腑|脾胃|健康/u.test(semantic)) return 'constitution';
   if (/气候|物候|农事|农业|种植|耕作|雨湿|风沙|干旱|高温|冷暖|天气|雨水/u.test(semantic)) return 'farming';
+  if (ctx.inferredTopic === 'guaishen' || /肺|肝|心|肾|长夏|上半年|下半年|[春夏秋冬]|[初二三四五终]之气/u.test(semantic)) return 'constitution';
   return undefined;
 }
 
-/** 根据问句主题生成【运气占事专轴】；空问句或纯通用泛问返回空串。 */
+/** 明选身心或时机按运气盘自身口径取证，未选才从当次题意分流。 */
 export function buildWuyunTopicFocus(
   result: WuyunLiuqiCalculation,
   depressionRevenge: WuyunDepressionRevengeAnalysis,
   now: string,
   question: string,
+  selection?: { topicId?: string; subtopicId?: string },
+  requested = wuyunStepFocus(result, question, now),
 ): string {
   const q = question.trim();
-  if (!q) return '';
+  if (selection?.topicId === 'general') return '';
   const baseQ = stripQuestionBackground(q);
   const semantic = stripNegatedClauses(baseQ);
-  if (!semantic.trim() || isGenericOverviewOnly(semantic)) return '';
-  const theme = detectTheme(q, semantic);
+  if (!selection?.topicId && (!semantic.trim() || isGenericOverviewOnly(semantic))) return '';
+  const theme = selection?.topicId === 'timing' ? 'timing'
+    : selection?.topicId === 'health'
+      ? selection.subtopicId === 'emotion' || selection.subtopicId === 'routine' ? 'emotion' : 'constitution'
+      : detectTheme(q, semantic);
   if (!theme) return '';
+  if (requested.note && !requested.orders.length) {
+    return '【运气占事专轴·问期限制】\n本年盘仅作背景，不以当前步位代替所问时段。';
+  }
 
   const { annualMovement, sitian, zaiquan, annualRelation, qiSteps } = result;
   const { shengFu, depression } = depressionRevenge;
@@ -77,10 +145,21 @@ export function buildWuyunTopicFocus(
     || s.hostGuestRelation.kind === '客克主'
     || Boolean(s.hostGuestRelation.fireOrder && !s.hostGuestRelation.fireOrder.includes('顺')));
   const hyperFireSteps = qiSteps.filter((s) => Boolean(s.hostGuestRelation.fireOrder?.includes('顺')));
-  const seasonOrders = pickSeasonalOrders(semantic);
+  const seasonOrders = requested.orders;
   const seasonSteps = seasonOrders.length ? qiSteps.filter((s) => seasonOrders.includes(s.order)) : [];
-  const ts = Date.parse(now);
+  const ts = parseIsoTimestamp(now);
   const currentStep = Number.isFinite(ts) ? findLiuqiStepAt(qiSteps, ts) : undefined;
+
+  if (theme === 'timing') {
+    const phase = currentStep ? `参考时刻当令：${formatQiBrief(currentStep)}`
+      : qiSteps.some(step => step.boundaryTime) ? '参考时刻未落在本运气年内' : '仅有干支年，不定位公历当令步位';
+    const steps = seasonSteps.length ? seasonSteps : qiSteps;
+    return [
+      '【运气占事专轴·交节步位】',
+      `${phase}。交接区间含起不含止，按盘面交节时刻为准。`,
+      `${seasonSteps.length ? '所问时段' : '全年'}：${steps.map(formatQiBrief).join('、')}。仅作节律对照，不据步气推定唯一应期。`,
+    ].join('\n');
+  }
 
   const revengeStepsText = shengFu.revengeQiSteps.length
     ? shengFu.revengeQiSteps.map((o) => qiSteps[o - 1]).filter(Boolean).map(formatQiBrief).join('、')
@@ -112,7 +191,7 @@ export function buildWuyunTopicFocus(
   if (theme === 'bias') {
     const stepScope = seasonSteps.length ? `所问时段聚焦：${seasonSteps.map(formatQiBrief).join('、')}` : `失和与二火重点步位：${mismatchText}${fireText}`;
     const waterFireNote = annualMovement.element === '水' && annualMovement.strength === '太过' && sitian.element === '火'
-      ? '；上半年水寒外束兼君火内淫呈“寒包火（外寒内热）”复合偏性，下半年需兼防在泉偏燥/寒叠加'
+      ? `；上半年水寒外束兼${sitian.name}呈“寒包火（外寒内热）”复合偏性，下半年结合${zaiquan.name}在泉分步看`
       : '';
     return [
       '【运气占事专轴·寒热燥湿偏性判断】',
@@ -135,8 +214,8 @@ export function buildWuyunTopicFocus(
   }
 
   if (theme === 'emotion') {
-    const focusStep = seasonSteps[0] ?? currentStep;
-    const stepText = focusStep ? `当前/所问步位：${formatQiBrief(focusStep)}；` : '';
+    const focus = seasonSteps.length ? seasonSteps : currentStep ? [currentStep] : [];
+    const stepText = focus.length ? `当前/所问步位：${focus.map(formatQiBrief).join('、')}；` : '';
     return [
       '【运气占事专轴·情绪作息调摄】',
       `${baseCoord}；${stepText}五郁对应「${depression.rule.treatmentPrinciple}」（${depression.rule.clinicalGuidance}）。`,

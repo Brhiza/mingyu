@@ -6,14 +6,14 @@ import { selectBazhaiClassics } from '../classics/fengshui';
 import { formatClassicExcerpts } from '../classics/types';
 import { evaluateBazhaiSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
 import { buildMethodSituationDigest } from '../situation-digest';
-import { mountainAt, mountains, mountainTrigram } from '../compass';
-import { bazhaiStarGuidance, guaGroup, selectBazhaiFocusStars, trigramProfiles } from './foundation';
+import { mountainSectorDistance, mountains, mountainTrigram } from '../compass';
+import { mingGuaBoundaryLabel, bazhaiStarGuidance, guaGroup, selectBazhaiFocusStars, trigramProfiles } from './foundation';
 import { buildBazhaiSanYaoLines } from './sanyao-prompt';
 import { buildBazhaiTopicFocus } from './topic-focus';
 import { stripNegatedClauses, stripQuestionBackground } from '../question-context';
-import { formatCivilDate } from '../shared/fixed-offset-time';
+import { civilShichenHours, formatBeijingDateTime, formatCivilDate, formatCompactUtcOffset, pad2 } from '../shared/fixed-offset-time';
 import type { BazhaiCalculationData } from '../bazhai';
-import { dedupeComparisonsByHouseGua, BED_STAR_RANK, BAD_PRESS_RANK, LUCKY_STAR_RANK, rankBazhaiLuckyEntries, buildBazhaiThreeEssentials } from './three-essentials';
+import { bazhaiScopes, dedupeComparisonsByHouseGua, BED_STAR_RANK, BAD_PRESS_RANK, LUCKY_STAR_RANK, rankBazhaiLuckyEntries, buildBazhaiThreeEssentials } from './three-essentials';
 
 type Input = z.infer<typeof bazhaiInput>;
 type Data = BazhaiCalculationData;
@@ -102,15 +102,25 @@ function buildBazhaiPatternRelations(data: Data): string {
 function formatBazhaiBirthNote(data: Data): string | undefined {
   if (data.input.person.kind !== 'birth') return data.birth?.rule;
   const p = data.input.person;
+  const label = mingGuaBoundaryLabel(p.yearBoundary);
   if (p.month === undefined || p.day === undefined) {
-    return `出生年份：${p.year}（未提供月日，已保留立春前后双命卦候选）。`;
+    return `出生年份：${p.year}（未提供月日，已保留${label}前后双命卦候选）。`;
   }
   const dateText = formatCivilDate({ year: p.year, month: p.month, day: p.day });
-  if (data.birth?.status === '已核定') {
-    const resolvedYear = data.persons[0]?.year ?? p.year;
-    return `出生日期：${dateText}（${resolvedYear === p.year ? '立春后' : '立春前'}，命卦已核定）。`;
-  }
-  return `出生日期：${dateText}（跨立春交界，保留双候选）。`;
+  const clock = p.clock;
+  const { startHour, endHour } = civilShichenHours(clock && 'index' in clock ? clock.index : undefined);
+  const wall = clock && 'hour' in clock
+    ? [clock.hour, clock.minute, clock.second].map(pad2).join(':')
+    : clock ? `${pad2(startHour)}:00–${pad2(endHour)}:00（终点不含）` : '时刻未定';
+  const zone = [p.timeZoneId, p.timeZoneId && p.timezone === undefined ? '' : formatCompactUtcOffset(p.timezone ?? 8),
+    p.applyChinaDst ? '核中国历史夏令时' : ''].filter(Boolean).join('，');
+  const cutoff = typeof data.birth?.boundary === 'number'
+    ? `，年界为北京时间${formatBeijingDateTime(new Date(data.birth.boundary))}` : '';
+  const result = data.birth?.status === '已核定'
+    ? `${label}${data.persons[0]?.year === p.year ? '当刻或之后' : '之前'}，命卦已核定`
+    : `跨${label}交界，保留双候选`;
+  return `出生日期：${dateText} ${wall}（${zone}）。${result}${cutoff}。`;
+
 }
 
 export function renderBazhaiPrompt(data: Data, question: string, options?: Input['prompt']) {
@@ -120,31 +130,33 @@ export function renderBazhaiPrompt(data: Data, question: string, options?: Input
   const trueNorthFlipCandidate = data.measurement?.input.northReference === 'true'
     ? (() => {
         const deg = data.measurement.correctedDegree;
-        const curM = mountainAt(deg);
+        const curM = data.measurement.primary;
         const curGua = mountainTrigram(curM.mountain);
         const curGroup = guaGroup(curGua);
-        const arc = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
         return mountains
-          .map((m, idx) => ({ m, idx, dist: Math.max(0, arc(deg, idx * 15) - 7.5), gua: mountainTrigram(m), grp: guaGroup(mountainTrigram(m)), curM, curGua, curGroup, deg }))
-          .filter((item) => item.grp !== curGroup && item.dist >= 0 && item.dist <= 10)
+          .map((m, idx) => {
+            const gua = mountainTrigram(m);
+            return { m, dist: mountainSectorDistance(deg, idx), gua, grp: guaGroup(gua), curM, curGua, curGroup, deg };
+          })
+          .filter((item) => item.grp !== curGroup && item.dist <= 10)
           .sort((a, b) => a.dist - b.dist)[0];
       })()
     : undefined;
   const trueNorthHint = data.measurement?.input.northReference === 'true'
     ? (trueNorthFlipCandidate
-        ? `（⚠️真北未纠磁偏红线：传统罗盘以磁北为准，当前真北${trueNorthFlipCandidate.deg}°［${trueNorthFlipCandidate.curM.mountain}山${trueNorthFlipCandidate.curGua}宅·${trueNorthFlipCandidate.curGroup}］距邻山「${trueNorthFlipCandidate.m}山${trueNorthFlipCandidate.gua}宅·${trueNorthFlipCandidate.grp}」仅${trueNorthFlipCandidate.dist.toFixed(1)}°；中国常见西偏磁偏角约3°–10°可致罗盘实测跨入${trueNorthFlipCandidate.gua}宅并使东/西四宅全盘翻转，须先按住宅所在地磁偏角折算，远离钢制防盗门框及大件铁磁物，沿建筑主体外墙/梁柱轴线水平复测）`
-        : '（传统罗盘以磁北为准，若用真北读数须结合住宅所在地磁偏角折算复核，尤须核对坐山临界度数）')
+        ? `（⚠️真北未纠磁偏红线：传统罗盘以磁北为准，当前真北${trueNorthFlipCandidate.deg}°［${trueNorthFlipCandidate.curM.mountain}山${trueNorthFlipCandidate.curGua}宅·${trueNorthFlipCandidate.curGroup}］距邻山「${trueNorthFlipCandidate.m}山${trueNorthFlipCandidate.gua}宅·${trueNorthFlipCandidate.grp}」仅${trueNorthFlipCandidate.dist.toFixed(1)}°；若改用磁北且当地偏角方向和幅度使读数越界，可跨入${trueNorthFlipCandidate.gua}宅并使东/西四宅全盘翻转，换用磁北时须按住宅所在地磁偏角折算，远离钢制防盗门框及大件铁磁物，沿建筑主体外墙/梁柱轴线水平复测）`
+        : '（传统罗盘以磁北为准，若改用磁北须结合住宅所在地磁偏角折算复核，尤须核对坐山临界度数）')
     : '';
   const stabilityDisplay = data.measurement
     ? (trueNorthFlipCandidate
-        ? `未纠磁偏角前属高翻转风险（${data.measurement.stability}仅指未纠偏读数本身；须按住宅所在地磁偏角纠偏并远离钢制门框、沿建筑主体轴线水平复测）`
+        ? `若混用真北与磁北，未纠磁偏角前属高翻转风险（${data.measurement.stability}仅指未纠偏读数本身；须按住宅所在地磁偏角纠偏并远离钢制门框、沿建筑主体轴线水平复测）`
         : `${data.measurement.stability}（须远离钢制门框与铁磁物，沿建筑主体轴线水平实测复核）`)
     : '';
   const bazhaiWarnings = data.measurement?.warnings.length
     ? `${data.measurement.warnings.map((w) => w.replace(/。+$/u, '')).join('；')}。`
     : '';
   const measurement = data.measurement
-    ? `读数${data.measurement.input.degree}°（${data.measurement.reading === 'sit' ? `背靠坐山方位角，对应向首约${((data.measurement.correctedDegree + 180) % 360).toFixed(1)}°` : '大门朝屋内读数'}）；${northRefLabel[String(data.measurement.input.northReference)] ?? `基准${data.measurement.input.northReference}`}${trueNorthHint}；修正后坐山${data.measurement.correctedDegree}°；误差±${data.measurement.input.uncertaintyDegrees}°；${stabilityDisplay.replace(/。+$/u, '')}。${bazhaiWarnings}`
+    ? `读数${data.measurement.input.degree}°（${data.measurement.reading === 'sit' ? `背靠坐山方位角，对应向首约${((data.measurement.correctedDegree + 180) % 360).toFixed(1)}°` : '大门朝屋内读数'}）；${northRefLabel[String(data.measurement.input.northReference)] ?? `基准${data.measurement.input.northReference}`}${data.measurement.input.magneticDeclinationDegrees === null ? '' : `，磁偏角${data.measurement.input.magneticDeclinationDegrees}°`}${trueNorthHint}；修正后坐山${data.measurement.correctedDegree}°；误差±${data.measurement.input.uncertaintyDegrees}°；${stabilityDisplay.replace(/。+$/u, '')}。${bazhaiWarnings}`
     : data.houses.length ? '按用户指定坐山。' : '未提供住宅坐山，无法比较命宅。';
   const schools = formatSchoolGuidance(options?.schools, schoolGuidance);
   const bazhaiFocusStars = selectBazhaiFocusStars(data.comparisons, {
@@ -185,22 +197,18 @@ export function renderBazhaiPrompt(data: Data, question: string, options?: Input
         });
       });
   const threeEssentials = buildBazhaiThreeEssentials(data, question);
-  const firstComp = dedupeComparisonsByHouseGua(data.comparisons)[0];
-  const firstHouseScope = firstComp ? data.housePalaces.find((h) => h.sitMountain === firstComp.sitMountain) : undefined;
-  const firstMingScope = firstComp ? data.mingPalaces.find((m) => m.year === firstComp.year && m.gua === firstComp.mingGua) : undefined;
-  const houseLuckyDirs = firstHouseScope ? rankBazhaiLuckyEntries(firstHouseScope.starPalaces, LUCKY_STAR_RANK).map((e) => e.x.direction) : [];
-  const mingLuckyDirs = firstMingScope ? rankBazhaiLuckyEntries(firstMingScope.starPalaces, LUCKY_STAR_RANK).map((e) => e.x.direction) : [];
-  const sanYaoLines = buildBazhaiSanYaoLines({
-    question,
-    firstComparison: firstComp,
-    houseLuckyDirs,
-    mingLuckyDirs,
-    bedDir: firstComp?.match === '同组'
-      ? (firstHouseScope ? rankBazhaiLuckyEntries(firstHouseScope.starPalaces, BED_STAR_RANK, 'safe-star-first')[0]?.x.direction : undefined)
-      : mingLuckyDirs[0],
-    stoveDir: firstHouseScope?.starPalaces.find((x) => x.label in BAD_PRESS_RANK && x.direction !== '西北' && x.direction !== '西')?.direction
-      ?? firstHouseScope?.starPalaces.find((x) => x.label in BAD_PRESS_RANK)?.direction,
-    fallbackGua: data.housePalaces[0]?.houseGua ?? data.mingPalaces[0]?.gua,
+  const sanYaoLines = bazhaiScopes(data).flatMap(({ comparison, house, ming, label }) => {
+    const houseLuckyDirs = house ? rankBazhaiLuckyEntries(house.starPalaces, LUCKY_STAR_RANK).map(e => e.x.direction) : [];
+    const lines = buildBazhaiSanYaoLines({
+      question, comparison, houseLuckyDirs,
+      bedDir: comparison?.match === '同组' && house
+        ? rankBazhaiLuckyEntries(house.starPalaces, BED_STAR_RANK, 'safe-star-first')[0]?.x.direction
+        : ming && rankBazhaiLuckyEntries(ming.starPalaces, LUCKY_STAR_RANK)[0]?.x.direction,
+      stoveDir: house?.starPalaces.find(x => x.label in BAD_PRESS_RANK && x.direction !== '西北' && x.direction !== '西')?.direction
+        ?? house?.starPalaces.find(x => x.label in BAD_PRESS_RANK)?.direction,
+      fallbackGua: ming?.gua,
+    });
+    return label ? lines.map(line => `若为${label}，${line}`) : lines;
   });
   const digestLines = buildMethodSituationDigest('bazhai', data, question);
   const hasHouses = data.houses.length > 0;
@@ -221,7 +229,7 @@ export function renderBazhaiPrompt(data: Data, question: string, options?: Input
     `【八方六亲归宫与门主灶布局指引】\n${isIdenticalMingHouse ? `命宅同卦（同属${data.comparisons[0]!.mingGua}卦），八方六亲归宫：${compactKinshipLine}。\n门主灶核心裁定如下：` : '以下按命卦游年列八方六亲归宫与布局指引：'}\n${starGuidanceLines.join('\n')}${starGuidanceLines.length && threeEssentials.length ? '\n' : ''}${[...threeEssentials, ...sanYaoLines].join('\n')}`,
     `【方位格局与理气制衡关系】\n${buildBazhaiPatternRelations(data)}`,
     buildBazhaiTopicFocus(data, question),
-    formatSchoolAlgorithmSection(evaluateBazhaiSchoolAlgorithms(data, options?.schools)),
+    formatSchoolAlgorithmSection(evaluateBazhaiSchoolAlgorithms(data, options?.schools, question)),
     schools,
     classics,
     `【问题】\n${question}`].filter(Boolean).join('\n\n');

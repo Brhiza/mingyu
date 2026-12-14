@@ -284,7 +284,7 @@ test('自研黄历建除、黄黑道、胎神、九星与宜忌规则表与基�
 test('统一通用默认配置零选择开箱即用，且八字支持按需切换长生土寄口径', async () => {
   assert.equal(resolveBaziRules().earthRule, UNIVERSAL_DEFAULTS.bazi.earthRule);
   assert.equal(resolveZiweiRules().leapMonthMode, 'split-15');
-  assert.equal(resolveZiweiRules({ fixLeap: false }).leapMonthMode, 'same');
+  assert.equal(resolveZiweiRules({ leapMonthMode: 'same' }).leapMonthMode, 'same');
   assert.equal(resolveXuankongMode(), '下卦');
   assert.deepEqual(resolveQizhengOptions(), { mingGongMethod: 'mao-palace', nodeModel: 'true' });
   assert.equal(resolveLiuyaoZiHourMode(), '23:00');
@@ -337,8 +337,8 @@ test('自研四柱算子在跨世纪立春秒级边界与黄历神煞溯源、20
     rules: { earthRule: 'follow-water' },
   });
   assert.equal(baziWater.data.chart.pillars.day.lifeStage, getLifeStage(baziWater.data.chart.pillars.day.gan, baziWater.data.chart.pillars.day.zhi, { earthRule: 'follow-water' }));
-  assert.match(baziWater.prompt.text, /土行长生=土随水行/);
-  assert.doesNotMatch(baziDefault.prompt.text, /土行长生=/);
+  assert.match(baziWater.prompt.text, /十二长生=土随水行/);
+  assert.doesNotMatch(baziDefault.prompt.text, /十二长生=/);
 
   // 黄历神煞出处分类与 2097-08-07 近午夜朔日提示
   assert.equal(classifyAlmanacGodSource('天德'), 'xiejibianfang');

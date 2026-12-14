@@ -1,29 +1,29 @@
 import rules from './field-rules.json';
 import { formatSections, kvLines } from '../shared/declarative';
-import { EARTHLY_BRANCHES, HEAVENLY_STEMS, getBranchWuxing, getStemWuxing, isChong, isHe, isKe, isSheng } from '../calendar';
-import { getYearSixtyCycle, isLiuhai } from '../ganzhi-foundation';
-import { getLunarDayAt } from '../lunar-calendar';
-import { parseQuestionContext } from '../question-context';
+import { getBranchWuxing, getStemWuxing, isChong, isHe, isKe, isSheng } from '../calendar';
+import { isLiuhai } from '../ganzhi-foundation';
+import { resolveLiurenLifeYear } from '../liuren/life-year';
 import { arrayField, digestFields, extractDigest, textField } from './fields';
 import type { DigestRecord } from './types';
 
-type PlateEntry = { groundBranch?: string; heavenBranch?: string; branch?: string; god?: string; general?: string };
-function cycleOffset(cycle: readonly string[], value: string, steps: number): string {
-  return cycle[((cycle.indexOf(value) + steps) % cycle.length + cycle.length) % cycle.length];
+function provisionalBirth(
+  life: NonNullable<ReturnType<typeof resolveLiurenLifeYear>>,
+  describe: (label: string, branch: string) => readonly [string, string],
+) {
+  return formatSections([{ title: '所报本命待确认', lines: kvLines([
+    ['所报生年', life.birthCycle + (life.precise ? '（按出生日期换算农历年）' : '（未核春节前后）')],
+    describe('本命落位', life.birthCycle[1]),
+    ['取用限制', '主体待确认，仅列所报生年落位。请明确本人及性别，暂不据此取行年或年命救应。'],
+  ]) }]);
 }
 
+type PlateEntry = { groundBranch?: string; heavenBranch?: string; branch?: string; god?: string; general?: string };
 export function buildLiurenLifeYearSection(
   question: string, chartTimestamp: number, plate: ReadonlyArray<PlateEntry>, voidBranches: readonly string[] = [],
 ): string {
-  const { birthYear, gender } = parseQuestionContext(question);
-  if (!birthYear) return '';
-  const time = typeof chartTimestamp === 'number' && Number.isFinite(chartTimestamp) ? chartTimestamp : Date.now();
-  const nominalAge = Math.max(1, getLunarDayAt(time).getYear() - birthYear + 1);
-  const birthCycle = getYearSixtyCycle(birthYear);
-  const steps = nominalAge - 1;
-  const year = (stem: string, branch: string, offset: number) =>
-    cycleOffset(HEAVENLY_STEMS, stem, offset) + cycleOffset(EARTHLY_BRANCHES, branch, offset);
-  const male = year('丙', '寅', steps), female = year('壬', '申', -steps);
+  const life = resolveLiurenLifeYear(question, chartTimestamp);
+  if (!life) return '';
+  const { gender, birthCycle, nominalAge, selected, male, female, precise } = life;
   const describe = (label: string, branch: string) => {
     const ground = plate.find((entry) => (entry.groundBranch ?? entry.branch) === branch);
     const heaven = plate.find((entry) => (entry.heavenBranch ?? entry.branch) === branch);
@@ -38,7 +38,7 @@ export function buildLiurenLifeYearSection(
     ];
     return [`${label}（${branch}）`, notes.filter(Boolean).join('；') || '待结合四课三传参看'] as const;
   };
-  const selected = gender === '男' ? male : gender === '女' ? female : undefined;
+  if (life.pendingSubject) return provisionalBirth(life, describe);
   const birthBranch = birthCycle.slice(1, 2);
   const yearBranch = selected?.slice(1, 2);
   const birthYearRel = yearBranch
@@ -47,7 +47,7 @@ export function buildLiurenLifeYearSection(
       : isLiuhai(birthBranch, yearBranch) ? `（行年${yearBranch}六害本命${birthBranch}，防暗损）` : '')
     : '';
   const lines = kvLines([
-    ['本命年柱', `${birthCycle}（虚岁${nominalAge}岁）`], describe('本命落位', birthBranch),
+    ['本命年柱', `${birthCycle}（虚岁${nominalAge}岁）${precise ? "，按出生日期换算农历年" : "，仅按所报生年取支，未核春节前后"}`], describe('本命落位', birthBranch),
     ...(selected ? [
       [gender === '男' ? '男命行年（1岁丙寅顺行）' : '女命行年（1岁壬申逆行）', `${selected}${birthYearRel}`] as const,
       describe('行年落位', yearBranch!),
@@ -66,15 +66,9 @@ export function buildJinkoujueLifeYearSection(
   },
   voidBranches: readonly string[] = [],
 ): string {
-  const { birthYear, gender } = parseQuestionContext(question);
-  if (!birthYear) return '';
-  const time = typeof chartTimestamp === 'number' && Number.isFinite(chartTimestamp) ? chartTimestamp : Date.now();
-  const nominalAge = Math.max(1, getLunarDayAt(time).getYear() - birthYear + 1);
-  const birthCycle = getYearSixtyCycle(birthYear);
-  const steps = nominalAge - 1;
-  const year = (stem: string, branch: string, offset: number) =>
-    cycleOffset(HEAVENLY_STEMS, stem, offset) + cycleOffset(EARTHLY_BRANCHES, branch, offset);
-  const male = year('丙', '寅', steps), female = year('壬', '申', -steps);
+  const life = resolveLiurenLifeYear(question, chartTimestamp);
+  if (!life) return '';
+  const { gender, birthCycle, nominalAge, selected, male, female, precise } = life;
   const describe = (label: string, branch: string) => {
     const notes: string[] = [];
     if (positions.guiShen.branch === branch) {
@@ -89,9 +83,9 @@ export function buildJinkoujueLifeYearSection(
     if (voidBranches.includes(branch)) notes.push('落旬空');
     return [`${label}（${branch}）`, notes.join('；') || '待结合四位与用爻参看'] as const;
   };
-  const selected = gender === '男' ? male : gender === '女' ? female : undefined;
+  if (life.pendingSubject) return provisionalBirth(life, describe);
   const lines = kvLines([
-    ['本命年柱', `${birthCycle}（虚岁${nominalAge}岁）`], describe('本命落位', birthCycle.slice(1, 2)),
+    ['本命年柱', `${birthCycle}（虚岁${nominalAge}岁）${precise ? "，按出生日期换算农历年" : "，仅按所报生年取支，未核春节前后"}`], describe('本命落位', birthCycle.slice(1, 2)),
     ...(selected ? [
       [gender === '男' ? '男命行年（1岁丙寅顺行）' : '女命行年（1岁壬申逆行）', selected] as const,
       describe('行年落位', selected.slice(1, 2)),

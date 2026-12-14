@@ -2,6 +2,7 @@ import reference from './data/cycles.json';
 import { DAY_MS as MS_PER_DAY } from '../astronomy/ephemeris';
 import { normalizeDegrees as mod360, signedDegreesDifference as signedAngleDiff } from '../astronomy/circle-math';
 import { OUTER_START_MS, OUTER_END_MS, findOuterPlanetWindows } from '../astronomy/outer-planet-index';
+import { outerStationRate } from '../astronomy/outer-planet-format';
 
 // Observed longitude roundoff near embedded-ephemeris stations, in degrees.
 // A sampled extremum inside this noise floor does not establish a sign.
@@ -50,34 +51,6 @@ function refineCrossing(first: Sample, last: Sample, at: (time: number) => Sampl
   return Math.abs(left.difference) <= Math.abs(right.difference) ? left : right;
 }
 
-function refineStation(start: number, end: number, at: (time: number) => Sample, isMaximum: boolean, seed?: number) {
-  // Parabolic interpolation of the exact longitude near a station. Fall back to a
-  // bracketed extremum search if the stationary point is close to a range endpoint.
-  if (seed !== undefined) {
-    let center = Math.round(seed);
-    let refined: Sample | undefined;
-    for (const radius of [7_200_000, 600_000, 30_000]) {
-      if (center - radius < start || center + radius > end) break;
-      const middle = at(center);
-      const before = at(center - radius).difference - middle.difference;
-      const after = at(center + radius).difference - middle.difference;
-      const curvature = before + after;
-      const shift = radius * (before - after) / (2 * curvature);
-      if (!Number.isFinite(shift) || Math.abs(shift) > radius || (curvature < 0) !== isMaximum) break;
-      center += Math.round(shift);
-      refined = at(center);
-    }
-    if (refined) return refined;
-  }
-  let left = start, right = end;
-  while (right - left > 1000) {
-    const a = Math.floor((2 * left + right) / 3), b = Math.ceil((left + 2 * right) / 3);
-    if ((at(a).difference < at(b).difference) === isMaximum) left = a;
-    else right = b;
-  }
-  return at(Math.round((left + right) / 2));
-}
-
 export function findExactLongitudePasses(
   body: ReturnBody,
   targetLon: number | null,
@@ -103,7 +76,16 @@ export function findExactLongitudePasses(
   };
   if (target === null || start > end) return result;
 
-  const at = (time: number): Sample => ({ time, difference: signedAngleDiff(longitudeAt(body, time), target) });
+  const longitude = (time: number) => {
+    const lon = longitudeAt(body, time);
+    if (!Number.isFinite(lon)) throw new Error('回归求根所需的星历黄经无效。');
+    return lon;
+  };
+  const at = (time: number): Sample => ({ time, difference: signedAngleDiff(longitude(time), target) });
+  const slope = (time: number): Sample => ({
+    time,
+    difference: outerStationRate(body, time, longitude, useOuterIndex),
+  });
   const addPass = ({ time, difference }: Sample, direction: ReturnPass['direction']) => {
     if (result.passes.at(-1)?.exactTimeMs === time) return;
     result.passes.push({ exactTimeUtc: new Date(time).toISOString(), exactTimeMs: time, longitude: mod360(target + difference), direction });
@@ -118,11 +100,9 @@ export function findExactLongitudePasses(
     }
     if (right.difference === 0) addPass(right, direction);
   };
+  const roundoff = useOuterIndex && body !== 'sun' ? STATION_ROUNDOFF[body] : 0;
   const scanSplit = (left: Sample, right: Sample, station: Sample) => {
-    const roundoff = useOuterIndex && body !== 'sun' ? STATION_ROUNDOFF[body] : 0;
-    const resolvedStationSign = Math.abs(station.difference) > roundoff;
-    const hasCrossing = resolvedStationSign && (crosses(left, station) || crosses(station, right));
-    if (!hasCrossing && Math.abs(station.difference) <= 2e-11) {
+    if (Math.abs(station.difference) <= roundoff) {
       addPass(station, 'stationary');
       return;
     }
@@ -132,29 +112,36 @@ export function findExactLongitudePasses(
 
   const scanWindow = (from: number, to: number) => {
     const step = Math.max(1, Math.round(stepDays * MS_PER_DAY));
-    const slope = (time: number) => signedAngleDiff(
-      longitudeAt(body, Math.min(OUTER_END_MS, time + 1000)),
-      longitudeAt(body, Math.max(OUTER_START_MS, time - 1000)),
-    );
     let left = at(from);
-    let leftSlope = body === 'sun' ? 1 : slope(from);
+    let leftSlope = body === 'sun' ? null : slope(from);
     while (left.time < to) {
-      const right = at(Math.min(left.time + step, to));
-      const rightSlope = body === 'sun' ? 1 : slope(right.time);
-      if (leftSlope * rightSlope < 0 && Math.min(Math.abs(left.difference), Math.abs(right.difference)) < 10) {
-        scanSplit(left, right, refineStation(left.time, right.time, at, leftSlope > 0));
+      let right = at(Math.min(left.time + step, to));
+      // 回退扫描时，日格内部端点可能与切点只差数秒、经差低于分辨率。
+      // 合并重叠的数值零点，让同一段的实际速度转向判定切点或双穿越。
+      while (roundoff > 0 && right.time < to && Math.abs(right.difference) <= roundoff) {
+        right = at(Math.min(right.time + step, to));
+      }
+      const rightSlope = body === 'sun' ? null : slope(right.time);
+      if (leftSlope?.difference === 0) {
+        scanSplit(left, right, left);
+      } else if (rightSlope?.difference === 0) {
+        scanSplit(left, right, right);
+      } else if (leftSlope && rightSlope && leftSlope.difference * rightSlope.difference < 0) {
+        scanSplit(left, right, at(refineCrossing(leftSlope, rightSlope, slope).time));
       } else {
         scanMonotone(left, right);
       }
       left = right;
       leftSlope = rightSlope;
     }
-    if (from === to) scanMonotone(left, left);
+    if (from === to && left.difference === 0) addPass(left, !leftSlope || leftSlope.difference > 0 ? 'direct'
+      : leftSlope.difference < 0 ? 'retrograde' : 'stationary');
   };
 
   if (useOuterIndex && body !== 'sun') {
     for (const { startMs, endMs, stationSeedMs: seed, scanRequired } of findOuterPlanetWindows(body, start, end, target)) {
-      if (scanRequired) {
+      // 裁剪后只剩单个时刻时，两端黄经之差必为零，需与不使用索引时同样按实际速度判顺逆。
+      if (scanRequired || startMs === endMs) {
         scanWindow(startMs, endMs);
         continue;
       }
@@ -163,11 +150,14 @@ export function findExactLongitudePasses(
         scanMonotone(left, right);
         continue;
       }
-      const stationStart = Math.max(OUTER_START_MS, Math.floor(seed - 7_200_000));
-      const stationEnd = Math.min(OUTER_END_MS, Math.ceil(seed + 7_200_000));
-      const isMaximum = at(stationStart).difference < at(Math.round(seed)).difference;
-      const station = refineStation(Math.max(OUTER_START_MS, stationStart - 7_200_000),
-        Math.min(OUTER_END_MS, stationEnd + 7_200_000), at, isMaximum, seed);
+      // 索引近似时刻只供夹根；两端实际速度未能包围停驻时回到原星历搜索。
+      const startRate = slope(Math.max(OUTER_START_MS, Math.floor(seed - 7_200_000)));
+      const endRate = slope(Math.min(OUTER_END_MS, Math.ceil(seed + 7_200_000)));
+      if (startRate.difference * endRate.difference >= 0) {
+        scanWindow(startMs, endMs);
+        continue;
+      }
+      const station = at(refineCrossing(startRate, endRate, slope).time);
       if (station.time >= left.time && station.time <= right.time) scanSplit(left, right, station);
       else scanMonotone(left, right);
     }

@@ -1,17 +1,30 @@
 import { resolveBaziRules } from '../defaults';
-import { getYearMonthGanZhi, type EarthRule } from '../ganzhi-foundation';
-import { BEIJING_TIMEZONE_HOURS, HOUR_MS } from '../shared/civil-time';
+import { getSolarTermPillarsAt } from '../calendar';
+import { baziCycleTransitions, baziYearWindow } from './flow-boundaries';
+import { cycleCoverage, formatDecadalAgeRange } from './decadal-window';
+import { chinaParts } from '../luck';
+import { getYearMonthGanZhi, JIE_TERM_MONTH_INDEX, type EarthRule } from '../ganzhi-foundation';
+import { formatCivilDate } from '../shared/civil-time';
 import { branchFormationGroups, comparePillars } from './natal-facts';
 import { formatRecentAnnualTriggersOnPillars } from './natal-prompt';
-import { buildPillarFact, type BaziPillar, type BaziRules } from './pillars';
+import { buildPillarFact, resolveBaziTermTimestamp, type BaziPillar, type BaziRules } from './pillars';
 import { pillarPositions as positions, shortPillarLabels as shortLabels } from './pillar-labels';
 import { computeApproximateFortune, computeEpochApproximateFortunes, type calculateUnknownBaziTime } from './unknown-time';
 
 type UnknownResult = Awaited<ReturnType<typeof calculateUnknownBaziTime>>;
 type UnknownSegment = UnknownResult['segments'][number];
 
-const formatApproxAge = ({ years, months, days }: { years: number; months: number; days: number }) =>
-  `${years}岁${months ? `${months}月` : ''}${days ? `${days}天` : ''}`;
+type ApproxCycle = NonNullable<UnknownResult['approximateFortune']>['cycles'][number];
+
+function startWindow(cycle: ApproxCycle) {
+  const min = formatCivilDate(chinaParts(cycle.startTimestamp));
+  const max = formatCivilDate(chinaParts(cycle.latestStartTimestamp));
+  return min === max ? min : `${min}～${max}`;
+}
+
+function cycleLabel(index: number, coverage: ReturnType<typeof cycleCoverage>) {
+  return `第${index + 1}步${coverage === 'certain' ? '·当前' : coverage === 'possible' ? '·当前待定' : ''}`;
+}
 
 export function wuxingSenseTag(p: BaziPillar, fav: readonly string[], unfav: readonly string[]): string {
   const f = new Set(fav), u = new Set(unfav);
@@ -30,6 +43,7 @@ export function formatSingleShichenFortune(params: {
   seg: UnknownSegment;
   gender?: 'male' | 'female';
   earthRule?: EarthRule;
+  rules?: Pick<BaziRules, 'yearBoundary' | 'solarTermMode'>;
   anchorTs: number;
   anchorYear: number;
 }): string {
@@ -40,29 +54,20 @@ export function formatSingleShichenFortune(params: {
     return `【参考大运（区间估算，非精确起运）】\n未计算：缺少性别信息，无法排定大运顺逆；近期流年引动（仅计固定四柱）：${annualRef}。`;
   }
   const { favorableWuxing: fav, unfavorableWuxing: unfav } = seg.usefulGod;
-  const beijingAnchor = new Date(anchorTs + BEIJING_TIMEZONE_HOURS * HOUR_MS);
-  const birthYear = unknown.input.year;
-  const approxStartYear = new Date(approxFortune.cycles[0]!.startTimestamp + BEIJING_TIMEZONE_HOURS * HOUR_MS).getUTCFullYear();
-  const minWindow = Date.UTC(anchorYear, 0, 1);
-  const maxWindow = Date.UTC(anchorYear + 2, 11, 31, 23, 59, 59);
-  const transitions: string[] = [];
-  for (let i = 1; i < approxFortune.cycles.length; i++) {
-    const c = approxFortune.cycles[i]!;
-    if (c.startTimestamp >= minWindow && c.startTimestamp <= maxWindow) {
-      const d = new Date(c.startTimestamp + BEIJING_TIMEZONE_HOURS * HOUR_MS);
-      transitions.push(`${d.getUTCFullYear()}/${d.getUTCMonth() + 1}月${approxFortune.cycles[i - 1]!.ganZhi}→${c.ganZhi}`);
-    }
-  }
-  const stepText = approxFortune.cycles.slice(0, 8).map((c) => {
-    const startAge = approxFortune.minStartAge.years + c.index * 10;
-    const isCurrent = c.startTimestamp <= anchorTs && anchorTs < c.endTimestamp;
+  const { solarTermMode } = params.rules ?? {};
+  const transitions = baziCycleTransitions(approxFortune.cycles, [baziYearWindow(anchorYear, anchorYear + 3, params.rules)])
+    .map(({ previous, current }) => `${startWindow(current)} ${previous.ganZhi}→${current.ganZhi}`);
+  const stepText = approxFortune.cycles.map((c) => {
+    const coverage = cycleCoverage(c, anchorTs);
     const sense = c.pillar ? wuxingSenseTag(c.pillar, fav, unfav) : '';
-    return `${c.ganZhi}(${startAge}-${startAge + 9}${isCurrent ? '·当前' : ''}${sense ? `·${sense}` : ''})`;
+    return `${c.ganZhi}(${cycleLabel(c.index, coverage)}${sense ? `·${sense}` : ''})`;
   }).join('｜');
-  const startMonth = beijingAnchor.getUTCMonth() + 1;
+  // 节月从交节时刻或交节日零时起算，月柱仍由立春节年起寅。
+  const term = getSolarTermPillarsAt(resolveBaziTermTimestamp(anchorTs, solarTermMode));
+  const startMonth = JIE_TERM_MONTH_INDEX[term.jieName] + 2;
   const months: string[] = [];
   for (let i = 0; i < 3; i++) {
-    const total = (anchorYear * 12 + (startMonth - 1)) + i;
+    const total = (term.solarTermYear * 12 + (startMonth - 1)) + i;
     const my = Math.floor(total / 12);
     const mm = (total % 12) + 1;
     const mgz = mm === 1 ? getYearMonthGanZhi(my - 1, 11) : getYearMonthGanZhi(my, mm - 2);
@@ -70,10 +75,10 @@ export function formatSingleShichenFortune(params: {
     months.push(`${my}/${mm}月${mgz}(${wuxingSenseTag(mp, fav, unfav)})`);
   }
   const dirLabel = approxFortune.direction === 'forward' ? '顺行' : '逆行';
-  const transNote = transitions.length ? `；⚠️窗内交脱：${transitions.join('、')}` : '';
+  const transNote = transitions.length ? `；与三年窗口相交的交脱范围：${transitions.join('、')}` : '';
   return [
     `【参考大运（区间估算，非精确起运）】`,
-    `${dirLabel}；起运约 ${approxStartYear}年（${formatApproxAge(approxFortune.minStartAge)}～${formatApproxAge(approxFortune.maxStartAge)}，较出生年+${approxStartYear - birthYear}年${transNote}）。`,
+    `${dirLabel}；起运约 ${startWindow(approxFortune.cycles[0]!)}（北京时间，${formatDecadalAgeRange(approxFortune)}${transNote}）。`,
     `大运：${stepText}`,
     `近期流年引动（仅计四柱，精确交运日与流时从略）：${annualRef}。`,
     `近期流月（按月初节气换柱，与出生秒无关）：${months.join('｜')}。`,
@@ -84,62 +89,45 @@ export function formatSingleShichenFortune(params: {
 export function formatUnknownMultiFortune(params: {
   unknown: UnknownResult;
   gender?: 'male' | 'female';
-  rules?: Pick<BaziRules, 'fortuneRule' | 'earthRule' | 'solarTermMode'>;
+  rules?: Pick<BaziRules, 'fortuneRule' | 'earthRule' | 'solarTermMode' | 'yearBoundary'>;
   anchorTs: number;
   anchorYear: number;
   isFull: boolean;
   fixedPositions: ReadonlyArray<'year' | 'month' | 'day'>;
-  epochDayStemsCount: number;
 }): string {
-  const { unknown, gender, rules, anchorTs, anchorYear, isFull, fixedPositions, epochDayStemsCount } = params;
+  const { unknown, gender, rules, anchorTs, anchorYear, isFull, fixedPositions } = params;
   const earthRule = rules?.earthRule;
   const firstSeg = unknown.segments[0]!;
   const approxFortune = unknown.approximateFortune;
-  const beijingYear = (ts: number) => new Date(ts + BEIJING_TIMEZONE_HOURS * HOUR_MS).getUTCFullYear();
 
-  if (approxFortune) {
-    const dayDurations = new Map<string, { duration: number; seg: UnknownSegment }>();
-    for (const seg of unknown.segments) {
-      const k = seg.pillars.day.ganZhi;
-      const prev = dayDurations.get(k);
-      const dur = seg.endTimestamp - seg.startTimestamp;
-      dayDurations.set(k, { duration: (prev?.duration ?? 0) + dur, seg: prev?.seg ?? seg });
-    }
-    const dominantSeg = [...dayDurations.values()].sort((a, b) => b.duration - a.duration)[0]?.seg ?? firstSeg;
-    const useDominantDay = epochDayStemsCount > 1 && !fixedPositions.includes('day');
-    const annualPositions = useDominantDay
-      ? (['year', 'month', 'day'] as const)
-      : fixedPositions;
-    const fixedAnnual = annualPositions.length >= 2
-      ? `\n近期流年参考（仅计与固定柱之确定引动，未计时柱${epochDayStemsCount > 1 ? `；按主流${dominantSeg.pillars.day.gan}日主计` : ''}）：${formatRecentAnnualTriggersOnPillars(dominantSeg.pillars, annualPositions, earthRule, anchorYear, 3, approxFortune.cycles)}。`
-      : '';
-    const deterministicCycle = approxFortune.cycles.find(
-      (c) => c.latestStartTimestamp <= anchorTs && anchorTs < c.earliestEndTimestamp,
-    );
+  if (approxFortune && unknown.common.day) {
+    const fixedAnnual = `\n近期流年参考（固定三柱，逐段只计候选共同行运）：${formatRecentAnnualTriggersOnPillars(firstSeg.pillars, fixedPositions, earthRule, anchorYear, 3, approxFortune.cycles, rules)}。`;
+    const deterministicCycle = approxFortune.cycles.find(c => cycleCoverage(c, anchorTs) === 'certain');
     let deterministicNote = '';
     if (deterministicCycle) {
-      const cyclePillar = deterministicCycle.pillar ?? buildPillarFact(deterministicCycle.ganZhi, dominantSeg.pillars.day.gan, false, earthRule);
-      const hits = annualPositions.flatMap((pos) =>
-        comparePillars(cyclePillar, dominantSeg.pillars[pos]).map((r) => `${r.name}${shortLabels[pos]}${dominantSeg.pillars[pos].zhi}`),
+      const cyclePillar = deterministicCycle.pillar ?? buildPillarFact(deterministicCycle.ganZhi, firstSeg.pillars.day.gan, false, earthRule);
+      const hits = fixedPositions.flatMap((pos) =>
+        comparePillars(cyclePillar, firstSeg.pillars[pos]).map((r) => `${r.name}${shortLabels[pos]}${firstSeg.pillars[pos].zhi}`),
       );
-      const startY = beijingYear(deterministicCycle.startTimestamp);
-      const endY = beijingYear(deterministicCycle.endTimestamp);
       const hitStr = hits.length ? `；引动：${hits.join('·')}` : '';
-      deterministicNote = `\n当前确定大运(${anchorYear})：${deterministicCycle.ganZhi}（${startY}–${endY}年${hitStr}）。`;
+      deterministicNote = `\n参考时刻所有候选共行${deterministicCycle.ganZhi}运（北京时间交运日期约${startWindow(deterministicCycle)}${hitStr}）。`;
+    } else if (approxFortune.cycles.some(c => cycleCoverage(c, anchorTs) === 'possible')) {
+      deterministicNote = '\n参考时刻在交运候选范围内，不能认定唯一大运。';
     }
     const fortuneLimitNote = isFull ? `（${approxFortune.limitation}）` : '';
     const cycleArrow = isFull ? ' → ' : '→';
-    const shownCycles = isFull ? approxFortune.cycles : approxFortune.cycles.slice(0, 8);
-    const stepLabel = isFull ? '十二步大运：' : '前八步：';
-    return `【参考大运（区间估算，非精确起运）】\n${approxFortune.direction === 'forward' ? '顺行' : '逆行'}；起运约${formatApproxAge(approxFortune.minStartAge)}～${formatApproxAge(approxFortune.maxStartAge)}${fortuneLimitNote}；${stepLabel}${shownCycles.map((c) => `${c.ganZhi}${c.pillar?.tenGod ? `(${c.pillar.tenGod})` : ''}`).join(cycleArrow)}。${deterministicNote}${fixedAnnual}`;
+    const shownCycles = approxFortune.cycles;
+    const stepLabel = '十二步大运：';
+    return `【参考大运（区间估算，非精确起运）】\n${approxFortune.direction === 'forward' ? '顺行' : '逆行'}；起运约${formatDecadalAgeRange(approxFortune)}${fortuneLimitNote}；${stepLabel}${shownCycles.map((c) => `${c.ganZhi}${c.pillar?.tenGod ? `(${c.pillar.tenGod})` : ''}`).join(cycleArrow)}。${deterministicNote}${fixedAnnual}`;
   }
 
-  const epochTimezoneOffset = unknown.input.timezone ?? ('timeZoneId' in unknown.source && unknown.source.timeZoneId === 'Asia/Shanghai' ? 8 : unknown.source.requiredTimezone);
-  const epochFortunes = gender ? computeEpochApproximateFortunes(unknown.segments, gender, rules ?? resolveBaziRules(), epochTimezoneOffset) : undefined;
+  const epochFortunes = approxFortune
+    ? [{ yearGanZhi: firstSeg.pillars.year.ganZhi, monthGanZhi: firstSeg.pillars.month.ganZhi, fortune: approxFortune }]
+    : gender ? computeEpochApproximateFortunes(unknown.segments, gender, rules ?? resolveBaziRules()) : undefined;
   if (gender && epochFortunes?.length) {
     const sameDirection = epochFortunes.every((ef) => ef.fortune.direction === epochFortunes[0]!.fortune.direction);
     const dirSummary = sameDirection
-      ? `大运顺逆仅由年干阴阳与性别决定，本时段交节前后均为「${epochFortunes[0]!.fortune.direction === 'forward' ? '顺行' : '逆行'}」（顺逆不变），仅起运岁数与起始大运随交节前后切换：`
+      ? `各候选均为「${epochFortunes[0]!.fortune.direction === 'forward' ? '顺行' : '逆行'}」，以下按各组出生时段分别推算：`
       : '大运因跨年柱改变年干阴阳，顺逆与序列随分界切换：';
     const epochCycleMap = new Map<string, NonNullable<typeof epochFortunes>[number]['fortune']['cycles']>();
     const lines = epochFortunes.flatMap((ef) => {
@@ -149,34 +137,31 @@ export function formatUnknownMultiFortune(params: {
       );
       const dayGroups: UnknownSegment[] = [];
       const seenDayGans = new Set<string>();
-      for (const s of matchedSegs.length ? matchedSegs : [firstSeg]) {
-        if (seenDayGans.has(s.pillars.day.gan)) continue;
-        seenDayGans.add(s.pillars.day.gan);
+      for (const s of matchedSegs) {
+        if (seenDayGans.has(s.pillars.day.ganZhi)) continue;
+        seenDayGans.add(s.pillars.day.ganZhi);
         dayGroups.push(s);
       }
       return dayGroups.map((sampleSeg) => {
-        const sameGroupSegs = matchedSegs.filter((s) => s.pillars.day.gan === sampleSeg.pillars.day.gan);
+        const sameGroupSegs = matchedSegs.filter((s) => s.pillars.day.ganZhi === sampleSeg.pillars.day.ganZhi);
         const dayFortune = dayGroups.length > 1 && sameGroupSegs.length
           ? (computeApproximateFortune(sameGroupSegs, gender, rules ?? resolveBaziRules()) ?? f)
           : f;
         epochCycleMap.set(`${ef.yearGanZhi}|${ef.monthGanZhi}|${sampleSeg.pillars.day.ganZhi}`, dayFortune.cycles);
-        const dMinA = formatApproxAge(dayFortune.minStartAge);
-        const dMaxA = formatApproxAge(dayFortune.maxStartAge);
-        const dayAgeRange = dMinA === dMaxA ? dMinA : `${dMinA}～${dMaxA}`;
+        const dayAgeRange = formatDecadalAgeRange(dayFortune);
         const campKeys = new Set(sameGroupSegs.map((s) => `${s.usefulGod.favorableWuxing.join('')}|${s.usefulGod.unfavorableWuxing.join('')}`));
         const multiCamp = campKeys.size > 1;
         const { favorableWuxing: fav, unfavorableWuxing: unfav } = sampleSeg.usefulGod;
-        const activePositions = sameGroupSegs.length === 1 ? positions : (['year', 'month', 'day'] as const);
+        const activePositions = sameGroupSegs.every(s => s.pillars.hour.ganZhi === sampleSeg.pillars.hour.ganZhi) ? positions : (['year', 'month', 'day'] as const);
         const natalBranches = new Set(activePositions.map((pos) => sampleSeg.pillars[pos].zhi));
-        const steps = dayFortune.cycles.slice(0, 8).map((c) => {
-          const startAge = dayFortune.minStartAge.years + c.index * 10;
-          const isCur = c.startTimestamp <= anchorTs && anchorTs < c.endTimestamp;
+        const steps = dayFortune.cycles.map((c) => {
+          const coverage = cycleCoverage(c, anchorTs);
           const cPillar = c.pillar ?? buildPillarFact(c.ganZhi, sampleSeg.pillars.day.gan, false, earthRule);
           let sense = multiCamp ? '' : wuxingSenseTag(cPillar, fav, unfav);
           let curTrigger = '';
           const unfavSet = new Set(unfav);
           const favSet = new Set(fav);
-          if (isCur) {
+          if (coverage === 'certain') {
             const cHits = activePositions.flatMap((pos) =>
               comparePillars(cPillar, sampleSeg.pillars[pos])
                 .filter((r) => ['fuyin', 'tiankediChong', 'liuchong', 'xing', 'liuhai', 'liuhe', 'tianhe', 'tianchong'].includes(r.kind))
@@ -198,29 +183,16 @@ export function formatUnknownMultiFortune(params: {
               sense = `${stemPart}·支${cPillar.branchElement}(合忌${badFormedEl})`;
             }
             const allHits = [...new Set([...cForms, ...cHits])];
-            if (allHits.length) curTrigger = `引:${allHits.slice(0, 3).join('·')}`;
+            if (allHits.length) curTrigger = `引:${allHits.join('·')}`;
           }
-          const tagParts = [`${startAge}-${startAge + 9}${isCur ? '·当前' : ''}`, sense, curTrigger].filter(Boolean).join('·');
-          return `${c.ganZhi}(${tagParts})`;
-        }).join(' → ');
-        const dayTag = dayGroups.length > 1 ? `·${sampleSeg.pillars.day.ganZhi}日` : '';
+          const tagParts = [isFull || coverage !== 'outside' ? cycleLabel(c.index, coverage) : '', sense, curTrigger].filter(Boolean).join('·');
+          return tagParts ? `${c.ganZhi}(${tagParts})` : c.ganZhi;
+        }).join(isFull ? ' → ' : '→');
+        const dayTag = `·${sampleSeg.pillars.day.ganZhi}日`;
         const campSuffix = multiCamp ? '｜喜忌随候分化' : '';
         return `- ${ef.yearGanZhi}年 ${ef.monthGanZhi}月${dayTag}（${dayFortune.direction === 'forward' ? '顺行' : '逆行'}，约${dayAgeRange}起运${campSuffix}）：${steps}`;
       });
     });
-    let coTrackNote = '';
-    if (epochFortunes.length >= 2) {
-      const seq0 = epochFortunes[0]!.fortune.cycles.map((c) => c.ganZhi);
-      const seq1 = epochFortunes[1]!.fortune.cycles.map((c) => c.ganZhi);
-      for (let off = 1; off <= 3; off++) {
-        if (seq0.slice(off, off + 3).join(',') === seq1.slice(0, 3).join(',')) {
-          const overlapAge = epochFortunes[1]!.fortune.minStartAge.years;
-          coTrackNote = `\n同轨辨识提示：交节前后约${overlapAge}岁起后段大运干支完全同轨（仅交运时间差数月），成年阶段无法靠大运干支本身辨时，须借0–${Math.max(1, overlapAge)}岁童限、换运交界年及流年刑冲定盘。`;
-          break;
-        }
-      }
-    }
-    const refPositions = fixedPositions.length ? fixedPositions : (['year'] as const);
     const epochAnnualGroups: Array<{ label: string; seg: UnknownSegment; singleHour: boolean }> = [];
     const groupedByYmd = new Map<string, UnknownSegment[]>();
     for (const s of unknown.segments) {
@@ -238,13 +210,11 @@ export function formatUnknownMultiFortune(params: {
         singleHour,
       });
     }
-    const annualRef = epochAnnualGroups.length > 1
-      ? `\n近期流年参考（按交节/换日分纪元引动）：${epochAnnualGroups.map((g) => {
+    const annualRef = `\n近期流年参考（分组引动，逐段只计组内共同行运）：${epochAnnualGroups.map((g) => {
           const cy = epochCycleMap.get(`${g.seg.pillars.year.ganZhi}|${g.seg.pillars.month.ganZhi}|${g.seg.pillars.day.ganZhi}`);
-          return `［${g.label}］${formatRecentAnnualTriggersOnPillars(g.seg.pillars, g.singleHour ? (['year', 'month', 'day', 'hour'] as const) : (['year', 'month', 'day'] as const), earthRule, anchorYear, 3, cy)}`;
-        }).join('；')}。`
-      : `\n近期流年参考（仅计与共同固定柱之确定引动）：${formatRecentAnnualTriggersOnPillars(firstSeg.pillars, refPositions, earthRule, anchorYear, 3, epochFortunes[0]?.fortune.cycles)}。`;
-    return `【参考大运（按交节纪元分列）】\n${dirSummary}\n${lines.join('\n')}${coTrackNote}${annualRef}`;
+          return `［${g.label}］${formatRecentAnnualTriggersOnPillars(g.seg.pillars, g.singleHour ? (['year', 'month', 'day', 'hour'] as const) : (['year', 'month', 'day'] as const), earthRule, anchorYear, 3, cy, rules)}`;
+        }).join('；')}。`;
+    return `【参考大运（按年月日柱分列）】\n${dirSummary}\n${lines.join('\n')}${annualRef}`;
   }
 
   if (gender && unknown.possible.month.length > 1) {

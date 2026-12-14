@@ -182,21 +182,13 @@ export function describeLiurenPairImpact(
 }
 
 export function computeShichenBoundaryHint(timestamp: number): string {
-  const c = getCivilDateTimeAtFixedOffset(new Date(timestamp), 8);
-  const totalMin = c.hour * 60 + c.minute;
-  let bestDist = Infinity;
-  let bestBoundary = 0;
-  for (let h = 1; h <= 23; h += 2) {
-    const bMin = h * 60;
-    const diff = totalMin - bMin;
-    const wrappedDiff = diff > 720 ? diff - 1440 : diff < -720 ? diff + 1440 : diff;
-    if (Math.abs(wrappedDiff) < Math.abs(bestDist)) {
-      bestDist = wrappedDiff;
-      bestBoundary = h;
-    }
-  }
-  if (Math.abs(bestDist) > 25) return '';
-  const eotMin = trueSolarTime(new Date(timestamp), 120).equationOfTimeMinutes;
-  const lonCut = (120 - (bestDist + eotMin) / 4).toFixed(1);
-  return `（提示：占时距${String(bestBoundary).padStart(2, '0')}:00换时仅${Math.abs(bestDist)}分，${bestDist >= 0 ? `东经约${lonCut}°以西` : `东经约${lonCut}°以东`}若按起课地真太阳时将跨入相邻时辰重排，当前未设经度默认北京时间）`;
+  const date = new Date(timestamp);
+  const c = getCivilDateTimeAtFixedOffset(date, 8);
+  const boundary = c.hour % 2 ? c.hour : c.hour + 1;
+  const delta = ((c.hour - boundary) * 3600 + c.minute * 60 + c.second) * 1000 + date.getUTCMilliseconds();
+  if (Math.abs(delta) > 25 * 60_000) return '';
+  // 与真太阳时排课使用相同时差方程。交界瞬时已属新时辰，故向西严格小于，向东含等号。
+  const eotMin = trueSolarTime(date, 120).equationOfTimeMinutes;
+  const longitude = 120 - (delta / 60_000 + eotMin) / 4;
+  return `（北京时间距${String(boundary).padStart(2, '0')}:00换时${Math.abs(delta) / 1000}秒。若改按真太阳时，东经${delta >= 0 ? '<' : '≥'}${longitude}°时会越过该界，须按实际地点重排）`;
 }

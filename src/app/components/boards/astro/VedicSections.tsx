@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { ASHTAKAVARGA_PLANETS, gradeSavBindus, SAV_GRADE_LABELS } from '../../../../systems/vedic/ashtakavarga';
-import { GRAHA_NAMES, VIMSHOTTARI_ORDER, VIMSHOTTARI_YEARS, type GrahaKey } from '../../../../systems/vedic/constants';
+import { GRAHA_NAMES, VIMSHOTTARI_ORDER, type GrahaKey } from '../../../../systems/vedic/constants';
+import { DAY_PER_DASHA_YEAR, visibleVimAntars } from '../../../../systems/vedic/dasha-intervals';
+import { julianDayToRoundedTimestamp } from '../../../../systems/shared/julian-day';
 import {
   DHAIYA_LABELS, KALA_SARPA_STATUS_LABELS, MANGALIK_SEVERITY_LABELS,
-  SADE_SATI_LABELS, TRANSIT_OUTLOOK_LABELS, TRANSIT_WEIGHT_LABELS,
+  SADE_SATI_LABELS, TRANSIT_OUTLOOK_LABELS, TRANSIT_WEIGHT_LABELS, vedicDoubleTransitEvidence,
 } from '../../../../systems/vedic/dosha';
 import type { MethodData } from '../shared/method-types';
 import { BoardBadge, BoardMetaGrid } from '../shared/BoardShell';
@@ -13,34 +15,24 @@ import { AstroPanel, CycleStats, STRIP, STRIP_BUTTON } from './AstroLayout';
 
 export type VedicData = MethodData<'vedic'>;
 
-const DASHA_YEAR_DAYS = 365.25;
 
 function formatFriendlyUtcTime(raw?: string): string {
   if (!raw) return '—';
   const cleaned = raw.trim();
-  const match = cleaned.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2})?(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/);
+  const match = cleaned.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?)(Z|[+-]\d{2}:?\d{2})?$/);
   if (!match) return cleaned.replace('T', ' ');
-  const [, y, m, d, hh, mm, tz] = match;
+  const [, y, m, d, time, tz] = match;
   const tzNote = tz === 'Z' ? '（世界时）' : tz ? `（${tz}）` : '';
-  return `${y}年${Number(m)}月${Number(d)}日 ${hh}:${mm}${tzNote}`;
+  return `${y}年${Number(m)}月${Number(d)}日 ${time}${tzNote}`;
 }
 
-function buildVimshottariAntardashas(mahaLord: GrahaKey, mahaStartJd: number) {
-  const startIndex = VIMSHOTTARI_ORDER.indexOf(mahaLord);
-  const mahaYears = VIMSHOTTARI_YEARS[mahaLord];
-  let startJd = mahaStartJd;
-  return Array.from({ length: VIMSHOTTARI_ORDER.length }, (_, index) => {
-    const lord = VIMSHOTTARI_ORDER[(startIndex + index) % VIMSHOTTARI_ORDER.length]!;
-    const years = mahaYears * (VIMSHOTTARI_YEARS[lord] / 120);
-    const endJd = startJd + years * DASHA_YEAR_DAYS;
-    const period = { lord, startJd, endJd };
-    startJd = endJd;
-    return period;
-  });
+function periodLabel(period?: { startIso: string; endIso: string } | null) {
+  if (!period?.startIso || !period.endIso) return '';
+  return `${period.startIso} 至 ${period.endIso}（UTC，不含终点）`;
 }
 
 function jdDate(jd: number) {
-  return new Date(Math.round((jd - 2_440_587.5) * 86_400_000)).toISOString().slice(0, 10);
+  return new Date(julianDayToRoundedTimestamp(jd)).toISOString();
 }
 
 function isValidJd(value: unknown): value is number {
@@ -57,42 +49,37 @@ export function DashaCard({ dashas }: { dashas: VedicData['dashas'] }) {
   const activeIndex = timeline.findIndex((period) => period.isActive);
   const index = selection && timeline[selection.index] ? selection.index : Math.max(0, activeIndex);
   const maha = timeline[index];
-  const firstStart = isValidJd(dashas.firstMahaStartJd) ? dashas.firstMahaStartJd : maha.endJd - VIMSHOTTARI_YEARS[maha.lord] * DASHA_YEAR_DAYS;
-  const start = index === 0 ? firstStart : maha.startJd;
-  const periods = buildVimshottariAntardashas(maha.lord, start).flatMap((period) => {
-    const startJd = Math.max(period.startJd, maha.startJd);
-    const endJd = Math.min(period.endJd, maha.endJd);
-    return endJd > startJd ? [{ lord: period.lord, startJd, endJd, years: (endJd - startJd) / DASHA_YEAR_DAYS }] : [];
-  });
+  if (index === 0 && !isValidJd(dashas.firstMahaStartJd)) return null;
+  const periods = [...visibleVimAntars(maha, index === 0 ? dashas.firstMahaStartJd : maha.startJd)];
   const currentLord = maha.isActive ? dashas.active?.vimshottari?.antarKey : undefined;
   const antar = periods.find(({ lord }) => index === selection?.index && lord === selection.antar)
     ?? periods.find(({ lord }) => lord === currentLord)
     ?? periods[0];
   if (!antar) return null;
   const antarName = GRAHA_NAMES[antar.lord].zh;
-  const activeVim = dashas.active?.vimshottari as Record<string, unknown> | undefined;
-  const activeYogini = asRecord(dashas.active?.yogini);
-  const activeAshtottari = asRecord(dashas.active?.ashtottari);
+  const activeVim = dashas.active?.vimshottari;
+  const activeYogini = dashas.active?.yogini;
+  const activeAshtottari = dashas.active?.ashtottari;
   const yoginiTimeline = records((dashas as unknown as { yoginiTimeline?: unknown }).yoginiTimeline);
   const activeYoginiRow = yoginiTimeline.find((item) => item.isActive) ?? yoginiTimeline[0];
   const stats: Array<[string, string, string]> = [
-    ['选中大运', `${maha.lordZh}大运`, `${maha.startYearMonth} 至 ${maha.endYearMonth}（${maha.years}年）`],
-    ['选中中运', `${antarName}中运`, `${jdDate(antar.startJd)} 至 ${jdDate(antar.endJd)}`],
-    ['中运时长', `${antar.years.toFixed(2)} 年`, antar.lord === currentLord ? '当前正在运行中' : ''],
+    ['选中大运', `${maha.lordZh}大运`, `${periodLabel(maha)}（${maha.years}年）`],
+    ['选中中运', `${antarName}中运`, periodLabel({ startIso: jdDate(antar.startJd), endIso: jdDate(antar.endJd) })],
+    ['中运时长', `${((antar.endJd - antar.startJd) / DAY_PER_DASHA_YEAR).toFixed(2)} 年`, antar.lord === currentLord ? '参考时刻所在中运' : ''],
     ...(activeVim?.pratyantar ? [[
-      '当前细限（Pratyantar）',
+      '参考小运 / 细限',
       `${asString(activeVim.pratyantar) ?? ''}${activeVim.sookshma ? ` / ${asString(activeVim.sookshma)}` : ''}`,
-      asString(activeVim.pratyantarPeriod) ?? '',
+      [periodLabel(activeVim.pratyantarPeriod), periodLabel(activeVim.sookshmaPeriod)].filter(Boolean).join(' / '),
     ] as [string, string, string]] : []),
     ...(activeYogini ? [[
       'Yogini 女神大运',
       `${asString(activeYogini.maha) ?? asString(activeYoginiRow?.yogini) ?? ''}${activeYogini.antar ? ` / ${asString(activeYogini.antar)}` : ''}`,
-      asString(activeYogini.antarPeriod) ?? asString(activeYogini.mahaPeriod) ?? '',
+      periodLabel(activeYogini.antarPeriod ?? activeYogini.mahaPeriod),
     ] as [string, string, string]] : []),
     ...(activeAshtottari && activeAshtottari.applicable ? [[
       'Ashtottari 108 运',
       `${asString(activeAshtottari.maha) ?? ''}${activeAshtottari.antar ? ` / ${asString(activeAshtottari.antar)}` : ''}`,
-      asString(activeAshtottari.antarPeriod) ?? '',
+      periodLabel(activeAshtottari.antarPeriod ?? activeAshtottari.mahaPeriod),
     ] as [string, string, string]] : []),
   ];
   const choice = (name: string, range: string, current: boolean) => <>
@@ -157,6 +144,7 @@ export function GocharaCard({ data, paired, personName }: { data: VedicData['goc
   const position = (planet: typeof saturn | typeof jupiter) =>
     `${planet.signZh} · 月亮起第${planet.houseFromMoon}宫 · 上升起第${planet.houseFromLagna}宫`;
   const vedha = strings(jupiter.vedhaPlanets).map((key) => GRAHA_NAMES[key as GrahaKey]?.zh ?? key).join('、');
+  const doubleTargets = vedicDoubleTransitEvidence(dasha);
   const synergy = jupiter.vedhaActive && dasha.dashaTransitSynergy !== 'none'
     ? '阻滞削弱联动' : dasha.dashaTransitSynergy === 'strong_auspicious' ? '联动支持较强' : '';
   const outlook = jupiter.effectiveOutlook ?? (jupiter.vedhaActive ? 'mixed' : jupiter.outlook);
@@ -168,10 +156,10 @@ export function GocharaCard({ data, paired, personName }: { data: VedicData['goc
       ['木星过境阻滞', jupiter.vedhaActive ? `第${jupiter.vedhaHouse}宫见${vedha}` : undefined],
       ['大运联动', dasha.lord ? [
         GRAHA_NAMES[dasha.lord].zh,
-        dasha.natalActivation ? (dasha.aspectFromJupiter === 1 ? '过境木星同宫' : `过境木星第${dasha.aspectFromJupiter}宫相位`) : '本命未受木星照临',
-        dasha.doubleTransit ? '双星过境同宫或对望' : '',
+        dasha.natalActivation ? (dasha.aspectFromJupiter === 1 ? '过境木星同宫' : `过境木星第${dasha.aspectFromJupiter}宫相位`) : '大运主星未受木星照临',
         synergy,
       ].filter(Boolean).join(' · ') : undefined],
+      ['双重过境', doubleTargets.length ? '木土同时照临' + doubleTargets.join('、') : undefined],
     ]} />
   </AstroPanel>;
 }

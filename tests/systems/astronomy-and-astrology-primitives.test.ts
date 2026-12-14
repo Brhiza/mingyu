@@ -1,5 +1,6 @@
+import { setGlobal, createMemoryStorage } from '../fixtures/browser';
 import assert from 'node:assert/strict';
-import { test, describe, type TestContext } from 'node:test';
+import { test, describe } from 'node:test';
 import {
   antipodalMidpoint,
   locateInCyclicIntervals,
@@ -31,12 +32,10 @@ import { normalizeAgentToolInput } from '../../src/core/tool-input-normalizer';
 import { deleteDivinationRecord, loadDivinationRecords, saveDivinationRecord } from '../../src/web/workspace/cases-store';
 import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/case-codec';
 import { reprompt } from '../../src/reprompt';
-import { baziIndependent } from '../../src/systems/bazi';
 import { isChinaHistoricalDstZone, resolveBirthCivilDay, resolveBirthClock } from '../../src/systems/birth-time';
-import { getSolarTermBoundary } from '../../src/systems/calendar';
+import { getSolarTermBoundary, getSolarTermName } from '../../src/systems/calendar';
 import { getCivilDateTimeAtFixedOffset } from '../../src/systems/shared/civil-time';
-import { ziweiIndependent } from '../../src/systems/ziwei';
-import { SolarDay, SolarTime } from 'tyme4ts';
+import { SolarDay } from 'tyme4ts';
 import { buildBaziDynamicTriggers, formatBaziDynamicTriggers } from '../../src/systems/bazi/dynamic-triggers';
 import { getFlowDayHours, getFlowDayHoursForDay, getFlowMonthDays } from '../../src/systems/bazi/flow-calendar';
 import { buildFortuneEvidence } from '../../src/systems/bazi/fortune-evidence';
@@ -47,7 +46,7 @@ import { getFortuneCalendar, getMonthlyWuyunStep, getYearlyWuyun } from '../../s
 import { getLiurenGuaTiFacts } from '../../src/systems/liuren/transmission';
 import { buildShenShaFacts } from '../../src/systems/liuren/shensha';
 import { createSurnameStrokeScorer, getSurnameReading } from '../../src/systems/naming-foundation';
-import { getQimenLunarPhase, getQimenSolarTerm } from '../../src/systems/qimen/calendar-cache';
+import { getQimenLunarPhase } from '../../src/systems/qimen/calendar-cache';
 import { buildSeasonality } from '../../src/systems/qimen/seasonality';
 import { generateTaiyi } from '../../src/systems/taiyi/chart';
 import { evaluateTaiyiAdjudication, formatTaiyiAdjudication } from '../../src/systems/taiyi/adjudication';
@@ -179,7 +178,7 @@ describe("astronomy and astrology primitives", () => {
   test('月亮和非月传光共同受成相顺序与起卦容许度约束', () => {
     const time = '2026-03-22T07:37:50Z';
     const narrow = horary(time);
-    assert.equal(narrow.moonFlow.lastAspect?.orbDeg, 6.503);
+    assert.equal(Number(narrow.moonFlow.lastAspect?.orbDeg.toFixed(3)), 6.503);
     assert.equal(narrow.significatorAspects.moonToQuesited, null);
     assert.ok(!narrow.lightTransfers.some((l) => l.carrier === 'moon' && l.status === 'ongoing'));
     const wide = horary(time, 80, { sextile: 7 });
@@ -381,29 +380,8 @@ describe("astronomy and astrology primitives", () => {
 });
 
 describe("astrology coordinate provenance", () => {
-  function setGlobal(t: TestContext, name: string, value: unknown) {
-    const before = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, value });
-    t.after(() => {
-      if (before) Object.defineProperty(globalThis, name, before);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
-
-  function memoryStorage(): Storage {
-    const entries = new Map<string, string>();
-    return {
-      get length() { return entries.size; },
-      clear: () => entries.clear(),
-      getItem: (key) => entries.get(key) ?? null,
-      key: (index) => [...entries.keys()][index] ?? null,
-      removeItem: (key) => { entries.delete(key); },
-      setItem: (key, value) => { entries.set(key, value); },
-    };
-  }
-
   test('无 IndexedDB 时同题重存不遗留阻塞删除的 replaces 标记，留存记录可正常删除', async (t) => {
-    const storage = memoryStorage();
+    const storage = createMemoryStorage();
     setGlobal(t, 'localStorage', storage);
     setGlobal(t, 'indexedDB', undefined);
 
@@ -477,7 +455,7 @@ describe("astrology coordinate provenance", () => {
   }
 
   function annualProfection(text: string, year: number) {
-    const entry = text.match(new RegExp(`${year}\\((\\d+)岁·(\\d+)宫`));
+    const entry = text.match(new RegExp(`推运目标：${year}[^\\n]+?小限（出生地当地时间）(\\d+)岁·(\\d+)宫`));
     assert.ok(entry, `小限年运缺少 ${year} 年`);
     return { age: Number(entry[1]), house: Number(entry[2]) };
   }
@@ -504,15 +482,16 @@ describe("astrology coordinate provenance", () => {
       const before = await follow(result, '2027年5月14日事业');
       const after = await follow(result, '2027年5月15日事业');
       assert.deepEqual(annualProfection(before.prompt.text, 2027), march);
-      assert.deepEqual(annualProfection(after.prompt.text, 2027), { age: 37, house: 2 });
+      assert.deepEqual(annualProfection(after.prompt.text, 2027), march);
+      assert.match(after.prompt.text, /2027-05-15T12:00:00起 37岁·2宫/);
       assert.doesNotMatch(after.prompt.text, /生日切换/);
       const birthdayMonth = await follow(result, '明年 5 月事业');
-      assert.match(birthdayMonth.prompt.text, /2027\(36岁·1宫[^\n]+ → 37岁·2宫/);
-      assert.match(birthdayMonth.prompt.text, /生日切换（出生地当地时间）：2027-05-15T12:00:00 起为37岁·2宫/);
+      assert.match(birthdayMonth.prompt.text, /推运目标：2027[^\n]+36岁·1宫[^\n]+ → 2027-05-15T12:00:00起 37岁·2宫/);
+      assert.match(birthdayMonth.prompt.text, /2027-05-15T12:00:00起 37岁·2宫/);
       assert.doesNotMatch(birthdayMonth.prompt.text, /2026-05-15T12:00:00/);
     }
     const leap = await calculate('astrolabe', { ...initial, birth: { ...birth, year: 2000, month: 2, day: 29 }, question: '明年2月事业' });
-    assert.match(leap.prompt.text, /生日切换（出生地当地时间）：2027-02-28T12:00:00 起为27岁/);
+    assert.match(leap.prompt.text, /2027-02-28T12:00:00起 27岁/);
 
     const beforeInstant = await follow(single, '2027-05-15T03:59:59Z 事业');
     const atInstant = await follow(single, '2027-05-15T04:00:00Z 事业');
@@ -569,15 +548,14 @@ describe("astrology coordinate provenance", () => {
     }
     const birth = { ...dstDate, clock: exact, timeZoneId: 'Asia/Harbin' };
     const input = { birth, gender: 'male' as const, question, currentTime, referenceTime };
-    const bazi = await calculate('bazi', input);
-    bazi.data = (await baziIndependent(input, undefined, currentTime, { legacyAsiaShanghaiDst: true })).data;
-    await follow(bazi);
-    const ziwei = await calculate('ziwei', input);
-    ziwei.data = (await ziweiIndependent(input, currentTime, { legacyAsiaShanghaiDst: true })).data;
-    await follow(ziwei);
+    for (const method of ['bazi', 'ziwei'] as const) {
+      const result = await calculate(method, input);
+      const replay = await follow(JSON.parse(JSON.stringify(result)));
+      assert.equal(replay.prompt.text, result.prompt.text);
+    }
   });
 
-  test('R4 #3 命录宿曜按出生地午夜取日，并能核验保存过旧回拨日期的盘面', async () => {
+  test('R4 #3 命录宿曜按出生地午夜取日，保存后可原样追问', async () => {
     const birth = { ...dstDate, clock: { kind: 'exact' as const, ...dstClock }, timeZoneId: dstWall.timeZoneId };
     const result = await calculate('minglu', { question, currentTime, birth, gender: 'male',
       include: { suyao: true, ziwei: false, astrolabe: false } });
@@ -586,8 +564,8 @@ describe("astrology coordinate provenance", () => {
     assert.equal(independent.data.person1.lunarMansion.fullName, '危宿');
     assert.equal(independent.data.person1.siderealMansion.fullName, '箕宿');
     assert.equal(independent.data.person1.utcDateTime, '1990-05-14T15:30:00.000Z');
-    await follow(result);
-
+    const replay = await follow(JSON.parse(JSON.stringify(result)));
+    assert.equal(replay.prompt.text, result.prompt.text);
   });
 
   test('R4 #4 历史 IANA 秒偏移贯通七政流曜、范围候选、奇门动态及命录', async () => {
@@ -809,7 +787,7 @@ describe("astrology coordinate provenance", () => {
       assert.ok(Object.isFrozen(dictionary.searchOrder) && Object.isFrozen(dictionary.detailAt(0)));
     });
 
-    test('自由双字分桶与全枚举一致，字形笔画异体共享首字名额', () => {
+    test('自由双字分桶与全枚举一致，同简体异体不能成对，按实分取前列', () => {
       const readings = ['ān', 'àn', 'níng', 'gě', 'gé', 'yú'];
       for (const seed of [3, 12, 27]) {
         const entries = Array.from({ length: 100 }, (_, i) => {
@@ -829,13 +807,7 @@ describe("astrology coordinate provenance", () => {
             + evaluateNamingHomophonePenalty(a.reading.first, b.reading.first) }];
         })).sort((a, b) => b.score - a.score);
         for (const limit of [1, 17, 50]) {
-          const counts = new Map<string, number>();
-          const expected = pairs.filter(({ firstIndex }) => {
-            const glyph = entries[firstIndex].meta.simplified;
-            const count = counts.get(glyph) ?? 0;
-            counts.set(glyph, count + 1);
-            return count < 2;
-          }).slice(0, limit);
+          const expected = pairs.slice(0, limit);
           assert.deepEqual(rankFreeDoubleNames(entries, scorer, surname, limit), expected);
         }
       }
@@ -843,13 +815,12 @@ describe("astrology coordinate provenance", () => {
 
     test('奇门与年运热态深层事实保持隔离', () => {
       const day = SolarDay.fromYmd(2026, 3, 1);
-      const time = SolarTime.fromYmdHms(2026, 3, 1, 12, 0, 0);
-      const phase = getQimenLunarPhase(day), term = getQimenSolarTerm(time);
-      const termName = term.getName();
+      const time = Date.parse('2026-03-01T12:00:00+08:00');
+      const phase = getQimenLunarPhase(day);
+      const termName = getSolarTermName(time);
+      assert.equal(termName, '雨水');
       assert.equal(Reflect.set(phase, 'name', '伪造'), false);
-      assert.equal(Reflect.set(term, 'index', 0), false);
-      assert.equal(Reflect.set((term as any).names, term.getIndex(), '伪造'), false);
-      assert.equal(getQimenSolarTerm(time).getName(), termName);
+      assert.equal(getSolarTermName(time), termName);
       const gz = { year: '丙午', month: '庚寅', day: '甲子', hour: '庚午' };
       const season = () => buildSeasonality(gz, new Date(currentTime));
       const first = season();
@@ -890,8 +861,8 @@ describe("astro vedic truth", () => {
       for (let d = 0; d < 360; d += 12) {
         const ts = Date.UTC(year, 0, 1 + d, 12, 0, 0);
         const ev = calculateCivilMoonPhaseEvidence(ts);
-        assert.equal(Object.prototype.propertyIsEnumerable.call(ev, 'trueMoonAgeDays'), false);
-        assert.equal(Object.keys(ev).includes('trueMoonAgeDays'), false);
+        assert.equal(Object.prototype.propertyIsEnumerable.call(ev, 'trueMoonAgeDays'), true);
+        assert.equal(Object.keys(ev).includes('trueMoonAgeDays'), true);
         const age = ev.trueMoonAgeDays!;
         assert.ok(Number.isFinite(age) && age >= 0 && age < 29.9, `${ev.utcDateTime} trueMoonAgeDays=${age}`);
         maxAgeDiff = Math.max(maxAgeDiff, Math.abs(age - ev.approximateMoonAgeDays));

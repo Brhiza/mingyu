@@ -10,6 +10,14 @@ export const trigrams: Record<number, { name: string; symbol: string; nature: st
   8: { name: '坤', symbol: '☷', nature: '地', element: '土', lines: [0, 0, 0] },
 };
 
+const trigramsByLines = new Map(Object.entries(trigrams).map(([index, trigram]) => [
+  trigram.lines.join(''), { index: Number(index), trigram },
+]));
+
+export function findTrigramByBottomUpLines(lines: readonly number[]) {
+  return trigramsByLines.get(lines.join(''));
+}
+
 export const TRIGRAM_ELEMENTS: Readonly<Record<string, string>> = Object.fromEntries(
   Object.values(trigrams).map((t) => [t.name, t.element]),
 );

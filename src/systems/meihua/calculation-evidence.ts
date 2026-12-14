@@ -1,4 +1,6 @@
 import tables from './data/evidence-data.json';
+import methods from './data/methods-data.json';
+import { countRemainder } from '../shared/cyclic-count';
 import { renderNote } from '../school-algorithms/shared';
 import type {
   MeihuaData, MeihuaDivinationMethod, MeihuaCalculationFact,
@@ -20,10 +22,6 @@ function isSafeIntOrBigInt(value: unknown): value is number | bigint {
   return typeof value === 'bigint' || Number.isSafeInteger(value);
 }
 
-function modRemainder(value: number | bigint, modulus: 6 | 8): number {
-  return typeof value === 'bigint' ? Number(value % BigInt(modulus)) : value % modulus;
-}
-
 const exactInteger = /^\d+$/u;
 
 function parseTotalWithTime(calculation: MeihuaData['calculation'] | undefined): number | bigint | undefined {
@@ -43,7 +41,7 @@ function formatRemainderCalculation(
   index: unknown,
 ): string {
   if (!isSafeIntOrBigInt(value) || !Number.isSafeInteger(index)) return `${target}取数资料不完整`;
-  const remainder = modRemainder(value, modulus);
+  const remainder = countRemainder(value, modulus);
   if (target === '动爻') return `动爻=(${expression})除以${modulus}，余 ${remainder}，取第 ${index} 爻`;
   const zeroRemainderNote = remainder === 0 ? `（余0按${modulus}计索引）` : '';
   return `${target}=(${expression})除以${modulus}，余数为${remainder}${zeroRemainderNote}，索引为${index as number}`;
@@ -89,8 +87,8 @@ const formulasByMethod: Record<MeihuaDivinationMethod, (c: Calculation) => Formu
     const base = [yearZhiIndex!, month!, day!], total = sumFormula(...base, timeZhiIndex!);
     return [sumFormula(...base), total, total];
   },
-  number: (c) => countedFormulas(c, false),
-  sound: (c) => countedFormulas(c, true),
+  number: (c) => countedFormulas(c, 'number'),
+  sound: (c) => countedFormulas(c, 'sound'),
   character({ characterUpperNumber: upper, characterLowerNumber: lower }) {
     if (sumSafeIntegers(upper, lower) === undefined) return [];
     return [valueFormula(upper!), valueFormula(lower!), sumFormula(upper!, lower!)];
@@ -107,12 +105,13 @@ const formulasByMethod: Record<MeihuaDivinationMethod, (c: Calculation) => Formu
   })),
 };
 
-function countedFormulas(c: Calculation, useSumForLower: boolean): Formula[] {
+function countedFormulas(c: Calculation, method: keyof typeof methods.countedMethods): Formula[] {
+  const { input, sumForLower } = methods.countedMethods[method];
   const total = parseTotalWithTime(c);
-  const count = useSumForLower ? c.soundCount : c.number;
-  if (!hasFiniteNumber(count) || total === undefined || (!useSumForLower && !hasFiniteNumber(c.timeZhiIndex))) return [];
+  const count = c[input as 'number' | 'soundCount'];
+  if (!hasFiniteNumber(count) || total === undefined || (!sumForLower && !hasFiniteNumber(c.timeZhiIndex))) return [];
   const sum = valueFormula(total);
-  return [valueFormula(count), useSumForLower ? sum : valueFormula(c.timeZhiIndex!), sum];
+  return [valueFormula(count), sumForLower ? sum : valueFormula(c.timeZhiIndex!), sum];
 }
 
 function describeFormulas(spec: MethodSpec, c: Calculation, formulas: Formula[]) {
@@ -152,7 +151,7 @@ export function buildMeihuaCalculation(data: MeihuaData) {
   const steps: MeihuaCalculationStep[] = calculationIndices.map(([key, target, index, modulus], i) => {
     const { expression, value, directText } = formulas[i];
     const result = calculation[index];
-    const fields = directText === undefined ? { modulus, remainder: modRemainder(value, modulus) } : {};
+    const fields = directText === undefined ? { modulus, remainder: countRemainder(value, modulus) } : {};
     return {
       key: `meihua:calculation:${key}`, target, expression, ...fields, result,
       promptText: directText ?? formatRemainderCalculation(target, expression, value, modulus, result),

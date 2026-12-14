@@ -39,29 +39,46 @@ const lunarMonthLengths = [
 
 export function lunarBirthMonthLength(year: number, month: number, leap: boolean): number {
   const packed = lunarMonthLengths[year - 1900];
-  if (packed === undefined || month < 1 || month > 12 || (leap && (packed >> 13) !== month)) return 0;
+  if (packed === undefined || !Number.isInteger(month) || month < 1 || month > 12 || (leap && (packed >> 13) !== month)) return 0;
   return 29 + ((packed >> (leap ? 12 : month - 1)) & 1);
+}
+
+// Reuse cumulative offsets across profile validation, age boundaries and calendar queries.
+const startDays = new Int32Array(lunarMonthLengths.length + 1);
+let indexedYears = 0;
+
+function daysBeforeYear(year: number) {
+  while (indexedYears < year - 1900 && indexedYears < lunarMonthLengths.length) {
+    let days = startDays[indexedYears];
+    for (let m = 1; m <= 12; m++) {
+      days += lunarBirthMonthLength(1900 + indexedYears, m, false) + lunarBirthMonthLength(1900 + indexedYears, m, true);
+    }
+    startDays[++indexedYears] = days;
+  }
+  return startDays[year - 1900];
 }
 
 /** Convert a validated profile date using the same month lengths as the calculation calendar. */
 export function lunarBirthCivilDate(year: number, month: number, day: number, leap: boolean) {
-  let days = day - 1;
-  for (let y = 1900; y <= year; y++) {
-    const stop = y === year ? month : 13;
-    for (let m = 1; m < stop; m++) {
-      days += lunarBirthMonthLength(y, m, false) + lunarBirthMonthLength(y, m, true);
-    }
+  let days = daysBeforeYear(year) + day - 1;
+  for (let m = 1; m < month; m++) {
+    days += lunarBirthMonthLength(year, m, false) + lunarBirthMonthLength(year, m, true);
   }
   if (leap) days += lunarBirthMonthLength(year, month, false);
   // 正月初一 in 1900 corresponds to Gregorian 1900-01-31.
   return getUtcDateParts(new Date(createUtcTimestamp(1900, 0, 31 + days)));
 }
 
-export function assertUnambiguousLunarBirthDate(year: number, month: number, day: number, leap?: boolean): void {
+export function lunarBirthDateWarning(year: number, month: number, day: number, leap?: boolean) {
   // The Hong Kong Observatory and tyme4ts differ by a day near the 2057 new moon.
-  if (year === 2057 && !leap && ((month === 8 && day === 30) || month === 9)) {
-    throw inputError('2057 年农历八月三十或九月的日期在不同历表中相差一天；请核对出生记录并使用公历日期。');
+  if (year === 2057 && !leap && ((month === 8 && day === 30) || (month === 9 && Number.isInteger(day) && day >= 1 && day <= 30))) {
+    return '2057 年农历八月三十或九月的日期在不同历表中相差一天；请核对出生记录并使用公历日期。';
   }
+}
+
+export function assertUnambiguousLunarBirthDate(year: number, month: number, day: number, leap?: boolean): void {
+  const warning = lunarBirthDateWarning(year, month, day, leap);
+  if (warning) throw inputError(warning);
 }
 
 export function lunarYearForCivilDate(year: number, month: number, day: number): number {
@@ -80,6 +97,7 @@ export function lunarBirthToCivilDate(year: number, month: number, day: number, 
     throw inputError('农历月份须在 1 至 12 之间。');
   }
   const leap = Boolean(leapMonth);
+  assertUnambiguousLunarBirthDate(year, month, day, leap);
   const length = lunarBirthMonthLength(year, month, leap);
   if (!length) {
     throw inputError(leap ? `${year}年农历无闰${month}月。` : `农历日期无效：${year}-${month}-${day}`);
@@ -87,6 +105,5 @@ export function lunarBirthToCivilDate(year: number, month: number, day: number, 
   if (!Number.isInteger(day) || day < 1 || day > length) {
     throw inputError(`农历日期超出该月天数（1–${length}日）。`);
   }
-  assertUnambiguousLunarBirthDate(year, month, day, leap);
   return lunarBirthCivilDate(year, month, day, leap);
 }

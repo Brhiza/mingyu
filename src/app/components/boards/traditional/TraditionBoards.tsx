@@ -126,7 +126,12 @@ function AlmanacDay({ day, simple = false }: { day: AlmanacDayData; simple?: boo
   const avoids = strings(day?.avoids);
   const hours = Array.isArray(day?.hours) ? day.hours : [];
   const taboo = joinText([pengzu?.stem, pengzu?.branch], '；');
-  const screeningReasons = strings(day?.screening?.reasons);
+  const screeningReasons = asArray(day?.screening?.reasons).flatMap(reason => {
+    const item = asRecord(reason);
+    const text = asString(item?.text) ?? asString(reason);
+    return text ? [joinText([item?.strength, text], ' · ')] : [];
+  });
+  const boundary = day?.jieBoundary;
   const moonPhase = asRecord(day?.moonPhase);
   const moonText = moonPhase
     ? `${asString(moonPhase.eightPhaseName) ?? ''}（${moonPhase.waxing ? '盈' : '亏'} · 照明${Math.round((asNumber(moonPhase.illuminationFraction) ?? 0) * 100)}%）`
@@ -143,6 +148,9 @@ function AlmanacDay({ day, simple = false }: { day: AlmanacDayData; simple?: boo
   return <div className="al-day-host grid gap-3 @max-[480px]:gap-2">
     <BoardMetaGrid items={[
       ['公历 / 农历', joinText([day?.date, day?.weekday, day?.lunarDate])],
+      ...(day?.mainlandHoliday ? [[day.mainlandHoliday.region, `${day.mainlandHoliday.name} · ${day.mainlandHoliday.status}（地方和机构另核）`] as [string, string]] : []),
+      ...(day?.lunarDateWarning ? [['历法核对', day.lunarDateWarning] as [string, string]] : []),
+      ...(boundary ? [['交节时刻', `${boundary.name}于北京时间${boundary.time}交节，之前${boundary.before.year}年${boundary.before.month}月，之后${boundary.after.year}年${boundary.after.month}月。日表按正午取值。`] as [string, string]] : []),
       ['干支 / 纳音', joinText([gz?.year, gz?.month, gz?.day, trad?.nayin, kong && `空${kong}`])],
       ['建除 / 黄黑道', joinText([day?.dayOfficer, day?.twelveStar])], ['星宿 / 九星', joinText([day?.twentyEightStar, day?.nineStar])],
       ['冲煞 / 胎神', joinText([trad?.zodiac, day?.clash, trad?.fetusGod])], ['择日筛查', asString(day?.screening?.status)],
@@ -164,10 +172,11 @@ function AlmanacDay({ day, simple = false }: { day: AlmanacDayData; simple?: boo
       return {
         title: asString(hour?.name) ?? '时辰', tone: /忌|冲|限/u.test(asString(hour?.screening?.status) ?? '') ? 'warn' : undefined,
         badge: <span className="al-hour-gz">{asString(hour?.ganzhi)}</span>, range: joinText([hour?.range, hour?.twelveStar]),
-        note: [rec, hourBaziSummary].filter(Boolean).join(' · ') || undefined,
+        note: [hour.effectiveDayGanZhi && hour.effectiveDayGanZhi !== gz?.day ? `按次日${hour.effectiveDayGanZhi}核时` : '',
+          hour?.screening?.status, ...recordLabels(hour?.screening?.reasons, 'text'), rec, hourBaziSummary].filter(Boolean).join(' · ') || undefined,
       };
     }} />}
-    {(taboo || recommends.length > 12 || avoids.length > 12) && <BoardModalTrigger label="彭祖百忌与完整宜忌"
+    {(taboo || recommends.length > (simple ? 6 : 12) || avoids.length > (simple ? 6 : 12)) && <BoardModalTrigger label="彭祖百忌与完整宜忌"
       title={`${asString(day?.date) ?? '当日'} 彭祖百忌与完整宜忌明细`} badge={`${recommends.length + avoids.length}项`} renderContent={() => <>
         {taboo && <p className="wb-note-box">彭祖百忌：{taboo}</p>}
         <Activities title={`当日全部宜事（${recommends.length}）`} items={recommends} tone="good" />
@@ -192,6 +201,14 @@ function AlmanacChart({ data }: { data: AlmanacData }) {
     ? `本页 ${Number(pageInfo.offset ?? 0) + 1}–${Number(pageInfo.offset ?? 0) + days.length} / 共 ${Number(pageInfo.total ?? days.length)} 日`
     : `共 ${days.length} 日`;
   const active = days[selected] ? selected : 0;
+  const activePick = ranked.find(p => p.date === days[active]?.date);
+  const available = (pick: typeof activePick) => {
+    if (!pick) return;
+    const hours = recordLabels(pick.bestHours, 'name');
+    if (!hours.length) return asString(pick.bestHoursReason) ?? '无合规吉时';
+    const label = pick.tier === '慎用' ? '仅时层通过，日级慎用' : '时层候选';
+    return `${label} · ${hours.join('、')}`;
+  };
   return <>
     <BoardHeader title="黄历择日看板" subtitle={joinText([input?.startDate, input?.endDate], ' ~ ')}
       action={<BoardDensityToggle />} badges={[
@@ -202,19 +219,20 @@ function AlmanacChart({ data }: { data: AlmanacData }) {
       const fav = useful ? strings(useful.favorable).join('') : '';
       const master = useful ? asString(useful.dayMaster) : '';
       const label = asString((p as { name?: unknown }).name) ?? `参与人${idx + 1}`;
+      if (days[active]?.participation?.excludedIds.includes(idx + 1)) return { text: `${label}（当日未纳入比对）` };
       return { text: fav ? `${label}（日主${master ?? ''} · 喜${fav}）` : label };
     })} />}
-    {ranked.length > 1 && <BoardSection title="择日优选总览排行">
+    {ranked.length > 1 && <BoardSection title={`择日总览 · 前${Math.min(6, ranked.length)}日`}>
       <BoardMiniCardGrid items={ranked.slice(0, 6)} describe={(day) => {
         const tier = asString(day?.tier);
         const tone = tier === '优选' ? 'good' : tier === '慎用' ? 'warn' : undefined;
-        const times = recordLabels(day?.bestHours, 'name').slice(0, 3).join('、');
         return { title: joinText([day?.date, day?.weekday], ' '), tone, badge: <Badge tone={tone}>{tier} {asNumber(day?.rankScore)}分</Badge>,
-          range: joinText([day?.lunarDate, day?.dayOfficer, day?.huangdao && '黄道']), note: times ? `吉时：${times}` : undefined };
+          range: joinText([day?.lunarDate, day?.dayOfficer, day?.huangdao && '黄道']), note: available(day) };
       }} />
     </BoardSection>}
     <Choices label="黄历日期" active={active} onSelect={setSelected} labels={days.map((day, index) =>
       joinText([asString(day?.date) ?? `第${index + 1}日`, day?.ganzhi?.day], ' '))} />
+    {activePick && <p className="wb-note-box">{activePick.tier} · {available(activePick)}</p>}
     <AlmanacDay key={active} day={days[active]} simple={simple} />
   </>;
 }
@@ -249,14 +267,16 @@ function XiaoliurenChart({ data }: { data: XiaoliurenData }) {
   const history = stages.map(([key, label, countKey]) => ({
     key,
     label,
-    count: asNumber(calc?.[countKey]),
+    // 超出安全整数范围的累计值是十进制字符串，不能转回浮点数。
+    count: asNumber(calc?.[countKey]) ?? asString(calc?.[countKey]),
     name: asString(sequence?.[key]?.name),
     detail: details?.[key],
   }));
   const steps = history.every((item) => item.name)
     ? history.map((item) => `${item.label}落「${item.name}」(${item.count ?? '—'}步)`).join(' → ')
     : undefined;
-  const rule = joinText([calc?.dayBoundary, calc?.leapMonthRule]);
+  const numbers = data.numbers?.join('、');
+  const rule = joinText([calc?.dayBoundary, numbers ? '三数独立取宫，历日仅作背景' : calc?.leapMonthRule]);
   const palaceOrder = Array.isArray(data?.palaceOrder) ? data.palaceOrder : [];
   const primaryPosition = palm.find(([key]) => key === name);
   const hour = history[2].detail ?? (primaryPosition && palaceMeta[primaryPosition[0]]);
@@ -289,7 +309,7 @@ function XiaoliurenChart({ data }: { data: XiaoliurenData }) {
       })}
     </div></BoardSection>
     {(steps || rule) && <BoardModalTrigger label="起课步数与历法口径" title="小六壬起课步数推导与换日闰月口径"
-      facts={[['三传起课步数', steps], ['换日与闰月口径', rule]]} />}
+      facts={[['起课报数', numbers], ['三传起课步数', steps], ['换日与闰月口径', rule]]} />}
   </>;
 }
 
@@ -329,9 +349,11 @@ function NumberEnergyChart({ data }: { data: NumberEnergyData }) {
     <BoardMetaGrid items={[
       ['归一号码', normalized], ['展开数字序列', asString(data?.energySequence)],
       ['数位统计', joinText([asNumber(data?.digitSum) === undefined ? undefined : `数字和 ${asNumber(data?.digitSum)}`,
-        odd !== undefined && even !== undefined && `阳奇${odd} · 阴偶${even}`, repeats && `伏位重号：${repeats}`])],
-      ['81数理（主数）', numerology(primary, primaryIndex)], ['81数理（总和数）', numerology(sum, sumIndex)],
-      ['主导八星磁场', dominant || '各星分布均衡'],
+        odd !== undefined && even !== undefined && `阳奇${odd} · 阴偶${even}`, repeats && `连续重复：${repeats}`])],
+      ['80数理（主数）', numerology(primary, primaryIndex)], ['80数理（总和数）', numerology(sum, sumIndex)],
+      ['主导八星磁场', dominant || (pairs.length ? '无重复主导星' : '有效卦数不足，未形成八星配对')],
+      ['末组与位置加权', pairs.length && data.magneticChain
+        ? `${data.magneticChain.tailVerdict} · ${data.magneticChain.positionWeightedScore}/100` : undefined],
       ['八星性质分布', stats && `共 ${asNumber(stats.pairCount) ?? 0} 组（助益 ${asNumber(stats.supportiveCount) ?? 0} · 守成 ${asNumber(stats.steadyCount) ?? 0} · 考验 ${asNumber(stats.challengingCount) ?? 0}）`],
     ]} />
     <BadgeList tags={distribution.map((item) => ({ text: `${asString(item?.name) ?? ''} ×${asNumber(item?.count) ?? 0}（${asString(item?.nature) ?? ''}）`,
@@ -343,18 +365,18 @@ function NumberEnergyChart({ data }: { data: NumberEnergyData }) {
         range: asString(item?.trigramEvidence?.explanation), note: asString(item?.meaning),
       })} />
     </BoardSection>}
-    {!pairs.length && !!segments.length && <BoardSection title={`磁场分段（共 ${segments.length} 段）`}>
+    {segments.some(segment => segment.pairCount > 1) && <BoardSection title={`磁场分段（共 ${segments.length} 段）`}>
       <BoardMiniCardGrid items={segments} describe={(item) => ({
         title: joinText([item?.span, item?.name, item?.nature]), tone: energyTone(item?.nature),
         badge: <Badge tone={energyTone(item?.nature)}>{asString(item?.nature) ?? '磁场'}</Badge>, compact: true,
         note: item?.pairCount ? `共 ${item.pairCount} 组` : undefined,
       })} />
     </BoardSection>}
-    {!!(primaryText || sumText || modifiers.length) && <BoardModalTrigger label="数理详注与调节依据" title="81数理详注与 0/5 夹杂显隐调节依据"
+    {!!(primaryText || sumText || modifiers.length) && <BoardModalTrigger label="数理详注与调节依据" title="80数理详注与 0/5 夹杂显隐调节依据"
       badge={modifiers.length ? `${modifiers.length}处` : undefined} renderContent={() => <>
         <BoardMetaGrid items={[[`主数${primaryIndex ?? ''}详注`, primaryText], [`总和数${sumIndex ?? ''}详注`, sumText]]} />
         <DetailList items={modifiers.map((item) => ({
-          title: joinText([`数字 ${asNumber(item?.digit) ?? ''}`, `第${asNumber(item?.position) ?? ''}位`, item?.placement, item?.effect]), description: asString(item?.meaning),
+          title: joinText([`数字 ${asNumber(item?.digit) ?? ''}`, `序列第${item.position + 1}位`, item?.placement, item?.effect]), description: asString(item?.meaning),
         }))} />
       </>} />}
   </>;

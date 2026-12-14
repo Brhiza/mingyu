@@ -73,13 +73,21 @@ export function HouseResidentsStep({
   finishWizardToReport: () => Promise<void>;
 }) {
   const otherResidents = activeProfile.residents.filter(({ id }) => id !== primaryResident.id);
+  const [importError, setImportError] = React.useState('');
   const editPrimary = (patch: Partial<ResidentMember>) => updateActiveProfile((previous) => ({
     ...previous,
     residents: previous.residents.map((resident) =>
       resident.id === primaryResident.id ? { ...resident, ...patch } : resident),
   }));
   const choosePrimary = (record: PersonalCase) => {
-    const resident = personalCaseToResident(record);
+    let resident: ResidentMember;
+    try {
+      resident = personalCaseToResident(record);
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : '请核对档案的出生日期和时区。');
+      return;
+    }
+    setImportError('');
     void updateActiveProfile((previous) => {
       const hasResident = previous.residents.some(({ id }) => id === resident.id);
       const residents = hasResident
@@ -146,6 +154,7 @@ export function HouseResidentsStep({
           </div>
         </div>
 
+        {showCasePick && importError && <p role="alert" className="text-xs text-destructive">{importError}</p>}
         {showCasePick && personalCases.length > 0 ? (
           <div className="flex flex-wrap gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-2">
             {personalCases.map((c) => (
@@ -176,7 +185,10 @@ export function HouseResidentsStep({
             value={String(primaryResident.birthYear)}
             onChange={(event) => {
               const birthYear = Number.parseInt(event.currentTarget.value.replace(/[^\d]/g, ''), 10);
-              if (birthYear >= 1900 && birthYear <= 2100) void editPrimary({ birthYear });
+              if (birthYear >= 1900 && birthYear <= 2100 && birthYear !== primaryResident.birthYear) {
+                void editPrimary({ birthYear, birthMonth: undefined, birthDay: undefined, clock: undefined, timezone: undefined,
+                  timeZoneId: undefined, applyChinaDst: undefined, trueSolarLongitude: undefined, caseId: undefined });
+              }
             }}
           />
           <SegmentedControl<'male' | 'female'>
@@ -185,8 +197,11 @@ export function HouseResidentsStep({
               { value: 'male', label: '男' },
               { value: 'female', label: '女' },
             ]}
-            onChange={(gender) => void editPrimary({ gender })}
+            onChange={(gender) => void editPrimary({ gender, caseId: undefined })}
           />
+          {primaryResident.birthMonth && primaryResident.birthDay && <small className="text-muted-foreground">
+            已带入公历 {primaryResident.birthMonth} 月 {primaryResident.birthDay} 日及原档案时间信息。修改年份将改为仅按年份排盘。
+          </small>}
         </div>
 
         {otherResidents.length > 0 ? (

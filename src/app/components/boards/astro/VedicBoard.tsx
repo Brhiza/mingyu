@@ -1,3 +1,8 @@
+import { ingressLordComparison } from '../../../../systems/vedic/ingress-lords';
+import { formatSkyInstant } from '../../../../systems/shared/sky-clock';
+import { formatZodiacDegree } from '../../../../systems/astronomy/circle-math';
+import { formatSandhiNotice } from '../../../../systems/vedic/sandhi-notice';
+import { vedicDegree } from '../../../../systems/vedic/degree-precision';
 import { useState } from 'react';
 import { BoardDetailBar, BoardModalTrigger, TermChipsBar } from '../shared/BoardPrimitives';
 import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
@@ -5,7 +10,7 @@ import { BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
 import { asArray, asNumber, asRecord, asString, formatPersonalBoardTitle, records, type BoardComponentProps, type UnknownRecord } from '../shared/types';
 import { BadgeList, DetailList } from '../shared/BoardLayout';
 import { AstroChoices, AstroSection, AstroTable, CHOICE, SPLIT } from './AstroLayout';
-import { readTypedAstroBoardData } from './board-utils';
+import { savedSkyLabel, readTypedAstroBoardData } from './board-utils';
 import { svgButton } from '../shared/WheelSvg';
 import { DashaCard, DoshaCard, GocharaCard, SavCard, SynastryCard } from './VedicSections';
 import { PanchangaCard, ShadbalaCard, VedicDeepDetailTriggers } from './VedicDeepCards';
@@ -24,6 +29,10 @@ const VARGAS = ['D1', 'D9', 'D10'] as const;
 
 function parsePlacement(rec: UnknownRecord, key: string) {
   const nak = asRecord(rec.nakshatra);
+  const lon = asNumber(rec.lon);
+  const signIndex = asNumber(rec.signIndex);
+  const signDeg = asNumber(rec.signDeg) ?? 0;
+  const degreeText = lon !== undefined && signIndex !== undefined ? vedicDegree({ signIndex, signDeg, lon }, 1) : formatZodiacDegree(signDeg, 1);
   const positions = Object.fromEntries(VARGAS.map((id) => {
     const prefix = id.toLowerCase();
     const signIndex = asNumber(rec[id === 'D1' ? 'signIndex' : `${prefix}SignIndex`]) ?? 0;
@@ -34,7 +43,7 @@ function parsePlacement(rec: UnknownRecord, key: string) {
   }));
   return {
     key, positions, zhName: asString(rec.zhName) ?? key, short: GRAHA_SHORT[key] ?? key,
-    signDeg: asNumber(rec.signDeg) ?? 0, nakSuyao: asString(nak?.suyaoZh) ?? '', pada: asNumber(nak?.pada) ?? 1,
+    degreeText, nakSuyao: asString(nak?.suyaoZh) ?? '', pada: asNumber(nak?.pada) ?? 1,
     dignityZh: asString(rec.dignityZh) ?? '', dignityState: asString(rec.dignityState) ?? 'neutral',
     retrograde: Boolean(rec.retrograde), isCombust: Boolean(rec.isCombust),
   };
@@ -192,6 +201,9 @@ export function VedicBoard({ method, data, result, personName }: BoardComponentP
         { text: moonNak ? `月宿 ${asString(moonNak.suyaoZh) ?? ''}` : '', tone: 'good' },
         { text: activeVim ? `当前大运 ${asString(activeVim.maha) ?? ''}/${asString(activeVim.antar) ?? ''}` : '', tone: 'accent' },
       ]} />
+    {chart.ephemerisNotices?.map(line => <p key={line} className="text-xs/relaxed">{line}</p>)}
+    {chart.sandhi && <p className="text-xs/relaxed">{synastry ? '甲方校时：' : ''}{formatSandhiNotice(chart)}</p>}
+    {partner?.sandhi && <p className="text-xs/relaxed">乙方校时：{formatSandhiNotice(partner)}</p>}
     {synastry && partner && <SynastryCard synastry={synastry} partner={partner} partnerName={name2} />}
     <div className="flex flex-wrap gap-2">
       <AstroChoices label="印度盘式切换" active={style} onSelect={setStyle}
@@ -212,6 +224,15 @@ export function VedicBoard({ method, data, result, personName }: BoardComponentP
       </section>
       <div className="vedic-info-col grid min-w-0 content-start gap-2">
         <BoardMetaGrid items={[
+          [partner ? (name1 || '甲方') + '出生' : '出生', savedSkyLabel(() =>
+            chart.input?.birth && basis?.utcDateTime && formatSkyInstant(basis.utcDateTime, chart.input.birth))],
+          [(name2 || '乙方') + '出生', savedSkyLabel(() =>
+            chart.input?.birth2 && partner?.basis.utcDateTime && formatSkyInstant(partner.basis.utcDateTime, chart.input.birth2))],
+          ['节入对照', savedSkyLabel(() => {
+            const ingress = chart.shadbala?.sankrantiLords;
+            if (!ingress || !chart.input?.birth || (simple && !ingress.fallback)) return;
+            return ingressLordComparison(chart.shadbala.lords, ingress, chart.input.birth);
+          })],
           ['灵魂星 AK', atmakaraka ? `${asString(atmakaraka.zhName) ?? ''}（${asString(atmakaraka.signZh) ?? ''} · D9 ${asString(atmakaraka.d9SignZh) ?? ''}）` : undefined],
           ['命中格局', activeYogas.map((item) => asString(item.zhName)).filter(Boolean).join(' · ') || '无重点大格'],
         ]} />
@@ -223,7 +244,7 @@ export function VedicBoard({ method, data, result, personName }: BoardComponentP
                 onClick={() => selectHouse(p.positions[varga].house)}>{p.zhName}</button>],
               ['落位', (p) => {
                 const { signZh, house } = p.positions[varga];
-                return `${signZh}${varga === 'D1' ? ` ${p.signDeg.toFixed(1)}°` : ''} · ${house}宫`;
+                return `${signZh}${varga === 'D1' ? ` ${p.degreeText}°` : ''} · ${house}宫`;
               }],
               ['月宿与状态', (p) => <BadgeList tags={[
                 { text: p.nakSuyao && `${p.nakSuyao}·${p.pada}足` },
@@ -251,7 +272,7 @@ export function VedicBoard({ method, data, result, personName }: BoardComponentP
         renderContent={() => <>
           <AstroTable rows={points} rowKey={(p) => p.key} columns={[
             ['星曜', (p) => p.zhName],
-            ['D1', (p) => `第${p.positions.D1.house}宫 ${p.positions.D1.signZh} ${p.signDeg.toFixed(1)}°${p.dignityZh ? `（${p.dignityZh}）` : ''}`],
+            ['D1', (p) => `第${p.positions.D1.house}宫 ${p.positions.D1.signZh} ${p.degreeText}°${p.dignityZh ? `（${p.dignityZh}）` : ''}`],
             ['月宿', (p) => p.nakSuyao ? `${p.nakSuyao} 第${p.pada}足` : '—'],
             ...available.slice(1).map((id) => [id, (p: PlacementRow) => `${p.positions[id].signZh}(${p.positions[id].house}宫)`] as const),
           ]} />

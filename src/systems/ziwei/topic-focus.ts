@@ -75,7 +75,7 @@ export interface BuildZiweiTopicFocusParams {
   inferredQuestionTopic?: ReturnType<typeof parseQuestionContext>['inferredTopic'];
   allQuestionTopics?: readonly QuestionTopic[];
   isMinor?: boolean;
-  referenceTime?: string;
+  flow?: import('./horoscope-range').ZiweiPromptFlow;
 }
 
 export function resolveZiweiTopicSpec(
@@ -195,7 +195,7 @@ function buildSecondaryZiweiFocusLine(params: {
 
 /** 为紫微斗数生成特定问事主题的专轴计算块；通用主题（life/destiny/chat/recent 且无细分问题）返回空串。 */
 export function buildZiweiTopicFocusBlock(params: BuildZiweiTopicFocusParams): string {
-  const { data, question, focusTopic, hasExplicitTopic = false, isMinor = false, referenceTime } = params;
+  const { data, question, focusTopic, hasExplicitTopic = false, isMinor = false, flow } = params;
   const parsedCtx = params.allQuestionTopics !== undefined && params.inferredQuestionTopic !== undefined
     ? undefined
     : parseQuestionContext(question);
@@ -264,7 +264,7 @@ export function buildZiweiTopicFocusBlock(params: BuildZiweiTopicFocusParams): s
     mutagenSchool: data.basis.rules.mutagenSchool,
     isMinor,
   });
-  const timingLine = summarizeHoroscopeTrigger(palaces, primary, data, isMinor, referenceTime);
+  const timingLine = summarizeHoroscopeTrigger(palaces, primary, data, isMinor, flow, question);
   const healthNote = effectiveTopic === 'health' ? '[传统取象，不作医学诊断] ' : '';
   const secondaryLine = !hasExplicitTopic
     ? buildSecondaryZiweiFocusLine({

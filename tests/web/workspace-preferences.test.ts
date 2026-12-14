@@ -1,11 +1,9 @@
+import { findProps, hookHarness, mockImports } from './react-harness';
+import { setGlobal, createMemoryStorage } from '../fixtures/browser';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readdirSync, rmSync, readFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { test, type TestContext, describe } from 'node:test';
-import { setGlobal } from '../fixtures/board-dom';
 import {
   DEFAULT_EXTERNAL_AI_CLIENTS,
   EXTERNAL_AI_JUMP_STORAGE_KEY,
@@ -54,105 +52,11 @@ import {
 } from '../../src/web/web-settings';
 
 describe("autosave settings and share", () => {
-  function mockImports(t: TestContext, modules: Record<string, Record<string, object>>) {
-    const key = 'batch12-imports';
-    setGlobal(t, key, modules);
-    const hook = registerHooks({
-      resolve(specifier, context, next) {
-        const file = context.parentURL?.split('?')[0].split('/').at(-1) ?? '';
-        const replacement = modules[file]?.[specifier];
-        if (!replacement) return next(specifier, context);
-        const path = [key, file, specifier].map((part) => '[' + JSON.stringify(part) + ']').join('');
-        const source = Object.keys(replacement).map((name) => 'export const ' + name + ' = globalThis' + path + '.' + name).join('\n');
-        return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
-      },
-      load(url, context, next) {
-        return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
-      },
-    });
-    t.after(() => hook.deregister());
-  }
-
-  function hookRenderer(t: TestContext) {
-    let cursor = 0;
-    const slots: unknown[] = [];
-    const effects: Array<() => void> = [];
-    const cleanups = new Map<number, () => void>();
-    const remember = <T>(slot: number, make: () => T): T => {
-      if (!(slot in slots)) slots[slot] = make();
-      return slots[slot] as T;
-    };
-    const useMemo = <T>(make: () => T, deps?: readonly unknown[]): T => {
-      const slot = cursor++;
-      const old = slots[slot] as { deps?: readonly unknown[]; value: T } | undefined;
-      if (deps && old?.deps?.length === deps.length && deps.every((dep, i) => Object.is(dep, old.deps?.[i]))) return old.value;
-      const value = make();
-      slots[slot] = { deps, value };
-      return value;
-    };
-    const useEffect = (effect: () => void | (() => void), deps?: readonly unknown[]) => {
-      const slot = cursor++;
-      useMemo(() => effects.push(() => {
-        cleanups.get(slot)?.();
-        const cleanup = effect();
-        if (cleanup) cleanups.set(slot, cleanup);
-        else cleanups.delete(slot);
-      }), deps);
-    };
-    const hooks = {
-      useMemo, useEffect, useLayoutEffect: useEffect,
-      useCallback: <T>(fn: T, deps: readonly unknown[]) => useMemo(() => fn, deps),
-      useRef: <T>(current: T) => remember(cursor++, () => ({ current })),
-      useId: () => 'id-' + cursor++,
-      useState<T>(init: T | (() => T)) {
-        const slot = cursor++;
-        return [remember(slot, () => typeof init === 'function' ? (init as () => T)() : init),
-          (next: T | ((prev: T) => T)) => {
-            slots[slot] = typeof next === 'function' ? (next as (prev: T) => T)(slots[slot] as T) : next;
-          }];
-      },
-    };
-    t.after(() => { for (const cleanup of cleanups.values()) cleanup(); });
-    return {
-      hooks,
-      render<T>(render: () => T) {
-        cursor = 0;
-        const tree = render();
-        for (const effect of effects.splice(0)) effect();
-        return tree;
-      },
-    };
-  }
-
-  function findProps(tree: unknown, match: (props: Record<string, unknown>) => boolean): Record<string, unknown> | undefined {
-    if (Array.isArray(tree)) {
-      for (const child of tree) {
-        const hit = findProps(child, match);
-        if (hit) return hit;
-      }
-    } else if (tree && typeof tree === 'object' && 'props' in tree) {
-      const props = tree.props as Record<string, unknown>;
-      return match(props) ? props : findProps(props.children, match);
-    }
-  }
-
   function hasText(tree: unknown, text: string): boolean {
     if (typeof tree === 'string') return tree.includes(text);
     if (Array.isArray(tree)) return tree.some((child) => hasText(child, text));
     return Boolean(tree && typeof tree === 'object' && 'props' in tree &&
       hasText((tree.props as Record<string, unknown>).children, text));
-  }
-
-  function memoryStorage(): Storage {
-    const data = new Map<string, string>();
-    return {
-      get length() { return data.size; },
-      key: (index) => [...data.keys()][index] ?? null,
-      getItem: (key) => data.get(key) ?? null,
-      setItem: (key, value) => { data.set(key, value); },
-      removeItem: (key) => { data.delete(key); },
-      clear: () => data.clear(),
-    };
   }
 
   function memoryCaches(): CacheStorage {
@@ -175,7 +79,7 @@ describe("autosave settings and share", () => {
   }
 
   test('autosave queues every completed draw and coalesces only edits to the same draw', async (t) => {
-    const renderer = hookRenderer(t);
+    const renderer = hookHarness(t);
     const releaseFirst = Promise.withResolvers<void>();
     const allWrites = Promise.withResolvers<void>();
     const writes: Array<{ question: string; inputJson: string; id?: string }> = [];
@@ -220,7 +124,7 @@ describe("autosave settings and share", () => {
 
   test('backup import forks an older, shorter conversation and deduplicates its content', async () => {
     const { commitAgentSessions, createEmptyAgentSession, loadAgentSessions, mergeAgentSessions } = await import('../../src/web/web-agent-storage');
-    const storage = memoryStorage();
+    const storage = createMemoryStorage();
     const newerTime = '2026-09-01T00:00:00Z';
     const olderTime = '2026-08-01T00:00:00Z';
     const newer = {
@@ -243,7 +147,7 @@ describe("autosave settings and share", () => {
 
   test('the thirteenth AI profile is rejected without removing credentials and an existing profile can be updated', async (t) => {
     const { getActiveWebAiProfileId, loadWebAiProfiles, readWebAiConfig, saveWebAiProfile } = await import('../../src/web/web-ai');
-    setGlobal(t, 'window', Object.assign(new EventTarget(), { localStorage: memoryStorage() }));
+    setGlobal(t, 'window', Object.assign(new EventTarget(), { localStorage: createMemoryStorage() }));
     const baseUrl = 'https://models.example/v1';
     for (let i = 1; i <= 12; i++) saveWebAiProfile({ baseUrl, model: 'model-' + i, apiKey: 'key-' + i });
     const profiles = loadWebAiProfiles();
@@ -260,7 +164,7 @@ describe("autosave settings and share", () => {
   });
 
   test('the 1990 summer solstice view and prompt use the same fixed Beijing time', async (t) => {
-    const renderer = hookRenderer(t);
+    const renderer = hookHarness(t);
     const renderedResult = Promise.withResolvers<unknown>();
     const { calculate } = await import('../../src/core');
     mockImports(t, {
@@ -282,7 +186,7 @@ describe("autosave settings and share", () => {
   });
 
   test('marker-only floor-plan export draws the marker and downloads without an SVG', async (t) => {
-    const renderer = hookRenderer(t);
+    const renderer = hookHarness(t);
     const imageReady = Promise.withResolvers<void>();
     const exported = Promise.withResolvers<string>();
     const store = await import('../../src/app/components/fengshui/fengshui-store');
@@ -330,7 +234,7 @@ describe("autosave settings and share", () => {
     });
     const snapshot = computeWorkbenchSnapshot(profile);
     const view = () => renderer.render(() => FloorPlanOverlayTab({
-      profile, snapshot, isDefaultProfile: false,
+      profile, snapshot,
       async onUpdateProfile() { imageReady.resolve(); return true; },
     }));
     view();
@@ -345,14 +249,14 @@ describe("autosave settings and share", () => {
   });
 
   test('a downloaded skin restores its validated manifest and file index from Cache Storage on offline startup', async (t) => {
-    const renderer = hookRenderer(t);
+    const renderer = hookHarness(t);
     const {
       ASSET_CACHE_NAME, ensureAssetPackage, getRemoteSkins, getSkinLogoUrl, setCustomAssetOriginOverride,
     } = await import('../../src/web/remote-assets');
     const origin = 'https://skins.example';
     const manifestUrl = origin + '/theme-assets-manifest.json';
     const cacheStorage = memoryCaches();
-    const storage = memoryStorage();
+    const storage = createMemoryStorage();
     storage.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };
     const navigator = { onLine: true, serviceWorker: Object.assign(new EventTarget(), { controller: {} }) };
     setGlobal(t, 'navigator', navigator);
@@ -409,7 +313,7 @@ describe("autosave settings and share", () => {
   });
 
   test('an external AI app attempt keeps a clickable web link when delayed popups are blocked', async (t) => {
-    const renderer = hookRenderer(t);
+    const renderer = hookHarness(t);
     mockImports(t, { 'ExternalAiShareButtons.tsx': { react: renderer.hooks } });
     const { ExternalAiShareButtons } = await import(new URL('../../src/app/components/shared/ExternalAiShareButtons.tsx?external-share', import.meta.url).href);
     const { saveExternalAiQuickJumpSettings } = await import('../../src/web/external-ai-share');
@@ -419,7 +323,7 @@ describe("autosave settings and share", () => {
     let fallback: (() => void) | undefined;
     const browser = Object.assign(new EventTarget(), {
       location: { href: 'https://app.example/' },
-      localStorage: memoryStorage(),
+      localStorage: createMemoryStorage(),
       open(url: string) { opens.push(url); return null; },
       setTimeout(callback: () => void, delay: number) {
         if (delay === 2400) flashed.resolve();
@@ -453,20 +357,22 @@ describe("autosave settings and share", () => {
   test('the fortune router handles the full age and reports ages outside its supported range', async () => {
     const { inferFortuneScope } = await import('../../src/router-model/fortune-scope');
     const infer = (question: string) => inferFortuneScope(question, 2026, { year: 2026, month: 6, day: 15 }, 1925);
-    assert.deepEqual(infer('100岁那年的运势').explicitYears, [2025]);
-    assert.deepEqual(infer('98到100岁时的运势').explicitYears, [2023, 2024, 2025]);
-    for (const question of ['101岁那年的运势', '1101岁那年的运势']) {
+    assert.deepEqual(infer('100岁那年的运势').explicitAges, [100]);
+    assert.deepEqual(infer('98到100岁时的运势').explicitAges, [98,99,100]);
+    assert.deepEqual(infer('98到100岁时的运势').explicitYears, []);
+    for (const question of ['101岁那年的运势', '1101岁那年的运势', '一百零一岁那年的运势']) {
       const scope = infer(question);
       assert.deepEqual(scope.explicitYears, []);
       assert.ok(!scope.years.includes(1926));
-      assert.match(scope.reason, /超出 1–100 岁范围/);
+      assert.deepEqual(scope.years, []);
+      assert.match(scope.reason, /年龄须为1–100岁的整数/);
     }
   });
 
-  test('a cross-tab commit updates the workspace while an open settings dialog preserves its draft', async (t) => {
-    const workspace = hookRenderer(t);
-    const dialog = hookRenderer(t);
-    const storage = memoryStorage();
+  test('local saves and cross-tab commits update the workspace and open settings dialog', async (t) => {
+    const workspace = hookHarness(t);
+    const dialog = hookHarness(t);
+    const storage = createMemoryStorage();
     const attributes = new Map<string, string>();
     const browser = Object.assign(new EventTarget(), { requestAnimationFrame: () => 1, cancelAnimationFrame() {}, localStorage: storage });
     setGlobal(t, 'window', browser);
@@ -488,9 +394,10 @@ describe("autosave settings and share", () => {
     saveWorkspacePreferences(initial);
     let open = true;
     const view = () => {
-      const { preferences } = workspace.render(useWorkspacePreferences);
+      const { preferences, setPreferences } = workspace.render(useWorkspacePreferences);
       const tree = dialog.render(() => SettingsModal({
-        open, preferences, birthPlaceModal: {} as never, onOpenAiConnect() {}, onSaveAll() {}, onOpenChange() {},
+        open, preferences, birthPlaceModal: {} as never, onOpenAiConnect() {}, onOpenChange() {},
+        onSaveAll: (next: typeof preferences) => setPreferences(saveWorkspacePreferences(next)),
       }));
       return { preferences, fields: findProps(tree, (props) => 'draft' in props && 'setDraft' in props) };
     };
@@ -528,30 +435,6 @@ describe("autosave settings and share", () => {
     assert.deepEqual(result.prompt, full.prompt);
     assert.deepEqual(result.prompt, compact.prompt);
   });
-
-  function createMemoryStorage(): Storage {
-    const data = new Map<string, string>();
-    return {
-      get length() {
-        return data.size;
-      },
-      clear() {
-        data.clear();
-      },
-      getItem(key: string) {
-        return data.has(key) ? data.get(key)! : null;
-      },
-      key(index: number) {
-        return Array.from(data.keys())[index] ?? null;
-      },
-      removeItem(key: string) {
-        data.delete(key);
-      },
-      setItem(key: string, value: string) {
-        data.set(key, String(value));
-      },
-    };
-  }
 
   test('内置外部 AI 跳转以国内客户端优先且全部具备 APP 原生链接与网页链接', () => {
     assert.deepEqual(
@@ -1075,71 +958,6 @@ describe("brand and remote assets", () => {
 });
 
 describe("settings and result synchronization", () => {
-  function setGlobal(t: TestContext, name: string, value: unknown) {
-    const original = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
-    t.after(() => {
-      if (original) Object.defineProperty(globalThis, name, original);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
-
-  function mockImports(t: TestContext, replacements: Record<string, Record<string, object>>) {
-    const name = `r11-settings-result-sync:${t.name}`;
-    setGlobal(t, name, replacements);
-    const hook = registerHooks({
-      resolve(specifier, context, next) {
-        const parent = context.parentURL?.split('/').at(-1) ?? '';
-        const replacement = replacements[parent]?.[specifier];
-        if (!replacement) return next(specifier, context);
-        const source = Object.keys(replacement).map((key) =>
-          `export const ${key} = globalThis[${JSON.stringify(name)}][${JSON.stringify(parent)}][${JSON.stringify(specifier)}].${key};`,
-        ).join('\n');
-        return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
-      },
-    });
-    t.after(() => hook.deregister());
-  }
-
-  function hookHarness(t: TestContext) {
-    let cursor = 0;
-    const slots: unknown[] = [];
-    const effects = new Map<number, { deps: readonly unknown[]; cleanup?: () => void }>();
-    const queue: Array<() => void> = [];
-    const useState = <T>(initial: T | (() => T)) => {
-      const slot = cursor++;
-      if (!(slot in slots)) slots[slot] = typeof initial === 'function' ? (initial as () => T)() : initial;
-      return [slots[slot] as T, (update: T | ((value: T) => T)) => {
-        slots[slot] = typeof update === 'function' ? (update as (value: T) => T)(slots[slot] as T) : update;
-      }] as const;
-    };
-    const useEffect = (run: () => void | (() => void), deps: readonly unknown[] = []) => {
-      const slot = cursor++;
-      const previous = effects.get(slot);
-      if (previous?.deps.length === deps.length && deps.every((value, i) => Object.is(previous.deps[i], value))) return;
-      queue.push(() => {
-        previous?.cleanup?.();
-        effects.set(slot, { deps, cleanup: run() || undefined });
-      });
-    };
-    t.after(() => [...effects.values()].reverse().forEach(({ cleanup }) => cleanup?.()));
-    return {
-      hooks: {
-        useState, useEffect, useLayoutEffect: useEffect,
-        useRef: <T>(current: T) => useState({ current })[0],
-        useCallback: <T>(callback: T) => callback,
-        useMemo: <T>(factory: () => T) => factory(),
-        useSyncExternalStore: <T>(_subscribe: unknown, getSnapshot: () => T) => getSnapshot(),
-      },
-      render<T>(render: () => T): T {
-        cursor = 0;
-        const result = render();
-        queue.splice(0).forEach((run) => run());
-        return result;
-      },
-    };
-  }
-
   const prefsKey = 'mingyu_workspace_preferences_v5';
   const initialPrefs = { ...DEFAULT_WORKSPACE_PREFERENCES, theme: 'jade' as const };
   const initialRules = structuredClone(DEFAULT_GLOBAL_RULES);
@@ -1223,19 +1041,6 @@ describe("settings and result synchronization", () => {
 
   function restoreRules(time: GlobalRulesSettings['time'], bazi = initialRules.bazi) {
     return importLocalDataBackupAsync(rulesBackup(time, bazi));
-  }
-
-  type Props = Record<string, unknown>;
-  function findProps(node: unknown, match: (props: Props) => boolean): Props | undefined {
-    if (Array.isArray(node)) {
-      for (const child of node) {
-        const found = findProps(child, match);
-        if (found) return found;
-      }
-    } else if (node && typeof node === 'object' && 'props' in node) {
-      const props = node.props as Props;
-      return match(props) ? props : findProps(props.children, match);
-    }
   }
 
   test('compatibility result publication checks same-timestamp record edits', async (t) => {

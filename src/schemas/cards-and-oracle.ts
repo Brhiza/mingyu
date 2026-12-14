@@ -1,9 +1,10 @@
 import { z } from 'zod';
+import { BEI_KINDS, MAX_RECASTS, hasExtraRecast } from '../systems/shared/shengbei';
 import { LENORMAND_SPREAD_IDS } from '../systems/lenormand-spreads-meta';
 import { TAROT_SPREAD_IDS } from '../systems/tarot-spreads-meta';
 import { ZIWEI_CARD_COMBINATION_COUNT } from '../systems/ziwei-card-combinations';
 import { YAPAI_ROUND_SIZE, YAPAI_SPREAD_COUNTS } from '../systems/yapai-settings';
-import { activeDeckMode, castingPrompt, castLongitude, deckSelection, optionalCastingPrompt, selectedDeckMode, solarLongitudeMessage, sunTimeStandard, threeSpread } from './divination-shared';
+import { activeDeckMode, castingPrompt, castLongitude, deckSelection, selectedDeckMode, solarLongitudeMessage, sunTimeStandard, threeSpread } from './divination-shared';
 import { integer, isoTime, requiredQuestionBase, uniqueSchools, validTrueSolarLongitude } from './shared';
 
 export const tarotInput = z.object({
@@ -39,10 +40,10 @@ export const ssgwInput = z.object({
     method: z.enum(['random', 'manual']).optional(),
     number: integer(1, 92).optional(),
   }).strict().refine((value) => value.method === 'manual' ? value.number !== undefined : value.number === undefined, '指定签号须选择手工求签；随机求签不接受签号').optional(),
-  prompt: optionalCastingPrompt('ssgw'),
+  prompt: castingPrompt('ssgw').optional(),
 }).strict().describe('三山国王灵签：随机求签或输入 1 至 92 的指定签号，返回签文和解读提示词。');
 
-const beiKindSchema = z.enum(['sacred', 'laugh', 'yin']);
+const beiKindSchema = z.enum(BEI_KINDS);
 
 export const sanshanShengbeiInput = z.object({
   ...requiredQuestionBase,
@@ -52,9 +53,9 @@ export const sanshanShengbeiInput = z.object({
     casts: z.tuple([beiKindSchema, beiKindSchema, beiKindSchema, beiKindSchema]).optional().describe('依次为巾山位、明山位、独山位、巡境位四筶结果（sacred/laugh/yin）。'),
     recasts: z.array(z.object({
       slot: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
-      throws: z.array(beiKindSchema).min(1).max(3),
+      throws: z.array(beiKindSchema).min(1).max(MAX_RECASTS),
     }).strict()).max(4).optional().describe('笑杯活眼槽位的复掷结果列表，每槽最多 3 掷；除最后一掷外须为 laugh。'),
-    timeStandard: sunTimeStandard.describe('默认北京时间；true-solar 以经度校正日时干支与节候。'),
+    timeStandard: sunTimeStandard.describe('默认北京时间；true-solar 以经度校正日时干支，节气仍按实际瞬时。'),
     longitude: castLongitude,
   }).strict().superRefine((value, ctx) => {
     const mode = value.method ?? 'random';
@@ -77,7 +78,7 @@ export const sanshanShengbeiInput = z.object({
             ctx.addIssue({ code: 'custom', message: '只有本局为笑杯的槽位才允许提交复掷结果' });
             break;
           }
-          if (item.throws.slice(0, -1).some((k) => k !== 'laugh')) {
+          if (hasExtraRecast(item.throws)) {
             ctx.addIssue({ code: 'custom', message: '活眼复掷一旦落地圣杯或阴杯即止，中间不得再有后续复掷' });
             break;
           }
@@ -85,7 +86,7 @@ export const sanshanShengbeiInput = z.object({
       }
     }
   }).refine(validTrueSolarLongitude, solarLongitudeMessage).optional(),
-  prompt: optionalCastingPrompt('sanshan-shengbei'),
+  prompt: castingPrompt('sanshan-shengbei').optional(),
 }).strict().describe('三山圣筶：以巾山、明山、独山、巡境四筶构成 81 巡境局，结合笑杯活眼复掷、营盘策略与界石候气交付结构化推演。');
 
 export const zhugeInput = z.object({
@@ -113,14 +114,14 @@ export const zhugeInput = z.object({
       ctx.addIssue({ code: 'custom', message: '五枚铜钱起卦不接受 text 或 numbers 参数' });
     }
   }),
-  prompt: optionalCastingPrompt('zhuge'),
+  prompt: castingPrompt('zhuge').optional(),
 }).strict().describe('诸葛神数：统一支持汉字三字、三数字取签（第 1–384 签）与五枚铜钱起卦（三十二课），切换 zhuge.method 即可。');
 
 export const runesInput = z.object({
   ...requiredQuestionBase,
   runes: z.object({
     spread: z.enum(['single', 'three', 'five', 'nine']).optional().describe('牌阵：single（单符指引）/ three（三符阵，默认）/ five（五符十字）/ nine（九符全局网）。'),
-    threeMode: z.enum(['time', 'situation']).optional().describe('三符阵视角：time（过去-现在-未来，默认）或 situation（处境-阻碍-行动）。'),
+    threeMode: z.enum(['time', 'situation']).optional().describe('三符阵视角：time（过去-现在-未来，默认）或 situation（现状-阻碍/课题-建议）。'),
     allowReversed: z.boolean().optional().describe('是否启用正逆位：默认 true（9 枚几何对称符文始终强制为正向，禁止逆位）。'),
     orientationMode: z.enum(['modern-reversal', 'historical-upright']).optional().describe('正逆位流派口径：modern-reversal 为现代正逆位占法（默认，仅9枚对称符强制正位），historical-upright 为历史古占纯正位口径（全24符禁用逆位）。'),
     manualRunes: z.array(z.object({

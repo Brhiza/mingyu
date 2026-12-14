@@ -1,3 +1,5 @@
+import { click, findProps, hookHarness, ignoreComponentCss, mockImports } from './react-harness';
+import { setGlobal, installStorage } from '../fixtures/browser';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,7 +10,10 @@ import {
   downloadOfflinePack,
   fetchOfflineManifest,
   getCurrentDocumentEntryScript,
+  getPwaSnapshot,
+  initPwaLifecycle,
   inspectOfflinePackStatus,
+  promptNativeInstall,
   PWA_UPDATE_CHECK_INTERVAL_MS,
   shouldAllowAutoOfflineWarm,
   shouldSilentlyActivateWaitingWorker,
@@ -41,9 +46,9 @@ import * as ziweiCardsEngine from '../../src/systems/ziwei-cards';
 import { lookupMetaphysicsTerm } from '../../src/systems/terms';
 import { resolveObjectURL } from 'node:buffer';
 import { zhouyiInput } from '../../src/schemas/reference';
-import { exportAllDivinationRecordsForBackup, loadDivinationRecordResult, saveDivinationRecord } from '../../src/web/workspace/cases-store';
+import { exportAllDivinationRecordsForBackup, loadDivinationRecords, loadDivinationRecordResult, saveDivinationRecord } from '../../src/web/workspace/cases-store';
 import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/case-codec';
-import { HISTORY_META_STORE, HISTORY_RESULT_STORE } from '../../src/web/workspace/history-db';
+import { installHistoryDb } from '../fixtures/history-db';
 import { computeMobileKeyboardMetrics } from '../../src/app/hooks/useMobileViewportKeyboard';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { WorkspaceNavigation } from '../../src/app/views/WorkspaceNavigation';
@@ -53,6 +58,32 @@ import { initScrollFadeFallback, syncElementScrollFade } from '../../src/lib/scr
 import { computeDropdownPosition } from '../../src/components/ui/select-utils';
 
 describe("pwa", () => {
+  test('进入独立窗口即丢弃安装提示，返回普通窗口后须等待新提示', async (t) => {
+    const media = Object.assign(new EventTarget(), { matches: false });
+    const win = Object.assign(new EventTarget(), { matchMedia: () => media });
+    setGlobal(t, 'window', win);
+    initPwaLifecycle({ isProd: false });
+    let calls = 0;
+    const offer = () => win.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+      prompt: async () => { calls++; },
+      userChoice: Promise.resolve({ outcome: 'dismissed' }),
+    }));
+    assert.equal(offer(), false);
+    assert.equal(getPwaSnapshot().canNativeInstall, true);
+    media.matches = true;
+    media.dispatchEvent(new Event('change'));
+    assert.equal(getPwaSnapshot().canNativeInstall, false);
+    assert.equal(offer(), true);
+    media.matches = false;
+    media.dispatchEvent(new Event('change'));
+    assert.equal(getPwaSnapshot().canNativeInstall, false);
+    assert.equal(await promptNativeInstall(), 'unavailable');
+    assert.equal(offer(), false);
+    assert.equal(await promptNativeInstall(), 'dismissed');
+    assert.equal(await promptNativeInstall(), 'unavailable');
+    assert.equal(calls, 1);
+  });
+
   function createMemoryCacheStorage(): {
     cacheStorage: CacheStorage;
     buckets: Map<string, Map<string, Response>>;
@@ -157,6 +188,26 @@ describe("pwa", () => {
     );
   });
 
+  test('离线包深检拒绝空脚本，重新下载有效内容后才能计为就绪', async () => {
+    const url = '/assets/lazy-1.js';
+    const manifest: PwaOfflineManifest = {
+      version: 'abcd1234', coreAssets: [{ url, bytes: 10 }], coreCount: 1, coreBytes: 10,
+      characterAssets: [], characterCount: 0, characterBytes: 0,
+    };
+    const { cacheStorage } = createMemoryCacheStorage();
+    const cache = await cacheStorage.open('mingyu-v2-runtime-abcd1234');
+    const script = (body: string) => new Response(body, { headers: { 'content-type': 'text/javascript' } });
+    await cache.put(url, script(''));
+    const inspect = async () => (await inspectOfflinePackStatus(manifest, cacheStorage, { deepVerify: true })).coreCached;
+    const download = (body: string) => downloadOfflinePack(manifest, 'core', undefined, {
+      cacheStorage, fetcher: async () => script(body),
+    });
+    assert.equal(await inspect(), 0);
+    assert.deepEqual(await download(''), { downloaded: 0, skipped: 0, failed: 1 });
+    assert.deepEqual(await download('export {};'), { downloaded: 1, skipped: 0, failed: 0 });
+    assert.equal(await inspect(), 1);
+  });
+
   test('downloadOfflinePack 支持分桶存储、跳过已缓存项、中断取消与清理统计', async () => {
     const manifest: PwaOfflineManifest = {
       version: 'abcd1234',
@@ -213,9 +264,8 @@ describe("pwa", () => {
     const resAborted = await downloadOfflinePack(manifest, 'characters', undefined, {
       cacheStorage,
       signal: ac.signal,
-      fetcher: async (input) => {
+      fetcher: async () => {
         ac.abort();
-        const url = typeof input === 'string' ? input : String(input);
         return new Response('{"ok":true}', {
           status: 200,
           headers: { 'content-type': 'application/json' },
@@ -457,39 +507,48 @@ describe("pwa", () => {
       { downloaded: 1, skipped: 0, failed: 0 });
   });
 
+  test('静默更新消息发送失败时仍能显示并手动重试更新', async (t) => {
+    const pwa = await import('../../src/lib/pwa.ts?silent-update');
+    const script = '/assets/index-current.js';
+    const style = '/assets/index-current.css';
+    const registration = Object.assign(new EventTarget(), {
+      waiting: null as null | typeof waiting,
+      async update() { this.waiting = waiting; },
+    });
+    let attempts = 0;
+    const waiting = {
+      postMessage(message: { type: string }, ports: MessagePort[] = []) {
+        if (message.type === 'CHECK_OFFLINE_SHELL') {
+          ports[0].postMessage({ shell: true, shellAssets: [script, style] });
+          ports[0].close();
+        } else if (message.type === 'SKIP_WAITING' && ++attempts === 1) {
+          throw new Error('postMessage failed');
+        }
+      },
+    };
+    setGlobal(t, 'navigator', { serviceWorker: { controller: {}, getRegistration: async () => registration } });
+    setGlobal(t, 'document', {
+      querySelectorAll: (selector: string) => [{ getAttribute: () => selector.startsWith('link') ? style : script }],
+    });
+    assert.equal(await pwa.checkForPwaUpdate(), 'update-available');
+    assert.equal(pwa.getPwaSnapshot().updateAvailable, true);
+    pwa.applyPwaUpdate();
+    assert.equal(attempts, 2);
+  });
+
   test('前台更新检查节流为 3 分钟且仅对与当前页面匹配的等待中 SW 静默接管', () => {
     assert.equal(PWA_UPDATE_CHECK_INTERVAL_MS, 180_000);
 
     const entryScript = '/assets/index-BeZlIjR-.js';
-    assert.equal(
-      shouldSilentlyActivateWaitingWorker(entryScript, {
-        shell: true,
-        shellAssets: ['/assets/index-BeZlIjR-.css', entryScript],
-      }),
-      true,
-    );
-    assert.equal(
-      shouldSilentlyActivateWaitingWorker('/assets/index-OldHash1.js', {
-        shell: true,
-        shellAssets: ['/assets/index-BeZlIjR-.css', entryScript],
-      }),
-      false,
-    );
-    assert.equal(
-      shouldSilentlyActivateWaitingWorker(null, {
-        shell: true,
-        shellAssets: [entryScript],
-      }),
-      false,
-    );
-    assert.equal(
-      shouldSilentlyActivateWaitingWorker(entryScript, {
-        shell: false,
-        shellAssets: [entryScript],
-      }),
-      false,
-    );
-    assert.equal(shouldSilentlyActivateWaitingWorker(entryScript, undefined), false);
+    const entryStyle = '/assets/index-BeZlIjR-.css';
+    const ready = { shell: true, shellAssets: [entryStyle, entryScript] };
+    assert.equal(shouldSilentlyActivateWaitingWorker(entryScript, ready, entryStyle), true);
+    assert.equal(shouldSilentlyActivateWaitingWorker('/assets/index-OldHash1.js', ready, entryStyle), false);
+    assert.equal(shouldSilentlyActivateWaitingWorker(entryScript, ready, '/assets/index-old.css'), false);
+    assert.equal(shouldSilentlyActivateWaitingWorker(null, ready, entryStyle), false);
+    assert.equal(shouldSilentlyActivateWaitingWorker(entryScript, ready, null), false);
+    assert.equal(shouldSilentlyActivateWaitingWorker(entryScript, { ...ready, shell: false }, entryStyle), false);
+    assert.equal(shouldSilentlyActivateWaitingWorker(entryScript, undefined, entryStyle), false);
 
     const fakeDoc = {
       querySelectorAll: () => [
@@ -777,15 +836,6 @@ describe("pwa", () => {
 });
 
 describe("preload recovery", () => {
-  function setGlobal(t: TestContext, name: string, value: unknown) {
-    const before = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, value });
-    t.after(() => {
-      if (before) Object.defineProperty(globalThis, name, before);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
-
   test('vite:preloadError cancels the event only when a refresh is triggered', async (t) => {
     let refreshes = 0;
     const values = new Map<string, string>();
@@ -795,152 +845,51 @@ describe("preload recovery", () => {
     });
     setGlobal(t, 'window', window);
     setGlobal(t, 'document', { getElementById: () => null, querySelector: () => null });
-    const hook = registerHooks({
-      load(url, context, next) {
-        if (url.endsWith('.css')) return { format: 'module', source: '', shortCircuit: true };
-        return next(url, context);
-      },
-    });
-    t.after(() => hook.deregister());
+    ignoreComponentCss(t);
     await import('../../src/web');
     assert.equal(window.dispatchEvent(new Event('vite:preloadError', { cancelable: true })), false);
     assert.equal(window.dispatchEvent(new Event('vite:preloadError', { cancelable: true })), true);
     assert.equal(refreshes, 1);
   });
 
-  test('动态导入返回 undefined 时不毒化 historyOpsPromise 且恢复后可重新保存', async (t) => {
-    const storageMap = new Map<string, string>();
-    const mockStorage = {
-      getItem: (key: string) => storageMap.get(key) ?? null,
-      setItem: (key: string, value: string) => {
-        storageMap.set(key, String(value));
-      },
-      removeItem: (key: string) => {
-        storageMap.delete(key);
-      },
-    };
-    setGlobal(t, 'localStorage', mockStorage);
-    setGlobal(t, 'window', {
-      localStorage: mockStorage,
-      dispatchEvent: () => true,
+  for (const failure of ['空模块', '加载异常']) {
+    test(`历史分片返回${failure}时读写安全降级，恢复后可以重试`, async (t) => {
+      const localStorage = installStorage(t);
+      setGlobal(t, 'window', Object.assign(new EventTarget(), { localStorage }));
+      let offline = true;
+      const hook = registerHooks({
+        resolve(specifier, context, next) {
+          if (offline && specifier.includes('history-backup-ops')) {
+            return { url: `mingyu-test://history/${Math.random()}`, shortCircuit: true };
+          }
+          return next(specifier, context);
+        },
+        load(url, context, next) {
+          if (!url.startsWith('mingyu-test://history/')) return next(url, context);
+          if (failure === '加载异常') throw new Error('Failed to fetch dynamically imported module');
+          return { format: 'module', source: 'export default undefined;', shortCircuit: true };
+        },
+      });
+      t.after(() => hook.deregister());
+
+      const storeUrl = new URL('../../src/web/workspace/cases-store.ts', import.meta.url);
+      storeUrl.searchParams.set('retry', failure);
+      const store = await import(storeUrl.href) as typeof import('../../src/web/workspace/cases-store');
+      const save = (question: string) => store.saveDivinationRecord({
+        type: 'divination', method: 'liuyao', question, caseId: null, inputJson: '{}',
+        result: { summary: { title: question, lines: [] }, prompt: { text: question }, data: {} },
+      });
+      assert.equal(await save('离线'), null);
+      assert.equal(await store.loadDivinationRecordResult('missing-id'), undefined);
+      assert.deepEqual(await store.deleteDivinationRecord('missing-id'), []);
+      offline = false;
+      const saved = await save('恢复');
+      assert.ok(saved?.id);
+      assert.deepEqual(await store.loadDivinationRecordResult(saved.id), {
+        summary: { title: '恢复', lines: [] }, prompt: { text: '恢复' }, data: {},
+      });
     });
-
-    let resolveUndefinedChunk = true;
-    const hook = registerHooks({
-      resolve(specifier, context, nextResolve) {
-        if (specifier.includes('history-backup-ops') && resolveUndefinedChunk) {
-          return {
-            url: `mingyu-test://undefined-history-ops-${Date.now()}-${Math.random()}`,
-            shortCircuit: true,
-          };
-        }
-        return nextResolve(specifier, context);
-      },
-      load(url, context, nextLoad) {
-        if (url.startsWith('mingyu-test://undefined-history-ops-')) {
-          return {
-            format: 'module',
-            source: 'export default undefined;',
-            shortCircuit: true,
-          };
-        }
-        return nextLoad(url, context);
-      },
-    });
-    t.after(() => hook.deregister());
-
-    const storeMod = (await import(
-      `../../src/web/workspace/cases-store?r40_test=${Date.now()}_${Math.random()}`
-    )) as typeof import('../../src/web/workspace/cases-store');
-
-    const firstSave = await storeMod.saveDivinationRecord({
-      type: 'divination',
-      method: 'liuyao',
-      question: '模拟被取消的预加载返回 undefined',
-      caseId: null,
-      inputJson: '{}',
-      result: { summary: { title: '测试', lines: [] }, prompt: { text: '测试' }, data: {} },
-    });
-    assert.equal(firstSave, null);
-    assert.equal(await storeMod.loadDivinationRecordResult('missing-id'), undefined);
-    assert.deepEqual(await storeMod.deleteDivinationRecord('missing-id'), []);
-
-    resolveUndefinedChunk = false;
-    const recoveredSave = await storeMod.saveDivinationRecord({
-      type: 'divination',
-      method: 'liuyao',
-      question: '恢复后保存',
-      caseId: null,
-      inputJson: '{}',
-      result: { summary: { title: '恢复', lines: [] }, prompt: { text: '恢复' }, data: {} },
-    });
-    assert.ok(recoveredSave && recoveredSave.id);
-  });
-
-  test('history-backup-ops 分片加载失败时不阻塞保存边界且不永久毒化后续重试', async (t) => {
-    const storageMap = new Map<string, string>();
-    const mockStorage = {
-      getItem: (key: string) => storageMap.get(key) ?? null,
-      setItem: (key: string, value: string) => {
-        storageMap.set(key, String(value));
-      },
-      removeItem: (key: string) => {
-        storageMap.delete(key);
-      },
-    };
-    setGlobal(t, 'localStorage', mockStorage);
-    setGlobal(t, 'window', {
-      localStorage: mockStorage,
-      dispatchEvent: () => true,
-    });
-
-    let shouldFailHistoryLoad = true;
-    const hook = registerHooks({
-      resolve(specifier, context, nextResolve) {
-        if (specifier.includes('history-backup-ops') && shouldFailHistoryLoad) {
-          return {
-            url: `mingyu-test://failed-history-ops-${Date.now()}-${Math.random()}`,
-            shortCircuit: true,
-          };
-        }
-        return nextResolve(specifier, context);
-      },
-      load(url, context, nextLoad) {
-        if (url.startsWith('mingyu-test://failed-history-ops-')) {
-          throw new Error('Failed to fetch dynamically imported module');
-        }
-        return nextLoad(url, context);
-      },
-    });
-    t.after(() => hook.deregister());
-
-    const storeMod = (await import(
-      `../../src/web/workspace/cases-store?r39_test=${Date.now()}_${Math.random()}`
-    )) as typeof import('../../src/web/workspace/cases-store');
-
-    const failedSave = await storeMod.saveDivinationRecord({
-      type: 'divination',
-      method: 'liuyao',
-      question: '测试加载失败降级',
-      caseId: null,
-      inputJson: '{}',
-      result: { summary: { title: '测试', lines: [] }, prompt: { text: '测试' }, data: {} },
-    });
-    assert.equal(failedSave, null);
-    assert.equal(await storeMod.loadDivinationRecordResult('missing-id'), undefined);
-    assert.deepEqual(await storeMod.deleteDivinationRecord('missing-id'), []);
-
-    shouldFailHistoryLoad = false;
-    const recoveredSave = await storeMod.saveDivinationRecord({
-      type: 'divination',
-      method: 'liuyao',
-      question: '测试恢复保存',
-      caseId: null,
-      inputJson: '{}',
-      result: { summary: { title: '恢复', lines: [] }, prompt: { text: '恢复' }, data: {} },
-    });
-    assert.ok(recoveredSave && recoveredSave.id);
-  });
+  }
 
   test('shouldAllowIdlePrefetch 在省流量和 2G 弱网下禁用自动空闲预热', () => {
     assert.equal(shouldAllowIdlePrefetch(null), true);
@@ -1079,190 +1028,23 @@ describe("preload recovery", () => {
 });
 
 describe("offline startup and reading history", () => {
-  function setGlobal(t: TestContext, name: string, value: unknown) {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
-    t.after(() => {
-      if (previous) Object.defineProperty(globalThis, name, previous);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
-
-  function installStorage(t: TestContext) {
-    const values = new Map<string, string>();
-    const storage: Storage = {
-      get length() { return values.size; },
-      key: (i) => [...values.keys()][i] ?? null,
-      getItem: (key) => values.get(key) ?? null,
-      setItem: (key, value) => { values.set(key, value); },
-      removeItem: (key) => { values.delete(key); },
-      clear: () => values.clear(),
-    };
-    setGlobal(t, 'localStorage', storage);
-    return storage;
-  }
-
-  function mockImports(t: TestContext, modules: Record<string, Record<string, object>>) {
-    const name = `r4-ui:${t.name}`;
-    setGlobal(t, name, modules);
-    const hook = registerHooks({
-      resolve(specifier, context, next) {
-        const parent = context.parentURL?.split('/').at(-1) ?? '';
-        const replacement = modules[parent]?.[specifier];
-        if (!replacement) return next(specifier, context);
-        const source = Object.keys(replacement).map((key) =>
-          `export const ${key} = globalThis[${JSON.stringify(name)}][${JSON.stringify(parent)}][${JSON.stringify(specifier)}].${key};`,
-        ).join('\n');
-        return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
-      },
-    });
-    t.after(() => hook.deregister());
-  }
-
-  function hookHarness(t: TestContext) {
-    const slots: unknown[] = [];
-    const effects: Array<() => void> = [];
-    const cleanups = new Map<number, () => void>();
-    let cursor = 0;
-    const equal = (previous: readonly unknown[] | undefined, next: readonly unknown[] | undefined) =>
-      previous && next && previous.length === next.length && next.every((item, index) => Object.is(item, previous[index]));
-    const useMemo = <T>(factory: () => T, deps: readonly unknown[]) => {
-      const slot = cursor++;
-      const entry = slots[slot] as { value: T; deps: readonly unknown[] } | undefined;
-      if (entry && equal(entry.deps, deps)) return entry.value;
-      const value = factory();
-      slots[slot] = { value, deps };
-      return value;
-    };
-    const useEffect = (run: () => void | (() => void), deps?: readonly unknown[]) => {
-      const slot = cursor++;
-      if (equal(slots[slot] as readonly unknown[] | undefined, deps)) return;
-      slots[slot] = deps;
-      effects.push(() => {
-        cleanups.get(slot)?.();
-        const cleanup = run();
-        if (cleanup) cleanups.set(slot, cleanup);
-        else cleanups.delete(slot);
-      });
-    };
-    const dispose = () => {
-      for (const cleanup of cleanups.values()) cleanup();
-      cleanups.clear();
-      slots.length = 0;
-    };
-    t.after(dispose);
-    return {
-      hooks: {
-        useMemo, useEffect, useLayoutEffect: useEffect,
-        useCallback: <T>(fn: T, deps: readonly unknown[]) => useMemo(() => fn, deps),
-        useRef: <T>(current: T) => useMemo(() => ({ current }), []),
-        useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
-        useId: () => 'test-model',
-        useState<T>(initial: T | (() => T)) {
-          const slot = cursor++;
-          if (!Object.hasOwn(slots, slot)) slots[slot] = typeof initial === 'function' ? (initial as () => T)() : initial;
-          return [slots[slot] as T, (value: T | ((previous: T) => T)) => {
-            slots[slot] = typeof value === 'function' ? (value as (previous: T) => T)(slots[slot] as T) : value;
-          }];
-        },
-      },
-      render<T>(component: () => T) {
-        cursor = 0;
-        const tree = component();
-        for (const run of effects.splice(0)) run();
-        return tree;
-      },
-      dispose,
-    };
-  }
-
-  type Props = Record<string, unknown>;
-  function findProps(tree: unknown, match: (props: Props, type?: unknown) => boolean): Props | undefined {
-    if (Array.isArray(tree)) {
-      for (const child of tree) {
-        const found = findProps(child, match);
-        if (found) return found;
-      }
-    } else if (tree && typeof tree === 'object' && 'props' in tree) {
-      const { props, type } = tree as { props: Props; type: unknown };
-      return match(props, type) ? props : findProps(props.children, match);
-    }
-  }
-
-  function click(tree: unknown, label: string) {
-    const button = findProps(tree, (props) =>
-      typeof props.onClick === 'function' &&
-      (props.children === label || Boolean(findProps(props.children, (child) => child.children === label))));
-    assert.ok(button, `missing button ${label}`);
-    (button.onClick as () => void)();
-  }
-
   const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-  function installHistoryDb(t: TestContext) {
-    type Row = { id: string };
-    const metadata = new Map<string, Row>();
-    const originals = new Map<string, Row>();
-    const request = <T>(result: T) => {
-      const pending = { result, onsuccess() {} };
-      queueMicrotask(() => pending.onsuccess());
-      return pending;
-    };
-    const db = {
-      failWrites: false,
-      transaction(_stores: string | string[], mode: string) {
-        const staged = new Map([
-          [HISTORY_META_STORE, new Map(metadata)], [HISTORY_RESULT_STORE, new Map(originals)],
-        ]);
-        let aborted = false;
-        const transaction = {
-          oncomplete() {},
-          onabort() {},
-          abort() { aborted = true; transaction.onabort(); },
-          objectStore(name: string) {
-            const rows = staged.get(name);
-            assert.ok(rows);
-            return {
-              getAll: () => request([...rows.values()]),
-              get: (id: string) => request(rows.get(id)),
-              put: (row: Row) => rows.set(row.id, structuredClone(row)),
-              delete: (id: string) => rows.delete(id),
-            };
-          },
-        };
-        setImmediate(() => {
-          if (aborted) return;
-          if (mode === 'readwrite') {
-            if (db.failWrites) {
-              transaction.abort();
-              return;
-            }
-            for (const [target, name] of [[metadata, HISTORY_META_STORE], [originals, HISTORY_RESULT_STORE]] as const) {
-              target.clear();
-              for (const [id, row] of staged.get(name)!) target.set(id, row);
-            }
-          }
-          transaction.oncomplete();
-        });
-        return transaction;
-      },
-    };
-    setGlobal(t, 'indexedDB', { open: () => request(db) });
-    return db;
-  }
-
-  test('later workspace saves deduplicate ordinary records and preserve Home draws in all storage paths', async (t) => {
+  test('首页快起即使牌面相同也独立保存，普通记录按内容去重', async (t) => {
     installStorage(t);
     const result = { data: { cards: ['世界'] } };
+    const results = [result, result, { data: { cards: ['愚者'] } }];
+    let nextDraw = 0;
     mockImports(t, {
-      'workspace-home-actions.ts': { '../workers/calc-runner': { runCalculateInBackground: async () => result } },
+      'workspace-home-actions.ts': { '../workers/calc-runner': { runCalculateInBackground: async () => results[nextDraw++] } },
     });
     const { quickExecuteHomeTileAction } = await import('../../src/app/workspace-home-actions');
 
     for (const path of ['localStorage', 'IndexedDB']) {
       await t.test(path, async (storageTest) => {
         const storage = installStorage(storageTest);
-        const db = path === 'localStorage' ? undefined : installHistoryDb(storageTest);
+        nextDraw = 0;
+        const db = path === 'localStorage' ? undefined : installHistoryDb(storageTest).db;
         if (!db) setGlobal(storageTest, 'indexedDB', undefined);
         const draws: string[] = [];
         const deps: Parameters<typeof quickExecuteHomeTileAction>[0] = {
@@ -1270,19 +1052,21 @@ describe("offline startup and reading history", () => {
           homeInstantTimeStandard: 'beijing', homeInstantPlace: { displayName: '', longitude: 0, latitude: 0 },
           openHomeTileWorkbench: () => assert.fail('expected a quick draw'),
           setPreferredPersonalChartTab() {}, setCurrentDivinationMethod() {},
-          navigateToRoute(_route, options) {
+          navigateToRoute(route, options) {
+            assert.equal(route, 'result');
             const id = options?.resultRef?.recordId;
             assert.ok(id);
             draws.push(id);
           },
           async openResult() {},
         };
-        await quickExecuteHomeTileAction(deps, 'tarot', '工作如何');
-        await quickExecuteHomeTileAction(deps, 'tarot', '工作如何');
+        for (let i = 0; i < results.length; i++) await quickExecuteHomeTileAction(deps, 'tarot', '工作如何');
+        assert.equal(new Set(draws).size, results.length);
+        if (!db) assert.equal(loadDivinationRecords().length, results.length);
         const backup = await exportAllDivinationRecordsForBackup(storage);
         const cast = backup.find(({ id }) => id === draws[0]);
         assert.ok(cast);
-        assert.equal(backup.length, 2);
+        assert.equal(backup.length, results.length);
         assert.ok(backup.every((row) => Reflect.get(row, 'independentDraw') === true));
 
         const entry = { method: cast.method, question: cast.question, inputJson: cast.inputJson, result };
@@ -1290,9 +1074,8 @@ describe("offline startup and reading history", () => {
         assert.ok(await saveDivinationRecord({ ...entry, id: 'ordinary-first' }));
         assert.ok(await saveDivinationRecord({ ...entry, id: 'ordinary-second' }));
         assert.equal(await loadDivinationRecordResult('ordinary-first'), undefined);
-        for (const id of [...draws, 'ordinary-second']) {
-          assert.deepEqual(await loadDivinationRecordResult(id), result);
-        }
+        assert.deepEqual(await Promise.all(draws.map(loadDivinationRecordResult)), results);
+        assert.deepEqual(await loadDivinationRecordResult('ordinary-second'), result);
         const saved = await exportAllDivinationRecordsForBackup(storage);
         assert.deepEqual(saved.map(({ id }) => id).sort(), [...draws, 'ordinary-second'].sort());
         assert.deepEqual(saved.filter((row) => Reflect.get(row, 'independentDraw') === true).map(({ id }) => id).sort(), draws.sort());
@@ -1548,63 +1331,17 @@ describe("offline startup and reading history", () => {
 });
 
 describe("mobile viewport keyboard", () => {
-  describe('computeMobileKeyboardMetrics', () => {
-    it('空闲收起状态不触发键盘抬升，并忽略 <= 40px 浏览器工具栏波动', () => {
-      const idle = computeMobileKeyboardMetrics({
-        layoutHeight: 844,
-        visualHeight: 814,
-        visualOffsetTop: 0,
-        baselineHeight: 844,
-        isInputFocused: false,
-      });
-      assert.equal(idle.visualBottomY, 814);
-      assert.equal(idle.visualBottomInset, 0);
-      assert.equal(idle.keyboardOpen, false);
-      assert.equal(idle.visibleHeight, 814);
+  for (const [scenario, layoutHeight, visualHeight, visualOffsetTop, isInputFocused, bottom, inset, open] of [
+    ['工具栏收起 30px', 844, 814, 0, false, 814, 0, false],
+    ['iOS 键盘弹出', 844, 508, 0, true, 508, 336, true],
+    ['iOS 键盘弹出且视口上移', 844, 508, 64, true, 572, 272, true],
+    ['Android 键盘压缩布局', 500, 500, 0, true, 500, 0, true],
+  ] as const) {
+    it(scenario, () => {
+      const metrics = computeMobileKeyboardMetrics({ layoutHeight, visualHeight, visualOffsetTop, baselineHeight: 844, isInputFocused });
+      assert.deepEqual(metrics, { visualBottomY: bottom, visualBottomInset: inset, keyboardOpen: open, visibleHeight: visualHeight });
     });
-
-    it('iOS Safari 键盘弹出且无视觉滚动（offsetTop = 0）时计算精确 visualBottomY', () => {
-      const ios = computeMobileKeyboardMetrics({
-        layoutHeight: 844,
-        visualHeight: 508,
-        visualOffsetTop: 0,
-        baselineHeight: 844,
-        isInputFocused: true,
-      });
-      assert.equal(ios.visualBottomY, 508);
-      assert.equal(ios.visualBottomInset, 336);
-      assert.equal(ios.keyboardOpen, true);
-      assert.equal(ios.visibleHeight, 508);
-    });
-
-    it('iOS Safari 键盘弹出且伴随视口向上推滚（offsetTop > 0）时同步计入 offsetTop', () => {
-      const iosScrolled = computeMobileKeyboardMetrics({
-        layoutHeight: 844,
-        visualHeight: 508,
-        visualOffsetTop: 64,
-        baselineHeight: 844,
-        isInputFocused: true,
-      });
-      assert.equal(iosScrolled.visualBottomY, 572);
-      assert.equal(iosScrolled.visualBottomInset, 272);
-      assert.equal(iosScrolled.keyboardOpen, true);
-      assert.equal(iosScrolled.visibleHeight, 508);
-    });
-
-    it('Android interactive-widget=resizes-content 压缩布局高度时 visualBottomY 紧贴可视底沿', () => {
-      const android = computeMobileKeyboardMetrics({
-        layoutHeight: 500,
-        visualHeight: 500,
-        visualOffsetTop: 0,
-        baselineHeight: 844,
-        isInputFocused: true,
-      });
-      assert.equal(android.visualBottomY, 500);
-      assert.equal(android.visualBottomInset, 0);
-      assert.equal(android.keyboardOpen, true);
-      assert.equal(android.visibleHeight, 500);
-    });
-  });
+  }
 
   const noop = () => {};
 

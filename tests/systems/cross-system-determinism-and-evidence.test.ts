@@ -5,7 +5,8 @@ import { webExamples as methodExamples } from '../../src/web/web-examples';
 import { detectBaziSpecialPatterns, formatBaziSpecialPatterns } from '../../src/systems/bazi/special-patterns';
 import { type BaziPillar, buildPillarFacts } from '../../src/systems/bazi/pillars';
 import { getBranchWuxing, getHiddenStems, getStemWuxing, getTenStar, getLifeStage } from '../../src/systems/ganzhi-foundation';
-import { recommendMethods, resetLocalRouterPreferences, recordLocalRouterMethodChoice } from '../../src/router-model/index';
+import { scoreLocalMethodHistory } from '../../src/router-model/local-preferences';
+import { recommendMethods, resetLocalRouterPreferences, recordLocalRouterMethodChoice, loadLocalRouterPreferences } from '../../src/router-model/index';
 import {
   activateWebAiProfile,
   deleteWebAiProfile,
@@ -60,7 +61,8 @@ import { buildUsefulStrategy } from '../../src/systems/bazi/useful-strategy';
 import { buildPatternPaths } from '../../src/systems/bazi/pattern-paths';
 import { evaluateTaiyiConditions } from '../../src/systems/taiyi/conditions';
 import { alignBaziZiweiCharts } from '../../src/systems/bazi-ziwei-alignment';
-import { evaluateCrossSystemBalance, evaluateGuiRenCorroboration } from '../../src/systems/bazi-ziwei-corroboration';
+import type { BaziZiweiData } from '../../src/systems/bazi-ziwei';
+import { evaluateGuiRenCorroboration } from '../../src/systems/bazi-ziwei-corroboration';
 import { buildZiweiSynastryFlyingBalance } from '../../src/systems/ziwei-synastry';
 import { SolarTerm } from 'tyme4ts';
 import { type z } from 'zod';
@@ -228,24 +230,30 @@ describe("cross system determinism and evidence", () => {
     assert.equal(ml.prompt.text.includes('【跨体系自动共振与分歧核验】'), false, '不得再输出跨体系硬编码自动投票共振块');
   });
 
-  test('端侧小模型 int8 量化推理正常且本机偏好学习严格有界并支持重置', () => {
+  test('端侧小模型 int8 量化推理正常且本机偏好学习严格有界并支持重置', async () => {
     const env = installMemoryLocalStorage();
     try {
-      resetLocalRouterPreferences();
+      await resetLocalRouterPreferences();
       // 预热懒加载权重解码，避免并发测试冷启动波动
       recommendMethods({ query: '预热' });
-      const base = recommendMethods({ query: '帮我看看近期整体走向和关键节点' });
+      // 推理结果按问题缓存，计时必须使用不同输入。
+      const samples = ['帮我看看近期整体走向和关键节点', '最近的工作变化会有什么影响', '今年人际关系有哪些转折']
+        .map((query) => recommendMethods({ query }));
+      const base = samples[0];
       assert.equal(base.recommendations.length, 3);
-      assert.ok(base.latencyMs < 20);
+      const median = samples.map(({ latencyMs }) => latencyMs).sort((a, b) => a - b)[1];
+      assert.ok(median < 20, `预热后推理耗时中位数 ${median} ms`);
 
-      // 连续使用紫微多次后，在模糊查询中应产生温和但有界的倾向，但不覆盖明确点名的术数
-      for (let i = 0; i < 6; i++) {
-        recordLocalRouterMethodChoice('ziwei');
-      }
+      for (let i = 0; i < 6; i++) await recordLocalRouterMethodChoice('ziwei');
+      const { counts } = loadLocalRouterPreferences();
+      assert.equal(counts.ziwei, 6);
+      assert.ok(scoreLocalMethodHistory('ziwei', counts) > 0);
+      assert.equal(scoreLocalMethodHistory('ziwei', { ziwei: 50 }), 0.18);
       const explicit = recommendMethods({ query: '请帮我排奇门遁甲局' });
       assert.equal(explicit.recommendations[0]?.method, 'qimen', '明确点名术数不得被本地习惯覆盖');
 
-      resetLocalRouterPreferences();
+      await resetLocalRouterPreferences();
+      assert.deepEqual(loadLocalRouterPreferences().counts, {});
       const afterReset = recommendMethods({ query: '帮我看看近期整体走向和关键节点' });
       assert.equal(afterReset.recommendations[0]?.method, base.recommendations[0]?.method);
     } finally {
@@ -485,7 +493,7 @@ describe("cross system determinism and evidence", () => {
       shenshaHits: [] as string[],
       relations: ['流年天克地冲'],
     };
-    const dailyState = createScoreState('daily', '2026-06-15', cal);
+    const dailyState = createScoreState('daily');
     scoreBazi({
       scope: 'daily',
       calendar: cal,
@@ -515,13 +523,15 @@ describe("cross system determinism and evidence", () => {
     assert.equal(parseQuestionContext(bgGeneric).inferredTopic, 'general');
   });
 
-  test('P0-4: 星盘无 flow 询问当前单年（2026年运势）全量扫描至年底并用 2026年内 标签', async () => {
+  test('P0-4: 星盘无 flow 询问当前单年（2026年运势）全量扫描至年底仅限问期', async () => {
     const res = await calculate('astrolabe', {
       birth: ADULT_BIRTH,
       currentTime: '2026-06-15T12:00:00Z',
       question: '2026年运势走势怎么样？',
     });
-    assert.match(res.prompt.text, /2026年内/);
+    assert.match(res.prompt.text, /所问区间（仅取参考时刻起的区间内过境）重点过境触发/);
+    assert.match(res.prompt.text, /2026-12-05 04:01:48\(共2次，另见12-21 13:35:50\)行运木星六合本命天顶/);
+    assert.doesNotMatch(res.prompt.text, /2027-\d\d-\d\d \d\d:\d\d:\d\d行运/);
   });
 
   test('P1 命理合盘与未成年护栏：紫微/星盘/七政/八字合参/命录/宿曜/人类图/玛雅全面根治', async () => {
@@ -594,12 +604,14 @@ describe("cross system determinism and evidence", () => {
 
     const baziMinorRes = await calculate('bazi', { birth: { year: 2016, month: 5, day: 15, clock: { kind: 'exact', hour: 12, minute: 0, second: 0 }, timezone: 8 }, gender: 'male', question: '看看性格和感情', currentTime: REF_2026 });
     const hecanRes = assembleFullHecanResult({
-      person: { gender: 'male', birth: { year: 2016, month: 5, day: 15, clock: { kind: 'exact', hour: 12, minute: 0, second: 0 }, timezone: 8 } },
+      person: { gender: 'male', birth: { year: 2016, month: 5, day: 15, hour: 12, minute: 0 } },
+      options: { referenceTime: REF_2026 },
       selectedSystems: ['bazi'],
-      computedMap: { bazi: { payload: { question: '性格' }, result: baziMinorRes as never } },
+      computedMap: { bazi: { systemId: 'bazi', payload: { question: '性格' }, result: baziMinorRes } },
       omitted: [],
       question: '看看以后感情婚恋',
     });
+    assert.match(hecanRes.prompt.text, /【一、八字精要】[\s\S]*未成年人仅作同伴交往/);
     assert.doesNotMatch(hecanRes.prompt.text, /【一、八字精要】[\s\S]*夫妻宫/u);
     assert.equal(buildCrossTopicMatrix(['bazi', 'ziwei'], {}, 'ganqing', true), '');
 
@@ -772,7 +784,7 @@ describe("cross system determinism and evidence", () => {
       { smoothSancaiCount: 0, crossHomophoneCandidates: [], tabooAlerts: [] },
       '宝宝健康平安起名',
     );
-    assert.match(namingMinorHealth, /^【起名占事专轴·新生女宝起名】/u);
+    assert.match(namingMinorHealth.text, /^【起名占事专轴·新生女宝起名】/u);
 
     // 4. 五运六气：健康+雨水不误入农事，单季“春季气候”命中
     const wyHealth = await calculate('wuyun-liuqi', {
@@ -807,7 +819,8 @@ describe("cross system determinism and evidence", () => {
       flow: { kind: 'date', year: 2026, month: 2, day: 2, hour: 12 },
       question: '看看2026年2月流月风水',
     });
-    assert.match(xkFeb2.prompt.text, /位于立春（02-04）前之己丑月.*立春交节起（02-04起）转属庚寅月/u);
+    const lichunMonth = /立春交节秒起换盘，含起不含止.*北京2026-02-01 00:00:00～02-04 04:02:08\)2025年盘·己丑月（九紫入中）〔所选时点〕.*北京2026-02-04 04:02:08～03-01 00:00:00\)2026年盘·庚寅月/u;
+    assert.match(xkFeb2.prompt.text, lichunMonth);
 
     const xkNegMonth = await calculate('xuankong', {
       construction: { year: 2024 },
@@ -823,7 +836,7 @@ describe("cross system determinism and evidence", () => {
       flow: { kind: 'date', year: 2026, month: 2, day: 4, hour: 1 },
       question: '看看流月风水',
     });
-    assert.match(xkFeb4Early.prompt.text, /位于立春（02-04）前之己丑月.*立春交节起（02-04起）转属庚寅月/u);
+    assert.match(xkFeb4Early.prompt.text, lichunMonth);
 
     const xkNov8 = await calculate('xuankong', {
       construction: { year: 2024 },
@@ -831,7 +844,7 @@ describe("cross system determinism and evidence", () => {
       flow: { kind: 'date', year: 2026, month: 11, day: 8, hour: 12 },
       question: '看看流月风水',
     });
-    assert.match(xkNov8.prompt.text, /节气月界：2026-11-08 位于立冬（11-07）后之己亥月（八白入中）；公历 11-01 至立冬交节前属戊戌月（九紫入中）。/u);
+    assert.match(xkNov8.prompt.text, /立冬交节秒起换盘.*北京2026-11-01 00:00:00～11-07 17:52:05\)2026年盘·戊戌月（九紫入中）.*北京2026-11-07 17:52:05～12-01 00:00:00\)2026年盘·己亥月（八白入中）〔所选时点〕/u);
 
     // 8. PromptProfile 分类与 brief 裁剪 + parsePromptBlocks 无状态 /g 匹配 + Yogini [start, end)
     const samplePrompt = [
@@ -991,7 +1004,7 @@ describe("traditional and western evidence", () => {
 
     // 有效卦数不足（仅 0 和 5）
     const resEmpty = numberEnergy({ value: '505', question: '仅0和5' });
-    assert.match(resEmpty.prompt.text, /【磁场衔接与制化关系】\n有效卦数不足，未形成磁场衔接与制化关系。/);
+    assert.match(resEmpty.prompt.text, /【磁场衔接与制化关系】\n有效卦数不足，未形成磁场衔接与制化关系，不计算位置加权分。/);
   });
 
   const question = '核对盘面依据';
@@ -1171,12 +1184,15 @@ describe("traditional and western evidence", () => {
     const { data, prompt } = await calculate('horary', { question, divinationTime: '2024-01-08T18:00:00Z',
       horary: { latitude: 35, longitude: -75, houseSystem: 'whole_sign', quesitedHouse: 4 } });
     const hit = data.significatorAntiscia.antiscia.find(({ source, target }: { source: string; target: string }) => source === 'sun' && target === 'venus');
-    close(hit.deviation, 0.002441, 1e-5);
+    close(hit.deviation, 0.00243831677963, 1e-8);
+    close(hit.deviation, Math.abs((data.planets.sun.lon + data.planets.venus.lon) % 360 - 180), 1e-9);
     const contra = await calculate('horary', { question, divinationTime: '2024-02-10T00:00:00Z',
       horary: { latitude: 35, longitude: -75, houseSystem: 'whole_sign', quesitedHouse: 4 } });
     const [reflected] = contra.data.significatorAntiscia.contraAntiscia;
     assert.deepEqual([reflected.source, reflected.target], ['jupiter', 'moon']);
-    close(reflected.deviation, 0.3606578, 1e-6);
+    close(reflected.deviation, 0.36054167939960, 1e-8);
+    const { jupiter, moon } = contra.data.planets;
+    close(reflected.deviation, Math.abs((moon.lon + jupiter.lon + 180) % 360 - 180), 1e-9);
     assert.match(contra.prompt.text, /反映点：木星 → 月亮/);
     assert.match(prompt.text, /映点：太阳 → 金星/);
   });
@@ -1205,9 +1221,9 @@ describe("traditional and western evidence", () => {
 
   test('Vimshottari 三层公布边界按毫秒闭开区间回查', async () => {
     const at = async (referenceTime: string) => (await calculate('vedic', { question, birth: beijing, referenceTime })).data.dashas;
-    const first = await at('1994-08-05T07:34:30.208Z');
+    const first = await at('1994-08-05T11:37:16.519Z');
     const boundary = first.vimshottariTimeline.find((period: { isActive: boolean }) => period.isActive).endIso;
-    assert.equal(boundary, '1994-08-05T07:34:30.209Z');
+    assert.equal(boundary, '1994-08-05T11:37:16.520Z');
     const second = await at(boundary);
     assert.equal(second.active.vimshottari.mahaKey, 'moon');
     assert.equal(second.active.vimshottari.mahaPeriod.startIso, boundary);
@@ -1259,14 +1275,15 @@ describe("traditional and western evidence", () => {
     await reprompt({ method: 'maya', result: noon, question });
   });
 
-  test('塔罗逐张抽牌持久化正逆位约束，旧逐张盘可追问', async () => {
+  test('塔罗逐张抽牌持久化正逆位约束，缺失正逆位的逐张盘拒绝', async () => {
     const tarot = { spread: 'single', selectionMode: 'interactive', reversalMode: 'upright-only', manualCards: [{ id: 1, reversed: false }] };
     await assert.rejects(() => calculate('tarot', { question, tarot: { ...tarot, manualCards: [{ id: 1, reversed: true }] } }), /仅正位/);
     const result = await calculate('tarot', { question, tarot });
     assert.equal(result.data.draw.reversalMode, 'upright-only');
     const old = structuredClone(result);
     delete old.data.draw.reversalMode;
-    await reprompt({ method: 'tarot', result: old, question });
+    await assert.rejects(reprompt({ method: 'tarot', result: old, question }), /正逆位配置不一致/);
+    assert.equal((await reprompt({ method: 'tarot', result, question })).prompt.text, result.prompt.text);
     const altered = structuredClone(result);
     altered.data.cards[0].reversed = true;
     altered.data.draw.order[0].orientation = '逆位';
@@ -1473,16 +1490,14 @@ describe("eastern engines and cross chart parity", () => {
 
     const shangGuanPaths = buildPatternPaths(
       winterMetalPillars,
-      '伤官格',
-      '普通月令取格候选',
+      '伤官',
       [{ position: 'month', stem: '己', tenGod: '正印', rooted: true, actionable: true, monthControlled: false, effective: true }] as any,
       [],
     );
     assert.ok(shangGuanPaths.some((p) => p.key === '印配伤官'));
     const yangRenPaths = buildPatternPaths(
       winterMetalPillars,
-      '阳刃格',
-      '普通月令取格候选',
+      'month-blade',
       [{ position: 'hour', stem: '丙', tenGod: '正官', rooted: true, actionable: true, monthControlled: false, effective: true }] as any,
       [],
     );
@@ -1576,7 +1591,7 @@ describe("eastern engines and cross chart parity", () => {
         shensha: { entries: [{ name: '天乙贵人', position: 'day' }] },
       },
       {
-        natal: { palaces: palaces12, patterns: [{ id: 'p1', name: '紫府同宫', kind: 'auspicious', matchingPalaces: ['命'] }] },
+        natal: { palaces: palaces12, patterns: [] },
         reference: {
           localDateTime: '2026-06-15T12:00',
           layers: {
@@ -1592,25 +1607,20 @@ describe("eastern engines and cross chart parity", () => {
     assert.equal(guiRes.relation, 'conflict');
     assert.equal(guiRes.effectConditions.find((c) => c.key === 'timing.period')?.status, '不满足');
 
-    const bzWithSynergyAndBreak: any = {
-      isThreePillars: false,
-      pillars: {
-        year: { gan: '庚', zhi: '寅', ganZhi: '庚寅', stemElement: '金', branchElement: '木', tenGod: '七杀', hiddenStems: [{ stem: '甲', tenGod: '比肩' }] },
-        month: { gan: '丙', zhi: '子', ganZhi: '丙子', stemElement: '火', branchElement: '水', tenGod: '食神', hiddenStems: [{ stem: '癸', tenGod: '正印' }] },
-        day: { gan: '甲', zhi: '子', ganZhi: '甲子', stemElement: '木', branchElement: '水', tenGod: '日主', hiddenStems: [{ stem: '癸', tenGod: '正印' }] },
-        hour: { gan: '戊', zhi: '辰', ganZhi: '戊辰', stemElement: '土', branchElement: '土', tenGod: '偏财', hiddenStems: [{ stem: '戊', tenGod: '偏财' }] },
-      },
-      strength: { status: '偏强' },
-      patternOverview: { pattern: '食神格', source: '普通月令取格候选' },
-      ordinaryPattern: { status: '成中有病', candidate: '食神格' },
-      usefulGod: { useful: '水', favorableWuxing: ['水', '木'], unfavorableWuxing: ['土', '金'], incrementStatus: '完整裁定' },
+    const balanceAt = async (month: number, day: number) => {
+      const result = await calculate('bazi-ziwei', {
+        birth: { year: 1990, month, day, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 }, timezone: 8 },
+        gender: 'male', question: '格局协同如何？', currentTime: '2026-10-18T08:15:00Z',
+      });
+      const balance = (result.data as BaziZiweiData).corroboration!.crossSystemBalance;
+      assert.equal(balance.dataStatus, '双盘格局资料完整');
+      return balance;
     };
-    const crossBal = evaluateCrossSystemBalance(bzWithSynergyAndBreak, {
-      natal: { palaces: palaces12, patterns: [{ id: 'p1', name: '君臣庆会', kind: 'auspicious', matchingPalaces: ['命'] }] },
-    });
-    // 如果存在未救破格，绝不能被标成「格局清纯与协同增力」
-    const hasPureResonance = crossBal.resonances.some((r) => r.topic === '格局清纯与协同增力');
-    assert.equal(hasPureResonance, false);
+    const pure = (await balanceAt(4, 12)).resonances;
+    assert.ok(pure.some(r => r.topic === '格局清纯与协同增力'));
+    const mixed = await balanceAt(6, 14);
+    assert.ok(mixed.tensions.some(t => t.topic.includes('协同与病灶并存') && /伤官佩印.*七杀格破格/.test(t.baziSignal)));
+    assert.ok(!mixed.resonances.some(r => r.topic === '格局清纯与协同增力'));
 
     // 3. minglu 全量开启七政四余 + 真太阳时 + 跨年本地年份 + 缺坐山边界提示
     const mlRes: any = await calculate('minglu', {
@@ -1754,7 +1764,7 @@ describe("eastern engines and cross chart parity", () => {
       assert.notEqual(dst.data.astrolabeSummary.ascSign, uncorrected.data.astrolabeSummary!.ascSign);
     });
 
-    test('年运十二节气月按中点定位气步与紫微实际农历月，兼顾闰月和次年大寒', async () => {
+    test('年运十二节气月逐段定位气步与紫微实际农历月，兼顾闰月和次年大寒', async () => {
       const localBirth = { ...birth, timezone: -5 };
       const { data, prompt } = await calculate('fortune', {
         question, scope: 'yearly', target: { year: 2025 }, birth: localBirth, gender: 'female',
@@ -1766,28 +1776,34 @@ describe("eastern engines and cross chart parity", () => {
       for (const [index, month] of months.entries()) {
         const start = termTimestamp(firstTerm.next(index * 2));
         const end = termTimestamp(firstTerm.next(index * 2 + 2));
-        const sample = Math.floor((start + end) / 2000) * 1000;
-        assert.equal(Date.parse(month.sampleTime), sample);
-        assert.ok(month.note.includes(month.sampleTime));
-        assert.ok(prompt.text.includes(month.sampleTime));
-        const step = qiSteps.find(({ boundaryTime }) => boundaryTime!.startTimestamp <= sample && sample < boundaryTime!.endTimestampExclusive)!;
-        assert.equal(month.wuyunQiStep, step.label);
-        assert.equal(month.wuyunQiRelation, step.hostGuestRelation.kind);
-
-        const ziwei = await calculateExactZiwei({
-          question, birth: localBirth, gender: 'female', referenceTime: month.sampleTime,
-        });
-        const flowMonth = ziwei.reference!.layers.monthly;
-        assert.equal(month.ziweiLunarDate, ziwei.reference!.lunarDate);
-        assert.equal(month.ziweiPalace, ziwei.natal!.palaces[flowMonth.index].name);
-        assert.deepEqual(month.ziweiMutagens, flowMonth.mutagenPlacements.map(
-          ({ star, mutagen, natalPalace }) => `${star}化${mutagen}→${natalPalace}`,
-        ));
+        assert.equal(month.startTimestamp, start);
+        assert.equal(month.endTimestamp, end);
+        let cursor = start;
+        for (const segment of month.segments) {
+          assert.equal(segment.startTimestamp, cursor);
+          assert.ok(segment.endTimestamp > cursor);
+          assert.ok(prompt.text.includes(segment.span), segment.span);
+          for (const t of [cursor, segment.endTimestamp - 1000]) {
+            const step = qiSteps.find(({ boundaryTime }) => boundaryTime!.startTimestamp <= t && t < boundaryTime!.endTimestampExclusive)!;
+            assert.equal(segment.wuyunQiStep, step.label);
+            assert.equal(segment.wuyunQiRelation, step.hostGuestRelation.kind);
+            const ziwei = await calculateExactZiwei({ question, birth: localBirth, gender: 'female', referenceTime: new Date(t).toISOString() });
+            const flowMonth = ziwei.reference!.layers.monthly;
+            assert.equal(segment.ziweiPalace, ziwei.natal!.palaces[flowMonth.index].name);
+            assert.deepEqual(segment.ziweiMutagens, flowMonth.mutagenPlacements.map(
+              ({ star, mutagen, natalPalace }) => `${star}化${mutagen}→${natalPalace}`,
+            ));
+          }
+          cursor = segment.endTimestamp;
+        }
+        assert.equal(cursor, end);
       }
-      assert.match(months[6].ziweiLunarDate!, /闰六月廿九/);
-      assert.equal(months[6].ziweiPalace, '疾厄');
-      assert.equal(months[1].wuyunQiStep, '二之气');
-      assert.equal(months[11].wuyunQiStep, '初之气');
+      const leapMidpoint = (months[6].startTimestamp + months[6].endTimestamp) / 2;
+      const leap = await calculateExactZiwei({ question, birth: localBirth, gender: 'female', referenceTime: new Date(leapMidpoint).toISOString() });
+      assert.match(leap.reference!.lunarDate, /闰六月廿九/);
+      assert.equal(months[6].segments.find(s => s.startTimestamp <= leapMidpoint && s.endTimestamp > leapMidpoint)?.ziweiPalace, '疾厄');
+      assert.deepEqual([...new Set(months[1].segments.map(s => s.wuyunQiStep))], ['初之气', '二之气']);
+      assert.deepEqual([...new Set(months[11].segments.map(s => s.wuyunQiStep))], ['终之气', '初之气']);
     });
 
     test('紫微本命和流盘按真实瞬时跨立春，安星时辰仍用当地或真太阳时', async () => {
@@ -2070,15 +2086,17 @@ describe("eastern engines and cross chart parity", () => {
       const { data, prompt } = result;
       assert.equal(data.originalName, '离为火');
       assert.equal(data.changedName, '坤为地');
-      assert.equal(data.sanheInHexagram?.group, '木局');
+      assert.equal(data.sanheInHexagramAll[0]?.group, '木局');
       assert.deepEqual(data.sanheInHexagramAll!.map(({ trigram, group, positions }) => [trigram, group, positions]), [
         ['内卦', '木局', [1, 3]], ['外卦', '金局', [4, 6]],
       ]);
       assert.match(prompt.text, /内卦木局.*外卦金局/);
       const saved = structuredClone(result);
       assert.match((await reprompt({ method: 'liuyao', result: saved, question })).prompt.text, /内卦木局.*外卦金局/);
-      delete saved.data.sanheInHexagramAll;
+      saved.data.sanheInHexagramAll.pop();
       await assert.rejects(reprompt({ method: 'liuyao', result: saved, question }), { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
+      delete saved.data.sanheInHexagramAll;
+      await assert.rejects(reprompt({ method: 'liuyao', result: saved, question }), { code: 'INPUT_VALIDATION_ERROR', path: 'result.data.sanheInHexagramAll' });
     });
 
     test('小六壬对三个大整数分别按通行掌诀和隔宫起日精确取模', async () => {
@@ -2116,7 +2134,7 @@ describe("eastern engines and cross chart parity", () => {
       assert.equal(withRecast.timingClues.milestones.length, 3);
       assert.match(withRecast.timingClues.milestones[0], /^独山位活眼/);
       assert.match(withRecast.timingClues.milestones[1], /^巡境位活眼/);
-      assert.match(withRecast.timingClues.milestones[2], /^衡平参考数/);
+      assert.match(withRecast.timingClues.milestones[2], /^两局衡平平均值的绝对值为1，四舍五入后以5减之，衡平参考数：4。$/);
     });
 
     test('随机整数上限只接受 1 到 2^32 的整数，并在取样前拒绝非法上限', () => {

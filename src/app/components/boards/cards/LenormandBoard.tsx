@@ -1,5 +1,8 @@
+import { linearFiveGrid } from './spread-geometry';
 import { useState } from 'react';
 import { cn } from '../../../../lib/utils';
+import { LENORMAND_SPREAD_MAP } from '../../../../systems/lenormand-spreads-meta';
+import { isPersonCard, neighboringCells } from '../../../../systems/lenormand/neighbors';
 import { BoardTabs, DetailSection, PalaceGrid } from '../shared/BoardLayout';
 import { BoardModalTrigger } from '../shared/BoardPrimitives';
 import { BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
@@ -11,24 +14,20 @@ import { CardComboList, CardSpreadGrid, CardSpreadSlot, formatCardDrawMethodLabe
 type LenormandData = MethodData<'lenormand'>;
 type LenormandRawCard = LenormandData['cards'][number];
 
+const linearFive = { areas: '', classes: linearFiveGrid + ' @[560px]:grid-cols-5' };
 const layouts = new Map([
   ['element', { areas: '', classes: '@[560px]:grid-cols-2 @[560px]:max-w-xl' }],
-  ['five', { areas: 'l1 l2 l3 l4 l5', classes: '@[560px]:[grid-template-areas:"._l4_."_"l1_l3_l5"_"._l2_."]' }],
-  ['relationship', { areas: 'you other bond hidden outcome', classes: '@[560px]:[grid-template-areas:"._hidden_."_"you_bond_other"_"._outcome_."]' }],
+  ['five', linearFive],
+  ['relationship', linearFive],
+  ['nine', { areas: '', classes: 'grid-cols-3' }],
   ['decision', { areas: 'base a1 a2 b1 b2 advice', classes: '@[560px]:[grid-template-areas:"._advice_."_"a2_._b2"_"a1_base_b1"]' }],
 ]);
 const readCard = (raw: LenormandRawCard) => ({
   name: asString(raw?.name) || '未知牌', id: asNumber(raw?.id), house: asString(raw?.house), position: asString(raw?.position),
-  row: asNumber(raw?.row), col: asNumber(raw?.column), isHomeHouse: Boolean(raw?.house && raw?.name === raw?.house),
-  isPerson: raw?.name === '男士' || raw?.name === '女士', meaning: asString(raw?.meaning), keywords: strings(raw?.keywords),
+  row: asNumber(raw?.row), column: asNumber(raw?.column), isHomeHouse: Boolean(raw?.house && raw?.name === raw?.house),
+  isPerson: isPersonCard({ name: asString(raw?.name) }), meaning: asString(raw?.meaning), keywords: strings(raw?.keywords),
 });
 type Card = ReturnType<typeof readCard>;
-
-function adjacent(a: Card, b: Card) {
-  const dx = Math.abs((a.col ?? NaN) - (b.col ?? NaN));
-  const dy = Math.abs((a.row ?? NaN) - (b.row ?? NaN));
-  return Math.max(dx, dy) === 1;
-}
 
 function GrandTableau({ data, cards, title, drawMethod }: { data: LenormandData; cards: Card[]; title: string; drawMethod?: string }) {
   const [selection, setSelection] = useState<{ data: LenormandData; index: number }>();
@@ -40,7 +39,7 @@ function GrandTableau({ data, cards, title, drawMethod }: { data: LenormandData;
   const focus = indicators.flatMap(({ idx }) => typeof idx === 'number' && cards[idx] ? [{ value: idx, label: cards[idx].name }] : []);
   const indicator = indicators.find(({ idx }) => idx === active);
   const card = cards[active];
-  const neighbors = (entry: Card) => cards.filter((other) => adjacent(entry, other));
+  const neighbors = (entry: Card) => cards.filter((other) => neighboringCells(entry, other));
   const corners = asArray(geometry?.cornerIndices).map(asNumber);
   const count = cards.filter(({ isHomeHouse }) => isHomeHouse).length;
   const tile = 'grid min-w-0 cursor-pointer justify-items-center gap-1 rounded border border-border bg-muted px-0.5 py-1 text-xs hover:bg-hover aria-pressed:border-primary aria-pressed:bg-ring-soft';
@@ -67,7 +66,7 @@ function GrandTableau({ data, cards, title, drawMethod }: { data: LenormandData;
     <DetailSection title={`#${card.id ?? '?'} ${card.name}${card.house ? ` · 落${card.house}宫` : ''}${card.isHomeHouse ? '（归宫）' : ''}`}>
       <LenormandCardFace card={card} />
       <BoardMetaGrid items={[
-        ['坐标', card.row && card.col ? `第${card.row}排 · 第${card.col}列` : undefined],
+        ['坐标', card.row && card.column ? `第${card.row}排 · 第${card.column}列` : undefined],
         ['所在宫位', card.position], ['核心牌义', card.meaning], ['关键词', card.keywords.join(' · ')],
         ['近身牌', neighbors(card).map(({ name, id }) => `${name}(#${id ?? ''})`).join('、')],
         ...([['跳马', asArray(indicator?.knightIndices)], ['十字', Object.values(asRecord(indicator?.cross) ?? {}).flatMap(asArray)],
@@ -85,13 +84,15 @@ export function LenormandBoard({ data }: { data: LenormandData }) {
   if (!cards.length) return null;
   const spread = asString(data.spreadType) ?? 'single';
   const grand = spread === 'grandTableau' && cards.length === 36;
-  const title = asString(data.spreadName) ?? (grand ? '大桌牌阵' : '雷诺曼牌阵');
+  const title = spread === 'five' ? LENORMAND_SPREAD_MAP.five.name : asString(data.spreadName) ?? (grand ? '大桌牌阵' : '雷诺曼牌阵');
   const drawMethod = formatCardDrawMethodLabel(asString(data.draw?.method));
   const combos = Array.isArray(data.combinations) ? data.combinations : [];
+  const total = asNumber(data.evidenceAnalysis?.adjacentCount);
+  const comboCount = grand ? `选列${combos.length}${total ? '/' + total : ''}组` : `${combos.length}组`;
   const fixed = combos.filter((item) => item?.source === '固定组合');
   const layoutEvidence = strings(data.layoutEvidence);
   const layout = layouts.get(spread);
-  const center = ({ three: 1, five: 2, nine: 4 } as Record<string, number>)[spread];
+  const center = ({ three: 1, five: 2, relationship: 2, nine: 4 } as Record<string, number>)[spread];
   const mirror = (spread === 'three' && cards.length === 3) || (['five', 'relationship'].includes(spread) && cards.length === 5);
   return <BoardShell ariaLabel="牌阵与灵签卡片" className="wb-align-triggers">
     {grand ? <GrandTableau data={data} cards={cards} title={title} drawMethod={drawMethod} /> : <>
@@ -105,7 +106,7 @@ export function LenormandBoard({ data }: { data: LenormandData }) {
             detail={{ label: card.name, category: '雷诺曼', title: card.id ? `#${card.id} ${card.name}` : card.name,
               subtitle: [position, card.house && `落${card.house}宫`].filter(Boolean).join(' · '), meaning: card.meaning, keywords: card.keywords }}
             badge={index === center ? { text: '中心焦点', tone: 'accent' } : card.isHomeHouse ? { text: '归宫', tone: 'good' } : undefined}
-            rightTags={[{ text: [card.row && card.col && `${card.row}-${card.col}`, card.id && `#${card.id}`].filter(Boolean).join(' · ') }]}
+            rightTags={[{ text: [card.row && card.column && `${card.row}-${card.column}`, card.id && `#${card.id}`].filter(Boolean).join(' · ') }]}
             meaning={card.meaning} keywords={card.keywords} gridArea={layout?.areas.split(' ')[index]} />;
         })}
       </CardSpreadGrid>
@@ -113,7 +114,7 @@ export function LenormandBoard({ data }: { data: LenormandData }) {
     {mirror && <p className="wb-note-box">中心焦点「{cards[Math.floor(cards.length / 2)].name}」 · 镜像「{cards[0].name} ↔ {cards.at(-1)?.name}」
       {cards.length === 5 && ` · 内层「${cards[1].name} ↔ ${cards[3].name}」`}</p>}
     {!!(layoutEvidence.length || combos.length) && <BoardModalTrigger label="布局线索与组合详析" title="雷诺曼牌阵布局路径与牌面组合详析"
-      badge={combos.length ? `${combos.length}组` : undefined} renderContent={() => <>
+      badge={combos.length ? comboCount : undefined} renderContent={() => <>
         <BoardMetaGrid items={[[ '牌阵布局路径与宫位线索', layoutEvidence.join('；') ]]} />
         <CardComboList entries={[...fixed, ...combos.filter(({ source }) => source !== '固定组合')].map((combo) => {
           const highlight = combo.source === '固定组合';

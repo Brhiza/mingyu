@@ -104,8 +104,8 @@ export async function decodeToken(token: string, maxBytes: number): Promise<{ re
     );
   }
   let parsed: unknown;
-  try { parsed = JSON.parse(new TextDecoder().decode(raw)); }
-  catch (error) { throw new DomainError('REPROMPT_TOKEN_INVALID', '追问令牌载荷须为有效 JSON。', { path: 'repromptToken', cause: error }); }
+  try { parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)); }
+  catch (error) { throw new DomainError('REPROMPT_TOKEN_INVALID', '追问令牌载荷须为有效的 UTF-8 JSON。', { path: 'repromptToken', cause: error }); }
   return { rebuild, parsed };
 }
 

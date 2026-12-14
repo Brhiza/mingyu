@@ -1,7 +1,7 @@
 import yogasData from './yogas-tables.json';
-import { normalizeDegrees, shortestArcDegrees as angularDistance } from '../astronomy/circle-math';
+import { shortestArcDegrees as angularDistance } from '../astronomy/circle-math';
 import { ASHTAKAVARGA_PLANETS, type AshtakavargaPlanet as Planet } from './ashtakavarga';
-import { DEEP_COMBUSTION_DEG, classifyVedicCombustion } from './adjudication';
+import { DEEP_COMBUSTION_DEG, classifyVedicCombustion } from './yoga-evidence';
 import { GRAHA_DIGNITY_RULES, GRAHA_NAMES, KENDRAS, RASHIS } from './constants';
 import type { GrahaKey } from './constants';
 import { relativeHouse } from './dosha';
@@ -100,7 +100,7 @@ function isKendra(house: number): boolean {
 }
 
 export function evaluateClassicalYogas(ascSign: number, chart: Chart,
-  phase?: { waxing: boolean; mercuryBenefic: boolean }) {
+  phase: { waxing: boolean; mercuryBenefic: boolean }) {
   const moonSign = chart.moon.signIndex;
   const house = (p: GrahaKey) => relativeHouse(chart[p].signIndex, ascSign);
   const moonHouse = (p: GrahaKey) => relativeHouse(chart[p].signIndex, moonSign);
@@ -108,16 +108,15 @@ export function evaluateClassicalYogas(ascSign: number, chart: Chart,
   const name = (p: GrahaKey) => GRAHA_NAMES[p].zh;
   const position = (p: GrahaKey) => `${name(p)}D1第${house(p)}宫${RASHIS[chart[p].signIndex].zhCN}`;
   const fallen = (p: GrahaKey) => chart[p].signIndex === GRAHA_DIGNITY_RULES[p].debilitation.sign;
-  const deepCombust = (p: GrahaKey) => p !== 'sun' && classifyVedicCombustion(chart[p].lon, chart.sun.lon).isDeep;
   const afflictions = (p: GrahaKey): Counterevidence[] => {
     const result: Counterevidence[] = [];
     if (fallen(p)) result.push({ code: 'debilitation', planet: p, text: `${name(p)}D1落陷` });
     if (chart[p].isCombust) {
-      const { sep, isDeep, isMild } = classifyVedicCombustion(chart[p].lon, chart.sun.lon);
+      const { mildEvidence, isDeep, isMild } = classifyVedicCombustion(chart[p].lon, chart.sun.lon);
       const text = isDeep
         ? `${name(p)}深度日灼（距日≤${DEEP_COMBUSTION_DEG}°）`
         : isMild
-          ? `${name(p)}轻度日光(${sep.toFixed(1)}°>5°)`
+          ? `${name(p)}轻度日光(${mildEvidence})`
           : `${name(p)}受日灼`;
       result.push({ code: isDeep ? 'deep_combustion' : 'combustion', planet: p, text });
     }
@@ -197,10 +196,7 @@ export function evaluateClassicalYogas(ascSign: number, chart: Chart,
       jupiterAfflictions.push({ code: 'node_conjunction', planet: 'jupiter', text: `木星同宫会${name(sameSignNode)}` });
     }
   }
-  const elongation = normalizeDegrees(chart.moon.lon - chart.sun.lon);
-  const waxing = phase?.waxing ?? (elongation > 0 && elongation <= 180);
-  const mercuryMalefics: GrahaKey[] = waxing ? ['sun', 'mars', 'saturn'] : ['sun', 'mars', 'saturn', 'moon'];
-  const mercuryBenefic = phase?.mercuryBenefic ?? !mercuryMalefics.some((key) => chart[key].signIndex === chart.mercury.signIndex);
+  const { waxing, mercuryBenefic } = phase;
   const benefics: Planet[] = ['venus'];
   if (waxing) benefics.push('moon');
   if (mercuryBenefic) benefics.push('mercury');
@@ -228,16 +224,12 @@ export function evaluateClassicalYogas(ascSign: number, chart: Chart,
   ];
   items.push(result);
 
-  const mercSunSep = angularDistance(chart.mercury.lon, chart.sun.lon);
+  const mercSunSep = classifyVedicCombustion(chart.mercury.lon, chart.sun.lon, 2);
   items.push(yoga('budha_aditya',
     chart.sun.signIndex === chart.mercury.signIndex ? [{
       rule: 'same_sign', planets: ['sun', 'mercury'], houses: [house('mercury')],
-      evidence: `太阳与${position('mercury')}同座，距日${mercSunSep.toFixed(2)}°`,
-      counterevidence: mercSunSep > 5 && !deepCombust('mercury')
-        ? afflictions('mercury').map((c) => c.code === 'combustion'
-          ? { ...c, text: `${name('mercury')}轻度日光(${mercSunSep.toFixed(1)}°>5°)` }
-          : c)
-        : afflictions('mercury'),
+      evidence: `太阳与${position('mercury')}同座，距日${mercSunSep.degrees}°`,
+      counterevidence: afflictions('mercury'),
     }] : []));
 
   const viparita: Trigger[] = [];
@@ -273,20 +265,19 @@ export function evaluateClassicalYogas(ascSign: number, chart: Chart,
     }
     const residual = afflictions(p).filter(({ code }) => code !== 'debilitation');
     const first = rescues.length;
+    // 入庙或曜升的水星仅深灼会阻断解救。3° 到 5° 之间仍记日灼，不标为轻度。
+    const nonBlockingMercury = (c: Counterevidence) => c.planet === 'mercury' && c.code === 'combustion'
+      && (GRAHA_DIGNITY_RULES.mercury.ownSigns.includes(chart.mercury.signIndex)
+        || GRAHA_DIGNITY_RULES.mercury.exaltation.sign === chart.mercury.signIndex);
     const pushRescuerTrigger = (q: Planet, rule: string, evidence: string, fromMoon?: number) => {
       const rawAfflictionsOfRescuer = [...afflictions(q), ...navamshaFall(q)];
-      const qStrongOwnOrExalted = GRAHA_DIGNITY_RULES[q].ownSigns.includes(chart[q].signIndex)
-        || GRAHA_DIGNITY_RULES[q].exaltation.sign === chart[q].signIndex;
-      const nonBlockingMercMildCombust = (c: Counterevidence) =>
-        c.planet === 'mercury' && c.code === 'combustion' && !deepCombust('mercury') && qStrongOwnOrExalted;
-      const afflictionsOfRescuer = rawAfflictionsOfRescuer.filter((c) => !nonBlockingMercMildCombust(c));
-      const isSuppressed = afflictionsOfRescuer.length > 0 || residual.length > 0;
+      const isSuppressed = rawAfflictionsOfRescuer.some((c) => !nonBlockingMercury(c)) || residual.length > 0;
       rescues.push({
         rule, planets: [p, q], houses: [house(p), house(q)], ...(fromMoon !== undefined ? { fromMoon } : {}),
         evidence,
         suppressed: isSuppressed,
         counterevidence: [...residual, ...rawAfflictionsOfRescuer.map((item): Counterevidence => ({
-          ...item, code: 'afflicted_rescuer', text: nonBlockingMercMildCombust(item) ? `轻度日光注记（${item.text}）` : `解救星仍有减力（${item.text}）`,
+          ...item, code: 'afflicted_rescuer', text: nonBlockingMercury(item) ? `非深度日灼，未阻断解救（${item.text}）` : `解救星仍有减力（${item.text}）`,
         }))],
       });
     };
@@ -296,9 +287,7 @@ export function evaluateClassicalYogas(ascSign: number, chart: Chart,
       const byMoon = isKendra(moonHouse(q));
       if (!byLagna && !byMoon) continue;
       kendraRescuers.add(q);
-      const qAfflicted = [...afflictions(q), ...navamshaFall(q)].some((c) =>
-        !(c.planet === 'mercury' && c.code === 'combustion' && !deepCombust('mercury')
-          && (GRAHA_DIGNITY_RULES[q].ownSigns.includes(chart[q].signIndex) || GRAHA_DIGNITY_RULES[q].exaltation.sign === chart[q].signIndex)));
+      const qAfflicted = [...afflictions(q), ...navamshaFall(q)].some((c) => !nonBlockingMercury(c));
       const kendraNote = qAfflicted || residual.length > 0
         ? `（${byLagna && byMoon ? '上升与月亮起同入四正' : byLagna ? `上升起第${house(q)}宫入四正` : `月亮起第${moonHouse(q)}宫入四正`}，但因${qAfflicted ? '解救星受克' : '落陷星兼受日灼'}，仅成局部条件缓解）`
         : byLagna && byMoon

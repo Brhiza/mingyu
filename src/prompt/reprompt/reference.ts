@@ -5,7 +5,7 @@ import type { MethodWithoutPromptOptions } from '../../method-meta';
 import { inputSchemas, type Method } from '../../schemas/index';
 import { requireSavedInput, rejectPromptOptions, withPromptMeta, type RepromptHandler, type RepromptOutput } from './shared';
 
-type PromptedReferenceMethod = 'chinese-name' | 'chinese-naming' | 'number-energy' | 'almanac' | 'residential' | 'xuankong' | 'bazhai';
+type PromptedReferenceMethod = 'zhouyi' | 'instant' | 'chinese-name' | 'chinese-naming' | 'number-energy' | 'almanac' | 'residential' | 'xuankong' | 'bazhai';
 
 function savedReferenceHandler<M extends PromptedReferenceMethod>(
   method: M,
@@ -57,9 +57,9 @@ function chineseNameHandler<M extends 'chinese-name' | 'chinese-naming'>(
 }
 
 export const referenceHandlers = {
-  'zhouyi': promptlessReferenceHandler('zhouyi', '周易结果缺少查询资料。', (data) => data.input, async (data, saved, question, context) => {
+  'zhouyi': savedReferenceHandler('zhouyi', '周易结果缺少查询资料。', async (data, saved, question, prompt, context) => {
     const mod = await import('../../systems/zhouyi');
-    return withPromptMeta(mod.promptForZhouyi(data, saved, question, context), mod.buildZhouyiPromptMeta(data as Parameters<typeof mod.buildZhouyiPromptMeta>[0]));
+    return withPromptMeta(mod.promptForZhouyi(data, { ...saved, prompt }, question, context), mod.buildZhouyiPromptMeta(data as Parameters<typeof mod.buildZhouyiPromptMeta>[0]));
   }),
   'calendar': promptlessReferenceHandler('calendar', '历法结果缺少输入资料。', (data) => data.input, async (data, saved, question) => {
     const mod = await import('../../systems/calendar-tool');
@@ -90,9 +90,9 @@ export const referenceHandlers = {
   }),
   'number-energy': savedReferenceHandler('number-energy', '数字能量结果缺少号码资料。', async (data, saved, question, options) =>
     (await import('../../systems/number-energy')).promptForSavedNumberEnergy(data, saved, question, options)),
-  'instant': promptlessReferenceHandler('instant', '即时盘缺少起盘资料。', (data, question) => ({ ...data.input as object, question }), async (data, saved, question, context) => {
+  'instant': savedReferenceHandler('instant', '即时盘缺少起盘资料。', async (data, saved, question, options, context) => {
     const mod = await import('../../systems/instant');
-    return withPromptMeta(mod.promptForSavedInstant(data, saved, question, context), mod.buildInstantPromptMeta());
+    return withPromptMeta(mod.promptForSavedInstant(data, saved, question, context, options), mod.buildInstantPromptMeta());
   }),
   'almanac': savedReferenceHandler('almanac', '黄历结果缺少原始资料。', async (data, saved, question, options, context) => {
     const mod = await import('../../systems/almanac');

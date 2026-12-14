@@ -3,14 +3,19 @@ import { Astronomy, type Body } from '../astronomy/engine';
 import { inputError } from '../../core/domain-error-base';
 import {
   J2000_JD,
+  DAY_MS,
   normalizeDegrees as normalizeLongitude,
   signedDegreesDifference as signedAngle,
   timestampToJulianDay,
 } from '../astronomy/ephemeris';
+import { normalizeLongitude as normalizePeriodAngle } from '../astronomy/circle-math';
+import { MOTION_HALF_STEP_DAYS } from '../astronomy/root-finder';
 import { ziqiLongitude } from './ziqi';
 const { MakeTime, Rotation_EQJ_ECT, GeoMoon, RotateState, StateVector } = Astronomy;
 
 const JULIAN_CENTURY_DAYS = 36_525;
+// Astronomy Engine 的数值时间是自 J2000 正午起的 UT 日数。Date 会把求根时刻朝零截到整毫秒。
+const astroTimeAt = (utcMs: number) => MakeTime((utcMs - Date.UTC(2000, 0, 1, 12)) / DAY_MS);
 const LUNAR_INCLINATION_DEGREES = 5.1453964;
 
 function modArcSeconds(value: number): number {
@@ -39,7 +44,7 @@ function moshierMeanApogeeLongitude(jd: number): number {
 }
 
 function trueNodeLongitude(utcMs: number, moonAt = GeoMoon): number {
-  const time = MakeTime(new Date(utcMs));
+  const time = astroTimeAt(utcMs);
   const rotation = Rotation_EQJ_ECT(time);
   const center = moonAt(time);
   // 极短的两点位置差分会在停逆附近放大舍入误差。
@@ -92,6 +97,14 @@ const MEAN_FIVE_PLANET_SPEED: Readonly<Record<string, number>> = {
   土: 0.0335,
 };
 export type QizhengMotionState = '留' | '逆' | '迟' | '顺' | '疾';
+// 与周期停逆求根取完全相同的前后一分钟。真交点本身的惯性系导数另用四阶差分。
+export const MOTION_HALF_STEP_MS = MOTION_HALF_STEP_DAYS * DAY_MS;
+/** 与周期扫描保持相同的噪声带。120 秒差的 1e-10° 对应日速 7.2e-8°，独立于传统留态的均速 5%。 */
+export function motionDelta(before: number, after: number) {
+  const turn = normalizePeriodAngle(after - before);
+  const arc = turn > 180 ? turn - 360 : turn;
+  return Math.abs(arc) < 1e-10 ? 0 : arc;
+}
 function classifyFivePlanetMotion(key: string, speedDegPerDay: number): QizhengMotionState {
   const mean = MEAN_FIVE_PLANET_SPEED[key] ?? 0.5;
   const ratio = Math.abs(speedDegPerDay) / mean;
@@ -101,6 +114,7 @@ function classifyFivePlanetMotion(key: string, speedDegPerDay: number): QizhengM
   if (ratio <= 1.25) return '顺';
   return '疾';
 }
+
 function planetLongitude(body: Body, time: ReturnType<typeof MakeTime>) {
   return body === Astronomy.Body.Moon ? Astronomy.EclipticGeoMoon(time).lon : Astronomy.Ecliptic(Astronomy.GeoVector(body, time, true)).elon;
 }
@@ -111,6 +125,7 @@ export function sampleLongitudes(timestamp: number, names: readonly string[], op
   const wanted = new Set(names), byName = new Map<string, number>();
   let time: ReturnType<typeof MakeTime> | undefined;
   for (const [name, body] of planets) if (wanted.has(name)) {
+    // 年片普通行星由同一整毫秒时标生成。真交点另由本次搜索在连续 UT 上重建。
     time ??= MakeTime(new Date(timestamp));
     byName.set(name, normalizeLongitude(planetLongitude(body, time)));
   }
@@ -148,9 +163,9 @@ function remaindersAt(timestamp: number, useMeanNode: boolean) {
   const node = useMeanNode
     ? moshierMeanNodeLongitude(timestampToJulianDay(timestamp))
     : trueNodeLongitude(timestamp);
-  const nodeRetrograde = useMeanNode
-    ? true
-    : signedAngle(trueNodeLongitude(timestamp + 432_000), trueNodeLongitude(timestamp - 432_000)) < 0;
+  const nodeRetrograde = useMeanNode || motionDelta(
+    trueNodeLongitude(timestamp - MOTION_HALF_STEP_MS), trueNodeLongitude(timestamp + MOTION_HALF_STEP_MS),
+  ) < 0;
   return [
     { name: '罗睺(火余)', longitude: node, retrograde: nodeRetrograde, source: useMeanNode ? 'Moshier 平均月交点' : 'Astronomy Engine 真月交点', precision: '现代天文计算' as const },
     { name: '计都(土余)', longitude: normalizeLongitude(node + 180), retrograde: nodeRetrograde, source: useMeanNode ? '平均月交点对宫' : '真月交点对宫', precision: '现代天文计算' as const },
@@ -159,50 +174,34 @@ function remaindersAt(timestamp: number, useMeanNode: boolean) {
   ].map((item) => ({ ...item, kind: '四余' as const, key: null }));
 }
 
-/** 仅计算年度慢星与四余（木、土、罗、计、孛、炁），供流年参考日采样复用，避免重复计算日月水金火。 */
-export function slowPositionsAt(timestamp: number, options?: { nodeModel?: 'true' | 'mean' }) {
+function positionsFor(selected: typeof planets, timestamp: number, options?: { nodeModel?: 'true' | 'mean' }) {
   if (!Number.isFinite(timestamp)) throw inputError('星位计算时刻无效。', 'birth');
   const center = MakeTime(new Date(timestamp));
-  const before = MakeTime(new Date(timestamp - 432_000));
-  const after = MakeTime(new Date(timestamp + 432_000));
-  const regular = planets
-    .filter(([, body]) => body === Astronomy.Body.Jupiter || body === Astronomy.Body.Saturn)
-    .map(([name, body, key]) => {
-      const rawSpeed = signedAngle(planetLongitude(body, after), planetLongitude(body, before)) / 0.01;
-      const roundedSpeed = Number(rawSpeed.toFixed(4));
-      const speedDegPerDay = Object.is(roundedSpeed, -0) ? 0 : roundedSpeed;
-      return {
-        name, kind: '七政' as const, key, longitude: normalizeLongitude(planetLongitude(body, center)),
-        retrograde: rawSpeed < 0,
-        speedDegPerDay,
-        motionState: classifyFivePlanetMotion(key, speedDegPerDay),
-        source: 'Astronomy Engine 地心视黄经', precision: '现代天文计算' as const,
-      };
-    });
-  return [...regular, ...remaindersAt(timestamp, options?.nodeModel === 'mean')];
-}
-
-/** 七政使用现代星历；月交点（支持真交点与平均交点）、平均月孛和紫炁分别标记来源。 */
-export function positionsAt(timestamp: number, options?: { nodeModel?: 'true' | 'mean' }) {
-  if (!Number.isFinite(timestamp)) throw inputError('星位计算时刻无效。', 'birth');
-  const center = MakeTime(new Date(timestamp));
-  const before = MakeTime(new Date(timestamp - 432_000));
-  const after = MakeTime(new Date(timestamp + 432_000));
-  const regular = planets.map(([name, body, key]) => {
+  const before = MakeTime(new Date(timestamp - MOTION_HALF_STEP_MS));
+  const after = MakeTime(new Date(timestamp + MOTION_HALF_STEP_MS));
+  const regular = selected.map(([name, body, key]) => {
     const isLuminary = body === Astronomy.Body.Sun || body === Astronomy.Body.Moon;
-    const rawSpeed = isLuminary ? undefined : signedAngle(planetLongitude(body, after), planetLongitude(body, before)) / 0.01;
-    const roundedSpeed = rawSpeed === undefined ? undefined : Number(rawSpeed.toFixed(4));
-    const speedDegPerDay = roundedSpeed !== undefined && Object.is(roundedSpeed, -0) ? 0 : roundedSpeed;
-    const retrograde = rawSpeed === undefined ? false : rawSpeed < 0;
-    const motionState = speedDegPerDay === undefined ? undefined : classifyFivePlanetMotion(key, speedDegPerDay);
+    const rawSpeed = isLuminary ? undefined : motionDelta(planetLongitude(body, before), planetLongitude(body, after))
+      * DAY_MS / (2 * MOTION_HALF_STEP_MS);
+    const retrograde = rawSpeed !== undefined && rawSpeed < 0;
     return {
       name, kind: '七政' as const, key, longitude: normalizeLongitude(planetLongitude(body, center)),
       retrograde,
-      ...(speedDegPerDay !== undefined ? { speedDegPerDay, motionState } : {}),
+      ...(rawSpeed !== undefined ? { speedDegPerDay: rawSpeed, motionState: classifyFivePlanetMotion(key, rawSpeed) } : {}),
       source: 'Astronomy Engine 地心视黄经', precision: '现代天文计算' as const,
     };
   });
   return [...regular, ...remaindersAt(timestamp, options?.nodeModel === 'mean')];
+}
+
+const slowPlanets = planets.filter(([, body]) => body === Astronomy.Body.Jupiter || body === Astronomy.Body.Saturn);
+export function slowPositionsAt(timestamp: number, options?: { nodeModel?: 'true' | 'mean' }) {
+  return positionsFor(slowPlanets, timestamp, options);
+}
+
+/** 七政使用现代星历；月交点（支持真交点与平均交点）、平均月孛和紫炁分别标记来源。 */
+export function positionsAt(timestamp: number, options?: { nodeModel?: 'true' | 'mean' }) {
+  return positionsFor(planets, timestamp, options);
 }
 
 /** 计算出生地地平真上升点（Ascendant）视黄经。 */

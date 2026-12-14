@@ -1,7 +1,9 @@
 import { toast } from '../components/ui/toast';
+import { withSettingsWriteLock } from '../lib/settings-lock';
 import {
   registerThemeFaviconSync,
   writeDisplayThemeMode,
+  type DisplayThemePreference,
   writeWorkspacePreferences,
   type WorkspacePreferences,
 } from '../web/workspace/workspace-preferences';
@@ -21,6 +23,8 @@ export {
   applyStoredDisplayThemeMode,
   applyWorkspaceTheme,
   getDisplayThemeMode,
+  getDisplayThemePreference,
+  type DisplayThemePreference,
   applyWuxingColorMode,
   initSavedDisplayThemeMode,
   isBaziColumnsMode,
@@ -50,8 +54,11 @@ export function saveWorkspacePreferences(next: WorkspacePreferences): WorkspaceP
   return next;
 }
 
-export function setDisplayThemeMode(mode: 'light' | 'dark'): void {
-  if (!writeDisplayThemeMode(mode)) {
-    toast.error('深浅色模式未能保存，仅在当前页面生效。');
+export async function setDisplayThemeMode(mode: DisplayThemePreference): Promise<void> {
+  try {
+    const saved = await withSettingsWriteLock(() => writeDisplayThemeMode(mode));
+    if (!saved) toast.error('主题模式未能保存，仅在当前页面生效。');
+  } catch {
+    toast.error('切换主题模式失败，请重试。');
   }
 }

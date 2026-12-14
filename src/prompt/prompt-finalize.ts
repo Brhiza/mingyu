@@ -2,12 +2,13 @@ import { buildOutputLanguageDirective, normalizeOutputLanguage } from '../core/o
 import { randomDivinationMethods } from '../core/random-methods';
 import type { RuntimeContext } from '../core/runtime-context';
 import { parsePromptDocument, renderPromptDocument, sourcePromptDocument } from './prompt-document';
-import { guidePromptDocument, type PromptGuidanceOptions } from './prompt-guidance';
+import { buildAgentMethodGuardrails, guidePromptDocument, type PromptGuidanceOptions } from './prompt-guidance';
 import { profilePromptDocument, sanitizeSourcePromptBody, resolveEffectivePromptProfile, type PromptProfile } from './prompt-profile';
 import { DEFAULT_PROMPT_META, type PromptMeta } from './prompt-meta';
 import type { Method } from '../method-meta';
 import { PROFILE_PARSE_OPTIONS } from './prompt-role-sections';
 import { joinPromptQuestion, movePromptQuestionToEnd } from './prompt-question';
+import { schoolReadingRule } from './schools';
 
 export function finalizePrompt<T extends { text?: string; renderedOutputLanguage?: string } | undefined>(
   method: Method,
@@ -35,9 +36,7 @@ export function finalizePrompt<T extends { text?: string; renderedOutputLanguage
   const source = sourcePromptDocument(prompt);
   if (!source && (typeof prompt.text !== 'string' || !prompt.text.trim())) return prompt;
   const parseOptions = profile === 'standard' || profile === 'audit' ? undefined : PROFILE_PARSE_OPTIONS;
-  const legacyText = source ? '' : (profile === 'agent'
-    ? prompt.text!
-    : movePromptQuestionToEnd(prompt, question ?? '').text!);
+  const legacyText = source ? '' : movePromptQuestionToEnd(prompt, question ?? '').text!;
   const doc = source ?? parsePromptDocument(legacyText, parseOptions);
   const guided = profile === 'agent' ? doc : guidePromptDocument(method, doc, question ?? '', guidance, meta);
   const profiled = profilePromptDocument(guided, profile, {
@@ -88,18 +87,20 @@ export function finalizeMethodPrompt<T extends { text?: string; renderedOutputLa
     ...DEFAULT_PROMPT_META,
     ...options.promptMeta,
     ...subjectMeta,
+    schoolReading: schoolReadingRule(guidanceMethod, options.promptOptions),
   };
-  return {
+  const rendered = finalizePrompt(guidanceMethod, prompt, {
+    question: options.question,
+    guidance: options.context?.promptGuidance,
+    promptOptions: options.promptOptions,
+    profile: options.context?.promptProfile,
     outputLanguage,
-    prompt: finalizePrompt(guidanceMethod, prompt, {
-      question: options.question,
-      guidance: options.context?.promptGuidance,
-      promptOptions: options.promptOptions,
-      profile: options.context?.promptProfile,
-      outputLanguage,
-      subMethod,
-      instantType,
-      promptMeta,
-    }),
-  };
+    subMethod,
+    instantType,
+    promptMeta,
+  });
+  if (options.context?.promptProfile === 'agent' && rendered?.text) {
+    options.context.onAgentGuardrails?.(buildAgentMethodGuardrails(guidanceMethod, rendered.text, promptMeta, options.question));
+  }
+  return { outputLanguage, prompt: rendered };
 }

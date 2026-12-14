@@ -1,8 +1,8 @@
 import { classicsPromptFields } from './shared';
 import { z } from 'zod';
-import { baziBirth, civilClock, civilDate, houseSchema, ianaZone, integer, requiredQuestionBase, uniqueArray, uniqueSchools, utcOffset, } from './shared';
+import { baziBirth, civilClock, civilDate, houseSchema, ianaZone, integer, mingGuaYearBoundary, requiredQuestionBase, uniqueArray, uniqueSchools, utcOffset, } from './shared';
 
-const degreeMeasurement = <T extends [string, ...string[]]>(readingValues: T) => z.object({
+const degreeMeasurement = <const T extends [string, ...string[]]>(readingValues: T) => z.object({
   kind: z.literal('degree'),
   reading: z.enum(readingValues),
   degree: z.number().min(0).max(360),
@@ -35,7 +35,9 @@ export const bazhaiInput = z.object({
   ...requiredQuestionBase,
   person: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('gua'), mingGua: z.enum(['坎', '艮', '震', '巽', '离', '坤', '兑', '乾']) }).strict(),
-    z.object({ kind: z.literal('birth'), year: integer(1900, 2100), gender: z.enum(['male', 'female']), month: integer(1, 12).optional(), day: integer(1, 31).optional(),
+    z.object({ kind: z.literal('birth'),
+      yearBoundary: mingGuaYearBoundary,
+      year: integer(1900, 2100), gender: z.enum(['male', 'female']), month: integer(1, 12).optional(), day: integer(1, 31).optional(),
       clock: z.union([
         z.object({ ...civilClock }).strict(),
         z.object({ kind: z.literal('shichen'), index: integer(0, 12) }).strict(),
@@ -65,8 +67,13 @@ export const xuankongInput = z.object({
     z.object({
       kind: z.literal('date'),
       ...civilDate(2100),
-      hour: integer(0, 23).optional().describe('可选流时小时（0-23）；提供时同步排出流时紫白飞星。'),
-    }).strict(),
+      hour: integer(0, 23).optional().describe('北京时间。提供时排流时紫白，分秒省略按零；未给时以正午定年月，不排流时。'),
+      minute: integer(0, 59).optional(),
+      second: integer(0, 59).optional(),
+    }).strict()
+      .refine(v => v.minute === undefined || v.hour !== undefined, { message: '流时给出分时须提供小时。', path: ['hour'] })
+      .refine(v => v.second === undefined || v.minute !== undefined, { message: '流时给出秒时须提供分钟。', path: ['minute'] })
+      .meta({ dependentRequired: { minute: ['hour'], second: ['minute'] } }),
   ]).optional(),
   prompt: z.object({
     schools: uniqueSchools(['shenshi', 'wuchang']).optional(),

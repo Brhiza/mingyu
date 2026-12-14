@@ -1,3 +1,4 @@
+import { assertCalculationParity, workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { SolarDay, SolarTime } from 'tyme4ts';
@@ -6,7 +7,6 @@ import { getAlmanacSolarDayGods } from '../../src/systems/almanac/gods';
 import { getDayTaboos } from '../../src/systems/almanac/rules';
 import { buildAlmanacRecommendations, screenAlmanac } from '../../src/systems/almanac/screening';
 import { almanacTradition } from '../../src/systems/almanac/tradition';
-import worker from '../../src/worker';
 import { calculateBaziPillars } from '../../src/systems/bazi/pillars';
 import { buildAlmanacTopDigest, formatAlmanacParticipantAlerts, resolveAlmanacQuestionFocus } from '../../src/systems/almanac';
 import { participantBranchConflicts } from '../../src/systems/almanac/participants';
@@ -207,8 +207,7 @@ describe("almanac evidence", () => {
   });
 
   test('HTTP 与 MCP 返回相同月相，追问沿用原始选项', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'almanac' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('almanac');
     const http = await send('/api/calculate', { method: 'almanac', input }); assert.equal(http.status, 200);
     const saved: any = await http.json();
     const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'almanac', arguments: input } }); assert.equal(mcp.status, 200);
@@ -328,8 +327,7 @@ describe("almanac pagination", () => {
   });
 
   test('HTTP 和 MCP 分页结果一致，文本结果完整可用于追问', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'almanac' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('almanac');
     const args = { ...input, page: { offset: 7, limit: 7 }, includeMoonPhase: true };
     const http = await send('/api/calculate', { method: 'almanac', input: args }); assert.equal(http.status, 200);
     const saved: any = await http.json();
@@ -356,7 +354,10 @@ describe("almanac pagination", () => {
       assert.deepEqual(person.variants.map((x: any) => [x.yearBranch, x.dayBranch]), [['卯', '戌'], ['辰', '戌'], ['辰', '亥']]);
       assert.equal(person.relationsByBranch.find((x: any) => x.candidateBranch === '子').stability, '有条件');
       assert.ok(person.variants.every((x: any) => x.intervals.every((interval: any) => interval.endExclusive)));
-      assert.match(boundary.prompt.text, /有条件/);
+      assert.match(boundary.prompt.text, /无全员已出生的完整候选时辰.*不作应急推荐/);
+      const after = await calculate('almanac', { ...input, startDate: '2024-02-05', endDate: '2024-02-08',
+        participants: [{ name: '乙', birth: { year: 2024, month: 2, day: 4, clock: { kind: 'unknown' }, timezone: 8 } }] });
+      assert.match(after.prompt.text, /有条件/);
       const precise = await calculate('almanac', { ...input, participants: [{ name: '丙', birth: { year: 2024, month: 2, day: 4, clock: { kind: 'exact', hour: 16, minute: 27, second: 7 }, timezone: 8, timeStandard: 'true-solar', longitude: 116.4 } }] });
       assert.equal(precise.data.participants[0].variants.length, 1);
       const shichen = await calculate('almanac', { ...input, participants: [{ name: '丁', birth: { year: 2024, month: 2, day: 4, clock: { kind: 'shichen', index: 8 }, timezone: 8 } }] });
@@ -373,11 +374,8 @@ describe("almanac pagination", () => {
     });
 
     test('有参与人时重算追问并校验 HTTP、MCP', async () => {
-      const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'almanac' };
-      const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
-      const response = await send('/api/calculate', { method: 'almanac', input }); assert.equal(response.status, 200); const saved = await response.json();
-      const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'almanac', arguments: input } });
-      assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+      const send = workerPost('almanac');
+      const saved = await assertCalculationParity(send, 'almanac', input);
       assert.match((await reprompt({ method: 'almanac', result: saved, question: '继续' })).prompt.text, /继续/);
       saved.data.participants[0].relationsByBranch[0].outcomes[0].yearBranch = '伪造';
       assert.equal((await send('/api/prompt', { method: 'almanac', result: saved, question: '继续' })).status, 400);

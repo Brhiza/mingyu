@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { calculate, reprompt } from '../../src/core';
+import type { MethodDataMap } from '../../src/calculate';
 import { createServer } from '../../src/mcp';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -10,7 +11,6 @@ import { renderQimenLifetime } from '../../src/systems/qimen-lifetime';
 import { extractMingluDepth } from '../../src/systems/minglu/synthesis';
 import { buildMingluExplicitTopicDimension, buildMingluQuestionTopicLens } from '../../src/systems/minglu/topic-synthesis';
 import { buildFortuneTopicLens } from '../../src/systems/fortune/topic-focus';
-import { createHash } from 'node:crypto';
 import { packRepromptToken } from '../../src/core/compact';
 import { type StaticDatasetName } from '../../src/data/loaders/static-data';
 import { calculateAstrolabeIndependentData } from '../../src/systems/astrolabe';
@@ -21,10 +21,11 @@ import { BAZI_COMPACT_TIMING_HEADING } from '../../src/systems/bazi';
 import { renderMingluPrompt } from '../../src/systems/minglu';
 import { getCivilDateTimeAtFixedOffset } from '../../src/systems/shared/civil-time';
 import { localStaticDataset } from '../../src/systems/static-data-local';
-import { cpuPercentiles, formatPercentiles } from './cpu-percentiles';
 import { readFile } from 'node:fs/promises';
 import { domainErrorBodySchema } from '../../src/core/domain-error';
 import { type QizhengPeriodShard } from '../../src/data/loaders/qizheng-period-data';
+
+const allSections = ['bazi', 'ziwei', 'astrolabe', 'bazhai', 'qizheng', 'qimen-lifetime', 'vedic', 'suyao', 'human-design', 'maya'];
 
 describe("minglu", () => {
   const exactBirth = {
@@ -147,7 +148,6 @@ describe("minglu", () => {
     referenceTime,
     include: { all: true },
   } as const;
-  const allSections = ['bazi', 'ziwei', 'astrolabe', 'bazhai', 'qizheng', 'qimen-lifetime', 'vedic', 'suyao', 'human-design', 'maya'];
   const allPairs = ['astro-trinity', 'bazi-qimen', 'human-design-astrolabe', 'vedic-suyao'];
 
   test('minglu 全算十体系，透传规则并按真实出生瞬时生成同源互证', async () => {
@@ -345,7 +345,7 @@ describe("minglu", () => {
     assert.equal(first.qimenLifetimeResult!.prompt.text, second.qimenLifetimeResult!.prompt.text);
     assert.doesNotMatch(second.qimenLifetimeResult!.prompt.text, /提示词时间/);
 
-    // 跨立春边界（2026-02-04 04:02:08+08:00 = 2026-02-03T20:02:08Z）必须失效并重新计算流年
+    // 全年窗同时列立春前后；时刻跨节后边界本身不变。
     const beforeLichun = '2026-02-03T20:00:00.000Z';
     const afterLichun = '2026-02-03T20:05:00.000Z';
     const qNow = '原盘总览';
@@ -353,7 +353,9 @@ describe("minglu", () => {
     const post = await computeMinglu(source, qNow, undefined, afterLichun);
     assert.equal(post.qimenLifetimeResult!.prompt.text,
       renderQimenLifetime(post.qimenLifetimeResult!.data, qNow, undefined, afterLichun, post.timingMode).text);
-    assert.notEqual(pre.qimenLifetimeResult!.prompt.text.replace(beforeLichun, afterLichun),
+    assert.match(pre.qimenLifetimeResult!.prompt.text, /2026年立春前（乙巳）.*至2026-02-04 04:02:08/);
+    assert.match(post.qimenLifetimeResult!.prompt.text, /2026年立春后.*（丙午）.*2026-02-04 04:02:08/);
+    assert.equal(pre.qimenLifetimeResult!.prompt.text.replace(beforeLichun, afterLichun),
       post.qimenLifetimeResult!.prompt.text);
   });
 
@@ -661,7 +663,7 @@ describe("minglu determinism and budget", () => {
     const annual = (text: string) => text.match(/【阶段运限与流年落宫（压平精要）】\n[^\n]+\n流年：([^\n]+)/u)?.[1];
     const expected = await calculate(method, { ...input, question: explicit });
     const expectedYears = annual(expected.prompt.text)!;
-    assert.match(expectedYears, /^2026年立春前（乙巳）.+2026-01-01T08:00:00\.000Z 至 2026-01-02T08:00:00\.000Z.+｜2027丁未/u);
+    assert.match(expectedYears, /^2026年立春前（乙巳）.+2026-01-01T08:00:00\.000Z 至 2026-01-02T08:00:00\.000Z，起点含、终点不含］（当地2026-01-01 00:00:00-08:00至2026-01-02 00:00:00-08:00）$/u);
     const result = await calculate(method, { ...input, question: tomorrow });
     assert.equal(annual(result.prompt.text), expectedYears);
     const repromptToken = await packRepromptToken(result);
@@ -682,7 +684,7 @@ describe("minglu determinism and budget", () => {
     const bazi = await calculate('bazi', { ...input, question });
     assert.match(bazi.data.chart!.basis.localDateTime, /^1990-12-31T14:30:00/u);
     assert.equal(getCivilDateTimeAtFixedOffset(new Date(bazi.data.chart!.basis.utcTimestamp)).year, 1991);
-    assert.match(timingBlock(bazi.prompt.text)!, /指定年龄换算流年（2029）/u);
+    assert.match(timingBlock(bazi.prompt.text)!, /指定年龄39岁（按所选命盘口径），虚岁按原盘立春换岁\(2028\)/u);
     const minglu = await calculate('minglu', { ...input, question, prompt: { detailMode: 'full' } });
     assert.equal(timingBlock(minglu.prompt.text), timingBlock(bazi.prompt.text));
   });
@@ -690,8 +692,14 @@ describe("minglu determinism and budget", () => {
   test('true-node periods match unculled bisection across multiple reversals in a grid cell', async () => {
     const natal = await calculateAstrolabeIndependentData({ birth: astroBirth });
     for (const [date, stations] of [
+      // 校准月球后，原两日的近零速度不再越过零。保留整日，并核相邻实际转折与同格双转折。
       ['1904-03-19', []],
-      ['2082-02-26', ['2082-02-26T02:27:06.000Z']],
+      ['2015-12-18', ['2015-12-18T14:06:10.000Z', '2015-12-18T16:13:25.000Z']],
+      ['2084-07-11', ['2084-07-11T01:06:43.000Z', '2084-07-11T11:58:38.000Z']],
+      ['2082-02-26', []],
+      ['1904-03-18', ['1904-03-18T12:17:29.000Z']],
+      ['2082-02-27', ['2082-02-27T08:18:04.000Z']],
+      ['1968-12-26', ['1968-12-26T13:12:43.000Z', '1968-12-26T15:25:21.000Z']],
     ] as const) {
       const start = `${date}T00:00:00Z`;
       const period: Period = { start, end: new Date(Date.parse(start) + 86_400_000).toISOString(), pageDays: 1,
@@ -731,54 +739,43 @@ describe("minglu determinism and budget", () => {
     assert.equal(calls, scanned);
   });
 
-  test('Minglu full results and replays retain their serialized baselines across clocks and timing modes', async (t) => {
+  test('Minglu preserves chart facts, clocks and timing mode across repeated calculations and JSON replay', async () => {
     const cases = [
-      ['compact', 'auto', '2026-06-15T04:00:00.001Z', undefined, '今年事业如何',
-        'af50db74800d45b5f3903ea1ac9f97a8cdfe51f99792a01616303ce1907447c4', 'e625643be23abaee8c747ae6c84963e658758c007a735d9cb58708cc81ca8b33'],
-      ['compact', 'natal', '2026-06-15T04:00:00.017Z', undefined, '未来三年事业规划',
-        '8417f7efe6968766cf2114e679f5568e09a7f9136780914b3efb25ab5717503f', '8bf3568b341c29e08d8e23072b18020ee2b02382d8bc3e704ff0efc78b8de382'],
-      ['full', 'auto', '2026-06-15T04:00:01Z', '2026-06-15T04:00:00Z', '未来三年事业规划',
-        'c6c5fd6cdce36f1e98cc2516db4e134c80f5a97f84370c6e5f28ec282ad16db0', '55a93fa079b075bcf1eb45e8cf411db8058802c09a3dc3d56176d055c4a129c3'],
-      ['compact', 'days', '2026-06-15T04:00:02Z', '2027-03-18T04:05:08Z', '2028年和2030年事业如何',
-        'b24518d7b6df2f06a9522645d15bee8c175d704b3c34d14dd251fc72bfa356fd', 'd9c3dd6a966cc2ab6b7425f7fd423fda2ee2c9a5928b63c927043a63ce112c32'],
+      ['compact', 'auto', '2026-06-15T04:00:00.001Z', undefined, '今年事业如何'],
+      ['compact', 'natal', '2026-06-15T04:00:00.017Z', undefined, '未来三年事业规划'],
+      ['full', 'auto', '2026-06-15T04:00:01Z', '2026-06-15T04:00:00Z', '未来三年事业规划'],
+      ['compact', 'days', '2026-06-15T04:00:02Z', '2027-03-18T04:05:08Z', '2028年和2030年事业如何'],
     ] as const;
     const input = { birth: { ...birth, month: 5, timezone: undefined, timeZoneId: 'Asia/Shanghai', clock: { ...birth.clock, hour: 14, minute: 30 } },
       location: { latitude: 31.2, longitude: 121.5 }, gender: 'female', include: { all: true } };
-    const rawHash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-    // Round non-integer floats to 8 decimal places so 1-ULP libm trig differences between x86_64 and ARM64 do not break cross-platform baselines.
-    const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value, (_key, item) => (
-      typeof item === 'number' && Number.isFinite(item) && !Number.isInteger(item) ? Number(item.toFixed(8)) : item
-    ))).digest('hex');
-    const cpuUsage = process.threadCpuUsage ?? process.cpuUsage;
-    const calculationSamples: number[] = [];
-    const replaySamples: number[] = [];
-    for (const [detailMode, timingMode, clock, referenceTime, question, initialHash, replayHash] of cases) {
-      let firstRawResultHash: string | undefined;
-      let firstRawReplayHash: string | undefined;
-      for (let i = 0; i < 9; i++) {
-        const startCalculation = cpuUsage();
-        const result = await calculate('minglu', { ...input, question, currentTime: clock, referenceTime, prompt: { detailMode } }, undefined, { timingMode });
-        const calculation = cpuUsage(startCalculation);
-        const startReplay = cpuUsage();
-        const replay = await reprompt({ method: 'minglu', result, question: '未来三年和2030年事业如何', currentTime: '2029-04-15T04:00:00Z' }, undefined, { timingMode });
-        const replayCpu = cpuUsage(startReplay);
-        const currentRawResultHash = rawHash(result);
-        const currentRawReplayHash = rawHash(replay);
-        firstRawResultHash ??= currentRawResultHash;
-        firstRawReplayHash ??= currentRawReplayHash;
-        assert.equal(currentRawResultHash, firstRawResultHash);
-        assert.equal(currentRawReplayHash, firstRawReplayHash);
-        assert.equal(hash(result), initialHash);
-        assert.equal(hash(replay), replayHash);
-        if (i) {
-          calculationSamples.push((calculation.user + calculation.system) / 1_000);
-          replaySamples.push((replayCpu.user + replayCpu.system) / 1_000);
+    const next = { method: 'minglu', question: '未来三年和2030年事业如何', currentTime: '2029-04-15T04:00:00Z' };
+    for (const [detailMode, timingMode, clock, referenceTime, question] of cases) {
+      const label = `${detailMode}/${timingMode}`;
+      const run = () => calculate('minglu', { ...input, question, currentTime: clock, referenceTime, prompt: { detailMode } }, undefined, { timingMode });
+      const result = await run();
+      const data = result.data as MethodDataMap['minglu'];
+      assert.equal(result.currentTime, clock, label);
+      assert.equal(data.input.referenceTime, referenceTime, label);
+      assert.equal(data.timingMode ?? 'auto', timingMode, label);
+      assert.deepEqual(data.sections.map((section) => section.id), allSections, label);
+      assert.equal(data.bazi.chart?.pillars.day.ganZhi, '庚辰', label);
+      assert.ok(data.ziwei && 'natal' in data.ziwei, label);
+      assert.equal(data.ziwei.natal.soulBranch, '戌', label);
+
+      const saved = JSON.stringify(result);
+      assert.equal(JSON.stringify(await run()), saved, label);
+      const replay = await reprompt({ ...next, result }, undefined, { timingMode });
+      const restored = await reprompt({ ...next, result: JSON.parse(saved) }, undefined, { timingMode });
+      assert.equal(JSON.stringify(restored), JSON.stringify(replay), label);
+      assert.equal(replay.currentTime, next.currentTime, label);
+      assert.ok(replay.prompt.text.includes(next.question), label);
+      for (const { prompt } of [result, replay]) {
+        assert.equal(prompt.text.includes('【八字命盘概况】'), detailMode === 'full', label);
+        if (detailMode === 'compact') {
+          assert.equal(prompt.text.includes('【近期动态窗口'), timingMode !== 'natal', label);
         }
       }
     }
-    const scope = process.threadCpuUsage ? 'main-thread CPU' : 'process CPU';
-    t.diagnostic(`Minglu deterministic calculations, ${calculationSamples.length} warm samples, ${scope} ${formatPercentiles(cpuPercentiles(calculationSamples))}`);
-    t.diagnostic(`Minglu verified replays, ${replaySamples.length} warm samples, ${scope} ${formatPercentiles(cpuPercentiles(replaySamples))}`);
   });
 
   function promptRequest(body: unknown) {

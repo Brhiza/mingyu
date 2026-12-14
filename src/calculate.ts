@@ -26,7 +26,11 @@ function lazyCalculator<I, M, R>(
   run: (module: M, input: I, now: string, context?: RuntimeContext, options?: FortuneTimingOptions) => R,
 ) {
   return Object.assign(
-    async (input: I, now: string, context?: RuntimeContext, options?: FortuneTimingOptions) => run(await load(), input, now, context, options),
+    async (input: I, now: string, context?: RuntimeContext, options?: FortuneTimingOptions) => {
+      const module = await load();
+      context?.signal?.throwIfAborted();
+      return run(module, input, now, context, options);
+    },
     { preload: load },
   );
 }
@@ -82,7 +86,7 @@ const calculators = {
   'ziwei-synastry': lazyCalculator(() => import('./systems/ziwei-synastry'), (module, input, now, context) => module.ziweiSynastryIndependent(input, context, now)),
   'bazi-ziwei': lazyCalculator(() => import('./systems/bazi-ziwei'), (module, input, now, context) => module.baziZiweiIndependent(input, context, now)),
   'astrolabe': lazyCalculator(() => import('./systems/astrolabe'), (module, input, now, context, options) => module.astrolabeIndependent({ ...input, currentTime: now }, context, options)),
-  'astrolabe-synastry': lazyCalculator(() => import('./systems/astrolabe-synastry'), (module, input, _now, context) => module.astrolabeSynastryIndependent(input, context)),
+  'astrolabe-synastry': lazyCalculator(() => import('./systems/astrolabe-synastry'), (module, input, now, context) => module.astrolabeSynastryIndependent(input, context, now)),
   'astrolabe-range': lazyCalculator(() => import('./systems/astrolabe-range'), (module, input, now, context, options) => module.astrolabeRange({ ...input, currentTime: now }, context, options)),
   vedic: lazyCalculator(() => import('./systems/vedic'), (module, input, now) => module.vedic(input, now)),
   suyao: lazyCalculator(() => import('./systems/suyao'), (module, input, now) => module.suyao(input, now)),
@@ -110,7 +114,12 @@ export type MethodDataMap = {
   [M in Method]: MethodCalculationMap[M] extends { data: infer D } ? D : MethodCalculationMap[M];
 };
 
-export async function calculate(method: Method, value: unknown, context?: RuntimeContext, options?: FortuneTimingOptions) {
+// promptMeta 仅供内部渲染。公开结果保留对应术数的盘面、摘要和预览字段。
+type CalculationResult<M extends Method> = CompactableCalculationResult
+  & Omit<MethodCalculationMap[M], 'prompt' | 'promptMeta'>
+  & { method: M };
+
+export async function calculate<M extends Method>(method: M, value: unknown, context?: RuntimeContext, options?: FortuneTimingOptions) {
   const timingMode = resolveFortuneTimingMode(options?.timingMode);
   if (!methodIds.includes(method)) throw unsupportedMethod(`暂不支持术数：${method}`);
   const result = await calculateResult(method, inputSchemas[method].parse(value), context, true, { timingMode });
@@ -143,7 +152,7 @@ function calculateRandomCandidate(method: RandomDivinationMethod, value: unknown
   return calculateResult(method, inputSchemas[method].parse(value), context, false) as ReturnType<RandomDivinationExecutor>;
 }
 
-async function calculateResult(method: Method, input: ValidatedInput, context: RuntimeContext | undefined, finalize: boolean, options?: FortuneTimingOptions) {
+async function calculateResult<M extends Method>(method: M, input: ValidatedInput, context: RuntimeContext | undefined, finalize: boolean, options?: FortuneTimingOptions) {
   const currentTime = input.currentTime ?? new Date().toISOString();
   const rawOutputLanguage = 'outputLanguage' in input && typeof input.outputLanguage === 'string'
     ? input.outputLanguage
@@ -159,6 +168,7 @@ async function calculateResult(method: Method, input: ValidatedInput, context: R
   // Each entry point pairs the parsed input with its method; the dynamic lookup cannot express that relation.
   const calculator = calculators[method] as Calculator<typeof input, Calculation>;
   const rawResult = await calculator(calcInput, currentTime, context, options);
+  context?.signal?.throwIfAborted();
   let explicitPromptMeta: PromptMeta | undefined;
   let result = rawResult;
   if ('promptMeta' in rawResult) {
@@ -201,5 +211,5 @@ async function calculateResult(method: Method, input: ValidatedInput, context: R
     ...savedOptions,
     ...(requestedOutputLanguage ? { outputLanguage: requestedOutputLanguage } : {}),
   };
-  return response as typeof response & CompactableCalculationResult;
+  return response as CalculationResult<M>;
 }

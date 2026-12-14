@@ -1,6 +1,8 @@
 import { randomContext } from '../../../systems/random';
-import { castYarrowLine } from '../../../systems/liuyao/cast';
-export type CoinThrow = { coins: [2 | 3, 2 | 3, 2 | 3]; total: 6 | 7 | 8 | 9; };
+import { castThreeCoins, castYarrowLine, type CoinThrow } from '../../../systems/liuyao/cast';
+import { recastStatus, rollPhysicalBei, type BeiFace as ShengbeiFace, type BeiKind as ShengbeiKind,
+  type Recast as SanshanRecastItem } from '../../../systems/shared/shengbei';
+export type { CoinThrow, ShengbeiFace, ShengbeiKind, SanshanRecastItem };
 
 export type DayangChangeStep = {
   step: 1 | 2 | 3; before: number; left: number; right: number; removed: number; after: number;
@@ -11,11 +13,7 @@ export type DayangLineResult = {
 };
 
 export function rollThreeCoins(source?: () => number): CoinThrow {
-  const sample = randomContext(source).sample;
-  const c1: 2 | 3 = sample() < 0.5 ? 2 : 3;
-  const c2: 2 | 3 = sample() < 0.5 ? 2 : 3;
-  const c3: 2 | 3 = sample() < 0.5 ? 2 : 3;
-  return { coins: [c1, c2, c3], total: (c1 + c2 + c3) as 6 | 7 | 8 | 9 };
+  return castThreeCoins(randomContext(source));
 }
 
 /**
@@ -48,9 +46,6 @@ export function computeDayangThreeChanges(
   };
 }
 
-export type ShengbeiFace = 'yang' | 'yin';
-export type ShengbeiKind = 'sacred' | 'laugh' | 'yin';
-
 export type ShengbeiResult = {
   kind: ShengbeiKind; short: string; label: string; desc: string; ok: boolean;
   pair: readonly [ShengbeiFace, ShengbeiFace];
@@ -64,15 +59,8 @@ const CUP_READINGS = {
 
 /** Two independent half-and-half rolls yield 50% 圣杯 and 25% each for 笑杯 and 阴杯. */
 export function rollShengbeiResult(source?: () => number): ShengbeiResult {
-  const random = randomContext(source);
-  const face = () => random.sample() < 0.5 ? 'yang' : 'yin';
-  const first = face(), second = face();
-  const kind = first !== second ? 'sacred' : first === 'yang' ? 'laugh' : 'yin';
-  return { kind, ...CUP_READINGS[kind], pair: [first, second] };
-}
-
-export interface SanshanRecastItem {
-  slot: 0 | 1 | 2 | 3; throws: ShengbeiKind[];
+  const { kind, pair } = rollPhysicalBei(randomContext(source));
+  return { kind, ...CUP_READINGS[kind], pair };
 }
 
 export function getPendingSanshanRecastSlot(
@@ -82,7 +70,7 @@ export function getPendingSanshanRecastSlot(
   return ([0, 1, 2, 3] as const).find((slot) => {
     if (casts[slot] !== 'laugh') return false;
     const throws = recasts.find((item) => item.slot === slot)?.throws;
-    return !throws?.length || (throws.at(-1) === 'laugh' && throws.length < 3);
+    return recastStatus(throws) === 'pending';
   }) ?? null;
 }
 

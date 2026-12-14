@@ -12,7 +12,6 @@ export async function replaySavedRange<I extends RangeInput, D extends RangePage
     calculatePage: (input: I) => Promise<D>;
     collectPages: (input: I) => Promise<D>;
     preflight?: (chart: D['branches'][number]['first'], timestamp: number) => Promise<void>;
-    legacySnapshot?: (data: D) => D | undefined;
   },
 ): Promise<D> {
   const page = saved as (Partial<D> & { range?: { merged?: true } }) | null | undefined;
@@ -39,9 +38,6 @@ export async function replaySavedRange<I extends RangeInput, D extends RangePage
   if (position !== pageEnd) throw mismatch();
 
   const expected = await (merged ? spec.collectPages(input) : spec.calculatePage(input));
-  if (!sameJsonValue(saved, expected, 1e-9)) {
-    const legacy = spec.legacySnapshot?.(expected);
-    if (legacy === undefined || !sameJsonValue(saved, legacy, 1e-9)) throw mismatch();
-  }
+  if (!sameJsonValue(saved, expected, 1e-9)) throw mismatch();
   return expected;
 }

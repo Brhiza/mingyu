@@ -3,11 +3,9 @@ import { METHOD_FAMILY, type Method, type MethodWithoutPromptOptions } from '../
 export { NON_CLASSICS_METHODS, supportsClassicalReferences } from '../method-meta';
 
 const noPromptMessages = {
-  zhouyi: '周易经文查询不支持提示词选项。',
   calendar: '历法资料不支持提示词选项。',
   'bazi-reverse': '四柱反推不支持提示词选项。',
   'character-query': '汉字查询不支持提示词选项。',
-  instant: '即时盘不支持提示词选项。',
 } satisfies Record<MethodWithoutPromptOptions, string>;
 
 export function noPromptMessage(method: Method): string {
@@ -23,6 +21,7 @@ export function isRebuildMethod(method: unknown): method is RebuildMethod {
   return method === 'bazi-ziwei' || method === 'minglu';
 }
 
+export const POINT_CLOCK_VERSION = 1;
 /** 使用统一 `pointSnapshotTime` 占时信封校验的点盘术数。 */
 export const POINT_SNAPSHOT_METHODS = new Set<Method>([
   'jinkoujue', 'liuren', 'liuyao', 'meihua', 'qimen', 'xiaoliuren',

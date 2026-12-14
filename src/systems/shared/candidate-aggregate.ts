@@ -47,17 +47,3 @@ export function aggregateCandidateFacts<
     limitation,
   };
 }
-
-/** 多年流年同步取样时刻：默认当年 6 月 15 日 04:00Z，不在重叠区间内时按策略取边界或中点。 */
-export function resolveSyncYearSampleTimestamp(
-  year: number,
-  startTimestamp: number,
-  endTimestamp: number,
-  fallback: 'clamp' | 'midpoint' = 'clamp',
-): number {
-  const preferred = Date.UTC(year, 5, 15, 4, 0, 0);
-  if (preferred >= startTimestamp && preferred < endTimestamp) return preferred;
-  return fallback === 'midpoint'
-    ? Math.floor((startTimestamp + endTimestamp) / 2)
-    : Math.min(Math.max(preferred, startTimestamp), endTimestamp - 1000);
-}

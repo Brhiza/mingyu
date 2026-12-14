@@ -237,6 +237,33 @@ export function normalizeDayOfficer(dayOfficer: string): string {
   return dayOfficer.replace(/[日值神]/g, '').slice(0, 1);
 }
 
+/** 日运、月历逐日与七日节律的公共历法分。破日已计月建相冲，不以同一冲再扣两次。 */
+export function scoreCalendarDay(
+  officer: string,
+  twelveStar: string,
+  mansionLuck: string | undefined,
+  day: string,
+  month: string,
+  gods: readonly { name: string; luck: string }[],
+  goodGodNet = 0,
+) {
+  const dutyScore = DAY_OFFICER_ZERO_SCORE[officer] ?? 0;
+  const twelveScore = TWELVE_STAR_ZERO_SCORE[twelveStar] ?? 0;
+  const mansionScore = mansionLuck === '吉' ? 1.8 : mansionLuck === '凶' ? -2.1 : 0;
+  const dmRel = scoreDayMonthBranchRelation(day[1], month[1]);
+  const dedupeDayMonthClash = officer === '破' && dmRel.delta < 0;
+  const effectiveDmDelta = dedupeDayMonthClash ? 0 : dmRel.delta;
+  const tabooNames = gods.filter(g => g.luck === '凶' && Object.hasOwn(TABOO_PENALTY, g.name)).map(g => g.name);
+  const scored = officer === '破' ? tabooNames.filter(name => name !== '月破') : tabooNames;
+  const penalty = Math.max(-7.5, scored.reduce((sum, name) => sum + TABOO_PENALTY[name], 0));
+  const calDelta = dutyScore + twelveScore + mansionScore + goodGodNet + effectiveDmDelta
+    + scorePillarFlow(day) + scoreNayinRelation(day, month, 0.9) + TABOO_MEAN_OFFSET + penalty;
+  return {
+    calDelta, dutyScore, twelveScore, mansionScore, dmRel, dedupeDayMonthClash, effectiveDmDelta,
+    tabooNames, mergedMonthBreak: scored.length < tabooNames.length, penalty,
+  };
+}
+
 const palaceScores: Record<string, number> = reference.palaceScores;
 const mutagenScores: Record<string, { scores: Record<string, number>; other: number; resonance: number }> = reference.mutagens;
 const CANONICAL_ZIWEI_PALACES = ['命', '兄弟', '夫妻', '子女', '财帛', '疾厄', '迁移', '交友', '官禄', '田宅', '福德', '父母'] as const;

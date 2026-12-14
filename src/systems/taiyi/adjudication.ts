@@ -1,6 +1,4 @@
 import tables from './data/adjudication-data.json';
-import { isKe, isSheng } from '../ganzhi-foundation';
-import { TRIGRAM_ELEMENTS } from '../trigrams';
 import { TAIYI_GATE_PALACE_ORDER, TAIYI_EYE_RING, TAIYI_EYE_PRESSURE_BASIS, TAIYI_GUEST_EYE_HIT_BASIS, type TaiyiRuleConditions } from './conditions';
 
 const PALACE_RING = [...TAIYI_GATE_PALACE_ORDER];
@@ -118,16 +116,8 @@ export function evaluateTaiyiAdjudication(data: AdjudicationInput) {
   const initiative = hostFavorable && guestFavorable && shared.threeGates && shared.fiveGenerals
     ? '俱善取先' : !hostFavorable && !guestFavorable && !shared.threeGates && !shared.fiveGenerals
       && !host.harmonized && !guest.harmonized ? '俱恶取后' : '先后待审';
-  const wcEl = TRIGRAM_ELEMENTS[data.wenChangPosition[0] ?? ''] ?? '';
-  const sjEl = TRIGRAM_ELEMENTS[data.shiJiPosition[0] ?? ''] ?? '';
-  const eyeClashNote = wcEl && sjEl
-    ? (isKe(wcEl, sjEl) ? `文昌(${wcEl})克始击(${sjEl})，主目制客目`
-      : isKe(sjEl, wcEl) ? `始击(${sjEl})克文昌(${wcEl})，客目制主目`
-      : isSheng(wcEl, sjEl) ? `文昌(${wcEl})生始击(${sjEl})，主泄于客`
-      : isSheng(sjEl, wcEl) ? `始击(${sjEl})生文昌(${wcEl})，客来助主` : '')
-    : '';
-  const finalReason = eyeClashNote ? `${reason}（二目五行：${eyeClashNote}）` : reason;
-  return { host, guest, set: countProfile(data.setCount), shared, formations, outcome, reason: finalReason, initiative, sources: [...SOURCES], ruleBasis: [TAIYI_EYE_PRESSURE_BASIS, TAIYI_GUEST_EYE_HIT_BASIS], limitation: LIMITATION };
+  // 二目在十六神原位取五行，日计另参纳音。该项由 fiveGenerals 单列，不混入策数比较。
+  return { host, guest, set: countProfile(data.setCount), shared, formations, outcome, reason, initiative, sources: [...SOURCES], ruleBasis: [TAIYI_EYE_PRESSURE_BASIS, TAIYI_GUEST_EYE_HIT_BASIS], limitation: LIMITATION };
 }
 
 export function formatTaiyiAdjudication(

@@ -2,13 +2,12 @@ import type { z } from 'zod';
 import type { meihuaInput } from '../schemas/index';
 import { formatPromptQuestion } from '../prompt/prompt-question';
 import type { RuntimeContext } from '../core/runtime-context';
-import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
-import { getProlepticGregorianSolarDay, getSolarTermBoundaries, getSolarTermName } from './calendar';
+import { snapshotTampered } from '../core/snapshot-verify';
+import { getSolarTermBoundaries } from './calendar';
 import { getCivilDateTimeAtFixedOffset } from './shared/civil-time';
-import { lunarDateDiscrepancy } from './birth-time';
-import { assertRangePillars, buildDivinationRangeBackground, dedupeDivinationRangeBranches, formatOffsetRangeTimestamp, matchesDivinationRangeSnapshot, parseDivinationRange, partitionDivinationRange, withoutCachedEvidence } from './divination-range';
-import { projectTrueSolarClock } from './shared/divination-clock';
-import { analyzeMeihuaEvidence, buildMeihuaPrompt, generateMeihuaChart, reconstructMeihua, type MeihuaData } from './meihua';
+import { assertRangePillars, buildDivinationRangeBackground, dedupeDivinationRangeBranches, formatOffsetRangeTimestamp, matchesDivinationRangeSnapshot, parseDivinationRange, partitionDivinationRange } from './divination-range';
+import { divinationLunarDayTimestamp, effectiveDivinationTimestamp } from './shared/divination-clock';
+import { analyzeMeihuaEvidence, buildMeihuaPrompt, generateMeihuaChart, type MeihuaData } from './meihua';
 
 type Input = z.infer<typeof meihuaInput>;
 type Settings = NonNullable<Input['meihua']>;
@@ -45,10 +44,10 @@ async function generate(
     label: '梅花',
     calculate: (timestamp) => {
       const chart = generateMeihuaChart(new Date(timestamp), settings, basePick);
-      const wall = chart.timeContext
-        ? projectTrueSolarClock(chart.timestamp, chart.timeContext.longitude, chart.timeContext.equationOfTimeMinutes)
-        : getCivilDateTimeAtFixedOffset(new Date(timestamp), 8);
-      return { chart, background: background(timestamp, wall) };
+      const clock = effectiveDivinationTimestamp(chart);
+      const day = divinationLunarDayTimestamp(clock, settings.ziHourMode ?? '23:00');
+      return { chart, background: background(timestamp,
+        getCivilDateTimeAtFixedOffset(new Date(clock), 8), getCivilDateTimeAtFixedOffset(new Date(day), 8)) };
     },
     fingerprint: ({ chart, background: facts }) => {
       const { timestamp: _timestamp, timeContext: _context, ...rest } = chart;
@@ -84,7 +83,7 @@ async function render(result: Result, question: string, options: Input['prompt']
     const { solar, lunar, solarTerm } = branch.background;
     const { body, omittedCount } = dedupedPrompts[index]!;
     const omitNote = omittedCount ? `（与分支 1 相同 ${omittedCount} 项已省，仅列差异）` : '';
-    return `【分支 ${index + 1}】\n${format(branch.startTimestamp)} 至 ${format(branch.endTimestamp)}（起点含、终点不含）；盘面时间为该分支的代表时刻。${omitNote}\n历法背景：公历 ${solar.year}-${solar.month}-${solar.day}；农历 ${lunar.year} 年${lunar.monthName}${lunar.dayName}；节气 ${solarTerm}。${branch.background.lunarDateWarning ? `\n${branch.background.lunarDateWarning}` : ''}${body ? `\n${body}` : ''}`;
+    return `【分支 ${index + 1}】\n${format(branch.startTimestamp)} 至 ${format(branch.endTimestamp)}（起点含、终点不含）；盘面时间为该分支的代表时刻。${omitNote}\n历法背景：公历 ${solar.year}-${solar.month}-${solar.day}；按${branch.data.calculation.ziHourMode}换日，农历 ${lunar.year} 年${lunar.monthName}${lunar.dayName}；节气 ${solarTerm}。${branch.background.lunarDateWarning ? `\n${branch.background.lunarDateWarning}` : ''}${body ? `\n${body}` : ''}`;
   });
   const text = [
     `【起卦时间范围】\n${format(result.source.startTimestamp)} 至 ${format(result.source.endTimestamp)}（起点含、终点不含）；时区偏移 ${result.source.timezoneOffsetMinutes} 分钟。`,
@@ -109,6 +108,7 @@ export async function calculateMeihuaRange(input: Input, now: string, context?: 
         `${result.branches.length} 个候选时段（起点含、终点不含）`,
       ],
     },
+    promptMeta: { uncertainTime: true },
     prompt: await render(result, input.question, input.prompt, now, context),
   };
 }
@@ -117,29 +117,18 @@ export async function promptForMeihuaRange(value: unknown, input: Input, now: st
   const saved = value as Partial<Result> | undefined;
   const settings = input.meihua ?? {};
   const firstChart = saved?.branches?.[0]?.data as MeihuaData | undefined;
+  if (settings.method === 'random' && !firstChart?.calculation) throw snapshotTampered('梅花范围缺少原始随机取数。');
   const randomPick = settings.method === 'random' && firstChart?.calculation
     ? {
         upperTrigramIndex: firstChart.calculation.upperTrigramIndex!,
         lowerTrigramIndex: firstChart.calculation.lowerTrigramIndex!,
-        movingYaoIndex: firstChart.movingYao.position,
+        movingYaoIndex: firstChart.calculation.movingYaoIndex!,
       }
     : undefined;
   const expected = await generate(input.range!, settings, randomPick);
   if (!saved || saved.kind !== 'range' || !Array.isArray(saved.branches) || saved.branches.length !== expected.branches.length) {
     throw snapshotTampered('梅花范围盘面与起卦范围不一致。');
   }
-  const matches = matchesDivinationRangeSnapshot(
-    saved as Result,
-    expected,
-    (actualBranch, expBranch) => {
-      reconstructMeihua(actualBranch.data as Parameters<typeof reconstructMeihua>[0]);
-      const { data: actualData, ...actualMeta } = actualBranch;
-      const { data: expData, ...expMeta } = expBranch;
-      assertSavedSnapshotMatch(actualMeta, expMeta, '梅花范围分支时间或背景资料与起卦范围不一致。');
-      assertSavedSnapshotMatch(withoutCachedEvidence(actualData as unknown as Record<string, unknown>), withoutCachedEvidence(expData as unknown as Record<string, unknown>), '梅花范围分支盘面与原起卦不一致。');
-      return true;
-    },
-  );
-  if (!matches) throw snapshotTampered('梅花范围盘面元数据与起卦范围不一致。');
+  if (!matchesDivinationRangeSnapshot('meihua', saved as Result, expected)) throw snapshotTampered('梅花范围盘面与原起卦不一致。');
   return render(expected, input.question, input.prompt, now, context);
 }

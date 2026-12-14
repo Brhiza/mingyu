@@ -1,9 +1,10 @@
 import type { FortuneTimingMode } from '../../router-model/fortune-timing-provider';
 import { sameJsonValue } from '../../core/json-value';
 import { createPromptDocument, documentPrompt, parsePromptSections, promptSection, type PromptSection } from '../../prompt/prompt-document';
-import { promptSectionHeader, type PromptSectionId } from '../../prompt/prompt-section-ids';
+import { promptSectionHeader } from '../../prompt/prompt-section-ids';
 import { formatClassicExcerpts, selectQizhengClassics } from '../classics/index';
-import { formatBeijingDateTime, formatPromptInstant } from '../shared/fixed-offset-time';
+import { addedBranchLines, absentBranchHeaders, branchReplacements, formatRangeWindow, formatRangePage } from '../shared/range/branch-prompt';
+import { formatSkyInstant } from '../shared/sky-clock';
 import { dedupeRangeBlockHeader } from '../shared/range-scanner';
 import { buildMethodSituationDigest } from '../situation-digest';
 import type { calculateQizhengData } from '../qizheng';
@@ -18,7 +19,7 @@ type PeriodEvent = NonNullable<NonNullable<Chart['flowing']>['period']>['events'
 export function qizhengPeriodEventOccurrences(events: readonly PeriodEvent[]) {
   const counts = new Map<string, number>();
   return [...events].sort((a, b) => a.utcTimestamp - b.utcTimestamp).map((event) => {
-    const base = JSON.stringify([event.kind, event.movingStar, event.targetStar ?? null, event.aspectType ?? null, event.aspectDirection ?? null, event.stationDirection ?? null, event.palace ?? null, event.signBranch ?? null, event.timezone]);
+    const base = JSON.stringify([event.kind, event.movingStar, event.targetStar ?? null, event.aspectType ?? null, event.aspectDirection ?? null, event.stationDirection ?? null, event.palace ?? null, event.previousSignBranch ?? null, event.signBranch ?? null, event.timezone]);
     const sequence = counts.get(base) ?? 0;
     counts.set(base, sequence + 1);
     return { identity: `${base}#${sequence}`, event };
@@ -26,11 +27,11 @@ export function qizhengPeriodEventOccurrences(events: readonly PeriodEvent[]) {
 }
 
 export function discreteStars(stars: Chart['stars']) {
-  return stars.map((star) => ({ name: star.name, kind: star.kind, xiu: star.xiu, sevenStar: star.sevenStar, signIndex: star.signIndex, signBranch: star.signBranch, palace: star.palace, retrograde: star.retrograde, motionState: 'motionState' in star ? star.motionState : undefined, dignity: star.dignity, source: star.source, precision: star.precision }));
+  return stars.map((star) => ({ name: star.name, kind: star.kind, xiu: star.xiu, nearMansionEdge: star.nearMansionEdge, sevenStar: star.sevenStar, signIndex: star.signIndex, signBranch: star.signBranch, palace: star.palace, retrograde: star.retrograde, motionState: 'motionState' in star ? star.motionState : undefined, solarState: star.solarState, dignity: star.dignity, source: star.source, precision: star.precision }));
 }
 
 export function discreteAspects(aspects: Chart['aspects']) {
-  return aspects.map(({ star1, star2, type, closeness, precisionClass }) => ({ star1, star2, type, closeness, precisionClass })).sort((a, b) => {
+  return aspects.map(({ star1, star2, type, closeness, precisionClass, orb }) => ({ star1, star2, type, closeness, precisionClass, withinThreeDegrees: orb <= 3 })).sort((a, b) => {
     const left = `${a.star1}:${a.star2}:${a.type}`, right = `${b.star1}:${b.star2}:${b.type}`;
     return left < right ? -1 : left > right ? 1 : 0;
   });
@@ -46,14 +47,11 @@ export function buildQizhengRangePromptDocument(
   const { timeZoneId, timezone } = data.input.birth;
   const tzOpts = { timezone, timeZoneId };
   const zone = timeZoneId ?? `UTC${timezone! >= 0 ? '+' : ''}${timezone}`;
-  const isBeijing = zone === 'Asia/Shanghai' || zone === 'UTC+8';
-  const span = isBeijing
-    ? `${formatBeijingDateTime(new Date(Date.parse(data.range.startUtc)))} 至 ${formatBeijingDateTime(new Date(Date.parse(data.range.endUtc)))}（UTC+08:00）`
-    : `${formatPromptInstant(data.range.startUtc, tzOpts)} 至 ${formatPromptInstant(data.range.endUtc, tzOpts)}`;
+  const { span, beijing: isBeijing } = formatRangeWindow(data.range.startUtc, data.range.endUtc, tzOpts, true);
   const promptLimitation = data.limitation
     .replace(/^逐秒采样仅覆盖本页；[^\n]*?可能超出 0–360。/u, '')
     .trim();
-  const rangeBody = `${span}（不含终点），共 ${data.range.totalSeconds} 秒；${data.range.complete ? '已覆盖整个区间。' : `本页覆盖第 ${data.range.startIndex} 至 ${data.range.endIndex - 1} 秒。${data.range.nextCursor === null ? '没有下一页。' : `可传下一页游标 ${data.range.nextCursor}；本页不能代表完整区间。`}`}${!isBeijing ? `\n出生时区：${zone}。` : ''}${promptLimitation ? `\n${promptLimitation}` : ''}`;
+  const rangeBody = `${span}（不含终点），共 ${data.range.totalSeconds} 秒；${formatRangePage(data.range)}${!isBeijing ? `\n出生时区：${zone}。` : ''}${promptLimitation ? `\n${promptLimitation}` : ''}`;
   const chosen = options ?? data.input.prompt;
   const meanings = chosen?.includeStarMeanings ? renderQizhengStarMeanings(data.branches[0].first.stars) : '';
   const pageFocalStars = [
@@ -83,7 +81,7 @@ export function buildQizhengRangePromptDocument(
     ? { ...chosen, includeStarMeanings: false, includeClassics: false }
     : chosen;
   let sharedTheme: readonly PromptSection[] = [];
-  let baseSections: ReadonlyMap<PromptSectionId, PromptSection> = new Map();
+  let baseSections: ReadonlyMap<string, PromptSection> = new Map();
   const baseChart = data.branches[0].first;
   const baseDiscreteStars = discreteStars(baseChart.stars);
   const baseDiscreteAspects = discreteAspects(baseChart.aspects);
@@ -94,15 +92,17 @@ export function buildQizhengRangePromptDocument(
   });
 
   const branchSections = data.branches.flatMap((branch, index) => {
-    const events = chosen?.scope === 'natal' ? [] : qizhengPeriodEventOccurrences(branch.first.flowing?.period?.events ?? []);
+    const period = chosen?.scope === 'natal' ? undefined : branch.first.flowing?.period;
+    const events = qizhengPeriodEventOccurrences(period?.events ?? []);
     const selected = chosen?.eventDetail === 'full' ? events : events.slice(0, 20);
-    const rangeBlock = selected.length
+    const rangeBlock = period
       ? labelBranchSection({
           id: 'qizheng-range-events',
           header: '【周期事件出生范围】',
-          body: `共 ${events.length} 项，列出 ${selected.length} 项；事件时刻为分支内出生秒采样的最早至最晚时刻。\n${selected.map(({ identity, event }) => {
+          body: `${period.limitation}\n共 ${events.length} 项，列出 ${selected.length} 项；事件时刻为分支内出生秒采样的最早至最晚时刻。\n${selected.map(({ identity, event }) => {
             const metric = branch.metrics[`period.events.${identity}.utcTimestamp`], occurrence = Number(identity.slice(identity.lastIndexOf('#') + 1)) + 1;
-            return `${event.kind} ${event.movingStar}${event.targetStar ? ` → ${event.targetStar}` : ''}${event.aspectType ? ` ${event.aspectType}` : ''}${event.aspectDirection ? ` ${event.aspectDirection}` : ''}${event.stationDirection ? ` ${event.stationDirection}` : ''}${event.signBranch ? ` ${event.signBranch}宫${event.palace ?? ''}` : ''}（同类第${occurrence}次）：${formatPromptInstant(new Date(metric.min).toISOString(), tzOpts)} 至 ${formatPromptInstant(new Date(metric.max).toISOString(), tzOpts)}`;
+            const previous = event.previousSignBranch ? event.previousSignBranch + '→' : '';
+            return `${event.kind} ${event.movingStar}${event.targetStar ? ` → ${event.targetStar}` : ''}${event.aspectType ? ` ${event.aspectType}` : ''}${event.aspectDirection ? ` ${event.aspectDirection}` : ''}${event.stationDirection ? ` ${event.stationDirection}` : ''}${event.signBranch ? ` ${previous}${event.signBranch}宫${event.palace ?? ''}` : ''}（同类第${occurrence}次）：${formatSkyInstant(new Date(metric.min).toISOString(), tzOpts)} 至 ${formatSkyInstant(new Date(metric.max).toISOString(), tzOpts)}`;
           }).join('\n')}`,
         }, index)
       : null;
@@ -112,20 +112,15 @@ export function buildQizhengRangePromptDocument(
       if (chosen?.includeStarMeanings || !p.header) return p;
       const sourceLines = p.body.split('\n');
       const sourceSuffix = p === sections.at(-1) ? undefined : '\n';
-      if (p.id === 'qizheng-stars') {
-        const lines = sourceLines.map((l) => l.replace(/：黄经[^，、]*[，、]\s*/gu, '：').replace(/·[疾迟](?=（|$)/gu, ''));
-        return { ...p, body: lines.join('\n'), sourceSuffix };
-      }
       if (p.id === 'qizheng-balance') {
         const lines = sourceLines.map((l) =>
-          l.replace(/^顶度伤克核验：命度及度主 3° 内无星曜紧贴顶度。$/u, '顶度：度主3°内无伤克。')
+          l.replace(/^顶度伤克核验：命度及度主 3° 内无星曜紧贴顶度。$/u, '顶度：命度及度主3°内无星。')
             .replace(/^命宫夹辅朝拱：/u, '夹辅：'));
         return { ...p, body: lines.join('\n'), sourceSuffix };
       }
       if (p.id === 'qizheng-aspects') {
         const lines = sourceLines.map((l) =>
-          l.replace(/（夹角[^、]*、偏差([^、]+)、([^）]+)）/gu, '($1·$2)')
-            .replace(/(\d+\.\d)\d*°/gu, '$1°'));
+          l.replace(/（夹角[^、]*、偏差([^、]+)、([^）]+)）/gu, '($1·$2)'));
         return { ...p, body: lines.join('\n'), sourceSuffix };
       }
       if (p.id === 'qizheng-natal') {
@@ -155,20 +150,23 @@ export function buildQizhengRangePromptDocument(
     };
     const bodyParts = sections.filter(({ id }) => id !== 'theme').map(compactRangePart);
     const branchHeader = `【${data.range.complete ? '区间' : '本页'}分支 ${index + 1}】`;
+    const spanSeconds = branch.endIndex - branch.startIndex === 1
+      ? `+${branch.startIndex}秒` : `+${branch.startIndex}–${branch.endIndex - 1}秒`;
     if (index === 0) {
       sharedTheme = sections.filter(({ id }) => id === 'theme');
-      baseSections = new Map(bodyParts.map((section) => [section.id, section]));
+      baseSections = new Map(bodyParts.map((section) => [section.header, section]));
       return [
-        promptSection({ id: 'qizheng-range-branch', header: branchHeader, body: `第${branch.startIndex}–${branch.endIndex - 1}秒首秒盘面。` }),
+        promptSection({ id: 'qizheng-range-branch', header: branchHeader, body: `起点${spanSeconds}。` }),
         ...bodyParts.map((section) => labelBranchSection(section, index)),
         ...(rangeBlock ? [rangeBlock] : []),
       ];
     }
 
+    let hasReplacements = false;
     const sameHeaders: string[] = [];
     const diffBlocks: PromptSection[] = [];
     for (const part of bodyParts) {
-      const baseBlock = part.header ? baseSections.get(part.id) : undefined;
+      const baseBlock = part.header ? baseSections.get(part.header) : undefined;
       const lines = part.body.split('\n');
       if (part.header && baseBlock) {
         if (baseBlock.body === part.body) {
@@ -176,7 +174,7 @@ export function buildQizhengRangePromptDocument(
           continue;
         }
         if (part.id === 'qizheng-aspects' && sameJsonValue(baseDiscreteAspects, discreteAspects(branch.first.aspects))) {
-          sameHeaders.push('吊照');
+          sameHeaders.push('吊照类同，度数另计');
           continue;
         }
         if (part.id === 'qizheng-stars') {
@@ -190,12 +188,12 @@ export function buildQizhengRangePromptDocument(
             return [`${line}${cusp}`];
           });
           if (changed.length === 0) {
-            sameHeaders.push('十一星');
+            sameHeaders.push('十一星落点类别同，度数另计');
           } else {
             diffBlocks.push(labelBranchSection({
               id: part.id,
               header: '【十一星（仅列变化项）】',
-              body: `${changed.join('\n')}\n余${Math.max(0, branch.first.stars.length - changed.length)}星同分支1`,
+              body: `${changed.join('\n')}\n余${Math.max(0, branch.first.stars.length - changed.length)}星落点类别同分支1`,
             }, index));
           }
           continue;
@@ -205,54 +203,26 @@ export function buildQizhengRangePromptDocument(
           || part.id === 'qizheng-stem-transforms'
           || part.id === 'qizheng-patterns'
           || part.id === 'qizheng-balance'
+          || part.header === '【流派算法口径核验】'
+          || part.header.startsWith('【七政占事专轴·')
         ) {
-          const baseLines = part.id === 'qizheng-natal'
-            ? baseBlock.body.split('\n').map((line) => line.replace(/出生 [^；。\n]+/u, '出生 _'))
-            : part.id === 'qizheng-balance'
-              ? baseBlock.body.split('\n').flatMap((line) => {
-                  const m = line.match(/^([^：]+：)(.+)$/);
-                  return m ? m[2]!.split('；').map((sub) => `${m[1]}${sub}`) : [line];
-                })
-              : baseBlock.body.split('\n');
-          const baseLineSet = new Set(baseLines);
-          const expandedLines = part.id === 'qizheng-balance'
-            ? lines.flatMap((line) => {
-                const m = line.match(/^([^：]+：)(.+)$/);
-                return m ? m[2]!.split('；').map((sub) => `${m[1]}${sub}`) : [line];
-              })
-            : lines;
-          const changedLines = expandedLines.filter((line) => {
-            const norm = part.id === 'qizheng-natal' ? line.replace(/出生 [^；。\n]+/u, '出生 _') : line;
-            return !baseLineSet.has(norm);
-          });
-          if (changedLines.length === 0) {
+          const baseLines = baseBlock.body.split('\n');
+          const key = (line: string) => part.id === 'qizheng-natal'
+            ? line.replace(/出生 [^；。\n]+/u, '出生 _') : line;
+          const additions = addedBranchLines(baseLines, lines, key);
+          if (additions?.length === 0) {
             sameHeaders.push(part.header.slice(1, -1).replace(/（压平精要）/g, ''));
             continue;
           }
-          if (changedLines.length < expandedLines.length) {
-            const addNote = part.id === 'qizheng-patterns'
-              && baseLineSet.size > 0
-              && [...baseLineSet].every((line) => lines.includes(line))
-              ? '（在分支 1 既有格局基础上新增）\n'
-              : '';
-            const mergedChanged = part.id === 'qizheng-balance'
-              ? (() => {
-                  const byPrefix = new Map<string, string[]>();
-                  for (const item of changedLines) {
-                    const m = item.match(/^([^：]+：)(.+)$/);
-                    const prefix = m ? m[1]! : '';
-                    const rest = m ? m[2]! : item;
-                    const arr = byPrefix.get(prefix) ?? [];
-                    arr.push(rest);
-                    byPrefix.set(prefix, arr);
-                  }
-                  return [...byPrefix.entries()].map(([p, list]) => `${p}${list.join('；')}`);
-                })()
-              : changedLines;
+          const patch = additions
+            ? '在分支 1 基础上新增：\n' + additions.join('\n')
+            : branchReplacements(baseLines, lines, key);
+          if (patch && patch.length < part.body.length) {
+            if (!additions) hasReplacements = true;
             diffBlocks.push(labelBranchSection({
               id: part.id,
-              header: `【${part.header.slice(1, -1)}（与分支 1 差异项）】`,
-              body: `${addNote}${mergedChanged.join('\n')}`,
+              header: `【${part.header.slice(1, -1)}（${additions ? '新增' : '替换'}）】`,
+              body: patch,
             }, index));
             continue;
           }
@@ -260,11 +230,21 @@ export function buildQizhengRangePromptDocument(
       }
       diffBlocks.push(labelBranchSection(part, index));
     }
+    const moonPhase = bodyParts.find(part => part.id === 'qizheng-natal')?.body.split('\n').find(line => line.startsWith('月相：'));
+    const moonNote = moonPhase && !diffBlocks.some(part => part.body.includes(moonPhase)) ? moonPhase + '。' : '';
+    const replacementNote = hasReplacements ? '替换分支1对应行句（分号断句），余同。' : '';
+    const missingNote = absentBranchHeaders(baseSections.keys(), bodyParts);
     const sameNote = sameHeaders.length
       ? `已折同分支1（${sameHeaders.join('、')}）差异:`
       : '';
+    // 正文去重时忽略出生行的时刻，因此必须在各分支另列自己的首秒。
+    // 秒数从原区间起点算，不能以页首或前一分支为原点。
+    const { localDateTime, timezone: offset } = branch.first.basis;
+    const sameDay = localDateTime.slice(0, 10) === baseChart.basis.localDateTime.slice(0, 10);
+    const time = sameDay ? localDateTime.slice(11) : localDateTime.replace('T', ' ');
+    const zoneChange = offset === baseChart.basis.timezone ? '' : ` UTC${offset >= 0 ? '+' : ''}${offset}`;
     return [
-      promptSection({ id: 'qizheng-range-branch', header: branchHeader, body: `${branch.startIndex}–${branch.endIndex - 1}秒。${sameNote}` }),
+      promptSection({ id: 'qizheng-range-branch', header: branchHeader, body: `${spanSeconds}，首秒${time}${zoneChange}。${moonNote}${missingNote}${replacementNote}${sameNote}` }),
       ...diffBlocks,
       ...(rangeBlock ? [rangeBlock] : []),
     ];
@@ -280,7 +260,7 @@ export function buildQizhengRangePromptDocument(
         });
         const sameMing = new Set(data.branches.map((b) => b.first.mingGong)).size === 1;
         const limitConclusion = sameMing
-          ? '行限分化：命宫相同，百岁定式大限同起宫；实测洞微大限仍看命度，小限仍按各分支出生时点换岁。'
+          ? '命宫相同，百岁定式大限同起宫；实测洞微大限仍看命度，小限仍按各分支出生时点换岁。'
           : '行限分化：命宫切宫，大/小限起宫不同，禁混同。';
         return `【分支差异速览】\n${branchLines.join('\n')}\n${limitConclusion}`;
       })()

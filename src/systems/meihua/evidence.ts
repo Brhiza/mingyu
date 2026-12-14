@@ -1,7 +1,6 @@
 import tables from './data/evidence-data.json';
 import { estimateYingQi } from './timing';
 import { getDirectionTiming } from './methods';
-import { isKe, isSheng } from '../calendar';
 import { evidenceText } from './evidence-text';
 import { buildMeihuaCalculation } from './calculation-evidence';
 import {
@@ -275,18 +274,15 @@ export function analyzeMeihuaEvidence(data: MeihuaData) {
   const counterEvidenceFacts = buildCounterEvidenceFacts(stages);
   const { tiGua, analysis } = data;
   const { element: tiElemForCounter } = tiGua;
-  const partySlots = (tables.partySlots as Array<[string, 'yongGua' | 'interTiGua' | 'interYongGua' | 'changedYongGua']>)
-    .map(([role, field]) => ({ role, gua: data[field] })).filter(({ gua }) => Boolean(gua));
-
-  const supportSlots = partySlots.filter(
-    (s) => s.gua.element === tiElemForCounter || isSheng(s.gua.element, tiElemForCounter),
-  );
-  const drainSlots = partySlots.filter(
-    (s) => isKe(s.gua.element, tiElemForCounter) || isSheng(tiElemForCounter, s.gua.element),
-  );
-  const { tiSeasonState, tiYongRaw, changedTiYongRelation } = analysis;
-  const tiSeasonStrong = tiSeasonState === '旺' || tiSeasonState === '相';
-  if (drainSlots.length > supportSlots.length || (drainSlots.length >= 2 && !tiSeasonStrong)) {
+  const { tiSeasonState, tiYongRaw, changedTiYongRelation, timelineTrend } = analysis;
+  const { balance } = timelineTrend;
+  const { tiStrong: tiSeasonStrong, supportCount, startOk, endEffectiveOk } = balance;
+  const relations = { yongGua: balance.startRel, interTiGua: balance.interTiRel,
+    interYongGua: balance.interYongRel, changedYongGua: balance.endRel };
+  const drainSlots = (tables.partySlots as Array<[string, keyof typeof relations]>)
+    .filter(([, field]) => relations[field].tone === 'drain' && data[field])
+    .map(([role, field]) => ({ role, gua: data[field] }));
+  if (drainSlots.length > supportCount || (drainSlots.length >= 2 && !tiSeasonStrong)) {
     const mitigation = tiSeasonStrong
       ? `但体卦${data.tiGua.name}${tiElemForCounter}月令${tiSeasonState}（旺相），具一定抗克承泄之力`
       : `且体卦${data.tiGua.name}${tiElemForCounter}月令${tiSeasonState}（休囚死），抗克泄能力偏弱`;
@@ -296,24 +292,19 @@ export function analyzeMeihuaEvidence(data: MeihuaData) {
       stage: 'origin',
       type: '体用关系限制',
       status: '已触发',
-      detail: `体用生扶失衡：克泄体卦${drainSlots.length}位（${drainSlots.map((s) => `${s.role}${s.gua.name}${s.gua.element}`).join('、')}）对比助体${supportSlots.length}位；${mitigation}`,
-      promptText: `体用生扶反证：克泄侧${drainSlots.length}位（${drainSlots.map((s) => `${s.role}${s.gua.name}`).join('、')}）多于或压制生扶侧${supportSlots.length}位，${mitigation}`,
+      detail: `体用生扶失衡：克泄体卦${drainSlots.length}位（${drainSlots.map((s) => `${s.role}${s.gua.name}${s.gua.element}`).join('、')}）对比助体${supportCount}位；${mitigation}`,
+      promptText: `体用生扶反证：克泄侧${drainSlots.length}位（${drainSlots.map((s) => `${s.role}${s.gua.name}`).join('、')}）多于或压制生扶侧${supportCount}位，${mitigation}`,
       ...evidenceText('counterEvidence', "partyBalance"),
     });
   }
-  const originFavorable =
-    ['用生体', '比和', '体用比和', '体克用'].includes(tiYongRaw);
-  const resultAdverse =
-    changedTiYongRelation.includes('用克体') ||
-    changedTiYongRelation.includes('体生用');
-  if (originFavorable && resultAdverse) {
+  if (startOk && !endEffectiveOk) {
     counterEvidenceFacts.push({
       key: 'meihua:counter:origin-to-result-reversal',
       ownerStageKey: 'meihua:stage:result',
       stage: 'result',
       type: '体用关系限制',
       status: '已触发',
-      detail: `先顺后阻反转：主卦为${tiYongRaw}，而变卦转为${changedTiYongRelation}，终局落点对体卦不利`,
+      detail: `${timelineTrend.trend}反转：主卦为${tiYongRaw}，而变卦转为${changedTiYongRelation}，终局落点对体卦不利`,
       promptText: `主变反转反证：主卦呈${tiYongRaw}，但变卦转为${changedTiYongRelation}，不得仅凭主卦吉象径断终局顺遂`,
       ...evidenceText('counterEvidence', "originToResultReversal"),
     });
@@ -334,6 +325,7 @@ export function analyzeMeihuaEvidence(data: MeihuaData) {
     yaoCoverageFact, yaoStructureFacts, stageCoverageFact, stages, transitionFacts,
     counterEvidenceFacts, timingFacts, summaryFact });
   const timing = estimateYingQi({
+    midStrained: balance.midStrained,
     directionTiming: getDirectionTiming(data.calculation),
     movingYaoIndex: data.movingYao.position, tiElement: data.tiGua.element, yongElement: data.yongGua.element,
     seasonState: data.analysis.tiSeasonState, ti: data.tiGua, yong: data.yongGua,

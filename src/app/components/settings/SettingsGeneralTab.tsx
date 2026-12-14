@@ -1,6 +1,6 @@
 import * as React from 'react';
-import { Moon, Sun } from 'lucide-react';
-import { Button, Select } from '../../../components/ui/index';
+import { ThemeModePicker } from '../ThemeModePicker';
+import { Select } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
 import {
   getSkinLogoUrl,
@@ -21,6 +21,7 @@ import {
   isTenGodDisplayMode,
   isWuxingColorMode,
   WORKSPACE_THEME_DEFINITIONS,
+  type DisplayThemePreference,
   type WorkspacePreferences,
 } from '../../workspace-catalog';
 import { readBoardDensity, subscribeBoardDensity, writeBoardDensity, type BoardDensity } from '../boards/shared/board-density';
@@ -39,8 +40,8 @@ const DIVINATION_CENTER_DEFAULT_CHOICES = DIVINATION_FLAT_ITEMS.filter(
 export interface SettingsGeneralTabProps {
   draft: WorkspacePreferences;
   setDraft: React.Dispatch<React.SetStateAction<WorkspacePreferences>>;
-  colorScheme: 'light' | 'dark';
-  onToggleScheme: () => void;
+  colorScheme: DisplayThemePreference;
+  onChangeScheme: (next: DisplayThemePreference) => void;
   remoteSkins: readonly RemoteSkinDefinition[];
 }
 
@@ -57,10 +58,8 @@ function ThemeSwatches({ colors }: { colors: PaletteChoice['swatches'] }) {
   </span>;
 }
 
-export function SettingsGeneralTab({ draft, setDraft, colorScheme, onToggleScheme, remoteSkins }: SettingsGeneralTabProps) {
+export function SettingsGeneralTab({ draft, setDraft, colorScheme, onChangeScheme, remoteSkins }: SettingsGeneralTabProps) {
   const [failedThemeLogos, setFailedThemeLogos] = React.useState<Record<string, boolean>>({});
-  const dark = colorScheme === 'dark';
-  const SchemeIcon = dark ? Sun : Moon;
   const groups = [
     { title: '主题颜色', options: WORKSPACE_THEME_DEFINITIONS, remote: false },
     { title: '主题皮肤', options: remoteSkins, remote: true },
@@ -119,11 +118,9 @@ export function SettingsGeneralTab({ draft, setDraft, colorScheme, onToggleSchem
 
   return <div className="grid gap-4">
     {groups.filter(({ options }) => options.length).map(({ title, options, remote }) => <section key={title} className={sectionClass}>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className={titleClass}>{title}</h3>
-        {!remote && <Button variant="secondary" size="xs" onClick={onToggleScheme}>
-          <SchemeIcon className="size-3.5" /><span>{dark ? '亮色' : '暗色'}</span>
-        </Button>}
+        {!remote && <ThemeModePicker value={colorScheme} onChange={onChangeScheme} />}
       </div>
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-5" role="radiogroup" aria-label={title}>
         {options.map(({ id, label, swatches }) => {

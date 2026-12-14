@@ -1,4 +1,4 @@
-import { asRecord, records, formatCandidateClock, unwrapBoardData } from '../shared/types';
+import { asRecord, records, candidateWindows, unwrapBoardData } from '../shared/types';
 
 import type { calculateZiweiCandidateData } from '../../../../systems/ziwei';
 import type { ZiweiHoroscopeScopeItem, ZiweiStar as EngineStar } from '../../../../systems/ziwei/types';
@@ -35,12 +35,11 @@ export const ZIWEI_PALACE_CENTER: Record<number, readonly [number, number]> = Ob
   PALACE_ROWS.flatMap((row, y) => row.flatMap((index, x) => index === null ? [] : [[index, [x * 25 + 12.5, y * 25 + 12.5]]])),
 );
 
-interface ZiweiBoardRules {
-  mutagenSchool?: string;
-  plateType?: string;
-}
+type ZiweiBoardRules = Partial<import('../../../../systems/ziwei/types').ZiweiEngineRules>;
 
 export type ZiweiBundle = {
+  dailyLabel?: string;
+  dailyRows?: { title: string; description: string }[];
   natal: ZiweiNatal;
   layers?: Partial<Record<Exclude<LayerKey, 'natal'>, ZiweiScopeLayer>>;
   decadalPeriod?: DecadalPeriod;
@@ -52,12 +51,11 @@ export function extractZiweiUnknownCandidates(value: unknown) {
   const data = unwrapBoardData(value);
   const unknown = asRecord(data?.unknown);
   if (data?.natal || !unknown) return undefined;
-  const candidates = records(unknown.candidates).flatMap((candidate) => {
+  const rows = records(unknown.candidates);
+  const windows = candidateWindows(rows);
+  const candidates = rows.flatMap((candidate, index) => {
     const bundle = extractZiweiBundle(candidate.chart);
-    return bundle ? [{
-      bundle, startTime: formatCandidateClock(candidate.startTimestamp, candidate.timezone, candidate.localStart),
-      endTime: formatCandidateClock(candidate.endTimestamp, candidate.timezone),
-    }] : [];
+    return bundle ? [{ bundle, ...windows[index] }] : [];
   });
   return candidates.length ? { isShichen: Boolean(asRecord(unknown.source)?.shichen), candidates } : undefined;
 }
@@ -68,7 +66,24 @@ export function extractZiweiBundle(value: unknown): ZiweiBundle | undefined {
   const natal = asRecord(data.natal) ?? data;
   if (!Array.isArray(natal.palaces) || natal.palaces.length < 12) return undefined;
   const reference = asRecord(data.reference);
+  const range = asRecord(data.dailyRange);
+  const dates = range?.dates;
+  const segments = data.dailySegments;
   return {
+    dailyLabel: typeof range?.label === 'string' ? range.label : undefined,
+    dailyRows: Array.isArray(dates) && Array.isArray(segments) ? dates.flatMap((date, index) => {
+      const d = asRecord(date);
+      const rows = segments[index];
+      const civil = d ? `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}` : '';
+      if (!Array.isArray(rows) || !rows.length) return [{ title: civil, description: '当日未确认已出生或该日期不存在。' }];
+      return rows.map(row => {
+        const part = asRecord(row);
+        return {
+          title: `${civil} · ${String(part?.ganZhi ?? '—')}`,
+          description: `${part?.span || '当地全天'} · 流日本宫：${String(part?.natalPalaceName ?? '—')}${part?.jiStar ? ` · 流日化忌：${String(part.jiStar)}` : ''}`,
+        };
+      });
+    }) : undefined,
     natal: natal as unknown as ZiweiNatal,
     layers: asRecord(reference?.layers) as ZiweiBundle['layers'],
     decadalPeriod: asRecord(reference?.decadalPeriod) as ZiweiBundle['decadalPeriod'],

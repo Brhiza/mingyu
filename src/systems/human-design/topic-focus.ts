@@ -1,7 +1,9 @@
 import { parseQuestionContext, stripNegatedClauses, stripQuestionBackground, type QuestionTopic } from '../question-context';
-import { civilYmdFromIso, resolveIsMinor, sanitizeMinorRomanceWording } from '../minor-guard';
+import { resolveNatalMinor } from '../shared/natal-age';
+import { sanitizeMinorRomanceWording } from '../minor-guard';
 import type { SynastryRelationship } from '../focus-presets';
-import { CHANNELS, type CenterId } from './constants';
+import type { CenterId } from './constants';
+import { bridgeTopology } from './bridges';
 import type { HumanDesignData } from '../human-design';
 import { centerName, zhOnly } from './prompt-boundaries';
 
@@ -11,9 +13,8 @@ type RelContext = 'parentChild' | 'workCollab' | 'romance' | 'general';
 function detectHdMinor(data: HumanDesignData, question: string): boolean {
   const refStr = data.input.referenceTime
     ?? (data.transitOverlay.status === 'ok' ? data.transitOverlay.referenceTimeUtc : undefined);
-  const refCivil = civilYmdFromIso(refStr, false)
-    ?? (data.lifeReturns?.solarReturn?.year ? { year: data.lifeReturns.solarReturn.year, month: 6, day: 15 } : civilYmdFromIso(undefined, true));
-  return resolveIsMinor({ births: [data.input.birth, data.input.birth2], ref: refCivil, question });
+  const year = data.lifeReturns?.solarReturn?.year;
+  return resolveNatalMinor([data.input.birth, data.input.birth2], refStr ?? (year ? `${year}-06-15` : undefined), question);
 }
 
 const TOPIC_TITLES: Record<FocusTopic, string> = {
@@ -84,17 +85,11 @@ function formatCenterSlice(centers: readonly CenterId[], definedSet: ReadonlySet
 
 function buildSplitBridgeCue(data: HumanDesignData): string {
   const comps = data.definition.components;
-  if (comps.length < 2) return `${data.definition.nameZh}（内部能量连通直接，无跨岛等待感）`;
-  const compMap = new Map<CenterId, number>();
-  comps.forEach((comp, idx) => comp.forEach((c) => compMap.set(c, idx)));
-  const natalSet = new Set(data.activatedGates.map((g) => g.gate));
-  const singleBridges = CHANNELS.filter((ch) => {
-    const i0 = compMap.get(ch.centers[0]);
-    const i1 = compMap.get(ch.centers[1]);
-    return i0 !== undefined && i1 !== undefined && i0 !== i1 && ch.gates.filter((g) => natalSet.has(g)).length === 1;
-  }).map((ch) => `${ch.id}缺${ch.gates.find((g) => !natalSet.has(g))}`);
+  if (!comps.length) return '无定义（没有已定义中心，不作已定义区块的桥接判断）';
+  if (comps.length === 1) return `${data.definition.nameZh}（内部能量连通直接，无跨岛等待感）`;
+  const singleBridges = bridgeTopology(data).bridges.map(b => b.label);
   return singleBridges.length
-    ? `${data.definition.nameZh}（${comps.length}孤岛；单门磁吸桥接点${singleBridges.slice(0, 3).join('、')}，防急于借外力补全而草率承诺）`
+    ? `${data.definition.nameZh}（${comps.length}孤岛；单门磁吸桥接点${singleBridges.join('、')}，防急于借外力补全而草率承诺）`
     : `${data.definition.nameZh}（${comps.length}孤岛；跨岛无单门桥接，切勿强求即刻融通，宜分块循序运作）`;
 }
 
@@ -147,7 +142,7 @@ function formatCompositeFocus(data: HumanDesignData, topic: QuestionTopic, quest
 }
 
 /** 生成人类图 12 类占事专轴与双人合图转译区块；单盘通用或空问题返回空串（合图含泛问兜底）。 */
-export function buildHumanDesignTopicFocusBlock(data: HumanDesignData, question: string): string {
+export function buildHumanDesignTopicFocusBlock(data: HumanDesignData, question: string, includeTransit = true): string {
   const trimmed = question.trim();
   if (!trimmed) return '';
   const ctx = parseQuestionContext(trimmed);
@@ -159,7 +154,8 @@ export function buildHumanDesignTopicFocusBlock(data: HumanDesignData, question:
   const definedSet = new Set<CenterId>(data.definedCenters);
   const authCue = buildAuthorityCue(data, definedSet);
   const defCue = buildSplitBridgeCue(data);
-  const transitCue = formatTransitCue(data);
+  const transitCue = includeTransit
+    ? '；' + (isSynastry ? data.composite!.person1Name + '个人' : '') + formatTransitCue(data) : '';
   const titleLabel = ctx.inferredTopic === 'general'
     ? '双人合图'
     : (isMinor && ctx.inferredTopic === 'ganqing' ? '同伴人际' : TOPIC_TITLES[ctx.inferredTopic as FocusTopic]);
@@ -167,7 +163,7 @@ export function buildHumanDesignTopicFocusBlock(data: HumanDesignData, question:
   if (isSynastry && data.composite) {
     const compText = formatCompositeFocus(data, ctx.inferredTopic, semantic, ctx.synastryRelationship, isMinor);
     const line2 = `${data.composite.person1Name}（${authCue}）× ${data.composite.person2Name}（${data.composite.person2.type.nameZh}·${zhOnly(data.composite.person2.authority.nameZh)}）。`;
-    const line3 = `合图格局${compText}；${transitCue}。`;
+    const line3 = `合图格局${compText}${transitCue}。`;
     const block = [`【人类图占事专轴·${titleLabel}】`, line2, line3].join('\n');
     return isMinor ? sanitizeMinorRomanceWording(block) : block;
   }
@@ -181,53 +177,53 @@ export function buildHumanDesignTopicFocusBlock(data: HumanDesignData, question:
   switch (topic) {
     case 'shiye':
       line2 = `事业推进依${authCue}；${defCue}。`;
-      line3 = `事业关键中心（意志力/G/喉咙/荐骨）：${centerCue}；${transitCue}。`;
+      line3 = `事业关键中心（意志力/G/喉咙/荐骨）：${centerCue}${transitCue}。`;
       break;
     case 'caifu':
       line2 = `财富与资源决策依${authCue}；${definedSet.has('heart') ? '意志力已定义具主动议价兑现底气' : '开放意志力切忌为证明价值而硬扛垫资或乱立承诺'}。`;
-      line3 = `资源中心（意志力/荐骨/根部/直觉）：${centerCue}；${transitCue}。`;
+      line3 = `资源中心（意志力/荐骨/根部/直觉）：${centerCue}${transitCue}。`;
       break;
     case 'ganqing':
       line2 = isMinor
         ? `同伴人际交互依${authCue}；${definedSet.has('solarPlexus') ? '情绪波须待平复后再作人际承诺' : '开放情绪防吸纳他人波动而过度迎合'}。`
         : `亲密关系交互依${authCue}；${definedSet.has('solarPlexus') ? '情绪波须待澄清后再定关系承诺' : '开放情绪防吸纳对方波动而过度迎合'}。`;
-      line3 = `情感中心（情绪/G/荐骨/直觉）：${centerCue}；${transitCue}。`;
+      line3 = `情感中心（情绪/G/荐骨/直觉）：${centerCue}${transitCue}。`;
       break;
     case 'guaishen':
       line2 = `人类图能量节律参考（非医疗诊断）：${authCue}；${definedSet.has('sacral') ? '荐骨已定义须凭真心回应做耗能之事并留足睡眠' : '开放荐骨非持续体力型，务必在疲惫前主动收工休息'}。`;
-      line3 = `身心中心（直觉/荐骨/根部/情绪）：${centerCue}；${transitCue}。`;
+      line3 = `身心中心（直觉/荐骨/根部/情绪）：${centerCue}${transitCue}。`;
       break;
     case 'academic':
       line2 = `治学专注策略依${authCue}；${definedSet.has('ajna') ? '逻辑已定义利于固定框架深研' : '开放头顶/逻辑利多视角吸收，勿强迫一时想通'}。`;
-      line3 = `心智中心（头顶/逻辑/喉咙/根部）：${centerCue}；${transitCue}。`;
+      line3 = `心智中心（头顶/逻辑/喉咙/根部）：${centerCue}${transitCue}。`;
       break;
     case 'house':
       line2 = `居所场域适配依${authCue}；${definedSet.has('g') ? 'G中心已定义对环境自带稳定坐标' : '开放G中心受环境氛围牵引极深，选址重在实地体感是否松弛归位'}。`;
-      line3 = `居处中心（G/直觉/荐骨/情绪）：${centerCue}；${transitCue}。`;
+      line3 = `居处中心（G/直觉/荐骨/情绪）：${centerCue}${transitCue}。`;
       break;
     case 'travel':
-      line2 = `出行节奏把握依${authCue}；${definedSet.has('spleen') ? '直觉中心敏锐可即刻察觉环境安全与变动信号' : '开放直觉与根部勿因急赶而忽略行程风险提示'}。`;
-      line3 = `行止中心（直觉/G/根部/荐骨）：${centerCue}；${transitCue}。`;
+      line2 = `出行节奏把握依${authCue}；${definedSet.has('spleen') ? '直觉中心敏锐可即刻察觉环境安全与变动信号' : '直觉中心未定义，勿因急赶而忽略行程风险提示'}。`;
+      line3 = `行止中心（直觉/G/根部/荐骨）：${centerCue}${transitCue}。`;
       break;
     case 'lost':
       line2 = `寻物线索回溯依${authCue}；头脑勿强行瞎猜，交由直觉与身体在场域中的第一反应指引方向。`;
-      line3 = `觉察中心（直觉/逻辑/头顶/G）：${centerCue}；${transitCue}。`;
+      line3 = `觉察中心（直觉/逻辑/头顶/G）：${centerCue}${transitCue}。`;
       break;
     case 'litigation':
       line2 = `争端交涉定调依${authCue}；${definedSet.has('throat') ? '喉咙已定义利稳定陈词立界' : '开放喉咙切忌争先抢话辩解，待对方问及或授权再发声'}。`;
-      line3 = `交涉中心（意志力/喉咙/情绪/逻辑）：${centerCue}；${transitCue}。`;
+      line3 = `交涉中心（意志力/喉咙/情绪/逻辑）：${centerCue}${transitCue}。`;
       break;
     case 'family':
       line2 = `家庭相处（严守长幼与个体边界）依${authCue}；${defCue}。`;
-      line3 = `家庭核心中心（情绪/荐骨/意志力/直觉）：${centerCue}；${transitCue}。`;
+      line3 = `家庭核心中心（情绪/荐骨/意志力/直觉）：${centerCue}${transitCue}。`;
       break;
     case 'social':
       line2 = `人际对接策略依${authCue}；${defCue}。`;
-      line3 = `社交中心（喉咙/情绪/G/意志力）：${centerCue}；${transitCue}。`;
+      line3 = `社交中心（喉咙/情绪/G/意志力）：${centerCue}${transitCue}。`;
       break;
     case 'decision':
       line2 = `机械决策总纲：${authCue}；${defCue}。`;
-      line3 = `权威与动力中心：${centerCue}（头脑仅作整理信息之用，严禁越过主权威拍板）；${transitCue}。`;
+      line3 = `权威与动力中心：${centerCue}（头脑仅作整理信息之用，严禁越过主权威拍板）${transitCue}。`;
       break;
   }
 

@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { isMovingYao, isYangYao } from '../../../systems/shared/hexagram-lines';
 import { runCalculateInBackground } from '../../../workers/calc-runner';
 import { resolveDailyHexagramGuidance } from '../../../systems/daily-hexagram-guidance';
 import { distillPromptForUser } from '../../../prompt/prompt-profile';
@@ -22,8 +23,8 @@ function HexagramGlyph({ yaoArray, muted = false }: { yaoArray?: readonly number
   const lines = yaoArray?.length === 6 ? [...yaoArray].reverse() : [7, 8, 7, 8, 7, 8];
   return <div aria-hidden="true" className={cn('grid w-14.5 gap-1.25 py-0.5', muted && 'opacity-35')}>
     {lines.map((value, index) => {
-      const yang = value === 7 || value === 9;
-      const moving = !muted && (value === 6 || value === 9);
+      const yang = isYangYao(value);
+      const moving = !muted && isMovingYao(value);
       return <div key={index} className="relative flex h-1.25 items-center gap-2">
         {Array.from({ length: yang ? 1 : 2 }, (_, part) => <span key={part}
           className={cn('h-full flex-1 rounded-xs', moving ? 'bg-primary-strong' : 'bg-foreground')} />)}

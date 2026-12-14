@@ -164,7 +164,9 @@ export function DateTimeGlobalLocationBar({
         ) : null}
       </div>
 
-      {zoneMeta.isDstRepeated || beijingEq ? (
+      {zoneMeta.error ? (
+        <p role="alert" className="text-xs text-destructive">{zoneMeta.error}</p>
+      ) : zoneMeta.isDstRepeated || beijingEq ? (
         <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-soft)] pt-1.5">
           {zoneMeta.isDstRepeated ? (
             <select

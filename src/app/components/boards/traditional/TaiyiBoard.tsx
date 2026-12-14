@@ -94,8 +94,9 @@ function TaiyiChart({ data }: { data: TaiyiData }) {
     ['客', chart?.guestCount, natures?.guest],
     ['定', chart?.setCount, natures?.set],
   ] as const;
+  const annualYear = chart?.scope === 'year' ? asNumber(chart.year) : undefined;
   return <>
-    <BoardHeader title="太乙神数九宫盘" subtitle={[chart?.ganZhi, chart?.dateTime].map(asString).filter(Boolean).join(' · ')}
+    <BoardHeader title="太乙神数九宫盘" subtitle={[chart?.ganZhi, annualYear === undefined ? chart?.dateTime : `公历${annualYear}年`].map(asString).filter(Boolean).join(' · ')}
       badges={[
       { text: asString(chart?.yinYang) ?? '' }, { text: bureau === undefined ? '' : `${bureau}局`, tone: 'accent' },
       { text: main === undefined ? '' : `太乙${main}宫(${asString(chart?.taiyiPosition) ?? ''})`, tone: 'accent' },

@@ -1,8 +1,8 @@
 import { getSeasonState, isChong, isHe, isXing } from '../calendar';
-import { getBranchWuxing, getStemWuxing, isBranch, isKe, isSheng, isStem } from '../ganzhi-foundation';
+import { getBranchWuxing, getElementRelation, getSixRelative, getStemWuxing, isBranch, isStem } from '../ganzhi-foundation';
 import { LU_SHEN } from '../shared/shensha-tables';
-import { parseQuestionContext } from '../question-context';
-import { buildLiurenTemplateText } from '../liuren-template';
+import { parseQuestionContext, stripNegatedClauses } from '../question-context';
+import type { CastTopic } from '../../prompt/classical-topic';
 import type { LiurenChart } from './chart';
 import type { LiurenEvidenceAnalysis } from './evidence';
 import { getDayStemResidence } from './plate';
@@ -17,17 +17,27 @@ const LIUREN_TOPIC_CLASS_GODS: Record<
   { label: string; generals: readonly string[]; tip: string }
 > = ruleData.LIUREN_TOPIC_CLASS_GODS;
 
-export function liurenSixRelative(dayElem: string, branchElem: string): string {
-  if (!dayElem || !branchElem) return '';
-  if (branchElem === dayElem) return '兄弟';
-  if (isSheng(branchElem, dayElem)) return '父母';
-  if (isSheng(dayElem, branchElem)) return '子孙';
-  if (isKe(dayElem, branchElem)) return '妻财';
-  return '官鬼';
+export const liurenSixRelative: (dayElem: string, branchElem: string) => string = getSixRelative;
+const relativeToDay = { 比和: '比和', 生: '我生', 被生: '生我', 克: '我克', 被克: '克我' } as const;
+
+export function dayRelTag(branch: string, dayElement: string) {
+  return dayElement && branch ? relativeToDay[getElementRelation(dayElement, getBranchWuxing(branch))] : '';
 }
 
-export function resolveLiurenTopicSpec(question: string) {
+export function liurenFocusQuestion(question: string, topic?: CastTopic) {
   const ctx = parseQuestionContext(question);
+  if (topic && topic !== ctx.inferredTopic && !ctx.allTopics?.includes(topic)) return '';
+  return stripNegatedClauses(ctx.cleanQuestion);
+}
+
+export function resolveLiurenTopicSpec(question: string, topic?: CastTopic) {
+  if (topic && Object.hasOwn(topicSpecs, topic)) {
+    const spec = topicSpecs[topic as keyof typeof topicSpecs];
+    return { label: spec.label, generals: spec.gods, tip: spec.main };
+  }
+  if (topic) return LIUREN_TOPIC_CLASS_GODS[topic];
+  const ctx = parseQuestionContext(question);
+  question = stripNegatedClauses(ctx.cleanQuestion);
   const isCoop = /合作|合伙|商务|签约|谈判|协议|伙伴/u.test(question);
   if (isCoop && !/工作|事业|求职|晋升/u.test(question)) {
     return {
@@ -60,38 +70,30 @@ export function resolveLiurenTopicSpec(question: string) {
   return resolved;
 }
 
-export function buildLiurenQuestionClassGodLine(question: string): string {
-  const spec = resolveLiurenTopicSpec(question);
+export function buildLiurenQuestionClassGodLine(question: string, topic?: CastTopic): string {
+  const spec = resolveLiurenTopicSpec(question, topic);
   if (!spec) return '';
-  return `- 问事类神自动定位（${spec.label}）：${spec.tip}（类神落势见上）。`;
+  return `- 问事类神${topic ? '' : '自动'}定位（${spec.label}）：${spec.tip}（类神落势见上）。`;
 }
 
 /** 结合问事主题、三传六亲缺位、天盘妻财与四课上神冲合，汇总类神聚焦链。 */
 export function buildLiurenChainVerdict(
   data: LiurenResult,
   question: string,
-  template?: Parameters<typeof buildLiurenTemplateText>[0],
+  topic?: CastTopic,
 ): string {
   const dayStem = data.ganzhi.day?.[0] ?? '';
   const dayBranch = data.ganzhi.day?.slice(-1) ?? '';
   const monthBranch = data.ganzhi.month?.slice(-1) ?? '';
   const dayElem = dayStem ? getStemWuxing(dayStem) : '';
-  const relToDay = (branch: string) => {
-    const el = getBranchWuxing(branch);
-    if (!dayElem || !el) return '';
-    return el === dayElem ? '比和' : isSheng(el, dayElem) ? '生我' : isKe(el, dayElem) ? '克我' : isSheng(dayElem, el) ? '我生' : '我克';
-  };
   const transNotes = data.threeTransmissions.map((t) => {
-    const rel = relToDay(t.branch);
+    const rel = dayRelTag(t.branch, dayElem);
     const sixRel = liurenSixRelative(dayElem, getBranchWuxing(t.branch));
     const flags = [sixRel, rel, t.seasonState ? `月${t.seasonState}` : '', t.isVoid ? '天盘旬空' : ''].filter(Boolean).join('·');
     return `${t.stage}${t.branch}${t.god}(${flags})`;
   });
-  const topicSpec = resolveLiurenTopicSpec(question);
-  const rawGods = template && Object.hasOwn(topicSpecs, template)
-    ? topicSpecs[template].gods
-    : (topicSpec?.generals ?? []);
-  const gods = [...new Set(rawGods)];
+  const topicSpec = resolveLiurenTopicSpec(question, topic);
+  const gods = [...new Set(topicSpec?.generals ?? [])];
   let helpCount = 0;
   let blockCount = 0;
   let inTransCount = 0;
@@ -99,7 +101,7 @@ export function buildLiurenChainVerdict(
     const inTrans = data.threeTransmissions.find((t) => t.god === god);
     const inLesson = data.fourLessons.find((l) => l.god === god);
     const branch = inTrans?.branch ?? data.heavenlyPlate.find((p) => p.god === god)?.branch;
-    const rel = branch ? relToDay(branch) : '';
+    const rel = branch ? dayRelTag(branch, dayElem) : '';
     const isVoid = inTrans ? inTrans.isVoid : Boolean(branch && data.xunKong?.includes(branch));
     const isMonthDutyVoid = Boolean(isVoid && branch && branch === monthBranch);
     const isMonthBroken = Boolean(branch && monthBranch && isChong(branch, monthBranch));
@@ -123,9 +125,10 @@ export function buildLiurenChainVerdict(
   }).filter(Boolean);
 
   const transRels = new Set(data.threeTransmissions.map((t) => liurenSixRelative(dayElem, getBranchWuxing(t.branch))));
-  const wantWealth = /财|投资|收入|收益|盈利|回款|回本|分红|赚钱|变现|利润|报价|报酬|薪资|薪酬|薪水|待遇|底薪|提成|年薪|福利/u.test(question);
-  const wantCareer = /事业|工作|官|升职|面试|合作|合伙|商务|签约|谈判|项目|求职|录用|入职|定岗|offer/iu.test(question);
-  const wantDocument = /offer|录用|合同|签约|考试|文书|调动|面试|求职|入职|通知|资质|审批|协议/iu.test(question);
+  const focus = liurenFocusQuestion(question, topic);
+  const wantWealth = topic === 'caifu' || /财|投资|收入|收益|盈利|回款|回本|分红|赚钱|变现|利润|报价|报酬|薪资|薪酬|薪水|待遇|底薪|提成|年薪|福利/u.test(focus);
+  const wantCareer = topic === 'shiye' || /事业|工作|官|升职|面试|合作|合伙|商务|签约|谈判|项目|求职|录用|入职|定岗|offer/iu.test(focus);
+  const wantDocument = topic === 'academic' || /offer|录用|合同|签约|考试|文书|调动|面试|求职|入职|通知|资质|审批|协议/iu.test(focus);
   const focusRelatives = [
     ...(wantWealth ? (['妻财'] as const) : []),
     ...(wantCareer ? (['官鬼'] as const) : []),
@@ -136,7 +139,7 @@ export function buildLiurenChainVerdict(
         const docs = data.threeTransmissions
           .filter((t) => liurenSixRelative(dayElem, getBranchWuxing(t.branch)) === '父母')
           .map((t) => `${t.stage}${t.branch}乘${t.god}(月${t.seasonState ?? '未定'}${t.isVoid ? '·旬空' : ''})`);
-        return docs.length ? `- 父母文书核验（录用/通知/合同）：入传见 ${docs.join('、')}。` : '';
+        return docs.length ? `- 父母文书核验（${topic === 'academic' ? '考试/文凭' : '录用/通知/合同'}）：入传见 ${docs.join('、')}。` : '';
       })()
     : '';
   const hasBirthYear = Boolean(parseQuestionContext(question).birthYear);
@@ -146,12 +149,11 @@ export function buildLiurenChainVerdict(
       const onPlate = data.heavenlyPlate
         .filter((p) => liurenSixRelative(dayElem, getBranchWuxing(p.branch)) === rel)
         .map((p) => {
-          const lessonHit = data.fourLessons.find((l) => l.upper === p.branch);
+          const lessonHits = data.fourLessons.filter((l) => l.upper === p.branch);
           const season = monthBranch ? getSeasonState(getBranchWuxing(p.branch), monthBranch) : '';
-          const pos = lessonHit ? `入${lessonHit.name}·` : `临地盘${p.under}·`;
+          const pos = lessonHits.length ? `入${lessonHits.map(l => l.name).join('、')}·` : `临地盘${p.under}·`;
           return `「${p.branch}」(${p.god}/${pos}月${season}${data.xunKong?.includes(p.branch) ? '·旬空' : ''})`;
-        })
-        .slice(0, 2);
+        });
       const qinglongWarn = rel === '妻财'
         ? data.threeTransmissions
             .filter((t) => t.god === '青龙')
@@ -201,9 +203,7 @@ export function buildLiurenChainVerdict(
         ? '类神受空破克宜防阻力'
         : '类神得失互见'
     : '';
-  const scopeLabel = template && Object.hasOwn(topicSpecs, template)
-    ? topicSpecs[template].label
-    : topicSpec?.label;
+  const scopeLabel = topicSpec?.label;
   const deRescueHits = (() => {
     const facts = (data.shenShaFacts ?? []).filter((item) => item.name === '天德' || item.name === '月德');
     const hits: string[] = [];

@@ -1,4 +1,5 @@
 import { parseQuestionContext, type QuestionTopic } from '../question-context';
+import { PRECISE_BRANCH_DIRECTION, TRIGRAM_DIRECTION } from '../shared/branch-directions';
 import { getTaiyiPalaces, getTaiyiSixteenGods } from './fixed-data';
 import type { TaiyiResult } from './types';
 
@@ -8,12 +9,7 @@ type FocusTopic = Exclude<QuestionTopic, 'general'>;
 const PALACES = getTaiyiPalaces();
 const GOD_BY_BRANCH = Object.fromEntries(getTaiyiSixteenGods().map((g) => [g.branch, g.name]));
 
-const POINT_DIR: Record<string, string> = {
-  子: '正北', 丑: '东北偏北', 艮: '东北', 寅: '东北偏东',
-  卯: '正东', 辰: '东南偏东', 巽: '东南', 巳: '东南偏南',
-  午: '正南', 未: '西南偏南', 坤: '西南', 申: '西南偏西',
-  酉: '正西', 戌: '西北偏西', 乾: '西北', 亥: '西北偏北',
-};
+const POINT_DIR: Record<string, string> = { ...PRECISE_BRANCH_DIRECTION, ...TRIGRAM_DIRECTION };
 
 const WUXING_ORGAN: Record<string, { organ: string; nurture: string }> = {
   木: { organ: '肝胆筋脉', nurture: '舒畅作息、疏泄气机' },
@@ -40,12 +36,9 @@ function posTag(label: string, pos: string, palace: number): string {
 }
 
 /** 根据所问事项与太乙主客定算、五将三门、迫击关格及十六神方位生成 2-3 行占事专轴；通用或空问题返回空串。 */
-export function buildTaiyiTopicFocusBlock(data: TaiyiData, question: string): string {
-  const trimmed = question.trim();
-  if (!trimmed) return '';
-  const ctx = parseQuestionContext(trimmed);
-  if (ctx.inferredTopic === 'general') return '';
-  const topic = ctx.inferredTopic as FocusTopic;
+export function buildTaiyiTopicFocusBlock(data: TaiyiData, question: string, selected?: QuestionTopic): string {
+  const topic = selected ?? parseQuestionContext(question.trim()).inferredTopic;
+  if (topic === 'general') return '';
 
   const { host, guest, set, formations, outcome, initiative } = data.adjudication;
   const { threeGates, fiveGenerals } = data.conditions;

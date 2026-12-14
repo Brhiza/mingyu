@@ -1,3 +1,4 @@
+import '../../../styles/culture-tools.css';
 import * as React from 'react';
 import type { Method } from '../../../core';
 import { AstroCalendarPanel } from './AstroCalendarPanel';

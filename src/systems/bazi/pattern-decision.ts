@@ -1,9 +1,10 @@
 import tables from './data/pattern-paths.json';
 import { pillarPositions as positions } from './pillar-labels';
-import { LU_SHEN as lu, YANG_REN } from '../shared/shensha-tables';
-import { getStemYinYang, getTenStar, KE_MAP } from '../ganzhi-foundation';
+import { LU_SHEN as lu, YANG_STEM_YANG_REN as blade } from '../shared/shensha-tables';
+import { getTenStar, KE_MAP } from '../ganzhi-foundation';
 import type { BaziPillar, PillarName } from './pillars';
 import type { buildPatternPaths } from './pattern-paths';
+import type { OrdinaryPatternRule } from './pattern';
 import { collectTraditionalRoots } from './strength';
 
 type Pillars = Record<PillarName, BaziPillar>;
@@ -12,14 +13,11 @@ type Condition = '满足' | '不满足' | '暗藏待透' | '透而减力' | '暗
 type Decision = '成格' | '破格' | '破而复成' | '平常' | '格成待扶承财' | '轻度破格偏破' | '破格有救意' | '格神暗藏待透' | '偏成待运引透';
 
 /** 已列普通格局条件的有限模型；不推断未列的流派规则或最终用神。 */
-export function decideOrdinaryPattern(pillars: Pillars, pattern: string, source: string, commander: string, visible: Stem[], paths: ReturnType<typeof buildPatternPaths>, strength?: string) {
-  if (source !== '普通月令取格候选') return null;
-  const name = pattern.replace(/^杂气/, '').replace(/^偏官/, '七杀');
-  const target = ['正官', '七杀', '正财', '偏财', '正印', '偏印', '食神', '伤官', '比肩', '劫财'].find((god) => name.includes(god));
-  const isLu = name.includes('建禄'), isBlade = name.includes('月刃');
-  if (!target && !isLu && !isBlade) return null;
+export function decideOrdinaryPattern(pillars: Pillars, rule: OrdinaryPatternRule, commander: string, visible: Stem[], paths: ReturnType<typeof buildPatternPaths>, strength?: string) {
+  const isLu = rule === 'jian-lu', isBlade = rule === 'month-blade';
+  const target = isLu || isBlade ? undefined : rule;
   const commanderGod = getTenStar(pillars.day.gan, commander);
-  const monthGate = isLu ? pillars.month.zhi === lu[pillars.day.gan] : isBlade ? getStemYinYang(pillars.day.gan) === '阳' && pillars.month.zhi === YANG_REN[pillars.day.gan]
+  const monthGate = isLu ? pillars.month.zhi === lu[pillars.day.gan] : isBlade ? pillars.month.zhi === blade[pillars.day.gan]
     : pillars.month.hiddenStems.some((item) => item.tenGod === target) || commanderGod === target;
   const itemsFor = (gods: string[]) => visible.filter((item) => gods.includes(item.tenGod));
   const usable = (gods: string[]) => {
@@ -43,7 +41,7 @@ export function decideOrdinaryPattern(pillars: Pillars, pattern: string, source:
     targetCondition = !exists(target) || !roots.length ? '不满足' : (targetItems.length ? targetItems.some((item) => item.actionable) : hiddenActionable) ? '满足' : '暗藏待透';
   }
   const byKey = (key: string) => paths.find((path) => path.key === key);
-  const specs = tables.breakers.find(({ patterns }) => patterns.some((pattern) => name.includes(pattern)))?.specs ?? [];
+  const specs = tables.breakers.find(({ patterns }) => patterns.includes(rule))?.specs ?? [];
   const breakers = specs.map(({ label, gods, repairs }) => {
     const state = usable(gods), repairPaths = repairs.map(byKey).filter((p) => p !== undefined);
     const repairStatus: Condition = repairPaths.some((p) => p.status === '满足') ? '满足'
@@ -109,5 +107,5 @@ export function decideOrdinaryPattern(pillars: Pillars, pattern: string, source:
     reason = `有限格神结构为${status}，须岁运比印扶身承财；${reason}`; status = '格成待扶承财';
   }
   return { status, reason, monthGate: monthGate ? '满足' as const : '不满足' as const, target: target ?? (isLu ? '建禄' : '月刃'), targetCondition, breakers: activeBreakers, wealthBearing,
-    limitation: '仅为当前列出条件下的普通格局模型，不代表其他流派或最终用神；旧规则对照不等于独立文献核验。' };
+    limitation: '仅为当前列出条件下的普通格局模型，不代表其他流派或最终用神。' };
 }

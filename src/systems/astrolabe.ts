@@ -2,7 +2,8 @@ import { repromptFallbackOptions } from './shared/declarative';
 import { timestampToJulianDay } from './astronomy/ephemeris';
 import { resolveFortuneTimingMode, type FortuneTimingMode, type FortuneTimingOptions } from '../router-model/fortune-timing-provider';
 import { WESTERN_PLANETS } from './astrology/constants';
-import { Engine, isDayChart, lotFortune, lotSpirit } from 'caelus';
+import { Engine, isDayChart } from 'caelus';
+import { lotPair } from './astrology/lot-pair';
 import type { z } from 'zod';
 import type { astrolabeIndependentInput } from '../schemas/index';
 import type { RuntimeContext } from '../core/runtime-context';
@@ -11,11 +12,11 @@ import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-ver
 import type { PromptMeta } from '../prompt/prompt-meta';
 import { correctBirthClock, resolveBirthClock } from './birth-time';
 import type { AstrolabeFlow, AstrolabeFlowCache, Natal } from './astrolabe-flow';
+import { canonicalMeridian } from './astronomy/circle-math';
 import { houseAt, westernChartAt } from './astrology/geometry';
-import { evaluateNatalAngleAspects, evaluateTieredNatalAspects, natalAspectRules } from './astrology/natal-aspects';
+import { evaluateNatalAngleAspects, evaluateNatalAspects, evaluateTieredNatalAspects } from './astrology/natal-aspects';
 import { CLASSICAL_DIGNITY_SCORING } from './astrology/dignities';
 import { PLANETARY_HOUR_DAY_NIGHT_BASIS } from './astrology/planetary-hour';
-import { evaluateAspectContact } from './astrology/aspects';
 import { natalEvidence } from './astrology/natal-evidence';
 import { formatAstroHouseSystem } from './prompt-format';
 import { formatAstrolabeClassics, renderAstrolabeIndependentData } from './astrolabe/prompt';
@@ -30,7 +31,7 @@ import {
 } from './astrolabe/asteroid-engine';
 import { buildClassicalDignities, type AstrolabeClassicalDignities } from './astrolabe/classical-dignities';
 import { cloneJsonValue } from './shared/clone';
-import { getEmbeddedEphemerisEpoch } from './astrology/ephemeris';
+import { embeddedEphemerisLabel, getEmbeddedEphemerisEpoch, solarDiskNotices } from './astrology/ephemeris';
 
 export { buildClassicalDignities, formatAstrolabeClassics, movingPositionsAt, renderAstrolabeIndependentData };
 export type { AstrolabeClassicalDignities };
@@ -50,10 +51,7 @@ type CachedNatalCore = {
   derived: Array<{ id: string; name: string; longitude: number; sign: string; signIndex: number; degreeInSign: number; house: number }>;
   angles: Array<{ id: string; name: string; longitude: number; sign: string; signIndex: number; degreeInSign: number; house: number }>;
   houses: Array<{ house: number; longitude: number; sign: string; signIndex: number; degreeInSign: number }>;
-  aspects: Array<{
-    first: string; second: string; type: string; name: string; angle: number;
-    separation: number; deviation: number; allowedOrb: number; strength: number; applying: boolean | null;
-  }>;
+  aspects: ReturnType<typeof evaluateNatalAspects>;
   tieredAspects: ReturnType<typeof evaluateTieredNatalAspects>;
   angleAspects: ReturnType<typeof evaluateNatalAngleAspects>;
   evidence: ReturnType<typeof natalEvidence>;
@@ -127,7 +125,12 @@ export async function calculateFortuneAstrolabeData(birth: Input['birth'], flow:
     { id: 'asc', name: '上升', longitude: position(chart.angles.asc).longitude },
     { id: 'mc', name: '天顶', longitude: position(chart.angles.mc).longitude },
   );
-  const highlights = await (await import('./astrolabe-flow')).calculateAstrolabeFlowHighlights(flow, birth, jd, natalPoints, chart.cusps);
+  const { atReference, calculateAstrolabeFlowHighlights } = await import('./astrolabe-flow');
+  // 仅运势评分禁止出生前取样。西洋行运取出生地民用时间，可能早于运势的北京时间基准。
+  if (timestampToJulianDay(atReference(flow, birth).timestamp) < jd) {
+    throw inputError('西洋行运在出生地的采样时刻早于出生，不参与评分。', 'flow.reference');
+  }
+  const highlights = calculateAstrolabeFlowHighlights(flow, birth, jd, natalPoints, chart.cusps);
   return { ...astro, ...highlights };
 }
 const ordinaryTransitBodies = new Set<string>([...WESTERN_PLANETS, 'true_node']);
@@ -148,31 +151,14 @@ async function prepareAstrolabeNatal(source: AstrolabeSource, context?: RuntimeC
     const point = (id: string, name: string, longitude: number) => ({ id, name, ...position(longitude), house: houseAt(longitude, chart.cusps) });
     let dayChart = dayChartByGeometry.get(chart);
     if (dayChart === undefined) {
-      dayChart = isDayChart(engine, jd, birth.latitude, birth.longitude);
+      dayChart = isDayChart(engine, jd, birth.latitude, canonicalMeridian(birth.longitude));
       dayChartByGeometry.set(chart, dayChart);
     }
+    const lots = lotPair(chart.angles.asc, chart.bodies.sun.lon, chart.bodies.moon.lon, dayChart);
     const derived = [point('south_node', '南交点', node.lon + 180),
-      point('fortune', '福点', lotFortune(chart.angles.asc, chart.bodies.sun.lon, chart.bodies.moon.lon, dayChart)),
-      point('spirit', '精神点', lotSpirit(chart.angles.asc, chart.bodies.sun.lon, chart.bodies.moon.lon, dayChart))];
-    const aspects: CachedNatalCore['aspects'] = [];
-    for (let i = 0; i < points.length; i++) {
-      const first = points[i]!;
-      const firstSpeed = first.speed;
-      for (let j = i + 1; j < points.length; j++) {
-        const second = points[j]!;
-        const secondSpeed = second.speed;
-        const relativeSpeed = secondSpeed - firstSpeed;
-        for (const [type, name, angle, allowedOrb] of natalAspectRules) {
-          const contact = evaluateAspectContact(first.longitude, second.longitude, angle, allowedOrb, relativeSpeed);
-          if (contact.strength < 30) continue;
-          aspects.push({
-            first: first.id, second: second.id, type, name, angle,
-            separation: contact.separation, deviation: contact.deviation, allowedOrb,
-            strength: contact.strength, applying: contact.applying,
-          });
-        }
-      }
-    }
+      point('fortune', '福点', lots.fortune),
+      point('spirit', '精神点', lots.spirit)];
+    const aspects = evaluateNatalAspects(points);
     const tieredAspects = evaluateTieredNatalAspects(points);
     const evidence = natalEvidence(points, aspects);
     const angles = [point('asc', '上升', chart.angles.asc), point('desc', '下降', chart.angles.asc + 180), point('mc', '天顶', chart.angles.mc), point('ic', '天底', chart.angles.ic)];
@@ -183,23 +169,19 @@ async function prepareAstrolabeNatal(source: AstrolabeSource, context?: RuntimeC
   }
   const dayChart = core.dayChart;
   const points = core.points.map((item) => ({ ...item, dignities: [...item.dignities] }));
-  const derived = input.options?.lotOfFortuneMode === 'ptolemy-constant'
-    ? (() => {
-        const point = (id: string, name: string, longitude: number) => ({ id, name, ...position(longitude), house: houseAt(longitude, chart.cusps) });
-        const node = chart.bodies.true_node;
-        return [
-          point('south_node', '南交点', node.lon + 180),
-          point('fortune', '福点', lotFortune(chart.angles.asc, chart.bodies.sun.lon, chart.bodies.moon.lon, true)),
-          point('spirit', '精神点', lotSpirit(chart.angles.asc, chart.bodies.sun.lon, chart.bodies.moon.lon, true)),
-        ];
-      })()
-    : core.derived.map((item) => ({ ...item }));
+  // 几何缓存不含福点开关。夜盘改用恒昼式时只替换福点，不改缓存或精神点。
+  const derived = core.derived.map(item => {
+    if (item.id !== 'fortune' || dayChart || input.options?.lotOfFortuneMode !== 'ptolemy-constant') return { ...item };
+    const { fortune } = lotPair(chart.angles.asc, chart.bodies.sun.lon, chart.bodies.moon.lon, dayChart, input.options.lotOfFortuneMode);
+    return { ...item, ...position(fortune), house: houseAt(fortune, chart.cusps) };
+  });
   const angles = core.angles.map((item) => ({ ...item }));
   const houses = core.houses.map((item) => ({ ...item }));
   const aspects = core.aspects.map((item) => ({ ...item }));
   const tieredAspects = core.tieredAspects.map((item) => ({ ...item }));
   const angleAspects = core.angleAspects.map((item) => ({ ...item }));
   const evidence = cloneJsonValue(core.evidence);
+  const solarProjection = solarDiskNotices(jd, points.map(p => p.id), engine);
   const limitations = [
     ...(source.flow ? [] : ['未提供推运参考时间，当前只计算本命盘。']),
     '出生时间范围需使用西洋星盘出生范围，不能把精确出生单盘视为整个范围。',
@@ -209,9 +191,11 @@ async function prepareAstrolabeNatal(source: AstrolabeSource, context?: RuntimeC
     ...(!birth.coordinateAccuracy || birth.coordinateAccuracy !== 'user-provided' ? ['出生地坐标精度未经确认或为近似值，宫位和四轴可能发生变化。'] : []),
   ];
   const natal = attachAspectExtensions({ input, basis: { utcDateTime: new Date(resolved.utcTimestamp).toISOString(), timezone: resolved.timezone, julianDay: jd,
+    ...(solarProjection.length ? { solarProjection } : {}),
     coordinates: { latitude: birth.latitude, longitude: birth.longitude, accuracy: birth.coordinateAccuracy ?? 'unspecified' },
     requestedHouseSystem: chart.houseSystemRequested, houseSystem: chart.houseSystem, dayChart,
-    trueSolarTimeCorrection: correction ?? null, engine: 'caelus 0.24.1', zodiac: 'tropical' },
+    trueSolarTimeCorrection: correction ?? null,
+    engine: embeddedEphemerisLabel + ' · JPL Horizons 凯龙' + (input.options?.includeAsteroids ? '及四小行星' : ''), zodiac: 'tropical' },
     ...(chart.rawMeridian ? { rawMeridian: { ...chart.rawMeridian } } : {}),
     points, derived, angles, houses, aspects, ...evidence, warnings: copyChartWarnings(chart.warnings), limitations }, { tieredAspects, angleAspects });
   return { natal, chart };
@@ -389,6 +373,6 @@ export async function promptForSavedAstrolabeIndependent(data: unknown, source: 
   const saved = data as { basis?: { utcDateTime?: unknown } } | null;
   if (saved?.basis?.utcDateTime !== new Date(birth.utcTimestamp).toISOString()) throw snapshotTampered('星盘与保存的出生资料不一致。');
   const expected = await calculateStandaloneNatal(source, context);
-  assertSavedSnapshotMatch(data, expected, '星盘与保存的出生资料不一致。', 1e-9);
+  assertSavedSnapshotMatch(data, expected, '星盘与保存的出生资料或推运选项不一致，请重新排盘。', 1e-9);
   return { ...renderAstrolabeIndependentData(expected, question, options ?? repromptFallbackOptions(source.prompt), { referenceTime, timingMode }), promptMeta: buildAstrolabePromptMeta(expected, timingMode) };
 }

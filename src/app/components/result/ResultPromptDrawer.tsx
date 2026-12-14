@@ -1,3 +1,4 @@
+import { querentConflict } from '../../../web/workspace/querent-background';
 import '../../../styles/result-assistant.css';
 import * as React from 'react';
 import { Button, Select } from '../../../components/ui/index';
@@ -44,7 +45,7 @@ function matchCaseIdForSupplementary(
   const matchesGender = bg.gender === supplementary.gender;
   const matchesDate = Boolean(bg.birthDate && supplementary.birthDate === bg.birthDate)
     || Boolean(!bg.birthDate && !supplementary.birthDate && bg.birthYear === supplementary.birthYear);
-  return matchesGender && matchesDate ? activeCase.id : '';
+  return matchesGender && matchesDate && bg.birthCalendar === supplementary.birthCalendar ? activeCase.id : '';
 }
 
 function ResultContextFields({ session, layout }: { session: ResultSession; layout: 'inline' | 'rows' }) {
@@ -126,19 +127,19 @@ function ResultContextFields({ session, layout }: { session: ResultSession; layo
 
   if (!contextMethods.has(activeMethod)) return null;
 
+  const conflict = querentConflict(session.state.questionDraft, supplementary);
   const handleSelectCase = (caseId: string) => {
     setSelectedCaseId(caseId);
     const matched = caseId ? cases.find((item) => item.id === caseId) : undefined;
     const bg = getCaseQuerentBackground(matched ?? null);
     session.setSupplementary((previous) => ({
       ...previous,
-      gender: bg.gender,
-      birthDate: bg.birthDate,
-      birthYear: bg.birthYear,
+      ...bg, birthCalendar: bg.birthCalendar, pendingBackground: false,
     }));
   };
 
   return (
+    <>
     <PromptBackgroundControl
       layout={layout}
       cases={cases}
@@ -147,14 +148,23 @@ function ResultContextFields({ session, layout }: { session: ResultSession; layo
       gender={supplementary.gender}
       birthDate={supplementary.birthDate ?? ''}
       birthYearFallback={supplementary.birthDate ? undefined : supplementary.birthYear}
-      onChangeGender={(gender) => session.setSupplementary((previous) => ({ ...previous, gender }))}
+      onChangeGender={(gender) => session.setSupplementary((previous) => ({ ...previous, gender, pendingBackground: false }))}
       onChangeBirthDate={(birthDate) => session.setSupplementary((previous) => ({
         ...previous,
-        birthDate,
+        birthDate, birthCalendar: undefined, pendingBackground: false,
         birthYear: birthDate ? birthDate.slice(0, 4) : '',
       }))}
       testIdPrefix="result-prompt"
     />
+    {(supplementary.gender || supplementary.birthDate || supplementary.birthYear) && <label className="inline-flex items-center gap-1 text-xs">
+      <input type="checkbox" disabled={!!conflict} checked={!conflict && !supplementary.pendingBackground} onChange={event => {
+        const pendingBackground = !event.currentTarget.checked;
+        session.setSupplementary(previous => ({ ...previous, pendingBackground }));
+      }} />
+      附入本题（性别与{supplementary.birthCalendar ? '农历' : ''}生日）
+    </label>}
+    {conflict && <span role="alert" className="text-xs text-destructive">{conflict}</span>}
+    </>
   );
 }
 
@@ -279,7 +289,7 @@ export function ResultPromptDrawer({ session, share, hidden }: {
         shareKey={state.readingRevision}
         notice={state.promptError ? (
           <div className="workspace-prompt-refresh-notice flex flex-wrap items-center justify-between gap-2 text-sm" role="status">
-            <span>提示词更新失败，已保留当前盘面。</span>
+            <span>提示词更新失败，已保留当前盘面。若原盘资料缺失或计算口径已变化，请核对原始资料后重新排盘。</span>
             <Button variant="ghost" size="xs" className="workspace-prompt-refresh-retry" onClick={() => void session.refreshPrompt()}>
               重试更新提示词
             </Button>

@@ -2,7 +2,7 @@ import * as React from 'react';
 import { LENORMAND_SPREAD_LIST } from '../../../systems/lenormand-spreads-meta';
 import type { ThreeSpreadMode } from '../../../systems/runes';
 import { TAROT_SPREAD_CATEGORIES, TAROT_SPREAD_LIST } from '../../../systems/tarot-spreads-meta';
-import { YAPAI_ROUND_SIZE } from '../../../systems/yapai-settings';
+import { YAPAI_ROUND_SIZE, YAPAI_ROUND_LABEL } from '../../../systems/yapai-settings';
 import { createShuffledLenormandDeck, createShuffledRunesDeck, createShuffledTarotDeck, createShuffledYapaiDeck, createShuffledZiweiCardsDeck } from '../../../interactive';
 import type { CardStudioMethod, DeckStrategy, Spread } from './card-draw-types';
 import { TarotCardFace, LenormandCardFace, RuneCardFace, TraditionalCardFace } from './CardDeckArtwork';
@@ -51,6 +51,7 @@ export const cardDeckStrategies: Record<CardStudioMethod, DeckStrategy> = {
   },
   lenormand: {
     name: '雷诺曼',
+    previewLimit: 9,
     async load() {
       const { default: data } = await import('../../../systems/lenormand-data.json');
       const cards = data.cards.map(({ id, name }) => ({ id, name }));
@@ -69,7 +70,7 @@ export const cardDeckStrategies: Record<CardStudioMethod, DeckStrategy> = {
   runes: {
     name: '卢恩',
     unit: '枚',
-    manualPreviewLimit: 9,
+    previewLimit: 9,
     supportsReversal: true,
     tracksRandomPicks: true,
     canReverse: (card) => card.reversible !== false,
@@ -125,7 +126,7 @@ export const cardDeckStrategies: Record<CardStudioMethod, DeckStrategy> = {
     uniqueManualCards: true,
     hideBanner: true,
     roundSize: (spread) => spread === 'classical-full' ? YAPAI_ROUND_SIZE : undefined,
-    spreadCountLabel: (spread) => spread.id === 'classical-full' ? '32 牌 × 3 轮' : `${spread.cardCount} 牌`,
+    spreadCountLabel: (spread) => spread.id === 'classical-full' ? YAPAI_ROUND_LABEL : `${spread.cardCount} 牌`,
     async load() {
       const { YAPAI_SPREADS, YAPAI_TILES } = await import('../../../systems/yapai');
       const spreads = Object.entries(YAPAI_SPREADS).map(([id, cfg]) => ({
@@ -137,8 +138,7 @@ export const cardDeckStrategies: Record<CardStudioMethod, DeckStrategy> = {
         spreads: () => spreads,
         renderFace: (card) => {
           const tile = YAPAI_TILES.find((item) => item.id === card.id);
-          return tile ? <TraditionalCardFace key={tile.id} name={card.name} width="3.625rem"
-            doubleSix={tile.topPip === 6 && tile.bottomPip === 6}>
+          return tile ? <TraditionalCardFace key={tile.id} name={card.name} width="3.625rem">
             <LazyYapaiTileFace tile={tile} size="md" />
           </TraditionalCardFace> : null;
         },

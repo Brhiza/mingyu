@@ -3,6 +3,7 @@ import { StudioButton } from './StudioButton';
 import { CastingStepBar } from './CastingStepBar';
 import * as React from 'react';
 import { randomContext } from '../../../systems/random';
+import { isMovingYao, isYangYao } from '../../../systems/shared/hexagram-lines';
 import { computeDayangThreeChanges, rollThreeCoins, type CoinThrow, type DayangChangeStep, type DayangLineResult } from './ritual-rng';
 import { CoinTrayVisual } from './CoinTrayVisual';
 import { YarrowTrayVisual } from './YarrowTrayVisual';
@@ -185,8 +186,8 @@ export function useInteractiveLiuyaoParts({ mode, coinThrows, manualYaos, yarrow
     <div className="liuyao-reveal-stack mx-auto grid gap-1.5 w-[min(100%,_580px)] max-[680px]:gap-1" aria-label="逐爻显示六爻卦象">
       {[5, 4, 3, 2, 1, 0].map((i) => {
         const val = visibleYaos[i];
-        const isYin = val === 6 || val === 8;
-        const isMoving = val === 6 || val === 9;
+        const isYin = Boolean(val) && !isYangYao(val);
+        const isMoving = isMovingYao(val);
         const yaoLabel = YAO_PILL_CHOICES.find(([value]) => value === val)?.[1] ?? '';
 
         return <div key={i}
@@ -207,7 +208,7 @@ export function useInteractiveLiuyaoParts({ mode, coinThrows, manualYaos, yarrow
           {mode === 'manual' ? <div className="manual-yao-pill-group grid shrink-0 grid-cols-4 gap-1.5 max-[680px]:gap-1">
             {YAO_PILL_CHOICES.map(([value, label]) => {
               const isActive = manualYaos[i] === value;
-              const isMovingPill = value === 6 || value === 9;
+              const isMovingPill = isMovingYao(value);
               const stateClass = isActive
                 ? isMovingPill
                   ? 'border-[#b45309] bg-[#b45309] text-white font-semibold is-active is-moving'

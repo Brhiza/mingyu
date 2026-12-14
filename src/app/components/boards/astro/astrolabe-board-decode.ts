@@ -1,5 +1,8 @@
 import { formatAstroChartWarnings } from '../../../../systems/prompt-format';
-import { asArray, asNumber, asRecord, asString, records, type BoardComponentProps, type UnknownRecord } from '../shared/types';
+import { uniqueFlowAxisContacts } from '../../../../systems/astrolabe/synastry-axes';
+import { majorAspectRules } from '../../../../systems/astrology/natal-aspects';
+import { astroEclipseLabels, astroEventDirections, astroEventLabels, nodeTurnPrecision } from '../../../../systems/astrology/event-labels';
+import { asArray, asNumber, asRecord, asString, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
 import { readTypedAstroBoardData } from './board-utils';
 
 interface Position { longitude: number; sign: string; degreeInSign: number }
@@ -13,7 +16,7 @@ export interface AstrolabeAspect {
   type: string; name: string; deviation?: number; strength?: number; applying?: boolean;
 }
 interface AstrolabeChartFields {
-  basis?: { utcDateTime?: string; houseSystem?: string; dayChart?: boolean };
+  basis?: { utcDateTime?: string; houseSystem?: string; dayChart?: boolean; solarProjection?: string[] };
   points: AstrolabePoint[];
   derived: AstrolabePoint[];
   aspects: AstrolabeAspect[];
@@ -24,13 +27,7 @@ export type AstrolabeChart = AstrolabeChartFields & (
   | { axisStatus: 'degenerate'; houses: []; angles: []; axisDegeneracyReason?: string }
 );
 
-const LEGACY_ASPECT_TYPES: Record<string, string> = {
-  合相: 'conjunction',
-  六合: 'sextile',
-  刑相: 'square',
-  拱相: 'trine',
-  冲相: 'opposition',
-};
+const LEGACY_ASPECT_TYPES = new Map(majorAspectRules.map(({ label, type }) => [label, type] as const));
 
 function decodeAstrolabeChart(data: UnknownRecord): AstrolabeChart | undefined {
   if (!Array.isArray(data.points)) return undefined;
@@ -57,6 +54,7 @@ function decodeAstrolabeChart(data: UnknownRecord): AstrolabeChart | undefined {
       utcDateTime: asString(basis?.utcDateTime) ?? asString(data.utcDateTime),
       houseSystem: asString(basis?.houseSystem) ?? asString(data.houseSystem),
       dayChart: typeof basis?.dayChart === 'boolean' ? basis.dayChart : undefined,
+      solarProjection: strings(basis?.solarProjection),
     },
     derived: Array.isArray(data.derived) ? data.derived.filter(validPoint) : [],
     aspects: asArray(data.aspects ?? data.tightAspects).flatMap((item) => {
@@ -64,7 +62,7 @@ function decodeAstrolabeChart(data: UnknownRecord): AstrolabeChart | undefined {
       const first = asString(row?.first) ?? asString(row?.point1);
       const second = asString(row?.second) ?? asString(row?.point2);
       const name = asString(row?.name) ?? asString(row?.label);
-      const type = asString(row?.type) ?? (name ? asString(LEGACY_ASPECT_TYPES[name]) : undefined);
+      const type = asString(row?.type) ?? (name ? LEGACY_ASPECT_TYPES.get(name) : undefined);
       return first && second && type && name ? [{
         first, second, type, name,
         firstName: asString(row?.firstName) ?? asString(row?.point1Name),
@@ -102,19 +100,20 @@ function decodeAstrolabeDetails(raw: UnknownRecord) {
   if (retrogrades.length) patterns.push({ title: '逆行星体', description: retrogrades.map((r) => asString(r.name)).filter(Boolean).join('、') });
   const flow = asRecord(raw.flow);
   const transit = asRecord(flow?.transit);
-  const transitAspectList = records(transit?.aspects).slice(0, 6).map((a) =>
+  const transitAspectList = uniqueFlowAxisContacts(records(transit?.aspects)).slice(0, 6).map((a) =>
     `${asString(a.movingName) ?? ''}${asString(a.label) ?? ''}本命${asString(a.natalName) ?? ''}(${(asNumber(a.deviation) ?? 0).toFixed(1)}°)`
   ).filter(Boolean);
   const solarReturn = asRecord(flow?.solarReturn);
   const srCharts = records(solarReturn?.charts);
-  const activeSr = srCharts[srCharts.length - 1] ?? srCharts[0];
+  const activeSr = srCharts.at(-1);
   const secondary = asRecord(flow?.secondary);
   const solarArc = asRecord(flow?.solarArc);
   const firdaria = asRecord(flow?.firdaria);
   const flowPeriod = asRecord(flow?.period);
   const events = records(flowPeriod?.events);
-  const formatFlowAspects = (items: unknown[]) =>
-    records(items).slice(0, 5).map((a) => `${asString(a.movingName) ?? ''}${asString(a.label) ?? ''}本命${asString(a.natalName) ?? ''}`).filter(Boolean).join('、') || '当前无紧相位';
+  const formatFlowAspects = (items: unknown[], solarReturn = false) =>
+    uniqueFlowAxisContacts(records(items)).filter((a) => !solarReturn || a.moving !== 'sun')
+      .slice(0, 5).map((a) => `${asString(a.movingName) ?? ''}${asString(a.label) ?? ''}本命${asString(a.natalName) ?? ''}`).filter(Boolean).join('、') || '当前无紧相位';
   const flowRows = [
     ...(asString(firdaria?.summaryText) ? [{ title: '古典法达星限', description: asString(firdaria?.summaryText)! }] : []),
     ...([['年月小限', flow?.profection], ['黄道释放', flow?.zodiacalReleasing], ['星图地理', flow?.astrocartography]] as const)
@@ -129,7 +128,7 @@ function decodeAstrolabeDetails(raw: UnknownRecord) {
     ...(solarReturn ? [{
       title: '太阳返照',
       description: solarReturn.status === 'calculated' && activeSr
-        ? `${asString(activeSr.utcDateTime)?.replace('T', ' ').replace('.000Z', 'Z') ?? ''} · ${formatFlowAspects(asArray(activeSr.natalAspects))}`
+        ? `${asString(activeSr.utcDateTime)?.replace('T', ' ').replace('.000Z', 'Z') ?? ''} · ${formatFlowAspects(asArray(activeSr.natalAspects), true)}`
         : asString(solarReturn.reason) ?? '',
     }].filter((row) => row.description) : []),
     ...(secondary ? [{
@@ -150,11 +149,19 @@ function decodeAstrolabeDetails(raw: UnknownRecord) {
     }] : []),
   ];
   const warnings = formatAstroChartWarnings(asArray(raw.warnings));
-  const periodEvents = events.slice(0, 60).map((event) => ({
-    title: `${asString(event.localDateTime) ?? ''} · ${asString(event.movingName) ?? ''}${asString(event.aspectName) ?? asString(event.sign) ?? ''}`,
-    description: [asString(event.targetName) ? `触及本命 ${asString(event.targetName)}` : '', asString(event.phase), asString(event.eclipse)]
-      .filter(Boolean).join(' · ') || asString(event.kind) || '',
-  }));
+  const periodEvents = events.map((event) => {
+    const kind = asString(event.kind) ?? '', zone = asNumber(event.timezone);
+    const direction = asString(event.direction), eclipse = asString(event.eclipse), house = asNumber(event.house);
+    const offset = zone === undefined ? '' : ` UTC${zone >= 0 ? '+' : ''}${zone}`;
+    return {
+      title: `${asString(event.localDateTime) ?? ''}${offset} · ${astroEventLabels[kind] ?? kind}`,
+      description: [asString(event.movingName), asString(event.aspectName),
+        asString(event.targetName) && `${kind === 'transit_aspect' ? '本命' : ''}${asString(event.targetName)}`,
+        asString(event.sign), house && `第${house}宫`, direction && (astroEventDirections[direction] ?? direction),
+        asString(event.phase), eclipse && (astroEclipseLabels[eclipse] ?? eclipse),
+        kind === 'station' && event.moving === 'true_node' && nodeTurnPrecision].filter(Boolean).join(' · '),
+    };
+  });
   return { facts, patterns, flowRows, warnings, periodEvents, periodEventCount: events.length };
 }
 

@@ -1,9 +1,12 @@
+import { findProps, hookHarness, mockImports } from './react-harness';
+import { candidateWindows } from '../../src/app/components/boards/shared/types';
+import { setGlobal, createMemoryStorage, installStorage } from '../fixtures/browser';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test, type TestContext, describe } from 'node:test';
 import { type AgentApiMessage } from '../../src/ai';
 import { createCdpConnection } from '../../scripts/browser-cdp.mjs';
-import { buildInitialRangeSeed, resolveRangeScanLocation, resolveScanEndpoints, BirthRangeScanPanel } from '../../src/app/components/BirthRangeScanPanel';
+import { buildInitialRangeSeed, resolveScanEndpoints, BirthRangeScanPanel } from '../../src/app/components/BirthRangeScanPanel';
 import { deleteFloorPlanImageBlob } from '../../src/app/components/fengshui/fengshui-store';
 import { restoreResultFromLocationAction, type ActiveResultMeta } from '../../src/app/workspace-result-restore';
 import { loadResultSnapshot, parseWorkspaceLocation, saveResultSnapshot } from '../../src/app/workspace-router';
@@ -28,11 +31,9 @@ import { commitAgentSessions, createEmptyAgentSession, loadAgentSessions, mergeC
 import { HISTORY_META_STORE, HISTORY_RESULT_STORE } from '../../src/web/workspace/history-db';
 import { assembleMultiCompatResult, DEFAULT_COMPAT_SYSTEMS, readSavedCompatSystems, type CompatComputedEntry } from '../../src/web/workspace/multi-compat';
 import worker from '../../src/worker';
-import { registerHooks } from 'node:module';
 import {
   buildResultPageRepromptRequest,
   buildPromptFollowUps,
-  buildRepromptOptions,
   estimatePromptTokens,
   formatPromptForTier,
   resolveResultQuestion,
@@ -40,6 +41,8 @@ import {
 } from '../../src/app/components/result/result-prompt';
 import { calculate } from '../../src/calculate';
 import { loadGlobalRules, applyGlobalRulesToPayload, DEFAULT_GLOBAL_RULES, saveGlobalRules } from '../../src/web/web-settings';
+import { runMultiCompat } from '../../src/web/workspace/multi-compat';
+import { resolveCalculationRequest } from '../../src/web/workspace/calculation-request';
 import { buildResultPageInputKey, calculateResult } from '../../src/app/components/result/calculate-result';
 import { chartPromptMessages } from '../../src/app/components/shared/useStreamingChartReading';
 import { createResultState } from '../../src/app/components/result/result-state';
@@ -88,26 +91,6 @@ describe("result restoration and browser boundaries", () => {
     let resolve!: (value: T) => void;
     const promise = new Promise<T>((done) => { resolve = done; });
     return { promise, resolve };
-  }
-
-  function setGlobal(t: TestContext, name: string, value: unknown) {
-    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { value, configurable: true });
-    t.after(() => {
-      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
-
-  function memoryStorage() {
-    const map = new Map<string, string>();
-    return {
-      get length() { return map.size; },
-      key: (index: number) => [...map.keys()][index] ?? null,
-      getItem: (key: string) => map.get(key) ?? null,
-      setItem: (key: string, value: string) => { map.set(key, value); },
-      removeItem: (key: string) => { map.delete(key); },
-    };
   }
 
   test('冷启动巴黎档案等待地点库，未知地点不能获得默认北京坐标', () => {
@@ -198,7 +181,7 @@ describe("result restoration and browser boundaries", () => {
   });
 
   test('临时结果按浏览器历史条目分别恢复，只保留最近六项', async (t) => {
-    const sessionStorage = memoryStorage();
+    const sessionStorage = createMemoryStorage();
     const history = { state: { mingyuResultEntryId: 'one' } };
     setGlobal(t, 'window', { sessionStorage, history });
     const route = parseWorkspaceLocation('/result/tarot', '?mode=divination', routeDefaults);
@@ -225,7 +208,7 @@ describe("result restoration and browser boundaries", () => {
   });
 
   test('历史事务中止后完整回退，两种存储同时失败时保留旧盘，迟到读取不提交', async (t) => {
-    const stored = memoryStorage();
+    const stored = createMemoryStorage();
     const oldResult = { data: { drawn: ['old'] } };
     const old = { id: 'old', method: 'tarot', question: '抽牌', inputJson: '{}', updatedAt: '2026-01-01' };
     const plotRead = deferred();
@@ -313,7 +296,7 @@ describe("result restoration and browser boundaries", () => {
       },
     });
     const win = new EventTarget();
-    setGlobal(t, 'window', Object.assign(win, { sessionStorage: memoryStorage(), history: {} }));
+    setGlobal(t, 'window', Object.assign(win, { sessionStorage: createMemoryStorage(), history: {} }));
     const notices: string[] = [];
     win.addEventListener('mingyu:toast', (event) => notices.push((event as CustomEvent).detail.message));
 
@@ -462,7 +445,7 @@ describe("result restoration and browser boundaries", () => {
   });
 
   test('跨标签乱序完成后，重读会话保留发送序号、工具组以及已有旧轮次', () => {
-    const storage = memoryStorage() as Storage;
+    const storage = createMemoryStorage() as Storage;
     const session = createEmptyAgentSession();
     const old = { role: 'user' as const, content: '早期问题' };
     session.apiHistory = [old, { role: 'assistant', content: '早期回复' }];
@@ -488,43 +471,22 @@ describe("result restoration and browser boundaries", () => {
     assert.deepEqual(restored.apiHistory.filter((msg) => msg.role === 'tool').map((msg) => msg.tool_call_id), ['a', 'b']);
   });
 
+  test('候选盘区分重复时段、跨午夜和不足一分钟的出生区间', () => {
+    const windows = candidateWindows([
+      { startTimestamp: Date.parse('2024-11-03T05:00Z'), endTimestamp: Date.parse('2024-11-03T06:00Z'), timezone: -4 },
+      { startTimestamp: Date.parse('2024-11-03T06:00Z'), endTimestamp: Date.parse('2024-11-03T07:00Z'), timezone: -5 },
+    ]);
+    assert.deepEqual(windows.map(({ label }) => label), ['01:00 UTC-4', '01:00 UTC-5']);
+    assert.deepEqual(windows.map(({ span }) => span), ['01:00–02:00 UTC-4', '01:00–02:00 UTC-5']);
+    const midnight = Date.parse('2024-10-01T00:00:00+08:00');
+    const spans = [0, 1_000, 2_000].map((delta) => ({
+      startTimestamp: midnight - 1_000, endTimestamp: midnight + delta, timezone: 8,
+    }));
+    assert.deepEqual(candidateWindows(spans).map(({ span }) => span),
+      ['23:59:59–24:00:00', '23:59:59–次日00:00:01', '23:59:59–次日00:00:02']);
+  });
+
   describe('history restore and settings', () => {
-    function setGlobal(t: TestContext, key: string, value: unknown) {
-      const previous = Object.getOwnPropertyDescriptor(globalThis, key);
-      Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-      t.after(() => {
-        if (previous) Object.defineProperty(globalThis, key, previous);
-        else Reflect.deleteProperty(globalThis, key);
-      });
-    }
-
-    function mockImports(t: TestContext, modules: Record<string, Record<string, object>>) {
-      const registry = `r8-test:${t.name}`;
-      setGlobal(t, registry, modules);
-      const hook = registerHooks({
-        resolve(specifier, context, next) {
-          const parent = context.parentURL?.split('/').at(-1) ?? '';
-          const replacement = modules[parent]?.[specifier];
-          if (!replacement) return next(specifier, context);
-          const path = [registry, parent, specifier].map((part) => `[${JSON.stringify(part)}]`).join('');
-          const source = Object.keys(replacement).map((key) => `export const ${key} = globalThis${path}.${key};`).join('\n');
-          return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
-        },
-      });
-      t.after(() => hook.deregister());
-    }
-
-    function memoryStorage(t: TestContext) {
-      const values = new Map<string, string>();
-      const storage = {
-        getItem: (key: string) => values.get(key) ?? null,
-        setItem(key: string, value: string) { values.set(key, value); },
-        removeItem: (key: string) => values.delete(key),
-      } as Storage;
-      setGlobal(t, 'localStorage', storage);
-      return storage;
-    }
-
     class TestElement extends EventTarget {
       classList = { toggle() {}, remove() {} };
       attributes = new Map<string, string>();
@@ -541,64 +503,13 @@ describe("result restoration and browser boundaries", () => {
       querySelectorAll() { return []; }
     }
 
-    function reactHarness(t: TestContext) {
-      const slots: unknown[] = [];
-      const effects = new Map<number, { deps: readonly unknown[]; cleanup?: () => void }>();
-      const queue: (() => void)[] = [];
-      let cursor = 0;
-      const useState = <T>(initial: T | (() => T)) => {
-        const slot = cursor++;
-        if (!(slot in slots)) slots[slot] = typeof initial === 'function' ? (initial as () => T)() : initial;
-        return [slots[slot] as T, (value: T | ((previous: T) => T)) => {
-          slots[slot] = typeof value === 'function' ? (value as (previous: T) => T)(slots[slot] as T) : value;
-        }] as const;
-      };
-      const useEffect = (run: () => void | (() => void), deps: readonly unknown[]) => {
-        const slot = cursor++;
-        const previous = effects.get(slot);
-        if (previous?.deps.length === deps.length && deps.every((value, i) => Object.is(value, previous.deps[i]))) return;
-        queue.push(() => {
-          previous?.cleanup?.();
-          effects.set(slot, { deps, cleanup: run() || undefined });
-        });
-      };
-      t.after(() => [...effects.values()].reverse().forEach(({ cleanup }) => cleanup?.()));
-      return {
-        hooks: {
-          useState, useEffect, useLayoutEffect: useEffect,
-          useRef: <T>(current: T) => useState({ current })[0],
-          useMemo: <T>(factory: () => T) => useState(factory)[0],
-          useCallback: <T>(callback: T) => callback,
-          useSyncExternalStore: <T>(_subscribe: unknown, getSnapshot: () => T) => getSnapshot(),
-        },
-        render<T>(component: () => T) {
-          cursor = 0;
-          const rendered = component();
-          queue.splice(0).forEach((run) => run());
-          return rendered;
-        },
-      };
-    }
-
-    function findProps(tree: unknown, matches: (props: Record<string, unknown>) => boolean): Record<string, unknown> | undefined {
-      if (Array.isArray(tree)) {
-        for (const child of tree) {
-          const found = findProps(child, matches);
-          if (found) return found;
-        }
-      } else if (tree && typeof tree === 'object' && 'props' in tree) {
-        const props = tree.props as Record<string, unknown>;
-        return matches(props) ? props : findProps(props.children, matches);
-      }
-    }
-
-    test('backup resets an equal saved Settings draft, updates tab destinations and syncs the mounted Me switch', async (t) => {
-      const workspace = reactHarness(t);
-      const modal = reactHarness(t);
-      const route = reactHarness(t);
-      const navigation = reactHarness(t);
-      const me = reactHarness(t);
-      const storage = memoryStorage(t);
+    test('backup resets an equal saved Settings draft, updates tab destinations and syncs the mounted Me theme picker', async (t) => {
+      const workspace = hookHarness(t);
+      const modal = hookHarness(t);
+      const route = hookHarness(t);
+      const navigation = hookHarness(t);
+      const me = hookHarness(t);
+      const storage = installStorage(t);
       const root = new TestElement();
       const themeObservers = new Set<() => void>();
       setGlobal(t, 'document', { documentElement: root });
@@ -635,7 +546,8 @@ describe("result restoration and browser boundaries", () => {
       const { BACKUP_FORMAT_TAG, importLocalDataBackupAsync } = await import('../../src/web/workspace/data-backup');
       const initial = { ...catalog.DEFAULT_WORKSPACE_PREFERENCES, theme: 'jade' as const };
       catalog.saveWorkspacePreferences(initial);
-      catalog.setDisplayThemeMode('light');
+      assert.equal(catalog.getDisplayThemePreference(), 'auto');
+      await catalog.setDisplayThemeMode('light');
       const prefs = () => workspace.render(useWorkspacePreferences).preferences;
       const renderRoute = () => route.render(() => useWorkspaceRouteState(prefs()));
       const initialRoute = renderRoute();
@@ -649,13 +561,13 @@ describe("result restoration and browser boundaries", () => {
       }));
       const general = () => findProps(settings(), (props) => 'draft' in props && 'colorScheme' in props)!;
       const noop = () => {};
-      const meSwitch = () => findProps(me.render(() => MePage({
+      const meThemePicker = () => findProps(me.render(() => MePage({
         activeCase: null, caseCount: 0, historyCount: 0, aiActive: false,
         onOpenCases: noop, onNewCase: noop, onOpenCaseChart: noop, onOpenHistory: noop, onOpenTools: noop,
         onOpenFortune: noop, onOpenConnect: noop, onOpenSettings: noop,
-      })), (props) => props['aria-label'] === '切换深色模式')!;
-      assert.equal(meSwitch().checked, false);
-      function restore(preferences: typeof workspacePrefs, mode: 'dark' | 'light') {
+      })), (props) => 'value' in props && 'onChange' in props && ['light', 'dark', 'auto'].includes(String(props.value)))!;
+      assert.equal(meThemePicker().value, 'light');
+      function restore(preferences: typeof workspacePrefs, mode: 'dark' | 'light' | 'auto') {
         return importLocalDataBackupAsync(JSON.stringify({
           format: BACKUP_FORMAT_TAG, schemaVersion: 1,
           items: { mingyu_workspace_preferences_v5: JSON.stringify(preferences), 'mingyu-theme-mode': mode },
@@ -667,17 +579,34 @@ describe("result restoration and browser boundaries", () => {
       const edited = { ...initial, theme: 'indigo', defaultChartFeature: 'ziwei', defaultDivinationFeature: 'tarot' };
       (general().setDraft as (value: unknown) => void)(edited);
       assert.deepEqual(saved, edited);
-      assert.equal(meSwitch().checked, true);
+      assert.equal(meThemePicker().value, 'dark');
       assert.equal(renderRoute().preferredPersonalChartTab, initial.defaultChartFeature);
       assert.equal(renderRoute().currentDivinationMethod, initial.defaultDivinationFeature);
 
       const next = { ...initial, defaultChartFeature: 'ziwei', defaultDivinationFeature: 'tarot' } as const;
       assert.equal((await restore(next, 'light')).settingsRestored, 2);
-      assert.equal(meSwitch().checked, false);
-      catalog.setDisplayThemeMode('dark');
+      assert.equal(meThemePicker().value, 'light');
+      await catalog.setDisplayThemeMode('dark');
       for (const observer of themeObservers) observer();
-      assert.equal(meSwitch().checked, true);
+      assert.equal(meThemePicker().value, 'dark');
 
+      const { withSettingsWriteLock } = await import('../../src/lib/settings-lock');
+      const release = Promise.withResolvers<void>();
+      const pendingWrite = withSettingsWriteLock(() => release.promise);
+      const change = (meThemePicker().onChange as (mode: string) => Promise<void>)('auto');
+      try {
+        assert.equal(storage.getItem('mingyu-theme-mode'), 'dark');
+        assert.equal(root.getAttribute('data-theme'), 'dark');
+      } finally {
+        release.resolve();
+        await pendingWrite;
+        await change;
+      }
+      assert.equal(storage.getItem('mingyu-theme-mode'), 'auto');
+      assert.equal(root.getAttribute('data-theme'), null);
+      assert.equal(meThemePicker().value, 'auto');
+      assert.equal((await restore(next, 'auto')).settingsRestored, 2);
+      assert.equal(general().colorScheme, 'auto');
       const routeAfterRestore = renderRoute();
       assert.equal(routeAfterRestore.activeRoute, initialRoute.activeRoute);
       const destinations: string[] = [];
@@ -738,8 +667,7 @@ describe("result restoration and browser boundaries", () => {
     assert.doesNotMatch(transformResultPrompt(raw, 'bazi', { ...state, promptDensityTier: 'brief' }), /【指定解读框架：/);
     assert.doesNotMatch(transformResultPrompt(raw, 'bazi', { ...state, promptDensityTier: 'deep' }), /【指定解读框架：/);
 
-    const promptOptions = buildRepromptOptions('liuyao', '工作跳槽是否顺利？', DEFAULT_SUPPLEMENTARY_VALUES, true, { custom: 1 });
-    assert.deepEqual(promptOptions, { custom: 1, includeClassics: true, liuyaoTemplate: 'shiye' });
+    const promptOptions = { custom: 1, includeClassics: true, topicId: 'career' };
     const timeBasis = { source: 'original' };
     const currentTime = '2026-06-01T00:00:00.000Z';
     const latestResult = { data: {}, timeBasis, promptOptions: { includeClassics: false } };
@@ -889,22 +817,8 @@ describe("result restoration and browser boundaries", () => {
 
 describe("bazi relations and density", () => {
   function installMemoryStorage(t: TestContext) {
-    const map = new Map<string, string>();
-    const storage: Storage = {
-      get length() { return map.size; },
-      clear() { map.clear(); },
-      key: (index) => Array.from(map.keys())[index] ?? null,
-      getItem: (key) => map.get(key) ?? null,
-      setItem: (key, value) => { map.set(key, value); },
-      removeItem: (key) => { map.delete(key); },
-    };
-    const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-    Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });
-    t.after(() => {
-      writeBoardDensity('simple', storage);
-      if (original) Object.defineProperty(globalThis, 'localStorage', original);
-      else Reflect.deleteProperty(globalThis, 'localStorage');
-    });
+    const storage = installStorage(t);
+    t.after(() => { writeBoardDensity('simple', storage); });
     return storage;
   }
 
@@ -1339,7 +1253,7 @@ describe("bazi relations and density", () => {
     });
     assert.deepEqual(
       qimenFeipan[0]!.fields.map((field) => `${field.group}.${field.key}`),
-      ['casting.qimenDefaultMethod', 'qimen.juMethod', 'qimen.centerPalace', 'qimen.feipanMode'],
+      ['casting.qimenDefaultMethod', 'qimen.juMethod', 'qimen.feipanMode', 'qimen.centerPalace'],
     );
 
     const baziSections = getMethodSchoolRuleSections('bazi');
@@ -1347,7 +1261,7 @@ describe("bazi relations and density", () => {
     assert.equal(baziSections.reduce((sum, sec) => sum + sec.fields.length, 0), 22);
 
     assert.deepEqual(getMethodSchoolRuleSections('taiyi'), []);
-    assert.deepEqual(getMethodSchoolRuleSections('meihua'), []);
+    assert.deepEqual(getMethodSchoolRuleSections('meihua')[0].fields.map(field => field.key), ['ziHourMode']);
 
     const customRules = {
       ...DEFAULT_GLOBAL_RULES,
@@ -1384,25 +1298,9 @@ describe("bazi relations and density", () => {
 });
 
 describe("birth place save and board title", () => {
-  function replaceGlobal(t: TestContext, key: string, value: unknown) {
-    const original = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
-    t.after(() => original ? Object.defineProperty(globalThis, key, original) : Reflect.deleteProperty(globalThis, key));
-  }
-
   function setupBrowserStorage(t: TestContext) {
-    const rows = new Map<string, string>();
-    const storage: Storage = {
-      get length() { return rows.size; },
-      getItem: (key) => rows.get(key) ?? null,
-      key: (index) => [...rows.keys()][index] ?? null,
-      setItem: (key, value) => { rows.set(key, String(value)); },
-      removeItem: (key) => { rows.delete(key); },
-      clear: () => { rows.clear(); },
-    };
-    const win = { localStorage: storage, dispatchEvent: () => true } as unknown as Window;
-    replaceGlobal(t, 'localStorage', storage);
-    replaceGlobal(t, 'window', win);
+    const storage = installStorage(t);
+    setGlobal(t, 'window', { localStorage: storage, dispatchEvent: () => true });
     return storage;
   }
 
@@ -1513,12 +1411,12 @@ describe("birth place save and board title", () => {
       closest: (selector: string) => (selector === '[data-dialog-layer="nested"]' ? {} : null),
     } as unknown as Element;
     const outsideEl = { closest: () => null } as unknown as Element;
-    replaceGlobal(t, 'Element', class MockElement {});
+    setGlobal(t, 'Element', class MockElement {});
     Object.setPrototypeOf(nestedEl, (globalThis as { Element: { prototype: object } }).Element.prototype);
     Object.setPrototypeOf(outsideEl, (globalThis as { Element: { prototype: object } }).Element.prototype);
 
     let hasNested = true;
-    replaceGlobal(t, 'document', {
+    setGlobal(t, 'document', {
       querySelector: (selector: string) => (hasNested && selector === '[data-dialog-layer="nested"]' ? {} : null),
     });
 
@@ -1541,7 +1439,7 @@ describe("birth place save and board title", () => {
 
     // drawer 层级同样在 base/nested 弹窗开启时阻止关闭
     let hasBaseOrNested = true;
-    replaceGlobal(t, 'document', {
+    setGlobal(t, 'document', {
       querySelector: (selector: string) => (hasBaseOrNested && selector.includes('[data-dialog-layer="base"]') ? {} : null),
     });
     let drawerClosed = 0;
@@ -1684,28 +1582,10 @@ describe("birth place save and board title", () => {
     assert.match(astroSynastryHtml, /李白 × 李清照 的西洋星盘合盘/);
   });
 
-  function installStorage(t: TestContext): Storage {
-    const values = new Map<string, string>();
-    const storage: Storage = {
-      get length() { return values.size; },
-      key: (index) => [...values.keys()][index] ?? null,
-      getItem: (key) => values.get(key) ?? null,
-      setItem: (key, value) => { values.set(key, value); },
-      removeItem: (key) => { values.delete(key); },
-      clear: () => values.clear(),
-    };
-    for (const [name, value] of Object.entries({
-      localStorage: storage,
-      sessionStorage: storage,
-      window: Object.assign(new EventTarget(), { localStorage: storage, sessionStorage: storage }),
-    })) {
-      const previous = Object.getOwnPropertyDescriptor(globalThis, name);
-      Object.defineProperty(globalThis, name, { configurable: true, value });
-      t.after(() => {
-        if (previous) Object.defineProperty(globalThis, name, previous);
-        else Reflect.deleteProperty(globalThis, name);
-      });
-    }
+  function installSharedStorage(t: TestContext) {
+    const storage = installStorage(t);
+    setGlobal(t, 'sessionStorage', storage);
+    setGlobal(t, 'window', Object.assign(new EventTarget(), { localStorage: storage, sessionStorage: storage }));
     return storage;
   }
 
@@ -1716,7 +1596,7 @@ describe("birth place save and board title", () => {
   });
 
   test('旧运势报告可在未配置 AI 时查看，新版写入仅淘汰旧的带指纹报告', async (t) => {
-    const storage = installStorage(t);
+    const storage = installSharedStorage(t);
     t.mock.timers.enable({ apis: ['Date'], now: new Date(2025, 0, 15, 12) });
     const legacyKey = 'monthly:2025-01:general';
     const legacy = {
@@ -1754,7 +1634,7 @@ describe("birth place save and board title", () => {
   } as const;
 
   test('严格备份逐项拒绝非法命主与区间时区，合法 IANA、回拨偏移和固定时区可导入', async (t) => {
-    const storage = installStorage(t);
+    const storage = installSharedStorage(t);
     const badRange = { ...newYorkPerson, id: 'bad-range', timeReverseBirthRange: { ...validRange, timeZoneId: 'America/Invalid' } };
     const badZone = { ...newYorkPerson, id: 'bad-zone', timeZoneId: 'America/Invalid' };
     const badWrappedZone = { id: 'bad-wrapped', input: { year: '2024', month: '11', day: '3', timeZoneId: '+05:30' } };
@@ -1916,18 +1796,9 @@ describe("minglu wiki board", () => {
     assert.equal(ziwei.match(/<article[^>]+minglu-ziwei-card/g)?.length, 12);
   });
 
-  function useGlobal(t: TestContext, key: string, value: unknown) {
-    const before = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { value, configurable: true });
-    t.after(() => {
-      if (before) Object.defineProperty(globalThis, key, before);
-      else Reflect.deleteProperty(globalThis, key);
-    });
-  }
-
   test('命录网页默认全算，按缺少地点策略构造载荷并合并全局规则', (t) => {
     const storage = new Map<string, string>();
-    useGlobal(t, 'localStorage', {
+    setGlobal(t, 'localStorage', {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => storage.set(key, value),
     });
@@ -2009,8 +1880,7 @@ describe("minglu wiki board", () => {
       range: { start: '1990-05-15T02:30:00Z', end: '1990-05-15T02:30:01Z' },
     };
     const astroCalc = await calculateResult(state, {
-      mode: 'divination', activeMethod: 'astrolabe-range', domainHint: 'personal-chart', featureId: 'range',
-      entryId: 'r1', url: '/result/astrolabe-range', initialPayload: astroInitial,
+      mode: 'divination', activeMethod: 'astrolabe-range', initialPayload: astroInitial,
     }, '比较范围盘', controller.signal);
     assert.deepEqual(astroCalc.payload.options, { houseSystem: 'whole_sign' });
     assert.deepEqual(astroCalc.payload.prompt, { includeClassics: true });
@@ -2018,8 +1888,7 @@ describe("minglu wiki board", () => {
     assert.equal(astroBranches[0]?.first.basis.houseSystem, 'whole_sign');
 
     const qzCalc = await calculateResult(state, {
-      mode: 'divination', activeMethod: 'qizheng-range', domainHint: 'personal-chart', featureId: 'range',
-      entryId: 'r2', url: '/result/qizheng-range', initialPayload: astroInitial,
+      mode: 'divination', activeMethod: 'qizheng-range', initialPayload: astroInitial,
     }, '比较范围盘', controller.signal);
     assert.deepEqual(qzCalc.payload.options, { nodeModel: 'mean' });
     assert.deepEqual(qzCalc.payload.prompt, { includeClassics: true });
@@ -2044,6 +1913,39 @@ describe("multi hecan", () => {
     longitude: 116.4,
     latitude: 39.9,
     timezone: 8,
+  });
+
+  test('单项合盘切换流年和输出语言，缓存与最终请求保持一致', async () => {
+    const state = createResultState();
+    const ctx = { mode: 'compatibility', activeMethod: 'maya', person: exactPerson, partner: exactPerson } as const;
+    state.currentCtx = ctx;
+    state.compatViewMode = 'single';
+    const run = () => calculateResult(state, ctx, '比较合盘', new AbortController().signal);
+    state.selectedOutputLanguage = 'en';
+    for (const year of [2029, 2030]) {
+      state.selectedFlowYear = year;
+      const { payload, result } = await run();
+      assert.equal(payload.outputLanguage, 'en');
+      assert.equal(result.outputLanguage, 'en');
+    }
+    state.selectedOutputLanguage = 'zh-CN';
+    assert.equal((await run()).result.outputLanguage, undefined);
+    assert.equal(state.getResultViewState()?.outputLanguage, 'zh-CN');
+    const rules = structuredClone(loadGlobalRules());
+    rules.prompt.outputLanguage = 'en';
+    assert.equal(resolveCalculationRequest('maya', {}, { includeClassics: false, outputLanguage: 'zh-CN' }, rules).outputLanguage, undefined);
+  });
+
+  test('取消合参、合盘后不发布部分结果或填充缓存', async () => {
+    const state = createResultState();
+    const controller = new AbortController();
+    const options = { signal: controller.signal, cache: new Map() };
+    const personal = runMultiHecan({ person: exactPerson, selectedSystems: ['bazi', 'ziwei'], question: '取消', options });
+    const pair = runMultiCompat({ person1: exactPerson, person2: exactPerson, relationship: state.compatRelationship,
+      selectedSystems: ['maya', 'suyao'], question: '取消', options });
+    controller.abort();
+    await Promise.all([personal, pair].map(promise => assert.rejects(promise, { name: 'AbortError' })));
+    assert.equal(options.cache.size, 0);
   });
 
   test('Web 合参重组会保留农历档案的公历生日，按历史参考日切换未成年守卫', () => {
@@ -2472,64 +2374,47 @@ describe("multi hecan", () => {
     assert.doesNotMatch(switched.result.prompt.text, /八字|十神|八字紫微/);
   });
 
+  function entry(systemId: HecanSystemId, data: unknown): HecanComputedEntry {
+    return { systemId, payload: {}, result: { data, prompt: { text: '' } } };
+  }
+
   test('弱信号裁剪：单星、单门与太阳/上升元素粗规则不再升级为强共振，无强证据时仅保留独立盘面事实', () => {
     const weakComputedMap: Partial<Record<HecanSystemId, HecanComputedEntry>> = {
-      ziwei: {
-        systemId: 'ziwei',
-        payload: {},
-        result: {
-          data: {
-            basis: { utcDateTime: '1990-05-15T02:30:00.000Z' },
-            natal: {
-              soulBranch: '午',
-              bodyBranch: '申',
-              fiveElementsClass: '水二局',
-              patterns: [],
-              palaces: [
-                { name: '命宫', index: 6, majorStars: [{ name: '太阳' }], minorStars: [] },
-                { name: '财帛', index: 2, majorStars: [{ name: '太阴' }], minorStars: [] },
-                { name: '官禄', index: 10, majorStars: [{ name: '天梁' }], minorStars: [] },
-                { name: '夫妻', index: 4, majorStars: [{ name: '天同' }], minorStars: [] },
-              ],
-            },
-          },
-          prompt: { text: '' },
+      ziwei: entry('ziwei', {
+        basis: { utcDateTime: '1990-05-15T02:30:00.000Z' },
+        natal: {
+          soulBranch: '午',
+          bodyBranch: '申',
+          fiveElementsClass: '水二局',
+          patterns: [],
+          palaces: [
+            { name: '命宫', index: 6, majorStars: [{ name: '太阳' }], minorStars: [] },
+            { name: '财帛', index: 2, majorStars: [{ name: '太阴' }], minorStars: [] },
+            { name: '官禄', index: 10, majorStars: [{ name: '天梁' }], minorStars: [] },
+            { name: '夫妻', index: 4, majorStars: [{ name: '天同' }], minorStars: [] },
+          ],
         },
-      },
-      astrolabe: {
-        systemId: 'astrolabe',
-        payload: {},
-        result: {
-          data: {
-            points: [
-              { id: 'sun', name: '太阳', sign: '白羊座', house: 5 },
-              { id: 'moon', name: '月亮', sign: '双子座', house: 7 },
-              { id: 'venus', name: '金星', sign: '狮子座', house: 9 },
-            ],
-            angles: [{ id: 'asc', name: '上升', sign: '射手座' }],
-            aspects: [],
-            patterns: [],
-          },
-          prompt: { text: '' },
+      }),
+      astrolabe: entry('astrolabe', {
+        points: [
+          { id: 'sun', name: '太阳', sign: '白羊座', house: 5 },
+          { id: 'moon', name: '月亮', sign: '双子座', house: 7 },
+          { id: 'venus', name: '金星', sign: '狮子座', house: 9 },
+        ],
+        angles: [{ id: 'asc', name: '上升', sign: '射手座' }],
+        aspects: [],
+        patterns: [],
+      }),
+      'qimen-lifetime': entry('qimen-lifetime', {
+        baseChart: {
+          isYangDun: true,
+          juShu: 1,
+          zhiFu: '天蓬',
+          zhiShi: '开门',
+          jiuGongGe: [],
         },
-      },
-      'qimen-lifetime': {
-        systemId: 'qimen-lifetime',
-        payload: {},
-        result: {
-          data: {
-            baseChart: {
-              isYangDun: true,
-              juShu: 1,
-              zhiFu: '天蓬',
-              zhiShi: '开门',
-              jiuGongGe: [],
-            },
-            topicCandidates: [],
-          },
-          prompt: { text: '' },
-        },
-      },
+        topicCandidates: [],
+      }),
     };
 
     const res = assembleMultiHecanResult({
@@ -2550,43 +2435,29 @@ describe("multi hecan", () => {
 
   test('不兼容时间基准与不可比精度：输出时间对齐提醒、跳过跨盘互证且不强凑一致结论', () => {
     const mismatchMap: Partial<Record<HecanSystemId, HecanComputedEntry>> = {
-      bazi: {
-        systemId: 'bazi',
-        payload: {},
-        result: {
-          data: {
-            chart: {
-              basis: { utcTimestamp: Date.parse('1990-05-15T02:30:00.000Z') },
-              pillars: {
-                year: { ganZhi: '庚午', tenGod: '比肩' },
-                month: { ganZhi: '辛巳', tenGod: '劫财' },
-                day: { gan: '庚', zhi: '辰', ganZhi: '庚辰', stemElement: '金', tenGod: '日主', hiddenStems: [] },
-                hour: { ganZhi: '辛巳', tenGod: '劫财' },
-              },
-              strength: { status: '偏强' },
-              patternOverview: { pattern: '七杀格', status: '成格' },
-              usefulGod: { favorableWuxing: ['水', '木'] },
-            },
+      bazi: entry('bazi', {
+        chart: {
+          basis: { utcTimestamp: Date.parse('1990-05-15T02:30:00.000Z') },
+          pillars: {
+            year: { ganZhi: '庚午', tenGod: '比肩' },
+            month: { ganZhi: '辛巳', tenGod: '劫财' },
+            day: { gan: '庚', zhi: '辰', ganZhi: '庚辰', stemElement: '金', tenGod: '日主', hiddenStems: [] },
+            hour: { ganZhi: '辛巳', tenGod: '劫财' },
           },
-          prompt: { text: '' },
+          strength: { status: '偏强' },
+          patternOverview: { pattern: '七杀格', status: '成格' },
+          usefulGod: { favorableWuxing: ['水', '木'] },
         },
-      },
-      ziwei: {
-        systemId: 'ziwei',
-        payload: {},
-        result: {
-          data: {
-            basis: { utcDateTime: '1990-05-15T06:30:00.000Z' },
-            natal: {
-              soulBranch: '子',
-              bodyBranch: '午',
-              fiveElementsClass: '水二局',
-              palaces: [{ name: '命宫', index: 0, majorStars: [{ name: '紫微', brightness: '庙', mutagen: '权' }], minorStars: [] }],
-            },
-          },
-          prompt: { text: '' },
+      }),
+      ziwei: entry('ziwei', {
+        basis: { utcDateTime: '1990-05-15T06:30:00.000Z' },
+        natal: {
+          soulBranch: '子',
+          bodyBranch: '午',
+          fiveElementsClass: '水二局',
+          palaces: [{ name: '命宫', index: 0, majorStars: [{ name: '紫微', brightness: '庙', mutagen: '权' }], minorStars: [] }],
         },
-      },
+      }),
     };
 
     const res = assembleMultiHecanResult({
@@ -2613,160 +2484,114 @@ describe("multi hecan", () => {
 
   test('复杂星盘复合条件（2/10宫聚星+紧相位+T字刑+庙旺）与非八字紫微多体系组合不自动视为跨体系等价', () => {
     const compoundMap: Partial<Record<HecanSystemId, HecanComputedEntry>> = {
-      bazi: {
-        systemId: 'bazi',
-        payload: {},
-        result: {
-          data: {
-            chart: {
-              basis: { utcTimestamp: Date.parse('1990-05-15T06:30:00.000Z') },
-              pillars: {
-                year: { ganZhi: '庚午', tenGod: '比肩' },
-                month: { ganZhi: '辛巳', tenGod: '劫财' },
-                day: { gan: '庚', zhi: '辰', ganZhi: '庚辰', stemElement: '金', tenGod: '日主', hiddenStems: [] },
-                hour: { ganZhi: '癸未', tenGod: '伤官' },
-              },
-              strength: { status: '偏强' },
-              patternOverview: { pattern: '正财格', status: '成格' },
-              usefulGod: { favorableWuxing: ['水', '木'] },
-            },
+      bazi: entry('bazi', {
+        chart: {
+          basis: { utcTimestamp: Date.parse('1990-05-15T06:30:00.000Z') },
+          pillars: {
+            year: { ganZhi: '庚午', tenGod: '比肩' },
+            month: { ganZhi: '辛巳', tenGod: '劫财' },
+            day: { gan: '庚', zhi: '辰', ganZhi: '庚辰', stemElement: '金', tenGod: '日主', hiddenStems: [] },
+            hour: { ganZhi: '癸未', tenGod: '伤官' },
           },
-          prompt: { text: '' },
+          strength: { status: '偏强' },
+          patternOverview: { pattern: '正财格', status: '成格' },
+          usefulGod: { favorableWuxing: ['水', '木'] },
         },
-      },
-      ziwei: {
-        systemId: 'ziwei',
-        payload: {},
-        result: {
-          data: {
-            basis: { utcDateTime: '1990-05-15T06:30:00.000Z' },
-            natal: {
-              soulBranch: '午',
-              bodyBranch: '申',
-              fiveElementsClass: '土五局',
-              patterns: [{ name: '君臣庆会格', category: 'auspicious', description: '官禄三方吉化' }],
-              palaces: [
-                { name: '命宫', index: 6, majorStars: [{ name: '紫微', brightness: '庙', mutagen: '权' }], minorStars: [] },
-                { name: '财帛', index: 2, majorStars: [{ name: '武曲', brightness: '庙', mutagen: '禄' }], minorStars: [] },
-                { name: '官禄', index: 10, majorStars: [{ name: '廉贞', brightness: '旺' }], minorStars: [] },
-                { name: '夫妻', index: 4, majorStars: [{ name: '天府', brightness: '庙' }], minorStars: [] },
-              ],
-            },
-          },
-          prompt: { text: '' },
+      }),
+      ziwei: entry('ziwei', {
+        basis: { utcDateTime: '1990-05-15T06:30:00.000Z' },
+        natal: {
+          soulBranch: '午',
+          bodyBranch: '申',
+          fiveElementsClass: '土五局',
+          patterns: [{ name: '君臣庆会格', category: 'auspicious', description: '官禄三方吉化' }],
+          palaces: [
+            { name: '命宫', index: 6, majorStars: [{ name: '紫微', brightness: '庙', mutagen: '权' }], minorStars: [] },
+            { name: '财帛', index: 2, majorStars: [{ name: '武曲', brightness: '庙', mutagen: '禄' }], minorStars: [] },
+            { name: '官禄', index: 10, majorStars: [{ name: '廉贞', brightness: '旺' }], minorStars: [] },
+            { name: '夫妻', index: 4, majorStars: [{ name: '天府', brightness: '庙' }], minorStars: [] },
+          ],
         },
-      },
-      astrolabe: {
-        systemId: 'astrolabe',
-        payload: {},
-        result: {
-          data: {
-            basis: { utcDateTime: '1990-05-15T06:30:00.000Z' },
-            points: [
-              { id: 'sun', name: '太阳', sign: '金牛座', house: 10, dignity: '旺' },
-              { id: 'mercury', name: '水星', sign: '金牛座', house: 10, dignity: '庙' },
-              { id: 'jupiter', name: '木星', sign: '巨蟹座', house: 10, dignity: '旺' },
-              { id: 'venus', name: '金星', sign: '白羊座', house: 2, dignity: '庙' },
-              { id: 'mars', name: '火星', sign: '摩羯座', house: 2, dignity: '旺' },
-              { id: 'saturn', name: '土星', sign: '摩羯座', house: 2, dignity: '庙' },
-              { id: 'moon', name: '月亮', sign: '水瓶座', house: 7 },
-            ],
-            angles: [
-              { id: 'asc', name: '上升', sign: '狮子座' },
-              { id: 'mc', name: '天顶', sign: '金牛座' },
-              { id: 'desc', name: '下降', sign: '水瓶座' },
-            ],
-            aspects: [
-              { pointA: '太阳', pointB: '火星', type: 'square', aspect: '刑', deviation: 0.6 },
-              { pointA: '太阳', pointB: '土星', type: 'trine', aspect: '拱', deviation: 0.8 },
-              { pointA: '金星', pointB: '木星', type: 'sextile', aspect: '六合', deviation: 0.9 },
-            ],
-            patterns: [{ name: 'T字刑', summary: '太阳-火星-月亮形成紧相位 T 字刑' }],
-          },
-          prompt: { text: '' },
+      }),
+      astrolabe: entry('astrolabe', {
+        basis: { utcDateTime: '1990-05-15T06:30:00.000Z' },
+        points: [
+          { id: 'sun', name: '太阳', sign: '金牛座', house: 10, dignity: '旺' },
+          { id: 'mercury', name: '水星', sign: '金牛座', house: 10, dignity: '庙' },
+          { id: 'jupiter', name: '木星', sign: '巨蟹座', house: 10, dignity: '旺' },
+          { id: 'venus', name: '金星', sign: '白羊座', house: 2, dignity: '庙' },
+          { id: 'mars', name: '火星', sign: '摩羯座', house: 2, dignity: '旺' },
+          { id: 'saturn', name: '土星', sign: '摩羯座', house: 2, dignity: '庙' },
+          { id: 'moon', name: '月亮', sign: '水瓶座', house: 7 },
+        ],
+        angles: [
+          { id: 'asc', name: '上升', sign: '狮子座' },
+          { id: 'mc', name: '天顶', sign: '金牛座' },
+          { id: 'desc', name: '下降', sign: '水瓶座' },
+        ],
+        aspects: [
+          { pointA: '太阳', pointB: '火星', type: 'square', aspect: '刑', deviation: 0.6 },
+          { pointA: '太阳', pointB: '土星', type: 'trine', aspect: '拱', deviation: 0.8 },
+          { pointA: '金星', pointB: '木星', type: 'sextile', aspect: '六合', deviation: 0.9 },
+        ],
+        patterns: [{ name: 'T字刑', summary: '太阳-火星-月亮形成紧相位 T 字刑' }],
+      }),
+      qizheng: entry('qizheng', {
+        basis: { utcTimestamp: Date.parse('1990-05-15T06:30:00.000Z') },
+        mingZhu: '日',
+        mingDu: { duZhu: '木' },
+        twelvePalaces: [{ palace: '命宫', signBranch: '午' }],
+        starPlacements: [
+          { name: '木', palace: '官禄', dignity: '庙' },
+          { name: '金', palace: '财帛', dignity: '旺' },
+        ],
+      }),
+      'qimen-lifetime': entry('qimen-lifetime', {
+        baseChart: {
+          isYangDun: true,
+          juShu: 4,
+          zhiFu: '天任',
+          zhiShi: '生门',
+          jiuGongGe: [{ palace: 8, palaceName: '艮八宫', door: '生门', star: '天任', deity: '值符' }],
         },
-      },
-      qizheng: {
-        systemId: 'qizheng',
-        payload: {},
-        result: {
-          data: {
-            basis: { utcTimestamp: Date.parse('1990-05-15T06:30:00.000Z') },
-            mingZhu: '日',
-            mingDu: { duZhu: '木' },
-            twelvePalaces: [{ palace: '命宫', signBranch: '午' }],
-            starPlacements: [
-              { name: '木', palace: '官禄', dignity: '庙' },
-              { name: '金', palace: '财帛', dignity: '旺' },
-            ],
-          },
-          prompt: { text: '' },
-        },
-      },
-      'qimen-lifetime': {
-        systemId: 'qimen-lifetime',
-        payload: {},
-        result: {
-          data: {
-            baseChart: {
-              isYangDun: true,
-              juShu: 4,
-              zhiFu: '天任',
-              zhiShi: '生门',
-              jiuGongGe: [{ palace: 8, palaceName: '艮八宫', door: '生门', star: '天任', deity: '值符' }],
-            },
-            topicCandidates: [
-              { topic: 'career', primaryPalaces: [8] },
-              { topic: 'wealth', primaryPalaces: [8] },
-            ],
-          },
-          prompt: { text: '' },
-        },
-      },
+        topicCandidates: [
+          { topic: 'career', primaryPalaces: [8] },
+          { topic: 'wealth', primaryPalaces: [8] },
+        ],
+      }),
     };
 
-    // 4 体系组合（含紫微+复杂星盘+七政+奇门，不含八字）：星盘×七政触发同源星历聚焦对照，而紫微/奇门保留无共同量纲边界且不构造跨范式投票
-    const fourSys = assembleMultiHecanResult({
-      person: exactPerson,
-      selectedSystems: ['ziwei', 'astrolabe', 'qizheng', 'qimen-lifetime'],
-      computedMap: compoundMap,
-      omitted: [],
-      question: '综合看事业财运与关系张力',
-    });
-    assert.deepEqual(fourSys.data.computedSystems, ['ziwei', 'astrolabe', 'qizheng', 'qimen-lifetime']);
-    assert.equal(fourSys.data.alignment, undefined);
-    assert.equal(fourSys.data.corroboration, undefined);
-    assert.equal(fourSys.data.crossResonance, undefined);
-    assert.ok(fourSys.data.pairedCorroborations?.some((p) => p.id === 'astro-trinity'));
-    assert.match(fourSys.prompt.text, /【跨体系主题矩阵】/);
-    assert.match(fourSys.prompt.text, /【跨体系共振与分歧预筛】/);
-    assert.match(fourSys.prompt.text, /其余已选体系边界（紫微斗数、奇门终身局）.*无法比较\/依据不足/);
-    assert.match(fourSys.prompt.text, /【一、紫微斗数精要】/);
-    assert.match(fourSys.prompt.text, /【二、西洋星盘精要】/);
-    assert.match(fourSys.prompt.text, /【三、七政四余精要】/);
-    assert.match(fourSys.prompt.text, /【四、奇门终身局精要】/);
-    assert.doesNotMatch(fourSys.prompt.text, /\[条件同向·|\[跨体系张力·|\[强共振·/);
-
-    // 3 体系组合（八字+复杂星盘+七政，不含紫微）：星盘×七政走同源星历对照，八字单独保持独立边界
-    const threeSys = assembleMultiHecanResult({
-      person: exactPerson,
-      selectedSystems: ['bazi', 'astrolabe', 'qizheng'],
-      computedMap: compoundMap,
-      omitted: [],
-      question: '事业财运方向',
-    });
-    assert.deepEqual(threeSys.data.computedSystems, ['bazi', 'astrolabe', 'qizheng']);
-    assert.equal(threeSys.data.alignment, undefined);
-    assert.equal(threeSys.data.corroboration, undefined);
-    assert.equal(threeSys.data.crossResonance, undefined);
-    assert.ok(threeSys.data.pairedCorroborations?.some((p) => p.id === 'astro-trinity'));
-    assert.match(threeSys.prompt.text, /【跨体系主题矩阵】/);
-    assert.match(threeSys.prompt.text, /【跨体系共振与分歧预筛】/);
-    assert.match(threeSys.prompt.text, /其余已选体系边界（八字）.*无法比较\/依据不足/);
-    assert.match(threeSys.prompt.text, /【一、八字精要】/);
-    assert.match(threeSys.prompt.text, /【二、西洋星盘精要】/);
-    assert.match(threeSys.prompt.text, /【三、七政四余精要】/);
-    assert.doesNotMatch(threeSys.prompt.text, /\[条件同向·|\[跨体系张力·|\[强共振·/);
+    const scenarios: Array<{
+      selectedSystems: HecanSystemId[]; question: string; independent: RegExp; headings: string[];
+    }> = [
+      {
+        selectedSystems: ['ziwei', 'astrolabe', 'qizheng', 'qimen-lifetime'],
+        question: '综合看事业财运与关系张力',
+        independent: /其余已选体系边界（紫微斗数、奇门终身局）.*无法比较\/依据不足/,
+        headings: ['一、紫微斗数', '二、西洋星盘', '三、七政四余', '四、奇门终身局'],
+      },
+      {
+        selectedSystems: ['bazi', 'astrolabe', 'qizheng'],
+        question: '事业财运方向',
+        independent: /其余已选体系边界（八字）.*无法比较\/依据不足/,
+        headings: ['一、八字', '二、西洋星盘', '三、七政四余'],
+      },
+    ];
+    for (const { selectedSystems, question, independent, headings } of scenarios) {
+      const { data, prompt } = assembleMultiHecanResult({
+        person: exactPerson, selectedSystems, computedMap: compoundMap, omitted: [], question,
+      });
+      assert.deepEqual(data.computedSystems, selectedSystems);
+      assert.equal(data.alignment, undefined);
+      assert.equal(data.corroboration, undefined);
+      assert.equal(data.crossResonance, undefined);
+      assert.ok(data.pairedCorroborations?.some(pair => pair.id === 'astro-trinity'));
+      assert.match(prompt.text, /【跨体系主题矩阵】/);
+      assert.match(prompt.text, /【跨体系共振与分歧预筛】/);
+      assert.match(prompt.text, independent);
+      for (const heading of headings) assert.ok(prompt.text.includes(`【${heading}精要】`), heading);
+      assert.doesNotMatch(prompt.text, /\[条件同向·|\[跨体系张力·|\[强共振·/);
+    }
   });
 
   test('multi-hecan 主题焦点与契约统一收紧：无 crossSystemBalance 时禁止跨盘印证/自创映射，且 includeClassics=false 绝不从缓存重注古籍', async () => {

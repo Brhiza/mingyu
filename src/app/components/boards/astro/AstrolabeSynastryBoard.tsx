@@ -1,12 +1,14 @@
+import { WesternClockNote } from './WesternClockNote';
+import { formatDerivedInstant, formatSkyInstant, jointSkyInstant } from '../../../../systems/shared/sky-clock';
 import { lazy, Suspense, useState } from 'react';
-import { selectAnnualSyncAspects } from '../../../../systems/astrolabe/annual-sync';
+import { annualContactLabel, annualWindowText, selectAnnualSyncAspects } from '../../../../systems/astrolabe/annual-sync';
 import { WorkspaceSkeleton } from '../../WorkspaceSkeleton';
 import { BoardTabs, DetailSection } from '../shared/BoardLayout';
 import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
 import { BoardHeader, BoardMetaGrid, BoardShell, type BoardBadgeItem } from '../shared/BoardShell';
 import type { MethodData } from '../shared/method-types';
 import { asArray, asNumber, asRecord as rec, asString, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
-import { readTypedAstroBoardData } from './board-utils';
+import { savedSkyLabel, readTypedAstroBoardData } from './board-utils';
 import { PEOPLE, STACK, badge, cardSection, chips, details, names, range, str, subtitle } from '../natal-east/SynastryLayout';
 
 const AstrolabeBoard = lazy(() => import('./AstrolabeBoard').then(({ AstrolabeBoard }) => ({ default: AstrolabeBoard })));
@@ -42,9 +44,10 @@ function derivedText(chart?: AstrolabeDerivedChart | UnknownRecord | null) {
   const recChart = rec(chart);
   if (!recChart) return;
   const asc = asString(rec(recChart.ascendant)?.sign), points = records(recChart.points);
-  return [asc && `升${asc}`, ...['sun', 'moon', 'venus'].map((id, i) => {
+  const at = asString(recChart.utcDateTime);
+  return [at && savedSkyLabel(() => formatDerivedInstant(at)), asc && `升${asc}`, ...['sun', 'moon', 'venus'].map((id, i) => {
     const p = points.find((row) => row.id === id);
-    return p && `${'日月金'[i]}${str(p.sign)}${asNumber(p.house) ?? ''}宫`;
+    return p && `${'日月金'[i]}${str(p.sign)}${asNumber(p.house) ? p.house + '宫' : ''}`;
   })].filter(Boolean).join(' · ');
 }
 
@@ -68,13 +71,13 @@ function AstrolabeSynastrySummary({
   return <>
     {chips(aspects.slice(0, simple ? 4 : 6).map(aspectTag))}
     <BoardMetaGrid items={[
-      ['互溶与接纳', receptions.slice(0, 5).map((r) => r.type === 'mutual'
-        ? `${str(r.person1Name)}(${str(r.sign1)}) ⇄ ${str(r.person2Name)}(${str(r.sign2)}) 互溶`
+      ['互容与接纳', receptions.slice(0, 5).map((r) => r.type === 'mutual'
+        ? `${str(r.person1Name)}(${str(r.sign1)}) ⇄ ${str(r.person2Name)}(${str(r.sign2)}) 互容`
         : `${str(r.person1Name)} ${str(r.aspect)} ${str(r.person2Name)}（接纳）`).join('；')],
       ['主要落宫叠入', overlays.filter((r) => ['sun', 'moon', 'venus', 'mars'].includes(str(r.point))).slice(0, 8).map(overlayText).join(' · ')],
       ...(!simple ? extras.slice(1).map(([, label, chart]): [string, string | undefined] => [label, derivedText(chart)]) : []),
       ...(!simple ? ['toPerson1', 'toPerson2'].map((key, i): [string, string | undefined] => [
-        `${i ? second : first}行运引动`, transits && (records(transits[key]).slice(0, 5).map(transitText).join(' · ') || '暂无显著外行星行运相位'),
+        `${i ? second : first}行运引动（最多列5条）`, transits && (records(transits[key]).slice(0, 5).map(transitText).join(' · ') || '当前无容许度内行运相位'),
       ]) : []),
     ]} />
   </>;
@@ -105,9 +108,12 @@ export function AstrolabeSynastryBoard({ method, data, result }: BoardComponentP
     text: `${first}${str(r.person1Name)} ${str(r.label)} ${second}${str(r.person2Name)}`,
     className: ['拱相', '六合', '合相'].includes(str(r.label)) ? 'wb-badge-good' : 'wb-badge-warn',
   });
+  const scores = rec(raw.scores);
+  const patterns = strings(composite?.patterns);
   const badges: BoardBadgeItem[] = [
     { text: `${first} × ${second}`, tone: 'accent' }, { text: `跨盘相位 ${count} 条`, tone: 'good' },
-    { text: `互溶与接纳 ${receptions.length} 条` }, { text: composite ? '含中点组合盘' : '', tone: 'accent' },
+    { text: count > aspects.length ? `明细返回 ${aspects.length} 条` : '' },
+    { text: `互容与接纳 ${receptions.length} 条` }, { text: composite ? '含中点组合盘' : '', tone: 'accent' },
     { text: davison ? '含时空盘' : '', tone: 'good' }, { text: marks ? '含双马盘' : '', tone: 'accent' },
   ];
   const synastryTitle = first !== '命主一' || second !== '命主二'
@@ -116,17 +122,39 @@ export function AstrolabeSynastryBoard({ method, data, result }: BoardComponentP
   return <div className={STACK}>
     <BoardShell ariaLabel="星盘合盘跨盘相位摘要">
       <BoardHeader title={synastryTitle} subtitle={subtitle(result)} action={<BoardDensityToggle />} badges={badges} />
+      <WesternClockNote />
+      {PEOPLE.flatMap((key, i) => strings(typed.charts?.[key]?.basis?.solarProjection).map(text =>
+        <p className="wb-note-box" key={key + text}>{i ? second : first} · {text}</p>))}
+      {typed.input?.person1 && typed.input?.person2 && <BoardMetaGrid items={[
+        ...PEOPLE.map((key, i): [string, string | undefined] => [
+          (i ? second : first) + '出生', savedSkyLabel(() => {
+            const iso = typed.charts?.[key]?.basis?.utcDateTime;
+            return iso && formatSkyInstant(iso, typed.input[key]);
+          }),
+        ]),
+        ['双人行运参考', savedSkyLabel(() => typed.transits?.referenceTime
+          && jointSkyInstant(typed.transits.referenceTime, typed.input.person1, typed.input.person2, [first, second]))],
+      ]} />}
+      {scores && <BoardMetaGrid items={[
+        ['全量相位与互容规则评分', `综合 ${scores.overall}/100 · 情感共鸣 ${scores.emotion} · 沟通默契 ${scores.communication} · 长期稳定 ${scores.stability}`],
+        ['组合盘核心格局', patterns.join('；')],
+      ]} />}
       <AstrolabeSynastrySummary aspects={aspects} receptions={receptions} overlays={overlays} transits={transits}
         extras={extras} first={first} second={second} overlayText={overlayText} aspectTag={aspectTag} />
-      {(aspects.length > 6 || overlays.length > 8 || years.length > 0) && details('完整相位、落宫与多年同步',
-        '星盘合盘全量相位、叠宫与多年行运同步', `${aspects.length}相`, <>
-          {!!aspects.length && <DetailSection title={`全部跨盘相位（共 ${aspects.length} 条）`}>{chips(aspects.map(aspectTag))}</DetailSection>}
+      {(aspects.length > 6 || overlays.length > 8 || years.length > 0) && details('相位明细、落宫与多年同步',
+        '星盘合盘相位明细、叠宫与多年行运同步', `${aspects.length}相`, <>
+          {!!aspects.length && <DetailSection title={`跨盘相位（返回 ${aspects.length}/${count} 条）`}>{chips(aspects.map(aspectTag))}</DetailSection>}
           {!!overlays.length && <DetailSection title={`全部落宫叠入（共 ${overlays.length} 条）`}>{chips(overlays.map((r) => ({ text: overlayText(r) })))}</DetailSection>}
-          {cardSection(`多年外行星行运同步（${range(sync)}）`, years, (r) => {
+          {sync && <p>{str(sync.limitation)}</p>}
+          {cardSection(`多年外行星行运同步（北京时间 · ${range(sync)}）`, years, (r) => {
             const shared = strings(r.sharedBodies);
-            const format = (value: unknown) => selectAnnualSyncAspects(records(value), shared, 3).map(transitText).join('、') || '无';
+            const windows = typed.annualSync?.years.find(y => y.year === r.year)?.windows;
+            const format = (value: unknown) => {
+              const all = records(value), shown = selectAnnualSyncAspects(all, shared, 3);
+              return (shown.map(annualContactLabel).join('、') || '无') + (shown.length < all.length ? `（列${shown.length}/${all.length}）` : '');
+            };
             return { title: `${asNumber(r.year) ?? ''} 年`, badge: shared.length ? badge(`共引：${shared.join('、')}`, 'accent') : undefined,
-              range: `${first}：${format(r.toPerson1)} ｜ ${second}：${format(r.toPerson2)}` };
+              range: r.validFrom === null ? '双方尚未均出生，不计算同步。' : `${first}：${format(r.toPerson1)} ｜ ${second}：${format(r.toPerson2)}。${annualWindowText(windows ?? [])}` };
           })}
         </>)}
     </BoardShell>

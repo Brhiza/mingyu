@@ -3,7 +3,7 @@ import { WheelPickerModal } from '../../app/components/shared/WheelPickerModal';
 import { cn } from '../../lib/utils';
 import {
   hourToShichenIndex,
-  resolveGlobalZoneOffset,
+  resolveGlobalZoneOffsetAtDate,
   SHICHEN_PICKER_OPTIONS,
   shichenIndexToClockRange,
   toWallClockPartsFromDate,
@@ -33,7 +33,7 @@ export type { DateTimeGlobalLocationConfig, DateTimeGlobalLocationValue };
 
 export interface DateTimeQuickAction {
   label: string;
-  onSelect: () => { date: string; time: string };
+  onSelect: () => { date: string; time: string; offset?: number };
 }
 
 export interface DateTimeShichenSelection {
@@ -203,11 +203,12 @@ export function DateTimePickerModal({
 
   const applyCurrentClock = () => {
     if (locDraft) {
-      const zone = resolveGlobalZoneOffset(draftDateStr, draftTimeStr, {
-        timeZoneId: locDraft.placeTimeZoneId,
-        timezone: locDraft.placeTimezone,
-      }, locDraft.placeTimezone);
-      const nowParts = toWallClockPartsFromDate(new Date(), zone.offsetHours);
+      const now = new Date();
+      const offset = resolveGlobalZoneOffsetAtDate(now, {
+        timeZoneId: locDraft.placeTimeZoneId, timezone: locDraft.placeTimezone,
+      });
+      setLocDraft({ ...locDraft, placeTimezone: offset });
+      const nowParts = toWallClockPartsFromDate(now, offset);
       const d = parseDateParts(nowParts.dateStr, minYear, maxYear) ?? todayParts();
       applyDraft([...d, pad2(nowParts.hour), pad2(nowParts.minute)]);
       return;
@@ -295,9 +296,11 @@ export function DateTimePickerModal({
                 type="button"
                 className="ui-picker-quick-btn"
                 onClick={() => {
-                  commitLocation();
                   const picked = action.onSelect();
-                  onConfirm(picked.date, picked.time, locDraft ?? undefined);
+                  const location = locDraft && picked.offset !== undefined
+                    ? { ...locDraft, placeTimezone: picked.offset } : locDraft;
+                  if (location) globalLocation?.onChange(location);
+                  onConfirm(picked.date, picked.time, location ?? undefined);
                 }}
               >
                 {action.label}

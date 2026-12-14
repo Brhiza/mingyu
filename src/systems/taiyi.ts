@@ -232,7 +232,7 @@ function buildPrompt(result: TaiyiChartWithPrompt, question: string, options: In
     buildTaiyiExtendedAnalysis(result),
     `【主客算与将神制衡关系】\n${analyzeTaiyiRelations(result).text}`,
     `【主客判据】\n${formatTaiyiAdjudication(result.adjudication, Boolean(options?.includeClassics), { omitFormations: true })} 定目${result.setEyePosition}，按本计支六合复算得${result.setCount}。${options?.includeClassics ? `\n典据：${result.adjudication.sources.join('、')}。` : ''}`,
-    buildTaiyiTopicFocusBlock(result, question),
+    buildTaiyiTopicFocusBlock(result, question, selection?.focusTopic),
     selection ? `【解读选择】\n${selection.section}` : '',
     formatSchoolAlgorithmSection(evaluateTaiyiSchoolAlgorithms(result, options?.schools)),
     schoolText,
@@ -311,25 +311,12 @@ async function rangePrompt(
   });
 }
 
-function matchesSavedTaiyiRange(saved: TaiyiRange, expected: TaiyiRange) {
-  return matchesDivinationRangeSnapshot(saved, expected, (branch, expectedBranch) => {
-    const { chart, ...interval } = branch;
-    const { chart: expectedChart, ...expectedInterval } = expectedBranch;
-    return sameJsonValue(interval, expectedInterval)
-      && Boolean(chart) && typeof chart === 'object' && !Array.isArray(chart)
-      && sameJsonValue(
-        withoutCachedEvidence(chart as unknown as Record<string, unknown>),
-        withoutCachedEvidence(expectedChart as unknown as Record<string, unknown>),
-      );
-  });
-}
-
 export async function promptForTaiyiRange(data: unknown, input: Input, now: string) {
   if (!data || typeof data !== 'object' || !input.range) throw snapshotTampered('太乙范围结果缺少有效区间。');
   const saved = data as TaiyiRange;
   if (saved.kind !== 'range' || !saved.input || !Array.isArray(saved.branches)) throw snapshotTampered('太乙范围结果缺少原始输入或分支。');
   const expected = await generateTaiyiRange(input.range, input.taiyi);
-  if (matchesSavedTaiyiRange(saved, expected)) return rangePrompt(expected, input.question, input.prompt, now);
+  if (matchesDivinationRangeSnapshot('taiyi', saved, expected)) return rangePrompt(expected, input.question, input.prompt, now);
   throw snapshotTampered('太乙范围结果与原始输入不一致。');
 }
 
@@ -360,11 +347,13 @@ export async function taiyi(input: Input, now: string) {
 
 export async function promptForTaiyi(data: Record<string, unknown>, input: Input, now: string) {
   if ((input.taiyi.scope ?? 'year') !== 'year' && !input.taiyi.date) throw snapshotTampered('太乙结果缺少原始起局时刻。');
-  const { result, correction } = await compute(input.taiyi, now);
+  const { input: settings, result, correction } = await compute(input.taiyi, now);
+  const { chart, ...envelope } = data;
+  if (!sameJsonValue(envelope, { input: settings })) throw snapshotTampered('太乙原始起局资料与计式不一致。');
   if (!data.chart || typeof data.chart !== 'object' || Array.isArray(data.chart)) throw snapshotTampered('太乙结果缺少盘面。');
   const { prompt: _prompt, ...expected } = result;
   if (sameJsonValue(
-    withoutCachedEvidence(data.chart as Record<string, unknown>),
+    withoutCachedEvidence(chart as Record<string, unknown>),
     withoutCachedEvidence(expected as unknown as Record<string, unknown>),
   )) {
     return buildPrompt(result, input.question, input.prompt, now, correction);

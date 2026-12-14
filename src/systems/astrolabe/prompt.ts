@@ -1,24 +1,33 @@
+import { formatOrb } from '../astronomy/circle-math';
+import { formatZodiacDegree } from '../astronomy/circle-math';
+import { promptInlineValue } from '../../prompt/prompt-question';
 import copy from './astrolabe-interpretation.json';
 import astrolabeData from '../classics/data/astrolabe.json';
 import { ASTROLOGY_TOPIC_LABELS } from '../situation-digest/astrology-topic-labels';
-import { formatPromptInstant, parseIsoTimestamp } from '../shared/fixed-offset-time';
+import { formatSkyInstant } from '../shared/sky-clock';
+import { parseIsoTimestamp } from '../shared/fixed-offset-time';
 import { formatGenderLabel, formatSections, indexBy } from '../shared/declarative';
 import { type FortuneTimingMode } from '../../router-model/fortune-timing-provider';
 import { timestampToJulianDay } from '../astronomy/ephemeris';
+import { forecastClockNote } from '../astrology/western-clock';
 import { calculateZodiacalReleasingSchedule } from '../astrology/advanced';
 import { astroDignityLabels as dignityLabels } from '../astrology/constants';
 import { natalAspectRules } from '../astrology/natal-aspects';
+import { arabicPartRule, FIXED_STAR_RULE } from '../astrology/lots-and-stars';
+import { buildClassicalDignities } from './classical-dignities';
 import { CLASSICAL_DIGNITY_SCORING, calculateClassicalReceptions, formatDispositorChain } from '../astrology/dignities';
 import { buildMethodSituationDigest } from '../situation-digest';
 import { formatClassicExcerpts, type ClassicExcerpt } from '../classics/index';
 import { evaluateAstrolabeSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
 import { chinaDstAdvisory } from '../birth-time';
-import { civilYmdFromIso, resolveIsMinor } from '../minor-guard';
+import { resolveNatalMinor } from '../shared/natal-age';
 import { formatAstroChartWarnings, formatAstroHouseSystem } from '../prompt-format';
 import type { z } from 'zod';
 import type { astrolabeIndependentInput } from '../../schemas/index';
 import { buildAstrolabeCompactProfection, classicalRulers, formatPointDignityAndSolar } from './compact-fortune';
 import { buildLightweightOuterTransitSection } from './compact-transit';
+import { allowsAstroSupplement } from './annual-window';
+import { detailedAstroFlow } from './compact-basics';
 import { buildAstrolabeTopicFocusBlock } from './topic-focus';
 import { buildAstrolabePatternRelations, classicalPlacements, evaluateAstrolabeNatalBoundaries, evaluateNatalAspectAdjudication, resolveAstrolabeFocusHouses, type ClassicalDignities, type Data, } from './adjudication';
 import { renderAstrolabeFlowSection } from './prompt-flow';
@@ -88,16 +97,16 @@ function formatClassicalDignities(
     lines.push(`采用多罗修昼夜三分主、${termsMode === 'ptolemaic' ? '托勒密界' : '埃及界'}与迦勒底十度面。Lilly 式分值为入庙 +${weights.domicile}、曜升 +${weights.exaltation}、三分 +${weights.triplicity}、界 +${weights.term}、面 +${weights.face}、失势 ${weights.detriment}、落陷 ${weights.fall}、游离 ${weights.peregrine}，分值可叠加。Ibn Ezra 式总主星五点只计正向尊贵。`);
     lines.push('昼夜盘以太阳中心几何高度划分，行星日时以上缘地平线（含标准折射与太阳半径）划分。');
     const rulers = almutenFiguris.planetaryRulers;
-    lines.push(`五点投票含出生前最近${syzygy.kind === 'new' ? '新月' : '满月'}（${formatPromptInstant(syzygy.utcDateTime, birthBasis)}，月亮黄经 ${syzygy.longitude.toFixed(2)}°）。${rulers ? `行星日主 ${names[rulers.dayRuler]} +${almutenDayWeight}，行星时主 ${names[rulers.ruler]} +${almutenHourWeight}。` : '当地日出日落不足以确定行星日时权重。'}`);
+    lines.push(`五点投票含出生前最近${syzygy.kind === 'new' ? '新月' : '满月'}（${formatSkyInstant(syzygy.utcDateTime, birthBasis)}，月亮黄经 ${syzygy.longitude.toFixed(2)}°）。${rulers ? `行星日主 ${names[rulers.dayRuler]} +${almutenDayWeight}，行星时主 ${names[rulers.ruler]} +${almutenHourWeight}。` : '当地日出日落不足以确定行星日时权重。'}`);
     if (dignities.arabicParts) {
       const partsOrder: ReadonlyArray<'fortune' | 'spirit' | 'marriage' | 'career'> = isMinor
         ? ['fortune', 'spirit', 'career']
         : ['fortune', 'spirit', 'marriage', 'career'];
       const partsText = partsOrder.map((key) => {
         const pt = dignities.arabicParts[key];
-        return `${pt.name}${pt.sign}${pt.degreeInSign.toFixed(2)}°${pt.house ? `(第${pt.house}宫` : '('}·${pt.formulaZh})`;
+        return `${pt.name}${pt.sign}${formatZodiacDegree(pt.degreeInSign, 2)}°${pt.house ? `(第${pt.house}宫` : '('}·${pt.formulaZh})`;
       }).join('；');
-      lines.push(`阿拉伯点（${dignities.sect === 'day' ? '昼式' : '夜式翻转'}）：${partsText}。`);
+      lines.push(`阿拉伯点（${arabicPartRule(dignities.sect === 'day', dignities.arabicParts.fortune)}）：${partsText}。`);
     }
   }
   const formatReceptionEntry = (reception: ClassicalDignities['receptions'][number] | ClassicalDignities['minorReceptions'][number]) => {
@@ -123,7 +132,7 @@ function formatClassicalDignities(
   }
   const visibleStars = (dignities.fixedStars ?? []).filter((s) => detailed || s.orbDeg <= 1.0);
   if (visibleStars.length) {
-    lines.push(`经典恒星合相（50.29″/年岁差校正）：${visibleStars.slice(0, 6).map((s) => `${s.starNameZh}(${s.starSign}${s.starDegreeInSign.toFixed(2)}°)合${s.bodyNameZh}（偏差${s.orbDeg.toFixed(2)}°·${s.natureZh}）`).join('；')}。`);
+    lines.push(`${FIXED_STAR_RULE}合相：${visibleStars.slice(0, 6).map((s) => `${s.starNameZh}(${s.starSign}${formatZodiacDegree(s.starDegreeInSign, 2)}°)合${s.bodyNameZh}（偏差${formatOrb(s.orbDeg, 2)}°·${s.natureZh}）`).join('；')}。`);
   }
   return lines.join('\n');
 }
@@ -134,9 +143,10 @@ export function renderAstrolabeIndependentData(
   options?: Input['prompt'],
   renderOptions?: { includePeriod?: boolean; includeQuestion?: boolean; timingMode?: FortuneTimingMode; referenceTime?: string; skipAutoTransit?: boolean },
 ) {
-  const isFullFlow = Boolean(options?.eventDetail === 'full' || options?.schools?.some((s) => s === 'traditional' || s === 'hellenistic'));
+  const isFullFlow = detailedAstroFlow(options);
+  const referenceTime = renderOptions?.referenceTime ?? data.flow?.reference.utcDateTime;
   const sunLon = data.points.find((p) => p.id === 'sun')?.longitude ?? 0;
-  const location = (item: { name: string; sign: string; degreeInSign: number; house: number }) => `${item.name}${item.sign}${item.degreeInSign.toFixed(2)}°，第${item.house}宫`;
+  const location = (item: { name: string; sign: string; degreeInSign: number; house: number }) => `${item.name}${item.sign}${formatZodiacDegree(item.degreeInSign, 2)}°，第${item.house}宫`;
   const pointLocation = (item: Data['points'][number]) => `${location(item)}${formatPointDignityAndSolar(item, sunLon)}`;
   const names = Object.fromEntries(data.points.map((item) => [item.id, item.name]));
   const ascHouse = data.houses.find((h) => h.house === 1);
@@ -145,19 +155,22 @@ export function renderAstrolabeIndependentData(
   const { aspectText } = evaluateNatalAspectAdjudication(data, names, ascRulerId, isFullFlow);
   const distribution = (items: Array<{ label: string; members: Array<{ name: string }> }>) =>
     items.map((item) => `${item.label}（${item.members.length}）：${item.members.map((member) => member.name).join('、') || '无'}`).join('；');
-  const dignities = data.classicalDignities;
+  // 范围盘和序列化盘没有非枚举的古典扩展。选古典取法时与单盘共用同一套界、昼夜及恒星目标。
+  const wantsClassical = options?.schools?.some(id => id === 'traditional' || id === 'hellenistic');
+  const dignities = wantsClassical && !data.classicalDignities?.arabicParts
+    ? buildClassicalDignities(data) : data.classicalDignities;
   const dispositorLine = formatDispositorChain(data.points, names, { detailed: isFullFlow });
   const receptions = dignities?.receptions ?? calculateClassicalReceptions(classicalPlacements(data), data.aspects);
   const hasStellium = data.patterns.some((pattern) => pattern.type === 'stellium_sign' || pattern.type === 'stellium_house');
   const patternLines = [
-    ...data.patterns.map((pattern) => `${pattern.label}：${pattern.members.map((member) => member.name).join('、')}${pattern.sign ? `，${pattern.sign}座` : ''}${pattern.house ? `，第${pattern.house}宫` : ''}${pattern.apex ? `，焦点${pattern.apex.name}` : ''}${pattern.aspects.length && isFullFlow ? `；${pattern.aspects.map((a) => `${names[a.first]}与${names[a.second]}${a.name}（偏差${a.deviation.toFixed(2)}°）`).join('、')}` : ''}`),
+    ...data.patterns.map((pattern) => `${pattern.label}：${pattern.members.map((member) => member.name).join('、')}${pattern.sign ? `，${pattern.sign}座` : ''}${pattern.house ? `，第${pattern.house}宫` : ''}${pattern.apex ? `，焦点${pattern.apex.name}` : ''}${pattern.aspects.length && isFullFlow ? `；${pattern.aspects.map((a) => `${names[a.first]}与${names[a.second]}${a.name}（偏差${formatOrb(a.deviation, 2)}°）`).join('、')}` : ''}`),
     ...(hasStellium ? ['（注：群星同座或同宫，不要求各星体形成合相）'] : []),
     ...(!dignities ? receptions.filter(({ mutual }) => mutual).map(({ first, second, mutualTypes }) =>
       `互溶结构：${names[first]}与${names[second]}${mutualTypes.map((type) => dignityLabels[type]).join('／')}互溶`) : []),
   ];
   const patternText = patternLines.join('\n');
   const byId = indexBy(data.points, (point) => point.id);
-  const { refYmd, remainingHouseRulersLine, houseRulerText, focusHouseChainLine } = resolveAstrolabeFocusHouses(
+  const { refYmd, remainingHouseRulersLine, houseRulerText, focusHouseChainLine, windowNote, allowZrBackground } = resolveAstrolabeFocusHouses(
     data,
     dignities,
     byId,
@@ -170,20 +183,20 @@ export function renderAstrolabeIndependentData(
     modern: '现代占星：结合星体、星座、宫位和相位讨论心理与生活议题。',
     traditional: '传统占星：结合昼夜盘与已列尊贵状态，不补造未计算的主星规则。',
     hellenistic: '希腊古典：结合昼夜星体阵营、整宫主星及福点等阿拉伯点定位论断。',
-    timing: data.flow ? '时机：依据已列参考瞬时推运，不能将快照当作整个周期。' : '时机：本盘未计算运限，不能据此断定具体时间。',
+    timing: data.flow ? '时机：依据已列参考瞬时推运，不能将快照当作整个周期。' : '时机：本盘未附完整推运快照。仅据实际列出的运限判断，缺证时不推具体时间。',
   })[school]).join('\n');
   const flowText = renderAstrolabeFlowSection(data, question, options, renderOptions);
   const pointItems = [...data.points.map(pointLocation), ...data.derived.map(location)];
   const birthMeta = [
-    data.input.birth.name?.trim() ? `称谓：${data.input.birth.name.trim()}` : '',
+    data.input.birth.name?.trim() ? `称谓：${promptInlineValue(data.input.birth.name.trim())}` : '',
     formatGenderLabel(data.input.birth.gender) ? `性别：${formatGenderLabel(data.input.birth.gender)}` : '',
-    data.input.birth.locationName?.trim() ? `出生地：${data.input.birth.locationName.trim()}` : '',
+    data.input.birth.locationName?.trim() ? `出生地：${promptInlineValue(data.input.birth.locationName.trim())}` : '',
     `坐标 (${data.basis.coordinates.latitude}, ${data.basis.coordinates.longitude})`,
   ].filter(Boolean);
   const digestLines = buildMethodSituationDigest('astrolabe', data, question);
   const natalWarnings = formatAstroChartWarnings(data.warnings);
   const technicalLimitationNotices = data.limitations.filter((line) => /已改用整宫|高纬|真太阳时/u.test(line));
-  const allAstroNotices = [...natalWarnings, ...technicalLimitationNotices];
+  const allAstroNotices = [...natalWarnings, ...technicalLimitationNotices, ...data.basis.solarProjection ?? []];
   const evidence = formatSections([
     { title: '本命相位', lines: [aspectText || '未发现符合阈值的相位。'] },
     { title: '十大星体分布', lines: [
@@ -198,7 +211,7 @@ export function renderAstrolabeIndependentData(
     data.input.options?.lotOfFortuneMode === 'ptolemy-constant' ? '恒定昼式福点' : '',
   ].filter(Boolean).join('；');
   const topicNote = options?.topic ? `；焦点：${ASTROLOGY_TOPIC_LABELS[options.topic]}` : '';
-  const dstNotice = !(data.basis as { usedChinaDstCorrection?: boolean }).usedChinaDstCorrection
+  const dstAdvice = !(data.basis as { usedChinaDstCorrection?: boolean }).usedChinaDstCorrection
     && chinaDstAdvisory({
       year: data.input.birth.year,
       month: data.input.birth.month,
@@ -207,22 +220,23 @@ export function renderAstrolabeIndependentData(
       minute: data.input.birth.minute ?? 0,
       timezone: data.basis.timezone,
       timeZoneId: data.input.birth.timeZoneId,
-    })
-    ? '\n⚠️ 出生时刻落于 1986–1991 年中国大陆历史夏令时区间（当前未启用校正）；若出生记录为当时夏令时钟表，实际北京时间应减 1 小时，上升点与十二宫宫首可能偏移约 15°。'
-    : '';
+    }, '出生时刻落于 1986–1991 年中国大陆历史夏令时区间（当前未启用校正）；若出生记录为当时夏令时钟表，实际北京时间应减 1 小时，上升点与十二宫宫首可能偏移约 15°。');
+  const dstNotice = dstAdvice ? `\n⚠️ ${dstAdvice}` : '';
   const autoTransitText = !data.flow?.period && !renderOptions?.skipAutoTransit
-    ? buildLightweightOuterTransitSection(data, question, renderOptions?.referenceTime ?? data.flow?.reference.utcDateTime, renderOptions?.timingMode, Boolean(flowText))
+    ? buildLightweightOuterTransitSection(data, question, referenceTime, renderOptions?.timingMode, Boolean(flowText))
     : '';
+  allAstroNotices.push(forecastClockNote);
   const { ascEdgeWarning, sectEdgeWarning, interceptedDetails, interceptionNotice, dualHouseCoord } = evaluateAstrolabeNatalBoundaries(data, dignities, byId);
   const timeBasisTag = (data.basis as { timeStandard?: string }).timeStandard === 'true-solar' ? '；真太阳时校正' : '';
 
-  const fallbackZrText = !data.flow?.zodiacalReleasing && isFullFlow
+  const fallbackZrText = allowZrBackground && !data.flow?.zodiacalReleasing && isFullFlow && allowsAstroSupplement(data, 'zodiacal-releasing')
     ? (() => {
         const fortunePt = data.derived.find((d) => d.id === 'fortune');
         const spiritPt = data.derived.find((d) => d.id === 'spirit');
         if (!fortunePt || !spiritPt) return '';
-        const parsedRef = parseIsoTimestamp(renderOptions?.referenceTime ?? '');
+        const parsedRef = parseIsoTimestamp(referenceTime ?? '');
         const targetJd = Number.isFinite(parsedRef) ? timestampToJulianDay(parsedRef) : data.basis.julianDay;
+        if (targetJd < data.basis.julianDay) return '';
         const maxYears = Math.max(90, Math.ceil((targetJd - data.basis.julianDay) / 360) + 1);
         const sched = calculateZodiacalReleasingSchedule({
           fortuneSignIndex: fortunePt.signIndex,
@@ -237,23 +251,20 @@ export function renderAstrolabeIndependentData(
           const lb = s.loosingOfBondEvents.slice(0, 3).map((e) => `${e.lbJumpDate}(${e.l1SignZh}运 ${e.jumpFromSignZh}→${e.jumpToSignZh})`).join('；');
           return `${label}（自${s.releasingStartSignZh}释放）：${l1}${l2}${lb ? `；LB：${lb}` : ''}`;
         };
-        return `【黄道释放（Zodiacal Releasing L1/L2）】\n${fmtSlot('精神点', sched.spirit)}\n${fmtSlot('福点', sched.fortune)}`;
+        const basis = Number.isFinite(parsedRef) ? '' : '无参考时刻，仅列出生瞬间的起始周期。\n';
+        return `【黄道释放（Zodiacal Releasing L1/L2）】\n${basis}${fmtSlot('精神点', sched.spirit)}\n${fmtSlot('福点', sched.fortune)}`;
       })()
     : '';
 
-  const refIsoForMinor = renderOptions?.referenceTime ?? data.flow?.reference.utcDateTime;
-  const isMinor = resolveIsMinor({
-    birth: data.input.birth,
-    ref: civilYmdFromIso(refIsoForMinor, true),
-    question,
-  });
-  const text = [`【西洋星盘本命】\n${birthMeta.length ? `${birthMeta.join('；')}；` : ''}出生 ${formatPromptInstant(data.basis.utcDateTime, { timezone: data.basis.timezone, timeZoneId: data.input.birth.timeZoneId })}；${formatAstroHouseSystem(data.basis.houseSystem)}宫位制；${data.basis.dayChart ? '昼盘' : '夜盘'}${timeBasisTag}${nonDefaultModes ? `；${nonDefaultModes}` : ''}${refYmd ? `；参考日 ${refYmd}` : ''}${topicNote}。${dstNotice}`,
+  const isMinor = resolveNatalMinor([data.input.birth], referenceTime, question);
+  const text = [`【西洋星盘本命】\n${birthMeta.length ? `${birthMeta.join('；')}；` : ''}出生 ${formatSkyInstant(data.basis.utcDateTime, { timezone: data.basis.timezone, timeZoneId: data.input.birth.timeZoneId })}；${formatAstroHouseSystem(data.basis.houseSystem)}宫位制；${data.basis.dayChart ? '昼盘' : '夜盘'}${timeBasisTag}${nonDefaultModes ? `；${nonDefaultModes}` : ''}${refYmd ? `；参考日 ${refYmd}` : ''}${topicNote}。${dstNotice}`,
+    windowNote,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【星体与计算点】\n${pointItems.join('；')}`,
     dignities ? formatClassicalDignities(names, dignities, isFullFlow, { timezone: data.basis.timezone, timeZoneId: data.input.birth.timeZoneId }, dispositorLine, data.input.options?.termsMode, isMinor) : '',
     isFullFlow
-      ? `【四轴与宫首】\n${data.angles.map(location).join('；')}\n${data.houses.map((item) => `${item.house}宫${item.sign}${item.degreeInSign.toFixed(2)}°`).join('；')}${ascEdgeWarning}${sectEdgeWarning}${interceptionNotice}${dualHouseCoord}`
-      : `【四轴与宫首】\n${data.angles.map(location).join('；')}${data.houses.length === 12 ? `\n十二宫首：${data.houses.map((item) => `${item.house}宫${item.sign}${item.degreeInSign.toFixed(1)}°`).join('｜')}` : ''}${ascEdgeWarning}${sectEdgeWarning}${interceptionNotice}${dualHouseCoord}`,
+      ? `【四轴与宫首】\n${data.angles.map(location).join('；')}\n${data.houses.map((item) => `${item.house}宫${item.sign}${formatZodiacDegree(item.degreeInSign, 2)}°`).join('；')}${ascEdgeWarning}${sectEdgeWarning}${interceptionNotice}${dualHouseCoord}`
+      : `【四轴与宫首】\n${data.angles.map(location).join('；')}${data.houses.length === 12 ? `\n十二宫首：${data.houses.map((item) => `${item.house}宫${item.sign}${formatZodiacDegree(item.degreeInSign, 1)}°`).join('｜')}` : ''}${ascEdgeWarning}${sectEdgeWarning}${interceptionNotice}${dualHouseCoord}`,
     `【十二宫宫主星与飞宫】\n${[houseRulerText, remainingHouseRulersLine, interceptedDetails.length ? `劫夺宫主补充：${interceptedDetails.join('；')}` : '', focusHouseChainLine, !dignities && dispositorLine ? dispositorLine : ''].filter(Boolean).join('\n')}`,
     evidence,
     `【相位格局与能量制衡关系】\n${buildAstrolabePatternRelations(data, receptions, names, byId, !isFullFlow, ascRulerId)}`,
@@ -263,7 +274,7 @@ export function renderAstrolabeIndependentData(
       return prof ? `【小限与年运窗口（压平精要）】\n${prof}` : '';
     })(),
     [flowText, fallbackZrText, autoTransitText].filter(Boolean).join('\n\n'),
-    formatSchoolAlgorithmSection(evaluateAstrolabeSchoolAlgorithms(data, options?.schools)),
+    formatSchoolAlgorithmSection(evaluateAstrolabeSchoolAlgorithms(data, options?.schools, dignities, isMinor)),
     schools ? `【解读口径】\n${schools}` : '',
     formatAstrolabeClassics(options?.includeClassics, { ...data, classicalDignities: dignities }, options?.schools),
     allAstroNotices.length ? `【星历提醒】\n${allAstroNotices.join('；')}` : '',

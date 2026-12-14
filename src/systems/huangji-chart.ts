@@ -1,8 +1,8 @@
+import { readingEvidence } from './school-algorithms/format';
 import { formatPromptQuestion } from '../prompt/prompt-question';
 import type { z } from 'zod';
 import type { huangjiInput } from '../schemas/index';
 import { inputError } from '../core/domain-error-base';
-import { sameJsonValue } from '../core/json-value';
 import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
@@ -17,7 +17,7 @@ import { calculateHuangjiDateTimeForecast } from './huangji/datetime';
 import { calculateHuangjiSixDayCycleFromDate, parseHuangjiSixDayDateTime } from './huangji/six-day';
 import { civilYearToSerial, formatHuangjiCivilYear } from './huangji/standard';
 import reference from './huangji-reference.json';
-import { assertRangePillars, describeRangeTimeStandard, matchesDivinationRangeSnapshot, parseDivinationRange, partitionDivinationRange, renderDivinationRangePrompt } from './divination-range';
+import { assertRangePillars, describeRangeTimeStandard, parseDivinationRange, partitionDivinationRange, renderDivinationRangePrompt } from './divination-range';
 import { buildMethodSituationDigest } from './situation-digest';
 import { getDivinationTime } from './calendar';
 import { resolveTrueSolarDivinationClock } from './shared/divination-clock';
@@ -81,7 +81,11 @@ function buildPrompt(chart: Chart, question: string, options: Input['prompt'], n
   const sixDay = 'sixDayCycle' in chart ? chart.sixDayCycle : undefined;
   const year = (value: number) => input.calendar === '公元纪年（无公元0年）' ? formatHuangjiCivilYear(value) : String(value);
   const selection = resolvePromptSelection('huangji-jingshi', options);
-  const selectedSchools = formatSchoolGuidance(options?.schools, schools);
+  const selectedSchools = forecast
+    ? formatSchoolGuidance(options?.schools, schools)
+    : options?.schools?.length
+      ? `【解读口径】\n${options.schools.map(id => id === 'yuanhui' ? '元会运世法：只按自定义纪元定位层级与进度。' : '值年卦气法在本模式无对应盘面，不推值年卦、互错综或变爻。').join('\n')}`
+      : '';
   const cycle = [
     `口径：${input.mode}·${input.calendar}；纪元：${year(input.epochYear)}；目标年：${year(input.year)}。`,
     `元：第${position.yuan.indexFromEpoch}元（${year(position.yuan.startYear)}至${year(position.yuan.endYear)}）；会：第${position.hui.indexInYuan}会${forecast ? `（${forecast.hui.branch}会·` : '（'}${year(position.hui.startYear)}至${year(position.hui.endYear)}）。`,
@@ -149,8 +153,20 @@ function buildPrompt(chart: Chart, question: string, options: Input['prompt'], n
       ...(options?.includeClassics ? [`资料来源：${sixDay.sources.map((item) => `${item.title}：${item.scope}`).join('；')}`] : []),
     ].join('\n');
   })();
+  function readingCycle() {
+    if (dateTime) {
+      const { monthJing, xunWei, daily, hourJing } = dateTime.hexagrams;
+      return `月经卦${monthJing.name}第${xunWei.changedLine}爻变为旬纬卦${xunWei.name}。日卦另从月经卦排六十卦序，自${daily.sequenceStart}顺推${daily.sequenceOffset}位得${daily.name}，第${hourJing.changedLine}爻变为时经卦${hourJing.name}。`;
+    }
+    if (sixDay) {
+      const { jing, daily, hourly } = sixDay.hexagrams;
+      return `六日逐爻另据${sixDay.model}，经卦${jing.name}第${sixDay.dayLine}爻变为${daily.name}，再变第${sixDay.hourLine}爻得${hourly.name}。`;
+    }
+    return '';
+  }
   const digestLines = buildMethodSituationDigest('huangji-jingshi', chart, question);
-  const topicFocus = includeQuestion ? buildHuangjiTopicFocus(chart, question) : '';
+  // 范围只在末尾汇总一次问题，各段仍按本段盘面生成占事专轴。
+  const topicFocus = buildHuangjiTopicFocus(chart, question, options);
   const guayiRaw = chart.limitations.find((item) => item.startsWith('挂一图'));
   const guayiLine = guayiRaw ? (options?.includeClassics ? guayiRaw : guayiRaw.replace(/依据《.*$/u, '').trim()) : '';
   const user = [
@@ -162,6 +178,12 @@ function buildPrompt(chart: Chart, question: string, options: Input['prompt'], n
     timeDetails ? `【年月日时卦】\n${timeDetails}` : '',
     sixDayDetails ? `【六日逐爻】\n${sixDayDetails}` : '',
     selection ? `【解读选择】\n${selection.section}` : '',
+    readingEvidence('huangji-jingshi', options, {
+      yuanhui: () => `本元第${position.hui.indexInYuan}会、本会第${position.yun.indexInHui}运、本运第${position.shi.indexInYun}世、本世第${position.year.indexInShi}年。本世余${chart.progress.shi.remainingYearsAfterCurrent}年（不计本年）。`,
+      guaqi: () => forecast
+        ? [forecast.hexagrams.governing.hexagram.name, forecast.hexagrams.yun.hexagram.name, forecast.hexagrams.sixtyYear.hexagram.name, forecast.hexagrams.decade.hexagram.name, forecast.hexagrams.annual.name].join(' → ') + '（会内统卦至值年卦，逐层核父卦及变爻）。' + readingCycle()
+        : '本模式未排卦气，不以周期坐标替代值年卦。',
+    }),
     selectedSchools,
     options?.includeClassics
       ? formatReferenceClassics(
@@ -258,21 +280,13 @@ function rangePrompt(range: HuangjiRange, question: string, options: Input['prom
   });
 }
 
-function matchesSavedHuangjiRange(saved: HuangjiRange, expected: HuangjiRange) {
-  return matchesDivinationRangeSnapshot(saved, expected, (branch, expectedBranch) => {
-    const { chart: savedChart, ...savedInterval } = branch;
-    const { chart, ...interval } = expectedBranch;
-    return sameJsonValue(savedInterval, interval) && sameJsonValue(savedChart, chart);
-  });
-}
-
 export async function promptForHuangjiRange(data: unknown, input: ChartInput, now: string) {
   if (!data || typeof data !== 'object' || !input.range || input.huangji.mode !== 'datetime') throw snapshotTampered('皇极经世范围结果缺少有效区间。');
   const saved = data as HuangjiRange;
   if (saved.kind !== 'range' || !saved.input || !Array.isArray(saved.branches)) throw snapshotTampered('皇极经世范围结果缺少原始输入或分支。');
   const expected = await generateHuangjiRange(input.range, input.huangji);
-  if (matchesSavedHuangjiRange(saved, expected)) return rangePrompt(expected, input.question, input.prompt, now);
-  throw snapshotTampered('皇极经世范围结果与原始输入不一致。');
+  assertSavedSnapshotMatch(saved, expected, '皇极经世范围结果与原始输入不一致。');
+  return rangePrompt(expected, input.question, input.prompt, now);
 }
 
 export function buildHuangjiPromptMeta(isRange: boolean): PromptMeta {
@@ -297,7 +311,7 @@ export async function huangjiChart(input: ChartInput, now: string) {
     data: { input: input.huangji, chart },
     summary: {
       title: '皇极经世',
-      tags: [`模式：${chart.input.mode}`, `目标年：${chart.input.year}`, ...(chart.forecast ? [`值年卦：${chart.forecast.hexagrams.annual.name}`] : [])],
+      tags: [`模式：${chart.input.mode}`, `目标年：${chart.input.calendar === '公元纪年（无公元0年）' ? formatHuangjiCivilYear(chart.input.year) : chart.input.year}`, ...(chart.forecast ? [`值年卦：${chart.forecast.hexagrams.annual.name}`] : [])],
       lines: [`元：${chart.position.yuan.indexFromEpoch}；会：${chart.position.hui.indexInYuan}；运：${chart.position.yun.indexInHui}；世：${chart.position.shi.indexInYun}`],
     },
     prompt: buildPrompt(chart, input.question, input.prompt, now),
@@ -307,6 +321,6 @@ export async function huangjiChart(input: ChartInput, now: string) {
 
 export async function promptForHuangjiChart(data: Record<string, unknown>, input: ChartInput, now: string) {
   const chart = await calculate(input.huangji);
-  assertSavedSnapshotMatch(data.chart, chart, '皇极经世盘面与起盘资料不一致。');
+  assertSavedSnapshotMatch(data, { input: input.huangji, chart }, '皇极经世盘面与起盘资料不一致。');
   return buildPrompt(chart, input.question, input.prompt, now);
 }

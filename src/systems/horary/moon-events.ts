@@ -1,7 +1,10 @@
 import horaryDataTables from '../astrology/horary-tables.json';
 import type { Engine } from 'caelus';
 import { shortestArcDegrees as separation, signedDegreesDifference, zodiacSignIndex } from '../astronomy/circle-math';
-import { julianDayToTimestamp, timestampToJulianDay } from '../astronomy/ephemeris';
+import { jdToUtcIso } from '../shared/julian-day';
+import { sampledPlanetRate } from '../astrology/ephemeris';
+import { monotoneJulianRoot } from '../astronomy/root-finder';
+import { velocityTurns } from '../astronomy/longitude-arc';
 import {
   CLASSICAL_PLANETS,
   WESTERN_PLANET_NAMES_ZH as PLANET_ZH,
@@ -26,8 +29,13 @@ export type CarrierEvent = ExactAspect
   | { kind: 'station'; julianDay: number; body: ClassicalPlanet; direction: 'direct' | 'retrograde' };
 
 export const wrapHoraryAngle = (angle: number) => signedDegreesDifference(angle, 0);
+export const EXACT_ASPECT_TOLERANCE_DEG = 1e-9;
 const JD_SECOND = 1 / 86_400;
 const maxAcceleration = horaryDataTables.maxAcceleration;
+
+export function horaryOrbDegrees(orb: number) {
+  return Math.abs(orb);
+}
 
 export function eventRoot(
   left: number,
@@ -35,30 +43,15 @@ export function eventRoot(
   before: number,
   after: number,
   residual: (time: number) => number,
-  tolerance = 1e-7,
 ) {
+  if (left > right || ![left, right, before, after].every(Number.isFinite)) {
+    throw new Error('卜卦事件缺少有效求根区间。');
+  }
   if (before === 0) return left;
   if (after === 0) return right;
-  let lastTime = left, lastValue = before;
-  let time = right, value = after;
-  for (let i = 0; i < 24; i++) {
-    const secant = time - value * (time - lastTime) / (value - lastValue);
-    const next = secant > left && secant < right ? secant : (left + right) / 2;
-    if (Math.abs(next - time) < JD_SECOND / 1000) return next;
-    const nextValue = residual(next);
-    if (Math.abs(nextValue) < tolerance) {
-      const refined = next - nextValue * (next - time) / (nextValue - value);
-      return refined >= left && refined <= right ? refined : next;
-    }
-    if (right - left < JD_SECOND / 200) return next;
-    if (before * nextValue > 0) { left = next; before = nextValue; }
-    else right = next;
-    lastTime = time;
-    lastValue = value;
-    time = next;
-    value = nextValue;
-  }
-  return (left + right) / 2;
+  const root = monotoneJulianRoot(residual, left, right, before, after);
+  if (root === null) throw new Error('卜卦事件求根未收敛，无法确定事件时刻。');
+  return root;
 }
 
 type MoonWindow = { events: CarrierEvent[]; start: number; end: number; exit: number | null };
@@ -90,56 +83,37 @@ function scanMoonWindow(engine: Engine, jd: number, raw: PlanetPositions, sign: 
 
   for (const body of CLASSICAL_PLANETS) {
     if (body === 'moon') continue;
-    const { lon, speed } = raw[body];
-    const at = (time: number) => time === jd ? lon : engine.longitude(body, time);
-    const acceleration = maxAcceleration[body];
-    const startOffset = start - jd, endOffset = end - jd;
-    const estimatedStart = lon + speed * startOffset, estimatedEnd = lon + speed * endOffset;
-    const startError = acceleration * startOffset ** 2 / 2, endError = acceleration * endOffset ** 2 / 2;
-    let before: number | undefined, after: number | undefined;
-    const atStart = () => before ??= at(start);
-    const atEnd = () => after ??= at(end);
-    const rel = (time: number) => moonAt(time) - at(time);
-    const estimate = moonStart - estimatedStart;
-    const estimatedArc = wrapHoraryAngle(moonEnd - estimatedEnd - estimate);
+    const at = (time: number) => time === jd ? raw[body].lon : engine.longitude(body, time);
+    const first = at(start), last = at(end);
+    // 对七曜中的其它六星，地心月亮相对黄经单调递增；用实际入、出座坐标夹根。
+    const from = moonStart - first;
+    const arc = wrapHoraryAngle(moonEnd - last - from);
     for (const { name, deg, target } of aspectTargets) {
-      const approximate = wrapHoraryAngle(estimate - target);
-      if (approximate > startError || approximate + estimatedArc < -endError) continue;
-      const from = moonStart - atStart();
-      const left = wrapHoraryAngle(from - target), right = left + wrapHoraryAngle(moonEnd - atEnd() - from);
+      const left = wrapHoraryAngle(from - target), right = left + arc;
       if (left > 0 || right <= 0) continue;
-      const root = eventRoot(start, end, left, right, (time) => wrapHoraryAngle(rel(time) - target));
-      const exact = timestampToJulianDay(Math.round(julianDayToTimestamp(root)));
+      const exact = eventRoot(start, end, left, right, (time) => wrapHoraryAngle(moonAt(time) - at(time) - target));
       if (exact >= end) continue;
       events.push({ kind: 'exact_aspect', julianDay: exact, other: body, aspect: name, aspectDeg: deg, orbDeg: 0 });
     }
 
-    let station: number | undefined;
-    if (body !== 'sun' && Math.abs(speed) <= acceleration * Math.max(-startOffset, endOffset)) {
-      const h = 1 / 1440;
-      const velocity = (time: number) => wrapHoraryAngle(at(time + h) - at(time - h)) / (2 * h);
-      const left = velocity(start), right = velocity(end);
-      if (left * right <= 0 && left !== right) {
-        station = eventRoot(start, end, left, right, velocity, 1e-6);
-        if (station < end) events.push({ kind: 'station', julianDay: station, body, direction: right < left ? 'retrograde' : 'direct' });
+    const velocity = (time: number) => sampledPlanetRate(engine, body, at, time);
+    const stations = body === 'sun' ? [] :
+      velocityTurns(start, end, at, velocity, maxAcceleration[body], 1 / 24, 1);
+    let left = start, before = first;
+    for (const right of [...stations.filter(t => t < end), end]) {
+      if (right < end) {
+        const prior = velocity(right - JD_SECOND), next = velocity(right + JD_SECOND);
+        if (prior * next < 0) events.push({ kind: 'station', julianDay: right, body, direction: next < 0 ? 'retrograde' : 'direct' });
       }
-    }
-    const scanIngress = (left: number, right: number, first: number, last: number) => {
-      const fromSign = Math.floor(first / 30), toSign = Math.floor(last / 30);
-      if (fromSign === toSign) return;
-      const target = (fromSign + Number(wrapHoraryAngle(last - first) > 0)) * 30;
-      const time = eventRoot(left, right, wrapHoraryAngle(first - target), wrapHoraryAngle(last - target), (t) => wrapHoraryAngle(at(t) - target));
-      if (time < end) events.push({ kind: 'ingress', julianDay: time, body, sign: SIGNS[toSign] });
-    };
-    const possibleIngress =
-      Math.floor(Math.min(estimatedStart - startError, estimatedEnd - endError, lon) / 30) !==
-      Math.floor(Math.max(estimatedStart + startError, estimatedEnd + endError, lon) / 30);
-    if (station === undefined || station === start || station === end) {
-      if (possibleIngress) scanIngress(start, end, atStart(), atEnd());
-    } else {
-      const turned = at(station);
-      scanIngress(start, station, atStart(), turned);
-      scanIngress(station, end, turned, atEnd());
+      const after = right === end ? last : at(right);
+      const fromSign = zodiacSignIndex(before), toSign = zodiacSignIndex(after);
+      if (fromSign !== toSign) {
+        const target = (fromSign + Number(wrapHoraryAngle(after - before) > 0)) * 30;
+        const time = eventRoot(left, right, wrapHoraryAngle(before - target), wrapHoraryAngle(after - target), (t) => wrapHoraryAngle(at(t) - target));
+        if (time < end && !stations.includes(time)) events.push({ kind: 'ingress', julianDay: time, body, sign: SIGNS[toSign] });
+      }
+      left = right;
+      before = after;
     }
   }
 
@@ -172,7 +146,8 @@ export function scanHoraryMoonEvents(engine: Engine, jd: number, raw: PlanetPosi
       continue;
     }
     const orb = Math.abs(separation(raw.moon.lon, raw[event.other].lon) - event.aspectDeg);
-    const aspect = { ...event, orbDeg: Number(orb.toFixed(3)) };
+    const exactNow = orb < EXACT_ASPECT_TOLERANCE_DEG;
+    const aspect = { ...event, julianDay: exactNow ? jd : event.julianDay, orbDeg: horaryOrbDegrees(orb) };
     events.push(aspect);
     aspects.push(aspect);
     if (aspect.julianDay <= jd) last = aspect;
@@ -183,10 +158,18 @@ export function scanHoraryMoonEvents(engine: Engine, jd: number, raw: PlanetPosi
   }
   return {
     events, aspects, window: { start, end }, sign: SIGNS[sign], signExit: exit,
-    lastAspect: last ? scanItem(last, 'separating') : null,
+    lastAspect: last ? scanItem(last, last.julianDay === jd ? 'exact' : 'separating') : null,
     nextAspectBeforeSignExit: next ? scanItem(next, 'applying') : null,
     finalIntervalAspects,
   };
+}
+
+export function blocksTransfer(
+  event: { kind?: string; other?: ClassicalPlanet; body?: ClassicalPlanet },
+  carrier: ClassicalPlanet, first: ClassicalPlanet, second: ClassicalPlanet,
+) {
+  if (event.kind === 'exact_aspect') return event.other !== first && event.other !== second;
+  return event.body === carrier || event.body === first || event.body === second;
 }
 
 export function translationsFromEvents(
@@ -203,8 +186,7 @@ export function translationsFromEvents(
       ![first, second].includes(previous.other) || ![first, second].includes(to.other)) continue;
     const blocked = events.some((event) => {
       if (event === previous || event === to || event.julianDay < previous.julianDay || event.julianDay > to.julianDay) return false;
-      if (event.kind === 'exact_aspect') return event.other !== previous.other && event.other !== to.other;
-      return event.body === carrier || event.body === previous.other || event.body === to.other;
+      return blocksTransfer(event, carrier, previous.other, to.other);
     });
     if (blocked) continue;
     const completed = to.julianDay <= jd;
@@ -216,7 +198,7 @@ export function translationsFromEvents(
     } else if (isProspective) {
       const preBlocked = events.some((event) =>
         event !== previous && event.julianDay > jd && event.julianDay < previous.julianDay
-        && (event.kind === 'exact_aspect' || event.body === carrier || event.body === previous.other));
+        && (event.kind === 'exact_aspect' || blocksTransfer(event, carrier, previous.other, to.other)));
       if (preBlocked) continue;
     }
     results.push({
@@ -224,8 +206,8 @@ export function translationsFromEvents(
       status: completed ? 'completed' : 'ongoing',
       exactSequence: { separationJulianDay: previous.julianDay, perfectionJulianDay: to.julianDay, completed },
       descriptionZh: isProspective
-        ? `${PLANET_ZH[carrier]}将在后续先后与${PLANET_ZH[previous.other]}（UTC ${new Date(julianDayToTimestamp(previous.julianDay)).toISOString()}）及${PLANET_ZH[to.other]}连续成相（预计传光转接于 UTC ${new Date(julianDayToTimestamp(to.julianDay)).toISOString()}）。`
-        : `${PLANET_ZH[carrier]}由${PLANET_ZH[previous.other]}出离后与${PLANET_ZH[to.other]}成相，${completed ? '已完成' : '正在传光，预计完成'}于 UTC ${new Date(julianDayToTimestamp(to.julianDay)).toISOString()}。`,
+        ? `${PLANET_ZH[carrier]}将在后续先后与${PLANET_ZH[previous.other]}（UTC ${jdToUtcIso(previous.julianDay)}）及${PLANET_ZH[to.other]}连续成相（预计传光转接于 UTC ${jdToUtcIso(to.julianDay)}）。`
+        : `${PLANET_ZH[carrier]}由${PLANET_ZH[previous.other]}出离后与${PLANET_ZH[to.other]}成相，${completed ? '已完成' : '正在传光，预计完成'}于 UTC ${jdToUtcIso(to.julianDay)}。`,
     });
   }
   return results;

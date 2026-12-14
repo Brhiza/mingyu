@@ -1,11 +1,12 @@
+import { natalPromptFacts } from './shared/natal-age';
 import { withPromptMeta } from '../prompt/reprompt/shared';
 import { sameJsonValue } from '../core/json-value';
-import { snapshotTampered } from '../core/snapshot-verify';
-import type { RuntimeContext } from '../core/runtime-context';
+import { REBUILD_DATA_TOLERANCE, snapshotTampered } from '../core/snapshot-verify';
+import { EPHEMERAL_COMPACT_DATA, type RuntimeContext } from '../core/runtime-context';
 import { isExactCrossBalance, type PromptMeta } from '../prompt/prompt-meta';
 import { resolveFortuneTimingMode, type FortuneTimingMode, type FortuneTimingOptions } from '../router-model/fortune-timing-provider';
 import { chapterIds, chapters, copyMingluComputed, readPrivateMingluComputed, type MingluInput, type MingluPromptOptions, type MingluSource } from './minglu/chart-cache';
-import { preparePrivateMinglu, renderPrivateMingluFollowup, type MingluRendered } from './minglu/prompt';
+import { preparePrivateMinglu, prepareMingluQuestion, type MingluRendered } from './minglu/prompt';
 
 export {
   computeMinglu,
@@ -29,13 +30,14 @@ export {
 } from './minglu/prompt';
 
 type MingluPromptMetaData = Pick<MingluRendered['data'], 'bazi' | 'ziwei' | 'crossSynthesis' | 'timingMode'> & {
-  input?: Pick<MingluSource, 'referenceTime'>;
+  input?: Pick<MingluSource, 'referenceTime' | 'birth' | 'birthRange'>;
 };
 
 export function buildMingluPromptMeta(
   data: MingluPromptMetaData,
-  input?: Pick<MingluSource, 'referenceTime'>,
+  input?: MingluPromptMetaData['input'],
   timingMode?: string,
+  currentTime?: string,
 ): PromptMeta {
   const uncertainTime = Boolean(
     (data.bazi && 'unknown' in data.bazi && data.bazi.unknown)
@@ -54,6 +56,8 @@ export function buildMingluPromptMeta(
         || (data.ziwei && !('unknown' in data.ziwei) && Boolean(data.ziwei.reference)),
       );
   return {
+    ...natalPromptFacts(effectiveInput?.referenceTime ?? currentTime, effectiveInput?.birth ?? effectiveInput?.birthRange,
+      data.bazi?.chart?.basis.utcTimestamp, data.bazi?.unknown?.segments),
     uncertainTime,
     hasExactCrossBalance,
     hasTiming,
@@ -61,6 +65,7 @@ export function buildMingluPromptMeta(
   };
 }
 
+/** 原题、原时刻和原选项决定完整命录。完整结果与 d2 均仅在核对通过后渲染追问。 */
 export async function prepareMingluReplay(source: MingluSource, {
   originalQuestion, savedOptions, question, options, currentTime, renderCurrentTime, issuanceMode,
 }: {
@@ -77,11 +82,8 @@ export async function prepareMingluReplay(source: MingluSource, {
       const timingMode = renderOptions?.timingMode !== undefined
         ? resolveFortuneTimingMode(renderOptions.timingMode)
         : issuanceMode;
-      const prompt = question !== originalQuestion || timingMode !== issuanceMode || effectiveRenderTime !== currentTime
-        ? await renderPrivateMingluFollowup(saved.data.input, computed, question, options, effectiveRenderTime, timingMode)
-        : sameJsonValue(options, savedOptions) ? saved.renderPrompt()
-          : preparePrivateMinglu(saved.data.input, computed, options).renderPrompt();
-      return withPromptMeta(prompt, buildMingluPromptMeta(saved.data, source, timingMode));
+      const rendered = await prepareMingluQuestion(saved.data.input, computed, question, options, effectiveRenderTime, timingMode, context);
+      return withPromptMeta(rendered.renderPrompt(), buildMingluPromptMeta(rendered.data, source, timingMode, effectiveRenderTime));
     },
   };
 }
@@ -91,7 +93,7 @@ export async function minglu(input: MingluInput, context?: RuntimeContext, timin
   const computed = await readPrivateMingluComputed(source, question, context, currentTime, timing);
   const rendered = preparePrivateMinglu(source, computed, options);
   const included = chapterIds.flatMap((id) => computed[chapters[id].result] ? [chapters[id].summary] : []);
-  const data = context?.ephemeralCompactData
+  const data = context?.ephemeralCompactData === EPHEMERAL_COMPACT_DATA
     ? { ...rendered.data, input: source }
     : copyMingluComputed({ ...rendered.data, input: source });
   return {
@@ -105,7 +107,7 @@ export async function minglu(input: MingluInput, context?: RuntimeContext, timin
       ],
     },
     prompt: rendered.renderPrompt(),
-    promptMeta: buildMingluPromptMeta(rendered.data, source, timing?.timingMode),
+    promptMeta: buildMingluPromptMeta(rendered.data, source, timing?.timingMode, currentTime),
   };
 }
 
@@ -121,25 +123,20 @@ export async function promptForSavedMinglu(
   question: string,
   options?: MingluPromptOptions,
   context?: RuntimeContext,
-  currentTime = new Date().toISOString(),
+  currentTime?: string,
   { savedQuestion, savedPrompt, timingMode, renderCurrentTime }: MingluRepromptOptions = {},
 ) {
-  const mismatch = () => snapshotTampered('命录结果与保存的出生资料不一致。');
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw mismatch();
+  const mismatch = () => snapshotTampered('命录结果与原始资料或当前排盘口径不一致，请核对出生资料、原题、参考时刻和所选流派后重新排盘。');
+  if (!data || typeof data !== 'object' || Array.isArray(data)
+    || !currentTime || typeof savedQuestion !== 'string') throw mismatch();
   const saved = data as Partial<MingluRendered['data']>;
   if (!sameJsonValue(saved.input, source)) throw mismatch();
-  if (typeof saved.crossSynthesis?.topic !== 'string') throw mismatch();
   const savedMode = saved.timingMode ?? 'auto';
   if (!['auto', 'natal', 'years', 'months', 'days'].includes(savedMode)) throw mismatch();
-  const originalQuestion = savedQuestion ?? saved.baziTimingQuestion ?? question;
-  const computed = await readPrivateMingluComputed(source, originalQuestion, context, currentTime, { timingMode: savedMode });
-  const originalOptions = savedPrompt ?? { topic: saved.crossSynthesis.topic };
-  const expected = preparePrivateMinglu(source, computed, originalOptions);
-  if (!sameJsonValue(data, expected.data, 1e-9)) throw mismatch();
-  const followupMode = timingMode ?? savedMode;
-  const effectiveRenderTime = renderCurrentTime ?? currentTime;
-  const prompt = originalQuestion === question && savedMode === followupMode && effectiveRenderTime === currentTime
-    ? preparePrivateMinglu(source, computed, options).renderPrompt()
-    : await renderPrivateMingluFollowup(source, computed, question, options, effectiveRenderTime, followupMode);
-  return withPromptMeta(prompt, buildMingluPromptMeta(expected.data, source, followupMode));
+  const replay = await prepareMingluReplay(source, {
+    originalQuestion: savedQuestion, savedOptions: savedPrompt, question, options,
+    currentTime, renderCurrentTime, issuanceMode: savedMode,
+  }, context);
+  if (!sameJsonValue(data, replay.data, REBUILD_DATA_TOLERANCE)) throw mismatch();
+  return replay.render({ timingMode });
 }

@@ -1,3 +1,7 @@
+import { natalSchoolEvidence } from './shared/natal-school-evidence';
+import { promptSynastryNames } from '../prompt/prompt-question';
+import { evaluateBaziSchoolAlgorithms } from './bazi/school-algorithms';
+import { formatBaziRuleSummary, selectedMingShen } from './bazi/rule-summary';
 import { formatBeijingTimestamp } from './prompt-format';
 import { formatSections, substituteSynastryNames } from './shared/declarative';
 import { pillarPositions as positions, pillarLabels as labels } from './bazi/pillar-labels';
@@ -5,9 +9,10 @@ import { formatBaziGenderLabel, getSpouseTenGods } from './bazi/natal-facts';
 import tables from './bazi/data/bazi-synastry-tables.json';
 import type { z } from 'zod';
 import type { baziSynastryIndependentInput } from '../schemas/birth';
-import { EARTHLY_BRANCHES, getBranchWuxing, HEAVENLY_STEMS } from './ganzhi-foundation';
-import { trueSolarTime } from './astronomy/true-solar';
-import { HOUR_MS } from './shared/civil-time';
+import { getBranchWuxing } from './ganzhi-foundation';
+import { resolveBaziDayHour } from './bazi/pillars';
+import { alternateDstClock, previousShichenLongitude, shichenBoundaryMinutes } from './shared/natal-boundary';
+import { formatCivilDateTime, formatCompactUtcOffset, HOUR_MS } from './shared/civil-time';
 import { baziSchools } from './bazi/prompt-options';
 import { summarizeClimate } from './bazi/climate';
 import { summarizeUsefulStrategy } from './bazi/useful-strategy';
@@ -38,7 +43,7 @@ export function formatBaziSynastryBalance(
       ? [`- 喜忌张力条件：${balance.usefulTensions.map(replaceNames).join('；')}。`]
       : options?.compact ? [] : ['- 喜忌张力条件：未见显著喜忌对冲或忌重于喜失衡。']),
     `- 日柱与月柱互动：日柱呈「${balance.dayPillarDisplayPattern ?? balance.dayPillarPattern}」（${balance.dayPillarRelations.join('、') || '无直接刑冲合害'}）；月柱（提纲）为「${balance.monthPillarRelations.join('、') || '无直接刑冲合害'}」。`,
-    `- 干支合冲制衡：全盘跨柱合类（五合/六合按柱对计；含跨盘三合三会）${balance.harmonyCount} 处 vs 冲刑害类 ${balance.clashHarmCount} 处（${balance.dualColPairCount ? `含合刑/合破同柱 ${balance.dualColPairCount} 处，纯合 ${balance.netHarmonyCount} vs 实计冲刑害 ${balance.netClashHarmCount}，` : ''}${balance.overallBalanceTag}）${balance.crossPillarModulations.length ? `；${balance.crossPillarModulations.map(replaceNames).join('；')}` : ''}。`,
+    `- 干支合冲制衡：全盘跨柱合类（五合/六合按柱对计；含跨盘三合三会）${balance.harmonyCount} 处 vs 冲刑害类 ${balance.clashHarmCount} 处（${balance.dualColPairCount ? `合与刑害同柱 ${balance.dualColPairCount} 处，净合 ${balance.netHarmonyCount} vs 实计冲刑害 ${balance.netClashHarmCount}，` : ''}${balance.overallBalanceTag}；相破另列不计）${balance.crossPillarModulations.length ? `；${balance.crossPillarModulations.map(replaceNames).join('；')}` : ''}。`,
   ];
   return lines.join('\n');
 }
@@ -59,7 +64,17 @@ function formatComparison(comparison: NonNullable<BaziSynastryData['candidateCom
 
 export function renderBaziSynastryPrompt(data: BaziSynastryData, question: string, options: Input['prompt'], currentTime?: string) {
   const schools = [...new Set(options?.schools ?? [])].map((id) => `${baziSchools[id].label}：${baziSchools[id].task}`);
-  const { charts, compatibility } = data, persons = { person1: data.input.person1.name?.trim() || '第一人', person2: data.input.person2.name?.trim() || '第二人' };
+  const { charts, compatibility } = data, persons = promptSynastryNames(data.input);
+  schools.unshift(`双方排盘口径：${formatBaziRuleSummary(data.input.rules)}。`);
+  for (const id of ['person1', 'person2'] as const) {
+    const auxiliary = selectedMingShen(charts[id]?.extraPalaces);
+    if (auxiliary) schools.push(`${persons[id]}：${auxiliary}。`);
+  }
+  if (options?.schools?.length) {
+    schools.push(...natalSchoolEvidence(options?.schools, (['person1', 'person2'] as const).map(id =>
+      ({ name: persons[id], chart: charts[id] })), evaluateBaziSchoolAlgorithms));
+    if (!charts.person1 || !charts.person2) schools.push('未选定出生时段的一方只比较候选共性，不代取第一盘。');
+  }
   const personClassics = (id: PersonId) => {
     const chart = charts[id];
     if (chart) {
@@ -93,15 +108,19 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
     const comparison = data.candidateComparison!;
     const candidateText = (id: PersonId) => {
       const candidates = data.candidates?.[id] ?? [];
-      if (!candidates.length) return `${persons[id]}：精确出生，不需要候选索引。`;
+      if (!candidates.length) {
+        const chart = charts[id]!;
+        const four = positions.map(key => chart.pillars[key].ganZhi).join(' ');
+        return `${persons[id]}：精确出生，不需要候选索引。四柱 ${four}｜司权${chart.monthCommander.stem}。`;
+      }
       const selected = data.input[id].candidateIndex;
       return `${persons[id]}：${selected === undefined ? '未选定' : `当前索引 ${selected}`}；候选如下（北京时间，终点不含）：\n${candidates.map((item) =>
         `索引 ${item.index}｜${formatBeijingTimestamp(new Date(item.startTimestamp).toISOString())} 至 ${formatBeijingTimestamp(new Date(item.endTimestamp).toISOString())}｜${positions.map((position) => item.pillars[position]).join(' ')}｜司权${item.monthCommander}`).join('\n')}`;
     };
-    const isMinorCand = isMinorSynastryCase(data, question);
+    const isMinorCand = isMinorSynastryCase(data, question, currentTime);
     const taskRel = isMinorCand && data.input.relationship === 'marriage' ? 'children' : data.input.relationship;
     const task = relationTasks[taskRel];
-    return { text: formatSections([
+    return { hasAutoTiming: false, text: formatSections([
       { title: '八字双盘候选比较', lines: [tables.awaitingCandidates] },
       { title: '出生候选', lines: personIds.map(candidateText) },
       { lines: [formatComparison(comparison, persons, options?.detailMode === 'full')] },
@@ -114,7 +133,7 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
   }
   const isFull = options?.detailMode === 'full';
   const effectiveRelationship = resolveSynastryRelationship(data.input.relationship, question);
-  const isMinorSyn = isMinorSynastryCase(data, question);
+  const isMinorSyn = isMinorSynastryCase(data, question, currentTime);
   const isChildren = effectiveRelationship === 'children' || isMinorSyn;
   const chartText = (id: PersonId) => {
     const chart = charts[id];
@@ -128,22 +147,18 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
         : isFull ? '从儿/从财未命中' : '',
     ].filter(Boolean);
     const genderLabel = formatBaziGenderLabel(data.input[id].gender);
-    const tzLabel = chart.basis.timeZoneId ?? `UTC${chart.basis.timezone >= 0 ? '+' : ''}${chart.basis.timezone}`;
+    const tzLabel = chart.basis.timeZoneId ?? formatCompactUtcOffset(chart.basis.timezone);
+    const adjusted = 'calculationClock' in chart.basis && (chart.basis.trueSolar || chart.basis.usedChinaDstCorrection)
+      ? `；排盘钟表${formatCivilDateTime(chart.basis.calculationClock).replace('T', ' ')}${chart.basis.usedChinaDstCorrection ? '（已扣夏令时）' : ''}`
+      : '';
     const showClockMeta = isFull || chart.basis.timezone !== 8 || Boolean(chart.basis.timeZoneId) || chart.basis.timeStandard === 'true-solar';
     const boundaryNotice = (() => {
       if (chart.basis.timeStandard === 'true-solar' || data.input[id].clock.kind !== 'exact') return '';
       const m = chart.basis.localDateTime.match(/T(\d{2}):(\d{2})/);
       if (!m) return '';
-      const totalMin = Number(m[1]) * 60 + Number(m[2]);
-      let minDist = Infinity;
-      let distToPrevOdd = Infinity;
-      for (let h = 1; h <= 23; h += 2) {
-        const cut = h * 60;
-        const d = Math.min(Math.abs(totalMin - cut), Math.abs(totalMin - (cut - 1440)), Math.abs(totalMin - (cut + 1440)));
-        if (d < minDist) minDist = d;
-        const afterPrev = (totalMin - cut + 1440) % 1440;
-        if (afterPrev < distToPrevOdd) distToPrevOdd = afterPrev;
-      }
+      const { hour, minute } = 'calculationClock' in chart.basis
+        ? chart.basis.calculationClock : { hour: Number(m[1]), minute: Number(m[2]) };
+      const { minDist, distToPrevOdd } = shichenBoundaryMinutes(hour, minute);
       if (minDist <= 35) {
         return `（临界提示：距邻近换时仅${minDist}分钟，未经出生地真太阳时校正）`;
       }
@@ -151,43 +166,29 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
         const bTs = 'utcTimestamp' in chart.basis && typeof chart.basis.utcTimestamp === 'number'
           ? chart.basis.utcTimestamp
           : Date.parse(`${chart.basis.localDateTime}Z`) - chart.basis.timezone * HOUR_MS;
-        const eotMin = trueSolarTime(new Date(bTs), 120).equationOfTimeMinutes;
-        const westCutLon = (chart.basis.timezone * 15 - (distToPrevOdd + eotMin) / 4).toFixed(1);
-        return `（未经真太阳时校正：约东经${westCutLon}°以西折真太阳时将退入前一时辰）`;
+        const cut = previousShichenLongitude(bTs, chart.basis.timezone, distToPrevOdd + new Date(bTs).getUTCSeconds() / 60);
+        if (cut) return `（未经真太阳时校正：约${cut.label}以西折真太阳时将退入前一时辰）`;
       }
       return '';
     })();
     const rawDst = 'chinaDstWarning' in chart.basis && chart.basis.chinaDstWarning ? chart.basis.chinaDstWarning : '';
     const cleanDst = rawDst.replace(/[，,]?请核对后在出生地选择中国城市[^。]*。?/gu, '').trim();
     const dstBoundaryAddon = (() => {
-      if (!cleanDst) return '';
-      const m = chart.basis.localDateTime.match(/T(\d{2}):(\d{2})/);
-      if (!m) return '';
-      const origH = Number(m[1]);
-      const h = (origH + 23) % 24;
-      const min = Number(m[2]);
-      const curBranchIdx = Math.floor(((origH + 1) % 24) / 2);
-      const shiftedBranchIdx = Math.floor(((h + 1) % 24) / 2);
-      const crosses = curBranchIdx !== shiftedBranchIdx;
-      const nearCut = h % 2 === 1 && min <= 20;
-      if (!crosses && !nearCut) return '';
-      const targetBranchIdx = crosses ? shiftedBranchIdx : (shiftedBranchIdx + 11) % 12;
-      const dayStemIdx = HEAVENLY_STEMS.indexOf(chart.pillars.day.gan as (typeof HEAVENLY_STEMS)[number]);
-      const altHourGz = dayStemIdx >= 0
-        ? `${HEAVENLY_STEMS[((dayStemIdx % 5) * 2 + targetBranchIdx) % 10]}${EARTHLY_BRANCHES[targetBranchIdx]}`
-        : `${EARTHLY_BRANCHES[targetBranchIdx]}时`;
-      const dstTs = 'utcTimestamp' in chart.basis && typeof chart.basis.utcTimestamp === 'number'
-        ? chart.basis.utcTimestamp
-        : Date.parse(`${chart.basis.localDateTime}Z`) - chart.basis.timezone * HOUR_MS;
-      const eotMin = trueSolarTime(new Date(dstTs), 120).equationOfTimeMinutes;
-      const cutLonVal = (chart.basis.timezone * 15 + (0 - min - eotMin) / 4).toFixed(1);
-      const cutLon = (!crosses && min <= 20) ? `（约东经${cutLonVal}°以西，已计均时${eotMin >= 0 ? '+' : ''}${eotMin.toFixed(1)}分）` : '';
+      if (!cleanDst || chart.basis.timeStandard === 'true-solar') return '';
+      const alternative = alternateDstClock(chart.basis.localDateTime);
+      if (!alternative) return '';
+      const { shifted: { hour: h, minute: min, second }, adjacent, crosses, timestamp } = alternative;
+      // 子初退至亥时时需重新取日干。早子与晚子是否同日还取决于用户的换日规则。
+      const { hour: altHourGz } = resolveBaziDayHour(adjacent, data.input.rules ?? {});
+      const targetBranch = altHourGz[1]!;
+      const cut = crosses ? null : previousShichenLongitude(timestamp, chart.basis.timezone, min + second / 60);
+      const cutLon = cut ? `（约${cut.label}以西，已计均时${cut.eot >= 0 ? '+' : ''}${cut.eot.toFixed(1)}分）` : '';
       const oldHourEl = getBranchWuxing(chart.pillars.hour.zhi);
-      const newHourEl = getBranchWuxing(EARTHLY_BRANCHES[targetBranchIdx]!);
+      const newHourEl = getBranchWuxing(targetBranch);
       const favShift = oldHourEl !== newHourEl
-        ? `（去${chart.pillars.hour.zhi}${oldHourEl}添${EARTHLY_BRANCHES[targetBranchIdx]}${newHourEl}，若退${altHourGz}，双盘跨柱合刑破同步重构，须重排核对）`
+        ? `（去${chart.pillars.hour.zhi}${oldHourEl}添${targetBranch}${newHourEl}，若退${altHourGz}，双盘跨柱合刑破同步重构，须重排核对）`
         : '';
-      return `；减1小时约${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}${crosses ? '已退' : `紧邻换时分界${cutLon}，若偏西退`}入${EARTHLY_BRANCHES[targetBranchIdx]}时，时柱改「${altHourGz}」${favShift}且格局喜忌须重核`;
+      return `；减1小时约${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}${crosses ? '已退' : `紧邻换时分界${cutLon}，若偏西退`}入${targetBranch}时，时柱改「${altHourGz}」${favShift}且格局喜忌须重核`;
     })();
     const dstNote = cleanDst ? `（⚠️ ${cleanDst}${dstBoundaryAddon}）` : '';
     const climateStatus = chart.usefulGod.tradeoffAnalysis?.climateVsBalance.status;
@@ -198,7 +199,7 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
       ? `（月令${chart.monthCommander.stem}司权助身但原局克泄偏重，故仍判${chart.strength.status}，仍按扶抑取用）`
       : '';
     const usefulLine = `最终用神裁定：主用${chart.usefulGod.useful}${weakCommanderClarify}（喜${chart.usefulGod.favorableWuxing.join('、') || '随运平衡'}，忌${chart.usefulGod.unfavorableWuxing.join('、') || '无定'}）；调候参考：${climateNote}`;
-    return `${persons[id]}：${genderLabel ? `性别${genderLabel}；` : ''}${birth}${showClockMeta ? `；时区${tzLabel}；日时依据${chart.basis.timeStandard === 'true-solar' ? '真太阳时' : '民用时间'}` : ''}${dstNote}${boundaryNotice}。\n${pillars.join('；')}；月令司权${chart.monthCommander.stem}；日主${chart.pillars.day.gan}${chart.pillars.day.stemElement}；旺衰模型${chart.strength.status}${isFull ? `（月令${chart.strength.tendencies.month}、根气${chart.strength.tendencies.root}、结构${chart.strength.tendencies.structure}）` : ''}；普通取格候选${chart.ordinaryPattern.candidate}（${chart.ordinaryPattern.source}）；${specialParts.length ? `${specialParts.join('；')}；` : ''}已核算路线优先${chart.patternOverview.pattern}；${usefulLine}。\n通根：${chart.natalFacts.roots.map((root) => `${labels[root.position]}${root.stem}${root.status}`).join('、')}。`;
+    return `${persons[id]}：${genderLabel ? `性别${genderLabel}；` : ''}${birth}${showClockMeta ? `；时区${tzLabel}；日时依据${chart.basis.timeStandard === 'true-solar' ? '真太阳时' : '民用时间'}` : ''}${adjusted}${dstNote}${boundaryNotice}。\n${pillars.join('；')}；月令司权${chart.monthCommander.stem}；日主${chart.pillars.day.gan}${chart.pillars.day.stemElement}；旺衰模型${chart.strength.status}${isFull ? `（月令${chart.strength.tendencies.month}、根气${chart.strength.tendencies.root}、结构${chart.strength.tendencies.structure}）` : ''}；普通取格候选${chart.ordinaryPattern.candidate}（${chart.ordinaryPattern.source}）；${specialParts.length ? `${specialParts.join('；')}；` : ''}已核算路线优先${chart.patternOverview.pattern}；${usefulLine}。\n通根：${chart.natalFacts.roots.map((root) => `${labels[root.position]}${root.stem}${root.status}`).join('、')}。`;
   };
   const dm = compatibility.dayMasterRelation;
   const nayinAndSpousePalaceSummary = (() => {
@@ -300,36 +301,36 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
   const syncText = sync ? (() => {
     let prevCrossKey = '';
     const rows = sync.years.map((item) => {
-      if (item.sampleTimestamp === null) return `${item.year} 年：${item.reason}`;
+      if ('reason' in item) return `${item.year} 年：${item.reason}`;
       const details = personIds.map((id) => {
         const { dayun, yearTendency, spousePalaceRelations } = item[id];
         const branches = spousePalaceRelations.length ? `，日柱${spousePalaceRelations.join('、')}` : '';
-        return `${persons[id]}[大运${dayun}，流年${yearTendency}${branches}]`;
+        return `${persons[id]}[${dayun === '童限' ? dayun : `大运${dayun}`}，流年${yearTendency}${branches}]`;
       });
       const crossKey = `${item.person1.dayun}|${item.person2.dayun}|${item.crossDayunRelations.join('、')}`;
       const showCycleRel = item.crossDayunRelations.length > 0 && crossKey !== prevCrossKey;
       if (item.crossDayunRelations.length > 0) prevCrossKey = crossKey;
       const cycleRelations = showCycleRel ? `；大运关系：${item.crossDayunRelations.join('、')}` : '';
       const resTag = 'resonanceWindow' in item && item.resonanceWindow ? `｜${item.resonanceWindow}` : '';
-      return `${item.year} ${item.yearGanZhi}年（${item.syncAssessment}${resTag}）：${details.join('；')}${cycleRelations}。`;
+      return `${item.year} ${item.yearGanZhi}年${item.span}（${item.syncAssessment}${resTag}）：${details.join('；')}${cycleRelations}。`;
     });
     const winSummary = 'syncWindowsSummary' in sync && sync.syncWindowsSummary ? [`共振窗口提示：${sync.syncWindowsSummary}`] : [];
     return [`【双方多年流年同步（${sync.startYear}–${sync.endYear}）】`, ...winSummary, ...rows, sync.limitation].join('\n');
   })() : '';
-  const autoFortuneText = renderBaziSynastryAutoFortune(data, persons, question, currentTime);
-  const safeSyncText = isChildren && syncText
+  const { text: autoFortuneText, hasTiming: hasAutoTiming } = renderBaziSynastryAutoFortune(data, persons, question, currentTime, isChildren);
+  const safeSyncText = (isChildren || (effectiveRelationship !== 'marriage' && effectiveRelationship !== 'general')) && syncText
     ? sanitizeMinorRomanceWording(syncText.replace(/同步动婚引动期/g, '双盘日柱岁运共振期').replace(/同步动婚引动|单边婚动引动/g, '日柱岁运引动'))
     : syncText;
   const safeAutoFortuneText = isChildren && autoFortuneText
     ? sanitizeMinorRomanceWording(autoFortuneText.replace(/同步动婚引动（双造同引配偶星或合动夫妻宫）/g, '双盘日柱与财官岁运共振引动'))
     : autoFortuneText;
-  const relationshipBlock = buildBaziSynastryRelationshipBlock(data, question);
+  const relationshipBlock = buildBaziSynastryRelationshipBlock(data, question, currentTime);
   const hasTimingReq = Boolean(data.input.referenceTime || data.input.syncYears);
   const missingGender = !data.input.person1.gender || !data.input.person2.gender;
   const hasCandidate = Boolean(charts.person1.candidate || charts.person2.candidate);
   const timingGapNote = fc
     ? '双方大运与流年已按参考时刻比较。'
-    : sync ? '双方动态岁运已按所选流年核对共同取样区间。'
+    : sync ? '双方动态岁运已按所选流年逐段核对共同区间。'
     : autoFortuneText
       ? ''
       : hasTimingReq
@@ -381,7 +382,7 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
       return `【双方本命神煞】\n${persons.person1}：${formatBaziShenshaHits(charts.person1.shensha, isFull, undefined, isFull ? undefined : { commonOnly: true, pillars: charts.person1.pillars, excludeRomantic: isMinorSyn })}\n${persons.person2}：${formatBaziShenshaHits(charts.person2.shensha, isFull, undefined, isFull ? undefined : { commonOnly: true, pillars: charts.person2.pillars, excludeRomantic: isMinorSyn })}${isFull ? `\n${charts.person1.shensha.rule}\n${persons.person1}：${charts.person1.shensha.limitation}\n${persons.person2}：${charts.person2.shensha.limitation}` : compactGenderNote}`;
     })(),
     hasTimingReq && !fc && !sync && !autoFortuneText ? `【资料缺口】\n${timingGapNote}` : '',
-    schools.length ? `【解读口径】\n${schools.join('\n')}` : '',
+    `【解读口径】\n${schools.join('\n')}`,
     classics,
     taskRel !== 'general'
       ? `【${task.label}重点】\n${task.focus}${/创业|合伙|股权/.test(question) ? '\n涉及创业合伙/股权分配：须重点核对双盘比劫分利、印食护持、大运同步与财库制衡，明确主控权责与退出边界。' : ''}`
@@ -390,5 +391,5 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
         : '',
     `【问题】\n${question}`,
   ].filter(Boolean).join('\n\n');
-  return { text };
+  return { text, hasAutoTiming };
 }

@@ -1,9 +1,9 @@
+import { workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
 import { resolveBirthClock } from '../../src/systems/birth-time';
 import { LunarDay } from 'tyme4ts';
-import worker from '../../src/worker';
 
 // 香港天文台公历与农历日期对照表：每行是农历初一的公历日期，最后一行是下一年正月初一。
 // https://www.hko.gov.hk/tc/gts/time/calendar/text/files/T2023c.txt
@@ -119,8 +119,7 @@ test('2057 年新月接近午夜导致历表分歧，农历歧义输入提示核
   }
   const solar = await calculate('bazi', { question: '问题', birth: { year: 2057, month: 9, day: 28, clock: { kind: 'exact', hour: 12, minute: 0, second: 0 }, timezone: 8 } });
   assert.equal(solar.data.chart!.basis.localDateTime, '2057-09-28T12:00:00');
-  const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'bazi' };
-  const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+  const send = workerPost('bazi');
   const input = { question: '问题', birth: { year: 2057, month: 9, day: 1, clock: { kind: 'exact', hour: 12, minute: 0, second: 0 }, calendar: 'lunar', timezone: 8 } };
   const http = await send('/api/calculate', { method: 'bazi', input });
   assert.equal(http.status, 400); assert.match((await http.json() as any).error, /不同历表.*公历/);

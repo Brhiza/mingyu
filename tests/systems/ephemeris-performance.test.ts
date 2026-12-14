@@ -4,14 +4,14 @@ import { calculate } from '../../src/calculate';
 import { packRepromptToken } from '../../src/core/compact';
 import worker from '../../src/worker';
 import { DEFAULT_ASTROLABE_PERIOD_BODIES, REMOTE_COMPACT_BYTES } from '../../src/core/worker-budget';
-import { cpuPercentiles, formatPercentiles } from './cpu-percentiles';
+import { cpuPercentiles } from './cpu-percentiles';
 import {
   currentTime, exactClock, birth, unknownBirth, location, env, post, request, date,
   aucklandBirth, shanghaiSkyBirth, shanghaiRangeStart, success, failure, readRebuildRecipe, encodeRebuildRecipe,
-  loadMinifiedWorker, measureWarmCpu, WORKER_CPU_BUDGET_MS,
+  loadMinifiedWorker, measureCpuWindows, measureWarmCpu, WORKER_CPU_BUDGET_MS,
 } from './ephemeris-fixtures';
 
-test('all-system compact Minglu stays under 10 ms with rotating births and fresh reference times', async (t) => {
+test('all-system Minglu meets the warm CPU budget with rotating births and fresh reference times', async (t) => {
   const minified = await loadMinifiedWorker();
   const cpuUsage = process.threadCpuUsage ?? process.cpuUsage;
   const cpuScope = process.threadCpuUsage ? 'main-thread CPU' : 'process CPU';
@@ -39,26 +39,21 @@ test('all-system compact Minglu stays under 10 ms with rotating births and fresh
   }
   for (const detailMode of ['compact', 'full'] as const) {
     // Warm every birth before measuring while keeping a fresh clock on every request.
-    let sample = await sampleWindow(detailMode, 2 * rotatingBirths);
-    for (let attempt = 1; sample.p95 >= WORKER_CPU_BUDGET_MS && attempt <= 4; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      const retry = await sampleWindow(detailMode);
-      t.diagnostic(`Minglu rotating births, ${detailMode} detail, ${formatPercentiles(sample)} best so far, ${formatPercentiles(retry)} retry ${attempt}`);
-      if (retry.p95 < sample.p95) sample = retry;
-    }
-    const label = `Minglu rotating births, ${detailMode} detail, 72 HTTP 200 responses, ${formatPercentiles(sample)} ${cpuScope}`;
-    t.diagnostic(label);
+    const label = `Minglu rotating births, ${detailMode} detail, 72 HTTP 200 responses per window, ${cpuScope}`;
     const p95BudgetMs = process.env.CI ? WORKER_CPU_BUDGET_MS : 15;
+    const sample = await measureCpuWindows(t, label, async warmup => ({
+      cpu: await sampleWindow(detailMode, warmup),
+    }), 2 * rotatingBirths, 'p95', p95BudgetMs);
     assert.ok(sample.p50 < WORKER_CPU_BUDGET_MS, label);
     assert.ok(sample.p95 < p95BudgetMs, label);
   }
 });
 
-test('warm CPU sampling spaces retries and keeps the lowest median', async (t) => {
+test('warm CPU sampling always measures three spaced windows and gates their median', async (t) => {
   for (const { label, medians, failure } of [
-    { label: 'passes on the initial window', medians: [9] },
-    { label: 'retries at 10 ms and stops at the first passing window', medians: [10, 10, 9] },
-    { label: 'reports the lowest median after three failed retries', medians: [13, 11, 12, 14], failure: /was 11\.000 ms$/ },
+    { label: 'one slow window', medians: [9, 14, 8] },
+    { label: 'a single fast window cannot hide regression', medians: [10, 10, 9], failure: /was 10\.000 ms$/ },
+    { label: 'reports the median', medians: [13, 11, 12], failure: /was 12\.000 ms$/ },
   ]) {
     await t.test(label, async (child) => {
       child.mock.timers.enable({ apis: ['setTimeout'] });
@@ -100,7 +95,7 @@ test('warm CPU sampling spaces retries and keeps the lowest median', async (t) =
   }
 });
 
-test('minified Worker rejects oversized or expensive workloads and serves bounded pages under 10 ms warm CPU', async (t) => {
+test('minified Worker rejects oversized or expensive workloads and serves bounded pages within the warm CPU budget', async (t) => {
   const minified = await loadMinifiedWorker();
   const base = { question: '今年事业如何', currentTime, gender: 'female' };
   const auckland = { ...unknownBirth, timezone: undefined, timeZoneId: 'Pacific/Auckland', timeStandard: 'true-solar', longitude: 174.76 };
@@ -173,7 +168,7 @@ test('minified Worker verifies Minglu d2 timing modes before rendering in auto u
   }
 });
 
-test('minified Worker measures conv2-r2 unknown Minglu and enforces both natal-range caps', async (t) => {
+test('minified Worker limits unknown-time Minglu and natal ranges', async (t) => {
   const minified = await loadMinifiedWorker();
   const send = (method: string, input: unknown, responseMode = 'compact') =>
     minified.fetch(post('/api/calculate', { method, input, responseMode }), env);
@@ -186,7 +181,7 @@ test('minified Worker measures conv2-r2 unknown Minglu and enforces both natal-r
   const variable = { ...baziOnly, birth: { ...unknownBirth, timezone: undefined, timeZoneId: 'Asia/Shanghai' } };
   await measureWarmCpu(t, 'Minglu unknown June default full', () => send('minglu', minglu, 'full'), 200);
   await measureWarmCpu(t, 'Minglu unknown June default compact', () => send('minglu', minglu), 200);
-  await measureWarmCpu(t, 'Minglu R3 unknown May all compact', () => send('minglu', r3), 200);
+  await measureWarmCpu(t, 'Minglu unknown May all compact', () => send('minglu', r3), 200);
   const original = await success(await send('minglu', r3));
   assert.match(original.repromptToken, /^mingyu:v2:d2:/u);
   await measureWarmCpu(t, 'Minglu unknown June BaZi-only compact', () => send('minglu', baziOnly), 200);
@@ -231,7 +226,7 @@ test('minified Worker measures conv2-r2 unknown Minglu and enforces both natal-r
   }
 });
 
-test('minified Worker measures every conv1-r2 warm CPU workload', async (t) => {
+test('minified Worker rejects over-budget workloads and caps fixed-offset natal pages', async (t) => {
   const minified = await loadMinifiedWorker();
   const base = { question: '今年事业如何', currentTime };
   const gender = 'female';
@@ -278,7 +273,7 @@ test('minified Worker measures every conv1-r2 warm CPU workload', async (t) => {
     422, 'REMOTE_BUDGET_EXCEEDED', /最多 10 秒/u);
 });
 
-test('conv3-r2 minified Worker CPU regressions', async (t) => {
+test('minified Worker CPU budgets for international clocks and period events', async (t) => {
   const minified = await loadMinifiedWorker();
   const send = (method: string, input: unknown, responseMode: 'full' | 'compact' = 'full') =>
     minified.fetch(post('/api/calculate', { method, input, responseMode }), env);
@@ -347,7 +342,11 @@ test('conv3-r2 minified Worker CPU regressions', async (t) => {
 
   for (const [start, end, periodBodies, pageDays, status] of [
     ['1911-02-02T04:01:19Z', '1911-02-04T04:01:19Z', DEFAULT_ASTROLABE_PERIOD_BODIES, 2, 200],
-    ['2055-09-03T04:17:19Z', '2055-09-08T04:17:19Z', DEFAULT_ASTROLABE_PERIOD_BODIES.filter((body) => body !== 'moon'), 5, 422],
+    ['2055-09-03T04:17:19Z', '2055-09-08T04:17:19Z', DEFAULT_ASTROLABE_PERIOD_BODIES.filter((body) => body !== 'moon'), 5, 200],
+    ['2025-03-13T12:00:00Z', '2025-03-15T12:00:00Z', DEFAULT_ASTROLABE_PERIOD_BODIES, 2, 200],
+    ['2025-04-04T12:00:00Z', '2025-04-06T12:00:00Z', DEFAULT_ASTROLABE_PERIOD_BODIES, 2, 200],
+    ['1946-03-10T22:10:00Z', '1946-03-15T22:10:00Z', DEFAULT_ASTROLABE_PERIOD_BODIES.filter((body) => body !== 'moon'), 5, 200],
+    ['2026-02-01T00:00:00Z', '2026-02-08T00:00:00Z', DEFAULT_ASTROLABE_PERIOD_BODIES.slice(0, 10), 5, 422],
   ] as const) {
     await t.test(`astrolabe ${start.slice(0, 10)}`, async (t) => {
       const input = { currentTime, question: base.question, birth: { ...date, hour: 14, minute: 30, timezone: 8, ...location },
@@ -372,7 +371,6 @@ test('exact all-system Minglu fits the warm Worker budget in full and compact mo
     const compact = await success(await send('compact'));
     assert.match(compact.repromptToken, /^mingyu:v2:d2:/u);
     assert.equal(compact.prompt.text, full.prompt.text);
-    // The first zone warms all ten engines in this fresh bundle.
     for (const mode of ['full', 'compact'] as const) {
       await measureWarmCpu(t, `Minglu exact all/full ${clock.timeZoneId ?? 'UTC+8'} ${mode}`, () => send(mode), 200, 8);
     }

@@ -3,11 +3,14 @@ import tables from './chart-data.json';
 // 金口诀排盘：调用方保存最终地分，追问时按地分和时间核对，不记录随机过程。
 import {
   EARTHLY_BRANCHES, getBranchIndex, getBranchWuxing, getSeasonState, getStemWuxing,
-  isChong, isKe, isSheng, getVoidBranches, getDivinationTime, getMonthLeaderByZhongqi,
+  isChong, isKe, isSheng,
 } from '../calendar';
 import { getBranchYinYang, getStemYinYang, VALID_WUXING, WUXING } from '../ganzhi-foundation';
 import { formatJinkoujueMainLine, formatJinkoujueSummary, getJinkouPosition, relationPairs, getJinkouPositionRole, formatJinkoujuePositionPromptText, getJinkoujueElementRelation, getGuiShenOnDiFen, getJinkouNoblemanBranch, getYuanStemOnBranch } from './utils';
-import { resolveNoblemanDayNight, type NoblemanDayNightSettings, type SunlightAt } from '../nobleman-day-night';
+import type { NoblemanDayNightSettings, SunlightAt } from '../nobleman-day-night';
+import { monthLeaderPlate, renSetup } from '../shared/ren-setup';
+import { TIANYI_STANDARD } from '../shared/tianyi';
+import { positiveOneBased } from '../shared/cyclic-count';
 import { randomContext } from '../random';
 import type { JinkoujueData, JinkoujueDivinationMethod, JinkoujueFourPosition, JinkoujueGuiRenTable, JinkoujueMovement, JinkoujuePositionName, JinkoujueYinYang } from './types';
 
@@ -26,10 +29,7 @@ function getJiangOnDiFen(monthLeader: string, hourBranch: string, diFenBranch: s
   if (monthLeaderIndex < 0 || hourBranchIndex < 0 || diFenIndex < 0) {
     throw new Error('金口诀月将加时参数包含无效地支。');
   }
-  return EARTHLY_BRANCHES[
-    (monthLeaderIndex + diFenIndex - hourBranchIndex + EARTHLY_BRANCHES.length) %
-      EARTHLY_BRANCHES.length
-  ];
+  return EARTHLY_BRANCHES[monthLeaderPlate(monthLeaderIndex, hourBranchIndex).heavenAt(diFenIndex)];
 }
 
 
@@ -201,7 +201,7 @@ function resolveDiFenBranch(params: {
     if (!Number.isSafeInteger(number) || !number || number < 1) {
       throw inputError('金口诀数字起课必须提供不小于 1 的安全整数。', 'jinkoujue.number');
     }
-    const normalized = ((number - 1) % 12) + 1;
+    const normalized = positiveOneBased(number, 12);
     const branch = EARTHLY_BRANCHES[normalized - 1];
     return {
       branch,
@@ -225,18 +225,10 @@ function resolveDiFenBranch(params: {
 export function generateJinkoujue(params: NoblemanDayNightSettings & { sunlight?: SunlightAt; method: JinkoujueDivinationMethod; branch?: string; number?: number; customDate: Date; termReferenceDate?: Date; randomOutcome?: number; guiRenTable?: JinkoujueGuiRenTable }): JinkoujueData {
   const { method } = params;
   assertMethod(method);
-  const guiRenTable: JinkoujueGuiRenTable = params.guiRenTable ?? 'jia-wu-geng-chou-wei';
-  const clock = getDivinationTime(params.customDate), actual = params.termReferenceDate ? getDivinationTime(params.termReferenceDate) : clock;
-  const { timestamp, timezoneOffsetMinutes } = clock;
-  const ganzhi = { ...clock.ganzhi, year: actual.ganzhi.year, month: actual.ganzhi.month };
-  const dayStem = ganzhi.day.charAt(0);
+  const { guiRenTable, timestamp, timezoneOffsetMinutes, ganzhi, dayStem, hourBranch, termTimestamp,
+    dayNight, basis, rule, monthLeader, xunKong } = renSetup(params.customDate, params.termReferenceDate, params);
   const monthBranch = ganzhi.month.charAt(1);
-  const hourBranch = ganzhi.hour.charAt(1);
-  const actualTimestamp = params.termReferenceDate?.getTime() ?? timestamp;
-  const { dayNight, basis, rule } = resolveNoblemanDayNight(actualTimestamp, hourBranch, params, params.sunlight);
-  const monthLeader = getMonthLeaderByZhongqi(actualTimestamp);
   const noblemanBranch = getJinkouNoblemanBranch(dayStem, dayNight, guiRenTable);
-  const xunKong = getVoidBranches(ganzhi.day);
 
   const diFenResolved = resolveDiFenBranch({ method, branch: params.branch, number: params.number, hourBranch, randomOutcome: params.randomOutcome });
 
@@ -280,9 +272,9 @@ export function generateJinkoujue(params: NoblemanDayNightSettings & { sunlight?
   };
   return {
     method, methodLabel,
-    ...(guiRenTable === 'jia-yang-wu-geng-niu' ? { guiRenTable } : {}),
+    ...(guiRenTable !== TIANYI_STANDARD ? { guiRenTable } : {}),
     ganzhi, timestamp, timezoneOffsetMinutes,
-    ...(params.termReferenceDate ? { termReferenceTimestamp: params.termReferenceDate.getTime() } : {}),
+    ...(params.termReferenceDate ? { termReferenceTimestamp: termTimestamp } : {}),
     ...basis,
     dayNight, monthLeader, divinationBranch: hourBranch, noblemanBranch, xunKong, diFenBranch: diFen.branch,
     positions, relations, yinYangUse, movements, mainLine, bihePoem: evaluateJinkoujueBihePoems(positions),

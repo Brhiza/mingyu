@@ -10,6 +10,7 @@ import { ResultBoardHost } from './ResultBoardHost';
 import { ResultHecanConfigBar } from './ResultHecanConfigBar';
 import { ResultMobileDock, resultDockCopyClass } from '../shared/ResultMobileDock';
 import { ResultTabs } from './ResultTabs';
+import { ResultReadingSchools } from './ResultReadingSchools';
 import { ResultYearControls } from './ResultYearControls';
 import { ResultExportMenu } from './export-chart-report';
 import { preloadResultPageStyles } from './preload-result';
@@ -251,8 +252,10 @@ export function ResultWorkbench({
               <div className={cn('divination-result-stage min-w-0 grid max-[679.01px]:flex max-[679.01px]:flex-col max-[679.01px]:gap-2', stageFlags, showExpanded && 'min-[680px]:grid-cols-1!')}>
                 <div className={cn('divination-result-board-pane ws-scroll-fade-y ws-scroll-fade-sm min-w-0', immersive && 'is-inactive')} hidden={hideChart} aria-hidden={hideChart}>
                   <section className="workspace-ui-surface is-plain divination-result-panel rounded-none border-0 bg-transparent p-0 shadow-none max-[679.01px]:m-0 max-[679.01px]:rounded-none max-[679.01px]:border-0 max-[679.01px]:bg-transparent max-[679.01px]:p-0 max-[679.01px]:shadow-none max-[679.01px]:w-full max-[679.01px]:max-w-full">
-                    <div hidden={phone} className="mb-2 flex items-center justify-end gap-2">{splitButton}
-                      <button className="workspace-ui-button is-secondary is-small max-[679px]:min-h-9" type="button" onClick={() => onBack(session)}>重新起卦</button>
+                    <div className="mb-2 flex items-center justify-end gap-2 empty:hidden">
+                      <ResultReadingSchools session={session} />
+                      {!phone && <>{splitButton}
+                      <button className="workspace-ui-button is-secondary is-small max-[679px]:min-h-9" type="button" onClick={() => onBack(session)}>{activeMethod === 'instant' ? '重新起盘' : '重新起卦'}</button></>}
                     </div>
                     {chart}
                   </section>

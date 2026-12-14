@@ -450,7 +450,9 @@ describe("ai discovery", () => {
           : field === 'scope' ? ['scopeIds', 'scopes']
           : field === 'detailMode' ? ['detailModes', 'detailMode']
           : field === 'detailLevel' ? ['detailLevels', 'detailLevel'] : [field];
-        const value = names.map((name) => catalog[method]?.[name]).find((item) => item !== undefined);
+        const value = field === 'subtopicId'
+          ? Object.values(catalog[method]?.subtopics ?? {}).flat()
+          : names.map((name) => catalog[method]?.[name]).find((item) => item !== undefined);
         assert.ok(value, `${method} 提示词目录缺少 ${field}`);
         const ids = Array.isArray(value) ? value.map((item) => typeof item === 'string' ? item : item.id) : Object.keys(value as object);
         assert.deepEqual([...ids].sort(), [...expected].sort(), `${method}/${field}`);
@@ -476,8 +478,9 @@ describe("ai discovery", () => {
       const all = getPromptCatalog(enabled) as any;
       assert.ok(all['astrolabe-range'].topicIds.includes('job-change'));
       assert.ok(all['astrolabe-range'].schools.includes('traditional'));
-      assert.ok(all.liuyao.liuyaoTemplate.includes('guaishen'));
-      assert.ok(all.liuren.liurenTemplate.includes('ganqing'));
+      assert.ok(all.liuyao.topicIds.includes('health'));
+      assert.ok(all.liuren.topicIds.includes('relationship'));
+      assert.equal('liuyaoTemplate' in all.liuyao || 'liurenTemplate' in all.liuren, false);
       assert.deepEqual(all.qizheng.eventDetail, ['summary', 'full']);
       assert.deepEqual(all['qimen-lifetime'].detailModes, ['compact', 'full']);
       assert.ok(all['bazi-ziwei'].detailLevels.includes('professional'));

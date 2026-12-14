@@ -1,15 +1,19 @@
-import { calculateSuyaoMonthEvidence, calculateSuyaoSiderealDayEvidence } from './timing-evidence';
+import { suyaoCalendarRules } from '../shared/sky-rule-labels';
+import { promptInlineValue } from '../../prompt/prompt-question';
+import { calculateSuyaoMonthEvidence } from './timing-evidence';
 import copy from './suyao-interpretation.json';
 import suyaoDataTables from './suyao-tables.json';
 import suyaoData from '../classics/data/suyao.json';
 import { formatSections } from '../shared/declarative';
-import { formatCivilDate, formatPromptInstant } from '../shared/fixed-offset-time';
+import { resolveOffsetAtInstant } from '../shared/resolved-instant';
+import { formatCivilDate, formatCivilDateTime, formatCompactUtcOffset, getCivilDateTimeAtFixedOffset } from '../shared/fixed-offset-time';
 import { formatSchoolGuidance } from '../../prompt/prompt-selection';
 import { formatClassicExcerpts, type ClassicExcerpt } from '../classics/index';
 import { evaluateSuyaoSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
 import { isKe, isSheng } from '../ganzhi-foundation';
 import { buildMethodSituationDigest } from '../situation-digest';
-import { SUYAO_27_MANSIONS } from './ryohan';
+import { siderealBirthEvidence, siderealRelationVariants } from './sidereal';
+import { siderealDisplayLongitude } from '../vedic/nakshatra';
 import type { z } from 'zod';
 import type { suyaoInput } from '../../schemas/index';
 import type { TraditionalMansion } from './mansions28';
@@ -21,8 +25,7 @@ type Input = z.infer<typeof suyaoInput>;
 
 const LUNAR_MONTH_NAMES = suyaoDataTables.LUNAR_MONTH_NAMES;
 const SUYAO_CLASSICS = suyaoData as readonly ClassicExcerpt[];
-const SUYAO_SCHOOL_LABELS: Record<'lunar' | 'sidereal' | 'synastry', { label: string; task: string; basis: string }> =
-  suyaoDataTables.SUYAO_SCHOOL_LABELS as Record<'lunar' | 'sidereal' | 'synastry', { label: string; task: string; basis: string }>;
+const SUYAO_SCHOOL_LABELS = suyaoDataTables.SUYAO_SCHOOL_LABELS;
 const CATEGORY7_TRAITS: Record<string, string> = (suyaoDataTables as { CATEGORY7_TRAITS?: Record<string, string> }).CATEGORY7_TRAITS ?? {};
 
 export function formatSuyaoClassics(
@@ -49,54 +52,56 @@ export function formatSuyaoClassics(
   return formatClassicExcerpts(picked.length ? picked : SUYAO_CLASSICS.slice(0, 4), '典籍片段', copy.classics);
 }
 
-export function renderSuyaoData(data: SuyaoData, question: string, options?: Input['prompt']) {
-  const boundaryWarning = (p: SuyaoData['person1']) => {
-    const span = 360 / 27;
-    const posInMansion = ((p.siderealMansion.moonSiderealLon % span) + span) % span;
-    const toStart = posInMansion;
-    const toEnd = span - posInMansion;
-    const minDist = Math.min(toStart, toEnd);
-    if (minDist >= 1.0 && p.clockProvided) return '';
-    const adjIdx = (p.siderealMansion.index27 + (toEnd <= toStart ? 1 : 26)) % 27;
-    const adjName = SUYAO_27_MANSIONS[adjIdx]?.fullName ?? '相邻宿';
-    const mins = Math.max(1, Math.round((minDist / 0.55) * 60));
-    return minDist < 0.25
-      ? `\n  - ⚠️⚠️ 极近换宿临界（|Δλ|=${minDist.toFixed(2)}°<0.25°）：月亮紧邻${adjName}交界（约 ${mins} 分钟），本命与关系解读须并参双宿。`
-      : minDist < 1.0
-        ? `\n  - ⚠️ 临界换宿提示：月亮距${adjName}交界仅 ${minDist.toFixed(2)}°（约 ${mins} 分钟），时辰微差即跨宿。`
-        : '\n  - ⚠️ 未提供出生时辰：月亮每日行约 13.2°，按正午 12:00 推算之真宿仅供参考。';
+export function renderSuyaoData(chart: SuyaoData, question: string, options?: Input['prompt'], presentation: 'standalone' | 'embedded' = 'standalone') {
+  // 关系摘要内也包含双方姓名，和称谓一起仅在展示副本中转为单行。
+  const relation = (r: NonNullable<SuyaoData['synastry']>['lunarRelation']) =>
+    ({ ...r, directionSummary: promptInlineValue(r.directionSummary) });
+  const data: SuyaoData = {
+    ...chart,
+    person1: { ...chart.person1, name: promptInlineValue(chart.person1.name) },
+    person2: chart.person2 && { ...chart.person2, name: promptInlineValue(chart.person2.name) },
+    synastry: chart.synastry && {
+      ...chart.synastry,
+      lunarRelation: relation(chart.synastry.lunarRelation),
+      siderealRelation: relation(chart.synastry.siderealRelation),
+    },
   };
-  const preferSidereal = Boolean(options?.schools?.includes('sidereal'));
-  const showTraditionalBlock = Boolean(data.input.targetDate) || /(?:演禽|二十八宿|值日|黄历|择日|吉日)/u.test(question);
+  const first = siderealBirthEvidence(data.person1, data.input.person1);
+  const second = data.person2 ? siderealBirthEvidence(data.person2, data.input.person2) : null;
+  const includeSidereal = Boolean(options?.schools?.includes('sidereal'));
+  const compareNatal = includeSidereal && Boolean(options?.schools?.includes('lunar'));
+  const preferSidereal = includeSidereal && !compareNatal;
+  const comparison = preferSidereal ? '双轨关系有别，以选定的恒星真宿说明双方关系，农历关系仅供对照。'
+    : compareNatal ? '双轨关系有别，农历查表和恒星真宿分别论主客与距离，不合并定性。'
+    : copy.differentRelations;
+  const showTraditionalBlock = options?.schools?.includes('yanqin') || Boolean(data.input.targetDate) || /(?:演禽|二十八宿|值日|黄历|择日|吉日)/u.test(question);
   const formatSingle = (
     p: SuyaoData['person1'],
     prevMismatchReason?: string,
     duty28FullName?: string,
     inputPerson?: SuyaoData['input']['person1'],
   ) => {
-    const tzLabel = inputPerson?.timeZoneId
-      ? `${inputPerson.timeZoneId}口径`
-      : inputPerson?.timezone !== undefined && inputPerson.timezone !== 8
-        ? `UTC${inputPerson.timezone >= 0 ? '+' : ''}${inputPerson.timezone}口径`
-        : 'UTC+8口径';
-    const clockLabel = p.clockProvided
-      ? `${formatPromptInstant(p.utcDateTime, { timezone: inputPerson?.timezone, timeZoneId: inputPerson?.timeZoneId })}（${tzLabel}·已知时辰）`
-      : '未提供时辰·默认12:00排算';
-    const lunarRole = preferSidereal ? '对照口径·承接历表' : '主口径·承接流年/流月/凌犯历表';
-    const siderealRole = preferSidereal ? '指定天文恒星主参' : '现代同源实测对照，不跨系混算';
+    const instant = new Date(p.utcDateTime);
+    const offset = resolveOffsetAtInstant(instant.getTime(), inputPerson ?? {});
+    const local = formatCivilDateTime(getCivilDateTimeAtFixedOffset(instant, offset)).replace('T', ' ');
+    const zone = inputPerson?.timeZoneId ? inputPerson.timeZoneId + '·' : '';
+    const time = `${local}（${zone}${formatCompactUtcOffset(offset)}口径）`;
+    const clockLabel = p.clockProvided ? `${time}·已知时辰` : `${time}·未提供时辰·默认12:00排算`;
+    const lunarRole = compareNatal ? '并列口径·承接历表' : preferSidereal ? '对照口径·承接历表' : '主口径·承接流年/流月/凌犯历表';
+    const siderealRole = compareNatal ? '并列口径·同源比较' : preferSidereal ? '指定天文恒星主参' : '现代同源对照，不跨系混算';
     const dutyDisplay = duty28FullName ?? p.dutyMansion.name28;
     const weekdayTag = `${p.weekday.yaoName}${p.weekday.index === 0 ? '·密日' : ''}（${p.weekday.planetZh}）`;
     const weekdayLine = showTraditionalBlock
       ? `  - 本命七曜与出生值日：${weekdayTag}｜值日「${dutyDisplay}」（二十八宿演禽出生值日，区别于二十七宿流日）${p.specialDayTags.length ? `｜${p.specialDayTags.join('、')}` : ''}`
       : `  - 本命七曜：${weekdayTag}${p.specialDayTags.length ? `｜${p.specialDayTags.join('、')}` : ''}`;
     return [
-      `- ${p.name}：公历 ${p.solarDate}（${clockLabel}）｜农历${p.lunarDate.isLeapMonth ? '闰' : ''}${Math.abs(p.lunarDate.rawMonth)}月${p.lunarDate.day}日${p.lunarDate.effectiveMonth !== Math.abs(p.lunarDate.rawMonth) ? `｜宿曜按${LUNAR_MONTH_NAMES[p.lunarDate.effectiveMonth - 1]}月起例` : ''}`,
+      `- ${p.name}：公历 ${clockLabel}｜农历${p.lunarDate.isLeapMonth ? '闰' : ''}${Math.abs(p.lunarDate.rawMonth)}月${p.lunarDate.day}日${p.lunarDate.effectiveMonth !== Math.abs(p.lunarDate.rawMonth) ? `｜宿曜按${LUNAR_MONTH_NAMES[p.lunarDate.effectiveMonth - 1]}月起例` : ''}`,
       `  - 农历查表宿（${lunarRole}）：${p.lunarMansion.fullName}（${p.lunarMansion.quadrant} · ${p.lunarMansion.category7} · 象${p.lunarMansion.imageMetaphor}${CATEGORY7_TRAITS[p.lunarMansion.category7] ? `｜${CATEGORY7_TRAITS[p.lunarMansion.category7]}` : ''}）`,
-      `  - 天文恒星月亮真宿（${siderealRole}）：${p.siderealMansion.fullName}（黄经 ${p.siderealMansion.moonSiderealLon}° · ${p.siderealMansion.category7}${CATEGORY7_TRAITS[p.siderealMansion.category7] ? `｜${CATEGORY7_TRAITS[p.siderealMansion.category7]}` : ''}）${boundaryWarning(p)}`,
+      `  - 天文恒星月亮真宿（${siderealRole}）：${p.siderealMansion.fullName}（黄经 ${siderealDisplayLongitude(p.siderealMansion.moonSiderealLon)}° · Pada ${p.siderealMansion.pada} · ${p.siderealMansion.category7}${CATEGORY7_TRAITS[p.siderealMansion.category7] ? `｜${CATEGORY7_TRAITS[p.siderealMansion.category7]}` : ''}）${p === data.person1 ? first.warning : second?.warning}`,
       weekdayLine,
       p.mismatchReason
         ? (p.mismatchReason === prevMismatchReason ? '  - 双口径差异：同上（农历查表与恒星黄道口径差异）。' : `  - 双口径差异：${p.mismatchReason}`)
-        : '  - 双口径一致：农历查表宿与天文月亮真宿重合。',
+        : `  - 双口径一致：农历查表宿与天文月亮真宿${p.clockProvided ? '' : '正午示例'}重合。`,
     ].join('\n');
   };
 
@@ -122,12 +127,13 @@ export function renderSuyaoData(data: SuyaoData, question: string, options?: Inp
         `【三九秘法双口径星宿关系】`,
         `- 口径一（农历查表宿）：${stripStepDist(data.synastry.lunarRelation.directionSummary)}`,
         `  - 关系基调：${data.synastry.lunarRelation.classicalNote}`,
-        natureInteractionNote,
-        `- 口径二（天文恒星真宿）：${stripStepDist(data.synastry.siderealRelation.directionSummary)}`,
+        preferSidereal ? '' : natureInteractionNote,
+        `- 口径二（天文恒星真宿${!data.person1.clockProvided || data.person2?.clockProvided === false ? '，缺时方为正午示例' : ''}）：${stripStepDist(data.synastry.siderealRelation.directionSummary)}`,
+        second ? siderealRelationVariants(first, second) : '',
         ...(!data.synastry.relationTypeMatch ? [`  - 关系基调（口径二）：${data.synastry.siderealRelation.classicalNote}`] : []),
         data.synastry.relationTypeMatch
           ? copy.matchingRelations
-          : `${copy.differentRelations}（七曜五行参考：${(() => {
+          : `${comparison}（七曜五行参考：${(() => {
               type Wx = '木' | '火' | '土' | '金' | '水';
               const yaoEl = (yaoName: string): Wx | undefined => ({ 日曜: '火', 月曜: '水', 火曜: '火', 水曜: '水', 木曜: '木', 金曜: '金', 土曜: '土' } as Record<string, Wx>)[yaoName];
               const e1 = yaoEl(data.person1.weekday.yaoName);
@@ -148,25 +154,26 @@ export function renderSuyaoData(data: SuyaoData, question: string, options?: Inp
           `【目标日值日宿与流日关系（${data.targetDay.date}）】`,
           `- 当日七曜与双口径宿位：${data.targetDay.weekday.yaoName}${data.targetDay.weekday.index === 0 ? '·密日' : ''}（${data.targetDay.weekday.planetZh}）｜28宿演禽值日「${duty28Label}」（归并27宿「${duty27Label}」）｜27宿月望起例日宿「${cal27Label}」${data.targetDay.specialDayTags.length ? `｜${data.targetDay.specialDayTags.join('、')}` : ''}`,
           `- 口径A·28宿演禽值日「${duty28Label}」：`,
-          `  - ${data.person1.name}（农历宿）：${data.targetDay.relationToLunarNatal.directionSummary}`,
-          `  - ${data.person1.name}（恒星宿）：${data.targetDay.relationToSiderealNatal.directionSummary}`,
+          `  - ${data.person1.name}（农历宿）：${promptInlineValue(data.targetDay.relationToLunarNatal.directionSummary)}`,
+          `  - ${data.person1.name}（恒星宿）：${promptInlineValue(data.targetDay.relationToSiderealNatal.directionSummary)}`,
           ...(p2Duty && data.person2 ? [
-            `  - ${data.person2.name}（农历宿）：${p2Duty.relationToLunarNatal.directionSummary}`,
-            `  - ${data.person2.name}（恒星宿）：${p2Duty.relationToSiderealNatal.directionSummary}`,
+            `  - ${data.person2.name}（农历宿）：${promptInlineValue(p2Duty.relationToLunarNatal.directionSummary)}`,
+            `  - ${data.person2.name}（恒星宿）：${promptInlineValue(p2Duty.relationToSiderealNatal.directionSummary)}`,
           ] : []),
           `- 口径B·27宿历表日宿「${cal27Label}」（与下方流日/凌犯同源）：`,
-          `  - ${data.person1.name}（农历宿）：${data.targetDay.calendarRelationToLunarNatal.directionSummary}`,
+          `  - ${data.person1.name}（农历宿）：${promptInlineValue(data.targetDay.calendarRelationToLunarNatal.directionSummary)}`,
           ...(p2Duty && data.person2 ? [
-            `  - ${data.person2.name}（农历宿）：${p2Duty.calendarRelationToLunarNatal.directionSummary}`,
+            `  - ${data.person2.name}（农历宿）：${promptInlineValue(p2Duty.calendarRelationToLunarNatal.directionSummary)}`,
           ] : []),
         ].join('\n');
       })()
     : '';
 
   const hasMonthOrCollabScope = /(?:本月|这个月|整月|全月|近期|协作|合作|签约)/u.test(question);
+  const siderealDay = includeSidereal ? data.timing.sidereal : null;
   const timingBlock = data.timing ? formatSuyaoTiming(
     data, calculateSuyaoMonthEvidence(data, hasMonthOrCollabScope),
-    preferSidereal ? calculateSuyaoSiderealDayEvidence(data) : null, hasMonthOrCollabScope,
+    siderealDay, hasMonthOrCollabScope, presentation,
   ) : '';
   const { mansions28 } = data;
   const fmtMansion = (mansion: TraditionalMansion, includeDateAdvice = true) =>
@@ -220,22 +227,28 @@ export function renderSuyaoData(data: SuyaoData, question: string, options?: Inp
     : data.targetDay
       ? `｜目标日：${data.targetDay.date}`
       : '';
-  const dualTrackRuleLine = data.person1.mismatchReason || data.person2?.mismatchReason
+  const dualTrackRuleLine = includeSidereal
+    ? '\n- 双轨边界：流年、流月与凌犯只依农历查表。恒星真宿按同源月亮宿位比较，不套用农历流年、流月或凌犯规则。'
+    : data.person1.mismatchReason || data.person2?.mismatchReason
     ? '\n- 双轨与三层裁决规则：流年、流月与凌犯吉凶严格承接农历查表宿为主纲（流年定基调→流月定阶段→流日/凌犯定节点）；天文恒星真宿仅作个人内在性情与互动心境对照（合参仍以农历查表定主关系），绝不与农历历表跨系相减。'
     : '\n- 三层时间权重：流年定全年基调→流月定月度阶段→流日与凌犯期定具体节点吉凶。';
   const text = formatSections([
     { lines: [`【宿曜占星（《宿曜经》二十七宿）】\n模式：${data.mode === 'synastry' ? '双人星宿关系合参' : '单人本命宿曜'}（本命/三九宗唐译《宿曜经》，流年/流月/凌犯依日本宿曜道历表体系）${refHeaderDate}。${singleCollabBoundary ? `\n${singleCollabBoundary}` : ''}`] },
+    { lines: [data.siderealTimeNotice] },
     { title: '局势要点', lines: digestLines },
-    { lines: [buildSuyaoTopicFocusBlock(data, question)] },
+    { lines: [buildSuyaoTopicFocusBlock(data, question, { preferSidereal, compareNatal, showTraditionalBlock })] },
     { title: '历法差异', lines: calendarWarnings },
-    { title: '本命宿曜基础盘', lines: [`${formatSingle(data.person1, undefined, data.mansions28?.person1.duty.fullName, data.input.person1)}${data.person2 ? `\n${formatSingle(data.person2, data.person1.mismatchReason ?? undefined, data.mansions28?.person2?.duty.fullName, data.input.person2)}` : ''}${dualTrackRuleLine}`] },
+    { title: '本命宿曜基础盘', lines: [
+      (presentation === 'standalone' || Boolean(data.input.options)) &&
+        suyaoCalendarRules(data.person1.lunarDate.leapMonthPolicy, data.person1.dutyMansion.oxMergeRule, data.timing.year.oxMergeRule),
+      `${formatSingle(data.person1, undefined, data.mansions28?.person1.duty.fullName, data.input.person1)}${data.person2 ? `\n${formatSingle(data.person2, data.person1.mismatchReason ?? undefined, data.mansions28?.person2?.duty.fullName, data.input.person2)}` : ''}${dualTrackRuleLine}`] },
     ...[
       synastryBlock,
       targetDayBlock,
       suppressSingleAlmanacInSynastry ? '' : timingBlock,
       showTraditionalBlock ? traditionalBlock : '',
       schoolSection,
-      formatSchoolAlgorithmSection(evaluateSuyaoSchoolAlgorithms(data, options?.schools)),
+      formatSchoolAlgorithmSection(evaluateSuyaoSchoolAlgorithms(data, options?.schools, siderealDay)),
       formatSuyaoClassics(options?.includeClassics, data),
     ].map((block) => ({ lines: [block] })),
     { lines: [`【问题】\n${question}`] },

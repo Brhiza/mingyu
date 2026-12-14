@@ -19,6 +19,7 @@ import {
   type TopicFocusChartSlice,
   type TopicFocusFortuneSlice,
 } from './topic-focus-ext';
+import { flowYearAtBeijingInstant, type BaziFlowRules } from './flow-boundaries';
 import { scanNextYearsWindow } from './topic-timing-window';
 
 export type BaziFocusTopic =
@@ -123,7 +124,9 @@ export function buildBaziTopicFocusBlock(params: {
   explicitTopic?: string;
   fortune?: TopicFocusFortuneSlice;
   referenceTime?: string | number;
+  flowRules?: BaziFlowRules & import('./shensha').BaziShenshaOptions;
   isMinor?: boolean;
+  natalOnly?: boolean;
 }): string {
   const { chart, question, explicitTopic, fortune, referenceTime } = params;
   const refIso = typeof referenceTime === 'number' && Number.isFinite(referenceTime)
@@ -133,14 +136,19 @@ export function buildBaziTopicFocusBlock(params: {
       : undefined;
   const ts = typeof referenceTime === 'number' ? referenceTime : (refIso ? parseIsoTimestamp(refIso) : NaN);
   const refCivil = civilYmdFromIso(Number.isFinite(ts) ? new Date(ts).toISOString() : refIso, true);
-  const isMinor = resolveIsMinor({
+  const isMinor = params.isMinor ?? resolveIsMinor({
     birth: chart.birthYear ? { year: chart.birthYear } : undefined,
     ref: refCivil,
     question,
-  }) || Boolean(params.isMinor);
+  });
   const topics = resolveBaziFocusTopics(question, explicitTopic, isMinor);
   if (!topics.length) return '';
 
+  // 年龄按民用日期，岁运窗口按指定的换年与交节口径。
+  const anchor = Number.isFinite(ts) ? ts : fortune?.cycles[0]?.startTimestamp;
+  const timing = anchor !== undefined
+    ? { year: flowYearAtBeijingInstant(anchor, params.flowRules), rules: params.flowRules }
+    : referenceTime;
   const { pillars, natalFacts, shensha, usefulGod, gender } = chart;
   const dayStem = pillars.day.gan;
   const dayBranch = pillars.day.zhi;
@@ -193,7 +201,7 @@ export function buildBaziTopicFocusBlock(params: {
       const dayMainGod = pillars.day.hiddenStems[0]?.tenGod ?? '待核';
       const palaceRel = formatPillarRelations(natalFacts.relations, 'day');
       const stars = collectShenshaHits(shensha, ['桃花', '红鸾', '天喜', '孤辰', '寡宿']);
-      const win = includeWin ? scanNextYearsWindow(dayStem, usefulGod, dayBranch, spouseGods, fortune, referenceTime, undefined, pillars, undefined, 'ganqing') : '';
+      const win = includeWin ? scanNextYearsWindow(dayStem, usefulGod, dayBranch, spouseGods, fortune, timing, undefined, pillars, undefined, 'ganqing') : '';
       const diagJoined = [spouseVoidNote, ...genderNotes, ...palaceDiag].join('｜');
       return [
         '【问事专轴聚焦·感情婚恋】',
@@ -233,7 +241,7 @@ export function buildBaziTopicFocusBlock(params: {
         });
       const treasuryNote = hitTreasuryPairs.length ? `财库${hitTreasuryPairs.map((x) => x.label).join('、')}` : '原局无财库';
       const win = includeWin
-        ? scanNextYearsWindow(dayStem, usefulGod, pillars.month.zhi, ['正财', '偏财', '食神', '伤官'], fortune, referenceTime, hitTreasuryPairs.map((x) => x.zhi), pillars, undefined, 'caifu')
+        ? scanNextYearsWindow(dayStem, usefulGod, pillars.month.zhi, ['正财', '偏财', '食神', '伤官'], fortune, timing, hitTreasuryPairs.map((x) => x.zhi), pillars, undefined, 'caifu')
         : '';
       return [
         '【问事专轴聚焦·财运积蓄】',
@@ -265,7 +273,7 @@ export function buildBaziTopicFocusBlock(params: {
           : `官杀(${officerEl})属中性调衡`;
       const monthRel = formatPillarRelations(natalFacts.relations, 'month');
       const stars = collectShenshaHits(shensha, ['天乙贵人', '驿马', '将星', '国印贵人', '禄神']);
-      const win = includeWin ? scanNextYearsWindow(dayStem, usefulGod, pillars.month.zhi, ['正官', '七杀', '正印'], fortune, referenceTime, undefined, pillars, undefined, 'shiye') : '';
+      const win = includeWin ? scanNextYearsWindow(dayStem, usefulGod, pillars.month.zhi, ['正官', '七杀', '正印'], fortune, timing, undefined, pillars, undefined, 'shiye') : '';
       return [
         '【问事专轴聚焦·事业仕途】',
         `官杀${officialSummary}｜印绶${sealSummary}｜月令(${pillars.month.zhi})${monthRel}｜组合：${combos.join('、') || '无显格配'}；${officerTone}。`,
@@ -292,7 +300,7 @@ export function buildBaziTopicFocusBlock(params: {
         .slice(0, 4)
         .map((r) => `${r.positions.map(POS_SHORT).join('')}${r.name}`);
       const stars = collectShenshaHits(shensha, ['白虎', '羊刃', '血刃', '灾煞', '病符', '天医', '亡神', '劫煞']);
-      const win = includeWin ? scanNextYearsWindow(dayStem, usefulGod, dayBranch, [], fortune, referenceTime, undefined, pillars, undefined, 'guaishen') : '';
+      const win = includeWin ? scanNextYearsWindow(dayStem, usefulGod, dayBranch, [], fortune, timing, undefined, pillars, undefined, 'guaishen') : '';
       return [
         '【问事专轴聚焦·健康调养】',
         `[传统五行取象参考，非医疗诊断] 偏旺：${excess.join('、') || '无明显过亢'}；偏弱/缺：${weak.join('、') || '五气皆备'}；冲刑：${clashes.join('、') || '无明显冲刑'}；神煞：${stars}。`,
@@ -308,7 +316,7 @@ export function buildBaziTopicFocusBlock(params: {
         .map((p) => ({ zhi: pillars[p].zhi, label: `${POS_SHORT(p)}${pillars[p].zhi}` }));
       const dayRel = formatPillarRelations(natalFacts.relations, 'day');
       const win = includeWin
-        ? scanNextYearsWindow(dayStem, usefulGod, dayBranch, ['正印', '偏印', '正财', '偏财'], fortune, referenceTime, natalTreasuryPairs.map((x) => x.zhi), pillars, undefined, 'house')
+        ? scanNextYearsWindow(dayStem, usefulGod, dayBranch, ['正印', '偏印', '正财', '偏财'], fortune, timing, natalTreasuryPairs.map((x) => x.zhi), pillars, undefined, 'house')
         : '';
       return [
         '【问事专轴聚焦·家宅置业】',
@@ -321,7 +329,7 @@ export function buildBaziTopicFocusBlock(params: {
       const sealSummary = summarizeTenGodPositions(dist, ['正印', '偏印']);
       const outputSummary = summarizeTenGodPositions(dist, ['食神', '伤官']);
       const stars = collectShenshaHits(shensha, ['文昌贵人', '学堂', '词馆', '华盖', '太极贵人']);
-      const win = includeWin ? scanNextYearsWindow(dayStem, usefulGod, pillars.month.zhi, ['正印', '偏印', '食神', '正官'], fortune, referenceTime, undefined, pillars, undefined, 'academic') : '';
+      const win = includeWin ? scanNextYearsWindow(dayStem, usefulGod, pillars.month.zhi, ['正印', '偏印', '食神', '正官'], fortune, timing, undefined, pillars, undefined, 'academic') : '';
       return [
         '【问事专轴聚焦·学业考运】',
         `印星(吸收)：${sealSummary}；食伤(输出)：${outputSummary}；考学神煞：${stars}。`,
@@ -329,8 +337,8 @@ export function buildBaziTopicFocusBlock(params: {
       ].join('\n');
     }
 
-    return renderExtendedBaziFocus(focus, { chart, fortune, referenceTime, includeWin });
+    return renderExtendedBaziFocus(focus, { chart, fortune, referenceTime: timing, includeWin, rules: params.flowRules });
   };
 
-  return topics.map((t, idx) => renderSingle(t, idx === 0)).join('\n');
+  return topics.map((t, idx) => renderSingle(t, !params.natalOnly && idx === 0)).join('\n');
 }

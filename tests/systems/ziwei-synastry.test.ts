@@ -1,10 +1,11 @@
+import { assertCalculationParity, workerPost } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { calculate, reprompt } from '../../src/core';
 import { getCivilDateTimeAtFixedOffset } from '../../src/systems/shared/civil-time';
-import worker from '../../src/worker';
 import { formatNatalFlying } from '../../src/systems/ziwei-flying';
 import { buildZiweiSynastryFlyingBalance } from '../../src/systems/ziwei-synastry';
+import { scoreZiweiSynastry, type ZiweiSynastryJiModulation } from '../../src/systems/ziwei-synastry-balance';
 import catalog from '../../src/systems/ziwei/data/independent-ziwei-synastry-catalog.json';
 import { renderZiweiSynastryPrompt } from '../../src/systems/ziwei-synastry-prompt';
 import { buildZiweiSynastryRelationshipBlock } from '../../src/systems/ziwei-synastry-topic';
@@ -23,6 +24,30 @@ describe("ziwei synastry", () => {
     assert.match(fullResult.prompt.text, /【双方各自本命宫干四化】/);
     assert.ok(fullResult.prompt.text.includes(formatNatalFlying(fullResult.data.selected.natal.person1.palaces)));
     assert.ok(fullResult.prompt.text.includes(formatNatalFlying(fullResult.data.selected.natal.person2.palaces)));
+  });
+
+  test('量化契合度展示原始合计、缓冲与限幅，分项可以复算', async () => {
+    const result = await calculate('ziwei-synastry', input);
+    const balance = result.data.selected.evidence.flyingBalance;
+    const printed = scoreZiweiSynastry(balance);
+    assert.ok(result.prompt.text.includes(printed.summary));
+    const match = /基数(\d+)分、互禄\+(\d+)分、核心宫叠合\+(\d+)分、缓冲\+(\d+)分、冲忌压力-(\d+)分，合计(-?\d+)分，限幅20–98.*非现实概率/u.exec(printed.summary);
+    assert.ok(match);
+    const [base, lu, overlay, relief, penalty, raw] = match.slice(1).map(Number);
+    assert.equal(base + lu + overlay + relief - penalty, raw);
+    assert.equal(printed.score, Math.min(98, Math.max(20, raw)));
+    const sample: ZiweiSynastryJiModulation = {
+      direction: 'person1->person2', sourceType: '生年化忌', sourcePalace: '命', star: '太阴',
+      targetPalace: '夫妻', targetBranch: '子', targetBody: false, status: '有缓冲', reliefFactors: [],
+    };
+    const max = scoreZiweiSynastry({ ...balance, luPattern: '双向互禄', p1ToP2Lu: Array(3).fill('禄'),
+      p2ToP1Lu: Array(3).fill('禄'), coreOverlays: Array(5).fill('叠合'), jiModulations: Array(4).fill(sample) });
+    assert.equal(max.score, 98);
+    assert.match(max.summary, /缓冲\+8分、冲忌压力-4分，合计99分/u);
+    const min = scoreZiweiSynastry({ ...balance, luPattern: '未见核心宫位互禄', p1ToP2Lu: [], p2ToP1Lu: [],
+      coreOverlays: [], jiModulations: Array(6).fill({ ...sample, status: '无明解' }) });
+    assert.equal(min.score, 20);
+    assert.match(min.summary, /缓冲\+0分、冲忌压力-36分，合计19分/u);
   });
 
   test('合作合盘将迁移宫飞禄纳入核心结果', async () => {
@@ -46,9 +71,11 @@ describe("ziwei synastry", () => {
     assert.match(result.prompt.text, /不代表概率/); assert.match(result.prompt.text, /候选尚未确定|全部出生候选比较/);
     assert.doesNotMatch(result.prompt.text, /【双方各自本命宫干四化】/);
     const saved = JSON.parse(JSON.stringify(result));
+    const replay = await reprompt({ method: 'ziwei-synastry', result: saved, question: '接着问' });
+    assert.match(replay.prompt.text, /全部出生候选比较/);
     delete saved.data.charts.person1.unknown.source.timeStandard;
-    const legacy = await reprompt({ method: 'ziwei-synastry', result: saved, question: '接着问' });
-    assert.match(legacy.prompt.text, /全部出生候选比较/);
+    await assert.rejects(reprompt({ method: 'ziwei-synastry', result: saved, question: '接着问' }),
+      { code: 'REPROMPT_SNAPSHOT_TAMPERED', message: /时制不一致.*重新排盘/ });
     const candidates = result.data.charts.person1.unknown.candidates;
     for (const entry of [...result.data.comparison.common, ...result.data.comparison.variable]) {
       assert.ok(entry.count >= 1 && entry.count <= 13); assert.ok(entry.example.person1Index >= 0);
@@ -117,12 +144,8 @@ describe("ziwei synastry", () => {
   });
 
   test('HTTP 与 MCP 使用相同双盘，可保存追问', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'ziwei-synastry' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
-    const response = await send('/api/calculate', { method: 'ziwei-synastry', input }); assert.equal(response.status, 200);
-    const saved = await response.json();
-    const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ziwei-synastry', arguments: input } });
-    assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+    const send = workerPost('ziwei-synastry');
+    const saved = await assertCalculationParity(send, 'ziwei-synastry', input);
     assert.equal((await send('/api/prompt', { method: 'ziwei-synastry', result: saved, question: '追问' })).status, 200);
   });
 
@@ -136,21 +159,34 @@ describe("ziwei synastry", () => {
     assert.ok(new TextEncoder().encode(JSON.stringify(result)).length < 100_000);
   });
 
-  test('多年同步保留无交集年份，并从下半年出生当年继续取样', async () => {
+  test('多年同步保留无交集年份，并从下半年出生当秒开始覆盖每段四化', async () => {
     const source = { ...input, syncYears: { startYear: 1991, endYear: 1993 } };
     const result = await calculate('ziwei-synastry', source);
     const [before, birthYear, next] = result.data.annualSync.years;
     assert.deepEqual([before.status, birthYear.status, next.status], ['no_overlap', 'ok', 'ok']);
-    assert.equal(before.sampleTimestamp, null);
+    assert.equal(before.window, undefined);
     assert.match(result.prompt.text, /1991年：该公历年内双方有效运限没有共同时间区间/);
     assert.equal(birthYear.window.startTimestamp, Date.UTC(1992, 7, 12, 1));
-    assert.ok(birthYear.sampleTimestamp >= birthYear.window.startTimestamp && birthYear.sampleTimestamp < birthYear.window.endTimestamp);
-    assert.equal(next.sampleTimestamp, Date.UTC(1993, 5, 15, 4));
-    const direct = await calculate('ziwei-synastry', { ...input, referenceTime: new Date(birthYear.sampleTimestamp).toISOString() });
-    assert.deepEqual(birthYear.person2.yearlyMutagen, direct.data.horoscopeComparison.person2.yearly.mutagen);
+    assert.equal(birthYear.window.endTimestamp, Date.UTC(1992, 11, 31, 16));
+    assert.equal(next.window.startTimestamp, birthYear.window.endTimestamp);
+    assert.equal(next.window.endTimestamp, Date.UTC(1993, 0, 22, 15)); // 正月初一前一日 23 时换日
+    let cursor = birthYear.window.startTimestamp;
+    for (const row of result.data.annualSync.years.slice(1)) {
+      assert.equal(row.window.startTimestamp, cursor);
+      for (const t of [cursor, row.window.endTimestamp - 1000]) {
+        const direct = await calculate('ziwei-synastry', { ...input, referenceTime: new Date(t).toISOString() });
+        for (const side of ['person1', 'person2'] as const) {
+          const flow = direct.data.horoscopeComparison[side].yearly;
+          assert.deepEqual(row[side].yearlyMutagen, flow.mutagen);
+          assert.ok(row[side].yearly.startsWith(flow.heavenlyStem + flow.earthlyBranch));
+        }
+      }
+      cursor = row.window.endTimestamp;
+    }
+    assert.equal(cursor, Date.UTC(1993, 11, 31, 16));
     const zwReprompt = await reprompt({ method: 'ziwei-synastry', result: JSON.parse(JSON.stringify(result)), question: '看1993年' });
     assert.match(zwReprompt.prompt.text, /【多年(?:大|运)限与流年同步（1991–1993）】/);
-    assert.match(zwReprompt.prompt.text, /1993年：/);
+    assert.match(zwReprompt.prompt.text, /1993年\[北京1993-01-22 23:00:00～1994-01-01 00:00:00\)：/);
   });
 
   test('已选出生时段只采用该时段的最晚候选瞬时作为运限下界', async () => {
@@ -160,7 +196,8 @@ describe("ziwei synastry", () => {
     const [chosen, ...rest] = result.data.charts.person2.unknown.candidates;
     const birthYear = result.data.annualSync.years[0];
     assert.equal(birthYear.window.startTimestamp, chosen.endTimestamp - 1000);
-    assert.ok(birthYear.sampleTimestamp < rest.at(-1).endTimestamp - 1000);
+    assert.ok(birthYear.window.startTimestamp < rest.at(-1).endTimestamp - 1000);
+    assert.equal(birthYear.window.endTimestamp, Date.UTC(1992, 11, 31, 16));
     const timed = await calculate('ziwei-synastry', { ...source, referenceTime: new Date(chosen.endTimestamp - 1000).toISOString() });
     assert.ok(timed.data.horoscopeComparison.person2.decadal);
   });
@@ -328,7 +365,7 @@ describe("ziwei synastry", () => {
           if (pal.name === '仆役') pal.name = '交友';
         }
       }
-      const renamedPrompt = renderZiweiSynastryPrompt(renamed, '朋友相处如何？').text;
+      const renamedPrompt = (await renderZiweiSynastryPrompt(renamed, '朋友相处如何？')).text;
       const renamedFocus = renamedPrompt.split('【双方重点宫干四化】')[1]?.split('\n\n【')[0] ?? '';
       assert.match(renamedFocus, /交友[甲乙丙丁戊己庚辛壬癸]/);
       assert.match(renamedPrompt, /【关系专轴合参·友情】[\s\S]*交友对照/);
@@ -532,11 +569,14 @@ describe("ziwei birth range", () => {
     assert.match(selected.prompt.text, /出生候选 1/); assert.match(selected.prompt.text, /计算样本/); assert.match(selected.prompt.text, /事业财运/);
     await assert.rejects(() => calculate('ziwei', { ...input, prompt: { candidateIndex: 100 } }), /索引超出/);
     const saved = JSON.parse(JSON.stringify(selected));
-    delete saved.data.unknown.source.timeStandard;
-    delete saved.data.unknown.source.longitude;
-    const legacy = await reprompt({ method: 'ziwei', result: saved, question: '接着问' });
-    assert.match(legacy.prompt.text, /出生候选 1/);
-    saved.data.unknown.source.timeStandard = 'true-solar';
+    const replay = await reprompt({ method: 'ziwei', result: saved, question: '接着问' });
+    assert.match(replay.prompt.text, /出生候选 1/);
+    for (const key of ['timeStandard', 'longitude']) {
+      const incomplete = structuredClone(saved);
+      delete incomplete.data.unknown.source[key];
+      await assert.rejects(reprompt({ method: 'ziwei', result: incomplete, question: '接着问' }),
+        { code: 'REPROMPT_SNAPSHOT_TAMPERED', message: /不一致.*重新排盘/ });
+    }
     saved.data.unknown.source.longitude = 90;
     await assert.rejects(() => reprompt({ method: 'ziwei', result: saved, question: '接着问' }), /不一致/);
   });
@@ -590,13 +630,9 @@ describe("ziwei birth range", () => {
   });
 
   test('HTTP 和 MCP 返回完整候选，原资料追问使用同一批盘面', async () => {
-    const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'ziwei' };
-    const send = (path: string, body: unknown) => worker.fetch(new Request(`https://local${path}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) }), env);
+    const send = workerPost('ziwei');
     const input = { ...source, birth: { ...birth, clock: { kind: 'shichen', index: 7 }, timeStandard: 'true-solar', longitude: 87.6 } };
-    const response = await send('/api/calculate', { method: 'ziwei', input }); assert.equal(response.status, 200);
-    const saved = await response.json();
-    const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ziwei', arguments: input } });
-    assert.deepEqual((await mcp.json()).result.structuredContent.data, saved.data);
+    const saved = await assertCalculationParity(send, 'ziwei', input);
     assert.equal((await send('/api/prompt', { method: 'ziwei', result: saved, question: '追问', prompt: { candidateIndex: 0 } })).status, 200);
   });
 

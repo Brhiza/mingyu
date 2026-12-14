@@ -6,7 +6,8 @@ import type { MethodData } from '../shared/method-types';
 import { BoardClassicsTrigger } from '../shared/ClassicsCard';
 import { BoardTabs } from '../shared/BoardLayout';
 import { BoardSection, BoardShell } from '../shared/BoardShell';
-import { asNumber, asRecord, formatCandidateClock, records, type UnknownRecord } from '../shared/types';
+import { qimenRangeClock } from '../../../../systems/qimen/range-clock';
+import { asNumber, asRecord, asString, formatCandidateClock, records, type UnknownRecord } from '../shared/types';
 
 export type SingleMethodData<M extends Method> = Exclude<MethodData<M>, { kind: 'range' }>;
 
@@ -36,14 +37,25 @@ function RangeTraditionalBoard({ method, data, personName, charts }: {
   const source = asRecord(data.source);
   const offsetMin = asNumber(source?.timezoneOffsetMinutes);
   const tzHours = offsetMin === undefined ? 8 : offsetMin / 60;
+  const qimen = method === 'qimen' ? asRecord(asRecord(data.input)?.qimen) : undefined;
+  const zone = qimen?.timeStandard === 'civil' ? asString(source?.timezone) : undefined;
+  const zoneLabel = zone ?? `UTC${tzHours >= 0 ? `+${tzHours}` : tzHours}`;
+  const readClock = zone && qimen ? qimenRangeClock({
+    timeStandard: 'civil', timeZoneId: asString(qimen.timeZoneId), timezone: asNumber(qimen.timezone),
+  }) : undefined;
+  const clock = (timestamp: unknown) => {
+    const instant = asNumber(timestamp);
+    if (instant === undefined || !Number.isFinite(new Date(instant).getTime())) return '—';
+    return readClock?.(instant) ?? formatCandidateClock(instant, tzHours, undefined, true);
+  };
   const branchData = asRecord(branches[active].chart) ?? asRecord(branches[active].data);
   if (!branchData) return null;
   return (
     <>
-      <BoardSection title={`起盘时段分支（UTC${tzHours >= 0 ? `+${tzHours}` : tzHours}，起点含、终点不含）`}>
+      <BoardSection title={`起盘时段分支（${zoneLabel}，起点含、终点不含）`}>
         <BoardTabs label="起盘时段分支" active={active} onSelect={setSelected} options={branches.map((branch, value) => ({
           value,
-          label: `分支 ${value + 1} [${formatCandidateClock(branch.startTimestamp, tzHours, undefined, true)}, ${formatCandidateClock(branch.endTimestamp, tzHours, undefined, true)})`,
+          label: `分支 ${value + 1} [${clock(branch.startTimestamp)}, ${clock(branch.endTimestamp)})`,
         }))} />
       </BoardSection>
       <BoardShell key={`${method}:${active}`} ariaLabel={label} className="wb-align-triggers">

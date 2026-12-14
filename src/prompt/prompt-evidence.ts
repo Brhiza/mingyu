@@ -10,6 +10,7 @@ export const CLASSICS_EVIDENCE_HEADER = new RegExp(
 );
 
 const METHOD_EVIDENCE: Partial<Record<Method, string>> = evidenceFocus.methods;
+const NATAL_EVIDENCE: Partial<Record<typeof METHOD_FAMILY[Method], string>> = evidenceFocus.natal;
 const evidenceGroups = {
   BAZI_METHODS, ZIWEI_METHODS, WESTERN_ASTRO_METHODS, QIZHENG_METHODS, VEDIC_METHODS,
   SUYAO_METHODS, HORARY_METHODS, ASTROLOGY_METHODS, HUMAN_DESIGN_METHODS, MAYA_METHODS,
@@ -66,6 +67,8 @@ export function getEvidenceFocus(
     if (method === 'ziwei-synastry') return '双方命盘与跨盘四化';
     if (method === 'astrolabe-synastry') return '双方落宫、跨盘相位与合盘结构';
   }
+  const natalFocus = meta?.hasTiming === false ? NATAL_EVIDENCE[METHOD_FAMILY[method]] : undefined;
+  if (natalFocus) return natalFocus;
   if (WESTERN_ASTRO_METHODS.has(method) && !/【(?:行运快照|推运参考)】/.test(promptText)) {
     return '盘主、相位与小限年主';
   }

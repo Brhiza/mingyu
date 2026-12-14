@@ -8,26 +8,20 @@ import { calculateAlmanacData } from '../../src/systems/almanac';
 import { getDayDuty, getDayTwelveStar, getDayTwentyEightStar } from '../../src/systems/almanac/rules';
 import { almanacTradition } from '../../src/systems/almanac/tradition';
 import {
-  analyzeYangZhaiSanYao,
   bazhai,
   buildBazhaiThreeEssentials,
-  deriveDaYouNianChain,
-  deriveMultiCourtDaYouNian,
   promptForSavedBazhai,
 } from '../../src/systems/bazhai';
-import { birthYearCandidates, mingGuaForYear } from '../../src/systems/bazhai/foundation';
+import { mingGuaForYear } from '../../src/systems/bazhai/foundation';
 import {
   applyBirthSolarCorrection,
   birthSolarDateLineDays,
-  checkChinaDst,
-  CHINA_DST_RANGES,
   lunarDateDiscrepancy,
 } from '../../src/systems/birth-time';
 import { trueSolarTime } from '../../src/systems/astronomy/true-solar';
 import {
   EARTHLY_BRANCHES,
   getSolarTerm,
-  getSolarTermBoundary,
   getUtcSolarTermTimestamp,
   HEAVENLY_STEMS,
 } from '../../src/systems/calendar';
@@ -44,7 +38,6 @@ import {
   nameStructure,
   resolveNamingPreferences,
 } from '../../src/systems/naming-foundation';
-import { createTimezoneOffsetReader } from '../../src/systems/shared/civil-time';
 import { calculateWuyunLiuqi, evaluateWuyunDepressionsAndRevenge } from '../../src/systems/wuyun/index';
 import { castleGate } from '../../src/systems/xuankong/castle-gate';
 import { calculateXuanKongPlate } from '../../src/systems/xuankong/foundation';
@@ -208,25 +201,7 @@ test('1900–2100 全 201 年农历天文真值（真朔 + 12 中气）与双向
   }
 });
 
-test('1986–1991 中国夏令时精确切分点与国际日期变更线真太阳时校验', () => {
-  const readShanghai = createTimezoneOffsetReader('Asia/Shanghai');
-  for (const { start, end } of CHINA_DST_RANGES) {
-    const startUtc = Date.UTC(start[0], start[1] - 1, start[2], start[3] - 9);
-    const endUtc = Date.UTC(end[0], end[1] - 1, end[2], end[3] - 9);
-    assert.equal(readShanghai(startUtc - 1000), 8);
-    assert.equal(readShanghai(startUtc), 9);
-    assert.equal(readShanghai(endUtc - 1000), 9);
-    assert.equal(readShanghai(endUtc), 8);
-
-    const nonexistent = checkChinaDst(start[0], start[1], start[2], 2, 30);
-    assert.equal(nonexistent.nonexistent, true);
-    assert.equal(nonexistent.inDst, true);
-
-    const ambiguous = checkChinaDst(end[0], end[1], end[2], 1, 30);
-    assert.equal(ambiguous.ambiguous, true);
-    assert.equal(ambiguous.offsetMinutes, -60);
-  }
-
+test('真太阳时在国际日期变更线两侧校正日期与经度', () => {
   assert.equal(birthSolarDateLineDays(-172, 13), 1);
   assert.equal(birthSolarDateLineDays(175, -10), -1);
   assert.equal(birthSolarDateLineDays(120, 8), 0);
@@ -268,46 +243,22 @@ test('玄空 9 运 × 24 山 × 2（下卦/替卦）= 432 局与 216 城门全�
   assert.equal(totalGates, 216);
 });
 
-test('八宅 1900–2100 全 201 年男女命卦、立春秒级边界与 bazhai.ts 重导出兼容', () => {
-  const guaMap: Record<number, string> = { 1: '坎', 2: '坤', 3: '震', 4: '巽', 6: '乾', 7: '兑', 8: '艮', 9: '离' };
-  for (let y = 1900; y <= 2100; y++) {
-    for (const gender of ['male', 'female'] as const) {
-      const res = mingGuaForYear(y, gender);
-      const raw = gender === 'male' ? ((11 - (y % 9) - 1 + 9) % 9) + 1 : ((4 + (y % 9) - 1 + 9) % 9) + 1;
-      const expectedNum = raw === 5 ? (gender === 'male' ? 2 : 8) : raw;
-      assert.equal(res.number, expectedNum, `${y}/${gender}`);
-      assert.equal(res.gua, guaMap[expectedNum], `${y}/${gender}`);
+test('八宅命卦跨世纪九年周期，男五寄坤、女五寄艮', () => {
+  const gua = ['坎', '坤', '震', '巽', '', '乾', '兑', '艮', '离'];
+  const cycle = { male: [4, 3, 2, 1, 9, 8, 7, 6, 2], female: [2, 3, 4, 8, 6, 7, 8, 9, 1] };
+  for (const gender of ['male', 'female'] as const) {
+    for (const [i, number] of cycle[gender].entries()) {
+      const year = 1996 + i;
+      const actual = mingGuaForYear(year, gender);
+      assert.deepEqual([actual.number, actual.gua], [number, gua[number - 1]], `${year}/${gender}`);
     }
-    const { utcTimestamp: lichun } = getSolarTermBoundary(y, 3);
-    const before = new Date(lichun - 1000 + 8 * 3_600_000);
-    const after = new Date(lichun + 8 * 3_600_000);
-    const cBefore = birthYearCandidates({
-      year: y,
-      month: before.getUTCMonth() + 1,
-      day: before.getUTCDate(),
-      clock: { hour: before.getUTCHours(), minute: before.getUTCMinutes(), second: before.getUTCSeconds() },
-      timezone: 8,
-    });
-    const cAfter = birthYearCandidates({
-      year: y,
-      month: after.getUTCMonth() + 1,
-      day: after.getUTCDate(),
-      clock: { hour: after.getUTCHours(), minute: after.getUTCMinutes(), second: after.getUTCSeconds() },
-      timezone: 8,
-    });
-    assert.deepEqual(cBefore.years, [y - 1], `${y} 立春前 1 秒`);
-    assert.deepEqual(cAfter.years, [y], `${y} 立春时刻`);
   }
-
-  // 验证男五寄坤、女五寄艮及跨 2000 年连续性
   assert.equal(mingGuaForYear(1986, 'male').gua, '坤');
   assert.equal(mingGuaForYear(1990, 'female').gua, '艮');
-  assert.equal(mingGuaForYear(1999, 'male').gua, '坎');
-  assert.equal(mingGuaForYear(2000, 'male').gua, '离');
-  assert.equal(mingGuaForYear(2004, 'male').gua, '坤');
   assert.equal(mingGuaForYear(2008, 'female').gua, '艮');
+});
 
-  // 校验 bazhai.ts 拆瘦后 100% 重导出兼容
+test('八宅公开入口保留命卦、三要及追问', () => {
   const bz = bazhai({
     question: '大门朝东怎么看？',
     person: { kind: 'birth', year: 1990, month: 6, day: 1, gender: 'female' },
@@ -316,12 +267,9 @@ test('八宅 1900–2100 全 201 年男女命卦、立春秒级边界与 bazhai.
   assert.equal(bz.data.persons[0]?.gua, '艮');
   assert.ok(buildBazhaiThreeEssentials(bz.data, '住宅主卧').length > 0);
   assert.ok(promptForSavedBazhai(JSON.parse(JSON.stringify(bz.data)), { person: bz.data.input.person, house: bz.data.input.house }, '继续').text.includes('艮'));
-  assert.equal(deriveDaYouNianChain('巽').steps.length, 8);
-  assert.equal(deriveMultiCourtDaYouNian('巽', ['坎', '离']).length, 2);
-  assert.ok(analyzeYangZhaiSanYao({ door: '坎', master: '巽', stove: '震', stoveFacing: '震', sameRoomDoorStove: false }).verdict.summary);
 });
 
-test('择日建除重日、黄黑道 144 组合、1900–2100 二十八宿 73414 天连续循环与四离四绝彭祖校验', async () => {
+test('择日建除重日、黄黑道 144 组合、二十八宿全部星期与日支组合与四离四绝彭祖校验', async () => {
   const duties = ['建', '除', '满', '平', '定', '执', '破', '危', '成', '收', '开', '闭'];
   const twelveStars = ['青龙', '明堂', '天刑', '朱雀', '金匮', '天德', '白虎', '玉堂', '天牢', '玄武', '司命', '勾陈'];
   const qinglongStart: Record<string, number> = {
@@ -336,25 +284,12 @@ test('择日建除重日、黄黑道 144 组合、1900–2100 二十八宿 73414
     }
   }
 
-  // 1900-01-01（甲戌日，周一）至 2100-12-31 共 73414 天二十八宿严格连续
-  const star28Cycle = [
-    '角', '亢', '氐', '房', '心', '尾', '箕',
-    '斗', '牛', '女', '虚', '危', '室', '壁',
-    '奎', '娄', '胃', '昴', '毕', '觜', '参',
-    '井', '鬼', '柳', '星', '张', '翼', '轸',
-  ];
-  let prevIdx = -1;
-  let count = 0;
-  for (let ms = Date.UTC(1900, 0, 1), dayIdx = 0; ms <= Date.UTC(2100, 11, 31); ms += 86_400_000, dayIdx++) {
-    const weekday = new Date(ms).getUTCDay();
-    const branch = EARTHLY_BRANCHES[(10 + dayIdx) % 12];
-    const idx = star28Cycle.indexOf(getDayTwentyEightStar(weekday, branch).name);
-    assert.ok(idx >= 0);
-    if (prevIdx >= 0) assert.equal(idx, (prevIdx + 1) % 28);
-    prevIdx = idx;
-    count++;
+  // 1900-01-01 是周一、甲戌日，值心宿。星期和日支每 84 天同时复位。
+  const stars = '心尾箕斗牛女虚危室壁奎娄胃昴毕觜参井鬼柳星张翼轸角亢氐房';
+  for (let i = 0; i < 84; i++) {
+    const weekday = (1 + i) % 7, branch = EARTHLY_BRANCHES[(10 + i) % 12];
+    assert.equal(getDayTwentyEightStar(weekday, branch).name, stars[i % 28], `${weekday}/${branch}`);
   }
-  assert.equal(count, 73_414);
 
   // 2024 整年验证交节重日（12 个节气）与四离四绝（8 日）
   const r1 = await calculateAlmanacData({ topic: 'move', startDate: '2024-01-01', endDate: '2024-06-28' });

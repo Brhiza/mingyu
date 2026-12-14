@@ -1,3 +1,4 @@
+import { siderealDisplayLongitude } from '../vedic/nakshatra';
 import { asArr, asNum, asRec, asStr, field, records } from './read-chart';
 import tables from './data/corroboration-tables.json';
 import { matchRules } from '../shared/declarative';
@@ -49,7 +50,7 @@ export function evaluateVedicSuyaoPair(
   const items: HecanPairedFactItem[] = [
     mansionMatch('siderealMansion', [
       `印占月宿：${vSuyaoName || asStr(vNak.sanskrit)}${vPada !== undefined ? ` Pada ${vPada}` : ''}（宿主 ${asStr(vNak.lordZh) || '-'}）`,
-      `宿曜恒星真宿：${sSidName}${sPada !== undefined ? ` Pada ${sPada}` : ''}${asNum(sSid.moonSiderealLon) !== undefined ? `（黄经 ${asNum(sSid.moonSiderealLon)!.toFixed(2)}°）` : ''}`,
+      `宿曜恒星真宿：${sSidName}${sPada !== undefined ? ` Pada ${sPada}` : ''}${asNum(sSid.moonSiderealLon) !== undefined ? `（黄经 ${siderealDisplayLongitude(asNum(sSid.moonSiderealLon), 2)}°）` : ''}`,
     ], siderealMatch),
   ];
 

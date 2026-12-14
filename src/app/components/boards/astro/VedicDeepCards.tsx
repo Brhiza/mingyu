@@ -1,4 +1,6 @@
+import { formatZodiacDegree } from '../../../../systems/astronomy/circle-math';
 import { GRAHA_NAMES, type GrahaKey } from '../../../../systems/vedic/constants';
+import { comparisonText } from '../../../../systems/shared/comparison-text';
 import type { MethodData } from '../shared/method-types';
 import { BadgeList, DetailList } from '../shared/BoardLayout';
 import { BoardModalTrigger } from '../shared/BoardPrimitives';
@@ -20,6 +22,14 @@ const SUPPORTED_VARGA_LABELS: Record<string, string> = {
   d24: 'D24 学术', d27: 'D27 力量', d30: 'D30 灾厄', d40: 'D40 母系', d45: 'D45 父系', d60: 'D60 宿业',
 };
 
+function remainingLabel(value: unknown) {
+  const fraction = asNumber(value);
+  if (fraction === undefined || fraction <= 0 || fraction > 1) return '';
+  const percent = Math.round(fraction * 100);
+  const text = percent === 0 ? '不足1%' : percent === 100 && fraction < 1 ? '超过99%' : `${percent}%`;
+  return `（剩 ${text}）`;
+}
+
 export function PanchangaCard({ data }: { data: unknown }) {
   const panchanga = asRecord(data);
   if (!panchanga) return null;
@@ -34,7 +44,7 @@ export function PanchangaCard({ data }: { data: unknown }) {
     <AstroPanel heading="生辰五历要素（Panchanga）" headClassName="vedic-card-head">
       <BoardMetaGrid items={[
         ['值日曜主（Vara）', vara ? `${asString(vara.weekdayZh) ?? ''} · ${asString(vara.zh) ?? ''}（主星 ${asString(vara.lordZh) ?? ''}）` : undefined],
-        ['月龄相位（Tithi）', tithi ? `${asString(tithi.pakshaZh) ?? ''}第${asNumber(tithi.pakshaDay) ?? '?'}日 · ${asString(tithi.zh) ?? ''}（剩 ${Math.round((asNumber(tithi.remainingFraction) ?? 0) * 100)}%）` : undefined],
+        ['月龄相位（Tithi）', tithi ? `${asString(tithi.pakshaZh) ?? ''}第${asNumber(tithi.pakshaDay) ?? '?'}日 · ${asString(tithi.zh) ?? ''}${remainingLabel(tithi.remainingFraction)}` : undefined],
         ['月宿（Nakshatra）', nakshatra ? `${asString(nakshatra.suyaoZh) ?? asString(nakshatra.zhCN) ?? ''} ${asNumber(nakshatra.pada) ?? '?'}足（主星 ${asString(nakshatra.lordZh) ?? ''}）` : undefined],
         ['恒星瑜伽（Yoga）', nityaYoga ? `${asString(nityaYoga.zh) ?? ''}（${asString(nityaYoga.nature) ?? ''}）` : undefined],
         ['半月分（Karana）', karana ? `${asString(karana.zh) ?? ''}（${asString(karana.kindZh) ?? ''}）` : undefined],
@@ -66,7 +76,7 @@ export function ShadbalaCard({ shadbala, grahaYuddha }: { shadbala: unknown; gra
         <div className="wb-chip-wrap">
           {wars.map((war, i) => (
             <BoardBadge key={i} tone="warn">
-              行星战（Graha Yuddha）：{asString(war.winnerZh) ?? ''}胜 {asString(war.loserZh) ?? ''}（距 {(asNumber(war.separationDeg) ?? 0).toFixed(2)}°）
+              行星战（Graha Yuddha）：{asString(war.winnerZh) ?? ''}胜 {asString(war.loserZh) ?? ''}（距 {comparisonText(asNumber(war.separationDeg) ?? 0, 2, 0)}°）
             </BoardBadge>
           ))}
         </div>
@@ -78,7 +88,10 @@ export function ShadbalaCard({ shadbala, grahaYuddha }: { shadbala: unknown; gra
           columns={[
             ['排名', (r) => `#${asNumber(r.rank) ?? '?'}`],
             ['星曜', (r) => GRAHA_NAMES[asString(r.key) as GrahaKey]?.zh ?? asString(r.key) ?? ''],
-            ['总力（Virupas）', (r) => `${(asNumber(r.totalVirupas) ?? 0).toFixed(1)}（${(asNumber(r.totalRupas) ?? 0).toFixed(2)} Rupa）`],
+            ['总力（Virupas）', (r) => {
+              const minimum = asNumber(r.minimumVirupas) ?? 0;
+              return `${comparisonText(asNumber(r.totalVirupas) ?? 0, 1, minimum)}（${comparisonText(asNumber(r.totalRupas) ?? 0, 2, minimum / 60)} Rupa）`;
+            }],
             ['达标', (r) => (
               <BoardBadge tone={r.meetsMinimum ? 'good' : 'warn'}>
                 {r.meetsMinimum ? '达标' : `低于 ${(asNumber(r.minimumVirupas) ?? 0).toFixed(0)}`}
@@ -122,6 +135,7 @@ export function VedicDeepDetailTriggers({ chart }: { chart: VedicChartData }) {
         ...(asRecord(val) ?? {}),
       }))
       : []),
+    ...records(kp?.cusps).map((cusp) => ({ ...cusp, key: `cusp-${cusp.house}`, name: `第 ${cusp.house} 宫头` })),
   ];
 
   const vargottamaList = records(vargottama?.matches);
@@ -152,11 +166,11 @@ export function VedicDeepDetailTriggers({ chart }: { chart: VedicChartData }) {
                   items={[
                     ...charakarakas7.map((c) => ({
                       title: `${asString(c.roleZh) ?? asString(c.role) ?? ''} · ${asString(c.zhName) ?? ''}`,
-                      description: `D1 ${asString(c.signZh) ?? ''} ${(asNumber(c.signDeg) ?? 0).toFixed(2)}°（第${asNumber(c.houseD1) ?? '?'}宫） · D9 ${asString(c.d9SignZh) ?? ''}（第${asNumber(c.d9House) ?? '?'}宫）`,
+                      description: `D1 ${asString(c.signZh) ?? ''} ${formatZodiacDegree(asNumber(c.signDeg) ?? 0, 2)}°（第${asNumber(c.houseD1) ?? '?'}宫） · D9 ${asString(c.d9SignZh) ?? ''}（第${asNumber(c.d9House) ?? '?'}宫）`,
                     })),
-                    ...(jaimini?.eightKarakaDiffersFromSeven && charakarakas8.length
+                    ...(charakarakas8.length
                       ? [{
-                        title: '八格神对照（含拉胡/PiK）',
+                        title: '八星法对照（含罗睺，增 PiK）',
                         description: charakarakas8.map((c) => `${asString(c.role) ?? ''}:${asString(c.zhName) ?? ''}`).join('、'),
                       }]
                       : []),
@@ -170,17 +184,18 @@ export function VedicDeepDetailTriggers({ chart }: { chart: VedicChartData }) {
       {kpRows.length > 0 && (
         <BoardModalTrigger
           label="KP 星主/次主星"
-          title="Krishnamurti Paddhati（KP）星宿三级主星表"
-          badge={`${kpRows.length}曜`}
+          title="Krishnamurti Paddhati（KP）星宿主星与细分主"
+          badge={`${kpRows.length} 项`}
           renderContent={() => (
             <AstroTable
               rows={kpRows}
               rowKey={(r) => String(r.key)}
               columns={[
-                ['星体', (r) => asString(r.name) ?? ''],
-                ['星座与宿位', (r) => `${asString(r.signZh) ?? ''} ${(asNumber(r.signDeg) ?? 0).toFixed(2)}° · ${asString(r.nakshatraZh) ?? ''}`],
+                ['星体 / 宫头', (r) => asString(r.name) ?? ''],
+                ['星座与宿位', (r) => `${asString(r.signZh) ?? ''} ${formatZodiacDegree(asNumber(r.signDeg) ?? 0, 2)}° · ${asString(r.nakshatraZh) ?? ''}`],
                 ['星座主 / 星宿主', (r) => `${asString(r.signLordZh) ?? ''} / ${asString(r.starLordZh) ?? ''}`],
                 ['次主星（Sub-lord）', (r) => <BadgeList tags={[{ text: asString(r.subLordZh) ?? '', className: 'wb-badge-accent' }]} />],
+                ['细分主（Sub-sub-lord）', (r) => asString(r.subSubLordZh) ?? '—'],
               ]}
             />
           )}

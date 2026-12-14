@@ -1,13 +1,20 @@
+import { natalSchoolEvidence } from './shared/natal-school-evidence';
+import { promptSynastryNames } from '../prompt/prompt-question';
+import { evaluateZiweiSchoolAlgorithms } from './school-algorithms/ziwei';
+import { formatZiweiDstWarning, formatZiweiRulesSummary } from './ziwei/rule-summary';
+import { resolveZiweiRules } from './defaults';
 import catalog from './ziwei/data/independent-ziwei-synastry-catalog.json';
-import { trueSolarTime } from './astronomy/true-solar';
+import { alternateDstClock, previousShichenLongitude, shichenBoundaryMinutes } from './shared/natal-boundary';
 import { dedupeExcerpts, formatClassicExcerpts, selectZiweiClassics } from './classics/index';
 import { bulletList, formatSections, substituteSynastryNames } from './shared/declarative';
-import { addCivilDays, formatCivilDate, parseIsoTimestamp } from './shared/civil-time';
+import { formatZiweiWindow } from './ziwei/window';
+import { parseIsoTimestamp } from './shared/civil-time';
 import { buildMethodSituationDigest } from './situation-digest';
 import { selectZiweiClassicsForPalaces } from './ziwei';
 import { formatCrossFlying, locateCrossFlying } from './ziwei-cross-flying';
 import { formatNatalFlying, formatZiweiFocusPalaceSummary } from './ziwei-flying';
-import { readNatalAstrolabe } from './ziwei/horoscope-range';
+import { timeIndex, readNatalAstrolabe } from './ziwei/horoscope-range';
+import { hourBranchIndex } from './shared/shichen';
 import { normalizeZiweiPalaceName } from './ziwei/index';
 import { renderZiweiSynastryAnnualSync, renderZiweiSynastryHoroscopeSection } from './ziwei-synastry-flow';
 import {
@@ -139,13 +146,14 @@ function wrapLongFocusLines(summary: string): string {
     .join('\n');
 }
 
-export function renderZiweiSynastryPrompt(
+export async function renderZiweiSynastryPrompt(
   data: ZiweiSynastryData,
   question: string,
   options?: ZiweiSynastryPromptOptions,
   currentTime?: string,
+  flows?: import('./ziwei-synastry-flow').SynastryFlows,
 ) {
-  const people = { person1: data.input.person1.name?.trim() || '第一人', person2: data.input.person2.name?.trim() || '第二人' };
+  const people = promptSynastryNames(data.input);
   const isFull = options?.detailMode === 'full';
   const factText = (fact: ZiweiSynastryFact) => {
     const from = people[fact.sourcePerson];
@@ -166,7 +174,7 @@ export function renderZiweiSynastryPrompt(
     : '';
   const fullFlying = isFull || Boolean(options?.schools?.includes('feixing'));
   const effectiveRelationship = resolveEffectiveZiweiSynastryRelationship(data.input.relationship, question);
-  const isMinorSyn = isMinorZiweiSynastryCase(data, question);
+  const isMinorSyn = isMinorZiweiSynastryCase(data, question, currentTime);
   const suppressRomantic = isMinorSyn;
   const synastryFocusNames = ['命宫', '身宫', '夫妻', '官禄', '财帛', '福德', '迁移', '田宅'] as const;
   const relKey = suppressRomantic && effectiveRelationship === 'marriage' ? 'children' : effectiveRelationship;
@@ -195,7 +203,7 @@ export function renderZiweiSynastryPrompt(
       : '【宫干化星跨盘定位】\n尚未选定双方出生候选；全部候选比较不汇总此项，选定双方候选后可查看。'
     : '';
   const crossFlying = suppressRomantic && rawCrossFlying ? sanitizeMinorRomanceWording(rawCrossFlying) : rawCrossFlying;
-  const horoscopeText = renderZiweiSynastryHoroscopeSection(data, people, question, currentTime);
+  const horoscopeText = await renderZiweiSynastryHoroscopeSection(data, people, question, currentTime, flows);
   const comparison = data.comparison;
   const factLine = (item: NonNullable<typeof comparison>['common'][number]) =>
     `${factText(item.fact)}（${item.count}/${comparison!.total} 组；示例候选 ${item.example.person1Index ?? '精确'} / ${item.example.person2Index ?? '精确'}）`;
@@ -206,7 +214,19 @@ export function renderZiweiSynastryPrompt(
   const taskRel = isMinorSyn && data.input.relationship === 'marriage' ? 'children' : data.input.relationship;
   const task = roles[taskRel];
   const situationLines = buildMethodSituationDigest('ziwei-synastry', data, question);
-  const schoolText = options?.schools?.map((school) => schools[school]).join('\n');
+  const schoolText = [
+    ...(['person1', 'person2'] as const).flatMap(id =>
+      data.input[id].rules || options?.schools?.length
+        ? [`${people[id]}排盘口径：${formatZiweiRulesSummary(resolveZiweiRules(data.input[id].rules))}。`] : []),
+    ...(options?.schools ?? []).map(school => schools[school]),
+    ...(selected
+      ? natalSchoolEvidence(options?.schools, (['person1', 'person2'] as const).map(id =>
+          ({ name: people[id], chart: {
+            natal: selected.natal[id],
+            reference: data.horoscopeComparison && flows ? { layers: flows[id] } : null,
+          } })), evaluateZiweiSchoolAlgorithms)
+      : options?.schools?.length ? ['双方时段未全部选定，只比较候选共性，不代取第一盘。'] : []),
+  ].join('\n');
   const classics = options?.includeClassics
     ? (() => {
         const excerpts = selected
@@ -277,52 +297,31 @@ export function renderZiweiSynastryPrompt(
     .filter((line) => /香港天文台|历表|相差一天/u.test(line));
   const birthDetail = (id: ZiweiSynastryPersonId) => {
     const ch = data.charts[id];
-    const birthTime = 'basis' in ch ? ch.basis.localDateTime.replace('T', ' ').slice(0, 16) : formatCivilDate(data.input[id].birth);
+    const index = data.input[id].candidateIndex;
+    const window = 'unknown' in ch && index !== undefined ? ch.unknown.candidates[index] : undefined;
+    const birthTime = 'basis' in ch ? ch.basis.localDateTime.replace('T', ' ').slice(0, 16)
+      : window ? `当地公历${formatZiweiWindow(window.startTimestamp, window.endTimestamp, window.timezone)}`
+      : `当地公历${ch.unknown.source.solarDate}（候选未定）`;
     const cDate = selected ? selected.natal[id].chineseDate : '';
     return `${birthTime}${cDate ? `｜${cDate}` : ''}`;
   };
   const dstWarnings = (['person1', 'person2'] as const).flatMap((id) => {
     const ch = data.charts[id];
     if ('basis' in ch && 'chinaDstWarning' in ch.basis && ch.basis.chinaDstWarning) {
-      const base = ch.basis.chinaDstWarning
-        .replace(/，请核对后在出生地选择中国城市.*$/, '')
-        .replace(/可能影响时柱、起运或命宫/u, '可能影响出生时辰与命身宫排布');
-      const cm = ch.basis.correctedLocalDateTime.match(/T(\d{2}):(\d{2})/);
-      const hour = cm ? Number(cm[1]) : NaN;
-      const minute = cm ? Number(cm[2]) : NaN;
-      const branchIdx = (h: number) => Math.floor(((h + 1) % 24) / 2);
-      const shiftedH = (hour + 23) % 24;
-      const crosses = Number.isFinite(hour) && branchIdx(hour) !== branchIdx(shiftedH);
-      const nearShifted = Number.isFinite(hour) && shiftedH % 2 === 1 && minute <= 20;
+      const base = formatZiweiDstWarning(ch.basis.chinaDstWarning);
+      const alternate = !ch.basis.trueSolarCorrection && alternateDstClock(ch.basis.localDateTime);
       let extra = '';
-      if (crosses || nearShifted) {
-        const branchNames = ['早子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'] as const;
-        const curIdx = branchIdx(hour);
-        const adjIdx = crosses ? branchIdx(shiftedH) : (curIdx + 11) % 12;
-        const g = (data.input[id].gender === 'male' || data.input[id].gender === 'female') ? data.input[id].gender : 'male';
-        const dstTs = 'utcTimestamp' in ch.basis && typeof ch.basis.utcTimestamp === 'number'
-          ? ch.basis.utcTimestamp
-          : 'utcDateTime' in ch.basis && typeof ch.basis.utcDateTime === 'string'
-            ? parseIsoTimestamp(ch.basis.utcDateTime)
-            : Date.parse(ch.basis.correctedLocalDateTime);
-        let effDate = ch.basis.effectiveDate;
-        let effAdjTs = dstTs;
-        if ((crosses && hour === 23 && shiftedH === 22 && ch.basis.rules.dayDivide === 'forward') || (hour === 0 && adjIdx === 11)) {
-          const m = /^(-?\d+)-(\d{2})-(\d{2})$/u.exec(effDate.trim());
-          if (m) {
-            const prev = addCivilDays({ year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) }, -1);
-            effDate = `${String(prev.year).padStart(4, '0')}-${String(prev.month).padStart(2, '0')}-${String(prev.day).padStart(2, '0')}`;
-          }
-          effAdjTs -= 3_600_000;
-        }
-        const adj = readNatalAstrolabe(effDate, adjIdx, g, ch.basis.rules, effAdjTs);
+      if (alternate) {
+        const { shifted: { hour: shiftedH, minute, second }, adjacent, crosses, timestamp } = alternate;
+        const branchNames = ['早子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥', '晚子'] as const;
+        const adjIdx = timeIndex(adjacent.hour);
+        const adj = readNatalAstrolabe(adjacent, adjIdx, data.input[id].gender, ch.basis.rules, timestamp);
         const sp = adj.palaces.find((pal) => pal.earthlyBranch === adj.earthlyBranchOfSoulPalace);
         const spOpp = sp ? adj.palaces[(sp.index + 6) % 12] : undefined;
         const spStars = sp?.majorStars.map((s) => s.name).join('·')
           || (spOpp?.majorStars.length ? `空借${spOpp.majorStars.map((s) => s.name).join('·')}` : '空宫');
-        const eotMin = trueSolarTime(new Date(dstTs), 120).equationOfTimeMinutes;
-        const cutLonVal = (ch.basis.timezone * 15 + (0 - minute - eotMin) / 4).toFixed(1);
-        const boundaryLonNote = !crosses ? `约东经${cutLonVal}°以西折真太阳时即` : '将';
+        const cut = crosses ? null : previousShichenLongitude(timestamp, ch.basis.timezone, minute + second / 60);
+        const boundaryLonNote = cut ? `约${cut.label}以西折真太阳时即` : '将';
         extra = `\n  （扣夏令时1小时为${String(shiftedH).padStart(2, '0')}:${String(minute).padStart(2, '0')}，${boundaryLonNote}退入${branchNames[adjIdx]}时：命宫${adj.earthlyBranchOfSoulPalace}[${spStars}]、${adj.fiveElementsClass}）`;
       }
       return [`${people[id]}：⚠️ ${base}。${extra}`];
@@ -332,29 +331,20 @@ export function renderZiweiSynastryPrompt(
       const hour = cm ? Number(cm[1]) : NaN;
       const minute = cm ? Number(cm[2]) : NaN;
       if (Number.isFinite(hour) && Number.isFinite(minute)) {
-        const totalMin = hour * 60 + minute;
-        let distToPrevOdd = Infinity;
-        for (let h = 1; h <= 23; h += 2) {
-          const d = (totalMin - h * 60 + 1440) % 1440;
-          if (d < distToPrevOdd) distToPrevOdd = d;
-        }
+        const { distToPrevOdd } = shichenBoundaryMinutes(hour, minute);
         if (distToPrevOdd > 0 && distToPrevOdd <= 75) {
           const branchNames = ['早子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'] as const;
-          const prevIdx = (Math.floor(((hour + 1) % 24) / 2) + 11) % 12;
-          const dstTs = 'utcTimestamp' in ch.basis && typeof ch.basis.utcTimestamp === 'number'
-            ? ch.basis.utcTimestamp
-            : 'utcDateTime' in ch.basis && typeof ch.basis.utcDateTime === 'string'
-              ? parseIsoTimestamp(ch.basis.utcDateTime)
-              : Date.parse(ch.basis.correctedLocalDateTime);
-          const eotMin = trueSolarTime(new Date(dstTs), 120).equationOfTimeMinutes;
-          const westCutLon = (ch.basis.timezone * 15 - (distToPrevOdd + eotMin) / 4).toFixed(1);
-          return [`${people[id]}：未经真太阳时校正（当地 ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}，约东经${westCutLon}°以西折真太阳时将退入${branchNames[prevIdx]}时重排命身宫）。`];
+          const prevIdx = (hourBranchIndex(hour) + 11) % 12;
+          const dstTs = parseIsoTimestamp(ch.basis.utcDateTime);
+          const cut = previousShichenLongitude(dstTs, ch.basis.timezone, distToPrevOdd + Number(ch.basis.correctedLocalDateTime.slice(17, 19)) / 60);
+          if (!cut) return [`${people[id]}：未经真太阳时校正，请结合当地经度与日期分界复核时辰。`];
+          return [`${people[id]}：未经真太阳时校正（当地 ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}，约${cut.label}以西折真太阳时将退入${branchNames[prevIdx]}时重排命身宫）。`];
         }
       }
     }
     return [];
   });
-  const relationshipBlock = buildZiweiSynastryRelationshipBlock(data, question, people);
+  const relationshipBlock = buildZiweiSynastryRelationshipBlock(data, question, people, currentTime);
   const sections = [
     `【紫微双人合盘】\n${people.person1}${g1}与${people.person2}${g2}（${birthDetail('person1')} × ${birthDetail('person2')}）`,
     dstWarnings.length ? `【时辰与夏令时提醒】\n${dstWarnings.join('\n')}` : '',

@@ -1,9 +1,9 @@
-import { normalizeDegrees, zodiacSignIndex } from '../astronomy/circle-math';
+import { normalizeDegrees } from '../astronomy/circle-math';
 import { GRAHA_NAMES, NAKSHATRAS_27, RASHIS, VIMSHOTTARI_ORDER, VIMSHOTTARI_YEARS, type GrahaKey } from './constants';
-import { locateNakshatraPada } from './nakshatra';
 
 export interface Kp249Slot {
   number: number;
+  subStartNinths: number;
   startNinths: number;
   endNinths: number;
   startDeg: number;
@@ -29,6 +29,8 @@ export interface KpPointInfo {
   starLordZh: string;
   subLord: GrahaKey;
   subLordZh: string;
+  subSubLord: GrahaKey;
+  subSubLordZh: string;
 }
 
 export interface KpCuspInfo extends KpPointInfo {
@@ -56,81 +58,59 @@ function generateKp249Table(): readonly Kp249Slot[] {
       const endNinths = startNinths + years;
       cum += years;
 
-      const startSign = Math.floor(startNinths / 270);
-      const endSign = Math.floor((endNinths - 1) / 270);
-      if (startSign === endSign) {
+      // 星座界只拆 KP 编号。细分主仍从未拆分的原始分主起点累计。
+      for (let start = startNinths; start < endNinths;) {
+        const signIndex = Math.floor(start / 270);
+        const end = Math.min(endNinths, (signIndex + 1) * 270);
         slots.push({
-          number: num++,
-          startNinths,
-          endNinths,
-          startDeg: startNinths / 9,
-          endDeg: endNinths / 9,
-          signIndex: startSign,
-          signLord: RASHIS[startSign]!.lord,
-          nakshatraIndex: nak,
-          starLord,
-          subLord,
+          number: num++, subStartNinths: startNinths,
+          startNinths: start, endNinths: end, startDeg: start / 9, endDeg: end / 9,
+          signIndex, signLord: RASHIS[signIndex]!.lord, nakshatraIndex: nak, starLord, subLord,
         });
-      } else {
-        const boundaryNinths = endSign * 270;
-        slots.push({
-          number: num++,
-          startNinths,
-          endNinths: boundaryNinths,
-          startDeg: startNinths / 9,
-          endDeg: boundaryNinths / 9,
-          signIndex: startSign,
-          signLord: RASHIS[startSign]!.lord,
-          nakshatraIndex: nak,
-          starLord,
-          subLord,
-        });
-        slots.push({
-          number: num++,
-          startNinths: boundaryNinths,
-          endNinths,
-          startDeg: boundaryNinths / 9,
-          endDeg: endNinths / 9,
-          signIndex: endSign,
-          signLord: RASHIS[endSign]!.lord,
-          nakshatraIndex: nak,
-          starLord,
-          subLord,
-        });
+        start = end;
       }
     }
   }
-  return Object.freeze(slots);
+  return slots;
 }
 
-/** 完整 KP 1–249 宿分主（Sign / Star / Sub-Lord）静态真值表。 */
-export const KP_249_TABLE: readonly Kp249Slot[] = generateKp249Table();
+export const KP_249_TABLE = generateKp249Table();
 
-const KP_SLOTS_BY_NAKSHATRA: readonly (readonly Kp249Slot[])[] = Array.from({ length: 27 }, (_, nak) =>
-  KP_249_TABLE.filter((slot) => slot.nakshatraIndex === nak));
-
-/** 按恒星黄经精确查定 Sign Lord / Star Lord / Sub-Lord 与 KP 1–249 编号。 */
-export function locateKpSubLord(longitude: number): KpPointInfo {
-  const lon = normalizeDegrees(longitude);
-  const roundedLon = normalizeDegrees(Number(lon.toFixed(4)));
-  const signIndex = zodiacSignIndex(roundedLon);
-  const nakshatraIndex = locateNakshatraPada(roundedLon).index;
-  const candidates = KP_SLOTS_BY_NAKSHATRA[nakshatraIndex]!.filter((slot) => slot.signIndex === signIndex);
-  let matched = candidates[candidates.length - 1]!;
-  for (const slot of candidates) {
-    if (roundedLon < slot.endNinths / 9) {
-      matched = slot;
-      break;
-    }
+/** 按 Vimshottari 年数比例再分九段。以 1/1080 度为整数单位，只在最后比较时做一次除法。 */
+function locateSubSubLord(slot: Kp249Slot, lon: number) {
+  const first = VIMSHOTTARI_ORDER.indexOf(slot.subLord);
+  const width = VIMSHOTTARI_YEARS[slot.subLord];
+  let start = slot.subStartNinths * 120;
+  for (let i = 0; i < VIMSHOTTARI_ORDER.length; i++) {
+    const lord = VIMSHOTTARI_ORDER[(first + i) % VIMSHOTTARI_ORDER.length]!;
+    const end = start + width * VIMSHOTTARI_YEARS[lord];
+    if (lon < end / 1080) return { lord, start: start / 1080, end: end / 1080 };
+    start = end;
   }
+  throw new RangeError('KP 细分主区间未覆盖输入黄经。');
+}
+
+/** 原始恒星黄经按左闭右开区间落位。显示舍入不能越过宫界或任一级分界。 */
+export function locateKpSubLord(longitude: number): KpPointInfo {
+  if (!Number.isFinite(longitude)) throw new RangeError('KP 黄经必须为有限数值。');
+  const lon = normalizeDegrees(longitude);
+  let left = 0, right = KP_249_TABLE.length - 1;
+  while (left < right) {
+    const mid = (left + right) >>> 1;
+    if (lon < KP_249_TABLE[mid]!.endDeg) right = mid;
+    else left = mid + 1;
+  }
+  const matched = KP_249_TABLE[left]!;
+  const { signIndex, nakshatraIndex } = matched;
+  const fine = locateSubSubLord(matched, lon);
   const nak = NAKSHATRAS_27[nakshatraIndex]!;
   const sign = RASHIS[signIndex]!;
   return {
     kpNumber: matched.number,
-    lon: roundedLon,
+    lon,
     signIndex,
     signZh: sign.zhCN,
-    signDeg: Number((roundedLon % 30).toFixed(4)),
+    signDeg: lon % 30,
     signLord: matched.signLord,
     signLordZh: GRAHA_NAMES[matched.signLord].zh,
     nakshatraIndex,
@@ -139,6 +119,8 @@ export function locateKpSubLord(longitude: number): KpPointInfo {
     starLordZh: GRAHA_NAMES[matched.starLord].zh,
     subLord: matched.subLord,
     subLordZh: GRAHA_NAMES[matched.subLord].zh,
+    subSubLord: fine.lord,
+    subSubLordZh: GRAHA_NAMES[fine.lord].zh,
   };
 }
 

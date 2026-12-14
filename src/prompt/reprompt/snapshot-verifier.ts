@@ -1,5 +1,5 @@
 import { DomainError } from '../../core/domain-error-base';
-import { POINT_SNAPSHOT_METHODS } from '../../core/method-capabilities';
+import { POINT_CLOCK_VERSION, POINT_SNAPSHOT_METHODS } from '../../core/method-capabilities';
 import type { Method } from '../../method-meta';
 import { isoTime } from '../../schemas/shared';
 
@@ -65,7 +65,7 @@ export function verifyPointSnapshotTime(
   const currentTimestamp = Date.parse(savedCurrentTime);
   const anchor = 'result.data.pointSnapshotTime';
   const saved = savedPointTime as { version?: unknown; timestamp?: unknown } | null | undefined;
-  if (saved?.version !== 1) reject(`${anchor}.version`);
+  if (saved?.version !== POINT_CLOCK_VERSION) reject(`${anchor}.version`);
   if (saved?.timestamp !== data.timestamp) reject('result.data.timestamp');
   const envelope = basis as (Partial<SnapshotTimeBasis> & { originalInput?: unknown }) | null | undefined;
   for (const [input, anchor] of [
@@ -89,15 +89,21 @@ export function verifyPointSnapshotTime(
   verifySnapshotTime(actualTimestamp, basis, savedCurrentTime, message, 'result.data', 'result.timeBasis');
 }
 
-export function savePointSnapshotTime(method: string, result: object, currentTime: string, input: object) {
-  if (!POINT_SNAPSHOT_METHODS.has(method as Method) || !('data' in result) || !result.data || typeof result.data !== 'object'
-    || ('kind' in result.data && result.data.kind === 'range') || !('timestamp' in result.data)) return {};
+export function savePointSnapshotTime(method: Method, result: object, currentTime: string, input: object) {
+  if (!POINT_SNAPSHOT_METHODS.has(method)) return {};
+  if (!('data' in result) || !result.data || typeof result.data !== 'object') {
+    throw new DomainError('REPROMPT_SNAPSHOT_TAMPERED', '点盘缺少计算资料，无法保存原盘。', { path: 'result.data' });
+  }
+  if ('kind' in result.data && result.data.kind === 'range') return {};
+  if (!('timestamp' in result.data) || !isSnapshotTimestamp(result.data.timestamp)) {
+    throw new DomainError('REPROMPT_SNAPSHOT_TAMPERED', '点盘起局时间无效，无法保存原盘。', { path: 'result.data.timestamp' });
+  }
   const divinationTime = 'divinationTime' in input
     && typeof input.divinationTime === 'string' ? input.divinationTime : undefined;
   const pointTimeInput = { currentTime, ...(divinationTime === undefined ? {} : { divinationTime }) };
   return {
     // 金口诀和大六壬的真太阳时盘面时间戳可能不同于原始占时。
-    data: { ...result.data, pointSnapshotTime: { version: 1, timestamp: result.data.timestamp, ...pointTimeInput } },
+    data: { ...result.data, pointSnapshotTime: { version: POINT_CLOCK_VERSION, timestamp: result.data.timestamp, ...pointTimeInput } },
     pointTimeInput,
     timeBasis: { ...makeSnapshotTimeBasis(currentTime, divinationTime, '起盘时间无效。').timeBasis, originalInput: { ...pointTimeInput } },
   };

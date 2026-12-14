@@ -110,26 +110,23 @@ function findOpposingBenchmarkYears(
 export function buildUnknownBaziClusters(params: {
   epochs: readonly EpochGroup[];
   anchorYear: number;
-  birthYear: number;
+  age: number | null;
+  isMinor: boolean;
+  natalOnly: boolean;
   earthRule: EarthRule | undefined;
   question?: string;
 }): string {
-  const { epochs, anchorYear, birthYear, earthRule, question = '' } = params;
+  const { epochs, anchorYear, age, isMinor, natalOnly, earthRule, question = '' } = params;
   const topic = question ? parseQuestionContext(question).inferredTopic : undefined;
   const totalCount = epochs.reduce((s, e) => s + e.items.length, 0);
   if (totalCount < 4) return '';
-  const approxAge = anchorYear - birthYear;
-  const isMinor = approxAge < 16;
-  const ageLabel = approxAge < 6 ? '幼童' : '未成年';
+  const ageLabel = age !== null && age < 6 ? '幼童' : '未成年';
 
   const headerTitle = isMinor
     ? `【考时定盘观察锚点（${ageLabel}专属）】`
     : '【考时预聚类与定盘核验锚点】';
   const lines: string[] = [];
 
-  if (isMinor) {
-    lines.push(`当前实龄约 ${Math.max(0, approxAge)} 岁（${ageLabel}）：免以过往成人大事定盘；下表仅列各时辰性格倾向与早年环境差异供照护观察。`);
-  }
   if (epochs.length > 1) {
     lines.push(`分界核验：当日有 ${epochs.length} 个三柱纪元（跨交节/23:00换日），先核出生时窗再定盘。`);
   }
@@ -241,7 +238,7 @@ export function buildUnknownBaziClusters(params: {
     if (perCandidateBest.length) {
       lines.push(`定盘抓手：${perCandidateBest.slice(0, 6).map((x) => x.label).join('、')}${perCandidateBest.length > 6 ? ' 等' : ''}。`);
     }
-    if (!isMinor) {
+    if (!isMinor && !natalOnly) {
       const bench = findOpposingBenchmarkYears(epoch.items, anchorYear, epoch.items[0]!.seg.pillars.day.gan, earthRule);
       if (bench) lines.push(bench);
     }

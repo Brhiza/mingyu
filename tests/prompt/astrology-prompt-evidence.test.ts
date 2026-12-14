@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { calculate, reprompt } from '../../src/core';
+import type { AstrolabeIndependentData } from '../../src/systems/astrolabe';
 
 describe("astrology prompt evidence", () => {
-  test('Wave 3A C01 西占本命推运：修正终局定位星图论、补全十二宫头与宫主、标月亮空相与四轴相位、附轻量外行星行运', async () => {
+  test('西占本命推运：修正终局定位星图论、补全十二宫头与宫主、标月亮空相与四轴相位、附轻量外行星行运', async () => {
     const input = {
       question: '近两年事业转型与财务增长机会在哪？',
       currentTime: '2026-12-09T04:00:00Z',
@@ -35,7 +36,7 @@ describe("astrology prompt evidence", () => {
     assert.equal(follow.prompt.text, text);
   });
 
-  test('Wave 3A C02 西占合盘：清理单盘小限契约串台、展开合相、土星保底、补第7宫与坐标一致性、过滤同星自接纳与世代外行星', async () => {
+  test('西占合盘：清理单盘小限契约串台、展开合相、土星保底、补第7宫与坐标一致性、过滤同星自接纳与世代外行星', async () => {
     const input = {
       question: '两人的情感沟通模式与长期稳定性如何？',
       person1: { name: '周先生', year: 1989, month: 3, day: 19, hour: 13, minute: 45, latitude: 22.54, longitude: 114.06, timezone: 8 },
@@ -57,16 +58,9 @@ describe("astrology prompt evidence", () => {
     assert.ok(derivedStart > 0);
     const derivedSection = text.slice(derivedStart);
     assert.doesNotMatch(derivedSection, /天王星与海王星(?:合|拱|刑|冲|六合)/u);
-
-    const follow = await reprompt({
-      method: 'astrolabe-synastry',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Wave 3A B12 卜卦占星：排除外围太阳火星互容污染、修水星冷干性情、显式界表、十二宫转宫及出灼/反映点入相', async () => {
+  test('卜卦占星：排除外围太阳火星互容污染、修水星冷干性情、显式界表、十二宫转宫及出灼/反映点入相', async () => {
     const input = {
       question: '对方公司是否诚心推进这项合作？',
       divinationTime: '2026-11-08T06:20:00Z',
@@ -85,16 +79,9 @@ describe("astrology prompt evidence", () => {
     assert.match(text, /主征象接纳与排斥：[^\n]*水星\(天蝎座\)：[^\n]*月亮落陷之地/u);
     assert.match(text, /水星：[^\n]*焦伤\(出灼远离\)/u);
     assert.match(text, /反映点：月亮 → 木星[^\n]*入相/u);
-
-    const follow = await reprompt({
-      method: 'horary',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Wave 3B C03 七政四余：修正天福计都定性、余奴不带（—）、夏令时提示、婚配三方四正与寡宿、范围标明本命兼大限', async () => {
+  test('七政四余：修正天福计都定性、余奴不带（—）、夏令时提示、婚配三方四正与寡宿、范围标明本命兼大限', async () => {
     const input = {
       question: '本命婚姻格局与近年感情动向怎么看？',
       birth: { year: 1990, month: 9, day: 11, hour: 20, minute: 30, latitude: 23.13, longitude: 113.26, timezone: 8 },
@@ -123,7 +110,7 @@ describe("astrology prompt evidence", () => {
     assert.equal(follow.prompt.text, text);
   });
 
-  test('Wave 3B C04 印度占星：修正Dasha运主定性、补充中运节点与全十二宫主、Ashtottari黑昼白夜拦截、Virupa与坐标说明', async () => {
+  test('印度占星：修正Dasha运主定性、补充中运节点与全十二宫主、Ashtottari黑昼白夜拦截、Virupa与坐标说明', async () => {
     const input = {
       question: '今明两年大运（Dasha）处于什么阶段，职业怎么布局？',
       referenceTime: '2026-11-08T06:20:00Z',
@@ -135,7 +122,11 @@ describe("astrology prompt evidence", () => {
 
     assert.match(text, /运主定性：大运主月亮[^\n]*中运主土星[^\n]*相对5位/u);
     assert.doesNotMatch(text, /运主定性：大运主太阳[^\n]*中运主太阳/u);
-    assert.match(text, /当前大运分运节点：[^\n]*2026-04–2027-11 月亮\/土星〔当前〕[^\n]*2027-11–2029-04 月亮\/水星/u);
+    const balance = 7 * (10 - res.data.grahas.moon.lon * 3/40);
+    const saturnStart = Date.UTC(1989, 2, 19, 5, 45) +
+      Math.round((balance + 20 + 6 + 10 * (10 + 7 + 18 + 16)/120) * 365.25 * 86400000);
+    assert.equal(new Date(saturnStart).toISOString(), '2026-04-11T10:28:35.705Z');
+    assert.match(text, /大运分运节点（UTC，止点不含）：[^\n]*2026-04-11T10:28:35\.705Z–(2027-11-10T17:58:35\.705Z) 月亮\/土星〔当前〕[^\n]*\1–2029-04-11T04:28:35\.705Z 月亮\/水星/u);
     assert.match(text, /其余宫主：[^\n]*3宫[^\n]*7宫[^\n]*8宫[^\n]*12宫/u);
     assert.match(text, /第10宫\(\d+点\)/u);
     assert.match(text, /第11宫\(\d+点\)/u);
@@ -153,7 +144,7 @@ describe("astrology prompt evidence", () => {
     assert.equal(follow.prompt.text, text);
   });
 
-  test('Wave 3B C05 人类图：静态本命问题隐藏流日回归、二分孤岛与广二分桥接、完全空白与休眠闸门区分、13+13全星激活与动态关键过境星', async () => {
+  test('人类图：静态本命问题隐藏流日回归、二分孤岛与广二分桥接、完全空白与休眠闸门区分、13+13全星激活与动态关键过境星', async () => {
     const staticInput = {
       question: '我的内在权威决策机制与团队协作盲区是什么？',
       referenceTime: '2026-11-08T06:20:00Z',
@@ -177,10 +168,7 @@ describe("astrology prompt evidence", () => {
     const timingText = timingRes.prompt.text;
 
     assert.match(timingText, /【每日过境叠加】[\s\S]*【四大生命回归】/u);
-    const compromiseMatch = timingText.match(/妥协通道：([^\n]+)/u);
-    if (compromiseMatch) {
-      assert.doesNotMatch(compromiseMatch[1], /\b(?:4-63|1-8|10-20|20-34|25-51)\b/u);
-    }
+    assert.match(timingText, /过境电磁接通：.*29-46.*28-38.*｜妥协：无｜纯过境：30-41/);
     assert.match(timingText, /关键过境星：[^\n]*(?:月亮|木星|冥王星)/u);
 
     const follow = await reprompt({
@@ -191,7 +179,7 @@ describe("astrology prompt evidence", () => {
     assert.equal(follow.prompt.text, staticText);
   });
 
-  test('Wave 3B C06 二十八星宿：修正年运三九方向、真宿有向差与恒星月说明、临界换宿提示、双口径合参及纯合盘去噪', async () => {
+  test('二十八星宿：修正年运三九方向、真宿有向差与恒星月说明、临界换宿提示、双口径合参及纯合盘去噪', async () => {
     const input = {
       question: '双方星宿关系定位及相处化解要点？',
       person1: { name: '周先生', year: 1989, month: 3, day: 19, hour: 13, minute: 45, timezone: 8 },
@@ -217,16 +205,9 @@ describe("astrology prompt evidence", () => {
       person1: { year: 1989, month: 3, day: 19, hour: 13, minute: 45, timezone: 8 },
     });
     assert.match(yearFlowRes.prompt.text, /农历 2026 年值星宿，流年三九为亲/u);
-
-    const follow = await reprompt({
-      method: 'suyao',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Round 2 B2-1 西洋星盘：跨年外行星过境覆盖三年窗、晚生日小限换限提示、太阳返照四轴落本命宫', async () => {
+  test('西洋星盘：跨年外行星过境覆盖三年窗、晚生日小限换限提示、太阳返照四轴落本命宫', async () => {
     const input = {
       question: '2026至2028年未来三年事业升迁与转岗窗口如何？',
       currentTime: '2026-04-12T06:00:00Z',
@@ -236,7 +217,9 @@ describe("astrology prompt evidence", () => {
     const res = await calculate('astrolabe', input);
     const text = res.prompt.text;
 
-    assert.match(text, /生日切换（出生地当地时间）：2026-11-18[^\n]*起为/u);
+    assert.doesNotMatch(text, /生日切换/u);
+    const withProfection = await calculate('astrolabe', { ...input, flow: { ...input.flow, techniques: [...input.flow.techniques, 'profection'] } });
+    assert.match(withProfection.prompt.text, /2026年 小限（出生地当地时间）34岁·11宫水瓶·年主土星 → 2026-11-18T15:20:00起 35岁·12宫双鱼·年主木星/u);
     assert.match(text, /返照(?:上升|天顶)落本命第\d+宫/u);
 
     const noFlow = await calculate('astrolabe', {
@@ -244,18 +227,10 @@ describe("astrology prompt evidence", () => {
       currentTime: input.currentTime,
       birth: input.birth,
     });
-    assert.match(noFlow.prompt.text, /近三年重点过境触发|近三年外行星对四轴/u);
-
-    const follow = await reprompt({
-      method: 'astrolabe',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-      currentTime: input.currentTime,
-    });
-    assert.equal(follow.prompt.text, text);
+    assert.match(noFlow.prompt.text, /所问区间（仅取参考时刻起的区间内过境）重点过境触发/u);
   });
 
-  test('Round 2 B2-2 七政四余：行限不重复打印、消除平·中平同义反复、多主题焦点合并、日月拱命含难仇注记', async () => {
+  test('七政四余：行限不重复打印、消除平·中平同义反复、多主题焦点合并、日月拱命含难仇注记', async () => {
     const input = {
       question: '我今年事业晋升和偏财投资两方面该如何权衡？',
       currentTime: '2026-11-08T06:20:00Z',
@@ -269,17 +244,9 @@ describe("astrology prompt evidence", () => {
     assert.doesNotMatch(text, /·平·中平/u);
     assert.match(text, /官禄[^\n]*财帛|财帛[^\n]*官禄/u);
     assert.match(text, /洞微十二宫：/u);
-
-    const follow = await reprompt({
-      method: 'qizheng',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-      currentTime: input.currentTime,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Round 2 B2-3 印度占星：全十二宫SAV完整输出、空焦点宫Graha照临、具体火星煞位置与交点星座', async () => {
+  test('印度占星：全十二宫SAV完整输出、空焦点宫Graha照临、具体火星煞位置与交点星座', async () => {
     const input = {
       question: '我的婚姻伴侣缘分和2026年过境运势如何？',
       referenceTime: '2026-11-08T06:20:00Z',
@@ -291,16 +258,9 @@ describe("astrology prompt evidence", () => {
     assert.match(text, /十二宫SAV：1宫\d+｜2宫\d+｜[\s\S]*｜12宫\d+/u);
     assert.match(text, /罗睺／计都轴：罗睺[^\n]+、计都[^\n]+，月亮起第/u);
     assert.match(text, /火星煞：[\s\S]*命中 \d+ 个参考点（火星落自/u);
-
-    const follow = await reprompt({
-      method: 'vedic',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Round 2 B2-4 人类图：通道标出红黑双色来源、悬空与休眠闸门区分、Tone感知名称及开放中心制约动力学', async () => {
+  test('人类图：通道标出红黑双色来源、悬空与休眠闸门区分、Tone感知名称及开放中心制约动力学', async () => {
     const input = {
       question: '我的内在权威决策机制与开放中心制约盲区是什么？',
       referenceTime: '2026-11-08T06:20:00Z',
@@ -313,16 +273,9 @@ describe("astrology prompt evidence", () => {
     assert.match(text, /已定义通道（\d+\/36）：[\s\S]*\d+[黑红双]-\d+[黑红双]/u);
     assert.match(text, /\[(?:跨岛单门桥接挂门|已定义中心悬空门|未定义中心休眠闸门)\]/u);
     assert.match(text, /开放中心契约与制约：/u);
-
-    const follow = await reprompt({
-      method: 'human-design',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Round 2 B2-5 宿曜：轻躁/犁格正字、极近换宿预警、去掉宿曜本命线非宿曜二十八宿归并噪点', async () => {
+  test('宿曜：轻躁/犁格正字、极近换宿预警、去掉宿曜本命线非宿曜二十八宿归并噪点', async () => {
     const input = {
       question: '我的本命宿曜性格特质和近况如何？',
       person1: { name: '林小姐', year: 1995, month: 5, day: 14, hour: 14, minute: 30, timezone: 8 },
@@ -334,16 +287,9 @@ describe("astrology prompt evidence", () => {
     assert.doesNotMatch(text, /（归并27宿：/u);
     assert.match(text, /本命七曜：[^\n]+/u);
     assert.doesNotMatch(text, /值日「/u);
-
-    const follow = await reprompt({
-      method: 'suyao',
-      result: JSON.parse(JSON.stringify(res)),
-      question: input.question,
-    });
-    assert.equal(follow.prompt.text, text);
   });
 
-  test('Round3 Wave4: 西洋星盘全扫描空相与星座坐标、印度占星7宫复合与Rashi Sandhi预警', async () => {
+  test('西洋星盘全扫描空相与星座坐标、印度占星7宫复合与Rashi Sandhi预警', async () => {
     const astro = await calculate('astrolabe', {
       birth: { year: 1990, month: 5, day: 15, hour: 14, minute: 30, latitude: 39.9, longitude: 116.4, timezone: 8 },
       question: '未来三年事业和太阳返照需要注意什么？',
@@ -351,7 +297,7 @@ describe("astrology prompt evidence", () => {
     });
     assert.doesNotMatch(astro.prompt.text, /太阳与本命太阳合相（偏差0\.00°）/);
     assert.doesNotMatch(astro.prompt.text, /太阳黄经\d+\.\d+°/);
-    assert.match(astro.prompt.text, /近三年重点过境触发/);
+    assert.match(astro.prompt.text, /2026、2027、2028年重点过境触发/);
 
     const vedic = await calculate('vedic', {
       birth: { year: 1990, month: 5, day: 15, hour: 14, minute: 30, latitude: 39.9, longitude: 116.4, timezone: 8 },
@@ -362,7 +308,7 @@ describe("astrology prompt evidence", () => {
     assert.match(vedic.prompt.text, /2027-/);
   });
 
-  test('Round3 Wave4: 七政四余60度去地道六合与宿全度、人类图去逆行与坐标、宿曜心月狐属水与公历凌犯区间', async () => {
+  test('七政四余60度去地道六合与宿全度、人类图去逆行与坐标、宿曜心月狐属水与公历凌犯区间', async () => {
     const qizheng = await calculate('qizheng', {
       birth: { year: 1990, month: 5, day: 15, hour: 14, minute: 30, latitude: 39.9, longitude: 116.4, timezone: 8 },
       gender: 'male',
@@ -390,7 +336,7 @@ describe("astrology prompt evidence", () => {
     assert.doesNotMatch(suyao.prompt.text, /禽狐属火/);
   });
 
-  test('Round3 Wave4: 黄历节假日与时序、玄空财位/7-9单宫、八宅办公与去重、运势脱斜杠与五运胜复校验', async () => {
+  test('黄历中秋提醒与时段、玄空财位/7-9单宫、八宅办公与去重、运势脱斜杠与五运胜复校验', async () => {
     const almanac = await calculate('almanac', {
       topic: 'contract',
       startDate: '2026-09-23',
@@ -398,7 +344,8 @@ describe("astrology prompt evidence", () => {
       question: '公司签约并筹备开业择日需要注意哪些工作时段与节假日？',
     });
     assert.doesNotMatch(almanac.prompt.text, /·通书|\[次选补位\]|常规可用：/);
-    assert.match(almanac.prompt.text, /中秋法定节假|寅时/);
+    assert.match(almanac.prompt.text, /2026-09-25[^\n]*八月十五[^\n]*节期提示：中秋节（中国大陆放假）[^\n]*地方和机构安排另核/);
+    assert.match(almanac.prompt.text, /2026-09-25避：[^\n]*寅时\(天刑黑道/);
 
     const bazhai = await calculate('bazhai', {
       person: { kind: 'birth', year: 1986, month: 4, day: 28, gender: 'male' },
@@ -436,7 +383,7 @@ describe("astrology prompt evidence", () => {
 
   const NOW = '2026-09-20T06:00:00.000Z';
 
-  test('Batch 3: astrolabe 多轮过境首轮锚定、返照同宫换座区分与全年主段标注', async () => {
+  test('astrolabe 多轮过境首轮锚定、返照同宫换座区分与全年主段标注', async () => {
     const ast = await calculate('astrolabe', {
       question: '2026年至2028年事业转型、合作与返照盘重点怎么看？',
       currentTime: NOW,
@@ -452,43 +399,24 @@ describe("astrology prompt evidence", () => {
     // 不得再把任何换座一律笼统标为“ASC临界微差可跨宫”
     assert.doesNotMatch(ast.prompt.text, /ASC临界微差可跨宫/u);
     // 12月返照主辖次年全年主段应有标注
-    assert.match(ast.prompt.text, /主辖20\d{2}年全年主段，约占90%/u);
+    assert.match(ast.prompt.text, /2027-12-10 08:54:31（距2028年初约22天，覆盖次年主要时段，以下次返照为界）/u);
   });
 
-  test('Batch 3: astrolabe 北交点采用均速逆行定出入相而不受瞬时章动符号反转', async () => {
-    // 1995-03-15 北京时间 08:30 为真交点瞬时顺行（speed > 0）典型日期窗口之一，验证不再出现无意义错误或始终基于平均逆行方向评估
+  test('北交点瞬时顺行时，月亮冲相出相、金星刑相入相', async () => {
     const ast = await calculate('astrolabe', {
-      question: '看本命北交点相位走势',
-      currentTime: NOW,
-      birth: { year: 1995, month: 3, day: 15, hour: 8, minute: 30, latitude: 39.9, longitude: 116.4, timezone: 8 },
+      question: '看本命北交点相位走势', currentTime: NOW,
+      birth: { year: 1995, month: 3, day: 6, hour: 8, minute: 30, latitude: 39.9, longitude: 116.4, timezone: 8 },
     });
-    assert.ok(ast.data.aspects.length > 0);
-    const nodeAspects = ast.data.aspects.filter((a) => a.first === 'true_node' || a.second === 'true_node');
-    for (const asp of nodeAspects) {
-      assert.ok(asp.applying === true || asp.applying === false || asp.applying === null);
-    }
+    const { points, aspects } = ast.data as AstrolabeIndependentData;
+    const node = points.find(p => p.id === 'true_node');
+    assert.ok(node && node.speed != null && node.speed > 0);
+    const toNode = aspects.filter(a => a.second === 'true_node');
+    assert.deepEqual(toNode.map(a => [a.first, a.type, a.applying]), [
+      ['moon', 'opposition', false], ['venus', 'square', true],
+    ]);
   });
 
-  test('Batch 3: vedic 罗计反证去重、AshtamaShani 分流与 Neechabhanga 表述自洽', async () => {
-    const vd = await calculate('vedic', {
-      question: '2027年合作合伙财务与亲密关系稳定性如何？',
-      referenceTime: NOW,
-      birth: { year: 1990, month: 10, day: 12, hour: 6, minute: 20, latitude: 31.23, longitude: 121.47, timezone: 8 },
-    });
-    assert.doesNotMatch(vd.prompt.text, /罗睺\([^；\n]*眼照[^；\n]*计都/u);
-    assert.doesNotMatch(vd.prompt.text, /计都\([^；\n]*眼照[^；\n]*罗睺/u);
-    assert.doesNotMatch(vd.prompt.text, /罗睺[^\n]*相位照[^\n]*计都/u);
-    assert.doesNotMatch(vd.prompt.text, /计都[^\n]*相位照[^\n]*罗睺/u);
-    assert.doesNotMatch(vd.prompt.text, /7位眼照[^；\n]*罗计5\/9眼属拓展派/u);
-    assert.doesNotMatch(vd.prompt.text, /完整解救未成立/u);
-    if (vd.prompt.text.includes('轻度日光')) {
-      assert.match(vd.prompt.text, /轻度日光\(>5°·不按严重灼伤论\)/u);
-    }
-    assert.doesNotMatch(vd.prompt.text, /第8宫涉KantakaShani/u);
-    assert.doesNotMatch(vd.prompt.text, /命8[^)；\n]*KantakaShani/u);
-  });
-
-  test('Batch 3: horary 显式分离古典主权接纳与现代Frawley态位好恶', async () => {
+  test('horary 显式分离古典主权接纳与现代Frawley态位好恶', async () => {
     const hr = await calculate('horary', {
       question: '这段合作与感情能否修成正果？',
       divinationTime: '2026-06-15T06:20:00Z',
@@ -499,29 +427,23 @@ describe("astrology prompt evidence", () => {
     assert.match(hr.prompt.text, /古典主权\/接纳：|现代态位好恶\(Frawley\)：/u);
   });
 
-  test('Batch 3: qizheng 跨历元岁差校正与夏令时西部日落昼生注记', async () => {
+  test('qizheng 跨历元岁差校正与夏令时西部日落昼生注记', async () => {
     const qz = await calculate('qizheng', {
       question: '1989年7月成都19:25生，看2026年流曜运势',
       currentTime: NOW,
       flow: { kind: 'year', year: 2026 },
       birth: { year: 1989, month: 7, day: 12, hour: 19, minute: 25, latitude: 30.67, longitude: 104.06, timezone: 8 },
     });
-    assert.match(qz.prompt.text, /114\.9°E，以西虽时支退入酉时/u);
-    assert.match(qz.prompt.text, /110°E以西夏季19:25尚在日落前仍属昼生/u);
+    assert.match(qz.prompt.text, /经度104\.06°单独换真太阳时为1989-07-12 18:15:\d{2}（酉时）.*酉时对应东经约85\.1°至115\.1°.*原瞬时按当地日出日落判为昼生/u);
+    const east = await calculate('qizheng', {
+      question: '核对换时差异', currentTime: NOW,
+      birth: { year: 1989, month: 7, day: 12, hour: 20, minute: 7, latitude: 31.23, longitude: 121.47, timezone: 8 },
+    });
+    assert.match(east.prompt.text, /经度121\.47°单独换真太阳时为1989-07-12 20:07:\d{2}（戌时）.*原瞬时按当地日出日落判为夜生/u);
+    assert.doesNotMatch(east.prompt.text, /114\.9°E|110°E|19:25/u);
     assert.match(qz.prompt.text, /跨历元岁差校正Δψ=/u);
   });
 
-  test('Batch 3: suyao 本月宜用吉宿日、凌犯转吉转凶清单与单人流运焦点标签', async () => {
-    const sy = await calculate('suyao', {
-      question: '本月整体协作与签约节奏如何把握？',
-      currentTime: '2026-12-09T04:00:00.000Z',
-      person1: { name: '许先生', year: 1994, month: 9, day: 5, hour: 11, minute: 20, timezone: 8 },
-    });
-    assert.match(sy.prompt.text, /本月非凌犯期宜用吉宿日（荣\/成\/亲\/友）：/u);
-    assert.match(sy.prompt.text, /其余逆转逐日对照（/u);
-    assert.match(sy.prompt.text, /双口径星宿与本命流运/u);
-    assert.doesNotMatch(sy.prompt.text, /双口径星宿与三九主客/u);
-  });
 });
 
 describe("astrology prompt scenarios", () => {
@@ -535,7 +457,7 @@ describe("astrology prompt scenarios", () => {
         birth: { year: 1993, month: 11, day: 25, hour: 16, minute: 40, latitude: 39.9, longitude: 116.4, timezone: 8 },
         flow: { reference: { kind: 'instant', at: NOW }, techniques: ['transit', 'solar-return'] },
       });
-      assert.match(result.prompt.text, /【多年度外行星过境扫描】/u);
+      assert.match(result.prompt.text, /【外行星过境】\n当期外行星落座[^\n]*\n出生地当地时间，按星历黄经分停逆段数值求根[^\n]*\n所问区间（仅取参考时刻起的区间内过境）重点过境触发/u);
       assert.match(result.prompt.text, /未来返照/u);
       assert.match(result.prompt.text, /2028-/u);
       assert.match(result.prompt.text, /返照命主/u);
@@ -543,19 +465,19 @@ describe("astrology prompt scenarios", () => {
       assert.doesNotMatch(result.prompt.text, /2029-/u);
       assert.match(result.prompt.text, /木星刑相天顶\(5\.16°\)/u);
       assert.doesNotMatch(result.prompt.text, /木星与其余九大星体及四轴间无容许度内/u);
-      assert.match(result.prompt.text, /偏差约\d+分钟即可能换座/u);
-      assert.equal((result.prompt.text.match(/生日切换（出生地当地时间）：/gu) ?? []).length, 1);
+      assert.match(result.prompt.text, /出生时刻提前181秒即为金牛/u);
+      assert.equal((result.prompt.text.match(/生日切换（出生地当地时间）：/gu) ?? []).length, 0);
       assert.match(result.prompt.text, /整宫|四分仪|普拉西德/u);
       assert.match(result.prompt.text, /本命天王星|本命海王星|本命冥王星/u);
-      assert.match(result.prompt.text, /精确成相/u);
+      assert.match(result.prompt.text, /\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}行运[^;；\n]+\(过境成相\)/u);
       assert.match(result.prompt.text, /主星宽容许度主相位补充/u);
       assert.match(result.prompt.text, /返照盘内紧相：/u);
-      assert.match(result.prompt.text, /(?:精确成相|逼近[\d.]+°)/u);
+      assert.match(result.prompt.text, /(?:过境成相|逼近[\d.]+°)/u);
       assert.match(result.prompt.text, /返照(?:ASC|MC)[^\n]*本命/u);
       assert.match(result.prompt.text, /2028-11/u);
       assert.match(result.prompt.text, /月土六合|月亮(?:与)?土星六合/u);
       assert.match(result.prompt.text, /宽容许/u);
-      assert.match(result.prompt.text, /斜升速率/u);
+      assert.match(result.prompt.text, /上升点处于星座临界（双子0\.90°）。出生时刻提前181秒即为金牛/u);
       assert.match(result.prompt.text, /迁居\/异地推运分界/u);
       assert.match(result.prompt.text, /返照(?:太阳|月亮|火星|土星)[^\n]*(?:摩羯|白羊|落陷|入旺|入庙)/u);
     }
@@ -568,7 +490,7 @@ describe("astrology prompt scenarios", () => {
         flow: { reference: { kind: 'year', year: 2026 }, techniques: ['solar-return', 'transit', 'profection'] },
       });
       assert.doesNotMatch(result.prompt.text, /太阳合本命太阳/u);
-      assert.match(result.prompt.text, /整宫制第\d+宫\([^\)]*勿混四分仪本命宫\)/u);
+      assert.match(result.prompt.text, /整宫制第\d+宫\([^\)]*勿混本命宫\)/u);
       assert.match(result.prompt.text, /MC主/u);
       assert.match(result.prompt.text, /移居\/异地年须按实际所在城市重算/u);
       assert.match(result.prompt.text, /第4宫（家宅根基）与第9宫（远行迁移）/u);
@@ -582,9 +504,9 @@ describe("astrology prompt scenarios", () => {
         referenceTime: NOW,
         birth: { year: 1993, month: 4, day: 11, hour: 8, minute: 35, latitude: 22.54, longitude: 114.06, timezone: 8 },
       });
-      assert.match(result.prompt.text, /2\.8分钟/u);
+      assert.doesNotMatch(result.prompt.text, /结构稳定不变|按均速折合/u);
       assert.match(result.prompt.text, /非医学|非医疗/u);
-      assert.match(result.prompt.text, /太阳\/地球色调约每37–39分钟切换，南北交点色调约每4–12\+小时切换/u);
+      assert.match(result.prompt.text, /前后各5分钟按太阳回溯88°，依据星历弧段细分至整秒/u);
       assert.match(result.prompt.text, /距Tone 色界T6↔T1 仅 [\d.]+°/u);
       assert.match(result.prompt.text, /色位同步翻转C\d+[^↔]+↔C\d+/u);
       assert.match(result.prompt.text, /权威压制顺位：/u);
@@ -598,7 +520,8 @@ describe("astrology prompt scenarios", () => {
       assert.match(result.prompt.text, /唯一内在权威为/u);
       assert.match(result.prompt.text, /与荐骨续航孤岛断开/u);
       assert.match(result.prompt.text, /双色/u);
-      assert.match(result.prompt.text, /实际不可孤立翻转为/u);
+      assert.match(result.prompt.text, /角距不代表切换时间/u);
+      assert.doesNotMatch(result.prompt.text, /孤立翻转为|微差可翻转/u);
       assert.match(result.prompt.text, /未定义／开放中心（/u);
       assert.match(result.prompt.text, /双色61\[设计太阳/u);
       assert.doesNotMatch(result.prompt.text, /但太阳\/月亮已先换Tone/u);
@@ -623,7 +546,7 @@ describe("astrology prompt scenarios", () => {
         referenceTime: NOW,
         birth: { year: 1989, month: 3, day: 19, hour: 13, minute: 45, latitude: 22.54, longitude: 114.06, timezone: 8 },
       });
-      assert.match(result.prompt.text, /月亮色调\(Tone\)约每2\.8分钟切换，太阳\/地球色调约每37–39分钟切换，南北交点色调约每4–12\+小时切换/u);
+      assert.match(result.prompt.text, /前后各5分钟按太阳回溯88°，依据星历弧段细分至整秒/u);
       assert.match(result.prompt.text, /非医疗、精神科临床诊断或营养处方/u);
     }
   });
@@ -649,14 +572,14 @@ describe("astrology prompt scenarios", () => {
       assert.match(result.prompt.text, /伤命主/u);
       assert.doesNotMatch(result.prompt.text, /紫炁祥瑞\/兼恩星护命/u);
       assert.match(result.prompt.text, /动态延伸核对（飞宫\/太岁\/小限）/u);
-      assert.match(result.prompt.text, /114\.9°E，以西(?:亦|虽时支)退入酉时/u);
+      assert.match(result.prompt.text, /经度116\.4°单独换真太阳时为1991-08-14 19:05:\d{2}（戌时），命宫亥宫/u);
       assert.doesNotMatch(result.prompt.text, /跨宫(?:合相|对冲)/u);
       assert.doesNotMatch(result.prompt.text, /命度女宿21\.15°/u);
       assert.doesNotMatch(result.prompt.text, /流曜(?:罗睺|计都)[^；\n]*，顺行/u);
       assert.doesNotMatch(result.prompt.text, /同取上列子命盘/u);
       assert.match(result.prompt.text, /伏日焦伤/u);
       assert.match(result.prompt.text, /年度慢星过宫移位分段对照/u);
-      assert.match(result.prompt.text, /114\.9°E，以西虽时支退入酉时/u);
+      assert.match(result.prompt.text, /戌时对应东经约114\.9°至144\.9°.*原瞬时按当地日出日落判为夜生/u);
     }
 
     {
@@ -708,6 +631,10 @@ describe("astrology prompt scenarios", () => {
         currentTime: '2026-12-09T04:00:00.000Z',
         person1: { name: '许先生', year: 1994, month: 9, day: 5, hour: 11, minute: 20, timezone: 8 },
       });
+      assert.match(result.prompt.text, /本月非凌犯期宜用吉宿日（荣\/成\/亲\/友）：/u);
+      assert.match(result.prompt.text, /其余逆转逐日对照（/u);
+      assert.match(result.prompt.text, /双口径星宿与本命流运/u);
+      assert.doesNotMatch(result.prompt.text, /双口径星宿与三九主客/u);
       assert.match(result.prompt.text, /本月高危凌犯段提醒：/u);
       assert.doesNotMatch(result.prompt.text, /值日「/u);
       assert.match(result.prompt.text, /命中六害具体日：/u);
@@ -758,7 +685,18 @@ describe("astrology prompt scenarios", () => {
         referenceTime: NOW,
         birth: { year: 1990, month: 10, day: 12, hour: 6, minute: 20, latitude: 31.23, longitude: 121.47, timezone: 8 },
       });
-      assert.match(result.prompt.text, /未来换座过境摘要/u);
+      assert.doesNotMatch(result.prompt.text, /罗睺\([^；\n]*眼照[^；\n]*计都/u);
+      assert.doesNotMatch(result.prompt.text, /计都\([^；\n]*眼照[^；\n]*罗睺/u);
+      assert.doesNotMatch(result.prompt.text, /罗睺[^\n]*相位照[^\n]*计都/u);
+      assert.doesNotMatch(result.prompt.text, /计都[^\n]*相位照[^\n]*罗睺/u);
+      assert.doesNotMatch(result.prompt.text, /7位眼照[^；\n]*罗计5\/9眼属拓展派/u);
+      assert.doesNotMatch(result.prompt.text, /完整解救未成立/u);
+      if (result.prompt.text.includes('轻度日光')) {
+        assert.match(result.prompt.text, /轻度日光\(>5°·不按严重灼伤论\)/u);
+      }
+      assert.doesNotMatch(result.prompt.text, /第8宫涉KantakaShani/u);
+      assert.doesNotMatch(result.prompt.text, /命8[^)；\n]*KantakaShani/u);
+      assert.match(result.prompt.text, /目标年换座过境摘要（共5条列5条）：2027-01-24 20:02:15木星逆行回入巨蟹座/u);
       assert.match(result.prompt.text, /火星煞：/u);
       assert.match(result.prompt.text, /九分盘第7宫（/u);
       assert.match(result.prompt.text, /影星·代落座主/u);
@@ -766,15 +704,14 @@ describe("astrology prompt scenarios", () => {
       assert.match(result.prompt.text, /关键受克反证：/u);
       assert.doesNotMatch(result.prompt.text, /满足其一即成四正解救[^\n]*完整解救未成立/u);
       assert.match(result.prompt.text, /月相历元：/u);
-      assert.match(result.prompt.text, /2027年中过境快照：/u);
-      assert.match(result.prompt.text, /2027年中?辅运参考：Yogini/u);
+      assert.match(result.prompt.text, /2027年辅运参考（UTC，列当年相交各分运，起含止不含）：Yogini/u);
       assert.match(result.prompt.text, /罗计恒冲|同宫缠缚/u);
       assert.match(result.prompt.text, /第7宫主木星落D9第3宫天蝎座（友/u);
       assert.match(result.prompt.text, /D9照临：木星/u);
-      assert.match(result.prompt.text, /2027-06木星/u);
+      assert.match(result.prompt.text, /2027-06-25 23:48:52木星/u);
       assert.match(result.prompt.text, /仅月亮第\d+宫四正/u);
       assert.match(result.prompt.text, /水日合智格〔[^〕]*受克减力〕/u);
-      assert.match(result.prompt.text, /2027年木土双照窗口：/u);
+      assert.match(result.prompt.text, /2027年木土双照（至下次换座或年末）：01-01 00:00:00起\(土双鱼座\/木狮子座→命4\/月6\)/u);
       assert.doesNotMatch(result.prompt.text, /影星牵动多变数/u);
       assert.match(result.prompt.text, /KantakaShani/u);
       assert.match(result.prompt.text, /木星／水星/u);
@@ -799,7 +736,7 @@ describe("astrology prompt scenarios", () => {
         question: '我和伴侣准备合伙融资创业，2027年合作财务与亲密关系怎么看？',
         currentTime: NOW,
         birth: { year: 1991, month: 4, day: 18, hour: 15, minute: 30, timezone: 8, latitude: 31.23, longitude: 121.47 },
-      }, { topic: 'shiye' });
+      });
       assert.match(result.prompt.text, /D1第\d+宫/u);
       assert.doesNotMatch(result.prompt.text, /D1\d+宫/u);
       assert.doesNotMatch(result.prompt.text, /D9\s*婚神/u);

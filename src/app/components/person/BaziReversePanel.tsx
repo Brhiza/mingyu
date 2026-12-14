@@ -1,3 +1,4 @@
+import { useGlobalRules } from '../shared/PageSchoolSettingsButton';
 import * as React from 'react';
 import { Button, Checkbox } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
@@ -71,7 +72,11 @@ export function BaziReversePanel({ source: rawSource, onSelect, onInvalidate }: 
   const [step, setStep] = React.useState<Step>('stem');
   const [search, setSearch] = React.useState<Search>({ status: 'idle' });
   const generation = React.useRef(0);
-  const rules = loadGlobalRules().bazi;
+  const rules = useGlobalRules().bazi;
+  React.useEffect(() => {
+    generation.current++;
+    setSearch({ status: 'idle' });
+  }, [rules.yearBoundary, rules.solarTermMode, rules.ziHourMode, rules.nightZiStemMode]);
   const loading = search.status === 'loading';
   const locked = isLocked(active, pillars);
   const stem = stems[active];
@@ -80,7 +85,15 @@ export function BaziReversePanel({ source: rawSource, onSelect, onInvalidate }: 
   const dynastyYears = `${dynasty.startYear}~${dynasty.endYear}`;
 
   function cycles(key: Pillar, values = pillars): readonly string[] {
-    if (key === 'month') return getBaziMonthPillarOptions(values.year);
+    if (key === 'month') {
+      const normal = getBaziMonthPillarOptions(values.year);
+      if (!normal.length || rules.yearBoundary === 'lichun') return normal;
+      const index = SIXTY_CYCLE.indexOf(values.year);
+      const previous = getBaziMonthPillarOptions(SIXTY_CYCLE[(index + 59) % 60]!);
+      if (rules.yearBoundary === 'dongzhi') return [...normal, ...previous.slice(-2)];
+      const next = getBaziMonthPillarOptions(SIXTY_CYCLE[(index + 1) % 60]!);
+      return [...normal, previous[11]!, next[0]!];
+    }
     if (key !== 'hour') return SIXTY_CYCLE;
     const hours = getBaziHourPillarOptions(values.day);
     if (!hours.length || rules.ziHourMode !== 'split-zi' || rules.nightZiStemMode !== 'next-day') return hours;
@@ -263,7 +276,7 @@ export function BaziReversePanel({ source: rawSource, onSelect, onInvalidate }: 
     {search.status === 'done' && (search.count || search.candidates.length ? <div className="bazi-reverse-input-results grid gap-2 border-t border-border pt-2.5">
       <div className="bazi-reverse-input-result-summary grid gap-0.5">
         <strong className="text-sm text-foreground">在「{dynasty.label}」找到 {search.count} 个候选区间</strong>
-        <span className="text-[11px] text-muted-foreground">北京时间 UTC+8 · 节气交接切换月柱 · 23:00 换日</span>
+        <span className="text-[11px] text-muted-foreground">北京时间 UTC+8 · {rules.yearBoundary === 'dongzhi' ? '冬至' : rules.yearBoundary === 'lunar-new-year' ? '正月初一' : '立春'}换年 · {rules.solarTermMode === 'civil-day' ? '交节日零时' : '节气交接'}切换月柱 · {rules.ziHourMode === 'split-zi' ? '零点换日' : '23:00 换日'}</span>
       </div>
       <div className="bazi-reverse-input-candidates grid max-h-90 gap-1.5 overflow-y-auto pr-0.5">
         {search.candidates.map((item, index) => <CandidateRow key={`${item.start}-${index}`} item={item} index={index} pillars={search.pillars} onSelect={onSelect} />)}

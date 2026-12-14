@@ -21,7 +21,6 @@ import copy from './data/prompt-copy.json';
 import {
   buildCompactZiweiFortuneBlock,
   buildZiweiDedupedFlowLines,
-  buildZiweiImplOverlayText,
   buildZiweiTimelineText,
   formatZiweiWindow,
   ZIWEI_SCOPE_LABELS,
@@ -29,7 +28,7 @@ import {
   type ZiweiPromptFlowRuntime,
 } from './flow-timeline';
 import { buildZiweiFlyingTrace, formatZiweiFlyingTrace, type ZiweiFlyingTrace } from './flying-trace';
-import { resolveOppositePalace } from './index';
+import { getMutagensByStem, resolveOppositePalace } from './index';
 import {
   buildZiweiBoundaryAndDstNotices,
   collectZiweiMajorStars,
@@ -76,14 +75,21 @@ async function renderExactZiwei(
   precomputedTrace?: ZiweiFlyingTrace,
   calcOptions?: ZiweiCalculationOptions,
   referenceTime?: string,
+  confirmedAt?: number,
 ) {
-  const scope = options?.scope ?? (data.reference ? 'full' : 'origin');
+  const natalOnly = calcOptions?.timingMode === 'natal';
+  const scope = natalOnly ? 'origin' : options?.scope ?? (data.reference ? 'full' : 'origin');
+  const refTs = data.reference?.utcTimestamp ?? parseIsoTimestamp(referenceTime ?? '');
+  if (natalOnly && data.reference) data = { ...data, reference: null };
   if (scope !== 'origin' && !data.reference) throw inputError('选择运限层级必须提供参考时刻。', 'prompt.scope');
   const selected = scope === 'origin' ? [] : scope === 'full' ? ZIWEI_SCOPES : [scope];
   const palaces = data.natal.palaces;
   const isDetailedFlow = Boolean(data.input.includeTimeline || options?.schools?.includes('zhongzhou'));
   const isFeixing = Boolean(options?.schools?.includes('feixing'));
-  const { ageAnchorText, isMinor: ageMinor } = resolveZiweiAgeInfo(data, referenceTime);
+  const hasGender = data.input.gender === 'male' || data.input.gender === 'female';
+  const flow = !hasGender || natalOnly || !Number.isFinite(refTs)
+    ? undefined : await runtime.resolveCompactReference(data, refTs, confirmedAt);
+  const { ageAnchorText, isMinor: ageMinor, ref } = resolveZiweiAgeInfo(data, data.input.referenceTime ?? referenceTime, flow?.nominalAge);
   const { topic, focusTopic, focusPalaceNames, inferredQuestionTopic, allQuestionTopics, isMinor } = resolveZiweiFocusContext(question, options, ageMinor);
 
   const palaceText = palaces.map((p) => {
@@ -108,7 +114,7 @@ async function renderExactZiwei(
   const focusSummaryText = formatZiweiFocusPalaceSummary(palaces, focusPalaceNames, { omitOutgoing: !isDetailedFlow && !isFeixing });
   const trace = precomputedTrace ?? traceForZiweiChart(data, options);
   const feixingHighlights = isFeixing ? formatFeixingHighlights(palaces) : '';
-  const decadalLabel = data.reference?.decadalPeriod.kind === 'childhood' ? '童限' : '大限';
+  const decadalLabel = flow?.kind === 'childhood' ? '童限' : '大限';
   const hasDynamicScope = selected.some((k) => k === 'decadal' || k === 'yearly' || k === 'monthly' || k === 'daily');
   const threeTierOverlayText = data.reference?.layers
     ? formatThreeTierMutagenOverlay(
@@ -135,8 +141,10 @@ async function renderExactZiwei(
         return `【${scopeLabel}宫名对应的本命宫干飞化】\n${scopeLabel}重点引动（三方命财官迁→本命重点宫禄忌）：${keyCollisions}\n${scopeFlying}`;
       }).join('\n\n')
     : '';
-  const timelineText = buildZiweiTimelineText(data);
-  const compactBlock = await buildCompactZiweiFortuneBlock(data, question, scope === 'origin' || scope === 'full' || scope === 'decadal', runtime, calcOptions, referenceTime);
+  const timelineText = natalOnly ? '' : buildZiweiTimelineText(data);
+  const compactBlock = ref && flow
+    ? await buildCompactZiweiFortuneBlock(data, question, scope === 'origin' || scope === 'full' || scope === 'decadal', runtime, refTs, ref, flow, calcOptions)
+    : '';
   const genderLabel = formatGenderLabel(data.input.gender);
   const digestLines = buildMethodSituationDigest('ziwei', data, question)
     .filter((line) => !line.startsWith('格局制衡：') && !line.startsWith('当前运限：'));
@@ -151,7 +159,7 @@ async function renderExactZiwei(
     inferredQuestionTopic,
     allQuestionTopics,
     isMinor,
-    referenceTime,
+    flow,
   });
   const traceText = trace ? formatZiweiFlyingTrace(trace, { compact: !data.input.includeTimeline, cyclesOnly: !isFeixing && !data.input.includeTimeline }) : '';
   const rulesSummary = formatZiweiRulesSummary(data.basis.rules);
@@ -168,15 +176,23 @@ async function renderExactZiwei(
     isMinor,
     options,
   });
-  const { boundaryClockNotice, dstHeaderNotice } = buildZiweiBoundaryAndDstNotices(data, referenceTime);
-  const implOverlayText = buildZiweiImplOverlayText({ data, threeTierOverlayText, compactBlock, referenceTime, isMinor });
+  const { boundaryClockNotice, dstHeaderNotice } = await buildZiweiBoundaryAndDstNotices(data, flow && refTs);
+  const implOverlayText = !data.reference && compactBlock && flow
+    ? formatThreeTierMutagenOverlay(buildThreeTierMutagenOverlay(
+        palaces, flow.decadal.mutagenPlacements, flow.yearly.mutagenPlacements, decadalLabel, { isMinor },
+      ))
+    : '';
   const finalThreeTierOverlay = threeTierOverlayText || implOverlayText;
-  const gengTableNote = data.basis.rules.mutagenSchool === 'zhongzhou' || data.basis.rules.mutagenSchool === 'tianfu'
-    ? '庚干阳武府同'
-    : data.basis.rules.mutagenSchool === 'zhanyan'
-      ? '庚干阳武同相'
-      : '庚干阳武阴同';
+  const gengTableNote = '庚干' + getMutagensByStem('庚', data.basis.rules.mutagenSchool)
+    .map(star => star === '武曲' ? '武' : star.slice(-1)).join('');
   const schoolMutagenBadge = `${mutagenLabels[data.basis.rules.mutagenSchool]}(${gengTableNote})`;
+
+  let sharedOverlap = '';
+  const multiSchool = (options?.schools?.length ?? 0) > 1;
+  const schoolItems = evaluateZiweiSchoolAlgorithms(data, options?.schools, multiSchool
+    ? summary => { sharedOverlap = `各派共用运限叠宫：${summary}`; } : undefined);
+  const schoolSection = formatSchoolAlgorithmSection(schoolItems, sharedOverlap);
+  const schoolInstructions = options?.schools?.filter(id => !multiSchool || (id === 'feixing' && !flyingByScope));
 
   const sections = [
     `【命主资料】\n${genderLabel ? `性别：${genderLabel}；` : ''}出生 ${data.basis.localDateTime.replace('T', ' ')}${data.basis.correctedLocalDateTime !== data.basis.localDateTime ? `（排盘 ${data.basis.correctedLocalDateTime.replace('T', ' ')}）` : ''}${ageAnchorText}${showRules ? `；口径：${rulesSummary}（${gengTableNote}）` : `；四化：${schoolMutagenBadge}`}${topicNote}。\n命宫${data.natal.soulBranch}，身宫${data.natal.bodyBranch}，命主${data.natal.soul}，身主${data.natal.body}，${data.natal.fiveElementsClass}；农历${data.natal.lunarDate}；${data.natal.chineseDate}。${dstHeaderNotice}${boundaryClockNotice}`,
@@ -189,14 +205,16 @@ async function renderExactZiwei(
     `【本命格局】\n${formatZiweiPatterns(data.natal.patterns)}`,
     patternRelationsText ? `【格局叠合与成败制衡关系】\n${patternRelationsText}` : '',
     topicFocusBlock,
+    !natalOnly && refTs < (confirmedAt ?? parseIsoTimestamp(data.basis.utcDateTime))
+      ? '参考时刻早于出生或候选区间末秒，不能推当时的个人运限。' : '',
     compactBlock,
-    data.dailyRange && data.dailySamples ? formatZiweiDailyRangeBlock(data.dailyRange, data.dailySamples) : '',
+    !natalOnly && data.dailyRange && data.dailySegments ? formatZiweiDailyRangeBlock(data.dailyRange, data.dailySegments) : '',
     timelineText,
     dedupedFlowLines ? `【运限】\n参考当地 ${data.reference!.localDateTime.replace('T', ' ')}（UTC${data.reference!.timezone >= 0 ? '+' : ''}${data.reference!.timezone}）；${dedupedFlowLines}` : '',
     finalThreeTierOverlay ? `【三代四化叠宫引动（本命×${decadalLabel}×流年）】\n${finalThreeTierOverlay}` : '',
     flyingByScope ? `【运限宫名映射说明】\n${copy.guidance.flyingByScope}\n\n${flyingByScope}` : '',
-    formatSchoolAlgorithmSection(evaluateZiweiSchoolAlgorithms(data, options?.schools)),
-    options?.schools?.length ? `【解读口径】\n${options.schools.map((school) => schoolTasks[school]).join('\n')}` : '',
+    schoolSection,
+    schoolInstructions?.length ? `【解读口径】\n${schoolInstructions.map(school => schoolTasks[school]).join('\n')}` : '',
     options?.includeClassics
       ? formatClassicExcerpts(
           selectZiweiClassicsForPalaces(palaces, { topic, schools: options?.schools }),
@@ -207,7 +225,7 @@ async function renderExactZiwei(
     traceText ? `【本命飞星四化闭环】\n${traceText}` : '',
     `【问题】\n${question}`,
   ];
-  return { text: formatSections(sections.map((body) => ({ lines: [body] }))) };
+  return { text: formatSections(sections.map((body) => ({ lines: [body] }))), nominalAge: flow?.nominalAge };
 }
 
 export async function renderZiweiPrompt(
@@ -229,10 +247,11 @@ export async function renderZiweiPrompt(
     const candidate = unknown.candidates[selected];
     if (!candidate) throw inputError('紫微出生候选索引超出范围。', 'prompt.candidateIndex');
     validateCandidateReferenceTime(referenceTimestamp, candidate.endTimestamp, true);
-    const details = await renderExactZiwei(candidate.chart, question, runtime, options, trace, calcOptions, referenceTime);
+    const details = await renderExactZiwei(candidate.chart, question, runtime, options, trace, calcOptions, referenceTime, candidate.endTimestamp - 1000);
     const text = `【出生候选 ${selected}】\n范围 ${formatZiweiWindow(candidate.startTimestamp, candidate.endTimestamp, candidate.timezone)}。以下出生时刻是该候选首秒的计算样本，不是已核实的出生瞬时。\n\n${details.text}`;
-    return { text };
+    return { ...details, text };
   }
+  if (calcOptions?.timingMode === 'natal') options = { ...options, scope: 'origin' };
   const scope = options?.scope ?? (data.input.referenceTime ? 'full' : 'origin');
   if (scope !== 'origin' && !data.input.referenceTime) throw inputError('选择运限层级必须提供参考时刻。', 'prompt.scope');
   const levels = scope === 'origin' ? [] : scope === 'full' ? ZIWEI_SCOPES : [scope];
@@ -247,12 +266,13 @@ export async function renderZiweiPrompt(
     options,
     referenceTime,
     helpers: {
+      resolveFlow: calcOptions?.timingMode === 'natal' && !levels.length ? undefined : runtime.resolveCompactReference,
       isFull,
       rulesSummary,
       showRangeRules,
       formatWindow: formatZiweiWindow,
       selectClassics: selectZiweiClassicsForPalaces,
-      renderExact: (chart) => renderExactZiwei(chart, question, runtime, options, trace, calcOptions, referenceTime),
+      renderExact: (chart, confirmedAt) => renderExactZiwei(chart, question, runtime, options, trace, calcOptions, referenceTime, confirmedAt),
     },
   });
 }

@@ -17,7 +17,6 @@ import {
   RUNES_SCHOOL_LABELS,
   analyzeRunesAettsAndTension,
   type DrawnRune,
-  type RuneAett,
   type RuneDefinition,
   type RuneSpreadType,
   type ThreeSpreadMode,
@@ -42,6 +41,7 @@ export interface RunesData {
 function buildDrawnRune(
   rune: RuneDefinition,
   reversedInput: boolean,
+  allowReversed: boolean,
   positionIndex: number,
   positionName: string,
   positionRole: string,
@@ -54,11 +54,13 @@ function buildDrawnRune(
       rune,
       reversed: false,
       orientationLabel: '正向（对称无逆位）',
-      orientationNote: `对称不可逆符文（无物理逆位；默克位参考：${rune.merkstaveAdvisory.replace(/^默克位警示[：:]\s*/u, '')}）`,
+      orientationNote: allowReversed
+        ? `对称不可逆符文（无物理逆位；默克位参考：${rune.merkstaveAdvisory.replace(/^默克位警示[：:]\s*/u, '')}）`
+        : null,
       activeMeaning: rune.uprightMeaning,
     };
   }
-  const reversed = Boolean(reversedInput);
+  const reversed = allowReversed && reversedInput;
   return {
     positionIndex,
     positionName,
@@ -74,6 +76,12 @@ function buildDrawnRune(
 type Input = z.infer<typeof runesInput>;
 
 const runeLimitations = tables.runeLimitations;
+function activeRuneLimitations(allowReversed: boolean) {
+  return allowReversed ? [...runeLimitations] : [
+    '古弗萨克 24 符，本次仅取正向符义及其局限，不附逆位警戒。',
+    ...runeLimitations.slice(1),
+  ];
+}
 const suppliedRuneMethods = tables.suppliedRuneMethods;
 function runeRandomMethod(allowReversed: boolean) {
   return allowReversed
@@ -113,7 +121,7 @@ export function calculateRunesData(
       }
       if (item.reversed && !allowReversed) throw inputError(`第 ${idx + 1} 枚卢恩符文录入为逆位，但本次设置禁止逆位。`, 'runes.manualRunes');
       const slot = slots[idx]!;
-      drawn.push(buildDrawnRune(def, Boolean(item.reversed), idx + 1, slot.name, slot.role));
+      drawn.push(buildDrawnRune(def, Boolean(item.reversed), allowReversed, idx + 1, slot.name, slot.role));
     }
   } else {
     drawMethod = runeRandomMethod(allowReversed);
@@ -126,7 +134,7 @@ export function calculateRunesData(
     for (let index = 0; index < cfg.count; index++) {
       const { rune, reversed } = bag[index];
       const slot = slots[index];
-      drawn.push(buildDrawnRune(rune, reversed, index + 1, slot.name, slot.role));
+      drawn.push(buildDrawnRune(rune, reversed, allowReversed, index + 1, slot.name, slot.role));
     }
   }
 
@@ -141,11 +149,11 @@ export function calculateRunesData(
     timestamp,
     drawMethod,
     drawn,
-    limitations: [...runeLimitations],
+    limitations: activeRuneLimitations(allowReversed),
   };
 }
 
-function verifyAndNormalizeSavedRunes(value: unknown, savedCurrentTime?: string): RunesData {
+function verifyAndNormalizeSavedRunes(value: unknown, savedCurrentTime: string): RunesData {
   const tamper = (message: string, path = 'result.data') =>
     new DomainError('REPROMPT_SNAPSHOT_TAMPERED', `结构与资料一致性校验失败：${message}`, { path });
   const data = (value && typeof value === 'object' ? value : undefined) as RunesData | undefined;
@@ -157,7 +165,7 @@ function verifyAndNormalizeSavedRunes(value: unknown, savedCurrentTime?: string)
     throw tamper('卢恩牌阵名称或符文数量不一致。');
   }
   if (!Number.isInteger(data.timestamp) || !Number.isFinite(new Date(data.timestamp).getTime())
-    || (savedCurrentTime !== undefined && parseIsoTimestamp(savedCurrentTime) !== data.timestamp)) {
+    || parseIsoTimestamp(savedCurrentTime) !== data.timestamp) {
     throw tamper('卢恩抽符时间戳无效或与保存时刻不一致。', 'result.data.timestamp');
   }
   const validThreeMode = data.spread === 'three'
@@ -195,47 +203,32 @@ function verifyAndNormalizeSavedRunes(value: unknown, savedCurrentTime?: string)
     if (item.positionName !== expectedSlot.name || item.positionRole !== expectedSlot.role) {
       throw tamper(`第 ${idx + 1} 枚符文牌位信息不一致`);
     }
-    return buildDrawnRune(def, item.reversed, idx + 1, expectedSlot.name, expectedSlot.role);
+    return buildDrawnRune(def, item.reversed, data.allowReversed, idx + 1, expectedSlot.name, expectedSlot.role);
   });
   const expected: RunesData = {
     spread: data.spread, spreadNameZh: cfg.nameZh, ...(data.threeMode ? { threeMode: data.threeMode } : {}),
     allowReversed: data.allowReversed, ...(data.orientationMode ? { orientationMode: data.orientationMode } : {}),
     timestamp: data.timestamp, drawMethod: data.drawMethod, drawn: normalized,
-    limitations: [...runeLimitations],
+    limitations: activeRuneLimitations(data.allowReversed),
   };
   if (!sameJsonValue(data, expected)) throw tamper('卢恩快照与标准符面或限制说明不一致。');
   return expected;
 }
 
-export function analyzeRunesBalance(drawn: readonly DrawnRune[]): string {
-  const { aettCounts, reversed, symmetric, hasFire, hasIceOrWater, interactions } = analyzeRunesAettsAndTension(drawn);
-  const aettLabels = [
-    ['弗雷(行动资源)', aettCounts.freyr],
-    ['海姆达尔(骤变考验)', aettCounts.heimdall],
-    ['提尔(秩序抉择)', aettCounts.tyr],
-  ] as const;
-  const aettFocus = aettLabels
-    .filter(([, n]) => n >= Math.ceil(drawn.length / 2) && n > 0)
-    .map(([label, n]) => `${label}×${n}`);
-  const missingAetts = drawn.length >= 3
-    ? aettLabels.filter(([, n]) => n === 0).map(([label]) => label.split('(')[0]!)
-    : [];
-  const aettSummary = aettFocus.length
-    ? `埃特重心：${aettFocus.join('、')}${missingAetts.length ? `（缺${missingAetts.join('、')}）` : ''}`
-    : drawn.length >= 3 && missingAetts.length === 0
-      ? '三埃特齐备均衡'
-      : '埃特分布均衡';
-  const polarityNote = drawn.length > 1
+export function analyzeRunesBalance(drawn: readonly DrawnRune[], allowReversed = true): string {
+  const { aettSummary, reversed, symmetric, hasFire, hasIceOrWater, interactions } = analyzeRunesAettsAndTension(drawn);
+  const polarityNote = !allowReversed ? '本次未启用逆位，按正位读符义及其局限' : drawn.length > 1
     ? (reversed === 0
         ? (symmetric === drawn.length
             ? `无逆位（${symmetric} 枚均对称不可逆）`
             : symmetric > 0
               ? `全正向（含对称不可逆 ${symmetric} 枚，不可仅凭无逆位断阻滞轻）`
-              : `全正向（阻力偏轻）`)
+              : `全正向（不可仅凭无逆位判断阻力）`)
         : `逆位 ${reversed}/${drawn.length}${symmetric ? `（含不可逆 ${symmetric} 枚）` : ''}`)
     : (symmetric ? '对称不可逆符（已按正向定调并附默克位警戒）' : '');
-  const merkstaveCaution = symmetric > 0 && (reversed >= Math.ceil(drawn.length / 2) || (hasIceOrWater && hasFire))
-    ? '；邻位逆阻或克战较重，对称符文须参默克位警讯'
+  const tension = [reversed * 2 >= drawn.length && '逆位至少占半数', hasIceOrWater && hasFire && '火与冰水并见'].filter(Boolean);
+  const merkstaveCaution = allowReversed && symmetric > 0 && tension.length
+    ? `；全阵${tension.join('、')}，对称符文可参默克位警讯，邻位影响须另看位置`
     : '';
   return [
     aettSummary,
@@ -245,12 +238,7 @@ export function analyzeRunesBalance(drawn: readonly DrawnRune[]): string {
 }
 
 function renderRunesPrompt(data: RunesData, question: string, options: Input['prompt'], now: string) {
-  const aettCounts: Record<RuneAett, number> = { freyr: 0, heimdall: 0, tyr: 0 };
-  const elementCounts: Record<string, number> = {};
-  for (const d of data.drawn) {
-    aettCounts[d.rune.aett] += 1;
-    elementCounts[d.rune.elementZh] = (elementCounts[d.rune.elementZh] ?? 0) + 1;
-  }
+  const { aettCounts, elementCounts } = analyzeRunesAettsAndTension(data.drawn);
 
   const slotLines = data.drawn
     .map((d) =>
@@ -258,7 +246,7 @@ function renderRunesPrompt(data: RunesData, question: string, options: Input['pr
         `- [${d.positionIndex}] ${d.positionName}（${d.positionRole}）`,
         `  符文：${d.rune.symbol} ${d.rune.nameOldNorse} · ${d.rune.nameZh} ｜ ${d.orientationLabel}`,
         `  属性：${d.rune.aettZh.replace(/（[^）]*）/g, '')} ｜ 元素：${d.rune.elementZh} ｜ 关键词：${d.rune.keywords.join('、')}`,
-        `  释义：${d.activeMeaning}${d.orientationNote ? `\n  附注：${d.orientationNote}` : ''}`,
+        `  释义：${d.activeMeaning}${d.orientationNote && data.allowReversed ? `\n  附注：${d.orientationNote}` : ''}`,
       ].join('\n'),
     )
     .join('\n');
@@ -269,7 +257,7 @@ function renderRunesPrompt(data: RunesData, question: string, options: Input['pr
   });
   const digestLines = buildMethodSituationDigest('runes', data, question);
   const spreadNote = `牌阵：${data.spreadNameZh}（共 ${data.drawn.length} 枚${data.allowReversed ? '，启用正逆位' : '，仅正位'}${data.orientationMode === 'historical-upright' ? '·历史无逆位口径' : ''}）`;
-  const balanceLine = analyzeRunesBalance(data.drawn);
+  const balanceLine = analyzeRunesBalance(data.drawn, data.allowReversed);
 
   const text = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
@@ -302,8 +290,8 @@ export async function promptForSavedRunes(
   value: unknown,
   question: string,
   options: Input['prompt'],
-  now = new Date().toISOString(),
-  savedCurrentTime?: string,
+  now: string,
+  savedCurrentTime: string,
 ) {
   const data = verifyAndNormalizeSavedRunes(value, savedCurrentTime);
   return renderRunesPrompt(data, question, options, now);

@@ -1,3 +1,4 @@
+import { fortuneCalendarWarnings } from '../../../systems/fortune/calendar-warnings';
 import type { ReactNode } from 'react';
 import type { FortuneCalculatedData } from '../../hooks/fortune-cache';
 import {
@@ -102,6 +103,8 @@ export function FortuneDetailsDialog({
 
         <DialogBody className="grid gap-4 text-xs">
           {cal && <DetailSection title="一、传统黄历速查">
+            <p>{fortuneData.basis}</p>
+            {fortuneData && fortuneCalendarWarnings(fortuneData).map(warning => <p key={warning}>{warning}</p>)}
             <div className={cn('grid grid-cols-1 gap-1.5 sm:grid-cols-2', detailsCard)}>
               <CalendarFact label="公历农历">
                 {cal.targetDate}（{cal.lunarDate} · {cal.weekday} · {cal.solarTerm}）
@@ -153,16 +156,18 @@ export function FortuneDetailsDialog({
                 <div>
                   <strong className="text-[var(--text-strong)]">八字四柱：</strong>
                   {bazi.natalPillars.year} / {bazi.natalPillars.month} / {bazi.natalPillars.day} / {bazi.natalPillars.hour}
-                  （日主 {bazi.dayMaster}{bazi.dayMasterElement} · {bazi.strengthStatus} · {bazi.pattern}）
+                  （日主 {bazi.dayMaster ?? '待定'}{bazi.dayMasterElement} · {bazi.strengthStatus} · {bazi.pattern}）
                 </div>
                 <div>
                   <strong className="text-[var(--text-strong)]">喜用方位：</strong>
-                  {bazi.useful}（喜 {bazi.favorableWuxing.join('、') || '调候'}；忌 {bazi.unfavorableWuxing.join('、') || '无'}）
+                  {bazi.useful}（喜 {bazi.favorableWuxing.join('、') || '未定'}；忌 {bazi.unfavorableWuxing.join('、') || '未定'}）
                 </div>
                 <div>
                   <strong className="text-[var(--text-strong)]">当前流运：</strong>
                   {bazi.dayunGanZhi ? `大运 ${bazi.dayunGanZhi}(${bazi.flowTenGods.dayun}) · ` : ''}
-                  流年 {bazi.flowYearGanZhi}({bazi.flowTenGods.year}) · 流月 {bazi.flowMonthGanZhi}({bazi.flowTenGods.month}) · 流日 {bazi.flowDayGanZhi}({bazi.flowTenGods.day})
+                  流年 {bazi.flowYearGanZhi}({bazi.flowTenGods.year ?? '十神未定'})
+                  {fortuneData.scope !== 'yearly' && ` · 流月 ${bazi.flowMonthGanZhi}(${bazi.flowTenGods.month ?? '十神未定'})`}
+                  {fortuneData.scope === 'daily' && ` · 流日 ${bazi.flowDayGanZhi}(${bazi.flowTenGods.day ?? '十神未定'})`}
                   {bazi.activeChangSheng ? ` · 十二长生「${bazi.activeChangSheng}」` : ''}
                   {bazi.isKongWang ? ' · 落入日柱旬空' : ''}
                 </div>
@@ -192,7 +197,7 @@ export function FortuneDetailsDialog({
                   <div>
                     <strong className="text-[var(--text-strong)]">星盘行运：</strong>
                     太阳{astro.sunSign} / 月亮{astro.moonSign} / 上升{astro.ascSign}；
-                    {astro.topAspects.map((a) => `${a.movingName}${a.aspectLabel}${a.natalName}(${a.strength}%)`).join('、') || '无紧相位'}
+                    {astro.topAspects.map((a) => `${a.movingName}${a.aspectLabel}${a.natalName}(${a.orb !== undefined ? `偏${a.orb.toFixed(1)}°·` : ''}强度${Math.round(a.strength)}%)`).join('、') || '无紧相位'}
                   </div>
                 ) : null}
                 {bazi.precisionNote ? (

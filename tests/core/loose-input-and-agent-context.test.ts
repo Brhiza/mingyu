@@ -10,7 +10,7 @@ import { compressApiHistoryToolOutputs } from '../../src/web/web-agent';
 import { createHash } from 'node:crypto';
 import * as school from '../../src/systems/school-algorithms';
 import * as digest from '../../src/systems/situation-digest';
-import { getYearlyMonthWindows, buildDailyHoursTimeline } from '../../src/systems/fortune/timeline';
+import { buildDailyHoursTimeline } from '../../src/systems/fortune/timeline';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -232,95 +232,79 @@ describe("loose input and agent context", () => {
   const secondBirth = { year: 1995, month: 9, day: 12, clock: { kind: 'exact', hour: 16, minute: 30, second: 0 }, timezone: 8 } as const;
   const thirdBirth = { year: 1992, month: 8, day: 12, clock: { kind: 'unknown' }, timezone: 8 } as const;
 
-  // SHA-256 includes the current 半合/拱合 scoring weights, 自刑 pillarHits parity, Qimen 死门 criticalAvoidDirections, and topic focus lens for explicit fortune topics. Hash data and summary in field order, and hash the raw prompt separately.
   const fortuneCases = [
+    { input: daily, score: 76, dimensions: [79, 67, 87, 65, 83], timeline: { hours: 13 } },
+    { input: yearly, score: 77, dimensions: [80, 88, 73, 65, 80], timeline: { months: 12 } },
     {
-      name: '个人日运与 13 时辰', input: daily, timeline: { hours: 13 },
-      data: 'edfb822808599559ae4dc435e375a92ed414c3814d73d8d9c46d535a00a22c26',
-      summary: '7486fa978639b3fc321525f3183db95e985a9df878b9c14478abcb1b2586b94f',
-      prompt: '8e2fef11dd299f02088753db8535f95598f319ca2942c56ba4fb7284e5be1ffe',
-    },
-    {
-      name: '个人年运与十二流月', input: yearly, timeline: { months: 12 },
-      data: '0450baa1af60ab61ea44737f1c59e84d3e2504e970aaf1b02406a82ae9c5293a',
-      summary: '4e5bc7aac253b9d8bc01677b66cf24f30201c5d095f6f650c7c763d53b41f905',
-      prompt: 'c86547e1fab0fcd47782523418287b06e67682e4addba4d90e7af797a88a9869',
-    },
-    {
-      name: '第二个个人年运完整详批',
       input: { ...yearly, birth: secondBirth, target: { year: 2024 }, gender: 'male', prompt: { detailMode: 'full', topic: 'career' } },
-      timeline: { months: 12 },
-      data: '781f0e22b23f6ade33cdc5353e0b70923461873e45af01428a59f58ab569d9e7',
-      summary: '0335bda11a4da8ee53811f677f5ee53f363300a2e79b90bfb7b95097174d7d85',
-      prompt: 'c647b1608ddff9e4c6bf113e50d7ea1bdbeed552440fe0c02c81e44c15d855b3',
+      score: 56, dimensions: [66, 61, 62, 52, 44], timeline: { months: 12 }, focus: '事业工作',
     },
     {
-      name: '个人闰年月运与全月逐日',
       input: { ...daily, birth: secondBirth, scope: 'monthly', target: { year: 2024, month: 2 }, prompt: { detailMode: 'full', topic: 'wealth' } },
-      timeline: { solarTerms: 2, days: 29 },
-      data: '25df0cbba08aef122d967a7995064ec984e64eb4c69780a62f46bad964cd6dea',
-      summary: '4589e2d0f84692e2a053353f07734122ac1b3ed5816d8b17b71d74b09f5853ca',
-      prompt: 'c21ef536a6c18ad384d10f89e0e972e7e51937e751d789c92fc71f01236e1d66',
+      score: 72, dimensions: [81, 62, 63, 70, 83], timeline: { solarTerms: 2, days: 29 }, focus: '财富资源',
     },
     {
-      name: '未知时辰一月月运与全月逐日',
       input: { ...daily, birth: thirdBirth, scope: 'monthly', target: { year: 2026, month: 1 }, gender: 'male' },
-      timeline: { solarTerms: 2, days: 31 },
-      data: '023a3f3268a791f35b096c7f25ce1146d9f2a2fb229567c4c1cbec447e0fdaf9',
-      summary: '61e0dfcdc0834c77b602e2bb0bf52d3f7c0ecae606522cc0168eb66d1f0fc7ca',
-      prompt: '44dfcbf566b4bb184c79c86cc870b1fe519c47a85e195aa3995a572f3e3e3492',
+      score: 68, dimensions: [67, 74, 79, 58, 59], timeline: { solarTerms: 2, days: 31 },
     },
     {
-      name: '通用年运与十二流月',
       input: { currentTime, scope: 'yearly', target: { year: 2026 }, question: '全年节奏如何？' },
-      timeline: { months: 12 },
-      data: '61302e427b1548ea71b707f02b5371f22e8d6ccc9411153afb59896074d082e9',
-      summary: '8448fd75dc67864d02cb9f8b5c52b8a538e49a71afd52288da085c63b34b0bf5',
-      prompt: '4289009d5740e7834facd3dd09b0ea5db0f02c1dd4c4eb89a9debcea150eff46',
+      score: 87, dimensions: [95, 94, 87, 74, 92], timeline: { months: 12 },
     },
-  ];
+  ] as const;
 
   for (const fixture of fortuneCases) {
-    test(`运势黄金样例 · ${fixture.name}`, async () => {
-      const result = await calculate('fortune', fixture.input);
-      const actual = result.data as { timeline: Record<string, unknown[]> };
-      const lengths = Object.fromEntries(Object.entries(actual.timeline).map(([key, entries]) => [key, entries.length]));
-      assert.deepEqual(lengths, fixture.timeline);
-      assert.equal(sha256(JSON.stringify(result.data)), fixture.data, '完整 data JSON 与时间线');
-      assert.equal(sha256(JSON.stringify(result.summary)), fixture.summary, '完整 summary JSON');
-      assert.equal(sha256(result.prompt.text), fixture.prompt, '提示词 UTF-8');
+    const { input, score, dimensions, timeline } = fixture;
+    const personal = 'birth' in input;
+    const subject = personal ? input.birth.clock.kind === 'unknown' ? '未知时辰' : '个人' : '通用';
+    test(`运势评分与时间线 · ${subject} ${input.target.year} ${input.scope}`, async () => {
+      const { data, summary, prompt } = await calculate('fortune', input);
+      assert.equal(data.mode, personal ? 'personalized' : 'general');
+      assert.equal(data.overview.overallScore, score);
+      assert.deepEqual(data.overview.dimensions.map((d) => d.score), dimensions);
+      assert.deepEqual(Object.fromEntries(Object.entries(data.timeline).map(([key, rows]) => [key, rows.length])), timeline);
+      if ('months' in timeline) {
+        const pillars = input.target.year === 2024 ? '丙寅丁卯戊辰己巳庚午辛未壬申癸酉甲戌乙亥丙子丁丑' : '庚寅辛卯壬辰癸巳甲午乙未丙申丁酉戊戌己亥庚子辛丑';
+        assert.equal(data.timeline.months!.map((m) => m.monthGanZhi).join(''), pillars);
+        if (input.target.year === 2026) {
+          const expected = personal ? [78,74,68,69,80,80,63,64,71,73,65,74] : [80,75,72,77,87,83,67,62,74,65,68,78];
+          for (const [i, month] of data.timeline.months!.entries()) {
+            const weighted = month.segments.reduce((sum,s) => sum + (s.endTimestamp-s.startTimestamp)*s.score,0);
+            assert.equal(Math.round(weighted/(month.endTimestamp-month.startTimestamp)),expected[i]);
+            assert.equal(month.score,expected[i]);
+          }
+          const factor = data.overview.scoreFactors.find(f=>f.label.includes(personal?'旺 3 月 · 谨 0 月':'旺月较多（4 个月）'));
+          assert.equal(factor?.impact,personal?1.5:2);
+        }
+      }
+      assert.ok(summary.tags.includes(personal ? '案例：示例' : '通用运势'));
+      assert.equal(summary.lines[0], data.overview.headline);
+      assert.ok(prompt.text.includes(summary.lines[0]));
+      assert.ok(prompt.text.includes(`关注主题：${'focus' in fixture ? fixture.focus : '综合运势'}`));
     });
   }
 
-  test('重复与并发请求不会复用可变的历法响应或节气窗口', async () => {
-    const before = await calculate('fortune', yearly);
-    const expected = sha256(JSON.stringify(before.data));
-    const data = before.data as {
-      calendar: { ganzhi: { year: string }; recommends: string[]; gods: { name: string }[] };
-    };
-    data.calendar.ganzhi.year = '改写';
-    data.calendar.recommends.push('改写');
-    data.calendar.gods[0].name = '改写';
-
-    const windows = getYearlyMonthWindows(2026);
-    windows[0].midTs = 0;
-    windows.pop();
-    const freshWindows = getYearlyMonthWindows(2026);
-    assert.equal(freshWindows.length, 12);
-    assert.notEqual(freshWindows[0].midTs, 0);
-
-    const [left, right] = await Promise.all([calculate('fortune', yearly), calculate('fortune', yearly)]);
-    assert.equal(sha256(JSON.stringify(left.data)), expected);
-    assert.equal(sha256(JSON.stringify(right.data)), expected);
+  test('修改年运历法后，并发重算仍返回各自独立的原始历法', async () => {
+    const calendar = async () => (await calculate('fortune', yearly)).data.calendar;
+    const first = await calendar();
+    const expected = structuredClone(first);
+    first.ganzhi.year = '改写';
+    first.recommends.push('改写');
+    first.gods[0].name = '改写';
+    const [left, right] = await Promise.all([calendar(), calendar()]);
+    assert.deepEqual(left, expected);
+    assert.deepEqual(right, expected);
+    assert.notStrictEqual(left.gods[0], right.gods[0]);
   });
 
   const digestCases = [
     ['bazi', { birth: daily.birth, gender: 'male' }, 4, 'a249256afae958e9bb5d849b37a0b0746ce7a515b98599f88472055904aaa356'],
     ['ziwei', { birth: daily.birth, gender: 'male' }, 2, '37ca4b3265ea3a1198a8efe555cd69c0a6543337e5970132ae9c4ab68a73e1e2'],
     ['qimen', { divinationTime: currentTime }, 2, '21d0026ab5acffe57abc26894e2fe3965d6b367d26037979e7bc3195c5f0b2fe'],
-    ['liuyao', { liuyao: { method: 'manual', yaos: [7, 8, 9, 7, 8, 6] } }, 4, '65f2cba63625ed4e5770d6d251e8d68266dee06640c8f26b8c3e1a7deb4760e5'],
+    ['liuyao', { liuyao: { method: 'manual', yaos: [7, 8, 9, 7, 8, 6] } }, 4, '96507e21f6242324bccb1ec733bcf68087e10bd3c0dac838c6578e66833e5acb'],
     ['liuren', { divinationTime: currentTime }, 3, '9e82ad33f695703a08ea567a213111325196b58424abdcabc30396f34fbf9210'],
-    ['meihua', { meihua: { method: 'time' } }, 3, 'e3663cc478cf7a17f887abb93aa4e2126e8f3f3d35420898e05d29f747f1c448'],
+    // 风雷益变风泽中孚，主用比和、两互皆被体克、变用克体，计助体 1、克泄 1、体克 2。
+    ['meihua', { meihua: { method: 'time' } }, 3, '604e6fa8192a0749bdbc15f254eaf3cbbfa13734a629e226b8a0d7420220043b'],
   ] as const;
 
   for (const [method, input, length, expected] of digestCases) {
@@ -328,6 +312,16 @@ describe("loose input and agent context", () => {
       const question = '近期工作合作能否顺利推进？';
       const { data } = await calculate(method, { ...input, currentTime, question });
       const lines = digest.buildMethodSituationDigest(method, data, question);
+      if (method === 'liuyao') {
+        // 庚申日属甲寅旬，旬空子丑。午月三爻亥水囚而不空，二爻丑土空另列。
+        assert.equal(data.ganzhi.day, '庚申');
+        assert.deepEqual(data.voidBranches, ['子', '丑']);
+        assert.equal(data.yaosDetail[1].isVoid, true);
+        const third = data.yaosDetail[2];
+        assert.deepEqual([third.najiaDizhi, third.seasonState, third.isVoid], ['亥', '囚', false]);
+        assert.equal(lines[2], '制衡要点：应生世；第3爻兄弟化回头克·化墓(失令)；第6爻官鬼化回头生。');
+        assert.match(lines[3], /事业用神\(第2爻丑\)（本爻空亡/u);
+      }
       assert.equal(lines.length, length);
       assert.equal(sha256(JSON.stringify(lines)), expected);
     });
@@ -483,7 +477,9 @@ describe("protocol normalization and static data", () => {
   });
 
   test('精简响应按查询与候选比较投影游标，目录列出十翼模式', async () => {
-    assert.deepEqual(getPromptCatalog(['zhouyi']).zhouyi.modes, ['hexagram', 'search', 'wings']);
+    const { zhouyi } = getPromptCatalog(['zhouyi']);
+    assert.ok('modes' in zhouyi);
+    assert.deepEqual(zhouyi.modes, ['hexagram', 'search', 'wings']);
     for (const result of [
       await calculate('zhouyi', { question, query: { kind: 'search', text: '利', limit: 1 } }),
       await calculate('zhouyi', { question, query: { kind: 'wings', wing: '系辞', limit: 1 } }),
@@ -491,6 +487,7 @@ describe("protocol normalization and static data", () => {
     ]) {
       const compact = await toCompactResult(result);
       assert.equal(compact.pagination?.page?.nextOffset, 1);
+      assert.ok('total' in result.data.result && 'items' in result.data.result);
       assert.equal(compact.pagination?.page?.total, result.data.result.total);
       assert.equal('items' in compact.pagination!.page!, false);
       assert.deepEqual((await unpackRepromptToken(compact.repromptToken)).data, JSON.parse(JSON.stringify(result.data)));
@@ -534,7 +531,7 @@ describe("protocol normalization and static data", () => {
         tampered.data.timeBasis.divinationTime = later;
         await assert.rejects(reprompt({ ...payload, result: tampered }), /原计算时间资料不一致/);
         const { timeBasis: _basis, ...stripped } = saved.data;
-        await assert.rejects(reprompt({ ...payload, result: { ...saved, data: stripped } }), /原计算时间资料不一致/);
+        await assert.rejects(reprompt({ ...payload, result: { ...saved, data: stripped } }), {code:'INPUT_VALIDATION_ERROR', path:'result.data.timeBasis'});
       }
     }
     const saved = await calculate('random-divination', { question, currentTime, methods: ['ssgw'] });
@@ -559,7 +556,7 @@ describe("protocol normalization and static data", () => {
           case 'zhuge-coins': invalid[1].symbol = invalid[0].symbol; break;
           case 'ssgw-data': invalid[0].details = {}; break;
           case 'bazi-climate-rules': delete invalid[0].months; break;
-          case 'bazi-climate-details': delete Object.values(invalid)[0].description; break;
+          case 'bazi-climate-details': delete invalid[Object.keys(invalid)[0]].description; break;
           case 'zhouyi-texts': invalid[1].name = invalid[0].name; break;
           case 'zhouyi-wings': delete invalid[0].text; break;
         }

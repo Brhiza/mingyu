@@ -1,4 +1,4 @@
-import { daysInGregorianMonth, getCivilDateTimeAtFixedOffset, parseIsoTimestamp } from './shared/fixed-offset-time';
+import { completedCivilYears, daysInGregorianMonth, getCivilDateTimeAtFixedOffset, parseIsoTimestamp } from './shared/fixed-offset-time';
 import { stripNegatedClauses, stripQuestionBackground } from './question-context';
 
 export interface PartialBirthYmd {
@@ -23,8 +23,7 @@ export function computeExactAge(birth: PartialBirthYmd, ref: CivilYmd): number {
   if (typeof birth.month !== 'number' || !Number.isInteger(birth.month) || birth.month < 1 || birth.month > 12) return rawDelta;
   const maxDay = daysInGregorianMonth(birth.year, birth.month);
   const birthDay = typeof birth.day === 'number' && Number.isInteger(birth.day) && birth.day >= 1 && birth.day <= maxDay ? birth.day : 1;
-  const passedBirthday = ref.month > birth.month || (ref.month === birth.month && ref.day >= birthDay);
-  return rawDelta - (passedBirthday ? 0 : 1);
+  return completedCivilYears({ year: birth.year, month: birth.month, day: birthDay }, ref);
 }
 
 /** 判断在指定公历参考日期下是否未满 threshold（默认 16）周岁。 */
@@ -63,14 +62,15 @@ export function civilYmdFromIso(iso: string | undefined, fallbackNow = true): Ci
   return { year: nowCivil.year, month: nowCivil.month, day: nowCivil.day };
 }
 
+function minorSubjectText(question: string) {
+  const semantic = stripNegatedClauses(stripQuestionBackground(question));
+  return /(?:起名|取名|核名|宝宝.*?(?:命|盘|运|八字|紫微))/u.test(semantic) ? semantic
+    : semantic.replace(/(?:刚?生(?:了|过|完)?|怀(?:了|过|上)?|产后|带|养|有了?)\s*(?:小?宝宝|婴儿)/gu, '');
+}
+
 /** 先剥离【求测背景】与否定子句，再检测问题文本是否指向未成年人。 */
 export function hasMinorTextCue(question: string): boolean {
-  if (!question) return false;
-  let semantic = stripNegatedClauses(stripQuestionBackground(question));
-  if (!/(?:起名|取名|核名|宝宝.*?(?:命|盘|运|八字|紫微))/u.test(semantic)) {
-    semantic = semantic.replace(/(?:刚?生(?:了|过|完)?|怀(?:了|过|上)?|产后|带|养|有了?)\s*(?:小?宝宝|婴儿)/gu, '');
-  }
-  return MINOR_TEXT_RE.test(semantic);
+  return !!question && MINOR_TEXT_RE.test(minorSubjectText(question));
 }
 
 /** 统一未成年判定：已知出生实龄优先；全部已知成人时仅在明确指代未成年第三方且无自称成年时才覆写。 */
@@ -88,10 +88,7 @@ export function resolveIsMinor(opts: {
   if (births.length && opts.ref && Number.isFinite(opts.ref.year)) {
     if (births.some((b) => isMinorAge(b, opts.ref!, threshold))) return true;
     if (!opts.question) return false;
-    let semantic = stripNegatedClauses(stripQuestionBackground(opts.question));
-    if (!/(?:起名|取名|核名|宝宝.*?(?:命|盘|运|八字|紫微))/u.test(semantic)) {
-      semantic = semantic.replace(/(?:刚?生(?:了|过|完)?|怀(?:了|过|上)?|产后|带|养|有了?)\s*(?:小?宝宝|婴儿)/gu, '');
-    }
+    const semantic = minorSubjectText(opts.question);
     if (/(?:我\s*(?:今年|自己|本人)?\s*(?:1[6-9]|[2-9]\d)|(?:1[6-9]|[2-9]\d)\s*周?岁)/u.test(semantic)) {
       return false;
     }

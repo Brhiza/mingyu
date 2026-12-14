@@ -1,7 +1,6 @@
-import { getProlepticGregorianDaySixtyCycle } from '../calendar';
-import { getHourSixtyCycle } from '../ganzhi-foundation';
+import { civilDayGanZhi, dayHourFromCivilDay } from './day-cycle';
 import type { CivilDateTimeParts } from './civil-time';
-import { projectInstantToTrueSolarClock, trueSolarClockTimestamp } from './resolved-instant';
+import { projectInstantToTrueSolarClock, trueSolarBeijingTimestamp, trueSolarClockTimestamp } from './resolved-instant';
 
 export { trueSolarClockTimestamp, projectInstantToTrueSolarClock as projectTrueSolarClock };
 
@@ -14,10 +13,21 @@ export interface TrueSolarTimeContext {
   totalCorrectionMinutes: number;
 }
 
+/** 取数历日沿用有效钟表。23 时换日只移动历日，保持原时支与实际交节时刻。 */
+export function divinationLunarDayTimestamp(timestamp: number, mode: '23:00' | '00:00') {
+  return mode === '23:00' && new Date(timestamp + 8 * 3_600_000).getUTCHours() === 23
+    ? timestamp + 3_600_000 : timestamp;
+}
+
+export function effectiveDivinationTimestamp(data: { timestamp: number; timeContext?: TrueSolarTimeContext }) {
+  return data.timeContext
+    ? trueSolarBeijingTimestamp(data.timestamp, data.timeContext.longitude, data.timeContext.equationOfTimeMinutes)
+    : data.timestamp;
+}
+
 /** 民用或真太阳时钟表下的日、时干支；23 时按本项目口径换日。 */
 export function civilDayHour(wall: Pick<CivilDateTimeParts, 'year' | 'month' | 'day' | 'hour'>) {
-  const day = getProlepticGregorianDaySixtyCycle(wall);
-  return { day, hour: getHourSixtyCycle(day, wall.hour) };
+  return dayHourFromCivilDay(civilDayGanZhi(wall), wall.hour);
 }
 
 /** 子初的时柱沿用翌日日干，日柱可独立选择在午夜换日。 */
@@ -25,12 +35,7 @@ export function getTrueSolarDayHour(
   clock: ReturnType<typeof projectInstantToTrueSolarClock>,
   ziHourMode: '23:00' | '00:00' = '23:00',
 ) {
-  const civilDay = getProlepticGregorianDaySixtyCycle({ year: clock.year, month: clock.month, day: clock.day, hour: 12 });
-  const hourDay = getProlepticGregorianDaySixtyCycle(clock);
-  return {
-    day: ziHourMode === '00:00' ? civilDay : hourDay,
-    hour: getHourSixtyCycle(hourDay, clock.hour),
-  };
+  return dayHourFromCivilDay(civilDayGanZhi(clock), clock.hour, ziHourMode);
 }
 
 type TrueSolarCorrectionResult = Awaited<ReturnType<typeof import('../astronomy/true-solar').trueSolarTime>>;

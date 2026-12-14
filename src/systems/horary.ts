@@ -1,8 +1,9 @@
 import { WESTERN_PLANET_NAMES_ZH as PLANET_ZH } from './astrology/constants';
 import type { z } from 'zod';
-import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
+import { assertSavedSnapshotMatch, savedSnapshotClock } from '../core/snapshot-verify';
 import type { horaryInput } from '../schemas/index';
 import { renderHoraryPrompt } from './horary/prompt';
+import { horaryRoles } from './horary/significator-roles';
 import { calculateHoraryData, type HoraryCalculationSource, type HoraryData } from './horary/chart';
 
 export { CLASSICAL_PLANETS, type ClassicalPlanet } from './astrology/constants';
@@ -50,13 +51,15 @@ function normalizeHorarySource(input: Input, now: string): HoraryCalculationSour
 export async function horary(input: Input, now = new Date().toISOString()) {
   const source = normalizeHorarySource(input, now);
   const data = calculateHoraryData(source);
+  const roles = horaryRoles(data.querentLord, data.quesitedLord);
   return {
     data,
     summary: {
       title: `卜卦占星 · ${data.quesitedHouseLabelZh.split('（')[0]}`,
       lines: [
-        `1宫主 ${data.querentLord ? PLANET_ZH[data.querentLord] : '无'} vs 事体主 ${data.quesitedLord ? PLANET_ZH[data.quesitedLord] : '无'} · ${data.voidOfCourse.isVoid ? '月亮空亡' : '月亮有传相'}`,
-        data.strictures.length ? `审盘提示 ${data.strictures.length} 项 · ${data.asc?.formattedDeg ?? '退化'}` : `盘面有效 · ${data.asc?.formattedDeg ?? '退化'}`,
+        `1宫主 ${data.querentLord ? PLANET_ZH[data.querentLord] : '无'} vs 事体主 ${data.quesitedLord ? PLANET_ZH[data.quesitedLord] : '无'} · ${data.voidOfCourse.isVoid ? '月亮空亡' : '月亮出座前有入相'}`,
+        `${data.strictures.length ? `审盘提示 ${data.strictures.length} 项` : roles.gap ? '征象缺证' : '盘面有效'} · ${data.asc?.formattedDeg ?? '退化'}`,
+        ...(roles.note ? [roles.note] : []),
       ],
     },
     prompt: renderHoraryPrompt(data, input.question, input.prompt),
@@ -66,12 +69,11 @@ export async function horary(input: Input, now = new Date().toISOString()) {
 export async function promptForSavedHorary(
   data: unknown,
   input: Input,
-  now = new Date().toISOString(),
 ) {
   const saved = (data && typeof data === 'object' ? data : undefined) as Partial<HoraryData> | undefined;
-  const source = normalizeHorarySource(input, now);
+  const source = normalizeHorarySource(input, savedSnapshotClock(saved?.input?.divinationTime, 'result.data.input.divinationTime'));
   assertSavedSnapshotMatch(saved?.input, source, '卜卦盘面与保存的起卦时刻资料不一致。');
   const expected = calculateHoraryData(source);
-  assertSavedSnapshotMatch(data, expected, '卜卦盘面与保存的起卦时刻资料不一致。', 1e-9);
+  assertSavedSnapshotMatch(data, expected, '卜卦盘面与保存资料或当前起卦口径不一致，请重新排盘。', 1e-9);
   return renderHoraryPrompt(expected, input.question, input.prompt);
 }

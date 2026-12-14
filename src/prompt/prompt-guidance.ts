@@ -1,9 +1,11 @@
+import { timingQuestion } from '../router-model/feature-query';
+import { resolveRelativeWindow, type RelativeWindow } from '../router-model/relative-window';
 import { getEvidenceFocus, getEvidenceGroundingRule, getPaginationBoundaryRule } from './prompt-evidence';
 import { getTopicFocusRule, SECONDARY_TOPIC_HINT } from './prompt-topics';
-import { extractPromptSelection, readPromptSelection, type ParsedPromptSelection } from './prompt-selection';
+import { AUTO_TOPIC_LABEL, extractPromptSelection, readPromptSelection, type ParsedPromptSelection } from './prompt-selection';
 import { extractChartAge, getReplyStructureRule, getScenarioRule, hasExactBaziZiweiCrossBalance, hasTimingData, hasUncertainTimeSignal, isCardReading, } from './prompt-guidance-scenarios';
 import type { PromptMeta } from './prompt-meta';
-import { movePromptQuestionToEnd } from './prompt-question';
+import { movePromptQuestionToEnd, quotePromptSubheadings, splitPromptQuestion } from './prompt-question';
 import { renderPromptBlocks } from './prompt-blocks';
 import { hasSection, mapSections, parsePromptDocument, parsePromptSections, promptSection, removeSections, renderPromptDocument, type PromptDocument, type PromptSection, } from './prompt-document';
 import type { Method } from '../method-meta';
@@ -30,30 +32,9 @@ function hasDstWarning(promptText: string): boolean {
   return /(?:1986–1991[^\n]*夏令时|未校夏令时|未扣夏令时|⚠️\s*夏令时)/u.test(unresolvedLines);
 }
 
-function buildRelativeTimeWindowRule(question: string, promptText: string): string {
-  if (!question) return '';
-  const baseMatch = /(?:基准\s*|排盘基准日快照）：北京时间\s*|推演基准日：\s*|推算基准：\s*)(\d{4})-(\d{2})-(\d{2})/u.exec(promptText);
-  if (!baseMatch) return '';
-  const [, yStr, mStr, dStr] = baseMatch;
-  const year = Number(yStr);
-  const month = Number(mStr);
-  const day = Number(dStr);
-  const baseDate = `${yStr}-${mStr}-${dStr}`;
-  const hasMonthly = /(?:【流年十二流月时间线】|近期流月|参考流月|全年流月分布|第1流月)/.test(promptText);
-  const grainNote = hasMonthly ? '仅据该窗内流年流月断事' : '当前仅附年度与节点快照、未附流月，严禁细分到具体月份';
-  const cleanQ = stripNegatedClauses(stripQuestionBackground(question));
-  if (/(?:未来一年|近一年|接下来一年)/.test(cleanQ)) {
-    const endDate = `${year + 1}-${mStr}-${dStr}`;
-    return `时间窗锁定：问题“未来一年”指 ${baseDate} 至 ${endDate}，${grainNote}，历史快照或超窗年份不作未来窗口。`;
-  }
-  if (/(?:未来半年|近半年|接下来半年)/.test(cleanQ)) {
-    const end = new Date(Date.UTC(year, month - 1 + 6, day)).toISOString().slice(0, 10);
-    return `时间窗锁定：问题“近半年”指 ${baseDate} 至 ${end}，${grainNote}，超窗年份不作近期窗口。`;
-  }
-  if (/明年/.test(cleanQ)) {
-    return `时间窗锁定：问题“明年”指 ${year + 1} 年，${grainNote}，勿把往年快照混作明年窗口。`;
-  }
-  return '';
+function formatTimeWindow(window: RelativeWindow | undefined) {
+  if (!window) return '';
+  return `时间窗锁定：问题“${window.label}”指 ${window.start} 至 ${window.endExclusive}（终点不含）。只解读窗内已列证据，快照仅代表该时点，缺少流月或流日时不细推。`;
 }
 
 function hasClockOrDegreeBoundaryWarning(promptText: string): boolean {
@@ -106,10 +87,11 @@ export function buildPromptGuidance(
 function buildGuidanceSections(
   method: Method, question: string, promptText: string, options?: PromptGuidanceOptions, meta?: PromptMeta,
   selection?: ParsedPromptSelection | null,
+  agent = false,
 ): PromptSection[] {
   const resolved = resolveGuidanceOptions(options);
   const framework = resolved.customFramework
-    ? [promptSection({ id: 'custom-framework', header: promptSectionHeader('custom-framework'), body: resolved.customFramework })]
+    ? [promptSection({ id: 'custom-framework', header: promptSectionHeader('custom-framework'), body: quotePromptSubheadings(resolved.customFramework) })]
     : [];
   if (!resolved.enableContract) return framework;
 
@@ -123,18 +105,22 @@ function buildGuidanceSections(
   const uncertainForStructure = uncertainMultiNatalTime || hasUncertainTimeSignal(method, promptText, meta);
   const outputRule = framework.length
     ? customOutputRule
-    : getReplyStructureRule(method, resolved.replyStyle, promptText, uncertainForStructure);
-  const render = (rules: string[]): PromptSection[] => [
-    promptSection({
-      id: 'contract', header: GUIDANCE_HEADER,
-      body: rules.filter(Boolean).map((line, index) => `${index + 1}. ${line}`).join('\n'),
-    }),
+    : getReplyStructureRule(method, resolved.replyStyle, promptText, uncertainForStructure, meta);
+  const render = (rules: string[], window?: RelativeWindow): PromptSection[] => [
+    {
+      id: 'contract', header: GUIDANCE_HEADER, ...(window && { window }),
+      body: agent
+        ? rules.filter((line) => line && line !== outputRule).join(' ')
+        : rules.filter(Boolean).map((line, index) => `${index + 1}. ${line}`).join('\n'),
+    },
     ...framework,
   ];
 
   if (REFERENCE_LOOKUP_METHODS.has(method)) return render([
     '直接依上方引擎结果作答，不重算、不编造原文、页码或日期；缺项如实简述。',
-    outputRule,
+    meta?.schoolReading ?? '',
+    getPaginationBoundaryRule(promptText, meta),
+    agent ? outputRule.replace(/^输出格式：/u, '') : outputRule,
   ]);
 
   const guidanceQuestion = FENGSHUI_METHODS.has(method)
@@ -150,15 +136,17 @@ function buildGuidanceSections(
         || allTopics.some((item) => needsHighRiskGuardrail(item, ''))
         ? HIGH_RISK_DOMAIN_GUARDRAIL : '';
   const card = isCardReading(method);
-  const age = extractChartAge(promptText);
+  const age = meta?.subjectAge !== undefined ? meta.subjectAge : extractChartAge(promptText);
   const isMinor = age !== null && age < 16;
   selection = selection === undefined ? extractPromptSelection(promptText) : selection;
+  const explicitTopic = selection?.topicLabel === AUTO_TOPIC_LABEL ? null : selection;
+  const focus = !explicitTopic ? '' : explicitTopic.topicLabel === '通用'
+    ? '先理清整体主线与相互制约，'
+    : `围绕${explicitTopic.topicLabel}${explicitTopic.subtopicLabel ? `（${explicitTopic.subtopicLabel}）` : ''}说明主线、成立条件与现实核验点，`;
   const selectionRule = selection
-    ? (selection.topicLabel === '通用'
-      ? `选择聚焦：先理清整体主线与相互制约，以${selection.scopeLabel}为问题边界，区分盘面事实、传统取义与条件判断；未提供对应时间资料时明确说明缺口。`
-      : `选择聚焦：围绕${selection.topicLabel}${selection.subtopicLabel ? `（${selection.subtopicLabel}）` : ''}说明主线、成立条件与现实核验点，以${selection.scopeLabel}为问题边界，区分盘面事实、传统取义与条件判断；未提供对应时间资料时明确说明缺口。`)
+    ? `选择聚焦：${focus}以${selection.scopeLabel}为问题边界，区分盘面事实、传统取义与条件判断；未提供对应时间资料时明确说明缺口。`
     : '';
-  const primary = selectionRule ? '' : getTopicFocusRule(method, topic, promptText, meta, question);
+  const primary = explicitTopic ? '' : getTopicFocusRule(method, topic, promptText, meta, question);
   const secondaryHints = (allTopics.length >= 2 ? allTopics.slice(1, 3) : secondaryTopic ? [secondaryTopic] : [])
     .map((item) => SECONDARY_TOPIC_HINT[item])
     .filter((hint): hint is string => Boolean(hint));
@@ -177,8 +165,9 @@ function buildGuidanceSections(
         ? '严禁将“绝命、五鬼、六煞、祸害”及数理“凶/大凶”字面恐吓化或宿命化。'
         : '';
     return render([
-      `紧扣上方「${getEvidenceFocus(method, promptText, false, meta)}」${highRiskRule ? '用大白话拆解牌面处境与思考维度' : '用大白话直断处境与建议'}，不重算、不抄录内部标签、不编造出处；追问沿用原盘。${cardGuard}`,
-      highRiskRule, selectionRule, topicRule, outputRule,
+      `紧扣上方「${getEvidenceFocus(method, promptText, false, meta)}」${highRiskRule ? '用大白话拆解处境与思考维度' : '用大白话直断处境与建议'}，不重算、不抄录内部标签、不编造出处；追问沿用原盘。${cardGuard}`,
+      highRiskRule, getScenarioRule(method, promptText, false, false, meta),
+      getEvidenceGroundingRule(method, promptText), meta?.schoolReading ?? '', selectionRule, topicRule, outputRule,
     ]);
   }
 
@@ -231,7 +220,9 @@ function buildGuidanceSections(
     : '直接依上方盘面给明确结论';
   const exactCrossBalance = hasExactBaziZiweiCrossBalance(method, promptText, uncertainMultiNatalTime, meta);
   const noFabricatePhrase = method === 'human-design' || method === 'maya' ? '不编造出处或体系外概念' : '不编造出处或古籍原句';
-  const timeWindowRule = !uncertainForStructure ? buildRelativeTimeWindowRule(guidanceQuestion, promptText) : '';
+  const window = !uncertainForStructure && meta?.referenceDay && meta.hasTiming !== false
+    ? resolveRelativeWindow(timingQuestion(guidanceQuestion), meta.referenceDay)
+    : undefined;
   const synastryTopicWeight = SYNASTRY_METHODS.has(method)
     && (topic === 'shiye' || topic === 'caifu')
     && promptText.includes('婚恋合婚')
@@ -240,49 +231,24 @@ function buildGuidanceSections(
   return render([
     `${boundaryLead}${conclusionLead}：「${getEvidenceFocus(method, promptText, exactCrossBalance, meta)}」用大白话讲清要点；不重算盘面、不抄录内部标签、${noFabricatePhrase}${timingGapNote}${ziweiSynMonthlyGap}。`,
     highRiskRule,
-    timeWindowRule,
+    formatTimeWindow(window),
     synastryTopicWeight,
     getEvidenceGroundingRule(method, promptText),
     getPaginationBoundaryRule(promptText, meta),
     getScenarioRule(method, promptText, uncertainMultiNatalTime, exactCrossBalance, meta),
+    meta?.schoolReading ?? '',
     selectionRule, topicRule, outputRule,
-  ]);
+  ], window);
 }
 
 /** 为对话式 Agent 工具结果生成术数专属护栏（体系隔离、候选防选盘、古籍与分页边界），不重复通用排版。 */
-export function buildAgentMethodGuardrails(method: Method, promptText = '', meta?: PromptMeta): string {
-  if (REFERENCE_LOOKUP_METHODS.has(method)) {
-    return '仅依上方工具返回作答，不重算、不编造原文、页码或日期。';
-  }
-  const selection = extractPromptSelection(promptText);
-  const selectionNote = selection
-    ? `聚焦「${selection.topicLabel}${selection.subtopicLabel ? `·${selection.subtopicLabel}` : ''}」，以「${selection.scopeLabel}」为问题边界。`
-    : '';
-  if (isCardReading(method)) {
-    const cardGuard = method === 'ssgw' || method === 'zhuge'
-      ? '严禁编造签诗典故或注疏出处。'
-      : method === 'number-energy'
-        ? '严禁将凶星或数理吉凶字面恐吓化、宿命化。'
-        : '';
-    return [cardGuard, selectionNote].filter(Boolean).join(' ');
-  }
-  const uncertainMultiNatalTime = MULTI_NATAL_METHODS.has(method) && hasUncertainTimeSignal(method, promptText, meta);
-  const exactCrossBalance = hasExactBaziZiweiCrossBalance(method, promptText, uncertainMultiNatalTime, meta);
-  const timingGap =
-    !HORARY_METHODS.has(method) && !TRADITIONAL_DIVINATION_METHODS.has(method)
-    && !MAYA_METHODS.has(method) && !HUMAN_DESIGN_METHODS.has(method)
-    && !NAMING_METHODS.has(method) && !SUYAO_METHODS.has(method)
-    && method !== 'instant' && method !== 'bazi-reverse' && !FENGSHUI_METHODS.has(method)
-    && !hasTimingData(promptText, meta)
-      ? '缺时间推演数据时直说需补并只断触发条件，不估具体月份。'
-      : '';
-  return [
-    getScenarioRule(method, promptText, uncertainMultiNatalTime, exactCrossBalance, meta),
-    getEvidenceGroundingRule(method, promptText),
-    getPaginationBoundaryRule(promptText, meta),
-    timingGap,
-    selectionNote,
-  ].filter(Boolean).join(' ');
+export function buildAgentMethodGuardrails(method: Method, promptText = '', meta?: PromptMeta, question?: string): string {
+  const { body, questionSection } = splitPromptQuestion(promptText);
+  const query = question ?? questionSection.replace(/^【[^】]+】\s*/u, '');
+  // 与直出正文共用证据、分页、场景和风险判断。Agent 有自己的答复外框。
+  return buildGuidanceSections(method, query, body, {
+    enableContract: true, customFramework: '', replyStyle: 'standard',
+  }, meta, undefined, true)[0]?.body ?? '';
 }
 
 /**
@@ -330,8 +296,5 @@ export function guidePromptDocument(
   // Legacy scenario and evidence rules still inspect rendered labels and body lines.
   const evidence = doc.sections.flatMap(({ header, body }) => [header, body].filter(Boolean)).join('\n');
   const guidance = buildGuidanceSections(method, question, evidence, options, meta, readPromptSelection(doc.sections));
-  const additions = guidance.flatMap((section) => section.id === 'custom-framework'
-    ? parsePromptSections(`${section.header}\n${section.body}`, GUIDANCE_PARSE_OPTIONS)
-    : [section]);
-  return additions.length ? { ...doc, sections: [...doc.sections, ...additions] } : doc;
+  return guidance.length ? { ...doc, sections: [...doc.sections, ...guidance] } : doc;
 }

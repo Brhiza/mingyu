@@ -10,7 +10,7 @@ import {
   type TermsMode,
 } from '../astrology/dignities';
 import { embeddedEphemeris, getEmbeddedEphemerisEpoch } from '../astrology/ephemeris';
-import { calculateArabicParts, evaluateFixedStarConjunctions } from '../astrology/lots-and-stars';
+import { calculateArabicParts, evaluateFixedStarConjunctions, FIXED_STAR_RULE } from '../astrology/lots-and-stars';
 import { PLANETARY_HOUR_DAY_NIGHT_BASIS, solarPlanetaryHour } from '../astrology/planetary-hour';
 
 export interface ClassicalDignitiesInput {
@@ -105,6 +105,7 @@ export function buildClassicalDignities(data: ClassicalDignitiesInput) {
     minorReceptions,
     dispositorChain,
     arabicParts,
+    fixedStarRule: FIXED_STAR_RULE,
     fixedStars,
     syzygy,
     almutenFiguris: calculateAlmutenFiguris({
@@ -118,7 +119,6 @@ export function buildClassicalDignities(data: ClassicalDignitiesInput) {
     minorReceptions: { enumerable: false, writable: false },
     dispositorChain: { enumerable: false, writable: false },
     arabicParts: { enumerable: false, writable: false },
-    fixedStars: { enumerable: false, writable: false },
   });
 }
 

@@ -6,7 +6,7 @@ import { compactCalculationResult } from './compact';
 import { inputError, unsupportedMethod } from './domain-error';
 import { normalizeOutputLanguage } from './output-language';
 import { enabledInputSchema } from './enabled-methods';
-import type { RuntimeContext } from './runtime-context';
+import { EPHEMERAL_COMPACT_DATA, type RuntimeContext } from './runtime-context';
 import { normalizeAgentToolInput } from './tool-input-normalizer';
 type AgentNormalizerOptions = Parameters<typeof normalizeAgentToolInput>[2];
 import {
@@ -65,12 +65,12 @@ async function runCalculate(options: ExecuteCalculateOptions, keepFullResult: bo
         ...context,
         enabledMethods: enabled,
         remoteDirectResponse: true,
-        ...(ephemeralCompact ? { ephemeralCompactData: true } : {}),
+        ephemeralCompactData: ephemeralCompact ? EPHEMERAL_COMPACT_DATA : undefined,
       })
     : {
         ...context,
         enabledMethods: enabled,
-        ...(ephemeralCompact ? { ephemeralCompactData: true } : {}),
+        ephemeralCompactData: ephemeralCompact ? EPHEMERAL_COMPACT_DATA : undefined,
       };
   const fullResult = await calculateValidated(method, parsed, baseContext, timingOptions);
   const response = responseMode !== 'compact'

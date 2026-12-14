@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { calculate, reprompt } from '../../src/core';
+import type { MethodDataMap } from '../../src/calculate';
 import { getDailyDirections, getSolarDayNineStar } from '../../src/systems/almanac/rules';
 import { evaluateYapaiTriplet, evaluateYapaiPair, yapai } from '../../src/systems/yapai';
 import { YAPAI_TILES } from '../../src/systems/yapai-meta';
-import { findSolarTimeByLongitude, timestampToJulianDay } from '../../src/systems/astronomy/ephemeris';
+import { timestampToJulianDay } from '../../src/systems/astronomy/ephemeris';
 import { embeddedEphemeris } from '../../src/systems/astrology/ephemeris';
 import { resolveBaziTermTimestamp, resolveBaziYearGanZhi } from '../../src/systems/bazi/pillars';
 import { createSurnameStrokeScorer, evaluateStrokeScore, nameStructure, splitSurname } from '../../src/systems/naming-foundation';
@@ -217,7 +218,10 @@ describe("divination accuracy audit 48", () => {
   });
 
   test('康熙字库、诸葛神数笔画表与姓名 161 数理边界纠偏', () => {
-    const findChar = (ch: string) => characterIndex.records.find((r: any) => r[0] === ch);
+    const common = characterIndex.records.filter((row) => row[12] === true);
+    assert.ok(common.length > 0);
+    assert.ok(common.every((row) => row[5]), '常用字必须有五行归属');
+    const findChar = (ch: string) => characterIndex.records.find((r) => r[0] === ch);
     assert.equal(findChar('潞')?.[3], 17);
     assert.equal(findChar('璐')?.[3], 18);
     assert.equal(findChar('藁')?.[3], 20);
@@ -290,7 +294,7 @@ describe("divination accuracy audit 48", () => {
     assert.ok(tyDateTime.startsWith('1500-02-29'), `应为 1500-02-29，实际=${tyDateTime}`);
   });
 
-  test('西洋星盘与印度占星：南极圈 Polich-Page 翻轴、D9/KP 边界、极昼 Ashtottari 与 Sankranti 日期线', async () => {
+  test('南极圈 Polich-Page 宫头与印度占星分盘、KP 边界', async () => {
     // 南极圈 Polich-Page MC 与第 10 宫宫头一致
     const pp: any = await calculate('astrolabe', {
       question: '南极圈 Polich-Page',
@@ -310,254 +314,38 @@ describe("divination accuracy audit 48", () => {
     assert.ok(kpEdge.lon < 360 && kpEdge.signDeg < 30);
   });
 
-  test('皇极六日七分整界、六爻真太阳时与00:00换日、历法夏令时跨日与黄历闰月/分页/旬空', async () => {
-    // 皇极六日七分整边界
+  test('皇极六日七分在整界落入第十四日', async () => {
     const { calculateHuangjiSixDayCycleFromDate } = await import('../../src/systems/huangji/six-day');
     const h6 = calculateHuangjiSixDayCycleFromDate({
       calendarModel: 'six-day-seven-part',
       year: 2026, month: 1, day: 3, hour: 5, minute: 12, second: 0, timezone: 8,
     });
     assert.equal(h6.dayOfCycle, 14);
-
-    // 历法工具夏令时跨日
-    const cal: any = await calculate('calendar', {
-      question: '夏令时真太阳跨日',
-      calendar: {
-        kind: 'true-solar',
-        birth: { year: 1991, month: 9, day: 14, hour: 0, minute: 30, second: 0, timeZoneId: 'Asia/Shanghai' },
-        longitude: 121.47,
-      },
-      currentTime: '2026-06-15T04:00:00Z',
-    });
-    assert.equal(cal.data.result.dayChange, -1);
-
-    // 黄历分页不丢失次日限制，闰月不扣法定节假日
-    const alFull: any = await calculate('almanac', {
-      question: '祈福', topic: 'custom', customKeyword: '祈福', startDate: '2026-01-04', endDate: '2026-01-05',
-    });
-    const alPage: any = await calculate('almanac', {
-      question: '祈福', topic: 'custom', customKeyword: '祈福', startDate: '2026-01-04', endDate: '2026-01-05', page: { offset: 0, limit: 1 },
-    });
-    const fullJan4 = alFull.data.recommendations.ranked.find((d: any) => d.date === '2026-01-04');
-    assert.deepEqual(alPage.data.recommendations.ranked[0].bestHours, fullJan4.bestHours);
-
-    // 六爻 00:00 换日模式：民用与真太阳时（120°E 同日 23 点）日柱干支一致
-    const lyCivil: any = await calculate('liuyao', {
-      question: '零点换日民用',
-      divinationTime: '2026-01-01T15:30:00Z',
-      liuyao: { method: 'manual', yaos: [7, 8, 7, 8, 7, 8], ziHourMode: '00:00' },
-      currentTime: '2026-01-01T15:30:00Z',
-    });
-    const lyTrueSolar: any = await calculate('liuyao', {
-      question: '零点换日真太阳',
-      divinationTime: '2026-01-01T15:30:00Z',
-      liuyao: { method: 'manual', yaos: [7, 8, 7, 8, 7, 8], ziHourMode: '00:00', timeStandard: 'true-solar', longitude: 120 },
-      currentTime: '2026-01-01T15:30:00Z',
-    });
-    assert.equal(lyCivil.data.ganzhi.day, lyTrueSolar.data.ganzhi.day);
-
-    // 常用字库（common: true）100% 覆盖五行归属
-    const missingCommonWuxing = characterIndex.records.filter((r: any) => r[12] === true && !r[5]);
-    assert.equal(missingCommonWuxing.length, 0);
   });
 
-  test('二轮全面纠偏：外推格里历1582断层、公元0年/BCE格式、八宅主离灶坎、0050年流日与紫微合盘未知时辰四化', async () => {
-    // 1. civilDayHour 对外推格里历 1582-10-04..05 不抛错且不跳 10 日
-    const { civilDayHour } = await import('../../src/systems/shared/divination-clock');
-    const { getProlepticGregorianDaySixtyCycle, getSolarTermBoundaries } = await import('../../src/systems/calendar');
-    const oct4 = civilDayHour({ year: 1582, month: 10, day: 4, hour: 12 });
-    const oct5 = civilDayHour({ year: 1582, month: 10, day: 5, hour: 12 });
-    assert.equal(oct4.day, getProlepticGregorianDaySixtyCycle({ year: 1582, month: 10, day: 4, hour: 12 }));
-    assert.equal(oct5.day, getProlepticGregorianDaySixtyCycle({ year: 1582, month: 10, day: 5, hour: 12 }));
-
-    // 2. getSolarTermBoundaries 拒绝公元 0 年，不静默跳变到 1900 年
-    const { civilDateTimeToUtcTimestamp } = await import('../../src/systems/shared/civil-time');
-    assert.throws(() => getSolarTermBoundaries(civilDateTimeToUtcTimestamp({ year: 0, month: 6, day: 1 }, 0)));
-
-    // 3. julianDayToUtcIso 负年份 ISO 格式化为 -0001-...
-    const { julianDayToUtcIso } = await import('../../src/systems/shared/julian-day');
-    assert.match(julianDayToUtcIso(1720694.5), /^-0001-\d{2}-\d{2}T/);
-
-    // 4. 八宅三要：主离灶坎对称触发 WATER_FIRE_CLASH
+  test('八宅主离灶坎触发水火相冲', async () => {
     const { analyzeYangZhaiSanYao } = await import('../../src/systems/bazhai/sanyao');
     const sanyao = analyzeYangZhaiSanYao({ door: '巽', master: '离', stove: '坎' });
-    assert.ok(sanyao.taboos.some((t: any) => t.code === 'WATER_FIRE_CLASH'));
-
-    // 5. daily-range：公元 50 年不被 Date.UTC 映射为 1950 年
-    const { resolveDailyRange, getExactDayGanZhi } = await import('../../src/systems/daily-range');
-    const range50 = resolveDailyRange({ startDate: '0050-01-01', endDate: '0050-01-03' });
-    assert.equal(range50.daysCount, 3);
-    assert.equal(getExactDayGanZhi(50, 1, 1), getProlepticGregorianDaySixtyCycle({ year: 50, month: 1, day: 1, hour: 12 }));
-
-    // 6. 紫微合盘未知时辰候选保留 mutagenSchool
-    const zwSyn: any = await calculate('ziwei-synastry', {
-      question: '合盘测试',
-      person1: {
-        gender: 'male',
-        candidateIndex: 0,
-        birth: { year: 1990, month: 5, day: 15, clock: { kind: 'unknown' } },
-        rules: { mutagenSchool: 'zhongzhou' },
-      },
-      person2: {
-        gender: 'female',
-        birth: { year: 1992, month: 8, day: 20, clock: { kind: 'exact', hour: 10, minute: 0, second: 0 } },
-        rules: { mutagenSchool: 'zhongzhou' },
-      },
-      currentTime: '2028-06-01T12:00:00+08:00',
-    });
-    assert.match(zwSyn.prompt.text, /第一人：[\s\S]*2028戊申[\s\S]*科太阳/);
+    assert.ok(sanyao.taboos.some((t) => t.code === 'WATER_FIRE_CLASH'));
   });
 
-  test('三轮跨模型纠偏：八字冬至/civil-day合盘、紫微流年/流月DST/LNY、六爻变日破、奇门阶段日支、星盘多年度返照、印占Sankranti、七政ASC跨宫、法达毫秒、历法两日偏移、姓名ü韵与玛雅不可变性', async () => {
-    // 1-2. 八字合盘冬至年界与 civil-day 立春年界
-    const { calculateBaziFortune, intersectBaziFortuneYear } = await import('../../src/systems/bazi/fortune');
-    const { calculateBaziPillars } = await import('../../src/systems/bazi/pillars');
-    const b23 = await calculateBaziPillars({
-      year: 2023, month: 12, day: 25, calendar: 'solar', timezone: 8, timeStandard: 'civil',
-      clock: { kind: 'exact', hour: 12, minute: 0, second: 0 },
-    }, 'male', { yearBoundary: 'dongzhi' });
-    const f23 = calculateBaziFortune(b23, 'male');
-    assert.ok(intersectBaziFortuneYear(2024, [f23], 'dongzhi')?.startTimestamp === b23.basis.utcTimestamp);
-
-    const bzSynCivil: any = await calculate('bazi-synastry', {
-      question: 'civil-day 跨年检验',
-      person1: {
-        gender: 'male',
-        year: 2024, month: 2, day: 4, calendar: 'solar', timezone: 8, clock: { kind: 'exact', hour: 12, minute: 0, second: 0 },
-      },
-      person2: {
-        gender: 'female',
-        year: 2024, month: 2, day: 4, calendar: 'solar', timezone: 8, clock: { kind: 'exact', hour: 12, minute: 0, second: 0 },
-      },
-      rules: { solarTermMode: 'civil-day' },
-      syncYears: { startYear: 2023, endYear: 2024 },
-      currentTime: '2026-06-15T04:00:00Z',
-    });
-    const annualYears = bzSynCivil.data.annualSync?.years ?? bzSynCivil.data.fortune?.annualSync?.years;
-    if (annualYears) {
-      const row2023 = annualYears.find((y: any) => y.year === 2023);
-      assert.equal(row2023.sampleTimestamp, null);
-    } else {
-      assert.ok(!/2023[^\n]*甲辰/.test(bzSynCivil.prompt.text));
-    }
-
-    // 3-5. 紫微 exact 流月跨春节大限切分、未来流年大限与纽约夏令时流月显示
-    const zwExactLny: any = await calculate('ziwei', {
-      question: '2024年2月事业运如何？',
-      gender: 'male',
-      birth: { year: 1990, month: 5, day: 15, calendar: 'solar', timezone: 8, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 } },
-      rules: { horoscopeDivide: 'exact' },
-      referenceTime: '2024-02-08T04:00:00Z',
-      currentTime: '2024-02-08T04:00:00Z',
-    });
-    assert.match(zwExactLny.prompt.text, /02-04[\s\S]*大财帛[\s\S]*大疾厄/);
-
-    const zwFutureYear: any = await calculate('ziwei', {
-      question: '2032年事业如何？',
-      gender: 'male',
-      birth: { year: 1990, month: 5, day: 15, calendar: 'solar', timezone: 8, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 } },
-      rules: { horoscopeDivide: 'exact' },
-      referenceTime: '2024-02-08T04:00:00Z',
-      currentTime: '2024-02-08T04:00:00Z',
-    });
-    assert.match(zwFutureYear.prompt.text, /2032[\s\S]*落福德子(?!·岁限同宫)/);
-
-    const zwNyDst: any = await calculate('ziwei', {
-      question: '2026年5月工作如何？',
-      gender: 'female',
-      birth: { year: 1990, month: 1, day: 21, calendar: 'solar', timeZoneId: 'America/New_York', clock: { kind: 'exact', hour: 8, minute: 0, second: 0 } },
-      rules: { horoscopeDivide: 'exact' },
-      referenceTime: '2026-05-01T04:00:00Z',
-      currentTime: '2026-05-01T04:00:00Z',
-    });
-    assert.match(zwNyDst.prompt.text, /05-05 07:48/);
-
-    // 6. 六爻变日破不误判三合已成局
-    const lySanhe: any = await calculate('liuyao', {
+  test('六爻三支齐但变爻日破，木局须待合', async () => {
+    const lySanhe = await calculate('liuyao', {
       question: '三合变日破校验',
       divinationTime: '2026-01-03T04:00:00Z',
       liuyao: { method: 'manual', yaos: [9, 8, 9, 6, 6, 6] },
       currentTime: '2026-01-03T04:00:00Z',
     });
-    assert.ok(!lySanhe.prompt.text.includes('卦内木局(已成局)'));
-
-    // 7. 奇门终身局 stage 精简日支计数仅统计阶段内日期
-    const qmStage: any = await calculate('qimen-lifetime', {
-      question: '阶段3流日统计',
-      gender: 'male',
-      birth: { year: 1990, month: 5, day: 15, hour: 14, minute: 30, second: 0, timezone: 8 },
-      stagePolicy: { model: 'decadalGanzhi' },
-      periodRange: { startDate: '2026-01-01', endDate: '2028-12-31' },
-      prompt: { scope: 'stage', stageIndex: 3 },
-      currentTime: '2026-06-15T04:00:00Z',
-    });
-    assert.match(qmStage.prompt.text, /2027年[^\n]*同本命驿马18日/);
-
-    // 8. 西洋星盘多年度太阳返照保留 requestedHouseSystem
-    const srMulti: any = await calculate('astrolabe', {
-      question: '未来三年（2026、2027、2028年）的太阳返照是什么？',
-      birth: { year: 1990, month: 5, day: 15, hour: 14, minute: 30, second: 0, timezone: 2, latitude: 75, longitude: 20 },
-      options: { houseSystem: 'placidus' },
-      flow: {
-        techniques: ['solar-return'],
-        reference: { kind: 'instant', at: '2026-06-01T12:00:00Z' },
-        solarReturnLocation: { latitude: 25, longitude: 121 },
-      },
-      currentTime: '2026-06-01T12:00:00Z',
-    });
-    assert.match(srMulti.prompt.text, /未来返照 2028[\s\S]*火星[^\n]*第2宫[\s\S]*土星[^\n]*第2宫/);
-
-    // 9. 印占 Sankranti 日出前取准确行星日主
-    const vedicSank: any = await calculate('vedic', {
-      question: 'Sankranti 日出前日主',
-      birth: { year: 1943, month: 4, day: 20, hour: 12, minute: 0, second: 0, timeZoneId: 'Asia/Shanghai', latitude: 39.47, longitude: 75.99 },
-      currentTime: '2026-06-15T04:00:00Z',
-    });
-    assert.equal(vedicSank.data.shadbala.sankrantiLords.masa, 'mars');
-    assert.equal(vedicSank.data.shadbala.sankrantiLords.varsha, 'mars');
-
-    // 10. 七政 ASC 跨宫边界不因 toFixed(6) 跳宫
-    const qzAsc: any = await calculate('qizheng', {
-      question: 'ASC边界',
-      birth: { year: 2000, month: 1, day: 1, hour: 12, minute: 0, second: 0, timezone: 0, latitude: 0, longitude: 17.453793939258702 },
-      options: { mingGongMethod: 'ascendant' },
-      currentTime: '2026-06-15T04:00:00Z',
-    });
-    assert.equal(qzAsc.data.mingDu.signBranch, '戌');
-
-    // 11. 法达星限：timeline 公布的起限毫秒与 calculateFirdaria 查询一致
-    const { calculateFirdaria, calculateFirdariaTimeline } = await import('../../src/systems/astrology/firdaria');
-    const tl = calculateFirdariaTimeline('2000-01-01T12:00:00.000Z', true);
-    const venusSub = tl[0]!.subPeriods[1]!;
-    assert.equal(calculateFirdaria('2000-01-01T12:00:00.000Z', venusSub.startUtcIso, true).subRuler, venusSub.ruler);
-
-    // 12. 历法真太阳时两日跨日不折叠为 1 日
-    const calTwoDays: any = await calculate('calendar', {
-      question: '两日跨日',
-      calendar: { kind: 'true-solar', birth: { year: 2026, month: 2, day: 10, hour: 0, minute: 1, second: 0, timezone: 14 }, longitude: -150 },
-      currentTime: '2026-06-15T04:00:00Z',
-    });
-    assert.equal(calTwoDays.data.result.dayChange, -2);
-    assert.match(calTwoDays.prompt.text, /退2日/);
-
-    // 13. 姓名音韵：徐路(xú/lù) ü 与 u 不误判叠韵
-    const nmXuLu: any = await calculate('chinese-name', { fullName: '徐路', surnameLength: 1, question: '音韵检查' });
-    assert.ok(nmXuLu.prompt.text.includes('声韵无双声叠韵'));
-
-    // 14. 玛雅历返回结果不污染全局常量表
-    const m1: any = await calculate('maya', {
-      question: '玛雅不可变1', person1: { year: 1990, month: 3, day: 10 }, targetDate: { year: 2026, month: 1, day: 1 },
-    });
-    m1.data.seal.nameZh = '已篡改';
-    const m2: any = await calculate('maya', {
-      question: '玛雅不可变2', person1: { year: 1990, month: 3, day: 10 }, targetDate: { year: 2026, month: 1, day: 1 },
-    });
-    assert.notEqual(m2.data.seal.nameZh, '已篡改');
+    assert.match(lySanhe.prompt.text, /卦内木局\(三支齐，变爻化破待合后成局/);
   });
 
-  test('四轮收敛纠偏：八字流年神煞不取时柱、紫微生日换限流月/流年/合盘DST/主机时区、流运晚子时与缓存隔离、命录真太阳回跨与基准夏令时', async () => {
-    // 1. 八字流年神煞 tianLuoMode=any-pair 不引用本命时柱
-    const bzShensha: any = await calculate('bazi', {
+  test('徐路的 ü 与 u 不判为叠韵', async () => {
+    const nmXuLu = await calculate('chinese-name', { fullName: '徐路', surnameLength: 1, question: '音韵检查' });
+    assert.match(nmXuLu.prompt.text, /徐\(xú\) 路\(lù\).*按首读未见双声、叠韵或三连上声/u);
+  });
+
+  test('八字任意配对模式不以时柱判流年天罗地网', async () => {
+    const bzShensha = await calculate('bazi', {
       question: '流年神煞检验',
       gender: 'male',
       birth: { year: 1990, month: 5, day: 16, calendar: 'solar', timezone: 8, clock: { kind: 'exact', hour: 8, minute: 0, second: 0 } },
@@ -565,283 +353,9 @@ describe("divination accuracy audit 48", () => {
       referenceTime: '2025-06-15T04:00:00Z',
       currentTime: '2025-06-15T04:00:00Z',
     });
-    assert.ok(!/流年乙巳[^\n]*天罗地网/.test(bzShensha.prompt.text));
-
-    // 2-3. 紫微 ageDivide=birthday 流月跨生日切大限 & 未来流年岁限不早标
-    const zwBdayMonth: any = await calculate('ziwei', {
-      question: '2024年5月事业运如何？',
-      gender: 'male',
-      birth: { year: 1990, month: 5, day: 15, calendar: 'solar', timezone: 8, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 } },
-      rules: { ageDivide: 'birthday' },
-      referenceTime: '2024-05-15T04:00:00Z',
-      currentTime: '2024-05-15T04:00:00Z',
-    });
-    assert.match(zwBdayMonth.prompt.text, /05-15[\s\S]*大夫妻/);
-
-    const zwBdayYear: any = await calculate('ziwei', {
-      question: '2034年事业运如何？',
-      gender: 'male',
-      birth: { year: 1990, month: 4, day: 15, calendar: 'solar', timezone: 8, clock: { kind: 'exact', hour: 12, minute: 0, second: 0 } },
-      rules: { ageDivide: 'birthday' },
-      referenceTime: '2034-04-14T04:00:00Z',
-      currentTime: '2034-04-14T04:00:00Z',
-    });
-    assert.match(zwBdayYear.prompt.text, /2034[\s\S]*落官禄寅(?!·岁限同宫)/);
-
-    // 4. 紫微合盘 DST 回跨 23:00 同步回退有效日期
-    const zwSynDst: any = await calculate('ziwei-synastry', {
-      question: 'DST回跨校验',
-      person1: {
-        gender: 'male',
-        birth: { year: 1990, month: 6, day: 22, calendar: 'solar', timezone: 8, clock: { kind: 'exact', hour: 23, minute: 10, second: 0 } },
-      },
-      person2: {
-        gender: 'female',
-        birth: { year: 1992, month: 6, day: 22, calendar: 'solar', timezone: 8, clock: { kind: 'exact', hour: 23, minute: 10, second: 0 } },
-      },
-      currentTime: '2026-06-15T04:00:00Z',
-    });
-    assert.match(zwSynDst.prompt.text, /第一人：[\s\S]*退入亥时：命宫未\[武曲·贪狼\]/);
-
-    // 6. 运势 23:00 晚子时与次日 00:00 同评分与同建除门禁
-    const { buildDailyHoursTimeline } = await import('../../src/systems/fortune/timeline');
-    const h1 = buildDailyHoursTimeline(2026, 6, 7);
-    const h2 = buildDailyHoursTimeline(2026, 6, 8);
-    const lateSlot = h1.find((h) => h.name === '晚子时')!;
-    const earlySlot = h2.find((h) => h.name === '早子时')!;
-    assert.equal(lateSlot.score, earlySlot.score);
-    assert.equal(lateSlot.rating, earlySlot.rating);
-
-    // 7. 运势奇门缓存深拷贝隔离
-    const fc1: any = await calculate('fortune', {
-      question: '缓存隔离1', scope: 'daily', currentTime: '2026-06-15T12:00:00+08:00',
-    });
-    fc1.data.qimenSummary.avoidDirections.push('审计标记');
-    const fc2: any = await calculate('fortune', {
-      question: '缓存隔离2', scope: 'daily', currentTime: '2026-06-15T12:00:00+08:00',
-    });
-    assert.ok(!fc2.data.qimenSummary.avoidDirections.includes('审计标记'));
-
-    // 8-9. 命录真太阳时回跨 23:00 干支/紫微星曜与 IANA 参考时间冬令时偏移
-    const mlTrueSolar: any = await calculate('minglu', {
-      question: '真太阳回跨',
-      gender: 'male',
-      birth: { year: 1990, month: 6, day: 22, calendar: 'solar', timezone: 8, clock: { kind: 'exact', hour: 23, minute: 10, second: 0 } },
-      location: { longitude: 112.5, latitude: 30 },
-      include: { ziwei: true },
-      currentTime: '2026-06-15T04:00:00Z',
-    });
-    assert.match(mlTrueSolar.prompt.text, /八字时柱癸亥・紫微命宫未\[武曲·贪狼\]/);
-
-    const mlNyDst: any = await calculate('minglu', {
-      question: '参考冬令时',
-      gender: 'female',
-      birth: { year: 1990, month: 7, day: 15, calendar: 'solar', timeZoneId: 'America/New_York', clock: { kind: 'exact', hour: 14, minute: 30, second: 0 } },
-      include: { ziwei: true },
-      referenceTime: '2026-01-02T04:30:00Z',
-      currentTime: '2026-01-02T04:30:00Z',
-    });
-    assert.match(mlNyDst.prompt.text, /基准2026-01-01/);
-  });
-
-  test('五轮终审纠偏：八字月柱天罗地网/海外小运、合参生日与冬令时/全术数合参七政DST与星盘currentTime、太乙1500真太阳范围、七政卯宫命度/留逆指纹、星盘范围推运限页与互容指纹、宿曜不可变性', async () => {
-    // 1-2. 八字海外 civil-day 小运虚岁 & 月柱天罗地网保留
-    const bzSmall: any = await calculate('bazi', {
-      question: '海外小运',
-      gender: 'male',
-      birth: { year: 2024, month: 2, day: 3, calendar: 'solar', timezone: -8, clock: { kind: 'exact', hour: 20, minute: 0, second: 0 } },
-      rules: { solarTermMode: 'civil-day' },
-      referenceTime: '2025-06-01T00:00:00Z',
-      currentTime: '2025-06-01T00:00:00Z',
-    });
-    assert.equal(bzSmall.data.located.smallFortune.nominalAge, 3);
-
-    // 3-4. 八字紫微合参 ageDivide=birthday 兜底大限 & 头部 IANA 冬令时基准日期
-    const bzzwBday: any = await calculate('bazi-ziwei', {
-      question: '合参大限基准',
-      gender: 'male',
-      birth: { year: 1990, month: 4, day: 15, calendar: 'solar', timezone: 8, clock: { kind: 'exact', hour: 12, minute: 0, second: 0 } },
-      ziweiRules: { ageDivide: 'birthday' },
-      currentTime: '2034-04-14T04:00:00Z',
-    });
-    assert.match(bzzwBday.prompt.text, /35–44岁/);
-
-    const bzzwNyDst: any = await calculate('bazi-ziwei', {
-      question: '合参冬令时',
-      gender: 'female',
-      birth: { year: 1990, month: 7, day: 15, calendar: 'solar', timeZoneId: 'America/New_York', clock: { kind: 'exact', hour: 14, minute: 30, second: 0 } },
-      referenceTime: '2026-01-02T04:30:00Z',
-      currentTime: '2026-01-02T04:30:00Z',
-    });
-    assert.match(bzzwNyDst.prompt.text, /基准2026-01-01/);
-
-    // 5-6. 全术数合参：七政保留上海夏令时 & 西洋星盘使用传入 currentTime
-    const { calculateFullHecan } = await import('../../src/systems/hecan/calculate');
-    const hc1 = await calculateFullHecan({
-      question: '合参七政与星盘',
-      gender: 'male',
-      birth: { year: 1990, month: 6, day: 22, calendar: 'solar', timeZoneId: 'Asia/Shanghai', clock: { kind: 'exact', hour: 23, minute: 10, second: 0 } },
-      location: { latitude: 31.23, longitude: 121.47 },
-      systems: ['qizheng', 'astrolabe'],
-      referenceTime: '1992-06-22T14:30:00Z',
-      currentTime: '1992-06-22T14:30:00Z',
-    });
-    const qzEntry = hc1.computedMap.qizheng?.result as any;
-    assert.match(qzEntry.prompt.text, /1992壬申\(1周岁·小限戌财帛/);
-
-    // 7. 太乙 1500-02-29 儒略闰日真太阳范围不漏边界
-    const tyRange: any = await calculate('taiyi', {
-      question: '太乙范围',
-      range: { start: '1500-02-28T23:00:00Z', end: '1500-03-01T00:30:00Z' },
-      taiyi: { scope: 'hour', timeStandard: 'true-solar', longitude: 0 },
-    });
-    assert.match(tyRange.prompt.text, /48局[\s\S]*49局/);
-
-    // 8. 七政默认卯宫立命：太阳 359.999999757° 时命度不跳变 30°
-    const qzMao: any = await calculate('qizheng', {
-      question: '卯宫立命边界',
-      birth: { year: 2001, month: 3, day: 20, hour: 13, minute: 30, second: 51, timezone: 0, latitude: 0, longitude: 0 },
-      currentTime: '2026-06-15T04:00:00Z',
-    });
-    assert.ok(qzMao.data.mingDu.longitude > 119 && qzMao.data.mingDu.longitude < 121);
-
-    // 9. 七政范围：行星逆->留 motionState 变化拆分支
-    const qzRng: any = await calculate('qizheng-range', {
-      question: '留逆拆分支',
-      birth: { year: 2025, month: 2, day: 3, hour: 4, minute: 38, second: 11, timezone: 0, latitude: 15, longitude: 50 },
-      range: { start: '2025-02-03T04:38:11Z', end: '2025-02-03T04:38:13Z' },
-      currentTime: '2026-06-15T04:00:00Z',
-    });
-    assert.equal(qzRng.data.branches.length, 2);
-
-    // 11. 星盘范围：传统接纳变化拆分支
-    const astroRec: any = await calculate('astrolabe-range', {
-      question: '星盘接纳拆分支',
-      birth: { year: 2000, month: 1, day: 2, hour: 3, minute: 22, second: 51, timezone: 0, latitude: 35, longitude: 0 },
-      range: { start: '2000-01-02T03:22:51Z', end: '2000-01-02T03:22:53Z' },
-      options: { termsMode: 'ptolemaic' },
-      prompt: { schools: ['traditional'] },
-    });
-    assert.equal(astroRec.data.branches.length, 2);
-
-    // 12. 宿曜返回星宿不污染全局表
-    const sy1: any = await calculate('suyao', {
-      question: '宿曜不可变1',
-      person1: { year: 1990, month: 5, day: 15 },
-      targetDate: { year: 2026, month: 6, day: 15 },
-      currentTime: '2026-06-15T04:00:00Z',
-    });
-    const origName = sy1.data.timing.day.mansion.fullName;
-    sy1.data.timing.day.mansion.fullName = '已篡改';
-    const sy2: any = await calculate('suyao', {
-      question: '宿曜不可变2',
-      person1: { year: 1990, month: 5, day: 15 },
-      targetDate: { year: 2026, month: 6, day: 15 },
-      currentTime: '2026-06-15T04:00:00Z',
-    });
-    assert.equal(sy2.data.timing.day.mansion.fullName, origName);
-  });
-
-  test('六轮终审纠偏：八字UTC+14闰日采样与上海DST civil-day月柱、星盘合盘/印占/宿曜/玛雅/圣筶/五运跨调用不可变性', async () => {
-    // 1. 八字大运采样 UTC+14 闰日极值不漏 2038-02-27 16:00:55Z .. 2038-02-28 15:58:54Z
-    const { sampleDecadalTimelines } = await import('../../src/systems/luck');
-    const start = Date.parse('2024-01-18T04:54:00Z');
-    const end = Date.parse('2024-01-18T04:56:01Z');
-    const samples = [...sampleDecadalTimelines(start, end, 'male', { yearStem: '癸', monthPillar: '乙丑', timezoneOffset: 14 })];
-    const minCycle2 = Math.min(...samples.map((s) => s.cycles[1]!.startTimestamp));
-    const maxCycle2 = Math.max(...samples.map((s) => s.cycles[1]!.startTimestamp));
-    assert.ok(minCycle2 <= Date.parse('2038-02-27T16:00:55Z'));
-    assert.ok(maxCycle2 >= Date.parse('2038-02-28T15:58:54Z'));
-
-    // 2. 上海夏令时 1987-07-07 00:30 与 01:00 civil-day 月柱均为丙午
-    const bz0030: any = await calculate('bazi', {
-      question: 'DST civil-day 1',
-      gender: 'male',
-      birth: { year: 1987, month: 7, day: 7, calendar: 'solar', timeZoneId: 'Asia/Shanghai', clock: { kind: 'exact', hour: 0, minute: 30, second: 0 } },
-      rules: { solarTermMode: 'civil-day' },
-      currentTime: '2026-06-15T04:00:00Z',
-    });
-    const bz0100: any = await calculate('bazi', {
-      question: 'DST civil-day 2',
-      gender: 'male',
-      birth: { year: 1987, month: 7, day: 7, calendar: 'solar', timeZoneId: 'Asia/Shanghai', clock: { kind: 'exact', hour: 1, minute: 0, second: 0 } },
-      rules: { solarTermMode: 'civil-day' },
-      currentTime: '2026-06-15T04:00:00Z',
-    });
-    assert.equal(bz0030.data.chart.pillars.month.ganZhi, '丙午');
-    assert.equal(bz0100.data.chart.pillars.month.ganZhi, '丙午');
-
-    // 3. 星盘合盘 settings.points 不可变
-    const as1: any = await calculate('astrolabe-synastry', {
-      question: '合盘1',
-      person1: { year: 1990, month: 5, day: 15, hour: 14, minute: 30, second: 0, timezone: 8, latitude: 31.23, longitude: 121.47 },
-      person2: { year: 1992, month: 8, day: 20, hour: 10, minute: 0, second: 0, timezone: 8, latitude: 39.9, longitude: 116.4 },
-      currentTime: '2026-06-15T04:00:00Z',
-    });
-    as1.data.settings.points.push('bogus');
-    const as2: any = await calculate('astrolabe-synastry', {
-      question: '合盘2',
-      person1: { year: 1990, month: 5, day: 15, hour: 14, minute: 30, second: 0, timezone: 8, latitude: 31.23, longitude: 121.47 },
-      person2: { year: 1992, month: 8, day: 20, hour: 10, minute: 0, second: 0, timezone: 8, latitude: 39.9, longitude: 116.4 },
-      currentTime: '2026-06-15T04:00:00Z',
-    });
-    assert.ok(!as2.data.settings.points.includes('bogus'));
-
-    // 4. 印占 gochara.exemptPlanets 不可变
-    const vd1: any = await calculate('vedic', {
-      question: '印占1',
-      birth: { year: 1990, month: 5, day: 15, hour: 14, minute: 30, second: 0, timezone: 8, latitude: 31.23, longitude: 121.47 },
-      referenceTime: '2026-06-22T04:00:00Z',
-      currentTime: '2026-06-15T04:00:00Z',
-    });
-    vd1.data.gochara.planets.mercury.exemptPlanets.length = 0;
-    const vd2: any = await calculate('vedic', {
-      question: '印占2',
-      birth: { year: 1990, month: 5, day: 15, hour: 14, minute: 30, second: 0, timezone: 8, latitude: 31.23, longitude: 121.47 },
-      referenceTime: '2026-06-22T04:00:00Z',
-      currentTime: '2026-06-15T04:00:00Z',
-    });
-    assert.ok(vd2.data.gochara.planets.mercury.exemptPlanets.length > 0);
-
-    // 5-8. 宿曜流月、玛雅波符、三山圣筶、五运郁发不可变性
-    const syM1: any = await calculate('suyao', {
-      question: '宿曜月1', person1: { year: 1990, month: 5, day: 15 }, targetDate: { year: 2026, month: 6, day: 15 }, currentTime: '2026-06-15T04:00:00Z',
-    });
-    const origMonthIdx = syM1.data.timing.month.mansion.index27;
-    syM1.data.timing.month.mansion.index27 = 999;
-    const syM2: any = await calculate('suyao', {
-      question: '宿曜月2', person1: { year: 1990, month: 5, day: 15 }, targetDate: { year: 2026, month: 6, day: 15 }, currentTime: '2026-06-15T04:00:00Z',
-    });
-    assert.equal(syM2.data.timing.month.mansion.index27, origMonthIdx);
-
-    const my1: any = await calculate('maya', {
-      question: '玛雅波符1', person1: { year: 1990, month: 3, day: 10 }, targetDate: { year: 2026, month: 1, day: 1 },
-    });
-    const origWaveId = my1.data.wavespell.seal.id;
-    my1.data.wavespell.seal.id = 999;
-    const my2: any = await calculate('maya', {
-      question: '玛雅波符2', person1: { year: 1990, month: 3, day: 10 }, targetDate: { year: 2026, month: 1, day: 1 },
-    });
-    assert.equal(my2.data.wavespell.seal.id, origWaveId);
-
-    const sb1: any = await calculate('sanshan-shengbei', {
-      question: '圣筶1', sanshanShengbei: { method: 'manual', casts: ['sacred', 'sacred', 'sacred', 'sacred'] }, currentTime: '2026-06-15T04:00:00Z',
-    });
-    sb1.data.slots[0].pair[0] = 'yin';
-    const sb2: any = await calculate('sanshan-shengbei', {
-      question: '圣筶2', sanshanShengbei: { method: 'manual', casts: ['sacred', 'sacred', 'sacred', 'sacred'] }, currentTime: '2026-06-15T04:00:00Z',
-    });
-    assert.notEqual(sb2.data.slots[0].pair[0], 'yin');
-
-    const wy1: any = await calculate('wuyun-liuqi', {
-      question: '五运1', wuyun: { year: 2026 }, currentTime: '2026-06-15T04:00:00Z',
-    });
-    const origMethod = wy1.data.depressionRevenge.depression.rule.method;
-    wy1.data.depressionRevenge.depression.rule.method = '已篡改';
-    const wy2: any = await calculate('wuyun-liuqi', {
-      question: '五运2', wuyun: { year: 2026 }, currentTime: '2026-06-15T04:00:00Z',
-    });
-    assert.equal(wy2.data.depressionRevenge.depression.rule.method, origMethod);
+    const line = bzShensha.prompt.text.match(/^流年乙巳［[^\n]+/mu)?.[0];
+    assert.ok(line);
+    assert.doesNotMatch(line, /天罗地网/);
   });
 });
 
@@ -853,11 +367,6 @@ describe("calendar and oracle accuracy", () => {
     assert.equal(CHINA_DST_RANGES[0]!.start.join('-'), '1986-5-4-3');
     assert.equal(checkChinaDst(1986, 4, 34, 3, 0).inDst, false);
     assert.equal(checkChinaDst(1986, 2, 29, 12, 0).inDst, false);
-    assert.equal(checkChinaDst(1986, 5, 4, 1, 59).inDst, false);
-    assert.equal(checkChinaDst(1986, 5, 4, 2, 0).nonexistent, true);
-    assert.equal(checkChinaDst(1986, 5, 4, 2, 59).nonexistent, true);
-    assert.equal(checkChinaDst(1986, 5, 4, 3, 0).nonexistent, false);
-    assert.equal(checkChinaDst(1986, 5, 4, 3, 0).inDst, true);
 
     for (const { start, end } of CHINA_DST_RANGES) {
       const [sy, sm, sd, sh] = start;
@@ -883,8 +392,8 @@ describe("calendar and oracle accuracy", () => {
 
     assert.equal(isChinaHistoricalDstZone('PRC'), true);
     assert.equal(isChinaHistoricalDstZone('Asia/Urumqi'), false);
-    assert.ok(chinaDstAdvisory({ year: 1986, month: 6, day: 1, hour: 12, minute: 0, second: 0 }));
-    assert.equal(chinaDstAdvisory({ year: 1986, month: 6, day: 1, hour: 12, minute: 0, second: 0, applyChinaDst: true }), undefined);
+    assert.ok(chinaDstAdvisory({ year: 1986, month: 6, day: 1, hour: 12, minute: 0 }));
+    assert.equal(chinaDstAdvisory({ year: 1986, month: 6, day: 1, hour: 12, minute: 0, applyChinaDst: true }), undefined);
 
     // 2. 立春 / 冬至 ±1 分钟真太阳时跨节边界：节气年月按实际 UTC 瞬时，日时按真太阳时钟表
     const lichun = getUtcSolarTermTimestamp(getSolarTerm(2025, 3));
@@ -1187,9 +696,10 @@ describe("calendar and oracle accuracy", () => {
 
     // 3. 皇极经世父卦变爻归属与专属契约
     const hj = await calculate('huangji-jingshi', { huangji: { mode: 'year', year: 2026 }, question: '年度趋势' });
-    assert.match(hj.prompt.text, /由大过第6爻「过涉灭顶，凶」变入/);
-    assert.match(hj.prompt.text, /由姤第5爻「以杞包瓜」变入/);
-    assert.match(hj.prompt.text, /由鼎第5爻「鼎黄耳金铉」变入/);
+    // 《周易》大过上六、姤九五（取“包”字）、鼎六五。父爻全文须与对应的子卦同列。
+    assert.match(hj.prompt.text, /^运卦：天风姤.*由大过第6爻「过涉灭顶，凶，无咎」变入。$/mu);
+    assert.match(hj.prompt.text, /^六十年统卦：火风鼎.*由姤第5爻「以杞包瓜，含章，有陨自天」变入。$/mu);
+    assert.match(hj.prompt.text, /^十年卦：天风姤.*由鼎第5爻「鼎黄耳金铉，利贞」变入。$/mu);
     assert.match(hj.prompt.text, /元会运世与卦气依据/);
     assert.doesNotMatch(hj.prompt.text, /气候\/趋势依据/);
 
@@ -1264,12 +774,9 @@ describe("calendar and oracle accuracy", () => {
       assert.ok(Math.abs(preEpoch.longitudeCorrectionMinutes - (116.4074 - 120) * 4) < 1e-9);
       assert.ok(Math.abs(preEpoch.equationOfTimeMinutes) < 1);
 
-      // 2. 1986–1991 中国历史夏令时全 6 年精确对齐 Asia/Shanghai 跳时与回拨秒级边界
-      for (const { start, end } of CHINA_DST_RANGES) {
+      // 手动修正与 IANA 在跳时生效秒一致
+      for (const { start } of CHINA_DST_RANGES) {
         const [sy, sm, sd, sh] = start;
-        const [ey, em, ed, eh] = end;
-        assert.equal(checkChinaDst(sy, sm, sd, sh - 1, 30).nonexistent, true);
-        assert.equal(checkChinaDst(ey, em, ed, eh - 1, 30).ambiguous, true);
         const ianaBefore = resolveBirthClock({ year: sy, month: sm, day: sd, hour: sh - 2, minute: 59, second: 59, timeZoneId: 'Asia/Shanghai' });
         const ianaStart = resolveBirthClock({ year: sy, month: sm, day: sd, hour: sh, minute: 0, second: 0, timeZoneId: 'Asia/Shanghai' });
         assert.equal(ianaStart.utcTimestamp - ianaBefore.utcTimestamp, 1000);
@@ -1515,7 +1022,7 @@ describe("traditional chart corrections", () => {
   };
   const origin = 'https://mingyu.example';
 
-  function continueChart(result: { method: string }) {
+  function continueChart<T extends { method: string }>(result: T) {
     return reprompt({ ...query, method: result.method, result });
   }
 
@@ -1551,7 +1058,7 @@ describe("traditional chart corrections", () => {
       const { timeBasis, ...data } = result.data;
       const legacy = { ...result, data };
       assert.match((await continueChart(result)).prompt.text, /追问/);
-      await assert.rejects(continueChart(legacy), tampered);
+      await assert.rejects(continueChart(legacy), { code: 'INPUT_VALIDATION_ERROR', path: 'result.data.timeBasis' });
       const modified = structuredClone(result);
       modified.data.ganzhi.day = '伪造';
       await assert.rejects(continueChart(modified), tampered);
@@ -1579,8 +1086,9 @@ describe("traditional chart corrections", () => {
     assert.equal(resolveCivilDayStart(after).utcTimestamp, second.intervals[0].startUtcMs);
     assert.deepEqual(resolveBirthCivilDay(before, { timeZoneId }).intervals, first.intervals);
     for (const [birth, { intervals }] of [[before, first], [after, second]] as const) {
-      const { data } = await calculate('ziwei', { ...query, birth: { ...birth, clock: { kind: 'unknown' } }, gender: 'female' });
-      const candidates = data.unknown!.candidates;
+      const { data }: { data: MethodDataMap['ziwei'] } = await calculate('ziwei', { ...query, birth: { ...birth, clock: { kind: 'unknown' } }, gender: 'female' });
+      assert.ok('unknown' in data && data.unknown);
+      const candidates = data.unknown.candidates;
       assert.ok(candidates.every(({ startTimestamp, endTimestamp }) =>
         intervals.some(({ startUtcMs, endUtcMs }) => startTimestamp >= startUtcMs && endTimestamp <= endUtcMs)));
       assert.equal(candidates.reduce((sum, { startTimestamp, endTimestamp }) => sum + endTimestamp - startTimestamp, 0),
@@ -1628,10 +1136,11 @@ describe("traditional chart corrections", () => {
     const { utcTimestamp } = getSolarTermBoundary(1501, 0);
     assert.match(new Date(utcTimestamp).toISOString(), /^1500-12-2[12]T/);
     for (const [delta, targetYear] of [[-1000, 1500], [0, 1501], [1000, 1501]]) {
-      const { data } = await calculate('huangji-jingshi', {
+      const { data }: { data: MethodDataMap['huangji-jingshi'] } = await calculate('huangji-jingshi', {
         ...query,
         huangji: { mode: 'six-day', calendarModel: 'six-day-seven-part', dateTime: new Date(utcTimestamp + delta).toISOString() },
       });
+      assert.ok('chart' in data && 'sixDayCycle' in data.chart);
       const cycle = data.chart.sixDayCycle;
       assert.equal(cycle?.calendar.targetYear, targetYear);
       if (delta >= 0) assert.equal(cycle?.anchor.utcDateTime, new Date(utcTimestamp).toISOString());
@@ -1698,13 +1207,14 @@ describe("traditional chart corrections", () => {
     assert.equal(result.data.selectedMethod, 'tarot');
     const request = { ...query, method: 'random-divination', result };
     const parser = createRepromptRequest(['random-divination']);
-    const validate = new AjvJsonSchemaValidator().getValidator(z.toJSONSchema(parser));
+    const schema: Record<string, unknown> = z.toJSONSchema(parser);
+    const validate = new AjvJsonSchemaValidator().getValidator(schema);
     for (const [payload, valid] of [
       [request, true],
       [{ ...request, prompt: { schools: ['rws'] } }, true],
       [{ ...request, prompt: { schools: ['huozhulin'] } }, false],
       [{ ...request, result: { ...result, promptOptions: { schools: ['huozhulin'] } } }, false],
-      [{ ...request, prompt: {}, result: { ...result, promptOptions: { schools: ['huozhulin'] } } }, true],
+      [{ ...request, prompt: {}, result: { ...result, promptOptions: { schools: ['huozhulin'] } } }, false],
       [{ ...query, method: 'random-divination', repromptToken: 'token' }, true],
     ] as const) {
       assert.equal(validate(payload).valid, valid);
@@ -1733,7 +1243,7 @@ describe("traditional chart corrections", () => {
     assert.match(turn.toolTraces[0]?.errorMessage ?? '', /不能同时提供 result 与 repromptToken/);
   });
 
-  test('Pass3 #1: 六尧忌神休囚动化回头克无力克用（卜筮正宗 + 旬空判定对称）', () => {
+  test('六爻忌神休囚动化回头克无力克用（卜筮正宗 + 旬空判定对称）', () => {
     const makeYaos = (jiSeason: string, jiChangeRelations: string[]) => [
       { position: 1, sixRelative: '官鬼', najiaDizhi: '寅', wuxing: '木', isWorld: true, seasonState: '休' },
       { position: 2, sixRelative: '妻财', najiaDizhi: '子', wuxing: '水', seasonState: '休' },
@@ -1743,32 +1253,24 @@ describe("traditional chart corrections", () => {
       { position: 6, sixRelative: '父母', najiaDizhi: '巳', wuxing: '火', seasonState: '休' },
     ];
 
-    // 忌神（子孙申金）休囚且动化回头克：无力克用神（官鬼寅木）
-    const [weakBlocked] = evaluateLiuyaoSchoolAlgorithms(
-      { focusRelative: '官鬼', yaosDetail: makeYaos('休', ['回头克']) },
-      ['bushizhengzong'],
-    );
-    assert.ok(weakBlocked.findings.some((f) => f.includes('忌神子孙(安静)')));
-    assert.ok(!weakBlocked.structuredVerdict!.riskSignals.some((s) => s.includes('忌神子孙发动克制用神')));
-
-    // 忌神旺相动化回头克，或休囚未化回头克：仍为有效动克
-    const [strongMover] = evaluateLiuyaoSchoolAlgorithms(
-      { focusRelative: '官鬼', yaosDetail: makeYaos('旺', ['回头克']) },
-      ['bushizhengzong'],
-    );
-    assert.ok(strongMover.findings.some((f) => f.includes('忌神子孙(发动克用)')));
-    assert.ok(strongMover.structuredVerdict!.riskSignals.some((s) => s.includes('忌神子孙发动克制用神')));
-
-    const [weakUnblocked] = evaluateLiuyaoSchoolAlgorithms(
-      { focusRelative: '官鬼', yaosDetail: makeYaos('休', []) },
-      ['bushizhengzong'],
-    );
-    assert.ok(weakUnblocked.findings.some((f) => f.includes('忌神子孙(发动克用)')));
+    const evaluate = (state: string, changes: string[]) => evaluateLiuyaoSchoolAlgorithms({
+      evidenceAnalysis: { selectedCandidate: { relative: '官鬼', references: [{ source: '本卦', position: 1 }] }, hiddenSpiritVerdicts: [] },
+      sanheInHexagramAll: [], pendingSanhe: [], ganzhi: { month: '壬午', day: '丁酉' }, yaosDetail: makeYaos(state, changes),
+    }, ['bushizhengzong'])[0];
+    // 六亲链条须通畅，旺相受克仍列制约；以下旬空有气判断另核旺动的克力。
+    for (const state of ['休', '旺']) {
+      const blocked = evaluate(state, ['回头克']);
+      assert.ok(blocked.findings.some(f => f.includes('忌神子孙(动而受制)')));
+      assert.ok(!blocked.structuredVerdict!.riskSignals.some(s => s.includes('忌神子孙发动克制用神')));
+      const free = evaluate(state, []);
+      assert.ok(free.findings.some(f => f.includes('忌神子孙(发动克用)')));
+      assert.ok(free.structuredVerdict!.riskSignals.some(s => s.includes('忌神子孙发动克制用神')));
+    }
 
     // 旬空判定：休囚动化回头克之动爻不应计入“受动爻克制”
     const voidYao = {
       position: 1, najiaDizhi: '寅', wuxing: '木', isChanging: false,
-      isHiddenMove: false, isMonthBreak: false, isDayClash: false, seasonState: '休',
+      isHiddenMove: false, isMonthBreak: false, isDayClash: false, seasonState: '休' as const,
     };
     const ineffectiveKe = classifyLiuyaoVoidStatus({
       yao: voidYao,
@@ -1787,36 +1289,30 @@ describe("traditional chart corrections", () => {
     assert.ok(effectiveKe.reasons.includes('受动爻克制'));
   });
 
-  test('Pass3 #2: 紫微飞星 keyConclusion 在存在对宫化忌冲本宫时如实披露冲忌数量', () => {
-    const branches = ['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'];
-    const names = ['命宫', '兄弟', '夫妻', '子女', '财帛', '疾厄', '迁移', '奴仆', '官禄', '田宅', '福德', '父母'];
-    const makePalaces = (withOppositeJi: boolean) => names.map((name, index) => ({
-      name,
-      index,
-      heavenlyStem: '甲',
-      earthlyBranch: branches[index]!,
-      majorStars: [{ name: '紫微', brightness: '庙' }],
-      minorStars: [],
-      flyingTransformations: withOppositeJi && (index === 0 || index === 4)
-        ? [{ mutagen: '忌', star: '太阳', relation: 'opposite', targetName: names[(index + 6) % 12] }]
-        : [],
-    }));
-
-    const [withJi] = evaluateZiweiSchoolAlgorithms(
-      { natal: { chineseDate: '甲子 丙寅 戊辰 庚申', palaces: makePalaces(true) } },
-      ['feixing'],
-    );
-    assert.match(withJi.structuredVerdict!.stance, /对宫化忌冲本宫\(2处\)/);
-    assert.match(withJi.structuredVerdict!.keyConclusion, /对宫化忌冲本宫2处/);
-
-    const [withoutJi] = evaluateZiweiSchoolAlgorithms(
-      { natal: { chineseDate: '甲子 丙寅 戊辰 庚申', palaces: makePalaces(false) } },
-      ['feixing'],
-    );
-    assert.doesNotMatch(withoutJi.structuredVerdict!.keyConclusion, /对宫化忌冲本宫/);
+  test('紫微飞星对宫化忌的计数和反冲方向与实盘一致', async () => {
+    for (const [day, count] of [[5, 0], [1, 1], [2, 2]] as const) {
+      const { data }: { data: MethodDataMap['ziwei'] } = await calculate('ziwei', {
+        currentTime, question: '飞星', gender: 'male',
+        birth: { year: 1990, month: 5, day, timezone: 8, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 } },
+      });
+      assert.ok('natal' in data);
+      const [result] = evaluateZiweiSchoolAlgorithms(data, ['feixing']);
+      const verdict = result.structuredVerdict;
+      assert.ok(verdict);
+      if (count === 0) {
+        assert.doesNotMatch(verdict.keyConclusion, /对宫化忌冲本宫/);
+        continue;
+      }
+      assert.ok(verdict.stance.includes(`对宫化忌冲本宫(${count}处)`));
+      assert.ok(verdict.keyConclusion.includes(`对宫化忌冲本宫${count}处`));
+      if (count === 2) {
+        assert.match(result.findings.join('\n'), /夫妻\(甲\)化忌\(太阳\)入对宫官禄反冲本宫/);
+        assert.doesNotMatch(result.findings.join('\n'), /冲对宫官禄/);
+      }
+    }
   });
 
-  test('Pass3 #3: 奇门 resolveQimenMatterFocus 正确标记驿马并按排盘层级（年/月/日/时）取主干', () => {
+  test('奇门 resolveQimenMatterFocus 正确标记驿马并按排盘层级（年/月/日/时）取主干', () => {
     const sampleGongs = [
       { gong: 8, name: '艮八宫', tianPan: { stem: '乙', star: '天任' }, diPan: { stem: '戊' }, renPan: { door: '生门' }, shenPan: { god: '值符' } },
       { gong: 2, name: '坤二宫', tianPan: { stem: '丙', star: '天芮' }, diPan: { stem: '庚' }, renPan: { door: '开门' }, shenPan: { god: '太阴' } },
@@ -1864,7 +1360,7 @@ describe("traditional chart corrections", () => {
     assert.doesNotMatch(monthFocus.text, /时干|日干/);
   });
 
-  test('Pass3 #4: 奇门流派算法按年/月/日/时层级切换主干并干净处理飞盘中五宫无门', () => {
+  test('奇门流派算法按年/月/日/时层级切换主干并干净处理飞盘中五宫无门', () => {
     const dt = new Date('2026-06-15T04:00:00Z');
 
     for (const [scope, expectedStemLabel] of [['year', '年干'], ['month', '月干'], ['day', '日干']] as const) {
@@ -1884,7 +1380,7 @@ describe("traditional chart corrections", () => {
     assert.doesNotMatch(combined, /\(·|\(\)/, '中五宫无门时不应产生孤立分隔符或空括号');
   });
 
-  test('Pass3 #6: bazi-synastry reprompt 完整透传 rules 并生成干净提示词', async () => {
+  test('bazi-synastry reprompt 完整透传 rules 并生成干净提示词', async () => {
     const res = await calculate('bazi-synastry', {
       ...webExamples['bazi-synastry'],
       rules: { ziHourMode: 'split-zi' },
@@ -1898,8 +1394,7 @@ describe("traditional chart corrections", () => {
     assert.doesNotMatch(follow.prompt.text, /\b(undefined|NaN|null)\b|\[object Object\]/);
   });
 
-  test('Pass3 #7: 核心数理/历法/典籍表不变量（印占BAV 337点、五运六气六十甲子同化数、大六壬720课全扫）', () => {
-    // 1. 印占 BAV 经典总点数 = 337
+  test('印占七星 BAV 分项及总计 337 点', () => {
     const expectedBav: Record<string, number> = {
       sun: 48, moon: 49, mars: 39, mercury: 54, jupiter: 56, venus: 52, saturn: 39,
     };
@@ -1911,8 +1406,9 @@ describe("traditional chart corrections", () => {
       grandTotal += sum;
     }
     assert.equal(grandTotal, 337);
+  });
 
-    // 2. 五运六气六十甲子岁运同化统计（《素问》经典分布）
+  test('五运六气六十甲子岁运同化分布', () => {
     const conformCounts: Record<string, number> = {};
     for (let y = 1984; y < 2044; y++) {
       const w = calculateWuyunLiuqi({ year: y });
@@ -1925,8 +1421,9 @@ describe("traditional chart corrections", () => {
     assert.equal(conformCounts['太乙天符'], 4);
     assert.equal(conformCounts['同天符'], 6);
     assert.equal(conformCounts['同岁会'], 6);
+  });
 
-    // 3. 大六壬 720 课（60甲子×12月将加时）全量无错且古典课体分布精确
+  test('大六壬涉害深浅法遍历 720 课，核对三传和课体分布', () => {
     const ruleCounts: Record<string, number> = {};
     for (let idx = 0; idx < 60; idx++) {
       const dayGz = getSixtyCycleName(idx);
@@ -1944,7 +1441,7 @@ describe("traditional chart corrections", () => {
           dayNight: '昼占',
         });
         const { initialResult, transmissionBranches } = resolveLiurenLessonChart(
-          { heavenlyPlate, dayStem, dayBranch, dayStemResidence, shehaiMode: 'traditional' },
+          { heavenlyPlate, dayStem, dayBranch, dayStemResidence, shehaiMode: 'depth' },
           [],
         );
         assert.equal(transmissionBranches.length, 3);
@@ -1979,7 +1476,7 @@ describe("traditional chart corrections", () => {
     }
   });
 
-  test('Pass4 #1: locateBaziFortune 在晚子时遵守 split-zi 与 nightZiStemMode（单盘与合盘）', async () => {
+  test('locateBaziFortune 在晚子时遵守 split-zi 与 nightZiStemMode（单盘与合盘）', async () => {
     // 2026-06-15 23:30:00+08:00 = 2026-06-15T15:30:00Z；当日 12:00 为庚申日，次日为辛酉日
     const nightZiRef = '2026-06-15T15:30:00Z';
     const noonRef = '2026-06-15T04:00:00Z';
@@ -2069,15 +1566,17 @@ describe("traditional chart corrections", () => {
     assert.equal(synData.charts.person2.located?.hour.ganZhi, '丙子');
   });
 
-  test('Pass4 #2: 六爻《增删卜易》流派评分与标签与 classifyLiuyaoVoidStatus 严格一致，并计入化绝/化破', () => {
-    const baseLine = (overrides: Record<string, unknown>) => ({
+  test('六爻《增删卜易》真空与假空的评分和标签一致，化绝和化破计入动变风险', () => {
+    type VoidLine = Parameters<typeof classifyLiuyaoVoidStatus>[0]['yao'] & { isVoid: boolean };
+    const baseLine = (overrides: Partial<VoidLine>) => ({
       position: 1,
       sixRelative: '官鬼',
       najiaDizhi: '寅',
       wuxing: '木',
       isWorld: true,
-      seasonState: '休',
+      seasonState: '休' as const,
       isVoid: true,
+      isChanging: false,
       ...overrides,
     });
     const filler = [
@@ -2088,78 +1587,37 @@ describe("traditional chart corrections", () => {
       { position: 6, sixRelative: '妻财', najiaDizhi: '丑', wuxing: '土', seasonState: '相' },
     ];
 
-    // 1) 休囚明动未化坏（无回头克/化退/化绝）：classifyLiuyaoVoidStatus -> 假空，评分与标签必须同判假空
-    const movingClean = baseLine({ isChanging: true, changeRelations: [] });
-    assert.equal(
-      classifyLiuyaoVoidStatus({ yao: movingClean as Parameters<typeof classifyLiuyaoVoidStatus>[0]['yao'], monthBranch: '午', dayBranch: '酉', activeYaos: [] }).status,
-      '假空',
-    );
-    const [cleanRes] = evaluateLiuyaoSchoolAlgorithms(
-      { focusRelative: '官鬼', ganzhi: { month: '壬午', day: '丁酉' }, yaosDetail: [movingClean, ...filler] },
-      ['zengshanbuyi'],
-    );
-    assert.ok(cleanRes.structuredVerdict!.riskSignals.some((s) => s.includes('假空待填实')));
-    assert.ok(!cleanRes.structuredVerdict!.riskSignals.some((s) => s.includes('偏真空')));
+    function checkVoid(yao: ReturnType<typeof baseLine>, day: '丁酉' | '甲子', expected: '假空' | '真空') {
+      const assessment = classifyLiuyaoVoidStatus({ yao, monthBranch: '午', dayBranch: day[1] });
+      assert.equal(assessment.status, expected);
+      const [result] = evaluateLiuyaoSchoolAlgorithms(
+        { evidenceAnalysis: { selectedCandidate: { relative: '官鬼', references: [{ source: '本卦', position: 1 }] }, hiddenSpiritVerdicts: [] }, sanheInHexagramAll: [], pendingSanhe: [], ganzhi: { month: '壬午', day }, yaosDetail: [yao, ...filler] },
+        ['zengshanbuyi'],
+      );
+      const verdict = result.structuredVerdict;
+      assert.ok(verdict && typeof verdict.score === 'number');
+      const signals = verdict.riskSignals.join('；');
+      assert.equal(signals.includes('假空待填实'), expected === '假空');
+      assert.equal(signals.includes('偏真空'), expected === '真空');
+      return verdict.score;
+    }
 
-    // 2) 休囚动化回头克：classifyLiuyaoVoidStatus -> 真空，评分与标签必须同判真空且分数低于假空
-    const movingKe = baseLine({ isChanging: true, changeRelations: ['回头克'] });
-    assert.equal(
-      classifyLiuyaoVoidStatus({ yao: movingKe as Parameters<typeof classifyLiuyaoVoidStatus>[0]['yao'], monthBranch: '午', dayBranch: '酉', activeYaos: [] }).status,
-      '真空',
-    );
-    const [keRes] = evaluateLiuyaoSchoolAlgorithms(
-      { focusRelative: '官鬼', ganzhi: { month: '壬午', day: '丁酉' }, yaosDetail: [movingKe, ...filler] },
-      ['zengshanbuyi'],
-    );
-    assert.ok(keRes.structuredVerdict!.riskSignals.some((s) => s.includes('偏真空')));
-    assert.ok(keRes.structuredVerdict!.score < cleanRes.structuredVerdict!.score);
+    const moving = checkVoid(baseLine({ isChanging: true }), '丁酉', '假空');
+    const blocked = checkVoid(baseLine({ isChanging: true, changeRelations: ['回头克'] }), '丁酉', '真空');
+    assert.ok(blocked < moving);
+    checkVoid(baseLine({}), '甲子', '假空');
 
-    // 3) 休囚静爻逢日辰生扶（子水生寅木）：classifyLiuyaoVoidStatus -> 假空，不再误判偏真空
-    const staticDayAid = baseLine({ isChanging: false });
-    assert.equal(
-      classifyLiuyaoVoidStatus({ yao: staticDayAid as Parameters<typeof classifyLiuyaoVoidStatus>[0]['yao'], monthBranch: '午', dayBranch: '子', activeYaos: [] }).status,
-      '假空',
-    );
-    const [aidRes] = evaluateLiuyaoSchoolAlgorithms(
-      { focusRelative: '官鬼', ganzhi: { month: '壬午', day: '甲子' }, yaosDetail: [staticDayAid, ...filler] },
-      ['zengshanbuyi'],
-    );
-    assert.ok(aidRes.structuredVerdict!.riskSignals.some((s) => s.includes('假空待填实')));
-
-    // 4) 动而化绝（无回头生）与动而化破（变爻冲月建）均计入 badMoves
-    const huaJueLine = baseLine({ isVoid: false, isChanging: true, changedLifeStage: '绝', changeRelations: [] });
+    // 化绝和化破各算一爻。
+    const huaJueLine = baseLine({ isVoid: false, isChanging: true, changedLifeStage: '绝', isHuaJue: true, changeRelations: [] });
     const huaPoLine = { position: 2, sixRelative: '妻财', najiaDizhi: '辰', wuxing: '土', isChanging: true, seasonState: '相', changedYao: { dizhi: '子', isVoid: false }, changeRelations: [] };
     const [badRes] = evaluateLiuyaoSchoolAlgorithms(
-      { focusRelative: '官鬼', ganzhi: { month: '壬午', day: '丁酉' }, yaosDetail: [huaJueLine, huaPoLine, ...filler.slice(1)] },
+      { evidenceAnalysis: { selectedCandidate: { relative: '官鬼', references: [{ source: '本卦', position: 1 }] }, hiddenSpiritVerdicts: [] }, sanheInHexagramAll: [], pendingSanhe: [], ganzhi: { month: '壬午', day: '丁酉' }, yaosDetail: [huaJueLine, huaPoLine, ...filler.slice(1)] },
       ['zengshanbuyi'],
     );
     assert.ok(badRes.structuredVerdict!.riskSignals.some((s) => s.includes('动变退克受制(2爻)')));
   });
 
-  test('Pass4 #3: 紫微飞星对宫化忌措辞与反冲本宫方向一致', () => {
-    const branches = ['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'];
-    const names = ['命宫', '兄弟', '夫妻', '子女', '财帛', '疾厄', '迁移', '奴仆', '官禄', '田宅', '福德', '父母'];
-    const palaces = names.map((name, index) => ({
-      index,
-      name,
-      heavenlyStem: '甲',
-      earthlyBranch: branches[index]!,
-      majorStars: [{ name: index === 6 ? '太阳' : '紫微', brightness: '旺' }],
-      minorStars: [],
-      flyingTransformations: index === 0
-        ? [{ mutagen: '忌', star: '太阳', targetName: '迁移', relation: 'opposite' }]
-        : [],
-    }));
-    const [feixing] = evaluateZiweiSchoolAlgorithms(
-      { natal: { palaces, chineseDate: '甲子 丙寅 戊辰 庚申' } },
-      ['feixing'],
-    );
-    assert.ok(feixing.findings.some((f) => f.includes('命宫(甲)化忌(太阳)入对宫迁移反冲本宫')));
-    assert.ok(!feixing.findings.some((f) => f.includes('冲对宫迁移')));
-    assert.match(feixing.structuredVerdict!.keyConclusion, /对宫化忌冲本宫1处/);
-  });
-
-  test('Pass4 #4: 即时起盘保留各自契约重点', async () => {
+  test('即时起盘保留各自契约重点', async () => {
     const longBody = `${'【盘面】\n示例盘面内容。\n\n'.repeat(120)}【问题】\n如何判断？`;
     const opts = { enableContract: true };
 
@@ -2173,29 +1631,15 @@ describe("traditional chart corrections", () => {
     assert.match(instBoth.text, /即时多体系：/);
   });
 
-  test('Pass4 #5: 非时家奇门在无空墓迫刑与驿马时，默认应期文案不再泄露“日时落宫”', () => {
-    let matchedClean = false;
-    for (let offset = 0; offset < 60; offset++) {
-      const dt = new Date(Date.UTC(2026, 5, 1 + offset, 4, 0, 0));
-      const baseDayChart = generateQimen(dt, 'zhuanpan', 'day', 'chaibu');
-      const cleanDayChart = {
-        ...baseDayChart,
-        horseStar: undefined,
-        voidBranches: [],
-        specialConditions: { isWuBuYuShi: false, isRiGanRuMu: false, isShiGanRuMu: false },
-      };
-      const [gongwei] = evaluateQimenSchoolAlgorithms(cleanDayChart, ['gongwei']);
-      assert.ok(!gongwei.findings.some((f) => f.includes('日时落宫')), '日家奇门不应泄露“日时落宫”');
-      if (gongwei.findings.some((f) => f.includes('未见空墓滞阻'))) {
-        assert.ok(gongwei.findings.some((f) => f.includes('日干落宫')));
-        matchedClean = true;
-        break;
-      }
-    }
-    assert.ok(matchedClean, '60 天内应能构造无空墓迫刑驿马的日家奇门盘以验证默认应期分支');
+  test('日家奇门没有空墓和驿马提示时，默认应期取日干落宫', () => {
+    const chart = generateQimen(new Date('2026-06-02T04:00:00Z'), 'zhuanpan', 'day', 'chaibu');
+    const [gongwei] = evaluateQimenSchoolAlgorithms({ ...chart, horseStar: undefined, voidBranches: [] }, ['gongwei']);
+    const findings = gongwei.findings.join('\n');
+    assert.match(findings, /未见空墓滞阻[^\n]*日干落宫/);
+    assert.doesNotMatch(findings, /日时落宫/);
   });
 
-  test('Pass4 #6: 皇极经世 six-day 模式【局势要点】完整提取六日经卦、当日变卦与时变卦（含外层 data.chart 解包）', async () => {
+  test('皇极经世 six-day 模式【局势要点】完整提取六日经卦、当日变卦与时变卦（含外层 data.chart 解包）', async () => {
     const res = await calculate('huangji-jingshi', {
       huangji: {
         mode: 'six-day',

@@ -26,6 +26,8 @@ export function SuyaoBoard({ method, data, result, personName }: BoardComponentP
 
   return <BoardShell className="suyao-board-shell" ariaLabel="宿曜占星">
     <BoardHeader {...heading} />
+    {model.ruleSummary && <p className="text-xs text-content-secondary">{model.ruleSummary}</p>}
+    {model.clockNotes.map((line, i) => <p key={i} className="text-xs leading-relaxed">{line}</p>)}
     {model.kind === 'dual' && <AstroChoices className="suyao-mode-tabs" label="宿曜体系视图切换"
       active={selected} onSelect={setMode} options={SUYAO_MODES.map(([value, label]) => ({
         value, label, controls: `${modeId}-${value}`,

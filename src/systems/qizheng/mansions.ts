@@ -27,20 +27,26 @@ const AU_PER_DAY_SPEED_OF_LIGHT = 173.14463267424034;
 /** 公共星历库旋转替代自维护岁差、章动矩阵并补齐恒星周年光行差；输入为实际 UTC。 */
 export function mansionBoundaries(date: Date): QizhengMansionBoundary[] {
   if (!(date instanceof Date) || !Number.isFinite(date.getTime())) throw new Error('距星边界日期无效。');
-  const year = date.getUTCFullYear(), start = Date.UTC(year, 0, 1), end = Date.UTC(year + 1, 0, 1);
-  const decimalYear = year + (date.getTime() - start) / (end - start), years = decimalYear - 2000;
   const time = Astronomy.MakeTime(date), rotation = Astronomy.Rotation_EQJ_ECT(time);
-  const dt = 0.01;
-  const earthMinus = Astronomy.HelioVector(Astronomy.Body.Earth, time.AddDays(-dt));
-  const earthPlus = Astronomy.HelioVector(Astronomy.Body.Earth, time.AddDays(dt));
-  const bx = (earthPlus.x - earthMinus.x) / (2 * dt * AU_PER_DAY_SPEED_OF_LIGHT);
-  const by = (earthPlus.y - earthMinus.y) / (2 * dt * AU_PER_DAY_SPEED_OF_LIGHT);
-  const bz = (earthPlus.z - earthMinus.z) / (2 * dt * AU_PER_DAY_SPEED_OF_LIGHT);
+  // 自行以 J2000.0 TT 起算的儒略年为单位，pmRA 已含 cosδ。只给定切向自行，
+  // 按无径向分量的直线运动外推方向，不能补造距离、视差或径向速度。
+  const mas = time.tt / 365.25 * Math.PI / (180 * 3_600_000);
+  const earth = Astronomy.HelioState(Astronomy.Body.Earth, time);
+  const bx = earth.vx / AU_PER_DAY_SPEED_OF_LIGHT;
+  const by = earth.vy / AU_PER_DAY_SPEED_OF_LIGHT;
+  const bz = earth.vz / AU_PER_DAY_SPEED_OF_LIGHT;
+  const inverseGamma = Math.sqrt(1 - (bx * bx + by * by + bz * bz));
   const boundaries = MANSION_STARS.map((star) => {
-    const dec = (star.decJ2000Degrees + star.pmDecMasPerYear * years / 3_600_000) * Math.PI / 180;
-    const ra = (star.raJ2000Degrees + star.pmRaMasPerYear * years / (3_600_000 * Math.cos(star.decJ2000Degrees * Math.PI / 180))) * Math.PI / 180;
-    const ux = Math.cos(dec) * Math.cos(ra), uy = Math.cos(dec) * Math.sin(ra), uz = Math.sin(dec);
-    const ax = ux + bx, ay = uy + by, az = uz + bz;
+    const dec = star.decJ2000Degrees * Math.PI / 180, ra = star.raJ2000Degrees * Math.PI / 180;
+    const east = star.pmRaMasPerYear * mas, north = star.pmDecMasPerYear * mas;
+    const scale = Math.hypot(1, east, north);
+    const radial = Math.cos(dec) - north * Math.sin(dec);
+    const ux = (radial * Math.cos(ra) - east * Math.sin(ra)) / scale;
+    const uy = (radial * Math.sin(ra) + east * Math.cos(ra)) / scale;
+    const uz = (Math.sin(dec) + north * Math.cos(dec)) / scale;
+    // 地球瞬时日心速度施加周年光行差。洛伦兹变换的公共分母由方向归一化消去。
+    const factor = 1 + (ux * bx + uy * by + uz * bz) / (1 + inverseGamma);
+    const ax = ux * inverseGamma + bx * factor, ay = uy * inverseGamma + by * factor, az = uz * inverseGamma + bz * factor;
     const len = Math.hypot(ax, ay, az);
     const vector = new Astronomy.Vector(ax / len, ay / len, az / len, time);
     const ecliptic = Astronomy.RotateVector(rotation, vector);

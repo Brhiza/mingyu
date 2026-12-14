@@ -4,11 +4,15 @@ import { getBranchWuxing, getStemWuxing, isLiuchong } from '../ganzhi-foundation
 import { getVoidBranches } from '../calendar';
 import { isHuangdaoStar, shichenCautions } from '../shichen-facts';
 import type { assessAlmanacTaboos } from './gods';
-import { hasStatutoryAlmanacHoliday } from './adjudication';
+import { JIE_LU_BY_STEM, lunarFestival } from './adjudication';
+import { conflictCoverage, coverageText } from './participant-evidence';
 
 type Participant = Awaited<ReturnType<typeof participantProfile>>;
 type Match = { support: string[]; caution: string[]; restriction: string | null };
 type Reason = { source: '事项忌项' | '通用限制' | '参与人关系' | '四离四绝' | '交节' | '事项未明确列宜' | '时段限制' | '主要大煞'; text: string; strength: '明确限制' | '条件提示' };
+
+// 新盘及重放都由原始资料生成原因对象。两派筛选仅过滤原因数组，复用同一证据，不从含姓名的文案倒推计分。
+const relationSignals = new WeakMap<Reason, { hasPo: boolean; dominant: boolean }>();
 
 export function participantScreeningReasons(branch: string, participants: Participant[], scope: 'day' | 'hour') {
   const reasons: Reason[] = [];
@@ -21,54 +25,44 @@ export function participantScreeningReasons(branch: string, participants: Partic
       return {
         label: `${conflict.scope === 'year' ? '年支' : '日支'}${conflict.targetBranch}${conflict.type}${detailText ? `:${detailText}` : ''}`,
         heavy: conflict.type === '冲' || (conflict.type === '刑' && !isLightXing),
+        po: conflict.type === '破',
       };
     }));
-    const conflictSets = conflictItems.map((items) => new Set(items.map((i) => i.label)));
-    const heavyLabels = new Set(conflictItems.flat().filter((i) => i.heavy).map((i) => i.label));
-    const union = [...new Set(conflictSets.flatMap((set) => [...set]))];
-    const common = union.filter((item) => conflictSets.every((set) => set.has(item)));
-    const conditional = union.filter((item) => !common.includes(item));
+    const items = conflictItems.flat();
+    const coverage = conflictCoverage(record.outcomes, (_, i) => conflictItems[i]!.map(item => item.label));
+    const common = coverage.filter(c => c.common).map(c => c.label);
+    const conditional = coverage.filter(c => !c.common);
     if (common.length) {
-      const hasHeavy = common.some((item) => heavyLabels.has(item));
-      reasons.push({
+      const shared = items.filter(item => common.includes(item.label));
+      const reason: Reason = {
         source: '参与人关系',
         text: `${person.name}：${scope === 'day' ? '日' : '时'}支${branch}与${common.join('、')}`,
-        strength: hasHeavy ? '明确限制' : '条件提示',
-      });
+        strength: shared.some(item => item.heavy) ? '明确限制' : '条件提示',
+      };
+      relationSignals.set(reason, { hasPo: shared.some(item => item.po), dominant: false });
+      reasons.push(reason);
     }
-    const durations = record.outcomes.map((outcome) => {
-      const span = outcome.intervals?.reduce((sum, it) => sum + Math.max(0, it.endTimestamp - it.startTimestamp), 0) ?? 0;
-      return span > 0 ? span : 1;
-    });
-    const totalDuration = durations.reduce((sum, d) => sum + d, 0) || 1;
-    const annotatedConditional = conditional.map((item) => {
-      const hitDuration = conflictItems.reduce(
-        (sum, items, idx) => sum + (items.some((c) => c.label === item) ? (durations[idx] ?? 0) : 0),
-        0,
-      );
-      const ratio = hitDuration / totalDuration;
-      if (record.outcomes.length >= 2) {
-        const pct = Math.max(1, Math.round(ratio * 100));
-        if (ratio >= 0.5) return `${item}[高概率触发·约${pct}%时段]`;
-        if (ratio < 0.2) return `${item}[低概率·约${pct}%时段]`;
-        return `${item}[中概率·约${pct}%时段]`;
-      }
-      return item;
-    });
-    if (annotatedConditional.length) {
-      reasons.push({
+    if (conditional.length) {
+      const annotatedConditional = conditional.map(({ label, ratio }) => `${label}[${coverageText(ratio)}时段]`);
+      const reason: Reason = {
         source: '参与人关系',
         text: `${person.name}[时段未定]:${scope === 'day' ? '日' : '时'}支${branch}涉${annotatedConditional.join('、')}`,
         strength: '条件提示',
+      };
+      relationSignals.set(reason, {
+        hasPo: items.some(item => item.po && !common.includes(item.label)),
+        dominant: conditional.some(item => item.ratio >= 0.5),
       });
+      reasons.push(reason);
     }
   }
   return reasons;
 }
 
 /** 本次已迁移依据的初筛，结果不等于完整择日结论。 */
-export function screenAlmanac(match: Match, branch: string, participants: Participant[], options: { scope: 'day' | 'hour'; taboos?: ReturnType<typeof assessAlmanacTaboos>; boundary?: string; noUsableHours?: boolean | '条件提示'; hourRestrictions?: { dayBreak: boolean; wuBuYu: boolean }; participantReasons?: readonly Reason[]; strict?: boolean }) {
+export function screenAlmanac(match: Match, branch: string, participants: Participant[], options: { scope: 'day' | 'hour'; taboos?: ReturnType<typeof assessAlmanacTaboos>; boundary?: string; birthWindow?: { text: string; restricted: boolean }; noUsableHours?: boolean | '条件提示'; hourRestrictions?: { dayBreak: boolean; wuBuYu: boolean }; participantReasons?: readonly Reason[]; strict?: boolean }) {
   const reasons: Reason[] = [];
+  if (options.birthWindow) reasons.push({ source: '时段限制', text: options.birthWindow.text, strength: options.birthWindow.restricted ? '明确限制' : '条件提示' });
   if (match.caution.length) reasons.push({ source: '事项忌项', text: `原始忌项命中：${match.caution.join('、')}`, strength: '明确限制' });
   if (match.restriction) reasons.push({ source: '通用限制', text: match.restriction, strength: '明确限制' });
   for (const taboo of options.taboos ?? []) {
@@ -211,40 +205,43 @@ export function buildAlmanacRecommendations(days: readonly DayForRecommendation[
     const majorTabooGods = day.taboos.map((taboo) => taboo.name);
     // 月破与大耗同由日支对冲月建而来，排序只扣一次。
     const majorTabooCount = new Set(orthodoxMajorTaboos.map((t) => (t.name === '大耗' ? '月破' : t.name))).size;
-    const isStatutoryHoliday = hasStatutoryAlmanacHoliday(day.lunarDate);
-    const hasHighProbDayConflict = day.screening.reasons.some((r) => r.source === '参与人关系' && r.text.includes('高概率触发'));
+    const festival = lunarFestival(day.lunarDate);
+    const hasDominantDayConflict = day.screening.reasons.some(r => relationSignals.get(r)?.dominant);
     const isHuangdao = isHuangdaoStar(day.twelveStar);
     const starLuck = day.traditionalFacts.twentyEightStar.luck;
     const DAYTIME_BRANCHES = new Set(['卯', '辰', '巳', '午', '未', '申', '酉']);
     const civilDayBranch = day.ganzhi?.day?.[1] ?? '';
+    // 两派共用的逐时清筛。通书民俗项只经各自的 day / nextDay 输入影响当日及晚子。
+    // 先核完所有时段，再排序；展示上限不得决定是否有吉时。
+    const blocks = new Set<string>();
+    const reject = (why: string): never[] => { blocks.add(why); return []; };
     const bestHours = day.hours.flatMap((hour) => {
       const { screening: { status }, preference, match, ganzhi, twelveStar, effectiveDayGanZhi } = hour;
-      if (status === '有明确限制' || !preference.withinWorkHours) return [];
+      if (!preference.withinWorkHours) return [];
+      if (status === '有明确限制' || match.restriction) return reject('时段初筛限制');
       const { dayBreak, wuBuYu } = shichenCautions(ganzhi, effectiveDayGanZhi ?? day.ganzhi?.day);
       const listed = status === '未见已列限制', supported = match.support.length > 0;
       const hourBranch = ganzhi[1] ?? '';
       const effectiveKongWang = effectiveDayGanZhi ? getVoidBranches(effectiveDayGanZhi) : day.traditionalFacts.kongWang;
       const isVoidHour = Boolean(effectiveKongWang?.includes(hourBranch));
       const civilDayClash = hour.name === '晚子时' && Boolean(civilDayBranch && isLiuchong(hourBranch, civilDayBranch));
-      const participantPo = hour.screening.reasons.some((r) => r.source === '参与人关系' && /破/u.test(r.text));
+      const participantPo = hour.screening.reasons.some(r => relationSignals.get(r)?.hasPo);
       const isZaoZi = hour.name === '早子时';
       const huangdao = isHuangdaoStar(twelveStar);
-      const isDarkSelfPunish = !huangdao && Boolean(civilDayBranch && hourBranch === civilDayBranch && '辰午酉亥'.includes(hourBranch));
-      const hasHighProbConflict = hour.screening.reasons.some((r) => r.source === '参与人关系' && r.text.includes('高概率触发'));
-      if (hour.name === '晚子时' && (nextDayRestricted || civilDayClash || (hasHighProbConflict && participantPo))) return [];
-      const timePrior = DAYTIME_BRANCHES.has(hourBranch) ? 12 : isZaoZi ? -30 : hour.name === '晚子时' ? -24 : -10;
-      const clashPenalty = (civilDayClash ? -24 : 0) + (participantPo ? -10 : 0) + (dayBreak ? -28 : 0) + (wuBuYu ? -24 : 0) + (isDarkSelfPunish ? -12 : 0) + (hasHighProbConflict ? -18 : 0);
-      const score = (listed ? supported ? 10 : 2 : 0) + (supported ? 6 : -4) + (huangdao ? 4 : 0)
-        + (isVoidHour ? -3 : 0) + timePrior + clashPenalty + (preference.preferredTime ? 3 : 0) + (hour.baziMatch?.scoreDelta ?? 0);
+      const hasDominantConflict = hour.screening.reasons.some(r => relationSignals.get(r)?.dominant);
+      if (hour.name === '晚子时' && (nextDayRestricted || civilDayClash)) return reject('晚子冲日或次日受限');
+      if (hasDominantConflict) return reject('参与人冲刑害破覆盖至少半数候选时长');
+      if (!huangdao) return reject('黑道');
+      if (isZaoZi) return reject('早子');
+      if (dayBreak || wuBuYu) return reject(dayBreak ? '日破时' : '五不遇时');
+      if (isVoidHour) return reject('日旬空');
+      const effectiveStem = (effectiveDayGanZhi ?? day.ganzhi?.day)?.[0] ?? '';
+      if (JIE_LU_BY_STEM[effectiveStem]?.includes(hourBranch)) return reject('截路空亡');
+      const timePrior = DAYTIME_BRANCHES.has(hourBranch) ? 12 : hour.name === '晚子时' ? -24 : -10;
+      const score = (listed ? supported ? 10 : 2 : 0) + (supported ? 6 : -4) + 4
+        + timePrior + (participantPo ? -10 : 0) + (preference.preferredTime ? 3 : 0) + (hour.baziMatch?.scoreDelta ?? 0);
       const hourCautions = [
-        dayBreak && '日破时',
-        wuBuYu && '五不遇时',
-        civilDayClash && `冲当日日支(${civilDayBranch})`,
-        isZaoZi && '早子时(凌晨非办公·跨日界风险)',
         hour.name === '晚子时' && '次日干支日界',
-        isDarkSelfPunish && '黑道·日支自刑',
-        hasHighProbConflict && '参与人高概率冲刑',
-        isVoidHour && '日旬空',
         !supported && '原始时宜未明确列宜',
       ].filter((item): item is string => Boolean(item));
       return [{ score, hour: {
@@ -252,26 +249,28 @@ export function buildAlmanacRecommendations(days: readonly DayForRecommendation[
         ...(hourCautions.length ? { hourCautions } : {}),
         ...(hour.baziMatch ? { baziMatchSummary: hour.baziMatch.summary } : {}),
       } }];
-    }).sort((a, b) => b.score - a.score).slice(0, 5).map(({ hour }) => hour);
+    }).sort((a, b) => b.score - a.score).map(({ hour }) => hour);
     const w = reference.rankWeights;
     const closedPenalty = day.dayOfficer === '闭' && !day.match.support.length ? -15 : 0;
-    const holidayPenalty = isStatutoryHoliday ? -10 : 0;
+    const holidayPenalty = festival ? -10 : 0;
     const folkTabooPenalty = folkTaboos.length * -4;
-    const highProbConflictPenalty = hasHighProbDayConflict ? -6 : 0;
+    const dominantConflictPenalty = hasDominantDayConflict ? -6 : 0;
     const rankScore = w.status[day.screening.status] + (day.match.support.length ? w.support : 0)
       + (day.match.caution.length ? w.caution : 0) + w.taboo * majorTabooCount + folkTabooPenalty
       + w.auspicious * Math.min(3, keyAuspiciousGods.length) + (isHuangdao ? w.huangdao : 0)
       + (FAVORABLE_OFFICERS.has(day.dayOfficer) ? w.favorableOfficer : 0) + (CAUTION_OFFICERS.has(day.dayOfficer) ? w.cautionOfficer : 0)
-      + closedPenalty + holidayPenalty + highProbConflictPenalty
+      + closedPenalty + holidayPenalty + dominantConflictPenalty
       + (starLuck === '吉' ? w.goodStar : 0) + (day.preference.matchesWeekend ? w.weekend : 0) + (day.baziMatch?.scoreDelta ?? 0);
     const hasTopBlessing = keyAuspiciousGods.some((name) => reference.topBlessings.includes(name));
     const hasPrimaryBaziClash = Boolean(day.baziMatch?.hasPrimaryUnfavorable);
-    const bestHoursReason = bestHours.length ? undefined : day.screening.reasons.find((reason) => reason.source === '时段限制');
+    const timeLimit = day.screening.reasons.find(reason => reason.source === '时段限制' && reason.strength === '明确限制');
+    const bestHoursReason = bestHours.length ? undefined : timeLimit?.text
+      ?? `所选时窗未筛出可用黄道时辰${blocks.size ? `（${[...blocks].join('、')}）` : ''}`;
     const tier: '优选' | '次选' | '慎用' =
       day.screening.status === '未见已列限制'
       && bestHours.length > 0
       && majorTabooGods.length === 0
-      && !isStatutoryHoliday
+      && !festival
       && !CAUTION_OFFICERS.has(day.dayOfficer)
       && day.dayOfficer !== '危'
       && !hasPrimaryBaziClash
@@ -292,13 +291,16 @@ export function buildAlmanacRecommendations(days: readonly DayForRecommendation[
       majorTabooGods,
       ...(day.baziMatch ? { baziMatchSummary: day.baziMatch.summary } : {}),
       bestHours,
-      ...(bestHoursReason?.strength === '明确限制' ? { bestHoursReason: bestHoursReason.text } : {}),
+      ...(bestHoursReason ? { bestHoursReason } : {}),
     };
   });
   const hasMajorBreakTaboo = (d: (typeof evaluated)[number]) =>
     d.majorTabooGods.some((g) => g === '岁破' || g === '月破') ? 1 : 0;
+  const tierOrder = { 优选: 0, 次选: 1, 慎用: 2 };
   const sorted = evaluated.sort((a, b) =>
-    (b.tier === a.tier ? hasMajorBreakTaboo(a) - hasMajorBreakTaboo(b) : 0)
+    tierOrder[a.tier] - tierOrder[b.tier]
+    || hasMajorBreakTaboo(a) - hasMajorBreakTaboo(b)
+    || Number(!a.bestHours.length) - Number(!b.bestHours.length)
     || (b.rankScore - a.rankScore)
     || a.date.localeCompare(b.date));
   return {

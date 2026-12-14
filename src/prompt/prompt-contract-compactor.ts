@@ -1,5 +1,4 @@
-const BRIEF_GUARDRAIL_RE =
-  /高风险现实领域边界|医疗与地域边界|成长与潜质焦点|多候选考时|多分支范围|多候选起名|严禁私自选|严禁编造|严禁将“绝命|多体系边界|运势多体系|即时多体系|双盘对照|范围边界|一事一占|断事|断法|牌阵断法|符文断法|体系隔离|审盘断法|时间窗锁定/;
+import { compactReadingContract } from './schools/contract';
 
 const BRIEF_BOTTOM_PRIORITY_RE =
   /高风险现实领域边界|医疗与地域边界|成长与潜质焦点|多候选考时|多分支范围|多候选起名|多体系边界|运势多体系|即时多体系|双盘对照/;
@@ -7,7 +6,8 @@ const BRIEF_BOTTOM_PRIORITY_RE =
 function compactBriefOutputLine(line: string): string {
   if (/【(?:用户自定义规则框架|AI 报告输出规范|指定解读框架)】/.test(line)) return line;
   if (line.startsWith('输出格式（精简直白）')) return line;
-  if (/^(?:输出格式[：:]\s*(?:直接给准确的北京时间|先列所查卦辞|仅针对所问汉字))/.test(line)) return line;
+  // 只压缩通用格式。查表、范围、日历、分支与命名等专用格式携带不可替换的约束。
+  if (line.startsWith('输出格式：') && !/「## (核心结论|核心定调)」/u.test(line)) return line;
   if (line.includes('核心定调') && line.includes('行动与避坑')) {
     return '输出格式（精简直白）：按「## 核心定调」「## 关键节点与依据」「## 行动与避坑」三段输出。';
   }
@@ -36,13 +36,18 @@ export function compactContractForBrief(body: string): string {
       selections.push(line);
       continue;
     }
+    if (line.startsWith('解读次序：')) {
+      selections.push(compactReadingContract(line));
+      continue;
+    }
     if (line.startsWith('直接依上方引擎结果作答')) {
       leads.push('事实锁定：仅依已列引擎结果直答，不重算、不编造原文或日期；缺项如实简述。');
       continue;
     }
     if (line.startsWith('紧扣上方「')) {
       const cardGuard = /严禁编造签诗[^。]*。|严禁将“绝命[^。]*。/.exec(line)?.[0] ?? '';
-      leads.push(`事实锁定：仅依牌签直答，先说人话再点依据；不重算、不编造、不回显【】标题。${cardGuard}`);
+      const focus = /^紧扣上方「([^」]+)」/u.exec(line)?.[1] ?? '已列事实';
+      leads.push(`事实锁定：仅依「${focus}」直答，不重算、不编造、不回显【】标题。追问沿用原盘。${cardGuard}`);
       continue;
     }
     if (line.startsWith('前置定盘核验：')) {
@@ -59,9 +64,8 @@ export function compactContractForBrief(body: string): string {
       formats.push(compactBriefOutputLine(line));
       continue;
     }
-    if (BRIEF_GUARDRAIL_RE.test(line)) {
-      (BRIEF_BOTTOM_PRIORITY_RE.test(line) ? bottomGuardrails : normalGuardrails).push(line);
-    }
+    // 余下的术数规则默认保留，避免新规则因未进入关键词名单而静默消失。
+    (BRIEF_BOTTOM_PRIORITY_RE.test(line) ? bottomGuardrails : normalGuardrails).push(line);
   }
   return [...leads, ...selections, ...formats, ...normalGuardrails, ...bottomGuardrails]
     .map((line, index) => `${index + 1}. ${line}`)

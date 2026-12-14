@@ -1,5 +1,5 @@
 import { formatReferenceClassics, type ReferenceClassicEntry } from '../classics/index';
-import { doorElements } from './palace';
+import { eightDoorElements } from './palace';
 import { isKe } from '../ganzhi-foundation';
 import type { QimenData } from './types';
 import reference from '../qimen-reference.json';
@@ -15,8 +15,8 @@ export function formatQimenReference(data: QimenData, lifetime = false) {
     }
     if (entry.id === 'qimen-door-palace-control') {
       const hasControl = (doorControls: boolean) => data.jiuGongGe.some((palace) => {
-        const door = doorElements[palace.renPan.door];
-        return palace.gong !== 5 && Boolean(door) &&
+        const door = eightDoorElements[palace.renPan.door];
+        return Boolean(door) &&
           (doorControls ? isKe(door, palace.element) : isKe(palace.element, door));
       });
       const hits = [hasControl(true) && '门迫（门克宫）', hasControl(false) && '宫迫（宫克门）'].filter(Boolean);

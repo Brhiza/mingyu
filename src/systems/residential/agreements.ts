@@ -1,3 +1,4 @@
+import { mingGuaBoundaryLabel } from '../bazhai/foundation';
 import { resolveXuankongEvaluationYun } from '../xuankong';
 import { hasFiveSha, hasTwoSha } from '../xuankong/rules';
 import type {
@@ -51,7 +52,7 @@ export function buildAgreements(params: {
     items.push({
       level: '资料不足',
       title: '命卦随出生年界候选变化',
-      detail: '同一坐向下，立春前后命卦候选可得同组或异组；请补充出生月日或准确时刻核定命卦。',
+      detail: `同一坐向下，${mingGuaBoundaryLabel(bazhaiData?.input.person.kind === 'birth' ? bazhaiData.input.person.yearBoundary : undefined)}前后命卦候选可得同组或异组；请补充出生月日或准确时刻核定命卦。`,
     });
   }
   if (bazhaiData && xuanData) {

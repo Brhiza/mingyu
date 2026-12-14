@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
 import {
+  type SuyaoData,
   calculateSuyaoMonthFlow,
   calculateSuyaoYearFlow,
   computeSanjiuRelation,
@@ -18,7 +19,7 @@ import {
 } from '../../src/systems/suyao/mansions28';
 import { createDefaultPersonalCase } from '../../src/web/workspace/cases-store';
 import { buildCompatibilityChartPayload, buildPersonalChartPayload } from '../../src/web/workspace/chart-payloads';
-import worker from '../../src/worker';
+import { checkWorkerCalculation } from '../fixtures/worker';
 import { buildHumanDesignTopicFocusBlock } from '../../src/systems/human-design/topic-focus';
 import { buildMayaTopicFocusBlock } from '../../src/systems/maya/topic-focus';
 import { buildSuyaoTopicFocusBlock } from '../../src/systems/suyao/topic-focus';
@@ -63,8 +64,27 @@ test('宿曜闰月分半口径按下一常月计算后半月凌犯日', async ()
   });
   assert.match(result.prompt.text, /闰月上半月历表凌犯期.*农历 1 至 14 日/);
   assert.match(result.prompt.text, /闰月下半月按下一常月起例，另有历表凌犯期（公历 2023-04-06 至 2023-04-19）/);
-  const safeDays = result.prompt.text.split('\n').filter((line) => line.includes('本月非凌犯期'));
-  assert.ok(safeDays.every((line) => !/农历2月(?:1[6-9]|2\d)日/.test(line)));
+  const safeDays = result.prompt.text.split('\n').filter(line => line.includes('本月非凌犯期'));
+  assert.deepEqual(safeDays.flatMap(line => line.match(/农历\d+月\d+日/g) ?? []), ['农历2月15日']);
+});
+
+test('未指定目标日时按当前日期取流月，闰四月十六切换到五月起例', async () => {
+  for (const [day, lunarDay, effectiveMonth, mansion, text] of [
+    [6, 15, 4, '毕', /闰4月（公历.*值毕宿/],
+    [7, 16, 5, '参', /闰4月（宿曜按五月起例）.*值参宿/],
+  ] as const) {
+    const result = await calculate('suyao', {
+      currentTime: `2020-06-0${day}T12:00:00+08:00`, question: '本月协作运势如何？',
+      person1: { year: 1990, month: 5, day: 10, timezone: 8 },
+      options: { leapMonthPolicy: 'split_15' },
+    });
+    const { timing } = result.data as SuyaoData;
+    assert.equal(timing.day.lunarDay, lunarDay);
+    assert.equal(timing.month.isLeapMonth, true);
+    assert.equal(timing.month.lunarMonth, effectiveMonth);
+    assert.equal(timing.month.mansion.name, mansion);
+    assert.match(result.prompt.text, text);
+  }
 });
 
 test('宿曜占星：三九秘法方向性（角0 vs 房3 近距离安坏主客）与闰月分界规则', async () => {
@@ -117,20 +137,7 @@ test('宿曜占星：双人合盘、目标日值日宿、reprompt 防篡改、HT
   saved.data.person1.lunarMansion.index27 = (saved.data.person1.lunarMansion.index27 + 1) % 27;
   await assert.rejects(() => reprompt({ method: 'suyao', result: saved, question: '追问' }), /不一致/);
 
-  const env = { ASSETS: { fetch: async () => new Response('asset') }, ENABLED_METHODS: 'suyao' };
-  const send = (path: string, body: unknown) =>
-    worker.fetch(
-      new Request(`https://local${path}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-        body: JSON.stringify(body),
-      }),
-      env,
-    );
-  const http = await send('/api/calculate', { method: 'suyao', input });
-  assert.equal(http.status, 200);
-  const mcp = await send('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'suyao', arguments: input } });
-  assert.equal(mcp.status, 200);
+  await checkWorkerCalculation('suyao', input);
 });
 
 test('宿曜占星：未知出生时间透传 omits 时分且正确标记 clockProvided 为 false', async () => {

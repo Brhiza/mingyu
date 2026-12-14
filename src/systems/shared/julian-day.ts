@@ -10,11 +10,20 @@ export function julianDayToTimestamp(julianDay: number): number {
   return (julianDay - UNIX_EPOCH_JD) * DAY_MS;
 }
 
-export function jdToUtcIso(julianDay: number): string {
-  return new Date(Math.round(julianDayToTimestamp(julianDay))).toISOString();
+/** 只在交接、显示等按最近整毫秒判定的边界舍入，求根仍使用连续 JD。 */
+export function julianDayToRoundedTimestamp(julianDay: number): number {
+  return Math.round(julianDayToTimestamp(julianDay));
 }
 
-/** Format a JD with the historical Julian-to-Gregorian cutover and day-end clamping. */
+/** JDN 是该公历日正午的 JD，日首在其前半日。 */
+export function jdnToUtcMidnight(jdn: number): number {
+  return julianDayToTimestamp(jdn - 0.5);
+}
+
+export function jdToUtcIso(julianDay: number): string {
+  return new Date(julianDayToRoundedTimestamp(julianDay)).toISOString();
+}
+
 function pad2(n: number): string {
   return String(Math.trunc(n)).padStart(2, '0');
 }
@@ -23,6 +32,7 @@ function pad3(n: number): string {
   return String(Math.trunc(n)).padStart(3, '0');
 }
 
+/** Format a JD with the historical Julian-to-Gregorian cutover and day-end clamping. */
 export function julianDayToUtcIso(jdUt: number): string {
   const jdPlusHalf = jdUt + 0.5;
   const z = Math.floor(jdPlusHalf);

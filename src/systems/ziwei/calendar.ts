@@ -2,8 +2,11 @@ import catalog from './data/calendar-catalog.json';
 import { SolarDay } from 'tyme4ts';
 import { createLunarDateReader } from '../lunar-calendar';
 import { getDivinationTime, getSolarYmdHmsPillars } from '../calendar';
-import { getYearSixtyCycle } from '../ganzhi-foundation';
-import { EARTHLY_BRANCHES, HEAVENLY_STEMS, TIGER_RULE } from './constants';
+import { getYearSixtyCycle, getYinOffsetGanZhi } from '../ganzhi-foundation';
+import { civilShichenHours } from '../shared/shichen';
+export { formatCivilDate as formatSolarDate } from '../shared/fixed-offset-time';
+import { adjustedLunarMonthIndex, resolveLeapMonthOffset } from './birth-offsets';
+import { EARTHLY_BRANCHES, HEAVENLY_STEMS } from './constants';
 import { inputError } from '../../core/domain-error-base';
 import type {
   ChineseDatePillars,
@@ -36,10 +39,6 @@ export interface SimpleClockTime {
 export function fixIndex(index: number, max = 12): number {
   const modded = ((index % max) + max) % max;
   return modded === 0 ? 0 : modded;
-}
-
-export function formatSolarDate(date: SimpleSolarDate): string {
-  return `${String(date.year).padStart(4, '0')}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;
 }
 
 export function parseSolarDate(dateStr: string): SimpleSolarDate {
@@ -121,13 +120,7 @@ function splitGanZhi(name: string): [HeavenlyStem, EarthlyBranch] {
   return [name[0] as HeavenlyStem, name[1] as EarthlyBranch];
 }
 
-export function resolveLeapMonthOffset(
-  lunar: Pick<LunarDateParts, 'isLeap' | 'lunarDay'>,
-  timeIndex: number,
-  leapMonthMode: LeapMonthMode,
-): number {
-  return Number(lunar.isLeap && (leapMonthMode === 'next' || leapMonthMode !== 'same' && lunar.lunarDay > 15));
-}
+export { resolveLeapMonthOffset };
 
 export function getStemBranchSet(
   date: SimpleSolarDate,
@@ -141,7 +134,7 @@ export function getStemBranchSet(
   },
 ): ChineseDatePillars {
   const clampedTimeIndex = Math.max(0, Math.min(12, Math.trunc(timeIndex)));
-  const repHour = Math.max(clampedTimeIndex * 2 - 1, 0);
+  const repHour = civilShichenHours(clampedTimeIndex).startHour;
   const moment = options.solarTermMoment;
   const lunar = options.yearDivide === 'exact' && options.monthDivide === 'exact'
     ? undefined : readLunarDate(SolarDay.fromYmd(date.year, date.month, date.day));
@@ -166,10 +159,7 @@ export function getStemBranchSet(
     const rawMonth = lunar!.signedMonth;
     const offset = resolveLeapMonthOffset({ isLeap: rawMonth < 0, lunarDay: lunar!.day }, timeIndex, options.leapMonthMode ?? 'split-15');
     const monthOffset = Math.abs(rawMonth) - 1 + offset;
-    const startStem = TIGER_RULE[lunarYearPillar![0]];
-    const stem = HEAVENLY_STEMS[fixIndex(HEAVENLY_STEMS.indexOf(startStem) + monthOffset, 10)];
-    const branch = EARTHLY_BRANCHES[fixIndex(2 + monthOffset)];
-    monthly = [stem, branch];
+    monthly = splitGanZhi(getYinOffsetGanZhi(HEAVENLY_STEMS.indexOf(lunarYearPillar![0]), monthOffset));
   }
 
   const daily = splitGanZhi(repPillars.day);
@@ -190,9 +180,7 @@ export function fixLunarMonthIndex(
   leapMonthMode: LeapMonthMode | boolean,
 ): number {
   const mode: LeapMonthMode = typeof leapMonthMode === 'boolean' ? (leapMonthMode ? 'split-15' : 'same') : leapMonthMode;
-  const lunar = solarToLunarInfo(date);
-  const offset = resolveLeapMonthOffset(lunar, timeIndex, mode);
-  return fixIndex(lunar.lunarMonth - 1 + offset);
+  return adjustedLunarMonthIndex(solarToLunarInfo(date), timeIndex, mode);
 }
 
 /**

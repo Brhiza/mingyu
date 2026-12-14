@@ -1,3 +1,4 @@
+import { fortuneCalendarWarnings } from '../../../../systems/fortune/calendar-warnings';
 import '../shared/boards-common.css';
 import './natal-east.css';
 import { DetailList } from '../shared/BoardLayout';
@@ -17,7 +18,7 @@ export function FortuneBoard({ data, result }: BoardComponentProps) {
   if (!rec || !overview || !calendar) return null;
 
   const scope = rec.scopeLabel ?? '运势';
-  const score = typeof overview.overallScore === 'number' ? overview.overallScore : 70;
+  const score = Number.isFinite(overview.overallScore) ? overview.overallScore : undefined;
   const gz = calendar.ganzhi;
   const guide = overview.actionGuide;
   const lucky = guide?.luckyElements;
@@ -38,24 +39,27 @@ export function FortuneBoard({ data, result }: BoardComponentProps) {
       <BoardHeader title={`${rec.targetLabel ?? ''}${scope}`} subtitle={overview.headline} badges={[
         { text: scope, tone: 'accent' },
         ...(rec.mode === 'personalized' ? [{ text: `定制 · ${rec.caseName || '已选档案'}`, tone: 'good' as const }] : []),
-        { text: `${overview.overallTier ?? '平稳'} · ${score}分`, tone: score >= 74 ? 'good' : score >= 62 ? 'neutral' : 'warn' },
+        { text: [overview.overallTier, score === undefined ? '未评分' : `${score}分`].filter(Boolean).join(' · '),
+          tone: score === undefined ? 'neutral' : score >= 74 ? 'good' : score >= 62 ? 'neutral' : 'warn' },
       ]} />
       <BoardMetaGrid items={[
         ['公历 / 农历', `${calendar.targetDate ?? ''} · ${calendar.lunarDate ?? ''}（${calendar.weekday ?? ''}）`],
-        ['流时干支', gz && `${gz.year ?? ''}年 ${gz.month ?? ''}月 ${gz.day ?? ''}日`],
+        ['历法核对', fortuneCalendarWarnings(rec).join(' ')],
+        ['未参与计算', rec.omitted?.map(o => o.reason).join(' ')],
+        ['年月日干支', gz && `${gz.year ?? ''}年 ${gz.month ?? ''}月 ${gz.day ?? ''}日`],
         ['节气 / 值神', `${calendar.solarTerm ?? ''} · ${calendar.dayOfficer ?? ''}日 · ${calendar.twelveStar ?? ''}`],
         ['冲煞 / 二十八宿', `${calendar.clash ?? ''} · ${calendar.twentyEightStar ?? ''}宿`],
         ['开运吉象', luckySummary],
         ['趋吉 / 避谨', [suitable && `宜:${suitable}`, caution && `慎:${caution}`].filter(Boolean).join(' ｜ ')],
       ]} />
       <BoardMiniCardGrid title="五维运势趋势速览" items={dimensions} describe={(dimension) => {
-        const trend = dimension.trend ?? '平';
+        const trend = dimension.trend;
         const tone = trend === '旺' ? 'good' : trend === '谨' ? 'bad' : undefined;
         return {
           title: dimension.label ?? '维度',
           tone,
           badge: <span className={`wb-badge wb-badge-${tone === 'bad' ? 'warn' : tone ?? 'neutral'}`}>
-            {trend} · {typeof dimension.score === 'number' ? dimension.score : 68}分
+            {[trend, Number.isFinite(dimension.score) ? `${dimension.score}分` : '未评分'].filter(Boolean).join(' · ')}
           </span>,
           range: dimension.summary || undefined,
         };

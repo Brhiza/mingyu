@@ -1,5 +1,5 @@
 import { LU_SHEN as lu, YANG_STEM_YANG_REN as blade } from '../shared/shensha-tables';
-import { getTenStar, TEN_STAR_NAMES, type TenStarName } from '../ganzhi-foundation';
+import { getTenStar, type TenStarName } from '../ganzhi-foundation';
 import { stemElementOf } from './natal-facts';
 import type { BaziPillar, PillarName } from './pillars';
 import type { buildTransformation } from './transformation';
@@ -12,14 +12,6 @@ type Pillars = Record<PillarName, BaziPillar>;
 const exposedOrder = ['month', 'hour', 'year'] as const;
 
 export type OrdinaryPatternRule = TenStarName | 'jian-lu' | 'month-blade';
-const ordinaryRulesByLabel = new Map<string, OrdinaryPatternRule>([
-  ...TEN_STAR_NAMES.flatMap((god): [string, OrdinaryPatternRule][] => [[`${god}格`, god], [`杂气${god}格`, god]]),
-  ['偏官格', '七杀'], ['杂气偏官格', '七杀'], ['建禄格', 'jian-lu'],
-  ['月刃格', 'month-blade'], ['阳刃格', 'month-blade'], ['羊刃格', 'month-blade'],
-]);
-
-/** 兼容仅保存了完整中文格名的旧盘。 */
-export const ordinaryPatternRuleFromLabel = (label: string) => ordinaryRulesByLabel.get(label);
 
 /** 普通月令取格只生成候选，不抢先排除特殊格、合化或格局成败。 */
 export function buildOrdinaryPattern(pillars: Pillars, commanderStem: string) {
@@ -90,5 +82,7 @@ export function summarizePattern(ordinary: ReturnType<typeof buildOrdinaryPatter
     ...(companions.length ? { externalCompanions: companions } : {}),
     ...(patternMode !== 'standard' ? { mode: patternMode } : {}), limitation: patternMode === 'special-first'
       ? '化气、曲直、从财、从儿、专旺及通用从格优先，其次采用火制得力的金神格，再取普通月令格；其余外格列为兼象；格局成败与最终用神见格局裁定与用神层。'
-      : '按化气、曲直、从儿、从财、专旺、通用从格与普通月令路线完成一级排序；格局成败与最终用神见格局裁定与用神层。' };
+      : patternMode === 'main-qi-first'
+        ? '本气优先直接取月支本气格，透干候选和特殊格条件另列参照；格局成败与最终用神见格局裁定与用神层。'
+        : '按化气、曲直、从财、从儿、专旺、通用从格与普通月令路线完成一级排序；格局成败与最终用神见格局裁定与用神层。' };
 }

@@ -1,8 +1,10 @@
 import catalog from './ziwei/data/independent-ziwei-synastry-catalog.json';
 import { isGenericOverviewOnly, parseQuestionContext, stripNegatedClauses } from './question-context';
 import { civilYmdFromIso, resolveIsMinor } from './minor-guard';
+import { natalCivilDay } from './shared/natal-age';
 import { substituteSynastryNames } from './shared/declarative';
-import { formatZiweiStarLabel } from './ziwei/rules-and-boundary';
+import { promptSynastryNames } from '../prompt/prompt-question';
+import { formatZiweiStarLabel } from './ziwei/palace-utils';
 import { normalizeZiweiPalaceName, resolveEffectivePalaceMajorStars } from './ziwei/index';
 import { locateCrossFlying } from './ziwei-cross-flying';
 import { buildZiweiSynastryFlyingBalance } from './ziwei-synastry-balance';
@@ -27,10 +29,17 @@ const CLUSTER_CONTRAST_NOTES: Record<string, string> = {
   '机月同梁|日月巨门': '谋划遇表达：机月同梁偏温和协调，日月巨门偏外显沟通与观点碰撞',
 };
 
-export function isMinorZiweiSynastryCase(data: ZiweiSynastryData, question: string): boolean {
-  const refCivil = civilYmdFromIso(data.input.referenceTime, false)
-    ?? (data.input.syncYears?.startYear ? { year: data.input.syncYears.startYear, month: 6, day: 15 } : civilYmdFromIso(undefined, true));
-  return resolveIsMinor({ births: [data.input.person1.birth, data.input.person2.birth], ref: refCivil, question });
+export function isMinorZiweiSynastryCase(data: ZiweiSynastryData, question: string, currentTime?: string): boolean {
+  const reference = data.input.referenceTime ?? currentTime;
+  return (['person1', 'person2'] as const).some((id) => {
+    const { birth, candidateIndex } = data.input[id];
+    const chart = data.charts[id];
+    const start = 'basis' in chart ? chart.basis.utcDateTime : chart.unknown.candidates[candidateIndex ?? 0]?.startTimestamp;
+    const birthday = start !== undefined ? natalCivilDay(start, birth) : birth;
+    const ref = reference ? natalCivilDay(reference, birth)
+      : data.input.syncYears ? { year: data.input.syncYears.startYear, month: 1, day: 1 } : civilYmdFromIso(undefined, true);
+    return resolveIsMinor({ birth: birthday, ref, question });
+  });
 }
 
 export function resolveEffectiveZiweiSynastryRelationship(
@@ -136,21 +145,19 @@ export function buildZiweiSynastryRelationshipBlock(
   data: ZiweiSynastryData,
   question: string,
   peopleInput?: Record<ZiweiSynastryPersonId, string>,
+  currentTime?: string,
 ): string {
   if (!data.selected) return '';
   let relationship = resolveEffectiveZiweiSynastryRelationship(data.input.relationship, question);
   if (relationship === 'general') return '';
-  const isMinorCase = isMinorZiweiSynastryCase(data, question);
+  const isMinorCase = isMinorZiweiSynastryCase(data, question, currentTime);
   if (isMinorCase && (relationship === 'marriage' || relationship === 'inlaws')) relationship = 'children';
   const role = roles[relationship];
   if (!role) return '';
 
   const isChildren = relationship === 'children';
   const suppressRomantic = isChildren || isMinorCase;
-  const people: Record<ZiweiSynastryPersonId, string> = peopleInput ?? {
-    person1: data.input.person1.name?.trim() || '第一人',
-    person2: data.input.person2.name?.trim() || '第二人',
-  };
+  const people: Record<ZiweiSynastryPersonId, string> = peopleInput ?? promptSynastryNames(data.input);
   const replaceNames = (text: string) => substituteSynastryNames(text, people);
 
   const focusList = [...(RELATION_FOCUS_PALACES[relationship] ?? ['命', '夫妻'])];

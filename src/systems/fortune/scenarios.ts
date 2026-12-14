@@ -2,7 +2,7 @@ import scenariosData from './data/scenarios.json';
 import { normalizeDayOfficer } from './calibration';
 import { normalizeZiweiPalaceName } from '../ziwei/palace-utils';
 import { pickSeeded } from './seed';
-import { scoreSingleCalendarDay, type MinimalBaziDayContext } from './timeline';
+import { dayRating, scoreSingleCalendarDay, type MinimalBaziDayContext } from './timeline';
 import { remember } from './cache';
 import { indexBy } from '../shared/declarative';
 import type { DailyHourSlice, FortuneCalendarContext, FortuneDimension, FortuneOverview, FortuneQimenSummary, FortuneScope, MonthlyDaySlice, YearlyMonthSlice } from './types';
@@ -71,6 +71,7 @@ export interface ScenarioInputData {
   calendar: Pick<FortuneCalendarContext, 'year' | 'month' | 'day' | 'dayOfficer' | 'ganzhi'>;
   qimenSummary?: FortuneQimenSummary | null;
   baziSummary?: MinimalBaziDayContext | null;
+  timelineNatal?: MinimalBaziDayContext;
   overview: Pick<FortuneOverview, 'overallScore'> & {
     dimensions: readonly ScenarioDimension[];
     actionGuide: { suitable: readonly string[]; caution: readonly string[] };
@@ -78,7 +79,7 @@ export interface ScenarioInputData {
   timeline: {
     hours?: readonly DailyHourSlice[];
     days?: ReadonlyArray<Omit<MonthlyDaySlice, 'weekdayIndex'>>;
-    months?: ReadonlyArray<Omit<YearlyMonthSlice, 'sampleTime' | 'wuyunQiStep' | 'wuyunQiRelation' | 'ziweiLunarDate' | 'ziweiMutagens'>>;
+    months?: readonly YearlyMonthSlice[];
   };
 }
 
@@ -100,9 +101,10 @@ type ScoreDay = (year: number, month: number, day: number) => ScoredCalendarDay 
 
 function pickScenarioBestHour(key: ScenarioKey, hours: readonly DailyHourSlice[]): ScenarioBestTiming | undefined {
   const { preferredTenGods } = meta.get(key)!;
-  const awake = hours.filter(({ range }) => isAwakeHour(range));
-  const best = bestByScore(awake.length ? awake : hours, ({ score, rating, tenGod }) =>
-    (score ?? scenariosData.hours[rating].score) + (tenGod && preferredTenGods.includes(tenGod) ? 5 : 0));
+  const usable = hours.filter(h => !h.generalOnly && h.rating !== '慎');
+  const awake = usable.filter(({ range }) => isAwakeHour(range));
+  const best = bestByScore(awake.length ? awake : usable, ({ score, tenGod }) =>
+    score + (tenGod && preferredTenGods.includes(tenGod) ? 5 : 0));
   return best && { label: `最佳时段：${best.range.replace('-', '–')}`, subLabel: scenariosData.hours[best.rating].copy };
 }
 
@@ -133,16 +135,17 @@ function rankScenarioDays(
 ): ScenarioDayFinderResult {
   const profile = meta.get(key);
   if (!profile) return { bestDays: [] };
-  const candidates: Array<{ pick: ScenarioDayPick; weighted: number }> = [];
+  const candidates: Array<{ pick: ScenarioDayPick; weighted: number; caution: boolean }> = [];
 
   for (const { y, m, d, offset, title, weekday } of futureCalendarDays(year, month, day, days)) {
     const evaluated = scoreDay(y, m, d);
-    if (!evaluated) continue;
+    if (!evaluated || evaluated.generalOnly) continue;
     const officer = normalizeDayOfficer(evaluated.dayOfficer);
     const officerBonus = profile.preferredOfficers.includes(officer) ? 5 : 0;
     const tenGodBonus = evaluated.tenGod && profile.preferredTenGods.includes(evaluated.tenGod) ? 4 : 0;
     const label = offset < 3 ? `${title} ${m}/${d} ${weekday}` : `${m}月${d}日 ${weekday}`;
     candidates.push({
+      caution: evaluated.rating === '慎用',
       weighted: evaluated.score + officerBonus + tenGodBonus,
       pick: {
         year: y,
@@ -156,12 +159,13 @@ function rankScenarioDays(
     });
   }
 
-  const byBest = [...candidates].sort((a, b) => b.weighted - a.weighted);
-  const avoidCandidate = bestByScore(candidates, ({ weighted }) => -weighted);
+  // 场景附加分只在同类日期内排序，不能让慎用日同时成为首选。
+  const byBest = candidates.filter(c => !c.caution).sort((a, b) => b.weighted - a.weighted);
+  const avoidCandidate = bestByScore(candidates.filter(c => c.caution), ({ weighted }) => -weighted);
 
   return {
     bestDays: byBest.slice(0, 3).map((x) => x.pick),
-    ...(avoidCandidate && avoidCandidate.pick.score < 63 ? { avoidDay: avoidCandidate.pick } : {}),
+    ...(avoidCandidate ? { avoidDay: avoidCandidate.pick } : {}),
   };
 }
 
@@ -176,7 +180,7 @@ function findRescheduleDay(
   const found = rankScenarioDays(key, year, month, day, 7, scoreDay);
   const top = found.bestDays[0];
   if (!top || top.score < Math.max(74, currentScore + 5)) return;
-  const rating = top.score >= 78 ? '优选' : top.score <= 60 ? '慎用' : '平稳';
+  const rating = dayRating(top.score);
   const { tag, ...date } = top;
   return { ...date, reason: dayReason(rating, key) };
 }
@@ -195,7 +199,7 @@ export function buildScenarioVerdicts(input: ScenarioInputData): FortuneScenario
     ?? bestByScore(overview.dimensions, ({ score }) => score)?.id ?? 'career';
   const { year, month, day } = calendar;
   const dateSeed = `${scope}:${year}-${month}-${day}:${calendar.ganzhi.day}:${qimenSummary?.zhiShi ?? ''}:${baziSummary?.dayMaster ?? ''}`;
-  const scoreDay = calendarDayScorer(baziSummary);
+  const scoreDay = calendarDayScorer(input.timelineNatal ?? baziSummary);
   const scoredDays = new Map<number, ScoredCalendarDay | null>();
   const sharedDayScore: ScoreDay = (year, month, day) =>
     remember(scoredDays, Date.UTC(year, month - 1, day), 7, () => scoreDay(year, month, day));
@@ -223,15 +227,18 @@ export function buildScenarioVerdicts(input: ScenarioInputData): FortuneScenario
     if (scope === 'daily') {
       bestTiming = pickScenarioBestHour(key, timeline.hours ?? []);
       if (score < 70) rescheduleTip = findRescheduleDay(key, year, month, day, score, sharedDayScore);
-    } else if (scope === 'monthly' && timeline.days?.length) {
-      const bestDay = bestByScore(timeline.days, ({ dayOfficer, tenGod, score }) => {
+    } else if (scope === 'monthly' && timeline.days?.some(d => !d.generalOnly)) {
+      const periods = timeline.days.flatMap(d => d.segments.filter(p => !p.generalOnly && p.rating !== '慎用').map(p => ({
+        ...p, day: d.day, date: d.date, weekday: d.weekday, dayOfficer: d.dayOfficer, split: d.segments.length > 1,
+      })));
+      const bestDay = bestByScore(periods, ({ dayOfficer, tenGod, score }) => {
         const officerBonus = profile.preferredOfficers.includes(normalizeDayOfficer(dayOfficer)) ? 4 : 0;
         const tenGodBonus = tenGod && profile.preferredTenGods.includes(tenGod) ? 4 : 0;
         return score + officerBonus + tenGodBonus;
-      })!;
-      bestTiming = {
+      });
+      if (bestDay) bestTiming = {
         label: `本月最佳：${Number(bestDay.date.slice(5, 7))}月${bestDay.day}日 ${bestDay.weekday}（${bestDay.score}分）`,
-        subLabel: dayReason(bestDay.rating, key),
+        subLabel: `${bestDay.split ? bestDay.span + ' · ' : ''}${dayReason(bestDay.rating, key)}`,
         jumpDate: {
           scope: 'daily',
           year: Number(bestDay.date.slice(0, 4)),
@@ -239,21 +246,21 @@ export function buildScenarioVerdicts(input: ScenarioInputData): FortuneScenario
           day: bestDay.day,
         },
       };
-    } else if (scope === 'yearly' && timeline.months?.length) {
-      const bestMonth = bestByScore(timeline.months, ({ tenGod, ziweiPalace, score }) => {
+    } else if (scope === 'yearly' && timeline.months?.some(m => !m.generalOnly)) {
+      const bestMonth = bestByScore(timeline.months.flatMap(m => m.segments).filter(m => !m.generalOnly && m.trend !== '谨'), ({ tenGod, ziweiPalace, score }) => {
         const tenGodBonus = tenGod && profile.preferredTenGods.includes(tenGod) ? 4 : 0;
         const palaceBonus = ziweiPalace && profile.preferredPalaceKeys.has(normalizeZiweiPalaceName(ziweiPalace)) ? 3 : 0;
         return score + tenGodBonus + palaceBonus;
-      })!;
-      const ym = /^(\d{4})-(\d{2})/.exec(bestMonth.startDate);
-      const monthNumLabel = ym ? `${Number(ym[2])}月` : bestMonth.jieName;
-      bestTiming = {
-        label: `全年最佳：${monthNumLabel}（${bestMonth.jieName}后 · ${bestMonth.score}分）`,
+      });
+      const ym = bestMonth && /^(\d{4})-(\d{2})/.exec(bestMonth.startDate);
+      const monthNumLabel = ym ? `${Number(ym[2])}月` : bestMonth?.jieName;
+      if (bestMonth) bestTiming = {
+        label: `年内时段：${monthNumLabel}（${bestMonth.jieName}后 · ${bestMonth.score}分）`,
         subLabel:
           bestMonth.trend === '旺'
-            ? `${bestMonth.startDate.slice(5)} ~ ${bestMonth.endDate.slice(5)} · 全年机会最集中的发力月，适合重点推进`
-            : `${bestMonth.startDate.slice(5)} ~ ${bestMonth.endDate.slice(5)} · 全年节奏相对较稳的推进月`,
-        ...(ym ? { jumpDate: { scope: 'monthly' as const, year: Number(ym[1]), month: Number(ym[2]) } } : {}),
+            ? `${bestMonth.span} · 适合重点推进`
+            : `${bestMonth.span} · 结合实际条件把握节奏`,
+        ...(ym && Number(ym[1]) <= 2100 ? { jumpDate: { scope: 'monthly' as const, year: Number(ym[1]), month: Number(ym[2]) } } : {}),
       };
     }
 
@@ -279,16 +286,22 @@ export function buildDayPeriodRhythm(
 ): DayPeriodSlice[] {
   if (!hours?.length) return [];
 
-  return scenariosData.dayPeriods.map(({ key, label, range, matchRanges }) => {
-    const slice = hours.filter((h) => matchRanges.includes(h.range));
-    const scores = slice.map((h) => h.score ?? (h.rating === '吉' ? 80 : h.rating === '平' ? 70 : 56));
-    const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 70;
-    const status: DayPeriodSlice['status'] = avg >= 77 ? '旺' : avg >= 62 ? '平' : '谨';
+  return scenariosData.dayPeriods.filter(p => hours.some(h => !h.generalOnly && p.matchRanges.includes(h.shichenRange))).map(({ key, label, matchRanges }) => {
+    const slice = hours.filter(h => !h.generalOnly && matchRanges.includes(h.shichenRange));
+    const range = `${slice[0]!.range.split('-')[0]}–${slice.at(-1)!.range.split('-')[1]}`;
+    // 每个时辰原有权重相同。若中途交运或出生，先在同一时辰内按有效时长汇总。
+    const scores = matchRanges.flatMap(slot => {
+      const group = slice.filter(h => h.shichenRange === slot);
+      const duration = group.reduce((sum, h) => sum + h.durationSeconds, 0);
+      if (!duration) return [];
+      return [group.reduce((sum, h) => sum + h.durationSeconds * h.score, 0) / duration];
+    });
+    const avg = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
+    const usable = slice.filter(h => h.rating !== '慎');
+    const status: DayPeriodSlice['status'] = !usable.length ? '谨' : avg >= 77 ? '旺' : avg >= 62 ? '平' : '谨';
     const tone: DayPeriodSlice['tone'] = status === '旺' ? 'good' : status === '谨' ? 'caution' : 'neutral';
 
-    const bestHour = [...slice].sort(
-      (a, b) => (b.score ?? (b.rating === '吉' ? 78 : 65)) - (a.score ?? (a.rating === '吉' ? 78 : 65)),
-    )[0];
+    const bestHour = bestByScore(usable, h => h.score);
     const cautionHour = slice.find((h) => h.rating === '慎');
 
     const bestRange = bestHour?.range.replace('-', '–');
@@ -312,13 +325,14 @@ export function buildSevenDayBarPoints(
   baziSummary?: MinimalBaziDayContext | null,
 ): SevenDayBarPoint[] {
   const score = calendarDayScorer(baziSummary);
-  return futureCalendarDays(year, month, day, 7).map(({ y, m, d, title, dateKey }) => {
+  return futureCalendarDays(year, month, day, 7).flatMap(({ y, m, d, title }) => {
     const scored = score(y, m, d);
-    const appearance = scored ? scenariosData.dayAppearance[scored.rating] : { tone: 'neutral', status: '平稳', tag: '平稳' };
-    return {
-      dateKey: scored?.date ?? dateKey, year: y, month: m, day: d, title, dateLabel: `${m}/${d}`,
-      dayGanZhi: scored?.dayGanZhi ?? '', score: scored?.score ?? 68, ...appearance,
+    if (!scored) return [];
+    const appearance = scenariosData.dayAppearance[scored.rating];
+    return [{
+      dateKey: scored.date, year: y, month: m, day: d, title, dateLabel: `${m}/${d}`,
+      dayGanZhi: scored.dayGanZhi, score: scored.score, ...appearance,
       tone: appearance.tone as SevenDayBarPoint['tone'], status: appearance.status as SevenDayBarPoint['status'],
-    };
+    }];
   });
 }

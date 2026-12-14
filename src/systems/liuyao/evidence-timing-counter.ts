@@ -1,12 +1,13 @@
-import { matchRules } from '../shared/declarative';
 import { LIUCHONG_MAP } from '../ganzhi-foundation';
 import tables from './data/evidence-data.json';
 import type { LiuyaoChart } from './chart';
 import type { LiuyaoYaoDetail } from './types';
-import { getBranchWuxing, isKe, isSheng } from './relations';
+import { getBranchWuxing, isKe } from './relations';
 import { evidenceText } from './evidence-text';
-import { getChangeRelations } from './line-evidence';
+import { assessLiuyaoTransfer, moverLimits } from './line-strength';
+import { selectLiuyaoUsefulLine } from './useful-line';
 import { formatHexagramRelations } from './evidence-format';
+import { TABOO_ACTIVE_COUNTER_KEY } from './evidence-types';
 import type {
   LiuyaoLineFact,
   LiuyaoHiddenSpiritFact,
@@ -51,16 +52,15 @@ export function buildLiuyaoTimingAndSummary(params: {
   const voidHiddenFacts = hiddenSpiritFacts.filter((item) => item.isVoid);
   const voidOwners = [...voidLineFacts, ...voidHiddenFacts];
   if (voidOwners.length) {
-    const voidLocations = [
+    const voidHits = [
       ...voidLineFacts.flatMap(({ isVoid, position, najia, changedYao }) => [
-        ...(isVoid ? [`第${position}爻${najia.branch}`] : []),
-        ...(changedYao?.isVoid ? [`第${position}爻变爻${changedYao.branch}`] : []),
+        ...(isVoid ? [{ label: `第${position}爻`, source: najia }] : []),
+        ...(changedYao?.isVoid ? [{ label: `第${position}爻变爻`, source: changedYao }] : []),
       ]),
-      ...voidHiddenFacts.map(({ position, najia }) => `第${position}爻伏神${najia.branch}`),
+      ...voidHiddenFacts.map(({ position, najia }) => ({ label: `第${position}爻伏神`, source: najia })),
     ];
-    const voidOwnersInfo = voidOwners.map((item) => {
-      const br = item.najia.branch;
-      const wuxing = item.najia.wuxing;
+    const voidLocations = voidHits.map(({ label, source }) => label + source.branch);
+    const voidOwnersInfo = voidHits.map(({ source: { branch: br, wuxing } }) => {
       const clashBranch = LIUCHONG_MAP[br as keyof typeof LIUCHONG_MAP] ?? '';
       const clashEl = clashBranch ? getBranchWuxing(clashBranch) : '';
       const clashControl = Boolean(wuxing && clashEl && isKe(clashEl, wuxing));
@@ -112,7 +112,7 @@ export function buildLiuyaoCounterAndSummary(params: {
   selectedCandidate: LiuyaoUsefulGodCandidate | null;
   activeYaos: LiuyaoYaoDetail[];
 }) {
-  const { data, candidates, selectedCandidate, activeYaos } = params;
+  const { data, candidates, selectedCandidate: focusCandidate, activeYaos } = params;
   const counterEvidenceFacts: LiuyaoCounterEvidenceFact[] = candidates
     .filter((candidate) => candidate.constraints.length > 0)
     .flatMap((candidate, candidateIndex) => {
@@ -149,30 +149,14 @@ export function buildLiuyaoCounterAndSummary(params: {
     });
 
   // 1) 忌神明动/暗动克制用神（含贪生忘克通关与忌神自损救应核验）
-  const focusCandidate = selectedCandidate ?? candidates[0] ?? null;
+  // 候选列表还包含世应及类象。只有已选定的候选才能派生原忌。
   const focusElem = focusCandidate?.references[0]?.wuxing ?? '';
   if (focusCandidate && focusElem) {
-    const focusPositions = new Set(
-      focusCandidate.references.filter((r) => r.source === '本卦').map((r) => r.position),
-    );
-    const activeTabooYaos = activeYaos.filter(
-      (y) => !focusPositions.has(y.position) && isKe(y.wuxing, focusElem),
-    );
-    const activeSourceYaos = activeYaos.filter(
-      (y) => !focusPositions.has(y.position) && isSheng(y.wuxing, focusElem),
-    );
+    const monthBranch = data.ganzhi.month[1];
+    const target = selectLiuyaoUsefulLine(data.yaosDetail, focusCandidate) ?? { wuxing: focusElem };
+    const { taboos: activeTabooYaos, sources, readySources, readyTaboos, connected } = assessLiuyaoTransfer(activeYaos, target, monthBranch);
     if (activeTabooYaos.length) {
-      const impaired = activeTabooYaos.map((yao) => {
-        const relations = getChangeRelations(yao);
-        return matchRules(yao, [
-          { when: () => relations.includes('回头克'), produce: '化回头克' },
-          { when: (line) => line.changeDirection === '化退神', produce: '化退神' },
-          { when: (line) => relations.includes('化空') || Boolean(line.changedYao?.isVoid), produce: '化空' },
-          { when: (line) => line.changedLifeStage === '绝' && !relations.includes('回头生'), produce: '化绝' },
-          { when: (line) => Boolean(line.isMonthBreak), produce: '月破' },
-          { when: (line) => line.isVoid, produce: '旬空' },
-        ]);
-      });
+      const impaired = activeTabooYaos.map(yao => moverLimits(yao, monthBranch));
       const describeMove = (line: LiuyaoYaoDetail) =>
         `第${line.position}爻${line.sixRelative}${line.najiaDizhi}${line.wuxing}${line.isChanging ? '明动' : '暗动'}`;
       const tabooDesc = activeTabooYaos.map((line, index) => {
@@ -180,22 +164,24 @@ export function buildLiuyaoCounterAndSummary(params: {
         return describeMove(line) + (tags.length ? `（自身见${tags.join('、')}，克力受限）` : '');
       }).join('、');
       const mitigationParts: string[] = [];
-      if (activeSourceYaos.length) {
-        mitigationParts.push(`原神${activeSourceYaos.map(describeMove).join('、')}同动形成贪生忘克通关，克制可转为连续相生`);
+      if (connected) {
+        mitigationParts.push(`原神${readySources.map(describeMove).join('、')}同动形成贪生忘克通关，克制可转为连续相生`);
       }
       if (impaired.every((tags) => tags.length > 0)) {
         mitigationParts.push('发动忌神皆带空破退克等自损，直接克伤之力打折');
       }
-      const detail = mitigationParts.length
-        ? `忌神${tabooDesc}克制${focusCandidate.label}；但见救应：${mitigationParts.join('；')}`
-        : `忌神${tabooDesc}克制${focusCandidate.label}，且盘面未见原神同动通关或忌神自损救应`;
+      const pressure = readyTaboos.length ? '克制' : '受制，暂不能有效克制';
+      const unconnected = !connected && sources.length ? '，原忌虽同动但受制，未成通关' : '';
+      const detail = `忌神${tabooDesc}${pressure}${focusCandidate.label}${unconnected}` + (mitigationParts.length
+        ? `；但见救应：${mitigationParts.join('；')}`
+        : '，且盘面未见原神有效同动通关或忌神自损救应');
       counterEvidenceFacts.push({
-        key: 'liuyao:counter:taboo-active',
+        key: TABOO_ACTIVE_COUNTER_KEY,
         ownerCandidateKey: focusCandidate.key,
         candidateLabel: `${focusCandidate.label}忌神动克`,
         status: '已触发',
         detail,
-        referenceKeys: activeTabooYaos.map((y) => `liuyao:reference:line:${y.position}`),
+        referenceKeys: [...activeTabooYaos, ...sources].map((y) => `liuyao:reference:line:${y.position}`),
         promptText: `${focusCandidate.label}忌神动克反证：${detail}`,
         ...evidenceText('counterEvidence', 'tabooActive'),
       });

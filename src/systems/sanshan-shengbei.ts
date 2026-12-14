@@ -1,39 +1,38 @@
+import { readingEvidence } from './school-algorithms/format';
 import reference from './data/sanshan-shengbei-reference.json';
 import { bulletList, formatSections, indexBy, kvLine, matchRules, fillTemplate } from './shared/declarative';
 
 import { isSnapshotTimestamp, makeSnapshotTimeBasis, verifySnapshotTime } from '../prompt/reprompt/snapshot-verifier';
 import { inputError } from '../core/domain-error-base';
-import { snapshotTampered } from '../core/snapshot-verify';
-import { sameJsonValue } from '../core/json-value';
+import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
 import type { z } from 'zod';
 import { resolvePromptSelection } from '../prompt/prompt-selection';
 import type { sanshanShengbeiInput } from '../schemas/index';
 import { trueSolarTime } from './astronomy/true-solar';
 import {
   EARTHLY_BRANCHES,
-  getProlepticGregorianDaySixtyCycle,
   getSolarTermBoundaries,
   getSolarTermPillarsAt,
 } from './calendar';
-import { getCivilDateTimeAtFixedOffset } from './shared/civil-time';
-import { getHourSixtyCycle, JIE_TERM_MONTH_INDEX } from './ganzhi-foundation';
+import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
+import { JIE_TERM_MONTH_INDEX } from './ganzhi-foundation';
+import { civilDayHour } from './shared/divination-clock';
 import { randomContext } from './random';
+import { BEI_KINDS, MAX_RECASTS, hasExtraRecast, recastStatus, rollSanshanCast,
+  type BeiKind, type BeiFace, type RecastStatus, type Recast } from './shared/shengbei';
+export { rollPhysicalBei, type BeiKind, type BeiFace, type RecastStatus } from './shared/shengbei';
 import { buildMethodSituationDigest } from './situation-digest';
 import { buildSanshanTopicFocus } from './oracle-topic-focus';
 
 type Input = z.infer<typeof sanshanShengbeiInput>;
 
-export type BeiKind = 'sacred' | 'laugh' | 'yin';
-export type BeiFace = 'yang' | 'yin';
 export type Trit = 1 | 0 | -1;
-export type SlotIndex = 0 | 1 | 2 | 3;
+export type SlotIndex = Recast['slot'];
 export type DrawMethod = 'random' | 'manual' | 'interactive';
-export type RecastStatus = 'resolved' | 'suspended' | 'pending';
 export type PatrolStrategyId = 'wenying' | 'wuying' | 'xunjing' | 'anmiao' | 'guanhou';
 export type ClimateId = 'ji' | 'lin' | 'feng' | 'wu' | 'huo' | 'lian';
 
 type Four<T> = [T, T, T, T];
-type Recast = { slot: SlotIndex; throws: BeiKind[] };
 type TimeStandard = 'beijing' | 'true-solar';
 type Mode = '界石铁局' | '单眼破局' | '双眼转圜' | '云雾笑山';
 type Trend = '铁局守恒' | '活眼未落' | '云开见霁' | '山雨欲来' | '移山易势';
@@ -76,13 +75,6 @@ export function resolvePatrolStrategy([t0, t1, t2, t3]: readonly [Trit, Trit, Tr
   return { ...PATROL_STRATEGIES[t2 === 1 ? 'wuying' : 'anmiao'] };
 }
 
-export function rollPhysicalBei(rng: ReturnType<typeof randomContext>): { kind: BeiKind; pair: readonly [BeiFace, BeiFace] } {
-  const faceA: BeiFace = rng.integer(2) === 0 ? 'yang' : 'yin';
-  const faceB: BeiFace = rng.integer(2) === 0 ? 'yang' : 'yin';
-  const kind = faceA !== faceB ? 'sacred' : faceA === 'yang' ? 'laugh' : 'yin';
-  return { kind, pair: [faceA, faceB] };
-}
-
 function resolveTimeContext(timestamp: number, timeStandard: 'beijing' | 'true-solar', longitude?: number) {
   if (!Number.isSafeInteger(timestamp) || !Number.isFinite(new Date(timestamp).getTime())) {
     throw inputError('起局时间无效。', 'divinationTime');
@@ -94,28 +86,27 @@ function resolveTimeContext(timestamp: number, timeStandard: 'beijing' | 'true-s
   }
   const dayClock = getCivilDateTimeAtFixedOffset(new Date(effectiveTs));
   const { year, month, jieName } = getSolarTermPillarsAt(timestamp);
-  const day = getProlepticGregorianDaySixtyCycle(dayClock);
-  const ganzhi = { year, month, day, hour: getHourSixtyCycle(day, dayClock.hour) };
+  const ganzhi = { year, month, ...civilDayHour(dayClock) };
   const { active: activeTerm, next: nextTerm } = getSolarTermBoundaries(timestamp, 'all');
-  const currentTermName = activeTerm?.term.getName() ?? jieName;
-  const nextTermName = nextTerm?.term.getName() ?? '';
-  const nextJieWall = nextTerm ? getCivilDateTimeAtFixedOffset(new Date(nextTerm.utcTimestamp)) : dayClock;
-  const nextJieDate = `${String(nextJieWall.year).padStart(4, '0')}-${String(nextJieWall.month).padStart(2, '0')}-${String(nextJieWall.day).padStart(2, '0')}`;
-  const jieMonthIndex = JIE_TERM_MONTH_INDEX[jieName] ?? 0;
+  const jieMonthIndex = JIE_TERM_MONTH_INDEX[jieName];
+  if (!activeTerm || !nextTerm || jieMonthIndex === undefined) throw inputError('占时缺少完整节气或月建资料。', 'divinationTime');
+  const nextJieBeijing = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(nextTerm.utcTimestamp)));
 
   return {
-    ganzhi, solarTerm: { currentJie: currentTermName, jieMonthIndex, nextJieName: nextTermName, nextJieDate },
+    ganzhi, solarTerm: { currentJie: activeTerm.term.getName(), jieMonthIndex, startTimestamp: activeTerm.utcTimestamp,
+      nextJieName: nextTerm.term.getName(), nextJieTimestamp: nextTerm.utcTimestamp, nextJieBeijing },
   };
 }
 
 function recastTrace({ slot, seat, domain }: Seat, throws: BeiKind[]): RecastTrace {
   const finalKind = throws.at(-1) ?? 'laugh';
   const labels = throws.map((kind) => BEI_META[kind].label);
-  const status = finalKind !== 'laugh' ? 'resolved' : throws.length >= 3 ? 'suspended' : 'pending';
+  const status = recastStatus(throws);
   const noteKey = !throws.length ? 'none' : finalKind === 'laugh' ? status as 'suspended' | 'pending' : finalKind;
   return {
     slot, seat, domain, throws: [...throws], labels, finalKind, status,
-    finalLabel: !throws.length ? '笑杯（未复掷）' : finalKind === 'laugh' ? '重笑悬眼' : BEI_META[finalKind].label,
+    finalLabel: !throws.length ? '笑杯（未复掷）' : status === 'pending' ? '笑杯（待续掷）'
+      : status === 'suspended' ? '重笑悬眼' : BEI_META[finalKind].label,
     finalTrit: BEI_META[finalKind].trit,
     note: fillTemplate(reference.recastNotes[noteKey], { seat, labels: labels.join(' → ') }),
   };
@@ -146,7 +137,8 @@ function buildCoreData(params: {
   const entries = indexBy(recasts, ({ slot }) => slot);
   const recastTraces = laughSlots.map((slot) => recastTrace(seats[slot], entries.get(slot)?.throws ?? []));
   const hasPendingRecast = recastTraces.some(({ status }) => status === 'pending');
-  const resolved = recastTraces.some(({ status }) => status === 'resolved');
+  // 仍可续掷与三笑停掷都不等于落地；实际升降差保留，终局走势、转格须待全局落定。
+  const settled = recastTraces.every(({ status }) => status === 'resolved');
   const resolvedBySlot = indexBy(recastTraces, ({ slot }) => slot);
   const kinds = casts.map((kind, slot) => resolvedBySlot.get(slot as SlotIndex)?.finalKind ?? kind) as Four<BeiKind>;
   const describe = (source: Four<BeiKind>) => {
@@ -161,11 +153,11 @@ function buildCoreData(params: {
   const laughCount = laughSlots.length;
   const delta = target.balance - base.balance;
   const [mode, modeCopy] = reference.modes[Math.min(laughCount, 3)] as [Mode, string];
-  const trendKey = hasPendingRecast ? 'pending' : laughCount > 0 && !resolved ? 'suspended'
-    : delta > 0 ? 'rising' : delta < 0 ? 'falling' : resolved ? 'shifted' : 'steady';
+  const trendKey = hasPendingRecast ? 'pending' : !settled ? 'suspended'
+    : delta > 0 ? 'rising' : delta < 0 ? 'falling' : laughCount ? 'shifted' : 'steady';
   const [trend, trendCopy] = reference.trends[trendKey] as [Trend, string];
   const basePatrol = resolvePatrolStrategy(base.trits), final = resolvePatrolStrategy(target.trits);
-  const lotus = base.trits.includes(-1) && base.balance <= 0 && delta >= 1 && target.trits[3] >= 0 &&
+  const lotus = settled && base.trits.includes(-1) && base.balance <= 0 && delta >= 1 && target.trits[3] >= 0 &&
     target.trits.slice(0, 3).filter((t) => t === 1).length >= 2 &&
     target.trits.every((t, i) => t !== -1 || base.trits[i] === -1);
   const formations = matchRules({ base, target }, [
@@ -173,17 +165,23 @@ function buildCoreData(params: {
     { when: ({ base, target }) => base.juNumber === 81 || target.juNumber === 81, produce: reference.formations[1] },
     { when: ({ base, target }) => base.juNumber === 1 || target.juNumber === 1, produce: reference.formations[2] },
     { when: () => recastTraces.some((t) => t.status === 'suspended' || t.throws.length >= 2), produce: reference.formations[3] },
-    { when: ({ base, target }) => base.balance > 0 && target.balance < 0, produce: reference.formations[4] },
-    { when: ({ base, target }) => base.balance < 0 && target.balance > 0, produce: reference.formations[5] },
+    { when: ({ base, target }) => settled && base.balance > 0 && target.balance < 0, produce: reference.formations[4] },
+    { when: ({ base, target }) => settled && base.balance < 0 && target.balance > 0, produce: reference.formations[5] },
   ]).map((formation) => ({ ...formation }));
-  const { nextJieName: name, nextJieDate: date } = solarTerm;
-  const pace = recastTraces.some(({ status }) => status !== 'resolved') ? '未定待明 · 忌急定日期'
+  const { nextJieName: name } = solarTerm;
+  const date = '北京时间' + solarTerm.nextJieBeijing.replace('T', ' ');
+  const pace = !settled ? '未定待明 · 忌急定日期'
     : target.balance >= 3 && base.trits[3] === 1 ? '势如顺风 · 近候可见动静'
     : target.balance <= -2 ? '阴藏缓行 · 须待换候再动'
     : delta > 0 ? '先抑后扬 · 过坎即快' : delta < 0 ? '初畅后敛 · 须提前收口' : '循序推进';
-  const milestones = recastTraces.length ? recastTraces.map(({ seat, slot }) =>
+  const milestones = !settled ? ['活眼未落，下一节气仅作历法背景，不取应期或衡平参考数。']
+    : recastTraces.length ? recastTraces.map(({ seat, slot }) =>
     `${seat}活眼：${fillTemplate(reference.slotPace[slot], { name, date })}。`) : [`下一节气观测窗：「${name}」（${date}）前后。`];
-  milestones.push(`衡平参考数：${Math.max(1, 5 - Math.abs(Math.round((base.balance + target.balance) / 2)))}。`);
+  // 取偏离平衡的幅度，正反两局的半点不能因向正无穷舍入而差一。
+  if (settled) {
+    const imbalance = Math.abs(base.balance + target.balance) / 2;
+    milestones.push(`两局衡平平均值的绝对值为${imbalance}，四舍五入后以5减之，衡平参考数：${5 - Math.round(imbalance)}。`);
+  }
   const evidence = reference.evidenceAnalysis;
   return {
     timestamp, timeStandard, ...(longitude !== undefined ? { longitude } : {}), ganzhi, solarTerm, slots,
@@ -210,16 +208,15 @@ function buildPrompt(data: SanshanShengbeiData, question: string, options: Input
   const copy = reference.prompt;
   const slotLines = bulletList(data.slots.map((s) => `${s.seat}（${s.domain}）：${s.label}`));
   const recastLines = bulletList(evolution.recastTraces.map((t) => {
-    const trace = t.labels.length === 1 && t.labels[0] === t.finalLabel
-      ? t.finalLabel
-      : t.labels.length > 1
-        ? `${t.labels.join(' → ')}（终得${t.finalLabel}）`
-        : `未复掷（${t.finalLabel}）`;
+    const trace = !t.labels.length ? t.finalLabel
+      : t.status === 'pending' ? `${t.labels.join(' → ')}（待续掷）`
+      : t.status === 'suspended' ? `${t.labels.join(' → ')}（${t.finalLabel}）`
+      : t.labels.join(' → ');
     return `${t.seat}（${t.domain}）：${trace}`;
   }));
   const targetSlots = seats.map(({ seat }, i) => `${seat.slice(0, 2)}${BEI_META[target.kinds[i]].label}`).join(' / ');
   const compare = patrol.changed ? `本局${patrol.base.name} → 之局${patrol.final.name}` : patrol.final.name;
-  const visibleMilestones = timingClues.milestones.filter((m) => !m.startsWith('衡平参考数'));
+  const unsettled = evolution.recastTraces.some((trace) => trace.status !== 'resolved');
   const solarWallTime = data.timeStandard === 'true-solar' && data.longitude !== undefined
     ? new Date(trueSolarTime(new Date(data.timestamp), data.longitude).effectiveTimestamp + 480 * 60_000).toISOString().slice(0, 19).replace('T', ' ')
     : undefined;
@@ -228,7 +225,7 @@ function buildPrompt(data: SanshanShengbeiData, question: string, options: Input
     { title: '时间与界石候', lines: [fillTemplate(copy.time, {
       clockTime: new Date(data.timestamp + 480 * 60_000).toISOString().slice(0, 19).replace('T', ' '),
       ...data.ganzhi,
-      clock: solarWallTime ? `真太阳时 · 经度 ${data.longitude}°（真太阳钟表 ${solarWallTime}）` : '北京时间',
+      clock: solarWallTime ? `北京时间，日时取真太阳时 · 经度 ${data.longitude}°（真太阳钟表 ${solarWallTime}）` : '北京时间',
       term: data.solarTerm.currentJie, ...climate,
     })] },
     { title: '三山圣筶 · 局象与格局', lines: [
@@ -244,13 +241,20 @@ function buildPrompt(data: SanshanShengbeiData, question: string, options: Input
           ju: target.juNumber, slots: targetSlots, name: target.tripod.name, pattern: target.tripod.pattern, balance: signed(target.balance),
         }),
       ] : ['界石铁局：四筶无笑杯，本之同局。']),
+      ...(unsettled ? ['尚有活眼未落，之局及营盘均为暂列，不能视为定局。'] : []),
       ...bulletList(data.formations.map(({ name, summary }) => kvLine(name, summary))),
     ] },
     { title: '营盘与观察窗', lines: [
       kvLine('营盘', `${compare}（${patrol.final.stance}）—— ${patrol.final.summary}`),
-      kvLine('节奏与节点', `${timingClues.pace}；${timingClues.window}`), ...bulletList(visibleMilestones),
+      kvLine('鼎势与营盘', [target.tripod.summary !== base.tripod.summary ? target.tripod.summary : '', target.tripod.keyAdvice, patrol.final.actionGuide, climate.synergy].filter(Boolean).join(' ')),
+      kvLine('节奏与节点', `${timingClues.pace}；${timingClues.window}`), ...bulletList(timingClues.milestones),
     ] },
-    { lines: [buildSanshanTopicFocus(data, question)] },
+    { lines: [buildSanshanTopicFocus(data, question, selected?.focusTopic)] },
+    { lines: [readingEvidence('sanshan-shengbei', options, {
+      bianju: () => `本局第${base.juNumber}局，活眼${evolution.laughSlots.length}处。`
+        + (unsettled ? '复掷尚未落定，不能以暂局裁终局。' : `之局第${target.juNumber}局，前三筶鼎势${base.tripod.name}→${target.tripod.name}，四筶衡平差${signed(evolution.trendDelta)}，仅供同局对照。`),
+      houqi: () => `${data.solarTerm.currentJie}，营盘${compare}。候气：${climate.synergy.replace(/。$/u, '')}。${unsettled ? '营盘暂列，不定应期。' : timingClues.window}`,
+    })] },
     { title: '解读选择', lines: [selected?.section] },
     { title: '文化典据', lines: [options?.includeClassics && copy.culture] },
     { lines: [`【问题】\n${question}`] },
@@ -269,27 +273,10 @@ export async function calculateSanshanShengbei(
   const { timestamp, timeBasis } = makeSnapshotTimeBasis(now, input.divinationTime, '起局时间无效。');
 
   let casts: [BeiKind, BeiKind, BeiKind, BeiKind];
-  let recasts: Array<{ slot: SlotIndex; throws: BeiKind[] }> = [];
+  let recasts: Recast[];
 
   if (method === 'random') {
-    const rng = randomContext(source);
-    casts = [
-      rollPhysicalBei(rng).kind,
-      rollPhysicalBei(rng).kind,
-      rollPhysicalBei(rng).kind,
-      rollPhysicalBei(rng).kind,
-    ];
-    for (let i = 0; i < 4; i++) {
-      if (casts[i] === 'laugh') {
-        const throws: BeiKind[] = [];
-        for (let attempt = 0; attempt < 3; attempt++) {
-          const rolled = rollPhysicalBei(rng).kind;
-          throws.push(rolled);
-          if (rolled !== 'laugh') break;
-        }
-        recasts.push({ slot: i as SlotIndex, throws });
-      }
-    }
+    ({ casts, recasts } = rollSanshanCast(randomContext(source)));
   } else {
     casts = [...cfg!.casts!] as [BeiKind, BeiKind, BeiKind, BeiKind];
     recasts = (cfg?.recasts ?? [])
@@ -298,6 +285,7 @@ export async function calculateSanshanShengbei(
   }
 
   const data = buildCoreData({ method, casts, recasts, timestamp, timeStandard, longitude });
+  const provisional = data.evolution.recastTraces.some(trace => trace.status !== 'resolved') ? '暂列' : '';
   const summaryTitle = data.base.juNumber === data.target.juNumber
     ? `第${data.base.juNumber}局 · ${data.patrol.final.name}`
     : `第${data.base.juNumber}局→第${data.target.juNumber}局 · ${data.patrol.final.name}`;
@@ -306,17 +294,17 @@ export async function calculateSanshanShengbei(
     data: { ...data, timeBasis },
     summary: {
       title: '三山圣筶',
-      tags: [summaryTitle, data.target.tripod.name, data.climate.name],
+      tags: [provisional + summaryTitle, data.target.tripod.name, data.climate.name],
       lines: [
         `四筶：${data.slots.map((s) => `${s.seat.slice(0, 2)}${s.label}`).join(' · ')}`,
-        `策略：${data.patrol.final.name}（${data.patrol.final.stance}）｜${data.evolution.mode}：${data.evolution.trend}`,
+        `${provisional}策略：${data.patrol.final.name}（${data.patrol.final.stance}）｜${data.evolution.mode}：${data.evolution.trend}`,
       ],
     },
     prompt: buildPrompt(data, input.question, input.prompt, now),
   };
 }
 
-const VALID_BEI_KINDS = new Set<BeiKind>(['sacred', 'laugh', 'yin']);
+const VALID_BEI_KINDS = new Set<BeiKind>(BEI_KINDS);
 
 export async function promptForSanshanShengbei(
   value: unknown,
@@ -339,9 +327,10 @@ export async function promptForSanshanShengbei(
   }
 
   verifySnapshotTime(data.timestamp, data.timeBasis, savedCurrentTime, '三山圣筶起局时间与原计算时间资料不一致。');
-  const timeStandard = data.timeStandard === 'true-solar' ? 'true-solar' : 'beijing';
-  if (timeStandard === 'true-solar' && (typeof data.longitude !== 'number' || !Number.isFinite(data.longitude))) {
-    throw snapshotTampered('真太阳时结果缺少经度信息。');
+  const timeStandard = data.timeStandard;
+  if (timeStandard !== 'true-solar' && timeStandard !== 'beijing') throw snapshotTampered('三山圣筶结果缺少有效时间口径。');
+  if (timeStandard === 'true-solar' && (typeof data.longitude !== 'number' || !Number.isFinite(data.longitude) || Math.abs(data.longitude) > 180)) {
+    throw snapshotTampered('真太阳时结果缺少有效经度。');
   }
   if (timeStandard === 'beijing' && data.longitude !== undefined) {
     throw snapshotTampered('北京时间结果不应包含经度信息。');
@@ -349,7 +338,7 @@ export async function promptForSanshanShengbei(
 
   const rawRecasts = Array.isArray(data.draw.recasts) ? data.draw.recasts : [];
   const seenSlots = new Set<number>();
-  const recasts: Array<{ slot: SlotIndex; throws: BeiKind[] }> = [];
+  const recasts: Recast[] = [];
   for (const item of rawRecasts) {
     if (
       !item ||
@@ -358,32 +347,34 @@ export async function promptForSanshanShengbei(
       data.draw.casts[item.slot] !== 'laugh' ||
       !Array.isArray(item.throws) ||
       item.throws.length < 1 ||
-      item.throws.length > 3 ||
+      item.throws.length > MAX_RECASTS ||
       !item.throws.every((k) => VALID_BEI_KINDS.has(k)) ||
-      item.throws.slice(0, -1).some((k) => k !== 'laugh')
+      hasExtraRecast(item.throws)
     ) {
       throw snapshotTampered('三山圣筶复掷记录无效或与笑杯槽位不匹配。');
     }
     seenSlots.add(item.slot);
     recasts.push({ slot: item.slot as SlotIndex, throws: [...item.throws] });
   }
+  if (data.draw.method === 'random' && data.draw.casts.some((kind, index) => {
+    if (kind !== 'laugh') return false;
+    const slot = recasts.find((item) => item.slot === index);
+    return recastStatus(slot?.throws) === 'pending';
+  })) throw snapshotTampered('随机起局的笑杯缺少完整复掷记录。');
   recasts.sort((a, b) => a.slot - b.slot);
 
-  const canonical = buildCoreData({
+  const params: Parameters<typeof buildCoreData>[0] = {
     method: data.draw.method,
     casts: [...data.draw.casts] as [BeiKind, BeiKind, BeiKind, BeiKind],
     recasts,
     timestamp: data.timestamp,
     timeStandard,
     longitude: data.longitude,
-  });
-
-  const matchesCore = (candidate: SanshanShengbeiData) => {
-    const { timeBasis: _ignoredTimeBasis, ...restData } = data;
-    return sameJsonValue(restData, candidate);
   };
+  const canonical = buildCoreData(params);
 
-  if (!matchesCore(canonical)) throw snapshotTampered('局号、鼎势、营盘或时间资料与四筶记录不一致。');
+  const { timeBasis: _verified, ...chart } = data;
+  assertSavedSnapshotMatch(chart, canonical, '局号、鼎势、营盘或时间资料与四筶记录不一致。');
 
   return buildPrompt(canonical, question, options, now);
 }

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test, describe } from 'node:test';
 import { createElement } from 'react';
@@ -18,8 +17,7 @@ import { collectAstrolabeRange } from '../../src/core/astrolabe-range-client';
 import { calculate, reprompt } from '../../src/core';
 import { collectQizhengRange } from '../../src/core/qizheng-range-client';
 import { inferFortuneScope } from '../../src/router-model/fortune-scope';
-import { extractExplicitDateRange } from '../../src/router-model/date-range-parser';
-import { calculateAstrolabeRangeData } from '../../src/systems/astrolabe-range';
+import { calculateAstrolabeRangeData, type AstrolabeRangeData } from '../../src/systems/astrolabe-range';
 import { calculateFullHecan } from '../../src/systems/hecan/index';
 import { methodExamples } from '../../scripts/method-examples.mjs';
 import { getExactDayGanZhi, resolveDailyRange } from '../../src/systems/daily-range';
@@ -88,32 +86,15 @@ describe("classifier and routing catalog", () => {
     }
   });
 
-  const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-
-  // 重构前按同一组固定输入记录，逐字覆盖盘面、风水提示词及吉凶文案。
+  // 中宫依次核对山、向、年、月、日星。宅运随建造年份变，岁方取所选日期。
   const palaceFixtures = [
-    [
-      1945, '2026-07-07', '子',
-      '8b63ff823ff8b46094cded26511b81982d782431d333e9a4fc0ae8cb0343c00a',
-      '6ccc471f828db722a64a2c9d8ebefdf34262480ed874da699497854bdfffcd0f',
-      'eb8dccd95722b80aedd3c74fe6ed4f2a4b41a64636b230975eb373401b3362f9',
-    ],
-    [
-      1965, '2025-10-12', '卯',
-      '5aed394e494edd69784aa7af9222c5d3dd0d32d2006228b7126daba8a28c8f66',
-      '18c8ca03dbc615ffaf841921280a86fb8b25fda5707292b8dac0497de81403f2',
-      '7233926a9144a5793e07720eb739fd0a5464c6e99e8a551b1fbee17240b28a78',
-    ],
-    [
-      2025, '2026-03-15', '午',
-      'cd15c5329e49ae07c49a876e7f16bd395ba004f6d307d09090569a01a967d1d5',
-      '521e857a9ecb9b15753091dda69619023a7e81d25fbf72f910cc43d52dab3be3',
-      'e61ea8572cefd7ff685dbe836a88fd7ff755d88fec6ffbb27d69f9601ca54945',
-    ],
+    [1945, '2026-07-07', '子', '5运子山午向·旺山旺向', [1, 9, 1, 3, 9]],
+    [1965, '2025-10-12', '卯', '6运卯山酉向·上山下水', [4, 8, 2, 3, 7]],
+    [2025, '2026-03-15', '午', '9运午山子向·双星到向', [4, 5, 1, 7, 4]],
   ] as const;
 
-  for (const [constructionYear, flowDate, sitMountain, workbenchDigest, xkDigest, resDigest] of palaceFixtures) {
-    test(`${constructionYear} 年 ${sitMountain} 山共享旺衰与吉凶规则后输出逐字等价`, () => {
+  for (const [constructionYear, flowDate, sitMountain, pattern, stars] of palaceFixtures) {
+    test(`${constructionYear} 年 ${sitMountain} 山的工作台、玄空与阳宅合参保留同一盘面和岁方`, () => {
       const snapshot = computeWorkbenchSnapshot(createDefaultHouseProfile({
         orientationKind: 'mountain', sitMountain, constructionYear,
         flowGranularity: 'date', flowDate, flowYear: 2026,
@@ -128,17 +109,25 @@ describe("classifier and routing catalog", () => {
       const xk = xuankong(input);
       const res = residential({ ...input, person: { kind: 'birth', gender: 'male', year: 1990 } });
       assert.deepEqual(res.data.xuankong, xk.data);
-      assert.equal(digest([snapshot.zhengLing, snapshot.palaces]), workbenchDigest);
-      assert.equal(digest(xk.prompt.text), xkDigest);
-      assert.equal(digest([res.data.advice, res.prompt.text]), resDigest);
-
       const chart = xk.data.charts[0]!;
+      const center = chart.palaces.find(p => p.earth === 5)!;
+      assert.deepEqual([center.mountain, center.water, center.yearStar, center.monthStar, center.dayStar], stars);
+      assert.ok(res.prompt.text.includes(pattern));
+      const annual = year === 2025 ? '乙巳年）：太岁东南、岁破西北、正三煞东' : '丙午年）：太岁南、岁破北、正三煞北';
+      for (const result of [xk, res]) assert.ok(result.prompt.text.includes(annual));
+      assert.deepEqual(snapshot.zhengLing, { zheng: '离（正南）', ling: '坎（正北）', zhao: '兑（正西）' });
+      assert.equal(snapshot.palaces.length, 9);
       const yun = resolveXuankongEvaluationYun(xk.data.flow?.year.year) ?? chart.period.yun;
       for (const palace of chart.palaces) {
         const view = snapshot.palaces.find(({ earth }) => earth === palace.earth)!;
         const overlay = view.xuankong!;
+        assert.deepEqual(
+          [overlay.periodStar, overlay.mountainStar, overlay.waterStar, overlay.yearStar, overlay.monthStar, overlay.dayStar],
+          [palace.period, palace.mountain, palace.water, palace.yearStar, palace.monthStar, palace.dayStar],
+          palace.name,
+        );
         const pair = DOUBLE_STAR_META[`${palace.mountain}${palace.water}`];
-        const flow = [palace.yearStar, palace.monthStar];
+        const flow = [palace.yearStar, palace.monthStar, palace.dayStar];
         assert.equal(overlay.mountainTimeliness, starTimeliness(palace.mountain, yun));
         assert.equal(overlay.waterTimeliness, starTimeliness(palace.water, yun));
         assert.equal(overlay.doubleStarKind, pair?.kind);
@@ -154,14 +143,23 @@ describe("classifier and routing catalog", () => {
 
   test('岁煞兼容重导出保留四组三煞、年/月飞星及年份取整边界', () => {
     assert.strictEqual(workbenchAnnualSha, computeAnnualFengShuiSha);
-    for (const [year, expected] of [
-      [1899, 'a1a7e5dee9b1b71a555e4378ec6fbb727748a134949c849f5c4faee2e7a4800b'],
-      [2025, 'a5b8f4c204aa2efce5ccf306211a23ca3c75ed6c63eafe088fe4605b06077f82'],
-      [2025.7, '622b74153f75eff783e3740876e2d64a0692557b3ca74891f41aa80e84b9c867'],
-      [2027, 'ac73d92fc934d31a4f69d55a219ba4ba40fea801074d7778a42b29b6f62bc089'],
-      [2101, 'da2fdb37225574c8293756cb299a7286fbbcd319d409837410026c8a2c8ee1f0'],
+    for (const [input, year, ganZhi, opposite, mountains] of [
+      [1899, 1899, '己亥', '巳', '申酉戌'],
+      [2025, 2025, '乙巳', '亥', '寅卯辰'],
+      [2025.7, 2026, '丙午', '子', '亥子丑'],
+      [2027, 2027, '丁未', '丑', '申酉戌'],
+      [2101, 2100, '庚申', '寅', '巳午未'],
     ] as const) {
-      assert.equal(digest(computeAnnualFengShuiSha(year)), expected, String(year));
+      const sha = computeAnnualFengShuiSha(input);
+      assert.deepEqual([sha.year, sha.ganZhi, sha.taiSui.branch, sha.suiPo.branch, sha.sanSha.mountains],
+        [year, ganZhi, ganZhi[1], opposite, mountains]);
+      assert.equal(sha.annualPlate[4], sha.annualCenterStar);
+      assert.equal(sha.monthlyPlates.length, 24);
+      for (const month of sha.monthlyPlates) {
+        assert.equal(month.plate[month.fiveEarth - 1], 5);
+        assert.equal(month.plate[month.twoEarth - 1], 2);
+        assert.equal(month.plate[4], month.centerStar);
+      }
     }
   });
 
@@ -384,8 +382,10 @@ describe("date window routing", () => {
       question: '后年上半年运势', currentTime, gender: 'female',
       birth: { year: 1990, month: 6, day: 15, timezone: 8, clock: { kind: 'exact', hour: 12, minute: 0, second: 0 } },
     });
-    const monthLine = result.prompt.text.split('\n').find((line) => line.startsWith('流月('))!;
-    assert.deepEqual(monthLine.match(/\d{4}\/\d{1,2}月/g), [1, 2, 3, 4, 5, 6].map((month) => `2028/${month}月`));
+    const monthLines = result.prompt.text.match(/^流月\([^\n]*(?:\n  [^\n]+)*/m)?.[0] ?? '';
+    assert.deepEqual([...new Set(monthLines.match(/北京2028-\d{2}-01 00:00:00/g))],
+      ['01', '02', '03', '04', '05', '06'].map((month) => '北京2028-' + month + '-01 00:00:00'));
+    assert.match(monthLines, /～07-01 00:00:00\)/u);
   });
 
   test('整周从周一开始，具体星期和周末优先，年月来自目标窗口', () => {
@@ -406,7 +406,7 @@ describe("date window routing", () => {
   });
 
   test('下旬时间窗覆盖本月 21 日到月末', () => {
-    const days = extractExplicitDateRange('9月下旬签约', { year: 2026, month: 9, day: 20 }, { minYear: 2020, maxYear: 2030 });
+    const { dates: days } = inferFortuneScope('9月下旬签约', 2026, { year: 2026, month: 9, day: 20 });
     assert.deepEqual(days, Array.from({ length: 10 }, (_, index) => ({ year: 2026, month: 9, day: index + 21 })));
   });
 
@@ -445,9 +445,15 @@ describe("date window routing", () => {
       assert.equal(metric.last, last[key] + shift);
       assert.ok(metric.max - metric.min < 0.1);
     }
-    const archived = await calculateAstrolabeRangeData(astroRangeSource, undefined, { legacyBandMetrics: true });
-    const follow = await reprompt({ method: 'astrolabe-range', result: saved({ ...page, data: archived }), question: '追问迁移线' });
+    const archived = saved({ ...page, data: page.data as AstrolabeRangeData });
+    const follow = await reprompt({ method: 'astrolabe-range', result: archived, question: '追问迁移线' });
     assert.match(follow.prompt.text, /追问迁移线/);
+
+    assert.notEqual(shift, 0);
+    archived.data.branches[0].metrics['flow.astrocartography.bodyLines.sun.ascBandLonRange.minLon'].last = last.minLon;
+    await assert.rejects(() => reprompt({
+      method: 'astrolabe-range', result: archived, question: '追问迁移线',
+    }), { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
   });
 
   test('晚子时反推范围可以原样进入八字、姓名分析和起名，且支持保存后追问', async () => {
@@ -456,7 +462,8 @@ describe("date window routing", () => {
     const reverse = await calculate('bazi-reverse', { pillars, rules, startYear: 1990, endYear: 1990, question });
     const birthRange = reverse.data.candidates[0].birthRange!;
     assert.match(birthRange.start, /^1990-06-15T23:00:00/);
-    assert.deepEqual(birthRange.rules, rules);
+    const transferred = { yearBoundary:'lichun', solarTermMode:'exact-instant', ...rules };
+    assert.deepEqual(birthRange.rules, transferred);
     assert.match(reverse.prompt.text, /重排沿用 分早晚子时、零点换日/);
     const bazi = await calculate('bazi', { birthRange, question });
     assert.equal(bazi.data.unknown!.common.day, '辛亥');
@@ -464,7 +471,7 @@ describe("date window routing", () => {
     const name = await calculate('chinese-name', { birthRange, fullName: '张知远', question });
     const naming = await calculate('chinese-naming', { birthRange, surname: '张', limit: 3, question });
     for (const result of [name, naming]) {
-      assert.deepEqual(result.data.birthContext!.rangeInput!.rules, rules);
+      assert.deepEqual(result.data.birthContext!.rangeInput!.rules, transferred);
       for (const segment of result.data.birthContext!.segments) assert.deepEqual(segment.pillars, Object.values(pillars));
       const follow = await reprompt({ method: result.method, result: saved(result), question: '追问用字' });
       assert.match(follow.prompt.text, /追问用字/);
@@ -480,8 +487,9 @@ describe("date window routing", () => {
     const { rules: _rules, ...oldRange } = birthRange;
     await assert.rejects(() => calculate('chinese-name', { birthRange: oldRange, fullName: '张知远', question }), /不一致/);
     const legacyReverse = saved(reverse);
+    assert.match((await reprompt({ method:'bazi-reverse', result:legacyReverse, question })).prompt.text, /重排沿用/);
     delete legacyReverse.data.candidates[0].birthRange!.rules;
-    assert.match((await reprompt({ method: 'bazi-reverse', result: legacyReverse, question })).prompt.text, /重排沿用/);
+    await assert.rejects(reprompt({ method: 'bazi-reverse', result: legacyReverse, question }), {code:'REPROMPT_SNAPSHOT_TAMPERED',message:/重新排盘/});
   });
 
   test('禁用全部自动分类时返回空推荐，明确指定仍有效', async () => {
@@ -630,13 +638,14 @@ describe("date window routing", () => {
     assert.ok(sepOct.months.some((m) => m.month === 9));
     assert.ok(sepOct.months.some((m) => m.month === 10));
 
-    // 6. 年龄自动换算年份（传入 birthYear = 1992）
+    // 6. 路由交付年龄，不代替流派确定岁首。
     const age35 = inferFortuneScope('我35岁那年事业会有大变动吗', REF_YEAR, REF_TS, 1992);
-    // 1992 + 35 = 2027（周岁）/ 2026（虚岁），应命中 2026/2027
-    assert.ok(age35.years.includes(2026) || age35.years.includes(2027));
+    assert.deepEqual(age35.explicitAges, [35]);
+    assert.deepEqual(age35.years, []);
 
     const ageRange = inferFortuneScope('35到38岁这几年财运如何', REF_YEAR, REF_TS, 1992);
-    assert.ok(ageRange.years.includes(2027) && ageRange.years.includes(2029));
+    assert.deepEqual(ageRange.explicitAges, [35, 36, 37, 38]);
+    assert.deepEqual(ageRange.years, []);
 
     // 7. 中文年份 & 两位年份 & 出生年份防误判
     const cnYear = inferFortuneScope('二零二八年适合买房吗', REF_YEAR, REF_TS);
@@ -689,8 +698,8 @@ describe("date window routing", () => {
     const textMonth = resMonth.prompt.text;
     assert.match(textMonth, /【手动区间流日一览】/);
     assert.match(textMonth, /整月流日（2026年12月，共31天）/);
-    assert.match(textMonth, /12\/1[甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥]/);
-    assert.match(textMonth, /12\/31[甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥]/);
+    assert.match(textMonth, /12\/1\[北京2026-12-01 00:00:00～23:00:00\)己酉/);
+    assert.match(textMonth, /12\/31\[北京2026-12-31 00:00:00～23:00:00\)己卯/);
     // 确认手动区间流日块内不含逐日喜忌标注
     const rangeBlock = textMonth.split('【手动区间流日一览】')[1].split('\n\n')[0];
     assert.ok(!/\(喜|\(忌/.test(rangeBlock), `不应出现逐日喜忌标签，实际为：\n${rangeBlock}`);
@@ -725,7 +734,7 @@ describe("date window routing", () => {
     });
     assert.match(resWeek.prompt.text, /【手动区间流日一览】/);
     assert.match(resWeek.prompt.text, /整周流日（2026-12-01 至 2026-12-07，共7天）/);
-    assert.match(resWeek.prompt.text, /12\/1[甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥]\([^)]+·忌/);
+    assert.match(resWeek.prompt.text, /12\/1：2026-12-01 00:00–23:00（UTC\+8，终点不含）己酉\(田宅·忌文曲\)/);
 
     const re = await reprompt({
       method: 'ziwei',
@@ -741,7 +750,7 @@ describe("date window routing", () => {
       referenceTime: '2026-11-22T12:00:00+08:00',
       question: '帮我列出12月整月流日',
     });
-    assert.match(resAuto.prompt.text, /参考流日（共31天）：/);
+    assert.match(resAuto.prompt.text, /参考流日（出生地民用日期，按排盘钟分段，共31天）：/);
   });
 
   test('自动时间识别防误判修复与手动时间窗模式（含五大体系 natal 省略验证）', async () => {

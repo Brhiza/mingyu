@@ -1,3 +1,5 @@
+import { findProps, hookHarness, mockReact, ignoreComponentCss } from './react-harness';
+import { setGlobal, createMemoryStorage } from '../fixtures/browser';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test, type TestContext, describe } from 'node:test';
@@ -35,7 +37,7 @@ import { importLocalDataBackupAsync, buildLocalDataBackupAsync } from '../../src
 import { createDefaultPersonalCase, decodePersonalCase, PERSONAL_CASES_STORAGE_KEY, DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/case-codec';
 import { encodeBackupPayload } from '../../src/web/workspace/workspace-migrations';
 import { runMultiHecan } from '../../src/web/workspace/multi-hecan';
-import { buildPersonalResultPayload, calculateMingluForCandidate } from '../../src/app/components/result/calculate-result';
+import { buildPersonalResultPayload } from '../../src/app/components/result/calculate-result';
 import { buildResultPageRepromptRequest, formatPromptForTier } from '../../src/app/components/result/result-prompt';
 import { type ResultPageContext } from '../../src/app/components/result/result-state';
 import {
@@ -46,7 +48,6 @@ import {
   timeReversePlacePatch,
 } from '../../src/web/workspace/time-reverse';
 import { renderMarkdownContent } from '../../src/web/markdown-renderer';
-import { loadGlobalRules } from '../../src/web/web-settings';
 import { DEFAULT_WORKSPACE_PREFERENCES } from '../../src/app/workspace-catalog';
 import { buildDivinationPayload, type DivinationFormStateSnapshot } from '../../src/app/components/divination/divination-form-helpers';
 import { computeDayangThreeChanges } from '../../src/app/components/divination/ritual-rng';
@@ -70,7 +71,6 @@ import { splitPromptQuestion } from '../../src/prompt/prompt-question';
 import { normalizeAgentToolInput } from '../../src/core/tool-input-normalizer';
 import { listCaseBirthRepeatedOffsets, resolveCaseTimeZoneFields } from '../../src/web/workspace/case-birth';
 import { WEB_AI_STORAGE_KEYS, writeWebAiConfig, fetchBuiltinAiStatus, setBuiltinAiToken, setWebAiMode } from '../../src/web/web-ai';
-import { setGlobal } from '../fixtures/board-dom';
 import { readFileSync } from 'node:fs';
 import { type PersonFormCardProps } from '../../src/app/components/person/PersonFormCard';
 import { type PersonFormCardHandle, type PersonFormWorkspaceHandle } from '../../src/app/components/person/person-form-helpers';
@@ -84,30 +84,9 @@ import { baziSynastryIndependent } from '../../src/systems/bazi-synastry';
 import { buildCompatibilityChartPayload, inferCompatibilityFlowFromQuestion, resolveSyncYearsRange } from '../../src/web/workspace/chart-payloads';
 
 describe("workspace identity and case flows", () => {
-  function memoryStorage(): Storage {
-    const values = new Map<string, string>();
-    return {
-      get length() { return values.size; },
-      key: (index) => [...values.keys()][index] ?? null,
-      getItem: (key) => values.get(key) ?? null,
-      setItem: (key, value) => { values.set(key, value); },
-      removeItem: (key) => { values.delete(key); },
-      clear: () => values.clear(),
-    };
-  }
-
-  function setGlobal(t: TestContext, name: string, value: unknown) {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
-    t.after(() => {
-      if (previous) Object.defineProperty(globalThis, name, previous);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
-
   function installStorage(t: TestContext) {
-    const localStorage = memoryStorage();
-    const sessionStorage = memoryStorage();
+    const localStorage = createMemoryStorage();
+    const sessionStorage = createMemoryStorage();
     const location = { pathname: '/result/bazi', search: '' };
     const history = {
       state: {},
@@ -247,15 +226,18 @@ describe("workspace identity and case flows", () => {
     const candidate = candidates.candidates[3]!;
     const person = createDefaultPersonalCase({ ...known, gender: 'male', ...buildTimeReverseCandidatePatch(candidate) });
     assert.match(evaluatePersonalMethodReadiness(person, 'minglu').bannerText ?? '', /区间中点/);
-    const payload = buildPersonalResultPayload(person, 'minglu', '核对逆推候选');
-    const result = await calculateMingluForCandidate(payload, candidate.birthRange, loadGlobalRules());
+    const ordinary = buildPersonalResultPayload(person, 'minglu', '核对逆推候选');
+    assert.equal(ordinary.estimateAtMidpoint, undefined);
+    const payload = buildPersonalResultPayload(person, 'minglu', '核对逆推候选', { estimateMingluAtMidpoint: true });
+    assert.equal(payload.estimateAtMidpoint, true);
+    const result = await calculate('minglu', payload);
     assert.ok(result.data.bazi.unknown?.segments.length);
     assert.equal(result.data.sections.length, 10);
     assert.ok(result.data.astrolabe?.points.length);
   });
 
   test('严格备份逐条拒绝空日期、非法公历和错误农历闰月', async () => {
-    const storage = memoryStorage();
+    const storage = createMemoryStorage();
     const row = { year: '2020', month: '4', day: '5', calendar: 'lunar', isLeapMonth: true };
     const backup = encodeBackupPayload({
       [PERSONAL_CASES_STORAGE_KEY]: JSON.stringify([
@@ -370,7 +352,7 @@ describe("workspace identity and case flows", () => {
     ]);
   });
 
-  function mockImports(t: TestContext, parent: string, replacements: Record<string, object>) {
+  function mockParentImports(t: TestContext, parent: string, replacements: Record<string, object>) {
     const name = `r3w3:${parent}`;
     setGlobal(t, name, replacements);
     const hook = registerHooks({
@@ -399,7 +381,7 @@ describe("workspace identity and case flows", () => {
     installStorage(t);
     let loads = 0;
     let reads = 0;
-    mockImports(t, 'useHomeFortunePreview.ts', {
+    mockParentImports(t, 'useHomeFortunePreview.ts', {
       react: { ...simpleHooks, useEffect: simpleHooks.useLayoutEffect },
       './fortune-cache': {
         buildFortuneCacheKey: () => 'preview',
@@ -416,18 +398,6 @@ describe("workspace identity and case flows", () => {
     assert.equal(loads, 1);
   });
 
-  function findProps(tree: unknown, predicate: (props: Record<string, unknown>) => boolean): Record<string, unknown> | undefined {
-    if (Array.isArray(tree)) {
-      for (const child of tree) {
-        const found = findProps(child, predicate);
-        if (found) return found;
-      }
-    } else if (tree && typeof tree === 'object' && 'props' in tree) {
-      const props = tree.props as Record<string, unknown>;
-      return predicate(props) ? props : findProps(props.children, predicate);
-    }
-  }
-
   test('从乙方逆推时保留甲方未保存日期和双方勾选，仅回填乙方', async (t) => {
     installStorage(t);
     const self = createDefaultPersonalCase({ id: 'self', birthHour: '12', birthMinute: '30', isLeapMonth: true, calendar: 'lunar' });
@@ -441,7 +411,7 @@ describe("workspace identity and case flows", () => {
     let partnerSeed: Partial<typeof partner> | undefined;
     let reverse: { person: typeof partner; role: 'partner'; compatibilitySaveChoices: { self: boolean; partner: boolean } } | null = null;
     const routeChanges: string[] = [];
-    mockImports(t, 'useWorkspaceExecution.ts', { react: simpleHooks });
+    mockParentImports(t, 'useWorkspaceExecution.ts', { react: simpleHooks });
     const { useWorkspaceExecution } = await import('../../src/app/hooks/useWorkspaceExecution');
     const generation = createAsyncGeneration();
     const run = () => useWorkspaceExecution(
@@ -480,7 +450,7 @@ describe("workspace identity and case flows", () => {
 
   test('互换甲乙时保存勾选和输入模式跟随资料', async (t) => {
     const refs: Array<{ current: unknown }> = [];
-    mockImports(t, 'PersonFormWorkspace.tsx', {
+    mockParentImports(t, 'PersonFormWorkspace.tsx', {
       react: {
         ...simpleHooks,
         useRef: <T>(current: T) => {
@@ -517,56 +487,6 @@ describe("workspace identity and case flows", () => {
     assert.deepEqual([second.person.id, second.mode, second.save], ['first', 'lunar', true]);
   });
 
-  function hookHarness() {
-    const slots: unknown[] = [];
-    const cleanups = new Map<number, () => void>();
-    const effects: Array<() => void> = [];
-    let cursor = 0;
-    const changed = (previous: readonly unknown[] | undefined, next: readonly unknown[] = []) =>
-      !previous || next.length !== previous.length || next.some((item, index) => !Object.is(item, previous[index]));
-    const useMemo = <T>(fn: () => T, deps: readonly unknown[]) => {
-      const slot = cursor++;
-      const previous = slots[slot] as { value: T; deps: readonly unknown[] } | undefined;
-      if (previous && !changed(previous.deps, deps)) return previous.value;
-      const value = fn();
-      slots[slot] = { value, deps };
-      return value;
-    };
-    const useEffect = (run: () => void | (() => void), deps?: readonly unknown[]) => {
-      const slot = cursor++;
-      if (!changed(slots[slot] as readonly unknown[] | undefined, deps)) return;
-      slots[slot] = deps;
-      effects.push(() => {
-        cleanups.get(slot)?.();
-        const cleanup = run();
-        if (cleanup) cleanups.set(slot, cleanup);
-        else cleanups.delete(slot);
-      });
-    };
-    return {
-      hooks: {
-        useMemo, useEffect, useLayoutEffect: useEffect,
-        useCallback: <T>(fn: T, deps: readonly unknown[]) => useMemo(() => fn, deps),
-        useRef: <T>(current: T) => useMemo(() => ({ current }), []),
-        useState<T>(initial: T | (() => T)) {
-          const slot = cursor++;
-          if (!Object.hasOwn(slots, slot)) slots[slot] = typeof initial === 'function' ? (initial as () => T)() : initial;
-          return [slots[slot] as T, (value: T | ((prev: T) => T)) => {
-            slots[slot] = typeof value === 'function' ? (value as (prev: T) => T)(slots[slot] as T) : value;
-          }];
-        },
-        useSyncExternalStore: <T>(_subscribe: unknown, getSnapshot: () => T) => getSnapshot(),
-      },
-      render<T>(component: () => T) {
-        cursor = 0;
-        const tree = component();
-        for (const run of effects.splice(0)) run();
-        return tree;
-      },
-      dispose() { for (const cleanup of cleanups.values()) cleanup(); },
-    };
-  }
-
   test('运势同 ID 改档立即中止旧 AI 流，迟到结果无法写入新旧报告', async (t) => {
     const harness = hookHarness();
     t.after(() => harness.dispose());
@@ -577,8 +497,8 @@ describe("workspace identity and case flows", () => {
     let complete!: (reply: { content: string; finishReason: string }) => void;
     let messagesSent = 0;
     const response = new Promise<{ content: string; finishReason: string }>((resolve) => { complete = resolve; });
-    mockImports(t, 'FortunePage.tsx', { react: harness.hooks });
-    mockImports(t, 'useFortuneAiReport.ts', {
+    mockParentImports(t, 'FortunePage.tsx', { react: harness.hooks });
+    mockParentImports(t, 'useFortuneAiReport.ts', {
       react: harness.hooks,
       '../../ai': {
         streamChat(_cfg: unknown, messages: unknown[], _onChunk: unknown, requestSignal: AbortSignal) {
@@ -598,7 +518,7 @@ describe("workspace identity and case flows", () => {
         resolveLuckySwatchHex: () => '#ffffff',
       },
     });
-    mockImports(t, 'useFortuneCalculation.ts', { react: harness.hooks,
+    mockParentImports(t, 'useFortuneCalculation.ts', { react: harness.hooks,
       '../hooks/fortune-cache': {
         buildFortuneCacheKey, hashFortuneInput,
         getCachedFortuneResult: (key: string) => ({ ...fixture, promptText: '【问题】\n' + key }),
@@ -633,111 +553,7 @@ describe("workspace reference and draft flows", () => {
   const currentTime = '2026-06-15T00:00:00Z';
   const question = '原问题';
 
-  function mockImports(t: TestContext, modules: Record<string, Record<string, object>>) {
-    const registry = 'batch11-imports';
-    setGlobal(t, registry, modules);
-    const hook = registerHooks({
-      resolve(specifier, context, next) {
-        const filename = context.parentURL?.split('/').at(-1) ?? '';
-        const replacement = modules[filename]?.[specifier];
-        if (!replacement) return next(specifier, context);
-        const path = [registry, filename, specifier].map((part) => `[${JSON.stringify(part)}]`).join('');
-        const source = Object.keys(replacement).map((key) => `export const ${key} = globalThis${path}.${key};`).join('\n');
-        return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
-      },
-      load(url, context, next) {
-        return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
-      },
-    });
-    t.after(() => hook.deregister());
-  }
-
-  function hookRenderer(t: TestContext, ...files: string[]) {
-    let cursor = 0;
-    const slots: unknown[] = [];
-    const cleanups = new Map<number, () => void>();
-    const pending: Array<() => void> = [];
-    const remember = <T>(slot: number, make: () => T): T => {
-      if (!(slot in slots)) slots[slot] = make();
-      return slots[slot] as T;
-    };
-    const useMemo = <T>(make: () => T, deps?: readonly unknown[]): T => {
-      const slot = cursor++;
-      const old = slots[slot] as { deps?: readonly unknown[]; value: T } | undefined;
-      if (deps && old?.deps?.length === deps.length && deps.every((dep, index) => Object.is(dep, old.deps?.[index]))) return old.value;
-      const value = make();
-      slots[slot] = { deps, value };
-      return value;
-    };
-    const useEffect = (effect: () => void | (() => void), deps?: readonly unknown[]) => {
-      const slot = cursor;
-      useMemo(() => pending.push(() => {
-        cleanups.get(slot)?.();
-        const cleanup = effect();
-        if (cleanup) cleanups.set(slot, cleanup);
-        else cleanups.delete(slot);
-      }), deps);
-    };
-    const hooks = {
-      forwardRef: (render: unknown) => ({ render }),
-      lazy: () => () => null,
-      Suspense: () => null,
-      useId: () => 'test-id-' + cursor++,
-      useMemo,
-      useCallback: <T>(fn: T, deps?: readonly unknown[]) => useMemo(() => fn, deps),
-      useEffect,
-      useLayoutEffect: useEffect,
-      useRef: <T>(current: T) => remember(cursor++, () => ({ current })),
-      useState<T>(init: T | (() => T)) {
-        const slot = cursor++;
-        return [remember(slot, () => typeof init === 'function' ? (init as () => T)() : init),
-          (next: T | ((previous: T) => T)) => {
-            slots[slot] = typeof next === 'function' ? (next as (value: T) => T)(slots[slot] as T) : next;
-          }];
-      },
-      useImperativeHandle<T>(ref: { current: T }, make: () => T) { if (ref) ref.current = make(); },
-    };
-    const reset = () => {
-      for (const cleanup of cleanups.values()) cleanup();
-      cleanups.clear();
-      slots.length = 0;
-    };
-    mockImports(t, Object.fromEntries(files.map((file) => [file, { react: hooks }])));
-    t.after(reset);
-    return {
-      reset,
-      render<T>(render: () => T) {
-        cursor = 0;
-        const tree = render();
-        for (const effect of pending.splice(0)) effect();
-        return tree;
-      },
-    };
-  }
-
   type Props = Record<string, any>;
-  function findProps(tree: unknown, predicate: (props: Props) => boolean): Props | undefined {
-    if (Array.isArray(tree)) {
-      for (const child of tree) {
-        const found = findProps(child, predicate);
-        if (found) return found;
-      }
-    }
-    if (tree && typeof tree === 'object' && 'props' in tree) {
-      const props = tree.props as Props;
-      return predicate(props) ? props : findProps(props.children, predicate);
-    }
-  }
-
-  function memoryStorage() {
-    const entries = new Map<string, string>();
-    return {
-      getItem: (key: string) => entries.get(key) ?? null,
-      setItem: (key: string, value: string) => entries.set(key, value),
-      removeItem: (key: string) => entries.delete(key),
-    };
-  }
-
   test('all four range engines keep a terminal question and retain every branch and comparison rule when cleared', async () => {
     const range = { start: '2026-06-15T22:40:00+08:00', end: '2026-06-16T00:40:00+08:00' };
     const followUp = '追问原话\n\n【任务】\n保留标题\n\n【问题】\n也保留这一行';
@@ -809,7 +625,7 @@ describe("workspace reference and draft flows", () => {
       },
       go(delta: number) { index += delta; browser.dispatchEvent(new Event('popstate')); },
     };
-    const renderer = hookRenderer(t, 'useWorkspaceRouteState.ts', 'useWorkspaceNavigation.ts?chart-history', 'useWorkspaceBrowserNavigation.ts', 'useEdgeSwipeBack.ts');
+    const renderer = mockReact(t, 'useWorkspaceRouteState.ts', 'useWorkspaceNavigation.ts?chart-history', 'useWorkspaceBrowserNavigation.ts', 'useEdgeSwipeBack.ts');
     Object.defineProperty(browser, 'location', { get: () => stack[index].url });
     setGlobal(t, 'window', Object.assign(browser, { history, innerWidth: 1000 }));
     const [{ useWorkspaceRouteState }, { useWorkspaceNavigation }, { useWorkspaceBrowserNavigation }] = await Promise.all([
@@ -852,7 +668,7 @@ describe("workspace reference and draft flows", () => {
   });
 
   test('switching New York to Chicago clears the overlapping DST selection in the person draft', async (t) => {
-    const renderer = hookRenderer(t, 'PersonFormCard.tsx', 'usePersonFormCard.ts', 'ChartInputView.tsx');
+    const renderer = mockReact(t, 'PersonFormCard.tsx', 'usePersonFormCard.ts', 'ChartInputView.tsx');
     const [{ PersonFormCard }, { ChartInputView }] = await Promise.all([
       import('../../src/app/components/person/PersonFormCard'), import('../../src/app/views/ChartInputView'),
     ]);
@@ -916,7 +732,7 @@ describe("workspace reference and draft flows", () => {
   });
 
   test('concurrent marker writes check the shared floor plan at the 30-marker limit', async (t) => {
-    const storage = memoryStorage();
+    const storage = createMemoryStorage();
     setGlobal(t, 'window', { localStorage: storage });
     const marker = (index: number): FloorPlanMarker => ({ id: `m${index}`, kind: 'door', label: '门', x: 50, y: 50 });
     const profile = createDefaultHouseProfile({ id: 'house' });
@@ -933,8 +749,8 @@ describe("workspace reference and draft flows", () => {
   });
 
   test('cross-tab mode changes replace the pending AI request status in both actions', { timeout: 10_000 }, async (t) => {
-    const renderer = hookRenderer(t, 'WebAiConfigForm.tsx');
-    const storage = memoryStorage();
+    const renderer = mockReact(t, 'WebAiConfigForm.tsx');
+    const storage = createMemoryStorage();
     const browser = Object.assign(new EventTarget(), { localStorage: storage, location: new URL('https://batch11.example/') });
     setGlobal(t, 'window', browser);
     setGlobal(t, 'localStorage', storage);
@@ -1013,15 +829,6 @@ describe("workspace reference and draft flows", () => {
   });
 
   describe('case drafts and floor plan backups', () => {
-    function setGlobal(t: TestContext, key: string, value: unknown) {
-      const previous = Object.getOwnPropertyDescriptor(globalThis, key);
-      Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-      t.after(() => {
-        if (previous) Object.defineProperty(globalThis, key, previous);
-        else Reflect.deleteProperty(globalThis, key);
-      });
-    }
-
     function browserStorage(t: TestContext, beforeWrite?: (key: string, value: string) => void) {
       const rows = new Map<string, string>();
       const storage: Storage = {
@@ -1079,19 +886,6 @@ describe("workspace reference and draft flows", () => {
         reset: () => { slots.length = 0; },
         render<T>(render: () => T): T { cursor = 0; return render(); },
       };
-    }
-
-    function findProps(tree: unknown, matches: (props: Record<string, any>) => boolean): Record<string, any> | undefined {
-      if (Array.isArray(tree)) {
-        for (const child of tree) {
-          const found = findProps(child, matches);
-          if (found) return found;
-        }
-      }
-      if (tree && typeof tree === 'object' && 'props' in tree && tree.props) {
-        const props = tree.props as Record<string, any>;
-        return matches(props) ? props : findProps(props.children, matches);
-      }
     }
 
     test('single and compatibility chart forms save only draft edits and reject conflicting partner changes before saving either case', async (t) => {
@@ -1377,15 +1171,6 @@ describe("workspace reference and draft flows", () => {
 });
 
 describe("compatibility routes and records", () => {
-  function setGlobal(t: TestContext, name: string, value: unknown) {
-    const before = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, value });
-    t.after(() => {
-      if (before) Object.defineProperty(globalThis, name, before);
-      else Reflect.deleteProperty(globalThis, name);
-    });
-  }
-
   function memoryStorage(blockedWrites = false): Storage {
     const entries = new Map<string, string>();
     return {
@@ -1539,15 +1324,6 @@ describe("compatibility routes and records", () => {
     }), { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
   });
 
-  function ignoreCss(t: TestContext) {
-    const hook = registerHooks({
-      load(url, context, nextLoad) {
-        return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : nextLoad(url, context);
-      },
-    });
-    t.after(() => hook.deregister());
-  }
-
   test('从已保存合盘进入配偶时辰逆推时不清空第一人草稿，离开至其他页才清理', () => {
     assert.equal(shouldClearCompatibilityEditSelf('chart-input', 'time-reverse'), false);
     assert.equal(shouldClearCompatibilityEditSelf('time-reverse', 'chart-input', 'compatibility'), false);
@@ -1562,7 +1338,7 @@ describe("compatibility routes and records", () => {
   });
 
   test('助手待预填提问按目标表单隔离，跳去黄历后不再串填到后续打开的塔罗表单', async (t) => {
-    ignoreCss(t);
+    ignoreComponentCss(t);
     const { consumePendingDivinationQuestion } = await import('../../src/app/views/DivinationInputView');
 
     const workbenchCalls: string[] = [];
@@ -1729,7 +1505,10 @@ describe("compatibility routes and records", () => {
     assert.equal(charts.person1?.located?.flowYear, 2028);
     assert.equal(charts.person2?.located?.flowYear, 2028);
     assert.ok(res.data.compatibility?.fortuneComparison);
-    assert.equal(res.data.compatibility?.annualSync?.years.length, 3);
+    const spans = res.data.compatibility.annualSync!.years;
+    assert.deepEqual([...new Set(spans.map(item => item.year))], [2026, 2027, 2028]);
+    assert.equal(spans.length, 4);
+    for (let i = 1; i < spans.length; i++) assert.equal(spans[i - 1].endTimestamp, spans[i].startTimestamp);
   });
 
   test('inferCompatibilityFlowFromQuestion 能从提问自动推断流年与多年同步范围', () => {
