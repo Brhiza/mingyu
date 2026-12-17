@@ -4,12 +4,14 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } fr
 import { inputSchemas, type Method } from './core';
 import { getPromptCatalog } from './catalog';
 import { z } from 'zod';
-import { createCalculateRequest, createRepromptRequest, methodEnglishLabels, methodIds, methodLabels } from './schemas/index';
+import { createCalculateRequest, createRepromptRequest, methodEnglishLabels, methodIds, methodLabels, methodPromptSchema } from './schemas/index';
 import { METHOD_CATEGORY_IDS } from './method-registry';
 import { AssetLoadError } from './data/loaders/json-asset';
 import { formatDomainErrorBody, unsupportedMethod } from './core/domain-error';
 import { shorten } from './core/input-error';
+import { coerceMcpInput } from './core/mcp-input-coerce';
 import { describeMethod, describeMethods, executeCalculate, executeReprompt, getMethodJsonSchema, getRepromptJsonSchema } from './core/service';
+import { asRecord } from './lib/record-coerce';
 import { checkRemoteJsonStructure } from './core/worker-budget';
 import type { RuntimeContext } from './core/runtime-context';
 import { callableMethods, enabledInputSchema, enabledMethods } from './core/enabled-methods';
@@ -51,6 +53,7 @@ function calculateForTool(
     context: runtime,
     remote: runtime.remote,
     normalize,
+    coerceInput: true,
   });
 }
 
@@ -65,10 +68,33 @@ function repromptForTool(args: unknown, runtime: McpRuntime) {
 
 function registerRepromptTool(server: ToolRegistry, enabled: readonly Method[], compactSchema = false) {
   // The shared reprompt entry validates the envelope and decoded token.
+  const inputSchema = createRepromptRequest(enabled, { compactSchema });
   server.registerRawTool('reprompt', {
     description: 'Generate a follow-up prompt from a prior result or repromptToken. Supports outputLanguage. Use get_method_schema in router mode for full snapshot fields. / 基于原盘结果或 repromptToken 追问，支持 outputLanguage。',
-    inputSchema: createRepromptRequest(enabled, { compactSchema }),
-  }, async (args, runtime) => toolResult(await repromptForTool(args, runtime)));
+    inputSchema,
+  }, async (args, runtime) => {
+    const coerced = coerceMcpInput(args, inputSchema, { remote: runtime.remote });
+    let nextArgs = coerced.value;
+    let parsedJson = coerced.parsedJson;
+    const record = asRecord(nextArgs);
+    const promptRecord = asRecord(record?.prompt);
+    if (record && promptRecord) {
+      const rawMethod = record.method ?? asRecord(record.result)?.method;
+      const resolvedMethod = typeof rawMethod === 'string' && enabled.includes(rawMethod as Method)
+        ? (rawMethod as Method)
+        : undefined;
+      const promptSchema = resolvedMethod ? methodPromptSchema(resolvedMethod) : undefined;
+      if (promptSchema) {
+        const promptCoerced = coerceMcpInput(promptRecord, promptSchema, { remote: runtime.remote });
+        nextArgs = { ...record, prompt: promptCoerced.value };
+        parsedJson ||= promptCoerced.parsedJson;
+      }
+    }
+    if (runtime.remote && parsedJson) {
+      checkRemoteJsonStructure(nextArgs, ['result']);
+    }
+    return toolResult(await repromptForTool(nextArgs, runtime));
+  });
 }
 
 function registerFullTools(server: ToolRegistry, enabled: readonly Method[]) {

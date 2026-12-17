@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { RuntimeContext } from '../core/runtime-context';
+import { coerceMcpInput } from '../core/mcp-input-coerce';
+import { checkRemoteJsonStructure } from '../core/worker-budget';
 import type { Method } from '../method-meta';
 
 export type McpRuntime = RuntimeContext & { enabledMethods: readonly Method[]; remote: boolean };
@@ -27,7 +29,11 @@ export function createToolRegistry() {
     registerTool<S extends z.ZodObject>(
       name: string, config: ToolConfig<S>, handler: (args: z.output<S>, runtime: McpRuntime) => Promise<CallToolResult>,
     ) {
-      registerRawTool(name, config, (args, runtime) => handler(config.inputSchema.parse(args), runtime));
+      registerRawTool(name, config, (args, runtime) => {
+        const { value, parsedJson } = coerceMcpInput(args, config.inputSchema, { remote: runtime.remote });
+        if (runtime.remote && parsedJson) checkRemoteJsonStructure(value);
+        return handler(config.inputSchema.parse(value), runtime);
+      });
     },
   };
 }

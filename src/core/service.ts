@@ -7,9 +7,11 @@ import { inputError, unsupportedMethod } from './domain-error';
 import { normalizeOutputLanguage } from './output-language';
 import { enabledInputSchema } from './enabled-methods';
 import { EPHEMERAL_COMPACT_DATA, type RuntimeContext } from './runtime-context';
+import { coerceMcpInput } from './mcp-input-coerce';
 import { normalizeAgentToolInput } from './tool-input-normalizer';
 type AgentNormalizerOptions = Parameters<typeof normalizeAgentToolInput>[2];
 import {
+  checkRemoteJsonStructure,
   prepareRemoteCalculationInput,
   REMOTE_COMPACT_BYTES,
   remoteCalculationContext,
@@ -26,6 +28,7 @@ export interface ExecuteCalculateOptions {
   context?: RuntimeContext;
   remote?: boolean;
   normalize?: boolean;
+  coerceInput?: boolean;
   normalizerOptions?: AgentNormalizerOptions;
   timingOptions?: FortuneTimingOptions;
 }
@@ -40,6 +43,7 @@ async function runCalculate(options: ExecuteCalculateOptions, keepFullResult: bo
     context,
     remote = false,
     normalize = false,
+    coerceInput = false,
     normalizerOptions,
     timingOptions,
   } = options;
@@ -52,10 +56,26 @@ async function runCalculate(options: ExecuteCalculateOptions, keepFullResult: bo
   const withLanguage = outputLanguage !== undefined && isRecordInput && input.outputLanguage === undefined
     ? { ...input, outputLanguage }
     : input;
-  const candidate = normalize
-    ? normalizeAgentToolInput(method, withLanguage, normalizerOptions)
-    : withLanguage;
-  const { parse } = enabledInputSchema(method, enabled);
+  const schema = enabledInputSchema(method, enabled);
+  const { parse } = schema;
+  let candidate: unknown = withLanguage;
+  let parsedEmbeddedJson = false;
+  if (coerceInput) {
+    const firstPass = coerceMcpInput(candidate, schema, { remote });
+    candidate = firstPass.value;
+    parsedEmbeddedJson ||= firstPass.parsedJson;
+  }
+  if (normalize) {
+    candidate = normalizeAgentToolInput(method, candidate, normalizerOptions);
+    if (coerceInput) {
+      const secondPass = coerceMcpInput(candidate, schema, { remote });
+      candidate = secondPass.value;
+      parsedEmbeddedJson ||= secondPass.parsedJson;
+    }
+  }
+  if (remote && parsedEmbeddedJson) {
+    checkRemoteJsonStructure(candidate);
+  }
   const parsed = remote
     ? prepareRemoteCalculationInput<ReturnType<typeof parse>>(method, candidate, parse, responseMode)
     : parse(candidate);
