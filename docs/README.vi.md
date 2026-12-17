@@ -14,11 +14,12 @@
 </p>
 
 <p align="center">
-  <a href="https://linux.do"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX-DO-FFB003.svg?style=flat-square" /></a>
+  <a href="https://github.com/Brhiza/mingyu/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Brhiza/mingyu?style=flat-square&color=0F766E&label=Release" /></a>
   <a href="https://github.com/Brhiza/mingyu/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Brhiza/mingyu/actions/workflows/ci.yml/badge.svg" /></a>
   <a href="https://modelcontextprotocol.io/specification/2025-06-18/basic/transports"><img alt="MCP" src="https://img.shields.io/badge/MCP-Streamable_HTTP_%26_stdio-0891B2?style=flat-square" /></a>
   <a href="../LICENSE"><img alt="License" src="https://img.shields.io/badge/License-MIT-22C55E?style=flat-square" /></a>
   <a href="https://sydf.cc"><img alt="Online" src="https://img.shields.io/badge/Web-sydf.cc-6D5ACF?style=flat-square" /></a>
+  <a href="https://linux.do"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX-DO-FFB003.svg?style=flat-square" /></a>
 </p>
 
 <p align="center">
@@ -40,6 +41,14 @@
 
 > **Đừng để AI "tính nhẩm" lá số Tử Vi hay Tứ Trụ của bạn.**  
 > Mingyu V2 tách biệt hoàn toàn **phần lập lá số chính xác bằng thuật toán** (tiết khí, Giờ Mặt Trời Thực, lịch âm dương, chứng cứ cổ thư) khỏi **phần AI luận giải** (hỗ trợ đối chiếu 8 hệ phái cùng lúc, hợp tuổi 7 hệ phái, lưu trữ lịch sử IndexedDB cục bộ tới 5.000 bản ghi và hơn 2.100 bài kiểm thử tự động). Khi gọi API, MCP hoặc CLI với `"outputLanguage": "vi"`, AI sẽ luận giải trực tiếp bằng **thuật ngữ Tử Vi / Bát Tự / Phong Thủy chuẩn tiếng Việt** mà không làm sai lệch bất kỳ dữ liệu gốc nào.
+
+<table>
+  <tr>
+    <td align="center" width="33.3%"><img src="./images/preview-bazi.png" alt="Lá số Bát Tự Tứ Trụ &amp; Prompt AI" /><br><sub>Lá số Bát Tự &amp; Prompt AI</sub></td>
+    <td align="center" width="33.3%"><img src="./images/preview-ziwei.png" alt="Lá số Tử Vi 12 cung" /><br><sub>Lá số Tử Vi 12 cung</sub></td>
+    <td align="center" width="33.3%"><img src="./images/preview-tarot.png" alt="Trải bài Tarot &amp; Luận giải AI" /><br><sub>Trải bài Tarot &amp; Luận giải AI</sub></td>
+  </tr>
+</table>
 
 ---
 

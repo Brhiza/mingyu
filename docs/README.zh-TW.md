@@ -14,11 +14,12 @@
 </p>
 
 <p align="center">
-  <a href="https://linux.do"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX-DO-FFB003.svg?style=flat-square" /></a>
+  <a href="https://github.com/Brhiza/mingyu/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Brhiza/mingyu?style=flat-square&color=0F766E&label=Release" /></a>
   <a href="https://github.com/Brhiza/mingyu/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Brhiza/mingyu/actions/workflows/ci.yml/badge.svg" /></a>
   <a href="https://modelcontextprotocol.io/specification/2025-06-18/basic/transports"><img alt="MCP" src="https://img.shields.io/badge/MCP-Streamable_HTTP_%26_stdio-0891B2?style=flat-square" /></a>
   <a href="../LICENSE"><img alt="License" src="https://img.shields.io/badge/License-MIT-22C55E?style=flat-square" /></a>
   <a href="https://sydf.cc"><img alt="Online" src="https://img.shields.io/badge/線上工作台-sydf.cc-6D5ACF?style=flat-square" /></a>
+  <a href="https://linux.do"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX-DO-FFB003.svg?style=flat-square" /></a>
 </p>
 
 <p align="center">
@@ -40,6 +41,14 @@
 
 > **別再讓大型語言模型「心算」你的命盤，也無須折騰繁複的介面設定。**  
 > 命語 V2 將 **48 項東方與西洋術數**、獨立天文曆法引擎與古籍規則證據層，直接轉化為**開箱即用的高品質預設 AI 任務提示詞**。所有核心排盤皆在瀏覽器本機（支援 **IndexedDB 本機歷史庫，最高 5,000 筆自動留存**）或無狀態服務中確定性運算；同時提供 HTTP REST API、遠端 MCP 與離線單檔 CLI，可透過 `outputLanguage`（如 `"zh-TW"`）讓 AI 直接以道地繁體中文與港台常用術數用語解讀。
+
+<table>
+  <tr>
+    <td align="center" width="33.3%"><img src="./images/preview-bazi.png" alt="八字四柱排盤與提示詞工作台" /><br><sub>八字四柱排盤與提示詞預覽</sub></td>
+    <td align="center" width="33.3%"><img src="./images/preview-ziwei.png" alt="紫微十二宮方盤與四化流曜" /><br><sub>紫微十二宮方盤與四化流曜</sub></td>
+    <td align="center" width="33.3%"><img src="./images/preview-tarot.png" alt="塔羅抽牌工作台與一鍵解盤" /><br><sub>塔羅抽牌與 AI 解盤工作台</sub></td>
+  </tr>
+</table>
 
 ---
 

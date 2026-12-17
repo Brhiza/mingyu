@@ -14,11 +14,12 @@
 </p>
 
 <p align="center">
-  <a href="https://linux.do"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX-DO-FFB003.svg?style=flat-square" /></a>
+  <a href="https://github.com/Brhiza/mingyu/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Brhiza/mingyu?style=flat-square&color=0F766E&label=Release" /></a>
   <a href="https://github.com/Brhiza/mingyu/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Brhiza/mingyu/actions/workflows/ci.yml/badge.svg" /></a>
   <a href="https://modelcontextprotocol.io/specification/2025-06-18/basic/transports"><img alt="MCP" src="https://img.shields.io/badge/MCP-Streamable_HTTP_%26_stdio-0891B2?style=flat-square" /></a>
   <a href="../LICENSE"><img alt="License" src="https://img.shields.io/badge/License-MIT-22C55E?style=flat-square" /></a>
   <a href="https://sydf.cc"><img alt="Online" src="https://img.shields.io/badge/Online_Workbench-sydf.cc-6D5ACF?style=flat-square" /></a>
+  <a href="https://linux.do"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX-DO-FFB003.svg?style=flat-square" /></a>
 </p>
 
 <p align="center">
@@ -41,6 +42,14 @@
 > **Stop letting LLMs "hallucinate" birth charts and calendar math.**  
 > Mingyu V2 separates **deterministic calculation** (astronomical ephemeris, solar terms, True Solar Time, historical DST, classical rule evidence) from **AI interpretation**. Code computes the exact chart and verified evidence; the generated `prompt.text` lets any LLM deliver accurate, grounded readings in **English or any target language** via `outputLanguage` (backed by 8-system multi-chart synthesis, 7-system synastry, browser IndexedDB local history up to 5,000 records, and 2,100+ automated tests).
 
+<table>
+  <tr>
+    <td align="center" width="33.3%"><img src="./images/preview-bazi.png" alt="BaZi Four Pillars Workbench" /><br><sub>BaZi Chart &amp; Prompt Preview</sub></td>
+    <td align="center" width="33.3%"><img src="./images/preview-ziwei.png" alt="Zi Wei Dou Shu 12-Palace Chart" /><br><sub>Zi Wei Dou Shu 12-Palace Grid</sub></td>
+    <td align="center" width="33.3%"><img src="./images/preview-tarot.png" alt="Tarot Draw &amp; AI Prompt" /><br><sub>Tarot Draw &amp; AI Reading</sub></td>
+  </tr>
+</table>
+
 ---
 
 ## 🎯 How Mingyu Handles International Metaphysics Terminology
@@ -61,6 +70,16 @@ Add the **Compact Router MCP** endpoint to Cursor, Claude Desktop, Claude Code, 
 - **Compact Router Mode (Recommended, 4 tools, ~97% smaller context)**: `https://sydf.cc/mcp?mode=router`
   - Exposes `list_methods`, `get_method_schema`, `calculate` (defaults to `responseMode: "compact"`), and `reprompt` (stateless follow-up via `repromptToken`).
 - **Full Tool Mode**: `https://sydf.cc/mcp`
+
+```json
+{
+  "mcpServers": {
+    "mingyu": {
+      "url": "https://sydf.cc/mcp?mode=router"
+    }
+  }
+}
+```
 
 ### 2. HTTP REST API
 - OpenAPI 3.1 Spec: `https://sydf.cc/openapi.json`

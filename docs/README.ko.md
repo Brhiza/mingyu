@@ -14,11 +14,12 @@
 </p>
 
 <p align="center">
-  <a href="https://linux.do"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX-DO-FFB003.svg?style=flat-square" /></a>
+  <a href="https://github.com/Brhiza/mingyu/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Brhiza/mingyu?style=flat-square&color=0F766E&label=Release" /></a>
   <a href="https://github.com/Brhiza/mingyu/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Brhiza/mingyu/actions/workflows/ci.yml/badge.svg" /></a>
   <a href="https://modelcontextprotocol.io/specification/2025-06-18/basic/transports"><img alt="MCP" src="https://img.shields.io/badge/MCP-Streamable_HTTP_%26_stdio-0891B2?style=flat-square" /></a>
   <a href="../LICENSE"><img alt="License" src="https://img.shields.io/badge/License-MIT-22C55E?style=flat-square" /></a>
   <a href="https://sydf.cc"><img alt="Online" src="https://img.shields.io/badge/Web-sydf.cc-6D5ACF?style=flat-square" /></a>
+  <a href="https://linux.do"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX-DO-FFB003.svg?style=flat-square" /></a>
 </p>
 
 <p align="center">
@@ -40,6 +41,14 @@
 
 > **LLM에게 사주 간지나 절입 시각을 '암산'시키지 마세요.**  
 > 밍위 V2는 절기 정밀 시각, 진태양시 보정, 서머타임, 천문역법, 고전 규칙 근거를 코드로 결정론적으로 계산한 뒤 AI가 바로 해석할 수 있는 프롬프트(`prompt.text`)를 생성합니다(8개 체계 동시 합참·7개 체계 다중 궁합·브라우저 IndexedDB 최대 5,000건 로컬 히스토리·2,100개 이상 자동 테스트 지원). API / MCP / CLI 호출 시 `outputLanguage: "ko"`를 지정하면 **한국 명리학·자미두수·점성술 표준 용어(일간·십성·대운·세운·용신 등)에 맞춘 자연스러운 한국어 풀이**를 받을 수 있습니다.
+
+<table>
+  <tr>
+    <td align="center" width="33.3%"><img src="./images/preview-bazi.png" alt="사주팔자 만세력 및 프롬프트 화면" /><br><sub>사주팔자 및 프롬프트 미리보기</sub></td>
+    <td align="center" width="33.3%"><img src="./images/preview-ziwei.png" alt="자미두수 12궁 명반" /><br><sub>자미두수 12궁 명반</sub></td>
+    <td align="center" width="33.3%"><img src="./images/preview-tarot.png" alt="타로 스프레드 및 AI 풀이" /><br><sub>타로 스프레드 및 AI 풀이</sub></td>
+  </tr>
+</table>
 
 ---
 

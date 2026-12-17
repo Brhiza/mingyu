@@ -14,11 +14,12 @@
 </p>
 
 <p align="center">
-  <a href="https://linux.do"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX-DO-FFB003.svg?style=flat-square" /></a>
+  <a href="https://github.com/Brhiza/mingyu/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Brhiza/mingyu?style=flat-square&color=0F766E&label=Release" /></a>
   <a href="https://github.com/Brhiza/mingyu/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Brhiza/mingyu/actions/workflows/ci.yml/badge.svg" /></a>
   <a href="https://modelcontextprotocol.io/specification/2025-06-18/basic/transports"><img alt="MCP" src="https://img.shields.io/badge/MCP-Streamable_HTTP_%26_stdio-0891B2?style=flat-square" /></a>
   <a href="../LICENSE"><img alt="License" src="https://img.shields.io/badge/License-MIT-22C55E?style=flat-square" /></a>
   <a href="https://sydf.cc"><img alt="Online" src="https://img.shields.io/badge/Web-sydf.cc-6D5ACF?style=flat-square" /></a>
+  <a href="https://linux.do"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX-DO-FFB003.svg?style=flat-square" /></a>
 </p>
 
 <p align="center">
@@ -40,6 +41,14 @@
 
 > **LLM に命式・ホロスコープを「暗算」させないための決定論的占術エンジン。**  
 > 命語 V2 は、節入り時刻・真太陽時・サマータイム補正・天文天体暦・古典ルール根拠層をプログラムで厳密に計算し、そのまま任意の AI に渡せる高品質なプロンプト（`prompt.text`）を生成します（8 体系マルチチャート統合・7 体系相性鑑定・IndexedDB 最大 5,000 件のローカル履歴・2,100+ 項目の自動テストを実装）。API / MCP / CLI で `outputLanguage: "ja"` を指定すれば、**日本の四柱推命・紫微斗数・西洋占星術の標準用語に沿った日本語鑑定**をそのまま出力できます。
+
+<table>
+  <tr>
+    <td align="center" width="33.3%"><img src="./images/preview-bazi.png" alt="四柱推命命式・プロンプト画面" /><br><sub>四柱推命＆プロンプト生成</sub></td>
+    <td align="center" width="33.3%"><img src="./images/preview-ziwei.png" alt="紫微斗数十二宮チャート" /><br><sub>紫微斗数 十二宮盤面</sub></td>
+    <td align="center" width="33.3%"><img src="./images/preview-tarot.png" alt="タロットスプレッド・AI 鑑定" /><br><sub>タロット＆ AI 鑑定画面</sub></td>
+  </tr>
+</table>
 
 ---
 

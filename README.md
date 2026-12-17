@@ -14,11 +14,12 @@
 </p>
 
 <p align="center">
-  <a href="https://linux.do"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX-DO-FFB003.svg?style=flat-square" /></a>
+  <a href="https://github.com/Brhiza/mingyu/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Brhiza/mingyu?style=flat-square&color=0F766E&label=Release" /></a>
   <a href="https://github.com/Brhiza/mingyu/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Brhiza/mingyu/actions/workflows/ci.yml/badge.svg" /></a>
   <a href="https://modelcontextprotocol.io/specification/2025-06-18/basic/transports"><img alt="MCP" src="https://img.shields.io/badge/MCP-Streamable_HTTP_%26_stdio-0891B2?style=flat-square" /></a>
   <a href="./LICENSE"><img alt="License" src="https://img.shields.io/badge/License-MIT-22C55E?style=flat-square" /></a>
   <a href="https://sydf.cc"><img alt="Online" src="https://img.shields.io/badge/在线工作台-sydf.cc-6D5ACF?style=flat-square" /></a>
+  <a href="https://linux.do"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX-DO-FFB003.svg?style=flat-square" /></a>
 </p>
 
 <p align="center">
@@ -42,6 +43,14 @@
 > [!TIP]
 > **不要让大模型“心算”命盘。** 命语 V2 用独立天文历法引擎与古籍规则证据层先算准盘面，再输出开箱即用的高质量 AI 提示词；普通用户打开网页纯本地即可使用，开发者可通过 Skill、远程 MCP、REST API 或离线单文件 CLI 直接接入。
 
+<table>
+  <tr>
+    <td align="center" width="33.3%"><img src="docs/images/preview-bazi.png" alt="八字四柱排盘与提示词工作台" /><br><sub>八字四柱排盘与提示词预览</sub></td>
+    <td align="center" width="33.3%"><img src="docs/images/preview-ziwei.png" alt="紫微十二宫方盘与四化流曜" /><br><sub>紫微十二宫方盘与四化流曜</sub></td>
+    <td align="center" width="33.3%"><img src="docs/images/preview-tarot.png" alt="塔罗抽牌工作台与一键解盘" /><br><sub>塔罗抽牌与 AI 解盘工作台</sub></td>
+  </tr>
+</table>
+
 ---
 
 ## ⚡ 快速上手
@@ -50,6 +59,15 @@
 - **AI 助手接入（Skill / 远程 MCP / 离线包）**：
   - 安装 Agent Skill（Claude Code / Codex / Cursor）：`npx skills add Brhiza/mingyu`
   - 远程 MCP 精简路由（推荐，仅 4 个核心工具，省约 97% 上下文）：`https://sydf.cc/mcp?mode=router`（全量模式：`https://sydf.cc/mcp`）
+  ```json
+  {
+    "mcpServers": {
+      "mingyu": {
+        "url": "https://sydf.cc/mcp?mode=router"
+      }
+    }
+  }
+  ```
   - 在 [GitHub Releases](https://github.com/Brhiza/mingyu/releases) 下载独立 CLI `mingyu.mjs` 或离线 Skill 包 `mingyu-skill.zip`。也可使用 [Skill 包镜像](https://sydf.cc/downloads/mingyu-skill.zip)。运行离线 CLI 仅需 Node.js `>=22.0.0`。
 - **一键私有化部署（Cloudflare Workers 免费额度可用）**：点击下方按钮关联 GitHub 即可拥有独立网页、HTTP API 与远程 MCP 端点。
 
@@ -103,38 +121,46 @@
 
 ## 🛠️ 开发者接入与本地开发
 
-**从 2.1.0 升级到 2.2.0** 时请保留原始资料和旧版 CLI。本版更新了静态数据，2.1.0 的 `d2` 追问令牌无法跨版使用。要在新版继续追问，请用原始资料重新排盘并保存新令牌。完整旧盘仍须通过校验，命录还需原题、参考时刻和原流派设置。自建客户端请调整以下字段。
-
-- 六爻的 `prompt.liuyaoTemplate` 和大六壬的 `prompt.liurenTemplate` 改用 `prompt.topicId`。原值 `general` 不变，`ganqing`、`shiye`、`caifu` 依次改为 `relationship`、`career`、`wealth`，六爻的 `guaishen` 改为 `health`。
-- 紫微规则中的 `fixLeap` 改用 `leapMonthMode`。旧值 `false` 对应 `same`，`true` 对应 `split-15`。已指定 `leapMonthMode` 时保留该选项，删除 `fixLeap`。
-- 即时盘的 `ziweiAlgorithm` 移至 `ziweiRules.algorithm`，沿用原值。
-
 - **HTTP REST API**：网页文档 `/api-docs` · 纯文本 `/api-docs.md` · 摘要 `/llms.txt` · OpenAPI 3.1 `/openapi.json`（完整调用见 [Node.js 示例](examples/http-client.mjs) / [Python 示例](examples/http_client.py)）
   - `GET /api/health`、`GET /api/methods`、`GET /api/schema` / `GET /api/prompts`
   - `POST /api/calculate`：返回结构化 `data` 与 `prompt.text`（支持 `"responseMode": "compact"` 与 `"outputLanguage": "zh-TW" | "en" | "ja" | "ko" | "vi"`）
   - `POST /api/prompt`：传入 `repromptToken` 与新 `question` 进行原盘无损追问
   - `GET /api/ai/status` / `POST /api/ai/chat`：服务端可选内置流式 AI（仅开启 `AI_BUILTIN_ENABLED=true` 时启用）
-- **本地开发与验证**（要求 **Node.js `>=22.15.0`**、**pnpm `11.25.0`**）：
+- **本地开发与验证**（要求 **Node.js `>=22.15.0`**、**pnpm `11.25.0`**；请用 pnpm 安装以应用内置 Caelus 时标补丁）：
   ```bash
   pnpm install --frozen-lockfile
   pnpm dev        # 启动本地开发服务与工作台
   pnpm check:all  # 在临时目录执行类型检查、全量测试、打包校验与无头浏览器 E2E，结束后清理临时产物
   ```
 
-  请用 pnpm 安装依赖，以应用仓库内的 Caelus 时标补丁。安装后也可用 `npm run` 执行脚本。独立 CLI、MCP 与网页产物已包含补丁。
+<details>
+<summary>展开查看 2.1.0 → 2.2.0 升级与字段变更说明</summary>
 
-  内置星历以 UTC 近似 UT1。西占的 ΔT 自 1899 年起采用 [USNO 历史半年表](https://maia.usno.navy.mil/ser7/historic_deltat.data)，1973-01-02 起转用 [IERS 日表](https://maia.usno.navy.mil/products/bulletin-a)。本版实测资料截至 2026-12-10，随后使用 IERS 预报至 2027-12-17，再接 [USNO 长期预报](https://maia.usno.navy.mil/products/deltaT) 至 2033-10-01。此后西占沿用 Caelus 的长期增量，历法工具另列估算。未来闰秒以 [Bulletin C](https://hpiers.obspm.fr/iers/bul/bulc/bulletinc.dat) 为准。参见[星历数据来源](src/systems/astrology/data/README.md)与[历法核对记录](docs/ALGORITHM-AUDIT.md)。
+**从 2.1.0 升级到 2.2.0** 时请保留原始资料和旧版 CLI。本版更新了静态数据，2.1.0 的 `d2` 追问令牌无法跨版使用。要在新版继续追问，请用原始资料重新排盘并保存新令牌。完整旧盘仍须通过校验，命录还需原题、参考时刻和原流派设置。自建客户端请调整以下字段：
 
-  维护时先核对公告及 `scripts/import-time-observations.mjs` 的 UTC 截止日，再运行 `node scripts/import-time-observations.mjs --write`。数据更新后重建受影响的索引，核对预测锚点并运行完整校验。
+- 六爻的 `prompt.liuyaoTemplate` 和大六壬的 `prompt.liurenTemplate` 改用 `prompt.topicId`。原值 `general` 不变，`ganqing`、`shiye`、`caifu` 依次改为 `relationship`、`career`、`wealth`，六爻的 `guaishen` 改为 `health`。
+- 紫微规则中的 `fixLeap` 改用 `leapMonthMode`。旧值 `false` 对应 `same`，`true` 对应 `split-15`。已指定 `leapMonthMode` 时保留该选项，删除 `fixLeap`。
+- 即时盘的 `ziweiAlgorithm` 移至 `ziweiRules.algorithm`，沿用原值。
 
-  ```bash
-  srcdir=src/systems/astrolabe
-  node --import tsx scripts/offline-generators/generate-western-stations.mjs --output "$srcdir/station-index-tables.json"
-  node --import tsx scripts/offline-generators/generate-western-phases.mjs --output "$srcdir/phase-index-tables.json"
-  node --import tsx scripts/offline-generators/generate-western-eclipses.mjs --output "$srcdir/eclipse-index-tables.json"
-  node --import tsx scripts/offline-generators/generate-western-angle-brackets.mjs --output "$srcdir/angle-brackets.json"
-  node --import tsx scripts/offline-generators/generate-hd-outer-table.mjs
-  ```
+</details>
+
+<details>
+<summary>展开查看星历时间观测表（ΔT）维护与离线索引重建命令</summary>
+
+内置星历以 UTC 近似 UT1。西占的 ΔT 自 1899 年起采用 [USNO 历史半年表](https://maia.usno.navy.mil/ser7/historic_deltat.data)，1973-01-02 起转用 [IERS 日表](https://maia.usno.navy.mil/products/bulletin-a)。本版实测资料截至 2026-12-10，随后使用 IERS 预报至 2027-12-17，再接 [USNO 长期预报](https://maia.usno.navy.mil/products/deltaT) 至 2033-10-01。此后西占沿用 Caelus 的长期增量，历法工具另列估算。未来闰秒以 [Bulletin C](https://hpiers.obspm.fr/iers/bul/bulc/bulletinc.dat) 为准。参见[星历数据来源](src/systems/astrology/data/README.md)与[历法核对记录](docs/ALGORITHM-AUDIT.md)。
+
+维护时先核对公告及 `scripts/import-time-observations.mjs` 的 UTC 截止日，再运行 `node scripts/import-time-observations.mjs --write`。数据更新后重建受影响的索引，核对预测锚点并运行完整校验：
+
+```bash
+srcdir=src/systems/astrolabe
+node --import tsx scripts/offline-generators/generate-western-stations.mjs --output "$srcdir/station-index-tables.json"
+node --import tsx scripts/offline-generators/generate-western-phases.mjs --output "$srcdir/phase-index-tables.json"
+node --import tsx scripts/offline-generators/generate-western-eclipses.mjs --output "$srcdir/eclipse-index-tables.json"
+node --import tsx scripts/offline-generators/generate-western-angle-brackets.mjs --output "$srcdir/angle-brackets.json"
+node --import tsx scripts/offline-generators/generate-hd-outer-table.mjs
+```
+
+</details>
 
 <details>
 <summary>展开查看离线单文件 CLI（Node.js &gt;=22.0.0）、stdio MCP 与分步校验命令</summary>
