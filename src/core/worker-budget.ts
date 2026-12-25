@@ -6,7 +6,7 @@ import { budgetCount as count, checkAstrolabePeriodBudget, checkBudgetLimit as c
 import type { Method } from '../method-meta';
 import type { RuntimeContext } from './runtime-context';
 import { qizhengPeriodShardName } from '../data/loaders/qizheng-period-data';
-import { lunarToCivilDate } from '../systems/birth-time';
+import { civilShichenHours, isChinaDstApplicable, lunarToCivilDate } from '../systems/birth-time';
 import { HOUR_MS, resolveCivilDayWindow } from '../systems/shared/civil-time';
 export {
   checkRemoteJsonPrefix, checkRemoteJsonStructure, checkRemoteRequestStructure, RemoteInputStructureError,
@@ -84,10 +84,33 @@ function checkUnknownBirthBudget(method: 'bazi' | 'ziwei' | 'bazi-ziwei' | 'ming
   checkLimit(method === 'bazi-ziwei' && birth.timeZoneId, '八字紫微合参的全天候选使用 IANA 时区时，请选定出生时辰或精确时刻。');
 }
 
+function hasActiveChinaDst(birth: Record<string, unknown> | undefined): boolean {
+  if (!birth?.applyChinaDst) return false;
+  const year = typeof birth.year === 'number' ? birth.year : NaN;
+  const month = typeof birth.month === 'number' ? birth.month : NaN;
+  const day = typeof birth.day === 'number' ? birth.day : NaN;
+  const clock = object(birth.clock);
+  const hour = clock?.kind === 'exact' && typeof clock.hour === 'number' ? clock.hour : undefined;
+  const minute = clock?.kind === 'exact' && typeof clock.minute === 'number' ? clock.minute : undefined;
+  const shichen = clock?.kind === 'shichen' && typeof clock.index === 'number' && Number.isInteger(clock.index)
+    ? civilShichenHours(clock.index)
+    : undefined;
+  return isChinaDstApplicable({
+    year,
+    month,
+    day,
+    calendar: birth.calendar === 'lunar' ? 'lunar' : 'solar',
+    leapMonth: birth.leapMonth === true,
+    timezone: typeof birth.timezone === 'number' ? birth.timezone : undefined,
+    timeZoneId: typeof birth.timeZoneId === 'string' ? birth.timeZoneId : undefined,
+    ...(hour !== undefined ? { hour, minute } : shichen ? { shichen } : {}),
+  });
+}
+
 function checkZiweiBudget(input: Record<string, unknown>) {
   const birth = object(input.birth);
   const clock = object(birth?.clock)?.kind;
-  const usesVariableClock = Boolean(birth?.timeZoneId || birth?.applyChinaDst || birth?.timeStandard === 'true-solar');
+  const usesVariableClock = Boolean(birth?.timeZoneId || hasActiveChinaDst(birth) || birth?.timeStandard === 'true-solar');
   const dailyRange = object(input.dailyRange);
   if (clock === 'unknown' || clock === 'shichen') {
     checkLimit(input.includeTimeline === true && (clock === 'unknown' || (input.referenceTime && usesVariableClock)), '紫微出生时段候选的完整时间线请先选定精确出生时刻，或关闭 includeTimeline。');
@@ -101,7 +124,7 @@ function checkMingluBudget(input: Record<string, unknown>, followup?: FollowupBu
   const birth = object(input.birth);
   const clock = object(birth?.clock)?.kind;
   checkLimit(clock === 'unknown' && (birth?.timeZoneId || birth?.timeStandard === 'true-solar'), '命录全天候选使用 IANA 时区或真太阳时时，请选定出生时辰或精确时刻。');
-  checkLimit(clock === 'unknown' && birth?.applyChinaDst && input.gender !== undefined
+  checkLimit(clock === 'unknown' && hasActiveChinaDst(birth) && input.gender !== undefined
     && includesMingluSystem(input.include, 'ziwei'), '命录的全天八字和紫微候选使用历史夏令时时，请选定出生时辰，或设置 include.ziwei 为 false。');
   checkLimit(clock === 'unknown' && input.gender !== undefined && includesMingluSystem(input.include, 'ziwei')
     && includesMingluSystem(input.include, 'suyao') && includesMingluSystem(input.include, 'maya')
@@ -280,7 +303,7 @@ export function checkRemoteMingluCompactBudget(source: unknown, prompt: unknown)
     if (input.birthRange) throw new RemoteBudgetError('命录区间估算请使用完整结果或精简提示词。');
     throw new RemoteBudgetError('命录完整本命资料请使用完整结果、精简提示词，或指定 referenceTime。');
   }
-  const variableClock = birth?.timeZoneId || birth?.applyChinaDst || birth?.timeStandard === 'true-solar';
+  const variableClock = birth?.timeZoneId || hasActiveChinaDst(birth) || birth?.timeStandard === 'true-solar';
   if (variableClock && includesMingluAsteroids(input)
       && (!input.referenceTime || fullDetail || input.timelineYear !== undefined)) {
     if (input.birthRange) throw new RemoteBudgetError('命录区间估算同时计算出生时区和小行星时，请使用完整结果或关闭小行星。');

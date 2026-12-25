@@ -1,5 +1,7 @@
 import { asNumber, asRecord, asString } from '../../lib/record-coerce';
 import { optionalString, pickStringFields, readJsonRecord } from '../browser-storage';
+import { isChinaDstApplicable } from '../../systems/china-dst';
+import { civilShichenHours } from '../../systems/shared/shichen';
 import { isSynastryRelationship, type SynastryRelationship } from '../../systems/synastry-relationships';
 import type { ExtractedBirthTimeKind } from '../../router-model/birth-extractor';
 import { caseRowId } from './archive-merge';
@@ -170,15 +172,41 @@ export function createDefaultPersonalCase(overrides: Partial<PersonalCase> = {})
   const placeInfo = enrichPlaceCoordinates(overrides);
 
   const timeReverseBirthRange = decodeTimeReverseBirthRange(overrides.timeReverseBirthRange);
+  const reverseSource = decodeBaziReverseSource(overrides.reverseSource);
+  const timeIndex = overrides.timeIndex !== undefined ? normalizeTimeIndex(overrides.timeIndex) : 6;
+  const clock = digitFields(overrides, clockFields);
+  const hasExactClock = overrides.birthTimeKind !== 'unknown' && overrides.birthTimeKind !== 'invalid'
+    && overrides.birthTimeKind !== 'range' && timeIndex !== 'unknown'
+    && clock.birthHour !== '' && clock.birthMinute !== ''
+    && Number.isInteger(Number(clock.birthHour)) && Number.isInteger(Number(clock.birthMinute));
+  const keepChinaDst = Boolean(
+    overrides.applyChinaDst
+    && !reverseSource
+    && !timeReverseBirthRange
+    && isChinaDstApplicable({
+      year: Number(year),
+      month: Number(month),
+      day: Number(day),
+      calendar,
+      leapMonth: calendar === 'lunar' ? Boolean(overrides.isLeapMonth) : false,
+      timezone: placeInfo.timezone,
+      timeZoneId: placeInfo.timeZoneId,
+      ...(hasExactClock
+        ? { hour: Number(clock.birthHour), minute: Number(clock.birthMinute) }
+        : typeof timeIndex === 'number'
+          ? { shichen: civilShichenHours(timeIndex) }
+          : {}),
+    }),
+  );
   return {
     id: overrides.id || 'temporary', name: optionalString(overrides.name) ?? '',
     gender: overrides.gender === 'female' ? 'female' : 'male', calendar,
     isLeapMonth: calendar === 'lunar' ? Boolean(overrides.isLeapMonth) : false,
     year, month, day,
     useTrueSolarTime: Boolean(overrides.useTrueSolarTime),
-    ...(overrides.applyChinaDst ? { applyChinaDst: true } : {}),
-    timeIndex: overrides.timeIndex !== undefined ? normalizeTimeIndex(overrides.timeIndex) : 6,
-    ...digitFields(overrides, clockFields),
+    ...(keepChinaDst ? { applyChinaDst: true } : {}),
+    timeIndex,
+    ...clock,
     birthPlace: typeof overrides.birthPlace === 'string' ? overrides.birthPlace.trim() : '',
     provinceId: overrides.provinceId || placeInfo.provinceName,
     cityId: overrides.cityId || placeInfo.cityName,
@@ -191,7 +219,7 @@ export function createDefaultPersonalCase(overrides: Partial<PersonalCase> = {})
       ? { birthTimeKind: 'candidate-midpoint' as const }
       : overrides.birthTimeKind ? { birthTimeKind: overrides.birthTimeKind } : {}),
     birthText: overrides.birthText || buildBirthText({ year, month, day }),
-    reverseSource: decodeBaziReverseSource(overrides.reverseSource),
+    reverseSource,
     ...(timeReverseBirthRange ? { timeReverseBirthRange } : {}),
     ...(overrides.workspaceSource ? { workspaceSource: overrides.workspaceSource } : {}),
     ...(overrides.lifeEvents?.length ? { lifeEvents: normalizeCaseLifeEvents(overrides.lifeEvents) } : {}),

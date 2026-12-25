@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { createBirthPlaceModal, type BirthPlaceModalController, type BirthPlaceSelection } from '../../contexts/WorkspaceModalContext';
 import { getBirthTimeDropdownOptions, getTrueSolarTimeHintLabel, setActiveCaseId, savePersonalCase, type PersonalCase, type PersonalCaseSaveDraft } from '../../../web/workspace/cases-store';
-import { listCaseBirthRepeatedOffsets, selectRepeatedCivilTimeOffset, validatePersonalCase } from '../../../web/workspace/case-birth';
+import { isCaseChinaDstApplicable, listCaseBirthRepeatedOffsets, selectRepeatedCivilTimeOffset, validatePersonalCase } from '../../../web/workspace/case-birth';
 import { isOverseasZone } from '../../../web/global-time';
 import { loadGlobalRules, patchGlobalTimeRules } from '../../../web/web-settings';
 import { type SegmentedOption } from '../../../components/ui/segmented-control';
@@ -15,6 +15,7 @@ export function applyBirthPlaceSelection(previous: PersonalCase, selection: Birt
   const timezone = timeZoneId
     ? timeZoneId === previous.timeZoneId ? previous.timezone : undefined
     : selection.timezone ?? (previous.timeZoneId ? undefined : previous.timezone);
+  const clearChinaDst = Boolean(timeZoneId) || (timezone !== undefined && Math.abs(timezone - 8) > 1e-6);
   const clockPatch = previous.birthHour === '' || previous.birthMinute === ''
     ? (() => {
         const { hour, minute } = resolveClockFromTimeIndex(previous.timeIndex);
@@ -36,7 +37,7 @@ export function applyBirthPlaceSelection(previous: PersonalCase, selection: Birt
     timezone,
     timeZoneId,
     useTrueSolarTime: true,
-    ...(timeZoneId ? { applyChinaDst: undefined } : {}),
+    ...(clearChinaDst ? { applyChinaDst: undefined } : {}),
   };
 }
 
@@ -119,6 +120,9 @@ export function usePersonFormCard({
           'useTrueSolarTime', 'reverseSource'] as const).some((key) => nextPerson[key] !== previous[key])) {
       nextPerson = { ...nextPerson, timeReverseBirthRange: undefined,
         birthTimeKind: nextPerson.birthTimeKind === 'candidate-midpoint' ? undefined : nextPerson.birthTimeKind };
+    }
+    if (nextPerson.applyChinaDst && !isCaseChinaDstApplicable(nextPerson)) {
+      nextPerson = { ...nextPerson, applyChinaDst: undefined };
     }
     personRef.current = nextPerson;
     inputModeRef.current = nextMode;
@@ -231,6 +235,7 @@ export function usePersonFormCard({
   const currentTimeSelectValue = String(person.timeIndex);
   const repeatedOffsets = React.useMemo(() => listCaseBirthRepeatedOffsets(person), [person]);
   const selectedRepeatedOffset = selectRepeatedCivilTimeOffset(repeatedOffsets, person.timezone);
+  const canApplyChinaDst = React.useMemo(() => isCaseChinaDstApplicable(person), [person]);
   const openBirthWheelPicker = () => {
     setWheelDraft([
       String(Math.min(2100, Math.max(1900, Number(person.year) || 1995))),
@@ -256,7 +261,7 @@ export function usePersonFormCard({
 
   const surfaceClasses = ['workspace-ui-form-surface', role === 'partner' && 'is-second-person', className].filter(Boolean).join(' ');
   return {
-    surfaceClasses, handleOpenPickerDialog, person, commitPerson, personRef, inputMode, modeOptions, personRevision, isLunar, stripReverse, openBirthWheelPicker, birthDateDisplay, birthTimeLabel, candidateMidpoint, trueSolarHint, useTrueSolarTime, preciseMode: effectivePreciseMode, setPreciseMode, currentTimeSelectValue, dropdownOptions, repeatedOffsets, selectedRepeatedOffset, handleOpenPlaceModal, forcePrecise, getDraft, saveToCase, inputModeRef, wheelOpen, wheelColumns, wheelDraft, wheelQuickText, setWheelQuickText, setWheelDraft, confirmWheelPicker, setWheelOpen,
+    surfaceClasses, handleOpenPickerDialog, person, commitPerson, personRef, inputMode, modeOptions, personRevision, isLunar, stripReverse, openBirthWheelPicker, birthDateDisplay, birthTimeLabel, candidateMidpoint, trueSolarHint, useTrueSolarTime, preciseMode: effectivePreciseMode, setPreciseMode, currentTimeSelectValue, dropdownOptions, repeatedOffsets, selectedRepeatedOffset, canApplyChinaDst, handleOpenPlaceModal, forcePrecise, getDraft, saveToCase, inputModeRef, wheelOpen, wheelColumns, wheelDraft, wheelQuickText, setWheelQuickText, setWheelDraft, confirmWheelPicker, setWheelOpen,
   };
 }
 

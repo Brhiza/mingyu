@@ -3,6 +3,7 @@ import { EARTHLY_BRANCHES } from '../shared/ganzhi-constants';
 import type { z } from 'zod';
 import type { StaticDatasetLoader } from '../../data/loaders/static-data';
 import type { almanacInput } from '../../schemas/index';
+import { civilShichenHours, isChinaDstApplicable } from '../birth-time';
 import { calculateBaziPillars, resolveBaziPillarClock } from '../bazi/pillars';
 import { resolveUnknownBaziSegments } from '../bazi/unknown-time';
 import { determineUsefulGod } from '../bazi/useful-god';
@@ -97,8 +98,22 @@ export async function participantProfile(person: Participant, index: number, opt
     const signatures = new Set(outcomes.map((outcome) => JSON.stringify(outcome.conflicts)));
     return { candidateBranch, stability: signatures.size === 1 ? '稳定' as const : '有条件' as const, outcomes };
   });
+  const chinaDstActive = Boolean(birth.applyChinaDst) && isChinaDstApplicable({
+    year: birth.year,
+    month: birth.month,
+    day: birth.day,
+    calendar: birth.calendar,
+    leapMonth: birth.leapMonth,
+    timezone: birth.timezone,
+    timeZoneId: birth.timeZoneId,
+    ...(clock.kind === 'exact'
+      ? { hour: clock.hour, minute: clock.minute }
+      : clock.kind === 'shichen'
+        ? { shichen: civilShichenHours(clock.index) }
+        : {}),
+  });
   return { id: index + 1, name: person.name,
-    basis: { ...basis, ...(birth.applyChinaDst && { applyChinaDst: true }),
+    basis: { ...basis, ...(chinaDstActive && { applyChinaDst: true }),
       ...(birth.timeStandard === 'true-solar' && { trueSolarLongitude: birth.longitude }) },
     variants, relationsByBranch,
     ...(baziUsefulGod ? { baziUsefulGod } : {}),

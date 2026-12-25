@@ -110,6 +110,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
         ...emptyBirthClock,
         timeIndex: resolvedIndex >= 0 ? resolvedIndex : current.timeIndex,
         useTrueSolarTime: false,
+        applyChinaDst: undefined,
         birthPlace: '',
         provinceId: '',
         provinceName: '',
@@ -261,7 +262,7 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
                     label="精准时间与出生地" onChange={(event) => togglePreciseMode(event.target.checked)} />
                   <Checkbox id={inputId('true-solar-time')} checked={Boolean(person.useTrueSolarTime)}
                     label="真太阳时校正" onChange={(event) => toggleSolarTime(event.target.checked)} />
-                  {!person.timeZoneId && (['1986', '1987', '1988', '1989', '1990', '1991'].includes(String(person.year)) || Boolean(person.applyChinaDst)) ? (
+                  {form.canApplyChinaDst ? (
                     <Checkbox id={inputId('china-dst')} checked={Boolean(person.applyChinaDst)}
                       label="1986–1991中国夏令时校正" onChange={(event) => patch({ applyChinaDst: event.target.checked })} />
                   ) : null}

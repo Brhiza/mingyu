@@ -53,7 +53,7 @@ import { PersonFormCard } from '../../src/app/components/person/PersonFormCard';
 import { buildBirthWheelColumns } from '../../src/app/components/person/birth-wheel-columns';
 import { parseQuickDateTime } from '../../src/components/ui/date-picker';
 import { evaluatePersonalMethodReadiness } from '../../src/web/workspace/birth-completeness';
-import { validatePersonalCase } from '../../src/web/workspace/case-birth';
+import { toV2BirthPayload, validatePersonalCase } from '../../src/web/workspace/case-birth';
 import { formatSupplementaryAppendix } from '../../src/web/workspace/supplementary-info';
 
 const noop = () => {};
@@ -715,6 +715,11 @@ describe("true solar location and toolbar", () => {
     assert.equal(oceanSelection.districtId, 'geo');
     assert.equal(oceanSelection.timeZoneId, 'Pacific/Tahiti');
 
+    const domesticFallback = resolvePlaceFromCoordinates(30, 90, 'Asia/Shanghai');
+    assert.equal(domesticFallback.timezone, 8);
+    assert.equal(domesticFallback.timeZoneId, undefined);
+    assert.equal(domesticFallback.isOverseas, undefined);
+
     assert.equal(findNearestCascadeDistrict(Number.NaN, 116), null);
     assert.throws(() => resolvePlaceFromCoordinates(95, 116));
   });
@@ -954,6 +959,51 @@ describe("true solar location and toolbar", () => {
     assert.ok(preciseHtml.includes('id="self-dst-offset-input"'));
     assert.ok(preciseHtml.includes('出生时间夏令时回拨偏移'));
     assert.equal(preciseHtml.includes('id="self-time-index-input"'), false);
+
+    // 2b. 中国历史夏令时复选框仅在 1986–1991 东八区且时刻落于历史夏令时区间时展示
+    const nonDstCases = [
+      { id: 'def_1990', year: '1990', month: '1', day: '1', birthHour: '12', birthMinute: '00' },
+      { id: 'pre_1990', year: '1990', month: '4', day: '15', birthHour: '01', birthMinute: '00' },
+      { id: 'post_1990', year: '1990', month: '9', day: '16', birthHour: '02', birthMinute: '00' },
+      { id: 'modern_2026', year: '2026', month: '7', day: '15', birthHour: '10', birthMinute: '30' },
+      { id: 'other_tz', year: '1990', month: '7', day: '15', birthHour: '10', birthMinute: '30', timezone: 9 },
+    ];
+    for (const overrides of nonDstCases) {
+      const sample = createDefaultPersonalCase({
+        name: '非夏令时', gender: 'male', birthSecond: '00', applyChinaDst: true, ...overrides,
+      });
+      assert.equal(sample.applyChinaDst, undefined);
+      const html = renderToStaticMarkup(createElement(PersonFormCard, {
+        role: 'self', initialCase: sample, birthPlaceModal: { open: noop, destroy: noop },
+      }));
+      assert.equal(html.includes('id="self-china-dst-input"'), false, `expected no china-dst checkbox for ${overrides.id}`);
+    }
+    const rawNonDstPayload = toV2BirthPayload({
+      id: 'raw_non_dst', name: '陈旧标记', gender: 'male', calendar: 'solar', isLeapMonth: false,
+      year: '2026', month: '7', day: '15', birthHour: '10', birthMinute: '30', birthSecond: '00',
+      timeIndex: 5, timezone: 8, applyChinaDst: true, useTrueSolarTime: false,
+      birthPlace: '', provinceId: '', provinceName: '', cityId: '', cityName: '', districtId: '', districtName: '',
+      birthText: '', createdAt: '', updatedAt: '',
+    }, { method: 'bazi' });
+    assert.equal(rawNonDstPayload.applyChinaDst, undefined);
+
+    const activeChinaDst = createDefaultPersonalCase({
+      id: 'cn_dst_1990', name: '历史夏令时', gender: 'male',
+      year: '1990', month: '7', day: '15', birthHour: '10', birthMinute: '30', birthSecond: '00',
+      timezone: 8, applyChinaDst: true,
+    });
+    assert.equal(activeChinaDst.applyChinaDst, true);
+    const activeDstHtml = renderToStaticMarkup(createElement(PersonFormCard, {
+      role: 'self', initialCase: activeChinaDst, birthPlaceModal: { open: noop, destroy: noop },
+    }));
+    assert.ok(activeDstHtml.includes('id="self-china-dst-input"'));
+    const clearedByOffset = applyBirthPlaceSelection(activeChinaDst, {
+      displayName: 'UTC+09:00 地方时',
+      provinceId: 'custom-tz', provinceName: 'UTC+09:00', cityId: 'custom-tz', cityName: 'UTC+09:00 地方时',
+      districtId: 'tz_9', districtName: 'UTC+09:00 地方时',
+      longitude: 135, latitude: 35, timezone: 9, isOverseas: true,
+    });
+    assert.equal(clearedByOffset.applyChinaDst, undefined);
 
     const trueSolarNoPlace = createDefaultPersonalCase({
       id: 'ts_no_place',

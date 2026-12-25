@@ -1,4 +1,6 @@
 import type { ActiveDivinationState, DivinationFormStateSnapshot } from './divination-fields';
+import { isChinaDstApplicable } from '../../../systems/china-dst';
+import { civilShichenHours } from '../../../systems/shared/shichen';
 import { YAPAI_SPREADS } from '../../../systems/yapai-meta';
 import { isOverseasZone, resolveGlobalZoneOffset, resolveGlobalZoneOffsetAtDate, toOffsetIso, toOffsetIsoFromDate, toWallClockPartsFromDate } from '../../../web/global-time';
 import { LENORMAND_SPREAD_LIST, TAROT_SPREAD_LIST, getDefaultQuestionForMethod } from './divination-catalog';
@@ -282,25 +284,44 @@ export function buildDivinationPayload(s: ActiveDivinationState | DivinationForm
     case 'almanac': {
       const validParticipants = s.almanacParticipants
         .filter((p) => p.year && p.month && p.day)
-        .map((p, idx) => ({
-          name: p.name.trim() || `参与人${idx + 1}`,
-          birth: {
-            year: readInteger(p.year, 1990, 1900, 2100),
-            month: readInteger(p.month, 1, 1, 12), day: readInteger(p.day, 1, 1, 31),
+        .map((p, idx) => {
+          const year = readInteger(p.year, 1990, 1900, 2100);
+          const month = readInteger(p.month, 1, 1, 12);
+          const day = readInteger(p.day, 1, 1, 31);
+          const clock = p.importedBirth?.exact ? { kind: 'exact' as const, ...p.importedBirth.exact }
+            : p.shichenIndex === '' ? { kind: 'unknown' as const }
+            : { kind: 'shichen' as const, index: Number(p.shichenIndex) };
+          const chinaDstActive = Boolean(p.importedBirth?.applyChinaDst) && isChinaDstApplicable({
+            year,
+            month,
+            day,
             calendar: p.calendar,
-            ...(p.calendar === 'lunar' && p.leapMonth && { leapMonth: true }),
-            clock: p.importedBirth?.exact ? { kind: 'exact' as const, ...p.importedBirth.exact }
-              : p.shichenIndex === '' ? { kind: 'unknown' as const }
-              : { kind: 'shichen' as const, index: Number(p.shichenIndex) },
-            ...(p.importedBirth?.timeZoneId && { timeZoneId: p.importedBirth.timeZoneId }),
-            ...(p.importedBirth?.timezone !== undefined || !p.importedBirth?.timeZoneId
-              ? { timezone: p.importedBirth?.timezone ?? 8 } : {}),
-            ...(p.importedBirth?.applyChinaDst && { applyChinaDst: true }),
-            ...(p.importedBirth?.trueSolarLongitude !== undefined
-              && { timeStandard: 'true-solar' as const, longitude: p.importedBirth.trueSolarLongitude }),
-          },
-          ...(p.gender === '男' ? { gender: 'male' as const } : p.gender === '女' ? { gender: 'female' as const } : {}),
-        }));
+            leapMonth: p.calendar === 'lunar' ? Boolean(p.leapMonth) : false,
+            timezone: p.importedBirth?.timezone,
+            timeZoneId: p.importedBirth?.timeZoneId,
+            ...(clock.kind === 'exact'
+              ? { hour: clock.hour, minute: clock.minute }
+              : clock.kind === 'shichen'
+                ? { shichen: civilShichenHours(clock.index) }
+                : {}),
+          });
+          return {
+            name: p.name.trim() || `参与人${idx + 1}`,
+            birth: {
+              year, month, day,
+              calendar: p.calendar,
+              ...(p.calendar === 'lunar' && p.leapMonth && { leapMonth: true }),
+              clock,
+              ...(p.importedBirth?.timeZoneId && { timeZoneId: p.importedBirth.timeZoneId }),
+              ...(p.importedBirth?.timezone !== undefined || !p.importedBirth?.timeZoneId
+                ? { timezone: p.importedBirth?.timezone ?? 8 } : {}),
+              ...(chinaDstActive && { applyChinaDst: true }),
+              ...(p.importedBirth?.trueSolarLongitude !== undefined
+                && { timeStandard: 'true-solar' as const, longitude: p.importedBirth.trueSolarLongitude }),
+            },
+            ...(p.gender === '男' ? { gender: 'male' as const } : p.gender === '女' ? { gender: 'female' as const } : {}),
+          };
+        });
       const safeEnd = s.almanacEndDate >= s.almanacStartDate ? s.almanacEndDate : s.almanacStartDate;
       const startMs = Date.parse(`${s.almanacStartDate}T00:00:00Z`);
       const endMs = Date.parse(`${safeEnd}T00:00:00Z`);

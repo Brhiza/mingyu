@@ -80,8 +80,7 @@ export function resolvePlaceFromCoordinates(
     displayName: `当前定位（${formatLongitude(roundedLon, 1)}, ${formatLatitude(roundedLat, 1)}）`,
     longitude: roundedLon,
     latitude: roundedLat,
-    ...(zoneId ? { timeZoneId: zoneId } : {}),
-    ...(overseas ? { isOverseas: true } : {}),
+    ...(overseas && zoneId ? { timeZoneId: zoneId, isOverseas: true } : { timezone: 8 }),
   };
 }
 

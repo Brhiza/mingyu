@@ -1,5 +1,7 @@
 import type { Method } from '../../method-meta';
 import { caseReverseRange } from './case-reverse-codec';
+import { isChinaDstApplicable } from '../../systems/china-dst';
+import { civilShichenHours } from '../../systems/shared/shichen';
 import { lunarBirthToCivilDate } from '../../systems/lunar-birth-date';
 import { listCivilTimeCandidates, type CivilDateTimeParts } from '../../systems/shared/civil-time';
 import { BIRTH_TIME_OPTIONS, enrichPlaceCoordinates, hasInvalidCaseTimeZone, type PersonalCase } from './case-codec';
@@ -106,6 +108,32 @@ export function resolveCaseTimeZoneFields(
   return { ...(timeZoneId ? { timeZoneId } : {}), ...(timezone !== undefined ? { timezone } : {}) };
 }
 
+export function isCaseChinaDstApplicable(
+  person: Partial<PersonalCase>,
+  zone = resolveCaseTimeZoneFields(person),
+): boolean {
+  if (person.reverseSource || person.timeReverseBirthRange || zone.timeZoneId) return false;
+  const year = Number(person.year);
+  const month = Number(person.month);
+  const day = Number(person.day);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
+  const clock = resolveCaseBirthClock(person);
+  return isChinaDstApplicable({
+    year,
+    month,
+    day,
+    calendar: person.calendar === 'lunar' ? 'lunar' : 'solar',
+    leapMonth: person.calendar === 'lunar' ? Boolean(person.isLeapMonth) : false,
+    timezone: zone.timezone,
+    timeZoneId: zone.timeZoneId,
+    ...(clock.kind === 'exact'
+      ? { hour: clock.hour, minute: clock.minute }
+      : clock.kind === 'shichen'
+        ? { shichen: civilShichenHours(clock.index) }
+        : {}),
+  });
+}
+
 export function resolveCaseCoordinateAccuracy(
   person: Partial<PersonalCase>,
   place = enrichPlaceCoordinates(person),
@@ -193,7 +221,7 @@ export function toV2BirthPayload(
     calendar,
     ...(calendar === 'lunar' ? { leapMonth: isLeapMonth } : {}),
     ...zone,
-    ...(!range && person.applyChinaDst && !zone.timeZoneId ? { applyChinaDst: true } : {}),
+    ...(!range && person.applyChinaDst && isCaseChinaDstApplicable(person, zone) ? { applyChinaDst: true } : {}),
     ...(useTrueSolar ? { timeStandard: 'true-solar' as const, longitude } : { timeStandard: 'civil' as const }),
   };
   if (method === 'qimen-lifetime') {

@@ -9,6 +9,7 @@ import { buildMethodSituationDigest } from '../situation-digest';
 import { mountainSectorDistance, mountains, mountainTrigram } from '../compass';
 import { mingGuaBoundaryLabel, bazhaiStarGuidance, guaGroup, selectBazhaiFocusStars, trigramProfiles } from './foundation';
 import { buildBazhaiSanYaoLines } from './sanyao-prompt';
+import { isChinaDstApplicable } from '../birth-time';
 import { buildBazhaiTopicFocus } from './topic-focus';
 import { stripNegatedClauses, stripQuestionBackground } from '../question-context';
 import { civilShichenHours, formatBeijingDateTime, formatCivilDate, formatCompactUtcOffset, pad2 } from '../shared/fixed-offset-time';
@@ -112,8 +113,20 @@ function formatBazhaiBirthNote(data: Data): string | undefined {
   const wall = clock && 'hour' in clock
     ? [clock.hour, clock.minute, clock.second].map(pad2).join(':')
     : clock ? `${pad2(startHour)}:00–${pad2(endHour)}:00（终点不含）` : '时刻未定';
+  const chinaDstActive = Boolean(p.applyChinaDst) && isChinaDstApplicable({
+    year: p.year,
+    month: p.month,
+    day: p.day,
+    timezone: p.timezone,
+    timeZoneId: p.timeZoneId,
+    ...(clock && 'hour' in clock
+      ? { hour: clock.hour, minute: clock.minute }
+      : clock && 'index' in clock
+        ? { shichen: civilShichenHours(clock.index) }
+        : {}),
+  });
   const zone = [p.timeZoneId, p.timeZoneId && p.timezone === undefined ? '' : formatCompactUtcOffset(p.timezone ?? 8),
-    p.applyChinaDst ? '核中国历史夏令时' : ''].filter(Boolean).join('，');
+    chinaDstActive ? '核中国历史夏令时' : ''].filter(Boolean).join('，');
   const cutoff = typeof data.birth?.boundary === 'number'
     ? `，年界为北京时间${formatBeijingDateTime(new Date(data.birth.boundary))}` : '';
   const result = data.birth?.status === '已核定'

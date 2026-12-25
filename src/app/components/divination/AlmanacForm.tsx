@@ -1,6 +1,8 @@
 import * as React from 'react';
 import { CalendarDays } from 'lucide-react';
 import { StudioButton } from './StudioButton';
+import { isChinaDstApplicable } from '../../../systems/china-dst';
+import { civilShichenHours } from '../../../systems/shared/shichen';
 import { Button, DateField } from '../../../components/ui/index';
 import { GanzhiCalendarPanel } from '../culture/GanzhiCalendarPanel';
 import { PersonBirthWheel } from '../person/PersonBirthWheel';
@@ -176,10 +178,24 @@ function ParticipantEditor({ participant, index, update, remove }: {
     ? [imported.exact.hour, imported.exact.minute, imported.exact.second].map(n => String(n).padStart(2, '0')).join(':')
     : SHICHEN_OPTIONS.find(({ value }) => value === shichenIndex)?.label ?? '时辰不详';
   const offset = imported?.timezone ?? (imported?.timeZoneId ? undefined : 8);
+  const chinaDstActive = Boolean(imported?.applyChinaDst) && isChinaDstApplicable({
+    year: Number(year),
+    month: Number(month),
+    day: Number(day),
+    calendar,
+    leapMonth: calendar === 'lunar' ? Boolean(participant.leapMonth) : false,
+    timezone: imported?.timezone,
+    timeZoneId: imported?.timeZoneId,
+    ...(imported?.exact
+      ? { hour: imported.exact.hour, minute: imported.exact.minute }
+      : shichenIndex !== ''
+        ? { shichen: civilShichenHours(Number(shichenIndex)) }
+        : {}),
+  });
   const basis = [
     imported?.timeZoneId,
     offset === undefined ? '' : `UTC${offset >= 0 ? '+' : ''}${offset}`,
-    imported?.applyChinaDst && '中国历史夏令时校正',
+    chinaDstActive && '中国历史夏令时校正',
     imported?.trueSolarLongitude !== undefined && `真太阳时（经度 ${imported.trueSolarLongitude}°）`,
   ].filter(Boolean).join(' · ');
   const genderLabel = gender === '男' ? '男命' : gender === '女' ? '女命' : '';

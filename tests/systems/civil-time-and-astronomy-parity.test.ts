@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import * as civil from '../../src/systems/shared/civil-time';
 import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from '../../src/systems/shared/civil-time';
-import { lunarToCivilDate, resolveBirthClock, correctBirthClock, CHINA_DST_RANGES, checkChinaDst } from '../../src/systems/birth-time';
+import { lunarToCivilDate, resolveBirthClock, correctBirthClock, CHINA_DST_RANGES, checkChinaDst, isChinaDstApplicable } from '../../src/systems/birth-time';
 import { birthYearCandidates } from '../../src/systems/bazhai/foundation';
 import { getCurrentSolarTermMonthIndex, getFlowMonthDays } from '../../src/systems/bazi/flow-calendar';
 import { getMonthCommanderAt } from '../../src/systems/bazi/season';
@@ -483,6 +483,91 @@ describe("location and dst", () => {
     assert.equal(ziweiWithDst.data.basis.usedChinaDstCorrection, true);
     assert.equal(ziweiWithDst.data.basis.timeIndex, 0);
     assert.ok(!ziweiWithDst.data.limitations.some((line: string) => line.includes('1986–1991')));
+  });
+
+  test('isChinaDstApplicable 精确限定 1986–1991 东八区无 IANA 时区区间', () => {
+    // 1990 年夏令时范围：4月15日03:00（缺口自02:00起）至9月16日02:00
+    assert.equal(isChinaDstApplicable({ year: 1990, month: 1, day: 1, hour: 12, minute: 0 }), false);
+    assert.equal(isChinaDstApplicable({ year: 1990, month: 4, day: 15, hour: 1, minute: 59 }), false);
+    assert.equal(isChinaDstApplicable({ year: 1990, month: 4, day: 15, hour: 2, minute: 0 }), true);
+    assert.equal(isChinaDstApplicable({ year: 1990, month: 7, day: 15, hour: 10, minute: 30 }), true);
+    assert.equal(isChinaDstApplicable({ year: 1990, month: 9, day: 16, hour: 1, minute: 59 }), true);
+    assert.equal(isChinaDstApplicable({ year: 1990, month: 9, day: 16, hour: 2, minute: 0 }), false);
+    // 时辰/全天判定
+    assert.equal(isChinaDstApplicable({ year: 1990, month: 4, day: 15, shichen: { startHour: 0, endHour: 1 } }), false);
+    assert.equal(isChinaDstApplicable({ year: 1990, month: 4, day: 15, shichen: { startHour: 1, endHour: 3 } }), true);
+    assert.equal(isChinaDstApplicable({ year: 1990, month: 4, day: 14 }), false);
+    assert.equal(isChinaDstApplicable({ year: 1990, month: 4, day: 15 }), true);
+    // 非 1986–1991 年份
+    assert.equal(isChinaDstApplicable({ year: 1985, month: 7, day: 15, hour: 12, minute: 0 }), false);
+    assert.equal(isChinaDstApplicable({ year: 1992, month: 7, day: 15, hour: 12, minute: 0 }), false);
+    assert.equal(isChinaDstApplicable({ year: 2026, month: 7, day: 15, hour: 12, minute: 0 }), false);
+    // 非东八区与 IANA 时区
+    assert.equal(isChinaDstApplicable({ year: 1990, month: 7, day: 15, hour: 12, minute: 0, timezone: 9 }), false);
+    assert.equal(isChinaDstApplicable({ year: 1990, month: 7, day: 15, hour: 12, minute: 0, timeZoneId: 'Asia/Shanghai' }), false);
+    assert.equal(isChinaDstApplicable({ year: 1990, month: 7, day: 15, hour: 12, minute: 0, timezone: 8 }), true);
+    // 农历换算跨边界：1990 农历五月廿三 = 公历 1990-06-15（在夏令时内）；1990 农历正月初一（不在夏令时内）
+    assert.equal(isChinaDstApplicable({ year: 1990, month: 5, day: 23, calendar: 'lunar', hour: 12, minute: 0 }), true);
+    assert.equal(isChinaDstApplicable({ year: 1990, month: 1, day: 1, calendar: 'lunar', hour: 12, minute: 0 }), false);
+    // 1986 农历四月初一 = 公历 1986-05-09（在 1986 夏令时内）
+    assert.equal(isChinaDstApplicable({ year: 1986, month: 4, day: 1, calendar: 'lunar', hour: 12, minute: 0 }), true);
+    // 1985 农历十二月初一 = 公历 1986-01-10（不在夏令时内）
+    assert.equal(isChinaDstApplicable({ year: 1985, month: 12, day: 1, calendar: 'lunar', hour: 12, minute: 0 }), false);
+  });
+
+  test('almanac 与 bazhai 对非历史夏令时日期传 applyChinaDst 时不输出夏令时标注', async () => {
+    const { calculate } = await import('../../src/core');
+    const almanacWinter = await calculate('almanac', {
+      question: '择日',
+      topic: 'move',
+      startDate: '2026-01-10',
+      endDate: '2026-01-12',
+      participants: [{
+        name: '甲',
+        birth: {
+          year: 1990, month: 1, day: 1, calendar: 'solar',
+          clock: { kind: 'exact', hour: 12, minute: 0, second: 0 },
+          timezone: 8, applyChinaDst: true,
+        },
+      }],
+    });
+    assert.equal(almanacWinter.data.participants[0]?.basis.applyChinaDst, undefined);
+    assert.doesNotMatch(almanacWinter.prompt.text, /中国历史夏令时/);
+
+    const almanacSummer = await calculate('almanac', {
+      question: '择日',
+      topic: 'move',
+      startDate: '2026-01-10',
+      endDate: '2026-01-12',
+      participants: [{
+        name: '乙',
+        birth: {
+          year: 1990, month: 7, day: 15, calendar: 'solar',
+          clock: { kind: 'exact', hour: 12, minute: 0, second: 0 },
+          timezone: 8, applyChinaDst: true,
+        },
+      }],
+    });
+    assert.equal(almanacSummer.data.participants[0]?.basis.applyChinaDst, true);
+    assert.match(almanacSummer.prompt.text, /按中国历史夏令时表核时/);
+
+    const bazhaiWinter = await calculate('bazhai', {
+      question: '看命卦',
+      person: {
+        kind: 'birth', year: 1990, month: 1, day: 1, gender: 'male',
+        clock: { hour: 12, minute: 0, second: 0 }, timezone: 8, applyChinaDst: true,
+      },
+    });
+    assert.doesNotMatch(bazhaiWinter.prompt.text, /核中国历史夏令时/);
+
+    const bazhaiSummer = await calculate('bazhai', {
+      question: '看命卦',
+      person: {
+        kind: 'birth', year: 1990, month: 7, day: 15, gender: 'male',
+        clock: { hour: 12, minute: 0, second: 0 }, timezone: 8, applyChinaDst: true,
+      },
+    });
+    assert.match(bazhaiSummer.prompt.text, /核中国历史夏令时/);
   });
 
   test('统一出生资料完善度检测：仅生日 / 缺出生地 / 完整资料逐项提示与全盘兼容校验', () => {

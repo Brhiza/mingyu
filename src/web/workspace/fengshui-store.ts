@@ -1,6 +1,8 @@
 import { normalizeYear } from '../../core/date-coord-normalize';
 import { createClientId } from '../../lib/client-id';
 import { warnDev } from '../../lib/dev-log';
+import { isChinaDstApplicable } from '../../systems/china-dst';
+import { civilShichenHours } from '../../systems/shared/shichen';
 import { mountains, mountainTrigram } from '../../systems/compass';
 import { onStorageChange, requireBrowserStorage } from '../browser-storage';
 import { withSettingsWriteLock } from '../web-settings';
@@ -165,15 +167,31 @@ function sanitizeResidents(raw: unknown, base: HouseProfile): ResidentMember[] {
       const birthMonth = roundedInRange(row.birthMonth, 1, 12), birthDay = roundedInRange(row.birthDay, 1, 31);
       const role = trimText(row.role, 20);
       const timeZoneId = trimText(row.timeZoneId, Infinity), caseId = trimText(row.caseId, Infinity);
+      const birthYear = Math.round(clampNumber(row.birthYear, 1990, 1900, 2100));
+      const timezone = typeof row.timezone === 'number' && Number.isFinite(row.timezone) ? row.timezone : undefined;
+      const clock = row.clock && typeof row.clock === 'object' ? row.clock : undefined;
+      const keepChinaDst = row.applyChinaDst === true && birthMonth !== undefined && birthDay !== undefined
+        && isChinaDstApplicable({
+          year: birthYear,
+          month: birthMonth,
+          day: birthDay,
+          timezone,
+          timeZoneId: timeZoneId || undefined,
+          ...(clock && 'hour' in clock
+            ? { hour: clock.hour, minute: clock.minute }
+            : clock && 'kind' in clock && clock.kind === 'shichen'
+              ? { shichen: civilShichenHours(clock.index) }
+              : {}),
+        });
       return {
         id: typeof row.id === 'string' && row.id ? row.id : `res_${base.id}_${index + 1}`,
         name: trimText(row.name, 40, `成员${index + 1}`),
-        birthYear: Math.round(clampNumber(row.birthYear, 1990, 1900, 2100)),
+        birthYear,
         gender: row.gender === 'female' ? 'female' : 'male',
         ...(birthMonth !== undefined && { birthMonth }), ...(birthDay !== undefined && { birthDay }),
-        ...(row.clock && typeof row.clock === 'object' && { clock: row.clock }),
-        ...(typeof row.timezone === 'number' && Number.isFinite(row.timezone) && { timezone: row.timezone }),
-        ...(row.applyChinaDst === true && { applyChinaDst: true }),
+        ...(clock && { clock }),
+        ...(timezone !== undefined && { timezone }),
+        ...(keepChinaDst && { applyChinaDst: true }),
         ...(typeof row.trueSolarLongitude === 'number' && Math.abs(row.trueSolarLongitude) <= 180 && { trueSolarLongitude: row.trueSolarLongitude }),
         ...(timeZoneId && { timeZoneId }), ...(role && { role }), ...(caseId && { caseId }),
       };

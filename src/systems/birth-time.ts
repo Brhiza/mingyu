@@ -1,4 +1,15 @@
-import tables from './data/birth-time.json';
+import {
+  CHINA_DST_RANGES,
+  CHINA_DST_YEARS,
+  checkChinaDst,
+  chinaDstCivilOffsetAt,
+  chinaDstTransitions,
+  isChinaDstApplicable,
+  isChinaHistoricalDstZone,
+  normalizeChinaHistoricalDstOffset,
+  type ChinaDstApplicabilityInput,
+  type ChinaDstCheckResult,
+} from './china-dst';
 import { inputError } from '../core/domain-error-base';
 import { assertUnambiguousLunarBirthDate } from './lunar-birth-date';
 import { getSolarDateFromLunarDate } from './lunar-calendar';
@@ -6,7 +17,6 @@ import type { trueSolarTime } from './astronomy/true-solar';
 import {
   BEIJING_TIMEZONE_HOURS,
   HOUR_MS,
-  createUtcTimestamp,
   shiftUtcTimestampByTimezone,
   formatCivilDateTime,
   getCivilDateTimeAtFixedOffset,
@@ -17,6 +27,19 @@ import {
 } from './shared/civil-time';
 import { normalizeFixedOffsetMinutes } from './shared/resolved-instant';
 
+export {
+  CHINA_DST_RANGES,
+  CHINA_DST_YEARS,
+  checkChinaDst,
+  chinaDstCivilOffsetAt,
+  chinaDstTransitions,
+  isChinaDstApplicable,
+  isChinaHistoricalDstZone,
+  normalizeChinaHistoricalDstOffset,
+  type ChinaDstApplicabilityInput,
+  type ChinaDstCheckResult,
+};
+
 export interface BirthClock extends CivilDateTimeParts {
   calendar?: 'solar' | 'lunar';
   leapMonth?: boolean;
@@ -25,65 +48,6 @@ export interface BirthClock extends CivilDateTimeParts {
   timeStandard?: 'civil' | 'true-solar';
   longitude?: number;
   applyChinaDst?: boolean;
-}
-
-export interface ChinaDstCheckResult {
-  /** 输入的钟表时刻是否处于夏令时期间。 */
-  inDst: boolean;
-  /** 应施加的分钟修正（夏令时内为 -60，否则 0）。 */
-  offsetMinutes: number;
-  /** 是否落在结束日 01:00-02:00 的重复时段。 */
-  ambiguous: boolean;
-  /** 是否落在开始日 02:00-03:00 的不存在时段。 */
-  nonexistent: boolean;
-}
-
-type DstBoundary = readonly [year: number, month: number, day: number, hour: number];
-
-/** 中国历史夏令时（1986–1991）钟表时刻区间 [start, end)。 */
-export const CHINA_DST_RANGES = tables.CHINA_DST_RANGES as unknown as readonly {
-  readonly start: DstBoundary;
-  readonly end: DstBoundary;
-}[];
-
-export const CHINA_DST_YEARS = Object.freeze(CHINA_DST_RANGES.map(({ start }) => start[0]));
-
-// 两个端点均按夏令钟表标定。民用标签用于识别缺口/回拨，UTC 瞬时供正排和反推共用。
-export const chinaDstTransitions: ReadonlyMap<number, {
-  readonly wallStart: number; readonly wallEnd: number; readonly start: number; readonly end: number;
-}> = new Map(CHINA_DST_RANGES.map(({ start, end }) => {
-  const wallStart = createUtcTimestamp(start[0], start[1] - 1, start[2], start[3]);
-  const wallEnd = createUtcTimestamp(end[0], end[1] - 1, end[2], end[3]);
-  return [start[0], { wallStart, wallEnd, start: wallStart - 9 * HOUR_MS, end: wallEnd - 9 * HOUR_MS }] as const;
-}));
-
-const chinaDstIntervals = [...chinaDstTransitions.values()];
-export const chinaDstCivilOffsetAt = (timestamp: number) =>
-  chinaDstIntervals.some(({ start, end }) => timestamp >= start && timestamp < end) ? 9 : 8;
-
-/** 检测某个中国历史钟表时刻是否处于 1986–1991 年夏令时期间。 */
-export function checkChinaDst(
-  year: number,
-  month: number,
-  day: number,
-  hour: number,
-  minute = 0,
-): ChinaDstCheckResult {
-  const none: ChinaDstCheckResult = { inDst: false, offsetMinutes: 0, ambiguous: false, nonexistent: false };
-  const interval = chinaDstTransitions.get(year);
-  if (
-    !interval
-    || !Number.isInteger(month) || month < 1 || month > 12
-    || !Number.isInteger(day) || day < 1 || day > 31
-    || !Number.isInteger(hour) || hour < 0 || hour > 23
-    || !Number.isInteger(minute) || minute < 0 || minute > 59
-  ) return none;
-
-  const t = createUtcTimestamp(year, month - 1, day, hour, minute);
-  if (new Date(t).getUTCMonth() !== month - 1) return none;
-  const { wallStart, wallEnd } = interval;
-  if (t < wallStart - HOUR_MS || t >= wallEnd) return none;
-  return { inDst: true, offsetMinutes: -60, ambiguous: t >= wallEnd - HOUR_MS, nonexistent: t < wallStart };
 }
 
 export const lunar2057Warning = '2057 年 9 月 28 日至 10 月 27 日的农历日期在当前历表与香港天文台预测中相差一天；新月接近午夜，相关排盘需按历表口径另行核对。';
@@ -169,24 +133,6 @@ export function isBaziBirthRangeDuration(duration: number, timeStandard?: 'civil
 }
 
 export const birthTimezoneMinutes = normalizeFixedOffsetMinutes;
-
-// IANA backward links to Asia/Shanghai. Xinjiang's Asia/Urumqi and Asia/Kashgar have separate rules.
-const chinaHistoricalDstZones = new Set(tables.chinaHistoricalDstZones);
-
-export function isChinaHistoricalDstZone(timeZoneId?: string): boolean {
-  return chinaHistoricalDstZones.has(timeZoneId?.trim().toLowerCase() ?? '');
-}
-
-/** 1986–1991 中国历史夏令时期间（UTC+9），排盘基准统一归算回标准东八区（UTC+8）。 */
-export function normalizeChinaHistoricalDstOffset(
-  timeZoneId: string | undefined,
-  offsetHours: number,
-  utcTimestamp?: number,
-): number {
-  if (!isChinaHistoricalDstZone(timeZoneId) || offsetHours !== 9) return offsetHours;
-  if (utcTimestamp !== undefined && chinaDstCivilOffsetAt(utcTimestamp) !== 9) return offsetHours;
-  return 8;
-}
 
 export function birthTimezoneOrDefault(timezone?: number) {
   return timezone ?? BEIJING_TIMEZONE_HOURS;
