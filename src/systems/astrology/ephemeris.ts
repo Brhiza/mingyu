@@ -108,6 +108,7 @@ export class EmbeddedEphemeris extends Engine {
   private readonly minorSeries = new Map<string, ChebSeries>();
 
   private terrestrialTime(jdUt: number) {
+    if (!Number.isFinite(jdUt)) return Number.NaN;
     const cached = this.ttByUt.get(jdUt);
     if (cached !== undefined) return cached;
     const jde = jdTT(jdUt, this.data);
@@ -117,6 +118,7 @@ export class EmbeddedEphemeris extends Engine {
   }
 
   private frame(jde: number): Frame {
+    if (!Number.isFinite(jde)) return { points: new Map() };
     let frame = this.samples.get(jde);
     if (!frame) {
       if (this.samples.size >= 4096) this.samples.delete(this.samples.keys().next().value!);
@@ -369,7 +371,7 @@ export class EmbeddedEphemeris extends Engine {
 
   /** 只读本次盘面实际计算的天体。自定义星历不借用内置遮掩判据。 */
   solarDiskNotices(jdUt: number, bodies: readonly string[]) {
-    if (this !== embedded && !(this instanceof SupplementalEphemeris)) return [];
+    if (!Number.isFinite(jdUt) || (this !== embedded && !(this instanceof SupplementalEphemeris))) return [];
     const jde = this.terrestrialTime(jdUt);
     const frame = this.frame(jde);
     for (const body of bodies) {
@@ -388,6 +390,7 @@ export class EmbeddedEphemeris extends Engine {
   }
 
   override longitude(body: string, jdUt: number, options?: CalcOptions): number {
+    if (!Number.isFinite(jdUt)) return Number.NaN;
     const zodiac = options?.zodiac ?? 'tropical';
     if (options?.topocentric || (zodiac !== 'tropical' && zodiac !== 'sidereal:lahiri')) {
       return super.longitude(body, jdUt, options);
@@ -428,7 +431,7 @@ export class EmbeddedEphemeris extends Engine {
         ? (ayanamsa(jde-1,mode) - ayanamsa(jde+1,mode)) / 2
         : frame.nutationRate! / DEG;
       const speed = (frame.nodeRate! / DEG + axesRate) * ttRate;
-      return {lon, speed, retrograde: speed<0, sign: SIGNS[Math.floor(lon / 30)], signDeg: mod(lon,30),
+      return {lon, speed, retrograde: speed<0, sign: SIGNS[Math.floor(lon / 30) % 12], signDeg: mod(lon,30),
         lat: 0, latSpeed: 0, dist, ra: ra / DEG, dec: dec / DEG};
     }
     // Caelus samples the two clocks in UT and applies the zodiac shift at each
@@ -444,7 +447,7 @@ export class EmbeddedEphemeris extends Engine {
     }
     return {
       lon, speed, retrograde: speed < 0,
-      sign: SIGNS[Math.floor(lon / 30)], signDeg: mod(lon, 30),
+      sign: SIGNS[Math.floor(lon / 30) % 12], signDeg: mod(lon, 30),
       lat: latR / DEG, latSpeed: (lat1 / DEG - lat0 / DEG) / (2 * h), dist,
       ra: ra / DEG, dec: dec / DEG,
     };
@@ -456,6 +459,7 @@ export class EmbeddedEphemeris extends Engine {
       if (!options?.topocentric && this.usesNodeRate(body,zodiac)) return this.geocentricPosition(body,jdUt,zodiac);
       return super.position(body, jdUt, options);
     }
+    if (!Number.isFinite(jdUt)) return this.geocentricPosition(body, jdUt, zodiac);
     // Full positions also use UT for the two speed samples.
     let frame = this.positionsByUt.get(jdUt);
     if (!frame) {

@@ -10,7 +10,7 @@ import { getPromptCatalog } from './catalog';
 import {
   checkRemoteJsonPrefix, checkRemoteJsonStructure,
 } from './core/worker-budget';
-import { readStreamWithLimit } from './core/compact';
+import { readStreamWithLimit } from './lib/limited-stream';
 import { DomainError, formatDomainErrorBody, formatDomainRpcError, unsupportedMethod } from './core/domain-error';
 import { executeCalculate, executeReprompt, getMethodJsonSchema, getRepromptJsonSchema } from './core/service';
 import { BUILTIN_CHAT_REQUEST_BYTES } from './ai';
@@ -97,11 +97,17 @@ async function readLimitedText(request: Request, maxBytes = MAX_REQUEST_BODY_BYT
   if (contentLength !== null) {
     const declared = Number(contentLength);
     if (Number.isFinite(declared) && declared > maxBytes) {
+      void request.body?.cancel().catch(() => undefined);
       throw new DomainError('PAYLOAD_TOO_LARGE', '请求体过大。');
     }
   }
   if (!request.body) return '';
-  const bytes = await readStreamWithLimit(request.body, maxBytes, () => new DomainError('PAYLOAD_TOO_LARGE', '请求体过大。'));
+  const bytes = await readStreamWithLimit(
+    request.body,
+    maxBytes,
+    () => new DomainError('PAYLOAD_TOO_LARGE', '请求体过大。'),
+    request.signal,
+  );
   return new TextDecoder().decode(bytes);
 }
 
@@ -121,6 +127,7 @@ function isAllowedJsonMediaType(request: Request, { allowSameOrigin = false } = 
 
 async function readApiJsonBody(request: Request, snapshotPath?: readonly string[]): Promise<unknown> {
   if (!isAllowedJsonMediaType(request, { allowSameOrigin: true })) {
+    void request.body?.cancel().catch(() => undefined);
     throw unsupportedJsonMediaType();
   }
   const body = await readJsonBody(request, snapshotPath !== undefined);
@@ -292,6 +299,7 @@ async function handleApiRequest(
     if (request.method === 'POST') {
       try {
         if (!isAllowedJsonMediaType(request)) {
+          void request.body?.cancel().catch(() => undefined);
           return rpcError(unsupportedJsonMediaType(), undefined, 'Unsupported Media Type: Content-Type must be application/json.');
         }
         parsedBody = await readJsonBody(request, true);

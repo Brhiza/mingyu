@@ -1,14 +1,14 @@
 import * as React from 'react';
 import { RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { Button } from '../../../components/ui/button';
 import {
-  Button,
   Dialog,
   DialogBody,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '../../../components/ui/index';
+} from '../../../components/ui/dialog';
 import { toast } from '../../../components/ui/toast';
 import { cn } from '../../../lib/utils';
 import { methodLabels, type Method } from '../../../method-meta';
@@ -30,8 +30,11 @@ import {
 import { useWorkspaceDetailDismiss } from '../../contexts/WorkspaceModalContext';
 import { SegmentedControl } from '../../../components/ui/segmented-control';
 import { SettingsSection, SettingsSelect, SettingsToggle } from '../settings/SettingsFields';
-import { ReadingSchoolFields, toggleSchool } from '../settings/ReadingSchoolFields';
-import { schoolGroups, type SchoolField } from '../../../prompt/schools';
+import { hasSchoolGroups, toggleSchool, type SchoolField } from '../../../prompt/schools/preferences';
+
+const ReadingSchoolFields = React.lazy(() =>
+  import('../settings/ReadingSchoolFields').then((m) => ({ default: m.ReadingSchoolFields })),
+);
 
 export function useGlobalRules(): GlobalRulesSettings {
   const [rules, setRules] = React.useState(loadGlobalRules);
@@ -57,7 +60,7 @@ export function useMethodSchoolSettings(
   // 网页合参使用各单盘原始输入；只有独立八字紫微接口使用两组专属字段。
   const methods = method === 'overview' || (method === 'bazi-ziwei' && selectedSystems)
     ? selectedSystems ?? [] : [method];
-  const readingMethods = methods.filter(id => schoolGroups(id).length);
+  const readingMethods = methods.filter(id => hasSchoolGroups(id));
   const customCount = countCustomizedMethodSchoolRules(sections, rules, extraFields)
     + readingMethods.filter(id => rules.prompt.schoolSelections?.[id]).length;
   const hasSchoolSettings = sections.length > 0 || Boolean(extraFields?.length) || readingMethods.length > 0;
@@ -252,7 +255,11 @@ export function MethodSettingsModalButton({
             </DialogHeader>
             <DialogBody className="flex flex-col gap-3.5">
               {children ? <SettingsSection title="基础设置">{children}</SettingsSection> : null}
-              <ReadingSchoolFields methods={readingMethods} preferences={rules.prompt.schoolSelections} onToggle={updateSchool} />
+              {readingMethods.length > 0 ? (
+                <React.Suspense fallback={<div className="py-4 text-xs text-muted-foreground">正在加载流派选项…</div>}>
+                  <ReadingSchoolFields methods={readingMethods} preferences={rules.prompt.schoolSelections} onToggle={updateSchool} />
+                </React.Suspense>
+              ) : null}
               {hasSchoolSettings ? (
                 <MethodSchoolSettingsSections
                   sections={sections}

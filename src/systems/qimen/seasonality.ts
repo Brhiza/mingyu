@@ -1,12 +1,11 @@
 import { inputError } from '../../core/domain-error-base';
 import catalog from './data/seasonality-catalog.json';
-import { SolarDay } from 'tyme4ts';
 import { findCivilSolarTermEvidence, type SolarTermName } from '../astronomy/solar-term-evidence';
 import { calculateCivilMoonPhaseEvidence, civilEightMoonPhaseAt } from '../astronomy/moon-phase-evidence';
 import { EIGHT_MOON_PHASES } from '../astronomy/moon-phase-constants';
 import type { QimenData } from './types';
 import { getBranchIndex, getSolarTermBoundaries, getStemWuxing, isKe, isSheng } from '../calendar';
-import { getQimenLunarPhase, qimenTermPhaseIndex } from './calendar-cache';
+import { getQimenLunarPhaseByYmd, qimenTermPhaseIndex } from './calendar-cache';
 import { analyzeGanzhiInteractions } from './interactions';
 import { lunarDateDiscrepancy } from '../birth-time';
 
@@ -72,7 +71,7 @@ export function buildSeasonality(ganzhi: { year: string; month: string; day: str
   else if (isSheng(dayElement, seasonalElement)) { seasonRelation = '被耗'; seasonRelationDescription = `${dayStem}之${dayElement}生节令${seasonalElement}，泄气被耗。`; }
   else if (isKe(seasonalElement, dayElement)) { seasonRelation = '受克'; seasonRelationDescription = `节令${seasonalElement}克${dayStem}之${dayElement}，受制不吉。`; }
   else { seasonRelation = '囚'; seasonRelationDescription = `${dayStem}之${dayElement}克节令${seasonalElement}，虽能克令实为囚气（耗力而不失主权）。`; }
-  const { index: lunarIndex, name: lunarPhaseDetail } = getQimenLunarPhase(SolarDay.fromYmd(year, month, day));
+  const { index: lunarIndex, name: lunarPhaseDetail } = getQimenLunarPhaseByYmd(year, month, day);
   const moonPhaseEvidence = getMoonPhaseEvidence(referenceDate.getTime());
   const { eightPhaseName, previousNewMoonUtcDateTime, utcTimestamp, currentPrincipalPhase, waxing } = moonPhaseEvidence;
   const elapsed = (utcTimestamp - Date.parse(previousNewMoonUtcDateTime!)) / 1000;

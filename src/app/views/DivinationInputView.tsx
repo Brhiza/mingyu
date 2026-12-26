@@ -1,6 +1,6 @@
 import * as React from 'react';
 import '../../styles/divination-studio.css';
-import { SubPillBar, Button, PageHeader } from '../../components/ui/index';
+import { SubPillBar, PageHeader } from '../../components/ui/index';
 import { methodLabels, type Method } from '../../method-meta';
 import type { CustomOracleRestorePayload } from '../components/divination/CustomOraclePanel';
 import type { DivinationFormMethod } from '../../web/workspace/chart-tabs';

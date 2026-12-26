@@ -94,7 +94,12 @@ export function SelectPopup({
       }}
       onClick={(e) => e.stopPropagation()}
     >
-      <div className="ui-custom-select-sheet ws-sheet-up">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={accessibleTitle}
+        className="ui-custom-select-sheet ws-sheet-up"
+      >
         <div className="ui-custom-select-sheet-handle" aria-hidden="true" />
         <div className="ui-custom-select-sheet-head">
           <strong>{accessibleTitle}</strong>

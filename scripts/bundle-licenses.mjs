@@ -8,7 +8,7 @@ const projectLicenses = [
   ['licenses/CAELUS-LICENSE', 'src/systems/astronomy/CAELUS-LICENSE'],
 ];
 
-// CLI and MCP both bundle SDK validation code. Skill ZIP ships the same CLI notices.
+// CLI and MCP both bundle SDK validation code (with Ajv stubbed out). Skill ZIP ships the same CLI notices.
 // Resolve transitive packages from their importers so this also works with pnpm.
 const dependencies = [
   { name: 'zod' },
@@ -16,12 +16,7 @@ const dependencies = [
   { name: 'astronomy-engine' },
   { name: 'caelus' }, // Covered by CAELUS-LICENSE above.
   { name: '@modelcontextprotocol/sdk', entry: '@modelcontextprotocol/sdk/types.js' },
-  { name: 'ajv', from: '@modelcontextprotocol/sdk' },
-  { name: 'ajv-formats', from: '@modelcontextprotocol/sdk' },
   { name: 'zod-to-json-schema', from: '@modelcontextprotocol/sdk' },
-  { name: 'fast-deep-equal', from: 'ajv' },
-  { name: 'fast-uri', from: 'ajv' },
-  { name: 'json-schema-traverse', from: 'ajv' },
 ];
 
 /** @param {string} id */

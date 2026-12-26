@@ -238,7 +238,7 @@ export function summarizeZiweiCardsBalance(data: ZiweiCardsData): string {
   return `牌阵总断：${starTilt}（主${data.groupCounts.major}/吉${supportCount}/煞${cautionCount}）；${flowTilt}${sihuaHits.length ? `；四化引动：${sihuaHits.join('、')}` : ''}。`;
 }
 
-function renderPrompt(data: ZiweiCardsData, question: string, options: Input['prompt'], now: string) {
+function renderPrompt(data: ZiweiCardsData, question: string, options: Input['prompt']) {
   const four = (() => {
     if (!data.siHuaStem) return '关闭';
     const stars = STEM_MUTAGENS[data.siHuaStem] ?? [];
@@ -333,14 +333,14 @@ export async function ziweiCards(input: Input, now = new Date().toISOString(), r
         `${positionName}：${card.nameZh}${siHua ? ` · ${siHua}` : ''}`,
       ),
     },
-    prompt: renderPrompt(data, parsed.data.question, parsed.data.prompt, now),
+    prompt: renderPrompt(data, parsed.data.question, parsed.data.prompt),
   };
 }
 
 export async function promptForSavedZiweiCards(
-  value: unknown, question: string, options: Input['prompt'], now: string, savedCurrentTime: string,
+  value: unknown, question: string, options: Input['prompt'], _now: string, savedCurrentTime: string,
 ) {
   const data = verifySavedData(value, savedCurrentTime);
   const parsedOptions = ziweiCardsInput.shape.prompt.parse(options);
-  return renderPrompt(data, question, parsedOptions, now);
+  return renderPrompt(data, question, parsedOptions);
 }

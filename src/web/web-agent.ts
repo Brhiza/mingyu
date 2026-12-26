@@ -184,12 +184,12 @@ export async function runAgentTurn(params: {
       ? latestContent + (latestContent.endsWith('\n') ? '\n' : '\n\n') : latestContent;
     return {
       onReasoning(chunk: string) {
-        signal?.throwIfAborted();
+        assertAttachmentAccess();
         latestReasoning += chunk;
         publishAssistant('模型正在深度思考…', latestReasoning);
       },
       onText(chunk: string) {
-        signal?.throwIfAborted();
+        assertAttachmentAccess();
         text += chunk;
         latestContent = prefix + text;
         publishAssistant(statusText);
@@ -206,6 +206,7 @@ export async function runAgentTurn(params: {
     callbacks,
     signal,
   );
+  const seenToolCallIds = new Set<string>();
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     signal?.throwIfAborted();
@@ -218,18 +219,20 @@ export async function runAgentTurn(params: {
       allTraces.splice(traceStart, allTraces.length - traceStart, ...traces);
     };
     const newTrace = (call: AgentToolCall, args: Record<string, unknown> | undefined, id: string): AgentToolTrace => {
-      const name = call.function.name || 'tool';
+      const name = call.function?.name || 'tool';
       return {
-        id, name, status: 'running', argsText: call.function.arguments,
+        id, name, status: 'running', argsText: typeof call.function?.arguments === 'string' ? call.function.arguments : '',
         label: args ? formatToolDisplayLabel(name, args) : `准备调用工具 ${name}…`,
       };
     };
     const turn = await streamTurn(AGENT_TOOLS, {
       ...streamCallbacks('正在生成回复…'),
       onToolCallDelta: (partialCalls) => {
-        signal?.throwIfAborted();
+        assertAttachmentAccess();
         const previews = partialCalls.map((call, index) => newTrace(
-          call, readJsonRecord(call.function.arguments || '{}'), call.id || `pending_${round}_${index}`,
+          call,
+          readJsonRecord((typeof call.function?.arguments === 'string' && call.function.arguments) || '{}'),
+          call.id || `pending_${round}_${index}`,
         ));
         setRoundTraces(previews);
         publishAssistant(previews[0]?.label ?? '正在准备调用工具…');
@@ -237,8 +240,15 @@ export async function runAgentTurn(params: {
     });
     assertAttachmentAccess();
 
-    const ids = new Set(turn.toolCalls.map((call) => call.id));
-    const calls = turn.finishReason === 'tool_calls' && ids.size === turn.toolCalls.length
+    const roundIds = new Set<string>();
+    const hasUniqueIds = turn.toolCalls.every((call) => {
+      if (typeof call.id !== 'string' || !call.id.trim() || roundIds.has(call.id) || seenToolCallIds.has(call.id)) {
+        return false;
+      }
+      roundIds.add(call.id);
+      return true;
+    });
+    const calls = turn.finishReason === 'tool_calls' && hasUniqueIds
       ? turn.toolCalls.flatMap((call) => {
           const args = validateAgentToolCall(call);
           return args ? [{ call, args }] : [];
@@ -247,8 +257,14 @@ export async function runAgentTurn(params: {
     // 工具调用与历史消息成组提交，避免把不完整的调用序列发回模型。
     if (!calls.length || calls.length !== turn.toolCalls.length) {
       setRoundTraces([]);
-      return finishTurn(turn, turn.finishReason === 'tool_calls' ? '模型返回的工具调用不完整或未通过参数校验。' : undefined);
+      return finishTurn(
+        turn,
+        turn.finishReason === 'tool_calls'
+          ? (hasUniqueIds ? '模型返回的工具调用不完整或未通过参数校验。' : '模型返回的工具调用不完整：工具调用标识重复或无效。')
+          : undefined,
+      );
     }
+    for (const id of roundIds) seenToolCallIds.add(id);
 
     workingHistory.push(assistantApiMessage(turn, true));
     const roundTraces = calls.map(({ call, args }) => ({

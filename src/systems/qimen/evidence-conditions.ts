@@ -4,7 +4,6 @@ import { LIUCHONG_MAP, type EarthlyBranch } from '../ganzhi-foundation';
 import type { QimenData } from './types';
 import { TIMING_FACT_LIMITATION, DIRECTION_FACT_LIMITATION } from './evidence-types';
 import type { QimenPalaceEvidence, QimenTimingFact, QimenDirectionFact } from './evidence-types';
-import { unique } from './evidence-palaces';
 
 type TimingKey = 'void' | 'horse' | 'fuyin' | 'fanyin';
 const timingResolvers: Record<TimingKey, (data: QimenData) => string | undefined> = {

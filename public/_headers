@@ -31,6 +31,21 @@
 /pwa-offline-manifest.json
   Cache-Control: no-cache
 
+/api-docs/*
+  Cache-Control: no-cache
+
+/api-docs.md
+  Cache-Control: no-cache
+
+/openapi.json
+  Cache-Control: no-cache
+
+/llms.txt
+  Cache-Control: no-cache
+
+/downloads/*
+  Cache-Control: no-cache
+
 /qizheng-period-data/*
   Cache-Control: public, max-age=31536000, immutable
 

@@ -5,7 +5,7 @@ import type { SynastryRelationship } from '../../../systems/focus-presets';
 import type { PersonalCase } from '../../../web/workspace/cases-store';
 import type { CompatibilityChartTabId, SyncYearsPreset } from '../../../web/workspace/chart-payloads';
 import type { HistoryResultSnapshot } from '../../../web/workspace/divination-codec';
-import { ALL_DEFAULT_DIVINATION_QUESTIONS } from '../divination/divination-catalog';
+import { ALL_DEFAULT_DIVINATION_QUESTIONS } from '../divination/divination-default-questions';
 
 import { NO_RESULT_QUESTION } from '../../../prompt/prompt-question';
 export { NO_RESULT_QUESTION };

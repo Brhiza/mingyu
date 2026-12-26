@@ -46,6 +46,7 @@ function packageSource(options: AssetSyncOptions, origin = getAssetOrigin(option
   const cacheStorage = options.cacheStorage ?? globalThis.caches;
   const fetcher = options.fetcher ?? globalThis.fetch;
   if (origin && cacheStorage && typeof fetcher === 'function') return { origin, fetcher, cacheStorage };
+  return undefined;
 }
 
 async function openAndScanPackage(

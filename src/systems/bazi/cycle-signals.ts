@@ -1,6 +1,6 @@
 import triggerRules from './data/fortune-trigger-rules.json';
 import { getSanxingPairType, isKe, isLiuhe, isSheng, isStemChong, isStemHe } from '../ganzhi-foundation';
-import { branchFormationGroups, branchesClash, comparePillars, halfGroups, seasonalState, stemElementOf } from './natal-facts';
+import { branchFormationGroups, branchesClash, comparePillars, halfGroups, seasonalState } from './natal-facts';
 import { pillarPositions } from './pillar-labels';
 import type { BaziPillar, PillarName } from './pillars';
 import type { PatternConflictChain } from './pattern-relations';
@@ -317,7 +317,8 @@ export function applyYearCycleInteractions(
     if (members.includes(yearPillar.zhi) && !members.every((b) => natalBranches.has(b)) && members.every((b) => allThreeBranches.has(b))) {
       const sense = fav.has(group.element) ? '喜' : unfav.has(group.element) ? '忌' : '';
       const formTag = `${group.members}${group.name}${sense}${group.element}`;
-      base.clashTags = base.clashTags.filter((tag) => !new RegExp(`半合[喜忌]?${group.element}`).test(tag));
+      base.clashTags = base.clashTags.filter((tag) =>
+        !(tag.includes(`半合${group.element}`) || tag.includes(`半合喜${group.element}`) || tag.includes(`半合忌${group.element}`)));
       formedYearCycleEls.add(group.element);
       if (!base.clashTags.includes(formTag)) base.clashTags.push(formTag);
       yearCycleHarmonizes = true;

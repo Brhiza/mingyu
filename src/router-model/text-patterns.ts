@@ -57,4 +57,5 @@ export function firstMatch(text: string, patterns: readonly RegExp[]): RegExpExe
     const match = pattern.exec(text);
     if (match) return match;
   }
+  return undefined;
 }

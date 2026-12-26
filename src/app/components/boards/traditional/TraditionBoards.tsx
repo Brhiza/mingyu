@@ -5,7 +5,7 @@ import type { MethodData } from '../shared/method-types';
 import { BadgeList, BoardTabs, DetailList, TagList } from '../shared/BoardLayout';
 import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
 import { BoardBadge as Badge, BoardHeader, BoardMetaGrid, BoardMiniCardGrid, BoardSection } from '../shared/BoardShell';
-import { BoardModalTrigger, TermChipsBar, TermTrigger } from '../shared/BoardPrimitives';
+import { BoardModalTrigger, TermTrigger } from '../shared/BoardPrimitives';
 import { asArray, asNumber, asRecord, asString, formatGanzhi, formatPersonalBoardTitle, joinText, recordLabels, strings, type BoardComponentProps } from '../shared/types';
 import { TRIGRAM_SYMBOLS } from './HexagramSvg';
 import { CharacterChart, ChineseNameChart, ChineseNamingChart } from './NamingBoards';

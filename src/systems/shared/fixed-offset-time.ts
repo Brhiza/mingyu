@@ -140,7 +140,7 @@ export function formatCandidateInterval(start: string, end: string) {
 /** 返回公历指定年月的最大天数（外推格里历闰年规则）。 */
 export function daysInGregorianMonth(year: number, month: number): number {
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  return month === 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
+  return month === 2 ? (leap ? 29 : 28) : month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31;
 }
 
 /** 民用输入采用外推格里历，1582 年 10 月保留全部日号。 */

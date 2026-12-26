@@ -131,7 +131,7 @@ export const huangjiInput = z.object({
       mode: z.literal('six-day'), dateTime: z.string().min(1).max(100),
       calendarModel: z.enum(['six-day-seven-part', 'six-day-explicit-epoch']),
       epochDateTime: z.string().min(1).max(100).optional(),
-      timezone: utcOffset, timeZoneId: z.string().min(1).max(100).optional(),
+      timezone: utcOffset, timeZoneId: ianaZone,
     }).strict().refine((value) => value.calendarModel === 'six-day-explicit-epoch' ? value.epochDateTime !== undefined : value.epochDateTime === undefined, '显式历元模型须提供 epochDateTime；现代比例模型不接受该字段'),
     z.object({
       mode: z.literal('reference'), table: z.enum(['sound-rhythm', 'animal-plant', 'historical-era']),

@@ -115,7 +115,7 @@ export function CaseEditorModal({
             />
           ) : null}
           {errorText ? (
-            <div className="workspace-ui-form-error mt-3">{errorText}</div>
+            <div role="alert" className="workspace-ui-form-error mt-3">{errorText}</div>
           ) : null}
         </DialogBody>
 

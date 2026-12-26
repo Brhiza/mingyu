@@ -4,14 +4,12 @@ import { AUTO_SKIP_FRAMEWORK_METHODS, FENGSHUI_METHODS, NAMING_METHODS, SYNASTRY
 import { parseQuestionContext } from '../systems/question-context';
 import {
   DIVINATION_METHODS,
-  NEGATED_CLAUSE_RE,
   ROUTER_METHOD_TRAITS,
-  extractSubstantiveQuestion,
-  normalizeQuery,
   type MethodFamily,
   type MethodId,
-  type RouterInput,
-} from './features';
+} from './feature-methods';
+import { NEGATED_CLAUSE_RE, normalizeQuery } from './feature-query';
+import { extractSubstantiveQuestion } from './feature-intents';
 
 import { DOMAIN_IDS, TOPIC_TO_DOMAIN, type DomainId } from './topic-domain-map';
 import { getMultiTaskPredictor } from './runtime-hook';

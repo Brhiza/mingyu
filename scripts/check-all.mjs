@@ -1,5 +1,6 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { terminateChildProcess } from './browser-cdp.mjs';
 import { copyCheckWorkspace } from './check-workspace.mjs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -36,13 +37,15 @@ function getFreePort() {
   });
 }
 
-async function waitForServerReady(url, proc) {
+async function waitForServerReady(url, proc, getError) {
   for (let i = 0; i < 100; i++) {
-    if (proc.exitCode !== null) {
-      throw new Error(`预览服务意外提前退出（code=${proc.exitCode}）`);
+    const spawnError = getError();
+    if (spawnError) throw spawnError;
+    if (proc.exitCode !== null || proc.signalCode !== null) {
+      throw new Error(`预览服务意外提前退出（code=${proc.exitCode ?? proc.signalCode}）`);
     }
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(2_000) });
       if (res.ok) return;
     } catch {}
     await new Promise((r) => setTimeout(r, 150));
@@ -90,11 +93,13 @@ async function checkAll() {
   const preview = spawn(
     process.execPath,
     [viteBin, 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
-    { cwd: workspace, stdio: 'ignore' },
+    { cwd: workspace, stdio: 'ignore', detached: process.platform !== 'win32' },
   );
+  let previewError;
+  preview.once('error', (error) => { previewError = error; });
 
   try {
-    await waitForServerReady(origin, preview);
+    await waitForServerReady(origin, preview, () => previewError);
     await runStep('check:browser-ai', process.execPath, ['scripts/check-browser-ai.mjs'], {
       MINGYU_BROWSER_TEST_URL: origin,
     });
@@ -102,12 +107,7 @@ async function checkAll() {
       MINGYU_BROWSER_TEST_URL: origin,
     });
   } finally {
-    if (preview.exitCode === null) {
-      const closed = new Promise((resolve) => preview.once('exit', resolve));
-      preview.kill('SIGTERM');
-      await Promise.race([closed, new Promise((r) => setTimeout(r, 1500))]);
-      if (preview.exitCode === null) preview.kill('SIGKILL');
-    }
+    await terminateChildProcess(preview);
   }
 
   console.log('\n全套质检（类型检查 + 单元测试 + 三端构建 + MCP/Worker + 端到端浏览器）全部通过。');

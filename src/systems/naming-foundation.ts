@@ -15,11 +15,9 @@ import sancaiData from '../data/characters/sancai.json';
 import surnameReadings from '../data/characters/surname-readings.json';
 import {
   allNameReadings,
-  baseNameReading,
   detectToneCategory,
   evaluatePhoneticsAndForm,
   extractNamingDefinition,
-  firstNameReading,
   nameReading,
   nameReadingTones,
 } from './naming-phonetics';

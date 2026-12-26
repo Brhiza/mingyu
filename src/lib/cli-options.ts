@@ -1,6 +1,6 @@
-import { readFile } from 'node:fs/promises';
 import { DomainError } from '../core/domain-error';
 import { normalizeOutputLanguage } from '../core/output-language';
+import { readFile } from 'node:fs/promises';
 
 interface ParsedArgs {
   command?: string;
@@ -106,12 +106,64 @@ export function flagBool(flags: Map<string, string | boolean>, name: string): bo
   return flags.get(name) === true || flags.get(name) === 'true';
 }
 
+export const MAX_CLI_STDIN_BYTES = 16 * 1024 * 1024;
+
+export function isBrokenPipeError(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'EPIPE');
+}
+
+export function installBrokenPipeHandler(
+  stream: Pick<NodeJS.WritableStream, 'on'>,
+  onBrokenPipe?: () => void,
+): (error: unknown) => void {
+  const handler = (error: unknown) => {
+    if (isBrokenPipeError(error)) {
+      onBrokenPipe?.();
+      return;
+    }
+    throw error;
+  };
+  stream.on('error', handler);
+  return handler;
+}
+
+export async function readCliFile(filePath: string, label: string): Promise<string> {
+  try {
+    return await readFile(filePath, 'utf8');
+  } catch (error) {
+    const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+    if (code === 'ENOENT') {
+      throw new DomainError('INPUT_VALIDATION_ERROR', `${label}不存在：${filePath}`, { path: '', cause: error });
+    }
+    if (code === 'EISDIR') {
+      throw new DomainError('INPUT_VALIDATION_ERROR', `${label}路径是目录而非文件：${filePath}`, { path: '', cause: error });
+    }
+    if (code === 'EACCES' || code === 'EPERM') {
+      throw new DomainError('INPUT_VALIDATION_ERROR', `无权限读取${label}：${filePath}`, { path: '', cause: error });
+    }
+    throw error;
+  }
+}
+
+function assertStdinSize(byteLength: number): void {
+  if (byteLength > MAX_CLI_STDIN_BYTES) {
+    throw new DomainError('PAYLOAD_TOO_LARGE', '标准输入超出 16 MiB 上限，请改用 --input-file 传入或精简请求体。', { path: 'input' });
+  }
+}
+
 async function readStdinText(): Promise<string> {
   const chunks: Buffer[] = [];
+  let totalBytes = 0;
   for await (const chunk of process.stdin) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+    const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    totalBytes += buf.byteLength;
+    if (totalBytes > MAX_CLI_STDIN_BYTES) {
+      process.stdin.destroy?.();
+      assertStdinSize(totalBytes);
+    }
+    chunks.push(buf);
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks, totalBytes).toString('utf8');
 }
 
 export async function resolveJsonInput(
@@ -119,9 +171,15 @@ export async function resolveJsonInput(
   positionalJson?: string,
   stdinText?: string,
 ): Promise<unknown> {
-  const readStdin = async () => (stdinText !== undefined ? stdinText : readStdinText());
+  const readStdin = async () => {
+    if (stdinText !== undefined) {
+      assertStdinSize(Buffer.byteLength(stdinText, 'utf8'));
+      return stdinText;
+    }
+    return readStdinText();
+  };
   const inputFile = flagString(flags, 'input-file');
-  if (inputFile) return JSON.parse(await readFile(inputFile, 'utf8'));
+  if (inputFile) return JSON.parse(await readCliFile(inputFile, '输入文件'));
   const inline = flagString(flags, 'input') ?? positionalJson;
   if (inline !== undefined) return JSON.parse(inline === '-' ? await readStdin() : inline);
   if (flagBool(flags, 'stdin') || stdinText !== undefined || !process.stdin.isTTY) {

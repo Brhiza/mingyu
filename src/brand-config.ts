@@ -35,6 +35,19 @@ function parseOrigin(value: string | undefined, httpsOnly = false): string {
   return '';
 }
 
+function parseSafeHttpUrl(value: string | undefined): string {
+  if (!value || /[\u0000-\u001f\u007f\s]/.test(value)) return '';
+  try {
+    const url = new URL(value);
+    if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) {
+      return url.href;
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
 export function resolveBrandConfig(overrides?: Partial<Record<string, string>>): BrandConfig {
   const get = (key: string) => (overrides && key in overrides ? overrides[key]?.trim() : readBuildEnv(key));
 
@@ -50,7 +63,7 @@ export function resolveBrandConfig(overrides?: Partial<Record<string, string>>):
   const appOrigin = explicitAppOrigin;
   const assetOrigin = parseOrigin(get('VITE_ASSET_ORIGIN'), true);
   const defaultTheme = get('VITE_DEFAULT_THEME') || 'blossom';
-  const meritBoxUrl = get('VITE_MERIT_BOX_URL') ?? '';
+  const meritBoxUrl = parseSafeHttpUrl(get('VITE_MERIT_BOX_URL'));
   const builtinAiHint = get('VITE_BUILTIN_AI_ENABLED') === 'true';
   const enableCustomEdition = Boolean(assetOrigin) || get('VITE_CUSTOM_EDITION') === 'true';
 

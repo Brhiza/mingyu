@@ -87,6 +87,7 @@ export function useModalBackDismiss(layers: ModalDismissLayer[]) {
       if (inspiration?.key === newestKey) return () => modals.close('inspiration', inspiration.key);
       if (detail?.key === newestKey) return () => modals.close('detail', detail.key);
       if (term?.key === newestKey) return () => modals.close('term', term.key);
+      return undefined;
     }),
   );
 

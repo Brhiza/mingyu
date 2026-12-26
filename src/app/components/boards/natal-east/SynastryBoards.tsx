@@ -7,7 +7,7 @@ import { formatBaziZiweiCandidateWindow } from '../../../../systems/bazi-ziwei-w
 import { BoardTabs, DetailSection } from '../shared/BoardLayout';
 import { BoardDensityToggle } from '../shared/board-density';
 import { BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
-import { candidateWindows, asArray, asRecord as rec, asString, formatPersonalBoardTitle, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
+import { candidateWindows, asRecord as rec, asString, formatPersonalBoardTitle, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
 import { readTypedBoardData } from '../shared/method-types';
 import { BaziNatalBoard } from './BaziBoard';
 import { EasternSynastry } from './EasternSynastry';

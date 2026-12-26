@@ -105,7 +105,6 @@ export function resolveQimenMatterFocus(
     const branches = gong.diZhi ?? Object.keys(branchPalaces).filter((branch) => branchPalaces[branch] === number);
     const isVoid = gong.isVoid || gong.isEmpty || branches.some((branch) => voidBranches.includes(branch));
     const hasHorse = Boolean(gong.horse || (horsePalace !== undefined && number === horsePalace));
-    const palaceEl = gong.element ?? (number ? QIMEN_PALACE_ELEMENTS[number] : undefined) ?? '';
     const lifeStages = heaven && branches.length ? [...new Set(branches.map((b) => getLifeStage(heaven, b)))].join('·') : '';
     const companionMatched = Boolean(companion && labels.some((l) => l.includes(`（${companion}）`) || l.includes(`(${companion})`)));
     const companionLifeStages = companionMatched && companion && branches.length

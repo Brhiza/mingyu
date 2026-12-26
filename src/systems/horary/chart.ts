@@ -2,7 +2,7 @@ import horaryDataTables from '../astrology/horary-tables.json';
 import { DEG, housesRegiomontanus, housesAlcabitius, housesWholeSign, angularity, isDayChart } from 'caelus';
 import { embeddedEphemeris, solarDiskNotices } from '../astrology/ephemeris';
 import { chartAxesAt, houseAt, meridianAxes, resolveHouseCusps, wholeSignCusps } from '../astrology/geometry';
-import { canonicalMeridian, formatZodiacDegree, normalizeDegrees, signedDegreesDifference } from '../astronomy/circle-math';
+import { canonicalMeridian, formatZodiacDegree, normalizeDegrees } from '../astronomy/circle-math';
 import { timestampToJulianDay } from '../astronomy/ephemeris';
 import { CLASSICAL_PLANETS, type ClassicalPlanet, WESTERN_PLANET_NAMES_ZH as PLANET_ZH } from '../astrology/constants';
 import { evaluateClassicalSolarAndSectState, type TermsMode } from '../astrology/dignities';
@@ -63,7 +63,6 @@ export function calculateHoraryChart(input: HoraryCalculationSource) {
   }
   const dayFlag = isDayChart(engine, jdUt, lat, canonicalMeridian(lon));
   const sect: 'day' | 'night' = dayFlag ? 'day' : 'night';
-  const mercuryElongation = signedDegreesDifference(raw.mercury.lon, raw.sun.lon);
 
   const axisPosition = (axisLon: number | null) => {
     if (axisLon === null) return null;
@@ -74,15 +73,14 @@ export function calculateHoraryChart(input: HoraryCalculationSource) {
   const ascRaw = ascLon === null ? null : signFromLon(ascLon);
   const asc = axisPosition(ascLon);
   const ascLord = ascRaw ? getClassicalSignRulerByIndex(ascRaw.signIndex) : null;
-  const quesitedSignIndex = houses && ascRaw
+  const quesitedSignIndex = houses && ascRaw && cusps.length === 12
     ? houses.houseSystem === 'whole_sign'
-      ? (cusps[0] / 30 + quesitedHouse - 1) % 12
+      ? ((Math.round(cusps[0] / 30) + quesitedHouse - 1) % 12 + 12) % 12
       : signFromLon(cusps[quesitedHouse - 1]).signIndex
     : null;
   const quesitedLord = quesitedSignIndex === null ? null : getClassicalSignRulerByIndex(quesitedSignIndex);
   const roles = horaryRoles(ascLord, quesitedLord);
 
-  const sunSignIndex = signFromLon(raw.sun.lon).signIndex;
   const marsLon = raw.mars.lon;
   const saturnLon = raw.saturn.lon;
   const marsSign = signFromLon(marsLon).signIndex;

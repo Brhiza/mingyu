@@ -1,4 +1,5 @@
-import { Button, Select } from '../../../components/ui/index';
+import { Button } from '../../../components/ui/button';
+import { Select } from '../../../components/ui/select';
 import { DateField } from '../../../components/ui/date-field';
 import type { QimenLifetimeTopicId, QimenStageAgeSystem, QimenStageAnchorRule, QimenStageModel } from '../../../web/workspace/case-payload-helpers';
 import { openPlacePickerModal } from '../../contexts/WorkspaceModalContext';

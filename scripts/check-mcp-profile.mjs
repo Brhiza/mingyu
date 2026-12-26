@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,36 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const manifest = JSON.parse(await readFile(join(root, 'dist-mcp/.vite/manifest.json'), 'utf8'));
 const sources = Object.keys(manifest);
 assert.ok(!sources.some((path) => path.includes('src/legacy-') || path.includes('tests/legacy/') || path.includes('packages/core/')), '独立 MCP 不得引用旧核心');
+const forbiddenManifestAjv = sources.filter((path) => /(?:^|\/)node_modules\/(?:ajv|ajv-formats|fast-uri|json-schema-traverse|fast-deep-equal)\//.test(path));
+assert.deepEqual(forbiddenManifestAjv, [], '独立 MCP 清单不得包含 ajv 及其传递依赖');
+const serverBundle = await readFile(join(root, 'dist-mcp/server.mjs'), 'utf8');
+assert.ok(serverBundle.includes('MCP elicitation schema validation is not enabled in Mingyu'), '独立 MCP 应命中 ajv 裁剪桩');
+const forbiddenAjvMarkers = [
+  'ajv implementation error',
+  'ajv-validator/ajv',
+  'requireAjv',
+  'ajv-formats',
+  'fast-uri',
+  'json-schema-traverse',
+  'fast-deep-equal',
+];
+const chunkFiles = (await readdir(join(root, 'dist-mcp/chunks'))).filter((name) => name.endsWith('.mjs'));
+for (const [label, content] of [
+  ['server.mjs', serverBundle],
+  ...(await Promise.all(chunkFiles.map(async (name) => [
+    `chunks/${name}`,
+    await readFile(join(root, 'dist-mcp/chunks', name), 'utf8'),
+  ]))),
+]) {
+  for (const marker of forbiddenAjvMarkers) {
+    assert.ok(!content.includes(marker), `独立 MCP 产物 ${label} 不得包含 ${marker}`);
+  }
+  assert.ok(!/(?:from|require\()\s*['"](?:ajv|ajv-formats|fast-uri|json-schema-traverse|fast-deep-equal)['"]/.test(content), `独立 MCP 产物 ${label} 不得引用 ajv 相关包`);
+}
+const shippedLicenses = await readdir(join(root, 'dist-mcp/licenses'));
+for (const removed of ['ajv-LICENSE', 'ajv-formats-LICENSE', 'fast-deep-equal-LICENSE', 'fast-uri-LICENSE', 'json-schema-traverse-LICENSE']) {
+  assert.ok(!shippedLicenses.includes(removed), `独立 MCP 不应再附带已裁剪依赖许可 ${removed}`);
+}
 const dictionaryModules = sources.filter((path) => path.startsWith('src/data/characters/'));
 const expectedDictionaryModules = [
   'src/data/characters/index.json',

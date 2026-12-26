@@ -117,11 +117,12 @@ export function prepareWindow(input: WindowInput & { bodies?: readonly string[] 
   const stationBetween = (left: number, right: number, name: string): Station | undefined => {
     const a = velocity(left, name), b = velocity(right, name);
     const before = a === 0 ? velocity(left - MOTION_HALF_STEP_MS, name) : a, after = b === 0 ? velocity(right + MOTION_HALF_STEP_MS, name) : b;
-    if (before === 0 || after === 0 || Math.sign(before) === Math.sign(after)) return;
+    if (before === 0 || after === 0 || Math.sign(before) === Math.sign(after)) return undefined;
     const residual = (time: number) => velocity(time, name);
     const crossing = a === 0 ? left : b === 0 ? right :
       customSample ? bisect(left, right, residual) : stationRoot(left, right, residual, a, b);
     if (crossing >= input.startUtcMs && crossing < input.endUtcMs) return { name, at: crossing, direction: after < 0 ? '逆行' : '顺行' };
+    return undefined;
   };
 
   const extraStations: Station[] = [];

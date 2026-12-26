@@ -6,7 +6,7 @@ import {
   supportsPromptClassicsTier as supportsUiClassicsTier,
   type PromptTier as PromptDensityTier,
 } from '../../../prompt/prompt-tiers';
-import { isBuiltinWebAiActive } from '../../../web/web-ai';
+import { isBuiltinWebAiActive } from '../../../web/web-ai-core';
 import { loadGlobalRules } from '../../../web/web-settings';
 import { getSynastryRelationshipOption, type SynastryRelationship } from '../../../systems/focus-presets';
 import { parseDivinationAppendix, querentConflict } from '../../../web/workspace/querent-background';

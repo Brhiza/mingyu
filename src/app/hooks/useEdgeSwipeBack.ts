@@ -52,8 +52,10 @@ export function bindEdgeSwipeBack(
     Boolean(host.document.querySelector('[data-ui-select-menu="true"]'));
 
   const handleTouchStart = (e: TouchEvent) => {
-    if (host.innerWidth > 679 || e.touches.length !== 1) return;
-    if (isWorkspaceOverlayOpen()) return;
+    if (host.innerWidth > 679 || e.touches.length !== 1 || isWorkspaceOverlayOpen()) {
+      if (tracking) reset();
+      return;
+    }
     const touch = e.touches[0]!;
     if (touch.clientX > 26) return;
     tracking = true;
@@ -63,25 +65,37 @@ export function bindEdgeSwipeBack(
   };
 
   const handleTouchMove = (e: TouchEvent) => {
-    if (!tracking || e.touches.length !== 1) return;
+    if (!tracking) return;
+    if (e.touches.length !== 1 || host.innerWidth > 679 || isWorkspaceOverlayOpen()) {
+      reset();
+      return;
+    }
     const touch = e.touches[0]!;
     const dx = touch.clientX - startX;
     const dy = Math.abs(touch.clientY - startY);
-    if (dy > 28 && dx < dy * 1.2) {
+    if ((dy > 28 && dx < dy * 1.2) || dx < -10) {
       reset();
       return;
     }
     if (dx > 12 && dx > dy * 1.35) {
       currentProgress = Math.min(1, dx / 84);
       onState({ active: true, progress: currentProgress });
+    } else if (currentProgress > 0) {
+      // 用户先右滑又收回左缘时立即清零进度，避免松手误触发返回
+      currentProgress = 0;
+      onState({ active: false, progress: 0 });
     }
   };
 
-  const handleTouchEnd = () => {
+  const handleTouchEnd = (e: TouchEvent) => {
     if (!tracking) return;
+    if (e.touches.length > 0) {
+      reset();
+      return;
+    }
     const shouldGoBack = currentProgress >= 0.8;
     reset();
-    if (!shouldGoBack || isWorkspaceOverlayOpen()) return;
+    if (!shouldGoBack || host.innerWidth > 679 || isWorkspaceOverlayOpen()) return;
     const swipe = new Event('mingyu:edge-swipe-back', { cancelable: true });
     if (host.document.dispatchEvent(swipe)) onBack();
   };
@@ -92,6 +106,8 @@ export function bindEdgeSwipeBack(
   host.addEventListener('touchcancel', reset, { passive: true });
 
   return () => {
+    tracking = false;
+    currentProgress = 0;
     host.removeEventListener('touchstart', handleTouchStart);
     host.removeEventListener('touchmove', handleTouchMove);
     host.removeEventListener('touchend', handleTouchEnd);

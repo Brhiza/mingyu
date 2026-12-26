@@ -20,7 +20,7 @@ export function dateFieldYears({ minYear = 1900, maxYear = 2100, minDate, maxDat
   return [safeMinYear, safeMaxYear] as const;
 }
 
-const DateFieldDialog = React.lazy(() => import('./date-field-dialog').then(({ DateFieldDialog }) => ({ default: DateFieldDialog })));
+const DateFieldDialog = /* @__PURE__ */ React.lazy(() => import('./date-field-dialog').then(({ DateFieldDialog }) => ({ default: DateFieldDialog })));
 
 export function DateField(props: DateFieldProps) {
   const [open, setOpen] = React.useState(false);

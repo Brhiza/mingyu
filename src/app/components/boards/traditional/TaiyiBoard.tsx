@@ -1,6 +1,5 @@
 import { cn } from '../../../../lib/utils';
 import { formatHuangjiTableLabel } from '../../../../systems/prompt-format';
-import type { MethodData } from '../shared/method-types';
 import { BadgeList, DetailList, PalaceGrid, TagList } from '../shared/BoardLayout';
 import { BoardHeader, BoardMetaGrid, BoardSection } from '../shared/BoardShell';
 import { BoardModalTrigger, MobileDetailSheet, useDetailSelection, TermChipsBar } from '../shared/BoardPrimitives';

@@ -78,6 +78,7 @@ function detectExplicitName(segment: string): string | undefined {
     const name = pattern.exec(segment)?.[1]?.trim();
     if (name && !exclude.test(name)) return name;
   }
+  return undefined;
 }
 
 const PLACE_LABEL = /(?:出生地点?|出生地|籍贯|生于|所在城市|坐标)\s*[:：\s]\s*([^\n，,。；;]{2,36})/;

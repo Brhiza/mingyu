@@ -14,12 +14,29 @@ function escapeHtmlAttribute(value: string): string {
 export function brandConfigHtmlPlugin(configRoot: string, brand: BrandConfig): Plugin {
   const renderThemeInit = () => {
     const tokens = readFileSync(join(configRoot, 'src/styles/tokens.css'), 'utf8');
+    const utilityPages = new Map<string, string>();
+    for (const [, name, rule] of tokens.matchAll(/(?:^|\n)@utility\s+([a-z0-9-]+)\s*\{([^}]+)\}/g)) {
+      const page = /--surface-page:\s*(#[a-f0-9]+)\s*;/i.exec(rule)?.[1];
+      if (page) utilityPages.set(name, page);
+    }
     const backgrounds: Record<string, Record<string, string>> = { light: {}, dark: {} };
     for (const [, dark, accent, rule] of tokens.matchAll(
       /(?:^|\n):root(\[data-theme='dark'\])?(?:\[data-accent-theme='([a-z0-9-]+)'\])?\s*\{([^}]+)\}/g,
     )) {
-      const page = /--surface-page:\s*(#[a-f0-9]+)\s*;/i.exec(rule)?.[1];
+      const direct = /--surface-page:\s*(#[a-f0-9]+)\s*;/i.exec(rule)?.[1];
+      const applied = /@apply\s+([^;]+);/i.exec(rule)?.[1]
+        ?.split(/\s+/)
+        .map((name) => utilityPages.get(name))
+        .find(Boolean);
+      const page = direct ?? applied;
       if (page) backgrounds[dark ? 'dark' : 'light'][accent ?? 'blossom'] = page;
+    }
+    if (
+      !backgrounds.light.blossom ||
+      !backgrounds.dark.blossom ||
+      Object.keys(backgrounds.light).sort().join(',') !== Object.keys(backgrounds.dark).sort().join(',')
+    ) {
+      throw new Error(`无法从 src/styles/tokens.css 提取完整的浅色/深色主题背景色：${JSON.stringify(backgrounds)}`);
     }
     const config = JSON.stringify({ defaultTheme: brand.defaultTheme, assetOrigin: brand.assetOrigin, backgrounds });
     return readFileSync(join(configRoot, 'public/theme-init.js'), 'utf8')

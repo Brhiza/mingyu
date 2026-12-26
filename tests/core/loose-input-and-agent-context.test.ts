@@ -622,4 +622,37 @@ describe("protocol normalization and static data", () => {
       (err: unknown) => !(err instanceof TypeError),
     );
   });
+
+  test('normalizeAgentToolInput 归一化空格带偏移 ISO 与 currentTime，并防御原型属性与工具累积器重置', async () => {
+    const { isPlainRecord } = await import('../../src/core/clock-parser');
+    const { mergeDualPersonBirth } = await import('../../src/core/birth-shape-adapter');
+    const { createToolCallAccumulator } = await import('../../src/lib/ai-completion-tools');
+
+    const normalized = normalizeAgentToolInput('qimen', {
+      question: '测试时间归一化',
+      currentTime: '2026-06-15 12:00:00+08:00',
+      divinationTime: '2026-06-15 04:00Z',
+      referenceTime: '2026-06-15 12:00:00.5+08:00',
+    });
+    assert.equal(normalized.currentTime, '2026-06-15T12:00:00+08:00');
+    assert.equal(normalized.divinationTime, '2026-06-15T04:00:00Z');
+    assert.equal(normalized.referenceTime, '2026-06-15T12:00:00.5+08:00');
+    assert.equal(normalizeAgentToolInput('qimen', { currentTime: '2026-06-15 12:00' }).currentTime, '2026-06-15 12:00');
+    assert.equal(normalizeAgentToolInput('qimen', { divinationTime: '2026-06-15 12:00:00+0800' }).divinationTime, '2026-06-15T12:00:00+08:00');
+    assert.equal(normalizeAgentToolInput('qimen', { divinationTime: '2026-06-15 12:00' }).divinationTime, '2026-06-15T12:00:00+08:00');
+
+    assert.equal(isPlainRecord({}), true);
+    assert.equal(isPlainRecord(Object.create(null)), true);
+    assert.equal(isPlainRecord(new Date()), false);
+
+    const poisonedClock = JSON.parse('{"kind":"exact","hour":10,"minute":0,"__proto__":{"polluted":true}}');
+    const merged = mergeDualPersonBirth({ year: 1990, month: 5, day: 15, birth: { clock: poisonedClock }, clock: { kind: 'exact', hour: 10 } });
+    assert.equal(({} as Record<string, unknown>).polluted, undefined);
+    assert.equal(Object.hasOwn(merged, 'clock'), true);
+
+    const acc = createToolCallAccumulator(true);
+    assert.equal(acc.consume([{ index: 0, id: 'c1', type: 'function', function: { name: 'fn', arguments: 'x'.repeat(200_000) } }], false).changed, 1);
+    acc.clear();
+    assert.equal(acc.consume([{ index: 0, id: 'c2', type: 'function', function: { name: 'fn', arguments: 'y'.repeat(100_000) } }], false).changed, 1);
+  });
 });

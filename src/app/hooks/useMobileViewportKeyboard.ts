@@ -72,6 +72,13 @@ function readViewportMetrics(
   });
 }
 
+function sameMobileKeyboardMetrics(a: MobileKeyboardMetrics, b: MobileKeyboardMetrics): boolean {
+  return a.visualBottomY === b.visualBottomY
+    && a.visualBottomInset === b.visualBottomInset
+    && a.keyboardOpen === b.keyboardOpen
+    && a.visibleHeight === b.visibleHeight;
+}
+
 /**
  * 监听移动端软键盘弹出高度变化（兼容 iOS Safari visualViewport 缩窄与 Android resizes-content 视口压缩），
  * 提供基于视觉视口底沿的精确定位坐标 visualBottomY，并同步 html.is-mobile-keyboard-open 与 --mobile-visual-height。
@@ -101,7 +108,8 @@ export function useMobileViewportKeyboard(isInputFocused: boolean): {
     let rafId = 0;
 
     const syncNow = () => {
-      setMetrics(readViewportMetrics(baselineHeightRef, lastWidthRef, isInputFocused));
+      const next = readViewportMetrics(baselineHeightRef, lastWidthRef, isInputFocused);
+      setMetrics((prev) => (sameMobileKeyboardMetrics(prev, next) ? prev : next));
     };
 
     const scheduleSync = () => {
@@ -147,11 +155,14 @@ export function useMobileViewportKeyboard(isInputFocused: boolean): {
     } else {
       root.style.removeProperty('--mobile-visual-height');
     }
-    return () => {
-      root.classList.remove('is-mobile-keyboard-open');
-      root.style.removeProperty('--mobile-visual-height');
-    };
   }, [isMobileViewport, metrics.keyboardOpen, metrics.visibleHeight]);
+
+  React.useEffect(() => () => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    root.classList.remove('is-mobile-keyboard-open');
+    root.style.removeProperty('--mobile-visual-height');
+  }, []);
 
   return {
     isMobileViewport,

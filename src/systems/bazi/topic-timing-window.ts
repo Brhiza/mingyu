@@ -7,7 +7,6 @@ import {
   isKe,
   isLiuhai,
   isLiuhe,
-  type EarthlyBranch,
 } from '../ganzhi-foundation';
 import { baziCycleWindows, baziYearWindow, flowYearAtBeijingInstant, type BaziFlowRules } from './flow-boundaries';
 import { formatBeijingInterval as baziIntervalText } from '../shared/flow-window';

@@ -10,7 +10,6 @@ import qizhengTopics from './systems/qizheng/prompt-topics.json';
 import { SYNASTRY_RELATIONSHIP_VALUES } from './systems/focus-presets';
 
 const almanacPrompt = almanacInput.shape.prompt.unwrap().shape;
-const bazhaiPrompt = bazhaiInput.shape.prompt.unwrap().shape;
 const xuankongPrompt = xuankongInput.shape.prompt.unwrap().shape;
 const residentialPrompt = residentialInput.shape.prompt.unwrap().shape;
 const ziweiPrompt = ziweiIndependentInput.shape.prompt.unwrap().shape;

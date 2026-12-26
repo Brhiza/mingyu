@@ -32,7 +32,7 @@ export function isJsonObject(value: unknown): value is Record<string, unknown> {
 }
 
 export function sanitizeToolCallExtraContent(value: unknown): Record<string, unknown> | undefined {
-  if (!isJsonObject(value)) return;
+  if (!isJsonObject(value)) return undefined;
   const invalid = Symbol();
   let budget = MAX_AGENT_TOOL_EXTRA_CONTENT_BYTES;
   function copyJsonValue(entry: unknown, depth: number): unknown {
@@ -62,4 +62,5 @@ export function sanitizeToolCallExtraContent(value: unknown): Record<string, unk
   // Drop the entire field when invalid. Truncation could corrupt an opaque signature.
   const copy = copyJsonValue(value, 0);
   if (isJsonObject(copy) && new TextEncoder().encode(JSON.stringify(copy)).byteLength <= MAX_AGENT_TOOL_EXTRA_CONTENT_BYTES) return copy;
+  return undefined;
 }

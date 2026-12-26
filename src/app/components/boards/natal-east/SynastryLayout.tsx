@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { BadgeList, type BoardTag } from '../shared/BoardLayout';
 import { BoardDetailBar, BoardModalTrigger } from '../shared/BoardPrimitives';
 import { BoardMiniCardGrid, type MiniCardDescriptor } from '../shared/BoardShell';
-import { asNumber, asRecord as rec, asString, strings, type UnknownRecord } from '../shared/types';
+import { asNumber, asRecord as rec, asString, strings } from '../shared/types';
 
 export const PEOPLE = ['person1', 'person2'] as const;
 export const STACK = 'synastry-board-stack grid min-w-0 gap-4 max-[679px]:gap-2';

@@ -1,4 +1,3 @@
-import { APP_NAME } from '../brand-config';
 import {
   METHOD_META, methodIds, type DivinationGroup, type HomeInstantCastGroup, type Method, type MethodMetadata, type ShortcutGroup,
 } from '../method-meta';

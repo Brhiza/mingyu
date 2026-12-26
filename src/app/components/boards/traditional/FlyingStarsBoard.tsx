@@ -41,7 +41,6 @@ function FlyingStarsChart({ data, residential = false }: { data: UnknownRecord; 
   const facing = asString(chart?.facingMountain) ?? asString(house?.facingMountain);
   const formation = asString(chart?.formation);
   const mode = asString(chart?.mode);
-  const arrival = asRecord(chart?.arrival);
   const combinations = records(chart?.combinations);
   const candidates = records(asRecord(chart?.castleGate)?.candidates);
   const ming = asString(comparison?.mingGua) ?? asString(person?.gua);

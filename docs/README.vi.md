@@ -35,12 +35,13 @@
   <a href="https://sydf.cc"><strong>🌐 Web App (Giao diện tiếng Trung)</strong></a> ·
   <a href="https://sydf.cc/api-docs">🔌 Tài liệu API</a> ·
   <a href="https://sydf.cc/api-docs.md">🤖 Tài liệu cho AI (.md)</a> ·
+  <a href="https://sydf.cc/llms.txt">📄 llms.txt</a> ·
   <a href="../skills/mingyu/SKILL.md">⚡ Agent Skill</a> ·
   <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu"><strong>☁️ Triển khai Cloudflare 1-click</strong></a>
 </p>
 
 > **Đừng để AI "tính nhẩm" lá số Tử Vi hay Tứ Trụ của bạn.**  
-> Mingyu V2 tách biệt hoàn toàn **phần lập lá số chính xác bằng thuật toán** (tiết khí, Giờ Mặt Trời Thực, lịch âm dương, chứng cứ cổ thư) khỏi **phần AI luận giải** (hỗ trợ đối chiếu 8 hệ phái cùng lúc, hợp tuổi 7 hệ phái, lưu trữ lịch sử IndexedDB cục bộ tới 5.000 bản ghi và hơn 2.100 bài kiểm thử tự động). Khi gọi API, MCP hoặc CLI với `"outputLanguage": "vi"`, AI sẽ luận giải trực tiếp bằng **thuật ngữ Tử Vi / Bát Tự / Phong Thủy chuẩn tiếng Việt** mà không làm sai lệch bất kỳ dữ liệu gốc nào.
+> Mingyu V2 tách biệt hoàn toàn **phần lập lá số chính xác bằng thuật toán** (tiết khí, Giờ Mặt Trời Thực, lịch âm dương, chứng cứ cổ thư) khỏi **phần AI luận giải** (hỗ trợ đối chiếu 8 hệ phái cùng lúc, hợp tuổi 7 hệ phái, lưu trữ lịch sử IndexedDB cục bộ tới 5.000 bản ghi và hơn 4.000 bài kiểm thử tự động). Khi gọi API, MCP hoặc CLI với `"outputLanguage": "vi"`, AI sẽ luận giải trực tiếp bằng **thuật ngữ Tử Vi / Bát Tự / Phong Thủy chuẩn tiếng Việt** mà không làm sai lệch bất kỳ dữ liệu gốc nào.
 
 <table>
   <tr>
@@ -62,6 +63,7 @@ Thêm endpoint MCP vào Cursor, Claude Desktop, Claude Code hoặc Windsurf:
 - **Chế độ đầy đủ**: `https://sydf.cc/mcp`
 
 ### 2. Ví dụ gọi HTTP REST API
+- OpenAPI 3.1 Spec: `https://sydf.cc/openapi.json` (Web: `/api-docs` · Markdown: `/api-docs.md`)
 ```json
 POST https://sydf.cc/api/calculate
 {
@@ -91,7 +93,7 @@ POST https://sydf.cc/api/prompt
 
 ### 3. Agent Skill & CLI chạy offline
 - Cài đặt skill: `npx skills add Brhiza/mingyu`
-- Hoặc tải bản đóng gói (`mingyu.mjs`, `mingyu-skill.zip`, `mingyu-mcp.zip`) từ [GitHub Releases](https://github.com/Brhiza/mingyu/releases) (mirror: `https://sydf.cc/downloads/mingyu-skill.zip`, chạy độc lập trên Node.js `>=22.0.0`):
+- Hoặc tải bản đóng gói (`mingyu.mjs`, `mingyu-skill.zip`, `mingyu-mcp.zip`) từ [GitHub Releases](https://github.com/Brhiza/mingyu/releases) (mirror: `https://sydf.cc/downloads/mingyu-skill.zip`, chạy độc lập trên Node.js `>=22.0.0`). Chạy trong thư mục `mingyu/` sau khi giải nén `mingyu-skill.zip` (hoặc dùng `node mingyu.mjs ...` cho file `mingyu.mjs` độc lập):
   ```bash
   node scripts/mingyu.mjs calculate ziwei --lang vi --input '...' --compact
   ```
@@ -107,7 +109,7 @@ POST https://sydf.cc/api/prompt
 | **Kỳ Môn & Lục Nhâm (6)** | `qimen`, `qimen-lifetime`, `liuren`, `jinkoujue`, `xiaoliuren`, `taiyi` | Kỳ Môn Độn Giáp (Chuyển bàn / Phi bàn / chung thân cục), Đại Lục Nhâm, Kim Khẩu Quyết, Tiểu Lục Nhâm, Thái Ất Thần Số |
 | **Kinh Dịch, Tarot & Xăm (13)** | `liuyao`, `meihua`, `tarot`, `lenormand`, `ziwei-cards`, `yapai`, `random-divination`, `ssgw`, `sanshan-shengbei`, `zhuge`, `runes`, `horary`, `number-energy` | Lục Hào (đồng xu / cỏ thi 18 biến), Mai Hoa Dịch Số, hỏi nối tiếp giữ nguyên quẻ qua `repromptToken`, trải bài Tarot, Lenormand, Tử Vi bài & Nha Bài, 92 quẻ xăm & 81 quẻ Thánh Bôi Tam Sơn Quốc Vương, 384 quẻ Gia Cát, 24 Cổ tự Rune, Chiêm tinh Horary |
 | **Phong Thủy & Lịch Pháp (5)** | `bazhai`, `xuankong`, `residential`, `almanac`, `calendar` | Bát Trạch & Huyền Không Phi Tinh (kèm sai số độ la kinh), chọn ngày tốt Hoàng Đạo trong 180 ngày (tránh xung tuổi), 24 tiết khí & pha Mặt Trăng |
-| **Đặt Tên & Cổ Thư (6)** | `chinese-name`, `chinese-naming`, `zhouyi`, `character-query`, `wuyun-liuqi`, `huangji-jingshi` | Phân tích Ngũ Cách – Ngũ Hành, tra cứu toàn văn *Kinh Dịch* (64 quẻ + Thập Dực), 4.096 quẻ *Tiêu Thị Dịch Lâm*, từ điển Khang Hy, Ngũ Vận Lục Khí & Hoàng Cực Kinh Thế |
+| **Đặt Tên & Cổ Thư (6)** | `chinese-name`, `chinese-naming`, `zhouyi`, `character-query`, `wuyun-liuqi`, `huangji-jingshi` | Phân tích Ngũ Cách – Ngũ Hành, tra cứu toàn văn *Kinh Dịch* (64 quẻ + Thập Dực), 4.096 quẻ *Tiêu Thị Dịch Lâm*, từ điển Khang Hy (32 phần), Ngũ Vận Lục Khí & Hoàng Cực Kinh Thế |
 
 > Giao diện web còn tích hợp sẵn bộ bài **60 Giáp Tý Oracle (12 trải bài)**, **đối chiếu 8 hệ phái cùng lúc** và **hợp lá số 7 hệ phái**.
 

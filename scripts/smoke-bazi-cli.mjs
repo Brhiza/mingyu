@@ -26,6 +26,7 @@ try {
     assert.ok(followup.prompt.text.includes(question));
   }
   const rejected = spawnSync(process.execPath, [cli, 'calculate', 'ziwei', '--input', JSON.stringify(methodExamples.ziwei)], options);
+  assert.ifError(rejected.error);
   assert.equal(rejected.status, 1);
   assert.match(rejected.stderr, /术数不存在或未启用：ziwei/);
   console.log('八字精简 CLI 已通过方法列表、排盘、追问和裁剪方法拒绝检查。');

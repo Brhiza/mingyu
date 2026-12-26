@@ -360,3 +360,30 @@ test('小六壬支持真太阳时经度校正与防篡改校验', async () => {
   await assert.rejects(() => reprompt({ method: 'xiaoliuren', result: tampered, question: '篡改经度' }));
   await assert.rejects(() => calculate('xiaoliuren', { question: '缺经度', currentTime: iso, xiaoliuren: { timeStandard: 'true-solar' } }));
 });
+
+test('卜卦占星在高纬极昼极夜与地理极点安全降级，整宫宫主索引稳健', () => {
+  for (const [lat, time, expectDegenerate] of [
+    [75, '2026-06-21T12:00:00Z', false],
+    [75, '2026-12-21T12:00:00Z', false],
+    [90, '2026-06-21T12:00:00Z', true],
+    [-90, '2026-12-21T12:00:00Z', true],
+  ] as const) {
+    const chart = calculateHoraryData({
+      divinationTime: time,
+      horary: { latitude: lat, longitude: 10, quesitedHouse: 7, houseSystem: 'regiomontanus', timezone: 1 },
+    });
+    assert.equal(chart.planetaryHour, null);
+    assert.ok(chart.cusps.every(Number.isFinite));
+    if (expectDegenerate) {
+      assert.equal(chart.axisStatus, 'degenerate');
+      assert.equal(chart.quesitedLord, null);
+    } else {
+      assert.ok(chart.querentLord && chart.quesitedLord);
+    }
+  }
+  const whole = calculateHoraryData({
+    divinationTime: '2026-06-21T12:00:00Z',
+    horary: { latitude: 39.9, longitude: 116.4, quesitedHouse: 12, houseSystem: 'whole_sign', timezone: 8 },
+  });
+  assert.ok(whole.quesitedLord);
+});

@@ -54,8 +54,8 @@ function ziweiYearBoundaries(params: {
 
 /** 生日按出生地民用日，农历虚岁按原盘排盘钟；两者均保留回拨后的二次跨界。 */
 export async function ziweiAgeWindows(data: ZiweiExactData, validFrom: number, ages: readonly number[],
-  fullYears: boolean, nominalBirthYear: number, duration = 1) {
-  const flowClock = restoreZiweiFlowClock(data);
+  fullYears: boolean, nominalBirthYear: number, duration = 1, preparedClock?: ReturnType<typeof createZiweiFlowClock>) {
+  const flowClock = preparedClock ?? restoreZiweiFlowClock(data);
   if (!flowClock) return [];
   const birthCivilDate = natalCivilDay(data.basis.utcDateTime, data.input.birth);
   const { ageStart, birthdayThreshold } = ziweiYearBoundaries({ birthCivilDate, rules: data.basis.rules, flowClock });
@@ -347,9 +347,10 @@ export async function requestedZiweiDays(
   confirmedAt?: number,
   festival?: FortuneScope['springFestival'],
   onFlowYear?: (year: number) => void,
+  prepared?: ReturnType<typeof restoreZiweiFlowChart>,
 ) {
   if (!dates.length) return [];
-  const restored = restoreZiweiFlowChart(data);
+  const restored = prepared ?? restoreZiweiFlowChart(data);
   if (!restored) return [];
   const { chart, clock: flowClock, birthTimestamp } = restored;
   const validFrom = Math.max(birthTimestamp, confirmedAt ?? birthTimestamp);
@@ -428,13 +429,18 @@ export async function resolveCompactZiweiReference(data: ZiweiExactData, refTs: 
 
 /** 同一流年可能跨两次换岁（如春节从一月移至次年二月，生日在二月初）。
  * 仅按真实分界切段，运限宫仍从原盘取，避免跨年套用参考时刻的大限。 */
-export async function ziweiAnnualPeriods(data: ZiweiExactData, validFrom: number, years: readonly number[]) {
+export async function ziweiAnnualPeriods(
+  data: ZiweiExactData,
+  validFrom: number,
+  years: readonly number[],
+  prepared?: ReturnType<typeof restoreZiweiFlowChart>,
+) {
   const periods: Array<{
     year: number; startTimestamp: number; endTimestamp: number;
     kind: ZiweiPromptFlow['kind']; index: number;
   }> = [];
   if (!years.length) return periods;
-  const restored = restoreZiweiFlowChart(data);
+  const restored = prepared ?? restoreZiweiFlowChart(data);
   if (!restored) return periods;
   const { clock, chart } = restored;
   const birthCivilDate = natalCivilDay(data.basis.utcDateTime, data.input.birth);

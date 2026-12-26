@@ -7,6 +7,7 @@ import {
   builtinTemperature,
   hasValidJsonCompletion,
   isBuiltinAiConfigured,
+  isRetryableUpstreamStatus,
   mergeLeadingSystemMessages,
   parseHttpOrigin,
   resolveBuiltinModels,
@@ -47,6 +48,9 @@ export async function handleBuiltinAi(
   }
   const { error, upstreamUrl } = builtinAiAvailability(request, env, tokenValidated);
   if (error) return respondError(error);
+  if (request.signal.aborted) {
+    return respondError(new DomainError('UPSTREAM_ERROR', '内置 AI 上游连接失败。'));
+  }
   try {
     const body = (await readBody(request)) as { messages?: unknown; max_tokens?: unknown };
     const rawMessages = body?.messages;
@@ -95,6 +99,7 @@ export async function handleBuiltinAi(
       const hasNext = index < candidates.length - 1;
       const useStream = streamMode === 'stream' || (streamMode === 'fallback-stream' && !hasNext);
       const attemptTimeoutMs = useStream ? PRIMARY_ATTEMPT_TIMEOUT_MS : PRIMARY_NONSTREAM_TIMEOUT_MS;
+      const temperature = builtinTemperature(env.AI_TEMPERATURE, candidateModel);
       const attemptController = hasNext ? new AbortController() : undefined;
       const attemptTimer = attemptController
         ? setTimeout(
@@ -105,7 +110,6 @@ export async function handleBuiltinAi(
       const attemptSignal = attemptController
         ? AbortSignal.any([overallSignal, attemptController.signal])
         : overallSignal;
-      const temperature = builtinTemperature(env.AI_TEMPERATURE, candidateModel);
 
       try {
         let upstream: Response;
@@ -137,7 +141,9 @@ export async function handleBuiltinAi(
               return new Response(proxyEventStream(upstream.body, overallSignal), { headers: { 'content-type': contentType! } });
             }
             void upstream.body?.cancel().catch(() => undefined);
-            lastError = new DomainError('UPSTREAM_ERROR', '内置 AI 上游未返回有效的 SSE 流。');
+            lastError = upstream.ok
+              ? new DomainError('UPSTREAM_ERROR', '内置 AI 上游未返回有效的 SSE 流。')
+              : new DomainError('UPSTREAM_ERROR', `内置 AI 上游请求失败（HTTP ${upstream.status}）。`);
           } else {
             if (upstream.ok && upstream.body && mime?.includes('json')) {
               const bytes = await readStreamWithLimit(
@@ -158,12 +164,14 @@ export async function handleBuiltinAi(
             } else {
               void upstream.body?.cancel().catch(() => undefined);
             }
-            lastError = new DomainError('UPSTREAM_ERROR', '内置 AI 上游未返回有效的完成响应。');
+            lastError = upstream.ok
+              ? new DomainError('UPSTREAM_ERROR', '内置 AI 上游未返回有效的完成响应。')
+              : new DomainError('UPSTREAM_ERROR', `内置 AI 上游请求失败（HTTP ${upstream.status}）。`);
           }
         } finally {
           if (attemptTimer !== undefined) clearTimeout(attemptTimer);
         }
-        if (!hasNext || request.signal.aborted || deadline.aborted || upstream.status === 401 || upstream.status === 403) {
+        if (!hasNext || request.signal.aborted || deadline.aborted || (!upstream.ok && !isRetryableUpstreamStatus(upstream.status))) {
           return respondError(lastError);
         }
       } catch {
@@ -188,6 +196,9 @@ export async function handleBuiltinAi(
         : lastError ?? new DomainError('UPSTREAM_TIMEOUT', '内置 AI 上游请求超时。'),
     );
   } catch (error) {
+    if (request.signal.aborted) {
+      return respondError(new DomainError('UPSTREAM_ERROR', '内置 AI 上游连接失败。'));
+    }
     return respondError(error);
   }
 }

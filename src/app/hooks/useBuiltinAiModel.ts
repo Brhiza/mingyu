@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { BUILTIN_AI_BASE_URL, type AiConfig } from '../../ai';
+import { BUILTIN_AI_BASE_URL, type AiConfig } from '../../lib/ai-config';
 import { fetchBuiltinAiStatus, getCachedBuiltinAiModel } from '../../web/web-ai';
 
 /**

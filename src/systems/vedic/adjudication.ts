@@ -2,7 +2,7 @@ import { parseQuestionContext, type QuestionTopic } from '../question-context';
 import { detectVedicMinor } from './topic-focus';
 import { fillTemplate } from '../shared/declarative';
 import { classifyVedicCombustion, isVedicYogaAffliction, MILD_COMBUSTION_DEG } from './yoga-evidence';
-import { GRAHA_DIGNITY_RULES, GRAHA_NAMES, RASHIS, type GrahaKey } from './constants';
+import { GRAHA_NAMES, RASHIS, type GrahaKey } from './constants';
 import { evaluateLagnaFunctionalRoles } from './analysis';
 import { evaluateD9DignityState, describeVedicGrahaRuleRole, buildVedicDashaAdjudication } from './dasha-adjudication';
 import { buildVedicGocharaSection, type VedicChartData } from './gochara-adjudication';

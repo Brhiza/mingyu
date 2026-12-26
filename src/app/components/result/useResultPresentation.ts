@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { cn } from '../../../lib/utils';
-import { isWebAiConfigured, isWebAiEnabled, subscribeWebAiConfig } from '../../../web/web-ai';
+import { isWebAiConfigured, isWebAiEnabled, subscribeWebAiConfig } from '../../../web/web-ai-core';
 import { useIsMobileViewport } from '../../hooks/useMediaQuery';
 import type { ResultSession } from './useResultCalculation';
 

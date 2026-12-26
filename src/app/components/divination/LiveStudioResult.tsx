@@ -18,7 +18,7 @@ export interface RitualReadingProps {
 
 export function StudioError({ error, retry }: { error: unknown; retry: () => void }) {
   if (typeof error !== 'string' || !error) return null;
-  return <div className="workspace-ui-form-error live-chart-error flex flex-wrap items-center justify-between gap-2">
+  return <div role="alert" className="workspace-ui-form-error live-chart-error flex flex-wrap items-center justify-between gap-2">
     <span>{error}</span>
     <StudioButton className={ritualMiniBtnClass} onClick={retry}>重试</StudioButton>
   </div>;

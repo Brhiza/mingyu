@@ -41,7 +41,7 @@ function checkDepth(depth: number) {
   if (depth > MAX_MARKDOWN_DEPTH) throw new MarkdownLimitError();
 }
 
-const INLINE = /\\([\\`*_{}[\]()#+\-.!~|>])|(`[^`\n]+`)|(\[[^\]\n]+\]\([^)\n]+\))|(\*\*\*[^\n]+?\*\*\*|___[^\n]+?___)|(\*\*[^\n]+?\*\*|__[^\n]+?__)|(~~[^\n]+?~~)|(\*(?!\s)[^*\n]+?(?<!\s)\*)|((?:^|[\s(（【「『])_(?!\s)[^_\n]+?(?<!\s)_(?=$|[\s.,;:!?，。；：！？)）】」』]))/g;
+const INLINE = /\\([\\`*_{}[\]()#+\-.!~|>])|(`[^`\n]+`)|(\*\*\*[^\n]+?\*\*\*|___[^\n]+?___)|(\*\*[^\n]+?\*\*|__[^\n]+?__)|(~~[^\n]+?~~)|(\*(?!\s)[^*\n]+?(?<!\s)\*)|((?:^|[\s(（【「『])_(?!\s)[^_\n]+?(?<!\s)_(?=$|[\s.,;:!?，。；：！？)）】」』]))/g;
 const INLINE_STYLE = [
   { tag: 'strong', width: 3, nested: 'em' },
   { tag: 'strong', width: 2 },
@@ -50,34 +50,137 @@ const INLINE_STYLE = [
   { tag: 'em', width: 1 },
 ] as const;
 
-function appendInlineMarkdown(target: HTMLElement, line: string, budget: MarkdownBudget, inTable = false, depth = 0) {
-  checkDepth(depth);
-  if (line.length > MAX_INLINE_LENGTH) throw new MarkdownLimitError();
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+
+function sanitizeLinkHref(raw: string): string | null {
+  const href = raw.trim();
+  if (!href || CONTROL_CHAR_RE.test(href) || /\s/.test(href) || !/^(https?:\/\/|mailto:)/i.test(href)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(href);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.hostname ? href : null;
+    }
+    if (parsed.protocol === 'mailto:') {
+      return parsed.pathname.length > 0 ? href : null;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+interface ParsedInlineLink {
+  end: number;
+  label: string;
+  href: string;
+  title?: string;
+}
+
+function parseInlineLink(line: string, start: number): ParsedInlineLink | null {
+  if (line[start] !== '[') return null;
+  let i = start + 1;
+  let bracketDepth = 1;
+  while (i < line.length && bracketDepth > 0) {
+    const ch = line[i];
+    if (ch === '\\' && i + 1 < line.length) {
+      i += 2;
+      continue;
+    }
+    if (ch === '\n') return null;
+    if (ch === '[') bracketDepth++;
+    else if (ch === ']') bracketDepth--;
+    i++;
+  }
+  if (bracketDepth !== 0 || line[i] !== '(') return null;
+  const label = line.slice(start + 1, i - 1);
+  if (!label) return null;
+
+  let pos = i + 1;
+  while (pos < line.length && (line[pos] === ' ' || line[pos] === '\t')) pos++;
+  if (pos >= line.length) return null;
+
+  let href = '';
+  if (line[pos] === '<') {
+    const destStart = pos + 1;
+    pos = destStart;
+    while (pos < line.length && line[pos] !== '>' && line[pos] !== '<' && line[pos] !== '\n') pos++;
+    if (pos >= line.length || line[pos] !== '>') return null;
+    href = line.slice(destStart, pos);
+    pos++;
+  } else {
+    const destStart = pos;
+    let parenDepth = 0;
+    while (pos < line.length) {
+      const ch = line[pos];
+      if (ch === '\\' && pos + 1 < line.length && /[()\\]/.test(line[pos + 1])) {
+        pos += 2;
+        continue;
+      }
+      if (ch === ' ' || ch === '\t' || ch === '\n') break;
+      if (ch === '(') parenDepth++;
+      else if (ch === ')') {
+        if (parenDepth === 0) break;
+        parenDepth--;
+      }
+      pos++;
+    }
+    if (parenDepth !== 0) return null;
+    href = line.slice(destStart, pos).replace(/\\([()\\])/g, '$1');
+  }
+  if (!href) return null;
+
+  const afterDest = pos;
+  while (pos < line.length && (line[pos] === ' ' || line[pos] === '\t')) pos++;
+  let title: string | undefined;
+  if (pos < line.length && line[pos] !== ')') {
+    if (pos === afterDest) return null;
+    const opener = line[pos];
+    const closer = opener === '(' ? ')' : opener;
+    if (opener !== '"' && opener !== "'" && opener !== '(') return null;
+    pos++;
+    let buf = '';
+    let closed = false;
+    while (pos < line.length) {
+      const ch = line[pos];
+      if (ch === '\\' && pos + 1 < line.length) {
+        buf += line[pos + 1];
+        pos += 2;
+        continue;
+      }
+      if (ch === closer) {
+        closed = true;
+        pos++;
+        break;
+      }
+      if (opener === '(' && ch === '(') return null;
+      buf += ch;
+      pos++;
+    }
+    if (!closed) return null;
+    title = buf;
+    while (pos < line.length && (line[pos] === ' ' || line[pos] === '\t')) pos++;
+  }
+  if (line[pos] !== ')') return null;
+  return { end: pos + 1, label, href, ...(title !== undefined ? { title } : {}) };
+}
+
+function appendInlineWithRegex(target: HTMLElement, line: string, budget: MarkdownBudget, inTable: boolean, depth: number, inLink: boolean) {
   let cursor = 0;
   for (const match of line.matchAll(INLINE)) {
-    const start = match.index! + (match[8] ? match[0].indexOf('_') : 0);
+    const start = match.index! + (match[7] ? match[0].indexOf('_') : 0);
     if (start > cursor) target.append(budget.text(line.slice(cursor, start)));
     cursor = match.index! + match[0].length;
     const token = line.slice(start, cursor);
-    const render = (parent: HTMLElement, content: string) => appendInlineMarkdown(parent, content, budget, inTable, depth + 1);
+    const render = (parent: HTMLElement, content: string) => appendInlineMarkdown(parent, content, budget, inTable, depth + 1, inLink);
     if (match[1]) target.append(budget.text(match[1]));
     else if (match[2]) {
       const content = token.slice(1, -1);
       const value = inTable ? content.replace(/\\\|/g, '|') : content;
       target.append(budget.element('code', budget.text(value)));
-    } else if (match[3]) {
-      const split = token.indexOf('](');
-      const href = token.slice(split + 2, -1).trim();
-      const label = token.slice(1, split);
-      if (!/^(https?:\/\/|mailto:)/i.test(href)) render(target, label);
-      else {
-        const link = budget.element('a');
-        Object.assign(link, { href, target: '_blank', rel: 'noopener noreferrer' });
-        render(link, label);
-        target.append(link);
-      }
     } else {
-      const style = INLINE_STYLE[INLINE_STYLE.findIndex((_, index) => match[index + 4])];
+      const style = INLINE_STYLE[INLINE_STYLE.findIndex((_, index) => match[index + 3])];
       const element = budget.element(style.tag);
       const inner = 'nested' in style ? budget.element(style.nested) : element;
       render(inner, token.slice(style.width, -style.width));
@@ -88,8 +191,93 @@ function appendInlineMarkdown(target: HTMLElement, line: string, budget: Markdow
   if (cursor < line.length) target.append(budget.text(line.slice(cursor)));
 }
 
+function appendInlineMarkdown(target: HTMLElement, line: string, budget: MarkdownBudget, inTable = false, depth = 0, inLink = false) {
+  checkDepth(depth);
+  if (line.length > MAX_INLINE_LENGTH) throw new MarkdownLimitError();
+  if (inLink || !line.includes('](') || !line.includes(')')) {
+    appendInlineWithRegex(target, line, budget, inTable, depth, inLink);
+    return;
+  }
+  const lastParen = line.lastIndexOf(')');
+  const re = new RegExp(INLINE.source, 'g');
+  let cursor = 0;
+  let nextMatch: RegExpExecArray | null = re.exec(line);
+  const render = (parent: HTMLElement, content: string) => appendInlineMarkdown(parent, content, budget, inTable, depth + 1, inLink);
+
+  while (cursor < line.length) {
+    while (nextMatch && nextMatch.index < cursor) {
+      re.lastIndex = cursor;
+      nextMatch = re.exec(line);
+    }
+    const bracketPos = line.indexOf('[', cursor);
+    const matchPos = nextMatch ? nextMatch.index : line.length;
+    if (bracketPos !== -1 && bracketPos < lastParen && bracketPos < matchPos) {
+      const parsed = parseInlineLink(line, bracketPos);
+      if (parsed) {
+        if (bracketPos > cursor) target.append(budget.text(line.slice(cursor, bracketPos)));
+        const safeHref = sanitizeLinkHref(parsed.href);
+        if (!safeHref) {
+          appendInlineMarkdown(target, parsed.label, budget, inTable, depth + 1, true);
+        } else {
+          const link = budget.element('a');
+          Object.assign(link, {
+            href: safeHref,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            ...(parsed.title ? { title: parsed.title } : {}),
+          });
+          appendInlineMarkdown(link, parsed.label, budget, inTable, depth + 1, true);
+          target.append(link);
+        }
+        cursor = parsed.end;
+        continue;
+      }
+      target.append(budget.text(line.slice(cursor, bracketPos + 1)));
+      cursor = bracketPos + 1;
+      continue;
+    }
+    if (!nextMatch) {
+      target.append(budget.text(line.slice(cursor)));
+      break;
+    }
+    const start = nextMatch.index + (nextMatch[7] ? nextMatch[0].indexOf('_') : 0);
+    if (start > cursor) target.append(budget.text(line.slice(cursor, start)));
+    cursor = nextMatch.index + nextMatch[0].length;
+    const token = line.slice(start, cursor);
+    if (nextMatch[1]) target.append(budget.text(nextMatch[1]));
+    else if (nextMatch[2]) {
+      const content = token.slice(1, -1);
+      const value = inTable ? content.replace(/\\\|/g, '|') : content;
+      target.append(budget.element('code', budget.text(value)));
+    } else {
+      const style = INLINE_STYLE[INLINE_STYLE.findIndex((_, index) => nextMatch![index + 3])];
+      const element = budget.element(style.tag);
+      const inner = 'nested' in style ? budget.element(style.nested) : element;
+      render(inner, token.slice(style.width, -style.width));
+      if (inner !== element) element.append(inner);
+      target.append(element);
+    }
+    re.lastIndex = cursor;
+    nextMatch = re.exec(line);
+  }
+}
+
 const FENCE_RE = /^(\s*)(`{3,}|~{3,})(.*)$/;
-const HEADING_RE = /^\s*(#{1,6})(?:\s+|(?=\S)(?!\d+\b))(.+?)\s*#*\s*$/;
+const HEADING_RE = /^\s*(#{1,6})(?:\s+|(?=\S)(?!\d+\b))(.+)$/;
+
+function parseHeading(line: string): { level: number; text: string } | null {
+  const match = line.match(HEADING_RE);
+  if (!match) return null;
+  let text = match[2].trimEnd();
+  // Strip CommonMark closing '#' sequence only when preceded by whitespace (or all '#').
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '#') end--;
+  if (end === 0) text = '';
+  else if (end < text.length && (text[end - 1] === ' ' || text[end - 1] === '\t')) {
+    text = text.slice(0, end).trimEnd();
+  }
+  return text ? { level: match[1].length, text } : null;
+}
 const HR_RE = /^\s*(?:[-*_]\s*){3,}$/;
 const BLOCKQUOTE_RE = /^\s*>\s?(.*)$/;
 const UNORDERED_LIST_RE = /^(\s*)[-*+•]\s+(.*)$/;
@@ -124,7 +312,12 @@ export function renderMarkdownContent(container: HTMLElement | DocumentFragment,
     const preview = document.createElement('pre');
     preview.className = 'markdown-truncated';
     preview.style?.setProperty('white-space', 'pre-wrap');
-    const text = markdown.slice(0, FALLBACK_LENGTH);
+    let end = Math.min(markdown.length, FALLBACK_LENGTH);
+    if (end > 0 && end < markdown.length) {
+      const code = markdown.charCodeAt(end - 1);
+      if (code >= 0xd800 && code <= 0xdbff) end--;
+    }
+    const text = markdown.slice(0, end);
     preview.textContent = `内容超出 Markdown 渲染上限，以下为纯文本预览。\n\n${text}${markdown.length > text.length ? '…' : ''}`;
     container.append(preview);
   }
@@ -191,7 +384,7 @@ function renderMarkdownBlocks(container: { append(node: Node): void }, markdown:
       continue;
     }
     const fence = line.match(FENCE_RE);
-    const heading = line.match(HEADING_RE);
+    const heading = parseHeading(line);
     if (fence) {
       index++;
       const rows = take((row) => {
@@ -204,7 +397,7 @@ function renderMarkdownBlocks(container: { append(node: Node): void }, markdown:
       container.append(budget.element('hr'));
       index++;
     } else if (heading || isReportSubheadingLine(trimmed)) {
-      const node = heading ? budget.inline(headings[Math.min(heading[1].length, 4) - 1], heading[2])
+      const node = heading ? budget.inline(headings[Math.min(heading.level, 4) - 1], heading.text)
         : budget.inline('p', trimmed);
       if (!heading) node.className = 'report-subheading';
       container.append(node);

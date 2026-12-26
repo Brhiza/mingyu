@@ -1,7 +1,6 @@
 import { resolveCompactZiweiReference, ziweiSyncYearResolver } from './ziwei/horoscope-range';
 import catalog from './ziwei/data/independent-ziwei-synastry-catalog.json';
 import { indexBy } from './shared/declarative';
-import { normalizeZiweiPalaceName } from './ziwei/index';
 import { resolveZiweiRules } from './defaults';
 import type { z } from 'zod';
 import type { ziweiSynastryIndependentInput } from '../schemas/index';
@@ -166,9 +165,11 @@ async function calculateData(input: Source, context?: RuntimeContext) {
   if (!shouldCompare && (!first.chosen || !second.chosen)) {
     throw inputError('不比较全部候选时，须为出生时间不确定者指定候选。', 'compareCandidates');
   }
+  let preparedCrossFlying: ReturnType<typeof locateCrossFlying> | undefined;
   const selected = first.chosen && second.chosen ? (() => {
     const baseEvidence = compatibility(first.chosen.chart.natal, second.chosen.chart.natal);
     const crossFlyingAll = locateCrossFlying(first.chosen.chart.natal, second.chosen.chart.natal);
+    preparedCrossFlying = crossFlyingAll;
     const flyingBalance = buildZiweiSynastryFlyingBalance(
       first.chosen.chart.natal,
       second.chosen.chart.natal,
@@ -274,7 +275,7 @@ async function calculateData(input: Source, context?: RuntimeContext) {
       person2: { ...person2, chart: second.chosen.chart },
     } : undefined;
   };
-  return { data, flowsAt };
+  return { data, flowsAt, preparedCrossFlying };
 }
 
 export type ZiweiSynastryData = Awaited<ReturnType<typeof calculateData>>['data'];
@@ -296,16 +297,16 @@ export function buildZiweiSynastryPromptMeta(data: ZiweiSynastryData, currentTim
 }
 
 export async function ziweiSynastryIndependent(input: Input, context?: RuntimeContext, currentTime?: string) {
-  const { data, flowsAt } = await calculateData(input, context);
+  const { data, flowsAt, preparedCrossFlying } = await calculateData(input, context);
   const effCurrentTime = currentTime ?? input.currentTime;
   const flows = await flowsAt(effCurrentTime);
-  return { data, summary: { title: '紫微双人合盘', lines: [data.selected ? `已选择双盘：${data.selected.evidence.overlays.length} 条宫位叠合` : '出生候选尚未确定', ...(data.comparison ? [`候选组合：${data.comparison.total}`] : [])] }, prompt: await renderZiweiSynastryPrompt(data, input.question, input.prompt, effCurrentTime, flows), promptMeta: buildZiweiSynastryPromptMeta(data, effCurrentTime, Boolean(flows)) };
+  return { data, summary: { title: '紫微双人合盘', lines: [data.selected ? `已选择双盘：${data.selected.evidence.overlays.length} 条宫位叠合` : '出生候选尚未确定', ...(data.comparison ? [`候选组合：${data.comparison.total}`] : [])] }, prompt: await renderZiweiSynastryPrompt(data, input.question, input.prompt, effCurrentTime, flows, preparedCrossFlying), promptMeta: buildZiweiSynastryPromptMeta(data, effCurrentTime, Boolean(flows)) };
 }
 
 export async function promptForSavedZiweiSynastryIndependent(data: unknown, source: Source, question: string, options?: Input['prompt'], context?: RuntimeContext, savedCurrentTime?: string, referenceTime = savedCurrentTime) {
-  const { data: expected, flowsAt } = await calculateData(source, context);
+  const { data: expected, flowsAt, preparedCrossFlying } = await calculateData(source, context);
   assertSavedSnapshotMatch(data, expected, '紫微双盘与双方出生资料或时制不一致，请重新排盘。');
   const currentTime = referenceTime ?? savedCurrentTime;
   const flows = await flowsAt(currentTime);
-  return { ...await renderZiweiSynastryPrompt(expected, question, options, currentTime, flows), promptMeta: buildZiweiSynastryPromptMeta(expected, currentTime, Boolean(flows)) };
+  return { ...await renderZiweiSynastryPrompt(expected, question, options, currentTime, flows, preparedCrossFlying), promptMeta: buildZiweiSynastryPromptMeta(expected, currentTime, Boolean(flows)) };
 }

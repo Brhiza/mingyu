@@ -33,9 +33,10 @@ const COMPAT_SUMMARIZERS: Record<CompatibilityChartTabId, CompatSummarizer> = {
       comp?.dayMasterRelation?.type ??
       summaryLines[0] ??
       '四柱跨盘格局对照';
+    const comparisons = Array.isArray(comp?.comparisons) ? comp.comparisons : [];
     const highlights = [
       comp?.dayMasterRelation?.summary,
-      ...(comp?.comparisons ?? []).slice(0, 2).map((c) => c.conclusion),
+      ...comparisons.slice(0, 2).map((c) => c?.conclusion),
     ].filter((x): x is string => Boolean(x));
     return {
       headline,
@@ -100,9 +101,12 @@ const COMPAT_SUMMARIZERS: Record<CompatibilityChartTabId, CompatSummarizer> = {
       relationshipHints?: string[];
       candidates?: Array<{ kin: number; fullName: string; person1: { kin: number }; person2: { kin: number } }>;
     } | undefined;
-    if (comp?.candidates?.length) return {
-      headline: '合盘候选：' + [...new Set(comp.candidates.map(pair => 'Kin ' + pair.kin))].join('／'),
-      highlights: comp.candidates.map(pair => `甲 Kin ${pair.person1.kin} × 乙 Kin ${pair.person2.kin} → Kin ${pair.kin} ${pair.fullName}`),
+    const candidates = Array.isArray(comp?.candidates)
+      ? comp.candidates.filter((pair) => pair && typeof pair.kin === 'number' && typeof pair.person1?.kin === 'number' && typeof pair.person2?.kin === 'number')
+      : [];
+    if (candidates.length) return {
+      headline: '合盘候选：' + [...new Set(candidates.map(pair => 'Kin ' + pair.kin))].join('／'),
+      highlights: candidates.map(pair => `甲 Kin ${pair.person1.kin} × 乙 Kin ${pair.person2.kin} → Kin ${pair.kin} ${pair.fullName ?? ''}`.trimEnd()),
     };
     return {
       headline: comp?.compositeKin
@@ -121,15 +125,16 @@ const COMPAT_SUMMARIZERS: Record<CompatibilityChartTabId, CompatSummarizer> = {
         compromise?: unknown[];
       };
     } | undefined;
+    const electro = Array.isArray(comp?.channels?.electromagnetic) ? comp.channels.electromagnetic : [];
     return {
       headline: comp?.centerRatioLabelZh ?? summaryLines[0] ?? '人类图双人合图',
       highlights: [
         comp?.channels
-          ? `电磁 ${comp.channels.electromagnetic?.length ?? 0} · 伴侣 ${comp.channels.companionship?.length ?? 0} · 主导 ${comp.channels.dominance?.length ?? 0} · 妥协 ${comp.channels.compromise?.length ?? 0}`
+          ? `电磁 ${electro.length} · 伴侣 ${Array.isArray(comp.channels.companionship) ? comp.channels.companionship.length : 0} · 主导 ${Array.isArray(comp.channels.dominance) ? comp.channels.dominance.length : 0} · 妥协 ${Array.isArray(comp.channels.compromise) ? comp.channels.compromise.length : 0}`
           : '',
-        ...(comp?.channels?.electromagnetic ?? [])
+        ...electro
           .slice(0, 2)
-          .map((c) => `电磁通道 ${c.id ?? ''} ${c.nameZh ?? ''}`),
+          .map((c) => `电磁通道 ${c?.id ?? ''} ${c?.nameZh ?? ''}`),
       ].filter(Boolean),
     };
   },

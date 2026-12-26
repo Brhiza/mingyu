@@ -8,7 +8,7 @@ import { synastryCivilWindows, synastryCoverage, withinSynastryWindows, ziweiYea
 import type { ZiweiExactData } from './ziwei';
 import { getBeijingYear, parseIsoTimestamp } from './shared/civil-time';
 import { formatScopeMutagens } from './ziwei-flying';
-import { getMutagensByStem, getPalaceNames, type EarthlyBranch, type HeavenlyStem } from './ziwei/index';
+import { getMutagensByStem, getPalaceNames, type HeavenlyStem } from './ziwei/index';
 import { computeZiweiSynastryFlowResonances, isSynastryKeyPalace } from './ziwei-synastry-flow-resonance';
 import { isMinorZiweiSynastryCase, resolveEffectiveZiweiSynastryRelationship } from './ziwei-synastry-topic';
 import { sanitizeMinorRomanceWording } from './minor-guard';

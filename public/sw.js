@@ -17,6 +17,17 @@ const VERSIONED_DATA = /^\/(?:character-data|asteroid-data|qizheng-period-data|s
 const QIZHENG_SHARD = /^\/qizheng-period-data\/([a-f0-9]{64})\/shard-\d{4}-\d{4}\.json$/;
 const QIZHENG_REVISION = 'x-mingyu-qizheng-cache-revision';
 
+function cancelBody(response) {
+  try {
+    const body = response?.body;
+    if (body && !body.locked && typeof body.cancel === 'function') {
+      void Promise.resolve(body.cancel()).catch(() => undefined);
+    }
+  } catch {
+    // Ignore already-consumed or test mock response bodies.
+  }
+}
+
 function validAsset(path, response) {
   const type = response?.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
   if (response?.status !== 200 || !response.body || !type) return false;
@@ -40,7 +51,10 @@ async function validShellAsset(path, response, manifest) {
 }
 
 async function readManifest(response) {
-  if (!validAsset(MANIFEST_URL, response)) throw new Error('Missing offline manifest');
+  if (!validAsset(MANIFEST_URL, response)) {
+    cancelBody(response);
+    throw new Error('Missing offline manifest');
+  }
   const manifest = await response.json();
   const { shellAssets } = manifest;
   if (manifest.version !== VERSION || !Array.isArray(shellAssets) || new Set(shellAssets).size !== shellAssets.length ||
@@ -55,23 +69,31 @@ async function readManifest(response) {
 self.addEventListener('install', (event) => event.waitUntil((async () => {
   const options = { cache: 'reload', redirect: 'error' };
   const response = await fetch(MANIFEST_URL, options);
-  const manifest = await readManifest(response.clone());
-  const cache = await caches.open(SHELL_CACHE);
-  const files = [INDEX_URL, ...SHELL_FILES, ...new Set(manifest.shellAssets)];
+  let cacheOpened = false;
   try {
+    const manifest = await readManifest(response.clone());
+    const cache = await caches.open(SHELL_CACHE);
+    cacheOpened = true;
+    const files = [INDEX_URL, ...SHELL_FILES, ...new Set(manifest.shellAssets)];
     await Promise.all(files.map(async (path) => {
       const asset = await fetch(path === INDEX_URL ? '/' : path, options);
-      if (!await validShellAsset(path, asset, manifest)) {
-        if (path === INDEX_URL) throw new Error('Offline manifest does not match the application shell');
-        throw new Error(`Missing offline shell asset: ${path}`);
+      try {
+        if (!await validShellAsset(path, asset, manifest)) {
+          if (path === INDEX_URL) throw new Error('Offline manifest does not match the application shell');
+          throw new Error(`Missing offline shell asset: ${path}`);
+        }
+        // Drain each body before waiting for peers. Browsers can throttle outstanding install fetches.
+        await cache.put(path, asset);
+      } catch (error) {
+        cancelBody(asset);
+        throw error;
       }
-      // Drain each body before waiting for peers. Browsers can throttle outstanding install fetches.
-      await cache.put(path, asset);
     }));
     // Publish the manifest only after all writes succeed.
     await cache.put(MANIFEST_URL, response);
   } catch (error) {
-    await caches.delete(SHELL_CACHE);
+    cancelBody(response);
+    if (cacheOpened) await caches.delete(SHELL_CACHE);
     throw error;
   }
 })()));
@@ -102,7 +124,14 @@ async function readOfflineShellStatus() {
   const cache = await caches.open(SHELL_CACHE);
   const manifest = await readManifest(await cache.match(MANIFEST_URL));
   const files = [INDEX_URL, ...SHELL_FILES, ...manifest.shellAssets];
-  const shell = (await Promise.all(files.map(async (path) => validShellAsset(path, await cache.match(path), manifest)))).every(Boolean);
+  const shell = (await Promise.all(files.map(async (path) => {
+    const cached = await cache.match(path);
+    try {
+      return await validShellAsset(path, cached, manifest);
+    } finally {
+      cancelBody(cached);
+    }
+  }))).every(Boolean);
   return { version: VERSION, shell, shellAssets: manifest.shellAssets };
 }
 
@@ -112,6 +141,7 @@ async function networkFirst(request, fallback, timeout = 3000) {
   try {
     const response = await fetch(request, { signal: controller.signal });
     if (response.status < 500 && (response.status >= 400 || validAsset(fallback, response))) return response;
+    cancelBody(response);
   } catch {
     // A failed or slow connection falls back to the installed shell.
   } finally {
@@ -120,6 +150,7 @@ async function networkFirst(request, fallback, timeout = 3000) {
   try {
     const hit = await (await caches.open(SHELL_CACHE)).match(fallback);
     if (validAsset(fallback, hit)) return hit;
+    cancelBody(hit);
   } catch (error) {
     console.warn('[pwa] Offline shell read failed', error);
   }
@@ -141,15 +172,19 @@ async function cacheFirst(request, path, bucket) {
       const precached = bucket === MEDIA_CACHE ? await caches.match(request, { cacheName: PACK_CACHE })
         : path.startsWith('/assets/') ? await caches.match(request, { cacheName: SHELL_CACHE }) : undefined;
       if (validAsset(path, precached)) return precached;
+      cancelBody(precached);
       const hit = await cache.match(request);
       if (validAsset(path, hit)) return hit;
+      cancelBody(hit);
       if (isData || path.startsWith('/assets/')) {
         // Only reuse immutable URLs from builds retained at activation, never a waiting build.
         const record = await caches.match(RETAINED_BUILDS, { cacheName: SHELL_CACHE });
-        const retained = record ? (await record.json()).retained : [];
+        const data = record ? await record.json() : undefined;
+        const retained = Array.isArray(data?.retained) ? data.retained : [];
         for (const name of retained) {
           const prior = await caches.match(request, { cacheName: name });
           if (validAsset(path, prior)) return prior;
+          cancelBody(prior);
         }
       }
     }
@@ -174,13 +209,17 @@ async function cacheFirst(request, path, bucket) {
 }
 
 async function evictQizheng({ url, version, revision, digest }) {
-  if (typeof url !== 'string' || QIZHENG_SHARD.exec(url)?.[1] !== version || !version) return;
+  if (typeof url !== 'string' || typeof version !== 'string' || !version || QIZHENG_SHARD.exec(url)?.[1] !== version) return;
   const cache = await caches.open(PACK_CACHE);
   const hit = await cache.match(url);
   if (!hit) return;
   const cachedRevision = hit.headers.get(QIZHENG_REVISION);
-  if (revision ? cachedRevision !== revision : cachedRevision) return;
+  if (revision ? cachedRevision !== revision : cachedRevision) {
+    cancelBody(hit);
+    return;
+  }
   if (digest && await sha256(await hit.arrayBuffer()) !== digest) return;
+  if (!digest) cancelBody(hit);
   await cache.delete(url);
 }
 
@@ -195,7 +234,10 @@ const remoteFile = /^\/divination-themes\/[a-z0-9-]+\/(?:logo|banner|(?:cards\/(
 const notFound = () => new Response(null, { status: 404 });
 
 async function readRemoteImage(response, hash) {
-  if (response?.status !== 200 || response.headers.get('content-type')?.split(';')[0].trim() !== 'image/webp') return;
+  if (response?.status !== 200 || response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'image/webp') {
+    cancelBody(response);
+    return;
+  }
   const bytes = await response.arrayBuffer();
   if ((await sha256(bytes)).startsWith(hash)) {
     return new Response(bytes, { headers: { 'content-type': 'image/webp', 'x-content-type-options': 'nosniff' } });
@@ -226,6 +268,10 @@ async function remoteImage(proxyUrl) {
     const response = await fetch(source.href, {
       signal, mode: 'cors', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
     });
+    if (signal.aborted) {
+      cancelBody(response);
+      return notFound();
+    }
     const image = await readRemoteImage(response, hash);
     if (!image || signal.aborted) return notFound();
     if (cache) {
@@ -245,6 +291,7 @@ async function pruneObsoleteAssetCaches() {
   const record = await shell.match(RETAINED_BUILDS);
   if (!record) return 0;
   const { retained, clientIds } = await record.json();
+  if (!Array.isArray(retained) || !Array.isArray(clientIds)) return 0;
   const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   if (clients.some(client => clientIds.includes(client.id))) return 0;
   const removed = await Promise.all(retained.map(key => caches.delete(key)));
@@ -256,7 +303,7 @@ self.addEventListener('message', (event) => {
   const { data, ports } = event;
   if (data?.type === 'SKIP_WAITING') event.waitUntil(self.skipWaiting());
   if (data?.type === 'PRUNE_OBSOLETE_CACHES') {
-    event.waitUntil(pruneObsoleteAssetCaches().then((removed) => ports?.[0]?.postMessage({ removed })));
+    event.waitUntil(pruneObsoleteAssetCaches().catch(() => 0).then((removed) => ports?.[0]?.postMessage({ removed })));
   }
   if (data?.type === 'CHECK_OFFLINE_SHELL' && ports?.[0]) {
     event.waitUntil(readOfflineShellStatus()

@@ -1,7 +1,7 @@
 import { inputError } from '../../core/domain-error-base';
 import tables from './data/pillars-tables.json';
 import { pillarPositions as keys } from './pillar-labels';
-import { SolarTime } from 'tyme4ts';
+import { SolarDay, SolarTime } from 'tyme4ts';
 import { createTimezoneOffsetReader, getCivilDateTimeAtFixedOffset, resolveCivilDayWindow } from '../shared/civil-time';
 import { getDivinationTime, getMonthLeaderByZhongqi, getSolarTermName } from '../calendar';
 import { chinaDstAdvisory, correctBirthClock, resolveBirthClock } from '../birth-time';
@@ -143,6 +143,20 @@ export function resolveBaziYearGanZhi(termTimestamp: number, defaultYear: string
 
 export { resolveBaziDayHour };
 
+const lunarDayByYmdCache = new Map<number, { signedMonth: number; day: number }>();
+
+function cachedLunarMonthDay(year: number, month: number, day: number) {
+  const key = year * 512 + month * 32 + day;
+  let cached = lunarDayByYmdCache.get(key);
+  if (!cached) {
+    const lunarDay = SolarDay.fromYmd(year, month, day).getLunarDay();
+    cached = { signedMonth: lunarDay.getMonth(), day: lunarDay.getDay() };
+    if (lunarDayByYmdCache.size >= 256) lunarDayByYmdCache.delete(lunarDayByYmdCache.keys().next().value!);
+    lunarDayByYmdCache.set(key, cached);
+  }
+  return cached;
+}
+
 export function buildExtraPalaces(
   names: PillarNames,
   termTimestamp: number,
@@ -165,18 +179,22 @@ export function buildExtraPalaces(
   const solarPosOffset = (27 - solarPosBranch - hourBranchIdx) % 12;
   const traditionalShenOffset = (11 + monthBranchIdx + hourBranchIdx) % 12;
 
-  const ziweiSolarTime = ziweiClock
+  const lunarDay = ziweiClock
     ? (() => {
-        const st = SolarTime.fromYmdHms(ziweiClock.year, ziweiClock.month, ziweiClock.day, ziweiClock.hour, ziweiClock.minute, ziweiClock.second);
-        return ziweiClock.ziHourMode !== 'split-zi' && ziweiClock.hour === 23 ? st.next(3600) : st;
+        if (ziweiClock.ziHourMode !== 'split-zi' && ziweiClock.hour === 23) {
+          const next = new Date(Date.UTC(ziweiClock.year, ziweiClock.month - 1, ziweiClock.day + 1));
+          return cachedLunarMonthDay(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate());
+        }
+        return cachedLunarMonthDay(ziweiClock.year, ziweiClock.month, ziweiClock.day);
       })()
-    : toSolarTimeAtOffset(termTimestamp);
-  // 晚子进日已经由八字时制决定。此处只取排盘日，不能再由时辰对象改一次日界。
-  const lunarDay = ziweiSolarTime.getSolarDay().getLunarDay();
-  const rawLunarMonth = lunarDay.getMonth();
+    : (() => {
+        const d = new Date(termTimestamp + 8 * 3_600_000);
+        return cachedLunarMonthDay(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+      })();
+  const rawLunarMonth = lunarDay.signedMonth;
   // 八字的紫微同步法固定闰月十六日起算下月，不继承其他盘的闰月选项。
   const ziweiMonthOffset = adjustedLunarMonthIndex({
-    lunarMonth: Math.abs(rawLunarMonth), lunarDay: lunarDay.getDay(), isLeap: rawLunarMonth < 0,
+    lunarMonth: Math.abs(rawLunarMonth), lunarDay: lunarDay.day, isLeap: rawLunarMonth < 0,
   }, hourBranchIdx, 'split-15');
   const { soulIndex: ziweiSoulOffset, bodyIndex: ziweiBodyOffset } = ziweiSoulBodyOffsets(ziweiMonthOffset, hourBranchIdx);
 

@@ -272,7 +272,6 @@
   .zg-coin-disc { @apply flex h-15.5 w-15.5 items-center rounded-full; transition: transform 0.2s ease; }
   .zg-coin-disc img { @apply h-15 w-15 object-contain; filter: drop-shadow(0 5px 10px rgba(72, 46, 18, 0.2)); }
   .zg-coin-btn:hover .zg-coin-disc { transform: translateY(-2px); }
-  .divination-form-card .divination-extra-panel { border-radius: 0; @apply border-0 bg-transparent p-0; box-shadow: none; }
   .ssgw-cup-cushion { @apply border-dashed border-primary/40 bg-muted; }
   .ssgw-cup-altar.is-confirmed .ssgw-cup-cushion {
     border-style: solid;

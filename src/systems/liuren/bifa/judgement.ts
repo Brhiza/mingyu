@@ -4,7 +4,7 @@ import { stage, step, type BifaContext } from './context';
 
 export function judgementRules(c: BifaContext) {
   const { home, stem, s, a, b, z, tr, unit, bureau, add, under, over, god, general,
-    lu, horse, skyHorse, ding, relative, where, vacancy, hollow, energy } = c;
+    horse, skyHorse, ding, relative, where, vacancy, hollow, energy } = c;
   const seq = tr.join('');
   if (bureau) {
     // “中间一字”取三合的旺支，不是任意传序中的中传。

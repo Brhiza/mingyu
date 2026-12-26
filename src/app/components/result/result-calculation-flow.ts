@@ -76,7 +76,7 @@ export function restoreCalculatedResult(state: ResultState, ctx: ResultPublicati
   // 已保存盘面即使缺少请求副本也不能落入重新排盘，尤其不能重新抽签抽牌。
   const initialPayload: Record<string, unknown> | undefined = ctx.initialPayload ?? (ctx.mode === 'divination' ? {} : undefined);
   const { initialResult } = ctx;
-  if (!initialPayload || !initialResult) return;
+  if (!initialPayload || !initialResult) return undefined;
   const guidance = loadGlobalRules().prompt;
   const result = { payload: initialPayload, result: initialResult };
   if (restoredOverview) {
@@ -97,4 +97,5 @@ export function restoreCalculatedResult(state: ResultState, ctx: ResultPublicati
     state.resultCache.set(buildResultPageInputKey(ctx.activeMethod, initialPayload, guidance, state), result);
     return result;
   }
+  return undefined;
 }

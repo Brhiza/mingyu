@@ -182,7 +182,6 @@ export function buildLiurenPatternRelations(data: LiurenData, question = '', bif
   const moDayBreak = Boolean(dayBranch && mo && isChong(mo.branch, dayBranch));
   const chuHelpsGan = chuElem ? isSheng(chuElem, stemElem) || chuElem === stemElem : false;
   const chuHarmsGan = chuElem ? isKe(chuElem, stemElem) : false;
-  const moHelpsGan = moElem ? isSheng(moElem, stemElem) || moElem === stemElem : false;
   const moHarmsGan = moElem ? isKe(moElem, stemElem) : false;
 
   const isForwardFlow =

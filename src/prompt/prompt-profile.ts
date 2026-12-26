@@ -6,6 +6,8 @@ import { classifyUserSection, isPromptChapter, isRangeOrCandidateSection, isSyst
 import { cleanBaziOrZiweiHeaderBody, cleanBodyNoise, cleanTimeSectionBody, cleanTimezoneNoise, replaceIsoTimestamps, } from './prompt-body-noise';
 import { normalizeOutputLanguage } from '../core/output-language';
 import { compactClassicsForUser, compactContractForBrief, compactDistilledSection, compactQizhengRangeHeader, compactTimeSectionForBeijing, stripClassicsContractRules, trimBodyForBrief, upgradeContractForDeep, } from './prompt-section-compactors';
+import { compactBranchDiffForBrief } from './prompt-brief-compactors';
+import { compactBaziZiweiCorroborationForBrief, compactMingluCrossTableForBrief } from './prompt-brief-synthesis';
 import type { PromptTier } from './prompt-tiers';
 export { splitPromptIntoSystemAndUser } from './prompt-role-sections';
 
@@ -14,24 +16,34 @@ const baziIntermediates = new Set(profileHeaders.BAZI_REDUNDANT_INTERMEDIATE_HEA
 const agentStrip = new Set(profileHeaders.AGENT_STRIP_HEADERS.map(promptSectionId));
 const briefDrop = new Set(profileHeaders.BRIEF_DROP_HEADERS.map(promptSectionId));
 
+const BRANCH_HEADER_RE = /^【分支 \d+ · (.+)】$/;
+
+function unwrapBranchHeader(header: string): string {
+  const match = BRANCH_HEADER_RE.exec(header);
+  return match ? `【${match[1]}】` : header;
+}
+
 const hasBaziSummary = (ids: ReadonlySet<PromptSectionId>) =>
   ids.has('bazi-useful-god') && ids.has('bazi-pattern-relations');
 
 function isBriefDroppedSection({ header, id }: PromptSection, headers: ReadonlySet<string>, ids: ReadonlySet<PromptSectionId>): boolean {
-  if (header === '【相位格局与能量制衡关系】' && headers.has('【跨盘相位】')) return false;
+  const baseHeader = unwrapBranchHeader(header);
+  const baseId = baseHeader === header ? id : promptSectionId(baseHeader);
+  if (baseHeader === '【相位格局与能量制衡关系】' && headers.has('【跨盘相位】')) return false;
   const hasVedicSynastry = headers.has('【双人八部合婚】') || headers.has('【双人缘分与成长互动】');
-  if (hasVedicSynastry && ['【命格枢纽与灵魂星】', '【古典格局实证】', '【土星与木星过境】', '【火星煞与蛇局】', '【火位分布与蛇局】'].includes(header)) {
+  if (hasVedicSynastry && ['【命格枢纽与灵魂星】', '【古典格局实证】', '【土星与木星过境】', '【火星煞与蛇局】', '【火位分布与蛇局】'].includes(baseHeader)) {
     return true;
   }
-  return (briefDrop.has(id) && (id !== 'qizheng-balance' || header === '【恩用仇难与星曜制衡关系】'))
-    || header.startsWith('【本命神煞')
-    || /^【马克思盘（/.test(header)
+  return (briefDrop.has(baseId) && (baseId !== 'qizheng-balance' || baseHeader === '【恩用仇难与星曜制衡关系】'))
+    || baseHeader === '【恩用仇难与星曜制衡关系（替换）】'
+    || baseHeader.startsWith('【本命神煞')
+    || /^【马克思盘（/.test(baseHeader)
     || /^【分支 \d+ · (?:恩用仇难与星曜制衡关系|神煞)/.test(header)
-    || (header === '【运限】' && headers.has('【运限动态与流年四化（压平精要）】'))
-    || (header === '【岁运引动证据】' && headers.has('【岁运动态与格局引动（压平精要）】'))
-    || (header === '【奇门专轴用神生克】' && headers.has('【事项用神落宫】'))
-    || /^【(?:问事专轴聚焦|固定三柱专轴聚焦|占事专轴核验|(?:六壬|梅花|金口诀|太乙|小六壬|卜卦|星盘|印占|七政|宿曜|人类图|玛雅|择日|八宅|玄空|阳宅合参|塔罗|雷诺曼|卢恩|紫微牌|牙牌|三山灵签|三山圣筶|诸葛|姓名|起名|数能|运气|皇极)占事专轴|星盘关系专轴|关系专轴计算|关系专轴合参|双盘同题互证)/.test(header)
-    || (hasBaziSummary(ids) && ['【日主旺衰条件模型】', '【十神分布】', '【四柱条件证据】'].includes(header));
+    || (baseHeader === '【运限】' && headers.has('【运限动态与流年四化（压平精要）】'))
+    || (baseHeader === '【岁运引动证据】' && headers.has('【岁运动态与格局引动（压平精要）】'))
+    || (baseHeader === '【奇门专轴用神生克】' && headers.has('【事项用神落宫】'))
+    || /^【(?:问事专轴聚焦|固定三柱专轴聚焦|占事专轴核验|(?:六壬|梅花|金口诀|太乙|小六壬|卜卦|星盘|印占|七政|宿曜|人类图|玛雅|择日|八宅|玄空|阳宅合参|塔罗|雷诺曼|卢恩|紫微牌|牙牌|三山灵签|三山圣筶|诸葛|姓名|起名|数能|运气|皇极)占事专轴|星盘关系专轴|关系专轴计算|关系专轴合参|双盘同题互证)/.test(baseHeader)
+    || (hasBaziSummary(ids) && ['【日主旺衰条件模型】', '【十神分布】', '【四柱条件证据】'].includes(baseHeader));
 }
 
 const sectionCleaners = new Map<PromptSectionId, (body: string) => string>([
@@ -93,6 +105,8 @@ export function distillPromptDocument(doc: PromptDocument, options?: DistillProm
 
   const cleanedSections: PromptSection[] = [];
   let strippedClassics = false;
+  const branchBaseline = new Map<string, string>();
+  let inSubsequentBranch = false;
 
   for (const section of doc.sections) {
     const { id, header: rawHeader, body: rawBody } = section;
@@ -110,6 +124,12 @@ export function distillPromptDocument(doc: PromptDocument, options?: DistillProm
     if (mode === 'agent' && agentStrip.has(id)) continue;
     if (mode === 'brief' && isBriefDroppedSection(section, headers, ids)) continue;
     if (dedupeRedundant && hasBaziSummaryCore && baziIntermediates.has(id)) continue;
+
+    if (id === 'qizheng-range-branch' && !/^【(?:区间|本页)分支 1】$/.test(rawHeader)) {
+      inSubsequentBranch = true;
+    }
+    const baseHeader = mode === 'brief' ? stripInternalLabelsForLlm(unwrapBranchHeader(rawHeader)) : rawHeader;
+    const baseId = baseHeader === rawHeader ? id : promptSectionId(baseHeader);
 
     let body = rawBody;
     if (!body) {
@@ -134,7 +154,26 @@ export function distillPromptDocument(doc: PromptDocument, options?: DistillProm
       body = compactDistilledSection({ ...section, body }, chinese);
       if (strippedClassics && id === 'contract') body = stripClassicsContractRules(body);
       if (mode === 'brief') {
-        body = id === 'contract' ? compactContractForBrief(body) : trimBodyForBrief({ ...section, body });
+        if (id === 'contract') {
+          body = compactContractForBrief(body);
+        } else if (baseHeader.startsWith('【跨体系同题合参对照（')) {
+          body = compactMingluCrossTableForBrief(body, ids.has('situation'));
+        } else if (baseHeader.startsWith('【八字×紫微专用结构化互证')) {
+          body = compactBaziZiweiCorroborationForBrief(body);
+        } else {
+          body = trimBodyForBrief({ ...section, id: baseId, header: baseHeader, body });
+          if (ids.has('minglu-overview') && baseId === 'bazi-pattern-relations') {
+            body = body.split('\n').filter((line) => !line.startsWith('层级优先级：')).join('\n').trim();
+          }
+        }
+        if (BRANCH_HEADER_RE.test(rawHeader)) {
+          const baseline = branchBaseline.get(baseHeader);
+          if (baseline !== undefined) {
+            body = compactBranchDiffForBrief(baseHeader, body, baseline);
+          }
+        } else if (!inSubsequentBranch) {
+          branchBaseline.set(baseHeader, body);
+        }
       }
       if (mode === 'user' && includeClassics && options?.compactClassics && id === 'classics') {
         body = compactClassicsForUser(rawHeader, body, {
@@ -162,6 +201,19 @@ export function distillPromptDocument(doc: PromptDocument, options?: DistillProm
       header = '【本命神煞（命中项）】';
     }
     cleanedSections.push({ ...section, header, body });
+  }
+
+  if (mode === 'brief' && branchBaseline.has('【星体与计算点】')) {
+    const basePoints = branchBaseline.get('【星体与计算点】')!;
+    for (const section of cleanedSections) {
+      if (section.header === '【跨分支核心差异对照】') {
+        section.body = section.body.replace(
+          /(星体与计算点：)([^\n]+)/g,
+          (_m, prefix: string, pts: string) =>
+            `${prefix}${compactBranchDiffForBrief('【星体与计算点】', pts, basePoints)}`,
+        );
+      }
+    }
   }
 
   if (mode === 'user' && options?.preferDeepFormat) {
@@ -200,7 +252,7 @@ export function distillPromptDocument(doc: PromptDocument, options?: DistillProm
       })()
     : cleanedSections;
 
-  const sections = mode === 'user' && chinese && !options?.preserveTimeZoneId
+  const sections = (mode === 'user' || mode === 'brief') && chinese && !options?.preserveTimeZoneId
     ? orderedSections.map((section) => ({ ...section, body: cleanTimezoneNoise(section.body) }))
     : orderedSections;
   return { ...doc, sections };

@@ -117,6 +117,7 @@ export function ChatPage({ sessions, activeSession, onSelectSession, onDeleteSes
           <Button
             variant="secondary"
             size="xs"
+            aria-haspopup="dialog"
             onClick={() => setMobileSessionsOpen(true)}
           >
             <MessageSquare className="h-3.5 w-3.5" />
@@ -135,6 +136,7 @@ export function ChatPage({ sessions, activeSession, onSelectSession, onDeleteSes
           <Button
             variant="secondary"
             size="xs"
+            aria-expanded={sidebarOpen}
             className="hidden min-[760px]:inline-flex"
             onClick={() => setSidebarOpen((v) => !v)}
           >
@@ -149,6 +151,7 @@ export function ChatPage({ sessions, activeSession, onSelectSession, onDeleteSes
           <Button
             variant="secondary"
             size="xs"
+            aria-haspopup="dialog"
             className="min-[760px]:hidden"
             onClick={() => setMobileSessionsOpen(true)}
           >

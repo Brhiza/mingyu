@@ -45,7 +45,9 @@ export function ScrollableCardDeckPanel({ fanCount, pickedIndices, isShuffling, 
   onShuffle: () => void;
   onActiveIndexChange?: (index: number | null) => void;
 }) {
+  const [stageEl, setStageEl] = React.useState<HTMLDivElement | null>(null);
   const wheelCooldown = React.useRef(0);
+  const wheelHandlerRef = React.useRef<(event: WheelEvent) => void>(() => {});
   const pickedSet = React.useMemo(() => new Set(pickedIndices), [pickedIndices]);
   const [activeIndex, setActiveIndex] = React.useState<number | null>(() =>
     findNearestAvailableIndex(fanCount, new Set(pickedIndices), Math.floor((fanCount - 1) / 2), 1),
@@ -78,6 +80,28 @@ export function ScrollableCardDeckPanel({ fanCount, pickedIndices, isShuffling, 
     const next = findNextAvailableIndex(fanCount, pickedSet, activeIndex, dir);
     if (next !== activeIndex) setActiveIndex(next);
   };
+
+  wheelHandlerRef.current = (e: WheelEvent) => {
+    const absX = Math.abs(e.deltaX);
+    const absY = Math.abs(e.deltaY);
+    const isHorizontal = (absX > absY && absX > 4) || (e.shiftKey && absY > 4);
+    if (!isHorizontal) return;
+    e.preventDefault();
+    const now = Date.now();
+    if (now - wheelCooldown.current < 45) return;
+    wheelCooldown.current = now;
+    const delta = absX >= absY ? e.deltaX : e.deltaY;
+    stepFocus(delta > 0 ? 1 : -1);
+  };
+
+  React.useEffect(() => {
+    if (!stageEl) return;
+    const listener = (event: WheelEvent) => wheelHandlerRef.current(event);
+    stageEl.addEventListener('wheel', listener, { passive: false });
+    return () => {
+      stageEl.removeEventListener('wheel', listener);
+    };
+  }, [stageEl]);
 
   const busy = isShuffling || isBusy;
   const scrub = useHorizontalScrub(busy ? null : activeIndex, (start, steps) => {
@@ -121,6 +145,7 @@ export function ScrollableCardDeckPanel({ fanCount, pickedIndices, isShuffling, 
       </span>)}
     </div> : <div className="card-deck-rail-wrap relative w-full min-w-0">
       <div {...scrub.handlers}
+        ref={setStageEl}
         className={`card-deck-fan-stage relative select-none w-full touch-pan-y px-2.5 pt-7 pb-2 outline-none cursor-grab max-[680px]:px-1.5 max-[680px]:pt-5.5 max-[680px]:pb-1.5${isScrubbing ? ' is-scrubbing' : ''}`}
         tabIndex={0} role="slider" aria-label="滑动切换弹起的牌" aria-valuemin={1} aria-valuemax={fanCount}
         aria-valuenow={activeIndex !== null ? activeIndex + 1 : undefined}
@@ -135,18 +160,6 @@ export function ScrollableCardDeckPanel({ fanCount, pickedIndices, isShuffling, 
             e.preventDefault();
             onPickCard(activeIndex);
           }
-        }}
-        onWheel={(e) => {
-          const absX = Math.abs(e.deltaX);
-          const absY = Math.abs(e.deltaY);
-          const isHorizontal = (absX > absY && absX > 4) || (e.shiftKey && absY > 4);
-          if (!isHorizontal) return;
-          e.preventDefault();
-          const now = Date.now();
-          if (now - wheelCooldown.current < 45) return;
-          wheelCooldown.current = now;
-          const delta = absX >= absY ? e.deltaX : e.deltaY;
-          stepFocus(delta > 0 ? 1 : -1);
         }}>
         <div key={shuffleSeed} className="card-deck-fan-canvas relative h-31 w-full min-[680px]:h-38">
           {Array.from({ length: fanCount }, (_, f) => {

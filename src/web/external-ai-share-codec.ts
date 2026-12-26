@@ -49,7 +49,7 @@ const trimText = (value: unknown): string => typeof value === 'string' ? value.t
 
 export function isSafeExternalClientUrl(rawUrl: string): boolean {
   const trimmed = rawUrl.trim();
-  if (/[\s<>"'`\\]/.test(trimmed) || UNSAFE_SCHEME_RE.test(trimmed) || !VALID_SCHEME_RE.test(trimmed)) return false;
+  if (/[\s\u0000-\u001f\u007f<>"'`\\]/.test(trimmed) || UNSAFE_SCHEME_RE.test(trimmed) || !VALID_SCHEME_RE.test(trimmed)) return false;
   if (!WEB_SCHEME_RE.test(trimmed)) return true;
   try {
     return Boolean(new URL(trimmed).hostname);

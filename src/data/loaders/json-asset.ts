@@ -4,7 +4,7 @@ export class JsonAssetError extends AssetLoadError {}
 const JSON_ASSET_TIMEOUT_MS = 15_000;
 
 export async function parseJsonAsset(response: Response, missingMessage: string, invalidFormatMessage: string): Promise<unknown> {
-  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+  if (!response.ok || !response.headers.get('content-type')?.toLowerCase().includes('application/json')) {
     // Cancellation need not finish before the caller can retry.
     void response.body?.cancel().catch(() => undefined);
     if (!response.ok) throw new AssetLoadError(missingMessage);

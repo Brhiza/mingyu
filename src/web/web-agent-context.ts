@@ -54,8 +54,9 @@ export function compressApiHistoryToolOutputs(
   keepRecentToolMessages = 2,
 ): AgentHistoryMessage[] {
   const toolIndices = history.flatMap(({ role }, index) => role === 'tool' ? [index] : []);
-  if (toolIndices.length <= keepRecentToolMessages) return [...history];
-  const keepSet = new Set(toolIndices.slice(-keepRecentToolMessages));
+  const keepCount = Number.isFinite(keepRecentToolMessages) ? Math.max(0, Math.floor(keepRecentToolMessages)) : 0;
+  if (toolIndices.length <= keepCount) return [...history];
+  const keepSet = new Set(keepCount > 0 ? toolIndices.slice(-keepCount) : []);
   const fields = ['method', 'label', 'summary', 'repromptToken'] as const;
   return history.map((message, index) => {
     if (message.role !== 'tool' || keepSet.has(index) || message.content.length < 480) return message;
@@ -210,6 +211,7 @@ export function fitAgentContext(
   const encoder = new TextEncoder();
   const bytes = (message: AgentApiMessage) => encoder.encode(JSON.stringify(message)).byteLength + 1;
   const user = current[0];
+  if (!user) throw new Error('对话上下文为空，请重新输入问题后重试。');
   let remaining = AGENT_CONTEXT_MAX_BYTES - 1 - bytes(system) - bytes(user) - bytes(continuation);
   if (remaining < 0) throw new Error('本轮问题超出 AI 对话上下文限制，请缩短后重试。');
 
@@ -226,8 +228,30 @@ export function fitAgentContext(
   for (const group of currentGroups.reverse()) {
     if (keep(group)) continue;
     if (!retained.length) {
-      const excerpts = group.map(({ content }) => content?.slice(0, 1_024)).filter(Boolean);
-      if (keep([{ role: 'assistant', content: ['【本轮工具结果节选】', ...excerpts].join('\n') }])) continue;
+      const header = '【本轮工具结果节选】';
+      const lines = [header];
+      for (const message of group) {
+        if (!message.content) continue;
+        const candidate = message.content.slice(0, 1_024);
+        const nextContent = [...lines, candidate].join('\n');
+        if (bytes({ role: 'assistant', content: nextContent }) <= remaining) {
+          lines.push(candidate);
+        } else if (lines.length === 1) {
+          let low = 0;
+          let high = candidate.length;
+          while (low < high) {
+            const mid = Math.ceil((low + high) / 2);
+            const probe = [...lines, candidate.slice(0, mid)].join('\n');
+            if (bytes({ role: 'assistant', content: probe }) <= remaining) low = mid;
+            else high = mid - 1;
+          }
+          if (low > 0) lines.push(candidate.slice(0, low));
+          break;
+        } else {
+          break;
+        }
+      }
+      if (lines.length > 1 && keep([{ role: 'assistant', content: lines.join('\n') }])) continue;
     }
     break;
   }

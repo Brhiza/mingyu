@@ -30,7 +30,8 @@ export function checkResultPageClosure(manifest) {
   const key = resolveDynamicManifestEntry(manifest, 'src/app/components/result/ResultWorkbench.tsx');
   const deps = [...collectStaticManifestDeps(manifest, key)];
   for (const forbidden of ['vendor-zod', 'location', 'local-agent', 'multi-hecan', 'situation-digest',
-    'ResultAiAssistant', 'ResultPromptDrawer', 'ResultAdvancedControls', 'date-field-dialog', 'date-picker-', 'SingleChartAiPanel']) {
+    'ResultAiAssistant', 'ResultPromptDrawer', 'ResultAdvancedControls', 'date-field-dialog', 'date-picker-', 'SingleChartAiPanel',
+    'ReadingSchoolFields', 'runes-meta', 'ziwei-cards-meta', 'tarot-spreads-meta', 'yapai-meta', 'feature-tokens', 'date-field']) {
     assert.ok(
       !deps.some((dep) => dep.includes(forbidden) || manifest[dep].file.includes(forbidden)),
       `ResultWorkbench.tsx 不应静态依赖 ${forbidden}：${deps.join(', ')}`,

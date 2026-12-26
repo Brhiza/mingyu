@@ -28,6 +28,7 @@ export function useAgentChatViewport({
   const scrollRef = React.useRef<HTMLDivElement>(null);
   const nearBottomRef = React.useRef(true);
   const prevMsgCountRef = React.useRef(messages.length);
+  const prevSessionIdRef = React.useRef(sessionId);
   const composerRef = React.useRef<HTMLTextAreaElement | null>(null);
   const { isMobileViewport, visualBottomY, keyboardOpen } = useMobileViewportKeyboard(composerFocused);
 
@@ -60,13 +61,15 @@ export function useAgentChatViewport({
 
   React.useEffect(() => {
     const prevCount = prevMsgCountRef.current;
+    const sameSession = prevSessionIdRef.current === sessionId;
     prevMsgCountRef.current = messages.length;
-    if (!isHomeHero || window.innerWidth >= 680) return;
+    prevSessionIdRef.current = sessionId;
+    if (!sameSession || !isHomeHero || typeof window === 'undefined' || window.innerWidth >= 680) return;
     if (nearBottomRef.current && messages.length > prevCount) {
       const container = scrollRef.current;
       container?.lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
-  }, [isHomeHero, messages.length]);
+  }, [isHomeHero, sessionId, messages.length]);
 
   return {
     scrollRef,

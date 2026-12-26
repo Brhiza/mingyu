@@ -5,7 +5,7 @@ import { TAROT_SPREAD_IDS } from '../systems/tarot-spreads-meta';
 import { ZIWEI_CARD_COMBINATION_COUNT } from '../systems/ziwei-card-combinations';
 import { YAPAI_ROUND_SIZE, YAPAI_SPREAD_COUNTS } from '../systems/yapai-settings';
 import { activeDeckMode, castingPrompt, castLongitude, deckSelection, selectedDeckMode, solarLongitudeMessage, sunTimeStandard, threeSpread } from './divination-shared';
-import { integer, isoTime, requiredQuestionBase, uniqueSchools, validTrueSolarLongitude } from './shared';
+import { integer, isoTime, requiredQuestionBase, uniqueArray, uniqueSchools, validTrueSolarLongitude } from './shared';
 
 export const tarotInput = z.object({
   ...requiredQuestionBase,
@@ -13,7 +13,9 @@ export const tarotInput = z.object({
     spread: z.enum(TAROT_SPREAD_IDS).optional(),
     deckScope: z.enum(['all', 'major']).optional().describe('牌组范围：默认 all（78张全牌）；major 为仅使用 22 张大阿卡纳。'),
     reversalMode: z.enum(['realistic', 'balanced', 'upright-only']).optional().describe('洗牌正逆位模式：默认 realistic（约 30% 逆位，贴近现实洗牌手感）；balanced（经典对半 50%）；upright-only（仅正位，0% 逆位）。'),
-    manualCards: z.array(z.object({ id: integer(1, 78), reversed: z.boolean() }).strict()).max(78).optional().describe('按牌位顺序提供已选择的牌号 1–78 和正逆位；也可由交互界面逐张选择后提交。'),
+    manualCards: z.array(z.object({ id: integer(1, 78), reversed: z.boolean() }).strict()).max(78)
+      .refine((items) => new Set(items.map((item) => item.id)).size === items.length, '同一牌阵不能重复录入同一张牌。')
+      .optional().describe('按牌位顺序提供已选择的牌号 1–78 和正逆位；也可由交互界面逐张选择后提交。'),
     selectionMode: selectedDeckMode,
   }).strict().refine(deckSelection('manualCards'), '指定选牌方式时必须提供牌面')
     .meta({ if: { required: ['selectionMode'] }, then: { required: ['manualCards'] } }).optional(),
@@ -25,7 +27,7 @@ export const lenormandInput = z.object({
   lenormand: z.object({
     spread: z.enum(LENORMAND_SPREAD_IDS).optional(),
     grandTableauLayout: z.enum(['9x4', '8x4+4']).optional().describe('大桌布局：默认 9x4（九列四排）；8x4+4 为八列四排加四张宿命牌。'),
-    manualCardIds: z.array(integer(1, 36)).max(36).optional().describe('按牌位顺序提供已选择的牌号 1–36，不可重复；也可由交互界面逐张选择后提交。'),
+    manualCardIds: uniqueArray(z.array(integer(1, 36)).max(36), '同一牌阵不能重复提供同一张牌。').optional().describe('按牌位顺序提供已选择的牌号 1–36，不可重复；也可由交互界面逐张选择后提交。'),
     selectionMode: selectedDeckMode,
   }).strict()
     .refine(deckSelection('manualCardIds'), '指定选牌方式时必须提供牌面')
@@ -148,7 +150,7 @@ export const ziweiCardsInput = z.object({
     deckScope: z.enum(['full', 'major']).optional().describe('牌组范围：默认 full（28张：14主星+14辅煞）；major 为仅用14主星。'),
     enableSihua: z.boolean().optional().describe('是否依占时日干或指定天干映射《紫微斗数》四化（禄权科忌），默认 true。'),
     siHuaStem: z.enum(['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛', '壬', '癸']).optional().describe('可选手动指定引动四化的天干；省略时按占时日干计算。'),
-    manualCardIds: z.array(z.string().trim().min(1).max(24)).min(1).max(5).optional().describe('按牌位顺序提供的紫微牌 ID，不可重复且须属于当前牌组。'),
+    manualCardIds: uniqueArray(z.array(z.string().trim().min(1).max(24)).min(1).max(5), '同一牌阵的紫微牌 ID 不可重复。').optional().describe('按牌位顺序提供的紫微牌 ID，不可重复且须属于当前牌组。'),
     selectionMode: activeDeckMode,
   }).strict()
     .refine(threeSpread, 'threeMode 仅适用于三张牌阵。')
@@ -168,6 +170,10 @@ export const yapaiInput = z.object({
     selectionMode: activeDeckMode,
   }).strict()
     .refine(deckSelection('manualTileIds', true), '逐张选牌或手工录入时必须提供牙牌')
+    .refine(({ spread, manualTileIds }) => {
+      if (!manualTileIds || spread === 'classical-full') return true;
+      return new Set(manualTileIds).size === manualTileIds.length;
+    }, { path: ['manualTileIds'], message: '同一牌阵不能重复使用牙牌。' })
     .refine(({ spread, manualTileIds }) => {
       if (!manualTileIds || spread !== 'classical-full') return true;
       if (manualTileIds.length !== YAPAI_SPREAD_COUNTS[spread]) return false;

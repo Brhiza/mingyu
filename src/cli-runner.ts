@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { type Method } from './core';
 import { getPromptCatalog } from './catalog';
 import { enabledMethods } from './core/enabled-methods';
@@ -6,7 +6,9 @@ import { methodLabels } from './schemas/index';
 import { DomainError, formatDomainErrorBody, unsupportedMethod } from './core/domain-error';
 import { normalizeToolOutputLanguage } from './core/tool-input-normalizer';
 import { executeCalculateDetailed, executeReprompt, getMethodJsonSchema, getRepromptJsonSchema } from './core/service';
-import { countJsonSources, flagBool, flagString, parseArgs, readLanguageFlag, resolveJsonInput } from './lib/cli-options';
+import {
+  countJsonSources, flagBool, flagString, isBrokenPipeError, parseArgs, readCliFile, readLanguageFlag, resolveJsonInput,
+} from './lib/cli-options';
 
 export interface CliRunIo {
   stdinText?: string;
@@ -56,7 +58,21 @@ async function emitOutput(
   const outputPath = flagString(flags, 'output');
   if (outputPath) {
     const fileJson = JSON.stringify(fileData, null, pretty ? 2 : undefined);
-    await writeFile(outputPath, `${fileJson}\n`, 'utf8');
+    try {
+      await writeFile(outputPath, `${fileJson}\n`, 'utf8');
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+      if (code === 'ENOENT') {
+        throw new DomainError('INPUT_VALIDATION_ERROR', `输出目录不存在：${outputPath}`, { path: 'output', cause: error });
+      }
+      if (code === 'EISDIR') {
+        throw new DomainError('INPUT_VALIDATION_ERROR', `输出路径是目录而非文件：${outputPath}`, { path: 'output', cause: error });
+      }
+      if (code === 'EACCES' || code === 'EPERM') {
+        throw new DomainError('INPUT_VALIDATION_ERROR', `无权限写入输出文件：${outputPath}`, { path: 'output', cause: error });
+      }
+      throw error;
+    }
   }
   const stdoutJson = JSON.stringify(stdoutData, null, pretty ? 2 : undefined);
   writeStdout(`${stdoutJson}\n`);
@@ -125,7 +141,9 @@ async function executeCliArgs(argv: string[], io: CliRunIo): Promise<void> {
     let rawPayload: unknown;
     if (source) {
       const value = flagString(flags, source)!;
-      const text = source.endsWith('-file') ? (await readFile(value, 'utf8')).trim() : value;
+      const text = source.endsWith('-file')
+        ? (await readCliFile(value, source.startsWith('token') ? '令牌文件' : '原盘文件')).trim()
+        : value;
       rawPayload = source.startsWith('token') ? { repromptToken: text } : { result: JSON.parse(text) };
     } else {
       rawPayload = await resolveJsonInput(flags, positionalJson, io.stdinText);
@@ -171,15 +189,28 @@ async function executeCliArgs(argv: string[], io: CliRunIo): Promise<void> {
 }
 
 export async function runCli(argv: string[], io: CliRunIo = {}): Promise<number> {
-  const writeStderr = io.stderr ?? ((chunk: string) => process.stderr.write(chunk));
+  const writeStdout = io.stdout ?? ((chunk: string) => { process.stdout.write(chunk); });
+  const writeStderr = io.stderr ?? ((chunk: string) => { process.stderr.write(chunk); });
+  const safeStdout = (chunk: string) => {
+    try {
+      writeStdout(chunk);
+    } catch (error) {
+      if (!isBrokenPipeError(error)) throw error;
+    }
+  };
   try {
-    await executeCliArgs(argv, io);
+    await executeCliArgs(argv, { ...io, stdout: safeStdout });
     return 0;
   } catch (error) {
+    if (isBrokenPipeError(error)) return 0;
     const payload = formatDomainErrorBody(error, {
       internalMessage: error instanceof Error ? error.message : String(error),
     });
-    writeStderr(`${JSON.stringify(payload, null, 2)}\n`);
+    try {
+      writeStderr(`${JSON.stringify(payload, null, 2)}\n`);
+    } catch (writeError) {
+      if (!isBrokenPipeError(writeError)) throw writeError;
+    }
     return 1;
   }
 }

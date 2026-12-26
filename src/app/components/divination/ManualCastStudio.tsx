@@ -215,6 +215,7 @@ export function useInteractiveLiuyaoParts({ mode, coinThrows, manualYaos, yarrow
                   : 'border-primary-strong bg-primary-strong text-primary-foreground font-semibold is-active'
                 : `bg-card border-border text-content-secondary font-medium hover:border-primary-strong hover:text-primary-strong${isMovingPill ? ' is-moving' : ''}`;
               return <StudioButton key={value}
+                aria-pressed={isActive}
                 className={`manual-yao-pill whitespace-nowrap px-2.5 py-1 rounded-full border text-xs cursor-pointer transition-colors max-[680px]:px-1.5 max-[680px]:text-[11px] ${stateClass}`}
                 title={`${YAO_POS_LABELS[i]}设为${label} (${value})`}
                 onClick={() => {

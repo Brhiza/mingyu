@@ -908,4 +908,75 @@ describe("person drafts and history integrity", () => {
     await assert.rejects(browserCharacterShard('references', 80));
     assert.deepEqual(await browserCharacterShard('references', 80), { 1: '字' });
   });
+
+  test('损坏 IndexedDB 元数据行会中止事务而不挂起，损坏现有合盘 JSON 会阻断备份先写历史', async (t) => {
+    const storage = installStorage(t);
+    const { db, metadata } = installHistoryDb(t);
+    const { assembleMultiCompatResult } = await import('../../src/web/workspace/multi-compat-assembly');
+
+    const badMeta = new Map(metadata);
+    badMeta.set('corrupt', null as unknown as never);
+    const origTx = db.transaction.bind(db);
+    t.mock.method(db, 'transaction', (stores: string | string[], mode?: IDBTransactionMode) => {
+      const tx = origTx(stores, mode);
+      const origStore = tx.objectStore.bind(tx);
+      tx.objectStore = (name: string) => {
+        const store = origStore(name);
+        if (name !== HISTORY_META_STORE) return store;
+        return {
+          ...store,
+          getAll() {
+            const req = { result: [null], error: null, onsuccess: null as (() => void) | null, onerror: null };
+            queueMicrotask(() => req.onsuccess?.());
+            return req as unknown as IDBRequest;
+          },
+        };
+      };
+      return tx;
+    });
+    let txError: unknown;
+    const outcome = await updateHistoryBatchInDb(() => ({
+      entries: [],
+      deleteIds: [],
+      result: 'never',
+    }), undefined, { onError: (error) => { txError = error; } });
+    assert.equal(outcome, null);
+    assert.match(txError instanceof Error ? txError.message : String(txError), /占卜历史数据损坏/);
+
+    storage.setItem(COMPATIBILITY_RECORDS_STORAGE_KEY, '{broken');
+    const summary = await importLocalDataBackupAsync(JSON.stringify(encodeBackupPayload({
+      [COMPATIBILITY_RECORDS_STORAGE_KEY]: JSON.stringify([{
+        id: 'cmp-new',
+        person1: createDefaultPersonalCase({ id: 'p1', name: '甲' }),
+        person2: createDefaultPersonalCase({ id: 'p2', name: '乙' }),
+      }]),
+      [DIVINATION_RECORDS_STORAGE_KEY]: JSON.stringify([{
+        id: 'hist-blocked',
+        type: 'divination',
+        method: 'tarot',
+        question: '不应写入',
+        result: { data: { cards: ['太阳'] } },
+      }]),
+    })), storage);
+    assert.deepEqual(summary.failedItems, [COMPATIBILITY_RECORDS_STORAGE_KEY]);
+    assert.equal(summary.historyAdded, 0);
+    assert.equal(metadata.has('hist-blocked'), false);
+    assert.equal(storage.getItem(COMPATIBILITY_RECORDS_STORAGE_KEY), '{broken');
+
+    const p1 = createDefaultPersonalCase({ id: 'm1', name: '甲' });
+    const p2 = createDefaultPersonalCase({ id: 'm2', name: '乙' });
+    const compat = assembleMultiCompatResult({
+      person1: p1,
+      person2: p2,
+      selectedSystems: ['bazi-synastry', 'maya', 'human-design'],
+      relationship: 'general',
+      question: '合盘健壮性',
+      computedMap: {
+        'bazi-synastry': { systemId: 'bazi-synastry', payload: {}, result: { data: { compatibility: { comparisons: 'bad' } } } },
+        maya: { systemId: 'maya', payload: {}, result: { data: { composite: { candidates: [null, { kin: 1 }] } } } },
+        'human-design': { systemId: 'human-design', payload: {}, result: { data: { composite: { channels: { electromagnetic: 'bad' } } } } },
+      },
+    });
+    assert.equal(compat.data.cards.length, 3);
+  });
 });

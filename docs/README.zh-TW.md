@@ -35,6 +35,7 @@
   <a href="https://sydf.cc"><strong>🌐 線上使用</strong></a> ·
   <a href="https://sydf.cc/api-docs">🔌 API 完整文件</a> ·
   <a href="https://sydf.cc/api-docs.md">🤖 AI 專用文件 (.md)</a> ·
+  <a href="https://sydf.cc/llms.txt">📄 llms.txt</a> ·
   <a href="../skills/mingyu/SKILL.md">⚡ Agent Skill 說明</a> ·
   <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu"><strong>☁️ 一鍵部署至 Cloudflare</strong></a>
 </p>
@@ -71,7 +72,7 @@
 - **精簡路由遠端 MCP（推薦，僅 4 個核心工具，節省約 97% Token）**：
   `https://sydf.cc/mcp?mode=router`
 - **全量工具模式**：`https://sydf.cc/mcp`
-- **離線單檔 Skill 與單文件 CLI（[GitHub Releases](https://github.com/Brhiza/mingyu/releases)）**：可於 Releases 下載 `mingyu.mjs`、`mingyu-skill.zip` 與 `mingyu-mcp.zip`（國內加速：`https://sydf.cc/downloads/mingyu-skill.zip`），可斷網於 Node.js `>=22.0.0` 執行。
+- **離線單檔 Skill 與單檔 CLI（[GitHub Releases](https://github.com/Brhiza/mingyu/releases)）**：可於 Releases 下載 `mingyu.mjs`、`mingyu-skill.zip` 與 `mingyu-mcp.zip`（國內加速：`https://sydf.cc/downloads/mingyu-skill.zip`），可斷網於 Node.js `>=22.0.0` 執行。
 
 呼叫 `/api/calculate`、MCP `calculate` 或 CLI 時，加上 `"outputLanguage": "zh-TW"`（或 `"zh-HK"`）即可輸出符合台港習慣的繁體中文解讀指示（如紫微斗數之化祿／化權／化科／化忌、四柱八字之正官／七殺、陽宅風水等），且**不會改動任何底層排盤數據**。
 
@@ -111,7 +112,7 @@ POST https://sydf.cc/api/calculate
 ```
 
 - 回傳精簡結果包含 `summary`、`prompt.text` 與 `repromptToken`；追問時將 `repromptToken` 與新 `question` 送至 `POST /api/prompt` 即可延續原盤與原語言設定，不重排、不重抽。
-- 本機離線 CLI：
+- 本機離線 CLI（解壓 `mingyu-skill.zip` 進入 `mingyu/` 目錄執行；單獨下載 `mingyu.mjs` 時改為 `node mingyu.mjs ...`）：
   ```bash
   node scripts/mingyu.mjs calculate ziwei --lang zh-TW --input '...' --compact
   ```

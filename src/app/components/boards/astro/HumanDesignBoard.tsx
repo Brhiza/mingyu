@@ -6,7 +6,7 @@ import type { MethodData } from '../shared/method-types';
 import { TermChipsBar } from '../shared/BoardPrimitives';
 import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
 import { BoardBadge, BoardHeader, BoardMetaGrid, BoardShell } from '../shared/BoardShell';
-import { asNumber, asRecord, asString, formatPersonalBoardTitle, records, strings, type BoardComponentProps, type UnknownRecord } from '../shared/types';
+import { asNumber, asString, formatPersonalBoardTitle, records, strings, type BoardComponentProps } from '../shared/types';
 import { AstroPanel, AstroSection, AstroTable, PANEL, formatUtcZh } from './AstroLayout';
 import { readTypedAstroBoardData } from './board-utils';
 

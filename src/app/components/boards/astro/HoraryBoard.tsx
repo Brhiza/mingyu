@@ -68,7 +68,7 @@ function HoraryWheel({ chart, ascLon, mcLon, planets, cusps }: {
     <svg className="horary-wheel-svg mx-auto block h-auto w-full max-w-[440px]" viewBox="0 0 420 420" role="group" aria-label="古典卜卦十二宫星盘图">
       <ZodiacHouseWheelLayer variant="horary" ascLongitude={ascLon} houses={houses} quesitedHouse={typeof chart.quesitedHouse === 'number' ? chart.quesitedHouse : undefined} />
       {[{ label: '上升', longitude: ascLon }, { label: '中天', longitude: mcLon }].map(({ label, longitude }) => {
-        if (longitude === undefined) return null;
+        if (longitude === undefined || !Number.isFinite(longitude)) return null;
         const pos = point(longitude, outer + 13);
         return <text key={label} x={pos.x} y={pos.y} className="horary-axis-tag fill-(--accent-strong)" textAnchor="middle" dominantBaseline="central">{label}</text>;
       })}
@@ -160,7 +160,7 @@ export function HoraryBoard({ method, data, result }: BoardComponentProps) {
     ]} />
     <div className="horary-layout grid min-w-0 items-start gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))]">
       {ascLon !== undefined && cusps.length === 12 &&
-        <HoraryWheel chart={chart} ascLon={ascLon} mcLon={typeof mc?.lon === 'number' ? mc.lon : undefined} planets={planets} cusps={cusps} />}
+        <HoraryWheel chart={chart} ascLon={ascLon} mcLon={typeof mc?.lon === 'number' && Number.isFinite(mc.lon) ? mc.lon : undefined} planets={planets} cusps={cusps} />}
       <div className="horary-info-col grid gap-[10px] min-w-0">
         {degenerateAxes && !strictures.some((item) => item.code === 'degenerate_axes' && item.messageZh) &&
           <p className="wb-note-box">盘轴退化：{axisNotice}</p>}

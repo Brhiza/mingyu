@@ -157,7 +157,7 @@ export function buildCrossTopicMatrix(
   const ziweiPalaces = records(field(ziweiExact?.natal, 'palaces'));
   const getZiweiPalaceSummary = (name: string) => formatZiweiPalaceSummaryFromRecords(ziweiPalaces, name);
 
-  const { points: astroPoints, pointById: astroPointById, angleById: astroAngleById, houseStars: astroHouseStars } = indexAstrolabeNatal(astroData);
+  const { pointById: astroPointById, angleById: astroAngleById, houseStars: astroHouseStars } = indexAstrolabeNatal(astroData);
   const { twelvePalaces: qzTwelve, palaceStars: qzPalaceStars } = indexQizhengNatal(qizhengData);
 
   const qimenBase = asRec(qimenData?.baseChart);

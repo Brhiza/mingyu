@@ -61,8 +61,45 @@ export function WheelColumnsView({
   const recenterTimers = React.useRef<Map<number, number>>(new Map());
   const programmaticScrollUntil = React.useRef<Map<number, number>>(new Map());
   const wheelLastAt = React.useRef<Map<number, number>>(new Map());
+  const wheelHandlerRef = React.useRef<(colIdx: number, event: WheelEvent) => void>(() => {});
+  const wheelListenersRef = React.useRef<Map<HTMLDivElement, (event: WheelEvent) => void>>(new Map());
+  const activeRef = React.useRef(active);
+  activeRef.current = active;
   const virtualSlotRef = React.useRef<Map<number, number>>(new Map());
   const wasActiveRef = React.useRef(false);
+  const colKeysSignature = columns.map((col) => col.key).join('\u0000');
+
+  const detachWheelListener = React.useCallback((el: HTMLDivElement) => {
+    const listener = wheelListenersRef.current.get(el);
+    if (!listener) return;
+    el.removeEventListener('wheel', listener);
+    wheelListenersRef.current.delete(el);
+  }, []);
+
+  const attachWheelListener = React.useCallback((el: HTMLDivElement) => {
+    if (wheelListenersRef.current.has(el)) return;
+    const listener = (event: WheelEvent) => {
+      const colIdx = colRefs.current.indexOf(el);
+      if (colIdx >= 0) wheelHandlerRef.current(colIdx, event);
+    };
+    el.addEventListener('wheel', listener, { passive: false });
+    wheelListenersRef.current.set(el, listener);
+  }, []);
+
+  const reconcileWheelListeners = React.useCallback(() => {
+    const activeNodes = new Set<HTMLDivElement>();
+    if (activeRef.current) {
+      for (const el of colRefs.current) {
+        if (el) activeNodes.add(el);
+      }
+    }
+    for (const el of Array.from(wheelListenersRef.current.keys())) {
+      if (!activeNodes.has(el)) detachWheelListener(el);
+    }
+    for (const el of activeNodes) {
+      attachWheelListener(el);
+    }
+  }, [attachWheelListener, detachWheelListener]);
 
   const clearColumnTimers = React.useCallback((colIdx: number) => {
     const t1 = scrollTimers.current.get(colIdx);
@@ -140,13 +177,21 @@ export function WheelColumnsView({
   }, [active, columns, value, jumpInstant]);
 
   React.useEffect(() => {
+    colRefs.current.length = columns.length;
+    reconcileWheelListeners();
+  }, [active, colKeysSignature, columns.length, reconcileWheelListeners]);
+
+  React.useEffect(() => {
     const sTimers = scrollTimers.current;
     const rTimers = recenterTimers.current;
+    const wListeners = wheelListenersRef.current;
     return () => {
       sTimers.forEach((timer) => window.clearTimeout(timer));
       sTimers.clear();
       rTimers.forEach((timer) => window.clearTimeout(timer));
       rTimers.clear();
+      wListeners.forEach((listener, el) => el.removeEventListener('wheel', listener));
+      wListeners.clear();
     };
   }, []);
 
@@ -231,7 +276,7 @@ export function WheelColumnsView({
     }
   };
 
-  const handleColWheel = (colIdx: number, event: React.WheelEvent<HTMLDivElement>) => {
+  const handleColWheel = (colIdx: number, event: WheelEvent) => {
     if (Math.abs(event.deltaY) < 4) return;
     const now = Date.now();
     const last = wheelLastAt.current.get(colIdx) ?? 0;
@@ -264,6 +309,7 @@ export function WheelColumnsView({
       }
     }
   };
+  wheelHandlerRef.current = handleColWheel;
 
   return (
     <div className={cn('grid min-w-0', className)}>
@@ -296,7 +342,10 @@ export function WheelColumnsView({
             <div
               key={column.key}
               ref={(el) => {
+                const prev = colRefs.current[colIdx];
                 colRefs.current[colIdx] = el;
+                if (prev && prev !== el) detachWheelListener(prev);
+                if (el && activeRef.current) attachWheelListener(el);
               }}
               className="ui-picker-column min-w-0 h-55 overflow-y-auto overflow-x-hidden [overscroll-behavior:contain] [scroll-snap-type:y_proximity] scrollbar-none [touch-action:pan-y]"
               style={{ flex: column.flex ?? 1 }}
@@ -304,7 +353,6 @@ export function WheelColumnsView({
               aria-label={column.label}
               tabIndex={0}
               onScroll={(e) => handleScroll(colIdx, e)}
-              onWheel={(e) => handleColWheel(colIdx, e)}
               onKeyDown={(e) => handleColKeyDown(colIdx, e)}
             >
               <div className="ui-picker-spacer h-22 [scroll-snap-align:none]" aria-hidden="true" />

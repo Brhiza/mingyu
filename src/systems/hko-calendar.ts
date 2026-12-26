@@ -57,11 +57,12 @@ export function solarTermCalendarWarning(term: { utcTimestamp: number; index: nu
   const civil = getCivilDateTimeAtFixedOffset(new Date(term.utcTimestamp), 8);
   const index = term.index || 24;
   const reference = hkoSolarTermDate(civil.year, index);
-  if (!reference) return;
+  if (!reference) return undefined;
   if (reference.day !== civil.day || reference.month !== civil.month) {
     return `香港天文台列为 ${formatCivilDate(reference)}，与排盘历表跨日。排盘沿用上述交节时刻。`;
   }
   if (nearMidnightTerms.has(civil.year + '-' + index)) {
     return '交节接近东八区午夜，香港天文台与排盘历表目前同日。分钟级偏差可能影响日期。';
   }
+  return undefined;
 }

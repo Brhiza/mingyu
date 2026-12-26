@@ -23,24 +23,27 @@ function matchesFloorPlanImage(profile: HouseProfile, local: HouseProfile): bool
 
 export async function validateFloorPlanImage(blob: Blob): Promise<{ mime: string; width: number; height: number } | undefined> {
   if (!(blob instanceof Blob) || blob.size <= 12 || blob.size > MAX_FLOOR_PLAN_IMAGE_BYTES ||
-      (blob.type && !IMAGE_TYPES.has(blob.type))) return;
+      (blob.type && !IMAGE_TYPES.has(blob.type))) return undefined;
   try {
     const bytes = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
     const matches = (signature: number[], offset = 0) => signature.every((byte, index) => byte === bytes[offset + index]);
     const mime = matches([137, 80, 78, 71, 13, 10, 26, 10]) ? 'image/png'
       : matches([255, 216, 255]) ? 'image/jpeg'
       : matches([82, 73, 70, 70]) && matches([87, 69, 66, 80], 8) ? 'image/webp' : undefined;
-    if (!mime || (blob.type && blob.type !== mime)) return;
+    if (!mime || (blob.type && blob.type !== mime)) return undefined;
 
     let width: number, height: number;
     if (typeof createImageBitmap === 'function') {
       const image = await createImageBitmap(blob);
-      ({ width, height } = image);
-      image.close();
+      try {
+        ({ width, height } = image);
+      } finally {
+        image.close();
+      }
     } else if (typeof Image === 'function') {
       const url = URL.createObjectURL(blob);
+      const image = new Image();
       try {
-        const image = new Image();
         await new Promise<void>((resolve, reject) => {
           image.onload = () => resolve();
           image.onerror = reject;
@@ -49,13 +52,17 @@ export async function validateFloorPlanImage(blob: Blob): Promise<{ mime: string
         width = image.naturalWidth;
         height = image.naturalHeight;
       } finally {
+        image.onload = null;
+        image.onerror = null;
+        image.src = '';
         URL.revokeObjectURL(url);
       }
-    } else return;
+    } else return undefined;
     if (width > 0 && height > 0 && width <= 100000 && height <= 100000) return { mime, width, height };
   } catch (error) {
     warnDev('floor-plan-backup', '读取或解码户型图失败', error);
   }
+  return undefined;
 }
 
 function imageReferenceCounts(profiles: readonly HouseProfile[]) {
@@ -150,7 +157,6 @@ export async function stageFloorPlanImages(
     if (typeof mime !== 'string' || !IMAGE_TYPES.has(mime) || typeof base64 !== 'string') continue;
     const size = attachmentSize(base64, Math.min(remaining, MAX_FLOOR_PLAN_IMAGE_BYTES));
     if (!size) continue;
-    remaining -= size;
     try {
       const binary = atob(base64);
       const bytes = new Uint8Array(binary.length);
@@ -159,6 +165,7 @@ export async function stageFloorPlanImages(
       if (!await validateFloorPlanImage(blob)) continue;
       const restoredId = createClientId('floor-plan');
       await saveFloorPlanImageBlob(restoredId, blob);
+      remaining -= size;
       restored.set(profile.id, restoredId);
       written.add(restoredId);
     } catch (error) {

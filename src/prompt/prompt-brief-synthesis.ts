@@ -1,4 +1,33 @@
+export function compactMingluCrossTableForBrief(body: string, hasOverviewDigest: boolean): string {
+  return body.split('\n')
+    .filter((line) => !(hasOverviewDigest && line.startsWith('- 本命心性与能量分布：')))
+    .map((line) => line
+      .replace(/（[^（）\n]*藏[^）\n]+）/g, '')
+      .replace(/·忌[木火土金水]+/g, '')
+      .replace(/、凯龙星|凯龙星、/g, '')
+      .replace(/（火\d+\/土\d+\/风\d+\/水\d+）/g, '')
+      .replace(/；第\d+宫星体：[^；。\n]+/g, ''))
+    .join('\n')
+    .trim();
+}
+
+export function compactBaziZiweiCorroborationForBrief(body: string): string {
+  return body.split('\n')
+    .map((line) => line
+      .replace(/^((?:煞曜|贵人)同参)（[^）]+）：/, '$1：')
+      .replace(/，仅保留[^，。；\n]*线索(?:，[^。\n]*)?/g, '')
+      .replace(/［冲突\/分歧制衡·([^｜］]+)］/g, (_m, title: string) =>
+        `［冲突·${title.replace(/（[^）]*）/g, '').replace(/\s+/g, '')}］`))
+    .join('\n')
+    .trim();
+}
+
 export const compactSynthesisSections: ReadonlyMap<string, (body: string) => string> = new Map([
+  ['【日主旺衰条件模型】', (body) =>
+    body.split('\n')
+      .filter((line) => !line.startsWith('同党生扶：'))
+      .join('\n')
+      .trim()],
   ['【制衡引及宫位摘要】', (body) => {
     const lines = body.split('\n');
     const kept: string[] = [];

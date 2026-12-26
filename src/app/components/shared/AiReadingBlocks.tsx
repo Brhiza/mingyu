@@ -2,6 +2,7 @@ import { IconLabelButton } from './IconLabelButton';
 import * as React from 'react';
 import { ArrowUp, Loader2, Send, Square } from 'lucide-react';
 import { Button, CopyButton } from '../../../components/ui/index';
+import { hasOpenBaseOrNestedDialog } from '../../../components/ui/select-utils';
 import { cn } from '../../../lib/utils';
 import { AgentMarkdown } from '../AgentMarkdown';
 import { AiReportMessageBody } from './AiReportView';
@@ -50,10 +51,12 @@ export interface AiChatMessage {
  * 放大浮层通用 Hook：处理 Esc 关闭与展开期间锁住底层页面滚动。
  */
 export function useExpandableOverlay(active: boolean, onClose: () => void) {
+  const onCloseRef = React.useRef(onClose);
+  onCloseRef.current = onClose;
   React.useEffect(() => {
     if (!active) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !e.defaultPrevented && !hasOpenBaseOrNestedDialog()) onCloseRef.current();
     };
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -62,7 +65,7 @@ export function useExpandableOverlay(active: boolean, onClose: () => void) {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [active, onClose]);
+  }, [active]);
 }
 
 export interface AiMessageListProps {

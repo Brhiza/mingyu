@@ -80,6 +80,9 @@ export function createToolCallAccumulator(agent: boolean): ToolCallAccumulator {
 
   const clear = () => {
     calls.clear();
+    argumentLength = 0;
+    fragmentSequence = 0;
+    preserveArrivalOrder = false;
   };
 
   return {

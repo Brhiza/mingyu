@@ -159,7 +159,7 @@ export function localDevAssetPreviewPlugin(localAssetDir?: string): Plugin {
         }
         response.setHeader(
           'content-type',
-          target.endsWith('.webp') ? 'image/webp' : 'application/json; charset=utf-8',
+          /\.webp$/i.test(target) ? 'image/webp' : 'application/json; charset=utf-8',
         );
         response.setHeader('cache-control', 'no-store');
         response.end(method === 'HEAD' ? undefined : readFileSync(target));

@@ -29,8 +29,12 @@ function ComposerCasePicker({
 
   React.useEffect(() => {
     if (!open) return;
-    return listenForPopoverDismiss(document, (target) => !rootRef.current || rootRef.current.contains(target as Node),
-      () => setOpen(false));
+    return listenForPopoverDismiss(
+      document,
+      (target) => !rootRef.current || rootRef.current.contains(target as Node),
+      () => setOpen(false),
+      () => triggerRef.current?.focus(),
+    );
   }, [open]);
 
   const handleToggle = () => {
@@ -146,7 +150,6 @@ export function AgentChatComposer({
   localRoutingNotice: string;
 }) {
   const submit = () => {
-    if (composerRef.current) composerRef.current.style.height = '';
     void handleSubmit();
   };
   const mobileHome = isMobileViewport && isHomeHero;
@@ -267,6 +270,7 @@ export function AgentChatComposer({
               <Button
                 variant="secondary"
                 size="sm"
+                aria-label="停止"
                 className={cn(
                   'rounded-full',
                   isHomeHero && 'size-8 p-0 min-[680px]:h-8 min-[680px]:w-auto min-[680px]:px-3',

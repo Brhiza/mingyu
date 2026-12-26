@@ -18,10 +18,10 @@ import {
   emitStoreChange, failCaseWrite, nextCaseVersion, readStorage, type CaseSortMode,
 } from './cases-store-shared';
 import {
-  foldLegacyPersonalCaseKeys, isSamePersonalCaseRevision, mergeRecencyTimestamp,
+  foldLegacyPersonalCaseKeys, mergeRecencyTimestamp,
   removeLegacyKeys, type PersonalCaseReadOptions,
 } from './cases-legacy-fold';
-import { preparePersonalCase, type CaseDrafts, type PersonalCaseSaveDraft } from './cases-conflict-merge';
+import { preparePersonalCase, type CaseDrafts } from './cases-conflict-merge';
 
 export { clampNumericField } from './case-display';
 export { isSamePersonalCaseRevision } from './cases-legacy-fold';

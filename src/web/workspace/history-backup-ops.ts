@@ -1,11 +1,11 @@
 import type { HistoryStoreOpsBridge } from './cases-store';
-import { decodeRecordRows } from '../browser-storage';
+import { decodeRecordRows, isQuotaExceededError } from '../browser-storage';
 import { toast } from '../../components/ui/toast';
 import { sameJsonValue } from '../../core/json-value';
 import { methodLabels } from '../../method-meta';
 import { HISTORY_RESULT_STORE, isHistoryTombstoneRow, type HistoryDbRecordShape, type HistoryTombstoneRow } from './history-db';
 import { DIVINATION_RECORDS_STORAGE_KEY, MAX_DIVINATION_RECORDS } from './case-codec';
-import { decodeHistoryMetadata, encodeDivinationRecord, extractSummaryTitleFromResult, hasRenderableDivinationResult, planDivinationImport, pruneHistoryResultSnapshots, rememberHistoryResultVersion, sortDivinationRecords, type DivinationRecord, type NormalizedDivinationEntry } from './divination-codec';
+import { decodeHistoryMetadata, encodeDivinationRecord, extractSummaryTitleFromResult, hasRenderableDivinationResult, planDivinationImport, pruneHistoryResultSnapshots, rememberHistoryResultVersion, sortDivinationRecords, type DivinationRecord } from './divination-codec';
 import {
   createHistoryWriteQueue, decodeStoredDivinationHistory, decodeStoredDivinationRecord,
   getHistoryLocalStorage, isIndexedDbAvailable, migrateLegacyLocalHistoryToDb, normalizeHistoryOriginal, originalAtRevision,
@@ -119,10 +119,15 @@ async function commitDivinationRecord(
     return { meta, droppedIds };
   }
 
-  const result = fullResult ?? (await loadDivinationRecordResultWithStore(bridge, targetId));
-  const publishSaved = (meta: DivinationRecord, next: DivinationRecord[], deleteIds: Set<string>, hydrated: boolean) => {
-    rememberHistoryResultVersion(entry.result ?? result, meta);
-    bridge.cacheDivinationResultInMemory(`${meta.id}:${meta.updatedAt}`, result);
+  const publishSaved = (
+    meta: DivinationRecord,
+    next: DivinationRecord[],
+    deleteIds: Set<string>,
+    hydrated: boolean,
+    resolvedResult: unknown,
+  ) => {
+    rememberHistoryResultVersion(entry.result ?? resolvedResult, meta);
+    bridge.cacheDivinationResultInMemory(`${meta.id}:${meta.updatedAt}`, resolvedResult);
     bridge.publishHistory(next, deleteIds, hydrated);
     return meta;
   };
@@ -130,28 +135,38 @@ async function commitDivinationRecord(
   if (hasDb) {
     await migrateLegacyLocalHistoryToDb();
     let rejected = false;
-    const committed = await updateHistoryBatchInDb((existing: DivinationRecord[], _withOriginal, originals, deleted) => {
-      const database = decodeHistoryMetadata(existing);
-      const byId = new Map(database.map((row) => [row.id, row]));
-      if (deleted.has(targetId) || (entry.requireExisting && !byId.has(targetId))) {
-        rejected = true;
-        throw new Error('该占卜历史已删除或被替换。');
-      }
-      const { meta, droppedIds } = plan(sortDivinationRecords(database), originals);
-      const dropSet = new Set(droppedIds);
-      dropSet.delete(targetId);
-      const next = sortDivinationRecords([meta, ...database.filter(({ id }) => id !== meta.id && !dropSet.has(id))]);
-      return {
-        entries: [{ meta, result }],
-        deleteIds: [...dropSet],
-        result: { meta, database: next, deleteIds: new Set([...dropSet, ...deleted.keys()]) },
-      };
-    }, snapshot === undefined ? undefined : matchesInput);
+    let txFailure: unknown;
+    const committed = await updateHistoryBatchInDb(
+      (existing: DivinationRecord[], _withOriginal, originals, deleted) => {
+        const database = decodeHistoryMetadata(existing);
+        const byId = new Map(database.map((row) => [row.id, row]));
+        if (deleted.has(targetId) || (entry.requireExisting && !byId.has(targetId))) {
+          rejected = true;
+          throw new Error('该占卜历史已删除或被替换。');
+        }
+        const resolvedResult = fullResult ?? originals.get(targetId);
+        const { meta, droppedIds } = plan(sortDivinationRecords(database), originals);
+        const dropSet = new Set(droppedIds);
+        dropSet.delete(targetId);
+        const next = sortDivinationRecords([meta, ...database.filter(({ id }) => id !== meta.id && !dropSet.has(id))]);
+        return {
+          entries: [{ meta, result: resolvedResult }],
+          deleteIds: [...dropSet],
+          result: { meta, original: resolvedResult, database: next, deleteIds: new Set([...dropSet, ...deleted.keys()]) },
+        };
+      },
+      (record) => (fullResult === undefined && record.id === targetId) || matchesInput(record),
+      { onError: (error) => { txFailure = error; } },
+    );
 
     if (rejected) throw new Error('该占卜历史已删除或被替换。');
-    if (!committed) throw new Error('占卜历史未保存，IndexedDB 写入失败。');
+    if (!committed) {
+      throw new Error(isQuotaExceededError(txFailure)
+        ? '占卜历史未保存，浏览器存储空间已满，请清理旧记录或释放空间后重试。'
+        : '占卜历史未保存，IndexedDB 写入失败。');
+    }
     bridge.notifyHistoryDbChanged();
-    return publishSaved(committed.meta, committed.database, committed.deleteIds, true);
+    return publishSaved(committed.meta, committed.database, committed.deleteIds, true, committed.original);
   }
 
   const local = readStoredHistoryForImport() ?? [];
@@ -159,6 +174,7 @@ async function commitDivinationRecord(
   if (entry.requireExisting && !byId.has(targetId)) {
     throw new Error('无法确认该占卜历史仍然存在。');
   }
+  const result = fullResult ?? byId.get(targetId);
   const records = sortDivinationRecords(local.map(({ meta }) => meta));
   const { meta, droppedIds } = plan(records, byId);
   const dropSet = new Set(droppedIds);
@@ -169,7 +185,7 @@ async function commitDivinationRecord(
   if (!writeLocalJson(DIVINATION_RECORDS_STORAGE_KEY, encoded)) {
     throw new Error('占卜历史未保存，浏览器存储写入失败。');
   }
-  return publishSaved(meta, next, dropSet, false);
+  return publishSaved(meta, next, dropSet, false, result);
 }
 
 export function saveDivinationRecordWithStore(
@@ -334,7 +350,13 @@ async function commitDivinationImport(
   if (isIndexedDbAvailable() && (!storage || storage === getHistoryLocalStorage())) {
     const valid = incoming.flatMap((item) => {
       const row = decodeStoredDivinationRecord(item);
-      return row ? [{ ...row, fullResult: row.fullResult === undefined ? undefined : normalizeHistoryOriginal(row.fullResult) }] : [];
+      if (!row) return [];
+      if (row.fullResult === undefined) return [row];
+      try {
+        return [{ ...row, fullResult: normalizeHistoryOriginal(row.fullResult) }];
+      } catch {
+        return [];
+      }
     });
     const invalid = valid.length < incoming.length;
     if (!valid.length) return { added: 0, conflicts: 0, failed: invalid };

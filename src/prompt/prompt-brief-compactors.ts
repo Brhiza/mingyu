@@ -222,27 +222,82 @@ const compactSections: ReadonlyMap<string, (body: string) => string> = new Map([
     const kept: string[] = [];
     let yearCountInBlock = 0;
     let inAnnualBlock = false;
-    for (const line of lines) {
+    const resonanceLines: string[] = [];
+    let inResonance = false;
+    const flushResonance = () => {
+      if (!resonanceLines.length) return;
+      const limit = 4;
+      if (resonanceLines.length <= limit) {
+        kept.push(...resonanceLines);
+      } else {
+        const score = (line: string) => {
+          let s = 0;
+          if (/2026/.test(line)) s += 10;
+          else if (/2027/.test(line)) s += 6;
+          if (/红鸾|天喜/.test(line)) s += 5;
+          if (/正面锚点|流夫同支/.test(line)) s += 3;
+          if (/忌落/.test(line)) s += 2;
+          return s;
+        };
+        const chosen = resonanceLines
+          .map((line, index) => ({ line, index, score: score(line) }))
+          .sort((a, b) => b.score - a.score || a.index - b.index)
+          .slice(0, limit)
+          .sort((a, b) => a.index - b.index)
+          .map((item) => item.line);
+        kept.push(...chosen, `  （节选 ${chosen.length}/${resonanceLines.length} 条）`);
+      }
+      resonanceLines.length = 0;
+    };
+    const shortenRange = (line: string) =>
+      line.replace(/\[北京(\d{4}-\d{2}-\d{2})\s+\d{2}:\d{2}:\d{2}～(\d{4}-\d{2}-\d{2})\s+\d{2}:\d{2}:\d{2}\)/g, '[$1～$2)');
+    for (const rawLine of lines) {
+      const line = shortenRange(rawLine);
       const trimmed = line.trim();
       if (/^[甲乙][：:]/.test(trimmed)) {
+        flushResonance();
+        inResonance = false;
         inAnnualBlock = false;
         yearCountInBlock = 0;
         kept.push(line);
       } else if (trimmed === '参考流年：') {
+        flushResonance();
+        inResonance = false;
         inAnnualBlock = true;
         yearCountInBlock = 0;
         kept.push(line);
       } else if (trimmed === '双方流运共振：') {
+        flushResonance();
         inAnnualBlock = false;
+        inResonance = true;
         kept.push(line);
+      } else if (inResonance && trimmed.startsWith('- ')) {
+        resonanceLines.push(line);
       } else if (inAnnualBlock && /^- \d{4}/.test(trimmed)) {
         if (++yearCountInBlock <= 1) kept.push(line);
       } else {
+        flushResonance();
+        inResonance = false;
         kept.push(line);
       }
     }
+    flushResonance();
     return kept.join('\n');
   }],
+  ['【阶段运限】', (body) => compactQimenStagesForBrief(body)],
+  ['【古典七星明细】', (body) =>
+    body.split('\n')
+      .map((line) => line
+        .replace(/（绝对值超过固定阈值[\d.]+°）/g, '')
+        .replace(/尊贵分=/g, '分=')
+        .replace(/第(\d+)宫\(([角续果])宫\)/g, '$1宫($2)')
+        .replace(/［含与[^］]+庙旺强互容缓和(?:游走|弱势)折损］/g, '［互容缓和］')
+        .replace(/\s*｜\s*/g, '｜'))
+      .join('\n')],
+  ['【古典卜卦占星（William Lilly 断法框架）】', (body) =>
+    body
+      .replace(/北京时间 (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) 至 北京时间 \1 (\d{2}:\d{2}:\d{2})/g, '北京时间 $1 $2–$3')
+      .replace(/（依Lilly 5°规则兼参第(\d+)宫）/g, '（兼参$1宫）')],
   ['【能量中心与通道分布】', (body) => {
     const lines = body.split('\n');
     const kept: string[] = [];
@@ -255,10 +310,14 @@ const compactSections: ReadonlyMap<string, (body: string) => string> = new Map([
         continue;
       }
       if (skipPending) {
-        if (line.startsWith('  - ')) continue;
+        if (line.startsWith('  - ') || /^\s+·\s/.test(line)) continue;
         skipPending = false;
       }
-      kept.push(line.replace(/（未定义·含休眠闸门[^）]*）/g, ''));
+      kept.push(
+        line
+          .replace(/（未定义·含休眠闸门[^）]*）/g, '')
+          .replace(/［跨中心磁吸指向：[^］]*］/g, ''),
+      );
     }
     return kept.join('\n');
   }],
@@ -292,7 +351,119 @@ const compactSections: ReadonlyMap<string, (body: string) => string> = new Map([
     const aspects = compactTightestAspects(body.slice(heading.index + heading[0].length), 4, Number(heading[1]));
     return [summary, `组合盘内部相位：${aspects}`].join('\n');
   }],
+  ['【时空盘（Davison）】', (body) => {
+    const heading = /^紧密相位（[^）\n]*）：\n/mu.exec(body);
+    if (!heading) return body;
+    const summary = body.slice(0, heading.index).trimEnd();
+    const totalMatch = /全量(\d+)条/.exec(heading[0]);
+    const restLines = body.slice(heading.index + heading[0].length).split('\n');
+    const matches = restLines.flatMap((line, index) => {
+      const match = /^- (.+?\((\d+(?:\.\d+)?)°\))$/u.exec(line.trim());
+      return match ? [{ index, orb: Number(match[2]), text: match[1] }] : [];
+    });
+    if (!matches.length) return body;
+    const sourceCount = totalMatch ? Number(totalMatch[1]) : matches.length;
+    const shown = [...matches].sort((a, b) => a.orb - b.orb || a.index - b.index).slice(0, 4);
+    const note = sourceCount > shown.length ? `（节选 ${shown.length}/${sourceCount} 条）` : '';
+    const rows = new Set(matches.map((m) => m.index));
+    const extras = restLines.filter((line, i) => line.trim() && !rows.has(i));
+    return [summary, `紧密相位：${shown.map((m) => m.text).join('；')}${note}`, ...extras].join('\n');
+  }],
+  ['【跨分支核心差异对照】', (body) =>
+    body.split('\n').map((line) => {
+      const cleaned = line
+        .replace(/西洋星盘本命：[^。\n]+。\s*/g, '')
+        .replace(/(星体与计算点：)(.+)$/, (_m, prefix: string, points: string) =>
+          `${prefix}${stripMinorAstroPoints(points)}`);
+      return cleaned;
+    }).join('\n')],
+  ['【连续指标】', (body) =>
+    body.split('\n')
+      .filter((line) => !/^(?:下降点黄经|天底黄经)：/.test(line.trim()))
+      .map((line) => line
+        .replace(/（圆周 360°）/g, '')
+        .replace(/(\d+\.\d+)° 至 \1°/g, (_m, v: string) => `${Number(v).toFixed(2)}°`)
+        .replace(/° 至 /g, '°–'))
+      .join('\n')],
 ]);
+
+export function compactQimenStagesForBrief(body: string): string {
+  // 保留全部阶段与大运干支（避免摘要替代全量大运），仅压缩重复的秒级时区偏移（精确交运时刻仍见流年落宫）。
+  return body
+    .replace(/(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}/g, '$1')
+    .trim();
+}
+
+function keyedTokenDiff(
+  currentItems: string[],
+  baselineItems: string[],
+  keyFn: (item: string) => string,
+): { changed: string[]; removed: string[]; identical: boolean } {
+  const baseMap = new Map(baselineItems.map((item) => [keyFn(item), item]));
+  const curKeys = new Set(currentItems.map(keyFn));
+  const changed = currentItems.filter((item) => baseMap.get(keyFn(item)) !== item);
+  const removed = baselineItems.filter((item) => !curKeys.has(keyFn(item))).map(keyFn);
+  return { changed, removed, identical: changed.length === 0 && removed.length === 0 };
+}
+
+function astroPointKey(item: string): string {
+  const m = /^(太阳|月亮|水星|金星|火星|木星|土星|天王星|海王星|冥王星|凯龙星|北交点|南交点|真莉莉丝|福点|精神点|谷神星|智神星|婚神星|灶神星|上升|下降|天顶|天底)/.exec(item);
+  return m ? m[1]! : item.split(/[，\d]/)[0] ?? item;
+}
+
+export function compactBranchDiffForBrief(baseHeader: string, body: string, baseline: string): string {
+  if (body === baseline) return '同分支1。';
+  if (baseHeader === '【星体与计算点】') {
+    const cur = body.split('；').map((s) => s.trim()).filter(Boolean);
+    const base = baseline.split('；').map((s) => s.trim()).filter(Boolean);
+    const { changed, removed, identical } = keyedTokenDiff(cur, base, astroPointKey);
+    if (identical) return '同分支1。';
+    const parts = [...changed];
+    if (removed.length) parts.push(`未见：${removed.join('、')}`);
+    return `${parts.join('；')}（其余同分支1）`;
+  }
+  if (baseHeader === '【西洋星盘本命】') {
+    const cur = body.replace(/。$/, '').split('；').map((s) => s.trim()).filter(Boolean);
+    const base = baseline.replace(/。$/, '').split('；').map((s) => s.trim()).filter(Boolean);
+    const { changed, removed, identical } = keyedTokenDiff(cur, base, (s) => s.split(/[\s(（:：]/)[0] ?? s);
+    if (identical) return '同分支1。';
+    const parts = [...changed];
+    if (removed.length) parts.push(`未见：${removed.join('、')}`);
+    return `${parts.join('；')}（其余同分支1）。`;
+  }
+  if (baseHeader === '【本命相位】') {
+    const curLines = body.split('\n').map((l) => l.trim()).filter(Boolean);
+    const baseLines = baseline.split('\n').map((l) => l.trim()).filter(Boolean);
+    const baseSet = new Set(baseLines);
+    const curSet = new Set(curLines);
+    const changed = curLines.flatMap((line) => {
+      if (baseSet.has(line)) return [];
+      const baseAngle = baseLines.find((b) => b.startsWith('四轴紧密相位：'));
+      if (line.startsWith('四轴紧密相位：') && baseAngle) {
+        const curA = line.slice('四轴紧密相位：'.length).split('；').filter(Boolean);
+        const baseA = baseAngle.slice('四轴紧密相位：'.length).split('；').filter(Boolean);
+        const diff = keyedTokenDiff(curA, baseA, (s) => s.split('(')[0] ?? s);
+        if (diff.identical) return [];
+        const parts = [...diff.changed, ...(diff.removed.length ? [`未见：${diff.removed.join('、')}`] : [])];
+        return [`四轴紧密相位：${parts.join('；')}`];
+      }
+      return [line];
+    });
+    const hasDroppedTopLine = baseLines.some((b) => !curSet.has(b) && !(b.startsWith('四轴紧密相位：') && curLines.some((c) => c.startsWith('四轴紧密相位：'))));
+    if (!changed.length && !hasDroppedTopLine) return '同分支1。';
+    if (hasDroppedTopLine) return body;
+    return `${changed.join('\n')}\n（其余相位同分支1）`;
+  }
+  if (baseHeader === '【小限与年运窗口】') {
+    const curLines = body.split('\n').map((l) => l.trim()).filter(Boolean);
+    const baseSet = new Set(baseline.split('\n').map((l) => l.trim()).filter(Boolean));
+    const changed = curLines.filter((line) => !baseSet.has(line));
+    if (!changed.length) return '同分支1。';
+    if (changed.length >= curLines.length) return body;
+    return `${changed.join('\n')}\n（其余同分支1）`;
+  }
+  return body;
+}
 export const briefSectionCompactors = new Map<PromptSectionId, (body: string) => string>(
   [...compactSections, ...compactSynthesisSections].map(([header, trim]) => [promptSectionId(header), trim]),
 );

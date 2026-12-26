@@ -28,16 +28,6 @@
   .report-section-body ol { list-style: decimal; }
   .report-section-body ul ul, .report-section-body ol ul { list-style: circle; margin: 3px 0; }
   .report-section-body li { margin: 4px 0; }
-  @keyframes ai-analysis-spin {
-    to { transform: rotate(360deg); }
-  }
-  @keyframes ai-analysis-blink {
-    50% { opacity: 0; }
-  }
-  @keyframes ai-chat-thinking-pulse {
-    0%, 80%, 100% { transform: translateY(0); opacity: 0.35; }
-    40% { transform: translateY(-4px); opacity: 1; }
-  }
   .astrolabe-planet-dot { fill: var(--surface-elevated); stroke: var(--accent-strong); stroke-width: 1; }
   @container (max-width: 480px) {
     .workspace-ui-inline-controls.v2-chart-interactive-bar { padding: 8px 10px; gap: 6px; }

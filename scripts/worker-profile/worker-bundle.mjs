@@ -49,6 +49,9 @@ export function checkWorkerInputs(metadata) {
   assert.ok(inputKeys.some((path) => path.endsWith('scripts/stubs/zod-locales.ts')), 'Worker 应命中 scripts/stubs/zod-locales.ts 语种裁剪桩');
   const extraZodLocales = inputKeys.filter((path) => /zod\/v4\/locales\/(?!en\.js$|zh-CN\.js$|zh-TW\.js$)/.test(path));
   assert.deepEqual(extraZodLocales, [], 'Worker 不得打包非中英 Zod 语种文件');
+  assert.ok(inputKeys.some((path) => path.endsWith('scripts/stubs/mcp-ajv-validator.ts')), 'Worker 应命中 scripts/stubs/mcp-ajv-validator.ts 校验裁剪桩');
+  const forbiddenAjv = inputKeys.filter((path) => /(?:^|\/)node_modules\/(?:ajv|ajv-formats|fast-uri|json-schema-traverse|fast-deep-equal)\//.test(path));
+  assert.deepEqual(forbiddenAjv, [], 'Worker 不得打包 ajv 及其传递依赖');
   for (const spec of staticDataSpecs) {
     assert.ok(!inputKeys.some((path) => path.endsWith(spec.relativePath)), `静态典籍资源不应打入 Worker：${spec.relativePath}`);
   }

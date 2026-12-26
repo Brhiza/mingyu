@@ -1028,6 +1028,23 @@ describe("astrology school algorithms", () => {
     });
     assert.equal(qzrPartial.promptMeta.isPaginated, true);
   });
+
+  test('scanAstrolabePeriod 显式拒绝非法起止时刻、游标与 pageDays', async () => {
+    const birth = { year: 1990, month: 5, day: 15, hour: 14, minute: 30, second: 0, latitude: 39.9, longitude: 116.4, timezone: 8 };
+    const natal = (await astrolabeIndependent({ question: '本命', birth })).data.natal;
+    assert.throws(
+      () => scanAstrolabePeriod({ start: '2026-06-01T00:00:00Z', end: '2026-06-02T00:00:00Z', pageDays: 0 }, birth, natal),
+      /正整数/,
+    );
+    assert.throws(
+      () => scanAstrolabePeriod({ start: 'invalid-date', end: '2026-06-02T00:00:00Z', pageDays: 1 }, birth, natal),
+      /周期终点须晚于起点/,
+    );
+    assert.throws(
+      () => scanAstrolabePeriod({ start: '2026-06-01T00:00:00Z', end: '2026-06-02T00:00:00Z', cursor: 'bad', pageDays: 1 }, birth, natal),
+      /周期游标/,
+    );
+  });
 });
 
 describe("astrology technique accuracy", () => {

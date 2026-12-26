@@ -1,4 +1,3 @@
-import * as React from 'react';
 import {
   DateTimePickerModal,
   type DateTimeGlobalLocationValue,

@@ -107,6 +107,7 @@ function normalizeNestedBirthClock(out: Record<string, unknown>) {
 function exactClockFromParts({ hour, minute, second }: ReturnType<typeof readFlatBirthClock>) {
   if (hour !== undefined) return { hour, minute: minute ?? 0, second: second ?? 0 };
   if (minute !== undefined || second !== undefined) normalizationError('出生时间缺少 hour。', 'hour');
+  return undefined;
 }
 
 function mergeFlatBirthClock(out: Record<string, unknown>, shape: Extract<BirthShape, { kind: 'qimen' | 'astro' }>) {
@@ -271,7 +272,13 @@ function mergeBirthFields(outer: unknown, inner: unknown, field: string): unknow
   if (isPlainRecord(outer) && isPlainRecord(inner)) {
     const merged = { ...outer };
     for (const [key, value] of Object.entries(inner)) {
-      merged[key] = mergeBirthFields(outer[key], value, `${field}.${key}`);
+      const outerValue = Object.hasOwn(outer, key) ? outer[key] : undefined;
+      Object.defineProperty(merged, key, {
+        value: mergeBirthFields(outerValue, value, `${field}.${key}`),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
     return merged;
   }

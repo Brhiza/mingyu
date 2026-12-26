@@ -12,10 +12,25 @@ const shellCacheName = (version: string) => `mingyu-v2-static-${version}`;
 const packCacheName = (version: string) => `mingyu-v2-runtime-${version}`;
 const log = (error: unknown) => warnDev('pwa', 'PWA 操作失败', error);
 
+function cancelResponseBody(response: Response | undefined): void {
+  try {
+    const body = response?.body;
+    if (body && !body.locked && typeof body.cancel === 'function') {
+      void Promise.resolve(body.cancel()).catch(() => undefined);
+    }
+  } catch {
+    // Ignore test mock responses or already-consumed streams.
+  }
+}
+
 export async function fetchOfflineManifest(fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<PwaOfflineManifest | null> {
   return withDeadline(async (signal) => {
     const response = await fetcher(manifestUrl, { cache: 'no-store', signal });
-    return response.ok ? parseOfflineManifest(await response.json()) : null;
+    if (!response.ok) {
+      cancelResponseBody(response);
+      return null;
+    }
+    return parseOfflineManifest(await response.json());
   }, signal).catch((error) => { log(error); return null; });
 }
 async function validAsset(url: string, response: Response | undefined, deep = false): Promise<boolean> {
@@ -80,11 +95,23 @@ export async function downloadOfflinePack(
         if (await validAsset(url, hit, true)) { result.skipped++; continue; }
         if (signal.aborted) throw signal.reason;
         const downloaded = await withDeadline(async (signal) => {
-          const response = await waitFor((options?.fetcher ?? fetch)(url, { cache: 'no-store', signal }), signal);
-          if (!await waitFor(validAsset(url, response, true), signal)) return false;
-          if (signal.aborted) throw signal.reason;
-          await pack.put(url, response);
-          return true;
+          let accepted = false;
+          const responsePromise = (options?.fetcher ?? fetch)(url, { cache: 'no-store', signal });
+          void responsePromise.then((late) => {
+            if (!accepted && signal.aborted) cancelResponseBody(late);
+          }, () => undefined);
+          const response = await waitFor(responsePromise, signal);
+          accepted = true;
+          let stored = false;
+          try {
+            if (!await waitFor(validAsset(url, response, true), signal)) return false;
+            if (signal.aborted) throw signal.reason;
+            await pack.put(url, response);
+            stored = true;
+            return true;
+          } finally {
+            if (!stored) cancelResponseBody(response);
+          }
         }, signal);
         result[downloaded ? 'downloaded' : 'failed']++;
       } catch (error) {

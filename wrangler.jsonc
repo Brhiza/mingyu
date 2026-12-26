@@ -7,8 +7,11 @@
   "keep_vars": true,
   "vars": { "MINGYU_ASSET_CACHE_SCOPE": "v2-prod" },
   "define": { "__MINGYU_WORKER_ASSETS__": "true", "__MINGYU_BROWSER_ASSETS__": "false" },
-  // Zod v4 uses this relative specifier for its locale barrel. Wrangler aliases exact specifiers.
-  "alias": { "../locales/index.js": "./scripts/stubs/zod-locales.ts" },
+  // Wrangler aliases exact specifiers: trim Zod v4 locales and unused MCP SDK Ajv validator.
+  "alias": {
+    "../locales/index.js": "./scripts/stubs/zod-locales.ts",
+    "../validation/ajv-provider.js": "./scripts/stubs/mcp-ajv-validator.ts"
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

@@ -115,7 +115,7 @@ const defaultSamples = createAstrolabePeriodCache();
 // 即可复现单调弧上同一根的原始中点（含恰在舍入边界两侧的情形）。
 function originalLeaf(sample: (time: number) => number, left: number, right: number,
   before: number, after: number, estimate: number) {
-  if (!(estimate > left && estimate < right)) return;
+  if (!(estimate > left && estimate < right)) return undefined;
   while (right - left > 10) {
     const mid = left + (right - left) / 2;
     if (estimate > mid) left = mid;
@@ -125,6 +125,7 @@ function originalLeaf(sample: (time: number) => number, left: number, right: num
   if (a === 0) return left;
   if (b === 0) return right;
   if (Math.sign(a) === Math.sign(before) && Math.sign(b) === Math.sign(after)) return left + (right - left) / 2;
+  return undefined;
 }
 
 function gridRoot(sample: (time: number) => number, left: number, right: number, before: number, after: number, band = 160) {
@@ -155,9 +156,10 @@ function gridRoot(sample: (time: number) => number, left: number, right: number,
 export function scanAstrolabePeriod(period: Period, birth: Input['birth'], natal: Natal, samples = defaultSamples) {
   const scopeStart = parseIsoTimestamp(period.start), scopeEnd = parseIsoTimestamp(period.end), cursor = period.cursor ? parseIsoTimestamp(period.cursor) : scopeStart;
   const pageDays = period.pageDays ?? 7, pageMs = pageDays * day;
-  if (scopeEnd <= scopeStart || scopeEnd - scopeStart > 370 * day) throw inputError('周期终点须晚于起点，且整个周期不得超过 370 日。', 'flow.period');
+  if (!Number.isInteger(pageDays) || pageDays < 1) throw inputError('周期每页天数须为正整数。', 'flow.period.pageDays');
+  if (!Number.isFinite(scopeStart) || !Number.isFinite(scopeEnd) || scopeEnd <= scopeStart || scopeEnd - scopeStart > 370 * day) throw inputError('周期终点须晚于起点，且整个周期不得超过 370 日。', 'flow.period');
   if (scopeStart < Date.UTC(1900, 0, 1) || scopeEnd > Date.UTC(2101, 0, 1)) throw inputError('周期窗口须位于 UTC 1900-01-01 至 2101-01-01 之间。', 'flow.period');
-  if (cursor < scopeStart || cursor >= scopeEnd || (cursor - scopeStart) % pageMs !== 0) throw inputError('周期游标须在范围内且按当前 pageDays 对齐；建议使用返回的 nextCursor。', 'flow.period.cursor');
+  if (!Number.isFinite(cursor) || cursor < scopeStart || cursor >= scopeEnd || (cursor - scopeStart) % pageMs !== 0) throw inputError('周期游标须在范围内且按当前 pageDays 对齐；建议使用返回的 nextCursor。', 'flow.period.cursor');
   const end = Math.min(scopeEnd, cursor + pageMs), selected = period.bodies ?? bodies, selectedKinds = period.kinds ?? kinds;
   const scanTransits = selectedKinds.includes('transit_aspect');
   const scanSky = selectedKinds.includes('sky_aspect');

@@ -1,4 +1,4 @@
-import { KE_BY_MAP, KE_MAP, SHENG_BY_MAP, SHENG_MAP, type Wuxing } from './ganzhi-foundation';
+import { KE_BY_MAP, KE_MAP, SHENG_BY_MAP, SHENG_MAP } from './ganzhi-foundation';
 import { parseQuestionContext, type QuestionTopic } from './question-context';
 import { BAZI_ZIWEI_PILLAR_LABELS, type BaziZiweiPosition, type BaziZiweiView } from './bazi-ziwei-header';
 import { pillarPositions } from './bazi/pillar-labels';

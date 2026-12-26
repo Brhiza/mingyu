@@ -21,9 +21,11 @@ import {
   type SkinThemeId,
 } from './remote-asset-manifest';
 
+const NORMALIZED_ASSET_ORIGIN = normalizeAssetOrigin(ASSET_ORIGIN);
 let remoteSkinsVersion = 0;
 let assetOriginRevision = 0;
 let customAssetOriginOverride: string | null = null;
+let remoteSkinStyleMounted = false;
 let onOriginOverrideReset: (() => void) | undefined;
 
 const DEV_LOCAL_ASSET_PREFIX = (() => {
@@ -87,9 +89,11 @@ function sourceState(origin: string, skipStorage = false): AssetSourceState {
 function applyRemoteSkinStyles(skins: readonly RemoteSkinDefinition[]): void {
   if (typeof document === 'undefined' || !document.head) return;
   const cssText = buildRemoteSkinCssText(skins);
+  if (!cssText && !remoteSkinStyleMounted) return;
   let styleEl = document.getElementById(REMOTE_SKIN_STYLE_ID) as HTMLStyleElement | null;
   if (!cssText) {
     styleEl?.remove();
+    remoteSkinStyleMounted = false;
     return;
   }
   if (!styleEl) {
@@ -97,26 +101,28 @@ function applyRemoteSkinStyles(skins: readonly RemoteSkinDefinition[]): void {
     styleEl.id = REMOTE_SKIN_STYLE_ID;
     document.head.appendChild(styleEl);
   }
+  remoteSkinStyleMounted = true;
   if (styleEl.textContent !== cssText) {
     styleEl.textContent = cssText;
     remoteSkinsVersion += 1;
   }
 }
 
-function readCachedSkins(originOverride?: string): readonly RemoteSkinDefinition[] {
-  const origin = getAssetOrigin(originOverride);
-  return origin ? sourceState(origin, isDevLocalAssetMode(originOverride)).manifest?.skins ?? [] : [];
-}
-
 export function hydrateCachedRemoteSkins(originOverride?: string): readonly RemoteSkinDefinition[] {
-  const origin = getAssetOrigin(originOverride);
-  const skins = readCachedSkins(originOverride);
-  if (origin === getAssetOrigin()) applyRemoteSkinStyles(skins);
+  const activeOrigin = getAssetOrigin();
+  const origin = originOverride === undefined ? activeOrigin : normalizeAssetOrigin(originOverride);
+  if (!origin) {
+    if (origin === activeOrigin && remoteSkinStyleMounted) applyRemoteSkinStyles([]);
+    return [];
+  }
+  const skins = sourceState(origin, isDevLocalAssetMode(originOverride)).manifest?.skins ?? [];
+  if (origin === activeOrigin) applyRemoteSkinStyles(skins);
   return skins;
 }
 
 export function getRemoteSkins(): readonly RemoteSkinDefinition[] {
-  return readCachedSkins();
+  const origin = getAssetOrigin();
+  return origin ? sourceState(origin, isDevLocalAssetMode()).manifest?.skins ?? [] : [];
 }
 
 export function setCustomAssetOriginOverride(origin: string | null): void {
@@ -129,7 +135,8 @@ export function setCustomAssetOriginOverride(origin: string | null): void {
 }
 
 export function getAssetOrigin(explicitOrigin?: string): string {
-  return normalizeAssetOrigin(explicitOrigin ?? customAssetOriginOverride ?? ASSET_ORIGIN);
+  if (explicitOrigin !== undefined) return normalizeAssetOrigin(explicitOrigin);
+  return customAssetOriginOverride ?? NORMALIZED_ASSET_ORIGIN;
 }
 
 export function isSkinThemeId(themeId: string): boolean {
@@ -161,11 +168,12 @@ export function buildRemoteAssetUrl(path: string, hash?: string, originOverride?
 }
 
 export function resolveRemoteAssetUrl(path: string, originOverride?: string): string | null {
+  const origin = getAssetOrigin(originOverride);
+  if (!origin) return null;
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   if (!validRemoteAssetPath(normalizedPath) || !normalizedPath.endsWith('.webp')) return null;
-  const origin = getAssetOrigin(originOverride);
   const useDevLocal = isDevLocalAssetMode(originOverride);
-  const file = origin ? sourceState(origin, useDevLocal).files.get(normalizedPath) : undefined;
+  const file = sourceState(origin, useDevLocal).files.get(normalizedPath);
   if (!file) return null;
   if (useDevLocal) {
     return `${DEV_LOCAL_ASSET_PREFIX}${normalizedPath}?asset=${encodeURIComponent(file.hash)}`;
@@ -176,7 +184,7 @@ export function resolveRemoteAssetUrl(path: string, originOverride?: string): st
 }
 
 export function getActiveSkinThemeFromDocument(): SkinThemeId | null {
-  if (typeof document === 'undefined') return null;
+  if (!getAssetOrigin() || typeof document === 'undefined') return null;
   const attr = document.documentElement?.getAttribute('data-accent-theme') ?? '';
   return isSkinThemeId(attr) ? attr : null;
 }

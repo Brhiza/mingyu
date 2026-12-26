@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Clock, History, Trash2 } from 'lucide-react';
+import { History, Trash2 } from 'lucide-react';
 import type { CompatibilityRecord, DivinationRecord } from '../../web/workspace/cases-store';
 import type { AgentChatSession } from '../../web/web-agent';
 import { Badge, Button, Card, PageHeader } from '../../components/ui/index';

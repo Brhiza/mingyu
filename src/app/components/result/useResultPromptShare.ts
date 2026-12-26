@@ -1,5 +1,6 @@
 import * as React from 'react';
-import { copyTextToClipboard, toast } from '../../../components/ui/index';
+import { copyTextToClipboard } from '../../../components/ui/copy-button';
+import { toast } from '../../../components/ui/toast';
 
 export function useResultPromptShare(text: string) {
   const [copied, setCopied] = React.useState(false);

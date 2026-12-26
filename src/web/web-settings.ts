@@ -39,8 +39,9 @@ type RuleGroup = Record<string, Record<string, boolean> | string | number | bool
 const GLOBAL_RULES = globalRuleOptions.groups;
 
 export function globalRuleChoices(group: keyof GlobalRulesSettings, key: string): readonly string[] {
-  const rule = (GLOBAL_RULES[group] as RuleGroup)[key];
-  return typeof rule === 'object' ? Object.keys(rule) : [];
+  const groupRules = Object.hasOwn(GLOBAL_RULES, group) ? (GLOBAL_RULES[group] as RuleGroup) : undefined;
+  const rule = groupRules && Object.hasOwn(groupRules, key) ? groupRules[key] : undefined;
+  return rule !== null && typeof rule === 'object' ? Object.keys(rule) : [];
 }
 
 type RuleValues<Group> = {
@@ -124,11 +125,14 @@ function mergeGroup(group: keyof GlobalRulesSettings, raw: unknown): Record<stri
   if (!source) return result;
   const rules: RuleGroup = GLOBAL_RULES[group];
   for (const key of Object.keys(defaults)) {
-    const value = source[key];
+    const value = Object.hasOwn(source, key) ? source[key] : undefined;
     if (typeof value !== typeof defaults[key]) continue;
     const rule = rules[key];
-    if (typeof value === 'string' && typeof rule === 'object' && !Object.hasOwn(rule, value)) continue;
-    if (typeof value === 'number' && (!Number.isFinite(value) || Math.abs(value) > (key === 'defaultPlaceTimezone' ? 14 : key === 'defaultPlaceLatitude' ? 90 : 180))) continue;
+    if (typeof value === 'string' && rule !== null && typeof rule === 'object' && !Object.hasOwn(rule, value)) continue;
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value)) continue;
+      if (key === 'defaultPlaceTimezone' ? (value < -12 || value > 14) : Math.abs(value) > (key === 'defaultPlaceLatitude' ? 90 : 180)) continue;
+    }
     result[key] = value;
   }
   return result;
@@ -137,12 +141,17 @@ function mergeGroup(group: keyof GlobalRulesSettings, raw: unknown): Record<stri
 export function normalizeGlobalRules(value: unknown): GlobalRulesSettings {
   const parsed = asRecord(value);
   if (!parsed) return structuredClone(DEFAULT_GLOBAL_RULES);
+  const parsedPrompt = asRecord(parsed.prompt);
   const settings = Object.fromEntries(
-    (Object.keys(GLOBAL_RULES) as Array<keyof GlobalRulesSettings>).map((group) => [group, mergeGroup(group, parsed[group])]),
+    (Object.keys(GLOBAL_RULES) as Array<keyof GlobalRulesSettings>).map((group) => [
+      group, mergeGroup(group, Object.hasOwn(parsed, group) ? parsed[group] : undefined),
+    ]),
   ) as unknown as GlobalRulesSettings;
-  if (asRecord(parsed.prompt)?.defaultTier === undefined && settings.prompt.includeClassics) settings.prompt.defaultTier = 'deep';
+  if ((!parsedPrompt || !Object.hasOwn(parsedPrompt, 'defaultTier') || parsedPrompt.defaultTier === undefined) && settings.prompt.includeClassics) {
+    settings.prompt.defaultTier = 'deep';
+  }
   settings.prompt.preset = detectPromptPreset(settings.prompt);
-  const preferences = normalizeSchoolPreferences(asRecord(parsed.prompt)?.schoolSelections);
+  const preferences = normalizeSchoolPreferences(parsedPrompt && Object.hasOwn(parsedPrompt, 'schoolSelections') ? parsedPrompt.schoolSelections : undefined);
   if (Object.keys(preferences).length) settings.prompt.schoolSelections = preferences;
   return settings;
 }
@@ -426,7 +435,11 @@ export function applyGlobalRulesToPayload(
   const includeClassics = settings.prompt.includeClassics;
   const isHuangjiReference =
     method === 'huangji-jingshi' && asRecord(payload.huangji)?.mode === 'reference';
-  const schools = selectedSchoolOptions(method, settings.prompt.schoolSelections?.[method]);
+  const rawSelections = settings.prompt.schoolSelections;
+  const schools = selectedSchoolOptions(
+    method,
+    rawSelections && Object.hasOwn(rawSelections, method) ? rawSelections[method] : undefined,
+  );
   if (method === 'instant' && schools.schools) {
     schools.schools = schools.schools.filter(id => instantSchoolApplies(payload.type, id));
     if (!schools.schools.length) delete schools.schools;

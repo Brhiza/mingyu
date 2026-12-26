@@ -16,7 +16,6 @@ import {
   calculateLifeReturns,
   calculateTransitOverlay,
   findExactLongitudePasses,
-  mod360,
   classifyChannelMembership,
   type PlanetaryReturnResult,
   type ReturnBody,

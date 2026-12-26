@@ -67,6 +67,7 @@ export function lunarDateDiscrepancy(date: Pick<CivilDateTimeParts, 'year' | 'mo
   if (date.year === 2097 && ((date.month === 8 && date.day >= 7) || (date.month === 9 && date.day <= 5))) {
     return lunar2097Warning;
   }
+  return undefined;
 }
 export function beijingLunarDateDiscrepancy(timestamp: number) {
   return lunarDateDiscrepancy(getCivilDateTimeAtFixedOffset(new Date(timestamp), 8));
@@ -88,6 +89,7 @@ const dstCaution = '若出生记录使用中国大陆历史夏令时（1986–19
 function dstTransitionNotice(dst: ChinaDstCheckResult) {
   if (dst.nonexistent) return dstCaution + '所选时间涉及跳时缺口，缺口内的钟表时刻不存在，须先核对原始记录。';
   if (dst.ambiguous) return dstCaution + '所选时间涉及回拨重复时段，须区分两次钟表时刻，不能统一减一小时。';
+  return undefined;
 }
 
 /** 仅在非切换时段允许各体系给出常规减时提示。 */
@@ -96,9 +98,10 @@ export function chinaDstAdvisory(
   ordinaryText: string = chinaDstAdvisoryText,
 ): string | undefined {
   const date = uncorrectedChinaDate(birth);
-  if (!date) return;
+  if (!date) return undefined;
   const dst = checkChinaDst(date.year, date.month, date.day, birth.hour, birth.minute);
   if (dst.inDst) return dstTransitionNotice(dst) ?? ordinaryText;
+  return undefined;
 }
 
 /** 八字、紫微的民用时段均为半开区间。夏令时切点为整点，早晚子各只检查当日的一小时。 */

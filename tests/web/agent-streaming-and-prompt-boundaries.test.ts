@@ -849,6 +849,98 @@ describe("web agent", () => {
     assert.equal(restored?.result.prompt?.text, issued.prompt.text);
     assert.ok(restored?.result.prompt?.text.includes(payload.question));
   });
+
+  test('Web Agent 拦截超长/畸形工具调用、跨轮次重复 tool_call id、流中撤权与上下文压缩边界', async (t) => {
+    installAgentWindow(t);
+    const { validateAgentToolCall } = await import('../../src/web/web-agent-tools');
+    const { compressApiHistoryToolOutputs, fitAgentContext, AGENT_CONTEXT_MAX_BYTES } = await import('../../src/web/web-agent-context');
+
+    assert.equal(validateAgentToolCall({
+      id: 123 as unknown as string,
+      type: 'function',
+      function: { name: 'get_current_time', arguments: '{}' },
+    }), undefined);
+    assert.equal(validateAgentToolCall({
+      id: 'x'.repeat(257),
+      type: 'function',
+      function: { name: 'get_current_time', arguments: '{}' },
+    }), undefined);
+    assert.equal(validateAgentToolCall({
+      id: 'call-big',
+      type: 'function',
+      function: { name: 'calculate', arguments: JSON.stringify({ method: 'tarot', input: { question: 'a'.repeat(256 * 1024) } }) },
+    }), undefined);
+
+    const largeToolReply = JSON.stringify({ method: 'tarot', label: '塔罗', promptText: '卦象详情'.repeat(200), repromptToken: 'tok-1' });
+    const compressedAll = compressApiHistoryToolOutputs([
+      { role: 'user', content: '起卦' },
+      { role: 'tool', tool_call_id: 't1', name: 'calculate', content: largeToolReply },
+    ], 0);
+    assert.ok(String(compressedAll[1]?.content).includes('compressedHistoryNote'));
+
+    const manyTools = Array.from({ length: 60 }, (_, index) => ({
+      role: 'tool' as const,
+      tool_call_id: `call-${index}`,
+      name: 'calculate',
+      content: '命'.repeat(1_200),
+    }));
+    const fitted = fitAgentContext('sys', [], [{ role: 'user', content: '问' }, { role: 'assistant', content: null, tool_calls: [] }, ...manyTools]);
+    const totalBytes = fitted.reduce((sum, msg) => sum + new TextEncoder().encode(JSON.stringify(msg)).byteLength + 1, 0);
+    assert.ok(totalBytes <= AGENT_CONTEXT_MAX_BYTES);
+    assert.ok(fitted.some((msg) => msg.role === 'assistant' && String(msg.content).includes('【本轮工具结果节选】')));
+
+    let round = 0;
+    t.mock.method(globalThis, 'fetch', async () => {
+      round += 1;
+      const body = {
+        choices: [{
+          finish_reason: 'tool_calls',
+          message: {
+            role: 'assistant',
+            content: '',
+            tool_calls: [{ id: 'dup-id', type: 'function', function: { name: 'get_current_time', arguments: '{}' } }],
+          },
+        }],
+      };
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    const dupResult = await runAgentTurn({
+      userText: '帮我查两次时间',
+      priorApiHistory: [],
+      attachedCase: null,
+      config: { baseUrl: 'https://api.example.com/v1', apiKey: 'test-key', model: 'gpt-4o-mini', stream: false },
+      callbacks: { onAssistantUpdate: () => {} },
+    });
+    assert.equal(round, 2);
+    assert.match(dupResult.errorMessage ?? '', /工具调用标识重复或无效/);
+
+    let allowed = ['case-live'];
+    const published: string[] = [];
+    t.mock.method(globalThis, 'fetch', async () => new Response(
+      'data: {"choices":[{"delta":{"content":"私密"}}]}\n\n' +
+      'data: {"choices":[{"delta":{"content":"泄漏"},"finish_reason":"stop"}]}\n\n' +
+      'data: [DONE]\n\n',
+      { status: 200, headers: { 'content-type': 'text/event-stream' } },
+    ));
+    const attached = createDefaultPersonalCase({ id: 'case-live', name: '甲' });
+    await assert.rejects(() => runAgentTurn({
+      userText: '看我的盘',
+      priorApiHistory: [],
+      attachedCase: attached,
+      getAllowedCaseIds: () => allowed,
+      config: { baseUrl: 'https://api.example.com/v1', apiKey: 'test-key', model: 'gpt-4o-mini', stream: true },
+      callbacks: {
+        onAssistantUpdate(patch) {
+          if (patch.content) {
+            published.push(patch.content);
+            allowed = [];
+          }
+        },
+      },
+    }), { name: 'AbortError' });
+    assert.equal(published.length, 1);
+    assert.equal(published[0], '私密');
+  });
 });
 
 describe("agent and workspace safety", () => {

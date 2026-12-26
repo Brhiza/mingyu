@@ -142,11 +142,12 @@ export function ZhouyiLookupPanel({ onOpenInResult }: ZhouyiLookupPanelProps) {
       <div className="grid gap-1.5">
         <span className="text-xs font-bold text-foreground">检索模式</span>
         <SegmentedTabs value={mode} onValueChange={(next) => { setMode(next); setError(null); }}
+          ariaLabel="检索模式"
           options={[{ id: 'hexagram', label: '按卦名 / 卦序查全卦' }, { id: 'search', label: '经文关键词检索' }, { id: 'wings', label: '十翼传文浏览' }]} />
       </div>
       {mode === 'search' ? fields.search : <div className="grid gap-3 sm:grid-cols-2">{fields[mode]}</div>}
       {renderTextField({ label: '附带解读问题（可选）', placeholder: '例如：这句卦辞对当下做决定有什么启发？', value: question, onChange: setQuestion })}
-      {error && <div className="workspace-ui-form-error">{error}</div>}
+      {error && <div role="alert" className="workspace-ui-form-error">{error}</div>}
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" size="md" onClick={() => void runQuery()} disabled={loading}>
           <Search className="size-4" />{loading ? '查询中…' : '查询经文'}

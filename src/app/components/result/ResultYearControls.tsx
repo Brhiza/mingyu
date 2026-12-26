@@ -1,9 +1,14 @@
-import { Button, Select } from '../../../components/ui/index';
+import * as React from 'react';
+import { Button } from '../../../components/ui/button';
+import { Select } from '../../../components/ui/select';
 import { hasExactBirthTime, resolveSyncYearsRange, type SyncYearsPreset } from '../../../web/workspace/chart-payloads';
 import { HECAN_SYSTEMS } from '../../../web/workspace/multi-hecan-meta';
-import { DateField } from '../../../components/ui/date-field';
 import { ResultAdvancedControls } from './ResultAdvancedControlsGate';
 import type { ResultSession } from './useResultCalculation';
+
+const DateField = React.lazy(() =>
+  import('../../../components/ui/date-field').then((m) => ({ default: m.DateField })),
+);
 
 function getControls(session: ResultSession) {
   const { currentCtx, activeMethod: method, selectedCompatSystems, selectedHecanSystems } = session.state;
@@ -87,16 +92,18 @@ export function ResultYearControls({ session }: { session: ResultSession }) {
       </div>
       {controls.datePicker && <div className={fieldClass}>
         <span>目标日期</span>
-        <DateField
-          compact
-          clearable
-          showTodayAction
-          title="选择目标日期"
-          ariaLabel="选择目标日期"
-          className="w-auto min-w-36"
-          value={selectedDate}
-          onChange={(next) => session.setFlowDate(next || null)}
-        />
+        <React.Suspense fallback={<span className="inline-block h-8 min-w-36 rounded-lg border border-border bg-muted/40" />}>
+          <DateField
+            compact
+            clearable
+            showTodayAction
+            title="选择目标日期"
+            ariaLabel="选择目标日期"
+            className="w-auto min-w-36"
+            value={selectedDate}
+            onChange={(next) => session.setFlowDate(next || null)}
+          />
+        </React.Suspense>
       </div>}
       {controls.sync && <div className={fieldClass}>
         <span>多年同步</span>

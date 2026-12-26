@@ -17,10 +17,12 @@ export function qizhengPeriodShardName(year: number) {
 export async function parseQizhengPeriodShard(response: Response, filename?: string) {
   const message = '七政周期分片格式无效。';
   const name = filename ?? (response.url ? new URL(response.url).pathname.split('/').at(-1) : undefined);
-  if (response.ok && name) {
+  const isJson = response.headers.get('content-type')?.toLowerCase().includes('application/json') ?? false;
+  if (response.ok && isJson && name) {
     try {
       if (!await matchesQizhengShardDigest(response, name)) throw new Error('SHA-256 mismatch');
     } catch (cause) {
+      void response.body?.cancel().catch(() => undefined);
       throw new JsonAssetError(message, { cause });
     }
   }

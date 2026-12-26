@@ -6,7 +6,7 @@ import { getSolarTermBoundaries } from './calendar';
 import { getCivilDateTimeAtFixedOffset } from './shared/civil-time';
 import { assertRangePillars, buildDivinationRangeBackground, dedupeDivinationRangeBranches, formatOffsetRangeTimestamp, parseDivinationRange, partitionDivinationRange } from './divination-range';
 import { divinationLunarDayTimestamp, effectiveDivinationTimestamp } from './shared/divination-clock';
-import { buildXiaoliurenPrompt, createXiaoliurenData, type XiaoliurenData } from './xiaoliuren';
+import { buildXiaoliurenPrompt, createXiaoliurenData } from './xiaoliuren';
 
 type Input = z.infer<typeof xiaoliurenInput>;
 type Settings = NonNullable<Input['xiaoliuren']>;
@@ -57,10 +57,10 @@ async function generate(range: Range, settings: Settings) {
 
 type Result = Awaited<ReturnType<typeof generate>>;
 
-function render(result: Result, question: string, options: Input['prompt'], now: string) {
+function render(result: Result, question: string, options: Input['prompt']) {
   const format = (time: number) => formatOffsetRangeTimestamp(time, result.source.timezoneOffsetMinutes);
   const dedupedPrompts = dedupeDivinationRangeBranches(
-    result.branches.map((branch) => buildXiaoliurenPrompt(branch.data, question, options, now, false).text),
+    result.branches.map((branch) => buildXiaoliurenPrompt(branch.data, question, options, false).text),
   );
   const sections = result.branches.map((branch, index) => {
     const { solar, lunar, solarTerm } = branch.background;
@@ -77,7 +77,7 @@ function render(result: Result, question: string, options: Input['prompt'], now:
   return { text };
 }
 
-export async function calculateXiaoliurenRange(input: Input, now: string) {
+export async function calculateXiaoliurenRange(input: Input, _now: string) {
   const settings = input.xiaoliuren ?? {};
   const result = await generate(input.range!, settings);
   const first = result.branches[0].data;
@@ -92,12 +92,12 @@ export async function calculateXiaoliurenRange(input: Input, now: string) {
       ],
     },
     promptMeta: { uncertainTime: true },
-    prompt: render(result, input.question, input.prompt, now),
+    prompt: render(result, input.question, input.prompt),
   };
 }
 
-export async function promptForXiaoliurenRange(value: unknown, input: Input, now: string) {
+export async function promptForXiaoliurenRange(value: unknown, input: Input, _now: string) {
   const expected = await generate(input.range!, input.xiaoliuren ?? {});
   assertSavedSnapshotMatch(value, expected, '小六壬范围盘面或分支信息与原起课不一致。');
-  return render(expected, input.question, input.prompt, now);
+  return render(expected, input.question, input.prompt);
 }

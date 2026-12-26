@@ -3,14 +3,15 @@
  */
 export function downloadBlob(blob: Blob, filename: string, revokeDelayMs = 1500): void {
   const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
+  let link: HTMLAnchorElement | undefined;
   try {
+    link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
     document.body?.appendChild(link);
     link.click();
   } finally {
-    link.remove?.();
+    link?.remove?.();
     const schedule = typeof window !== 'undefined' && typeof window.setTimeout === 'function'
       ? window.setTimeout.bind(window)
       : setTimeout;

@@ -6,11 +6,15 @@
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitReturns": true,
     "allowJs": true,
     "skipLibCheck": true,
     "allowSyntheticDefaultImports": true,
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "scripts/*range*.ts", "scripts/generate-*.ts", "scripts/stubs/zod-locales.ts", "vite*.config.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "scripts/*range*.ts", "scripts/generate-*.ts", "scripts/stubs/*.ts", "vite*.config.ts"]
 }

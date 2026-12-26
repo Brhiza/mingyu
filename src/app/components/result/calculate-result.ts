@@ -1,14 +1,11 @@
 import { runRangeScanInBackground } from '../../../workers/range-runner';
-import { methodLabels, type Method } from '../../../method-meta';
+import type { Method } from '../../../method-meta';
 import { runCalculateInBackground } from '../../../workers/calc-runner';
 import { preloadVisualBoardAssets } from '../boards/shared/board-registry';
 import { resolveCalculationRequest } from '../../../web/workspace/calculation-request';
 import { loadGlobalRules } from '../../../web/web-settings';
-import { ResultCache, resultInputKey } from '../../../web/workspace/result-cache';
-import {
-  type CompatComputedEntry, type MultiCompatData, runMultiCompat,
-} from '../../../web/workspace/multi-compat';
-import type { HecanComputedEntry } from '../../../web/workspace/multi-hecan-meta';
+import { resultInputKey } from '../../../web/workspace/result-cache';
+import { type MultiCompatData, runMultiCompat } from '../../../web/workspace/multi-compat';
 import {
   buildCompatibilityChartPayload, buildPersonalChartPayload, isCompatibilityChartMethod,
   isPersonalChartMethod, resolveSyncYearsRange, type CompatibilityChartTabId,

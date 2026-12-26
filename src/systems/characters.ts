@@ -20,6 +20,68 @@ export interface CharacterDictionary {
   searchReadings: (id: number) => readonly string[];
 }
 
+interface DictionarySearchIndex {
+  allIds: Int32Array;
+  commonIds: Int32Array;
+  byWuxingAll: Map<string, Int32Array>;
+  byWuxingCommon: Map<string, Int32Array>;
+  strokes: Uint16Array;
+  radicals: Array<string | null>;
+  wuxings: Array<string | null>;
+  commons: Uint8Array;
+}
+
+const searchIndices = new WeakMap<CharacterDictionary, DictionarySearchIndex>();
+
+function buildSearchIndex(rows: CharacterDictionary['rows'], order: readonly number[]): DictionarySearchIndex {
+  const rowCount = rows.length;
+  const strokes = new Uint16Array(rowCount);
+  const radicals = new Array<string | null>(rowCount);
+  const wuxings = new Array<string | null>(rowCount);
+  const commons = new Uint8Array(rowCount);
+  const allIds = Int32Array.from(order);
+  const commonList: number[] = [];
+  const wuxingAllLists = new Map<string, number[]>();
+  const wuxingCommonLists = new Map<string, number[]>();
+  for (let i = 0; i < order.length; i++) {
+    const id = order[i]!;
+    const row = rows[id]!;
+    const stroke = row[3];
+    const radical = row[4];
+    const element = row[5];
+    const common = row[12] ? 1 : 0;
+    strokes[id] = stroke;
+    radicals[id] = radical;
+    wuxings[id] = element;
+    commons[id] = common;
+    if (common) commonList.push(id);
+    if (element) {
+      let allBucket = wuxingAllLists.get(element);
+      if (!allBucket) wuxingAllLists.set(element, allBucket = []);
+      allBucket.push(id);
+      if (common) {
+        let commonBucket = wuxingCommonLists.get(element);
+        if (!commonBucket) wuxingCommonLists.set(element, commonBucket = []);
+        commonBucket.push(id);
+      }
+    }
+  }
+  const byWuxingAll = new Map<string, Int32Array>();
+  for (const [k, v] of wuxingAllLists) byWuxingAll.set(k, Int32Array.from(v));
+  const byWuxingCommon = new Map<string, Int32Array>();
+  for (const [k, v] of wuxingCommonLists) byWuxingCommon.set(k, Int32Array.from(v));
+  return {
+    allIds,
+    commonIds: Int32Array.from(commonList),
+    byWuxingAll,
+    byWuxingCommon,
+    strokes,
+    radicals,
+    wuxings,
+    commons,
+  };
+}
+
 function buildDictionary({ index, searchOrder }: CharacterIndexData): CharacterDictionary {
   const glyphs = Object.freeze({ ...index.glyphs });
   const rows = freezeJsonValue(index.records.map((row) => Object.isFrozen(row) ? row : [...row] as typeof row));
@@ -53,7 +115,9 @@ function buildDictionary({ index, searchOrder }: CharacterIndexData): CharacterD
   };
   const readings: Array<readonly string[] | undefined> = [];
   const searchReadings = (id: number) => readings[id] ??= Object.freeze(normalizePinyin(rows[id][6] ?? '').split(/[^a-zv]+/));
-  return Object.freeze({ glyphs, rows, detailAt, searchOrder: order, recordId, metadata, searchReadings });
+  const dictionary = Object.freeze({ glyphs, rows, detailAt, searchOrder: order, recordId, metadata, searchReadings });
+  searchIndices.set(dictionary, buildSearchIndex(rows, order));
+  return dictionary;
 }
 
 let defaultDictionaryPromise: Promise<CharacterDictionary> | undefined;
@@ -80,7 +144,12 @@ export async function loadCharacterDictionary(loadIndex?: CharacterIndexLoader):
 
 async function completeDetails(dict: CharacterDictionary, ids: number[], loadShard?: CharacterShardLoader) {
   const definitions = await characterEntries('definitions', ids, loadShard);
-  return Object.fromEntries(ids.map((id) => [id, { ...dict.detailAt(id), definition: definitions[id] ?? null }]));
+  const out: Record<number, CharacterDetail & { definition: string | null }> = {};
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i]!;
+    out[id] = { ...dict.detailAt(id), definition: definitions[id] ?? null };
+  }
+  return out;
 }
 
 export async function characterDetails(chars: readonly string[], loadShard?: CharacterShardLoader, loadIndex?: CharacterIndexLoader) {
@@ -141,14 +210,55 @@ export async function searchCharacters(
   if (strokes !== undefined && (strokes < (strokesMin ?? 1) || strokes > (strokesMax ?? 64))) throw inputError('指定笔画数不在筛选范围内。', 'query.strokes');
   const selected: number[] = [];
   let total = 0;
-  for (const id of dict.searchOrder) {
-    const [, , , count, root, element, , , , , , , common] = dict.rows[id];
-    if ((commonOnly && !common) || (strokes !== undefined && count !== strokes) ||
-        (strokesMin !== undefined && count < strokesMin) || (strokesMax !== undefined && count > strokesMax) ||
-        (wuxing && element !== wuxing) || (radical && root !== radical) ||
-        (pinyin && !dict.searchReadings(id).some((reading) => reading.startsWith(pinyin)))) continue;
-    if (total >= offset && selected.length < limit) selected.push(id);
-    total++;
+  const searchIndex = searchIndices.get(dict);
+  if (searchIndex) {
+    const candidates = wuxing
+      ? (commonOnly ? searchIndex.byWuxingCommon.get(wuxing) : searchIndex.byWuxingAll.get(wuxing))
+      : (commonOnly ? searchIndex.commonIds : searchIndex.allIds);
+    if (candidates) {
+      const { strokes: strokeArr, radicals: radicalArr } = searchIndex;
+      const hasStrokes = strokes !== undefined;
+      const hasMin = strokesMin !== undefined;
+      const hasMax = strokesMax !== undefined;
+      const minVal = strokesMin ?? 0;
+      const maxVal = strokesMax ?? 0;
+      for (let i = 0; i < candidates.length; i++) {
+        const id = candidates[i]!;
+        if (hasStrokes || hasMin || hasMax) {
+          const count = strokeArr[id]!;
+          if ((hasStrokes && count !== strokes) || (hasMin && count < minVal) || (hasMax && count > maxVal)) continue;
+        }
+        if (radical && radicalArr[id] !== radical) continue;
+        if (pinyin) {
+          const list = dict.searchReadings(id);
+          let matched = false;
+          for (let j = 0; j < list.length; j++) {
+            if (list[j]!.startsWith(pinyin)) { matched = true; break; }
+          }
+          if (!matched) continue;
+        }
+        if (total >= offset && selected.length < limit) selected.push(id);
+        total++;
+      }
+    }
+  } else {
+    for (const id of dict.searchOrder) {
+      const row = dict.rows[id];
+      const count = row[3], root = row[4], element = row[5], common = row[12];
+      if ((commonOnly && !common) || (strokes !== undefined && count !== strokes) ||
+          (strokesMin !== undefined && count < strokesMin) || (strokesMax !== undefined && count > strokesMax) ||
+          (wuxing && element !== wuxing) || (radical && root !== radical)) continue;
+      if (pinyin) {
+        const list = dict.searchReadings(id);
+        let matched = false;
+        for (let j = 0; j < list.length; j++) {
+          if (list[j]!.startsWith(pinyin)) { matched = true; break; }
+        }
+        if (!matched) continue;
+      }
+      if (total >= offset && selected.length < limit) selected.push(id);
+      total++;
+    }
   }
   const details = await completeDetails(dict, selected, loadShard);
   const items = selected.map((id) => details[id]);

@@ -6,28 +6,17 @@ import { toast } from '../../components/ui/toast';
 import { readStoredPersonalCaseAvailability, type PersonalCase } from '../../web/workspace/cases-store';
 import { commitAgentSessions, readStoredAgentSessions, readAttachmentVersion, mergeCompletedAgentTurn, type AgentChatSession, type AgentChatMessage } from '../../web/web-agent-storage';
 import type { RunAgentTurnCallbacks } from '../../web/web-agent';
-import type { readWebAiConfig } from '../../web/web-ai';
+import type { readWebAiConfig } from '../../web/web-ai-core';
+import { hasTurnMessages, type AttachmentOverride, type PrestartedAgentTurn, type RunningTurn, type StartingAgentAttachment } from './agent-chat-reconcile';
 
-export type AttachmentOverride = {
-  caseId: string | null;
-  baseAttachmentVersion: number;
-  baseAttachedCaseId: string | null;
-  committedAttachmentVersion?: number;
-};
-
-export type RunningTurn = {
-  sessionId: string; userId: string; messageId: string; isRevoked: () => boolean;
-};
+export { hasTurnMessages, type AttachmentOverride, type RunningTurn };
 type Ref<T> = { current: T };
-
-export function hasTurnMessages(session: AgentChatSession, userId: string, assistantId: string) {
-  return [userId, assistantId].every((id) => session.messages.some((message) => message.id === id));
-}
 
 export async function sendAgentMessage(text: string, {
   selectedSessionRef, activeSessionId, agentSessionsRef, agentAbortRef, runningTurn, pendingDraftSends,
   persistedSessionIds, attachmentOverrides, selectionRevisionRef, mountedRef, reconcileStoredAttachments,
   personalCases, updateSession, replaceSessions, clearActiveTurn, setAgentStatusText, startTurn, updateUrl, readConfig, loadAgent,
+  prestarted,
 }: {
   selectedSessionRef: Ref<string>; activeSessionId?: string; agentSessionsRef: Ref<AgentChatSession[]>;
   agentAbortRef: Ref<AbortController | null>; runningTurn: Ref<RunningTurn | null>;
@@ -40,16 +29,22 @@ export async function sendAgentMessage(text: string, {
   setAgentStatusText: (status: string) => void; startTurn: (controller: AbortController) => void;
   updateUrl: (sessionId?: string) => void; readConfig: typeof readWebAiConfig;
   loadAgent: () => Promise<typeof import('../../web/web-agent')>;
+  prestarted?: PrestartedAgentTurn;
 }) {
-  const trimmed = text.trim();
-  const selectedId = selectedSessionRef.current || activeSessionId;
+  const trimmed = prestarted ? prestarted.trimmed : text.trim();
+  const selectedId = prestarted ? prestarted.sessionId : (selectedSessionRef.current || activeSessionId);
   const localSession = agentSessionsRef.current.find(({ id }) => id === selectedId);
-  if (!trimmed || agentAbortRef.current || !localSession) return;
+  if (!prestarted && (!trimmed || agentAbortRef.current || !localSession)) return;
+  if (prestarted && (!trimmed || !localSession)) {
+    if (agentAbortRef.current === prestarted.abortController) clearActiveTurn(true);
+    return;
+  }
 
-  const sessionId = localSession.id;
-  const selectionRevision = selectionRevisionRef.current;
-  const draft = localSession.messages.length === 0 && !persistedSessionIds.current.has(sessionId) ? localSession : undefined;
-  let hasPersonalCaseStorage = false;
+  const sessionId = prestarted ? prestarted.sessionId : localSession!.id;
+  const draft = prestarted
+    ? prestarted.draft
+    : (localSession!.messages.length === 0 && !persistedSessionIds.current.has(sessionId) ? localSession : undefined);
+  let hasPersonalCaseStorage = prestarted?.hasPersonalCaseStorage ?? false;
   const syncPersonalCaseStorage = (caseId?: string) => {
     const status = readStoredPersonalCaseAvailability(caseId);
     // Once observed, a removed key also revokes access for this turn.
@@ -60,25 +55,23 @@ export async function sendAgentMessage(text: string, {
     const available = syncPersonalCaseStorage(caseId);
     return !hasPersonalCaseStorage || available;
   };
-  const nowIso = new Date().toISOString();
-  const turnId = createClientId();
-  const userMsg: AgentChatMessage = { id: `u_${turnId}`, role: 'user', content: trimmed, createdAt: nowIso };
-  const assistantMsgId = `a_${turnId}`;
-  const assistantPlaceholder: AgentChatMessage = {
-    id: assistantMsgId, role: 'assistant', content: '', createdAt: nowIso, toolTraces: [], status: 'streaming',
-  };
+  const nowIso = prestarted ? prestarted.nowIso : new Date().toISOString();
+  const turnId = prestarted ? '' : createClientId();
+  const userMsg: AgentChatMessage = prestarted
+    ? prestarted.userMsg
+    : { id: `u_${turnId}`, role: 'user', content: trimmed, createdAt: nowIso };
+  const assistantMsgId = prestarted ? prestarted.assistantMsgId : `a_${turnId}`;
+  const assistantPlaceholder: AgentChatMessage = prestarted
+    ? prestarted.assistantPlaceholder
+    : { id: assistantMsgId, role: 'assistant', content: '', createdAt: nowIso, toolTraces: [], status: 'streaming' };
   const nextTitle = trimmed.slice(0, 18) + (trimmed.length > 18 ? '…' : '');
+  const selectionRevision = prestarted ? prestarted.selectionRevision : selectionRevisionRef.current;
 
-  const abortController = new AbortController();
-  startTurn(abortController);
+  const abortController = prestarted ? prestarted.abortController : new AbortController();
+  if (!prestarted) startTurn(abortController);
 
-  let priorApiHistory = localSession.apiHistory;
-  let startingAttachment: {
-    caseId: string | null;
-    version: number;
-    record: PersonalCase | null;
-    override?: AttachmentOverride;
-  } | undefined;
+  let priorApiHistory = prestarted ? prestarted.priorApiHistory : localSession!.apiHistory;
+  let startingAttachment: StartingAgentAttachment | undefined = prestarted?.startingAttachment;
   let authorizedCaseId: string | null = null;
   let turnRevoked = false;
   const isTurnRevoked = () => {
@@ -153,43 +146,47 @@ export async function sendAgentMessage(text: string, {
   abortController.signal.addEventListener('abort', frame.cancel, { once: true });
 
   try {
-    const config = readConfig();
-    syncPersonalCaseStorage();
-    if (draft) pendingDraftSends.current.set(sessionId, abortController);
+    const config = prestarted ? prestarted.config : readConfig();
     let savedStart: boolean;
-    try {
-      savedStart = await updateSession(sessionId, (session) => {
-        if (session.messages.some(({ id }) => id === userMsg.id || id === assistantMsgId)) return session;
-        const stopped = abortController.signal.aborted;
-        const selectionChanged = selectionRevisionRef.current !== selectionRevision;
-        if (!startingAttachment && (!mountedRef.current || selectionChanged || (stopped && draft))) {
-          return session;
-        }
-        if (!startingAttachment && !stopped) {
-          priorApiHistory = session.apiHistory;
-          const record = personalCases.find(({ id }) => id === session.attachedCaseId) ?? null;
-          startingAttachment = {
-            caseId: session.attachedCaseId,
-            version: readAttachmentVersion(session),
-            record,
-            override: attachmentOverrides.current.get(sessionId),
+    if (prestarted) {
+      savedStart = prestarted.savedStart;
+    } else {
+      syncPersonalCaseStorage();
+      if (draft) pendingDraftSends.current.set(sessionId, abortController);
+      try {
+        savedStart = await updateSession(sessionId, (session) => {
+          if (session.messages.some(({ id }) => id === userMsg.id || id === assistantMsgId)) return session;
+          const stopped = abortController.signal.aborted;
+          const selectionChanged = selectionRevisionRef.current !== selectionRevision;
+          if (!startingAttachment && (!mountedRef.current || selectionChanged || (stopped && draft))) {
+            return session;
+          }
+          if (!startingAttachment && !stopped) {
+            priorApiHistory = session.apiHistory;
+            const record = personalCases.find(({ id }) => id === session.attachedCaseId) ?? null;
+            startingAttachment = {
+              caseId: session.attachedCaseId,
+              version: readAttachmentVersion(session),
+              record,
+              override: attachmentOverrides.current.get(sessionId),
+            };
+            if (record) userMsg.attachedCaseName = record.name;
+          }
+          return {
+            ...session,
+            title: session.messages.length === 0 ? nextTitle : session.title,
+            updatedAt: nowIso,
+            messages: [...session.messages, userMsg, {
+              ...assistantPlaceholder,
+              status: stopped ? 'stopped' : 'streaming',
+              turnSequence: session.messages.length + 1,
+            }],
           };
-          if (record) userMsg.attachedCaseName = record.name;
+        }, { draft, retryTurn: true });
+      } finally {
+        if (pendingDraftSends.current.get(sessionId) === abortController) {
+          pendingDraftSends.current.delete(sessionId);
         }
-        return {
-          ...session,
-          title: session.messages.length === 0 ? nextTitle : session.title,
-          updatedAt: nowIso,
-          messages: [...session.messages, userMsg, {
-            ...assistantPlaceholder,
-            status: stopped ? 'stopped' : 'streaming',
-            turnSequence: session.messages.length + 1,
-          }],
-        };
-      }, { draft, retryTurn: true });
-    } finally {
-      if (pendingDraftSends.current.get(sessionId) === abortController) {
-        pendingDraftSends.current.delete(sessionId);
       }
     }
     // A stop before the lock can settle in the first write without starting the provider.

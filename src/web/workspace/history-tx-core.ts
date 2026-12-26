@@ -149,11 +149,13 @@ export interface HistoryBatch<T, R> {
 export async function updateHistoryBatchInDb<T extends HistoryDbRecordShape, R>(
   plan: (existing: T[], withOriginal: Set<string>, originalResults: ReadonlyMap<string, unknown>, tombstones: ReadonlyMap<string, HistoryTombstoneRow>) => HistoryBatch<T, R>,
   originalIds?: ReadonlySet<string> | ((record: T) => boolean),
+  options?: { onError?: (error: unknown) => void },
 ): Promise<R | null> {
   return withHistoryDb(async (db) => {
     const tx = db.transaction(HISTORY_STORES, 'readwrite');
     let settled = false;
     let resolveCompletion!: (value: boolean) => void;
+    let failure: unknown;
     const completion = new Promise<boolean>((resolve) => {
       resolveCompletion = (ok) => {
         if (settled) return;
@@ -161,12 +163,15 @@ export async function updateHistoryBatchInDb<T extends HistoryDbRecordShape, R>(
         resolve(ok);
       };
       tx.oncomplete = () => resolveCompletion(true);
+      tx.onerror = (event) => {
+        const request = event?.target as IDBRequest | null;
+        failure ??= request?.error ?? tx.error;
+      };
       tx.onabort = () => resolveCompletion(false);
     });
     let result: R | null = null;
-    let failure: unknown;
     const abort = (error: unknown) => {
-      failure = error;
+      failure ??= error;
       try { tx.abort?.(); } catch {}
       resolveCompletion(false);
     };
@@ -174,50 +179,60 @@ export async function updateHistoryBatchInDb<T extends HistoryDbRecordShape, R>(
       const metadata = tx.objectStore(HISTORY_META_STORE);
       const originals = tx.objectStore(HISTORY_RESULT_STORE);
       const request = metadata.getAll();
+      request.onerror = () => { failure ??= request.error ?? tx.error; };
       request.onsuccess = () => {
-        const { records: existing, tombstones } = splitHistoryRows<T>(request.result);
-        const byId = new Map(existing.map((row) => [row.id, row]));
-        const originalResults = new Map<string, unknown>();
-        const commit = () => {
-          try {
-            const changes = plan(existing, new Set(originalResults.keys()), originalResults, tombstones);
-            for (const { meta, result: original } of changes.entries) {
-              if (tombstones.has(meta.id)) throw new Error('该占卜历史已删除。');
-              metadata.put(JSON.parse(JSON.stringify(meta)));
-              const previous = byId.get(meta.id);
-              if (original === undefined && previous && previous.updatedAt !== meta.updatedAt) originals.delete(meta.id);
-              if (original !== undefined) {
-                originals.put({
-                  id: meta.id,
-                  updatedAt: meta.updatedAt,
-                  result: normalizeHistoryOriginal(original),
-                } satisfies StoredResultEntry);
-              }
-            }
-            for (const id of changes.deleteIds) {
-              if (!tombstones.has(id)) metadata.delete(id);
-              originals.delete(id);
-            }
-            for (const row of changes.tombstones ?? []) {
-              metadata.put(row);
-              originals.delete(row.id);
-            }
-            result = changes.result;
-          } catch (error) {
-            abort(error);
-          }
-        };
         try {
+          const rows = request.result;
+          if (!Array.isArray(rows) || rows.some((row) => !row || typeof row !== 'object' || typeof (row as { id?: unknown }).id !== 'string' || !(row as { id: string }).id)) {
+            throw new Error('占卜历史数据损坏。');
+          }
+          const { records: existing, tombstones } = splitHistoryRows<T>(rows);
+          const byId = new Map(existing.map((row) => [row.id, row]));
+          const originalResults = new Map<string, unknown>();
+          const commit = () => {
+            try {
+              const changes = plan(existing, new Set(originalResults.keys()), originalResults, tombstones);
+              for (const { meta, result: original } of changes.entries) {
+                if (tombstones.has(meta.id)) throw new Error('该占卜历史已删除。');
+                metadata.put(JSON.parse(JSON.stringify(meta)));
+                const previous = byId.get(meta.id);
+                if (original === undefined && previous && previous.updatedAt !== meta.updatedAt) originals.delete(meta.id);
+                if (original !== undefined) {
+                  originals.put({
+                    id: meta.id,
+                    updatedAt: meta.updatedAt,
+                    result: normalizeHistoryOriginal(original),
+                  } satisfies StoredResultEntry);
+                }
+              }
+              for (const id of changes.deleteIds) {
+                if (!tombstones.has(id)) metadata.delete(id);
+                originals.delete(id);
+              }
+              for (const row of changes.tombstones ?? []) {
+                metadata.put(row);
+                originals.delete(row.id);
+              }
+              result = changes.result;
+            } catch (error) {
+              abort(error);
+            }
+          };
           const wanted = originalIds ? existing.filter(typeof originalIds === 'function'
             ? originalIds : ({ id }) => originalIds.has(id)) : [];
           let remaining = wanted.length;
           if (!remaining) commit();
           for (const row of wanted) {
             const req = originals.get(row.id);
+            req.onerror = () => { failure ??= req.error ?? tx.error; };
             req.onsuccess = () => {
-              const original = originalAtRevision(row, req.result);
-              if (hasRenderableDivinationResult(original)) originalResults.set(row.id, original);
-              if (--remaining === 0) commit();
+              try {
+                const original = originalAtRevision(row, req.result);
+                if (hasRenderableDivinationResult(original)) originalResults.set(row.id, original);
+                if (--remaining === 0) commit();
+              } catch (error) {
+                abort(error);
+              }
             };
           }
         } catch (error) {
@@ -228,7 +243,12 @@ export async function updateHistoryBatchInDb<T extends HistoryDbRecordShape, R>(
       abort(error);
     }
     if (await completion) return result;
-    if (isClosedDbError(failure ?? tx.error)) throw failure ?? tx.error;
+    const cause = failure ?? tx.error;
+    if (isClosedDbError(cause)) throw cause;
+    options?.onError?.(cause);
     return null;
-  }).catch(() => null);
+  }).catch((error) => {
+    options?.onError?.(error);
+    return null;
+  });
 }

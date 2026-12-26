@@ -1,69 +1,14 @@
-import { createCdpConnection } from './browser-cdp.mjs';
-import { spawn } from 'node:child_process';
-import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { launchHeadlessChrome } from './browser-cdp.mjs';
+import { writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 
-const candidates = [
-  process.env.CHROME_PATH,
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/usr/bin/google-chrome',
-  '/usr/bin/chromium',
-  '/usr/bin/chromium-browser',
-].filter(Boolean);
-
-let executable;
-for (const path of candidates) {
-  try {
-    await access(path);
-    executable = path;
-    break;
-  } catch {}
-}
-if (!executable) {
-  throw new Error('未找到 Chrome 或 Chromium；请通过 CHROME_PATH 指定。');
-}
-
 const pageUrl = process.env.MINGYU_BROWSER_TEST_URL ?? 'http://127.0.0.1:4173/';
-const dir = await mkdtemp(join(tmpdir(), 'mingyu-browser-'));
-const chrome = spawn(
-  executable,
-  [
-    '--headless=new',
-    '--disable-gpu',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${dir}`,
-    'about:blank',
-  ],
-  { stdio: 'ignore' },
-);
-
-let cdp;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+let browser;
 try {
-  let port;
-  for (let i = 0; i < 100; i++) {
-    try {
-      port = Number((await readFile(join(dir, 'DevToolsActivePort'), 'utf8')).split('\n')[0]);
-      if (port) break;
-    } catch {}
-    await pause(100);
-  }
-  assert.ok(port, 'Chrome 未启动');
-
-  const target = await (
-    await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, {
-      method: 'PUT',
-    })
-  ).json();
-
-  cdp = createCdpConnection(new WebSocket(target.webSocketDebuggerUrl));
-  const { send, runtimeErrors } = cdp;
-  await cdp.ready;
+  browser = await launchHeadlessChrome({ userDataDirPrefix: 'mingyu-browser-' });
+  const { send, runtimeErrors } = browser.cdp;
   await send('Runtime.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   const navigation = await send('Page.navigate', { url: pageUrl });
@@ -579,7 +524,5 @@ try {
   assert.deepEqual(runtimeErrors, [], `页面运行产生未捕获异常：${runtimeErrors.join('; ')}`);
   console.log('真实 React 工作台端到端浏览器检查通过。');
 } finally {
-  cdp?.close();
-  chrome.kill('SIGKILL');
-  await rm(dir, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
+  await browser?.cleanup();
 }

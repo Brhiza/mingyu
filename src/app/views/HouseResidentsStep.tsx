@@ -43,7 +43,7 @@ function HouseYearField({ draft, optional, onChange, onBlur }: {
           if (event.key === 'Enter') event.currentTarget.blur();
         }}
       />
-      {invalid ? <span className="workspace-ui-form-error [padding-block:9px] [padding-inline:11px] border border-[color-mix(in_srgb,_var(--danger-text)_22%,_transparent)] rounded-[9px] bg-[color-mix(in_srgb,_var(--danger-text)_6%,_var(--surface-base))] text-destructive text-[12px]">请输入 1864–2100 年</span> : null}
+      {invalid ? <span role="alert" className="workspace-ui-form-error [padding-block:9px] [padding-inline:11px] border border-[color-mix(in_srgb,_var(--danger-text)_22%,_transparent)] rounded-[9px] bg-[color-mix(in_srgb,_var(--danger-text)_6%,_var(--surface-base))] text-destructive text-[12px]">请输入 1864–2100 年</span> : null}
     </>
   );
 }
@@ -192,6 +192,7 @@ export function HouseResidentsStep({
             }}
           />
           <SegmentedControl<'male' | 'female'>
+            ariaLabel="主居住人性别"
             value={primaryResident.gender}
             options={[
               { value: 'male', label: '男' },

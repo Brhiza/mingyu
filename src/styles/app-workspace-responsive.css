@@ -1,11 +1,7 @@
 @layer components.base {
   :root {
     --workspace-canvas-wide: var(--ws-canvas);
-    --workspace-canvas-mid: var(--ws-canvas);
     --workspace-canvas-form: 760px;
-    --workspace-radius-card: 16px;
-    --workspace-radius-control: 9px;
-    --workspace-card-pad: 16px;
   }
   #v2-workspace-root .workspace-focused-page, #v2-workspace-root .workspace-divination-page { @apply w-[min(var(--ws-canvas),_100%)] max-w-[min(var(--ws-canvas),_100%)] mx-auto box-border; }
   #v2-workspace-root .workspace-focused-page.workspace-calendar-page { @apply w-[min(var(--ws-canvas),_100%)] max-w-[min(var(--ws-canvas),_100%)] mx-auto justify-self-center; }

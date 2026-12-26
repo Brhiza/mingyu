@@ -175,7 +175,7 @@ export async function decodeCompletion(
     if (toolStep?.changed && accumulator && accumulator.size() <= MAX_AGENT_TOOL_CALLS_PER_ROUND) {
       callbacks.onToolCallDelta?.(accumulator.snapshot());
     }
-    if (text || thought || toolStep?.changed) progress();
+    if ((text || thought || toolStep?.changed) && tailTimer === undefined) progress();
     if (typeof choice?.finish_reason === 'string' && choice.finish_reason) {
       if (finishReason === undefined || choice.finish_reason === 'content_filter'
         || (finishReason === 'tool_calls' && choice.finish_reason !== 'tool_calls')
@@ -198,7 +198,13 @@ export async function decodeCompletion(
 
   try {
     signal.throwIfAborted();
-    const response = await waitFor(fetcher(url, { ...init, signal }), signal);
+    let accepted = false;
+    const responsePromise = fetcher(url, { ...init, signal });
+    void responsePromise.then((late) => {
+      if (!accepted && signal.aborted) void late?.body?.cancel?.().catch?.(() => undefined);
+    }, () => undefined);
+    const response = await waitFor(responsePromise, signal);
+    accepted = true;
     progress();
     if (!response.ok) {
       void response.body?.cancel().catch(() => undefined);

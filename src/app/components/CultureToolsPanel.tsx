@@ -84,6 +84,7 @@ export default function CultureToolsPanel({
   const fields = {
     'character-query': <>
       <SegmentedControl value={hanziMode} onChange={setHanziMode}
+        ariaLabel="查字方式"
         options={[{ value: 'text', label: '按字查义' }, { value: 'search', label: '条件筛选' }]} />
       {hanziMode === 'text'
         ? <TextField label="汉字（1–20字）" placeholder="输入待查询的汉字" value={draft.hanziText} onChange={setHanziText} />

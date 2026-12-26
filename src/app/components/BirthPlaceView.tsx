@@ -43,6 +43,7 @@ export function BirthPlaceView({ observer, controller }: {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <SegmentedControl<PlaceTabMode>
               size="sm"
+              ariaLabel="地区选择方式"
               value={tab}
               options={[
                 { value: 'domestic', label: '国内地区' },
@@ -113,9 +114,10 @@ export function BirthPlaceView({ observer, controller }: {
           ) : (
             <>
               <div className="relative flex items-center">
-                <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--text-muted)]" />
+                <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
                 <Input
                   type="search"
+                  aria-label={tab === 'overseas' ? '搜索海外城市' : '搜索国内地区'}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={tab === 'overseas' ? '搜索大洲、国家、海外城市或英文名（如 欧洲、Tokyo、纽约）...' : '搜索国内省、市、区县...'}

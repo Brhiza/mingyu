@@ -1299,4 +1299,43 @@ describe("settings and result synchronization", () => {
     assert.deepEqual(order, ['first start', 'first end', 'second']);
     assert.equal(withSettingsWriteLock(() => 'immediate'), 'immediate');
   });
+
+  test('normalizeGlobalRules 拦截越界负时区，外部 AI 跳转拒绝控制字符并在抛错时清理回退定时器', async (t) => {
+    const { normalizeGlobalRules } = await import('../../src/web/web-settings');
+    const { launchExternalAiClient } = await import('../../src/web/external-ai-share');
+
+    assert.equal(normalizeGlobalRules({ time: { defaultPlaceTimezone: -13 } }).time.defaultPlaceTimezone, 8);
+    assert.equal(normalizeGlobalRules({ time: { defaultPlaceTimezone: -12 } }).time.defaultPlaceTimezone, -12);
+    assert.equal(normalizeGlobalRules({ time: { defaultPlaceTimezone: 14 } }).time.defaultPlaceTimezone, 14);
+
+    assert.equal(isSafeExternalClientUrl('https://chatgpt.com/\u0000bad'), false);
+    assert.equal(isSafeExternalClientUrl('doubao://\u0007open'), false);
+
+    const cleared: number[] = [];
+    const removedDocs: string[] = [];
+    const removedWins: string[] = [];
+    const win = Object.assign(new EventTarget(), {
+      location: Object.defineProperty({}, 'href', {
+        set() { throw new Error('blocked'); },
+      }),
+      setTimeout: () => 42,
+      clearTimeout: (id: number) => cleared.push(id),
+      open: () => null,
+      removeEventListener(name: string) { removedWins.push(name); },
+    });
+    const doc = Object.assign(new EventTarget(), {
+      hidden: false,
+      removeEventListener(name: string) { removedDocs.push(name); },
+    });
+    setGlobal(t, 'window', win);
+    setGlobal(t, 'document', doc);
+    setGlobal(t, 'navigator', { userAgent: 'Desktop', clipboard: { async writeText() {} } });
+
+    const outcome = await launchExternalAiClient({ appUrl: 'chatgpt://', webUrl: 'https://chatgpt.com/' }, '提示词');
+    assert.equal(outcome.mode, 'none');
+    assert.deepEqual(cleared, [42]);
+    assert.ok(removedDocs.includes('visibilitychange'));
+    assert.ok(removedWins.includes('pagehide'));
+    assert.ok(removedWins.includes('blur'));
+  });
 });

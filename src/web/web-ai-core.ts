@@ -1,6 +1,6 @@
 import aiProviderPresets from './ai-provider-presets.json';
 import { applyStorageChanges, onStorageChange, requireBrowserStorage, setStorageValue, storageChanges } from './browser-storage';
-import { BUILTIN_AI_BASE_URL, builtinAiTokenHeaders, type AiConfig } from '../ai';
+import { BUILTIN_AI_BASE_URL, builtinAiTokenHeaders, type AiConfig } from '../lib/ai-config';
 import { warnDev } from '../lib/dev-log';
 
 export type AiProviderPreset = { id: string; label: string; baseUrl: string; modelHint: string };
@@ -197,8 +197,12 @@ export function readCustomWebAiConfig(): AiConfig {
     if (origin && stored === null) {
       apiKey = storage.getItem(WEB_AI_STORAGE_KEYS.apiKey) ?? '';
     } else if (origin && stored) {
-      const credentials = JSON.parse(stored) as { origin?: string; apiKey?: string } | null;
-      if (credentials?.origin === origin && typeof credentials.apiKey === 'string') apiKey = credentials.apiKey;
+      try {
+        const credentials = JSON.parse(stored) as { origin?: string; apiKey?: string } | null;
+        if (credentials?.origin === origin && typeof credentials.apiKey === 'string') apiKey = credentials.apiKey;
+      } catch {
+        warnDev('web-ai', '本地 AI 凭证 JSON 已损坏，已忽略旧密钥');
+      }
     }
     return { baseUrl, apiKey, model: storage.getItem(WEB_AI_STORAGE_KEYS.model) ?? '' };
   } catch {
@@ -216,8 +220,10 @@ export function commitWebAiValues(prepare: (storage: Storage) => readonly AiStor
     if (corrupted) {
       storage.removeItem(WEB_AI_PENDING_WRITE_KEY);
     } else if (pending) {
-      if (Date.now() - pending.startedAt < AI_PENDING_TIMEOUT_MS) return false;
-      for (const [key, previous] of pending.previous) {
+      const age = Date.now() - pending.startedAt;
+      if (age >= 0 && age < AI_PENDING_TIMEOUT_MS) return false;
+      for (let i = pending.previous.length - 1; i >= 0; i--) {
+        const [key, previous] = pending.previous[i]!;
         if (storage.getItem(key) !== previous) setStorageValue(storage, key, previous);
       }
       storage.removeItem(WEB_AI_PENDING_WRITE_KEY);

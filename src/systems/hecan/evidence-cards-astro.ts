@@ -1,5 +1,5 @@
 import { siderealDisplayLongitude } from '../vedic/nakshatra';
-import { asArr, asNum, asRec, asStr, field, labelAt, names, records } from './read-chart';
+import { asArr, asNum, asRec, asStr, field, labelAt, records } from './read-chart';
 import copy from './data/evidence-copy.json';
 import { indexBy } from '../shared/declarative';
 import { ASTRO_HOUSE_SYSTEM_LABELS } from '../prompt-format';

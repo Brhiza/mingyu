@@ -92,6 +92,7 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
     } catch (error) {
       setJustSaved(false);
       say((error as Error).message, 'warn');
+      return undefined;
     }
   };
   const storageFailure = (error?: unknown) => {

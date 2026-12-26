@@ -16,7 +16,9 @@ const destination = new URL('../src/systems/astronomy/time-observations.json', i
 // Bulletin C 72, 2026-07-06. The last sample is also the right interpolation endpoint.
 const throughMjd = 61406; // 2027-01-01 00:00 UTC
 const tai = lines(await read('tai-utc.dat', 'tai')).map(line => {
-  const [, jd, seconds, reference, rate] = line.match(/=JD\s*([\d.]+)\s+TAI-UTC=\s*([\d.]+)\s+S \+ \(MJD - (\d+)\.\) X ([\d.]+)/);
+  const match = line.match(/=JD\s*([\d.]+)\s+TAI-UTC=\s*([\d.]+)\s+S \+ \(MJD - (\d+)\.\) X ([\d.]+)/);
+  assert.ok(match, `无法解析 tai-utc.dat 行：${line}`);
+  const [, jd, seconds, reference, rate] = match;
   return [+jd - 2400000.5, +seconds, +reference, +rate];
 });
 assert.equal(tai[0][0], 37300);

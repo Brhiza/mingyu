@@ -237,7 +237,7 @@ export function analyzeRunesBalance(drawn: readonly DrawnRune[], allowReversed =
   ].filter(Boolean).join('；');
 }
 
-function renderRunesPrompt(data: RunesData, question: string, options: Input['prompt'], now: string) {
+function renderRunesPrompt(data: RunesData, question: string, options: Input['prompt']) {
   const { aettCounts, elementCounts } = analyzeRunesAettsAndTension(data.drawn);
 
   const slotLines = data.drawn
@@ -282,7 +282,7 @@ export async function runes(input: Input, now = new Date().toISOString(), random
       tags: [`牌阵：${data.spreadNameZh}`, `数量：${data.drawn.length}枚`],
       lines: data.drawn.map((d) => `${d.positionName}：${d.rune.symbol} ${d.rune.nameOldNorse}（${d.orientationLabel}）`),
     },
-    prompt: renderRunesPrompt(data, input.question, input.prompt, now),
+    prompt: renderRunesPrompt(data, input.question, input.prompt),
   };
 }
 
@@ -290,9 +290,9 @@ export async function promptForSavedRunes(
   value: unknown,
   question: string,
   options: Input['prompt'],
-  now: string,
+  _now: string,
   savedCurrentTime: string,
 ) {
   const data = verifyAndNormalizeSavedRunes(value, savedCurrentTime);
-  return renderRunesPrompt(data, question, options, now);
+  return renderRunesPrompt(data, question, options);
 }

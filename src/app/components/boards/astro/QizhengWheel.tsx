@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useMemo } from 'react';
 import { qizhengStarName } from '../../../../systems/qizheng/tradition';
 import { QIZHENG_SIGN_BRANCHES as SIGN_BRANCHES } from '../../../../systems/qizheng/sign-order';
 import { normalizeLongitude, signedLongitudeOffset } from '../../../../systems/astronomy/circle-math';
@@ -69,17 +69,17 @@ function spacedMansions(boundaries: UnknownRecord[]) {
     const width = asNumber(row.widthDegrees);
     const name = asString(row.mansion);
     return longitude === undefined || width === undefined || !name
-      ? [] : [{ name, longitude, label: (longitude + width / 2) % 360 }];
+      ? [] : [{ name, longitude, label: normalizeLongitude(longitude + width / 2) }];
   }).sort((a, b) => a.label - b.label);
 
   for (let pass = 0; pass < 3 && entries.length > 1; pass += 1) {
     entries.forEach((entry, index) => {
       const next = entries[(index + 1) % entries.length];
-      const distance = (next.label - entry.label + 360) % 360;
+      const distance = normalizeLongitude(next.label - entry.label);
       if (distance >= 7.2) return;
       const push = (7.2 - distance) / 2;
-      entry.label = (entry.label - push + 360) % 360;
-      next.label = (next.label + push) % 360;
+      entry.label = normalizeLongitude(entry.label - push);
+      next.label = normalizeLongitude(next.label + push);
     });
   }
   return entries;
@@ -102,8 +102,8 @@ function spacedStars(stars: readonly QizhengStar[]) {
         const overlap = 14 - Math.abs(delta);
         if (overlap < 0.01) continue;
         const push = (delta < 0 ? -overlap : overlap) / 2;
-        entry.label = (entry.label - push + 360) % 360;
-        other.label = (other.label + push + 360) % 360;
+        entry.label = normalizeLongitude(entry.label - push);
+        other.label = normalizeLongitude(other.label + push);
         moved = true;
       }
     }
@@ -128,9 +128,11 @@ export function QizhengWheel({ chart, stars, palaces, roles, selection, onSelect
   const activeStarIndex = selection && 'star' in selection ? selection.star : undefined;
   const activeStar = activeStarIndex === undefined ? undefined : stars[activeStarIndex];
   const activePalace = selection && 'palace' in selection ? selection.palace : undefined;
+  const mansionEntries = useMemo(() => spacedMansions(records(chart.mansionBoundaries)), [chart.mansionBoundaries]);
+  const starEntries = useMemo(() => spacedStars(stars), [stars]);
   const activePalaceName = activePalace === undefined ? undefined : [
     SIGN_BRANCHES[activePalace],
-    asString(palaces.find((item) => item.signIndex === activePalace)?.palace),
+    asString(palaces.find((item) => asNumber(item.signIndex) === activePalace)?.palace),
   ].filter(Boolean).join('');
   const activePalaceStars = activePalace === undefined ? undefined : stars
     .filter((star) => starSignIndex(star) === activePalace)
@@ -141,7 +143,7 @@ export function QizhengWheel({ chart, stars, palaces, roles, selection, onSelect
       <WheelRings cx={CENTER} cy={CENTER} prefix="qizheng" rings={{
         mansion: R_MANSION, outer: R_OUTER, mid: R_MIDDLE, inner: R_INNER, core: R_CORE,
       }} />
-      {spacedMansions(records(chart.mansionBoundaries)).map(({ name, longitude, label }) => {
+      {mansionEntries.map(({ name, longitude, label }) => {
         const [x, y] = wheelPoint((R_OUTER + R_MANSION) / 2, label);
         const quadrant = QUADRANTS.find(([, names]) => names.includes(name))?.[0] ?? 'east';
         return <Fragment key={name}>
@@ -172,7 +174,7 @@ export function QizhengWheel({ chart, stars, palaces, roles, selection, onSelect
         </g>;
       })}
       {mingDuLon !== undefined && <line {...wheelLine(mingDuLon, R_CORE, R_MANSION)} className="qizheng-mingdu-ray stroke-(--accent) stroke-[1.1] [stroke-dasharray:3_2] opacity-[0.7]" />}
-      {spacedStars(stars).map(({ star, index, longitude, label }) => {
+      {starEntries.map(({ star, index, longitude, label }) => {
         const name = asString(star.name) ?? '星';
         const key = asString(star.key) ?? name.slice(0, 1);
         const retrograde = star.retrograde === true;

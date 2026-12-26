@@ -49,7 +49,7 @@ export function tabulatedDeltaT(mjd: number) {
 // Values published at the bracketing forecast anchors, not a confidence bound
 // on interpolation, long-term UTC or the positional model.
 export function predictedErrorReference(mjd: number) {
-  if (mjd <= lastObservedMjd || mjd > forecastEndMjd) return;
+  if (mjd <= lastObservedMjd || mjd > forecastEndMjd) return undefined;
   if (mjd <= dailyEndMjd) {
     const i = Math.ceil(mjd - lastObservedMjd) - 1;
     return Math.max(predictedErrors[i], predictedErrors[i-1] ?? 0) / 1e7;
@@ -59,4 +59,5 @@ export function predictedErrorReference(mjd: number) {
     if (mjd <= to) return Math.max(before, error);
     before = error;
   }
+  return undefined;
 }

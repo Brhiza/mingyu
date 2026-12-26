@@ -51,6 +51,7 @@ export function ZhugeStudio({ mode, coins, charRawInputs, numbers, showSubmitBut
     headerRight={
       <SegmentedControl<'coins' | 'text' | 'numbers'>
         size="sm"
+        ariaLabel="诸葛神数起卦方式"
         value={mode}
         options={[
           { value: 'coins', label: '摇钱' },

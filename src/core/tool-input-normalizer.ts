@@ -43,13 +43,21 @@ export function normalizeRelationshipValue(value: unknown): string | unknown {
   return normalizeAlias(value, relationshipAliases);
 }
 
-function normalizeIsoTime(value: unknown): unknown {
+function normalizeIsoTime(value: unknown, allowDefaultOffset = true): unknown {
   if (typeof value !== 'string') return value;
   const trimmed = value.trim();
+  // "2026-06-15 12:00:00+08:00", "2026-06-15 12:00Z", "2026-06-15 12:00:00.5+08:00"
+  const offsetMatch = /^(\d{4}-\d{2}-\d{2})[ Tt](\d{2}:\d{2})(?::(\d{2}))?(\.\d+)?(Z|z|[+-]\d{2}:?\d{2})$/.exec(trimmed);
+  if (offsetMatch) {
+    const [, date, hm, sec, frac = '', rawZone] = offsetMatch;
+    const zone = rawZone === 'z' ? 'Z' : /^[+-]\d{4}$/.test(rawZone) ? `${rawZone.slice(0, 3)}:${rawZone.slice(3)}` : rawZone;
+    return `${date}T${hm}:${sec ?? '00'}${frac}${zone}`;
+  }
+  if (!allowDefaultOffset) return trimmed;
   // "2026-06-15 12:00:00" -> "2026-06-15T12:00:00+08:00"
-  const localMatch = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2}))?$/.exec(trimmed);
+  const localMatch = /^(\d{4}-\d{2}-\d{2})[ Tt](\d{2}:\d{2})(?::(\d{2}))?(\.\d+)?$/.exec(trimmed);
   if (localMatch) {
-    return `${localMatch[1]}T${localMatch[2]}:${localMatch[3] ?? '00'}+08:00`;
+    return `${localMatch[1]}T${localMatch[2]}:${localMatch[3] ?? '00'}${localMatch[4] ?? ''}+08:00`;
   }
   return trimmed;
 }
@@ -188,23 +196,24 @@ export function normalizeAgentToolInput(
   const next = { ...rawInput };
   if (!Object.hasOwn(next, 'question')) next.question = '请结合盘面核心结构与当前重点给出清晰分析与建议。';
   normalizeToolOutputLanguage(next, options.outputLanguage);
-  if ('gender' in next) next.gender = normalizeGenderValue(next.gender);
-  if ('relationship' in next) next.relationship = normalizeRelationshipValue(next.relationship);
-  if ('referenceTime' in next) next.referenceTime = normalizeIsoTime(next.referenceTime);
+  if (Object.hasOwn(next, 'gender')) next.gender = normalizeGenderValue(next.gender);
+  if (Object.hasOwn(next, 'relationship')) next.relationship = normalizeRelationshipValue(next.relationship);
+  if (Object.hasOwn(next, 'currentTime')) next.currentTime = normalizeIsoTime(next.currentTime, false);
+  if (Object.hasOwn(next, 'referenceTime')) next.referenceTime = normalizeIsoTime(next.referenceTime);
 
   const birthShape = birthShapes[method];
   if (birthShape) {
     for (const key of birthShape === dualAstroShape ? ['birth', 'birth2'] : ['birth']) {
-      if (key in next) next[key] = normalizeBirthAt(key, () => parseLooseBirth(next[key], options, birthShape));
+      if (Object.hasOwn(next, key)) next[key] = normalizeBirthAt(key, () => parseLooseBirth(next[key], options, birthShape));
     }
   }
   normalizePair(method, next, options);
-  if ((method === 'bazhai' || method === 'residential') && isPlainRecord(next.person) && 'gender' in next.person) {
+  if ((method === 'bazhai' || method === 'residential') && isPlainRecord(next.person) && Object.hasOwn(next.person, 'gender')) {
     next.person = { ...next.person, gender: normalizeGenderValue(next.person.gender) };
   }
   const shape = inputSchemas[method].shape;
   for (const field of ['at', 'divinationTime']) {
-    if (field in shape && field in next) next[field] = normalizeIsoTime(next[field]);
+    if (Object.hasOwn(shape, field) && Object.hasOwn(next, field)) next[field] = normalizeIsoTime(next[field]);
   }
   return next;
 }

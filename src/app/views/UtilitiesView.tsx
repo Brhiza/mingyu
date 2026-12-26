@@ -13,7 +13,6 @@ import {
   Input,
   PageHeader,
   SegmentedControl,
-  SegmentedTabs,
   SubPillBar,
 } from '../../components/ui/index';
 import { cn } from '../../lib/utils';
@@ -195,6 +194,7 @@ export function UtilitiesView({
             <span className="text-xs font-semibold text-foreground">号码类型</span>
             <SegmentedControl<'phone' | 'plate' | 'general'>
               size="sm"
+              ariaLabel="号码类型"
               className="w-fit"
               value={numPurpose}
               onChange={(next) => {
@@ -220,7 +220,7 @@ export function UtilitiesView({
               }}
             />
           </label>
-          {numError ? <div className="workspace-ui-form-error">{numError}</div> : null}
+          {numError ? <div role="alert" className="workspace-ui-form-error">{numError}</div> : null}
           <Button
             variant="primary"
             size="lg"

@@ -152,6 +152,7 @@ export async function renderZiweiSynastryPrompt(
   options?: ZiweiSynastryPromptOptions,
   currentTime?: string,
   flows?: import('./ziwei-synastry-flow').SynastryFlows,
+  preparedCrossFlying?: ReturnType<typeof locateCrossFlying>,
 ) {
   const people = promptSynastryNames(data.input);
   const isFull = options?.detailMode === 'full';
@@ -199,7 +200,7 @@ export async function renderZiweiSynastryPrompt(
   const chosen = suppressRomantic && rawChosen ? sanitizeMinorRomanceWording(rawChosen) : rawChosen;
   const rawCrossFlying = options?.schools?.includes('feixing')
     ? selected
-      ? `【宫干化星跨盘定位】\n按来源宫干四化表，在对方本命盘查找同名星曜；不判断跨盘自化，也不计算运限。\n${formatCrossFlying(selected.evidence.crossFlying ?? locateCrossFlying(selected.natal.person1, selected.natal.person2), people)}`
+      ? `【宫干化星跨盘定位】\n按来源宫干四化表，在对方本命盘查找同名星曜；不判断跨盘自化，也不计算运限。\n${formatCrossFlying(selected.evidence.crossFlying ?? preparedCrossFlying ?? locateCrossFlying(selected.natal.person1, selected.natal.person2), people)}`
       : '【宫干化星跨盘定位】\n尚未选定双方出生候选；全部候选比较不汇总此项，选定双方候选后可查看。'
     : '';
   const crossFlying = suppressRomantic && rawCrossFlying ? sanitizeMinorRomanceWording(rawCrossFlying) : rawCrossFlying;
@@ -344,7 +345,7 @@ export async function renderZiweiSynastryPrompt(
     }
     return [];
   });
-  const relationshipBlock = buildZiweiSynastryRelationshipBlock(data, question, people, currentTime);
+  const relationshipBlock = buildZiweiSynastryRelationshipBlock(data, question, people, currentTime, preparedCrossFlying);
   const sections = [
     `【紫微双人合盘】\n${people.person1}${g1}与${people.person2}${g2}（${birthDetail('person1')} × ${birthDetail('person2')}）`,
     dstWarnings.length ? `【时辰与夏令时提醒】\n${dstWarnings.join('\n')}` : '',

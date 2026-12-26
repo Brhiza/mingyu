@@ -299,6 +299,17 @@ describe('MCP Schema-driven input coercion', () => {
     });
     assert.equal(overWide.payload.result?.isError, true);
 
+    const overArray = await callWorkerMcp('full', 'liuyao', {
+      question,
+      currentTime: now,
+      liuyao: {
+        method: 'manual',
+        yaos: JSON.stringify(Array(4200).fill(6)),
+      },
+    });
+    assert.equal(overArray.payload.result?.isError, true);
+    assert.equal(overArray.payload.result?.structuredContent?.code, 'INPUT_VALIDATION_ERROR');
+
     // HTTP /api/calculate stays strict and rejects stringified numbers
     const httpStrict = await post('/api/calculate', {
       method: 'liuyao',

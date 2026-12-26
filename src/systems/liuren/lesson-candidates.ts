@@ -1,4 +1,3 @@
-import catalog from './data/lesson-candidates-catalog.json';
 import { getBranchIndex, isKe } from '../calendar';
 import { isBranchKe, getGanZhiWuxing, DAY_STEM_RESIDENCE_MAP, DIZHI, TIANGAN } from './plate';
 import type { LiurenLesson } from './types';

@@ -7,10 +7,18 @@ import { runInNewContext } from 'node:vm';
 import { readSavedFortuneReports } from '../../src/web/workspace/fortune-storage';
 import { buildFortuneCacheKey, hashFortuneInput, loadFortuneDataOnly } from '../../src/app/hooks/fortune-cache';
 import { zhouyiInput } from '../../src/schemas/reference';
-import { loadDivinationRecordResult, loadDivinationRecords, saveDivinationRecord } from '../../src/web/workspace/cases-store';
+import { resolveBrandConfig } from '../../src/brand-config';
+import { parseAssetManifest, validateRemoteAssetManifest } from '../../src/web/remote-asset-manifest';
+import { withAgentSessionWriteLock } from '../../src/web/web-agent-session-store';
+import { diagnoseWebAiConnection, loadWebAiProfiles, readCustomWebAiConfig, setWebAiMode, writeWebAiConfig, normalizeWebAiDraft, WEB_AI_STORAGE_KEYS } from '../../src/web/web-ai';
+import { importDivinationRecords, loadDivinationRecordResult, loadDivinationRecords, saveDivinationRecord } from '../../src/web/workspace/cases-store';
+import { stageFloorPlanImages } from '../../src/web/workspace/floor-plan-backup';
+import { restoreLocalItems } from '../../src/web/workspace/backup-local-restore';
+import { WORKSPACE_PREFERENCES_STORAGE_KEY } from '../../src/web/workspace/workspace-preferences';
+import { updateHistoryBatchInDb } from '../../src/web/workspace/history-tx-core';
+import { toast } from '../../src/components/ui/toast';
 import { DIVINATION_RECORDS_STORAGE_KEY } from '../../src/web/workspace/case-codec';
 import { installHistoryDb } from '../fixtures/history-db';
-import { normalizeWebAiDraft, WEB_AI_STORAGE_KEYS, setWebAiMode, writeWebAiConfig } from '../../src/web/web-ai';
 import type { ReactElement } from 'react';
 import { loadInspirationLibrary, resolveInspirationTabs, searchInspirationTabs } from '../../src/app/components/QuestionInspirationModal';
 import { inferInspirationMode } from '../../src/web/workspace/supplementary-info';
@@ -442,6 +450,56 @@ describe("history and readings interactions", () => {
     assert.equal(second.textContent, '复制 AI 提示词');
     assert.equal(first.classes.has('is-copied'), false);
   });
+
+  test('api-docs app.js 拒绝非 HTTP(S) origin、转义 cURL 单引号并容忍损坏 Markdown JSON 与缺失节点', async () => {
+    class Element {
+      textContent = '';
+      dataset: Record<string, string> = {};
+      attrs = new Map<string, string>();
+      classes = new Set<string>();
+      classList = {
+        toggle: (name: string, force?: boolean) => {
+          if (force) this.classes.add(name);
+          else this.classes.delete(name);
+        },
+        remove: (name: string) => { this.classes.delete(name); },
+      };
+      listeners = new Map<string, () => void>();
+      constructor(label = '') { this.textContent = label; }
+      getAttribute(name: string) { return this.attrs.get(name) ?? null; }
+      addEventListener(event: string, fn: () => void) { this.listeners.set(event, fn); }
+      click() { this.listeners.get('click')?.call(this); }
+    }
+    const originLabel = new Element();
+    originLabel.dataset.configuredOrigin = 'javascript:alert(1)';
+    const copyFullBtn = new Element('复制完整 Markdown');
+    const rawMdNode = new Element('{bad-json');
+    const curlNode = new Element();
+    curlNode.attrs.set('data-curl-json', '{"q":"it\'s ok"}');
+    const elements = new Map([
+      ['live-origin-label', originLabel],
+      ['copy-full-md-btn', copyFullBtn],
+      ['raw-markdown-data', rawMdNode],
+    ]);
+    const timers: Array<() => void> = [];
+    runInNewContext(readFileSync(new URL('../../public/api-docs/app.js', import.meta.url), 'utf8'), {
+      window: { location: { origin: 'https://safe.example/' } },
+      document: {
+        getElementById: (id: string) => elements.get(id) ?? null,
+        querySelectorAll: (selector: string) => selector === '.curl-snippet' ? [curlNode] : [],
+      },
+      navigator: { clipboard: { writeText: async () => {} } },
+      setTimeout: (cb: () => void) => { timers.push(cb); return timers.length; },
+      clearTimeout: () => {},
+    });
+    assert.equal(originLabel.textContent, 'https://safe.example');
+    assert.match(curlNode.textContent, /^curl -X POST 'https:\/\/safe\.example\/api\/calculate'/);
+    assert.ok(curlNode.textContent.includes("'\\''"));
+    assert.doesNotThrow(() => copyFullBtn.click());
+    assert.equal(copyFullBtn.textContent, '复制失败');
+    for (const reset of timers) reset();
+    assert.equal(copyFullBtn.textContent, '复制完整 Markdown');
+  });
 });
 
 describe("question inspiration library", () => {
@@ -804,5 +862,202 @@ describe("question inspiration library", () => {
       const userParagraph = findElements(renderedBubble, (el) => el.type === 'p')[0]!;
       assert.equal(userParagraph.props.children, '正缘画像');
     });
+  });
+
+  test('品牌配置、远端清单、存储事务、Agent 锁与 AI 配置边界回归校验', async (t) => {
+    // 1. brand-config meritBoxUrl 协议安全检查
+    assert.equal(resolveBrandConfig({ VITE_MERIT_BOX_URL: 'https://support.example.com/donate?ref=1' }).meritBoxUrl, 'https://support.example.com/donate?ref=1');
+    assert.equal(resolveBrandConfig({ VITE_MERIT_BOX_URL: 'javascript:alert(1)' }).meritBoxUrl, '');
+    assert.equal(resolveBrandConfig({ VITE_MERIT_BOX_URL: 'data:text/html,<script>alert(1)</script>' }).meritBoxUrl, '');
+    assert.equal(resolveBrandConfig({ VITE_MERIT_BOX_URL: 'https://user:pass@example.com/' }).meritBoxUrl, '');
+    assert.equal(resolveBrandConfig({ VITE_MERIT_BOX_URL: 'https://example.com/\tbad' }).meritBoxUrl, '');
+
+    // 2. parseAssetManifest 非 200 取消流、无效 JSON 中文错误与 hex 色值校验
+    let cancelled = false;
+    const body500 = new ReadableStream({
+      start(controller) { controller.enqueue(new TextEncoder().encode('err')); },
+      cancel() { cancelled = true; },
+    });
+    await assert.rejects(
+      () => parseAssetManifest(new Response(body500, { status: 500 })),
+      /资源清单拉取失败（500）/,
+    );
+    assert.equal(cancelled, true);
+    await assert.rejects(
+      () => parseAssetManifest(new Response('{bad json', { status: 200, headers: { 'content-type': 'application/json' } })),
+      /资源清单格式无效/,
+    );
+    const badHexManifest = validateRemoteAssetManifest({
+      version: 1,
+      packages: {},
+      skins: [{ id: 'custom-a', label: '测试', swatches: ['#12345', '#fff', '#000000'] }],
+    });
+    assert.equal(badHexManifest?.skins?.length, 0);
+
+    // 3. withAgentSessionWriteLock 同步抛错应返回 rejected Promise，且兼容缺少 request 的 locks mock
+    setGlobal(t, 'navigator', { locks: {} });
+    await assert.rejects(
+      withAgentSessionWriteLock(() => { throw new Error('sync boom'); }),
+      /sync boom/,
+    );
+
+    // 4. readCustomWebAiConfig 凭证 JSON 损坏时保留 baseUrl 与 model；commitWebAiValues 未来时间戳可自愈
+    const storage = installStorage(t);
+    storage.setItem(WEB_AI_STORAGE_KEYS.baseUrl, 'https://example.com/v1');
+    storage.setItem(WEB_AI_STORAGE_KEYS.model, 'gpt-test');
+    storage.setItem(WEB_AI_STORAGE_KEYS.credentials, '{broken');
+    assert.deepEqual(readCustomWebAiConfig(), { baseUrl: 'https://example.com/v1', apiKey: '', model: 'gpt-test' });
+    storage.setItem('mingyu.v2.ai.pendingWrite', JSON.stringify({
+      startedAt: Date.now() + 3_600_000,
+      previous: [[WEB_AI_STORAGE_KEYS.model, 'old-model']],
+    }));
+    assert.equal(writeWebAiConfig({ model: 'recovered-model' }), true);
+    assert.equal(storage.getItem(WEB_AI_STORAGE_KEYS.model), 'recovered-model');
+    assert.equal(storage.getItem('mingyu.v2.ai.pendingWrite'), null);
+
+    // 5. loadWebAiProfiles 过滤非法 apiKey 字段
+    storage.setItem(WEB_AI_STORAGE_KEYS.profiles, JSON.stringify([
+      { id: 'bad', baseUrl: 'https://example.com/v1', model: 'm', apiKey: { nested: true }, name: 'bad', updatedAt: '' },
+      { id: 'ok', baseUrl: 'https://example.com/v1', model: 'm', apiKey: 'sk', name: 'ok', updatedAt: '' },
+    ]));
+    assert.deepEqual(loadWebAiProfiles(false).map((p) => p.id), ['ok']);
+
+    // 6. diagnoseWebAiConnection 不误把端口/请求号当 HTTP 状态码
+    const diagnosis = await diagnoseWebAiConnection(
+      { baseUrl: 'https://example.com/v1', apiKey: 'sk', model: 'm' },
+      async () => { throw new Error('connect failed at 127.0.0.1:8401 request 14042'); },
+    );
+    assert.equal(diagnosis.ok, false);
+    assert.doesNotMatch(diagnosis.message, /密钥认证未通过|接口路径不存在/);
+    assert.equal(diagnosis.message, 'connect failed at 127.0.0.1:8401 request 14042');
+
+    // 7. updateHistoryBatchInDb 捕获 tx.onerror 根因；QuotaExceededError 给出中文空间提示；import 忽略不可序列化原盘
+    const { metadata, originals } = installHistoryDb(t);
+    const saved = await saveDivinationRecord({
+      id: 'meta-keep', method: 'tarot', question: '初问', inputJson: '{}', result: { data: { cards: ['愚者'] } },
+    });
+    assert.ok(saved);
+    // 元数据更新时事务内读取原盘，避免并发删改导致旧快照回写
+    const updated = await saveDivinationRecord({
+      id: 'meta-keep', method: 'tarot', question: '追问', inputJson: '{}',
+    });
+    assert.equal(updated?.question, '追问');
+    assert.deepEqual(originals.get('meta-keep')?.result, { data: { cards: ['愚者'] } });
+
+    const circular: Record<string, unknown> = { data: { ok: true } };
+    circular.self = circular;
+    const imported = await importDivinationRecords([
+      { id: 'bad-circular', method: 'tarot', question: 'q', inputJson: '{}', fullResult: circular },
+      { id: 'good-row', method: 'tarot', question: 'q2', inputJson: '{}', fullResult: { data: { cards: ['太阳'] } } },
+    ]);
+    assert.equal(imported.added, 1);
+    assert.equal(imported.failed, true);
+    assert.ok(metadata.has('good-row'));
+    assert.ok(!metadata.has('bad-circular'));
+
+    // QuotaExceededError 错误传播与提示
+    let capturedError: unknown;
+    const origOpen = globalThis.indexedDB.open.bind(globalThis.indexedDB);
+    const quotaErr = new DOMException('quota', 'QuotaExceededError');
+    const toastErrors: string[] = [];
+    const origToastError = toast.error;
+    toast.error = ((msg: string) => { toastErrors.push(msg); return ''; }) as typeof toast.error;
+    t.after(() => { toast.error = origToastError; });
+    Object.defineProperty(globalThis, 'indexedDB', {
+      configurable: true,
+      value: {
+        open() {
+          const req = origOpen('mingyu-local-db', 1);
+          const wrap = () => {
+            const realDb = req.result;
+            const origTx = realDb.transaction.bind(realDb);
+            realDb.transaction = (...args: Parameters<typeof realDb.transaction>) => {
+              const tx = origTx(...args);
+              const origStore = tx.objectStore.bind(tx);
+              tx.objectStore = (name: string) => {
+                const st = origStore(name);
+                const origPut = st.put.bind(st);
+                st.put = (val: unknown) => {
+                  const r = origPut(val);
+                  queueMicrotask(() => {
+                    Object.defineProperty(r, 'error', { value: quotaErr, configurable: true });
+                    tx.onerror?.({ target: r } as unknown as Event);
+                    tx.onabort?.({} as Event);
+                  });
+                  return r;
+                };
+                return st;
+              };
+              return tx;
+            };
+          };
+          const proxyReq = {
+            get result() { return req.result; },
+            set onupgradeneeded(fn: IDBOpenDBRequest['onupgradeneeded']) { req.onupgradeneeded = fn; },
+            set onerror(fn: IDBOpenDBRequest['onerror']) { req.onerror = fn; },
+            set onblocked(fn: IDBOpenDBRequest['onblocked']) { req.onblocked = fn; },
+            set onsuccess(fn: IDBOpenDBRequest['onsuccess']) {
+              req.onsuccess = (ev) => { wrap(); fn?.call(req, ev); };
+            },
+          };
+          return proxyReq;
+        },
+      },
+    });
+    const batchOut = await updateHistoryBatchInDb(
+      () => ({ entries: [{ meta: { id: 'q-fail', updatedAt: '2026-01-01' } }], deleteIds: [], result: true }),
+      undefined,
+      { onError: (err) => { capturedError = err; } },
+    );
+    assert.equal(batchOut, null);
+    assert.equal(capturedError, quotaErr);
+    assert.equal(await saveDivinationRecord({ id: 'q-toast', method: 'tarot', question: 'q', inputJson: '{}', result: { data: { cards: ['星'] } } }), null);
+    assert.ok(toastErrors.some((msg) => msg.includes('存储空间已满')));
+
+    // 8. stageFloorPlanImages 在损坏附件校验失败后不扣减剩余预算
+    const badPngBase64 = btoa('not-a-real-png-header-at-all');
+    const staged = await stageFloorPlanImages(
+      [{
+        id: 'p1', name: '宅', location: '', floor: '', notes: '',
+        orientationKind: 'degree', sitMountain: '子', degree: 180, degreeReading: 'facing',
+        measurementTarget: 'balcony', northReference: 'true', magneticDeclination: 0, uncertaintyDegrees: 1,
+        constructionYear: 2024, xuankongMode: '下卦', flowGranularity: 'year', flowYear: 2026, flowDate: '2026-01-01',
+        residents: [], primaryResidentId: '', roomPlacements: {},
+        floorPlan: {
+          imageId: 'img-bad', imageName: 'bad.png', imageWidth: 100, imageHeight: 100,
+          compassCenterX: 50, compassCenterY: 50, compassSize: 58, compassOpacity: 78,
+          topDirection: 'north', fineAngle: 0, showCompass: true, showBazhaiLayer: true,
+          showXuankongLayer: true, showNineGrid: false, showMarkers: true, markers: [],
+        },
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      }],
+      new Map(),
+      [{ profileId: 'p1', imageId: 'img-bad', mime: 'image/png', base64: badPngBase64 }],
+    );
+    assert.equal(staged.restored.get('p1'), null);
+    assert.equal(staged.written.size, 0);
+
+    // 9. restoreLocalItems 恢复工作台偏好时同步应用五行配色模式
+    const attrs = new Map<string, string>();
+    setGlobal(t, 'window', Object.assign(new EventTarget(), {
+      localStorage: storage,
+      requestAnimationFrame: () => 0,
+      cancelAnimationFrame() {},
+    }));
+    setGlobal(t, 'document', {
+      documentElement: {
+        setAttribute: (k: string, v: string) => attrs.set(k, v),
+        removeAttribute: (k: string) => attrs.delete(k),
+        getAttribute: (k: string) => attrs.get(k) ?? null,
+        style: { removeProperty() {} },
+      },
+      querySelector: () => null,
+    });
+    const restoreSummary = restoreLocalItems({
+      [WORKSPACE_PREFERENCES_STORAGE_KEY]: JSON.stringify({ theme: 'jade', wuxingColorMode: 'mono' }),
+    }, storage);
+    assert.equal(restoreSummary.settingsRestored, 1);
+    assert.equal(attrs.get('data-wuxing-color'), 'mono');
+    assert.equal(attrs.get('data-accent-theme'), 'jade');
   });
 });

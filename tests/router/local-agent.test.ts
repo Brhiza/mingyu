@@ -285,3 +285,40 @@ test('端侧 Slot NER 支持纯口语双人相对年龄、节假日与防误召�
   assert.ok(yearHintOnly.analysis.extractedBirth.profiles[0]?.birthPlace?.includes('衡阳'));
   assert.equal(yearHintOnly.analysis.extractedBirth.partnerHint?.year, 1997);
 });
+
+test('runLocalAgentPlan 对纯问题仅调用一次端侧多任务推理，并保持显式全局时限口径一致', async () => {
+  const { getMultiTaskPredictor, registerMultiTaskPredictor } = await import('../../src/router-model/runtime-hook');
+  const { setDefaultFortuneTimingModeProvider } = await import('../../src/router-model/fortune-timing-provider');
+  await import('../../src/router-model/neural-engine');
+  const original = getMultiTaskPredictor();
+  assert.ok(original);
+  const calls: string[] = [];
+  registerMultiTaskPredictor((query, opts) => {
+    calls.push(`${query}|${opts ? 'opts' : 'default'}`);
+    return original(query, opts);
+  });
+  try {
+    const rawQuery = '我目前在职，想看2027年下半年跳槽是否合适？';
+    const plan = await runLocalAgentPlan(rawQuery, { referenceYear: 2026 });
+    assert.ok(plan.analysis.fortuneScope.years.includes(2027));
+    assert.equal(plan.quality.level, 'rich');
+    const rawDefaultCalls = calls.filter((entry) => entry === `${rawQuery}|default`);
+    // 仅 parseQuestionContext 与 runLocalAgentPlan 各触发一次（后者复用给 inferSemanticTimeIntent 与 scoreQuestionQuality）。
+    assert.equal(rawDefaultCalls.length, 2, `原问句无选项推理应只调用 2 次，实际：${rawDefaultCalls.join(', ')}`);
+
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {};
+    try {
+      setDefaultFortuneTimingModeProvider(() => 'natal');
+      const natalPlan = await runLocalAgentPlan('想看2027年5月10日运势如何？', { referenceYear: 2026 });
+      assert.equal(natalPlan.analysis.fortuneScope.focus, 'natal');
+    } finally {
+      setDefaultFortuneTimingModeProvider(null);
+      if (prevWindow === undefined) delete (globalThis as { window?: unknown }).window;
+      else (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  } finally {
+    setDefaultFortuneTimingModeProvider(null);
+    registerMultiTaskPredictor(original);
+  }
+});

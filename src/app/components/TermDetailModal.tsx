@@ -68,7 +68,8 @@ export function TermDetailModal({ session }: { session: TermModalSession }) {
   const category = term?.category ?? (hexagram ? `周易六十四卦 · ${hexagram.palace}宫` : fallback?.category ?? '词义参考');
   const subtitle = fallback?.subtitle ?? term?.summary ?? (hexagram && `上${hexagram.upper}下${hexagram.lower} · ${hexagram.palace}宫卦`);
   const showContext = Boolean(term && (fallback?.summary || fallback?.detail || fallback?.keywords?.length));
-  const showFallback = !term && !hexagram;
+  const loadingHex = Boolean(shouldLookupHex && !term && !match);
+  const showFallback = !term && !hexagram && !loadingHex;
   const panel = 'rounded-md border border-border bg-muted px-4 py-3';
   const keywords = fallback?.keywords?.length ? (
     <div className="flex flex-wrap gap-1.5">{fallback.keywords.map(keyword => <Badge key={keyword}>{keyword}</Badge>)}</div>
@@ -130,6 +131,12 @@ export function TermDetailModal({ session }: { session: TermModalSession }) {
               <span>维基文库校订版《周易》经文（仅作当前卦象参考）</span>
             </div>
           </>}
+          {loadingHex && (
+            <div role="status" aria-label="正在加载卦辞经文" className="grid gap-2">
+              <div className="ws-skeleton-block h-16 w-full rounded-md" />
+              <div className="ws-skeleton-block h-12 w-full rounded-md" />
+            </div>
+          )}
           {showFallback && <>
             {keywords}
             <section className={panel}>

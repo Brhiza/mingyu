@@ -6,7 +6,6 @@ import copy from './data/xiaoliuren-interpretation.json';
 
 import tables from './data/xiaoliuren.json';
 import { makeSnapshotTimeBasis } from '../prompt/reprompt/snapshot-verifier';
-import { SolarTime } from 'tyme4ts';
 import { trueSolarTime } from './astronomy/true-solar';
 import { buildTrueSolarTimeContext, divinationLunarDayTimestamp, effectiveDivinationTimestamp } from './shared/divination-clock';
 import { getSeasonState, getSolarTermPillarsAt, getVoidBranches } from './calendar';
@@ -263,12 +262,12 @@ export function calculateXiaoliuren(input: Input, now: string) {
     tags: [`起课口径：${data.ruleLabel}`, `占得宫：${data.primary.name}`, `时辰：${data.hourLabel}`],
     lines: [`顺数轨迹：月宫${data.sequence.month.name}；日宫${data.sequence.day.name}；时宫${data.primary.name}`, `${data.calculation.dayBoundary}；${data.numbers ? '三数独立取宫，历日仅作背景' : data.calculation.leapMonthRule}`, ...(discrepancy ? [discrepancy] : [])],
   };
-  return { timeBasis: makeSnapshotTimeBasis(now, input.divinationTime, '起盘时间无效。').timeBasis, data, summary, prompt: buildPrompt(data, input.question, input.prompt, now) };
+  return { timeBasis: makeSnapshotTimeBasis(now, input.divinationTime, '起盘时间无效。').timeBasis, data, summary, prompt: buildPrompt(data, input.question, input.prompt) };
 }
 
 const schoolGuidance = tables.schoolGuidance;
 
-export function promptForXiaoliuren(value: unknown, question: string, options: Input['prompt'], now: string) {
+export function promptForXiaoliuren(value: unknown, question: string, options: Input['prompt'], _now: string) {
   const data = (value && typeof value === 'object' ? value : undefined) as (Data & { pointSnapshotTime?: unknown }) | undefined;
   if (!data || !['common', 'duoneng'].includes(data.rule) || typeof data.timestamp !== 'number' || !Number.isFinite(data.timestamp)) throw snapshotTampered('小六壬盘面缺少起课时间或口径。');
   const settings = xiaoliurenInput.shape.xiaoliuren.parse({
@@ -281,10 +280,10 @@ export function promptForXiaoliuren(value: unknown, question: string, options: I
   const canonical = createData(new Date(data.timestamp), settings?.rule ?? 'common', settings);
   const { pointSnapshotTime: _time, ...chart } = data;
   assertSavedSnapshotMatch(chart, canonical, '小六壬盘面与起课时间或口径不一致。');
-  return buildPrompt(canonical, question, options, now);
+  return buildPrompt(canonical, question, options);
 }
 
-function buildPrompt(data: Data, question: string, options: Input['prompt'], now: string, includeQuestion = true) {
+function buildPrompt(data: Data, question: string, options: Input['prompt'], includeQuestion = true) {
   const selection = resolvePromptSelection('xiaoliuren', options);
   const schools = formatSchoolGuidance(options?.schools, data.numbers ? {
     ...schoolGuidance,
@@ -318,7 +317,6 @@ function buildPrompt(data: Data, question: string, options: Input['prompt'], now
   const mDetail = data.evidenceAnalysis.palaceDetails.month;
   const hDetail = data.evidenceAnalysis.palaceDetails.hour;
   const dDetail = data.evidenceAnalysis.palaceDetails.day;
-  const sanGong = data.evidenceAnalysis.sanGongAnalysis;
   const hourBranch = data.ganzhi.hour.slice(-1);
   const monthBranch = data.ganzhi.month.slice(-1);
   const dayVoids = getVoidBranches(data.ganzhi.day);

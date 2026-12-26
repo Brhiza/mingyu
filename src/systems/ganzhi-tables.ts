@@ -5,9 +5,7 @@
 
 import tables from './data/ganzhi.json';
 import {
-  HEAVENLY_STEMS,
   EARTHLY_BRANCHES,
-  SIXTY_CYCLE,
   SIXTY_CYCLE_INDEX,
   type HeavenlyStem,
   type EarthlyBranch,

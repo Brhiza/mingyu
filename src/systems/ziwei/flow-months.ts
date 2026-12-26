@@ -37,15 +37,19 @@ export async function formatRequestedFlowMonths(
   data: ZiweiExactData,
   months: FortuneScope['months'],
   refTs?: number,
-  options?: { validFrom?: number } & Pick<FortuneScope, 'springFestival' | 'calendarPeriods'>,
+  options?: { validFrom?: number; prepared?: ReturnType<typeof restoreZiweiFlowChart> } & Pick<FortuneScope, 'springFestival' | 'calendarPeriods'>,
 ) {
   if (!months.length) return '';
-  const restored = restoreZiweiFlowChart(data);
+  const restored = options?.prepared ?? restoreZiweiFlowChart(data);
   if (!restored) return '';
   const { rules } = data.basis;
   const { chart, clock, birthTimestamp } = restored;
   const birthCivilDate = (await clock.read(birthTimestamp, false)).wall;
   const tzAt = clock.readCivilOffset;
+  const starIdxByName = new Map<string, number>();
+  for (const pal of data.natal.palaces) {
+    for (const s of [...pal.majorStars, ...pal.minorStars]) starIdxByName.set(s.name, pal.index);
+  }
   // 春节按排盘钟表正月初一起点裁界。晚子进日与真太阳时可能令该瞬时落在民用相邻月。
   const festival = options?.springFestival;
   const effectiveMonths = [...months];
@@ -136,10 +140,6 @@ export async function formatRequestedFlowMonths(
         const stackSources: string[] = [];
         const targetPal = data.natal.palaces[mJi.targetIndex];
         const oppPal = data.natal.palaces[(mJi.targetIndex + 6) % 12];
-        const starIdxByName = new Map<string, number>();
-        for (const pal of data.natal.palaces) {
-          for (const s of [...pal.majorStars, ...pal.minorStars]) starIdxByName.set(s.name, pal.index);
-        }
         const hitsTargetLine = (idx?: number) => idx !== undefined && (idx === mJi.targetIndex || idx === (mJi.targetIndex + 6) % 12);
         if (targetPal && [...targetPal.majorStars, ...targetPal.minorStars].some((s) => s.mutagen === '忌')) {
           stackSources.push('生年同宫');

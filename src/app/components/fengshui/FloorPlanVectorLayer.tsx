@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { createClientId } from '../../../lib/client-id';
 import {
   getVectorRoomMeta,
   type FloorPlanVectorPlan,
@@ -55,6 +56,14 @@ export function FloorPlanVectorLayer({
     };
   };
 
+  const capturePointer = (pointerId: number) => {
+    try {
+      svgRef.current?.setPointerCapture(pointerId);
+    } catch {
+      // Touch pointer may already be cancelled before capture attaches.
+    }
+  };
+
   const handleBackgroundDown = (event: React.PointerEvent<SVGSVGElement>) => {
     if (disabled) return;
     const pt = toPct(event.clientX, event.clientY);
@@ -63,7 +72,7 @@ export function FloorPlanVectorLayer({
     if (tool === 'drawRoom') {
       event.preventDefault();
       event.stopPropagation();
-      event.currentTarget.setPointerCapture(event.pointerId);
+      capturePointer(event.pointerId);
       setDrag({ kind: 'freehand', points: [pt] });
       return;
     }
@@ -71,7 +80,7 @@ export function FloorPlanVectorLayer({
     if (tool === 'mainDoor' || tool === 'roomDoor' || tool === 'window') {
       event.preventDefault();
       event.stopPropagation();
-      const id = `vo_${Date.now().toString(36)}`;
+      const id = createClientId('vo');
       const opening = snapOpeningToNearestWall(pt, plan, tool, id);
       onChangePlan({
         ...plan,
@@ -170,10 +179,12 @@ export function FloorPlanVectorLayer({
         'fs-vector-layer absolute inset-0 z-[6] h-full w-full touch-none select-none',
         disabled ? 'pointer-events-none' : isDrawingMode ? 'cursor-crosshair' : 'cursor-default',
       ].join(' ')}
+      aria-label="户型图矢量编辑画布"
       onPointerDown={handleBackgroundDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={() => setDrag(null)}
+      onLostPointerCapture={() => setDrag(null)}
     >
       <defs>
         <marker id="fs-hazard-arrow" viewBox="0 0 6 6" refX="4.5" refY="3" markerWidth="4" markerHeight="4" orient="auto-start-reverse">
@@ -233,7 +244,7 @@ export function FloorPlanVectorLayer({
               if (!pt) return;
               event.stopPropagation();
               onSelectId(room.id);
-              svgRef.current?.setPointerCapture(event.pointerId);
+              capturePointer(event.pointerId);
               setDrag({ kind: 'moveRoom', id: room.id, startX: pt.x, startY: pt.y, origX: room.x, origY: room.y });
             }}
           >
@@ -273,7 +284,7 @@ export function FloorPlanVectorLayer({
                   const pt = toPct(event.clientX, event.clientY);
                   if (!pt) return;
                   event.stopPropagation();
-                  svgRef.current?.setPointerCapture(event.pointerId);
+                  capturePointer(event.pointerId);
                   setDrag({ kind: 'resizeRoom', id: room.id, startX: pt.x, startY: pt.y, origW: room.width, origH: room.height });
                 }}
               />
@@ -305,7 +316,7 @@ export function FloorPlanVectorLayer({
               if (!pt) return;
               event.stopPropagation();
               onSelectId(op.id);
-              svgRef.current?.setPointerCapture(event.pointerId);
+              capturePointer(event.pointerId);
               setDrag({ kind: 'moveOpening', id: op.id, startX: pt.x, startY: pt.y, x1: op.x1, y1: op.y1, x2: op.x2, y2: op.y2 });
             }}
           >

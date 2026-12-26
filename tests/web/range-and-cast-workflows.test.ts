@@ -2097,4 +2097,87 @@ describe("divination and ai state primitives", () => {
       'sydf-v2',
     );
   });
+
+  test('ScrollableCardDeckPanel 原生 passive:false 横向滚轮监听及洗牌节点重建正确重绑', async (t) => {
+    const { createHookRunner } = await import('./react-harness');
+    const { ScrollableCardDeckPanel } = await import('../../src/app/components/divination/CardDeckFan');
+    const makeStage = () => {
+      const listeners: Array<{ fn: (event: WheelEvent) => void; opts?: AddEventListenerOptions }> = [];
+      let removed = 0;
+      return {
+        addEventListener(type: string, fn: (event: WheelEvent) => void, opts?: AddEventListenerOptions) {
+          if (type === 'wheel') listeners.push({ fn, opts });
+        },
+        removeEventListener(type: string, fn: (event: WheelEvent) => void) {
+          if (type !== 'wheel') return;
+          const idx = listeners.findIndex((entry) => entry.fn === fn);
+          if (idx >= 0) {
+            listeners.splice(idx, 1);
+            removed += 1;
+          }
+        },
+        listeners,
+        get removed() { return removed; },
+      };
+    };
+
+    const runner = createHookRunner();
+    t.after(runner.dispose);
+    const activeTrail: Array<number | null> = [];
+    const renderPanel = (isShuffling: boolean) => runner.render(() =>
+      ScrollableCardDeckPanel({
+        fanCount: 5,
+        pickedIndices: [],
+        isShuffling,
+        isBusy: false,
+        shuffleSeed: 1,
+        nextPositionName: '现状',
+        onPickCard() {},
+        onShuffle() {},
+        onActiveIndexChange: (idx) => activeTrail.push(idx),
+      }));
+
+    // 初始非洗牌态：无合成 onWheel，挂载后绑定 passive:false 原生 listener
+    let tree = renderPanel(false);
+    const stage1Props = findProps(tree, (p) => p.role === 'slider');
+    assert.ok(stage1Props);
+    assert.equal(stage1Props.onWheel, undefined);
+    const stage1 = makeStage();
+    stage1Props.ref(stage1);
+    tree = renderPanel(false);
+    assert.equal(stage1.listeners.length, 1);
+    assert.equal(stage1.listeners[0]?.opts?.passive, false);
+
+    // 纵向滚轮不阻止默认行为；横向滚轮阻止默认行为并切换弹起牌
+    let verticalPrevented = false;
+    stage1.listeners[0]!.fn({ deltaX: 0, deltaY: 30, shiftKey: false, preventDefault() { verticalPrevented = true; } } as unknown as WheelEvent);
+    assert.equal(verticalPrevented, false);
+    const initialActive = activeTrail.at(-1);
+    let horizontalPrevented = false;
+    stage1.listeners[0]!.fn({ deltaX: 25, deltaY: 0, shiftKey: false, preventDefault() { horizontalPrevented = true; } } as unknown as WheelEvent);
+    assert.equal(horizontalPrevented, true);
+    renderPanel(false);
+    assert.equal(activeTrail.at(-1), (initialActive ?? 2) + 1);
+
+    // 进入洗牌态：旧节点卸载并解绑 listener
+    stage1Props.ref(null);
+    tree = renderPanel(true);
+    assert.equal(findProps(tree, (p) => p.role === 'slider'), undefined);
+    assert.equal(stage1.listeners.length, 0);
+    assert.equal(stage1.removed, 1);
+
+    // 洗牌结束重建 stage2：重新绑定 passive:false listener 且保持卸载清理
+    tree = renderPanel(false);
+    const stage2Props = findProps(tree, (p) => p.role === 'slider');
+    assert.ok(stage2Props);
+    assert.equal(stage2Props.onWheel, undefined);
+    const stage2 = makeStage();
+    stage2Props.ref(stage2);
+    renderPanel(false);
+    assert.equal(stage2.listeners.length, 1);
+    assert.equal(stage2.listeners[0]?.opts?.passive, false);
+    runner.dispose();
+    assert.equal(stage2.listeners.length, 0);
+    assert.equal(stage2.removed, 1);
+  });
 });

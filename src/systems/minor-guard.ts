@@ -42,7 +42,7 @@ export function civilYmdFromIso(iso: string | undefined, fallbackNow = true): Ci
   if (iso) {
     const trimmed = iso.trim();
     const localMatch = /^(\d{4})-(\d{2})-(\d{2})(?:[T\s]|$)/u.exec(trimmed);
-    if (localMatch && !trimmed.endsWith('Z')) {
+    if (localMatch && !/Z$/i.test(trimmed)) {
       const year = Number(localMatch[1]);
       const month = Number(localMatch[2]);
       const day = Number(localMatch[3]);

@@ -35,7 +35,7 @@ export function nearestLagnaChange(
   };
   type Probe = ReturnType<typeof at>;
   const origin = at(0);
-  if (origin.sign !== natalSign) return;
+  if (origin.sign !== natalSign) return undefined;
   const hits: Array<{ delta: number; nextSign: number; axisFlip: boolean }> = [];
   const visit = (a: Probe, b: Probe) => {
     const span = b.seconds - a.seconds;
@@ -59,7 +59,8 @@ export function nearestLagnaChange(
   visit(at(-43200), origin);
   visit(origin, at(43200));
   const hit = hits.sort((a, b) => Math.abs(a.delta) - Math.abs(b.delta))[0];
-  if (!hit) return;
+  if (!hit) return undefined;
   const time = timestamp + hit.delta * 1000;
   if (isVedicEphemerisYear(new Date(time).getUTCFullYear())) return { time, ...hit };
+  return undefined;
 }

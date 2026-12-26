@@ -117,7 +117,7 @@ function describeZhugeNumerology(digits: readonly number[]) {
   return `数理参看（河图数五行与先天八卦取象参考，非原书签序）：尾数五行 ${elements}；先天数取象上${upper}下${lower}、第${movingLine}爻动。`;
 }
 
-function buildSignPrompt(data: SignData, question: string, options: Input['prompt'], now: string) {
+function buildSignPrompt(data: SignData, question: string, options: Input['prompt']) {
   const selected = resolvePromptSelection('zhuge', options);
   const detail = data.interpretation;
   const castTag = data.mode === 'numbers'
@@ -160,7 +160,7 @@ function buildSignPrompt(data: SignData, question: string, options: Input['promp
   return { text: user };
 }
 
-function buildCoinsPrompt(data: CoinData, question: string, options: Input['prompt'], now: string) {
+function buildCoinsPrompt(data: CoinData, question: string, options: Input['prompt']) {
   const selected = resolvePromptSelection('zhuge', options);
   const interpretation = data.interpretation;
   const classical = interpretation.classicalImage;
@@ -193,7 +193,7 @@ function buildCoinsPrompt(data: CoinData, question: string, options: Input['prom
 
 export async function calculateZhuge(
   input: Input,
-  now: string,
+  _now: string,
   source?: () => number,
   staticDataset?: StaticDatasetLoader,
 ) {
@@ -221,7 +221,7 @@ export async function calculateZhuge(
         tags: ['五枚铜钱', `卦象：${data.symbol}`, data.name, data.grade],
         lines: [data.poem],
       },
-      prompt: buildCoinsPrompt(data, input.question, input.prompt, now),
+      prompt: buildCoinsPrompt(data, input.question, input.prompt),
     };
   }
 
@@ -236,7 +236,7 @@ export async function calculateZhuge(
         tags: [`数字：${data.numbers.join('·')}`, `第${data.number}签`],
         lines: [data.sign.poem],
       },
-      prompt: buildSignPrompt(data, input.question, input.prompt, now),
+      prompt: buildSignPrompt(data, input.question, input.prompt),
     };
   }
 
@@ -250,7 +250,7 @@ export async function calculateZhuge(
       tags: [`三字：${data.text}`, `第${data.number}签`],
       lines: [data.sign.poem],
     },
-    prompt: buildSignPrompt(data, input.question, input.prompt, now),
+    prompt: buildSignPrompt(data, input.question, input.prompt),
   };
 }
 
@@ -265,7 +265,7 @@ export async function promptForZhuge(
   value: unknown,
   question: string,
   options: Input['prompt'],
-  now: string,
+  _now: string,
   staticDataset?: StaticDatasetLoader,
 ) {
   const raw = (value && typeof value === 'object' ? value : undefined) as
@@ -295,7 +295,7 @@ export async function promptForZhuge(
       throw snapshotTampered('诸葛神数铜钱卦象资料无效或已被篡改。');
     }
     assertSavedSnapshotMatch(raw, expected, '卦面或五枚铜钱的结果与卦象不一致。');
-    return buildCoinsPrompt(expected, question, options, now);
+    return buildCoinsPrompt(expected, question, options);
   }
 
   if (raw.mode === 'numbers') {
@@ -314,7 +314,7 @@ export async function promptForZhuge(
       throw snapshotTampered('诸葛神数数字取签资料无效或已被篡改。');
     }
     assertSavedSnapshotMatch(raw, expected, '取数或签面与输入的数字不一致。');
-    return buildSignPrompt(expected, question, options, now);
+    return buildSignPrompt(expected, question, options);
   }
 
   if (raw.mode !== 'text' || typeof raw.text !== 'string') {
@@ -328,5 +328,5 @@ export async function promptForZhuge(
     throw snapshotTampered('诸葛神数测字资料无效或已被篡改。');
   }
   assertSavedSnapshotMatch(raw, expected, '笔画、取数或签面与输入的三字不一致。');
-  return buildSignPrompt(expected, question, options, now);
+  return buildSignPrompt(expected, question, options);
 }

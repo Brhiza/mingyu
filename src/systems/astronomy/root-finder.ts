@@ -55,6 +55,7 @@ export function secantCandidate(
     current = estimate;
     value = sample(current);
   }
+  return undefined;
 }
 
 /** Lift one small angular arc onto the same branch as its left endpoint. */

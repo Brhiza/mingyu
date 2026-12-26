@@ -9,7 +9,9 @@ import {
 } from 'lucide-react';
 import type { PersonalCase } from '../../web/workspace/cases-store';
 import type { HomeFortunePreview } from '../hooks/useHomeFortunePreview';
+import { warnDev } from '../../lib/dev-log';
 import { cn } from '../../lib/utils';
+import { shouldAllowIdlePrefetch } from '../preload-scheduler';
 import { AgentChatPanel, type AgentChatPanelProps } from './AgentChatPanel';
 
 export interface HomeFortuneBarProps {
@@ -167,9 +169,12 @@ export function HomePage({
     { label: '工具箱', Icon: LayoutGrid, open: () => onOpenCustomShortcutTarget('tools') },
   ];
   React.useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !shouldAllowIdlePrefetch()) return;
     const timer = window.setTimeout(() => {
-      void import('../../router-model/neural-engine');
+      if (!shouldAllowIdlePrefetch() || globalThis.navigator?.onLine === false) return;
+      void import('../../router-model/neural-engine').catch((error) => {
+        warnDev('HomePage', '预热端侧路由模型失败', error);
+      });
     }, 800);
     return () => window.clearTimeout(timer);
   }, []);

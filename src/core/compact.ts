@@ -206,7 +206,7 @@ export async function unpackRepromptToken(token: string, maxBytes?: number, cont
   return { ...result, data: cloneJsonValue(result.data) };
 }
 
-function compactPagination(result: CompactableCalculationResult) {
+function compactPagination(result: CompactableCalculationResult, clone: boolean) {
   const data = result.data;
   const savedRange = asRecord(data.range);
   const pageSize = result.method === 'qizheng-range' ? asRecord(asRecord(data.input)?.range)?.pageSize : undefined;
@@ -231,32 +231,32 @@ function compactPagination(result: CompactableCalculationResult) {
     ...(comparisonPage && 'nextOffset' in comparisonPage ? { comparison: { ...comparisonPage, total: comparison?.variableTotal } } : {}),
     ...(period && 'nextCursor' in period ? { period } : {}),
   };
-  return Object.keys(pagination).length ? { pagination: structuredClone(pagination) } : {};
+  return Object.keys(pagination).length ? { pagination: clone ? structuredClone(pagination) : pagination } : {};
 }
 
-function compactFields(result: CompactableCalculationResult) {
+function compactFields(result: CompactableCalculationResult, clone: boolean) {
   return {
     version: result.version,
     method: result.method,
     currentTime: result.currentTime,
-    ...(result.summary !== undefined ? { summary: structuredClone(result.summary) } : {}),
-    prompt: structuredClone(result.prompt),
-    ...compactPagination(result),
-    ...(result.promptOptions !== undefined ? { promptOptions: structuredClone(result.promptOptions) } : {}),
+    ...(result.summary !== undefined ? { summary: clone ? structuredClone(result.summary) : result.summary } : {}),
+    prompt: clone ? structuredClone(result.prompt) : result.prompt,
+    ...compactPagination(result, clone),
+    ...(result.promptOptions !== undefined ? { promptOptions: clone ? structuredClone(result.promptOptions) : result.promptOptions } : {}),
     ...(result.outputLanguage !== undefined ? { outputLanguage: result.outputLanguage } : {}),
   };
 }
 
 /** 将调用方持有的完整计算结果转为精简响应。 */
 export async function toCompactResult(result: CompactableCalculationResult, maxBytes?: number, context?: RuntimeContext) {
-  const compact = compactFields(result);
+  const compact = compactFields(result, true);
   const repromptToken = await packSnapshot(result, maxBytes ?? MAX_DECOMPRESSED_BYTES, context, true);
   return { ...compact, repromptToken };
 }
 
 /** Internal handoff before any caller receives the full result. */
 export async function compactCalculationResult(result: CompactableCalculationResult, maxBytes = MAX_DECOMPRESSED_BYTES, context?: RuntimeContext) {
-  const compact = compactFields(result);
+  const compact = compactFields(result, false);
   checkFreshCompactBudget(result, context);
   const snapshot = repromptSnapshot(result);
   const timingMode = rebuildTimingMode(snapshot.method, asRecord(snapshot.data)?.timingMode);

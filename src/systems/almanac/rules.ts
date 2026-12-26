@@ -1,5 +1,5 @@
 import reference from './data/rules-reference.json';
-import { JulianDay, type SolarDay } from 'tyme4ts';
+import type { SolarDay } from 'tyme4ts';
 import { getJulianDaySixtyCycleIndex, getSolarTerm } from '../calendar';
 import {
   EARTHLY_BRANCHES,

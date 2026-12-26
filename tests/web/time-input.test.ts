@@ -1071,4 +1071,284 @@ describe("true solar location and toolbar", () => {
     assert.equal(findProps(tree, (p) => p.id === 'self-birth-time-input'), undefined);
     assert.ok(findProps(tree, (p) => p.id === 'self-time-index-input'));
   });
+
+  test('WheelColumnsView 改用原生 passive:false wheel 监听，列切换与 active 开关正确解绑重绑', (t) => {
+    setGlobal(t, 'window', {
+      requestAnimationFrame: () => 1,
+      cancelAnimationFrame: () => {},
+      setTimeout: () => 1,
+      clearTimeout: () => {},
+    });
+    const makeNode = () => {
+      const wheelListeners: Array<{ fn: (event: WheelEvent) => void; opts?: AddEventListenerOptions }> = [];
+      let removed = 0;
+      return {
+        scrollTop: 0,
+        scrollTo({ top }: { top: number }) { this.scrollTop = top; },
+        addEventListener(type: string, fn: (event: WheelEvent) => void, opts?: AddEventListenerOptions) {
+          if (type === 'wheel') wheelListeners.push({ fn, opts });
+        },
+        removeEventListener(type: string, fn: (event: WheelEvent) => void) {
+          if (type !== 'wheel') return;
+          const idx = wheelListeners.findIndex((entry) => entry.fn === fn);
+          if (idx >= 0) {
+            wheelListeners.splice(idx, 1);
+            removed += 1;
+          }
+        },
+        wheelListeners,
+        get removed() { return removed; },
+      };
+    };
+
+    const runner = createHookRunner();
+    t.after(runner.dispose);
+    const changes: string[][] = [];
+    const baseCols = [
+      { key: 'a', label: '列A', options: [{ value: '0', label: '零' }, { value: '1', label: '一' }, { value: '2', label: '二' }] },
+      { key: 'b', label: '列B', options: [{ value: 'x', label: '甲' }, { value: 'y', label: '乙' }] },
+    ];
+    const renderWheel = (active: boolean, columns = baseCols, value = ['0', 'x']) => runner.render(() =>
+      WheelColumnsView({ active, columns, value, onChange: (next) => changes.push(next) }));
+    const getColumnRefs = (tree: unknown) => {
+      const refs: Array<{ label: string; ref: (el: unknown) => void; onWheel?: unknown }> = [];
+      const walk = (node: unknown) => {
+        if (Array.isArray(node)) {
+          node.forEach(walk);
+        } else if (node && typeof node === 'object' && 'props' in node) {
+          const props = (node as { props: Record<string, any> }).props;
+          if (props.role === 'listbox') refs.push({ label: props['aria-label'], ref: props.ref, onWheel: props.onWheel });
+          walk(props.children);
+        }
+      };
+      walk(tree);
+      return refs;
+    };
+
+    const elA = makeNode();
+    const elB = makeNode();
+    let cols = getColumnRefs(renderWheel(true));
+    assert.equal(cols.length, 2);
+    assert.equal(cols[0]?.onWheel, undefined);
+    assert.equal(cols[1]?.onWheel, undefined);
+    cols[0]!.ref(elA);
+    cols[1]!.ref(elB);
+    assert.equal(elA.wheelListeners.length, 1);
+    assert.equal(elA.wheelListeners[0]?.opts?.passive, false);
+    assert.equal(elB.wheelListeners.length, 1);
+    assert.equal(elB.wheelListeners[0]?.opts?.passive, false);
+
+    // 真实触发 wheel（deltaY 足够）应阻止默认行为并切换选项
+    let prevented = false;
+    elA.wheelListeners[0]!.fn({ deltaY: 20, preventDefault() { prevented = true; } } as unknown as WheelEvent);
+    assert.equal(prevented, true);
+    assert.equal(changes.at(-1)?.[0], '1');
+
+    // 微小 deltaY 不阻止默认行为
+    let tinyPrevented = false;
+    elB.wheelListeners[0]!.fn({ deltaY: 2, preventDefault() { tinyPrevented = true; } } as unknown as WheelEvent);
+    assert.equal(tinyPrevented, false);
+
+    // active 切为 false 应解绑所有列监听
+    renderWheel(false);
+    assert.equal(elA.wheelListeners.length, 0);
+    assert.equal(elB.wheelListeners.length, 0);
+
+    // active 切回 true 且列变更（移除列B并新增列C）应绑定新节点并保持旧节点解绑
+    const elC = makeNode();
+    const nextCols = [
+      baseCols[0]!,
+      { key: 'c', label: '列C', options: [{ value: 'm', label: '丙' }, { value: 'n', label: '丁' }] },
+    ];
+    cols = getColumnRefs(renderWheel(true, nextCols, ['1', 'm']));
+    cols[0]!.ref(elA);
+    cols[1]!.ref(elC);
+    assert.equal(elA.wheelListeners.length, 1);
+    assert.equal(elB.wheelListeners.length, 0);
+    assert.equal(elC.wheelListeners.length, 1);
+    assert.equal(elC.wheelListeners[0]?.opts?.passive, false);
+
+    // 卸载时清理全部监听
+    runner.dispose();
+    assert.equal(elA.wheelListeners.length, 0);
+    assert.equal(elC.wheelListeners.length, 0);
+  });
+});
+
+describe("wave 3 ui a11y and css hygiene", () => {
+  test('SegmentedControl、AlmanacForm、ManualCastStudio 与 DivinationFormLayout 暴露必要无障碍属性', async (t) => {
+    ignoreComponentCss(t);
+    const { SegmentedControl } = await import('../../src/components/ui/segmented-control');
+    const unlabeled = renderToStaticMarkup(createElement(SegmentedControl, {
+      value: 'a', options: [{ value: 'a', label: '甲' }, { value: 'b', label: '乙' }], onChange: noop,
+    }));
+    assert.equal(unlabeled.includes('aria-label='), false);
+    const labeled = renderToStaticMarkup(createElement(SegmentedControl, {
+      value: 'a', ariaLabel: '模式选择', options: [{ value: 'a', label: '甲' }, { value: 'b', label: '乙' }], onChange: noop,
+    }));
+    assert.match(labeled, /role="group"[^>]*aria-label="模式选择"/);
+
+    const { AlmanacForm } = await import('../../src/app/components/divination/AlmanacForm');
+    const almanacHtml = renderToStaticMarkup(createElement(AlmanacForm, {
+      topic: 'move', customKeyword: '', startDate: '2026-12-26', endDate: '2026-12-30', nowDateStr: '2026-12-26',
+      weekendPref: 'any', timePrefs: [], participants: [],
+      includeBaziMatch: false, includeMoonPhase: false,
+      onChangeTopic: noop, onChangeCustomKeyword: noop, onChangeStartDate: noop, onChangeEndDate: noop,
+      onChangeWeekendPref: noop, onChangeTimePrefs: noop, onChangeIncludeBaziMatch: noop, onChangeIncludeMoonPhase: noop,
+      onChangeParticipants: noop,
+    }));
+    assert.ok(almanacHtml.includes('aria-label="日期偏好"'));
+    assert.ok(almanacHtml.includes('aria-label="时段偏好"'));
+    assert.ok(almanacHtml.includes('aria-label="附加信息"'));
+
+    const { DivinationFormLayout } = await import('../../src/app/components/divination/DivinationFormLayout');
+    const layoutHtml = renderToStaticMarkup(createElement(DivinationFormLayout, {
+      method: 'almanac', formError: '请补全日期', showSubmit: false, onSubmit: noop,
+    }));
+    assert.match(layoutHtml, /role="alert"[^>]*workspace-ui-form-error/);
+
+    const { useInteractiveLiuyaoParts } = await import('../../src/app/components/divination/ManualCastStudio');
+    const runner = createHookRunner();
+    const parts = runner.render(() => useInteractiveLiuyaoParts({
+      mode: 'manual', coinThrows: [], manualYaos: [7, 8, 7, 8, 7, 8], yarrowLines: [], isShaking: false,
+      onRequestShakeCoin: noop, onUpdateCoins: noop, onUpdateManual: noop, onUpdateYarrow: noop,
+    }));
+    const manualHtml = renderToStaticMarkup(createElement('div', null, parts.rightContent));
+    assert.equal((manualHtml.match(/aria-pressed="true"/g) ?? []).length, 6);
+    assert.equal((manualHtml.match(/aria-pressed="false"/g) ?? []).length, 18);
+    runner.dispose();
+  });
+
+  test('22 份 CSS 括号平衡、tokens.css 五套主题完整且已清理孤儿规则不再残留', () => {
+    const root = path.resolve(import.meta.dirname, '../..');
+    const walkCss = (dir: string, out: string[] = []): string[] => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walkCss(full, out);
+        else if (entry.name.endsWith('.css')) out.push(full);
+      }
+      return out;
+    };
+    const cssFiles = [...walkCss(path.join(root, 'src/styles')), ...walkCss(path.join(root, 'src/app/components/boards'))];
+    assert.equal(cssFiles.length, 22);
+    const removedTokens = [
+      'bz-computed-grid', 'bz-relations-bar', 'ziwei-patterns-list', 'ziwei-pattern-item',
+      'divination-extra-panel', 'live-dock-bg-toggle', 'live-dock-chat-empty',
+      'workspace-prompt-preview-summary', 'workspace-prompt-question-input', 'workspace-ui-panel-head',
+      'ws-scroll-fade-lg', 'resultSkeletonShimmer', 'ws-tab-indicator-in',
+      'ai-analysis-spin', 'ai-chat-thinking-pulse',
+      '--workspace-canvas-mid', '--workspace-radius-card', '--workspace-radius-control', '--workspace-card-pad',
+    ];
+    for (const file of cssFiles) {
+      const stripped = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      let depth = 0;
+      for (const ch of stripped) {
+        if (ch === '{') depth++;
+        else if (ch === '}') depth--;
+        assert.ok(depth >= 0, `${file} 出现多余的右花括号`);
+      }
+      assert.equal(depth, 0, `${file} 花括号未闭合`);
+      for (const token of removedTokens) {
+        assert.equal(stripped.includes(token), false, `${file} 不应再残留孤儿标识 ${token}`);
+      }
+      if (path.basename(file) === 'app-controls.css') {
+        assert.equal(/(?<![a-zA-Z0-9_-])form-row(?![a-zA-Z0-9_-])/.test(stripped), false, 'app-controls.css 不应残留孤儿 .form-row');
+      }
+      if (path.basename(file) === 'result-workbench.css') {
+        assert.equal(stripped.includes('ai-analysis-blink'), false, 'result-workbench.css 不应重复定义 ai-analysis-blink');
+      }
+    }
+
+    const tokens = fs.readFileSync(path.join(root, 'src/styles/tokens.css'), 'utf8');
+    const utilityPages = new Map<string, string>();
+    for (const [, name, rule] of tokens.matchAll(/(?:^|\n)@utility\s+([a-z0-9-]+)\s*\{([^}]+)\}/g)) {
+      const page = /--surface-page:\s*(#[a-f0-9]+)\s*;/i.exec(rule)?.[1];
+      if (page) utilityPages.set(name, page);
+    }
+    const bg: Record<string, string[]> = { light: [], dark: [] };
+    for (const [, dark, accent, rule] of tokens.matchAll(/(?:^|\n):root(\[data-theme='dark'\])?(?:\[data-accent-theme='([a-z0-9-]+)'\])?\s*\{([^}]+)\}/g)) {
+      const direct = /--surface-page:\s*(#[a-f0-9]+)\s*;/i.exec(rule)?.[1];
+      const applied = /@apply\s+([^;]+);/i.exec(rule)?.[1]?.split(/\s+/).map((n) => utilityPages.get(n)).find(Boolean);
+      if (direct ?? applied) bg[dark ? 'dark' : 'light']!.push(accent ?? 'blossom');
+    }
+    assert.ok(bg.light!.length >= 5, `浅色主题数量异常：${bg.light!.join(',')}`);
+    assert.deepEqual([...bg.light!].sort(), [...bg.dark!].sort());
+  });
+
+  test('ConnectPage 卸载或超时中止探测后不再发起后续请求也不再更新状态', async (t) => {
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    let scheduledTimeout: (() => void) | null = null;
+    let cleared = 0;
+    const calls: string[] = [];
+    let apiMode: 'hang' | 'ok' = 'hang';
+    const fakeWindow = Object.assign(new EventTarget(), {
+      location: { origin: 'http://127.0.0.1:4173' },
+      setTimeout(fn: () => void) { scheduledTimeout = fn; return 1 as unknown as number; },
+      clearTimeout() { cleared++; scheduledTimeout = null; },
+    });
+    setGlobal(t, 'window', fakeWindow);
+    setGlobal(t, 'fetch', (url: string, init?: RequestInit) => {
+      calls.push(String(url));
+      if (apiMode === 'ok' && String(url).endsWith('/api/methods')) {
+        return Promise.resolve(new Response(JSON.stringify({ methods: ['bazi'] }), {
+          status: 200, headers: { 'content-type': 'application/json' },
+        }));
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+      });
+    });
+
+    const { ConnectPage } = await import('../../src/app/components/ConnectPage');
+    const findProbeButton = (tree: unknown) => {
+      const header = findProps(tree, (props) => props.title === '开发者接入' && Boolean(props.rightSlot));
+      assert.ok(header);
+      const btn = findProps(header.rightSlot, (props) =>
+        typeof props.onClick === 'function' && Array.isArray(props.children) && props.children.some((c) => String(c).includes('测试连通')));
+      assert.ok(btn);
+      return btn.onClick as () => void;
+    };
+
+    // 1. 卸载中止：只发起一次 /api/methods，不再发 /mcp，且不回写 probeState
+    const r1 = createHookRunner();
+    findProbeButton(r1.render(() => ConnectPage({})))();
+    assert.deepEqual(calls, ['http://127.0.0.1:4173/api/methods']);
+    r1.dispose();
+    await pause(20);
+    assert.deepEqual(calls, ['http://127.0.0.1:4173/api/methods'], '卸载后不应继续请求 /mcp');
+    const afterDisposeHtml = renderToStaticMarkup(r1.render(() => ConnectPage({})) as ReactElement);
+    assert.equal(afterDisposeHtml.includes('检测超时'), false);
+    assert.equal(afterDisposeHtml.includes('检测中'), false);
+    r1.dispose();
+
+    // 2. API 阶段 15 秒超时：不再带着已中止信号发 /mcp，并结算为「检测超时」
+    calls.length = 0;
+    const r2 = createHookRunner();
+    findProbeButton(r2.render(() => ConnectPage({})))();
+    assert.equal(calls.length, 1);
+    assert.ok(scheduledTimeout);
+    (scheduledTimeout as () => void)();
+    await pause(20);
+    assert.equal(calls.length, 1, '超时后不应继续请求 /mcp');
+    const timeoutHtml = renderToStaticMarkup(r2.render(() => ConnectPage({})) as ReactElement);
+    assert.ok(timeoutHtml.includes('检测超时'));
+    assert.ok(timeoutHtml.includes('未继续检测（已超时）'));
+    r2.dispose();
+
+    // 3. MCP 阶段 15 秒超时：保留 API 在线结果，并将 MCP 标为超时
+    calls.length = 0;
+    apiMode = 'ok';
+    const r3 = createHookRunner();
+    findProbeButton(r3.render(() => ConnectPage({})))();
+    await pause(20);
+    assert.equal(calls.length, 2);
+    assert.ok(scheduledTimeout);
+    (scheduledTimeout as () => void)();
+    await pause(20);
+    const mcpTimeoutHtml = renderToStaticMarkup(r3.render(() => ConnectPage({})) as ReactElement);
+    assert.ok(mcpTimeoutHtml.includes('部分可用'));
+    assert.ok(mcpTimeoutHtml.includes('远程 MCP：请求超时（15 秒）'));
+    assert.ok(cleared >= 3);
+    r3.dispose();
+  });
 });

@@ -16,7 +16,7 @@ function createSseLineFramer<Chunk extends string | Uint8Array>(
   let hasLinePart = false;
   return {
     push(chunk: Chunk, start = 0): number | undefined {
-      if (start === chunk.length) return;
+      if (start === chunk.length) return undefined;
       if (afterCr && codeAt(chunk, start) === 10) start++;
       afterCr = false;
       let partStart = start;
@@ -40,6 +40,7 @@ function createSseLineFramer<Chunk extends string | Uint8Array>(
         linePart(chunk, partStart, chunk.length);
         hasLinePart = true;
       }
+      return undefined;
     },
     hasPartialLine: () => hasLinePart,
   };
@@ -102,6 +103,7 @@ export function createSseTerminalScanner() {
         if (markerOffset > 0 && markerOffset < doneMarker.length) markerOffset = -1;
       }
       fieldOffset = 0;
+      return false;
     });
 
   return (chunk: Uint8Array): { event: SseTerminalEvent; end: number } | undefined => {
@@ -117,5 +119,6 @@ export function createSseTerminalScanner() {
     }
     const end = framer.push(chunk, start);
     if (end !== undefined) return { event: doneEvent, end };
+    return undefined;
   };
 }

@@ -860,3 +860,30 @@ test('embedQuery 128维语义向量支持跨表述检索、历史记录与灵感
   }, { currentYear: 2026, query: '明年2027年事业财运会有转折吗' });
   assert.ok(rankedFollowUps.length >= 2);
 });
+
+test('resolveLunarTarget returns undefined for non-digit malformed input without throwing', async () => {
+  const { resolveLunarTarget } = await import('../../src/router-model/date-range-parser.ts');
+  const ref = { year: 2026, month: 6, day: 15 };
+  const bounds = { minYear: 1900, maxYear: 2100 };
+  assert.equal(resolveLunarTarget('无数字文本', ref, bounds), undefined);
+  assert.equal(resolveLunarTarget('2026年', ref, bounds), undefined);
+  assert.deepEqual(resolveLunarTarget('2026年正月初一', ref, bounds), { year: 2026, month: 2, day: 17 });
+});
+
+test('question-clean 零 JSON 模块与 feature-query 重导出完全一致', async () => {
+  const clean = await import('../../src/router-model/question-clean.ts');
+  const fq = await import('../../src/router-model/feature-query.ts');
+  assert.equal(clean.PILLAR_RE, fq.PILLAR_RE);
+  assert.equal(clean.CONTRAST_PIVOT_SRC, fq.CONTRAST_PIVOT_SRC);
+  assert.equal(clean.NEGATED_CLAUSE_RE, fq.NEGATED_CLAUSE_RE);
+  assert.equal(clean.stripQuestionBackground, fq.stripQuestionBackground);
+  assert.equal(clean.stripNegatedClauses, fq.stripNegatedClauses);
+  assert.equal(clean.timingQuestion, fq.timingQuestion);
+  assert.equal(clean.futureDaysForQuestion, fq.futureDaysForQuestion);
+
+  const raw = '不问感情，只看明天事业\n\n【求测背景】\n过去已婚十年';
+  assert.equal(clean.stripQuestionBackground(raw), '不问感情，只看明天事业');
+  assert.deepEqual(clean.futureDaysForQuestion(raw), [{ offset: 1, label: '明日' }]);
+  assert.deepEqual(clean.timingQuestion(raw).match(clean.PILLAR_RE), null);
+  assert.deepEqual('甲子 丙寅'.match(clean.PILLAR_RE), ['甲子', '丙寅']);
+});

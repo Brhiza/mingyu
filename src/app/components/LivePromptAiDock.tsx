@@ -70,9 +70,14 @@ export function LivePromptAiDock({
   const [expanded, setExpanded] = React.useState(false);
   const [mobileView, setMobileView] = React.useState<'board' | 'assistant'>('board');
   const boardScrollYRef = React.useRef(0);
+  const restoreScrollRafRef = React.useRef<number | null>(null);
   const inspirationKey = React.useRef<number | undefined>(undefined);
   const closeExpanded = React.useCallback(() => setExpanded(false), []);
   useExpandableOverlay(aiReady && expanded, closeExpanded);
+
+  React.useEffect(() => () => {
+    if (restoreScrollRafRef.current !== null) window.cancelAnimationFrame(restoreScrollRafRef.current);
+  }, []);
 
   React.useEffect(() => {
     setMobileView('board');
@@ -108,6 +113,10 @@ export function LivePromptAiDock({
     : buildPromptFollowUps(method, null, 'general', new Date().getFullYear()), [method]);
 
   function selectMobileView(view: 'board' | 'assistant') {
+    if (restoreScrollRafRef.current !== null) {
+      window.cancelAnimationFrame(restoreScrollRafRef.current);
+      restoreScrollRafRef.current = null;
+    }
     if (view === 'assistant' && mobileView !== 'assistant') {
       boardScrollYRef.current = window.scrollY;
       setMobileView('assistant');
@@ -118,7 +127,8 @@ export function LivePromptAiDock({
     if (view === 'board') {
       setExpanded(false);
       const restoreY = boardScrollYRef.current;
-      window.requestAnimationFrame(() => {
+      restoreScrollRafRef.current = window.requestAnimationFrame(() => {
+        restoreScrollRafRef.current = null;
         window.scrollTo({ top: restoreY, behavior: 'instant' });
       });
     }

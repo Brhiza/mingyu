@@ -9,7 +9,6 @@ import {
   type FloorPlanMarker,
   type FloorPlanVectorPlan,
   type HouseProfile,
-  type VectorPoint,
   type VectorRoom,
 } from './fengshui-store';
 import {

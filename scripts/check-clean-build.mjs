@@ -5,6 +5,7 @@ import { createServer } from 'node:net';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { terminateChildProcess } from './browser-cdp.mjs';
 import { copyCheckWorkspace } from './check-workspace.mjs';
 
 const temporary = await mkdtemp(join(tmpdir(), 'mingyu-clean-build-'));
@@ -15,45 +16,48 @@ async function checkDev() {
   await new Promise((resolve, reject) => socket.close((error) => error ? reject(error) : resolve()));
   const tempRequire = createRequire(join(temporary, 'package.json'));
   const viteBin = join(dirname(tempRequire.resolve('vite/package.json')), 'bin/vite.js');
-  const server = spawn(process.execPath, [viteBin, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: temporary, stdio: 'ignore' });
+  const server = spawn(process.execPath, [viteBin, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: temporary, stdio: 'ignore', detached: process.platform !== 'win32' });
+  let serverError;
+  server.once('error', (error) => { serverError = error; });
   const origin = `http://127.0.0.1:${port}`;
+  const get = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(10_000) });
   try {
     let ready = false;
     for (let attempt = 0; attempt < 100; attempt++) {
-      if (server.exitCode !== null) throw new Error('干净目录开发服务器意外退出。');
-      try { if ((await fetch(origin)).ok) { ready = true; break; } } catch {}
+      if (serverError) throw serverError;
+      if (server.exitCode !== null || server.signalCode !== null) {
+        throw new Error(`干净目录开发服务器意外退出（code=${server.exitCode ?? server.signalCode}）。`);
+      }
+      try { if ((await fetch(origin, { signal: AbortSignal.timeout(2_000) })).ok) { ready = true; break; } } catch {}
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.ok(ready, '干净目录开发服务器未启动。');
-    const core = await fetch(`${origin}/src/core.ts`);
+    const core = await get(`${origin}/src/core.ts`);
     assert.equal(core.status, 200);
     const script = await core.text();
     assert.doesNotMatch(script, /legacy-dispatch|independent-no-legacy|__MINGYU_INDEPENDENT_ONLY__|packages\/core/);
     const { version } = JSON.parse(await readFile(join(temporary, 'src/data/characters/version.json'), 'utf8'));
-    const shard = await fetch(`${origin}/character-data/${version}/definitions-00.json`);
+    const shard = await get(`${origin}/character-data/${version}/definitions-00.json`);
     assert.equal(shard.status, 200); assert.match(shard.headers.get('content-type'), /application\/json/);
     assert.deepEqual(await shard.json(), JSON.parse(await readFile(join(temporary, 'src/data/characters/definitions-00.json'), 'utf8')));
-    assert.equal((await fetch(`${origin}/character-data/${'0'.repeat(64)}/definitions-00.json`)).status, 404);
+    assert.equal((await get(`${origin}/character-data/${'0'.repeat(64)}/definitions-00.json`)).status, 404);
     const asteroidVersion = JSON.parse(await readFile(join(temporary, 'src/systems/astrology/data/version.json'), 'utf8')).version;
     const asteroidUrl = `${origin}/asteroid-data/${asteroidVersion}/ceres.json`;
-    const asteroid = await fetch(asteroidUrl);
+    const asteroid = await get(asteroidUrl);
     assert.equal(asteroid.status, 200); assert.match(asteroid.headers.get('content-type'), /application\/json/);
     assert.ok(Array.isArray((await asteroid.json()).segments));
-    assert.equal((await fetch(asteroidUrl, { method: 'HEAD' })).status, 200);
-    assert.equal((await fetch(`${origin}/asteroid-data/${'0'.repeat(64)}/ceres.json`)).status, 404);
-    assert.equal((await fetch(`${origin}/asteroid-data/${asteroidVersion}/unknown.json`)).status, 404);
+    assert.equal((await get(asteroidUrl, { method: 'HEAD' })).status, 200);
+    assert.equal((await get(`${origin}/asteroid-data/${'0'.repeat(64)}/ceres.json`)).status, 404);
+    assert.equal((await get(`${origin}/asteroid-data/${asteroidVersion}/unknown.json`)).status, 404);
     const staticVersion = JSON.parse(await readFile(join(temporary, 'src/data/static-data-version.json'), 'utf8')).version;
     const yilinUrl = `${origin}/static-data/${staticVersion}/yilin.json`;
-    const yilinAsset = await fetch(yilinUrl);
+    const yilinAsset = await get(yilinUrl);
     assert.equal(yilinAsset.status, 200); assert.match(yilinAsset.headers.get('content-type'), /application\/json/);
     assert.equal((await yilinAsset.json()).hexagrams.length, 64);
-    assert.equal((await fetch(`${origin}/static-data/${'0'.repeat(64)}/yilin.json`)).status, 404);
+    assert.equal((await get(`${origin}/static-data/${'0'.repeat(64)}/yilin.json`)).status, 404);
     console.log('干净目录检查通过：开发网页、按需字库与静态典籍');
   } finally {
-    if (server.exitCode === null) {
-      const stopped = new Promise((resolve) => server.once('exit', resolve));
-      server.kill('SIGTERM'); await stopped;
-    }
+    await terminateChildProcess(server);
   }
 }
 try {
@@ -102,5 +106,5 @@ try {
     }
   }
 } finally {
-  await rm(temporary, { recursive: true, force: true });
+  await rm(temporary, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

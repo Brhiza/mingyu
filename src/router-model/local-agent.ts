@@ -5,13 +5,14 @@ import { parseQuestionContext, type ParsedQuestionContext } from '../systems/que
 import type { SynastryRelationship } from '../systems/focus-presets';
 import { extractBirthProfiles, type ExtractedBirthResult } from './birth-extractor';
 import { inferFortuneScope, inferSemanticTimeIntent, type FortuneScope, type SemanticTimeIntentResult } from './fortune-scope';
+import { resolveFortuneTimingMode } from './fortune-timing-provider';
 import { scoreDomain, scoreFramework, type DetectedDomainResult, type RecommendedFrameworkResult } from './frameworks';
 import type { MethodRecommendation, RouterResult } from './index';
 import { detectExplicitDivinationIntent } from './feature-intents';
 import { METHOD_LABELS, NATAL_METHODS, type MethodId, type RouterInput } from './feature-methods';
 import { normalizeQuery } from './feature-query';
 import { EXCLUDED_ROUTER_METHODS, loadLocalRouterSettings } from './local-preferences';
-import { getMultiTaskPredictor } from './runtime-hook';
+import { getMultiTaskPredictor, type MultiTaskPrediction } from './runtime-hook';
 
 export { extractSubstantiveQuestion } from './feature-intents';
 
@@ -61,12 +62,22 @@ export function analyzeUserQuery(rawQuery: string, options?: AnalysisOptions): U
   return analyze(query, extractBirthProfiles(query), options);
 }
 
-function analyze(query: string, extractedBirth: ExtractedBirthResult, options?: AnalysisOptions): UnifiedQueryAnalysis {
-  const questionContext = parseQuestionContext(query);
+function analyze(
+  query: string,
+  extractedBirth: ExtractedBirthResult,
+  options?: AnalysisOptions,
+  precomputed?: {
+    questionContext?: ParsedQuestionContext;
+    fortuneScope?: FortuneScope;
+    neuralPred?: MultiTaskPrediction;
+  },
+): UnifiedQueryAnalysis {
+  const questionContext = precomputed?.questionContext ?? parseQuestionContext(query);
+  const refYear = options?.referenceYear ?? getBeijingYear();
   const year = options?.birthYear ?? questionContext.birthYear ?? extractedBirth.profiles[0]?.year ??
     options?.partnerBirthYear ?? extractedBirth.profiles[1]?.year;
-  const fortuneScope = inferFortuneScope(query, options?.referenceYear ?? getBeijingYear(), undefined, year);
-  const timeIntent = inferSemanticTimeIntent(query, { referenceYear: options?.referenceYear ?? getBeijingYear() });
+  const fortuneScope = precomputed?.fortuneScope ?? inferFortuneScope(query, refYear, undefined, year);
+  const timeIntent = inferSemanticTimeIntent(query, { referenceYear: refYear, neural: precomputed?.neuralPred });
   const method = options?.method === null ? undefined : options?.method ??
     (extractedBirth.isTwoPerson ? 'bazi-synastry' : 'bazi');
   const normalized = normalizeQuery(query);
@@ -101,7 +112,11 @@ export function inspectQuestionQuality(rawQuestion: string, options?: QualityOpt
 }
 
 function scoreQuestionQuality(
-  query: string, options?: QualityOptions, context?: ParsedQuestionContext, scope?: FortuneScope,
+  query: string,
+  options?: QualityOptions,
+  context?: ParsedQuestionContext,
+  scope?: FortuneScope,
+  precomputedNeuralPred?: MultiTaskPrediction,
 ): QuestionQualityReport {
   const mode = options?.mode ?? 'personal';
   if (query.length < 6) {
@@ -112,8 +127,12 @@ function scoreQuestionQuality(
   }
 
   const ctx = context ?? parseQuestionContext(query);
-  const predictor = getMultiTaskPredictor();
-  const neuralPred = predictor && query ? predictor(query) : undefined;
+  const neuralPred = precomputedNeuralPred !== undefined
+    ? precomputedNeuralPred
+    : (() => {
+        const predictor = getMultiTaskPredictor();
+        return predictor && query ? predictor(query) : undefined;
+      })();
   const hasStage = options?.hasLifeStage || ctx.lifeStageContext ||
     /单身|恋爱|已婚|分手|暧昧|在职|离职|待业|创业|学生|备考|谈婚论嫁|合伙/.test(query) ||
     (neuralPred !== undefined && neuralPred.qualityFlags.hasStage >= 0.65);
@@ -177,8 +196,16 @@ export async function runLocalAgentPlan(rawQuery: string, options?: AgentOptions
   if (recommendations[0]?.method === 'bazi-reverse' && !hasFourPillarsGanzhi && explicitMethod !== 'bazi-reverse') {
     recommendations = recommendations.filter((rec) => rec.method !== 'bazi-reverse');
   }
+  const refYear = options?.referenceYear ?? getBeijingYear();
+  // A standalone question may contain its own birth date when the tagged profile section is empty.
+  const analysisBirth = profiles.length || query === clean ? extracted : extractBirthProfiles(query);
+  const questionContext = parseQuestionContext(query);
+  const birthYear = profiles[0]?.year ?? questionContext.birthYear ?? analysisBirth.profiles[0]?.year ??
+    profiles[1]?.year ?? analysisBirth.profiles[1]?.year;
+  let precomputedScope: FortuneScope | undefined;
   if (!explicitMethod && !isTwoPerson) {
-    const scope = inferFortuneScope(query, options?.referenceYear, undefined, undefined, 'auto');
+    const scope = inferFortuneScope(query, refYear, undefined, birthYear, 'auto');
+    if (resolveFortuneTimingMode() === 'auto') precomputedScope = scope;
     if (scope.focus === 'explicit-dates') {
       if (recommendations.some(({ method }) => SYNASTRY_METHODS.has(method))) {
         recommendations = recommendations.filter(({ method }) => !SYNASTRY_METHODS.has(method));
@@ -218,10 +245,22 @@ export async function runLocalAgentPlan(rawQuery: string, options?: AgentOptions
   }
 
   const primary = recommendations[0];
-  // A standalone question may contain its own birth date when the tagged profile section is empty.
-  const analysisBirth = profiles.length || query === clean ? extracted : extractBirthProfiles(query);
-  const analysis = analyze(query, analysisBirth, { method: primary?.method ?? null, referenceYear: options?.referenceYear,
-    birthYear: profiles[0]?.year, partnerBirthYear: profiles[1]?.year });
+  const predictor = getMultiTaskPredictor();
+  const neuralPred = predictor && clean ? predictor(clean) : undefined;
+  const queryNeuralPred = query === clean
+    ? neuralPred
+    : (predictor && query ? predictor(query) : undefined);
+  const analysis = analyze(
+    query,
+    analysisBirth,
+    {
+      method: primary?.method ?? null,
+      referenceYear: refYear,
+      birthYear: profiles[0]?.year,
+      partnerBirthYear: profiles[1]?.year,
+    },
+    { questionContext, fortuneScope: precomputedScope, neuralPred: queryNeuralPred },
+  );
   analysis.extractedBirth = extracted;
   const noRecommendationReason = ('noRecommendationReason' in rawRouting ? rawRouting.noRecommendationReason : undefined) ??
     (primary ? undefined : '未匹配到可用术数，可直接点名所需术数。');
@@ -230,14 +269,17 @@ export async function runLocalAgentPlan(rawQuery: string, options?: AgentOptions
     detectedDomain: analysis.domain, recommendedFramework: analysis.recommendedFramework,
     calibrationSuggested: primary?.calibrationSuggested ?? false, ...(noRecommendationReason && { noRecommendationReason }),
   };
-  const predictor = getMultiTaskPredictor();
-  const neuralPred = predictor && clean ? predictor(clean) : undefined;
   const neuralTwoPerson = Boolean(
     neuralPred && neuralPred.interactionMode.top === 'two_person' && neuralPred.interactionMode.confidence >= 0.72,
   );
   const effectiveRelationship = extracted.relationship ?? analysis.questionContext.synastryRelationship;
   const mode = isTwoPerson || neuralTwoPerson || (primary && SYNASTRY_METHODS.has(primary.method)) ? 'compatibility' : 'personal';
-  const quality = scoreQuestionQuality(query, { method: primary?.method, mode, relationship: effectiveRelationship },
-    analysis.questionContext);
+  const quality = scoreQuestionQuality(
+    query,
+    { method: primary?.method, mode, relationship: effectiveRelationship },
+    analysis.questionContext,
+    analysis.fortuneScope,
+    queryNeuralPred,
+  );
   return { query, routing, analysis, quality };
 }

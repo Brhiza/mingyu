@@ -142,9 +142,11 @@ export function resolveYear(term: string | undefined, reference: number, fallbac
 
 export function resolveLunarTarget(text: string, ref: TargetDate, { minYear, maxYear }: YearRange): TargetDate | undefined {
   const chineseDate = LUNAR_MONTH_DAY_RE.exec(text);
+  const numericParts = chineseDate ? undefined : text.match(/\d+/g);
+  if (!chineseDate && (!numericParts || numericParts.length < 3)) return;
   const [yearTerm, monthText, dayText] = chineseDate
     ? [LUNAR_YEAR_RE.exec(text)?.[0], chineseDate[2], chineseDate[3]]
-    : text.match(/\d+/g)!;
+    : numericParts!;
   const month = parseCalendarNumber(monthText, true);
   const day = parseCalendarNumber(dayText, true);
   if (month < 1 || month > 12 || day < 1 || day > 30) return;

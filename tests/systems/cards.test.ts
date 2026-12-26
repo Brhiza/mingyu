@@ -2,7 +2,7 @@ import { checkWorkerCalculation } from '../fixtures/worker';
 import assert from 'node:assert/strict';
 import { test, describe, type TestContext } from 'node:test';
 import { calculate, reprompt } from '../../src/core';
-import { randomDivinationMethods } from '../../src/schemas/index';
+import { huangjiInput, lenormandInput, randomDivinationMethods, tarotInput } from '../../src/schemas/index';
 import { randomDivination } from '../../src/systems/random-divination';
 import worker from '../../src/worker';
 import { analyzeGrandTableauGeometry, calculateLenormand, coordToIndex, getMirrorPositions, indexToCoord } from '../../src/systems/lenormand';
@@ -503,7 +503,8 @@ describe("card spread evidence", () => {
         assert.equal(yapaiInput.safeParse(request([1, id])).success, false);
         await assert.rejects(yapai(request([1, id]), now), /ID 必须是 1 至 32 的整数/);
       }
-      await assert.rejects(yapai(yapaiInput.parse(request([1, 1])), now), /重复/);
+      assert.equal(yapaiInput.safeParse(request([1, 1])).success, false);
+      await assert.rejects(yapai(request([1, 1]), now), /重复/);
       await assert.rejects(yapai(yapaiInput.parse(request([1, 2, 3])), now), /需要 2 张/);
       assert.equal(yapaiInput.safeParse({ question, yapai: { selectionMode: 'interactive' } }).success, false);
       await assert.rejects(yapai(request([1, 2]), 'now'), /抽牌时间无效/);
@@ -1300,7 +1301,8 @@ describe("ziwei cards", () => {
   });
 
   test('拒绝数量不匹配、重复、未知及超出牌组范围的牌', async () => {
-    await assert.rejects(draw({ manualCardIds: ['ziwei', ' ziwei ', 'tianji'] }), /不可重复/);
+    assert.equal(ziweiCardsInput.safeParse({ question, ziweiCards: { manualCardIds: ['ziwei', ' ziwei ', 'tianji'] } }).success, false);
+    await assert.rejects(ziweiCards({ question, ziweiCards: { manualCardIds: ['ziwei', ' ziwei ', 'tianji'] } }, NOW, () => 0), /不可重复/);
     await assert.rejects(draw({ manualCardIds: ['ziwei', 'tianji', 'unknown'] }), /无效的紫微牌 ID/);
     await assert.rejects(draw({ manualCardIds: ['ziwei'] }), /需要按牌位提供 3 张/);
     await assert.rejects(draw({ deckScope: 'major', manualCardIds: ['ziwei', 'tianji', 'zuofu'] }), /主星牌组不可录入.*左辅/);
@@ -1316,6 +1318,14 @@ describe("ziwei cards", () => {
       { manualCardIds: [] },
     ];
     for (const ziweiCards of badSettings) assert.equal(ziweiCardsInput.safeParse({ question, ziweiCards }).success, false);
+    assert.equal(ziweiCardsInput.safeParse({ question, ziweiCards: { spread: 'three', manualCardIds: ['ziwei', 'ziwei', 'tianji'] } }).success, false);
+    assert.equal(ziweiCardsInput.safeParse({ question, ziweiCards: { spread: 'single', selectionMode: 'manual', manualCardIds: [] } }).success, false);
+    assert.equal(yapaiInput.safeParse({ question, yapai: { spread: 'classic-three', manualTileIds: [1, 1, 2] } }).success, false);
+    assert.equal(tarotInput.safeParse({ question, tarot: { spread: 'three', manualCards: [{ id: 1, reversed: false }, { id: 1, reversed: true }, { id: 2, reversed: false }] } }).success, false);
+    assert.equal(tarotInput.safeParse({ question, tarot: { spread: 'single', selectionMode: 'manual', manualCards: [] } }).success, false);
+    assert.equal(lenormandInput.safeParse({ question, lenormand: { spread: 'three', manualCardIds: [1, 1, 2] } }).success, false);
+    assert.equal(lenormandInput.safeParse({ question, lenormand: { spread: 'single', selectionMode: 'manual', manualCardIds: [] } }).success, false);
+    assert.equal(huangjiInput.safeParse({ question, huangji: { mode: 'six-day', dateTime: '2026-06-15T12:00:00', calendarModel: 'six-day-seven-part', timeZoneId: '   ' } }).success, false);
     assert.equal(ziweiCardsInput.safeParse({ question, divinationTime: '2024-01-01T00:00:00' }).success, false);
     assert.equal(ziweiCardsInput.safeParse({ question, divinationTime: '2024-01-01T00:00:00+08:00' }).success, true);
     assert.equal(ziweiCardsInput.safeParse({ question: '   ' }).success, false);

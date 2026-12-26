@@ -35,12 +35,13 @@
   <a href="https://sydf.cc"><strong>🌐 Web App (CN UI)</strong></a> ·
   <a href="https://sydf.cc/api-docs">🔌 API Docs</a> ·
   <a href="https://sydf.cc/api-docs.md">🤖 AI API Guide (.md)</a> ·
+  <a href="https://sydf.cc/llms.txt">📄 llms.txt</a> ·
   <a href="../skills/mingyu/SKILL.md">⚡ Agent Skill</a> ·
   <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu"><strong>☁️ Deploy to Cloudflare</strong></a>
 </p>
 
 > **Stop letting LLMs "hallucinate" birth charts and calendar math.**  
-> Mingyu V2 separates **deterministic calculation** (astronomical ephemeris, solar terms, True Solar Time, historical DST, classical rule evidence) from **AI interpretation**. Code computes the exact chart and verified evidence; the generated `prompt.text` lets any LLM deliver accurate, grounded readings in **English or any target language** via `outputLanguage` (backed by 8-system multi-chart synthesis, 7-system synastry, browser IndexedDB local history up to 5,000 records, and 2,100+ automated tests).
+> Mingyu V2 separates **deterministic calculation** (astronomical ephemeris, solar terms, True Solar Time, historical DST, classical rule evidence) from **AI interpretation**. Code computes the exact chart and verified evidence; the generated `prompt.text` lets any LLM deliver accurate, grounded readings in **English or any target language** via `outputLanguage` (backed by 8-system multi-chart synthesis, 7-system synastry, browser IndexedDB local history up to 5,000 records, and 4,000+ automated tests).
 
 <table>
   <tr>
@@ -116,7 +117,7 @@ POST https://sydf.cc/api/prompt
 
 ### 3. Agent Skill & Offline Single-File CLI
 - Install skill into Claude Code / Codex / Cursor: `npx skills add Brhiza/mingyu`
-- Or download standalone bundles (`mingyu.mjs`, `mingyu-skill.zip`, `mingyu-mcp.zip` + `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/Brhiza/mingyu/releases) (CN mirror: `https://sydf.cc/downloads/mingyu-skill.zip`; runs offline on Node.js `>=22.0.0`):
+- Or download standalone bundles (`mingyu.mjs`, `mingyu-skill.zip`, `mingyu-mcp.zip` + `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/Brhiza/mingyu/releases) (CN mirror: `https://sydf.cc/downloads/mingyu-skill.zip`; runs offline on Node.js `>=22.0.0`). From the extracted `mingyu/` directory of `mingyu-skill.zip` (or use `node mingyu.mjs ...` for standalone `mingyu.mjs`):
   ```bash
   node scripts/mingyu.mjs methods
   node scripts/mingyu.mjs calculate bazi --lang en --input '{"question":"Career outlook?","gender":"male","birth":{"year":1990,"month":5,"day":15,"clock":{"kind":"exact","hour":14,"minute":30,"second":0},"timezone":8}}' --compact

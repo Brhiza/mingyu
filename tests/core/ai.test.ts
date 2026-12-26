@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { listModels, streamChat } from '../../src/ai';
+import {
+  BUILTIN_AI_BASE_URL,
+  BUILTIN_CHAT_MAX_RAW_MESSAGES,
+  BUILTIN_CHAT_REQUEST_BYTES,
+  builtinAiTokenHeaders,
+  listModels,
+  normalizeAgentProviderOrigin,
+  streamChat,
+} from '../../src/ai';
+import * as aiConfig from '../../src/lib/ai-config';
 
 const config = { baseUrl: 'https://provider.example/v1/', apiKey: 'test-token', model: 'example' };
 const messages = [{ role: 'user', content: '盘面和问题' }] as const;
@@ -108,4 +117,21 @@ test('取消请求会终止模型流，且无需强制使用密钥', async () =>
   const pending = streamChat({ ...config, apiKey: '' }, messages, () => {}, controller.signal, fetcher);
   controller.abort();
   await assert.rejects(pending, (error: Error) => error.name === 'AbortError');
+});
+
+test('ai-config 零流式模块与 src/ai 重导出一致且校验边界不变', () => {
+  assert.equal(aiConfig.BUILTIN_AI_BASE_URL, BUILTIN_AI_BASE_URL);
+  assert.equal(aiConfig.BUILTIN_CHAT_REQUEST_BYTES, BUILTIN_CHAT_REQUEST_BYTES);
+  assert.equal(aiConfig.BUILTIN_CHAT_MAX_RAW_MESSAGES, BUILTIN_CHAT_MAX_RAW_MESSAGES);
+  assert.equal(aiConfig.builtinAiTokenHeaders, builtinAiTokenHeaders);
+  assert.equal(aiConfig.normalizeAgentProviderOrigin, normalizeAgentProviderOrigin);
+
+  assert.deepEqual(aiConfig.builtinAiTokenHeaders(' abc-123 '), { 'x-mingyu-ai-token': 'abc-123' });
+  assert.throws(() => aiConfig.builtinAiTokenHeaders('bad token'), /ASCII/);
+  assert.deepEqual(
+    aiConfig.normalizeAgentProviderOrigin({ baseUrl: 'https://provider.example/v1///', model: ' demo ' }),
+    { baseUrl: 'https://provider.example/v1', model: 'demo' },
+  );
+  assert.equal(aiConfig.normalizeAgentProviderOrigin({ baseUrl: 'https://user:pass@provider.example/v1', model: 'demo' }), undefined);
+  assert.equal(aiConfig.normalizeAgentProviderOrigin({ baseUrl: 'https://provider.example/v1?k=1', model: 'demo' }), undefined);
 });

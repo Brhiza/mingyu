@@ -4,7 +4,6 @@ import { noblemanBasisText } from '../../../../systems/nobleman-prompt';
 import { cn } from '../../../../lib/utils';
 import { getSixRelative } from '../../../../systems/ganzhi-foundation';
 import { useShenshaSortMode } from '../../../hooks/useWorkspacePreferences';
-import type { MethodData } from '../shared/method-types';
 import { BadgeList, DataTable, DetailList, DetailSections } from '../shared/BoardLayout';
 import { BoardHeader, BoardMetaGrid, BoardSection } from '../shared/BoardShell';
 import { BoardModalTrigger, TermChipsBar, TermTrigger } from '../shared/BoardPrimitives';

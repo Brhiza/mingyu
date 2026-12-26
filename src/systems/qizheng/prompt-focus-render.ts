@@ -109,7 +109,7 @@ export function buildQizhengFocusSection(params: {
   limits: Data['timeLords'];
   refSlowStars?: Data['stars'];
 }) {
-  const { data, question, options, scope, flowing, limits, refSlowStars } = params;
+  const { data, question, options, flowing, limits, refSlowStars } = params;
   const topic = options?.topicId ?? 'general';
   const subtopics = topics.subtopics as Record<string, { id: string; label: string }[]>;
   const subtopic = options?.subtopicId ? subtopics[topic]?.find((item) => item.id === options.subtopicId) : undefined;

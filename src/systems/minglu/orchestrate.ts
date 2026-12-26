@@ -13,7 +13,7 @@ import type { qizheng } from '../qizheng';
 import type { qimenLifetime } from '../qimen-lifetime';
 import type { prepareZiweiCalculation } from '../ziwei';
 import type { FortuneTimingMode } from '../../router-model/fortune-timing-provider';
-import { civilDateAtReference, createTimezoneOffsetReader, getCivilDateTimeAtFixedOffset, listCivilTimeCandidates } from '../shared/civil-time';
+import { civilDateAtReference, createTimezoneOffsetReader, getCivilDateTimeAtFixedOffset, listCivilTimeCandidates, parseIsoTimestamp } from '../shared/civil-time';
 import { isVedicEphemerisYear } from '../vedic/ephemeris-range';
 import { remember, rotatingChartLimit } from './cache-store';
 import { resolveRangeMidpoint } from '../shared/birth-range-midpoint';
@@ -122,11 +122,11 @@ export async function calculateMinglu(
   currentTime ??= new Date().toISOString();
   const timingReference = referenceTime ?? currentTime;
   const preResolvedBirth = readExactBirthClock(birth);
-  const currentTimestamp = currentTime ? Date.parse(currentTime) : NaN;
+  const currentTimestamp = currentTime ? parseIsoTimestamp(currentTime) : NaN;
   const candidateBaziRef = !referenceTime && Number.isFinite(currentTimestamp)
     ? new Date(Math.floor(currentTimestamp / 1000) * 1000).toISOString().replace('.000Z', 'Z')
     : referenceTime;
-  const candidateBaziRefTs = candidateBaziRef ? Date.parse(candidateBaziRef) : Number.NaN;
+  const candidateBaziRefTs = candidateBaziRef ? parseIsoTimestamp(candidateBaziRef) : Number.NaN;
   const baziReferenceTime = candidateBaziRef && (
     !preResolvedBirth || (Number.isFinite(candidateBaziRefTs) && candidateBaziRefTs >= preResolvedBirth.utcTimestamp)
   )
@@ -189,7 +189,7 @@ export async function calculateMinglu(
   const solarYearOverflowReason = solarYmd && (solarYmd.year < 1900 || solarYmd.year > 2100)
     ? '农历转换后的公历年份超出 1900 至 2100 年支持范围。'
     : undefined;
-  const vedicRefYear = timingReference ? new Date(timingReference).getUTCFullYear() : undefined;
+  const vedicRefYear = timingReference ? new Date(parseIsoTimestamp(timingReference)).getUTCFullYear() : undefined;
   const vedicRefOverflowReason = vedicRefYear !== undefined && !isVedicEphemerisYear(vedicRefYear)
     ? '参考时间超出印占星历支持范围（1900–2100 年）。'
     : undefined;
@@ -216,7 +216,7 @@ export async function calculateMinglu(
       && createTimezoneOffsetReader(manualChinaZone)(resolved.utcTimestamp) === (civilExactBirth.timezone ?? 8)
       ? manualChinaZone : undefined
   );
-  const refUtcYear = referenceTime ? new Date(referenceTime).getUTCFullYear() : undefined;
+  const refUtcYear = referenceTime ? new Date(parseIsoTimestamp(referenceTime)).getUTCFullYear() : undefined;
   const astrolabeFlowInRange = refUtcYear === undefined || (refUtcYear >= 1900 && refUtcYear <= 2100);
   const astrolabeBirth = astronomicalBirth && civilExactBirth && (usedChinaDstCorrection || astrolabeCivilZone)
     ? { ...astronomicalBirth, ...civilExactBirth, timezone: usedChinaDstCorrection ? 9 : astronomicalBirth.timezone,

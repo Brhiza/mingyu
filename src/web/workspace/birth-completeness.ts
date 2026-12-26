@@ -89,6 +89,7 @@ function preciseReadiness(): MethodReadinessResult {
 function missingClock(...people: PersonBirthCompleteness[]): 'time' | 'exactTime' | undefined {
   if (people.some((person) => !person.hasAnyTime)) return 'time';
   if (people.some((person) => !person.hasExactTime)) return 'exactTime';
+  return undefined;
 }
 
 function estimatedReadiness(

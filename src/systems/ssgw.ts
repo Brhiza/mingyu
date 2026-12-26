@@ -42,7 +42,7 @@ function evidence(data: Data) {
   };
 }
 
-function buildPrompt(data: Data, question: string, options: Input['prompt'], now: string) {
+function buildPrompt(data: Data, question: string, options: Input['prompt']) {
   const selected = resolvePromptSelection('ssgw', options);
   const story = currentSignStory(data.story, data.number);
   const detailEntries = Object.entries(data.details).filter(([, value]) => value.trim());
@@ -95,7 +95,7 @@ export async function calculateSsgw(
   return {
     data: { ...data, timeBasis, evidenceAnalysis: analysis },
     summary: { title: '三山国王灵签', tags: [`第${data.number}签`, data.title], lines: [data.poem] },
-    prompt: buildPrompt(data, input.question, input.prompt, now),
+    prompt: buildPrompt(data, input.question, input.prompt),
   };
 }
 
@@ -103,7 +103,7 @@ export async function promptForSsgw(
   value: unknown,
   question: string,
   options: Input['prompt'],
-  now: string,
+  _now: string,
   staticDataset?: StaticDatasetLoader,
   savedCurrentTime?: string,
 ) {
@@ -116,5 +116,5 @@ export async function promptForSsgw(
   const canonical = makeData(sign, signs.length, data.timestamp, data.draw.method);
   const { timeBasis: _verified, ...chart } = data;
   assertSavedSnapshotMatch(chart, { ...canonical, evidenceAnalysis: evidence(canonical) }, '签面、求签记录或时间资料与签号不一致。');
-  return buildPrompt(canonical, question, options, now);
+  return buildPrompt(canonical, question, options);
 }

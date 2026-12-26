@@ -10,7 +10,7 @@
   --text-strong: #1c1917;
   --text-primary: #292524;
   --text-secondary: #57534e;
-  --text-muted: #78716c;
+  --text-muted: #6c655f;
   --text-soft: #a39c93;
   --danger-text: #b42318;
   --success-text: #266847;
@@ -51,7 +51,7 @@
   --wuxing-mu: #2d7a53;
   --wuxing-huo: #dc2626;
   --wuxing-tu: #754629;
-  --wuxing-jin: #c48800;
+  --wuxing-jin: #9a6a00;
   --wuxing-shui: #2563eb;
   --color-bg-base: var(--surface-page);
   --color-bg-elevated: var(--surface-elevated);
@@ -118,7 +118,7 @@
   --text-strong: #f5f1ea;
   --text-primary: #e4ded4;
   --text-secondary: #b5ada2;
-  --text-muted: #8a8278;
+  --text-muted: #a69d93;
   --text-soft: #686159;
   --danger-text: #f98072;
   --success-text: #6cd49f;

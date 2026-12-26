@@ -107,25 +107,28 @@ async function dataFor(
       return [entry];
     }).sort(byScore);
 
-    const selectedEntries = [];
-    let preferredIndex = 0;
-    let baseIndex = 0;
-    while (preferredIndex < preferredEntries.length || baseIndex < ranked.length) {
-      while (baseIndex < ranked.length && (preferredKeys.has(ranked[baseIndex].key) || forbidden.has(ranked[baseIndex].meta.simplified))) {
-        baseIndex++;
+    const selectedEntries = preferredEntries.length === 0 && forbidden.size === 0 ? ranked : (() => {
+      const merged = [];
+      let preferredIndex = 0;
+      let baseIndex = 0;
+      while (preferredIndex < preferredEntries.length || baseIndex < ranked.length) {
+        while (baseIndex < ranked.length && (preferredKeys.has(ranked[baseIndex].key) || forbidden.has(ranked[baseIndex].meta.simplified))) {
+          baseIndex++;
+        }
+        const base = ranked[baseIndex];
+        const favored = preferredEntries[preferredIndex];
+        if (favored && (!base || favored.score >= base.score)) {
+          merged.push(favored);
+          preferredIndex++;
+        } else if (base) {
+          merged.push(base);
+          baseIndex++;
+        } else {
+          break;
+        }
       }
-      const base = ranked[baseIndex];
-      const favored = preferredEntries[preferredIndex];
-      if (favored && (!base || favored.score >= base.score)) {
-        selectedEntries.push(favored);
-        preferredIndex++;
-      } else if (base) {
-        selectedEntries.push(base);
-        baseIndex++;
-      } else {
-        break;
-      }
-    }
+      return merged;
+    })();
     if (!selectedEntries.length) throw inputError('当前用字条件没有可用候选字。', 'input');
 
     const genMeta = generation ? metadata(generation)! : null;

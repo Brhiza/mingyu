@@ -2,7 +2,7 @@ import * as React from 'react';
 import { methodLabels, type Method } from '../../method-meta';
 import { APP_NAME } from '../../brand-config';
 import { PERSONAL_CHART_TABS } from '../../web/workspace/chart-tabs';
-import { isWebAiConfigured, isWebAiEnabled } from '../../web/web-ai';
+import { isWebAiConfigured, isWebAiEnabled } from '../../web/web-ai-core';
 import { useEdgeSwipeBack } from './useEdgeSwipeBack';
 import { closeWorkspacePortalModals } from './useModalBackDismiss';
 import type { TopDomainId, WorkspacePreferences } from '../workspace-catalog';

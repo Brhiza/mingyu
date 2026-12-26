@@ -60,7 +60,8 @@ export function loadWebAiProfiles(seedCurrentConfig = true): AiConfigProfile[] {
     const raw = readAiValues().getItem(WEB_AI_STORAGE_KEYS.profiles);
     const parsed: unknown = raw && JSON.parse(raw);
     if (Array.isArray(parsed)) return parsed.filter((item): item is AiConfigProfile =>
-      typeof item?.id === 'string' && typeof item.baseUrl === 'string' && typeof item.model === 'string');
+      Boolean(item && typeof item === 'object' && typeof item.id === 'string' && typeof item.baseUrl === 'string' &&
+        typeof item.model === 'string' && (item.apiKey === undefined || typeof item.apiKey === 'string')));
 
     const current = readCustomWebAiConfig();
     if (!getWebAiProviderOrigin(current.baseUrl)) return [];

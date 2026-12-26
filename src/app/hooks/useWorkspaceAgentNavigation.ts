@@ -1,6 +1,5 @@
 import * as React from 'react';
 import { toast } from '../../components/ui/toast';
-import { repromptRecoveryMessage } from '../../core/reprompt-recovery';
 import { type AgentToolTrace } from '../../web/web-agent-storage';
 import type { LocalAgentApplyPayload } from '../components/AgentChatPanel';
 import type { useWorkspaceResultState } from './useWorkspaceResultState';
@@ -77,7 +76,15 @@ export function useWorkspaceAgentNavigation(
     try {
       await action(await import('../workspace-agent-actions'), navigation);
     } catch (error) {
-      if (navigation.isCurrent()) toast.error(repromptRecoveryMessage(error) ?? failure);
+      if (!navigation.isCurrent()) return;
+      let recovery: string | undefined;
+      try {
+        const { repromptRecoveryMessage } = await import('../../core/reprompt-recovery');
+        recovery = repromptRecoveryMessage(error);
+      } catch {
+        // 加载错误文案模块失败时回退到通用提示
+      }
+      if (navigation.isCurrent()) toast.error(recovery ?? failure);
     }
   }
 

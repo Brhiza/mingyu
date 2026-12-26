@@ -1,30 +1,6 @@
-import { createCdpConnection } from './browser-cdp.mjs';
+import { launchHeadlessChrome } from './browser-cdp.mjs';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
-const candidates = [
-  process.env.CHROME_PATH,
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/usr/bin/google-chrome',
-  '/usr/bin/chromium',
-  '/usr/bin/chromium-browser',
-].filter(Boolean);
-
-let executable;
-for (const path of candidates) {
-  try {
-    await access(path);
-    executable = path;
-    break;
-  } catch {}
-}
-if (!executable) {
-  throw new Error('未找到 Chrome 或 Chromium；请通过 CHROME_PATH 指定。');
-}
 
 const pageUrl = process.env.MINGYU_BROWSER_TEST_URL ?? 'http://127.0.0.1:4173/';
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -64,7 +40,13 @@ const provider = createServer(async (request, response) => {
 
   let body = '';
   for await (const chunk of request) body += chunk;
-  const parsed = JSON.parse(body);
+  let parsed;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    response.writeHead(400).end();
+    return;
+  }
   calls.push({ url: request.url, auth: request.headers.authorization, body: parsed });
 
   response.writeHead(200, {
@@ -84,55 +66,24 @@ const provider = createServer(async (request, response) => {
 
   const text = user === '追问测试' ? '追问回复完成' : '首次回复完成';
   response.write(event(text.slice(0, 2)));
-  setTimeout(() => {
-    if (!response.destroyed) {
+  const timer = setTimeout(() => {
+    if (!response.destroyed && !response.writableEnded) {
       response.end(event(text.slice(2), 'stop') + 'data: [DONE]\n\n');
     }
   }, 20);
+  response.once('close', () => clearTimeout(timer));
 });
 
-await new Promise((resolve, reject) => {
-  provider.once('error', reject);
-  provider.listen(0, '127.0.0.1', resolve);
-});
-
-const base = `http://127.0.0.1:${provider.address().port}`;
-const dir = await mkdtemp(join(tmpdir(), 'mingyu-browser-ai-'));
-const chrome = spawn(
-  executable,
-  [
-    '--headless=new',
-    '--disable-gpu',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${dir}`,
-    'about:blank',
-  ],
-  { stdio: 'ignore' },
-);
-
-let cdp;
+let browser;
 try {
-  let port;
-  for (let i = 0; i < 100; i++) {
-    try {
-      port = Number((await readFile(join(dir, 'DevToolsActivePort'), 'utf8')).split('\n')[0]);
-      if (port) break;
-    } catch {}
-    await pause(100);
-  }
-  assert.ok(port, 'Chrome 未启动');
+  await new Promise((resolve, reject) => {
+    provider.once('error', reject);
+    provider.listen(0, '127.0.0.1', resolve);
+  });
 
-  const target = await (
-    await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, {
-      method: 'PUT',
-    })
-  ).json();
-
-  cdp = createCdpConnection(new WebSocket(target.webSocketDebuggerUrl));
-  const { send, runtimeErrors } = cdp;
-  await cdp.ready;
+  const base = `http://127.0.0.1:${provider.address().port}`;
+  browser = await launchHeadlessChrome({ userDataDirPrefix: 'mingyu-browser-ai-' });
+  const { send, runtimeErrors } = browser.cdp;
   await send('Runtime.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   const navigation = await send('Page.navigate', { url: pageUrl });
@@ -279,9 +230,7 @@ try {
   assert.deepEqual(runtimeErrors, [], `页面产生控制台错误或未捕获异常：${runtimeErrors.join(' | ')}`);
   console.log('真实 React 工作台 AI 接入与流式解读检查通过。');
 } finally {
-  cdp?.close();
-  chrome.kill('SIGKILL');
+  await browser?.cleanup();
   provider.closeAllConnections?.();
   provider.close();
-  await rm(dir, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
 }

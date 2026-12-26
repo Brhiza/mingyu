@@ -128,6 +128,7 @@ export async function launchExternalAiClient(
     return { copied, mode: 'none', webUrl };
   }
 
+  let cancelFallback: (() => void) | undefined;
   if (plan.fallbackWebUrl && typeof document !== 'undefined') {
     const fallbackUrl = plan.fallbackWebUrl;
     const { userAgent = '', platform, maxTouchPoints } = globalThis.navigator ?? {};
@@ -140,6 +141,7 @@ export async function launchExternalAiClient(
       window.removeEventListener('pagehide', onAppHandled);
       window.removeEventListener('blur', onAppHandled);
     };
+    cancelFallback = onAppHandled;
 
     const onVisibilityChange = () => {
       if (document.hidden) onAppHandled();
@@ -163,6 +165,7 @@ export async function launchExternalAiClient(
     // The browser does not report whether a native handler opened the URL.
     return { copied, mode: 'app', webUrl };
   } catch {
+    cancelFallback?.();
     return { copied, mode: 'none', webUrl };
   }
 }

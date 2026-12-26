@@ -8,13 +8,13 @@ type PersonId = 'person1' | 'person2';
 type Natal = ZiweiExactData['natal'];
 type RelationshipKey = keyof typeof catalog.roles;
 
-const roles = catalog.roles;
 const stars = (palace: Natal['palaces'][number]) => [...palace.majorStars, ...palace.minorStars, ...palace.adjectiveStars];
 const AUSPICIOUS_RELIEF_STARS = new Set(catalog.AUSPICIOUS_RELIEF_STARS);
 const MALEFIC_STARS = new Set(catalog.maleficStars);
 const SELF_KEY_PALACES = new Set(catalog.SELF_KEY_PALACES);
 const RELATION_FOCUS_PALACES: Record<RelationshipKey, string[]> = catalog.RELATION_FOCUS_PALACES as Record<RelationshipKey, string[]>;
 const VOID_STARS = new Set(['地空', '地劫', '截空', '旬空', '空亡']);
+export const MARRIAGE_MOBILITY_RE = /(?:异地|跨城|同城|定居|搬迁|迁居|两地|出差|出海)/u;
 
 export interface ZiweiSynastryJiModulation {
   direction: 'person1->person2' | 'person2->person1';
@@ -60,7 +60,7 @@ export function buildZiweiSynastryFlyingBalance(
   const crossFlying = crossFlyingInput ?? locateCrossFlying(first, second);
   const crossMutagens = crossMutagensInput ?? [];
   const focusSet = new Set(RELATION_FOCUS_PALACES[relationship] ?? ['命', '夫妻']);
-  if (relationship === 'marriage' && /(?:异地|跨城|同城|定居|搬迁|迁居|两地|出差|出海)/u.test(question ?? '')) {
+  if (relationship === 'marriage' && MARRIAGE_MOBILITY_RE.test(question ?? '')) {
     focusSet.add('迁移');
     focusSet.add('田宅');
   }

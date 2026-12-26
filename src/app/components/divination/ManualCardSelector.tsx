@@ -1,5 +1,4 @@
 import { previewGeometry } from '../boards/cards/spread-geometry';
-import * as React from 'react';
 import { LabeledSelect, type DrawnCardItem } from './divination-shared';
 import type { CardDeck, CardStudioMethod, DeckSettings, DeckStrategy, ManualCard, Spread } from './card-draw-types';
 import { cardTableSurfaceClass } from './studio-classes';

@@ -75,6 +75,8 @@ import {
   writeSessionValue,
 } from '../../src/web/browser-storage';
 import { createAgentChatController, type AgentChatViewSnapshot } from '../../src/app/hooks/agent-chat-controller';
+import { bindEdgeSwipeBack, type EdgeSwipeBackState } from '../../src/app/hooks/useEdgeSwipeBack';
+import { shouldIgnoreDuoDockScrollTarget } from '../../src/app/views/FoldableDuoDock';
 import { buildDailyHexagramPrompt, isFortuneCurrentTarget, resolveInitialFortuneCaseId, stepFortuneTargetDate } from '../../src/app/components/fortune/fortune-page-helpers';
 import { formatUtcZh } from '../../src/app/components/boards/astro/AstroLayout';
 import { numberedCardArtworkUrl } from '../../src/app/components/shared/card-artwork-url';
@@ -1538,5 +1540,202 @@ describe("refactored controllers", () => {
     assert.equal(isQuotaExceededError({ code: 500 }), false);
     assert.equal(isQuotaExceededError(null), false);
     assert.equal(isQuotaExceededError('QuotaExceededError'), false);
+  });
+
+  test('agent-chat-controller: 动态加载 turn 期间卸载不发起请求，加载失败时清理运行态并提示', async (t) => {
+    const localStorage = createMemoryStorage();
+    setGlobal(t, 'localStorage', localStorage);
+    const toastMessages: string[] = [];
+    const win = Object.assign(new EventTarget(), {
+      localStorage,
+      history: { state: null, replaceState() {} },
+    });
+    win.addEventListener('mingyu:toast', (ev) => {
+      toastMessages.push((ev as CustomEvent<{ message: string }>).detail.message);
+    });
+    setGlobal(t, 'window', win);
+
+    let sendCalls = 0;
+    let resolveTurn!: (mod: typeof import('../../src/app/hooks/agent-chat-turn')) => void;
+    const pendingController = createAgentChatController({
+      activeRoute: 'home',
+      activeDomainHint: 'home',
+      personalCases: [],
+      loadAgent: async () => { throw new Error('should not load agent'); },
+      loadTurn: () => new Promise((resolve) => { resolveTurn = resolve; }),
+    });
+    const unmountPending = pendingController.mountAndSubscribe();
+    const pendingSend = pendingController.handleAgentSendMessage('加载中卸载');
+    assert.equal(pendingController.agentRunningRef.current, true);
+    unmountPending();
+    assert.equal(pendingController.agentRunningRef.current, false);
+    resolveTurn({
+      sendAgentMessage: async () => { sendCalls += 1; },
+    } as never);
+    await pendingSend;
+    assert.equal(sendCalls, 0);
+    assert.equal(pendingController.agentRunningRef.current, false);
+
+    const failingController = createAgentChatController({
+      activeRoute: 'home',
+      activeDomainHint: 'home',
+      personalCases: [],
+      loadAgent: async () => { throw new Error('should not load agent'); },
+      loadTurn: async () => { throw new Error('chunk load failed'); },
+    });
+    const unmountFailing = failingController.mountAndSubscribe();
+    const failSend = failingController.handleAgentSendMessage('加载失败恢复');
+    assert.equal(failingController.agentRunningRef.current, true);
+    await failSend;
+    assert.equal(failingController.agentRunningRef.current, false);
+    assert.equal(failingController.getSnapshot().agentRunning, false);
+    assert.equal(failingController.getSnapshot().agentStatusText, '');
+    assert.deepEqual(toastMessages, ['对话模块加载失败，请稍后重试。']);
+    unmountFailing();
+
+    // 已持久化会话在动态加载 turn 期间主动停止（仍处于挂载态）时，需落盘 stopped 占位且不调用 loadAgent
+    const { sendAgentMessage } = await import('../../src/app/hooks/agent-chat-turn');
+    const persisted = {
+      ...createEmptyAgentSession(null),
+      id: 'chat_persisted_stop',
+      messages: [{ id: 'u_seed', role: 'user' as const, content: '历史消息', createdAt: new Date().toISOString() }],
+    };
+    localStorage.setItem('mingyu.v2.agent.sessions', JSON.stringify([persisted]));
+    let agentLoadCalls = 0;
+    let resolveStopTurn!: (mod: typeof import('../../src/app/hooks/agent-chat-turn')) => void;
+    const stopController = createAgentChatController({
+      initialChatSessionId: persisted.id,
+      activeRoute: 'chat',
+      activeDomainHint: 'home',
+      personalCases: [],
+      loadAgent: async () => {
+        agentLoadCalls += 1;
+        throw new Error('should not load agent when stopped');
+      },
+      loadTurn: () => new Promise((resolve) => { resolveStopTurn = resolve; }),
+    });
+    const unmountStop = stopController.mountAndSubscribe();
+    const stopPromise = stopController.handleAgentSendMessage('加载期间停止');
+    assert.equal(stopController.agentRunningRef.current, true);
+    stopController.handleAgentStop();
+    assert.equal(stopController.agentRunningRef.current, false);
+    resolveStopTurn({ sendAgentMessage } as never);
+    await stopPromise;
+    assert.equal(agentLoadCalls, 0);
+    assert.equal(stopController.getActiveSession()?.messages.at(-1)?.status, 'stopped');
+    unmountStop();
+  });
+
+  test('FoldableDuoDock: 过滤输入控件、滚轮列、弹窗、悬浮球内部与纯横向/无垂直余量滚动', (t) => {
+    class MockNode {}
+    class MockHTMLElement extends MockNode {
+      scrollHeight: number;
+      clientHeight: number;
+      overflowY: string;
+      private selectorMatch: string[];
+      constructor(opts: { scrollHeight?: number; clientHeight?: number; overflowY?: string; match?: string[] } = {}) {
+        super();
+        this.scrollHeight = opts.scrollHeight ?? 600;
+        this.clientHeight = opts.clientHeight ?? 300;
+        this.overflowY = opts.overflowY ?? 'auto';
+        this.selectorMatch = opts.match ?? [];
+      }
+      closest(selector: string) {
+        return this.selectorMatch.some((token) => selector.split(',').includes(token)) ? this : null;
+      }
+      contains(target: unknown) {
+        return target === this;
+      }
+    }
+    const mockDoc = {
+      documentElement: new MockHTMLElement(),
+      body: new MockHTMLElement(),
+      scrollingElement: new MockHTMLElement(),
+    };
+    const mockWin = {
+      getComputedStyle: (el: MockHTMLElement) => ({ overflowY: el.overflowY }),
+    };
+    setGlobal(t, 'Node', MockNode);
+    setGlobal(t, 'HTMLElement', MockHTMLElement);
+    setGlobal(t, 'document', mockDoc);
+    setGlobal(t, 'window', mockWin);
+
+    const dock = new MockHTMLElement();
+    assert.equal(shouldIgnoreDuoDockScrollTarget(null, dock as never), false);
+    assert.equal(shouldIgnoreDuoDockScrollTarget(mockWin as never, dock as never), false);
+    assert.equal(shouldIgnoreDuoDockScrollTarget(mockDoc as never, dock as never), false);
+    assert.equal(shouldIgnoreDuoDockScrollTarget(mockDoc.documentElement as never, dock as never), false);
+    assert.equal(shouldIgnoreDuoDockScrollTarget(mockDoc.body as never, dock as never), false);
+    assert.equal(shouldIgnoreDuoDockScrollTarget(mockDoc.scrollingElement as never, dock as never), false);
+    assert.equal(shouldIgnoreDuoDockScrollTarget(dock as never, dock as never), true);
+
+    for (const token of ['textarea', 'input', 'select', '.ui-picker-column', '[role="dialog"]', '[aria-modal="true"]', '[data-duo-ignore-scroll]']) {
+      const el = new MockHTMLElement({ match: [token] });
+      assert.equal(shouldIgnoreDuoDockScrollTarget(el as never, dock as never), true, `应忽略 ${token}`);
+    }
+    assert.equal(shouldIgnoreDuoDockScrollTarget(new MockHTMLElement({ scrollHeight: 320, clientHeight: 300 }) as never, dock as never), true);
+    assert.equal(shouldIgnoreDuoDockScrollTarget(new MockHTMLElement({ overflowY: 'hidden' }) as never, dock as never), true);
+    assert.equal(shouldIgnoreDuoDockScrollTarget(new MockHTMLElement({ overflowY: 'clip' }) as never, dock as never), true);
+    assert.equal(shouldIgnoreDuoDockScrollTarget(new MockHTMLElement({ overflowY: 'visible' }) as never, dock as never), true);
+    assert.equal(shouldIgnoreDuoDockScrollTarget(new MockHTMLElement({ scrollHeight: 800, clientHeight: 300, overflowY: 'auto' }) as never, dock as never), false);
+  });
+
+  test('bindEdgeSwipeBack: 右滑后收回、多指触控及中途打开弹层均不会误触发返回', () => {
+    let overlayOpen = false;
+    const doc = Object.assign(new EventTarget(), {
+      body: { classList: { contains: (cls: string) => overlayOpen && cls === 'has-workspace-dialog' } },
+      querySelector: () => null,
+    });
+    const host = Object.assign(new EventTarget(), { innerWidth: 390, document: doc });
+    const states: EdgeSwipeBackState[] = [];
+    let backCount = 0;
+    const unbind = bindEdgeSwipeBack(host as unknown as Window, (s) => states.push(s), () => { backCount += 1; });
+
+    const fire = (type: string, touches: Array<{ clientX: number; clientY: number }>) => {
+      const ev = Object.assign(new Event(type), { touches });
+      host.dispatchEvent(ev);
+    };
+
+    // 先右滑超过阈值再收回左缘
+    fire('touchstart', [{ clientX: 10, clientY: 120 }]);
+    fire('touchmove', [{ clientX: 96, clientY: 122 }]);
+    assert.equal(states.at(-1)?.active, true);
+    fire('touchmove', [{ clientX: 14, clientY: 122 }]);
+    assert.equal(states.at(-1)?.active, false);
+    fire('touchend', []);
+    assert.equal(backCount, 0);
+
+    // 滑动中途双指介入
+    fire('touchstart', [{ clientX: 10, clientY: 120 }]);
+    fire('touchmove', [{ clientX: 96, clientY: 122 }]);
+    fire('touchmove', [{ clientX: 96, clientY: 122 }, { clientX: 150, clientY: 200 }]);
+    fire('touchend', []);
+    assert.equal(backCount, 0);
+
+    // touchend 仍有另一根手指未抬起
+    fire('touchstart', [{ clientX: 10, clientY: 120 }]);
+    fire('touchmove', [{ clientX: 96, clientY: 122 }]);
+    fire('touchend', [{ clientX: 160, clientY: 200 }]);
+    assert.equal(backCount, 0);
+
+    // 滑动中途打开弹窗
+    fire('touchstart', [{ clientX: 10, clientY: 120 }]);
+    fire('touchmove', [{ clientX: 96, clientY: 122 }]);
+    overlayOpen = true;
+    fire('touchend', []);
+    assert.equal(backCount, 0);
+
+    // 正常单指侧滑返回
+    overlayOpen = false;
+    fire('touchstart', [{ clientX: 10, clientY: 120 }]);
+    fire('touchmove', [{ clientX: 96, clientY: 122 }]);
+    fire('touchend', []);
+    assert.equal(backCount, 1);
+
+    unbind();
+    fire('touchstart', [{ clientX: 10, clientY: 120 }]);
+    fire('touchmove', [{ clientX: 96, clientY: 122 }]);
+    fire('touchend', []);
+    assert.equal(backCount, 1);
   });
 });

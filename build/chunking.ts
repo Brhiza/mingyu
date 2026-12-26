@@ -11,10 +11,11 @@ export function browserZodPlugin(requireMatch = true): Plugin {
     enforce: 'pre',
     transform(code, id) {
       // Enforced CSP blocks Zod's Function constructor probe.
-      if (id === coreEntry) {
+      if (normalizePath(id) === coreEntry) {
         matched = true;
         return `${code}\nconfig({ jitless: true });\n`;
       }
+      return undefined;
     },
     buildEnd() {
       const hasZod = [...this.getModuleIds()].some((id) => normalizePath(id).includes('/zod/'));

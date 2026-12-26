@@ -8,7 +8,7 @@ import { calculateFirdaria, firdariaOrderNote } from '../astrology/firdaria';
 import { solarReturnAscBoundary, solarReturnYearBoundary } from './solar-return-boundaries';
 import { WESTERN_SIGNS_ZH } from '../astrology/constants';
 import { astroEventLabels, astroEventDirections, astroEclipseLabels, nodeTurnPrecision } from '../astrology/event-labels';
-import { timingQuestion } from '../../router-model/feature-query';
+import { timingQuestion } from '../../router-model/question-clean';
 import { formatAstroChartWarnings, formatAstroHouseSystem, formatAstroReferenceKind, } from '../prompt-format';
 import type { z } from 'zod';
 import type { astrolabeIndependentInput } from '../../schemas/index';

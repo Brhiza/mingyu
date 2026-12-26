@@ -1,5 +1,5 @@
 import { formatQimenReference } from './qimen/prompt-reference';
-import { futureDaysForQuestion } from '../router-model/feature-query';
+import { futureDaysForQuestion } from '../router-model/question-clean';
 import { formatPromptQuestion } from '../prompt/prompt-question';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import { qimenFactsSection } from './qimen/prompt-facts';
@@ -27,9 +27,7 @@ import { qimenRangeClock } from './qimen/range-clock';
 import { formatFixedTimezoneOffset } from './shared/civil-time';
 import { getTongzongDayComparison } from './qimen/year-month';
 import { buildMethodSituationDigest } from './situation-digest';
-import { getNoonGregorianDaySixtyCycle } from './calendar';
-import { LIUCHONG_MAP, LIUHE_MAP } from './ganzhi-foundation';
-import { branchPalaces, findQimenDoor, findQimenStar, QIMEN_PUNISHMENTS, stemTombs } from './qimen/palace';
+import { findQimenDoor, findQimenStar } from './qimen/palace';
 import { buildQimenTopicFocusBlock } from './qimen/topic-focus';
 import {
   buildQimenActionableDirectionsText,
@@ -329,7 +327,7 @@ export async function qimen(input: Input, now: string) {
   return { data: withCandidateTiming(data, timing), summary, prompt, promptMeta: buildQimenPromptMeta(false) };
 }
 
-export async function promptForQimenRange(data: unknown, input: Input, now: string) {
+export async function promptForQimenRange(data: unknown, input: Input, _now: string) {
   const range = await canonicalRange(data, input);
   const { text } = rangePrompt(range, input.question, input.prompt);
   return { text };

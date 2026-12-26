@@ -71,8 +71,9 @@ function formatBaziZiweiAlignmentSection(
 
   const bzSegments = records(field(baziData?.unknown, 'segments'));
   const zwCandidates = records(field(ziweiData?.unknown, 'candidates'));
+  const validSpan = (start: number, end: number) => Number.isFinite(start) && Number.isFinite(end) && end > start;
   const totalSeconds = Math.round(
-    alignment.candidates.reduce((sum, item) => sum + item.endTimestamp - item.startTimestamp, 0) / 1000,
+    alignment.candidates.reduce((sum, item) => sum + (validSpan(item.startTimestamp, item.endTimestamp) ? item.endTimestamp - item.startTimestamp : 0), 0) / 1000,
   );
   const rows = alignment.candidates.map((item, idx) => {
     const seg = bzSegments[item.baziIndex];
@@ -91,8 +92,9 @@ function formatBaziZiweiAlignmentSection(
       ? `命宫${asStr(zwNatal.soulBranch)}(${zwMingStars})·${asStr(zwNatal.fiveElementsClass)}`
       : `紫微候选#${item.ziweiIndex}`;
 
-    const localStart = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(item.startTimestamp), item.timezone)).replace('T', ' ');
-    const localEnd = formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(item.endTimestamp), item.timezone)).replace('T', ' ');
+    const hasSpan = validSpan(item.startTimestamp, item.endTimestamp);
+    const localStart = hasSpan ? formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(item.startTimestamp), item.timezone)).replace('T', ' ') : '时间待核';
+    const localEnd = hasSpan ? formatCivilDateTime(getCivilDateTimeAtFixedOffset(new Date(item.endTimestamp), item.timezone)).replace('T', ' ') : '时间待核';
     const tzLabel = `UTC${formatFixedTimezoneOffset(item.timezone)}`;
     return `- 交集段 ${idx}：[${localStart}, ${localEnd}) ${tzLabel}｜八字段#${item.baziIndex}[${pillarStr || '-'}${pattern ? `·${pattern}` : ''}] ｜ 紫微候选#${item.ziweiIndex}[${zwSummary}]`;
   });
@@ -125,6 +127,7 @@ function formatBaziZiweiSupplementaryBalanceLines(
 function buildMultiHecanContract(params: {
   computedSystems: readonly HecanSystemId[];
   question: string;
+  parsedQuestion?: ReturnType<typeof parseQuestionContext>;
   alignmentStatus: 'exact' | 'candidates' | 'incompatible' | 'none';
   hasUnknownTime: boolean;
   hasExactBaziZiweiBalance: boolean;
@@ -134,14 +137,14 @@ function buildMultiHecanContract(params: {
   isMinor: boolean;
   promptPrefs?: HecanPromptPrefs;
 }): string {
-  const { computedSystems, question, alignmentStatus, hasUnknownTime,
+  const { computedSystems, question, parsedQuestion, alignmentStatus, hasUnknownTime,
     hasExactBaziZiweiBalance, hasAnyCorroboration, hasUnpairedSystems, includeClassics, isMinor, promptPrefs } = params;
   const custom = promptPrefs?.customFramework?.trim();
   const customSection = custom ? `【用户自定义规则框架】\n${quotePromptSubheadings(custom)}` : '';
   if (promptPrefs?.enableContract === false) return customSection;
 
   const termRules = computedSystems.map((id) => SYSTEM_TERM_MAP[id]).join('、');
-  const parsed = question ? parseQuestionContext(question) : undefined;
+  const parsed = parsedQuestion ?? (question ? parseQuestionContext(question) : undefined);
   const topic = parsed?.inferredTopic ?? 'general';
   const secondaryTopic = parsed?.allTopics?.find((t) => t !== 'general' && t !== topic);
   const topicFocus = buildMultiHecanTopicFocus(
@@ -249,9 +252,9 @@ export function assembleFullHecanResult(params: {
       ? `未纳入：${omitted.map((o) => `${promptInlineValue(o.label)}（${promptInlineValue(o.reason)}）`).join('、')}`
       : '',
   ].filter(Boolean);
-  const layer1 = `【命主基准与合参范围】\n${layer1Lines.join('\n')}`;
+  const rawLayer1 = `【命主基准与合参范围】\n${layer1Lines.join('\n')}`;
 
-  const alignmentSection = alignment
+  const rawAlignmentSection = alignment
     ? formatBaziZiweiAlignmentSection(alignment, baziRaw, ziweiRaw)
     : '';
 
@@ -264,6 +267,10 @@ export function assembleFullHecanResult(params: {
     referenceDate: resolveHecanReferenceDate(computedMap, options?.referenceTime, flowYear),
     question: cleanQuestion,
   });
+  const layer1 = isMinor ? sanitizeHecanMinorText(rawLayer1) : rawLayer1;
+  const alignmentSection = isMinor && rawAlignmentSection
+    ? sanitizeHecanMinorText(rawAlignmentSection)
+    : rawAlignmentSection;
   const layer2 =
     !hasIncompatibleAlignment ? buildCrossTopicMatrix(computedSystems, computedMap, topic, isMinor) : '';
 
@@ -314,14 +321,18 @@ export function assembleFullHecanResult(params: {
       .map((line) => line.trim())
       .filter((line) => line && !line.startsWith('- 说明：'));
   }))] : [];
-  const classicsSection = !includeClassics ? '' : classicLines.length
+  const rawClassicsSection = !includeClassics ? '' : classicLines.length
     ? formatSections([{ title: '典籍参考', lines: classicLines.slice(0, 10) }]) : copy.emptyClassics;
+  const classicsSection = isMinor && rawClassicsSection
+    ? sanitizeHecanMinorText(rawClassicsSection)
+    : rawClassicsSection;
 
   // Layer 5: 问题 + 定制契约
   const questionSection = formatPromptQuestion(cleanQuestion);
   const contractSection = buildMultiHecanContract({
     computedSystems,
     question: cleanQuestion,
+    parsedQuestion,
     alignmentStatus: alignment?.kind ?? 'none',
     hasUnknownTime,
     hasExactBaziZiweiBalance,
@@ -341,35 +352,39 @@ export function assembleFullHecanResult(params: {
     charts[id] = computedMap[id]!.result.data;
   }
 
-  const titleName =
-    computedLabels.length <= 3
+  const titleName = computedLabels.length === 0
+    ? ''
+    : computedLabels.length <= 3
       ? `${computedLabels.join('·')}合参`
       : `全术数合参（${computedLabels.length}项）`;
+
+  const rawSummaryLines = [
+    `已纳入 ${computedSystems.length} 项术数：${computedLabels.join('、') || '无'}`,
+    ...(pairedCorroborations.length > 0 || (alignment?.kind === 'exact' && corroboration)
+      ? [
+          `同源结构化互证：${[
+            ...(alignment?.kind === 'exact' && corroboration ? ['八字×紫微'] : []),
+            ...pairedCorroborations.map((p) => p.title.split('（')[0]),
+          ].join('、')}`,
+        ]
+      : []),
+    ...(alignment?.kind === 'candidates'
+      ? [`真实时间交集：共 ${alignment.candidates.length} 个候选时段（未锁定单一出生时刻）`]
+      : alignment?.kind === 'incompatible'
+        ? [`时间对齐提醒：${alignment.reason}`]
+        : []),
+    ...(omitted.length > 0
+      ? [`未计算：${omitted.map((o) => `${o.label}（${o.reason}）`).join('、')}`]
+      : []),
+  ];
+  const summaryLines = isMinor ? rawSummaryLines.map(sanitizeHecanMinorText) : rawSummaryLines;
 
   return {
     currentTime: new Date().toISOString(),
     summary: {
       title: titleName || `全术数合参（${selectedLabels.join('·')}）`,
       tags: computedLabels.length > 0 ? computedLabels : selectedLabels,
-      lines: [
-        `已纳入 ${computedSystems.length} 项术数：${computedLabels.join('、') || '无'}`,
-        ...(pairedCorroborations.length > 0 || (alignment?.kind === 'exact' && corroboration)
-          ? [
-              `同源结构化互证：${[
-                ...(alignment?.kind === 'exact' && corroboration ? ['八字×紫微'] : []),
-                ...pairedCorroborations.map((p) => p.title.split('（')[0]),
-              ].join('、')}`,
-            ]
-          : []),
-        ...(alignment?.kind === 'candidates'
-          ? [`真实时间交集：共 ${alignment.candidates.length} 个候选时段（未锁定单一出生时刻）`]
-          : alignment?.kind === 'incompatible'
-            ? [`时间对齐提醒：${alignment.reason}`]
-            : []),
-        ...(omitted.length > 0
-          ? [`未计算：${omitted.map((o) => `${o.label}（${o.reason}）`).join('、')}`]
-          : []),
-      ],
+      lines: summaryLines,
     },
     data: {
       kind: 'multi-hecan',

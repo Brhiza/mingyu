@@ -95,6 +95,8 @@ export function resetHistoryDbConnection(db: IDBDatabase): void {
     cachedDb = null;
     dbOpenPromise = null;
   }
+  db.onversionchange = null;
+  db.onclose = null;
   db.close?.();
 }
 

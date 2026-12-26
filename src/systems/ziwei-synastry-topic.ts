@@ -7,7 +7,7 @@ import { promptSynastryNames } from '../prompt/prompt-question';
 import { formatZiweiStarLabel } from './ziwei/palace-utils';
 import { normalizeZiweiPalaceName, resolveEffectivePalaceMajorStars } from './ziwei/index';
 import { locateCrossFlying } from './ziwei-cross-flying';
-import { buildZiweiSynastryFlyingBalance } from './ziwei-synastry-balance';
+import { buildZiweiSynastryFlyingBalance, MARRIAGE_MOBILITY_RE } from './ziwei-synastry-balance';
 import type { ZiweiSynastryData, ZiweiSynastryPersonId } from './ziwei-synastry';
 
 export type ZiweiSynastryRelationshipKey = keyof typeof catalog.roles;
@@ -146,6 +146,7 @@ export function buildZiweiSynastryRelationshipBlock(
   question: string,
   peopleInput?: Record<ZiweiSynastryPersonId, string>,
   currentTime?: string,
+  preparedCrossFlying?: ReturnType<typeof locateCrossFlying>,
 ): string {
   if (!data.selected) return '';
   let relationship = resolveEffectiveZiweiSynastryRelationship(data.input.relationship, question);
@@ -213,8 +214,9 @@ export function buildZiweiSynastryRelationshipBlock(
   });
 
   // 3. 复用 flyingBalance / crossFlying 提炼直落关系核心宫位的双向飞禄、飞权科、飞忌与叠忌承压点
-  const crossFlying = data.selected.evidence.crossFlying ?? locateCrossFlying(p1Natal, p2Natal);
-  const balance = relationship !== data.selected.evidence.flyingBalance.relationship || Boolean(question)
+  const crossFlying = preparedCrossFlying ?? data.selected.evidence.crossFlying ?? locateCrossFlying(p1Natal, p2Natal);
+  const needsMobilityBalance = relationship === 'marriage' && MARRIAGE_MOBILITY_RE.test(question);
+  const balance = relationship !== data.selected.evidence.flyingBalance.relationship || needsMobilityBalance
     ? buildZiweiSynastryFlyingBalance(p1Natal, p2Natal, relationship, crossFlying, data.selected.evidence.crossMutagens, question)
     : data.selected.evidence.flyingBalance;
 

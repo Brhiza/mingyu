@@ -1,10 +1,50 @@
+import type { AgentChatMessage, AgentChatSession } from '../../web/web-agent-storage';
+import type { PersonalCase } from '../../web/workspace/cases-store';
+import type { readWebAiConfig } from '../../web/web-ai-core';
 import {
   createEmptyAgentSession,
   readAttachmentVersion,
   setAgentSessionAttachedCase,
-  type AgentChatSession,
 } from '../../web/web-agent-storage';
-import type { AttachmentOverride, RunningTurn } from './agent-chat-turn';
+
+export type AttachmentOverride = {
+  caseId: string | null;
+  baseAttachmentVersion: number;
+  baseAttachedCaseId: string | null;
+  committedAttachmentVersion?: number;
+};
+
+export type StartingAgentAttachment = {
+  caseId: string | null;
+  version: number;
+  record: PersonalCase | null;
+  override?: AttachmentOverride;
+};
+
+export type PrestartedAgentTurn = {
+  abortController: AbortController;
+  sessionId: string;
+  selectionRevision: number;
+  trimmed: string;
+  draft?: AgentChatSession;
+  savedStart: boolean;
+  config: ReturnType<typeof readWebAiConfig>;
+  hasPersonalCaseStorage: boolean;
+  nowIso: string;
+  userMsg: AgentChatMessage;
+  assistantMsgId: string;
+  assistantPlaceholder: AgentChatMessage;
+  priorApiHistory: AgentChatSession['apiHistory'];
+  startingAttachment: StartingAgentAttachment;
+};
+
+export type RunningTurn = {
+  sessionId: string; userId: string; messageId: string; isRevoked: () => boolean;
+};
+
+export function hasTurnMessages(session: AgentChatSession, userId: string, assistantId: string) {
+  return [userId, assistantId].every((id) => session.messages.some((message) => message.id === id));
+}
 
 export type SessionUpdate = (current: AgentChatSession[]) => AgentChatSession[];
 export type PendingTurnWrite = { sessionId: string; update: SessionUpdate };

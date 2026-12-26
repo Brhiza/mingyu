@@ -40,10 +40,21 @@ export function collectAdjudicatedRoots(pillars: Pillars, element: string) {
   return collectRootFacts(pillars, element);
 }
 
-function collectRootFacts(pillars: Pillars, targetElement?: string) {
+type ClashMap = Record<PillarName, Array<{ position: PillarName; branch: string }>>;
+
+function buildClashMap(pillars: Pillars): ClashMap {
+  return {
+    year: clashesFor(pillars, 'year'),
+    month: clashesFor(pillars, 'month'),
+    day: clashesFor(pillars, 'day'),
+    hour: clashesFor(pillars, 'hour'),
+  };
+}
+
+function collectRootFacts(pillars: Pillars, targetElement?: string, clashMap: ClashMap = buildClashMap(pillars)) {
   const month = pillars.month.branchElement;
   return positions.flatMap((position) => {
-    const pillar = pillars[position], clashSources = clashesFor(pillars, position);
+    const pillar = pillars[position], clashSources = clashMap[position];
     return pillar.hiddenStems.flatMap(({ stem }, hiddenIndex) => {
       const element = stemElementOf(stem);
       if (targetElement !== undefined && element !== targetElement) return [];
@@ -113,6 +124,7 @@ function collectAdjacentLiuhe(
   day: string,
   month: string,
   coveredElements: Set<string>,
+  clashMap: ClashMap,
 ) {
   const boundPositions = new Set<PillarName>();
   const liuheElements = new Set<string>();
@@ -122,7 +134,7 @@ function collectAdjacentLiuhe(
     const branchA = pillars[posA].zhi as EarthlyBranch;
     const branchB = pillars[posB].zhi as EarthlyBranch;
     if (!isLiuhe(branchA, branchB)) continue;
-    if (clashesFor(pillars, posA).length > 0 || clashesFor(pillars, posB).length > 0) continue;
+    if (clashMap[posA].length > 0 || clashMap[posB].length > 0) continue;
     const el = LIUHE_WUXING[branchA];
     const hasLeadingStem = positions.some((pos) => pillars[pos].stemElement === el);
     const involvesMonth = posA === 'month' || posB === 'month';
@@ -213,15 +225,16 @@ export function buildDayMasterStrength(pillars: Pillars, commanderStem: string):
   limitation: string;
 } {
   const day = pillars.day.stemElement, month = pillars.month.branchElement;
+  const clashMap = buildClashMap(pillars);
   const rootsByElement: Record<string, ReturnType<typeof collectTraditionalRoots>> = { 木: [], 火: [], 土: [], 金: [], 水: [] };
-  for (const root of collectRootFacts(pillars)) {
+  for (const root of collectRootFacts(pillars, undefined, clashMap)) {
     rootsByElement[stemElementOf(root.stem)]?.push(classifyTraditionalRoot(root, pillars.day.earthRule));
   }
   const roots = rootsByElement[day];
   const support: Array<{ position: PillarName; value: string; element: string; effect: Effect; source: Source; stable: boolean; actionable: boolean; solidRoot?: boolean }> = [];
   const constraint: typeof support = [];
   for (const position of positions) {
-    const pillar = pillars[position], branchStable = clashesFor(pillars, position).length === 0;
+    const pillar = pillars[position], branchStable = clashMap[position].length === 0;
     const add = (value: string, element: string, source: Source, stable: boolean, actionable: boolean, solidRoot?: boolean) => {
       const effect = effectOf(element, day);
       (supporting(effect) ? support : constraint).push({
@@ -281,7 +294,7 @@ export function buildDayMasterStrength(pillars: Pillars, commanderStem: string):
 
   const hasEffectiveWater = positions.some((pos) => '壬癸'.includes(pillars[pos].gan) || '亥子'.includes(pillars[pos].zhi))
     || establishedElements.has('水')
-    || positions.some((pos) => '辰丑'.includes(pillars[pos].zhi) && clashesFor(pillars, pos).length === 0);
+    || positions.some((pos) => '辰丑'.includes(pillars[pos].zhi) && clashMap[pos].length === 0);
   const fireStrengthCount = positions.reduce((sum, pos) =>
     sum + ('丙丁'.includes(pillars[pos].gan) ? 1 : 0) + ('巳午'.includes(pillars[pos].zhi) ? 1 : 0), 0);
   const hasFireFormation = establishedElements.has('火')
@@ -291,14 +304,14 @@ export function buildDayMasterStrength(pillars: Pillars, commanderStem: string):
   const wetEarthWater = day === '水'
     && ((pillars.month.zhi === '丑'
       && (roots.length > 0 || rootsByElement['金'].length > 0 || positions.some((pos) => pos !== 'day' && '壬癸庚辛'.includes(pillars[pos].gan))))
-      || (pillars.month.zhi === '辰' && clashesFor(pillars, 'month').length === 0 && (hasEffectiveWater || rootsByElement['金'].length > 0)));
+      || (pillars.month.zhi === '辰' && clashMap.month.length === 0 && (hasEffectiveWater || rootsByElement['金'].length > 0)));
   const wetEarthDimFire = day === '火'
     && '丑辰'.includes(pillars.month.zhi)
     && hasEffectiveWater
     && fireStrengthCount <= 1
     && !hasFireFormation
     && !establishedElements.has('木')
-    && !positions.some((pos) => '寅卯'.includes(pillars[pos].zhi) && clashesFor(pillars, pos).length === 0);
+    && !positions.some((pos) => '寅卯'.includes(pillars[pos].zhi) && clashMap[pos].length === 0);
 
   const season = seasonalState(month, day), commanderEffect = effectOf(stemElementOf(commanderStem), day);
   let seasonTendency: Tendency = ['旺', '相'].includes(season) ? '扶身' : ['囚', '死'].includes(season) ? '制身' : '相持';
@@ -326,7 +339,7 @@ export function buildDayMasterStrength(pillars: Pillars, commanderStem: string):
   const hasStrongStageRoot = roots.some((root) => root.actionable && (root.source === 'branch-main-qi' || root.strongStage));
   const visibleCompanionCount = positions.filter((pos) => pos !== 'day' && pillars[pos].stemElement === day).length;
   const sealDominatedRootless = !hasStrongStageRoot && supportingFormations === 0 && visibleCompanionCount === 0 && effectOf(month, day) === '生身';
-  const liuheImpact = collectAdjacentLiuhe(pillars, day, month, new Set([...establishedElements, ...halfElementsSeen]));
+  const liuheImpact = collectAdjacentLiuhe(pillars, day, month, new Set([...establishedElements, ...halfElementsSeen]), clashMap);
   const directWeight = (item: { position: PillarName; source: Source; solidRoot?: boolean; effect?: Effect }) => {
     if (dryEarthBrittleMetal && item.source === 'branch-main-qi' && '未戌'.includes(pillars[item.position].zhi)) return 0;
     const scale = sealDominatedRootless && item.effect === '生身' ? 0.75 : 1;

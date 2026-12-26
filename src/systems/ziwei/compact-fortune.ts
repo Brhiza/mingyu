@@ -6,12 +6,24 @@ import { getLunarDayForSolarDate } from '../lunar-calendar';
 import { parseSolarDate } from './calendar';
 import type { CivilDateParts } from '../shared/civil-time';
 import { requestedZiweiDays, ziweiAgeWindows, ziweiAnnualPeriods, type ZiweiPromptFlow } from './horoscope-range';
+import { restoreZiweiFlowChart } from './horoscope-sampler';
 import { annualAgeParts, formatBeijingInterval, personalFlowScope } from '../shared/flow-window';
 import { ziweiDailyText } from '../daily-range';
 import type { ZiweiCalculationOptions, ZiweiExactData } from '../ziwei';
 import { resolveOppositePalaceIndex } from './palace-utils';
 import { getLuYangTuoMaIndex, getMutagensByStem, getPalaceNames } from './stars';
 import type { EarthlyBranch, HeavenlyStem } from './types';
+
+const lunarBirthYearCache = new Map<string, number>();
+function getCachedLunarBirthYear(effectiveDate: string): number {
+  let year = lunarBirthYearCache.get(effectiveDate);
+  if (year === undefined) {
+    year = getLunarDayForSolarDate(parseSolarDate(effectiveDate)).getYear();
+    if (lunarBirthYearCache.size >= 256) lunarBirthYearCache.delete(lunarBirthYearCache.keys().next().value!);
+    lunarBirthYearCache.set(effectiveDate, year);
+  }
+  return year;
+}
 
 export interface ZiweiPromptFlowRuntime {
   resolveCompactReference: (data: ZiweiExactData, refTs: number, confirmedAt?: number) => Promise<ZiweiPromptFlow | undefined>;
@@ -39,7 +51,8 @@ export async function buildCompactZiweiFortuneBlock(
   const civilBirthYear = natalCivilDay(data.basis.utcDateTime, data.input.birth).year;
   const birthYear = data.basis.rules.ageDivide === 'birthday'
     ? civilBirthYear
-    : getLunarDayForSolarDate(parseSolarDate(effectiveDate)).getYear();
+    : getCachedLunarBirthYear(effectiveDate);
+  const preparedFlow = flow ? restoreZiweiFlowChart(data) : undefined;
 
   const starPalaceMap = new Map<string, string>();
   const starPalaceIndexMap = new Map<string, number>();
@@ -71,7 +84,7 @@ export async function buildCompactZiweiFortuneBlock(
     if (currentIdx >= 0) currentDecadalPalace = sortedPalaces[currentIdx];
     const currentBounds = currentDecadalPalace ? shifted(currentDecadalPalace) : undefined;
     const currentSpans = currentBounds && flow ? await ziweiAgeWindows(data, flow.validFrom, [currentBounds[0]], false, birthYear,
-      currentBounds[1] - currentBounds[0] + 1) : [];
+      currentBounds[1] - currentBounds[0] + 1, preparedFlow?.clock) : [];
     const decadalLine = sortedPalaces
       .map((p) => {
         const [start, end] = shifted(p);
@@ -139,7 +152,7 @@ export async function buildCompactZiweiFortuneBlock(
   }
   const ages = civilScope.explicitAges ?? [];
   const fullAge = civilScope.explicitAgeSystem === 'fullYears';
-  const ageSpans = flow && ages.length ? await ziweiAgeWindows(data, flow.validFrom, ages, fullAge, birthYear) : [];
+  const ageSpans = flow && ages.length ? await ziweiAgeWindows(data, flow.validFrom, ages, fullAge, birthYear, 1, preparedFlow?.clock) : [];
   if (ages.length) {
     const rule = fullAge ? '周岁按出生地公历生日' : data.basis.rules.ageDivide === 'birthday' ? '虚岁按出生地公历生日' : '虚岁按排盘钟农历正月初一';
     lines.push(`${civilScope.reason}，${rule}换岁，与本盘流年及大限取交集。`);
@@ -147,7 +160,7 @@ export async function buildCompactZiweiFortuneBlock(
   }
   const years = new Set(ages.length ? civilScope.explicitYears : annualYearsForCivilScope(civilScope, refYear, yearRange.maxYear));
   // 按每段已经排出的年柱补足年界另一侧，不把目标日的公历年误当成其流年。
-  const daily = await requestedZiweiDays(data, civilScope.dates, flow?.validFrom, civilScope.springFestival, year => years.add(year));
+  const daily = await requestedZiweiDays(data, civilScope.dates, flow?.validFrom, civilScope.springFestival, year => years.add(year), preparedFlow);
   const requestedYears = [...years].sort((a, b) => a - b);
   const targetYears = requestedYears.filter(year => !flow || year >= flow.firstFlowYear);
   const dayTokens = civilScope.dates.flatMap((d, index) => {
@@ -160,7 +173,7 @@ export async function buildCompactZiweiFortuneBlock(
   }
   // 岁窗可能跨两个流年界，如正月初一先于立春、下一年又在立春后。
   const periodYears = [...new Set([...targetYears, ...ageSpans.flatMap(s => [s.year - 1, s.year, s.year + 1])])].sort((a, b) => a - b);
-  const periods = flow ? await ziweiAnnualPeriods(data, flow.validFrom, periodYears) : [];
+  const periods = flow ? await ziweiAnnualPeriods(data, flow.validFrom, periodYears, preparedFlow) : [];
   const ageLabels = ageSpans.map(s => ({ ...s, ageLabel: `${s.age}${fullAge ? '周岁' : '虚岁'}` }));
   const yearlyParts = periodYears.flatMap<{ year: number; span: string; limit?: typeof periods[number] }>(year => {
     const wholeYear = targetYears.includes(year);
@@ -229,7 +242,7 @@ export async function buildCompactZiweiFortuneBlock(
 
   const subParts: string[] = [];
   const flowMonths = await runtime.formatRequestedFlowMonths(data, months, refTs, {
-    validFrom: flow?.validFrom, springFestival: civilScope.springFestival, calendarPeriods: civilScope.calendarPeriods,
+    validFrom: flow?.validFrom, prepared: preparedFlow, springFestival: civilScope.springFestival, calendarPeriods: civilScope.calendarPeriods,
   });
   if (flowMonths) lines.push(`参考流月：\n${flowMonths}`);
   if (dayTokens.length > 0) {

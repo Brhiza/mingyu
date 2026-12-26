@@ -202,7 +202,7 @@ function buildCoreData(params: {
 
 export interface SanshanShengbeiData extends ReturnType<typeof buildCoreData> {}
 
-function buildPrompt(data: SanshanShengbeiData, question: string, options: Input['prompt'], now: string) {
+function buildPrompt(data: SanshanShengbeiData, question: string, options: Input['prompt']) {
   const selected = resolvePromptSelection('sanshan-shengbei', options);
   const { base, target, evolution, patrol, climate, timingClues } = data;
   const copy = reference.prompt;
@@ -300,7 +300,7 @@ export async function calculateSanshanShengbei(
         `${provisional}策略：${data.patrol.final.name}（${data.patrol.final.stance}）｜${data.evolution.mode}：${data.evolution.trend}`,
       ],
     },
-    prompt: buildPrompt(data, input.question, input.prompt, now),
+    prompt: buildPrompt(data, input.question, input.prompt),
   };
 }
 
@@ -310,7 +310,7 @@ export async function promptForSanshanShengbei(
   value: unknown,
   question: string,
   options: Input['prompt'],
-  now: string,
+  _now: string,
   savedCurrentTime?: string,
 ) {
   const data = (value && typeof value === 'object' ? value : undefined) as (Partial<SanshanShengbeiData> & { timeBasis?: unknown }) | undefined;
@@ -376,5 +376,5 @@ export async function promptForSanshanShengbei(
   const { timeBasis: _verified, ...chart } = data;
   assertSavedSnapshotMatch(chart, canonical, '局号、鼎势、营盘或时间资料与四筶记录不一致。');
 
-  return buildPrompt(canonical, question, options, now);
+  return buildPrompt(canonical, question, options);
 }

@@ -5,7 +5,7 @@ import { civilOffsetSegments, createUtcTimestamp, shiftUtcTimestampByTimezone } 
 import { birthTimezoneMinutes, civilShichenHours, resolveBirthCivilDay, resolveBirthClock } from '../birth-time';
 import { mountainAtGong, mountainTrigram, trigrams, TRIGRAM_BY_GONG } from '../compass';
 import { HOUTIAN_TRIGRAM_NUMBERS, TRIGRAM_ELEMENTS } from '../trigrams';
-import { getSolarTermBoundary, isKe, isSheng, yearsAtBoundary } from '../calendar';
+import { getSolarTermBoundary, yearsAtBoundary } from '../calendar';
 import { bazhaiPalaces } from './palaces';
 import { deriveDaYouNianChain, guaGroup } from './dayounian';
 export { bazhaiPalaces } from './palaces';

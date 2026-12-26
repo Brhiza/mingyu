@@ -2,7 +2,9 @@ import { asRecord } from '../lib/record-coerce';
 import { createClientId } from '../lib/client-id';
 import { nonNegativeInteger, onStorageChange, optionalString, pickStringFields, requireBrowserStorage, stringList } from './browser-storage';
 import { warnDev } from '../lib/dev-log';
-import { normalizeAgentProviderOrigin, sanitizeToolCallExtraContent, type AgentApiMessage, type AgentProviderOrigin, type AgentToolCall } from '../ai';
+import { normalizeAgentProviderOrigin, type AgentProviderOrigin } from '../lib/ai-config';
+import { sanitizeToolCallExtraContent, type AgentToolCall } from '../lib/ai-completion-tool-data';
+import type { AgentApiMessage } from '../lib/ai-completion';
 import { methodLabels, type Method } from '../method-meta';
 
 export const AGENT_SESSIONS_STORAGE_KEY = 'mingyu.v2.agent.sessions';
@@ -89,6 +91,7 @@ export function readAgentResultSummary(value: unknown): AgentResultSummary | und
     tags: stringList(summary.tags),
     lines: stringList(summary.lines),
   };
+  return undefined;
 }
 
 function sanitizeTrace(value: unknown): AgentToolTrace | null {
@@ -119,13 +122,14 @@ type ToolReply = Extract<AgentApiMessage, { role: 'tool' }>;
 /** A replayable tool round has exactly one response for each distinct call. */
 export function completeToolReplies(calls: readonly AgentToolCall[], replies: readonly ToolReply[], checkNames = true) {
   const pending = new Map(calls.map(({ id, function: { name } }) => [id, name]));
-  if (pending.size !== calls.length) return;
+  if (pending.size !== calls.length) return undefined;
   const matched = replies.filter((reply) => {
     const name = pending.get(reply.tool_call_id);
     if (name === undefined || (checkNames && reply.name !== undefined && reply.name !== name)) return false;
     return pending.delete(reply.tool_call_id);
   });
   if (!pending.size) return matched;
+  return undefined;
 }
 
 function sanitizeToolCall({ id, function: fn, extra_content }: AgentToolCall): AgentToolCall {
@@ -275,7 +279,12 @@ export function commitAgentSessions(
 
 export function withAgentSessionWriteLock<T>(write: () => T): Promise<T> {
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
-  return locks ? locks.request(AGENT_SESSIONS_STORAGE_KEY, write) : Promise.resolve(write());
+  if (typeof locks?.request === 'function') return locks.request(AGENT_SESSIONS_STORAGE_KEY, write);
+  try {
+    return Promise.resolve(write());
+  } catch (error) {
+    return Promise.reject(error);
+  }
 }
 
 export function mergeCompletedAgentTurn(

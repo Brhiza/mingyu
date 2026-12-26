@@ -28,6 +28,9 @@ import { packRepromptToken, toCompactResult, unpackRepromptToken } from '../../s
 import { decodeCompletion } from '../../src/lib/ai-completion';
 import { domainErrorBodySchema } from '../../src/core/domain-error';
 import { staticDataVersion } from '../../src/data/loaders/static-data';
+import { parseJsonAsset } from '../../src/data/loaders/json-asset';
+import { parseQizhengPeriodShard } from '../../src/data/loaders/qizheng-period-data';
+import { proxyEventStream } from '../../src/workers/builtin-ai-stream';
 
 describe("ai endpoint and request guards", () => {
   type Env = Parameters<typeof worker.fetch>[1];
@@ -1264,5 +1267,105 @@ describe("worker token and stream limits", () => {
     await assert.rejects(
       () => decodeCompletion('https://mock.local', {}, callbacks, undefined, async () => new Response(JSON.stringify({ choices: 'invalid' })), false),
     );
+  });
+
+  test('内置 AI 对 400/403/404/422 立即失败不切换兜底，对 408 仍允许切换', async (t) => {
+    const fallbackEnv = { ...aiEnv, AI_MODEL: 'primary-model', AI_FALLBACK_MODEL: 'fallback-model' };
+    for (const status of [400, 403, 404, 422]) {
+      const seen: string[] = [];
+      const mock = t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+        seen.push((JSON.parse(String(init.body)) as { model: string }).model);
+        return new Response('upstream detail should stay hidden', { status });
+      });
+      const res = await post('/api/ai/chat', { messages: [{ role: 'user', content: question }] }, fallbackEnv);
+      mock.mock.restore();
+      assert.equal(res.status, 502, `HTTP ${status} should map to 502`);
+      const body = await res.json() as { code: string; message: string };
+      assert.equal(body.code, 'UPSTREAM_ERROR');
+      assert.match(body.message, new RegExp(`HTTP ${status}`));
+      assert.doesNotMatch(body.message, /hidden/);
+      assert.deepEqual(seen, ['primary-model']);
+    }
+
+    const seen408: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+      seen408.push((JSON.parse(String(init.body)) as { model: string }).model);
+      if (seen408.length === 1) return new Response('request timeout', { status: 408 });
+      return new Response('data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+    });
+    const res408 = await post('/api/ai/chat', { messages: [{ role: 'user', content: question }] }, fallbackEnv);
+    assert.equal(res408.status, 200);
+    assert.equal(await res408.text(), 'data: [DONE]\n\n');
+    assert.deepEqual(seen408, ['primary-model', 'fallback-model']);
+  });
+
+  test('proxyEventStream 在上游读取异常时取消并释放 reader，Worker 在 413/415 时取消未读请求体', async () => {
+    let released = false;
+    const failing = new ReadableStream<Uint8Array>({
+      pull(controller) { controller.error(new Error('socket reset')); },
+    });
+    const origGetReader = failing.getReader.bind(failing);
+    failing.getReader = ((...args: unknown[]) => {
+      const r = (origGetReader as (...a: unknown[]) => ReadableStreamDefaultReader<Uint8Array>)(...args);
+      const origRelease = r.releaseLock.bind(r);
+      r.releaseLock = () => { released = true; origRelease(); };
+      return r;
+    }) as typeof failing.getReader;
+    const proxied = proxyEventStream(failing, new AbortController().signal);
+    const reader = proxied.getReader();
+    await assert.rejects(() => reader.read(), /上游流中断/);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(released, true);
+
+    let oversizeCancelled = 0;
+    const oversizeReq = new Request(origin + '/api/calculate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': String(BUILTIN_CHAT_REQUEST_BYTES + 1) },
+      body: new ReadableStream({ cancel() { oversizeCancelled++; } }),
+      duplex: 'half',
+    } as RequestInit);
+    assert.equal((await worker.fetch(oversizeReq, env)).status, 413);
+    assert.equal(oversizeCancelled, 1);
+
+    let wrongTypeCancelled = 0;
+    const wrongTypeReq = new Request(origin + '/api/calculate', {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain', 'sec-fetch-site': 'cross-site' },
+      body: new ReadableStream({ cancel() { wrongTypeCancelled++; } }),
+      duplex: 'half',
+    } as RequestInit);
+    assert.equal((await worker.fetch(wrongTypeReq, env)).status, 415);
+    assert.equal(wrongTypeCancelled, 1);
+  });
+
+  test('资源解析支持大小写无关的 JSON MIME，七政分片校验失败时取消响应流', async (t) => {
+    const ok = await parseJsonAsset(
+      new Response('{"ok":true}', { headers: { 'content-type': 'Application/JSON; charset=utf-8' } }),
+      '缺失',
+      '无效',
+    );
+    assert.deepEqual(ok, { ok: true });
+
+    let htmlCancelled = 0;
+    const htmlRes = new Response(new ReadableStream({
+      start(controller) { controller.enqueue(new TextEncoder().encode('<html>err</html>')); },
+      cancel() { htmlCancelled++; },
+    }), { status: 200, headers: { 'content-type': 'text/html' } });
+    await assert.rejects(() => parseQizhengPeriodShard(htmlRes, 'shard-1900-1924.json'), /缺失或无效/);
+    assert.equal(htmlCancelled, 1);
+
+    const origCancel = ReadableStream.prototype.cancel;
+    const cancelledStreams: ReadableStream[] = [];
+    const cancelSpy = t.mock.method(ReadableStream.prototype, 'cancel', function (this: ReadableStream, reason?: unknown) {
+      cancelledStreams.push(this);
+      return origCancel.call(this, reason);
+    });
+    const badShardRes = new Response('{"years":{}}', {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+    await assert.rejects(() => parseQizhengPeriodShard(badShardRes, 'shard-1900-1924.json'), /格式无效/);
+    cancelSpy.mock.restore();
+    assert.equal(cancelledStreams.length, 1);
   });
 });

@@ -11,14 +11,15 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
 
@@ -45,29 +46,8 @@ jobs:
       - name: Build and verify standalone MCP bundle
         run: pnpm check:mcp-profile
 
-      - name: Build and smoke-test BaZi CLI preset
-        run: |
-          pnpm build:cli-variant -- --preset=bazi
-          node scripts/smoke-bazi-cli.mjs
-
-      - name: Verify remaining CLI variant presets
-        run: |
-          node --input-type=module <<'NODE'
-          import assert from 'node:assert/strict';
-          import { execFileSync } from 'node:child_process';
-          const presets = {
-            ziwei: ['ziwei', 'ziwei-synastry'],
-            'bazi-ziwei': ['bazi', 'bazi-synastry', 'bazi-reverse', 'ziwei', 'ziwei-synastry', 'bazi-ziwei'],
-            divination: ['liuyao', 'meihua', 'qimen', 'liuren', 'xiaoliuren', 'jinkoujue', 'tarot', 'lenormand'],
-            fengshui: ['bazhai', 'xuankong', 'residential', 'almanac'],
-            astrology: ['astrolabe', 'astrolabe-synastry', 'astrolabe-range', 'qizheng', 'qizheng-range'],
-          };
-          for (const [preset, expected] of Object.entries(presets)) {
-            execFileSync('pnpm', ['build:cli-variant', '--', `--preset=${preset}`], { stdio: 'inherit' });
-            const out = JSON.parse(execFileSync(process.execPath, [`dist-cli/mingyu-${preset}.mjs`, 'methods'], { encoding: 'utf8' }));
-            assert.deepEqual(out.methods, expected, preset);
-          }
-          NODE
+      - name: Build and verify all CLI variant presets
+        run: node scripts/verify-cli-presets.mjs
 
       - name: Extract and verify the Web Skill ZIP and standalone bundles
         shell: bash
@@ -88,6 +68,7 @@ jobs:
           import { createServer } from 'node:net';
           import { dirname, join } from 'node:path';
           import { fileURLToPath } from 'node:url';
+          import { terminateChildProcess } from './scripts/browser-cdp.mjs';
           const viteBin = join(dirname(fileURLToPath(import.meta.resolve('vite/package.json'))), 'bin/vite.js');
           const port = await new Promise((resolve, reject) => {
             const s = createServer();
@@ -95,20 +76,63 @@ jobs:
             s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close((e) => e ? reject(e) : resolve(p)); });
           });
           const origin = `http://127.0.0.1:${port}/`;
-          const preview = spawn(process.execPath, [viteBin, 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { stdio: 'ignore' });
+          const preview = spawn(process.execPath, [viteBin, 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
+          let previewError;
+          let previewStderr = '';
+          let stderrEnded = Promise.resolve();
+          preview.once('error', (err) => { previewError = err; });
+          if (preview.stderr) {
+            preview.stderr.setEncoding('utf8');
+            stderrEnded = new Promise((resolve) => {
+              preview.stderr.once('end', resolve);
+              preview.stderr.once('close', resolve);
+            });
+            preview.stderr.on('data', (chunk) => {
+              previewStderr = (previewStderr + chunk).slice(-4096);
+            });
+          }
+          const flushPreviewStderr = () => {
+            let timer;
+            return Promise.race([
+              stderrEnded,
+              new Promise((resolve) => { timer = setTimeout(resolve, 150); }),
+            ]).finally(() => clearTimeout(timer));
+          };
+          const formatPreviewStderr = () => {
+            const trimmed = previewStderr.trim();
+            return trimmed ? `\n预览服务 stderr：\n${trimmed}` : '';
+          };
           const runStep = (script) => new Promise((resolve, reject) => {
             const child = spawn(process.execPath, [script], { stdio: 'inherit', env: { ...process.env, MINGYU_BROWSER_TEST_URL: origin } });
             child.on('error', reject);
-            child.on('exit', (code) => code === 0 ? resolve() : reject(new Error(`${script} failed (${code})`)));
+            child.on('exit', (code, signal) => code === 0 ? resolve() : reject(new Error(`${script} failed (${signal ?? code})`)));
           });
-          try {
+          const waitForReady = async () => {
             for (let i = 0; i < 100; i++) {
-              try { if ((await fetch(origin)).ok) break; } catch {}
+              if (previewError) {
+                await flushPreviewStderr();
+                const detail = formatPreviewStderr();
+                if (detail) console.error(detail);
+                throw previewError;
+              }
+              if (preview.exitCode !== null || preview.signalCode !== null) {
+                await flushPreviewStderr();
+                const detail = formatPreviewStderr();
+                if (detail) console.error(detail);
+                throw new Error(`预览服务意外提前退出（code=${preview.exitCode ?? preview.signalCode}）${detail}`);
+              }
+              try { if ((await fetch(origin, { signal: AbortSignal.timeout(2_000) })).ok) return; } catch {}
               await new Promise((r) => setTimeout(r, 150));
             }
+            const detail = formatPreviewStderr();
+            if (detail) console.error(detail);
+            throw new Error(`等待预览服务就绪超时：${origin}${detail}`);
+          };
+          try {
+            await waitForReady();
             await runStep('scripts/check-browser-ai.mjs');
             await runStep('scripts/check-browser-form.mjs');
           } finally {
-            preview.kill('SIGTERM');
+            await terminateChildProcess(preview);
           }
           NODE

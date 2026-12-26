@@ -6,7 +6,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from '../../../../components/ui/index';
+} from '../../../../components/ui/dialog';
 import { cn } from '../../../../lib/utils';
 import {
   useWorkspaceModals,

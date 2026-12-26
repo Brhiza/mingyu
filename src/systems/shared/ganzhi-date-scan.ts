@@ -35,6 +35,7 @@ export function findNearestGanzhiDates(
   const results: GanzhiDateMatch[] = [];
 
   const firstDay = chartCivilDayIndex(startUtcMs, options.timezoneOffsetMinutes);
+  const read = options.timeZoneId ? createTimezoneOffsetReader(options.timeZoneId) : undefined;
   for (let offset = startOffset; offset <= maxDays; offset++) {
     const d = new Date((firstDay + offset) * 86_400_000);
     const y = d.getUTCFullYear();
@@ -45,8 +46,7 @@ export function findNearestGanzhiDates(
     const branch = gz[1] ?? '';
     const hit = (!branchSet && !stemSet) || branchSet?.has(branch) || stemSet?.has(stem);
     if (!hit) continue;
-    if (options.timeZoneId) {
-      const read = createTimezoneOffsetReader(options.timeZoneId);
+    if (options.timeZoneId && read) {
       const noon = d.getTime() + 43_200_000;
       const instant = noon - Math.round(read(noon) * 3_600_000);
       if (chartCivilDayIndex(instant, read(instant) * 60) !== firstDay + offset) {

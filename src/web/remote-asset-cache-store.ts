@@ -26,11 +26,11 @@ export function isCachedAsset(file: RemoteAssetFile, response: Response | undefi
 }
 
 async function cleanupOutdatedCacheEntries(cache: Cache, origin: string): Promise<void> {
+  const files = manifestFilesForOrigin(origin);
+  if (!files) return;
   for (const request of await cache.keys()) {
     const url = new URL(request.url);
     if (url.origin !== origin || url.pathname === REMOTE_MANIFEST_PATH) continue;
-    const files = manifestFilesForOrigin(origin);
-    if (!files) return;
     if (url.searchParams.get('asset') !== files.get(url.pathname)?.hash) await cache.delete(request);
   }
 }

@@ -55,8 +55,12 @@ export async function calculateAstrolabeRangeData(input: Input, context?: Runtim
 }
 type RangePage = Awaited<ReturnType<typeof calculateAstrolabeRangeData>>;
 export type AstrolabeRangeData = RangePage & { range: RangePage['range'] & { merged?: true } };
+const ASTRO_METRIC_POINT_RE = /^points\.(asc|mc|desc|ic|sun|moon)\.longitude$/;
+const ASTRO_METRIC_SOLAR_RETURN_RE = /^flow\.solarReturn\.(\d+)\.timestamp$/;
+const ASTRO_RANGE_METRIC_FILTER_RE = /^flow\.(solarReturn\.\d+\.timestamp|solarArc\.arcDegrees|(?:secondary|tertiary)\.progressedTimestamp)$/;
+
 function formatAstrolabeRangeMetricLine(key: string, v: AstrolabeRangeMetric, tzOpts?: { timezone?: number; timeZoneId?: string }): string {
-  const ptMatch = /^points\.(asc|mc|desc|ic|sun|moon)\.longitude$/.exec(key);
+  const ptMatch = ASTRO_METRIC_POINT_RE.exec(key);
   if (ptMatch) {
     const label = `${ASTRO_BODY_LABELS[ptMatch[1]] ?? ptMatch[1]}黄经`;
     return `${label}：${v.min.toFixed(4)}° 至 ${v.max.toFixed(4)}°${v.circularPeriod ? `（圆周 ${v.circularPeriod}°）` : ''}`;
@@ -68,7 +72,7 @@ function formatAstrolabeRangeMetricLine(key: string, v: AstrolabeRangeMetric, tz
     const label = key === 'flow.secondary.progressedTimestamp' ? '次限' : '三限';
     return `${label}推进时刻：${formatSkyInstant(new Date(v.min).toISOString(), tzOpts)} 至 ${formatSkyInstant(new Date(v.max).toISOString(), tzOpts)}`;
   }
-  const srMatch = /^flow\.solarReturn\.(\d+)\.timestamp$/.exec(key);
+  const srMatch = ASTRO_METRIC_SOLAR_RETURN_RE.exec(key);
   if (srMatch) {
     return `第 ${Number(srMatch[1]) + 1} 次太阳返照时刻：${formatSkyInstant(new Date(v.min).toISOString(), tzOpts)} 至 ${formatSkyInstant(new Date(v.max).toISOString(), tzOpts)}`;
   }
@@ -89,7 +93,7 @@ export function renderAstrolabeRange(data: AstrolabeRangeData, question: string,
   const baseBlocksByHeader = new Map<string, string>();
   const branchDiffSummaries: string[] = [];
   const branches = data.branches.map((branch, index) => {
-    const selected = Object.entries(branch.metrics).filter(([key]) => /^points\.(asc|mc|desc|ic|sun|moon)\.longitude$/.test(key) || /^flow\.(solarReturn\.\d+\.timestamp|solarArc\.arcDegrees|(?:secondary|tertiary)\.progressedTimestamp)$/.test(key));
+    const selected = Object.entries(branch.metrics).filter(([key]) => ASTRO_METRIC_POINT_RE.test(key) || ASTRO_RANGE_METRIC_FILTER_RE.test(key));
     const metrics = selected.map(([key, v]) => formatAstrolabeRangeMetricLine(key, v, tzOpts)).join('\n');
     const period = branch.first.flow?.period, occurrences = period ? astrolabePeriodOccurrences(period.events) : [];
     const shown = chosen?.eventDetail === 'full' ? occurrences : occurrences.slice(0, 20);

@@ -12,7 +12,7 @@ export function zodLocalesPlugin({ requireMatch = true } = {}) {
     apply: 'build',
     enforce: 'pre',
     load(id) {
-      if (id === entry) {
+      if (normalizePath(id) === entry) {
         matched = true;
         return `export * from ${JSON.stringify(stub)};`;
       }

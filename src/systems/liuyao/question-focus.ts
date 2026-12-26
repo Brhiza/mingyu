@@ -30,12 +30,13 @@ export function kinshipTargets(text: string, role?: string) {
 
 export function relationshipFocus(ctx: ParsedQuestionContext) {
   const { text, proxy, gender } = divinationSubject(ctx);
-  if (proxy) return;
+  if (proxy) return undefined;
   const partnerMale = husband.test(text);
   const partnerFemale = wife.test(text);
   // “那个女生”不等于“我是女生”。传统取象只说明所问对象，不反推求测人的性别。
   if (gender) return { relative: gender === '女' ? '官鬼' : '妻财', inferred: false } as const;
   if (partnerMale !== partnerFemale) return { relative: partnerMale ? '官鬼' : '妻财', inferred: true } as const;
+  return undefined;
 }
 
 /** 仅调整本次主题内的候选主次，不把题义推断标为“用户指定”。 */
@@ -64,4 +65,5 @@ export function inferLiuyaoFocus(ctx: ParsedQuestionContext, topic: LiuyaoEviden
   if (topic === ctx.inferredTopic && topic === 'shiye' && ctx.subjectRole === '职场合作方' && ctx.liuyaoRelative === '兄弟') {
     return { relative:'兄弟', label:'同辈用神', reason: ctx.liuyaoRelativeReason ?? '按平级合作取兄弟' };
   }
+  return undefined;
 }

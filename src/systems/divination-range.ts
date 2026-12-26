@@ -7,7 +7,7 @@ import { formatPromptQuestion } from '../prompt/prompt-question';
 import { divinationBoundaries, type TrueSolarClockBasis } from './divination-boundaries';
 import { lunarDateDiscrepancy } from './birth-time';
 import { getProlepticGregorianSolarDay, getSolarTermName } from './calendar';
-import { formatBeijingDateTime, formatCivilDateTime, getCivilDateTimeAtFixedOffset, parseIsoTimestamp } from './shared/fixed-offset-time';
+import { formatBeijingDateTime, getCivilDateTimeAtFixedOffset, parseIsoTimestamp } from './shared/fixed-offset-time';
 
 export function buildDivinationRangeBackground(
   timestamp: number,

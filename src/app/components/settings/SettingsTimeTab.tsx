@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { MapPin } from 'lucide-react';
 import { Button, Switch } from '../../../components/ui/index';
 import { formatCoordPair } from '../../../web/browser-geolocation';

@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { CalendarDays } from 'lucide-react';
+import { createClientId } from '../../../lib/client-id';
 import { StudioButton } from './StudioButton';
 import { isChinaDstApplicable } from '../../../systems/china-dst';
 import { civilShichenHours } from '../../../systems/shared/shichen';
@@ -37,10 +38,10 @@ interface AlmanacFormProps {
   onChangeParticipants: Change<AlmanacParticipantDraft[]>;
 }
 
-function PreferenceButtons<T extends string>({ options, active, onClick }: {
-  options: ReadonlyArray<readonly [T, string]>; active: readonly T[]; onClick: Change<T>;
+function PreferenceButtons<T extends string>({ options, active, onClick, ariaLabel }: {
+  options: ReadonlyArray<readonly [T, string]>; active: readonly T[]; onClick: Change<T>; ariaLabel: string;
 }) {
-  return <div role="group" className="flex flex-wrap gap-1">
+  return <div role="group" aria-label={ariaLabel} className="flex flex-wrap gap-1">
     {options.map(([id, label]) => <Button key={id} variant={active.includes(id) ? 'pillActive' : 'pill'} size="xs" aria-pressed={active.includes(id)} onClick={() => onClick(id)}>{label}</Button>)}
   </div>;
 }
@@ -69,7 +70,7 @@ export function AlmanacForm({ topic, customKeyword, startDate, endDate, nowDateS
     },
   ];
   const addParticipant = () => onChangeParticipants([...participants, {
-    id: `p-${Date.now()}`, name: '本人', gender: '', year: '1990', month: '5', day: '15',
+    id: createClientId('p'), name: '本人', gender: '', year: '1990', month: '5', day: '15',
     shichenIndex: '', calendar: 'solar',
   }]);
 
@@ -101,12 +102,13 @@ export function AlmanacForm({ topic, customKeyword, startDate, endDate, nowDateS
         {renderDate(dateFields[0]!)}<span className="pb-2 text-xs text-muted-foreground max-[721px]:hidden" aria-hidden="true">至</span>{renderDate(dateFields[1]!)}
       </div>
       <div className="almanac-common-options grid gap-2 text-xs text-muted-foreground sm:flex sm:flex-wrap sm:items-center">
-        <div className="flex flex-wrap items-center gap-2"><span>日期</span><PreferenceButtons options={WEEKENDS} active={[weekendPref]} onClick={onChangeWeekendPref} /></div>
-        <div className="flex flex-wrap items-center gap-2"><span>时段</span><PreferenceButtons options={TIMES} active={timePrefs} onClick={(id) =>
+        <div className="flex flex-wrap items-center gap-2"><span>日期</span><PreferenceButtons ariaLabel="日期偏好" options={WEEKENDS} active={[weekendPref]} onClick={onChangeWeekendPref} /></div>
+        <div className="flex flex-wrap items-center gap-2"><span>时段</span><PreferenceButtons ariaLabel="时段偏好" options={TIMES} active={timePrefs} onClick={(id) =>
           onChangeTimePrefs(timePrefs.includes(id) ? timePrefs.filter((item) => item !== id) : [...timePrefs, id])} /></div>
         {(onChangeIncludeBaziMatch || onChangeIncludeMoonPhase) && <div className="flex flex-wrap items-center gap-2">
           <span>附加</span>
           <PreferenceButtons
+            ariaLabel="附加信息"
             options={EXTRAS}
             active={[...(includeBaziMatch ? (['bazi'] as const) : []), ...(includeMoonPhase ? (['moon'] as const) : [])]}
             onClick={(id) => {

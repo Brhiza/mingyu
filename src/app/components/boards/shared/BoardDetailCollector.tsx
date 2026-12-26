@@ -1,12 +1,12 @@
 import * as React from 'react';
+import { Button } from '../../../../components/ui/button';
 import {
-  Button,
   Dialog,
   DialogBody,
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from '../../../../components/ui/index';
+} from '../../../../components/ui/dialog';
 import { cn } from '../../../../lib/utils';
 import { useWorkspaceDetailDismiss } from '../../../contexts/WorkspaceModalContext';
 

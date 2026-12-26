@@ -35,12 +35,13 @@
   <a href="https://sydf.cc"><strong>🌐 Web 版 (中国語 UI)</strong></a> ·
   <a href="https://sydf.cc/api-docs">🔌 API ドキュメント</a> ·
   <a href="https://sydf.cc/api-docs.md">🤖 AI 向け仕様 (.md)</a> ·
+  <a href="https://sydf.cc/llms.txt">📄 llms.txt</a> ·
   <a href="../skills/mingyu/SKILL.md">⚡ Agent Skill</a> ·
   <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu"><strong>☁️ Cloudflare にワンクリック配備</strong></a>
 </p>
 
 > **LLM に命式・ホロスコープを「暗算」させないための決定論的占術エンジン。**  
-> 命語 V2 は、節入り時刻・真太陽時・サマータイム補正・天文天体暦・古典ルール根拠層をプログラムで厳密に計算し、そのまま任意の AI に渡せる高品質なプロンプト（`prompt.text`）を生成します（8 体系マルチチャート統合・7 体系相性鑑定・IndexedDB 最大 5,000 件のローカル履歴・2,100+ 項目の自動テストを実装）。API / MCP / CLI で `outputLanguage: "ja"` を指定すれば、**日本の四柱推命・紫微斗数・西洋占星術の標準用語に沿った日本語鑑定**をそのまま出力できます。
+> 命語 V2 は、節入り時刻・真太陽時・サマータイム補正・天文天体暦・古典ルール根拠層をプログラムで厳密に計算し、そのまま任意の AI に渡せる高品質なプロンプト（`prompt.text`）を生成します（8 体系マルチチャート統合・7 体系相性鑑定・IndexedDB 最大 5,000 件のローカル履歴・4,000+ 項目の自動テストを実装）。API / MCP / CLI で `outputLanguage: "ja"` を指定すれば、**日本の四柱推命・紫微斗数・西洋占星術の標準用語に沿った日本語鑑定**をそのまま出力できます。
 
 <table>
   <tr>
@@ -62,6 +63,7 @@ Cursor・Claude Desktop・Claude Code・Windsurf 等に以下のエンドポイ�
 - **フルツールモード**：`https://sydf.cc/mcp`
 
 ### 2. HTTP REST API 呼び出し例
+- OpenAPI 3.1 仕様：`https://sydf.cc/openapi.json`（対話型：`/api-docs` · Markdown：`/api-docs.md`）
 ```json
 POST https://sydf.cc/api/calculate
 {
@@ -91,7 +93,7 @@ POST https://sydf.cc/api/prompt
 
 ### 3. Agent Skill ＆ オフライン CLI
 - スキル追加：`npx skills add Brhiza/mingyu`
-- [GitHub Releases](https://github.com/Brhiza/mingyu/releases) から単一ファイル CLI（`mingyu.mjs` / `mingyu-skill.zip` / `mingyu-mcp.zip`）を取得可能（ミラー：`https://sydf.cc/downloads/mingyu-skill.zip`、Node.js `>=22.0.0` 対応）：
+- [GitHub Releases](https://github.com/Brhiza/mingyu/releases) から単一ファイル CLI（`mingyu.mjs` / `mingyu-skill.zip` / `mingyu-mcp.zip`）を取得可能（ミラー：`https://sydf.cc/downloads/mingyu-skill.zip`、Node.js `>=22.0.0` 対応）。`mingyu-skill.zip` 展開後の `mingyu/` ディレクトリで実行（単体 `mingyu.mjs` は `node mingyu.mjs ...`）：
   ```bash
   node scripts/mingyu.mjs calculate ziwei --lang ja --input '...' --compact
   ```

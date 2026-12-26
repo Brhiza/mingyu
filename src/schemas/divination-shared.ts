@@ -14,8 +14,11 @@ export const threeSpread = ({ spread, threeMode }: { spread?: string; threeMode?
   !threeMode || (spread ?? 'three') === 'three';
 
 export function deckSelection<Key extends string>(key: Key, allowRandom = false) {
-  return (value: { selectionMode?: string } & Partial<Record<Key, unknown>>) =>
-    !value.selectionMode || (allowRandom && value.selectionMode === 'random') || Boolean(value[key]);
+  return (value: { selectionMode?: string } & Partial<Record<Key, unknown>>) => {
+    if (!value.selectionMode || (allowRandom && value.selectionMode === 'random')) return true;
+    const selected = value[key];
+    return Array.isArray(selected) ? selected.length > 0 : Boolean(selected);
+  };
 }
 
 type CatalogMethodWithSchools = {

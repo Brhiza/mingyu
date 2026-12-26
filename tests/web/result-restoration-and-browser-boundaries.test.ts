@@ -3,9 +3,12 @@ import { candidateWindows } from '../../src/app/components/boards/shared/types';
 import { setGlobal, createMemoryStorage, installStorage } from '../fixtures/browser';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test, type TestContext, describe } from 'node:test';
 import { type AgentApiMessage } from '../../src/ai';
-import { createCdpConnection } from '../../scripts/browser-cdp.mjs';
+import { createCdpConnection, findChromeExecutable, resolveChromeCandidates } from '../../scripts/browser-cdp.mjs';
 import { buildInitialRangeSeed, resolveScanEndpoints, BirthRangeScanPanel } from '../../src/app/components/BirthRangeScanPanel';
 import { deleteFloorPlanImageBlob } from '../../src/app/components/fengshui/fengshui-store';
 import { restoreResultFromLocationAction, type ActiveResultMeta } from '../../src/app/workspace-result-restore';
@@ -2653,5 +2656,64 @@ describe("multi hecan", () => {
     assert.doesNotMatch(mixedWithPair.result.prompt.text, /crossSystemBalance/);
     assert.match(mixedWithPair.result.prompt.text, /其余已选体系边界（西洋星盘）.*无法比较\/依据不足/);
     assert.doesNotMatch(mixedWithPair.result.prompt.text, /跨盘印证|再做跨盘对照/);
+  });
+
+  test('Chrome 候选解析支持 CHROME_PATH 覆盖、非法路径报错、CHROME_BIN 优先与去重', async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'mingyu-chrome-candidates-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const fakeChrome = join(dir, 'fake-chrome');
+    const nonExec = join(dir, 'not-executable');
+    await writeFile(fakeChrome, '#!/bin/sh\nexit 0\n', 'utf8');
+    await chmod(fakeChrome, 0o755);
+    await writeFile(nonExec, 'not executable', 'utf8');
+    await chmod(nonExec, 0o644);
+
+    assert.deepEqual(
+      await resolveChromeCandidates({ CHROME_PATH: `  ${fakeChrome}  `, CHROME_BIN: '/nonexistent/chrome' }),
+      [fakeChrome],
+    );
+    await assert.rejects(
+      () => resolveChromeCandidates({ CHROME_PATH: join(dir, 'missing-chrome') }),
+      /环境变量 CHROME_PATH 指向的 Chrome 或 Chromium 不存在或不可执行/,
+    );
+    await assert.rejects(
+      () => resolveChromeCandidates({ CHROME_PATH: nonExec }),
+      /环境变量 CHROME_PATH 指向的 Chrome 或 Chromium 不存在或不可执行/,
+    );
+
+    const withBin = await resolveChromeCandidates({ CHROME_PATH: '  ', CHROME_BIN: ` ${fakeChrome} ` });
+    assert.equal(withBin[0], fakeChrome);
+    assert.equal(new Set(withBin).size, withBin.length);
+
+    let defaults: string[] = [];
+    try {
+      defaults = await resolveChromeCandidates({});
+    } catch {
+      defaults = [];
+    }
+    if (defaults.length > 0) {
+      const target = defaults[defaults.length - 1]!;
+      const deduped = await resolveChromeCandidates({ CHROME_BIN: target });
+      assert.equal(deduped[0], target);
+      assert.equal(deduped.length, defaults.length);
+      assert.equal(new Set(deduped).size, defaults.length);
+    }
+
+    const prevPath = process.env.CHROME_PATH;
+    const prevBin = process.env.CHROME_BIN;
+    try {
+      process.env.CHROME_PATH = fakeChrome;
+      delete process.env.CHROME_BIN;
+      assert.equal(await findChromeExecutable(), fakeChrome);
+
+      delete process.env.CHROME_PATH;
+      process.env.CHROME_BIN = fakeChrome;
+      assert.equal(await findChromeExecutable(), fakeChrome);
+    } finally {
+      if (prevPath === undefined) delete process.env.CHROME_PATH;
+      else process.env.CHROME_PATH = prevPath;
+      if (prevBin === undefined) delete process.env.CHROME_BIN;
+      else process.env.CHROME_BIN = prevBin;
+    }
   });
 });

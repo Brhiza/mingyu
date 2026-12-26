@@ -304,13 +304,22 @@ interface AlmanacMoonPhase {
 }
 const almanacPhases = new Map<number, AlmanacMoonPhase>();
 
+function cloneAlmanacMoonPhase(phase: AlmanacMoonPhase): AlmanacMoonPhase {
+  return {
+    ...phase,
+    previous: { ...phase.previous },
+    ...(phase.current ? { current: { ...phase.current } } : {}),
+    next: { ...phase.next },
+  };
+}
+
 /** Compact almanac projection with a request-local cache of verified event seconds. */
 export function createAlmanacMoonPhaseReader() {
   const eventsByAngle = new Map<number, PrincipalMoonPhaseEvent>();
   return (timestamp: number) => {
     if (!Number.isFinite(timestamp)) throw inputError('参考时间不是有效日期。', 'at');
     const previous = almanacPhases.get(timestamp);
-    if (previous) return structuredClone(previous);
+    if (previous) return cloneAlmanacMoonPhase(previous);
     const positions = astronomyEnginePositionsAt(timestamp);
     const { phaseAngle } = positions;
     const { illuminationFraction } = calculateMoonGeometry(positions);
@@ -332,7 +341,7 @@ export function createAlmanacMoonPhaseReader() {
       phaseAngleDegrees: Number(phaseAngle.toFixed(8)), illuminationFraction: Number(illuminationFraction.toFixed(8)),
       previous: compact(events.previous), ...(events.current ? { current: compact(events.current) } : {}), next: compact(events.next) };
     if (almanacPhases.size >= 128) almanacPhases.delete(almanacPhases.keys().next().value!);
-    almanacPhases.set(timestamp, structuredClone(result));
+    almanacPhases.set(timestamp, cloneAlmanacMoonPhase(result));
     return result;
   };
 }

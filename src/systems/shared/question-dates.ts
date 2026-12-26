@@ -3,7 +3,7 @@ import { daysInMonth, extractExplicitDates, extractExplicitMonths,
   getBeijingYMD, normalizeChineseYears, stripBirthYearMentions, weekWindow, type TargetDate } from '../../router-model/date-range-parser';
 import { relativeDayOffsets } from '../../router-model/relative-day';
 import { resolveJoinedDays } from '../../router-model/joined-days';
-import { timingQuestion } from '../../router-model/feature-query';
+import { timingQuestion } from '../../router-model/question-clean';
 import { addCivilDays, civilDateTimeToUtcTimestamp } from './fixed-offset-time';
 
 const bounds = { minYear: 1900, maxYear: 2200 };

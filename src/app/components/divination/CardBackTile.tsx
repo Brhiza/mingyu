@@ -34,6 +34,9 @@ export function CardBackTile({ label, active, deckTheme = 'tarot', backUrl, onCl
             : isYapai ? '牙牌' : '塔罗';
 
   return <div
+    role={onClick ? 'button' : undefined}
+    tabIndex={onClick ? 0 : undefined}
+    aria-label={onClick ? (label ? `抽取${label}` : `抽取${fallbackText}`) : undefined}
     className={`tarot-art-card-back rounded-[11px] border border-[color-mix(in_srgb,_var(--accent)_28%,_var(--border-strong))] [transition:transform_180ms_ease,_box-shadow_180ms_ease]${active ? ' is-active' : ''}${onClick ? ' is-clickable' : ''}`}
     style={{
       width: '100%',
@@ -47,7 +50,14 @@ export function CardBackTile({ label, active, deckTheme = 'tarot', backUrl, onCl
       boxShadow: active
         ? '0 0 0 2px var(--accent-strong), 0 8px 20px color-mix(in srgb, var(--accent) 24%, transparent)'
         : undefined,
-    }} onClick={onClick}>
+    }}
+    onClick={onClick}
+    onKeyDown={onClick ? (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        onClick();
+      }
+    } : undefined}>
     {showVectorBack ? <svg viewBox="0 0 80 120" width="100%" height="100%" preserveAspectRatio="none" role="img"
       aria-label={label ? `${label}牌背` : isZiweiCards ? '紫微牌背' : '牙牌背'} style={{ display: 'block' }}>
       {isZiweiCards ? <>

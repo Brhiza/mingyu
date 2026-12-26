@@ -8,8 +8,12 @@ import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotoc
 import { bundleLicenseEntries } from './bundle-licenses.mjs';
 import { methodExamples } from './method-examples.mjs';
 
-const [cliPath, skillDir, mcpDir] = process.argv.slice(2).map((path) => resolve(path));
-assert.ok(cliPath && skillDir && mcpDir, '用法：node scripts/smoke-release.mjs <mingyu.mjs> <解压后的 mingyu Skill 目录> <MCP 解压目录>');
+const rawArgs = process.argv.slice(2);
+assert.ok(
+  rawArgs.length >= 3 && rawArgs.slice(0, 3).every((arg) => arg.length > 0),
+  '用法：node scripts/smoke-release.mjs <mingyu.mjs> <解压后的 mingyu Skill 目录> <MCP 解压目录>',
+);
+const [cliPath, skillDir, mcpDir] = rawArgs.map((path) => resolve(path));
 const cwd = resolve(mcpDir, '..');
 const licenses = bundleLicenseEntries(resolve(import.meta.dirname, '..'));
 // An independent baseline prevents accidental omissions in the build-time inventory.
@@ -21,11 +25,6 @@ const requiredCopyrights = {
   'licenses/tyme4ts-LICENSE': '6tail',
   'licenses/astronomy-engine-LICENSE': 'Don Cross',
   'licenses/modelcontextprotocol-sdk-LICENSE': 'Anthropic, PBC',
-  'licenses/ajv-LICENSE': 'Evgeny Poberezkin',
-  'licenses/ajv-formats-LICENSE': 'Evgeny Poberezkin',
-  'licenses/fast-deep-equal-LICENSE': 'Evgeny Poberezkin',
-  'licenses/fast-uri-LICENSE': 'The Fastify team',
-  'licenses/json-schema-traverse-LICENSE': 'Evgeny Poberezkin',
   'licenses/zod-to-json-schema-LICENSE': 'Stefan Terdell',
 };
 for (const [name, holder] of Object.entries(requiredCopyrights)) {
@@ -77,6 +76,7 @@ const transport = new StdioClientTransport({
 });
 const client = new Client({ name: 'mingyu-release-smoke', version: '1' });
 const options = { timeout: 15_000 };
+let failed = false;
 try {
   await client.connect(transport, options);
   const { tools } = await client.listTools(undefined, options);
@@ -84,7 +84,10 @@ try {
   const result = await client.callTool({ name: 'bazi', arguments: methodExamples.bazi }, undefined, options);
   assert.equal(result.isError, undefined, JSON.stringify(result.content));
   assert.equal(result.structuredContent?.method, 'bazi');
+} catch (error) {
+  failed = true;
+  throw error;
 } finally {
-  await client.close();
+  await (failed ? client.close().catch(() => {}) : client.close());
 }
 console.log('独立 CLI、解压后的 Skill CLI 和 MCP 已通过启动、排盘和许可检查。');

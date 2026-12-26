@@ -501,6 +501,60 @@ describe("service worker", () => {
     assert.equal(sw.buckets.get(pack)?.size, 265);
     assert.equal(sw.buckets.get(runtime)?.size, 256);
   });
+
+  test('service worker accepts uppercase WebP MIME, cancels discarded streams, and survives corrupt retained cache metadata', async () => {
+    const { createHash } = await import('node:crypto');
+    const body = 'uppercase webp bytes';
+    const hash = createHash('sha256').update(body).digest('hex');
+    const source = `https://assets.example/divination-themes/jade/logo.webp?asset=${hash}`;
+    const proxy = '/_mingyu/remote-image?src=' + encodeURIComponent(source);
+    const canceled: string[] = [];
+    const tracked = (label: string, content: string, type: string, status = 200) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(content));
+          controller.close();
+        },
+        cancel() {
+          canceled.push(label);
+        },
+      });
+      return new Response(stream, { status, headers: { 'content-type': type } });
+    };
+
+    const sw = startWorker((url) => {
+      if (url === source) return tracked('remote-ok', body, 'IMAGE/WEBP; charset=utf-8');
+      if (url === '/bad-remote') return tracked('remote-bad', 'nope', 'text/html');
+      if (url === '/chart') return tracked('nav-503', 'unavailable', 'text/plain', 503);
+      if (url === QIZHENG) return asset('{"ok":true}', 'application/json');
+      return shellResponse(url);
+    });
+    await sw.dispatch('install');
+
+    const okImage = await sw.fetch(proxy, { destination: 'image' });
+    assert.equal(okImage?.status, 200);
+    assert.equal(await okImage?.text(), body);
+
+    const wrongSource = `https://assets.example/divination-themes/amber/logo.webp?asset=${hash}`;
+    sw.put('mingyu-remote-images-v1', wrongSource, tracked('cache-bad-mime', 'bad', 'text/plain'));
+    sw.put('mingyu-remote-images-v1', wrongSource, tracked('cache-bad-status', 'bad', 'image/webp', 500));
+    const swBad = startWorker(() => tracked('net-bad-mime', 'bad', 'text/plain', 200));
+    assert.equal((await swBad.fetch('/_mingyu/remote-image?src=' + encodeURIComponent(wrongSource), { destination: 'image' }))?.status, 404);
+    assert.ok(canceled.includes('net-bad-mime'));
+
+    const navFallback = await sw.fetch('/chart', { mode: 'navigate' });
+    assert.equal(await navFallback?.text(), HTML);
+    assert.ok(canceled.includes('nav-503'));
+
+    // Corrupted retained-builds metadata must resolve prune with 0 instead of rejecting.
+    sw.put(SHELL, '/_mingyu/retained-builds', asset('{"retained":"not-array","clientIds":null}', 'application/json'));
+    let pruned: { removed?: number } | undefined;
+    await sw.dispatch('message', {
+      data: { type: 'PRUNE_OBSOLETE_CACHES' },
+      ports: [{ postMessage: (value: { removed?: number }) => { pruned = value; } }],
+    });
+    assert.equal(pruned?.removed, 0);
+  });
 });
 
 describe("offline cache inspection", () => {

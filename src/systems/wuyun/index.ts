@@ -114,6 +114,7 @@ function hostGuestKind(host: WuyunElement, guest: WuyunElement): HostGuestRelati
   if (isSheng(host, guest)) return '主生客';
   if (isKe(guest, host)) return '客克主';
   if (isKe(host, guest)) return '主克客';
+  return undefined;
 }
 
 function buildAnnualRelation(movementElement: WuyunElement, sitianElement: WuyunElement): AnnualQiMovementRelation {

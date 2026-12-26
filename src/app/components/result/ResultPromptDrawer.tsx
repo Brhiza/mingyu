@@ -1,7 +1,8 @@
 import { querentConflict } from '../../../web/workspace/querent-background';
 import '../../../styles/result-assistant.css';
 import * as React from 'react';
-import { Button, Select } from '../../../components/ui/index';
+import { Button } from '../../../components/ui/button';
+import { Select } from '../../../components/ui/select';
 import type { FortuneTimingMode } from '../../../router-model/fortune-timing-provider';
 import { getSynastryRelationshipOption, isSynastryRelationship, SYNASTRY_RELATIONSHIP_OPTIONS } from '../../../systems/focus-presets';
 import { getActiveCaseId, onCasesStoreChange, type PersonalCase } from '../../../web/workspace/cases-store';

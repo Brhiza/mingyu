@@ -1,7 +1,7 @@
 import type { ExtractedBirthProfile, ExtractedStructuredInputs, PartnerBirthHint } from '../../router-model/birth-extractor';
 import type { MethodId } from '../../router-model/index';
 import type { SynastryRelationship } from '../../systems/focus-presets';
-import { isWebAiConfigured, isWebAiEnabled, type readWebAiConfig } from '../../web/web-ai';
+import { isWebAiConfigured, isWebAiEnabled, type readWebAiConfig } from '../../web/web-ai-core';
 
 export interface LocalAgentApplyPayload {
   method: MethodId;

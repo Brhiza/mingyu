@@ -41,7 +41,7 @@ export function compactContractForBrief(body: string): string {
       continue;
     }
     if (line.startsWith('直接依上方引擎结果作答')) {
-      leads.push('事实锁定：仅依已列引擎结果直答，不重算、不编造原文或日期；缺项如实简述。');
+      leads.push('事实锁定：仅依已列结果直答，不重算、不编造原文/日期；缺项简述。');
       continue;
     }
     if (line.startsWith('紧扣上方「')) {

@@ -3,7 +3,7 @@ import { indexBy } from '../shared/declarative';
 import type { FortuneTimingMode } from '../../router-model/fortune-timing-provider';
 import { getYearSixtyCycle } from '../ganzhi-foundation';
 import { inferFortuneScope } from '../../router-model/fortune-scope';
-import { timingQuestion } from '../../router-model/feature-query';
+import { timingQuestion } from '../../router-model/question-clean';
 import { civilDateAtReference } from '../shared/civil-time';
 import { anniversaryAt, astroCivilClock, skyTargetWindows, skyTargetYears } from '../astronomy/target-windows';
 import { resolveFlowTime } from './flow-time';

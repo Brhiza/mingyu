@@ -1,6 +1,6 @@
 import { YOGINI_LORDS } from 'caelus';
 import { visibleVimAntars } from './dasha-intervals';
-import { timingQuestion } from '../../router-model/feature-query';
+import { timingQuestion } from '../../router-model/question-clean';
 import { mentionedYears, normalizeChineseYears, stripBirthYearMentions } from '../../router-model/date-range-parser';
 import { isVedicEphemerisYear, VEDIC_EPHEMERIS_RANGE, vedicEphemerisYears } from './ephemeris-range';
 import { timestampToJulianDay } from '../astronomy/ephemeris';

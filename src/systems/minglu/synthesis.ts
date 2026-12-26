@@ -4,7 +4,6 @@ import { indexBy } from '../shared/declarative';
 import { asStr } from '../hecan/read-chart';
 import { QIZHENG_PALACE_RULERS, qizhengStarName } from '../qizheng/tradition';
 import { indexAstrolabeNatal } from '../shared/natal-summary';
-import { describeQimenLifetimeTiming } from '../qimen-lifetime';
 import { lunarToCivilDate } from '../birth-time';
 import { parseIsoTimestamp } from '../shared/civil-time';
 import { candidateAge, natalAge, natalCivilDay } from '../shared/natal-age';

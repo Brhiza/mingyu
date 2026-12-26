@@ -76,7 +76,6 @@
   .workspace-ui-form-error { @apply [padding-block:9px] [padding-inline:11px] border border-[color-mix(in_srgb,_var(--danger-text)_22%,_transparent)] rounded-[9px] bg-[color-mix(in_srgb,_var(--danger-text)_6%,_var(--surface-base))] text-destructive text-[12px]; }
   .workspace-ui-form-actions { @apply flex justify-end gap-2; }
   .person-info-form, .workspace-ui-form-surface .person-info-form { @apply flex flex-col gap-3.5; }
-  .form-row, .workspace-ui-form-surface .form-row { @apply grid min-w-0 gap-2.5; }
   .form-row-flex, .workspace-ui-form-surface .form-row-flex { @apply grid min-w-0 grid-cols-2 gap-3; }
   .form-item, .workspace-ui-form-surface .form-item { @apply flex min-w-0 flex-col gap-1.5; }
   .form-item > label, .workspace-ui-form-surface .form-item > label { @apply m-0 text-xs font-semibold text-foreground; }
@@ -112,11 +111,6 @@
   .workspace-tier2-method-pill.is-active { @apply border-primary-strong bg-accent text-accent-foreground font-semibold; }
   .address-trigger { @apply flex items-center justify-between text-left font-normal cursor-pointer; }
   .address-trigger-arrow { @apply text-primary-strong text-[12px] font-medium shrink-0; }
-  @keyframes resultSkeletonShimmer {
-    0% { background-position: 100% 0; opacity: 0.68; }
-    50% { opacity: 1; }
-    100% { background-position: -100% 0; opacity: 0.68; }
-  }
   .ui-date-field-wrap { @apply relative inline-flex items-center w-full min-w-0 max-w-full; }
   .ui-date-trigger { @apply w-full min-w-0 inline-flex items-center justify-between gap-1.5 text-left cursor-pointer; }
   .ui-date-trigger.has-clear { @apply pr-7; }

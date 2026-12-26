@@ -1,10 +1,11 @@
-import { readWebAiConfig } from '../../web/web-ai';
-import { createEmptyAgentSession, loadActiveAgentSessionId, loadAgentSessions, saveActiveAgentSessionId, type AgentChatSession } from '../../web/web-agent-storage';
-import { getActiveCaseId, type PersonalCase } from '../../web/workspace/cases-store';
+import { createClientId } from '../../lib/client-id';
+import { toast } from '../../components/ui/toast';
+import { readWebAiConfig } from '../../web/web-ai-core';
+import { createEmptyAgentSession, loadActiveAgentSessionId, loadAgentSessions, readAttachmentVersion, saveActiveAgentSessionId, type AgentChatMessage, type AgentChatSession } from '../../web/web-agent-storage';
+import { getActiveCaseId, readStoredPersonalCaseAvailability, type PersonalCase } from '../../web/workspace/cases-store';
 import type { TopDomainId, WorkspaceRouteId } from '../workspace-catalog';
 import { buildWorkspaceUrl } from '../workspace-router';
-import { resolveInitialActiveSessionId, resolveInitialAgentSessions } from './agent-chat-reconcile';
-import { sendAgentMessage, type RunningTurn } from './agent-chat-turn';
+import { hasTurnMessages, resolveInitialActiveSessionId, resolveInitialAgentSessions, type RunningTurn, type StartingAgentAttachment } from './agent-chat-reconcile';
 import { createAgentChatSessionRepository } from './agent-chat-session-repository';
 
 export interface AgentChatViewSnapshot {
@@ -21,6 +22,7 @@ export interface AgentChatControllerOptions {
   personalCases: readonly PersonalCase[];
   onlineAiActive?: boolean;
   loadAgent: () => Promise<typeof import('../../web/web-agent')>;
+  loadTurn?: () => Promise<typeof import('./agent-chat-turn')>;
 }
 
 /**
@@ -177,28 +179,162 @@ export function createAgentChatController(initialOptions: AgentChatControllerOpt
     return repository.deleteSession(id);
   };
 
-  const handleAgentSendMessage = (text: string) => sendAgentMessage(text, {
-    selectedSessionRef,
-    activeSessionId: getActiveSession()?.id,
-    agentSessionsRef,
-    agentAbortRef,
-    runningTurn,
-    ...repository.turnStorage,
-    selectionRevisionRef,
-    mountedRef,
-    personalCases: options.personalCases,
-    replaceSessions,
-    clearActiveTurn,
-    setAgentStatusText: (agentStatusText) => emitSnapshot({ agentStatusText }),
-    updateUrl,
-    readConfig: readWebAiConfig,
-    loadAgent: options.loadAgent,
-    startTurn: (controller) => {
-      agentAbortRef.current = controller;
-      agentRunningRef.current = true;
-      emitSnapshot({ agentRunning: true, agentStatusText: '正在思考并选择合适工具…' });
-    },
-  });
+  const startTurn = (controller: AbortController) => {
+    agentAbortRef.current = controller;
+    agentRunningRef.current = true;
+    emitSnapshot({ agentRunning: true, agentStatusText: '正在思考并选择合适工具…' });
+  };
+
+  const getActiveAbort = (): AbortController | null => agentAbortRef.current;
+
+  const handleAgentSendMessage = async (text: string) => {
+    const trimmed = text.trim();
+    const selectedId = selectedSessionRef.current || getActiveSession()?.id;
+    const localSession = agentSessionsRef.current.find(({ id }) => id === selectedId);
+    if (!trimmed || getActiveAbort() || !localSession) return;
+
+    const sessionId = localSession.id;
+    const selectionRevision = selectionRevisionRef.current;
+    const personalCases = options.personalCases;
+    const { pendingDraftSends, persistedSessionIds, attachmentOverrides, updateSession } = repository.turnStorage;
+    const draft = localSession.messages.length === 0 && !persistedSessionIds.current.has(sessionId) ? localSession : undefined;
+    const hasPersonalCaseStorage = readStoredPersonalCaseAvailability().hasStorage;
+    const nowIso = new Date().toISOString();
+    const turnId = createClientId();
+    const userMsg: AgentChatMessage = { id: `u_${turnId}`, role: 'user', content: trimmed, createdAt: nowIso };
+    const assistantMsgId = `a_${turnId}`;
+    const assistantPlaceholder: AgentChatMessage = {
+      id: assistantMsgId, role: 'assistant', content: '', createdAt: nowIso, toolTraces: [], status: 'streaming',
+    };
+    const nextTitle = trimmed.slice(0, 18) + (trimmed.length > 18 ? '…' : '');
+    const config = readWebAiConfig();
+    const abortController = new AbortController();
+    // 保持同步置位与写锁排队契约：同栈置 agentRunningRef、登记 pendingDraftSends 并发起 FIFO 写锁
+    startTurn(abortController);
+
+    let priorApiHistory = localSession.apiHistory;
+    let startingAttachment: StartingAgentAttachment | undefined;
+    if (draft) pendingDraftSends.current.set(sessionId, abortController);
+    const savedStartPromise = updateSession(sessionId, (session) => {
+      if (session.messages.some(({ id }) => id === userMsg.id || id === assistantMsgId)) return session;
+      const stopped = abortController.signal.aborted;
+      const selectionChanged = selectionRevisionRef.current !== selectionRevision;
+      if (!startingAttachment && (!mountedRef.current || selectionChanged || (stopped && draft))) {
+        return session;
+      }
+      if (!startingAttachment && !stopped) {
+        priorApiHistory = session.apiHistory;
+        const record = personalCases.find(({ id }) => id === session.attachedCaseId) ?? null;
+        startingAttachment = {
+          caseId: session.attachedCaseId,
+          version: readAttachmentVersion(session),
+          record,
+          override: attachmentOverrides.current.get(sessionId),
+        };
+        if (record) userMsg.attachedCaseName = record.name;
+      }
+      return {
+        ...session,
+        title: session.messages.length === 0 ? nextTitle : session.title,
+        updatedAt: nowIso,
+        messages: [...session.messages, userMsg, {
+          ...assistantPlaceholder,
+          status: stopped ? 'stopped' : 'streaming',
+          turnSequence: session.messages.length + 1,
+        }],
+      };
+    }, { draft, retryTurn: true }).finally(() => {
+      if (pendingDraftSends.current.get(sessionId) === abortController) {
+        pendingDraftSends.current.delete(sessionId);
+      }
+    });
+
+    const settlePlaceholder = async (status: 'stopped' | 'error', errorMessage?: string) => {
+      try {
+        await updateSession(sessionId, (session) => {
+          if (!hasTurnMessages(session, userMsg.id, assistantMsgId)) return session;
+          return {
+            ...session,
+            updatedAt: new Date().toISOString(),
+            messages: session.messages.map((message) =>
+              message.id === assistantMsgId ? { ...message, status, errorMessage } : message),
+          };
+        }, { retryTurn: true });
+      } catch {
+        if (getActiveAbort() === abortController && mountedRef.current) toast.error('对话未能保存，请稍后重试。');
+      }
+    };
+
+    const turnPromise = options.loadTurn ? options.loadTurn() : import('./agent-chat-turn');
+    const [turnResult, savedStartResult] = await Promise.allSettled([turnPromise, savedStartPromise]);
+
+    if (savedStartResult.status === 'rejected') {
+      if (getActiveAbort() === abortController) {
+        clearActiveTurn(true);
+        if (mountedRef.current) toast.error('对话未能保存，请稍后重试。');
+      }
+      return;
+    }
+
+    const savedStart = savedStartResult.value;
+    if (turnResult.status === 'rejected') {
+      if (startingAttachment) {
+        await settlePlaceholder(
+          abortController.signal.aborted ? 'stopped' : 'error',
+          abortController.signal.aborted ? undefined : '对话模块加载失败，请稍后重试。',
+        );
+      }
+      if (getActiveAbort() === abortController) {
+        clearActiveTurn(true);
+        if (mountedRef.current) toast.error('对话模块加载失败，请稍后重试。');
+      }
+      return;
+    }
+
+    if (!startingAttachment && savedStart) {
+      if (getActiveAbort() === abortController) clearActiveTurn(true);
+      return;
+    }
+
+    if (abortController.signal.aborted || getActiveAbort() !== abortController) {
+      if (startingAttachment && agentSessionsRef.current.some((session) =>
+        session.id === sessionId && hasTurnMessages(session, userMsg.id, assistantMsgId))) {
+        await settlePlaceholder('stopped');
+      }
+      if (getActiveAbort() === abortController) clearActiveTurn(true);
+      return;
+    }
+
+    if (!startingAttachment || !agentSessionsRef.current.some((session) =>
+      session.id === sessionId && hasTurnMessages(session, userMsg.id, assistantMsgId))) {
+      clearActiveTurn(true);
+      return;
+    }
+
+    await turnResult.value.sendAgentMessage(trimmed, {
+      selectedSessionRef,
+      activeSessionId: sessionId,
+      agentSessionsRef,
+      agentAbortRef,
+      runningTurn,
+      ...repository.turnStorage,
+      selectionRevisionRef,
+      mountedRef,
+      personalCases,
+      replaceSessions,
+      clearActiveTurn,
+      setAgentStatusText: (agentStatusText) => emitSnapshot({ agentStatusText }),
+      updateUrl,
+      readConfig: readWebAiConfig,
+      loadAgent: options.loadAgent,
+      startTurn,
+      prestarted: {
+        abortController, sessionId, selectionRevision, trimmed, draft, savedStart,
+        config, hasPersonalCaseStorage, nowIso, userMsg, assistantMsgId, assistantPlaceholder,
+        priorApiHistory, startingAttachment,
+      },
+    });
+  };
 
   return {
     setSnapshotListener,

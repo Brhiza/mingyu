@@ -864,3 +864,58 @@ test('奇门真实起局提示词原生输出【格局叠加与吉凶制衡关�
   });
   assert.equal(followed.prompt.text, result.prompt.text);
 });
+
+test('合参边界：空计算结果兜底标题、未成年人脱敏覆盖典籍/对齐/摘要与小写 z ISO 日期', async () => {
+  const { civilYmdFromIso } = await import('../../src/systems/minor-guard');
+  assert.deepEqual(civilYmdFromIso('2006-09-09T23:59:59z', false), { year: 2006, month: 9, day: 10 });
+
+  const empty = assembleFullHecanResult({
+    person: { gender: 'female', birthSummaryLine: '2015-06-10' },
+    selectedSystems: ['bazi', 'ziwei'],
+    computedMap: {},
+    omitted: [{ id: 'bazi', label: '八字', reason: '缺时辰' }],
+    question: '看看整体特点',
+  });
+  assert.equal(empty.summary.title, '全术数合参（八字·紫微斗数）');
+  assert.match(empty.prompt.text, /已选体系（共 0 套）：无/);
+
+  const minor = assembleFullHecanResult({
+    person: { gender: 'female', birth: { calendar: 'solar', year: 2015, month: 6, day: 10, hour: 10, minute: 0 } },
+    selectedSystems: ['bazi', 'ziwei'],
+    computedMap: {
+      bazi: {
+        systemId: 'bazi',
+        payload: {},
+        result: {
+          currentTime: NOW,
+          data: {
+            unknown: {
+              source: { startTimestamp: 1000, endTimestamp: 5000, excludedSeconds: 0 },
+              segments: [{ startTimestamp: 1000, endTimestamp: 5000, timezone: 8, patternOverview: { pattern: '桃花格' } }],
+            },
+          },
+          prompt: { text: '【典籍片段】\n- 论夫妻宫与桃花红鸾。' },
+        },
+      },
+      ziwei: {
+        systemId: 'ziwei',
+        payload: {},
+        result: {
+          currentTime: NOW,
+          data: {
+            unknown: {
+              source: { startTimestamp: 1000, endTimestamp: 5000, excludedSeconds: 0 },
+              candidates: [{ startTimestamp: 1000, endTimestamp: 5000, timezone: 8, chart: { natal: { soulBranch: '子', fiveElementsClass: '水二局', palaces: [] } } }],
+            },
+          },
+          prompt: { text: '【典籍片段】\n- 咸池婚姻论。' },
+        },
+      },
+    },
+    omitted: [{ id: 'astrolabe', label: '星盘', reason: '桃花暂略' }],
+    question: '看看孩子整体性格',
+    options: { includeClassics: true, referenceTime: NOW },
+  });
+  assert.doesNotMatch(minor.prompt.text, /桃花|红鸾|咸池|夫妻宫|婚姻/u);
+  assert.doesNotMatch(minor.summary.lines.join('\n'), /桃花|红鸾|咸池|夫妻宫|婚姻/u);
+});

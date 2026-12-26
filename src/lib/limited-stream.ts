@@ -6,11 +6,14 @@ export async function readStreamWithLimit(
 ): Promise<Uint8Array> {
   const reader = stream.getReader();
   const cancel = () => { void reader.cancel().catch(() => undefined); };
-  if (signal?.aborted) cancel();
-  else signal?.addEventListener('abort', cancel, { once: true });
+  if (!signal?.aborted) signal?.addEventListener('abort', cancel, { once: true });
   const chunks: Uint8Array[] = [];
   let total = 0;
   try {
+    if (signal?.aborted) {
+      cancel();
+      signal.throwIfAborted();
+    }
     for (;;) {
       const { done, value } = await reader.read();
       signal?.throwIfAborted();

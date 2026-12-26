@@ -1,7 +1,7 @@
 import data from './situation-digest/question-terms.json';
 import type { SynastryRelationship } from './focus-presets';
-import { stripNegatedClauses, stripQuestionBackground } from '../router-model/feature-query';
-export { stripNegatedClauses, stripQuestionBackground } from '../router-model/feature-query';
+import { stripNegatedClauses, stripQuestionBackground } from '../router-model/question-clean';
+export { stripNegatedClauses, stripQuestionBackground } from '../router-model/question-clean';
 import { getMultiTaskPredictor } from '../router-model/runtime-hook';
 import { TOPIC_TO_LIUYAO_CATEGORY, TOPIC_TO_QIMEN_INTENT, type TopicId, type LiuyaoTopicCategory, type QimenMatterIntent } from '../router-model/topic-domain-map';
 import { declaredQuerentGender, isProxyDivination } from './shared/querent-gender';
@@ -105,6 +105,7 @@ function relativeRule(
   if (topic === 'social' || topic === 'academic') return topic;
   if (category === 'wealth' && /(?:尾款|催收|回款|讨债|应收|欠款|借款|要回来|报销款)/u.test(semantic)) return 'receivable';
   if (category === 'health' || category === 'house' || category === 'wealth' || category === 'career') return category;
+  return undefined;
 }
 
 export function parseQuestionContext(rawQuestion = ''): ParsedQuestionContext {

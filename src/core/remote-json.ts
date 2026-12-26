@@ -8,9 +8,10 @@ export class RemoteInputStructureError extends Error {
 
 const maxObjectFields = 512;
 export const maxMetricFields = 1_024;
+export const maxSnapshotArrayLength = 4_096;
 const inputStructureLimits = { nodes: 2_000, fields: 1_024, array: 256, depth: 16 };
 // Full saved charts can have tens of thousands of nodes and year-long result lists.
-const snapshotStructureLimits = { nodes: 64_000, fields: 64_000, array: 4_096, depth: 32 };
+const snapshotStructureLimits = { nodes: 64_000, fields: 64_000, array: maxSnapshotArrayLength, depth: 32 };
 
 export function checkRemoteJsonPrefix(text: string) {
   // Use the widest valid object here. The parsed check enforces the lower

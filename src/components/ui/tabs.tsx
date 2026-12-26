@@ -30,6 +30,22 @@ export function SegmentedTabs<T extends string = string>({
   itemClassName,
   fullWidthOnMobile = false,
 }: SegmentedTabsProps<T>) {
+  const tabRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (options.length <= 1) return;
+    let nextIndex = -1;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % options.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + options.length) % options.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = options.length - 1;
+    else return;
+    event.preventDefault();
+    const target = options[nextIndex];
+    if (!target) return;
+    onValueChange(target.id);
+    tabRefs.current[nextIndex]?.focus();
+  };
+
   return (
     <div
       role="tablist"
@@ -40,15 +56,20 @@ export function SegmentedTabs<T extends string = string>({
         className,
       )}
     >
-      {options.map((opt) => {
+      {options.map((opt, index) => {
         const active = value === opt.id;
         return (
           <button
             key={opt.id}
+            ref={(el) => {
+              tabRefs.current[index] = el;
+            }}
             type="button"
             role="tab"
+            tabIndex={active ? 0 : -1}
             aria-selected={active}
             onClick={() => onValueChange(opt.id)}
+            onKeyDown={(event) => handleKeyDown(event, index)}
             className={cn(
               'workspace-ui-tab font-sans font-medium focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
               fullWidthOnMobile

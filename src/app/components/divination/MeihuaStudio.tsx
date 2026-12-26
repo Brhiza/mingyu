@@ -61,7 +61,7 @@ export function MeihuaStudio({ mode, numberValue, charText, charLeft = '', charR
     {mode === 'number' && <RitualNumberFields fields={[{
       label: '起卦数字', placeholder: '输入起卦正整数', value: numberValue, onChange: onChangeNumber,
     }]} onRandom={() => onChangeNumber(String(randomContext().integer(999) + 1))} />}
-    {mode === 'sound' ? <div className="ritual-center-block mh-sound-block flex flex-col items-center gap-3 w-[min(100%,_480px)] gap-3">
+    {mode === 'sound' ? <div className="ritual-center-block mh-sound-block flex flex-col items-center gap-3 w-[min(100%,_480px)]">
       <StudioButton className="mh-sound-gong relative grid size-23 cursor-pointer place-content-center gap-1 rounded-full border border-primary/40 bg-ring-soft sm:size-28" aria-label="轻击青铜磬计声"
         onClick={() => {
           setGongPulseKey((k) => k + 1);

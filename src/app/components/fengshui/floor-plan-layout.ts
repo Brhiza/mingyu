@@ -21,16 +21,23 @@ export function floorPlanPointerHandlers<Element extends HTMLElement | SVGElemen
   target: string | null,
   move: (x: number, y: number) => void,
   placingMarker = false,
-): Pick<DOMAttributes<Element>, 'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel'> {
+): Pick<DOMAttributes<Element>, 'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel' | 'onLostPointerCapture'> {
   const ownsPointer = ({ pointerId }: PointerEvent<Element>) =>
     dragging.current?.pointerId === pointerId && dragging.current.target === target;
+  const clearPointer = (event: PointerEvent<Element>) => {
+    if (ownsPointer(event)) dragging.current = null;
+  };
   return {
     onPointerDown: (event) => {
       if (target === null && placingMarker) return;
       event.preventDefault();
       if (target !== null) event.stopPropagation();
       dragging.current = { target, pointerId: event.pointerId };
-      event.currentTarget.setPointerCapture(event.pointerId);
+      try {
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Touch pointer may already be cancelled before capture attaches.
+      }
       if (target === null) move(event.clientX, event.clientY);
     },
     onPointerMove: (event) => { if (ownsPointer(event)) move(event.clientX, event.clientY); },
@@ -39,6 +46,7 @@ export function floorPlanPointerHandlers<Element extends HTMLElement | SVGElemen
       move(event.clientX, event.clientY);
       dragging.current = null;
     },
-    onPointerCancel: (event) => { if (ownsPointer(event)) dragging.current = null; },
+    onPointerCancel: clearPointer,
+    onLostPointerCapture: clearPointer,
   };
 }

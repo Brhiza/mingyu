@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { MoreHorizontal, PlusSquare, Share } from 'lucide-react';
 import {
   Button,

@@ -330,7 +330,7 @@ export function buildCompactFortuneDynamics(input: CompactFortuneDynamicsInput):
         yearMonthRels.push(`${prefix}${group.members}${group.name}${sense}${group.element}`);
         formedMonthEls.add(group.element);
         base.clashTags = base.clashTags.filter((tag) =>
-          !new RegExp(`半合[喜忌]?${group.element}`).test(tag)
+          !(tag.includes(`半合${group.element}`) || tag.includes(`半合喜${group.element}`) || tag.includes(`半合忌${group.element}`))
           && !(prefix && tag.startsWith(`${group.members}${group.name}`)));
       }
     }

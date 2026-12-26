@@ -85,34 +85,70 @@ export function ConnectPage(_props: ConnectPageProps = {}) {
   const [token, setToken] = React.useState('');
   const [probeState, setProbeState] = React.useState<{ label: string; tone: 'outline' | 'good' | 'warn'; log: string; busy?: boolean }>();
   const { copiedId: copied, copy: copyWithFeedback } = useCopyFeedback();
+  const probeAbortRef = React.useRef<AbortController | null>(null);
+  const cancelActiveProbe = React.useCallback(() => {
+    const active = probeAbortRef.current;
+    probeAbortRef.current = null;
+    active?.abort();
+  }, []);
+  React.useEffect(() => cancelActiveProbe, [cancelActiveProbe]);
 
   const runProbe = async () => {
+    cancelActiveProbe();
+    const controller = new AbortController();
+    probeAbortRef.current = controller;
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 15_000);
     setShowProbe(true);
     setProbeState({ label: '检测中…', busy: true, tone: 'outline', log: `正在测试 ${origin}/api/methods 与 ${mcpUrl} …` });
-    const headers = new Headers(token.trim() ? { Authorization: `Bearer ${token.trim()}` } : {});
-    const api = await probe(`${origin}/api/methods`, 'REST API', { headers }, async response => {
-      const { methods } = await response.json() as { methods?: unknown };
-      return `连通 · ${Array.isArray(methods) ? methods.length : 0} 项`;
-    });
-    headers.set('content-type', 'application/json');
-    headers.set('accept', 'application/json, text/event-stream');
-    const mcp = await probe(mcpUrl, '远程 MCP', {
-      method: 'POST', headers, body: JSON.stringify({
-        jsonrpc: '2.0', id: 1, method: 'initialize', params: {
-          protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'mingyu-web-connect', version: '2.0.0' },
-        },
-      }),
-    }, async response => {
-      const raw = await response.text();
-      const eventStream = response.headers.get('content-type')?.includes('text/event-stream');
-      const lastEvent = eventStream ? raw.split(/\r?\n/).filter(line => line.startsWith('data:'))
-        .map(line => line.slice(5).trim()).filter(line => line && line !== '[DONE]').at(-1) : raw;
-      const parsed = lastEvent ? JSON.parse(lastEvent) as { result?: unknown } : null;
-      return parsed?.result ? '握手成功' : null;
-    });
-    const available = Number(api.ok) + Number(mcp.ok);
-    setProbeState({ label: ['未就绪', '部分可用', '全部在线'][available],
-      tone: available === 2 ? 'good' : available === 1 ? 'outline' : 'warn', log: `${api.line}\n${mcp.line}` });
+    try {
+      const apiHeaders = new Headers(token.trim() ? { Authorization: `Bearer ${token.trim()}` } : {});
+      const api = await probe(`${origin}/api/methods`, 'REST API', { headers: apiHeaders, signal: controller.signal }, async response => {
+        const { methods } = await response.json() as { methods?: unknown };
+        return `连通 · ${Array.isArray(methods) ? methods.length : 0} 项`;
+      });
+      if (probeAbortRef.current !== controller) return;
+      if (controller.signal.aborted) {
+        if (timedOut) {
+          setProbeState({ label: '检测超时', tone: 'warn', log: '✕ REST API：请求超时（15 秒）\n✕ 远程 MCP：未继续检测（已超时）' });
+        }
+        return;
+      }
+      const mcpHeaders = new Headers(apiHeaders);
+      mcpHeaders.set('content-type', 'application/json');
+      mcpHeaders.set('accept', 'application/json, text/event-stream');
+      const mcp = await probe(mcpUrl, '远程 MCP', {
+        method: 'POST', headers: mcpHeaders, signal: controller.signal, body: JSON.stringify({
+          jsonrpc: '2.0', id: 1, method: 'initialize', params: {
+            protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'mingyu-web-connect', version: '2.0.0' },
+          },
+        }),
+      }, async response => {
+        const raw = await response.text();
+        const eventStream = response.headers.get('content-type')?.includes('text/event-stream');
+        const lastEvent = eventStream ? raw.split(/\r?\n/).filter(line => line.startsWith('data:'))
+          .map(line => line.slice(5).trim()).filter(line => line && line !== '[DONE]').at(-1) : raw;
+        const parsed = lastEvent ? JSON.parse(lastEvent) as { result?: unknown } : null;
+        return parsed?.result ? '握手成功' : null;
+      });
+      if (probeAbortRef.current !== controller) return;
+      if (controller.signal.aborted) {
+        if (timedOut) {
+          setProbeState({ label: api.ok ? '部分可用' : '检测超时', tone: api.ok ? 'outline' : 'warn',
+            log: `${api.line}\n✕ 远程 MCP：请求超时（15 秒）` });
+        }
+        return;
+      }
+      const available = Number(api.ok) + Number(mcp.ok);
+      setProbeState({ label: ['未就绪', '部分可用', '全部在线'][available],
+        tone: available === 2 ? 'good' : available === 1 ? 'outline' : 'warn', log: `${api.line}\n${mcp.line}` });
+    } finally {
+      window.clearTimeout(timeoutId);
+      if (probeAbortRef.current === controller) probeAbortRef.current = null;
+    }
   };
 
   const copy = (id: string, label: string, action: string, content: string, primary = false) => (
@@ -195,7 +231,7 @@ export function ConnectPage(_props: ConnectPageProps = {}) {
             <div className="mt-3 grid min-w-0 gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 {EXAMPLES.map(({ id, label }) => <Button key={id} variant={method === id ? 'pillActive' : 'pill'} size="xs" onClick={() => setMethod(id)}>{label}</Button>)}
-                <SegmentedTabs options={CODE_FORMATS} value={format} onValueChange={setFormat} />
+                <SegmentedTabs options={CODE_FORMATS} value={format} onValueChange={setFormat} ariaLabel="请求示例格式" />
               </div>
               <CodePanel title={format === 'curl' ? 'POST /api/calculate' : '请求体'} content={requestExample}
                 action={copy('api-sample', '请求示例', '复制', requestExample)} />

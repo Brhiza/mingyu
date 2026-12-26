@@ -74,6 +74,7 @@ export function lunarBirthDateWarning(year: number, month: number, day: number, 
   if (year === 2057 && !leap && ((month === 8 && day === 30) || (month === 9 && Number.isInteger(day) && day >= 1 && day <= 30))) {
     return '2057 年农历八月三十或九月的日期在不同历表中相差一天；请核对出生记录并使用公历日期。';
   }
+  return undefined;
 }
 
 export function assertUnambiguousLunarBirthDate(year: number, month: number, day: number, leap?: boolean): void {

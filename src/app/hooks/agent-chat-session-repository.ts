@@ -2,8 +2,7 @@ import { onStorageChange } from '../../web/browser-storage';
 import { PERSONAL_CASES_STORAGE_KEY } from '../../web/workspace/case-codec';
 import { toast } from '../../components/ui/toast';
 import { commitAgentSessions, onAgentSessionsChange, readStoredAgentSessions, readAttachmentVersion, saveActiveAgentSessionId, withAgentSessionWriteLock, type AgentChatSession } from '../../web/web-agent-storage';
-import { applyAttachmentOverridesToSessions, preserveLocalDraftSessions, preserveStreamingTurnInSessions, reconcileStoredAttachmentsState, replayPendingTurnWrites, syncDraftSessionsAttachedCase, type PendingTurnWrite, type SessionUpdate } from './agent-chat-reconcile';
-import { hasTurnMessages, type AttachmentOverride, type RunningTurn } from './agent-chat-turn';
+import { applyAttachmentOverridesToSessions, hasTurnMessages, preserveLocalDraftSessions, preserveStreamingTurnInSessions, reconcileStoredAttachmentsState, replayPendingTurnWrites, syncDraftSessionsAttachedCase, type AttachmentOverride, type PendingTurnWrite, type RunningTurn, type SessionUpdate } from './agent-chat-reconcile';
 
 interface AgentChatSessionRepositoryOptions {
   persistedSessionIds: { current: Set<string> };
@@ -143,7 +142,10 @@ export function createAgentChatSessionRepository({
     const sync = () => {
       if (writingSessions) return;
       const stored = readStoredAgentSessions();
-      if (!stored) return;
+      if (!stored) {
+        if (runningTurn.current?.isRevoked()) stopTurn();
+        return;
+      }
       const current = preserveLocalDrafts(reconcileSessions(stored));
       const turn = runningTurn.current;
       if (turn) {

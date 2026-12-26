@@ -1,17 +1,33 @@
 import { readStreamWithLimit } from './lib/limited-stream';
 import { waitFor } from './lib/abort';
 import { DomainError } from './core/domain-error-base';
-import { decodeCompletion, isJsonObject, type AgentApiMessage, type AgentToolDefinition, type StreamAgentCallbacks, type StreamAgentTurnResult } from './lib/ai-completion';
+import { decodeCompletion, type AgentApiMessage, type AgentToolDefinition, type StreamAgentCallbacks, type StreamAgentTurnResult } from './lib/ai-completion';
+import {
+  BUILTIN_AI_BASE_URL,
+  BUILTIN_CHAT_MAX_RAW_MESSAGES,
+  BUILTIN_CHAT_REQUEST_BYTES,
+  builtinAiTokenHeaders,
+  normalizeAgentProviderOrigin,
+  parseBaseUrl,
+  type AgentProviderOrigin,
+  type AiConfig,
+  type AiMessage,
+} from './lib/ai-config';
 export {
   AGENT_TOOL_CALL_LIMIT_FINISH_REASON, MAX_AGENT_TOOL_CALLS_PER_ROUND,
   AiCompletionSizeError, createThinkTagSplitter, isInterruptedAgentFinishReason, sanitizeToolCallExtraContent,
   type AgentApiMessage, type AgentToolCall, type AgentToolDefinition, type StreamAgentCallbacks, type StreamAgentTurnResult,
 } from './lib/ai-completion';
-export type AiMessage = { role: 'system' | 'user' | 'assistant'; content: string; submittedAt?: string };
-export type AiConfig = { baseUrl: string; apiKey?: string; builtinToken?: string; model: string };
-export const BUILTIN_AI_BASE_URL = 'builtin://site';
-export const BUILTIN_CHAT_REQUEST_BYTES = 1024 * 1024;
-export const BUILTIN_CHAT_MAX_RAW_MESSAGES = 128;
+export {
+  BUILTIN_AI_BASE_URL,
+  BUILTIN_CHAT_MAX_RAW_MESSAGES,
+  BUILTIN_CHAT_REQUEST_BYTES,
+  builtinAiTokenHeaders,
+  normalizeAgentProviderOrigin,
+  type AgentProviderOrigin,
+  type AiConfig,
+  type AiMessage,
+};
 const BUILTIN_CONNECT_TIMEOUT_MS = 85_000;
 const MAX_BUILTIN_MESSAGES = 32;
 export class BuiltinChatSizeError extends DomainError {
@@ -48,45 +64,16 @@ export function fitBuiltinChatMessages(messages: readonly AiMessage[], maxBytes:
   return [...fixed, ...messages.slice(first)];
 }
 
-function parseBaseUrl(baseUrl: string): URL {
-  let url: URL;
-  try { url = new URL(baseUrl.trim()); } catch { throw new Error('模型接口地址无效。'); }
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error('模型接口地址须为不含账号、查询参数或片段的 HTTP(S) 地址。');
-  return url;
-}
-
 function endpoint(baseUrl: string, path: string) {
   const url = parseBaseUrl(baseUrl);
   url.pathname = `${url.pathname.replace(/\/+$/, '')}/${path}`;
   return url.toString();
 }
 
-export interface AgentProviderOrigin {
-  baseUrl: string;
-  model: string;
-}
-
-export function normalizeAgentProviderOrigin(value: unknown): AgentProviderOrigin | undefined {
-  if (!isJsonObject(value)) return;
-  const { baseUrl, model } = value;
-  if (typeof baseUrl !== 'string' || baseUrl.length > 4096 || typeof model !== 'string' || model.length > 512 || !model.trim()) return;
-  try {
-    const url = parseBaseUrl(baseUrl);
-    const canonicalBaseUrl = url.origin + url.pathname.replace(/\/+$/, '');
-    if (canonicalBaseUrl.length <= 4096) return { baseUrl: canonicalBaseUrl, model: model.trim() };
-  } catch { /* Invalid or credential-bearing URLs cannot establish provenance. */ }
-}
-
 function headers(apiKey?: string, json = true): HeadersInit {
   const token = apiKey?.trim();
   if (token && /\s/.test(token)) throw new Error('模型密钥不能包含空白字符。');
   return { ...(json ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) };
-}
-
-export function builtinAiTokenHeaders(value?: string): Record<string, string> {
-  const token = value?.trim();
-  if (token && !/^[!-~]+$/.test(token)) throw new Error('站点访问令牌须使用不含空白的 ASCII 字符。');
-  return token ? { 'x-mingyu-ai-token': token } : {};
 }
 
 const MODEL_LIST_MAX_BYTES = 2 * 1024 * 1024;

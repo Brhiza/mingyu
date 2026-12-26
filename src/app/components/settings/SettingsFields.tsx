@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { Select, Switch } from '../../../components/ui/index';
+import { Select } from '../../../components/ui/select';
+import { Switch } from '../../../components/ui/switch';
 import { cn } from '../../../lib/utils';
 
 const sectionSurface = 'rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] p-3.5';

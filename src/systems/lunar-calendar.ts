@@ -40,21 +40,33 @@ export function getSolarDateFromLunarDate(year: number, signedMonth: number, day
 
 /** 以历表同一农历月的首日与月长复用朔、闰月计算。 */
 export function createLunarDateReader() {
-  let month: { year: number; signedMonth: number; start: SolarDay; length: number; label: string } | undefined;
+  type CachedMonth = { year: number; signedMonth: number; start: SolarDay; length: number; label: string };
+  const months: CachedMonth[] = [];
   return (solar: SolarDay) => {
-    let offset = month ? solar.subtract(month.start) : -1;
-    if (!month || offset < 0 || offset >= month.length) {
-      const lunar = solar.getLunarDay();
-      const lunarMonth = lunar.getLunarMonth();
-      offset = lunar.getDay() - 1;
-      const solarYear = solar.getYear(), solarMonth = solar.getMonth(), solarDay = solar.getDay();
-      if (solarYear === 1 && solarMonth === 1 && offset >= solarDay) {
-        return { year: lunar.getYear(), signedMonth: lunar.getMonth(), day: offset + 1,
-          monthLength: lunarMonth.getDayCount(), label: lunarMonth.toString() + LunarDay.NAMES[offset] };
+    for (let i = 0; i < months.length; i++) {
+      const month = months[i]!;
+      const offset = solar.subtract(month.start);
+      if (offset >= 0 && offset < month.length) {
+        if (i > 0) {
+          months.splice(i, 1);
+          months.unshift(month);
+        }
+        return { year: month.year, signedMonth: month.signedMonth, day: offset + 1, monthLength: month.length,
+          label: month.label + LunarDay.NAMES[offset] };
       }
-      month = { year: lunar.getYear(), signedMonth: lunar.getMonth(), start: solar.next(-offset),
-        length: lunarMonth.getDayCount(), label: lunarMonth.toString() };
     }
+    const lunar = solar.getLunarDay();
+    const lunarMonth = lunar.getLunarMonth();
+    const offset = lunar.getDay() - 1;
+    const solarYear = solar.getYear(), solarMonth = solar.getMonth(), solarDay = solar.getDay();
+    if (solarYear === 1 && solarMonth === 1 && offset >= solarDay) {
+      return { year: lunar.getYear(), signedMonth: lunar.getMonth(), day: offset + 1,
+        monthLength: lunarMonth.getDayCount(), label: lunarMonth.toString() + LunarDay.NAMES[offset] };
+    }
+    const month: CachedMonth = { year: lunar.getYear(), signedMonth: lunar.getMonth(), start: solar.next(-offset),
+      length: lunarMonth.getDayCount(), label: lunarMonth.toString() };
+    months.unshift(month);
+    if (months.length > 16) months.pop();
     return { year: month.year, signedMonth: month.signedMonth, day: offset + 1, monthLength: month.length,
       label: month.label + LunarDay.NAMES[offset] };
   };

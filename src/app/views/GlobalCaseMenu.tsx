@@ -2,7 +2,7 @@ import { listenForPopoverDismiss } from '../components/shared/popover-dismiss';
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, Check, ChevronRight, Plus, Search, UserRoundX, X } from 'lucide-react';
-import { formatCaseBirthSummary, type PersonalCase } from '../../web/workspace/cases-store';
+import { formatCaseBirthSummary } from '../../web/workspace/cases-store';
 import { Button } from '../../components/ui/button';
 import { cn } from '../../lib/utils';
 import type { GlobalCaseSwitcherProps } from '../components/GlobalCaseSwitcher';

@@ -15,7 +15,7 @@ import {
 import { calculateCycle } from './huangji/cycle';
 import { calculateHuangjiDateTimeForecast } from './huangji/datetime';
 import { calculateHuangjiSixDayCycleFromDate, parseHuangjiSixDayDateTime } from './huangji/six-day';
-import { civilYearToSerial, formatHuangjiCivilYear } from './huangji/standard';
+import { formatHuangjiCivilYear } from './huangji/standard';
 import reference from './huangji-reference.json';
 import { assertRangePillars, describeRangeTimeStandard, parseDivinationRange, partitionDivinationRange, renderDivinationRangePrompt } from './divination-range';
 import { buildMethodSituationDigest } from './situation-digest';
@@ -75,7 +75,7 @@ type Chart = Awaited<ReturnType<typeof calculate>>;
 
 const relatedHexagramLabels = [['mutual', '互卦'], ['opposite', '错卦'], ['reversed', '综卦']] as const;
 
-function buildPrompt(chart: Chart, question: string, options: Input['prompt'], now: string, includeQuestion = true) {
+function buildPrompt(chart: Chart, question: string, options: Input['prompt'], includeQuestion = true) {
   const { input, position, forecast } = chart;
   const dateTime = 'dateTimeForecast' in chart ? chart.dateTimeForecast : undefined;
   const sixDay = 'sixDayCycle' in chart ? chart.sixDayCycle : undefined;
@@ -268,13 +268,13 @@ export async function generateHuangjiRange(
   return { kind: 'range', input: { range, huangji: settings }, source: { startTimestamp: start, endTimestamp: end, endExclusive: true, timezone: 'UTC+08:00' }, status: branches.length === 1 ? 'stable' : 'conditional', branches };
 }
 
-function rangePrompt(range: HuangjiRange, question: string, options: Input['prompt'], now: string) {
+function rangePrompt(range: HuangjiRange, question: string, options: Input['prompt'], _now: string) {
   return renderDivinationRangePrompt({
     startTimestamp: range.source.startTimestamp,
     endTimestamp: range.source.endTimestamp,
     headerNote: `按${describeRangeTimeStandard(range.input.huangji)}确定时段，节气和皇极日序依据实际起盘时刻。`,
     branches: range.branches,
-    renderBranch: (branch, _index, format) => `${format(branch.startTimestamp)} 至 ${format(branch.endTimestamp)}（起点含、终点不含）；以下盘面时间为该分支起点的代表时刻。\n${buildPrompt(branch.chart, question, options, now, false).text}`,
+    renderBranch: (branch, _index, format) => `${format(branch.startTimestamp)} 至 ${format(branch.endTimestamp)}（起点含、终点不含）；以下盘面时间为该分支起点的代表时刻。\n${buildPrompt(branch.chart, question, options, false).text}`,
     taskLine: '分别比较各分支的共同点和差异，结论须标明适用时间段；不能把某一分支起点当作确定起盘时刻。',
     question,
   });
@@ -314,13 +314,13 @@ export async function huangjiChart(input: ChartInput, now: string) {
       tags: [`模式：${chart.input.mode}`, `目标年：${chart.input.calendar === '公元纪年（无公元0年）' ? formatHuangjiCivilYear(chart.input.year) : chart.input.year}`, ...(chart.forecast ? [`值年卦：${chart.forecast.hexagrams.annual.name}`] : [])],
       lines: [`元：${chart.position.yuan.indexFromEpoch}；会：${chart.position.hui.indexInYuan}；运：${chart.position.yun.indexInHui}；世：${chart.position.shi.indexInYun}`],
     },
-    prompt: buildPrompt(chart, input.question, input.prompt, now),
+    prompt: buildPrompt(chart, input.question, input.prompt),
     promptMeta: buildHuangjiPromptMeta(false),
   };
 }
 
-export async function promptForHuangjiChart(data: Record<string, unknown>, input: ChartInput, now: string) {
+export async function promptForHuangjiChart(data: Record<string, unknown>, input: ChartInput, _now: string) {
   const chart = await calculate(input.huangji);
   assertSavedSnapshotMatch(data, { input: input.huangji, chart }, '皇极经世盘面与起盘资料不一致。');
-  return buildPrompt(chart, input.question, input.prompt, now);
+  return buildPrompt(chart, input.question, input.prompt);
 }

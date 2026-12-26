@@ -234,7 +234,7 @@ export function summarizeYapaiTrend(data: YapaiSnapshot): string {
   return [`文${wen}武${wu}`, pipTone, trend].filter(Boolean).join('｜');
 }
 
-function renderYapaiPrompt(data: YapaiSnapshot, question: string, options: Input['prompt'], now: string) {
+function renderYapaiPrompt(data: YapaiSnapshot, question: string, options: Input['prompt']) {
   const groups = data.groups.map(({ nameZh, roleZh, indices, result }) => {
     if (result.kind === 'round') {
       const orderedTiles = indices.map((index) => `${data.tiles[index].nameZh} #${data.tiles[index].id}`).join('、');
@@ -295,7 +295,7 @@ export async function yapai(input: Input, now = new Date().toISOString(), random
         ...data.groups.map(({ nameZh, roleZh, result }) => `${nameZh} · ${roleZh}：${describeResult(result)}`),
       ],
     },
-    prompt: renderYapaiPrompt(data, input.question, input.prompt, now),
+    prompt: renderYapaiPrompt(data, input.question, input.prompt),
   };
 }
 
@@ -303,8 +303,8 @@ export async function promptForSavedYapai(
   value: unknown,
   question: string,
   options: Input['prompt'],
-  now: string,
+  _now: string,
   savedCurrentTime: string,
 ) {
-  return renderYapaiPrompt(await verifySavedYapai(value, savedCurrentTime), question, options, now);
+  return renderYapaiPrompt(await verifySavedYapai(value, savedCurrentTime), question, options);
 }

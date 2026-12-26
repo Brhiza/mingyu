@@ -164,7 +164,8 @@ export function VedicBoard({ method, data, result, personName }: BoardComponentP
   const points = [lagna, ...grahas];
   const available = getAvailableVargas([rawLagna, ...grahas.map(({ key }) => asRecord(rawGrahas[key]))]);
   const varga = available.includes(requestedVarga) ? requestedVarga : 'D1';
-  const ascSign = lagna.positions[varga].signIndex;
+  const rawAscSign = lagna.positions[varga].signIndex;
+  const ascSign = Number.isFinite(rawAscSign) ? ((Math.trunc(rawAscSign) % 12) + 12) % 12 : 0;
   const houseSign = SIGN_SHORT[(ascSign + selectedHouse - 1) % 12];
   const inHouse = points.filter((point) => point.positions[varga].house === selectedHouse);
   const basis = chart.basis;

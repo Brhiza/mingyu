@@ -1,5 +1,5 @@
 import { missingLifeYearNote, prepareQuestionPeriods, renderQuestionPeriods } from './liuren/life-year';
-import { futureDaysForQuestion } from '../router-model/feature-query';
+import { futureDaysForQuestion } from '../router-model/question-clean';
 import { noblemanBasisText } from './nobleman-prompt';
 import { isTianyiTable } from './shared/tianyi';
 import { formatPromptQuestion } from '../prompt/prompt-question';
@@ -9,7 +9,7 @@ import type { jinkoujueInput } from '../schemas/index';
 import type { JinkoujueData } from './jinkoujue/types';
 import { formatJinkoujuePositionPromptText, formatJinkoujueSummary } from './jinkoujue/utils';
 import { generateJinkoujue } from './jinkoujue/chart';
-import { analyzeFourGreatVoid, analyzeJinkoujueEvidence } from './jinkoujue/evidence';
+import { analyzeJinkoujueEvidence } from './jinkoujue/evidence';
 import {
   analyzeJinkoujueRelations,
   buildJinkoujueExtendedNotes,

@@ -68,7 +68,7 @@ export function verifiedSecond(
   const dt = right - left, half = (left + right) / 2, m = sample(half);
   const q = 2 * (a + b - 2 * m), s = b - a - q;
   const det = s * s - 4 * q * a;
-  if (!(det > 0)) return;
+  if (!(det > 0)) return undefined;
   let time = left - dt * 2 * a / (s + Math.sign(b - a) * Math.sqrt(det));
   const derivative = (s + 2 * q * (time - left) / dt) / dt;
   const estimate = time - guess(time) / derivative;
@@ -104,23 +104,24 @@ export function verifiedSecond(
       certifies(t, sign, left, a) || certifies(t, sign, half, m) || certifies(t, sign, right, b);
     if ((second - 490 <= left || proves(second - 490, Math.sign(a))) &&
         (second + 490 >= right || proves(second + 490, Math.sign(b)))) return second;
-    if (!Number.isFinite(root)) return;
+    if (!Number.isFinite(root)) return undefined;
     if (Math.abs(root - time) < 20 || n === 2 || (Math.abs(time - near) < 5 && Math.abs(root - near) < 400)) {
       // 与半秒界重合时，定位原 10ms 二分格中会让中点舍入换秒的那条边。
       // 直接测这条边等价于判别原二分结果落在哪一秒，不用把整段重新逐层平分。
       const boundary = second + (root >= second ? 500 : -500);
-      if (boundary <= left || boundary >= right) return;
+      if (boundary <= left || boundary >= right) return undefined;
       const edge = edgeAt(boundary);
-      if (edge < left || edge > right) return;
+      if (edge < left || edge > right) return undefined;
       const atEdge = edge === time ? measured : sample(edge);
       if (atEdge === 0) return edge;
       if (Math.sign(atEdge) === Math.sign(a)) {
         if (boundary + 990 >= right || proves(boundary + 990, Math.sign(b)) || Math.sign(sample(boundary + 990)) === Math.sign(b)) return boundary + 500;
       } else if (boundary - 990 <= left || proves(boundary - 990, Math.sign(a)) || Math.sign(sample(boundary - 990)) === Math.sign(a)) return boundary - 500;
-      return;
+      return undefined;
     }
     last = time; value = measured; time = root;
   }
+  return undefined;
 }
 
 // 跨事件只复用这一页已实际测过的经度。插值误差与最终判据无关，仅影响首个试测点。

@@ -1,5 +1,5 @@
 import { inferFortuneScope } from '../router-model/fortune-scope';
-import { EARTHLY_BRANCHES, getYearSixtyCycle, isLiuchong, isStemHe } from './ganzhi-foundation';
+import { getYearSixtyCycle, isLiuchong, isStemHe } from './ganzhi-foundation';
 import { resolveBaziRules } from './defaults';
 import { synastryYearIntervals, synastryYearSignals, synastryYearWindow } from './bazi-synastry-signals';
 import { calculateBaziFortune, locateBaziFortune } from './bazi/fortune';

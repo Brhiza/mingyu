@@ -31,6 +31,24 @@ export function selectedSchoolOptions(method: Method, value: unknown): SchoolSel
   return selected;
 }
 
+export function hasSchoolGroups(method: Method): boolean {
+  return method === 'bazi-ziwei'
+    ? Boolean(schoolIdentifiers.bazi?.length || schoolIdentifiers.ziwei?.length)
+    : Boolean(schoolIdentifiers[method]?.length);
+}
+
+export function toggleSchool(preferences: SchoolPreferences = {}, method: Method, field: SchoolField, id: string): SchoolPreferences {
+  const next = { ...preferences };
+  const selection = { ...next[method] };
+  const old = selection[field] ?? [];
+  const ids = old.includes(id) ? old.filter(value => value !== id) : [...old, id];
+  if (ids.length) selection[field] = ids;
+  else delete selection[field];
+  if (Object.keys(selection).length) next[method] = selection;
+  else delete next[method];
+  return next;
+}
+
 export function normalizeSchoolPreferences(value: unknown): SchoolPreferences {
   const source = asRecord(value);
   const prefs: SchoolPreferences = {};

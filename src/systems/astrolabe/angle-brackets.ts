@@ -11,15 +11,15 @@ const cache = new Map<string, Float64Array>();
  * 无提示、夹区超出当前弧、角度不符均继续实时求根。表不参与判断有无相位。
  */
 export function bracketedAngleSecond(p: string, q: string, offset: number, left: number, right: number) {
-  if (getEmbeddedEphemerisEpoch() || left < stationStart || right >= stationEnd || table.model !== angleModel) return;
+  if (getEmbeddedEphemerisEpoch() || left < stationStart || right >= stationEnd || table.model !== angleModel) return undefined;
   const key = p < q ? p + '/' + q : q + '/' + p;
   const angle = p < q || offset === 180 ? offset : -offset;
   let roots = cache.get(key);
   if (!roots) {
     const row = (table.index as Record<string, { data: string; hash: number }>)[key];
-    if (!row?.data || fnv1a32(row.data) !== row.hash) return;
+    if (!row?.data || fnv1a32(row.data) !== row.hash) return undefined;
     const raw = atob(row.data);
-    if (raw.length % 4) return;
+    if (raw.length % 4) return undefined;
     const decoded = [];
     let seconds = 0;
     for (let i = 0; i < raw.length; i += 4) {
@@ -43,4 +43,5 @@ export function bracketedAngleSecond(p: string, q: string, offset: number, left:
     if (time + angleMargin >= right) break;
     if (time - angleMargin > left && angleOffsets[roots[lo] % 8] === angle) return time;
   }
+  return undefined;
 }

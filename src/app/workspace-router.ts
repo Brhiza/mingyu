@@ -87,6 +87,7 @@ function divinationDomain(method: string): TopDomainId {
 function utilityAlias(raw: string): 'almanac' | 'residential' | 'number-energy' | undefined {
   if (raw === 'bazhai' || raw === 'xuankong') return 'residential';
   if (raw === 'almanac' || raw === 'residential' || raw === 'number-energy') return raw;
+  return undefined;
 }
 
 function nameCharTab(raw: string): NameCharSubTabId | undefined {

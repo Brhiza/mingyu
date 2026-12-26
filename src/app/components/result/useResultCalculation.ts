@@ -4,7 +4,7 @@ import { resolveInitialPromptTier } from '../../../prompt/prompt-tiers';
 import type { FortuneTimingMode } from '../../../router-model/fortune-timing-provider';
 import { getSynastryRelationshipOption, type SynastryRelationship } from '../../../systems/focus-presets';
 import { onStorageChange } from '../../../web/browser-storage';
-import { isBuiltinWebAiActive } from '../../../web/web-ai';
+import { isBuiltinWebAiActive } from '../../../web/web-ai-core';
 import { GLOBAL_RULES_CHANGED_EVENT, loadGlobalRules } from '../../../web/web-settings';
 import { getPersonalCaseById, type PersonalCase } from '../../../web/workspace/cases-store';
 import type { CompatibilityChartTabId, SyncYearsPreset } from '../../../web/workspace/chart-payloads';

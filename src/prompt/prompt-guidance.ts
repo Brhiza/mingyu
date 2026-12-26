@@ -1,4 +1,4 @@
-import { timingQuestion } from '../router-model/feature-query';
+import { timingQuestion } from '../router-model/question-clean';
 import { resolveRelativeWindow, type RelativeWindow } from '../router-model/relative-window';
 import { getEvidenceFocus, getEvidenceGroundingRule, getPaginationBoundaryRule } from './prompt-evidence';
 import { getTopicFocusRule, SECONDARY_TOPIC_HINT } from './prompt-topics';

@@ -3,7 +3,7 @@ import { decodeSingleReadings, MAX_STORED_SINGLE_READINGS, SINGLE_READINGS_STORA
 import { COMPAT_SYSTEMS_STORAGE_KEY, HECAN_STORAGE_KEY } from './system-preference-keys';
 import { ROUTER_METHOD_COUNTS_KEY } from '../../router-model/local-preferences';
 import { DAILY_HEXAGRAM_STORAGE_KEY, FORTUNE_REPORT_STORAGE_KEY, mergeFortuneReports, sanitizeFortuneReports } from './fortune-storage';
-import { applyWorkspaceTheme, BACKUP_SETTINGS_RESTORED_EVENT, DISPLAY_THEME_MODE_STORAGE_KEY, DRAWER_PINNED_STORAGE_KEY, initSavedDisplayThemeMode, readWorkspacePreferences, WORKSPACE_PREFERENCES_STORAGE_KEY, } from './workspace-preferences';
+import { applyWorkspaceTheme, applyWuxingColorMode, BACKUP_SETTINGS_RESTORED_EVENT, DISPLAY_THEME_MODE_STORAGE_KEY, DRAWER_PINNED_STORAGE_KEY, initSavedDisplayThemeMode, readWorkspacePreferences, WORKSPACE_PREFERENCES_STORAGE_KEY, } from './workspace-preferences';
 import { loadExternalAiQuickJumpSettings } from '../external-ai-share';
 import {
   decodeExternalAiQuickJumpSettings, encodeExternalAiQuickJumpSettings, EXTERNAL_AI_JUMP_CHANGED_EVENT, EXTERNAL_AI_JUMP_STORAGE_KEY,
@@ -206,7 +206,11 @@ export function restoreLocalItems(
     if (restoresCurrentStorage && restoredSettings.size) {
       if (typeof document !== 'undefined') {
         if (restoredSettings.has(DISPLAY_THEME_MODE_STORAGE_KEY)) initSavedDisplayThemeMode();
-        if (restoredSettings.has(WORKSPACE_PREFERENCES_STORAGE_KEY)) applyWorkspaceTheme(readWorkspacePreferences().theme);
+        if (restoredSettings.has(WORKSPACE_PREFERENCES_STORAGE_KEY)) {
+          const prefs = readWorkspacePreferences();
+          applyWuxingColorMode(prefs.wuxingColorMode);
+          applyWorkspaceTheme(prefs.theme);
+        }
       }
       if (restoredSettings.has(EXTERNAL_AI_JUMP_STORAGE_KEY)) {
         window.dispatchEvent(new CustomEvent(EXTERNAL_AI_JUMP_CHANGED_EVENT, {

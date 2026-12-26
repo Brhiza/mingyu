@@ -171,7 +171,7 @@ async function compute(settings: Settings, now: string) {
 
 type TaiyiChartWithPrompt = Awaited<ReturnType<typeof compute>>['result'];
 
-function buildPrompt(result: TaiyiChartWithPrompt, question: string, options: Input['prompt'], now: string, correction?: Awaited<ReturnType<typeof compute>>['correction'], includeQuestion = true) {
+function buildPrompt(result: TaiyiChartWithPrompt, question: string, options: Input['prompt'], correction?: Awaited<ReturnType<typeof compute>>['correction'], includeQuestion = true) {
   const scope = scopes[result.scope];
   if (options?.scope && options.scope !== scope) throw new DomainError('INPUT_VALIDATION_ERROR', '提示词时间范围与太乙计式不一致。', { path: 'prompt' });
   const selection = resolvePromptSelection('taiyi', options, scope);
@@ -209,7 +209,6 @@ function buildPrompt(result: TaiyiChartWithPrompt, question: string, options: In
         '经典依据',
       )
     : '';
-  const evidence = result.evidenceAnalysis!;
   const activeTaiyiGenerals = [
     '太乙',
     '文昌',
@@ -297,7 +296,7 @@ async function rangePrompt(
 ) {
   const rendered = await Promise.all(range.branches.map(async (branch) => {
     const { result, correction } = await compute({ ...range.input.taiyi, date: new Date(branch.startTimestamp).toISOString() }, now);
-    return { branch, promptText: buildPrompt(result, question, options, now, correction, false).text };
+    return { branch, promptText: buildPrompt(result, question, options, correction, false).text };
   }));
   return renderDivinationRangePrompt({
     startTimestamp: range.source.startTimestamp,
@@ -340,7 +339,7 @@ export async function taiyi(input: Input, now: string) {
   return {
     data: { input: settings, chart },
     summary: { title: `太乙神数${{ year: '年计', month: '月计', day: '日计', hour: '时计' }[result.scope]}`, tags: [`${result.yinYang}${result.bureau}局`, `太乙：${result.taiyiPosition}`], lines: [`主算${result.lordCount}、客算${result.guestCount}、定算${result.setCount}`] },
-    prompt: buildPrompt(result, input.question, input.prompt, now, correction),
+    prompt: buildPrompt(result, input.question, input.prompt, correction),
     promptMeta: buildTaiyiPromptMeta(false),
   };
 }
@@ -356,7 +355,7 @@ export async function promptForTaiyi(data: Record<string, unknown>, input: Input
     withoutCachedEvidence(chart as Record<string, unknown>),
     withoutCachedEvidence(expected as unknown as Record<string, unknown>),
   )) {
-    return buildPrompt(result, input.question, input.prompt, now, correction);
+    return buildPrompt(result, input.question, input.prompt, correction);
   }
   throw snapshotTampered('太乙盘面与计式或起局资料不一致。');
 }

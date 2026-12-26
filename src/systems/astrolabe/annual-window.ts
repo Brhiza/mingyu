@@ -1,6 +1,6 @@
 import { inferFortuneScope, type FortuneScope } from '../../router-model/fortune-scope';
 import { resolveFortuneTimingMode, type FortuneTimingMode } from '../../router-model/fortune-timing-provider';
-import { timingQuestion } from '../../router-model/feature-query';
+import { timingQuestion } from '../../router-model/question-clean';
 import type { AstrolabeIndependentData } from '../astrolabe';
 import { profectionCivilClock } from '../astrology/profection';
 import { getUtcDateParts, parseIsoTimestamp } from '../shared/fixed-offset-time';

@@ -128,7 +128,7 @@ export async function diagnoseWebAiConnection(
     const raw = err instanceof Error ? err.message : '';
     const diagnosed = CONNECTION_DIAGNOSES.find(({ matches }) => matches(err, raw));
     if (diagnosed) return { ...failure, message: diagnosed.message, hint: diagnosed.hint };
-    const knownStatus = HTTP_DIAGNOSES.find(([status]) => raw.includes(status));
+    const knownStatus = HTTP_DIAGNOSES.find(([status]) => new RegExp(`(?:^|[^\\d])${status}(?:[^\\d]|$)`).test(raw));
     return { ...failure, ...(knownStatus?.[1] ?? { message: raw || '连接检测失败，请检查接口地址、密钥与网络。' }) };
   }
 }

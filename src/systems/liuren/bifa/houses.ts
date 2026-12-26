@@ -5,7 +5,7 @@ import { stage, step, type BifaContext } from './context';
 
 /** 卷十干支、空亡、年岁、天将。病、讼等专题只核结构，不据此给出诊断或现实结论。 */
 export function houseRules(c: BifaContext) {
-  const { data, day, home, stem, branch, year, s, d, a, b, u, v, x, y, z, i, lessons, tr, unit, bureau,
+  const { data, home, stem, branch, year, s, d, a, b, u, v, x, y, z, i, lessons, tr, unit, bureau,
     born, annual, add, under, over, god, general, ding, lu, relative, where, vacancy, hollow, empty, hidden, season } = c;
   const pair = `干上${a}、支上${b}`;
   const both = (p: string, q: string) => a === p && b === q || a === q && b === p;

@@ -51,6 +51,7 @@ interface WorkspaceNavigationEntry {
 function readWorkspaceNavigationEntry(state: unknown): WorkspaceNavigationEntry | undefined {
   const entry = (state as { mingyuNavigation?: WorkspaceNavigationEntry } | null)?.mingyuNavigation;
   if (typeof entry?.id === 'string' && Array.isArray(entry.backStack)) return entry;
+  return undefined;
 }
 
 export function readWorkspaceBackStack(state: unknown): NavBackSnapshot[] {

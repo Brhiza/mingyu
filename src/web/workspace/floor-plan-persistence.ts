@@ -67,14 +67,19 @@ async function runImageStoreRequest<T>(
         reject(error);
         return;
       }
+      let txError: unknown;
       signal?.addEventListener('abort', abort, { once: true });
+      tx.onerror = (event) => {
+        const failed = event?.target as IDBRequest | null;
+        txError ??= failed?.error ?? tx.error;
+      };
       tx.oncomplete = () => {
         signal?.removeEventListener('abort', abort);
         resolve(request.result);
       };
       tx.onabort = () => {
         signal?.removeEventListener('abort', abort);
-        reject(signal?.reason ?? tx.error ?? new Error('浏览器存储失败'));
+        reject(signal?.reason ?? tx.error ?? txError ?? new Error('浏览器存储失败'));
       };
     });
   } finally {

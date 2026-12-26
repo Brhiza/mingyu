@@ -2,7 +2,6 @@ import { aspectOrbText, dingDuText, qizhengMotionText } from '../../../../system
 import { solarContactText } from '../../../../systems/qizheng/solar-state';
 import { lunarNodeLabel } from '../../../../systems/shared/sky-rule-labels';
 import { useState } from 'react';
-import { qizhengStarName } from '../../../../systems/qizheng/tradition';
 import { useShenshaSortMode } from '../../../hooks/useWorkspacePreferences';
 import { BoardDetailBar, BoardModalTrigger } from '../shared/BoardPrimitives';
 import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
@@ -31,7 +30,7 @@ export function QizhengBoard({ method, data, result, personName, showDensityTogg
   const enNan = chart.enNan;
   const roles = getRoles(enNan);
   const [mingBranch, shenBranch] = [chart.mingGong, chart.shenGong].map((index) =>
-    index === undefined ? undefined : asString(palaces.find((p) => p.signIndex === index)?.signBranch));
+    index === undefined ? undefined : asString(palaces.find((p) => asNumber(p.signIndex) === index)?.signBranch));
   const mingZhu = asString(chart.mingZhu);
   const mingDu = chart.mingDu;
   const xiu = asString(mingDu?.xiu);

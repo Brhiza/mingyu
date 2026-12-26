@@ -3,7 +3,7 @@ import './natal-east.css';
 import { useMemo, useState } from 'react';
 import { SolarDay } from 'tyme4ts';
 import { getBranchIndex, ZODIACS } from '../../../../systems/ganzhi-foundation';
-import { BadgeList, BoardTabs } from '../shared/BoardLayout';
+import { BoardTabs } from '../shared/BoardLayout';
 import { BoardDensityToggle, useBoardDensity } from '../shared/board-density';
 import { BoardHeader, BoardShell } from '../shared/BoardShell';
 import { asRecord, candidateWindows, formatCandidateClock, formatPersonalBoardTitle, type BoardComponentProps } from '../shared/types';

@@ -16,6 +16,9 @@ import { checkRemoteJsonStructure } from './core/worker-budget';
 import type { RuntimeContext } from './core/runtime-context';
 import { callableMethods, enabledInputSchema, enabledMethods } from './core/enabled-methods';
 import { APP_VERSION } from './app-version';
+import { AjvJsonSchemaValidator } from '../scripts/stubs/mcp-ajv-validator';
+
+const disabledJsonSchemaValidator = new AjvJsonSchemaValidator();
 
 export { enabledInputSchema, enabledMethods };
 
@@ -172,7 +175,10 @@ export function createServer(
   context?: RuntimeContext,
   options?: CreateMcpServerOptions,
 ) {
-  const server = new Server({ name: 'mingyu', version: APP_VERSION }, { capabilities: { tools: { listChanged: true } } });
+  const server = new Server(
+    { name: 'mingyu', version: APP_VERSION },
+    { capabilities: { tools: { listChanged: true } }, jsonSchemaValidator: disabledJsonSchemaValidator },
+  );
   const methods = callableMethods(enabled);
   const registry = getToolRegistry(options?.mode ?? 'full', methods);
   const runtime = { ...context, enabledMethods: methods, remote: options?.remote === true };

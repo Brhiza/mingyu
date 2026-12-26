@@ -117,12 +117,6 @@ function assistantPalaceFromGeneral(general: number): number {
   return remainder === 0 ? 5 : remainder;
 }
 
-function formatGeneralPalace(value: number): string {
-  if (value === 5) return '5中宫';
-  const profile = CANONICAL_TAIYI_PALACES[value];
-  return profile ? `${value}宫（${profile.gua}卦、${profile.dir}）` : `${value}宫`;
-}
-
 export { getTaiyiGanZhiFromDate, getTaiyiSolsticeBoundaries, TAIYI_BASE_YEARS, type TaiyiInput } from './chart-clock';
 
 /** 生成太乙年、月、日、时四计七十二局基础盘。 */

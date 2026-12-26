@@ -69,7 +69,7 @@ export interface AssetSyncOptions {
 function isColor(value: unknown): value is string {
   if (typeof value !== 'string' || value.length > 160) return false;
   const color = value.trim();
-  return /^(?:#[a-f0-9]{3,8}|transparent|currentcolor)$/i.test(color) ||
+  return /^(?:#(?:[a-f0-9]{3}|[a-f0-9]{4}|[a-f0-9]{6}|[a-f0-9]{8})|transparent|currentcolor)$/i.test(color) ||
     /^(?:rgb|rgba|hsl|hsla)\([0-9.,% +\/-]+\)$/i.test(color);
 }
 
@@ -86,8 +86,10 @@ function formatCssVarsBlock(vars: Record<string, string> | undefined): string {
 }
 
 export function normalizeAssetOrigin(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
   try {
-    const url = new URL(raw.trim());
+    const url = new URL(trimmed);
     if (url.protocol === 'https:' && !url.username && !url.password &&
       url.pathname === '/' && !url.search && !url.hash) return url.origin;
   } catch {}
@@ -222,9 +224,18 @@ export async function openOptionalCache(cacheStorage: CacheStorage, name: string
 }
 
 export async function parseAssetManifest(response: Response): Promise<RemoteAssetManifest> {
-  if (response.status !== 200) throw new Error(`资源清单拉取失败（${response.status}）`);
+  if (response.status !== 200) {
+    void response.body?.cancel().catch(() => undefined);
+    throw new Error(`资源清单拉取失败（${response.status}）`);
+  }
   const bytes = await readResponseBytes(response, MAX_MANIFEST_BYTES, '资源清单超出字节上限。');
-  const manifest = validateRemoteAssetManifest(JSON.parse(new TextDecoder().decode(bytes)));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new Error('资源清单格式无效');
+  }
+  const manifest = validateRemoteAssetManifest(parsed);
   if (!manifest) throw new Error('资源清单格式无效');
   return manifest;
 }

@@ -1,4 +1,4 @@
-import { timingQuestion } from '../../router-model/feature-query';
+import { timingQuestion } from '../../router-model/question-clean';
 import { trueSolarTime } from '../astronomy/true-solar';
 import { EARTHLY_BRANCHES, getSolarTermBoundaries, getSolarTermPillarsAt } from '../calendar';
 import { resolveLiuyaoZiHourMode } from '../defaults';

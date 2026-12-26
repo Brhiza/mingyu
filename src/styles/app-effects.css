@@ -132,10 +132,6 @@
     from { opacity: 0; transform: translateY(20px); }
     to { opacity: 1; transform: translateY(0); }
   }
-  @keyframes ws-tab-indicator-in {
-    from { opacity: 0; transform: scaleX(0.55); }
-    to { opacity: 1; transform: scaleX(1); }
-  }
   @keyframes ws-app-push {
     from { opacity: 0; transform: translateX(16px); }
     to { opacity: 1; transform: translateX(0); }
@@ -174,9 +170,6 @@
   .ws-scroll-fade-sm,
   .ui-custom-select-sheet-list {
     --ws-fade-size: 18px;
-  }
-  .ws-scroll-fade-lg {
-    --ws-fade-size: 36px;
   }
   .ws-scroll-fade-y,
   .ui-custom-select-sheet-list {

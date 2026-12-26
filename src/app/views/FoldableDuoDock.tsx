@@ -43,6 +43,49 @@ export interface FoldableDuoDockProps {
   renderBrandSeal: () => React.ReactNode;
 }
 
+const DUO_IGNORE_SCROLL_SELECTOR = [
+  'textarea',
+  'input',
+  'select',
+  '.ui-picker-column',
+  '[role="dialog"]',
+  '[aria-modal="true"]',
+  '[data-duo-ignore-scroll]',
+].join(',');
+
+function isDuoDocumentScrollTarget(target: EventTarget | null): boolean {
+  if (!target) return true;
+  if (typeof window !== 'undefined' && target === window) return true;
+  if (typeof document === 'undefined') return false;
+  return target === document
+    || target === document.documentElement
+    || target === document.body
+    || target === document.scrollingElement;
+}
+
+/**
+ * 判断滚动事件来源是否应被折叠屏悬浮导航忽略（弹窗、表单输入、滚轮列、悬浮球内部及纯横向/无垂直余量容器）。
+ */
+export function shouldIgnoreDuoDockScrollTarget(
+  target: EventTarget | null,
+  dockEl?: HTMLElement | null,
+): boolean {
+  if (isDuoDocumentScrollTarget(target)) return false;
+  if (typeof Node !== 'undefined' && target instanceof Node && dockEl?.contains(target)) {
+    return true;
+  }
+  if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) {
+    return true;
+  }
+  if (target.closest?.(DUO_IGNORE_SCROLL_SELECTOR)) return true;
+  if (target.scrollHeight - target.clientHeight <= 24) return true;
+  if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+    const overflowY = window.getComputedStyle(target)?.overflowY;
+    if (overflowY === 'hidden' || overflowY === 'clip' || overflowY === 'visible') return true;
+  }
+  return false;
+}
+
 /**
  * 折叠屏（680px–1023px）右下角悬浮导航系统，参考 iPhone Duo / Liquid Glass 设计语言。
  */
@@ -90,7 +133,7 @@ export function FoldableDuoDock({
 
     const handleScroll = (event: Event) => {
       const target = event.target;
-      if (target instanceof Node && dockRef.current?.contains(target)) return;
+      if (shouldIgnoreDuoDockScrollTarget(target, dockRef.current)) return;
       if (rafId) return;
       rafId = window.requestAnimationFrame(() => {
         rafId = 0;
@@ -99,10 +142,10 @@ export function FoldableDuoDock({
           setScrollMinimized(false);
           return;
         }
-        const isDocScroll = !target || target === document || target === document.documentElement;
-        if (isDocScroll) {
+        if (isDuoDocumentScrollTarget(target)) {
           const y = Math.max(0, window.scrollY);
           const delta = y - lastScrollYRef.current;
+          if (delta === 0) return;
           lastScrollYRef.current = y;
           if (y <= 24) setScrollMinimized(false);
           else if (delta > 12 && y > 72) setScrollMinimized(true);
@@ -113,6 +156,7 @@ export function FoldableDuoDock({
           const y = Math.max(0, target.scrollTop);
           const prev = scrollPositions.get(target) ?? 0;
           const delta = y - prev;
+          if (delta === 0) return;
           scrollPositions.set(target, y);
           if (y <= 24) setScrollMinimized(false);
           else if (delta > 12 && y > 48) setScrollMinimized(true);

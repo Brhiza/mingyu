@@ -5,8 +5,6 @@ import {
   evaluateWuyunDepressionsAndRevenge,
   findLiuqiStepAt,
   formatWuyunLiuqiPromptFacts,
-  WUYUN_CHILD_OF as CHILD_OF,
-  WUYUN_OVERCOME_BY as OVERCOME_BY,
   WUYUN_OVERCOMES as OVERCOMES,
   type WuyunDepressionRevengeAnalysis,
 } from './wuyun/index';

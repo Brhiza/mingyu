@@ -1370,5 +1370,85 @@ describe("ai report rendering", () => {
         assert.match(renderedText, /这是\*转义星号\*/);
       });
     });
+
+    test('renderMarkdownContent 链接标题、平衡括号、协议拦截、ATX 标题与 ReDoS 防护', () => {
+      function collectElements(node: MockElement, tag: string): MockElement[] {
+        const matched: MockElement[] = [];
+        for (const child of node.children) {
+          if (child instanceof MockElement) {
+            if (child.tagName === tag.toUpperCase()) matched.push(child);
+            matched.push(...collectElements(child, tag));
+          }
+        }
+        return matched;
+      }
+
+      withMockDocument(() => {
+        const root = new MockElement('div');
+        const sample = [
+          '### C# 教程',
+          '### 正常标题 ###',
+          '[易经](https://zh.wikipedia.org/wiki/易经_(典籍) "古典 \\"易经\\"")',
+          "[单引号](https://example.com/a '标题') 与 [尖括号](<https://example.com/b(1)> (说明))",
+          '**[粗体链接](https://example.com/bold "粗")** 与 [**内粗体**](https://example.com/inner)',
+          '[邮箱](mailto:test@example.com "联系")',
+          '[拦截JS](javascript:alert(1)) [拦截Data](data:text/html,<script>alert(1)</script>) [拦截VBS](vbscript:msgbox(1))',
+          '[控制符](https://example.com/\tfoo) [空白](https://example.com/a b)',
+          '`[代码内](https://example.com/code)`',
+          '[a](https://example.com/one) 与 [未闭合](https://example.com/two',
+        ].join('\n');
+
+        renderMarkdownContent(root as unknown as HTMLElement, sample);
+
+        const headings = collectElements(root, 'H3').map((el) => el.textContent);
+        assert.deepEqual(headings, ['C# 教程', '正常标题']);
+
+        const links = collectElements(root, 'A') as unknown as Array<MockElement & { href?: string; title?: string; rel?: string; target?: string }>;
+        assert.equal(links.length, 7);
+        assert.equal(links[0]!.href, 'https://zh.wikipedia.org/wiki/易经_(典籍)');
+        assert.equal(links[0]!.title, '古典 "易经"');
+        assert.equal(links[0]!.rel, 'noopener noreferrer');
+        assert.equal(links[0]!.target, '_blank');
+        assert.equal(links[1]!.href, 'https://example.com/a');
+        assert.equal(links[1]!.title, '标题');
+        assert.equal(links[2]!.href, 'https://example.com/b(1)');
+        assert.equal(links[2]!.title, '说明');
+        assert.equal(links[3]!.href, 'https://example.com/bold');
+        assert.equal(links[3]!.title, '粗');
+        assert.equal(links[4]!.href, 'https://example.com/inner');
+        assert.ok(collectElements(links[4]!, 'STRONG').length === 1);
+        assert.equal(links[5]!.href, 'mailto:test@example.com');
+        assert.equal(links[5]!.title, '联系');
+        assert.equal(links[6]!.href, 'https://example.com/one');
+
+        const strongs = collectElements(root, 'STRONG');
+        assert.ok(strongs.some((el) => collectElements(el, 'A').length === 1));
+
+        const text = root.textContent;
+        assert.match(text, /拦截JS/);
+        assert.match(text, /拦截Data/);
+        assert.match(text, /拦截VBS/);
+        assert.match(text, /控制符/);
+        assert.match(text, /\[代码内\]\(https:\/\/example\.com\/code\)/);
+
+        // Surrogate pair truncation check (emoji right at boundary 4000)
+        const truncatedRoot = new MockElement('div');
+        const emojiBorder = `${'a'.repeat(3999)}🔮${'b'.repeat(70_000)}`;
+        renderMarkdownContent(truncatedRoot as unknown as HTMLElement, emojiBorder);
+        const previewText = truncatedRoot.textContent;
+        assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(previewText), '截断不应留下孤立代理项');
+
+        // ReDoS sanity check on pathological unclosed tokens and heading hashes
+        const t0 = Date.now();
+        const hostile = [
+          '[a](b'.repeat(800),
+          '# ' + ' #'.repeat(2000),
+          '[a'.repeat(1500) + '](x)',
+        ].join('\n');
+        const hostileRoot = new MockElement('div');
+        renderMarkdownContent(hostileRoot as unknown as HTMLElement, hostile);
+        assert.ok(Date.now() - t0 < 500, '病态 Markdown 应在线性时间内完成渲染');
+      });
+    });
   });
 });

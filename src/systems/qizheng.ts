@@ -17,7 +17,7 @@ import { getTwentyEightStarSevenStar } from './ganzhi-foundation';
 import { EARTHLY_BRANCHES, getVoidBranches } from './calendar';
 import { exactSky, starsAt, matchAspect, sortAspects, type FlowSky, type Star } from './qizheng/chart-geometry';
 import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
-import { mansionBoundaries, locateMansion } from './qizheng/mansions';
+import { locateMansion } from './qizheng/mansions';
 import { resolveMingGong, qizhengBranchIndex } from './qizheng/ming-gong';
 import { normalizeLongitude, zodiacSignIndex } from './astronomy/circle-math';
 import { skyAt } from './qizheng/positions';

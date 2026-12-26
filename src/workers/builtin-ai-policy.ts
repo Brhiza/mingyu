@@ -60,15 +60,16 @@ export function hasValidJsonCompletion(payload: unknown): payload is Record<stri
 function normalizeTrustedAiOrigin(pattern: string): string | undefined {
   if (pattern === '*' || pattern === 'null') return pattern;
   const match = /^(https?:\/\/)(\*\.)?([^/\\?#@\s*]+)\/*$/i.exec(pattern);
-  if (!match) return;
+  if (!match) return undefined;
   const [, scheme, wildcard, host] = match;
   try {
     const url = new URL(scheme + host);
     if (!wildcard) return url.origin;
     if (url.protocol === 'https:' && !url.port) return `https://*.${url.hostname}`;
   } catch {
-    return;
+    return undefined;
   }
+  return undefined;
 }
 
 export function parseHttpOrigin(origin: string): URL | undefined {
@@ -76,6 +77,7 @@ export function parseHttpOrigin(origin: string): URL | undefined {
     const source = new URL(origin);
     if (source.origin === origin && ['http:', 'https:'].includes(source.protocol)) return source;
   } catch {}
+  return undefined;
 }
 
 function isOriginAllowedForBuiltinAi(request: Request, patterns: readonly (string | undefined)[], tokenValidated: boolean): boolean {
@@ -94,6 +96,10 @@ function isOriginAllowedForBuiltinAi(request: Request, patterns: readonly (strin
 
 export function isBuiltinAiConfigured(env: BuiltinAiEnvironment) {
   return env.AI_BUILTIN_ENABLED?.trim().toLowerCase() === 'true' && Boolean(env.AI_API_KEY?.trim());
+}
+
+export function isRetryableUpstreamStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500;
 }
 
 export function resolveBuiltinChatUrl(baseUrl: string, allowInsecureHttp: boolean): string {

@@ -43,6 +43,7 @@ export function matchSanhePair(a: string, b: string) {
   if (half) return { kind: 'banhe' as const, name: half.name, element: half.element };
   const arch = archPairs.find(item => item.pairs.has(pair));
   if (arch) return { kind: 'gonghe' as const, element: arch.element, mid: arch.mid };
+  return undefined;
 }
 const tenGods = ['比肩', '劫财', '正印', '偏印', '食神', '伤官', '正财', '偏财', '正官', '七杀'] as const;
 const familyMembers = tables.familyMembers;

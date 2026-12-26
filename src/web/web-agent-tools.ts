@@ -71,6 +71,7 @@ export function formatToolDisplayLabel(name: string, args: Record<string, unknow
 function buildResultSummary(raw: unknown): AgentResultSummary | undefined {
   const summary = readAgentResultSummary(asRecord(raw)?.summary);
   if (summary && (summary.title || summary.tags?.length || summary.lines?.length)) return summary;
+  return undefined;
 }
 
 type TraceResult = { summary?: unknown; prompt?: { text: string }; data?: unknown };
@@ -101,8 +102,14 @@ export async function restoreToolTraceResult(trace: AgentToolTrace): Promise<{
   return { method, payload, question, result: { ...original, ...(!original.summary && summary && { summary }), prompt } };
 }
 
+const MAX_TOOL_IDENTIFIER_LENGTH = 256;
+const MAX_TOOL_ARGUMENTS_LENGTH = 256 * 1024;
+
 export function validateAgentToolCall(call: AgentToolCall): Record<string, unknown> | undefined {
-  if (!call.id.trim() || call.type !== 'function') return;
+  if (!call || typeof call.id !== 'string' || !call.id.trim() || call.id.length > MAX_TOOL_IDENTIFIER_LENGTH
+      || call.type !== 'function' || !call.function
+      || typeof call.function.name !== 'string' || typeof call.function.arguments !== 'string'
+      || call.function.arguments.length > MAX_TOOL_ARGUMENTS_LENGTH) return;
   const definition = AGENT_TOOLS.find((tool) => tool.function.name === call.function.name);
   if (!definition) return;
   const args = readJsonRecord(call.function.arguments);

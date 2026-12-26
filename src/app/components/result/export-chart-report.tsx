@@ -5,6 +5,7 @@ import { downloadBlob } from '../../../lib/download-blob';
 import { methodLabels, type Method } from '../../../method-meta';
 import { toast } from '../../../components/ui/toast';
 import { asRecord } from '../../../lib/record-coerce';
+import { listenForPopoverDismiss } from '../shared/popover-dismiss';
 import type { ResultSessionState } from './result-session-runtime';
 
 export interface ChartExportPayload {
@@ -93,15 +94,19 @@ export function buildChartReportJson(input: ChartExportPayload): string {
 }
 
 export function downloadChartReport(format: 'markdown' | 'json', input: ChartExportPayload): void {
-  const ext = format === 'markdown' ? 'md' : 'json';
-  const content = format === 'markdown' ? buildChartReportMarkdown(input) : buildChartReportJson(input);
-  const mime = format === 'markdown' ? 'text/markdown;charset=utf-8' : 'application/json;charset=utf-8';
-  downloadBlob(
-    new Blob([content], { type: mime }),
-    buildChartReportFilename(input.method, ext, input.personName, input.partnerName),
-    1200,
-  );
-  toast.success(format === 'markdown' ? '已导出 Markdown 排盘报告' : '已导出结构化 JSON 数据');
+  try {
+    const ext = format === 'markdown' ? 'md' : 'json';
+    const content = format === 'markdown' ? buildChartReportMarkdown(input) : buildChartReportJson(input);
+    const mime = format === 'markdown' ? 'text/markdown;charset=utf-8' : 'application/json;charset=utf-8';
+    downloadBlob(
+      new Blob([content], { type: mime }),
+      buildChartReportFilename(input.method, ext, input.personName, input.partnerName),
+      1200,
+    );
+    toast.success(format === 'markdown' ? '已导出 Markdown 排盘报告' : '已导出结构化 JSON 数据');
+  } catch {
+    toast.error('导出失败，请稍后重试');
+  }
 }
 
 export function ResultExportMenu({
@@ -115,21 +120,16 @@ export function ResultExportMenu({
 }) {
   const [open, setOpen] = React.useState(false);
   const containerRef = React.useRef<HTMLDivElement>(null);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
 
   React.useEffect(() => {
     if (!open) return;
-    const handlePointer = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) setOpen(false);
-    };
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', handlePointer);
-    window.addEventListener('keydown', handleKey);
-    return () => {
-      document.removeEventListener('mousedown', handlePointer);
-      window.removeEventListener('keydown', handleKey);
-    };
+    return listenForPopoverDismiss(
+      document,
+      (target) => Boolean(containerRef.current?.contains(target as Node)),
+      () => setOpen(false),
+      () => triggerRef.current?.focus(),
+    );
   }, [open]);
 
   const data = state.board?.result.data ?? state.latestResult?.data;
@@ -162,6 +162,7 @@ export function ResultExportMenu({
   return (
     <div ref={containerRef} className="relative inline-flex">
       <button
+        ref={triggerRef}
         type="button"
         className="workspace-ui-button is-secondary is-small gap-1 min-[680px]:max-lg:min-h-7.5"
         aria-haspopup="menu"

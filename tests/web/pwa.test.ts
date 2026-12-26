@@ -560,6 +560,110 @@ describe("pwa", () => {
     assert.equal(getCurrentDocumentEntryScript({ querySelectorAll: () => [] } as unknown as Document), null);
   });
 
+  test('fetchOfflineManifest 与 downloadOfflinePack 主动取消被丢弃或延迟到达的响应体', async () => {
+    const canceled: string[] = [];
+    const trackedResponse = (tag: string, body: string, type: string, status = 200) =>
+      new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(body));
+          controller.close();
+        },
+        cancel() {
+          canceled.push(tag);
+        },
+      }), { status, headers: { 'content-type': type } });
+
+    assert.equal(await fetchOfflineManifest(async () => trackedResponse('manifest-500', 'fail', 'text/plain', 500)), null);
+    assert.ok(canceled.includes('manifest-500'));
+
+    const url = '/assets/invalid.js';
+    const manifest: PwaOfflineManifest = {
+      version: 'abcd1234', coreAssets: [{ url, bytes: 10 }], coreCount: 1, coreBytes: 10,
+      characterAssets: [], characterCount: 0, characterBytes: 0,
+    };
+    const { cacheStorage } = createMemoryCacheStorage();
+    assert.deepEqual(await downloadOfflinePack(manifest, 'core', undefined, {
+      cacheStorage,
+      fetcher: async () => trackedResponse('asset-empty-mime', 'export {};', 'text/html'),
+    }), { downloaded: 0, skipped: 0, failed: 1 });
+    assert.ok(canceled.includes('asset-empty-mime'));
+
+    const controller = new AbortController();
+    const resAborted = await downloadOfflinePack(manifest, 'core', undefined, {
+      cacheStorage,
+      signal: controller.signal,
+      fetcher: async () => {
+        const res = trackedResponse('asset-aborted', 'export const ok = 1;', 'text/javascript');
+        controller.abort();
+        return res;
+      },
+    });
+    assert.deepEqual(resAborted, { downloaded: 0, skipped: 0, failed: 0 });
+    assert.ok(canceled.includes('asset-aborted'));
+  });
+
+  test('scheduleWarmup 合并重复定时器并在离线或退出独立模式后取消预热', async (t) => {
+    const timers = new Map<number, () => void>();
+    const cleared: number[] = [];
+    let nextTimer = 1;
+    let isOnline = true;
+    let isStandalone = true;
+    let manifestCalls = 0;
+
+    const sw = Object.assign(new EventTarget(), {
+      controller: {},
+      register: async () => Object.assign(new EventTarget(), { waiting: null, installing: null }),
+    });
+    const media = Object.defineProperty(new EventTarget(), 'matches', { get: () => isStandalone });
+    const win = Object.assign(new EventTarget(), {
+      matchMedia: () => media,
+      setTimeout: (cb: () => void) => {
+        const id = nextTimer++;
+        timers.set(id, cb);
+        return id;
+      },
+      clearTimeout: (id: number) => {
+        cleared.push(id);
+        timers.delete(id);
+      },
+    });
+    setGlobal(t, 'window', win);
+    setGlobal(t, 'document', Object.assign(new EventTarget(), { readyState: 'complete' }));
+    setGlobal(t, 'navigator', { serviceWorker: sw, get onLine() { return isOnline; } });
+    setGlobal(t, 'caches', createMemoryCacheStorage().cacheStorage);
+    setGlobal(t, 'fetch', async () => {
+      manifestCalls += 1;
+      return new Response('offline', { status: 503 });
+    });
+
+    const pwa = await import('../../src/lib/pwa.ts?warmup-timers');
+    pwa.initPwaLifecycle({ isProd: true });
+    await new Promise(setImmediate);
+    assert.equal(timers.size, 1);
+
+    // controllerchange clears previous timer and schedules exactly one new timer.
+    sw.dispatchEvent(new Event('controllerchange'));
+    assert.equal(cleared.length, 1);
+    assert.equal(timers.size, 1);
+
+    // offline clears pending timer immediately.
+    isOnline = false;
+    win.dispatchEvent(new Event('offline'));
+    assert.equal(timers.size, 0);
+    assert.equal(manifestCalls, 0);
+
+    // Re-schedule while online, then exit standalone before timer fires.
+    isOnline = true;
+    sw.dispatchEvent(new Event('controllerchange'));
+    assert.equal(timers.size, 1);
+    const [pendingCb] = [...timers.values()];
+    isStandalone = false;
+    media.dispatchEvent(new Event('change'));
+    pendingCb!();
+    await new Promise(setImmediate);
+    assert.equal(manifestCalls, 0);
+  });
+
   describe('theme favicon', () => {
     interface MockLinkNode {
       tagName: string;

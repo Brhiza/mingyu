@@ -4,6 +4,7 @@ import { toast } from '../../components/ui/toast';
 import { type Method } from '../../method-meta';
 import {
   getActiveCaseId,
+  getPersonalCaseById,
   loadStoredTemporaryCase,
   setActiveCaseId,
   trySaveTemporaryCase,
@@ -11,8 +12,8 @@ import {
 } from '../../web/workspace/cases-store';
 import { isPersonalChartMethod, type DivinationFormMethod, type PersonalChartTabId } from '../../web/workspace/chart-tabs';
 import { type TimeReverseKnownInfo } from '../../web/workspace/time-reverse';
-import { bindTimeReverseTarget, matchesTimeReverseTarget } from '../../web/workspace/time-reverse-target';
-import { GLOBAL_RULES_CHANGED_EVENT, GLOBAL_RULES_STORAGE_KEY, loadGlobalRules } from '../../web/web-settings';
+import { bindTimeReverseTarget, matchesTimeReverseTarget, type TimeReverseTarget } from '../../web/workspace/time-reverse-target';
+import { GLOBAL_RULES_CHANGED_EVENT, GLOBAL_RULES_STORAGE_KEY, loadGlobalRules, type GlobalRulesSettings } from '../../web/web-settings';
 import type { ChartInputViewProps } from '../views/ChartInputView';
 import type { UtilitiesViewProps } from '../views/UtilitiesView';
 import { BACKUP_SETTINGS_RESTORED_EVENT, isRangeChartMethod } from '../workspace-catalog';
@@ -24,14 +25,17 @@ import type { useWorkspaceNavigation } from './useWorkspaceNavigation';
 import type { useWorkspaceResults } from './useWorkspaceResults';
 import type { useWorkspaceResultState } from './useWorkspaceResultState';
 import type { useWorkspaceRouteState } from './useWorkspaceRouteState';
-import {
-  applyTimeReverseShichenAction,
-  homeInstantPlaceFromRules,
-  submitWorkspaceChartAction,
-} from './workspace-execution-actions';
 import { normalizeZhouyiResultPayload } from './zhouyi-result-payload';
 
 export { applyShichenPatchWithPersistence, syncShichenReverseSelfState } from './time-reverse-persistence';
+
+function homeInstantPlaceFromRules(time: GlobalRulesSettings['time']) {
+  return {
+    displayName: time.defaultPlaceDisplayName,
+    longitude: time.defaultPlaceLongitude,
+    latitude: time.defaultPlaceLatitude,
+  };
+}
 
 export function useWorkspaceExecution(
   resultState: Pick<ReturnType<typeof useWorkspaceResultState>, 'resultOpenGeneration'>,
@@ -135,28 +139,74 @@ export function useWorkspaceExecution(
 
   function validatePersonWorkspace() {
     const workspace = personWorkspaceRef.current;
-    if (!workspace) return;
+    if (!workspace) return undefined;
     const validation = workspace.validate();
     if (validation.ok) return workspace;
     setChartError(validation.message);
+    return undefined;
   }
 
-  const handleChartSubmit = () => submitWorkspaceChartAction({
-    resultOpenGeneration, validatePersonWorkspace, isCompatibilityMode, compatibilityMethod,
-    compatRelationship, preferredPersonalChartTab, pendingChartQuestionRef, pendingChartAutoAiRef,
-    setChartError, navigateToRoute, openResult, openPersonalResult,
-  });
+  const matchesStoredTarget = (binding: TimeReverseTarget) => {
+    if (getActiveCaseId() !== reverseTargetRevision.activeCaseId) return false;
+    if (binding.targetCaseId === null) {
+      return (loadStoredTemporaryCase()?.updatedAt ?? null) === reverseTargetRevision.temporaryUpdatedAt;
+    }
+    const savedCase = getPersonalCaseById(binding.targetCaseId);
+    return Boolean(savedCase && matchesTimeReverseTarget(binding, bindTimeReverseTarget(savedCase)));
+  };
 
-  const handleApplyShichenFromReverse = (
+  const handleChartSubmit = async () => {
+    const generation = resultOpenGeneration.begin();
+    const isCurrent = () => resultOpenGeneration.isCurrent(generation);
+    let submitWorkspaceChartAction: typeof import('./workspace-execution-actions')['submitWorkspaceChartAction'];
+    try {
+      if (!validatePersonWorkspace()) return;
+      ({ submitWorkspaceChartAction } = await import('./workspace-execution-actions'));
+    } catch {
+      if (isCurrent()) toast.error('排盘失败，请检查输入后重试。');
+      return;
+    }
+    if (!isCurrent()) return;
+    await submitWorkspaceChartAction({
+      expectedGeneration: generation,
+      resultOpenGeneration, validatePersonWorkspace, isCompatibilityMode, compatibilityMethod,
+      compatRelationship, preferredPersonalChartTab, pendingChartQuestionRef, pendingChartAutoAiRef,
+      setChartError, navigateToRoute, openResult, openPersonalResult,
+    });
+  };
+
+  const handleApplyShichenFromReverse = async (
     shichenIndex: number,
     known: TimeReverseKnownInfo,
     openResultDirectly: boolean,
-  ) => applyTimeReverseShichenAction({
-    shichenIndex, known, openResultDirectly, timeReverseTarget, reverseTargetRevision,
-    committedReverseTarget, routeStateRef, isCompatibilityMode, compatibilityMethod,
-    preferredPersonalChartTab, resultOpenGeneration, setPartnerSeed, setCompatibilityEditSelf,
-    setEphemeralSelfSeed, setStoreRevision, navigateToRoute, openPersonalResult,
-  });
+  ) => {
+    const { binding } = timeReverseTarget;
+    const matches = routeStateRef.current.activeRoute === 'time-reverse' &&
+      committedReverseTarget.current === reverseTargetRevision &&
+      matchesTimeReverseTarget(known, binding) &&
+      (!known.selectedCandidate || matchesTimeReverseTarget(known.selectedCandidate, binding)) &&
+      (isCompatibilityMode || matchesStoredTarget(binding));
+    if (!matches) {
+      toast.error('命主或档案版本已变更，请重新生成候选时辰后再回填。');
+      return;
+    }
+    const request = resultOpenGeneration.begin();
+    let applyTimeReverseShichenAction: typeof import('./workspace-execution-actions')['applyTimeReverseShichenAction'];
+    try {
+      ({ applyTimeReverseShichenAction } = await import('./workspace-execution-actions'));
+    } catch {
+      if (resultOpenGeneration.isCurrent(request)) toast.error('回填时辰失败，请重试。');
+      return;
+    }
+    if (!resultOpenGeneration.isCurrent(request)) return;
+    await applyTimeReverseShichenAction({
+      expectedGeneration: request,
+      shichenIndex, known, openResultDirectly, timeReverseTarget, reverseTargetRevision,
+      committedReverseTarget, routeStateRef, isCompatibilityMode, compatibilityMethod,
+      preferredPersonalChartTab, resultOpenGeneration, setPartnerSeed, setCompatibilityEditSelf,
+      setEphemeralSelfSeed, setStoreRevision, navigateToRoute, openPersonalResult,
+    });
+  };
 
   function openCalculation(method: Method, featureId: string, domain: 'utilities' | 'personal-chart',
     payload: Record<string, unknown>, result: Parameters<typeof openResult>[0]['initialResult']) {

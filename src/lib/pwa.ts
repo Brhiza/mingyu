@@ -204,6 +204,7 @@ export function initPwaLifecycle({ isProd }: { isProd: boolean }): void {
     updateSnapshot();
   });
   window.addEventListener('appinstalled', () => {
+    clearWarmupTimer();
     updateSnapshot({ isStandalone: true });
     toast.success('已安装为独立应用');
     void requestPersistentStorage();
@@ -214,6 +215,7 @@ export function initPwaLifecycle({ isProd }: { isProd: boolean }): void {
     updateSnapshot({ isOnline: false, offlinePhase: snapshot.offlinePhase === 'syncing' ? 'paused' : snapshot.offlinePhase });
   });
   window.addEventListener('online', () => {
+    clearWarmupTimer();
     updateSnapshot({ isOnline: true });
     if (registration) void checkForPwaUpdate();
     if (isProd) void prepareOfflinePack(false);
@@ -221,7 +223,13 @@ export function initPwaLifecycle({ isProd }: { isProd: boolean }): void {
   const sw = isProd ? workers() : undefined;
   if (!sw) return;
   const scheduleWarmup = () => {
-    if (standalone() || snapshot.isStandalone) window.setTimeout(() => void prepareOfflinePack(false), 4000);
+    clearWarmupTimer();
+    if (!(standalone() || snapshot.isStandalone) || !online()) return;
+    warmupTimer = window.setTimeout(() => {
+      warmupTimer = undefined;
+      if (!(standalone() || snapshot.isStandalone) || !online()) return;
+      void prepareOfflinePack(false);
+    }, 4000);
   };
   sw.addEventListener('controllerchange', () => {
     if (applyingWorker && sw.controller === applyingWorker) {
@@ -305,6 +313,15 @@ export async function getStorageUsageEstimate(): Promise<{ usageBytes: number; q
   } catch (error) { log(error); return null; }
 }
 let offlinePackManager: ReturnType<OfflinePackModule['createOfflinePackManager']> | undefined;
+let warmupTimer: number | undefined;
+let warmupGeneration = 0;
+
+function clearWarmupTimer() {
+  if (warmupTimer === undefined) return;
+  if (typeof window !== 'undefined' && typeof window.clearTimeout === 'function') window.clearTimeout(warmupTimer);
+  else clearTimeout(warmupTimer);
+  warmupTimer = undefined;
+}
 
 async function getOfflinePackManager() {
   const { createOfflinePackManager } = await loadOfflinePack();
@@ -314,12 +331,19 @@ async function getOfflinePackManager() {
   });
 }
 
-const abortWarmup = () => offlinePackManager?.abortWarmup();
+const abortWarmup = () => {
+  warmupGeneration += 1;
+  clearWarmupTimer();
+  offlinePackManager?.abortWarmup();
+};
 
 export async function prepareOfflinePack(manual = true) {
   if (!manual && (!(standalone() || snapshot.isStandalone) || !online())) return;
+  const gen = warmupGeneration;
   try {
-    await (await getOfflinePackManager()).prepareOfflinePack(manual);
+    const manager = await getOfflinePackManager();
+    if (!manual && (gen !== warmupGeneration || !(standalone() || snapshot.isStandalone) || !online())) return;
+    await manager.prepareOfflinePack(manual);
   } catch (error) {
     log(error);
     updateSnapshot({ offlinePhase: 'paused', offlinePercent: 0 });
@@ -327,6 +351,8 @@ export async function prepareOfflinePack(manual = true) {
 }
 
 export async function clearOfflinePackCache(...args: Parameters<NonNullable<typeof offlinePackManager>['clearOfflinePackCache']>) {
+  warmupGeneration += 1;
+  clearWarmupTimer();
   return (await getOfflinePackManager()).clearOfflinePackCache(...args);
 }
 

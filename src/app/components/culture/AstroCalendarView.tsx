@@ -76,7 +76,7 @@ export function renderAstroCalendarView({
   const renderResult = () => {
     const { loading, error, data: resultData } = status;
     if (loading) return <WorkspaceSkeleton variant="calendar" />;
-    if (error) return <div className="workspace-ui-form-error">{error}</div>;
+    if (error) return <div role="alert" className="workspace-ui-form-error">{error}</div>;
     if (!resultData) return '暂无历法数据。';
     if (resultData.kind === 'solar-term') {
       return <div className="culture-grid-list is-solar-terms">

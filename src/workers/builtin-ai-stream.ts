@@ -56,8 +56,8 @@ export function proxyEventStream(body: ReadableStream<Uint8Array>, signal: Abort
       } catch {
         if (closed) return;
         cleanup();
-        reader.releaseLock();
         controller.error(new Error('内置 AI 上游流中断。'));
+        void cancelReader();
       }
     },
     cancel() {

@@ -465,3 +465,19 @@ test('Shanghai all-system compact Minglu fits the warm Worker budget with both c
   assert.equal(JSON.stringify(ticked), JSON.stringify(cold));
   assert.equal(readRebuildRecipe(ticked.repromptToken).currentTime, tickedTime);
 });
+
+test('embedded ephemeris ignores non-finite Julian days without poisoning caches', async () => {
+  const { embeddedEphemeris, solarDiskNotices } = await import('../../src/systems/astrology/ephemeris');
+  const { timestampToJulianDay } = await import('../../src/systems/astronomy/ephemeris');
+  const validJd = timestampToJulianDay(Date.parse(currentTime));
+  const before = embeddedEphemeris.position('sun', validJd);
+  for (let i = 0; i < 300; i++) {
+    assert.ok(Number.isNaN(embeddedEphemeris.longitude('sun', Number.NaN)));
+    assert.ok(Number.isNaN(embeddedEphemeris.longitude('sun', Number.POSITIVE_INFINITY)));
+    const badPos = embeddedEphemeris.position('sun', Number.NaN);
+    assert.ok(Number.isNaN(badPos.lon));
+    assert.equal(badPos.sign, undefined);
+    assert.deepEqual(solarDiskNotices(Number.NaN, ['sun', 'mercury']), []);
+  }
+  assert.deepEqual(embeddedEphemeris.position('sun', validJd), before);
+});

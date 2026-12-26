@@ -265,7 +265,7 @@ export function QuestionInspirationModal({ session }: { session: InspirationModa
         </div>
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input type="text" value={searchQuery} onChange={(event) => { setSearchQuery(event.target.value); setExpandedId(undefined); }}
+          <Input type="text" aria-label="搜索问题灵感" value={searchQuery} onChange={(event) => { setSearchQuery(event.target.value); setExpandedId(undefined); }}
             placeholder="搜索想算的事（如：跳槽、正缘、失物、合婚、解梦…）" className="px-8" autoFocus />
           {hasSearch && <button type="button" aria-label="清空搜索" onClick={() => { setSearchQuery(''); setExpandedId(undefined); }}
             className="absolute top-1/2 right-2 grid size-6 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-muted-foreground hover:text-foreground">

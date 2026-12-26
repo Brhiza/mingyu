@@ -77,7 +77,15 @@ export function TimeReversePage({
   const [draftRevision, setDraftRevision] = React.useState(0);
   const computationRef = React.useRef<AbortController | null>(null);
   const outputSectionRef = React.useRef<HTMLDivElement>(null);
+  const scrollTimerRef = React.useRef<number | null>(null);
   const activeStreamRef = React.useRef<TimeReverseStreamSnapshot | null>(null);
+
+  const clearScrollTimer = React.useCallback(() => {
+    if (scrollTimerRef.current !== null) {
+      window.clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = null;
+    }
+  }, []);
 
   const reading = useStreamingChartReading(() => {
     setWebAiEnabledState(isWebAiEnabled());
@@ -89,11 +97,12 @@ export function TimeReversePage({
     const unsubscribe = subscribePageHideRescue(() => flushTimeReverseStreamSnapshot(activeStreamRef.current, 'rescue'));
     return () => {
       generation.current++;
+      clearScrollTimer();
       computationRef.current?.abort();
       unsubscribe();
       flushTimeReverseStreamSnapshot(activeStreamRef.current, 'rescue');
     };
-  }, []);
+  }, [clearScrollTimer]);
 
   const invalidatePrompt = () => {
     promptRevision.current++;
@@ -142,6 +151,7 @@ export function TimeReversePage({
 
   const handleReset = () => {
     generation.current++;
+    clearScrollTimer();
     computationRef.current?.abort();
     computationRef.current = null;
     activeStreamRef.current = null;
@@ -184,7 +194,9 @@ export function TimeReversePage({
         const restored = restoreTimeReverseConversation(nextPrompt);
         if (restored) setConversation(restored);
       }
-      window.setTimeout(() => {
+      clearScrollTimer();
+      scrollTimerRef.current = window.setTimeout(() => {
+        scrollTimerRef.current = null;
         if (requestId === generation.current) {
           outputSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }

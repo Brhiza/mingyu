@@ -264,7 +264,7 @@ export function ChartInputView({
               </div>
             ) : null}
             {invalidTimeZone || chartError ? (
-              <div className="workspace-ui-form-error">{invalidTimeZone ? INVALID_CASE_TIME_ZONE_MESSAGE : chartError}</div>
+              <div role="alert" className="workspace-ui-form-error">{invalidTimeZone ? INVALID_CASE_TIME_ZONE_MESSAGE : chartError}</div>
             ) : null}
             <div className="workspace-ui-form-actions is-sticky-mobile max-[679.01px]:static max-[679.01px]:justify-center max-[679.01px]:w-full max-[679.01px]:m-0 max-[679.01px]:[padding-top:7px] max-[679.01px]:pr-0 max-[679.01px]:pb-0 max-[679.01px]:pl-0 max-[679.01px]:bg-transparent max-[679.01px]:[backdrop-filter:none]">
               {personFormReady ? (

@@ -2,7 +2,7 @@ export const NO_RESULT_QUESTION = '未指定具体问题';
 
 // Engine prompts put the question after a generated heading. Keep the complete
 // tail opaque to heading-based transforms, including headings inside the question.
-const questionHeading = /^(【(?:问题|所问|用户问题|用户具体问题|任务与提问)】)(?:\r?\n|$)/m;
+const questionHeading = /^[^\S\r\n]*(【(?:问题|所问|用户问题|用户具体问题|任务与提问)】)[^\S\r\n]*(?:\r?\n|$)/m;
 const allQuestionHeadings = new RegExp(questionHeading.source, 'gm');
 
 function quoteInlineValue(value: string): string {
@@ -36,7 +36,10 @@ export function quotePromptSubheadings(body: string): string {
 export function splitPromptQuestion(text: string) {
   const match = questionHeading.exec(text);
   return match
-    ? { body: text.slice(0, match.index).trimEnd(), questionSection: text.slice(match.index) }
+    ? {
+        body: text.slice(0, match.index).trimEnd(),
+        questionSection: text.slice(match.index).replace(/^[^\S\r\n]+/, ''),
+      }
     : { body: text, questionSection: '' };
 }
 

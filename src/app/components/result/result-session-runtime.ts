@@ -1,7 +1,7 @@
 import type { Method } from '../../../method-meta';
 import type { PersonalCase } from '../../../web/workspace/cases-store';
 import { loadGlobalRules } from '../../../web/web-settings';
-import { isWebAiConfigured, isWebAiEnabled } from '../../../web/web-ai';
+import { isWebAiConfigured, isWebAiEnabled } from '../../../web/web-ai-core';
 import { buildResultPageInputKey, type CalculatedResult } from './calculate-result';
 import { buildPromptFollowUps, stripDefaultResultQuestion, transformResultPrompt } from './result-prompt';
 import {

@@ -1,5 +1,5 @@
 import { loadGlobalRules } from '../../../web/web-settings';
-import { isBuiltinWebAiActive } from '../../../web/web-ai';
+import { isBuiltinWebAiActive } from '../../../web/web-ai-core';
 import { resolveInitialPromptTier, supportsPromptClassicsTier as supportsUiClassicsTier } from '../../../prompt/prompt-tiers';
 import { isSynastryRelationship } from '../../../systems/focus-presets';
 import { parseQuestionContext } from '../../../systems/question-context';

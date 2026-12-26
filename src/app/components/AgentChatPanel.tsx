@@ -3,17 +3,14 @@ import { toast } from '../../components/ui/toast';
 import * as React from 'react';
 import { Bot, Sparkles } from 'lucide-react';
 import type { PersonalCase } from '../../web/workspace/cases-store';
-import { BUILTIN_AI_BASE_URL } from '../../ai';
+import { BUILTIN_AI_BASE_URL } from '../../lib/ai-config';
 import type { AgentChatSession, AgentToolTrace } from '../../web/web-agent';
 import {
-  activateWebAiProfile,
-  getActiveWebAiProfileId,
   isChatAgentConfigured,
-  loadWebAiProfiles,
   readWebAiConfig,
   subscribeWebAiConfig,
-  type AiConfigProfile,
-} from '../../web/web-ai';
+} from '../../web/web-ai-core';
+import type { AiConfigProfile } from '../../web/web-ai-profiles';
 import { cn } from '../../lib/utils';
 import { useAgentChatViewport } from '../hooks/useAgentChatViewport';
 import { useCopyFeedback } from '../hooks/useCopyFeedback';
@@ -67,8 +64,11 @@ export function AgentChatPanel({
   const [isLocalRouting, setIsLocalRouting] = React.useState(false);
   const [localRoutingNotice, setLocalRoutingNotice] = React.useState('');
   const { copiedId: copiedMsgId, copy: handleCopy } = useCopyFeedback();
-  const [profiles, setProfiles] = React.useState<AiConfigProfile[]>(() => loadWebAiProfiles());
-  const [activeProfileId, setActiveProfileId] = React.useState<string | null>(() => getActiveWebAiProfileId());
+  const isHomeHero = variant === 'home-hero';
+  const [profiles, setProfiles] = React.useState<AiConfigProfile[]>([]);
+  const [activeProfileId, setActiveProfileId] = React.useState<string | null>(null);
+  const profilesApiRef = React.useRef<typeof import('../../web/web-ai-profiles') | null>(null);
+  const [aiConfig, setAiConfig] = React.useState(() => readWebAiConfig());
   const [composerFocused, setComposerFocused] = React.useState(false);
   const mountedRef = React.useRef(true);
 
@@ -77,22 +77,46 @@ export function AgentChatPanel({
   }, []);
 
   React.useEffect(() => {
+    if (isHomeHero) return;
+    let active = true;
+    const syncProfiles = (api: typeof import('../../web/web-ai-profiles')) => {
+      if (!active) return;
+      setProfiles(api.loadWebAiProfiles());
+      setActiveProfileId(api.getActiveWebAiProfileId());
+    };
+    const loaded = profilesApiRef.current;
+    if (loaded) {
+      syncProfiles(loaded);
+      return;
+    }
+    void import('../../web/web-ai-profiles').then((mod) => {
+      profilesApiRef.current = mod;
+      syncProfiles(mod);
+    }).catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isHomeHero]);
+
+  React.useEffect(() => {
     const sync = () => {
-      setProfiles(loadWebAiProfiles());
-      setActiveProfileId(getActiveWebAiProfileId());
+      setAiConfig(readWebAiConfig());
+      const api = profilesApiRef.current;
+      if (!isHomeHero && api) {
+        setProfiles(api.loadWebAiProfiles());
+        setActiveProfileId(api.getActiveWebAiProfileId());
+      }
     };
     return subscribeWebAiConfig(sync);
-  }, []);
+  }, [isHomeHero]);
 
   React.useEffect(() => {
     setDraft('');
     setLocalRoutingNotice('');
   }, [session.id]);
 
-  const aiConfig = readWebAiConfig();
   const isBuiltinMode = aiConfig.baseUrl.trim() === BUILTIN_AI_BASE_URL;
   const configured = isChatAgentConfigured(aiConfig);
-  const isHomeHero = variant === 'home-hero';
   const useLocalRouter = isHomeHero && Boolean(onApplyLocalAgentRecommendation);
   const hasMessages = !isHomeHero && session.messages.length > 0;
   const canInteract = useLocalRouter || configured;
@@ -125,8 +149,10 @@ export function AgentChatPanel({
           setLocalRoutingNotice(result.notice);
           return;
         }
-        if (!textOverride) setDraft('');
-        if (composerRef.current) composerRef.current.style.height = '';
+        if (!textOverride) {
+          setDraft('');
+          if (composerRef.current) composerRef.current.style.height = '';
+        }
         await onApplyLocalAgentRecommendation(result.payload);
       } finally {
         if (mountedRef.current) setIsLocalRouting(false);
@@ -135,7 +161,10 @@ export function AgentChatPanel({
     }
 
     if (isRunning || !configured) return;
-    if (!textOverride) setDraft('');
+    if (!textOverride) {
+      setDraft('');
+      if (composerRef.current) composerRef.current.style.height = '';
+    }
     onSendMessage(content);
   };
 
@@ -169,8 +198,10 @@ export function AgentChatPanel({
         {profiles.length >= 2 && <React.Suspense fallback={null}>
           <Select aria-label="切换模型配置" size="sm" value={activeProfileId ?? ''} disabled={isRunning}
             className="w-auto max-w-37 font-semibold" onValueChange={(id) => {
+              const api = profilesApiRef.current;
+              if (!api) return;
               try {
-                const profile = activateWebAiProfile(id);
+                const profile = api.activateWebAiProfile(id);
                 if (profile) setActiveProfileId(profile.id);
               } catch (error) {
                 toast.error(error instanceof Error ? error.message : '切换模型配置失败，请检查浏览器存储。');

@@ -10,7 +10,7 @@ import {
   sharePromptViaSystem,
   type ExternalAiClientConfig,
 } from '../../../web/external-ai-share';
-import { Button } from '../../../components/ui/index';
+import { Button } from '../../../components/ui/button';
 
 export function ExternalAiShareButtons({
   promptText,
@@ -27,13 +27,19 @@ export function ExternalAiShareButtons({
   const [webFallback, setWebFallback] = React.useState<string>();
   const [settings, setSettings] = React.useState(() => loadExternalAiQuickJumpSettings());
   const timerRef = React.useRef<number | undefined>(undefined);
+  const mountedRef = React.useRef(true);
 
   React.useEffect(() => {
+    mountedRef.current = true;
     const sync = () => setSettings(loadExternalAiQuickJumpSettings());
     const unsubscribe = onStorageChange([EXTERNAL_AI_JUMP_STORAGE_KEY], [EXTERNAL_AI_JUMP_CHANGED_EVENT], sync);
     return () => {
+      mountedRef.current = false;
       unsubscribe();
-      if (timerRef.current) window.clearTimeout(timerRef.current);
+      if (timerRef.current) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = undefined;
+      }
     };
   }, []);
 
@@ -45,15 +51,20 @@ export function ExternalAiShareButtons({
   if (totalItems === 0) return null;
 
   const flash = (msg: string) => {
+    if (!mountedRef.current) return;
     setStatus(msg);
     if (timerRef.current) window.clearTimeout(timerRef.current);
-    timerRef.current = window.setTimeout(() => setStatus(''), 2400);
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = undefined;
+      if (mountedRef.current) setStatus('');
+    }, 2400);
   };
 
   const handleClient = async (client: ExternalAiClientConfig) => {
     setWebFallback(undefined);
     onShare?.();
     const { copied, mode, webUrl } = await launchExternalAiClient(client, promptText);
+    if (!mountedRef.current) return;
     if (!copied) {
       flash('复制失败，请手动复制');
       return;

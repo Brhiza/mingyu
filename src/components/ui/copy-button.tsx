@@ -72,11 +72,21 @@ export function CopyButton({
 }: CopyButtonProps) {
   const [copied, setCopied] = React.useState(false);
   const timerRef = React.useRef<number | null>(null);
+  const mountedRef = React.useRef(true);
 
   const clearReset = () => {
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
   };
-  React.useEffect(() => clearReset, []);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearReset();
+    };
+  }, []);
 
   const handleClick = async () => {
     if (disabled) return;
@@ -87,6 +97,7 @@ export function CopyButton({
     } catch {
       // Treat a failed text producer the same way as a write failure.
     }
+    if (!mountedRef.current) return;
     if (!ok) {
       if (toastError) toast.error(toastError);
       return;
@@ -96,7 +107,7 @@ export function CopyButton({
     onCopied?.();
     clearReset();
     timerRef.current = window.setTimeout(() => {
-      setCopied(false);
+      if (mountedRef.current) setCopied(false);
       timerRef.current = null;
     }, resetDelayMs);
   };

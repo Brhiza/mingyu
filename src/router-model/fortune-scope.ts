@@ -2,7 +2,7 @@ import { resolveRelativeWindow } from './relative-window';
 import { futureDayReferences, relativeDayOffsets } from './relative-day';
 import { calendarPeriodDates, maxDailyWindow, resolveCalendarPeriods, type CalendarPeriods } from './calendar-periods';
 import { addCivilDays as addDays } from '../systems/shared/fixed-offset-time';
-import { timingQuestion, PILLAR_RE } from './feature-query';
+import { timingQuestion, PILLAR_RE } from './question-clean';
 import { resolveJoinedDays } from './joined-days';
 import { resolveFortuneTimingMode, type FortuneTimingMode } from './fortune-timing-provider';
 import { getMultiTaskPredictor, type MultiTaskPrediction, type TimeIntentId } from './runtime-hook';
@@ -226,8 +226,9 @@ export function inferFortuneScope(
       }), requestedDaysOnly: true };
     }
     const offset = days[0];
-    const count = offset !== undefined && offset < 0 ? 4 : /半个月/.test(scopeText) ? 10 : offset > 1 ? 4 : 5;
-    const leadIn = offset > 1 ? 1 : 0;
+    const hasOffset = offset !== undefined;
+    const count = hasOffset && offset < 0 ? 4 : /半个月/.test(scopeText) ? 10 : hasOffset && offset > 1 ? 4 : 5;
+    const leadIn = hasOffset && offset > 1 ? 1 : 0;
     const dates = dayWindow(count, (offset ?? 0) - leadIn);
     const anchor = offset !== undefined ? dates[leadIn] : undefined;
     return scope('day-term', 'day', `近日/择日流日窗（${count}天+3月）`, {
@@ -292,7 +293,7 @@ export function inferFortuneScope(
   }
   const fallback = AUTO_WINDOWS.find(([pattern]) => pattern.test(scopeText));
   if (fallback) {
-    const [focus, granularity, reason, yearsCount, monthsCount = 0, daysCount = 0] = fallback[1];
+    const [focus, granularity, , yearsCount, , daysCount = 0] = fallback[1];
     if (focus === 'short-term' && /(?:今年|本年|年底前)/.test(scopeText)) {
       const monthsThroughWinter = Math.max(3, Math.min(6, 14 - ref.month));
       return scope(focus, granularity, `近期流月与今明流年（${monthsThroughWinter}月+${yearsCount}年窗）`, {

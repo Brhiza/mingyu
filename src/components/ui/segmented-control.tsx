@@ -14,12 +14,14 @@ export function SegmentedControl<T extends string | number | boolean>({
   onChange,
   className,
   size = 'default',
+  ariaLabel,
 }: {
   value: T;
   options: readonly SegmentedOption<T>[];
   onChange: (value: T) => void;
   className?: string;
   size?: 'default' | 'sm';
+  ariaLabel?: string;
 }) {
   const activeIndex = Math.max(
     0,
@@ -71,7 +73,7 @@ export function SegmentedControl<T extends string | number | boolean>({
       cancelled = true;
       observer?.disconnect();
     };
-  }, [activeIndex, count, labelsKey]);
+  }, [activeIndex, count, labelsKey, size]);
 
   const indicatorStyle: React.CSSProperties = indicatorRect
     ? { left: `${indicatorRect.left}px`, width: `${indicatorRect.width}px` }
@@ -81,6 +83,8 @@ export function SegmentedControl<T extends string | number | boolean>({
   return (
     <div
       ref={containerRef}
+      role={ariaLabel ? 'group' : undefined}
+      aria-label={ariaLabel}
       className={className ? `${baseClass} ${className}` : baseClass}
     >
       <div className="workspace-ui-segmented-indicator" style={indicatorStyle} aria-hidden="true" />

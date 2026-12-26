@@ -116,7 +116,7 @@ export function assetContext(env: AssetEnvironment, invocation?: object): Runtim
       }
       return loadOnce(path, async () => {
         const response = await read(path);
-        if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+        if (!response.ok || !response.headers.get('content-type')?.toLowerCase().includes('application/json')) {
           return parseCharacterShard(response);
         }
         const body = await response.arrayBuffer().catch((cause) => {

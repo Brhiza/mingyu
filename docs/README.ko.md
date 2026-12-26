@@ -35,12 +35,13 @@
   <a href="https://sydf.cc"><strong>🌐 웹 워크벤치 (중국어 UI)</strong></a> ·
   <a href="https://sydf.cc/api-docs">🔌 API 문서</a> ·
   <a href="https://sydf.cc/api-docs.md">🤖 AI용 문서 (.md)</a> ·
+  <a href="https://sydf.cc/llms.txt">📄 llms.txt</a> ·
   <a href="../skills/mingyu/SKILL.md">⚡ Agent Skill</a> ·
   <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/Brhiza/mingyu"><strong>☁️ Cloudflare 원클릭 배포</strong></a>
 </p>
 
 > **LLM에게 사주 간지나 절입 시각을 '암산'시키지 마세요.**  
-> 밍위 V2는 절기 정밀 시각, 진태양시 보정, 서머타임, 천문역법, 고전 규칙 근거를 코드로 결정론적으로 계산한 뒤 AI가 바로 해석할 수 있는 프롬프트(`prompt.text`)를 생성합니다(8개 체계 동시 합참·7개 체계 다중 궁합·브라우저 IndexedDB 최대 5,000건 로컬 히스토리·2,100개 이상 자동 테스트 지원). API / MCP / CLI 호출 시 `outputLanguage: "ko"`를 지정하면 **한국 명리학·자미두수·점성술 표준 용어(일간·십성·대운·세운·용신 등)에 맞춘 자연스러운 한국어 풀이**를 받을 수 있습니다.
+> 밍위 V2는 절기 정밀 시각, 진태양시 보정, 서머타임, 천문역법, 고전 규칙 근거를 코드로 결정론적으로 계산한 뒤 AI가 바로 해석할 수 있는 프롬프트(`prompt.text`)를 생성합니다(8개 체계 동시 합참·7개 체계 다중 궁합·브라우저 IndexedDB 최대 5,000건 로컬 히스토리·4,000개 이상 자동 테스트 지원). API / MCP / CLI 호출 시 `outputLanguage: "ko"`를 지정하면 **한국 명리학·자미두수·점성술 표준 용어(일간·십성·대운·세운·용신 등)에 맞춘 자연스러운 한국어 풀이**를 받을 수 있습니다.
 
 <table>
   <tr>
@@ -62,6 +63,7 @@ Cursor, Claude Desktop, Claude Code, Windsurf 등에서 아래 주소를 등록�
 - **전체 도구 모드**: `https://sydf.cc/mcp`
 
 ### 2. HTTP REST API 요청 예시
+- OpenAPI 3.1 스펙: `https://sydf.cc/openapi.json` (웹 문서: `/api-docs` · Markdown: `/api-docs.md`)
 ```json
 POST https://sydf.cc/api/calculate
 {
@@ -91,7 +93,7 @@ POST https://sydf.cc/api/prompt
 
 ### 3. Agent Skill 및 오프라인 CLI
 - 스킬 설치: `npx skills add Brhiza/mingyu`
-- [GitHub Releases](https://github.com/Brhiza/mingyu/releases)에서 단일 파일 CLI/패키지(`mingyu.mjs`, `mingyu-skill.zip`, `mingyu-mcp.zip`) 다운로드 가능 (미러: `https://sydf.cc/downloads/mingyu-skill.zip`, Node.js `>=22.0.0`):
+- [GitHub Releases](https://github.com/Brhiza/mingyu/releases)에서 단일 파일 CLI/패키지(`mingyu.mjs`, `mingyu-skill.zip`, `mingyu-mcp.zip`) 다운로드 가능 (미러: `https://sydf.cc/downloads/mingyu-skill.zip`, Node.js `>=22.0.0`). `mingyu-skill.zip` 압축 해제 후 `mingyu/` 폴더에서 실행 (단독 `mingyu.mjs`는 `node mingyu.mjs ...`):
   ```bash
   node scripts/mingyu.mjs calculate bazi-synastry --lang ko --input '...' --compact
   ```

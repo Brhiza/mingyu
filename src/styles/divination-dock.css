@@ -72,12 +72,12 @@
   .divination-prompt-dock :is(.live-dock-expand-btn, .live-dock-inspiration-btn, .live-dock-starter-btn) {
     @apply bg-ring-soft text-primary-deep;
   }
-  .divination-prompt-dock :is(.live-dock-expand-btn, .live-dock-inspiration-btn, .live-dock-starter-btn, .live-dock-preview-toggle, .live-dock-bg-toggle) {
+  .divination-prompt-dock :is(.live-dock-expand-btn, .live-dock-inspiration-btn, .live-dock-starter-btn, .live-dock-preview-toggle) {
     @apply inline-flex items-center gap-1 whitespace-nowrap;
   }
   .divination-prompt-dock :is(.live-dock-head, .live-dock-footer, .live-dock-stale-bar) { @apply flex items-center justify-between gap-2; }
   .divination-prompt-dock .live-dock-head { @apply flex-wrap gap-y-1.5; }
-  .divination-prompt-dock :is(.live-dock-preview-toggle, .live-dock-bg-toggle, .live-dock-inline-link) {
+  .divination-prompt-dock :is(.live-dock-preview-toggle, .live-dock-inline-link) {
     @apply cursor-pointer text-xs text-primary-strong;
   }
   .divination-prompt-dock :is(.live-dock-tier-pill, .live-dock-gender-pill).is-active { @apply bg-popover text-primary-strong; }
@@ -92,5 +92,5 @@
   .divination-prompt-dock :is(.live-dock-title-group, .live-dock-head-right, .live-dock-bg-row) {
     @apply flex flex-wrap items-center gap-1.5;
   }
-  .divination-prompt-dock :is(.live-dock-tok-pill, .live-dock-status, .live-dock-chat-empty) { @apply text-xs text-muted-foreground; }
+  .divination-prompt-dock :is(.live-dock-tok-pill, .live-dock-status) { @apply text-xs text-muted-foreground; }
 }

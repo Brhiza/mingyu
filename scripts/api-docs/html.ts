@@ -193,7 +193,7 @@ function renderMethodCard(entry: MethodDocEntry, groupLabel: string, htmlOrigin:
     : '';
   const calendarExtra =
     entry.method === 'calendar'
-      ? `<details class="doc-details"><summary>查看全部 5 种 calendar.kind 请求示例</summary><div class="code-box"><div class="code-head"><span>JSON · calendar 示例集</span><button type="button" class="copy-btn" data-copy-target="next">复制 JSON</button></div><pre>${escapeHtml(
+      ? `<details class="doc-details"><summary>查看全部 6 种 calendar.kind 请求示例</summary><div class="code-box"><div class="code-head"><span>JSON · calendar 示例集</span><button type="button" class="copy-btn" data-copy-target="next">复制 JSON</button></div><pre>${escapeHtml(
           JSON.stringify(calendarExamples, null, 2),
         )}</pre></div></details>`
       : '';
@@ -322,7 +322,7 @@ ${API_DOCS_STYLES}
           <li><strong>首次算盘与追问分离</strong>：调用 <code>POST /api/calculate</code> 后完整保存返回的 JSON；用户追问时调用 <code>POST /api/prompt</code> 传回完整 <code>result</code> 与新 <code>question</code>，随机类术数（六爻、塔罗、灵签等）严禁追问时重新算盘。</li>
           <li><strong>提示词读取</strong>：直接把返回对象中的 <code>prompt.text</code> 交给大模型，里面已包含完整盘面事实与理法约束。</li>
           <li><strong>分页续取</strong>：黄历（<code>almanac</code>）、周易检索（<code>zhouyi</code>）、汉字筛选（<code>character-query</code>）和合盘变化比较通过 <code>nextOffset</code> 续页；七政与星盘出生范围（<code>qizheng-range</code> / <code>astrolabe-range</code>）按 <code>nextCursor</code> 逐秒分页（<code>qimen-lifetime</code> / <code>bazi-synastry</code> 候选索引按 <code>nextIndex</code>）。</li>
-          <li><strong>错误码</strong>：<code>400</code> 参数或方法无效；<code>401</code> 缺少或错误 Bearer Token；<code>404</code> 路由不存在；<code>413</code> 请求体超出 1 MiB；<code>415</code> 须使用 <code>application/json</code>；<code>422</code> 超出远端计算预算；<code>503</code> 计算所需静态资源暂不可用。</li>
+          <li><strong>错误码</strong>：<code>400</code> 参数或方法无效；<code>401</code> 缺少或错误 Bearer Token；<code>404</code> 路由不存在；<code>413</code> 请求体超出 1 MiB；<code>415</code> 须使用 <code>application/json</code>；<code>422</code> 超出远端计算预算；<code>500</code> 服务内部错误；<code>503</code> 计算所需静态资源暂不可用。</li>
         </ul>
       </section>
 

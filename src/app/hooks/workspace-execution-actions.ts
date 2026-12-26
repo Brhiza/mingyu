@@ -1,7 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { toast } from '../../components/ui/toast';
 import { createAsyncGeneration, type AsyncGenerationToken } from '../../lib/async-generation';
-import type { GlobalRulesSettings } from '../../web/web-settings';
 import {
   PersonalCaseConflictError,
   getActiveCaseId,
@@ -38,14 +37,6 @@ export function resolveSubmittedPersonalCase(person: PersonalCase): PersonalCase
     : { ...person, id: 'temporary', isTemporary: true };
 }
 
-export function homeInstantPlaceFromRules(time: GlobalRulesSettings['time']) {
-  return {
-    displayName: time.defaultPlaceDisplayName,
-    longitude: time.defaultPlaceLongitude,
-    latitude: time.defaultPlaceLatitude,
-  };
-}
-
 export function matchesStoredTimeReverseTarget(
   binding: TimeReverseTarget,
   reverseTargetRevision: { activeCaseId: string | null; temporaryUpdatedAt: string | null },
@@ -59,6 +50,7 @@ export function matchesStoredTimeReverseTarget(
 }
 
 export async function submitWorkspaceChartAction(params: {
+  expectedGeneration?: AsyncGenerationToken;
   resultOpenGeneration: ReturnType<typeof createAsyncGeneration>;
   validatePersonWorkspace: () => PersonFormWorkspaceHandle | undefined;
   isCompatibilityMode: boolean;
@@ -73,11 +65,11 @@ export async function submitWorkspaceChartAction(params: {
   openPersonalResult: (person: PersonalCase, method: PersonalChartTabId, caseId?: string, generation?: AsyncGenerationToken) => Promise<void>;
 }): Promise<void> {
   const {
-    resultOpenGeneration, validatePersonWorkspace, isCompatibilityMode,
+    expectedGeneration, resultOpenGeneration, validatePersonWorkspace, isCompatibilityMode,
     compatibilityMethod, compatRelationship, preferredPersonalChartTab,
     pendingChartQuestionRef, pendingChartAutoAiRef, setChartError, navigateToRoute, openResult,
   } = params;
-  const generation = resultOpenGeneration.begin();
+  const generation = expectedGeneration ?? resultOpenGeneration.begin();
   const isCurrent = () => resultOpenGeneration.isCurrent(generation);
   try {
     if (!validatePersonWorkspace()) return;
@@ -132,6 +124,7 @@ export async function submitWorkspaceChartAction(params: {
 }
 
 export async function applyTimeReverseShichenAction(params: {
+  expectedGeneration?: AsyncGenerationToken;
   shichenIndex: number;
   known: TimeReverseKnownInfo;
   openResultDirectly: boolean;
@@ -151,7 +144,7 @@ export async function applyTimeReverseShichenAction(params: {
   openPersonalResult: (person: PersonalCase, method: PersonalChartTabId, caseId?: string) => Promise<void>;
 }): Promise<void> {
   const {
-    shichenIndex, known, openResultDirectly, timeReverseTarget, reverseTargetRevision,
+    expectedGeneration, shichenIndex, known, openResultDirectly, timeReverseTarget, reverseTargetRevision,
     committedReverseTarget, routeStateRef, isCompatibilityMode, compatibilityMethod,
     preferredPersonalChartTab, resultOpenGeneration, setPartnerSeed, setCompatibilityEditSelf,
     setEphemeralSelfSeed, setStoreRevision, navigateToRoute, openPersonalResult,
@@ -167,7 +160,7 @@ export async function applyTimeReverseShichenAction(params: {
     return matches;
   };
   if (!canApply()) return;
-  const request = resultOpenGeneration.begin();
+  const request = expectedGeneration ?? resultOpenGeneration.begin();
   const nextPatch = await resolveTimeReversePatch(basePerson, known, shichenIndex);
   if (!resultOpenGeneration.isCurrent(request) || !canApply()) return;
 

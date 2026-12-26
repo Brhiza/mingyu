@@ -16,7 +16,7 @@ export function DivinationFormLayout({ method, liveTime = false, formError, show
   const plain = live || selfSubmitting;
   const pageClass = almanac ? 'is-almanac' : altar ? 'is-wide is-ssgw-page is-ssgw-altar-page'
     : cards ? 'is-wide is-card-table-page [--card-stage-width:860px]' : 'is-wide is-live-chart-page';
-  const error = formError && <div className="workspace-ui-form-error">{formError}</div>;
+  const error = formError && <div role="alert" className="workspace-ui-form-error">{formError}</div>;
   const actions = showSubmit && !selfSubmitting && <div className="workspace-ui-form-actions is-sticky-mobile flex justify-end border-t border-border pt-3.5 max-[680px]:justify-center">
     <Button type="submit" variant="primary" size="lg"
       className="min-w-44 w-full sm:w-auto">

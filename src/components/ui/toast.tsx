@@ -49,6 +49,13 @@ export function Toaster() {
     const onToast = (event: Event) => {
       const detail = (event as CustomEvent<ToastPayload>).detail;
       if (!detail) return;
+      while (timers.size >= 3) {
+        const oldestId = timers.keys().next().value;
+        if (oldestId === undefined) break;
+        const oldestTimer = timers.get(oldestId);
+        if (oldestTimer !== undefined) window.clearTimeout(oldestTimer);
+        timers.delete(oldestId);
+      }
       setItems((prev) => [...prev.slice(-2), detail]);
       const timer = window.setTimeout(() => {
         timers.delete(detail.id);

@@ -1,7 +1,7 @@
 import { birthElementCheck, manualElementTarget } from '../../../../systems/naming/element-evidence';
 import { useState } from 'react';
 import type { MethodData } from '../shared/method-types';
-import { BadgeList, BoardTabs, DetailList } from '../shared/BoardLayout';
+import { BoardTabs, DetailList } from '../shared/BoardLayout';
 import { BoardBadge as Badge, BoardHeader, BoardMetaGrid, BoardSection } from '../shared/BoardShell';
 import { BoardModalTrigger } from '../shared/BoardPrimitives';
 import { asArray, asNumber, asRecord, asString, joinText } from '../shared/types';

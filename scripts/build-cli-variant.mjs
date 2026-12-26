@@ -6,15 +6,7 @@ import { register } from 'tsx/esm/api';
 import ts from 'typescript';
 import { build } from 'vite';
 import { bundleLicensePlugin } from './bundle-licenses.mjs';
-
-const PRESETS = {
-  bazi: ['bazi', 'bazi-synastry', 'bazi-reverse'],
-  ziwei: ['ziwei', 'ziwei-synastry'],
-  'bazi-ziwei': ['bazi', 'bazi-synastry', 'bazi-reverse', 'ziwei', 'ziwei-synastry', 'bazi-ziwei'],
-  divination: ['liuyao', 'meihua', 'qimen', 'liuren', 'xiaoliuren', 'jinkoujue', 'tarot', 'lenormand'],
-  fengshui: ['bazhai', 'xuankong', 'residential', 'almanac'],
-  astrology: ['astrolabe', 'astrolabe-synastry', 'astrolabe-range', 'qizheng', 'qizheng-range'],
-};
+import { CLI_PRESETS as PRESETS } from './verify-cli-presets.mjs';
 
 const { values } = parseArgs({
   args: process.argv.slice(process.argv[2] === '--' ? 3 : 2),
@@ -34,6 +26,9 @@ if (values['list-presets']) {
   process.exit(0);
 }
 
+if (values.preset && values.methods) {
+  throw new Error('--preset 与 --methods 不能同时指定。');
+}
 if (values.preset && !Object.hasOwn(PRESETS, values.preset)) {
   throw new Error(`未知预设：${values.preset}。运行 --list-presets 查看可用预设。`);
 }

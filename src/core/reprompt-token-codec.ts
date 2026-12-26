@@ -7,6 +7,14 @@ const TOKEN_PREFIX = 'mingyu:v2:d1:';
 const REBUILD_TOKEN_PREFIX = 'mingyu:v2:d2:';
 export const MAX_DECOMPRESSED_BYTES = 4 * 1024 * 1024;
 const encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
+const BASE64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
+type NodeBufferLike = {
+  from(input: Uint8Array): { toString(encoding: 'base64url'): string };
+  from(input: string, encoding: 'base64url'): Uint8Array;
+};
+const nodeBuffer = (globalThis as { Buffer?: NodeBufferLike }).Buffer;
 export const REBUILD_DIGEST_PLACEHOLDER = '0'.repeat(43);
 
 export function isRebuildRepromptToken(token: string) {
@@ -14,20 +22,48 @@ export function isRebuildRepromptToken(token: string) {
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  if (nodeBuffer) {
+    return nodeBuffer.from(bytes).toString('base64url');
   }
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const len = bytes.length;
+  const out = new Array<string>(Math.ceil(len / 3));
+  let k = 0;
+  let i = 0;
+  for (; i + 2 < len; i += 3) {
+    const n = (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]!;
+    out[k++] = BASE64URL_ALPHABET[(n >> 18) & 63]! + BASE64URL_ALPHABET[(n >> 12) & 63]!
+      + BASE64URL_ALPHABET[(n >> 6) & 63]! + BASE64URL_ALPHABET[n & 63]!;
+  }
+  if (i < len) {
+    const a = bytes[i]!;
+    if (i + 1 < len) {
+      const n = (a << 16) | (bytes[i + 1]! << 8);
+      out[k++] = BASE64URL_ALPHABET[(n >> 18) & 63]! + BASE64URL_ALPHABET[(n >> 12) & 63]!
+        + BASE64URL_ALPHABET[(n >> 6) & 63]!;
+    } else {
+      const n = a << 16;
+      out[k++] = BASE64URL_ALPHABET[(n >> 18) & 63]! + BASE64URL_ALPHABET[(n >> 12) & 63]!;
+    }
+  }
+  return out.join('');
 }
 
 function base64UrlToBytes(input: string, maxBytes: number): Uint8Array<ArrayBuffer> {
   if (Math.floor(input.length * 3 / 4) > maxBytes) {
     throw new RemoteBudgetError('追问令牌的压缩数据格式无效或超出大小限制。');
   }
-  if (!/^[A-Za-z0-9_-]+$/.test(input)) {
+  if (!BASE64URL_RE.test(input)) {
     throw new DomainError('REPROMPT_TOKEN_INVALID', '追问令牌的压缩数据格式无效。', { path: 'repromptToken' });
+  }
+  if (input.length % 4 === 1) {
+    throw new DomainError('REPROMPT_TOKEN_INVALID', '追问令牌的压缩数据格式无效。', { path: 'repromptToken' });
+  }
+  if (nodeBuffer) {
+    const decoded = nodeBuffer.from(input, 'base64url');
+    if (decoded.byteLength > maxBytes) throw new RemoteBudgetError('追问令牌压缩后超出大小限制。');
+    const copy = new Uint8Array(decoded.byteLength);
+    copy.set(decoded);
+    return copy;
   }
   const padded = input.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((input.length + 3) % 4);
   const binary = atob(padded);
@@ -57,19 +93,12 @@ async function deflateBytes(raw: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
 }
 
 async function inflateBytes(compressed: Uint8Array<ArrayBuffer>, maxBytes: number): Promise<Uint8Array> {
-  let offset = 0;
-  const input = new ReadableStream<Uint8Array<ArrayBuffer>>({
-    pull(controller) {
-      if (offset === compressed.length) {
-        controller.close();
-      } else {
-        const end = Math.min(offset + 16 * 1024, compressed.length);
-        controller.enqueue(compressed.subarray(offset, end));
-        offset = end;
-      }
-    },
-  });
-  return readStreamWithLimit(input.pipeThrough(new DecompressionStream('deflate-raw')), maxBytes);
+  const ds = new DecompressionStream('deflate-raw');
+  const writer = ds.writable.getWriter();
+  const writePromise = writer.write(compressed).then(() => writer.close());
+  void writePromise.catch(() => undefined);
+  const [decompressed] = await Promise.all([readStreamWithLimit(ds.readable, maxBytes), writePromise]);
+  return decompressed;
 }
 
 
@@ -104,7 +133,7 @@ export async function decodeToken(token: string, maxBytes: number): Promise<{ re
     );
   }
   let parsed: unknown;
-  try { parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)); }
+  try { parsed = JSON.parse(utf8Decoder.decode(raw)); }
   catch (error) { throw new DomainError('REPROMPT_TOKEN_INVALID', '追问令牌载荷须为有效的 UTF-8 JSON。', { path: 'repromptToken', cause: error }); }
   return { rebuild, parsed };
 }

@@ -171,9 +171,12 @@ export function useWorkspaceModals() {
 
 export function useWorkspaceDetailDismiss(open: boolean, setOpen: (open: boolean) => void) {
   const actions = React.useContext(ModalActions);
+  const setOpenRef = React.useRef(setOpen);
+  setOpenRef.current = setOpen;
   React.useLayoutEffect(() => {
-    if (open && actions) return actions.registerDetail(() => setOpen(false));
-  }, [actions, open, setOpen]);
+    if (open && actions) return actions.registerDetail(() => setOpenRef.current(false));
+    return undefined;
+  }, [actions, open]);
 }
 
 export function closeWorkspacePortalModals() {

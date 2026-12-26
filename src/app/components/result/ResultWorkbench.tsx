@@ -105,7 +105,12 @@ export function ResultWorkbench({
   const hideAssistant = showCollapsed || (dock && !immersive);
   const hideChart = immersive || showExpanded;
   const boardScrollYRef = React.useRef(0);
+  const restoreScrollRafRef = React.useRef<number | null>(null);
   const touch = React.useRef<{ x: number; y: number } | undefined>(undefined);
+
+  React.useEffect(() => () => {
+    if (restoreScrollRafRef.current !== null) window.cancelAnimationFrame(restoreScrollRafRef.current);
+  }, []);
 
   React.useEffect(preloadResultPageStyles, []);
   React.useEffect(() => {
@@ -126,6 +131,10 @@ export function ResultWorkbench({
   }, [showExpanded]);
 
   function selectMobileAssistant(open: boolean) {
+    if (restoreScrollRafRef.current !== null) {
+      window.cancelAnimationFrame(restoreScrollRafRef.current);
+      restoreScrollRafRef.current = null;
+    }
     if (open && !immersive) {
       setOpenedAssistant(assistantKey);
       boardScrollYRef.current = window.scrollY;
@@ -136,7 +145,8 @@ export function ResultWorkbench({
     session.controller.setMobileAssistantOpen(open);
     if (!open) {
       const restoreY = boardScrollYRef.current;
-      window.requestAnimationFrame(() => {
+      restoreScrollRafRef.current = window.requestAnimationFrame(() => {
+        restoreScrollRafRef.current = null;
         window.scrollTo({ top: restoreY, behavior: 'instant' });
       });
     }
@@ -212,7 +222,7 @@ export function ResultWorkbench({
         const point = event.touches[0];
         touch.current = undefined;
         if (!dock || !point || event.touches.length !== 1 || point.clientX <= 26 ||
-          (event.target as Element).closest('input, textarea, [data-ui-select-menu], .table-scroll, .workspace-ui-tabs, .wb-detail-sheet, .bazi-table-wrap, .compat-overview-toggles')) return;
+          (event.target instanceof Element && event.target.closest('input, textarea, [data-ui-select-menu], .table-scroll, .workspace-ui-tabs, .wb-detail-sheet, .bazi-table-wrap, .compat-overview-toggles'))) return;
         touch.current = { x: point.clientX, y: point.clientY };
       }}
       onTouchEnd={(event) => {

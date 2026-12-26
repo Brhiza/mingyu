@@ -18,10 +18,32 @@ export function analyzeQimenEvidence(data: QimenData, index = indexQimenPalaces(
   return structuredClone(collectEvidence(data, index));
 }
 
+function cloneQimenBoard(data: QimenData) {
+  const jiuGongGe = data.jiuGongGe.map((palace) => {
+    const withHidden = palace as QimenJiuGongGe & { anGan?: Record<string, unknown> };
+    return {
+      ...palace,
+      tianPan: { ...palace.tianPan },
+      diPan: { ...palace.diPan },
+      renPan: { ...palace.renPan },
+      shenPan: { ...palace.shenPan },
+      ...(withHidden.anGan ? { anGan: { ...withHidden.anGan } } : {}),
+    };
+  });
+  const classicPatterns = data.classicPatterns?.map((item) => ({
+    ...item,
+    palaces: [...item.palaces],
+  }));
+  const patternCombos = data.patternCombos?.map((item) => ({
+    ...item,
+    sources: [...item.sources],
+  }));
+  return { jiuGongGe, classicPatterns, patternCombos };
+}
+
 /** Generated boards use fresh records. Copy the parts retained by evidence before building the facts. */
 export function buildCalculatedQimenEvidence(data: QimenData): QimenEvidenceAnalysis {
-  const board = structuredClone({ jiuGongGe: data.jiuGongGe, classicPatterns: data.classicPatterns,
-    patternCombos: data.patternCombos });
+  const board = cloneQimenBoard(data);
   return collectEvidence({ ...data, ...board }, indexQimenPalaces(board.jiuGongGe));
 }
 

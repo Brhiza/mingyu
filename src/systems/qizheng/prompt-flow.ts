@@ -6,7 +6,7 @@ import { extraSextileFacts, isSlowAnnualStar, precessionContrast, slowSampleAt, 
 import type { z } from 'zod';
 import type { qizhengInput } from '../../schemas/index';
 import { getDivinationTime } from '../calendar';
-import { QIZHENG_PALACE_RULERS as masters, qizhengStarName, qizhengTenStemTransforms } from './tradition';
+import { qizhengStarName, qizhengTenStemTransforms } from './tradition';
 import type { QizhengData } from '../qizheng';
 import { fmtCrossSafeAspect, formatQizhengClock } from './prompt-relations';
 import { buildQizhengCompactFortune, isNodeOppositionPair } from './prompt-compact-fortune';

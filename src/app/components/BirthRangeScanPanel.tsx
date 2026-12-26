@@ -146,6 +146,7 @@ export function BirthRangeScanPanel({
     <div className="grid gap-1.5">
       <span className="text-xs font-bold text-foreground">选择扫描术数</span>
       <SegmentedTabs value={targetMethod} onValueChange={(next) => { cancelScan(); setTargetMethod(next); }}
+        ariaLabel="选择扫描术数"
         options={[{ id: 'astrolabe-range', label: '西洋星盘范围' }, { id: 'qizheng-range', label: '七政四余范围' }]} />
     </div>
     <div className="grid gap-3 sm:grid-cols-3">
@@ -194,9 +195,9 @@ export function BirthRangeScanPanel({
     <label className={fieldClass}>分析问题
       <Input value={question} onChange={(event) => { cancelScan(); setQuestion(event.target.value); }} />
     </label>
-    {progressText && <div className="rounded-xl border border-border bg-muted px-3 py-2 text-xs text-content-secondary">{progressText}</div>}
+    {progressText && <div role="status" aria-live="polite" className="rounded-xl border border-border bg-muted px-3 py-2 text-xs text-content-secondary">{progressText}</div>}
     {!location && <div role="status">{resolvingPlace ? '正在解析出生地点…' : '无法确认出生地点，请重新选择地点后扫描。'}</div>}
-    {error && <div className="workspace-ui-form-error">{error}</div>}
+    {error && <div role="alert" className="workspace-ui-form-error">{error}</div>}
     <div className="flex flex-wrap gap-2">
       <Button variant="primary" size="lg" onClick={() => void handleScan()} disabled={running || !location || !birthDate}>
         <Play className="size-4" />{running ? '扫描中…' : '开始扫描'}

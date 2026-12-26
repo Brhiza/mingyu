@@ -56,7 +56,8 @@ const ORACLE_SLOTS = [
 ] as const;
 
 function WavespellCard({ wavespell }: { wavespell: NonNullable<MayaBoardData['wavespell']> }) {
-  const day = Math.max(1, Math.min(13, typeof wavespell.day === 'number' ? wavespell.day : 1));
+  const rawDay = typeof wavespell.day === 'number' && Number.isFinite(wavespell.day) ? wavespell.day : 1;
+  const day = Math.max(1, Math.min(13, rawDay));
   return <AstroPanel aria-label="波符十三日进程" heading={<>波符进程 · {wavespell.nameZh ?? '波符'}</>} headClassName="maya-card-head" badge={<span className="board-chip is-accent">第 {day} / 13 天</span>}>
     <div className="ws-scroll-fade-x ws-scroll-fade-sm overflow-x-auto overscroll-x-contain">
       <div className="maya-wavespell-track grid min-w-[360px] grid-cols-13 gap-0.5" aria-label={`第${day}天`}>
