@@ -1,3 +1,4 @@
+import { nowWholeSecondIso } from '../core/whole-second-iso';
 import tables from './data/runes-prompt.json';
 import type { z } from 'zod';
 import { sameJsonValue } from '../core/json-value';
@@ -91,7 +92,7 @@ function runeRandomMethod(allowReversed: boolean) {
 
 export function calculateRunesData(
   input: Input['runes'] | undefined,
-  now = new Date().toISOString(),
+  now = nowWholeSecondIso(),
   randomSource?: () => number,
 ): RunesData {
   const spread: RuneSpreadType = input?.spread ?? 'three';
@@ -273,7 +274,7 @@ function renderRunesPrompt(data: RunesData, question: string, options: Input['pr
   return { text };
 }
 
-export async function runes(input: Input, now = new Date().toISOString(), randomSource?: () => number) {
+export async function runes(input: Input, now = nowWholeSecondIso(), randomSource?: () => number) {
   const data = calculateRunesData(input.runes, now, randomSource);
   return {
     data,

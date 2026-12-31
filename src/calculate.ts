@@ -5,6 +5,7 @@ import { normalizeOutputLanguage } from './core/output-language';
 import { finalizeMethodPrompt } from './prompt/prompt-finalize';
 import type { PromptMeta } from './prompt/prompt-meta';
 import { isRebuildMethod } from './core/method-capabilities';
+import { nowWholeSecondIso } from './core/whole-second-iso';
 import { inputSchemas, methodIds, type Method } from './schemas/index';
 import type { RuntimeContext } from './core/runtime-context';
 import { savePointSnapshotTime } from './prompt/reprompt/snapshot-verifier';
@@ -153,7 +154,7 @@ function calculateRandomCandidate(method: RandomDivinationMethod, value: unknown
 }
 
 async function calculateResult<M extends Method>(method: M, input: ValidatedInput, context: RuntimeContext | undefined, finalize: boolean, options?: FortuneTimingOptions) {
-  const currentTime = input.currentTime ?? new Date().toISOString();
+  const currentTime = input.currentTime ?? nowWholeSecondIso();
   const rawOutputLanguage = 'outputLanguage' in input && typeof input.outputLanguage === 'string'
     ? input.outputLanguage
     : undefined;

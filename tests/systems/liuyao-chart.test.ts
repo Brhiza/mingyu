@@ -5,6 +5,7 @@ import { castLiuyao, castYarrow } from '../../src/systems/liuyao/cast';
 import { collectLiuyaoInHexagramSanhe } from '../../src/systems/liuyao/sanhe';
 import { getDivinationTime } from '../../src/systems/calendar';
 import { calculate, reprompt } from '../../src/core';
+import { nowWholeSecondIso, parseWholeSecondIso, toWholeSecondIso } from '../../src/core/whole-second-iso';
 import { workerPost } from '../fixtures/worker';
 import reference from '../../src/systems/liuyao-reference.json';
 import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
@@ -122,15 +123,20 @@ test('随机蓍草分堆能按实际过程核对', () => {
 test('时间取数、程序模拟三钱与用户提供的三钱在结果和提示词中区分', async () => {
   const question = '原问题';
   const time = await calculate('liuyao', { currentTime: instant, question, liuyao: { method: 'time' } });
-  assert.deepEqual(time.data.generation, { method: 'time' });
+  assert.equal(time.data.generation.method, 'time');
+  assert.ok(time.data.generation.timeCast);
+  assert.equal(time.data.generation.coinThrows, undefined);
   assert.equal(time.data.evidenceAnalysis.generationFact.recordedLineCount, 6);
   assert.equal(time.data.evidenceAnalysis.generationFact.methodLabel, '时间起卦');
-  assert.match(time.data.evidenceAnalysis.generationFact.promptText, /未实摇铜钱/);
+  assert.match(time.data.evidenceAnalysis.generationFact.promptText, /农历年支/);
+  assert.doesNotMatch(time.data.evidenceAnalysis.generationFact.promptText, /未实摇铜钱|时间戳确定性模拟/);
   const again = await calculate('liuyao', { currentTime: instant, question, liuyao: { method: 'time' } });
   assert.deepEqual(time.data.yaoArray, again.data.yaoArray);
+  assert.deepEqual(time.data.generation.timeCast, again.data.generation.timeCast);
   const offset = await calculate('liuyao', { currentTime: instant, question, liuyao: { method: 'time', timezoneOffsetMinutes: -300 } });
-  assert.deepEqual(time.data.yaoArray, offset.data.yaoArray);
+  assert.notDeepEqual(time.data.generation.timeCast, offset.data.generation.timeCast);
   assert.ok((await reprompt({ method: 'liuyao', result: JSON.parse(JSON.stringify(time)), question: '追问' })).prompt.text.includes(time.data.originalName));
+  assert.ok((await reprompt({ method: 'liuyao', result: JSON.parse(JSON.stringify(offset)), question: '追问' })).prompt.text.includes(offset.data.originalName));
 
   const throws = Array.from({ length: 6 }, () => ({ coins: [2, 2, 3], total: 7 }));
   const recorded = await calculate('liuyao', { currentTime: instant, question, liuyao: { method: 'coins', coinThrows: throws } });
@@ -146,6 +152,37 @@ test('时间取数、程序模拟三钱与用户提供的三钱在结果和提�
     const invalid = structuredClone(saved); invalid.data.generation.coinSource = 'unknown' as never;
     await assert.rejects(() => reprompt({ method: 'liuyao', result: invalid, question: '追问' }), /三钱来源/);
   }
+});
+
+test('六爻时间起卦与梅花年月日时一致，同辰不变、跨辰切换且拦截篡改', async () => {
+  const cases = [
+    { label: '北京时间', divinationTime: '2025-05-01T00:30:00Z', liuyao: { method: 'time' as const }, meihua: { method: 'time' as const } },
+    { label: '真太阳时', divinationTime: '2025-05-01T15:30:00Z', liuyao: { method: 'time' as const, timeStandard: 'true-solar' as const, longitude: 76 }, meihua: { method: 'time' as const, timeStandard: 'true-solar' as const, longitude: 76 } },
+    { label: '晚子时23点换日', divinationTime: '2025-08-10T15:30:00Z', liuyao: { method: 'time' as const, ziHourMode: '23:00' as const }, meihua: { method: 'time' as const, ziHourMode: '23:00' as const } },
+    { label: '晚子时00点换日', divinationTime: '2025-08-10T15:30:00Z', liuyao: { method: 'time' as const, ziHourMode: '00:00' as const }, meihua: { method: 'time' as const, ziHourMode: '00:00' as const } },
+    { label: '农历闰六月', divinationTime: '2025-08-05T02:15:00Z', liuyao: { method: 'time' as const }, meihua: { method: 'time' as const } },
+  ];
+  for (const item of cases) {
+    const ly = await calculate('liuyao', { question: item.label, divinationTime: item.divinationTime, liuyao: item.liuyao });
+    const mh = await calculate('meihua', { question: item.label, divinationTime: item.divinationTime, meihua: item.meihua });
+    assert.equal(ly.data.originalName, mh.data.originalName, item.label);
+    assert.equal(ly.data.changedName, mh.data.changedName, item.label);
+    assert.deepEqual(ly.data.changingYaos.map((line) => line.position), [mh.data.movingYao.position], item.label);
+    if (item.label === '农历闰六月') assert.equal(ly.data.generation.timeCast?.isLeapMonth, true);
+  }
+  const sameA = await calculate('liuyao', { question: '同辰A', divinationTime: '2025-05-01T08:00:00+08:00', liuyao: { method: 'time' } });
+  const sameB = await calculate('liuyao', { question: '同辰B', divinationTime: '2025-05-01T08:45:37+08:00', liuyao: { method: 'time' } });
+  assert.deepEqual(sameA.data.yaoArray, sameB.data.yaoArray);
+  assert.deepEqual(sameA.data.generation.timeCast, sameB.data.generation.timeCast);
+
+  const before = await calculate('liuyao', { question: '辰末', divinationTime: '2025-05-01T08:59:59+08:00', liuyao: { method: 'time' } });
+  const after = await calculate('liuyao', { question: '巳初', divinationTime: '2025-05-01T09:00:00+08:00', liuyao: { method: 'time' } });
+  assert.notEqual(before.data.generation.timeCast?.timeZhi, after.data.generation.timeCast?.timeZhi);
+  assert.notDeepEqual(before.data.yaoArray, after.data.yaoArray);
+
+  const tampered = JSON.parse(JSON.stringify(sameA));
+  tampered.data.generation.timeCast.movingYaoIndex = (tampered.data.generation.timeCast.movingYaoIndex % 6) + 1;
+  await assert.rejects(() => reprompt({ method: 'liuyao', result: tampered, question: '追问' }), { code: 'REPROMPT_SNAPSHOT_TAMPERED' });
 });
 
 test('时间、手摇、随机三钱、手工爻及随机与手工蓍草均可保存追问', async () => {
@@ -196,8 +233,10 @@ test('Worker HTTP 与 MCP 使用 V2 起卦并复用保存的卦', async () => {
   const time = await send('/mcp', { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'liuyao', arguments: { currentTime: instant, question: '问题' } } });
   const timeResult = (await time.json()).result.structuredContent;
   assert.equal(timeResult.data.generation.coinThrows, undefined);
+  assert.ok(timeResult.data.generation.timeCast);
   assert.equal(timeResult.data.evidenceAnalysis.generationFact.methodLabel, '时间起卦');
-  assert.match(timeResult.data.evidenceAnalysis.generationFact.promptText, /时间戳确定性模拟三钱/);
+  assert.match(timeResult.data.evidenceAnalysis.generationFact.promptText, /农历年月日时|农历年支/);
+  assert.doesNotMatch(timeResult.data.evidenceAnalysis.generationFact.promptText, /时间戳确定性模拟/);
 });
 
 const currentTime = '2025-01-01T00:00:00Z';
@@ -497,4 +536,17 @@ test('感情双看分支、失物动静不同盘面差异、以及 reprompt 追�
     prompt: { topicId: 'family' },
   });
   assert.match(followFamily.prompt.text, /【占事专轴核验】\n- 亲缘定位：子孙/);
+});
+
+test('整秒 ISO 工具与默认 currentTime 均去除毫秒部分', async () => {
+  const sample = toWholeSecondIso(new Date('2025-05-01T08:09:10.987Z'));
+  assert.equal(sample, '2025-05-01T08:09:10Z');
+  assert.equal(parseWholeSecondIso(sample), Date.parse('2025-05-01T08:09:10Z'));
+  const nowIso = nowWholeSecondIso();
+  assert.match(nowIso, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+  assert.ok(Number.isFinite(parseWholeSecondIso(nowIso)));
+
+  const res = await calculate('liuyao', { question: '默认整秒时间' });
+  assert.match(res.currentTime, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+  assert.equal(res.data.timestamp % 1000, 0);
 });

@@ -1655,8 +1655,8 @@ describe("divination settings and spread", () => {
   });
 
   describe('timed card draws', () => {
-    const beforeMidnight = '2026-08-24T15:59:59.000Z';
-    const afterMidnight = '2026-08-24T16:00:01.000Z';
+    const beforeMidnight = '2026-08-24T15:59:59Z';
+    const afterMidnight = '2026-08-24T16:00:01Z';
 
     test('紫微牌在抽满时锁定北京时间对应的日干，修改问题保留占时，重抽更新占时', async (t) => {
       t.mock.timers.enable({ apis: ['Date'], now: new Date(beforeMidnight) });
@@ -1683,7 +1683,7 @@ describe("divination settings and spread", () => {
       assert.equal(result.data.timestamp, Date.parse(afterMidnight));
       assert.notEqual(result.data.siHuaStem, mounted.data.siHuaStem);
 
-      const nextDay = '2026-08-25T16:00:01.000Z';
+      const nextDay = '2026-08-25T16:00:01Z';
       t.mock.timers.setTime(Date.parse(nextDay));
       const edited = payload({ ...completed, question: '新问题' });
       assert.deepEqual(edited, { ...locked, question: '新问题' });

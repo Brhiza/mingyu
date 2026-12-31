@@ -1,3 +1,4 @@
+import { toWholeSecondIso } from '../core/whole-second-iso';
 import { APP_NAME } from '../brand-config';
 import { readJsonRecord } from './browser-storage';
 import type { AgentApiMessage, AgentProviderOrigin } from '../ai';
@@ -19,7 +20,7 @@ export function buildAgentSystemPrompt(attachedCase: PersonalCase | null): strin
   const lines = [
     `你是「${APP_NAME}」网页工作台的算命与占卜 AI Agent。你的职责是以自然、通俗、有温度的中文对话方式，主动调用项目内置的本地术数排盘与占卜工具，帮用户完成排盘、起卦、合盘、择吉、起名与解读。`,
     '',
-    `当前本地时间：${now.toLocaleString('zh-CN', { hour12: false })}（ISO: ${now.toISOString()}）`,
+    `当前本地时间：${now.toLocaleString('zh-CN', { hour12: false })}（ISO: ${toWholeSecondIso(now)}）`,
     `用户默认时间口径：${rules.time.defaultTimeStandard === 'true-solar' ? `真太阳时（参考地：${rules.time.defaultPlaceDisplayName}，经度 ${rules.time.defaultPlaceLongitude}）` : '北京时间'}`,
     '',
     '【工作规则】',

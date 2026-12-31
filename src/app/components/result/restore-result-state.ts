@@ -1,3 +1,4 @@
+import { nowWholeSecondIso } from '../../../core/whole-second-iso';
 import { loadGlobalRules } from '../../../web/web-settings';
 import { isBuiltinWebAiActive } from '../../../web/web-ai-core';
 import { resolveInitialPromptTier, supportsPromptClassicsTier as supportsUiClassicsTier } from '../../../prompt/prompt-tiers';
@@ -56,7 +57,7 @@ export function hydrateResultState(state: ResultState, ctx: ResultPublicationCon
   const reference = view?.referenceTime;
   state.referenceTime = typeof reference === 'string' && reference.trim() && Number.isFinite(Date.parse(reference))
     ? reference : '';
-  state.defaultReferenceTime = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString().replace('.000Z', 'Z');
+  state.defaultReferenceTime = nowWholeSecondIso();
   state.flowCurrentYear = new Date().getFullYear();
   if (!ctx.restoredFromHistory) {
     state.advancedOptions = createDefaultResultAdvancedOptions();

@@ -1,3 +1,4 @@
+import { nowWholeSecondIso } from '../core/whole-second-iso';
 import reference from './human-design/data/human-design-reference.json';
 import type { Engine } from 'caelus';
 import { remember } from './fortune/cache';
@@ -317,7 +318,7 @@ function buildCompositeHumanDesign(
 
 let cacheEpoch = getEmbeddedEphemerisEpoch();
 
-export async function calculateHumanDesignData(source: Source, defaultReferenceTime = new Date().toISOString(), privateNatal?: typeof MINGLU_PRIVATE_NATAL) {
+export async function calculateHumanDesignData(source: Source, defaultReferenceTime = nowWholeSecondIso(), privateNatal?: typeof MINGLU_PRIVATE_NATAL) {
   const epoch = getEmbeddedEphemerisEpoch();
   if (epoch !== cacheEpoch) {
     for (const cache of Object.values(returnLongitudeCache)) cache.clear();

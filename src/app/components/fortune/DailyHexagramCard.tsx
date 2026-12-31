@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { toWholeSecondIso } from '../../../core/whole-second-iso';
 import { isMovingYao, isYangYao } from '../../../systems/shared/hexagram-lines';
 import { runCalculateInBackground } from '../../../workers/calc-runner';
 import { resolveDailyHexagramGuidance } from '../../../systems/daily-hexagram-guidance';
@@ -133,7 +134,7 @@ export function DailyHexagramCard({ todayStr, todayLabel, onHexagramChange }: Da
           nextRecord.yaoArray && nextRecord.yaoArray.length === 6
             ? {
                 ...payload,
-                divinationTime: new Date(nextRecord.drawnAt).toISOString(),
+                divinationTime: toWholeSecondIso(nextRecord.drawnAt),
                 liuyao: {
                   ...((payload.liuyao as Record<string, unknown> | undefined) ?? {}),
                   method: 'manual',

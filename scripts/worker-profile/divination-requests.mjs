@@ -102,7 +102,7 @@ export async function checkDivination(request) {
     assert.equal(pointSnapshotTime.timestamp, solarHttpData.timestamp);
     const currentTimestamp = Date.parse(pointSnapshotTime.currentTime);
     assert.ok(Number.isFinite(currentTimestamp));
-    assert.equal(pointSnapshotTime.currentTime, new Date(currentTimestamp).toISOString());
+    assert.equal(pointSnapshotTime.currentTime, new Date(currentTimestamp).toISOString().replace('.000Z', 'Z'));
     delete pointSnapshotTime.currentTime;
   }
   assert.deepEqual(solarMcpData, solarHttpData);

@@ -438,7 +438,7 @@ test('Shanghai all-system compact Minglu fits the warm Worker budget with both c
   const send = (path: string, payload: unknown) => minified.fetch(post(path, payload), env);
   const compactArgs = { method, input, responseMode: 'compact' };
   const compact = await success(await send('/api/calculate', compactArgs));
-  assert.equal(compact.currentTime, new Date(currentTime).toISOString());
+  assert.equal(compact.currentTime, new Date(currentTime).toISOString().replace('.000Z', 'Z'));
   const recipe = readRebuildRecipe(compact.repromptToken);
   assert.equal(recipe.currentTime, compact.currentTime);
   assert.equal(Object.hasOwn(recipe.input, 'referenceTime'), false);
@@ -458,7 +458,7 @@ test('Shanghai all-system compact Minglu fits the warm Worker budget with both c
   }, 200, 8, WORKER_CPU_BUDGET_MS, 40, 'p95');
 
   t.mock.timers.tick(1);
-  const tickedTime = new Date().toISOString();
+  const tickedTime = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString().replace('.000Z', 'Z');
   const ticked = await success(await send('/api/calculate', compactArgs));
   const coldArgs = { ...compactArgs, input: { ...input, currentTime: tickedTime } };
   const cold = await success(await request('/api/calculate', coldArgs));

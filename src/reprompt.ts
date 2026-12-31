@@ -5,6 +5,7 @@ import { createRepromptRequest, methodIds, repromptInput, type Method } from './
 import { AssetLoadError } from './data/loaders/json-asset';
 import { checkRemoteRepromptBudget, REMOTE_COMPACT_BYTES, RemoteBudgetError, RemoteInputStructureError, remoteCalculationContext, } from './core/worker-budget';
 import { isRebuildRepromptToken, readRepromptToken } from './core/compact';
+import { nowWholeSecondIso } from './core/whole-second-iso';
 import type { DecodedRepromptToken, RebuildRender } from './core/reprompt-rebuild';
 import { DomainError, fromZodError, unsupportedMethod } from './core/domain-error';
 import { cloneJsonValue } from './systems/shared/clone';
@@ -105,7 +106,7 @@ async function renderPrepared(
 ) {
   const timingMode = resolveFortuneTimingMode(options?.timingMode);
   const data = request.result.data;
-  const currentTime = request.currentTime ?? new Date().toISOString();
+  const currentTime = request.currentTime ?? nowWholeSecondIso();
   const promptOptions = request.prompt ?? request.result.promptOptions;
   let rawPrompt: RepromptOutput;
   try {

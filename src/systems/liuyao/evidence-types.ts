@@ -178,6 +178,7 @@ export interface LiuyaoGenerationFact extends EvidenceText<"起卦来源只说�
   yaoValues: number[];
   coinThrows: NonNullable<NonNullable<LiuyaoData['generation']>['coinThrows']>;
   yarrow?: NonNullable<LiuyaoData['generation']>['yarrow'];
+  timeCast?: NonNullable<NonNullable<LiuyaoData['generation']>['timeCast']>;
   expectedLineCount: 6;
   recordedLineCount: number;
 }

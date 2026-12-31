@@ -7,12 +7,30 @@ export function reconstruct(data: LiuyaoData & { evidenceAnalysis?: unknown }) {
   if (!data || !Number.isSafeInteger(data.timestamp) || !Number.isFinite(new Date(data.timestamp).getTime()) || !Number.isInteger(data.timezoneOffsetMinutes) || data.timezoneOffsetMinutes! < -720 || data.timezoneOffsetMinutes! > 840 || !data.generation) {
     throw snapshotTampered('六爻结果缺少有效的起卦时间、时区或起卦记录。');
   }
+  if (data.ziHourMode !== undefined && data.ziHourMode !== '23:00' && data.ziHourMode !== '00:00') {
+    throw snapshotTampered('六爻结果的早晚子时换日口径无效。');
+  }
+  const timeCtx = data.timeContext;
+  if (
+    timeCtx &&
+    (timeCtx.standard !== 'true-solar' ||
+      !Number.isFinite(timeCtx.longitude) ||
+      timeCtx.longitude < -180 ||
+      timeCtx.longitude > 180)
+  ) {
+    throw snapshotTampered('六爻结果的真太阳时经度无效。');
+  }
   const generation = data.generation;
   let cast: ReturnType<typeof castLiuyao>;
   if (generation.method === 'manual') {
     cast = castLiuyao(data.timestamp, { method: 'manual', yaos: data.yaoArray });
   } else if (generation.method === 'time') {
-    cast = castLiuyao(data.timestamp, { method: 'time' });
+    cast = castLiuyao(data.timestamp, {
+      method: 'time',
+      timezoneOffsetMinutes: data.timezoneOffsetMinutes,
+      ziHourMode: data.ziHourMode,
+      ...(timeCtx ? { timeStandard: 'true-solar' as const, longitude: timeCtx.longitude } : {}),
+    });
   } else if (generation.method === 'coins') {
     if (!Array.isArray(generation.coinThrows)) throw snapshotTampered('六爻结果缺少三钱记录。');
     if (!['user-record', 'simulated'].includes(generation.coinSource ?? '')) throw snapshotTampered('六爻结果缺少有效的三钱来源。');
@@ -30,19 +48,6 @@ export function reconstruct(data: LiuyaoData & { evidenceAnalysis?: unknown }) {
     cast = { yaos: yarrow.yaos, generation: { method: 'yarrow', yarrow } };
   } else {
     throw snapshotTampered('六爻结果的起卦方式无效。');
-  }
-  if (data.ziHourMode !== undefined && data.ziHourMode !== '23:00' && data.ziHourMode !== '00:00') {
-    throw snapshotTampered('六爻结果的早晚子时换日口径无效。');
-  }
-  const timeCtx = data.timeContext;
-  if (
-    timeCtx &&
-    (timeCtx.standard !== 'true-solar' ||
-      !Number.isFinite(timeCtx.longitude) ||
-      timeCtx.longitude < -180 ||
-      timeCtx.longitude > 180)
-  ) {
-    throw snapshotTampered('六爻结果的真太阳时经度无效。');
   }
   const chart = generateLiuyaoChart(
     new Date(data.timestamp),

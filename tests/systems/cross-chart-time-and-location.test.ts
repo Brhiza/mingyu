@@ -462,7 +462,7 @@ describe("natal input and chart boundaries", () => {
     } as DivinationFormStateSnapshot;
 
     const payload = buildDivinationPayload(form);
-    assert.equal(payload.divinationTime, '2026-01-15T21:00:00.000Z');
+    assert.equal(payload.divinationTime, '2026-01-15T21:00:00Z');
 
     const fromUi = await calculate('horary', payload as Parameters<typeof calculate>[1]);
     const directUtc = await calculate('horary', {

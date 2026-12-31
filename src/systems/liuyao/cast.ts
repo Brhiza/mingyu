@@ -1,9 +1,16 @@
 import type { z } from 'zod';
 import { inputError } from '../../core/domain-error-base';
 import type { liuyaoInput } from '../../schemas/index';
+import { trueSolarTime } from '../astronomy/true-solar';
+import { EARTHLY_BRANCHES, getProlepticGregorianSolarDay } from '../calendar';
+import { resolveLiuyaoZiHourMode } from '../defaults';
+import { getYearSixtyCycle } from '../ganzhi-foundation';
+import { createLunarDateReader } from '../lunar-calendar';
 import { randomContext } from '../random';
-import { fnv1a32 } from '../shared/hash';
+import { getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
 import { positiveOneBased } from '../shared/cyclic-count';
+import { projectTrueSolarClock } from '../shared/divination-clock';
+import { trigrams } from '../trigrams';
 
 type Options = NonNullable<z.infer<typeof liuyaoInput>['liuyao']>;
 type Coin = 2 | 3;
@@ -23,17 +30,88 @@ type Yarrow = {
   samplingModel: typeof yarrowSamplingModels[YarrowSplitSource];
   splitSource: YarrowSplitSource;
 };
-type Generation = { method: 'time' | 'manual' | 'coins' | 'yarrow'; coinSource?: 'user-record' | 'simulated'; coinThrows?: CoinThrow[]; yarrow?: Yarrow };
+export interface LiuyaoTimeCast {
+  yearZhi: string;
+  yearZhiIndex: number;
+  lunarMonth: number;
+  lunarDay: number;
+  isLeapMonth: boolean;
+  timeZhi: string;
+  timeZhiIndex: number;
+  upperSum: number;
+  totalSum: number;
+  upperTrigramIndex: number;
+  upperTrigramName: string;
+  lowerTrigramIndex: number;
+  lowerTrigramName: string;
+  movingYaoIndex: number;
+}
+type Generation = { method: 'time' | 'manual' | 'coins' | 'yarrow'; coinSource?: 'user-record' | 'simulated'; coinThrows?: CoinThrow[]; yarrow?: Yarrow; timeCast?: LiuyaoTimeCast };
 
-/** 时间起卦按起卦时刻取数；不暴露随机种子或随机轨迹。 */
-function timeSource(timestamp: number) {
-  let state = fnv1a32(`时间起卦:${timestamp}`) || 1;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let value = state;
-    value = Math.imul(value ^ (value >>> 15), value | 1);
-    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+const readLunarDate = createLunarDateReader();
+
+/** 时间起卦按传统农历年月日时取数（先天八卦 1-8 与六爻 1-6 取余）。 */
+function castByTime(timestamp: number, options: Options): { yaos: Yao[]; generation: Generation } {
+  if (!Number.isFinite(timestamp)) throw inputError('起卦时间无效。', 'divinationTime');
+  const offsetMinutes = options.timezoneOffsetMinutes ?? 480;
+  if (!Number.isInteger(offsetMinutes) || offsetMinutes < -720 || offsetMinutes > 840) {
+    throw inputError('时区偏移必须是 -720 至 840 分钟的整数。', 'liuyao.timezoneOffsetMinutes');
+  }
+  const ziHourMode = options.ziHourMode === undefined ? resolveLiuyaoZiHourMode() : options.ziHourMode;
+  if (ziHourMode !== '23:00' && ziHourMode !== '00:00') {
+    throw inputError(`未知的早晚子时换日口径：${String(ziHourMode)}`, 'liuyao.ziHourMode');
+  }
+  const useTrueSolar = options.timeStandard === 'true-solar' && options.longitude !== undefined;
+  const local = useTrueSolar
+    ? (() => {
+        const correction = trueSolarTime(new Date(timestamp), options.longitude!);
+        return projectTrueSolarClock(timestamp, correction.longitude, correction.equationOfTimeMinutes);
+      })()
+    : getCivilDateTimeAtFixedOffset(new Date(timestamp), offsetMinutes / 60);
+  const solarDay = getProlepticGregorianSolarDay(local);
+  const effectiveSolarDay = ziHourMode === '23:00' && local.hour === 23 ? solarDay.next(1) : solarDay;
+  const lunar = readLunarDate(effectiveSolarDay);
+  const yearZhi = getYearSixtyCycle(lunar.year)[1]!;
+  const yearZhiIndex = EARTHLY_BRANCHES.indexOf(yearZhi) + 1;
+  const lunarMonth = Math.abs(lunar.signedMonth);
+  const isLeapMonth = lunar.signedMonth < 0;
+  const lunarDay = lunar.day;
+  const timeBranchIndex = Math.floor(((local.hour + 1) % 24) / 2);
+  const timeZhi = EARTHLY_BRANCHES[timeBranchIndex]!;
+  const timeZhiIndex = timeBranchIndex + 1;
+  const upperSum = yearZhiIndex + lunarMonth + lunarDay;
+  const totalSum = upperSum + timeZhiIndex;
+  const upperTrigramIndex = positiveOneBased(upperSum, 8);
+  const lowerTrigramIndex = positiveOneBased(totalSum, 8);
+  const movingYaoIndex = positiveOneBased(totalSum, 6);
+  const upperTrigram = trigrams[upperTrigramIndex]!;
+  const lowerTrigram = trigrams[lowerTrigramIndex]!;
+  const lines = [...lowerTrigram.lines, ...upperTrigram.lines];
+  const yaos = lines.map((line, index) => {
+    const moving = index + 1 === movingYaoIndex;
+    return (line === 1 ? (moving ? 9 : 7) : (moving ? 6 : 8)) as Yao;
+  });
+  return {
+    yaos,
+    generation: {
+      method: 'time',
+      timeCast: {
+        yearZhi,
+        yearZhiIndex,
+        lunarMonth,
+        lunarDay,
+        isLeapMonth,
+        timeZhi,
+        timeZhiIndex,
+        upperSum,
+        totalSum,
+        upperTrigramIndex,
+        upperTrigramName: upperTrigram.name,
+        lowerTrigramIndex,
+        lowerTrigramName: lowerTrigram.name,
+        movingYaoIndex,
+      },
+    },
   };
 }
 
@@ -100,6 +178,7 @@ export function castLiuyao(timestamp: number, options: Options = {}): { yaos: Ya
   if (method !== 'coins' && method !== 'time') throw inputError(`未知的六爻起卦方式：${method}`, 'liuyao.method');
   if (options.yaos !== undefined) throw inputError('时间或三钱起卦不能同时提供手工爻值。', 'liuyao.yaos');
   if (method === 'time' && options.coinThrows !== undefined) throw inputError('六爻时间起卦不能同时提供手摇记录。', 'liuyao.coinThrows');
+  if (method === 'time') return castByTime(timestamp, options);
   const coinThrows: CoinThrow[] = [];
   if (options.coinThrows !== undefined) {
     if (!Array.isArray(options.coinThrows) || options.coinThrows.length !== 6) throw inputError('六爻手摇记录必须恰好包含 6 爻。', 'liuyao.coinThrows');
@@ -110,10 +189,9 @@ export function castLiuyao(timestamp: number, options: Options = {}): { yaos: Ya
       coinThrows.push(recorded);
     }
   } else {
-    const random = randomContext(method === 'time' ? timeSource(timestamp) : undefined);
+    const random = randomContext();
     for (let i = 0; i < 6; i++) coinThrows.push(castThreeCoins(random));
   }
   const yaos = coinThrows.map((item) => item.total);
-  return method === 'time' ? { yaos, generation: { method } }
-    : { yaos, generation: { method, coinSource: options.coinThrows === undefined ? 'simulated' : 'user-record', coinThrows } };
+  return { yaos, generation: { method, coinSource: options.coinThrows === undefined ? 'simulated' : 'user-record', coinThrows } };
 }

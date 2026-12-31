@@ -49,8 +49,10 @@ async function generate(
   const bounds = parseDivinationRange(range, '六爻');
   const offset = settings.timezoneOffsetMinutes ?? 480;
   if (!Number.isInteger(offset) || offset < -720 || offset > 840) throw inputError('时区偏移必须是 -720 至 840 分钟的整数。', 'liuyao.timezoneOffsetMinutes');
-  const cast = fixed ?? castLiuyao(bounds.start, settings);
-  checkCast(bounds.start, settings, cast);
+  const method = settings.method ?? (settings.yaos !== undefined ? 'manual' : 'time');
+  const isTimeMethod = method === 'time';
+  const sharedCast = isTimeMethod ? undefined : (fixed ?? castLiuyao(bounds.start, settings));
+  if (sharedCast) checkCast(bounds.start, settings, sharedCast);
   const timeOptions = liuyaoTimeOptions(settings);
   const civil = { timeStandard: 'civil' as const, timezone: offset / 60 };
   const nextTerm = getSolarTermBoundaries(bounds.start).next;
@@ -60,6 +62,7 @@ async function generate(
     extraCuts: nextTerm ? [nextTerm.utcTimestamp] : [],
     label: '六爻',
     calculate: (timestamp) => {
+      const cast = sharedCast ?? castLiuyao(timestamp, settings);
       const chart = calculateLiuyaoChart(new Date(timestamp), cast, settings);
       const wall = chart.timeContext
         ? projectTrueSolarClock(chart.timestamp, chart.timeContext.longitude, chart.timeContext.equationOfTimeMinutes)
@@ -84,7 +87,7 @@ type Result = Awaited<ReturnType<typeof generate>>;
 async function render(result: Result, question: string, options: Input['prompt'], now: string, context?: RuntimeContext) {
   const format = (time: number) => formatOffsetRangeTimestamp(time, result.source.timezoneOffsetMinutes);
   const method = result.branches[0].data.generation?.method;
-  const origin = method === 'time' ? '时间起卦以整个范围的起点取数一次；起点只是取数代表，不代表已确定实际起卦时刻。' : '本次只起一卦，所有时间分支共用同一卦象及起卦记录。';
+  const origin = method === 'time' ? '时间起卦按各分支代表时刻的农历年月日时独立起卦。' : '本次只起一卦，所有时间分支共用同一卦象及起卦记录。';
   const rawPrompts = await Promise.all(result.branches.map(async (branch) => {
     const evidence = branch.data.evidenceAnalysis;
     return (await buildPrompt(branch.data, evidence, question, options, now, '分支代表时刻', context, false)).text;
@@ -106,7 +109,9 @@ export async function calculateLiuyaoRange(input: Input, now: string, context?: 
   if (!input.range) throw inputError('六爻范围缺少起止时间。', 'range');
   const data = await generate(input.range, input.liuyao ?? {}, input.question, input.prompt);
   const warnings = [...new Set(data.branches.map((branch) => branch.background.lunarDateWarning).filter((w): w is string => Boolean(w)))];
-  return { data, summary: { title: '六爻范围起卦', tags: [`${data.branches.length} 个时间分支`, `主卦：${data.branches[0].data.originalName}`], lines: warnings },
+  const firstOriginal = data.branches[0].data.originalName;
+  const sameOriginal = data.branches.every((branch) => branch.data.originalName === firstOriginal);
+  return { data, summary: { title: '六爻范围起卦', tags: [`${data.branches.length} 个时间分支`, `${sameOriginal ? '主卦' : '首分支主卦'}：${firstOriginal}`], lines: warnings },
     prompt: await render(data, input.question, input.prompt, now, context), promptMeta: buildLiuyaoPromptMeta(true) };
 }
 
@@ -116,10 +121,17 @@ export async function promptForLiuyaoRange(value: unknown, input: Input, now: st
   if (saved.kind !== 'range' || !Array.isArray(saved.branches) || !saved.branches.length) throw snapshotTampered('六爻范围结果缺少分支。');
   const first = saved.branches[0]?.data;
   if (!first) throw snapshotTampered('六爻范围结果缺少首分支卦盘。');
-  const { cast } = reconstruct(first);
   if (first.timestamp !== parseIsoTimestamp(input.range.start)) throw snapshotTampered('六爻范围起卦代表时间与范围不一致。');
   const settings = input.liuyao ?? {};
-  const expected = await generate(input.range, settings, input.question, input.prompt, cast);
+  const method = settings.method ?? (settings.yaos !== undefined ? 'manual' : 'time');
+  let expected: Result;
+  if (method === 'time') {
+    if (first.generation?.method !== 'time') throw snapshotTampered('六爻范围起卦方式与记录不一致。');
+    expected = await generate(input.range, settings, input.question, input.prompt);
+  } else {
+    const { cast } = reconstruct(first);
+    expected = await generate(input.range, settings, input.question, input.prompt, cast);
+  }
   if (!matchesDivinationRangeSnapshot('liuyao', saved, expected)) throw snapshotTampered('六爻范围结果与原始输入不一致。');
   return render(expected, input.question, input.prompt, now, context);
 }

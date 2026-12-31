@@ -1,3 +1,4 @@
+import { nowWholeSecondIso } from '../core/whole-second-iso';
 import { repromptFallbackOptions } from './shared/declarative';
 import { timestampToJulianDay } from './astronomy/ephemeris';
 import { resolveFortuneTimingMode, type FortuneTimingMode, type FortuneTimingOptions } from '../router-model/fortune-timing-provider';
@@ -320,7 +321,7 @@ function withClassicalDignities(data: Data, classicalDignities: ClassicalDigniti
 }
 
 export async function astrolabeIndependent(input: Input, context?: RuntimeContext, { timingMode }: FortuneTimingOptions = {}) {
-  const currentTime = input.currentTime ?? new Date().toISOString();
+  const currentTime = input.currentTime ?? nowWholeSecondIso();
   const data = await calculateStandaloneNatal(input, context);
   return renderAstrolabeResult(data, input, currentTime, timingMode);
 }
@@ -330,7 +331,7 @@ const mingluNatalCharts = new Map<string, ReturnType<typeof prepareAstrolabeNata
 /** 命录内部读取共用本命事实，由命录出口复制需要对外返回的数据。 */
 export async function astrolabeForMinglu(input: Input, context?: RuntimeContext, timingMode?: FortuneTimingMode) {
   if (input.options?.includeAsteroids) return astrolabeIndependent(input, context, { timingMode });
-  const currentTime = input.currentTime ?? new Date().toISOString();
+  const currentTime = input.currentTime ?? nowWholeSecondIso();
   const { birth, options } = input;
   const key = JSON.stringify([birth, options, getEmbeddedEphemerisEpoch()]);
   let pending = mingluNatalCharts.get(key);

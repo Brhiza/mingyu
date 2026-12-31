@@ -1,3 +1,4 @@
+import { nowWholeSecondIso } from '../core/whole-second-iso';
 import { starCardEvidence } from './school-algorithms/oracle-evidence';
 import { ziweiCardFlowSummary } from './ziwei-cards/flow-summary';
 import { decisionArms, decisionForkEdges } from './shared/decision-spread';
@@ -310,7 +311,7 @@ ${question}`,
   };
 }
 
-export async function ziweiCards(input: Input, now = new Date().toISOString(), randomSource?: () => number) {
+export async function ziweiCards(input: Input, now = nowWholeSecondIso(), randomSource?: () => number) {
   const parsed = ziweiCardsInput.safeParse(input);
   if (!parsed.success) throw inputError(`紫微牌输入无效：${parsed.error.issues[0].message}`, 'ziweiCards');
   const settings = parsed.data.ziweiCards ?? {};

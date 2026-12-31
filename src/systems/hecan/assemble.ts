@@ -1,3 +1,4 @@
+import { nowWholeSecondIso } from '../../core/whole-second-iso';
 import { asRec, asStr, field, labelAt, names, records } from './read-chart';
 import { formatSections, fillTemplate } from '../shared/declarative';
 import copy from './data/assembly-copy.json';
@@ -380,7 +381,7 @@ export function assembleFullHecanResult(params: {
   const summaryLines = isMinor ? rawSummaryLines.map(sanitizeHecanMinorText) : rawSummaryLines;
 
   return {
-    currentTime: new Date().toISOString(),
+    currentTime: nowWholeSecondIso(),
     summary: {
       title: titleName || `全术数合参（${selectedLabels.join('·')}）`,
       tags: computedLabels.length > 0 ? computedLabels : selectedLabels,

@@ -3,6 +3,7 @@ import type { PromptMeta } from '../prompt/prompt-meta';
 import type { FortuneTimingMode } from '../router-model/fortune-timing-provider';
 import { inputError } from './domain-error-base';
 import { sameJsonValue } from './json-value';
+import { nowWholeSecondIso } from './whole-second-iso';
 import type { RuntimeContext } from './runtime-context';
 
 import { assertRangePage, extendRangeBranch, type Branch, type RangeBranch, type RangeInput, type RangePage, type RangeSpec } from './range-page';
@@ -99,7 +100,7 @@ export function createRangeCollector<
       branches,
       limitation: spec.limitation(input),
     };
-    const currentTime = input.currentTime ?? new Date().toISOString();
+    const currentTime = input.currentTime ?? nowWholeSecondIso();
     const { prompt, outputLanguage } = finalizeMethodPrompt(
       spec.method,
       spec.render(data, input.question, input.prompt, currentTime, options.timingMode),

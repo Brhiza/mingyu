@@ -662,7 +662,7 @@ describe("ephemeris snapshots", () => {
       t.mock.timers.setTime(Date.parse(currentTime));
       const args = { method, input };
       const result = await success(await request('/api/calculate', args));
-      assert.equal(result.currentTime, new Date(currentTime).toISOString());
+      assert.equal(result.currentTime, new Date(currentTime).toISOString().replace('.000Z', 'Z'));
       const compact = await success(await request('/api/calculate', { ...args, responseMode: 'compact' }));
       assert.match(compact.repromptToken, token);
       const original = promptBlock(result.prompt.text, heading);
@@ -853,7 +853,7 @@ describe("ephemeris snapshots", () => {
       t.mock.timers.setTime(Date.parse('2027-06-15T04:00:00Z'));
       const result = await pending;
       const expected = await calculate(method, { ...input, currentTime: result.currentTime });
-      assert.equal(result.currentTime, new Date(currentTime).toISOString(), method);
+      assert.equal(result.currentTime, new Date(currentTime).toISOString().replace('.000Z', 'Z'), method);
       assert.equal(result.prompt.text, expected.prompt.text, method);
       const repromptToken = await packRepromptToken(result);
       assert.match(repromptToken, /^mingyu:v2:d1:/u);

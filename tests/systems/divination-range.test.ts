@@ -120,9 +120,9 @@ describe("divination range", () => {
   });
 
   test('卢恩与牙牌抽满时锁定完成时刻，修改问题不改时刻、重抽刷新时刻且追问一致', async (t) => {
-    const t0 = '2026-08-24T15:59:59.000Z';
-    const t1 = '2026-08-24T16:00:01.000Z';
-    const t2 = '2026-08-25T16:00:01.000Z';
+    const t0 = '2026-08-24T15:59:59Z';
+    const t1 = '2026-08-24T16:00:01Z';
+    const t2 = '2026-08-25T16:00:01Z';
     t.mock.timers.enable({ apis: ['Date'], now: new Date(t0) });
 
     // 1. 卢恩
@@ -512,15 +512,21 @@ describe("liuyao range", () => {
       assert.ok(saved.data.branches.length > 1);
       const original = saved.data.branches[0].data;
       for (const branch of saved.data.branches) {
-        assert.deepEqual(branch.data.yaoArray, original.yaoArray);
-        assert.deepEqual(branch.data.generation, original.generation);
+        if (liuyao.method === 'time') {
+          assert.deepEqual(branch.data.yaoArray, castLiuyao(branch.startTimestamp, { method: 'time' }).yaos);
+          assert.deepEqual(branch.data.generation, castLiuyao(branch.startTimestamp, { method: 'time' }).generation);
+        } else {
+          assert.deepEqual(branch.data.yaoArray, original.yaoArray);
+          assert.deepEqual(branch.data.generation, original.generation);
+        }
       }
       if (liuyao.method === 'time') {
-        assert.deepEqual(original.yaoArray, castLiuyao(Date.parse(range.start), { method: 'time' }).yaos);
         assert.equal(original.generation.coinThrows, undefined);
+        assert.ok(original.generation.timeCast);
         assert.equal(original.evidenceAnalysis.generationFact.methodLabel, '时间起卦');
-        assert.match(original.evidenceAnalysis.generationFact.promptText, /未实摇铜钱/);
-        assert.match(saved.prompt.text, /起点只是取数代表/);
+        assert.match(original.evidenceAnalysis.generationFact.promptText, /农历年支/);
+        assert.doesNotMatch(original.evidenceAnalysis.generationFact.promptText, /未实摇铜钱/);
+        assert.match(saved.prompt.text, /农历年月日时独立起卦/);
       }
       if (liuyao.method === 'coins') assert.equal(original.generation.coinSource, 'coinThrows' in liuyao ? 'user-record' : 'simulated');
       assert.match(saved.prompt.text, /分支代表时刻：/);
@@ -532,6 +538,26 @@ describe("liuyao range", () => {
       assert.ok(follow.prompt.text.includes(original.originalName));
       assert.doesNotMatch(JSON.stringify(saved), /"(?:seed|samples|randomTrace)"|随机轨迹|随机种子|\breplay\b/i);
     }
+  });
+
+  test('时间起卦跨时辰范围按分支代表时刻独立起卦且可追问', async () => {
+    const crossRange = { start: '2025-05-01T16:30:00+08:00', end: '2025-05-01T17:30:00+08:00' };
+    const saved = JSON.parse(JSON.stringify(await calculate('liuyao', request({ method: 'time' }, crossRange))));
+    assert.equal(saved.data.kind, 'range');
+    assert.equal(saved.data.branches.length, 2);
+    const [b1, b2] = saved.data.branches;
+    const p1 = await calculate('liuyao', { question: '所问之事', currentTime, divinationTime: crossRange.start, liuyao: { method: 'time' } });
+    const p2 = await calculate('liuyao', { question: '所问之事', currentTime, divinationTime: '2025-05-01T17:00:00+08:00', liuyao: { method: 'time' } });
+    assert.deepEqual(b1.data.yaoArray, p1.data.yaoArray);
+    assert.deepEqual(b1.data.generation, p1.data.generation);
+    assert.deepEqual(b2.data.yaoArray, p2.data.yaoArray);
+    assert.deepEqual(b2.data.generation, p2.data.generation);
+    assert.notDeepEqual(b1.data.yaoArray, b2.data.yaoArray);
+    assert.ok(saved.summary.tags.includes(`首分支主卦：${b1.data.originalName}`));
+    const follow = await reprompt({ method: 'liuyao', result: saved, question: '继续追问' });
+    assert.match(follow.prompt.text, /继续追问/);
+    assert.ok(follow.prompt.text.includes(b1.data.originalName));
+    assert.ok(follow.prompt.text.includes(b2.data.originalName));
   });
 
   test('范围卦盘追问保留两个同支的月卦身落点', async () => {

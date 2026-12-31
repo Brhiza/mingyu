@@ -1,3 +1,4 @@
+import { nowWholeSecondIso } from '../../../core/whole-second-iso';
 import type { RuneSpreadType, ThreeSpreadMode } from '../../../systems/runes-meta';
 import type { DrawMode } from './card-draw-types';
 import { ZIWEI_CARD_SPREADS, type ZiweiCardSpread } from '../../../systems/ziwei-cards-meta';
@@ -9,7 +10,7 @@ export const selectSpread = <Spread extends { id: string }>(spreads: readonly Sp
 
 export const runesSpreadInfo = (spread: RuneSpreadType, mode: ThreeSpreadMode) =>
   selectSpread(getRunesSpreadList(mode), spread);
-const completeDrawAt = (complete: boolean) => complete ? new Date().toISOString() : undefined;
+const completeDrawAt = (complete: boolean) => complete ? nowWholeSecondIso() : undefined;
 const spreadDrawTime = (spreads: readonly { id: string; cardCount: number }[]) =>
   (id: string, cards: readonly DrawnCardItem[]) => completeDrawAt(cards.length === selectSpread(spreads, id).cardCount);
 export const tarotDrawTime = spreadDrawTime(TAROT_SPREAD_LIST);

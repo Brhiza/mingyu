@@ -1,3 +1,4 @@
+import { nowWholeSecondIso } from '../../core/whole-second-iso';
 import rules from '../data/minglu-copy.json';
 import { mayaShichen } from '../maya/birth-time';
 import { isChinaHistoricalDstZone, lunarToCivilDate, resolveBirthClock } from '../birth-time';
@@ -119,7 +120,7 @@ export async function calculateMinglu(
   const omitted: Array<{ system: string; reason: string }> = [];
   const { gender, location, referenceTime, include } = source;
   const birth = source.estimateAtMidpoint && source.birthRange ? midpointBirth(source.birthRange) : source.birth;
-  currentTime ??= new Date().toISOString();
+  currentTime ??= nowWholeSecondIso();
   const timingReference = referenceTime ?? currentTime;
   const preResolvedBirth = readExactBirthClock(birth);
   const currentTimestamp = currentTime ? parseIsoTimestamp(currentTime) : NaN;

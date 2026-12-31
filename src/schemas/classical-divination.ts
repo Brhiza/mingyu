@@ -14,9 +14,9 @@ export const randomDivinationInput = z.object({
 
 export const liuyaoInput = z.object({
   ...requiredQuestionBase, divinationTime: isoTime.optional(),
-  range: divinationRange.optional().describe('不确定的起卦时间范围；所有分支使用同一次起卦结果。'),
+  range: divinationRange.optional().describe('不确定的起卦时间范围；时间起卦按各分支代表时刻的农历年月日时独立起卦，其余起卦方式所有分支共用同一次起卦结果。'),
   liuyao: z.object({
-    method: z.enum(['time', 'manual', 'coins', 'yarrow']).optional().describe('默认 time：按时间戳确定性模拟三钱，并非线下实摇或按年月日时取数；manual 提供六爻值；coins 随机模拟或提交三钱结果；yarrow 随机模拟或提交蓍草分堆。'),
+    method: z.enum(['time', 'manual', 'coins', 'yarrow']).optional().describe('默认 time：按起卦时刻的农历年月日时取数起卦（先天八卦与六爻取余，支持早晚子时换日与真太阳时）；manual 提供六爻值；coins 随机模拟或提交三钱结果；yarrow 随机模拟或提交蓍草分堆。'),
     yaos: z.array(integer(6, 9)).length(6).optional(),
     yarrowSplits: z.array(z.number().int().positive()).length(18).optional().describe('调用方提供的十八变左堆数；不提供时由程序模拟分堆。'),
     yarrowSplitSource: z.enum(['user-record', 'simulated', 'mixed']).optional().describe('十八变分堆的来源：手工记录、程序模拟或二者混合；随 yarrowSplits 一起提供。'),
@@ -33,7 +33,7 @@ export const liuyaoInput = z.object({
       { path: ['yarrowSplitSource'], message: '蓍草分堆来源须随十八变分堆记录一起提供。' }).optional(),
   prompt: castingPrompt('liuyao').optional(),
 }).strict()
-  .refine(pointOrRange, '范围起卦不能同时提供单一起卦时间').describe('六爻单事占问：支持手工爻值、三钱、蓍草和起卦时间范围；默认时间起卦是时间戳确定性模拟，不代表实摇或传统年月日时取数。');
+  .refine(pointOrRange, '范围起卦不能同时提供单一起卦时间').describe('六爻单事占问：支持时间起卦（农历年月日时取数）、手工爻值、三钱、蓍草和起卦时间范围。');
 
 const noblemanDayNight = {
   dayNightMode: z.enum(['mao-you', 'sunrise-sunset']).optional().describe('默认卯至申为昼、酉至寅为夜；也可按实际占时与当地日出日落。'),

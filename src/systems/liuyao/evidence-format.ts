@@ -86,7 +86,7 @@ export function buildHexagramStructureFacts(data: LiuyaoData): LiuyaoHexagramStr
 }
 
 export function buildGenerationFact(data: LiuyaoData): LiuyaoGenerationFact {
-  const { method, yarrow, coinSource, coinThrows: recorded } = data.generation!;
+  const { method, yarrow, coinSource, coinThrows: recorded, timeCast } = data.generation!;
   const coinThrows = (recorded ?? []).map(({ coins, total }) => ({ coins: [...coins] as typeof coins, total }));
   const specs = tables.generation;
   let methodLabel: string, detail: string, source: string;
@@ -108,14 +108,25 @@ export function buildGenerationFact(data: LiuyaoData): LiuyaoGenerationFact {
       position: index + 1, coins: coins.join('+'), total, name: spec.names[total],
     }));
     detail = `${fromUser ? spec.recordedDetail : spec.simulatedDetail}；${lines.join('；')}`;
+  } else if (method === 'time') {
+    if (!timeCast) throw new Error('六爻时间起卦缺少农历年月日时取数记录。');
+    const spec = specs.time;
+    ({ label: methodLabel, source } = spec);
+    detail = renderNote(spec.detail, {
+      ...timeCast,
+      leapLabel: timeCast.isLeapMonth ? '闰' : '',
+      yaos: data.yaoArray.join('、'),
+    });
   } else {
-    const spec = specs[method === 'manual' ? 'manual' : 'time'];
+    const spec = specs.manual;
     ({ label: methodLabel, source } = spec);
     detail = renderNote(spec.detail, { yaos: data.yaoArray.join('、') });
   }
   return {
     key: `generation:liuyao:${method}`, status: '可核验', method, methodLabel,
-    yaoValues: [...data.yaoArray], coinThrows, ...(method === 'yarrow' ? { yarrow } : {}),
+    yaoValues: [...data.yaoArray], coinThrows,
+    ...(method === 'yarrow' ? { yarrow } : {}),
+    ...(method === 'time' && timeCast ? { timeCast } : {}),
     expectedLineCount: 6, recordedLineCount, promptText: `起卦方式为${methodLabel}；${detail}`,
     sources: [source, specs.source], limitation: tables.factText.generation.limitation as LiuyaoGenerationFact['limitation'],
   };

@@ -336,7 +336,8 @@ describe("reprompt time", () => {
 
   function isCurrent(value: string, before: number, after: number) {
     const timestamp = Date.parse(value);
-    assert.ok(Number.isFinite(timestamp) && timestamp >= before && timestamp <= after, `${value} 应在本次调用期间`);
+    const floorBefore = Math.floor(before / 1000) * 1000;
+    assert.ok(Number.isFinite(timestamp) && timestamp % 1000 === 0 && timestamp >= floorBefore && timestamp <= after, `${value} 应在本次调用期间`);
   }
 
   test('追问使用调用时间或指定参考时间，保留实际牌面、起卦时间和原结果', async () => {

@@ -1,3 +1,4 @@
+import { nowWholeSecondIso } from '../core/whole-second-iso';
 import { dominoEvidence } from './school-algorithms/oracle-evidence';
 import tables from './data/yapai-rules.json';
 import type { z } from 'zod';
@@ -274,7 +275,7 @@ function renderYapaiPrompt(data: YapaiSnapshot, question: string, options: Input
   };
 }
 
-export async function yapai(input: Input, now = new Date().toISOString(), randomSource?: () => number) {
+export async function yapai(input: Input, now = nowWholeSecondIso(), randomSource?: () => number) {
   const spread = input.yapai?.spread ?? 'classic-three';
   const manual = input.yapai?.manualTileIds;
   const timestamp = new Date(now).getTime();

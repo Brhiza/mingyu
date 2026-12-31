@@ -1,3 +1,4 @@
+import { nowWholeSecondIso } from '../core/whole-second-iso';
 import reference from './fortune/data/fortune-reference.json';
 import type { z } from 'zod';
 import { inputError } from '../core/domain-error-base';
@@ -249,14 +250,14 @@ export async function fortuneDataOnly(
   currentTime?: string,
   context?: RuntimeContext,
 ) {
-  const effectiveTime = currentTime ?? new Date().toISOString();
+  const effectiveTime = currentTime ?? nowWholeSecondIso();
   const computed = await computeFortune(source, effectiveTime, context);
   return buildFortuneSections(computed, 'compact').data;
 }
 
 export async function fortune(input: Input, context?: RuntimeContext) {
   const { question, currentTime, prompt: options, ...source } = input;
-  const effectiveTime = currentTime ?? new Date().toISOString();
+  const effectiveTime = currentTime ?? nowWholeSecondIso();
   const computed = await computeFortune(source, effectiveTime, context);
   const rendered = await buildSectionsAndPrompt(computed, question, options);
   const tags = [

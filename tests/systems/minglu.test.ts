@@ -600,7 +600,7 @@ describe("minglu determinism and budget", () => {
   test('Minglu full and d2 HTTP follow-ups retain the saved BaZi and Ziwei windows after rollover', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: new Date(currentTime) });
     const result = await calculate('minglu', { ...mingluInput, currentTime: undefined });
-    assert.equal(result.currentTime, new Date(currentTime).toISOString());
+    assert.equal(result.currentTime, new Date(currentTime).toISOString().replace('.000Z', 'Z'));
     assert.equal(result.data.sections.length, 10);
     assert.equal(result.data.input.referenceTime, undefined);
     const baziSection = result.data.sections.find(({ id }) => id === 'bazi')!;

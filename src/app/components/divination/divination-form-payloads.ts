@@ -1,3 +1,4 @@
+import { toWholeSecondIso } from '../../../core/whole-second-iso';
 import type { ActiveDivinationState, DivinationFormStateSnapshot } from './divination-fields';
 import { isChinaDstApplicable } from '../../../systems/china-dst';
 import { civilShichenHours } from '../../../systems/shared/shichen';
@@ -218,7 +219,7 @@ export function buildDivinationPayload(s: ActiveDivinationState | DivinationForm
           ? { timezone: startOffset }
           : {};
       return {
-        question, divinationTime: Number.isFinite(ms) ? new Date(ms).toISOString() : divinationTimeIso,
+        question, divinationTime: Number.isFinite(ms) ? toWholeSecondIso(ms) : divinationTimeIso,
         horary: {
           latitude: s.placeLatitude, longitude: s.placeLongitude,
           ...horaryTz,

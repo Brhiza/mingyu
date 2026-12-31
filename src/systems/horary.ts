@@ -1,3 +1,4 @@
+import { nowWholeSecondIso } from '../core/whole-second-iso';
 import { WESTERN_PLANET_NAMES_ZH as PLANET_ZH } from './astrology/constants';
 import type { z } from 'zod';
 import { assertSavedSnapshotMatch, savedSnapshotClock } from '../core/snapshot-verify';
@@ -48,7 +49,7 @@ function normalizeHorarySource(input: Input, now: string): HoraryCalculationSour
   };
 }
 
-export async function horary(input: Input, now = new Date().toISOString()) {
+export async function horary(input: Input, now = nowWholeSecondIso()) {
   const source = normalizeHorarySource(input, now);
   const data = calculateHoraryData(source);
   const roles = horaryRoles(data.querentLord, data.quesitedLord);

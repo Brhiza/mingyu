@@ -214,6 +214,7 @@ describe("global time unification", () => {
     } satisfies ActiveDivinationState);
     assert.equal((horaryPayload.horary as Record<string, unknown>).timeZoneId, 'America/New_York');
     assert.equal((horaryPayload.horary as Record<string, unknown>).timezone, undefined);
+    assert.match(String(horaryPayload.divinationTime), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
     inputSchemas.horary.parse(horaryPayload);
 
     // 4. 皇极经世 six-day 模式传递实际时区

@@ -1,5 +1,5 @@
 import type { LiuyaoInHexagramSanheResult, LiuyaoPendingSanhe, LiuyaoSanheResult } from './sanhe';
-import type { castYarrow } from './cast';
+import type { castYarrow, LiuyaoTimeCast } from './cast';
 import type { LiuyaoFullChangeRelation } from './change';
 
 export interface BaseGanZhi {
@@ -157,6 +157,7 @@ export interface LiuyaoData extends BaseHexagramData {
       coins: [2 | 3, 2 | 3, 2 | 3];
       total: 6 | 7 | 8 | 9;
     }>;
+    timeCast?: LiuyaoTimeCast;
   };
   /** 原始摇卦数字数组（6/7/8/9 分别代表老阴/少阳/少阴/老阳） */
   yaoArray: number[];
