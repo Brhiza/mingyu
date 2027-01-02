@@ -9,7 +9,7 @@ export type DayangChangeStep = {
 };
 
 export type DayangLineResult = {
-  value: 6 | 7 | 8 | 9; changes: DayangChangeStep[]; splitSource: 'simulated' | 'mixed';
+  value: 6 | 7 | 8 | 9; changes: DayangChangeStep[]; splitSource: 'simulated' | 'mixed' | 'user-record';
 };
 
 export function rollThreeCoins(source?: () => number): CoinThrow {
@@ -25,6 +25,41 @@ export function rollYarrowSingleLine(source?: () => number): 6 | 7 | 8 | 9 {
   if (r < 6) return 7;
   if (r < 13) return 8;
   return 9;
+}
+
+/**
+ * 按「分二、挂一、揲四、归奇」计算单变，严禁调用随机数；leftSplit 须为 [1, remaining - 2] 内整数。
+ */
+export function computeDayangSingleChange(
+  remaining: number,
+  leftSplit: number,
+  step: DayangChangeStep['step'],
+): DayangChangeStep {
+  if (!Number.isInteger(remaining) || remaining < 3) {
+    throw new RangeError(`大衍单变剩余策数无效：${remaining}`);
+  }
+  if (!Number.isInteger(leftSplit) || leftSplit < 1 || leftSplit > remaining - 2) {
+    throw new RangeError(`第${step}变左堆须为 1 至 ${remaining - 2} 的整数。`);
+  }
+  const right = remaining - leftSplit;
+  const leftRemainder = ((leftSplit - 1) % 4) + 1;
+  const rightRemainder = ((right - 2) % 4) + 1;
+  const removed = 1 + leftRemainder + rightRemainder;
+  return { step, before: remaining, left: leftSplit, right, removed, after: remaining - removed };
+}
+
+/**
+ * 全手动三变直算一爻（委托权威引擎 castYarrowLine，零随机数，标记为 user-record）。
+ */
+export function buildDayangManualLine(splits: readonly [number, number, number]): DayangLineResult {
+  const { value, changes } = castYarrowLine(splits);
+  return {
+    value,
+    changes: changes.map(({ initial, left, right, removed, remaining }, index) => ({
+      step: (index + 1) as DayangChangeStep['step'], before: initial, left, right, removed, after: remaining,
+    })),
+    splitSource: 'user-record',
+  };
 }
 
 /**

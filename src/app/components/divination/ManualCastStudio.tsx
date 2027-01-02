@@ -4,12 +4,12 @@ import { CastingStepBar } from './CastingStepBar';
 import * as React from 'react';
 import { randomContext } from '../../../systems/random';
 import { isMovingYao, isYangYao } from '../../../systems/shared/hexagram-lines';
-import { computeDayangThreeChanges, rollThreeCoins, type CoinThrow, type DayangChangeStep, type DayangLineResult } from './ritual-rng';
+import { buildDayangManualLine, computeDayangSingleChange, computeDayangThreeChanges, rollThreeCoins, type CoinThrow, type DayangChangeStep, type DayangLineResult } from './ritual-rng';
 import { CoinTrayVisual } from './CoinTrayVisual';
 import { YarrowTrayVisual } from './YarrowTrayVisual';
 import { YAO_POS_LABELS } from './liuyao-ritual-labels';
 
-export { computeDayangThreeChanges, rollShengbeiResult, rollThreeCoins, rollYarrowSingleLine } from "./ritual-rng";
+export { buildDayangManualLine, computeDayangSingleChange, computeDayangThreeChanges, rollShengbeiResult, rollThreeCoins, rollYarrowSingleLine } from "./ritual-rng";
 export type { CoinThrow, DayangChangeStep, DayangLineResult, ShengbeiFace, ShengbeiKind, ShengbeiResult } from './ritual-rng';
 
 export type LiuyaoLivePreview = { originalName: string; changedName?: string; palaceText?: string; };
@@ -41,7 +41,9 @@ export function useInteractiveLiuyaoParts({ mode, coinThrows, manualYaos, yarrow
   cancelPendingYarrowCast: () => void;
 } {
   const [yarrowSplitInfo, setYarrowSplitInfo] = React.useState<DayangChangeStep | null>(null);
-  const [selectedSplit, setSelectedSplit] = React.useState<number>(24);
+  const [fullManualYarrow, setFullManualYarrow] = React.useState(false);
+  const [selectedSplit, setSelectedSplit] = React.useState<number | null>(24);
+  const [manualChanges, setManualChanges] = React.useState<DayangChangeStep[]>([]);
   const yarrowTimersRef = React.useRef<number[]>([]);
   const yarrowGenerationRef = React.useRef(0);
 
@@ -57,11 +59,16 @@ export function useInteractiveLiuyaoParts({ mode, coinThrows, manualYaos, yarrow
   }, [clearYarrowTimers]);
 
   React.useLayoutEffect(() => {
-    if (mode !== 'yarrow') setYarrowSplitInfo(null);
+    if (mode !== 'yarrow') {
+      setYarrowSplitInfo(null);
+      setManualChanges([]);
+    }
     return clearYarrowTimers;
   }, [mode, clearYarrowTimers]);
 
   const yarrowYaos = yarrowLines.map(({ value }) => value);
+  const manualStep = (manualChanges.length + 1) as DayangChangeStep['step'];
+  const manualRemaining = manualChanges.at(-1)?.after ?? 49;
   const visibleYaos =
     mode === 'coins' ? coinThrows.map((t) => t.total) : mode === 'manual' ? manualYaos : yarrowYaos;
   const isComplete = mode === 'manual' || visibleYaos.length >= 6;
@@ -72,11 +79,45 @@ export function useInteractiveLiuyaoParts({ mode, coinThrows, manualYaos, yarrow
   const nextPosition = YAO_POS_LABELS[count];
   const headTitle = mode === 'manual' ? '逐爻定阴阳动静'
     : mode === 'coins' ? (isComplete ? '六爻已成' : `待摇${nextPosition}`)
-      : isComplete ? '十八变成卦' : `大衍揲蓍 · ${nextPosition}`;
+      : isComplete ? '十八变成卦'
+        : fullManualYarrow ? `大衍揲蓍 · ${nextPosition} · 第${manualStep}/3变`
+          : `大衍揲蓍 · ${nextPosition}`;
+
+  const handleToggleFullManualYarrow = React.useCallback((next: boolean) => {
+    clearYarrowTimers();
+    setYarrowSplitInfo(null);
+    setManualChanges([]);
+    setFullManualYarrow(next);
+    setSelectedSplit(next ? null : 24);
+  }, [clearYarrowTimers]);
 
   const runInteractiveDayangSplit = React.useCallback(
     (leftSplit?: number) => {
       if (mode !== 'yarrow' || isBusy || yarrowLines.length >= 6) return;
+      if (fullManualYarrow) {
+        if (typeof leftSplit !== 'number') return;
+        clearYarrowTimers();
+        const generation = yarrowGenerationRef.current;
+        const step = (manualChanges.length + 1) as DayangChangeStep['step'];
+        const remaining = manualChanges.at(-1)?.after ?? 49;
+        const change = computeDayangSingleChange(remaining, leftSplit, step);
+        const nextChanges = [...manualChanges, change];
+        setYarrowSplitInfo(change);
+        yarrowTimersRef.current = [window.setTimeout(() => {
+          if (generation !== yarrowGenerationRef.current) return;
+          yarrowTimersRef.current = [];
+          setYarrowSplitInfo(null);
+          setSelectedSplit(null);
+          if (step < 3) {
+            setManualChanges(nextChanges);
+          } else {
+            const res = buildDayangManualLine([nextChanges[0]!.left, nextChanges[1]!.left, change.left]);
+            setManualChanges([]);
+            onUpdateYarrow([...yarrowLines, res]);
+          }
+        }, 210)];
+        return;
+      }
       clearYarrowTimers();
       const generation = yarrowGenerationRef.current;
       const splitPoint =
@@ -97,17 +138,17 @@ export function useInteractiveLiuyaoParts({ mode, coinThrows, manualYaos, yarrow
         if (generation === yarrowGenerationRef.current) phases[index]!();
       }, delay));
     },
-    [clearYarrowTimers, isBusy, mode, onUpdateYarrow, yarrowLines],
+    [clearYarrowTimers, fullManualYarrow, isBusy, manualChanges, mode, onUpdateYarrow, yarrowLines],
   );
 
   const handleCastNext = () => {
     if (!canTapCast) return;
     if (mode === 'coins') onRequestShakeCoin();
-    if (mode === 'yarrow') runInteractiveDayangSplit(selectedSplit);
+    if (mode === 'yarrow' && selectedSplit !== null) runInteractiveDayangSplit(selectedSplit);
   };
 
   const handleCascade = () => {
-    if (isBusy || visibleYaos.length >= 6) return;
+    if (isBusy || visibleYaos.length >= 6 || (mode === 'yarrow' && fullManualYarrow)) return;
     if (onRequestCascadeCast) {
       onRequestCascadeCast();
       return;
@@ -123,7 +164,8 @@ export function useInteractiveLiuyaoParts({ mode, coinThrows, manualYaos, yarrow
 
   const handleReset = () => {
     cancelPendingYarrowCast();
-    setSelectedSplit(24);
+    setManualChanges([]);
+    setSelectedSplit(fullManualYarrow ? null : 24);
     if (mode === 'coins') onUpdateCoins([]);
     else if (mode === 'yarrow') onUpdateYarrow([]);
   };
@@ -158,19 +200,22 @@ export function useInteractiveLiuyaoParts({ mode, coinThrows, manualYaos, yarrow
     </div>
   );
 
-  const nextLabel = `${mode === 'coins' ? '摇' : '演'}${YAO_POS_LABELS[count]} (${count + 1}/6)`;
-  const castLabel = isCascading ? '连摇成卦中…' : yarrowSplitInfo ? '三变演爻中…'
+  const nextLabel = mode === 'yarrow' && fullManualYarrow
+    ? (selectedSplit === null ? `请点选第${manualStep}变策位` : `确认第${manualStep}变（第 ${selectedSplit} 策）`)
+    : `${mode === 'coins' ? '摇' : '演'}${YAO_POS_LABELS[count]} (${count + 1}/6)`;
+  const castLabel = isCascading ? '连摇成卦中…' : yarrowSplitInfo ? (fullManualYarrow ? `第${yarrowSplitInfo.step}变推演中…` : '三变演爻中…')
     : isShaking || isHoldingShell ? '摇卦中…' : nextLabel;
+  const castDisabled = isBusy || (mode === 'yarrow' && fullManualYarrow && selectedSplit === null);
   const submit = showSubmitButton && <StudioButton type="submit" className={ritualPrimaryButton}>开始占卜</StudioButton>;
-  const reset = mode !== 'manual' && count > 0 && <StudioButton
+  const reset = mode !== 'manual' && (count > 0 || manualChanges.length > 0) && <StudioButton
     className={`workspace-ui-button is-secondary${count < 6 ? ' manual-reset-inline-btn' : ''}`}
     disabled={count < 6 && isBusy} onClick={handleReset}>重起</StudioButton>;
   const actions = mode === 'manual' && !showSubmitButton ? null : <>
     {isComplete ? submit : <>
-      <StudioButton className={ritualPrimaryButton} disabled={isBusy} onClick={handleCastNext}>{castLabel}</StudioButton>
-      <StudioButton className="workspace-ui-button is-secondary" disabled={isBusy} onClick={handleCascade}>
+      <StudioButton className={ritualPrimaryButton} disabled={castDisabled} onClick={handleCastNext}>{castLabel}</StudioButton>
+      {!(mode === 'yarrow' && fullManualYarrow) ? <StudioButton className="workspace-ui-button is-secondary" disabled={isBusy} onClick={handleCascade}>
         {mode === 'coins' ? '一键连摇' : '连演六爻'}
-      </StudioButton>
+      </StudioButton> : null}
     </>}
     {reset}
   </>;
@@ -179,7 +224,8 @@ export function useInteractiveLiuyaoParts({ mode, coinThrows, manualYaos, yarrow
     {headNode}
     {mode === 'coins' ? <CoinTrayVisual coinThrows={coinThrows} animatingIndex={coinThrows.length - 1} isShakingShell={isShaking}
       isHoldingShell={isHoldingShell} canTap={canTapCast} onTapCast={handleCastNext} onHoldStart={onHoldShakeStart} onHoldEnd={onHoldShakeRelease} /> : <YarrowTrayVisual yarrowYaos={yarrowYaos} selectedSplit={selectedSplit} lastDayangDetail={yarrowLines.at(-1)} activeSplitInfo={yarrowSplitInfo} canTap={canTapCast}
-        onChangeSelectedSplit={setSelectedSplit} onSplitCast={runInteractiveDayangSplit} />}
+        fullManual={fullManualYarrow} manualStep={manualStep} manualRemaining={manualRemaining}
+        onChangeSelectedSplit={setSelectedSplit} onSplitCast={runInteractiveDayangSplit} onToggleFullManual={handleToggleFullManualYarrow} />}
   </div>;
 
   const stackNode = (

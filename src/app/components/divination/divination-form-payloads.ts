@@ -67,7 +67,11 @@ export function buildDivinationPayload(s: ActiveDivinationState | DivinationForm
         ...timed, liuyao: {
           ...base,
           yarrowSplits: s.liuyaoYarrowLines.flatMap(({ changes }) => changes.map(({ left }) => left)),
-          yarrowSplitSource: s.liuyaoYarrowLines.some(({ splitSource }) => splitSource === 'mixed') ? 'mixed' : 'simulated',
+          yarrowSplitSource: s.liuyaoYarrowLines.every(({ splitSource }) => splitSource === 'user-record')
+            ? 'user-record'
+            : s.liuyaoYarrowLines.every(({ splitSource }) => splitSource === 'simulated')
+              ? 'simulated'
+              : 'mixed',
         }
       };
       return { ...timed, liuyao: base };

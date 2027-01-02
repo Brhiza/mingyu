@@ -10,7 +10,7 @@ import { normalizeAgentToolInput } from '../../src/core/tool-input-normalizer';
 import { splitPromptQuestion } from '../../src/prompt/prompt-question';
 import { formatPromptForTier, transformResultPrompt } from '../../src/app/components/result/result-prompt';
 import { buildDivinationPayload, validateDivinationFormInput, type DivinationFormStateSnapshot, createZiweiCardsDraw } from '../../src/app/components/divination/divination-form-helpers';
-import { type DayangLineResult, computeDayangThreeChanges, rollShengbeiResult, rollThreeCoins, rollYarrowSingleLine } from '../../src/app/components/divination/ritual-rng';
+import { type DayangLineResult, buildDayangManualLine, computeDayangSingleChange, computeDayangThreeChanges, rollShengbeiResult, rollThreeCoins, rollYarrowSingleLine } from '../../src/app/components/divination/ritual-rng';
 import { numberEnergyInput } from '../../src/schemas/index';
 import { createShuffledLenormandDeck, createShuffledTarotDeck } from '../../src/interactive';
 import { getDivinationTime, getProlepticGregorianSolarDay } from '../../src/systems/calendar';
@@ -1851,6 +1851,36 @@ describe("divination and ai state primitives", () => {
       }
       assert.equal(value, changes[2]!.after / 4);
       assert.ok(value >= 6 && value <= 9);
+    }
+  });
+
+  test('大衍全手动十八变单变与成爻零随机数，与 castYarrowLine 完全一致且来源标为 user-record', () => {
+    const originalRandom = Math.random;
+    Math.random = () => { throw new Error('全手动十八变不得调用随机数'); };
+    try {
+      const c1 = computeDayangSingleChange(49, 1, 1);
+      const c2 = computeDayangSingleChange(c1.after, c1.after - 2, 2);
+      const c3 = computeDayangSingleChange(c2.after, Math.floor(c2.after / 2), 3);
+      const line = buildDayangManualLine([c1.left, c2.left, c3.left]);
+      assert.equal(line.splitSource, 'user-record');
+      assert.deepEqual(line.changes, [c1, c2, c3]);
+      assert.equal(line.value, c3.after / 4);
+      assert.throws(() => computeDayangSingleChange(49, 0, 1), RangeError);
+      assert.throws(() => computeDayangSingleChange(49, 48, 1), RangeError);
+
+      const baseSnapshot = {
+        method: 'liuyao', question: '测试全手动', timeMode: 'now',
+        liveNowDate: new Date('2026-06-15T04:00:00Z'), liuyaoCastMode: 'yarrow',
+        liuyaoTimeStandard: 'beijing', liuyaoTimezoneOffsetMinutes: 480,
+      } as DivinationFormStateSnapshot;
+      const allManual = Array.from({ length: 6 }, () => line);
+      const allSim = Array.from({ length: 6 }, () => ({ ...line, splitSource: 'simulated' as const }));
+      const mixed = [line, ...allSim.slice(1)];
+      assert.equal((buildDivinationPayload({ ...baseSnapshot, liuyaoYarrowLines: allManual }).liuyao as { yarrowSplitSource: string }).yarrowSplitSource, 'user-record');
+      assert.equal((buildDivinationPayload({ ...baseSnapshot, liuyaoYarrowLines: allSim }).liuyao as { yarrowSplitSource: string }).yarrowSplitSource, 'simulated');
+      assert.equal((buildDivinationPayload({ ...baseSnapshot, liuyaoYarrowLines: mixed }).liuyao as { yarrowSplitSource: string }).yarrowSplitSource, 'mixed');
+    } finally {
+      Math.random = originalRandom;
     }
   });
 
