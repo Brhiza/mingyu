@@ -164,12 +164,12 @@ test('calculateFullHecan 纯后端并行跑通全量 8 大本命体系并激活�
   assert.deepEqual(suyao.timing.referenceDate, { year: 2028, month: 6, day: 15 });
   assert.equal(hd.lifeReturns.solarReturn.year, 2028);
 
-  // 5 大同源插件全部到位
+  // 7 大同源插件全部到位（含 Wave 2 新增的 bazi-qizheng / ziwei-qizheng）
   assert.ok(result.data.corroboration);
   const pairIds = new Set(result.data.pairedCorroborations?.map((p) => p.id) ?? []);
   assert.deepEqual(
     [...pairIds].sort(),
-    ['astro-trinity', 'bazi-qimen', 'human-design-astrolabe', 'vedic-suyao'],
+    ['astro-trinity', 'bazi-qimen', 'bazi-qizheng', 'human-design-astrolabe', 'vedic-suyao', 'ziwei-qizheng'],
   );
   const skyDomains = result.data.pairedCorroborations!.find((pair) => pair.id === 'astro-trinity')!
     .items.filter(({ topic }) => topic.startsWith('星历同域实星聚焦'));

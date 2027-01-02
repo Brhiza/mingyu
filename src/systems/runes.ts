@@ -19,6 +19,7 @@ import {
   RUNE_SPREADS,
   RUNES_SCHOOL_LABELS,
   analyzeRunesAettsAndTension,
+  analyzeRunesTopology,
   type DrawnRune,
   type RuneDefinition,
   type RuneSpreadType,
@@ -218,8 +219,9 @@ function verifyAndNormalizeSavedRunes(value: unknown, savedCurrentTime: string):
   return expected;
 }
 
-export function analyzeRunesBalance(drawn: readonly DrawnRune[], allowReversed = true): string {
+export function analyzeRunesBalance(drawn: readonly DrawnRune[], allowReversed = true, spread?: RuneSpreadType): string {
   const { aettSummary, reversed, symmetric, hasFire, hasIceOrWater, interactions } = analyzeRunesAettsAndTension(drawn);
+  const { adjacentInteractions, aettPolarityCounts, terminalOrientation } = analyzeRunesTopology(drawn, spread);
   const polarityNote = !allowReversed ? '本次未启用逆位，按正位读符义及其局限' : drawn.length > 1
     ? (reversed === 0
         ? (symmetric === drawn.length
@@ -229,13 +231,28 @@ export function analyzeRunesBalance(drawn: readonly DrawnRune[], allowReversed =
               : `全正向（不可仅凭无逆位判断阻力）`)
         : `逆位 ${reversed}/${drawn.length}${symmetric ? `（含不可逆 ${symmetric} 枚）` : ''}`)
     : (symmetric ? '对称不可逆符（已按正向定调并附默克位警戒）' : '');
+  const aettPolSummary = drawn.length > 1
+    ? (['freyr', 'heimdall', 'tyr'] as const)
+        .filter((k) => aettPolarityCounts[k].upright + aettPolarityCounts[k].reversed + aettPolarityCounts[k].symmetric > 0)
+        .map((k) => {
+          const b = aettPolarityCounts[k];
+          const lbl = k === 'freyr' ? '弗雷' : k === 'heimdall' ? '海姆达尔' : '提尔';
+          return `${lbl}(正${b.upright}/逆${b.reversed}/对称${b.symmetric})`;
+        }).join('、')
+    : '';
+  const adjSummary = adjacentInteractions.length
+    ? `紧邻交互：${adjacentInteractions.map((x) => x.label).join('、')}`
+    : drawn.length > 1 ? '紧邻交互：拓扑邻位无预设强交互' : '';
   const tension = [reversed * 2 >= drawn.length && '逆位至少占半数', hasIceOrWater && hasFire && '火与冰水并见'].filter(Boolean);
   const merkstaveCaution = allowReversed && symmetric > 0 && tension.length
-    ? `；全阵${tension.join('、')}，对称符文可参默克位警讯，邻位影响须另看位置`
+    ? `；全阵${tension.join('、')}，对称符文可参默克位警讯`
     : '';
   return [
     aettSummary,
+    aettPolSummary ? `分埃特方向：${aettPolSummary}` : '',
+    adjSummary,
     interactions.length ? `元素张力：${interactions.join('；')}` : '',
+    terminalOrientation && drawn.length > 1 ? `末位收束：${terminalOrientation}` : '',
     `${polarityNote}${merkstaveCaution}`,
   ].filter(Boolean).join('；');
 }
@@ -260,7 +277,7 @@ function renderRunesPrompt(data: RunesData, question: string, options: Input['pr
   });
   const digestLines = digestRunes(data as unknown as DigestRecord);
   const spreadNote = `牌阵：${data.spreadNameZh}（共 ${data.drawn.length} 枚${data.allowReversed ? '，启用正逆位' : '，仅正位'}${data.orientationMode === 'historical-upright' ? '·历史无逆位口径' : ''}）`;
-  const balanceLine = analyzeRunesBalance(data.drawn, data.allowReversed);
+  const balanceLine = analyzeRunesBalance(data.drawn, data.allowReversed, data.spread);
 
   const text = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',

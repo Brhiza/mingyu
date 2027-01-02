@@ -42,6 +42,62 @@ export function mountainSectorDistance(degree: number, index: number) {
   return Math.max(0, distance(degree, index * 15) - 7.5);
 }
 
+const isEastGroupGua = (gua: string) => '坎离震巽'.includes(gua);
+
+/** 计算坐山度数相对顺/逆时针最近山界、八卦界及东西四宅翻转界的精确角距。 */
+export function measureBoundaryMargins(degree: number) {
+  const { degree: deg, index, mountain, startDegree, endDegree } = mountainAt(degree);
+  const currentGua = mountainTrigram(mountain);
+  const currentEast = isEastGroupGua(currentGua);
+  const ccwBoundaryDelta = normalize(deg - startDegree);
+  const cwBoundaryDelta = normalize(endDegree - deg);
+  const findFirst = (dir: -1 | 1, pred: (gua: string) => boolean) => {
+    for (let step = 1; step <= 12; step++) {
+      const nextIdx = (index + dir * step + 24) % 24;
+      const nextMountain = mountains[nextIdx]!;
+      const nextGua = mountainTrigram(nextMountain);
+      if (pred(nextGua)) {
+        const base = dir === -1 ? ccwBoundaryDelta : cwBoundaryDelta;
+        return {
+          mountain: nextMountain,
+          gua: nextGua,
+          group: (isEastGroupGua(nextGua) ? '东四' : '西四') as '东四' | '西四',
+          degrees: Number((base + (step - 1) * 15).toFixed(2)),
+        };
+      }
+    }
+    return null;
+  };
+  const ccwMountain = mountains[(index + 23) % 24]!;
+  const cwMountain = mountains[(index + 1) % 24]!;
+  const ccwGua = mountainTrigram(ccwMountain);
+  const cwGua = mountainTrigram(cwMountain);
+  const ccwGuaFlip = findFirst(-1, (g) => g !== currentGua);
+  const cwGuaFlip = findFirst(1, (g) => g !== currentGua);
+  const ccwGroupFlip = findFirst(-1, (g) => isEastGroupGua(g) !== currentEast);
+  const cwGroupFlip = findFirst(1, (g) => isEastGroupGua(g) !== currentEast);
+  return {
+    degree: deg,
+    currentMountain: mountain,
+    currentGua,
+    currentGroup: (currentEast ? '东四' : '西四') as '东四' | '西四',
+    ccwMountain,
+    ccwGua,
+    ccwDeg: Number(ccwBoundaryDelta.toFixed(2)),
+    cwMountain,
+    cwGua,
+    cwDeg: Number(cwBoundaryDelta.toFixed(2)),
+    ccwGuaFlipDeg: ccwGuaFlip?.degrees ?? null,
+    ccwGuaFlip,
+    cwGuaFlipDeg: cwGuaFlip?.degrees ?? null,
+    cwGuaFlip,
+    ccwGroupFlipDeg: ccwGroupFlip?.degrees ?? null,
+    ccwGroupFlip,
+    cwGroupFlipDeg: cwGroupFlip?.degrees ?? null,
+    cwGroupFlip,
+  };
+}
+
 export const degreeToSitting = (degree: number, reading?: string) => {
   assertDegree(degree);
   return normalize(reading === 'facing' ? degree + 180 : degree);

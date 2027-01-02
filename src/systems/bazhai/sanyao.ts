@@ -180,6 +180,33 @@ export function analyzeYangZhaiSanYao(input: YangZhaiSanYaoInput) {
     summary: `主(${master.gua})翻至灶座(${stove.gua})落「${m2sStar.label}·${m2sStar.starName}」（${!LUCKY_STARS.has(m2sStar.label) ? '压主之凶方合宜' : '压主之吉方'}）；${m2sElem.summary}`,
   };
 
+  const stoveFacingRank: Record<BazhaiStarLabel, number> = { 生气: 4, 延年: 3, 天医: 2, 伏位: 1, 祸害: 0, 六煞: 0, 五鬼: 0, 绝命: 0 };
+  const allFacingCandidates = (['坎', '艮', '震', '巽', '离', '坤', '兑', '乾'] as const).map((gua) => {
+    const resolved = resolveBazhaiGua(gua);
+    const doorStar = doorChain.palaceMap[gua].label;
+    const masterStar = masterChain.palaceMap[gua].label;
+    const mingStar = mingChain?.palaceMap[gua].label ?? null;
+    const hits = Number(LUCKY_STARS.has(doorStar)) + Number(LUCKY_STARS.has(masterStar)) + (mingStar ? Number(LUCKY_STARS.has(mingStar)) : 0);
+    const needed = mingStar ? 3 : 2;
+    const weight = stoveFacingRank[doorStar] + stoveFacingRank[masterStar] + (mingStar ? stoveFacingRank[mingStar] : 0);
+    return { gua, direction: resolved.direction, doorStar, masterStar, mingStar, hits, needed, weight };
+  });
+  const commonLucky = allFacingCandidates.filter((c) => c.hits === c.needed).sort((a, b) => b.weight - a.weight);
+  const partialLucky = allFacingCandidates.filter((c) => c.hits > 0 && c.hits < c.needed).sort((a, b) => b.hits - a.hits || b.weight - a.weight);
+  const allAvoid = allFacingCandidates.filter((c) => c.hits === 0);
+  const fmtFacing = (c: typeof allFacingCandidates[number]) =>
+    `${c.direction}(${c.gua}:门${c.doorStar}/主${c.masterStar}${c.mingStar ? `/命${c.mingStar}` : ''})`;
+  const allowedStoveFacings = {
+    commonLucky,
+    partialLucky,
+    allAvoid,
+    summary: commonLucky.length
+      ? `允许向吉方位（交集）：${commonLucky.map(fmtFacing).join('、')}`
+      : partialLucky.length
+        ? `无全交集向吉方，次优并集：${partialLucky.slice(0, 3).map(fmtFacing).join('、')}`
+        : '无门/主/命任一方游年吉向',
+  };
+
   const stoveMouth = stoveFacing
     ? (() => {
         const fromDoor = doorChain.palaceMap[stoveFacing.gua];
@@ -325,6 +352,7 @@ export function analyzeYangZhaiSanYao(input: YangZhaiSanYaoInput) {
     doorToMaster,
     doorToStove,
     masterToStove,
+    allowedStoveFacings,
     stoveMouth,
     houseContext: houseChain ? {
       houseGua: house!.gua,

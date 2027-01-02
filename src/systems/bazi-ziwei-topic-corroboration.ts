@@ -1,3 +1,4 @@
+import { formatCappedList } from './shared/list-format';
 import { KE_BY_MAP, KE_MAP, SHENG_BY_MAP, SHENG_MAP } from './ganzhi-foundation';
 import { parseQuestionContext, type QuestionTopic } from './question-context';
 import { BAZI_ZIWEI_PILLAR_LABELS, type BaziZiweiPosition, type BaziZiweiView } from './bazi-ziwei-header';
@@ -194,9 +195,11 @@ function analyzeBaziFacet(
     pressureNote += `；${yrNote}`;
   }
 
-  const tenGodText = godDetails.slice(0, 3).join('、') || `${tenGods.slice(0, 2).join('/')}缺`;
-  const relText = [...relTags.slice(0, 2), ...voidPillars.slice(0, 1)].join('、') || '柱位无显著冲刑空亡';
-  const summary = `${tenGodText}；${relText}${shenshaHits.length ? `；${shenshaHits.slice(0, 2).join('、')}` : ''}；${pressureNote}`;
+  const sortedGods = [...godDetails].sort((a, b) => Number(b.includes('空亡')) - Number(a.includes('空亡')));
+  const sortedRels = [...relTags].sort((a, b) => Number(/冲|刑/.test(b)) - Number(/冲|刑/.test(a)));
+  const tenGodText = formatCappedList(sortedGods, 3) || `${tenGods.slice(0, 2).join('/')}缺`;
+  const relText = [formatCappedList(sortedRels, 2), formatCappedList(voidPillars, 1)].filter(Boolean).join('、') || '柱位无显著冲刑空亡';
+  const summary = `${tenGodText}；${relText}${shenshaHits.length ? `；${formatCappedList(shenshaHits, 2)}` : ''}；${pressureNote}`;
   return { summary, posSignals: [...new Set(posSignals)], negSignals: [...new Set(negSignals)] };
 }
 
@@ -305,11 +308,13 @@ function analyzeZiweiFacet(
     localGood.length ? `吉[${localGood.slice(0, 3).join('·')}]` : triadGood.length ? `三方吉[${triadGood.slice(0, 2).join('·')}]` : '',
     localBad.length ? `煞忌[${localBad.slice(0, 3).join('·')}]` : (detail === 'professional' && triadBad.length ? `三方煞[${triadBad.slice(0, 2).join('·')}]` : ''),
   ].filter(Boolean).join(' ');
-  const summary = `${primary.name}${primary.earthlyBranch}[${majorLabel}]${auxPart ? `·${auxPart}` : ''}；飞化：${flyNotes.slice(0, 2).join('、') || '无本宫自化忌或冲本'}；四化：${[birthTag, ...scopeNotes.slice(0, 3)].filter(Boolean).join('、') || '本宫未见生年或运限四化直入'}`;
+  const sortedFly = [...flyNotes].sort((a, b) => Number(b.includes('忌')) - Number(a.includes('忌')));
+  const sortedScope = [...scopeNotes].sort((a, b) => Number(b.includes('忌')) - Number(a.includes('忌')));
+  const summary = `${primary.name}${primary.earthlyBranch}[${majorLabel}]${auxPart ? `·${auxPart}` : ''}；飞化：${formatCappedList(sortedFly, 2) || '无本宫自化忌或冲本'}；四化：${[birthTag, formatCappedList(sortedScope, 3)].filter(Boolean).join('、') || '本宫未见生年或运限四化直入'}`;
   return { summary, posSignals: [...new Set(posSignals)], negSignals: [...new Set(negSignals)] };
 }
 
-function buildCrossSynthesisLine(baziPos: readonly string[], baziNeg: readonly string[], ziweiPos: readonly string[], ziweiNeg: readonly string[]): string {
+function buildCrossSynthesisLine(baziPos: readonly string[], baziNeg: readonly string[], ziweiPos: readonly string[], ziweiNeg: readonly string[], compact = false): string {
   const parts: string[] = [];
   if (baziPos.length && ziweiPos.length) parts.push(`双喜共振：八字${baziPos[0]}与紫微${ziweiPos[0]}同向发力`);
   if (baziNeg.length && ziweiNeg.length) parts.push(`双压共振：八字${baziNeg[0]}与紫微${ziweiNeg[0]}同向承压，宜守成控耗`);
@@ -319,7 +324,15 @@ function buildCrossSynthesisLine(baziPos: readonly string[], baziNeg: readonly s
     const single = baziPos[0] ? `八字${baziPos[0]}` : baziNeg[0] ? `八字${baziNeg[0]}` : ziweiPos[0] ? `紫微${ziweiPos[0]}` : ziweiNeg[0] ? `紫微${ziweiNeg[0]}` : '双盘均呈平局中性';
     return `${single}；各自依单盘主线参断，不作跨体系打分。`;
   }
-  return `${parts.slice(0, 2).join('｜')}（仅列同向信号与分歧条件，不作跨体系打分）。`;
+  const tailNotes = [
+    baziPos.length > 1 ? `八字喜${baziPos.length}` : '',
+    baziNeg.length > 1 ? `八字压${baziNeg.length}` : '',
+    ziweiPos.length > 1 ? `紫微喜${ziweiPos.length}` : '',
+    ziweiNeg.length > 1 ? `紫微压${ziweiNeg.length}` : '',
+  ].filter(Boolean);
+  return compact
+    ? `${parts.slice(0, 2).join('｜')}（不作跨体系打分）。`
+    : `${parts.slice(0, 2).join('｜')}${tailNotes.length ? `［汇总：${tailNotes.join('/')}］` : ''}（仅列同向信号与分歧条件，不作跨体系打分）。`;
 }
 
 /**
@@ -341,7 +354,7 @@ export function buildBaziZiweiTopicCorroborationBlock(params: {
   const spec = TOPIC_SPECS[topic];
   const bazi = analyzeBaziFacet(view, topic, spec, gender, isMinor);
   const ziwei = analyzeZiweiFacet(view, spec, detail);
-  const cross = buildCrossSynthesisLine(bazi.posSignals, bazi.negSignals, ziwei.posSignals, ziwei.negSignals);
+  const cross = buildCrossSynthesisLine(bazi.posSignals, bazi.negSignals, ziwei.posSignals, ziwei.negSignals, detail !== 'professional');
   const guard = topic === 'wellbeing' ? '［传统五行取象参考·非医疗诊断］' : '';
 
   return [

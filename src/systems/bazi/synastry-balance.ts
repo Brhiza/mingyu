@@ -1,8 +1,9 @@
 import { pillarPositions as positions, pillarLabels as labels } from './pillar-labels';
 import { fillTemplate } from '../shared/declarative';
 import tables from './data/bazi-synastry-tables.json';
-import { getBranchWuxing } from '../ganzhi-foundation';
-import { stemElementOf, type PillarRelationKind } from './natal-facts';
+import { getBranchWuxing, getSanxingPairType } from '../ganzhi-foundation';
+import { branchesClash, stemElementOf, type PillarRelationKind } from './natal-facts';
+import { detectStemCompetition, STOREHOUSE_ELEMENTS } from './cycle-signals';
 import type { BaziPillar, PillarName } from './pillars';
 import type { buildBaziCompatibility } from './compatibility';
 import type { evaluateSpousePalaceDeep, evaluateUsefulGodComplementarity } from './direction-coverage';
@@ -312,6 +313,54 @@ export function buildBaziSynastryBalance(input: {
     crossPillarModulations.push(`注：${stemClashCount}处冲克皆属天干相冲，地支零六冲零六害`);
   } else if (stemClashCount > 0 && branchClashHarmCount > 0) {
     crossPillarModulations.push(`冲刑细分：天干相冲${stemClashCount}处、地支冲刑害${branchClashHarmCount}处`);
+  }
+  const crossCompetitions = [
+    ...positions.flatMap((pos) => detectStemCompetition(
+      positions.map((other) => ({ label: `第二人${labels[other]}`, stem: person2.pillars[other].gan })),
+      person1.pillars[pos].gan,
+      `第一人${labels[pos]}`,
+      new Set(person2.usefulGod.favorableWuxing ?? []),
+    ).map((h) => h.text)),
+    ...positions.flatMap((pos) => detectStemCompetition(
+      positions.map((other) => ({ label: `第一人${labels[other]}`, stem: person1.pillars[other].gan })),
+      person2.pillars[pos].gan,
+      `第二人${labels[pos]}`,
+      new Set(person1.usefulGod.favorableWuxing ?? []),
+    ).map((h) => h.text)),
+  ];
+  if (crossCompetitions.length) {
+    crossPillarModulations.push(`跨盘争合：${[...new Set(crossCompetitions)].slice(0, 4).join('、')}`);
+  }
+  const crossStorehouseHits: string[] = [];
+  for (const pos1 of positions) {
+    const z1 = person1.pillars[pos1].zhi;
+    const el1 = STOREHOUSE_ELEMENTS[z1];
+    if (!el1) continue;
+    for (const pos2 of positions) {
+      const z2 = person2.pillars[pos2].zhi;
+      const isClash = branchesClash(z1, z2);
+      const xing = getSanxingPairType(z1, z2);
+      if (isClash || (xing && xing !== '自刑')) {
+        crossStorehouseHits.push(`第一人${labels[pos1]}${z1}(${el1}库)受第二人${labels[pos2]}${z2}${isClash ? '冲' : '刑'}`);
+      }
+    }
+  }
+  for (const pos2 of positions) {
+    const z2 = person2.pillars[pos2].zhi;
+    const el2 = STOREHOUSE_ELEMENTS[z2];
+    if (!el2) continue;
+    for (const pos1 of positions) {
+      const z1 = person1.pillars[pos1].zhi;
+      if (STOREHOUSE_ELEMENTS[z1]) continue;
+      const isClash = branchesClash(z2, z1);
+      const xing = getSanxingPairType(z2, z1);
+      if (isClash || (xing && xing !== '自刑')) {
+        crossStorehouseHits.push(`第二人${labels[pos2]}${z2}(${el2}库)受第一人${labels[pos1]}${z1}${isClash ? '冲' : '刑'}`);
+      }
+    }
+  }
+  if (crossStorehouseHits.length) {
+    crossPillarModulations.push(`跨盘墓库互开：${[...new Set(crossStorehouseHits)].slice(0, 4).join('、')}`);
   }
 
   const netHarmony = Math.max(0, harmonyCount - dualColPairs.length);

@@ -6,7 +6,7 @@ import { cloneJsonValue } from './shared/clone';
 import { MINGLU_PRIVATE_NATAL } from './minglu/cache-store';
 
 import { embeddedEphemeris, embeddedEphemerisLabel, getEmbeddedEphemerisEpoch, refineStationMotion, solarDiskNotices } from './astrology/ephemeris';
-import { julianDayToUtcIso, julianDayToLocalIso, timestampToJulianDay } from './shared/julian-day';
+import { jdToUtcIso, julianDayToLocalIso, timestampToJulianDay } from './shared/julian-day';
 import type { z } from 'zod';
 import { assertSavedSnapshotMatch, savedSnapshotClock } from '../core/snapshot-verify';
 import type { PromptMeta } from '../prompt/prompt-meta';
@@ -83,7 +83,7 @@ export const HUMAN_DESIGN_SCHOOL_LABELS = reference.HUMAN_DESIGN_SCHOOL_LABELS;
 
 export { mod360, signedAngleDiff } from './human-design/cycles';
 
-export { julianDayToUtcIso, julianDayToLocalIso } from './shared/julian-day';
+export { jdToUtcIso as julianDayToUtcIso, julianDayToLocalIso } from './shared/julian-day';
 
 function humanDesignLocalIso(jdUt: number, timestamp: number, timezone: number) {
   const seconds = Math.round(timezone * 3600);
@@ -191,7 +191,7 @@ async function computeSingleHumanDesign(birth: Input['birth'], nodeModel: 'true'
   const natalSunLon = returnLongitudeAt('sun', resolved.utcTimestamp);
   const designRoot = solveDesignJulianDay(natalJdUt, natalSunLon, engine);
 
-  const designUtcIso = julianDayToUtcIso(designRoot.designJdUt);
+  const designUtcIso = jdToUtcIso(designRoot.designJdUt);
   const designTimestamp = parseIsoTimestamp(designUtcIso);
   const personality = computeThirteenActivations(engine, natalJdUt, nodeType);
   const design = computeThirteenActivations(engine, designRoot.designJdUt, nodeType, designRoot.targetSunLon);

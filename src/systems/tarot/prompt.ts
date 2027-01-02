@@ -13,6 +13,7 @@ import type { z } from 'zod';
 import {
   analyzeElementalDignities,
   analyzeNumerologyClusters,
+  analyzeTarotProgressionHints,
   dignityElement,
   ELEMENT_LABELS,
   elementName,
@@ -147,8 +148,14 @@ export function summarizeTarotRelations(
     arcSummary = `单牌聚焦：「${only.position}」${only.name}（${only.reversed ? '逆位' : '正位'}，${elementName(only)}）`;
   } else if (spreadType === 'decision' && total === 6) {
     const o = (c: TarotCard) => `${c.name}(${c.reversed ? '逆' : '正'})`;
-    const arms = decisionArms.map(({ letter, pair: [first, second] }) => `${letter}线［${o(cards[first]!)}→${o(cards[second]!)}］`);
-    arcSummary = `路径对照：现状·${o(cards[decisionCore]!)} → ${arms.join(' vs ')}；独立建议：${o(cards[decisionAdvice]!)}${adjacentSummary ? `；同支呼应统计：${adjacentSummary}` : ''}`;
+    const armStats = decisionArms.map(({ letter, pair: [first, second] }) => {
+      const pairCards = [cards[first]!, cards[second]!];
+      const rev = pairCards.filter((c) => c.reversed).length;
+      const maj = pairCards.filter((c) => c.id <= 22).length;
+      return `${letter}线［${o(pairCards[0]!)}→${o(pairCards[1]!)}｜正${2 - rev}/逆${rev}${maj ? `/大牌${maj}` : ''}］`;
+    });
+    const endRel = elementRelation(cards[decisionArms[0]!.pair[1]]!, cards[decisionArms[1]!.pair[1]]!);
+    arcSummary = `路径对照：现状·${o(cards[decisionCore]!)} → ${armStats.join(' vs ')}；双线终局元素关系：${endRel}；独立建议：${o(cards[decisionAdvice]!)}${adjacentSummary ? `；同支呼应统计：${adjacentSummary}` : ''}`;
   } else if (spreadType && TAROT_SPREAD_TOPOLOGY[spreadType]) {
     arcSummary = `关联路径：${formatTarotLinks(spreadType, cards.map((card) => card.position))}；关联位呼应统计：${adjacentSummary}`;
   } else {
@@ -266,8 +273,17 @@ export function formatTarotDignityEvidence({ cards, elementalDignities, numerolo
       .filter((cluster) => cluster.kind === '同阶')
       .flatMap((cluster) => cluster.members.map((m) => m.id)),
   );
-  if (courtCards.length >= 2 && courtCards.some((c) => !sameRankCourtIds.has(c.id))) {
+  const hasMixedCourtLine = courtCards.length >= 2 && courtCards.some((c) => !sameRankCourtIds.has(c.id));
+  if (hasMixedCourtLine) {
     lines.push(`宫廷牌群聚（${courtCards.length} 张：${courtCards.map((c) => `${c.position}·${c.name}`).join('、')}）：多方人物角色互动或外部人际姿态牵动显著。`);
+  }
+  if (!numerologyClusters.some((cluster) => cluster.kind === '牌势')) {
+    const extraHints = analyzeTarotProgressionHints(
+      elementalDignities.map((item) => ({ id: item.id, name: item.name, position: item.position })),
+    ).hints.filter((hint) => !(hasMixedCourtLine && hint.startsWith('宫廷牌占比偏高')));
+    if (extraHints.length) {
+      lines.push(`牌势·结构趋势：${extraHints.join('；')}。`);
+    }
   }
   const majorCards = cards.filter((c) => !/^(?:权杖|圣杯|宝剑|星币|钱币)/.test(c.name));
   if (cards.length <= 5 && majorCards.length >= 2) {
@@ -317,7 +333,11 @@ export function summarizeTarotCompactStructure(cards: readonly TarotCard[], spre
   const structure = spreadType && TAROT_SPREAD_TOPOLOGY[spreadType]
     ? `牌阵关联：${formatTarotLinks(spreadType, cards.map((card) => card.position))}`
     : `牌阵走向：首尾 ${first.name}(${first.reversed ? '逆' : '正'})→${last.name}(${last.reversed ? '逆' : '正'})`;
-  return [structure, majorShare, dom, majorNote, miss]
+  const revCount = cards.filter((c) => c.reversed).length;
+  const courtCount = cards.filter(isCourtCard).length;
+  const orientationShare = `正${total - revCount}/逆${revCount}`;
+  const courtShare = courtCount > 0 ? `宫廷${courtCount}` : '';
+  return [structure, orientationShare, majorShare, courtShare, dom, majorNote, miss]
     .filter(Boolean)
     .join('｜') + '。';
 }

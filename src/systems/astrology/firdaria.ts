@@ -148,6 +148,50 @@ export interface FirdariaMajorPeriod {
   subPeriods: FirdariaSubPeriod[];
 }
 
+export interface FirdariaDates {
+  majorStartDate: string;
+  majorEndDate: string;
+  subStartDate: string | null;
+  subEndDate: string | null;
+  nextSubRuler: string | null;
+  nextSubStartDate: string | null;
+}
+
+/** 基于生日 UTC 与 FirdariaSnapshot 反算精确公历起讫日期（与 calculateFirdariaTimeline 同源边界）。 */
+export function resolveFirdariaDates(birthUtcIso: string, snapshot: FirdariaSnapshot): FirdariaDates | null {
+  const birthMs = parseIsoTimestamp(birthUtcIso);
+  if (!Number.isFinite(birthMs)) return null;
+  const fmtDate = (age: number) => new Date(boundary(birthMs, age)).toISOString().slice(0, 10);
+  const majorStartDate = fmtDate(snapshot.majorStartAge);
+  const majorEndDate = fmtDate(snapshot.majorEndAge);
+  if (snapshot.subIndex === null || !snapshot.subRuler) {
+    return { majorStartDate, majorEndDate, subStartDate: null, subEndDate: null, nextSubRuler: null, nextSubStartDate: null };
+  }
+  const seq = firdariaSequence(snapshot.dayChart, snapshot.school);
+  const majorIdx = seq.findIndex((item) => item.ruler === snapshot.majorRuler);
+  const majorDef = majorIdx >= 0 ? seq[majorIdx]! : { ruler: snapshot.majorRuler, years: snapshot.majorEndAge - snapshot.majorStartAge, hasSubPeriods: true };
+  const curSub = subPeriod(majorDef, snapshot.majorStartAge, snapshot.subIndex - 1);
+  let nextSubRuler: string | null = null;
+  let nextSubStartDate: string | null = null;
+  if (snapshot.subIndex < CHALDEAN_ORDER.length) {
+    const nextSub = subPeriod(majorDef, snapshot.majorStartAge, snapshot.subIndex);
+    nextSubRuler = nextSub.ruler;
+    nextSubStartDate = fmtDate(nextSub.start);
+  } else if (majorIdx >= 0) {
+    const nextMajor = seq[(majorIdx + 1) % seq.length]!;
+    nextSubRuler = nextMajor.hasSubPeriods ? `${nextMajor.ruler}(大限切换)` : `${nextMajor.ruler}(交点限)`;
+    nextSubStartDate = majorEndDate;
+  }
+  return {
+    majorStartDate,
+    majorEndDate,
+    subStartDate: fmtDate(curSub.start),
+    subEndDate: fmtDate(curSub.end),
+    nextSubRuler,
+    nextSubStartDate,
+  };
+}
+
 /** 生成指定年限内完整法达大限与7段副限时间表（含夜盘 Al-Biruni / Bonatti 南北交点位置差异）。 */
 export function calculateFirdariaTimeline(
   birthUtcIso: string,

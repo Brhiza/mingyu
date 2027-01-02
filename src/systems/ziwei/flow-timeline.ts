@@ -4,7 +4,7 @@ import { formatZiweiWindow } from './window';
 import { restoreZiweiFlowClock } from './horoscope-sampler';
 export { formatZiweiWindow } from './window';
 import type { ZiweiExactData } from '../ziwei';
-import { formatScopeMutagens } from '../ziwei-flying';
+import { buildThreeTierMutagenOverlay, formatScopeMutagens } from '../ziwei-flying';
 import { buildZiweiHoroscopeOverlays, collectScopeHoroscopeStarEntries, formatHoroscopeStarEntries, formatZiweiHoroscopeOverlays } from './index';
 import { formatZiweiPalaceNameTag, type ZiweiPromptOptions } from './rules-and-boundary';
 
@@ -25,7 +25,22 @@ export function buildZiweiTimelineText(data: ZiweiExactData): string {
       ? `【当前${data.reference.decadalPeriod.kind === 'childhood' ? '童限' : '大限十年'}流年时间线】\n${data.reference.yearlyTimeline.map((y) => `${y.solarYear}年（虚岁${y.age}岁${y.isReferenceInterval ? '，当前' : ''}）${y.ganZhi}〔${formatZiweiWindow(y.startTimestamp, y.endTimestamp, zone)}〕：流年命宫叠本命${formatZiweiPalaceNameTag(y.natalPalaceName)}，四化${y.mutagen.join('、')}`).join('\n')}`
       : '',
     data.reference?.monthlyTimeline
-      ? `【${data.reference.monthsClippedAtBirth ? '流年流月（仅列出生后有交集的月份）' : data.reference.monthlyTimeline.length === 12 ? '流年十二流月' : '流年含闰月的流月'}时间线】\n${data.reference.monthlyTimeline.map((m) => `${m.monthLabel}（${m.heavenlyStem}${m.earthlyBranch}）：流月命宫叠本命${formatZiweiPalaceNameTag(m.natalPalaceName)}；${formatScopeMutagens(m.mutagenPlacements, '流月')}`).join('\n')}`
+      ? (() => {
+          const decadalLabel = data.reference.decadalPeriod.kind === 'childhood' ? '童限' : '大限';
+          const decPlacements = data.reference.layers.decadal.mutagenPlacements;
+          const yrPlacements = data.reference.layers.yearly.mutagenPlacements;
+          return `【${data.reference.monthsClippedAtBirth ? '流年流月（仅列出生后有交集的月份）' : data.reference.monthlyTimeline.length === 12 ? '流年十二流月' : '流年含闰月的流月'}时间线】\n${data.reference.monthlyTimeline.map((m) => {
+            const monthOverlays = buildThreeTierMutagenOverlay(
+              data.natal.palaces,
+              decPlacements,
+              yrPlacements,
+              decadalLabel,
+              { monthlyPlacements: m.mutagenPlacements },
+            ).filter((item) => item.hits.some((h) => h.tier === '流月') && (item.kind === 'multi-ji' || item.kind === 'lu-ji-clash'));
+            const overlayNote = monthOverlays.length ? `；叠宫警示：${monthOverlays.map((o) => `${o.label}@${o.natalPalace}`).join('、')}` : '';
+            return `${m.monthLabel}（${m.heavenlyStem}${m.earthlyBranch}）：流月命宫叠本命${formatZiweiPalaceNameTag(m.natalPalaceName)}；${formatScopeMutagens(m.mutagenPlacements, '流月')}${overlayNote}`;
+          }).join('\n')}`;
+        })()
       : '',
   ].filter(Boolean).join('\n\n');
 }

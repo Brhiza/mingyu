@@ -1,12 +1,16 @@
-import { DOUBLE_STAR_META } from '../xuankong/rules';
+import { lookupBadFlowCombo } from '../xuankong/flow-alerts';
 import { xuankongFlowScope } from '../xuankong/flow-scope';
 import type { ResidentialLinkDirection, ResidentialLinksContext } from './types';
 
-/** 住宅用途表和占事专轴共用同一叠煞条件，流时星只作小时级对照。 */
+/** 住宅用途表和占事专轴共用与玄空一致的叠煞表及年月互叠条件，流时星只作小时级对照。 */
 export function hasResidentialFlowSha(d: ResidentialLinkDirection) {
-  return [d.yearStar, d.monthStar, d.dayStar].some((star) => star !== undefined && (
-    DOUBLE_STAR_META[`${star}${d.shanStar}`]?.kind === 'bad' || DOUBLE_STAR_META[`${star}${d.xiangStar}`]?.kind === 'bad'
-  ));
+  for (const star of [d.yearStar, d.monthStar, d.dayStar]) {
+    if (star === undefined) continue;
+    if (lookupBadFlowCombo(star, d.shanStar, star === 2) || lookupBadFlowCombo(star, d.xiangStar, star === 2)) {
+      return true;
+    }
+  }
+  return Boolean(d.yearStar !== undefined && d.monthStar !== undefined && lookupBadFlowCombo(d.monthStar, d.yearStar, true));
 }
 
 /** 在引用月、日星的所有住宅分析之前投影同一视图，不修改存档。 */

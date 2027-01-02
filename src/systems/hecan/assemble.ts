@@ -1,3 +1,4 @@
+import { formatCappedList } from '../shared/list-format';
 import { nowWholeSecondIso } from '../../core/whole-second-iso';
 import { asRec, asStr, field, labelAt, names, records } from './read-chart';
 import { formatSections, fillTemplate } from '../shared/declarative';
@@ -297,7 +298,23 @@ export function assembleFullHecanResult(params: {
     (alignment?.kind === 'exact' && Boolean(corroboration)) || pairedCorroborations.length > 0;
 
   const showUnpaired = !hasUnknownTime && hasAnyCorroboration && unpairedSystems.length > 0;
-  const layer3Parts = [
+  const globalConsensusStats = (() => {
+    let corrCount = corroboration?.crossSystemBalance.resonances.length ?? 0;
+    let divCount = corroboration?.crossSystemBalance.tensions.length ?? 0;
+    let compCount = corroboration?.crossSystemBalance.complements.length ?? 0;
+    for (const pair of pairedCorroborations) {
+      for (const item of pair.items) {
+        if (item.kind === 'corroboration') corrCount += 1;
+        else if (item.kind === 'divergence') divCount += 1;
+        else compCount += 1;
+      }
+    }
+    const unpairedNote = unpairedSystems.length ? `｜未配对：${unpairedSystems.map(describe).join('、')}` : '';
+    return (corrCount + divCount + compCount) > 0 || unpairedSystems.length > 0
+      ? `全局互证计数：印证${corrCount}项 / 分歧${divCount}项 / 互补${compCount}项${unpairedNote}`
+      : '';
+  })();
+  const coreLayer3Parts = [
     ...(alignment?.kind === 'exact' && corroboration ? [
       copy.pairBoundary, formatCorroborationSection(corroboration), crossResonance?.formattedText,
       formatBaziZiweiSupplementaryBalanceLines(corroboration),
@@ -305,6 +322,9 @@ export function assembleFullHecanResult(params: {
     ...pairedCorroborations.map((pair) => formatPairedCorroborationSection(pair)),
     showUnpaired && fillTemplate(copy.unpairedBoundary, { systems: unpairedSystems.map(describe).join('、') }),
   ].filter(Boolean);
+  const layer3Parts = coreLayer3Parts.length && globalConsensusStats
+    ? [globalConsensusStats, ...coreLayer3Parts]
+    : coreLayer3Parts;
   const rawLayer3 = layer3Parts.length ? formatSections([{ title: '跨体系共振与分歧预筛', lines: layer3Parts }])
     : hasUnknownTime ? copy.candidateOverview
     : hasIncompatibleAlignment ? copy.incompatibleOverview
@@ -336,7 +356,7 @@ export function assembleFullHecanResult(params: {
       .filter((line) => line && !line.startsWith('- 说明：'));
   }))] : [];
   const rawClassicsSection = !includeClassics ? '' : classicLines.length
-    ? formatSections([{ title: '典籍参考', lines: classicLines.slice(0, 10) }]) : copy.emptyClassics;
+    ? formatSections([{ title: '典籍参考', lines: [formatCappedList(classicLines, 10, { sep: '\n', unit: '条' })] }]) : copy.emptyClassics;
   const classicsSection = isMinor && rawClassicsSection
     ? sanitizeHecanMinorText(rawClassicsSection)
     : rawClassicsSection;

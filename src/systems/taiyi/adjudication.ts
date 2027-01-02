@@ -117,7 +117,8 @@ export function evaluateTaiyiAdjudication(data: AdjudicationInput) {
     ? '俱善取先' : !hostFavorable && !guestFavorable && !shared.threeGates && !shared.fiveGenerals
       && !host.harmonized && !guest.harmonized ? '俱恶取后' : '先后待审';
   // 二目在十六神原位取五行，日计另参纳音。该项由 fiveGenerals 单列，不混入策数比较。
-  return { host, guest, set: countProfile(data.setCount), shared, formations, outcome, reason, initiative, sources: [...SOURCES], ruleBasis: [TAIYI_EYE_PRESSURE_BASIS, TAIYI_GUEST_EYE_HIT_BASIS], limitation: LIMITATION };
+  const setGeneralReview = fiveGenerals.setGeneralReview;
+  return { host, guest, set: countProfile(data.setCount), ...(setGeneralReview?.length ? { setGeneralReview } : {}), shared, formations, outcome, reason, initiative, sources: [...SOURCES], ruleBasis: [TAIYI_EYE_PRESSURE_BASIS, TAIYI_GUEST_EYE_HIT_BASIS], limitation: LIMITATION };
 }
 
 export function formatTaiyiAdjudication(
@@ -149,5 +150,8 @@ export function formatTaiyiAdjudication(
     : data.initiative === '先后待审'
       ? `先后待审（${data.reason}）`
       : data.initiative;
-  return `${side('主', data.host)}；${side('客', data.guest)}。${formationText}传统比较为${data.outcome}（${data.reason}），${initiativeText}。${basisNote}`;
+  const setReviewNote = data.setGeneralReview?.length
+    ? ` 定算复审（不影响五将发否）：${data.setGeneralReview.map((item) => `${item.role}${item.palace}宫${item.issue === '杜塞' ? '入中宫杜塞' : `与太乙成${item.issue}`}`).join('、')}。`
+    : '';
+  return `${side('主', data.host)}；${side('客', data.guest)}。${formationText}传统比较为${data.outcome}（${data.reason}），${initiativeText}。${setReviewNote}${basisNote}`;
 }

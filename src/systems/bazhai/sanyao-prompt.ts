@@ -74,7 +74,7 @@ export function formatYangZhaiSanYaoPromptLines(params: {
   const tabooText = sanYao.taboos.length
     ? `；忌讳：${sanYao.taboos.map((t) => `${t.title}(${t.remedy})`).join('；')}`
     : '；未触犯火烧天门/水火相射等三要重忌';
-  const facing = !params.stoveFacing && !params.isTheoreticalFallback ? '；灶口朝向未提供，未判向吉' : '';
+  const facing = !params.stoveFacing && !params.isTheoreticalFallback ? `；灶口朝向未提供，未判向吉（${sanYao.allowedStoveFacings.summary}）` : '';
   lines.push(`${prefix}${sanYao.verdict.summary.replace(/。$/u, '')}${tabooText}${facing}。`);
   if (params.courts?.length) {
     const multi = deriveMultiCourtDaYouNian(params.door, params.courts);

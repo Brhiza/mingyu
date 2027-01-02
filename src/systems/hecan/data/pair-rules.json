@@ -1,5 +1,5 @@
 {
-  "pairMetadata": {"vedic-suyao":{"title":"印度占星 × 宿曜占星（恒星二十七宿天球同源核对）","basis":"两者共用古印度二十七星宿（Nakshatra）黄道划分与月亮所躔宿度","boundary":"仅核对月亮实测星宿与东亚农历查表法口径一致/差异，不将印占 D1/D9 宫主强行换算为宿曜三九秘法。","systems":["vedic","suyao"]},"astro-trinity":{"title":"天文星历体系（立命坐标与同域主星对照）","basis":"基于真实出生瞬时的天球行星黄经实算，区分回归黄道与恒星黄道及不同宫位分割方式","boundary":"禁止强行将西占象限宫、七政神煞化曜与印占 Yoga 混为一谈或合并打分。"},"human-design-astrolabe":{"title":"人类图 × 西洋星盘（回归黄道太阳同源 × 决策机制互补）","basis":"人类图黑字（个性盘）与西洋星盘采用完全相同的回归黄道星历基准","boundary":"禁止把人类图 64 闸门/中心直接等同于星座或行星庙旺，只对比同源太阳度与决策策略互补。","systems":["astrolabe","human-design"]},"bazi-qimen":{"title":"八字 × 奇门终身局（同源四柱干支 × 空间落宫对照）","basis":"奇门终身局年命与日干源自同一四柱干支与六甲旬空（已处理六甲遁甲）","boundary":"奇门宫位只作行为节奏与空间象意补充，严禁替代八字月令格局与用神裁定。","systems":["bazi","qimen-lifetime"]}},
+  "pairMetadata": {"vedic-suyao":{"title":"印度占星 × 宿曜占星（恒星二十七宿天球同源核对）","basis":"两者共用古印度二十七星宿（Nakshatra）黄道划分与月亮所躔宿度","boundary":"仅核对月亮实测星宿与东亚农历查表法口径一致/差异，不将印占 D1/D9 宫主强行换算为宿曜三九秘法。","systems":["vedic","suyao"]},"astro-trinity":{"title":"天文星历体系（立命坐标与同域主星对照）","basis":"基于真实出生瞬时的天球行星黄经实算，区分回归黄道与恒星黄道及不同宫位分割方式","boundary":"禁止强行将西占象限宫、七政神煞化曜与印占 Yoga 混为一谈或合并打分。"},"human-design-astrolabe":{"title":"人类图 × 西洋星盘（回归黄道太阳同源 × 决策机制互补）","basis":"人类图黑字（个性盘）与西洋星盘采用完全相同的回归黄道星历基准","boundary":"禁止把人类图 64 闸门/中心直接等同于星座或行星庙旺，只对比同源太阳度与决策策略互补。","systems":["astrolabe","human-design"]},"bazi-qimen":{"title":"八字 × 奇门终身局（同源四柱干支 × 空间落宫对照）","basis":"奇门终身局年命与日干源自同一四柱干支与六甲旬空（已处理六甲遁甲）","boundary":"奇门宫位只作行为节奏与空间象意补充，严禁替代八字月令格局与用神裁定。","systems":["bazi","qimen-lifetime"]},"bazi-qizheng":{"title":"八字 × 七政四余（同源立春/节令与太阳宫令对照）","basis":"两盘共享同一出生瞬时太阳黄经/节气月令与昼夜寒暖底盘","boundary":"八字用神扶抑与七政星格恩难各依本门口径，不作直接等价替换或跨盘打分。","systems":["bazi","qizheng"]},"ziwei-qizheng":{"title":"紫微斗数 × 七政四余（十二宫星盘同域对照）","basis":"二者皆以十二宫分司命、财、官、迁、福、妻妾（夫妻）等域","boundary":"七政按实测天体与星曜庙陷取象，紫微按虚星安星与四化飞伏取象，仅作同域呼应参考。","systems":["ziwei","qizheng"]}},
   "comparisonDomains": [{"domain":"事业名望域（十宫 / 官禄）","astroHouses":[10],"qizhengPalaces":["官禄"],"vedicHouses":[10]},{"domain":"伴侣合作域（七宫 / 妻妾）","astroHouses":[7],"qizhengPalaces":["妻妾"],"vedicHouses":[7]},{"domain":"资源财富域（二八宫 / 财帛）","astroHouses":[2,8],"qizhengPalaces":["财帛"],"vedicHouses":[2,11]}],
   "factCopy": {
     "siderealMansion": {"topic":"恒星月亮本命宿同源核验","conditionYes":"双方采用同一 Lahiri 恒星黄道实测月亮宿位，星宿索引完全重合","conditionNo":"两盘所传月亮星宿索引不一致，请核对两盘参考出生时刻或岁差参数是否一致"},
@@ -14,6 +14,8 @@
     "returns": {"topic":"回归与过境的回归黄道坐标参考","kind":"complement","condition":"本命太阳黄经可参照太阳回归的目标位置。土星回归、天王星对分、凯龙星回归与临时通道依人类图所列时点分别读取。"},
     "qimenMarkers": {"topic":"同源干支落宫与日主根基对照","conditionYes":"奇门日干天盘落宫逢空亡，提示执行载体或外显时机易先虚后实（须防空耗，以八字实盘用神与大运为准）","conditionNo":"八字定命局喜用神与旺衰本质，奇门以九宫时空门星神补充行为着力方位，二者干支同源而职责不同"},
     "qimenPalaces": {"topic":"日干与年干天盘宫格制约","kind":"complement","condition":"按各落宫实见门迫、击刑、入墓、旬空及吉凶格核验行动约束。"},
-    "qimenTiming": {"topic":"同瞬大运干支与落宫","condition":"以同一参考瞬时定位分运；生克、格局和行动条件仍按各盘逐项核验。","kind":"corroboration"}
+    "qimenTiming": {"topic":"同瞬大运干支与落宫","condition":"以同一参考瞬时定位分运；生克、格局和行动条件仍按各盘逐项核验。","kind":"corroboration"},
+    "baziQizhengSolar": {"topic":"节气月令与太阳宫令/昼夜对照","condition":"八字按节气定月令寒暖，七政按太阳宫位与昼夜定恩难，分别参看调候与星力。","kind":"complement"},
+    "ziweiQizhengDomain": {"topic":"十二宫同域星曜状态对照","condition":"紫微与七政虽共用十二宫名域，虚星四化与实星庙陷各依本法，仅列同向/反差线索。","kind":"complement"}
   }
 }

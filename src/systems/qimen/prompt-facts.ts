@@ -153,20 +153,26 @@ export function qimenFactsSection(
   return formatSections([{ title: '九宫', lines: [
     ...evidence.palaceFacts.map((fact) => {
       const palace = data.jiuGongGe.find((p) => p.gong === fact.gong);
+      const anGanStem = (palace as { anGan?: { stem?: string } } | undefined)?.anGan?.stem;
       const compacted = compactStemPairText(fact.promptText, !options?.compact || !focal?.size || focal.has(fact.gong), Boolean(options?.compact), palace);
+      let rendered = compacted;
       if (fact.gong === 5 && centerHost) {
-        return compacted.replace(/^(中五：寄干[^（\n]+)$/u, `$1（天寄${centerHost.replace(/宫$/u, '')}·地${earthHost === 8 ? '艮八' : '坤二'}）`);
-      }
-      if (fact.gong === earthHost) {
+        rendered = rendered.replace(/^(中五：寄干[^（\n]+)$/u, `$1（天寄${centerHost.replace(/宫$/u, '')}·地${earthHost === 8 ? '艮八' : '坤二'}）`);
+      } else if (fact.gong === earthHost) {
         const centerEarth = data.jiuGongGe.find((p) => p.gong === 5)?.diPan.stem;
-        if (centerEarth && !/地[甲乙丙丁戊己庚辛壬癸]\(寄/u.test(compacted) && !compacted.includes(`地寄${centerEarth}`)) {
+        if (centerEarth && !/地[甲乙丙丁戊己庚辛壬癸]\(寄/u.test(rendered) && !rendered.includes(`地寄${centerEarth}`)) {
           const heaven = palace?.tianPan.stem;
           const centerPair = heaven && centerEarth !== palace?.diPan.stem ? getNamedStemPairPattern(heaven, centerEarth) : undefined;
-          const pairLabel = centerPair && (!options?.compact || !focal?.size || focal.has(earthHost)) && !compacted.includes(centerPair.name) ? `:${centerPair.name}` : '';
-          return compacted.replace(/地([甲乙丙丁戊己庚辛壬癸])(?=[·；\s，]|$)/u, `地$1(寄${centerEarth}${pairLabel})`);
+          const pairLabel = centerPair && (!options?.compact || !focal?.size || focal.has(earthHost)) && !rendered.includes(centerPair.name) ? `:${centerPair.name}` : '';
+          rendered = rendered.replace(/地([甲乙丙丁戊己庚辛壬癸])(?=[·；\s，]|$)/u, `地$1(寄${centerEarth}${pairLabel})`);
         }
       }
-      return compacted;
+      if (anGanStem && !rendered.includes(`暗${anGanStem}`) && !rendered.includes(`暗干${anGanStem}`)) {
+        const tag = options?.compact ? `·暗${anGanStem}` : `，暗干${anGanStem}`;
+        if (fact.gong === 5) rendered = `${rendered}${tag}`;
+        else rendered = rendered.includes('；') ? rendered.replace('；', `${tag}；`) : `${rendered}${tag}`;
+      }
+      return rendered;
     }),
     buildQimenStarDoorStateSummary(data, options?.compact ? focal : undefined),
   ] }]);

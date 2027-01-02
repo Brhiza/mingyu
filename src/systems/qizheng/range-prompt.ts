@@ -109,9 +109,10 @@ export function buildQizhengRangePromptDocument(
         }, index)
       : null;
 
-    const { sections } = buildQizhengPromptDocument(branch.first, question, branchOptions, referenceTime, timingMode, false);
+    const { sections } = buildQizhengPromptDocument(branch.first, question, branchOptions, referenceTime, timingMode, false, 'standalone', { isRange: true });
+    const expandAllRangeDetails = Boolean(chosen?.includeStarMeanings || chosen?.eventDetail === 'full');
     const compactRangePart = (p: PromptSection): PromptSection => {
-      if (chosen?.includeStarMeanings || !p.header) return p;
+      if (expandAllRangeDetails || !p.header) return p;
       const sourceLines = p.body.split('\n');
       const sourceSuffix = p === sections.at(-1) ? undefined : '\n';
       if (p.id === 'qizheng-balance') {

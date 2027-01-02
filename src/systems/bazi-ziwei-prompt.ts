@@ -158,8 +158,13 @@ export async function renderBaziZiweiPrompt(params: {
       })()
     : '';
   const hasCompactTiming = Boolean(!beforeBirth && data.alignment.kind === 'exact' && anchorStrGlobal);
+  const shenshaIsMinor = data.alignment.kind === 'exact'
+    ? resolveBaziZiweiAgeContext(view(), anchorStrGlobal, data.input.birth).isMinor
+    : data.alignment.candidates.length > 0
+      ? resolveBaziZiweiAgeContext(view(selected ?? 0), anchorStrGlobal, data.input.birth).isMinor
+      : false;
   const corroborationText = activeCorroboration
-    ? `${formatCorroborationSection(activeCorroboration, { hasCompactTiming })}${sameBranchGuiHint}`
+    ? `${formatCorroborationSection(activeCorroboration, { hasCompactTiming, isMinor: shenshaIsMinor })}${sameBranchGuiHint}`
     : '当前未锁定单一出生时辰，严禁合并跨盘互证；核定时辰后可展开对应单盘互证。';
   const crossSystemBalanceText = activeCorroboration
     ? formatCrossSystemBalanceSection(activeCorroboration, { compact: detail !== 'professional' })
@@ -213,11 +218,6 @@ export async function renderBaziZiweiPrompt(params: {
     : selected !== undefined
       ? formatPatternEvidence(view(selected).patternEvidence)
       : '格局透干根气随各候选而定，锁定单一候选后展开。';
-  const shenshaIsMinor = data.alignment.kind === 'exact'
-    ? resolveBaziZiweiAgeContext(view(), anchorStrGlobal, data.input.birth).isMinor
-    : data.alignment.candidates.length > 0
-      ? resolveBaziZiweiAgeContext(view(selected ?? 0), anchorStrGlobal, data.input.birth).isMinor
-      : false;
   const shensha = formatBaziZiweiShenshaSection(data, view, selected, detail, { isMinor: shenshaIsMinor });
   const timingShensha = (!topic || topic === 'timing') && data.alignment.kind === 'exact' && bazi.located
     ? formatFortuneShensha(bazi.located.shensha, ['dayun', 'year', 'month', 'day', 'hour'], detail === 'professional', true, false, shenshaIsMinor) : '';

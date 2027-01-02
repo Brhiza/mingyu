@@ -2576,7 +2576,7 @@ describe("multi hecan", () => {
       {
         selectedSystems: ['bazi', 'astrolabe', 'qizheng'],
         question: '事业财运方向',
-        independent: /其余已选体系边界（八字）.*无法比较\/依据不足/,
+        independent: /八字\s*×\s*七政四余/,
         headings: ['一、八字', '二、西洋星盘', '三、七政四余'],
       },
     ];

@@ -110,6 +110,9 @@ function calculateHuangjiSixDayCycleFromExplicitDate(
     throw inputError('六日逐爻显式历元模型的北京时间年标缺少前冬至锚（历表下界）。', 'huangji.dateTime');
   }
   if (beijingYear > 9999) throw inputError('六日逐爻显式历元模型的北京时间年标缺少后冬至锚（历表上界）。', 'huangji.dateTime');
+  const nextHourLineUtc = targetTimestamp + (4 * 3_600_000 - (((target.localTime.hour % 4) * 3600 + target.localTime.minute * 60 + target.localTime.second) * 1000 + millisecond));
+  const nextDayLineUtc = targetTimestamp + (86_400_000 - ((target.localTime.hour * 3600 + target.localTime.minute * 60 + target.localTime.second) * 1000 + millisecond));
+  const fmtTarget = (utc: number) => formatLocalDateTime(getCivilDateTimeAtFixedOffset(new Date(utc), target.timezone), 0, target.timezone).replace('T', ' ');
   const calendar: HuangjiSixDayExplicitDateResult['calendar'] = {
     model: HUANGJI_SIX_DAY_CALENDAR_MODEL,
     mapping: 'explicit-epoch-civil-days',
@@ -120,6 +123,11 @@ function calculateHuangjiSixDayCycleFromExplicitDate(
     logicalDayFraction: 0,
     coordinateSpanDays: HUANGJI_LOGICAL_DAYS,
     cycleDay: cycle.dayOfCycle,
+    nextSwitches: {
+      nextHourLineAt: fmtTarget(nextHourLineUtc),
+      nextDayLineAt: fmtTarget(nextDayLineUtc),
+      nextDayLineKind: 'civil',
+    },
   };
   return {
     ...cycle,
@@ -162,6 +170,11 @@ function calculateHuangjiSixDayCycleFromProportionalDate(
   const anchorDateTime = formatLocalDateTime(anchor.civilTime, 0, HUANGJI_SOLAR_TERM_TIMEZONE);
   const anchorLocalDateTime = formatLocalDateTime(anchor.localTermTime, 0, anchor.localTermTimezone);
   const anchorDayStartDateTime = formatLocalDateTime(anchor.dayStart.localTime, 0, anchor.dayStart.timezone);
+  const nextHourLineUtc = targetTimestamp + (4 * 3_600_000 - (((target.localTime.hour % 4) * 3600 + target.localTime.minute * 60 + target.localTime.second) * 1000 + millisecond));
+  const nextLogicalDayUtc = mapped.endpointClamped
+    ? nextAnchor.dayStart.utcTimestamp
+    : Math.ceil(anchor.dayStart.utcTimestamp + ((mapped.logicalElapsedDays + 1) * yearLengthMilliseconds) / HUANGJI_LOGICAL_DAYS);
+  const fmtTarget = (utc: number) => formatLocalDateTime(getCivilDateTimeAtFixedOffset(new Date(utc), target.timezone), 0, target.timezone).replace('T', ' ');
   const calendar: HuangjiSixDayProportionalDateResult['calendar'] = {
     model: HUANGJI_SIX_DAY_PROPORTIONAL_CALENDAR_MODEL,
     mapping: 'winter-solstice-proportional-360',
@@ -178,6 +191,11 @@ function calculateHuangjiSixDayCycleFromProportionalDate(
     cycleDay: cycle.dayOfCycle,
     cardinalSeason: cardinalSeasons[Math.min(cardinalIndex, cardinalSeasons.length - 1)],
     cardinalDay: (mapped.logicalElapsedDays % 90) + 1,
+    nextSwitches: {
+      nextHourLineAt: fmtTarget(nextHourLineUtc),
+      nextDayLineAt: fmtTarget(nextLogicalDayUtc),
+      nextDayLineKind: 'proportional',
+    },
   };
   return {
     ...cycle,

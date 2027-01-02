@@ -148,7 +148,7 @@ describe("minglu", () => {
     referenceTime,
     include: { all: true },
   } as const;
-  const allPairs = ['astro-trinity', 'bazi-qimen', 'human-design-astrolabe', 'vedic-suyao'];
+  const allPairs = ['astro-trinity', 'bazi-qimen', 'bazi-qizheng', 'human-design-astrolabe', 'vedic-suyao', 'ziwei-qizheng'];
 
   test('minglu 全算十体系，透传规则并按真实出生瞬时生成同源互证', async () => {
     const result = await calculate('minglu', {

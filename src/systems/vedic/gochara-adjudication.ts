@@ -1,5 +1,7 @@
-import { sharedSigns, vedicTransitYear } from './gochara-events';
+import { resolveSaturnCycleWindow, sharedSigns, vedicTransitYear } from './gochara-events';
+import { BAV_RULES, type AshtakavargaRef } from './ashtakavarga';
 import { isVedicEphemerisYear } from './ephemeris-range';
+import { normalizeDegrees } from '../astronomy/circle-math';
 import { formatSkyInstant } from '../shared/sky-clock';
 import type { calculateVedicData } from '../vedic';
 import { GRAHA_NAMES, RASHIS } from './constants';
@@ -13,6 +15,19 @@ import {
 } from './dosha';
 
 export type VedicChartData = Awaited<ReturnType<typeof calculateVedicData>>;
+
+const KAKSHYA_ORDER: readonly AshtakavargaRef[] = ['saturn', 'jupiter', 'mars', 'sun', 'venus', 'mercury', 'moon', 'lagna'];
+
+function formatCurrentKakshya(data: VedicChartData, key: 'saturn' | 'jupiter', lon: number, signIndex: number): string {
+  const degInSign = normalizeDegrees(lon) % 30;
+  const slot = Math.min(7, Math.floor(degInSign / 3.75));
+  const kakshyaLord = KAKSHYA_ORDER[slot]!;
+  const refSign = kakshyaLord === 'lagna' ? data.lagna.signIndex : data.grahas[kakshyaLord].signIndex;
+  const houseFromRef = relativeHouse(signIndex, refSign);
+  const hasBindu = BAV_RULES[key][kakshyaLord].includes(houseFromRef);
+  const lordZh = kakshyaLord === 'lagna' ? '上升' : GRAHA_NAMES[kakshyaLord].zh;
+  return `Kakshya:${lordZh}${hasBindu ? '(献1点)' : '(0点)'}`;
+}
 
 export function buildVedicGocharaSection(
   data: VedicChartData,
@@ -109,10 +124,26 @@ export function buildVedicGocharaSection(
     : jupiterOutlook === 'mixed'
       ? '中性磨合位'
       : `为${TRANSIT_OUTLOOK_LABELS[jupiterOutlook]}`;
+  const refMs = Date.parse(referenceTime);
+  const cycleWindow = Number.isFinite(refMs)
+    ? resolveSaturnCycleWindow(
+        refMs, data.grahas.moon.signIndex, saturn.signIndex, data.basis.zodiacId,
+        Boolean(saturn.sadeSatiPhase), Boolean(saturn.dhaiyaType),
+      )
+    : null;
+  const cycleWindowNote = cycleWindow
+    ? (cycleWindow.endDate
+        ? `（${cycleWindow.label}窗口：${cycleWindow.startDate ?? '1900前'}~${cycleWindow.endDate}）`
+        : cycleWindow.startDate
+          ? `（${cycleWindow.label}：${cycleWindow.startDate} 起${cycleWindow.endDate === null && (saturn.sadeSatiPhase || saturn.dhaiyaType) ? '，止于2100后' : ''}）`
+          : '')
+    : (!saturn.sadeSatiPhase && !saturn.dhaiyaType ? '（未来3年内未入七年半期或小土星期）' : '');
+  const satKakshya = formatCurrentKakshya(data, 'saturn', saturn.lon, saturn.signIndex);
+  const jupKakshya = formatCurrentKakshya(data, 'jupiter', jupiter.lon, jupiter.signIndex);
   const baseSnapshotLines = [
     `参考时刻（排盘基准日快照）：${formatSkyInstant(referenceTime, { timezone: data.input.birth.timezone, timeZoneId: data.input.birth.timeZoneId })}。以下当前过境以${data.partner ? '甲方' : '本命'}月亮与上升为基准${futureTargetYears.length ? `（已按提问年份优先前置未来过境节点与当年年中快照，下方基准日位置仅作对照）` : ''}。`,
-    `- 土星：${saturn.signZh}，月亮起第${saturn.houseFromMoon}宫、上升起第${saturn.houseFromLagna}宫。${saturnStage}。单星吉点 ${saturn.bavBindus}(${TRANSIT_WEIGHT_LABELS[saturn.weight]})、宫位总吉点 ${saturn.savBindus}(${savLabel(saturn.savBindus)})。`,
-    `- 木星：${jupiter.signZh}，月亮起第${jupiter.houseFromMoon}宫、上升起第${jupiter.houseFromLagna}宫，${jupDesc}。单星吉点 ${jupiter.bavBindus}(${TRANSIT_WEIGHT_LABELS[jupiter.weight]})、宫位总吉点 ${jupiter.savBindus}(${savLabel(jupiter.savBindus)})。${jupiter.vedhaActive ? `第${jupiter.vedhaHouse}宫见${jupiter.vedhaPlanets.map((planet) => GRAHA_NAMES[planet].zh).join('、')}形成过境阻滞。` : ''}`,
+    `- 土星：${saturn.signZh}，月亮起第${saturn.houseFromMoon}宫、上升起第${saturn.houseFromLagna}宫。${saturnStage}${cycleWindowNote}。单星吉点 ${saturn.bavBindus}(${TRANSIT_WEIGHT_LABELS[saturn.weight]})、宫位总吉点 ${saturn.savBindus}(${savLabel(saturn.savBindus)})，${satKakshya}。`,
+    `- 木星：${jupiter.signZh}，月亮起第${jupiter.houseFromMoon}宫、上升起第${jupiter.houseFromLagna}宫，${jupDesc}。单星吉点 ${jupiter.bavBindus}(${TRANSIT_WEIGHT_LABELS[jupiter.weight]})、宫位总吉点 ${jupiter.savBindus}(${savLabel(jupiter.savBindus)})，${jupKakshya}。${jupiter.vedhaActive ? `第${jupiter.vedhaHouse}宫见${jupiter.vedhaPlanets.map((planet) => GRAHA_NAMES[planet].zh).join('、')}形成过境阻滞。` : ''}`,
     dashaEvidence,
     doubleTransitEvidence.length ? `- 双重过境：土星与木星同时照临${doubleTransitEvidence.join('、')}。` : '',
     saturn.vedhaActive ? `- 土星${saturn.vedhaKind === 'reverse' ? '反向阻滞' : '过境阻滞'}：月亮起第${saturn.vedhaHouse}宫见${saturn.vedhaPlanets.map((planet) => GRAHA_NAMES[planet].zh).join('、')}。` : '',

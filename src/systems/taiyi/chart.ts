@@ -144,6 +144,7 @@ export function buildTaiyiChart(input: TaiyiInput & { civilParts?: CivilDateTime
   const conditionInput = {
     scope, ganZhi, accumulatedValue, taiyiPosition, taiyiPalace, wenChangPosition, wenChangPalace,
     shiJiPosition, shiJiPalace, lordCount, guestCount, lordGeneral, lordAssistant, guestGeneral, guestAssistant,
+    setGeneral, setAssistant,
   };
   const conditions = evaluateTaiyiConditions(conditionInput);
   const adjudication = evaluateTaiyiAdjudication({ conditions, taiyiPosition, wenChangPosition, shiJiPosition, lordCount, guestCount, setCount });

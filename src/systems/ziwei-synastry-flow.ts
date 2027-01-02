@@ -392,10 +392,14 @@ export function renderZiweiSynastryAnnualSync(
           && item[id].yearlyMutagen.join('/') === layer.mutagen.join('/');
       })) {
         const shortPerson = (person: typeof person1) => `${periodLabel(person.decadalPeriod)}${person.decadal}，流年${person.yearly}`;
-        return `${item.year}年${item.span}：${people.person1}[${shortPerson(person1)}]；${people.person2}[${shortPerson(person2)}]（四化见上【运限合参】）；${decadalWord}互落：${overlap}${decadalOverlap.sameDecadalBranch ? '（同支叠合）' : ''}；${yearlyOverlapText}。`;
+        const resNote = 'resonances' in item && Array.isArray(item.resonances) && item.resonances.length
+          ? `；共振：${item.resonances.join('、')}` : '';
+        return `${item.year}年${item.span}：${people.person1}[${shortPerson(person1)}]；${people.person2}[${shortPerson(person2)}]（四化见上【运限合参】）；${decadalWord}互落：${overlap}${decadalOverlap.sameDecadalBranch ? '（同支叠合）' : ''}；${yearlyOverlapText}${resNote}。`;
       }
       const summarize = (person: typeof person1) => `${periodLabel(person.decadalPeriod)}${person.decadal}，流年${person.yearly}，四化${person.yearlyMutagen.join('、')}`;
-      return `${item.year}年${item.span}：${people.person1}[${summarize(person1)}]；${people.person2}[${summarize(person2)}]；${decadalWord}互落：${overlap}${decadalOverlap.sameDecadalBranch ? '（同支叠合）' : ''}；${yearlyOverlapText}。`;
+      const resNote = 'resonances' in item && Array.isArray(item.resonances) && item.resonances.length
+        ? `；共振：${item.resonances.join('、')}` : '';
+      return `${item.year}年${item.span}：${people.person1}[${summarize(person1)}]；${people.person2}[${summarize(person2)}]；${decadalWord}互落：${overlap}${decadalOverlap.sameDecadalBranch ? '（同支叠合）' : ''}；${yearlyOverlapText}${resNote}。`;
     }),
     sync.limitation,
   ].join('\n');

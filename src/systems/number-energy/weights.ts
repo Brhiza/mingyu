@@ -11,6 +11,40 @@ const weights = {
   embeddedFive: 1.15,
 } as const;
 
+export type MagneticStarTier = 1 | 2 | 3 | 4;
+
+export const MAGNETIC_TIER_LABELS: Readonly<Record<MagneticStarTier, string>> = {
+  1: '一级(强)',
+  2: '二级(中强)',
+  3: '三级(中弱)',
+  4: '四级(弱)',
+};
+
+/** 八星 64 对传统能量强弱四级只读参考表（不改动既有评分公式与 nature 权重）。 */
+export const STAR_TIER_MAP: Readonly<Record<string, MagneticStarTier>> = {
+  // 天医
+  '13': 1, '31': 1, '68': 2, '86': 2, '49': 3, '94': 3, '27': 4, '72': 4,
+  // 生气
+  '14': 1, '41': 1, '67': 2, '76': 2, '39': 3, '93': 3, '28': 4, '82': 4,
+  // 延年
+  '19': 1, '91': 1, '78': 2, '87': 2, '34': 3, '43': 3, '26': 4, '62': 4,
+  // 伏位
+  '11': 1, '22': 1, '88': 2, '99': 2, '66': 3, '77': 3, '33': 4, '44': 4,
+  // 绝命
+  '12': 1, '21': 1, '69': 2, '96': 2, '48': 3, '84': 3, '37': 4, '73': 4,
+  // 五鬼
+  '18': 1, '81': 1, '79': 2, '97': 2, '36': 3, '63': 3, '24': 4, '42': 4,
+  // 六煞
+  '16': 1, '61': 1, '47': 2, '74': 2, '38': 3, '83': 3, '29': 4, '92': 4,
+  // 祸害
+  '17': 1, '71': 1, '89': 2, '98': 2, '46': 3, '64': 3, '23': 4, '32': 4,
+};
+
+export function lookupStarTier(pair: string): { tier: MagneticStarTier; tierLabel: string } | null {
+  const tier = Object.hasOwn(STAR_TIER_MAP, pair) ? STAR_TIER_MAP[pair] : undefined;
+  return tier ? { tier, tierLabel: MAGNETIC_TIER_LABELS[tier] } : null;
+}
+
 export interface MagneticScorePair {
   nature: keyof typeof values;
   modifiers?: readonly { digit: 0 | 5 }[];

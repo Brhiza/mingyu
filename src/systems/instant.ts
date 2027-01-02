@@ -204,9 +204,31 @@ function render(data: InstantData, question: string, options?: Input['prompt']) 
       const favEls = data.bazi.usefulStrategy?.favorable ?? [];
       const wuxingMatch = data.ziwei.fiveElementsClass.match(/[木火土金水]/u)?.[0] ?? '';
       const lifePalace = data.ziwei.palaces.find((p) => p.name === '命宫');
-      const jiStar = data.ziwei.palaces.flatMap((p) => [...p.majorStars, ...p.minorStars].filter((s) => s.mutagen === '忌').map((s) => `${s.name}@${p.name}`)).slice(0, 2);
-      const bureauFit = wuxingMatch && favEls.length ? (favEls.includes(wuxingMatch) ? `紫微${data.ziwei.fiveElementsClass}顺应八字喜用(${favEls.join('、')})` : `紫微${data.ziwei.fiveElementsClass}非八字主喜用(${favEls.join('、')})`) : '';
-      return `【双盘即时互证】\n${[bureauFit, lifePalace ? `命宫${lifePalace.earthlyBranch}${lifePalace.majorStars.length ? `(${lifePalace.majorStars.map((s) => s.name).join('、')})` : '(空宫借对)'}` : '', jiStar.length ? `生年化忌：${jiStar.join('、')}` : ''].filter(Boolean).join('；')}。`;
+      const allMutagens = data.ziwei.palaces.flatMap((p) =>
+        [...p.majorStars, ...p.minorStars]
+          .filter((s) => s.mutagen)
+          .map((s) => ({ kind: s.mutagen!, text: `${s.name}化${s.mutagen}@${p.name}` })),
+      );
+      const jiMutagens = allMutagens.filter((m) => m.kind === '忌').map((m) => m.text);
+      const otherMutagens = allMutagens.filter((m) => m.kind !== '忌').map((m) => m.text);
+      const selfFlying = lifePalace?.flyingTransformations
+        .filter((f) => f.relation === 'self')
+        .map((f) => `自化${f.mutagen}(${f.star})`) ?? [];
+      const lifeMajors = lifePalace?.majorStars.map((s) => formatZiweiStarLabel(s)).join('、') || '';
+      const lifeDesc = lifePalace
+        ? `命宫${lifePalace.earthlyBranch}${lifeMajors ? `(${lifeMajors})` : '(空宫借对)'}${selfFlying.length ? `·${selfFlying.join('/')}` : ''}`
+        : '';
+      const bureauFit = wuxingMatch && favEls.length
+        ? (favEls.includes(wuxingMatch) ? `紫微${data.ziwei.fiveElementsClass}顺应八字喜用(${favEls.join('、')})` : `紫微${data.ziwei.fiveElementsClass}非八字主喜用(${favEls.join('、')})`)
+        : '';
+      const strengthNote = data.bazi.strength?.status ? `八字${data.bazi.strength.status}` : '';
+      return `【双盘即时互证】\n${[
+        strengthNote,
+        bureauFit,
+        lifeDesc,
+        otherMutagens.length ? `生年禄权科：${otherMutagens.join('、')}` : '',
+        jiMutagens.length ? `生年化忌：${jiMutagens.join('、')}` : '',
+      ].filter(Boolean).join('；')}。`;
     })() : '',
     calendarWarnings ? `【历法差异】\n${calendarWarnings}` : '',
     data.bazi && (data.input.baziRules || options?.schools?.length) ? `【八字排盘口径】\n${formatBaziRuleSummary(data.input.baziRules, 'natal')}。` : '',

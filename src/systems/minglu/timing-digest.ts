@@ -1,6 +1,8 @@
 import { buildAstrolabeCompactProfection } from '../astrolabe/compact-fortune';
 import { buildLightweightOuterTransitSection } from '../astrolabe/compact-transit';
 import { extractNamedPromptBlock } from '../hecan/evidence';
+import { extractCompactTimingLine } from '../hecan/timing-evidence';
+import type { HecanComputedEntry, HecanSystemId } from '../hecan/meta';
 import { mingluBaziTiming, type MingluComputed } from './chart-cache';
 
 function appendToBalancedYearTokens(
@@ -253,11 +255,53 @@ export function buildCompactTimingText(
   const baziTimingLine = formatBaziDigest(computed, question, isMinor);
   const ziweiTimingLine = formatZiweiDigest(computed, question, isMinor);
   const astroTimingLine = formatAstrolabeDigest(computed, question);
+  const hecanTiming = (id: HecanSystemId, result: { data: unknown; prompt: { text: string } } | null | undefined) => {
+    if (!result) return '';
+    const entry: HecanComputedEntry = {
+      systemId: id,
+      payload: result.data && typeof result.data === 'object' && 'input' in result.data && typeof (result.data as { input?: unknown }).input === 'object'
+        ? { ...((result.data as { input?: Record<string, unknown> }).input ?? {}) }
+        : {},
+      result,
+    };
+    return extractCompactTimingLine(id, entry) ?? '';
+  };
+  const qizhengTimingLine = hecanTiming('qizheng', computed.qizhengResult);
+  const vedicTimingLine = hecanTiming('vedic', computed.vedicResult);
+  const suyaoTimingLine = hecanTiming('suyao', computed.suyaoResult);
+  const hdTimingLine = hecanTiming('human-design', computed.humanDesignResult);
+  const qimenTimingLine = computed.qimenLifetimeResult
+    ? (() => {
+        const qd = computed.qimenLifetimeResult.data as { stages?: Array<{ title?: string; startTimestamp?: number; endTimestamp?: number }> };
+        const refMs = Date.parse(computed.subsystemSources.timingReference ?? computed.subsystemSources.currentTime ?? '');
+        const stage = Number.isFinite(refMs)
+          ? qd.stages?.find((s) => (s.startTimestamp ?? -Infinity) <= refMs && refMs < (s.endTimestamp ?? Infinity))
+          : qd.stages?.[0];
+        return stage?.title ? `${stage.title}` : (qd.stages?.length ? `终身局分${qd.stages.length}阶段` : '');
+      })()
+    : '';
+  const mayaTimingLine = computed.mayaResult
+    ? (() => {
+        const md = computed.mayaResult.data as {
+          personalYear?: { fullName?: string; kin?: number };
+          castle?: { nameZh?: string; themeZh?: string };
+        };
+        const py = md.personalYear?.fullName ? `个人流年${md.personalYear.fullName}` : '';
+        const cs = md.castle?.nameZh ? `${md.castle.nameZh}` : '';
+        return [py, cs].filter(Boolean).join('｜');
+      })()
+    : '';
 
   const lines = [
     baziTimingLine ? `- 八字（独立）：${baziTimingLine}` : '',
     ziweiTimingLine ? `- 紫微（独立）：${ziweiTimingLine}` : '',
     astroTimingLine ? `- 西洋星盘（独立）：${astroTimingLine}` : '',
+    qizhengTimingLine ? `- 七政四余（独立）：${qizhengTimingLine}` : '',
+    qimenTimingLine ? `- 奇门终身局（独立）：${qimenTimingLine}` : '',
+    vedicTimingLine ? `- 印度占星（独立）：${vedicTimingLine}` : '',
+    suyaoTimingLine ? `- 宿曜占星（独立）：${suyaoTimingLine}` : '',
+    hdTimingLine ? `- 人类图（独立）：${hdTimingLine}` : '',
+    mayaTimingLine ? `- 玛雅历（独立）：${mayaTimingLine}` : '',
   ].filter(Boolean);
   if (!lines.length) return '';
   return `【近期动态窗口（各体系独立，不跨盘合分）】\n${lines.join('\n')}`;

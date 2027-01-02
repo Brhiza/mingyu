@@ -1,4 +1,5 @@
 import { parseQuestionContext, type QuestionTopic } from './question-context';
+import { formatCappedList } from './shared/list-format';
 
 export const HETU_WUXING_BY_DIGIT = ['土', '水', '火', '木', '金', '土', '水', '火', '木', '金'] as const;
 
@@ -60,11 +61,20 @@ const SSGW_FALLBACK_CUE: Record<FocusTopic, string> = {
 export function buildSsgwTopicFocus(data: SsgwTopicData, question: string, selected?: QuestionTopic): string {
   const topic = resolveTopic(question, selected);
   if (!topic) return '';
-  const title = TOPIC_TITLES[topic];
-  const pattern = SSGW_KEY_RE[topic];
-  const matched = Object.entries(data.details)
-    .filter(([k, v]) => !SSGW_SKIP_KEYS.has(k) && v.trim() && pattern.test(k))
-    .slice(0, 3);
+  const allTopics: FocusTopic[] = selected
+    ? [topic]
+    : [...new Set([topic, ...(parseQuestionContext(question.trim()).allTopics ?? []).filter((t): t is FocusTopic => t !== 'general')])];
+  const title = allTopics.map((t) => TOPIC_TITLES[t]).join('·');
+  const seenKeys = new Set<string>();
+  const matched: Array<[string, string]> = [];
+  for (const t of allTopics) {
+    const pattern = SSGW_KEY_RE[t];
+    for (const [k, v] of Object.entries(data.details)) {
+      if (SSGW_SKIP_KEYS.has(k) || !v.trim() || !pattern.test(k) || seenKeys.has(k)) continue;
+      seenKeys.add(k);
+      matched.push([k, v.trim()]);
+    }
+  }
   const fortune = data.details['吉凶']?.trim() || data.title;
   const core = data.details['此签核心']?.trim() || data.details['核心寓意']?.trim() || data.poem;
   const advice = data.details['行动建议']?.trim();
@@ -72,9 +82,9 @@ export function buildSsgwTopicFocus(data: SsgwTopicData, question: string, selec
   const gz = `${data.ganzhi.year}年 ${data.ganzhi.month}月 ${data.ganzhi.day}日 ${data.ganzhi.hour}时`;
 
   const detailLine = matched.length
-    ? `分类实盘命中：${matched.map(([k, v]) => `「${k}」${v.trim()}`).join('；')}`
+    ? `分类实盘命中：${formatCappedList(matched, 6, { sep: '；', unit: '项', render: ([k, v]) => `「${k}」${v}` })}`
     : `分类实盘检索：第${data.number}签未单列「${title}」分类键，依签诗与核心寓意落位（${core}）。`;
-  const boundary = topic === 'guaishen' ? '；注意：传统签文非医疗诊断，身体不适请正规就医。' : '';
+  const boundary = allTopics.includes('guaishen') ? '；注意：传统签文非医疗诊断，身体不适请正规就医。' : '';
 
   return [
     `【三山灵签占事专轴·${title}】`,

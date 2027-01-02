@@ -2,6 +2,7 @@ import { isProxyDivination } from '../shared/querent-gender';
 import { getSixtyCycleIndex, getSixtyCycleName, getYearSixtyCycle } from '../ganzhi-foundation';
 import { BEIJING_TIMEZONE_HOURS, createUtcTimestamp, getCivilDateTimeAtFixedOffset } from '../shared/fixed-offset-time';
 import { getLunarDayAt } from '../lunar-calendar';
+import { resolveExplicitLunarBirthToSolar } from '../shared/lunar-birth';
 
 /** 同一课换题可以换年命，不能改变四课三传。无主体的首字段仅供核对本命落位，不参与行年或毕法。 */
 function inspectLifeYear(question: string, timestamp: number) {
@@ -12,7 +13,32 @@ function inspectLifeYear(question: string, timestamp: number) {
   // 只重排紧邻的公历出生表述，保留主体限定、日期校验和多人排除。
   const text = question.normalize('NFKC')
     .replace(/(\d{4}年(?:\d{1,2}月\d{1,2}[日号])?)\s*出生/gu, '出生于$1');
-  if (/农历|阴历|夏历/u.test(text)) return '含农历标注，请单列本人公历出生日期';
+  if (/农历|阴历|夏历/u.test(text)) {
+    if (isProxyDivination(text) || /双方|两人|我们俩/u.test(text)) return identity;
+    const otherLunar = /(?:对方|朋友|女友|男友|伴侣|家人|丈夫|妻子|父亲|母亲|哥哥|弟弟|姐姐|妹妹|孩子|儿子|女儿|他|她)(?:是|于|的)?\s*(?:\d{4}|出生|生于|资料|背景|信息|性别|农历|阴历|夏历)/u;
+    if (otherLunar.test(text) || /\d{4}年生(?!产|活|意)/u.test(text)) return identity;
+    const lunarSubjects = [...text.matchAll(/所问对象:\s*([^|\n]*)/gu)];
+    if (lunarSubjects.length > 1 || lunarSubjects.some((m) => m[1].trim() !== '自己')) return identity;
+    const normalizedLunar = text.replace(/夏历/gu, '农历');
+    if (!/(?:农历|阴历)\s*\d{4}\s*年/u.test(normalizedLunar)) return '含农历标注，请单列本人公历出生日期';
+    if ((normalizedLunar.match(/出生|生于/gu) ?? []).length !== 1) return identity;
+    const selfLunar = /(?:^|[\s,。;!?])(?:我|本人)[\s,]*(?:是?(?:男|女)(?:士|生|性)?[\s,。;]*)?(?:出生于?|生于)\s*(?:农历|阴历)\s*\d{4}年/u;
+    const tagLunar = /(?:^|[|\n\s]|【求测背景】|本人)出生日期:\s*(?:农历|阴历)\s*\d{4}年/u;
+    if (!selfLunar.test(normalizedLunar) && !tagLunar.test(normalizedLunar)) return identity;
+    const resolved = resolveExplicitLunarBirthToSolar(normalizedLunar);
+    if (!resolved.ok) return resolved.reason;
+    if (resolved.year < 1800 || resolved.year > 2200) return '请核对出生年（1800–2200）';
+    if (createUtcTimestamp(resolved.year, resolved.month - 1, resolved.day, -BEIJING_TIMEZONE_HOURS) > timestamp) return after;
+    const nominalAge = getLunarDayAt(timestamp).getYear() - resolved.lunarYear + 1;
+    if (nominalAge < 1) return after;
+    const sexes = new Set([...text.matchAll(/(?:性别:\s*|(?:^|[\s,。;!?])(?:我|本人)[\s,]*是?)(男|女)(?:生|士|性)?(?=$|[|\s,。;!?]|出生|生于)/gu)].map((m) => m[1]));
+    const gender = sexes.size === 1 ? [...sexes][0] : undefined;
+    const birthCycle = getYearSixtyCycle(resolved.lunarYear);
+    const male = getSixtyCycleName(getSixtyCycleIndex('丙寅') + nominalAge - 1);
+    const female = getSixtyCycleName(getSixtyCycleIndex('壬申') - nominalAge + 1);
+    const selected = gender === '男' ? male : gender === '女' ? female : undefined;
+    return { birthCycle, nominalAge, gender, male, female, selected, precise: true, pendingSubject: false };
+  }
   if (isProxyDivination(text) || /双方|两人|我们俩/u.test(text)) return identity;
   const other = /(?:对方|朋友|女友|男友|伴侣|家人|丈夫|妻子|父亲|母亲|哥哥|弟弟|姐姐|妹妹|孩子|儿子|女儿|他|她)(?:是|于|的)?\s*(?:\d{4}|出生|生于|资料|背景|信息|性别)/u;
   if (other.test(text) || /\d{4}年生(?!产|活|意)/u.test(text)) return identity;

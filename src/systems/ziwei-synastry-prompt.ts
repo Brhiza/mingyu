@@ -1,3 +1,4 @@
+import { formatCappedList } from './shared/list-format';
 import { natalSchoolEvidence } from './shared/natal-school-evidence';
 import { promptSynastryNames } from '../prompt/prompt-question';
 import { evaluateZiweiSchoolAlgorithms } from './school-algorithms/ziwei';
@@ -26,7 +27,7 @@ import {
   resolveEffectiveZiweiSynastryRelationship,
 } from './ziwei-synastry-topic';
 import { sanitizeMinorRomanceWording } from './minor-guard';
-import { scoreZiweiSynastry } from './ziwei-synastry-balance';
+import { scoreZiweiSynastry, summarizeQuanKeCrossBalance } from './ziwei-synastry-balance';
 import type {
   ZiweiSynastryData,
   ZiweiSynastryFact,
@@ -66,21 +67,27 @@ function mergeFlyingRelief(factors: readonly string[]): string[] {
 export function formatZiweiSynastryFlyingBalance(
   balance: ZiweiSynastryFlyingBalance,
   people: Record<ZiweiSynastryPersonId, string>,
-  options?: { compact?: boolean; extraOverlays?: readonly string[] },
+  options?: { compact?: boolean; extraOverlays?: readonly string[]; crossFlying?: ReturnType<typeof locateCrossFlying> },
 ): string {
   const replaceNames = (text: string) => substituteSynastryNames(text, people);
   const scoreLine = scoreZiweiSynastry(balance).summary;
+  const quanKe = options?.crossFlying ? summarizeQuanKeCrossBalance(options.crossFlying, balance.relationship) : undefined;
+  const quanKeLine = quanKe && (quanKe.p1ToP2Count > 0 || quanKe.p2ToP1Count > 0)
+    ? `权/科助力项（只读辅助，不计入上方分值）：${people.person1}→${people.person2} ${quanKe.p1ToP2Count}路[${quanKe.p1ToP2Summary.join('、') || '无'}] ｜ ${people.person2}→${people.person1} ${quanKe.p2ToP1Count}路[${quanKe.p2ToP1Summary.join('、') || '无'}]`
+    : '';
   const luLine = [
     scoreLine,
+    quanKeLine,
     `互禄与飞禄牵引方向：${replaceNames(balance.luPattern)}`,
-    `  - ${people.person1}→${people.person2}：${balance.p1ToP2Lu.slice(0, 6).join('、') || catalog.prompt.noCoreLu}`,
-    `  - ${people.person2}→${people.person1}：${balance.p2ToP1Lu.slice(0, 6).join('、') || catalog.prompt.noCoreLu}`,
-  ].join('\n');
+    `  - ${people.person1}→${people.person2}：${formatCappedList(balance.p1ToP2Lu, 6) || catalog.prompt.noCoreLu}`,
+    `  - ${people.person2}→${people.person1}：${formatCappedList(balance.p2ToP1Lu, 6) || catalog.prompt.noCoreLu}`,
+  ].filter(Boolean).join('\n');
 
   const formatSideJi = (source: ZiweiSynastryPersonId, target: ZiweiSynastryPersonId, limit = 12) => {
     const from = people[source];
     const to = people[target];
-    const list = balance.jiModulations.filter((item) => item.direction === `${source}->${target}`);
+    const list = [...balance.jiModulations.filter((item) => item.direction === `${source}->${target}`)]
+      .sort((a, b) => Number(b.status === '叠忌承压') - Number(a.status === '叠忌承压'));
     if (options?.compact && list.length) {
       const grouped = new Map<string, { sources: string[]; jiStars: Set<string>; relief: string[]; aggr: string[]; status: string }>();
       for (const item of list.slice(0, limit)) {
@@ -90,7 +97,7 @@ export function formatZiweiSynastryFlyingBalance(
         entry.sources.push(`${item.sourcePalace}${item.sourceType}(${item.star})`);
         entry.jiStars.add(item.star);
         for (const r of item.reliefFactors) if (!entry.relief.includes(r)) entry.relief.push(r);
-        for (const a of (item.aggravationFactors ?? []).slice(0, 3)) if (!entry.aggr.includes(a)) entry.aggr.push(a);
+        for (const a of (item.aggravationFactors ?? [])) if (!entry.aggr.includes(a)) entry.aggr.push(a);
         grouped.set(key, entry);
       }
       const items = [...grouped.entries()].map(([targetKey, g]) => {
@@ -102,9 +109,10 @@ export function formatZiweiSynastryFlyingBalance(
             .replace(/^同宫.+?(?:飞禄|本命.+?化禄)\(([^)]+)\)与([^忌]+)忌同宫（吉煞交错\/禄忌交战）$/, '同宫禄($1)+$2忌交错')
             .replace(/^同宫.+?化禄（禄忌交战）$/, '同宫禄忌交错'));
         const finalAggr = hasMultiStack ? [`跨盘${g.sources.length}路叠忌`, ...cleanAggr] : cleanAggr;
-        const uniqueAggr = [...new Set(finalAggr)].slice(0, 4);
-        const aggr = uniqueAggr.length ? `｜叠险：${uniqueAggr.map(replaceNames).join('、')}` : '';
-        const rawRelief = mergeFlyingRelief(g.relief).slice(0, 6).map((r) => {
+        const uniqueAggr = [...new Set(finalAggr)];
+        const aggrText = formatCappedList(uniqueAggr, 4, { render: replaceNames });
+        const aggr = aggrText ? `｜叠险：${aggrText}` : '';
+        const rawRelief = mergeFlyingRelief(g.relief).map((r) => {
           if (r.startsWith('仅同星禄忌交战')) return replaceNames(r);
           const m = /(?:飞禄|化禄)\(([^)]+)\)同宫缓解/.exec(r);
           if (m?.[1] && g.jiStars.has(m[1])) {
@@ -112,7 +120,7 @@ export function formatZiweiSynastryFlyingBalance(
           }
           return replaceNames(r);
         });
-        const relief = rawRelief.join('、') || catalog.prompt.noRelief;
+        const relief = formatCappedList(rawRelief, 6) || catalog.prompt.noRelief;
         return `${from}${g.sources.join('/')}→${targetKey}［${g.status}：${relief}${aggr}］`;
       });
       if (list.length > limit) items.push(`${from}侧另有 ${list.length - limit} 项飞忌`);
@@ -123,8 +131,9 @@ export function formatZiweiSynastryFlyingBalance(
       status, reliefFactors, aggravationFactors,
     }) => {
       const displayTargetPalace = oppClashTarget ? `${targetPalace}［忌冲${oppClashTarget}］` : targetPalace;
-      const aggr = aggravationFactors?.length ? `｜叠险：${aggravationFactors.slice(0, 3).map(replaceNames).join('、')}` : '';
-      const relief = mergeFlyingRelief(reliefFactors).slice(0, 6).map(replaceNames).join('、') || catalog.prompt.noRelief;
+      const aggrText = aggravationFactors?.length ? formatCappedList(aggravationFactors, 3, { render: replaceNames }) : '';
+      const aggr = aggrText ? `｜叠险：${aggrText}` : '';
+      const relief = formatCappedList(mergeFlyingRelief(reliefFactors), 6, { render: replaceNames }) || catalog.prompt.noRelief;
       return `${from}${sourcePalace}${sourceType}(${star})→${to}${displayTargetPalace}${targetBody ? '(身)' : ''}(${targetBranch})［${status}：${relief}${aggr}］`;
     });
     if (list.length > limit) shown.push(`${from}侧另有 ${list.length - limit} 项飞忌`);
@@ -203,7 +212,7 @@ export async function renderZiweiSynastryPrompt(
   const chosen = suppressRomantic && rawChosen ? sanitizeMinorRomanceWording(rawChosen) : rawChosen;
   const rawCrossFlying = options?.schools?.includes('feixing')
     ? selected
-      ? `【宫干化星跨盘定位】\n按来源宫干四化表，在对方本命盘查找同名星曜；不判断跨盘自化，也不计算运限。\n${formatCrossFlying(selected.evidence.crossFlying ?? preparedCrossFlying ?? locateCrossFlying(selected.natal.person1, selected.natal.person2), people)}`
+      ? `【宫干化星跨盘定位】\n按来源宫干四化表在对方本命盘定位同名星曜，附跨盘互飞闭环、连环转忌、暗合宫与目标宫离心自化标注；不计算运限跨盘飞化。\n${formatCrossFlying(selected.evidence.crossFlying ?? preparedCrossFlying ?? locateCrossFlying(selected.natal.person1, selected.natal.person2), people)}`
       : '【宫干化星跨盘定位】\n尚未选定双方出生候选；全部候选比较不汇总此项，选定双方候选后可查看。'
     : '';
   const crossFlying = suppressRomantic && rawCrossFlying ? sanitizeMinorRomanceWording(rawCrossFlying) : rawCrossFlying;
@@ -291,7 +300,11 @@ export async function renderZiweiSynastryPrompt(
         .map((o) => `${people.person1}${o.sourcePalace}${o.sourceBody ? '(身)' : ''}（${o.sourceMajorStars.join('、') || '空宫'}）叠${people.person2}${o.targetPalace}${o.targetBody ? '(身)' : ''}（${o.targetMajorStars.join('、') || '空宫'}）于${o.earthlyBranch}宫`)
     : [];
   const rawFlyingBalance = selected
-    ? `【双向飞化与宫位制衡关系】\n${formatZiweiSynastryFlyingBalance(selected.evidence.flyingBalance, people, { compact: !isFull, extraOverlays: extraMobilityOverlays })}`
+    ? `【双向飞化与宫位制衡关系】\n${formatZiweiSynastryFlyingBalance(selected.evidence.flyingBalance, people, {
+        compact: !isFull,
+        extraOverlays: extraMobilityOverlays,
+        crossFlying: selected.evidence.crossFlying ?? preparedCrossFlying ?? locateCrossFlying(selected.natal.person1, selected.natal.person2),
+      })}`
     : '';
   const flyingBalanceText = suppressRomantic && rawFlyingBalance ? sanitizeMinorRomanceWording(rawFlyingBalance) : rawFlyingBalance;
   const g1 = data.input.person1.gender === 'male' ? '（男）' : data.input.person1.gender === 'female' ? '（女）' : '';

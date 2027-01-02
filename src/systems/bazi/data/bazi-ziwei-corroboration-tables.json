@@ -25,5 +25,12 @@
   },
   "assess": {"sha": {"baziRule": "羊刃", "baziKey": "bazi.yang-ren-position", "starLabel": "煞曜", "absentStars": "擎羊、陀罗、火星或铃星"}, "gui": {"baziRule": "天乙贵人", "baziKey": "bazi.tianyi-position", "starLabel": "贵人星", "absentStars": "左辅、右弼、天魁或天钺"}},
   "balanceGroups": {"resonances": {"label": "相互印证/同向共振", "basis": "成立条件", "empty": "两盘未检出显著同向叠加信号，以各自单盘主线独立参看。"}, "complements": {"label": "互补线索", "basis": "互补边界", "empty": ""}, "tensions": {"label": "冲突/分歧制衡", "basis": "制衡条件", "empty": "两盘格局与强弱未检出显著结构张力。"}},
+  "extraPairs": [
+    {"id": "yima-tianma", "label": "驿马×天马", "baziShensha": ["驿马"], "ziweiStars": ["天马"]},
+    {"id": "lushen-lucun", "label": "禄神×禄存/化禄", "baziShensha": ["禄神"], "ziweiStars": ["禄存"], "matchMutagen": "禄"},
+    {"id": "taohua-luanxi", "label": "红鸾/天喜/桃花×同名曜", "baziShensha": ["红鸾", "天喜", "桃花"], "ziweiStars": ["红鸾", "天喜", "咸池"]},
+    {"id": "kongwang-kongjie", "label": "空亡×空劫截旬", "baziShensha": ["空亡"], "ziweiStars": ["地空", "地劫", "截空", "截路", "旬空", "空亡"]},
+    {"id": "wenchang-changqu", "label": "文昌贵人×昌曲", "baziShensha": ["文昌贵人"], "ziweiStars": ["文昌", "文曲"]}
+  ],
   "timingBoundary": "同一瞬时对照。八字岁运与紫微大限、流年各循本门历法；喜忌及禄忌落点仅供条件互证。"
 }

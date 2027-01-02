@@ -13,7 +13,8 @@ import { formatDecadalAge } from './decadal-window';
 import { resolveBaziRules } from '../defaults';
 import { getSolarTermPillarsAt } from '../calendar';
 import { baziAgeBoundaryLabel, baziNominalAge, buildLocatedBaziDynamicTriggers, resolveFlowYearAndGanZhi } from './fortune';
-import { resolveBaziTermTimestamp } from './pillars';
+import { baziFlowAtBeijingInstant } from './flow-boundaries';
+import { buildPillarFact, resolveBaziTermTimestamp } from './pillars';
 import { baziPromptTask } from './prompt-options';
 import { buildSchoolConsensusSummary, evaluateBaziSchoolAlgorithms } from './school-algorithms';
 import { formatSchoolAlgorithmSection } from '../school-algorithms/format';
@@ -169,9 +170,28 @@ export async function renderBaziPrompt(data: Data, question: string, options: Op
   const birthDate = natalCivilDay(chart.basis.utcTimestamp, zone);
   const ref = Number.isFinite(refParsedTs) ? natalCivilDay(refParsedTs, zone) : undefined;
   const { isMinor: baziIsMinor, anchor } = natalAge(birthDate, ref, question);
+  const noGenderFortuneShensha = !fortune && maxPromptLayerIndex >= 0 && Number.isFinite(refParsedTs) && !beforeBirth
+    ? (() => {
+        const flow = baziFlowAtBeijingInstant(refParsedTs, data.input.rules);
+        const dayGan = chart.pillars.day.gan;
+        const earthRule = data.input.rules?.earthRule;
+        const active = [
+          { id: 'year' as const, pillar: buildPillarFact(flow.year, dayGan, false, earthRule) },
+          { id: 'month' as const, pillar: buildPillarFact(flow.month, dayGan, false, earthRule) },
+          { id: 'day' as const, pillar: buildPillarFact(flow.day, dayGan, false, earthRule) },
+          { id: 'hour' as const, pillar: buildPillarFact(flow.hour, dayGan, false, earthRule) },
+        ].filter((layer) => layerOrder.indexOf(layer.id) <= maxPromptLayerIndex);
+        return {
+          active,
+          shensha: calculateFortuneShensha(chart.pillars, active, undefined, resolveBaziRules(data.input.rules)),
+        };
+      })()
+    : undefined;
   const fortuneShenshaText = located && maxPromptLayerIndex >= 0
     ? formatFortuneShensha(located.shensha, activeLayers.map((layer) => layer.id), isFull, isFull, !isFull, baziIsMinor)
-    : '';
+    : noGenderFortuneShensha
+      ? formatFortuneShensha(noGenderFortuneShensha.shensha, noGenderFortuneShensha.active.map((layer) => layer.id), isFull, isFull, !isFull, baziIsMinor)
+      : '';
   const { sections: natalSections, patternRelations } = formatBaziCoreNatalSections({
     chart,
     gender: data.input.gender,
@@ -202,8 +222,16 @@ export async function renderBaziPrompt(data: Data, question: string, options: Op
       fortuneSection = `【大运】\n${lines.join('\n')}`;
     }
   }
+  const noGenderTriggersText = !dynamicTriggers?.reference && noGenderFortuneShensha
+    ? (() => {
+        const byId = Object.fromEntries(noGenderFortuneShensha.active.map((item) => [item.id, item.pillar]));
+        const trig = buildBaziDynamicTriggers(chart.pillars, byId, chart.usefulGod);
+        return formatBaziDynamicTriggers(trig, maxPromptLayerIndex);
+      })()
+    : '';
   const referenceTriggers = maxPromptLayerIndex >= 0 && dynamicTriggers?.reference
-    ? formatBaziDynamicTriggers(dynamicTriggers.reference, maxPromptLayerIndex) : '';
+    ? formatBaziDynamicTriggers(dynamicTriggers.reference, maxPromptLayerIndex)
+    : noGenderTriggersText;
   const timelineSection = scope === 'full' && 'timeline' in data && data.timeline
     ? formatBaziTimelineSection(data.timeline, chart.basis.timezone, layerLabels, formatTzWindow)
     : '';

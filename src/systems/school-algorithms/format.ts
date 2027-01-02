@@ -1,7 +1,65 @@
 import { formatSections } from '../shared/declarative';
-import type { SchoolAlgorithmEvaluation } from './shared';
+import { formatCappedList } from '../shared/list-format';
+import type { SchoolAlgorithmEvaluation, SchoolStructuredVerdict } from './shared';
 import { selectedSchoolGuides } from '../../prompt/schools';
 import type { Method } from '../../method-meta';
+
+function normalizeSignalKey(text: string): string {
+  return text.trim().replace(/[。；，\s]+$/gu, '').replace(/\s+/g, '');
+}
+
+/** 跨流派事实对照：仅汇总支持/制约交集、独有立场与分数区间，不跨流派加权、排序或合分。 */
+export function buildCrossSchoolConsensus(items: readonly SchoolAlgorithmEvaluation[]): string {
+  const withVerdict = items.filter(
+    (item): item is SchoolAlgorithmEvaluation & { structuredVerdict: SchoolStructuredVerdict } => Boolean(item.structuredVerdict),
+  );
+  if (withVerdict.length < 2) return '';
+
+  const collectShared = (pick: (v: SchoolStructuredVerdict) => readonly string[]): string[] => {
+    const counts = new Map<string, { label: string; count: number }>();
+    for (const item of withVerdict) {
+      const seen = new Set<string>();
+      for (const raw of pick(item.structuredVerdict)) {
+        const label = raw.trim();
+        const key = normalizeSignalKey(label);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        const existing = counts.get(key);
+        if (existing) existing.count += 1;
+        else counts.set(key, { label, count: 1 });
+      }
+    }
+    return [...counts.values()].filter((entry) => entry.count >= 2).map((entry) => entry.label);
+  };
+
+  const sharedFav = collectShared((v) => v.favorableSignals);
+  const sharedRisk = collectShared((v) => v.riskSignals);
+  const stanceEntries = withVerdict.map((item) => ({
+    name: item.label.replace(/口径$/u, ''),
+    stance: item.structuredVerdict.stance.trim(),
+  }));
+  const uniqueStances = [...new Set(stanceEntries.map((s) => s.stance).filter(Boolean))];
+  const stancePart = uniqueStances.length <= 1 && uniqueStances[0]
+    ? `各派立场一致（${uniqueStances[0]}）`
+    : `各派立场侧重：${stanceEntries.map((s) => `${s.name}＝${s.stance}`).join('／')}`;
+
+  const scores = withVerdict
+    .map((item) => item.structuredVerdict.score)
+    .filter((score): score is number => typeof score === 'number' && Number.isFinite(score));
+  const scorePart = scores.length >= 2
+    ? `参考分分布 ${Math.min(...scores)}–${Math.max(...scores)}（极差 ${Math.max(...scores) - Math.min(...scores)}，不作均分或排序）`
+    : '';
+
+  const parts = [
+    stancePart,
+    sharedFav.length ? `共现支持：${formatCappedList(sharedFav, 4)}` : '',
+    sharedRisk.length ? `共现制约：${formatCappedList(sharedRisk, 4)}` : '',
+    scorePart,
+  ].filter(Boolean);
+  return parts.length ? `【跨流派事实对照】${parts.join('；')}。` : '';
+}
+
+const EXISTING_CONSENSUS_RE = /跨流派共识|流派共识|跨流派事实对照/u;
 
 /** 只读取所选方法对应的盘面事实，给不产生评分或裁定的取证法使用。 */
 export function readingEvidence<Id extends string>(
@@ -12,7 +70,11 @@ export function readingEvidence<Id extends string>(
   return formatSections([{ title: '流派算法口径核验', lines }]);
 }
 
-export function formatSchoolAlgorithmSection(items: readonly SchoolAlgorithmEvaluation[], consensusSummary?: string): string {
+export function formatSchoolAlgorithmSection(
+  items: readonly SchoolAlgorithmEvaluation[],
+  consensusSummary?: string,
+  options?: { skipAutoConsensus?: boolean },
+): string {
   if (!items.length) return '';
   const lines = items.flatMap(({ label, ruleFocus, findings, structuredVerdict: verdict }) => {
     const out: string[] = [];
@@ -48,5 +110,9 @@ export function formatSchoolAlgorithmSection(items: readonly SchoolAlgorithmEval
   if (items.some(item => item.structuredVerdict?.score !== undefined)) {
     lines.push('分值仅表示项目规则下的相对倾向，不代表现实概率，不跨流派加权、排序或合分。');
   }
-  return formatSections([{ title: '流派算法口径核验', lines: [...lines, consensusSummary?.trim()] }]);
+  const trimmedConsensus = consensusSummary?.trim();
+  const autoConsensus = !options?.skipAutoConsensus && !(trimmedConsensus && EXISTING_CONSENSUS_RE.test(trimmedConsensus))
+    ? buildCrossSchoolConsensus(items)
+    : '';
+  return formatSections([{ title: '流派算法口径核验', lines: [...lines, trimmedConsensus, autoConsensus] }]);
 }

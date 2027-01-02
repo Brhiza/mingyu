@@ -409,3 +409,50 @@ function yearlyMonthSummary(segments: YearlyMonthSegment[]): YearlyMonthSlice {
     note: segments.length === 1 ? first.note : `${usable.length && usable.length !== segments.length ? '仅出生后' : ''}按有效时长统计，详见各段。`,
   };
 }
+
+export interface FortuneStreakWindow {
+  kind: 'favorable' | 'caution';
+  startLabel: string;
+  endLabel: string;
+  length: number;
+  avgScore: number;
+}
+
+/** 扫描月/年时间轴上的最长连续优选/旺期段、连续慎用/谨期段及峰谷极值点。 */
+export function detectStreakWindows<T extends { score: number; generalOnly?: boolean }>(
+  items: readonly T[],
+  labelOf: (item: T) => string,
+  isFavorable: (item: T) => boolean,
+  isCaution: (item: T) => boolean,
+): { streaks: FortuneStreakWindow[]; peak?: { label: string; score: number }; trough?: { label: string; score: number } } {
+  const usable = items.filter((item) => !item.generalOnly);
+  if (!usable.length) return { streaks: [] };
+  let peak = usable[0]!;
+  let trough = usable[0]!;
+  for (const item of usable) {
+    if (item.score > peak.score) peak = item;
+    if (item.score < trough.score) trough = item;
+  }
+  const longest = (kind: 'favorable' | 'caution', pred: (item: T) => boolean): FortuneStreakWindow | undefined => {
+    let best: T[] = [];
+    let cur: T[] = [];
+    for (const item of usable) {
+      if (pred(item)) {
+        cur.push(item);
+        if (cur.length > best.length) best = cur;
+      } else {
+        cur = [];
+      }
+    }
+    if (best.length < 2) return undefined;
+    const avgScore = Math.round(best.reduce((s, x) => s + x.score, 0) / best.length);
+    return { kind, startLabel: labelOf(best[0]!), endLabel: labelOf(best.at(-1)!), length: best.length, avgScore };
+  };
+  const streaks = [longest('favorable', isFavorable), longest('caution', isCaution)]
+    .filter((x): x is FortuneStreakWindow => Boolean(x));
+  return {
+    streaks,
+    peak: { label: labelOf(peak), score: peak.score },
+    trough: { label: labelOf(trough), score: trough.score },
+  };
+}

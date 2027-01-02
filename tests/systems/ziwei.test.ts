@@ -1226,7 +1226,7 @@ describe("ziwei flow mutagen", () => {
         const chart1 = chart(first, a), chart2 = chart(second, b);
         expected(chart1, chart2, 'person1', 'person2'); expected(chart2, chart1, 'person2', 'person1');
         assert.match(result.prompt.text, /【宫干化星跨盘定位】/);
-        assert.match(result.prompt.text, /不判断跨盘自化，也不计算运限/);
+        assert.match(result.prompt.text, /目标宫离心自化标注；不计算运限跨盘飞化/);
         const switched = await reprompt({ method: 'ziwei-synastry', result, question: '只看四化', prompt: { schools: ['sihua'] } });
         assert.doesNotMatch(switched.prompt.text, /【宫干化星跨盘定位】/);
       }

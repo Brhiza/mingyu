@@ -64,7 +64,9 @@ export type HecanPairedRuleId =
   | 'vedic-suyao'
   | 'astro-trinity'
   | 'human-design-astrolabe'
-  | 'bazi-qimen';
+  | 'bazi-qimen'
+  | 'bazi-qizheng'
+  | 'ziwei-qizheng';
 
 export interface HecanPairedFactItem {
   topic: string;

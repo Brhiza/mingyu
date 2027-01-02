@@ -21,6 +21,58 @@ function summarizeAetts(counts: Record<RuneAett, number>, total: number): string
   return `埃特分布：${aetts.map((aett) => `${AETT_LABEL[aett]}×${counts[aett]}`).join('、')}，无单一埃特过半`;
 }
 
+export const RUNE_SPREAD_EDGES: Readonly<Record<RuneSpreadType, readonly (readonly [number, number])[]>> = {
+  single: [],
+  three: [[0, 1], [1, 2]],
+  five: [[0, 1], [0, 2], [0, 3], [0, 4]],
+  nine: [[0, 1], [1, 2], [3, 4], [4, 5], [6, 7], [7, 8], [0, 3], [3, 6], [1, 4], [4, 7], [2, 5], [5, 8]],
+};
+
+function pairElementRelation(a: string, b: string): string {
+  const isFire = (e: string) => e === '火' || e === '光/火';
+  const isIceWater = (e: string) => e === '冰' || e === '水' || e === '冰/水';
+  if (a === b) return '同气共振';
+  if ((isFire(a) && isIceWater(b)) || (isFire(b) && isIceWater(a))) return '火冰/水相激';
+  if ((isFire(a) && b === '土') || (a === '土' && isFire(b))) return '火土相承';
+  if ((isFire(a) && b === '风') || (a === '风' && isFire(b))) return '风助火势';
+  if ((a === '土' && (b === '水' || b === '冰/水')) || (b === '土' && (a === '水' || a === '冰/水'))) return '水土相涵';
+  if ((a === '风' && (b === '冰' || b === '冰/水')) || (b === '风' && (a === '冰' || a === '冰/水'))) return '风冰凛冽';
+  return '';
+}
+
+export function analyzeRunesTopology(
+  drawn: readonly (RuneEvidence & { positionName?: string; rune: Pick<RuneDefinition, 'aett' | 'elementZh' | 'reversible' | 'nameOldNorse'> })[],
+  spread?: RuneSpreadType,
+) {
+  const resolvedSpread: RuneSpreadType = spread ?? (drawn.length === 1 ? 'single' : drawn.length === 3 ? 'three' : drawn.length === 5 ? 'five' : 'nine');
+  const edges = RUNE_SPREAD_EDGES[resolvedSpread].filter(([a, b]) => a < drawn.length && b < drawn.length);
+  const adjacentInteractions = edges.flatMap(([aIdx, bIdx]) => {
+    const a = drawn[aIdx]!;
+    const b = drawn[bIdx]!;
+    const rel = pairElementRelation(a.rune.elementZh, b.rune.elementZh);
+    if (!rel) return [];
+    const labelA = `${a.positionName ?? `位${aIdx + 1}`}·${a.rune.nameOldNorse}`;
+    const labelB = `${b.positionName ?? `位${bIdx + 1}`}·${b.rune.nameOldNorse}`;
+    return [{ from: aIdx, to: bIdx, relation: rel, label: `${labelA}↔${labelB}（${a.rune.elementZh}/${b.rune.elementZh}·${rel}）` }];
+  });
+  const aettPolarityCounts: Record<RuneAett, { upright: number; reversed: number; symmetric: number }> = {
+    freyr: { upright: 0, reversed: 0, symmetric: 0 },
+    heimdall: { upright: 0, reversed: 0, symmetric: 0 },
+    tyr: { upright: 0, reversed: 0, symmetric: 0 },
+  };
+  for (const d of drawn) {
+    const bucket = aettPolarityCounts[d.rune.aett];
+    if (!d.rune.reversible) bucket.symmetric++;
+    else if (d.reversed) bucket.reversed++;
+    else bucket.upright++;
+  }
+  const terminal = drawn.at(-1);
+  const terminalOrientation = terminal
+    ? `${terminal.positionName ?? `末位${drawn.length}`}·${terminal.rune.nameOldNorse}(${terminal.reversed ? '逆位' : terminal.rune.reversible ? '正位' : '对称正向'})`
+    : '';
+  return { adjacentInteractions, aettPolarityCounts, terminalOrientation };
+}
+
 export function analyzeRunesAettsAndTension(drawn: readonly RuneEvidence[]) {
   const aettCounts: Record<RuneAett, number> = { freyr: 0, heimdall: 0, tyr: 0 };
   const elems = new Set<string>();

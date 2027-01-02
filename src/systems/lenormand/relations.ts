@@ -181,6 +181,12 @@ export function buildGrandTableauLayout(
   indexToCoord: (idx: number, layout?: GrandTableauLayout) => { idx: number; row: number; col: number; isFateRow: boolean },
 ): LenormandLayout[] {
   const names = (indices: readonly number[]) => indices.map((index) => cards[index]!.name).join('→') || '无';
+  const tiltTag = (indices: readonly number[]) => {
+    if (!indices.length) return '';
+    const { pos, neu, neg } = valenceCounts(indices.map((index) => cards[index]!));
+    const bias = pos > neg ? '偏顺' : neg > pos ? '偏阻' : '均衡';
+    return `（顺${pos}/中${neu}/阻${neg}·${bias}）`;
+  };
   const entry = (kind: string, indices: readonly number[], detail: string): LenormandLayout => ({
     kind, positions: indices.map((index) => cards[index]!.position), cards: indices.map((index) => cards[index]!.name), detail,
   });
@@ -188,12 +194,12 @@ export function buildGrandTableauLayout(
   const dimensions = geometry.layout === '8x4+4' ? '八列四排主阵' : '九列四排';
   const layout = [
     entry('四角定调', geometry.cornerIndices,
-      `四角定调（${dimensions}）：主对角${names([topLeft, bottomRight])}，副对角${names([topRight, bottomLeft])}；上排两角为契机（${names([topLeft, topRight])}），下排两角为根基（${names([bottomLeft, bottomRight])}）。`),
+      `四角定调（${dimensions}）：主对角${names([topLeft, bottomRight])}，副对角${names([topRight, bottomLeft])}；上排两角为契机（${names([topLeft, topRight])}），下排两角为根基（${names([bottomLeft, bottomRight])}）${tiltTag(geometry.cornerIndices)}。`),
     entry('中心定调', geometry.centerIndices,
-      `${geometry.layout === '8x4+4' ? '中心四牌' : '中心轴心'}（${dimensions}核心）：${names(geometry.centerIndices)}。`),
+      `${geometry.layout === '8x4+4' ? '中心四牌' : '中心轴心'}（${dimensions}核心）：${names(geometry.centerIndices)}${tiltTag(geometry.centerIndices)}。`),
   ];
   if (geometry.fateRowIndices.length) {
-    layout.push(entry('宿命行', geometry.fateRowIndices, `宿命行：从左至右合读${names(geometry.fateRowIndices)}，作为未来走向的收束线索。`));
+    layout.push(entry('宿命行', geometry.fateRowIndices, `宿命行：从左至右合读${names(geometry.fateRowIndices)}${tiltTag(geometry.fateRowIndices)}，作为未来走向的收束线索。`));
   }
   const seenCycles = new Set<string>();
   for (const chain of geometry.houseChains) {
@@ -215,18 +221,22 @@ export function buildGrandTableauLayout(
         })();
     layout.push(entry('宫位链', chainIndices, detail));
   }
-  for (const { idx, knightIndices, cross, diagonals, mirrors } of geometry.indicators) {
+  for (const { idx, knightIndices, distances, cross, diagonals, mirrors } of geometry.indicators) {
     const focus = `${cards[idx]!.name}（${cards[idx]!.position}）`;
     const horizontal = indexToCoord(idx, geometry.layout).isFateRow
-      ? `同排未来宿命推进${names(cross.future)}`
-      : `左侧过去${names(cross.past)}，右侧未来${names(cross.future)}`;
+      ? `同排未来宿命推进${names(cross.future)}${tiltTag(cross.future)}`
+      : `左侧过去${names(cross.past)}${tiltTag(cross.past)}，右侧未来${names(cross.future)}${tiltTag(cross.future)}`;
     layout.push(
-      entry('跳马位', [idx, ...knightIndices], `${focus}跳马位：${names(knightIndices)}。`),
+      entry('跳马位', [idx, ...knightIndices], `${focus}跳马位：${names(knightIndices)}${tiltTag(knightIndices)}。`),
       entry('十字轴线', [idx, ...cross.past, ...cross.future, ...cross.above, ...cross.below],
-        `${focus}十字轴线：${horizontal}；上方显意识${names(cross.above)}，下方潜意识与根基${names(cross.below)}。`),
+        `${focus}十字轴线（默认左过去/右未来口径）：${horizontal}；上方显意识${names(cross.above)}${tiltTag(cross.above)}，下方潜意识与根基${names(cross.below)}${tiltTag(cross.below)}。`),
       entry('四向斜线', [idx, ...diagonals.upperLeft, ...diagonals.upperRight, ...diagonals.lowerLeft, ...diagonals.lowerRight],
         `${focus}四向斜线：左上过往思路${names(diagonals.upperLeft)}，右上未来期望${names(diagonals.upperRight)}，左下旧日隐患${names(diagonals.lowerLeft)}，右下深层趋势${names(diagonals.lowerRight)}。`),
     );
+    if (distances.length) {
+      layout.push(entry('格距矩阵', [idx, ...distances.map((d) => d.idx)],
+        `${focus}至其他指示牌格距：${distances.map((d) => `${cards[d.idx]!.name}(${d.zone}·${d.chebyshevDist}格·${d.side})`).join('、')}。`));
+    }
     const directions = new Map<number, string[]>();
     const pairs = [
       ['水平', mirrors.horizontalIdx], ['垂直', mirrors.verticalIdx],

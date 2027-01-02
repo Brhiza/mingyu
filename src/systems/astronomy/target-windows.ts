@@ -84,12 +84,14 @@ export function skyTargetWindows(
       while (scope.focus !== 'explicit-dates' && !instants.length && i + 1 < days.length && midnight(days[i + 1]) === midnight({ ...days[i], day: days[i].day + 1 })) i++;
       appendDates(day, days[i]);
     }
-  } else if (scope.explicitAges?.length || scope.explicitYears.length) {
+  } else if (scope.explicitAgeSpans?.length || scope.explicitAges?.length || scope.explicitYears.length) {
     const natalWall = civil.toWall(natalTs);
     const birthYear = new Date(natalWall).getUTCFullYear();
-    const nominal = scope.explicitAgeSystem === 'nominalAge';
     const stamp = (time: number) => new Date(civil.toWall(time)).toISOString().slice(0, 19).replace('T', ' ');
-    for (const age of scope.explicitAges ?? []) {
+    const ageTargets = scope.explicitAgeSpans?.length
+      ? scope.explicitAgeSpans.map(({ age, system }) => ({ age, nominal: system === 'nominalAge' }))
+      : (scope.explicitAges ?? []).map((age) => ({ age, nominal: scope.explicitAgeSystem === 'nominalAge' }));
+    for (const { age, nominal } of ageTargets) {
       const year = birthYear + age - Number(nominal);
       if (nominal) {
         append(Date.UTC(year, 0, 1), Date.UTC(year + 1, 0, 1), `${age}虚岁（民用年差加一，当地${year}年）`, age);

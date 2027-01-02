@@ -84,87 +84,92 @@ function appendClarityAndStorehouseSignals(
     else if (entry.wuxingTone === '喜用' && entry.openState === '闭库待开') score += 2;
     return score;
   };
-  const topEntry = [...storehouse.entries].sort((a, b) => scoreEntry(b) - scoreEntry(a))[0];
-  if (!topEntry || scoreEntry(topEntry) < 3) return;
+  const rankedEntries = [...storehouse.entries]
+    .sort((a, b) => scoreEntry(b) - scoreEntry(a))
+    .filter((entry) => scoreEntry(entry) >= 3)
+    .slice(0, 4);
+  if (!rankedEntries.length) return;
 
-  const targetPalaceNames = STOREHOUSE_PALACE_MAP[topEntry.tenGodRole] ?? ['财帛', '官禄'];
-  const mappedPalaces = ziweiPalaces.filter((p) => targetPalaceNames.includes(normalizeZiweiPalaceName(p.name)));
-  if (!mappedPalaces.length) return;
-
-  const mappedLu: string[] = [];
-  const mappedJi: string[] = [];
-  for (const p of mappedPalaces) {
-    const stars = [...p.majorStars, ...p.minorStars];
-    const hasPalaceJi = stars.some((s) => s.mutagen === '忌');
-    for (const s of stars) {
-      if (s.mutagen === '禄' && s.brightness !== '陷' && !hasPalaceJi) mappedLu.push(`${p.name}${s.name}化禄`);
-      if (s.mutagen === '忌') mappedJi.push(`${p.name}${s.name}化忌`);
-    }
-  }
   const PILLAR_SHORT: Record<string, string> = { year: '年柱', month: '月柱', day: '日柱', hour: '时柱' };
-  const baziText = `${PILLAR_SHORT[topEntry.position] ?? topEntry.position}${topEntry.branch}(${topEntry.tenGodRole}·${topEntry.openState})`;
   const ziweiSignalText = (list: string[]) => list.join('、');
+  for (const topEntry of rankedEntries) {
+    const targetPalaceNames = STOREHOUSE_PALACE_MAP[topEntry.tenGodRole] ?? ['财帛', '官禄'];
+    const mappedPalaces = ziweiPalaces.filter((p) => targetPalaceNames.includes(normalizeZiweiPalaceName(p.name)));
+    if (!mappedPalaces.length) continue;
 
-  if (topEntry.openState === '过冲损根' || topEntry.openState === '冲墓损根') {
-    if (mappedJi.length) {
-      resonances.push({
-        topic: '墓库冲损与紫微对应宫化忌同向',
-        baziSignal: baziText,
-        ziweiSignal: ziweiSignalText(mappedJi),
-        condition: '八字墓库冲损与紫微化忌同显，宜守成防扩冲损根',
-      });
-    } else if (mappedLu.length) {
-      tensions.push({
-        topic: '墓库冲损 vs 紫微对应宫化禄',
-        baziSignal: baziText,
-        ziweiSignal: ziweiSignalText(mappedLu),
-        condition: '紫微见化禄而八字墓库冲损，得禄须留缓冲防震散',
-      });
+    const mappedLu: string[] = [];
+    const mappedJi: string[] = [];
+    for (const p of mappedPalaces) {
+      const stars = [...p.majorStars, ...p.minorStars];
+      const hasPalaceJi = stars.some((s) => s.mutagen === '忌');
+      for (const s of stars) {
+        if (s.mutagen === '禄' && s.brightness !== '陷' && !hasPalaceJi) mappedLu.push(`${p.name}${s.name}化禄`);
+        if (s.mutagen === '忌') mappedJi.push(`${p.name}${s.name}化忌`);
+      }
     }
-    return;
-  }
+    const baziText = `${PILLAR_SHORT[topEntry.position] ?? topEntry.position}${topEntry.branch}(${topEntry.tenGodRole}·${topEntry.openState})`;
 
-  if (topEntry.wuxingTone === '喜用') {
-    if ((topEntry.openState === '刑冲开库' || topEntry.openState === '透干自开') && mappedLu.length) {
-      resonances.push({
-        topic: '喜用开库与紫微对应宫化禄同向',
-        baziSignal: baziText,
-        ziweiSignal: ziweiSignalText(mappedLu),
-        condition: '八字喜库已开且紫微对应宫化禄无忌，资源通道顺畅',
-      });
-    } else if (topEntry.openState === '闭库待开' && mappedLu.length) {
-      complements.push({
-        topic: '喜用闭库待开 vs 紫微对应宫化禄',
-        baziSignal: baziText,
-        ziweiSignal: ziweiSignalText(mappedLu),
-        condition: '紫微先呈资源机会，八字喜库待岁运刑冲透干方大开',
-      });
-    } else if ((topEntry.openState === '刑冲开库' || topEntry.openState === '透干自开') && mappedJi.length) {
-      tensions.push({
-        topic: '喜用开库 vs 紫微对应宫化忌',
-        baziSignal: baziText,
-        ziweiSignal: ziweiSignalText(mappedJi),
-        condition: '八字喜库通气但紫微对应宫带忌，拓展宜防损耗',
-      });
+    if (topEntry.openState === '过冲损根' || topEntry.openState === '冲墓损根') {
+      if (mappedJi.length) {
+        resonances.push({
+          topic: '墓库冲损与紫微对应宫化忌同向',
+          baziSignal: baziText,
+          ziweiSignal: ziweiSignalText(mappedJi),
+          condition: '八字墓库冲损与紫微化忌同显，宜守成防扩冲损根',
+        });
+      } else if (mappedLu.length) {
+        tensions.push({
+          topic: '墓库冲损 vs 紫微对应宫化禄',
+          baziSignal: baziText,
+          ziweiSignal: ziweiSignalText(mappedLu),
+          condition: '紫微见化禄而八字墓库冲损，得禄须留缓冲防震散',
+        });
+      }
+      continue;
     }
-    return;
-  }
 
-  if (topEntry.wuxingTone === '忌神' && (topEntry.openState === '刑冲开库' || topEntry.openState === '透干自开')) {
-    if (mappedJi.length) {
-      resonances.push({
-        topic: '忌神库开与紫微对应宫化忌同向',
-        baziSignal: baziText,
-        ziweiSignal: ziweiSignalText(mappedJi),
-        condition: '八字忌库放出且紫微对应宫化忌，宜制忌守成',
-      });
-    } else if (mappedLu.length) {
-      tensions.push({
-        topic: '忌神库开 vs 紫微对应宫化禄',
-        baziSignal: baziText,
-        ziweiSignal: ziweiSignalText(mappedLu),
-        condition: '紫微对应宫虽见化禄，八字忌库已开易伴分流损耗',
-      });
+    if (topEntry.wuxingTone === '喜用') {
+      if ((topEntry.openState === '刑冲开库' || topEntry.openState === '透干自开') && mappedLu.length) {
+        resonances.push({
+          topic: '喜用开库与紫微对应宫化禄同向',
+          baziSignal: baziText,
+          ziweiSignal: ziweiSignalText(mappedLu),
+          condition: '八字喜库已开且紫微对应宫化禄无忌，资源通道顺畅',
+        });
+      } else if (topEntry.openState === '闭库待开' && mappedLu.length) {
+        complements.push({
+          topic: '喜用闭库待开 vs 紫微对应宫化禄',
+          baziSignal: baziText,
+          ziweiSignal: ziweiSignalText(mappedLu),
+          condition: '紫微先呈资源机会，八字喜库待岁运刑冲透干方大开',
+        });
+      } else if ((topEntry.openState === '刑冲开库' || topEntry.openState === '透干自开') && mappedJi.length) {
+        tensions.push({
+          topic: '喜用开库 vs 紫微对应宫化忌',
+          baziSignal: baziText,
+          ziweiSignal: ziweiSignalText(mappedJi),
+          condition: '八字喜库通气但紫微对应宫带忌，拓展宜防损耗',
+        });
+      }
+      continue;
+    }
+
+    if (topEntry.wuxingTone === '忌神' && (topEntry.openState === '刑冲开库' || topEntry.openState === '透干自开')) {
+      if (mappedJi.length) {
+        resonances.push({
+          topic: '忌神库开与紫微对应宫化忌同向',
+          baziSignal: baziText,
+          ziweiSignal: ziweiSignalText(mappedJi),
+          condition: '八字忌库放出且紫微对应宫化忌，宜制忌守成',
+        });
+      } else if (mappedLu.length) {
+        tensions.push({
+          topic: '忌神库开 vs 紫微对应宫化禄',
+          baziSignal: baziText,
+          ziweiSignal: ziweiSignalText(mappedLu),
+          condition: '紫微对应宫虽见化禄，八字忌库已开易伴分流损耗',
+        });
+      }
     }
   }
 }

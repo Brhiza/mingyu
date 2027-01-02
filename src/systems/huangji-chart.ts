@@ -120,14 +120,27 @@ function buildPrompt(chart: Chart, question: string, options: Input['prompt'], i
   const timeDetails = dateTime && (() => {
     const { civilTime: time, calendar, hexagrams: h } = dateTime;
     const derived = [['月经卦', h.monthJing], ['旬纬卦', h.xunWei], ['日卦', h.daily], ['时经卦', h.hourJing]] as const;
+    const sw = calendar.nextSwitches;
+    const switchParts = sw ? [
+      `时经卦下次换卦 ${sw.nextHourJingAt}`,
+      sw.nextDailyAt ? `日卦下次换卦 ${sw.nextDailyAt}` : '',
+      sw.nextXunWeiAt ? `旬纬卦下次换卦 ${sw.nextXunWeiAt}` : '',
+      sw.nextMonthJingAt ? `月经卦下次换卦 ${sw.nextMonthJingAt}` : '',
+      sw.nextSolarTermName && sw.nextSolarTermAt ? `下节气${sw.nextSolarTermName} ${sw.nextSolarTermAt}` : '',
+    ].filter(Boolean) : [];
+    const switchClockLabel = 'timeContext' in chart && chart.timeContext
+      ? '（时经卦按真太阳时钟表，其余按北京时间）'
+      : '（北京时间）';
     return [
       'timeContext' in chart && chart.timeContext
         ? `真太阳时钟表：${time.dateTime}（按北京时间钟表口径）；实际占时：${time.termReferenceDateTime}（${time.timezone}）；经度${chart.timeContext.longitude}°，经度修正${chart.timeContext.longitudeCorrectionMinutes.toFixed(3)}分钟，均时差${chart.timeContext.equationOfTimeMinutes.toFixed(3)}分钟。节气、皇极年及日序依据实际占时，时段依据真太阳时钟表。`
         : `起盘时间：${time.dateTime}（${time.timezone}）。`,
       `皇极历位：${year(calendar.forecastYear)}，${calendar.monthBranch}月第${calendar.dayOfMonth}日，${calendar.activeSolarTerm}后实际第${calendar.actualDayInSolarTerm}日（映射第${calendar.mappedDayInSolarTerm}日、年内第${calendar.dayOfYear}日）。`,
+      ...(switchParts.length ? [`下次切换${switchClockLabel}：${switchParts.join('；')}。`] : []),
       ...derived.map(([label, hexagram]) => {
+        const rel = describeTrigramRelation(hexagram.upper, hexagram.lower);
         const yaoNote = hexagram.changedLineText ? `｜第${hexagram.changedLine}动爻：${hexagram.changedLineText}` : '';
-        return `${label}${label === '时经卦' ? `（${calendar.hourRange}）` : ''}：${hexagram.name}；卦辞：${hexagram.judgment}。${yaoNote}`;
+        return `${label}${label === '时经卦' ? `（${calendar.hourRange}）` : ''}：${hexagram.name}${rel ? `（${rel}）` : ''}；卦辞：${hexagram.judgment}。${yaoNote}`;
       }),
     ].join('\n');
   })();
@@ -145,6 +158,7 @@ function buildPrompt(chart: Chart, question: string, options: Input['prompt'], i
       `六日逐爻公历时间：${time.dateTime.replace('T', ' ')}${time.timeZoneId ? `（${time.timeZoneId}）` : ''}。`,
       ...mapping,
       `值年取${year(calendar.targetYear)}；周期第${sixDay.dayOfCycle}日，经卦第${sixDay.dayLine}爻当日，${sixDay.hourRange}对应第${sixDay.hourLine}爻。`,
+      ...(calendar.nextSwitches ? [`下次切换：时变爻 ${calendar.nextSwitches.nextHourLineAt}；${calendar.nextSwitches.nextDayLineKind === 'proportional' ? '下一逻辑日' : '下一公历日'} ${calendar.nextSwitches.nextDayLineAt}。`] : []),
       ...([['经卦', h.jing], ['当日变卦', h.daily], ['时变卦', h.hourly]] as const).map(([label, hexagram]) => {
         const hx = hexagram as { name: string; judgment: string; upper?: string; lower?: string; changedLine?: number; changedLineText?: string };
         const rel = describeTrigramRelation(hx.upper, hx.lower);

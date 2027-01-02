@@ -3,7 +3,7 @@ import { solarContactText } from '../qizheng/solar-state';
 import type { QizhengData } from '../qizheng';
 import { evaluateQizhengDingDuAndFlanking, qizhengBranchOffset, qizhengStarElement, qizhengStarName } from '../qizheng/tradition';
 import { isKe, isSheng } from '../ganzhi-foundation';
-import { evaluateSchoolRules, clampScore, signals } from './shared';
+import { evaluateSchoolRules, clampScore, formatCappedList, signals } from './shared';
 
 const names = (rows: readonly { name: string }[]) => rows.map((item) => item.name);
 
@@ -77,7 +77,12 @@ export function evaluateQizhengSchoolAlgorithms(
       return {
         mingDu, position, strong, weak, degreeSupport, degreeRisk, degree: mingDu.xiuDegree.toFixed(2),
         linked: linked.map(describe).join('、') || '无',
-        patterns: good.concat(bad).slice(0, 3).map((p) => p.name + '：' + p.evidence.slice(0, 2).join('、')),
+        patterns: (() => {
+          const allPatterns = good.concat(bad);
+          const shown = allPatterns.slice(0, 3).map((p) => p.name + '：' + formatCappedList(p.evidence, 2));
+          if (allPatterns.length > 3) shown.push(`其余 ${allPatterns.length - 3} 格见全盘`);
+          return shown;
+        })(),
         extra: signals(dingDuLine, flankLine, motionLine),
         score: clampScore(58 + (strong ? 12 : 0) - (weak ? 12 : 0) + 5 * (degreeSupport.length - degreeRisk.length) + (dingDuFlanking?.flanking.isFlanked ? 3 : 0)),
       };

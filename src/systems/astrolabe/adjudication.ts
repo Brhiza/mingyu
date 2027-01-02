@@ -233,8 +233,12 @@ export function resolveAstrolabeFocusHouses(
   const houseRulerText = isFullFlow
     ? buildHouseRulerLines(data.houses, byId, effectiveDomains)
     : summarizeCoreHouseRulers(data.houses, data.points, data.aspects, dignities?.planets, effectiveDomains, focusHouses);
-  const primaryTopicHouse = topic === 'relationship' || topic === 'ganqing' ? 7
-    : topic === 'wealth' || topic === 'caifu' ? 2 : 10;
+  const PRIMARY_TOPIC_HOUSE: Partial<Record<QuestionTopic | NonNullable<NonNullable<Input['prompt']>['topic']>, number>> = {
+    ganqing: 7, relationship: 7, caifu: 2, wealth: 2, shiye: 10, career: 10,
+    guaishen: 6, health: 6, academic: 9, study: 9, family: 4, house: 4,
+    travel: 9, lost: 2, litigation: 7, social: 11, decision: 10,
+  };
+  const primaryTopicHouse = PRIMARY_TOPIC_HOUSE[topic] ?? baseFocusHouses.find((h) => h !== 1) ?? 10;
   const focusHouse = data.houses.find((h) => h.house === primaryTopicHouse);
   const focusHouseChainLine = focusHouse && !isFullFlow
     ? (() => {

@@ -1,5 +1,6 @@
 import referenceData from './data/timing-data.json';
 import { BRANCH_WUXING, EARTHLY_BRANCHES, HEAVENLY_STEMS, STEM_WUXING, isKe, isSheng } from '../ganzhi-foundation';
+import { findNearestGanzhiDates, formatNearestGanzhiMatches } from '../shared/ganzhi-date-scan';
 
 /** 动爻、体用与月令只给相对触发条件，不换算固定日期。 */
 export function estimateYingQiText(params: {
@@ -45,8 +46,19 @@ export function estimateYingQi(params: Parameters<typeof estimateYingQiText>[0] 
   interYong: Trigram;
   directionTiming?: { totalWithTime: number; timeZhiIndex: number };
   midStrained: boolean;
+  timestamp?: number;
+  timezoneOffsetMinutes?: number;
 }) {
-  const { ti, yong, changedTi, changedYong, interTi, interYong, directionTiming, midStrained } = params;
+  const { ti, yong, changedTi, changedYong, interTi, interYong, directionTiming, midStrained, timestamp, timezoneOffsetMinutes } = params;
+  const nearText = (options: Parameters<typeof findNearestGanzhiDates>[1]) =>
+    timestamp !== undefined && Number.isFinite(timestamp)
+      ? formatNearestGanzhiMatches(findNearestGanzhiDates(timestamp, {
+          timezoneOffsetMinutes: timezoneOffsetMinutes ?? 480,
+          maxDays: 30,
+          limit: 2,
+          ...options,
+        }))
+      : '';
   const scale = '动事先验较近的时日，静事先验较远的月度；实际单位按事项期限核验';
   // 《梅花易数·先天后天论》：先天取卦气，后天方位用卦数加时数。
   const methodTriggers = directionTiming
@@ -55,13 +67,15 @@ export function estimateYingQi(params: Parameters<typeof estimateYingQiText>[0] 
     : [...new Map([ti, yong, changedYong].map((gua) => [gua.name, gua])).values()].map(({ name, element }) => {
       const stems = HEAVENLY_STEMS.filter((stem) => STEM_WUXING[stem] === element);
       const branches = EARTHLY_BRANCHES.filter((branch) => BRANCH_WUXING[branch] === element);
+      const near = nearText({ stems, branches });
       return { kind: '先天卦气' as const, trigram: name, elements: [element], stems, branches,
-        condition: `${name}卦${element}气，可观察${stems.join('、')}干或${branches.join('、')}支值临之时` };
+        condition: `${name}卦${element}气，可观察${stems.join('、')}干或${branches.join('、')}支值临之时${near ? `（最近：${near}）` : ''}` };
     });
   const windows = ([['主卦', ti, yong], ['变卦', changedTi, changedYong]] as const).flatMap(([stage, body, use]) => {
     const window = (kind: '用卦当令' | '制克护体', elements: readonly string[]) => {
       const branches = EARTHLY_BRANCHES.filter((branch) => elements.includes(BRANCH_WUXING[branch]));
-      return { kind, stage, elements, branches, condition: stage + kind + '可观察' + elements.join('、') + '气的' + branches.join('、') + '月日' };
+      const near = nearText({ branches });
+      return { kind, stage, elements, branches, condition: stage + kind + '可观察' + elements.join('、') + '气的' + branches.join('、') + '月日' + (near ? `（最近：${near}）` : '') };
     };
     const windows = [window('用卦当令', [use.element])];
     if (isKe(use.element, body.element)) {

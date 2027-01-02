@@ -136,6 +136,24 @@ export function isCourtCard(card: Pick<TarotCard, 'id' | 'name'>): boolean {
   return rank === 'Page' || rank === 'Knight' || rank === 'Queen' || rank === 'King';
 }
 
+export function analyzeTarotProgressionHints(cards: readonly ClusterCard[]) {
+  const courtCount = cards.filter((c) => isCourtCard(c)).length;
+  const minorNums = cards
+    .map((c) => {
+      const r = clusterRank(c);
+      return r && /^\d+$/.test(r) ? Number(r) : null;
+    })
+    .filter((n): n is number => n !== null);
+  const isAscending = minorNums.length >= 3 && minorNums.every((n, i) => i === 0 || n > minorNums[i - 1]!);
+  const isDescending = minorNums.length >= 3 && minorNums.every((n, i) => i === 0 || n < minorNums[i - 1]!);
+  const hints = [
+    isAscending ? '数字连续递增（推进蓄势）' : '',
+    isDescending ? '数字连续递减（收敛回撤）' : '',
+    courtCount >= 2 ? `宫廷牌占比偏高（${courtCount}/${cards.length}·重人际角色与执行态度）` : '',
+  ].filter(Boolean);
+  return { isAscending, isDescending, courtCount, hints };
+}
+
 export function analyzeNumerologyClusters(cards: readonly ClusterCard[]) {
   const groups = new Map<ClusterRank, Array<ClusterCard & { index: number }>>();
   for (const [index, { id, name, position, reversed }] of cards.entries()) {
@@ -146,41 +164,33 @@ export function analyzeNumerologyClusters(cards: readonly ClusterCard[]) {
     if (group) group.push(member);
     else groups.set(rank, [member]);
   }
-  const courtCount = cards.filter((c) => isCourtCard(c)).length;
-  const minorNums = cards
-    .map((c) => {
-      const r = clusterRank(c);
-      return r && /^\d+$/.test(r) ? Number(r) : null;
-    })
-    .filter((n): n is number => n !== null);
-  const isAscending = minorNums.length >= 3 && minorNums.every((n, i) => i === 0 || n > minorNums[i - 1]!);
-  const isDescending = minorNums.length >= 3 && minorNums.every((n, i) => i === 0 || n < minorNums[i - 1]!);
-  const base = NUMEROLOGY_CLUSTER_TABLE.flatMap((meaning) => {
+  const base: Array<{
+    rankKey: ClusterRank;
+    count: number;
+    themeZh: string;
+    keywords: string[];
+    kind: string;
+    rankLabel: string;
+    members: Array<ClusterCard & { index: number }>;
+    allReversed?: boolean;
+  }> = NUMEROLOGY_CLUSTER_TABLE.flatMap((meaning) => {
     const members = groups.get(meaning.rankKey);
     if (members?.length !== meaning.count) return [];
     const kind = Number.isInteger(Number(meaning.rankKey)) ? '同数' : '同阶';
     const allReversed = members.every((m) => m.reversed === true);
     return [{ ...meaning, keywords: [...meaning.keywords], kind, rankLabel: RANK_LABELS[meaning.rankKey], members, ...(allReversed ? { allReversed } : {}) }];
   });
-  if (isAscending || isDescending || courtCount >= 2) {
-    const hints = [
-      isAscending ? '数字连续递增（推进蓄势）' : '',
-      isDescending ? '数字连续递减（收敛回撤）' : '',
-      courtCount >= 2 ? `宫廷牌占比偏高（${courtCount}/${cards.length}·重人际角色与执行态度）` : '',
-    ].filter(Boolean);
-    if (hints.length && !base.length) {
-      return [
-        {
-          rankKey: '1' as const,
-          count: cards.length,
-          themeZh: hints.join('；'),
-          keywords: hints,
-          kind: '牌势' as const,
-          rankLabel: '结构趋势',
-          members: [] as Array<ClusterCard & { index: number }>,
-        },
-      ];
-    }
+  const { hints } = analyzeTarotProgressionHints(cards);
+  if (hints.length && !base.length) {
+    base.push({
+      rankKey: '1' as const,
+      count: cards.length,
+      themeZh: hints.join('；'),
+      keywords: hints,
+      kind: '牌势' as const,
+      rankLabel: '结构趋势',
+      members: [] as Array<ClusterCard & { index: number }>,
+    });
   }
   return base;
 }

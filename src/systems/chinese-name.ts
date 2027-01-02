@@ -9,7 +9,7 @@ import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import { classifySancai } from './naming/sancai';
 import { detectCrossPositionHomophonesAndTaboos } from './chinese-naming-relations';
-import { allNameReadings, baseNameReading, birthFacts, birthForNaming, detectToneCategory, evaluatePhoneticsAndForm, firstNameReading, nameFacts, nameReading, nameStructure, namingDetails, namingPromptSelection, resolveNamingPreferences, splitSurname } from './naming-foundation';
+import { allNameReadings, baseNameReading, birthFacts, birthForNaming, detectToneCategory, evaluatePhoneticsAndForm, firstNameReading, nameFacts, nameReading, nameStructure, namingDetails, namingPromptSelection, resolveNamingPreferences, splitSurname, summarizeMultiCharNumerology } from './naming-foundation';
 import { digestChineseName } from './situation-digest/naming';
 import { buildChineseNameTopicFocus } from './naming/topic-focus';
 
@@ -39,6 +39,8 @@ export function analyzeChineseNameRelations(
   });
   const { adjacentHomophones, crossHomophones, tabooWarnings } = detectCrossPositionHomophonesAndTaboos(readings);
   const baseWarningSet = new Set([...adjacentHomophones, ...crossHomophones, ...tabooWarnings]);
+  const basePf = evaluatePhoneticsAndForm(analysis.chars);
+  const baseSoundWarnSet = new Set(basePf.soundWarnings);
   const polyphonicWarnings: string[] = [];
   analysis.chars.forEach((c, idx) => {
     const alts = allNameReadings(nameReading(c)).slice(1);
@@ -48,11 +50,22 @@ export function analyzeChineseNameRelations(
       for (const w of [...altRes.adjacentHomophones, ...altRes.crossHomophones, ...altRes.tabooWarnings]) {
         if (!baseWarningSet.has(w)) polyphonicWarnings.push(`${c.char}(${alt})：${w}`);
       }
+      const altChars = analysis.chars.map((item, cIdx) => (
+        cIdx === idx ? { ...item, ...('surnameReading' in item ? { surnameReading: alt } : { pinyin: alt }) } : item
+      ));
+      const altPf = evaluatePhoneticsAndForm(altChars);
+      if (altPf.toneLabel !== basePf.toneLabel) {
+        polyphonicWarnings.push(`${c.char}(${alt})：平仄${basePf.toneLabel}→${altPf.toneLabel}`);
+      }
+      for (const sw of altPf.soundWarnings) {
+        if (!baseSoundWarnSet.has(sw)) polyphonicWarnings.push(`${c.char}(${alt})：声韵${sw}`);
+      }
     }
   });
+  const uniquePolyphonicWarnings = [...new Set(polyphonicWarnings)];
   const homophones = [...adjacentHomophones, ...crossHomophones];
   const tones = readings.map((r) => detectToneCategory(r.reading));
-  const pf = evaluatePhoneticsAndForm(analysis.chars);
+  const pf = basePf;
   const toneSummary =
     tones.every((t) => t !== '待考' && t === tones[0])
       ? `${tones.join('–')}（平仄单一）`
@@ -112,9 +125,20 @@ export function analyzeChineseNameRelations(
       ? `喜忌五行制衡：名字补益喜用：${charFavorableHits.join('、') || '无'}${charConditionalHits.length ? `（条件喜用：${charConditionalHits.join('、')}）` : ''}；涉忌神冲突：${charAvoidHits.join('、') || '无'}${charConditionalAvoidHits.length ? `（条件涉忌：${charConditionalAvoidHits.join('、')}）` : ''}${gridCoordination.length ? `；数理五行呼应：${gridCoordination.join('、')}` : ''}（净补益：喜用+${charFavorableHits.length}字/忌神-${charAvoidHits.length}字）。`
       : `喜忌五行制衡：未指定喜用或出生资料，名字用字五行：${givenChars.map((c) => `${c.char}（${c.wuxing ?? '待考'}）`).join('、')}；人格属${renElement}、总格属${zongElement}。`;
 
+  const fullNameChain = summarizeMultiCharNumerology(analysis.chars.map((c) => ({
+    char: c.char, kangxiStrokes: c.kangxiStrokes, wuxing: c.wuxing, radical: c.radical,
+  })));
+  const gridElementCounts = new Map<string, number>();
+  for (const g of gridValues) gridElementCounts.set(g.wuxing, (gridElementCounts.get(g.wuxing) ?? 0) + 1);
+  const gridElementSummary = ['木', '火', '土', '金', '水']
+    .filter((el) => (gridElementCounts.get(el) ?? 0) > 0)
+    .map((el) => `${el}${gridElementCounts.get(el)}`)
+    .join('·');
+
   const lines = [
-    `三才五格流通：${analysis.sancaiEvidence.combo}（${sancaiFlow}；成功运：${tr.explanation}，基础运：${rd.explanation}）；五格吉凶分布：吉 ${jiGrids}、半吉 ${halfJiGrids}、凶 ${xiongGrids}。`,
-    `音形义与谐音检查：读音 ${readings.map((r) => `${r.char}(${r.reading || '待考'})`).join(' ')}，平仄 ${toneSummary}；相邻同音/近音：${adjacentText}${crossHomophones.length ? `；跨位同音/近音：${crossHomophones.join('、')}` : ''}${tabooWarnings.length ? `；谐音忌讳提醒：${tabooWarnings.join('、')}` : ''}${polyphonicWarnings.length ? `；多音字备选谐音：${[...new Set(polyphonicWarnings)].slice(0, 4).join('、')}` : ''}${soundIssuesText}；字形：${formSummary}。`,
+    `三才五格流通：${analysis.sancaiEvidence.combo}（${sancaiFlow}；成功运：${tr.explanation}，基础运：${rd.explanation}）；五格吉凶分布：吉 ${jiGrids}、半吉 ${halfJiGrids}、凶 ${xiongGrids}${gridElementSummary ? `；五格五行分布：${gridElementSummary}` : ''}。`,
+    `音形义与谐音检查：读音 ${readings.map((r) => `${r.char}(${r.reading || '待考'})`).join(' ')}，平仄 ${toneSummary}；相邻同音/近音：${adjacentText}${crossHomophones.length ? `；跨位同音/近音：${crossHomophones.join('、')}` : ''}${tabooWarnings.length ? `；谐音忌讳提醒：${tabooWarnings.join('、')}` : ''}${uniquePolyphonicWarnings.length ? `；多音字备选音韵与谐音：${uniquePolyphonicWarnings.join('、')}` : ''}${soundIssuesText}；字形：${formSummary}。`,
+    ...(fullNameChain ? [`全名五行与笔画流转：${fullNameChain}。`] : []),
     wuxingBalanceLine,
     ...(modelCheck ? [modelCheck] : []),
   ];

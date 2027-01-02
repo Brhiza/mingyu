@@ -234,14 +234,14 @@ describe("loose input and agent context", () => {
 
   const fortuneCases = [
     { input: daily, score: 79, dimensions: [82, 70, 90, 68, 86], timeline: { hours: 13 } },
-    { input: yearly, score: 71, dimensions: [74, 82, 67, 59, 74], timeline: { months: 12 } },
+    { input: yearly, score: 70, dimensions: [73, 81, 66, 58, 73], timeline: { months: 12 } },
     {
       input: { ...yearly, birth: secondBirth, target: { year: 2024 }, gender: 'male', prompt: { detailMode: 'full', topic: 'career' } },
       score: 53, dimensions: [63, 62, 55, 47, 41], timeline: { months: 12 }, focus: '事业工作',
     },
     {
       input: { ...daily, birth: secondBirth, scope: 'monthly', target: { year: 2024, month: 2 }, prompt: { detailMode: 'full', topic: 'wealth' } },
-      score: 55, dimensions: [67, 44, 51, 51, 60], timeline: { solarTerms: 2, days: 29 }, focus: '财富资源',
+      score: 56, dimensions: [68, 45, 52, 52, 61], timeline: { solarTerms: 2, days: 29 }, focus: '财富资源',
     },
     {
       input: { ...daily, birth: thirdBirth, scope: 'monthly', target: { year: 2026, month: 1 }, gender: 'male' },

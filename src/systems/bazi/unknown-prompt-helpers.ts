@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 import type { baziIndependentInput } from '../../schemas/index';
 import { chinaDstWindowAdvisory } from '../birth-time';
-import { trueSolarTime } from '../astronomy/true-solar';
+import { shichenLongitudeWindow } from '../shared/natal-boundary';
 import { resolveBaziDayHour } from './pillars';
 import { SHENG_MAP, type Wuxing } from '../ganzhi-foundation';
 import { parseQuestionContext } from '../question-context';
@@ -128,14 +128,16 @@ export function buildUnknownBoundaryClockHint(
   if (rules?.solarTermMode === 'civil-day') return `交节按当地民用日换月，${dayRule}`;
   const termIdx = unknown.segments.findIndex((s, i) => i > 0 && s.pillars.month.ganZhi !== unknown.segments[i - 1]!.pillars.month.ganZhi);
   if (termIdx <= 0) return dayRule;
-  if (solar) return `交节时刻按天文UTC绝对瞬时（不随经度偏移），${dayRule}`;
   const prevSeg = unknown.segments[termIdx - 1]!;
   const postSeg = unknown.segments[termIdx]!;
   const sourceTz = postSeg.timezone;
   const tz = formatCompactUtcOffset(sourceTz);
   const termTs = prevSeg.endTimestamp;
-  const eotMin = trueSolarTime(new Date(termTs), 120).equationOfTimeMinutes;
   const c = getCivilDateTimeAtFixedOffset(new Date(termTs), sourceTz);
+  const termHHMM = `${String(c.hour).padStart(2, '0')}:${String(c.minute).padStart(2, '0')}`;
+  if (solar) return `交节时刻按天文UTC绝对瞬时（当地 ${tz} ${termHHMM}），不随经度偏移，${dayRule}`;
+  const win = shichenLongitudeWindow(termTs, sourceTz, c.hour, c.minute, c.second);
+  const eotMin = win.eot;
   const civilMin = c.hour * 60 + c.minute + c.second / 60;
   const tst120Min = civilMin + eotMin;
   const prevOddHour = Math.floor((tst120Min - 60) / 120) * 2 + 1;
@@ -143,24 +145,24 @@ export function buildUnknownBoundaryClockHint(
   // 在 23 时分界前一秒取日时，避免把民用晚子日柱与上一日亥时拼在一起。
   const previousClock = new Date(termTs + Math.round((prevOddHour * 60 - civilMin) * 60_000) - 1_000);
   const previous = resolveBaziDayHour(getCivilDateTimeAtFixedOffset(previousClock, sourceTz), rules ?? {});
-  const termLon = (sourceTz * 15 + (prevOddHour * 60 - tst120Min) / 4).toFixed(1);
-  const termHHMM = `${String(c.hour).padStart(2, '0')}:${String(c.minute).padStart(2, '0')}`;
+  const termLonLabel = win.west.label;
   const postWithPrevHour = `${postSeg.pillars.year.ganZhi} ${postSeg.pillars.month.ganZhi} ${previous.day} ${previous.hour[1]}时`;
-  const dayZeroLon = !shichen && !range ? (sourceTz * 15 - eotMin / 4).toFixed(1) : '';
-  const dayCutLon = !shichen && !range ? (sourceTz * 15 + (-60 - eotMin) / 4).toFixed(1) : '';
-  const eastCutLon = !shichen && !range ? (sourceTz * 15 + (15 - eotMin) / 4).toFixed(1) : '';
-  // 跨时区偏移或经度越过本初子午线、日期变更线时，不能套用单一东经区间。
-  if ([termLon, dayZeroLon, dayCutLon, eastCutLon].some((lon) => lon && (Number(lon) < 0 || Number(lon) > 180))
-    || unknown.segments.some((seg) => seg.timezone !== sourceTz)) {
-    return `交节时刻按天文UTC绝对瞬时（当地 ${tz} ${termHHMM}），${dayRule}换算真太阳时须按出生地经度重排。`;
-  }
+  const dayZeroLonWin = !shichen && !range ? shichenLongitudeWindow(termTs, sourceTz, 23, 0, 0) : undefined;
+  const dayCutLonWin = !shichen && !range ? shichenLongitudeWindow(termTs, sourceTz, 0, 0, 0) : undefined;
+  const eastCutLonWin = !shichen && !range ? shichenLongitudeWindow(termTs, sourceTz, 22, 45, 0) : undefined;
+  const dateLineNote = [win, dayZeroLonWin, dayCutLonWin, eastCutLonWin].some((w) => w?.crossesDateLine)
+    ? '；换时经度跨国际日期变更线（±180°），须另核当地日界口径'
+    : '';
+  const mixedOffsetNote = unknown.segments.some((seg) => seg.timezone !== sourceTz)
+    ? `（以下经度阈值按首交界时区 ${tz} 估算，其余偏移段另核）`
+    : '';
   const eotClockNote = eotMin <= -5
-    ? `受均时${eotMin.toFixed(0)}分影响，${sourceTz * 15}°E 约 ${String(Math.floor(23 + Math.abs(eotMin) / 60)).padStart(2, '0')}:${String(Math.round(Math.abs(eotMin) % 60)).padStart(2, '0')} 始入真太阳时23:00；`
+    ? `受均时${eotMin.toFixed(0)}分影响，${sourceTz * 15 >= 0 ? `东经${sourceTz * 15}°` : `西经${Math.abs(sourceTz * 15)}°`} 约 ${String(Math.floor(23 + Math.abs(eotMin) / 60)).padStart(2, '0')}:${String(Math.round(Math.abs(eotMin) % 60)).padStart(2, '0')} 始入真太阳时23:00；`
     : '';
   const midNote = rules?.ziHourMode === 'split-zi'
     ? '；本盘早晚子分日，真太阳时 23:00 换入晚子，00:00 才换日。'
-    : dayCutLon ? `；东经${dayCutLon}°以西00:00起可退回前一日柱；东经${dayZeroLon}°以西民用23:00折真太阳时仍未满23:00；东经${dayZeroLon}°–${eastCutLon}°之间民用22:45–23:00部分跨入23:00，东经${eastCutLon}°以东则22:45起即满真太阳时23:00提前换入次日纪元（默认按23:00子初换次日，夜子时不换日流派除外）；${eotClockNote}` : '';
-  return `交节时刻按天文UTC绝对瞬时（不随经度偏移；本例交节合 ${tz} ${termHHMM}，均时${eotMin >= 0 ? '+' : ''}${eotMin.toFixed(0)}分），下方${unknown.segments.length}分段按当地民用钟表（${tz}，未代扣均时差与经度差）切分，换算真太阳时须加减均时与经差；东经${termLon}°稍偏西交节后尚见「${postWithPrevHour}」（临界举例，须补出生地经度按真太阳时重排）${midNote}`;
+    : dayCutLonWin && dayZeroLonWin && eastCutLonWin ? `；${dayCutLonWin.west.label}以西00:00起可退回前一日柱；${dayZeroLonWin.west.label}以西民用23:00折真太阳时仍未满23:00；${dayZeroLonWin.west.label}–${eastCutLonWin.east.label.replace(/^(东经|西经)/u, (m) => (dayZeroLonWin.west.label.startsWith(m) ? '' : m))}之间民用22:45–23:00部分跨入23:00，${eastCutLonWin.east.label}以东则22:45起即满真太阳时23:00提前换入次日纪元（默认按23:00子初换次日，夜子时不换日流派除外）；${eotClockNote}` : '';
+  return `交节时刻按天文UTC绝对瞬时（当地 ${tz} ${termHHMM}）（不随经度偏移；均时${eotMin >= 0 ? '+' : ''}${eotMin.toFixed(0)}分），下方${unknown.segments.length}分段按当地民用钟表（${tz}，未代扣均时差与经度差）切分，换算真太阳时须加减均时与经差；${termLonLabel}稍偏西交节后尚见「${postWithPrevHour}」，当前时辰东界约${win.east.label}${mixedOffsetNote}${dateLineNote}${midNote}${dayRule}`;
 }
 
 export function formatUnknownSpecials(seg: UnknownBaziSegment, isFull: boolean): string {

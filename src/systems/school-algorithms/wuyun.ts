@@ -4,7 +4,7 @@ import type { WuyunLiuqiCalculation } from '../wuyun/types';
 
 export function evaluateWuyunSchoolAlgorithms(
   result: {
-    input?: { yearGanZhi?: string };
+    input?: { yearGanZhi?: string; calendarYear?: number };
     yearGanZhi?: string;
     annualMovement: { name: string; element: string; strength?: string; excess?: string };
     sitian: { name: string; element?: string };
@@ -61,10 +61,13 @@ export function evaluateWuyunSchoolAlgorithms(
           : referenceTimestamp < boundaryTime.endTimestampExclusive ? '当令' : '已过';
         return label + phase;
       }) : undefined;
+  const missingBoundaryNote = result.input?.calendarYear === undefined
+    ? '本盘为纯干支输入未定公历年，不推当前步位'
+    : '本盘缺公历交节时刻边界，不推当前步位';
   const kezhuExtra = signals(
     timing?.length && (result.qiSteps?.some(step => step.boundaryTime)
       ? '相对本次提问时刻：' + timing.join('、')
-      : '本盘无公历交节时刻，不推当前步位'),
+      : missingBoundaryNote),
     !schools?.includes('yunqi') && movementLine,
     result.qiSteps?.length && '六步加临：' + result.qiSteps.map(({ label, hostQi, guestQi, hostGuestRelation: relation }) =>
       `${label}(主${hostQi.name}/客${guestQi.name}·${relation.kind}${relation.fireOrder ? '·' + relation.fireOrder : ''})`).join('、'),

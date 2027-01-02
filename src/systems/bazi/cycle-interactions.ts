@@ -21,6 +21,7 @@ import {
   applyBranchFormationAvoidPenalty,
   applyYearCycleInteractions,
   collectNatalBoundStems,
+  detectStemCompetition,
   evaluateConflictChainTriggers,
   evaluateNatalInteractions,
   evaluateWuxingAlignment,
@@ -167,6 +168,13 @@ export function buildCompactFortuneDynamics(input: CompactFortuneDynamicsInput):
     const isCurrent = cycle.startTimestamp <= refTimestamp && refTimestamp < cycle.endTimestamp;
     const { ganZhi, ...signal } = evaluate(cycle.ganZhi, cycle.pillar, true, true, true);
     signal.clashTags = annotateBoundStemClashTags(cycle.pillar, chart.pillars, boundStems, fav, unfav, signal.clashTags);
+    const cycleStemComp = detectStemCompetition(
+      pillarPositions.map((pos) => ({ label: pos, stem: chart.pillars[pos].gan })),
+      cycle.pillar.gan,
+      '大运',
+      fav,
+    );
+    for (const hit of cycleStemComp) signal.clashTags.push(hit.text);
     return { index: cycle.index, ganZhi, startAge, endAge, startYear, endYear, isCurrent, ...signal };
   });
 
@@ -241,6 +249,18 @@ export function buildCompactFortuneDynamics(input: CompactFortuneDynamicsInput):
       } else if (avoidsCompanion && drainDelta - supportDelta >= 2) {
         base.clashTags.push('岁运克泄耗偏重');
       }
+    }
+    const yearStemComp = detectStemCompetition(
+      [
+        ...pillarPositions.map((pos) => ({ label: pos, stem: chart.pillars[pos].gan })),
+        ...(coveringCycle ? [{ label: 'dayun', stem: coveringCycle.pillar.gan }] : []),
+      ],
+      yearPillar.gan,
+      '流年',
+      fav,
+    );
+    for (const hit of yearStemComp) {
+      if (!base.clashTags.includes(hit.text)) base.clashTags.push(hit.text);
     }
     return { year, span, cycleLabel: coveringCycle ? `运${coveringCycle.ganZhi}` : '未起运', ...base };
   });
@@ -361,19 +381,17 @@ export function buildCompactFortuneDynamics(input: CompactFortuneDynamicsInput):
       }
     }
     if (dayVoids.has(mp.zhi)) monthPriorityRels.push('日空');
-    const stemHePool = [
-      ...pillarPositions.map((p) => chart.pillars[p].gan),
-      fyPillar.gan,
-      ...(coveringCycle ? [coveringCycle.pillar.gan] : []),
-    ].filter((s) => isStemHe(s, mp.gan));
-    const stemCounts = new Map<string, number>();
-    for (const s of stemHePool) stemCounts.set(s, (stemCounts.get(s) ?? 0) + 1);
-    for (const [s, count] of stemCounts) {
-      if (count >= 2) {
-        const sEl = stemElementOf(s);
-        monthPriorityRels.push(`${count === 2 ? '两' : count + '个'}${s}争合流月${mp.gan}${fav.has(sEl) ? `(合绊喜${sEl})` : ''}`);
-      }
-    }
+    const monthStemComp = detectStemCompetition(
+      [
+        ...pillarPositions.map((p) => ({ label: p, stem: chart.pillars[p].gan })),
+        { label: 'year', stem: fyPillar.gan },
+        ...(coveringCycle ? [{ label: 'dayun', stem: coveringCycle.pillar.gan }] : []),
+      ],
+      mp.gan,
+      '流月',
+      fav,
+    );
+    for (const hit of monthStemComp) monthPriorityRels.push(hit.text);
     base.clashTags = annotateBoundStemClashTags(mp, chart.pillars, boundStems, fav, unfav, base.clashTags);
     const natalHourTags = base.clashTags.filter((t) => /时|日/.test(t));
     const hasHighTierMulti = monthPriorityRels.some((t) => /三刑|四库齐冲|三会/u.test(t))
@@ -391,8 +409,17 @@ export function buildCompactFortuneDynamics(input: CompactFortuneDynamicsInput):
   const days = scope.dates.flatMap(({ year, month, day }) => {
     const parts = baziDaySegments({ year, month, day }, input.flowRules, fortune.birthTimestamp, lastEnd);
     omittedPeriods ||= parts.some(p => !p.covered);
-    return parts.filter(p => p.covered).map(({ ganZhi, span }) =>
-      ({ year, month, day, span, ...evaluate(ganZhi, undefined, true, true) }));
+    return parts.filter(p => p.covered).map(({ ganZhi, span }) => {
+      const evaluated = evaluate(ganZhi, undefined, true, true);
+      const dayComp = detectStemCompetition(
+        pillarPositions.map((p) => ({ label: p, stem: chart.pillars[p].gan })),
+        ganZhi[0]!,
+        '日干',
+        fav,
+      );
+      for (const hit of dayComp) evaluated.clashTags.push(hit.text);
+      return { year, month, day, span, ...evaluated };
+    });
   });
 
   const bestDayun = dayun.filter((step) => step.favorableScore > 0)

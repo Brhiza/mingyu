@@ -162,7 +162,7 @@ export function prepareMingluRender(
       ...(crossSynthesis.baziZiweiCorroboration
         ? [
             '【八字×紫微专用结构化互证（同确切出生时刻）】',
-            formatCorroborationSection(crossSynthesis.baziZiweiCorroboration, { hasCompactTiming: Boolean(compactTimingText) }),
+            formatCorroborationSection(crossSynthesis.baziZiweiCorroboration, { hasCompactTiming: Boolean(compactTimingText), isMinor, compact: detailMode !== 'full' }),
             formatCrossSystemBalanceSection(crossSynthesis.baziZiweiCorroboration, { compact: detailMode !== 'full' }),
           ]
         : []),

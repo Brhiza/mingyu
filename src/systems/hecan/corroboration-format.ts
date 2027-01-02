@@ -13,6 +13,7 @@ export function formatPairedCorroborationSection(
     || (pair.id === 'bazi-qimen' && item.topic === '太岁流年与宫格动态')
       ))
     : pair.items;
+  const skippedCount = pair.items.length - items.length;
   const lines = [
     isCompact ? `▸ ${compactTitle}：` : `▸ ${pair.title}（${pair.basis}）：`,
     ...items.map((item) => {
@@ -71,7 +72,7 @@ export function formatPairedCorroborationSection(
       }
       return linesOut.join('\n');
     }),
-    ...(isCompact ? [] : [`- 适用限制：${pair.boundary}`]),
+    ...(isCompact ? (skippedCount > 0 ? [`- （精简档省略${skippedCount}项次级互证细节）`] : []) : [`- 适用限制：${pair.boundary}`]),
   ];
   return lines.join('\n');
 }

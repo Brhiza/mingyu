@@ -97,13 +97,21 @@ export function estimateYingQi(options: TimingConditions, context?: { chart: Tim
     kind: '值使宫数', palace: shi, count: shi, condition: '值使落' + shi + '宫，取宫数' + shi + '作参考，时间尺度随问题期限核定',
   }];
   const palaceBranches = EARTHLY_BRANCHES.filter((branch) => branchPalaces[branch] === palace?.gong);
-  const addBranches = (kind: QimenTimingTrigger['kind'], branches: readonly string[], condition: string) => {
+  const addBranches = (kind: QimenTimingTrigger['kind'], branches: readonly string[], condition: string, options?: { requireNextXun?: boolean; dayGanZhi?: string; suffix?: string }) => {
     if (!branches.length) return;
-    const needDate = kind === '填实' || kind === '冲空' || kind === '冲墓' || kind === '马星冲动';
-    const near = needDate && context?.timestamp !== undefined
-      ? formatNearestGanzhiMatches(findNearestGanzhiDates(context.timestamp, { ...dateClock(context.chart), branches, maxDays: 60, limit: 1 }))
+    const near = context?.timestamp !== undefined
+      ? formatNearestGanzhiMatches(findNearestGanzhiDates(context.timestamp, {
+        ...dateClock(context.chart), branches, maxDays: 60, limit: 1,
+        requireNextXun: options?.requireNextXun, dayGanZhi: options?.dayGanZhi,
+      }))
       : '';
-    candidateTriggers.push({ kind, palace: palace?.gong, branches, condition: `${condition}${branches.join('、')}${near ? `(${near})` : ''}` });
+    const dateTag = near ? `(${near})` : '';
+    candidateTriggers.push({
+      kind, palace: palace?.gong, branches,
+      condition: options?.suffix
+        ? `${condition}${branches.join('、')}${dateTag}${options.suffix}`
+        : `${condition}${branches.join('、')}${dateTag}`,
+    });
   };
   const opposite = (branches: readonly EarthlyBranch[]) => [...new Set(branches.map((b) => LIUCHONG_MAP[b]))];
   if (yongShen) addBranches('用神冲合', [...new Set(palaceBranches.flatMap((b) => [LIUCHONG_MAP[b], LIUHE_MAP[b]]))], yongShen.name + '支逢冲或六合：');
@@ -143,13 +151,24 @@ export function estimateYingQi(options: TimingConditions, context?: { chart: Tim
     const shang = hasTianPanStem(palace, '庚');
     const xia = palace.diPan.stem === '庚';
     const counterStems = [...new Set([...(shang ? [palace.diPan.stem] : []), ...(xia ? stems : [])])].filter(Boolean);
-    if (counterStems.length) candidateTriggers.push({ kind: '庚格', palace: palace.gong, stems: counterStems,
-      condition: palace.name + '见庚与' + counterStems.join('、') + '同宫，结合占事动静复核相应干的月日时' });
+    if (counterStems.length) {
+      const stemNear = context?.timestamp !== undefined
+        ? formatNearestGanzhiMatches(findNearestGanzhiDates(context.timestamp, { ...dateClock(context.chart), stems: counterStems, maxDays: 30, limit: 1 }))
+        : '';
+      candidateTriggers.push({ kind: '庚格', palace: palace.gong, stems: counterStems,
+        condition: palace.name + '见庚与' + counterStems.join('、') + '同宫，结合占事动静复核相应干的月日时' + (stemNear ? `(${stemNear})` : '') });
+    }
   }
-  if (horse && Object.hasOwn(LIUCHONG_MAP, horse.branch)) candidateTriggers.push({
-    kind: '马星冲动', palace: horse.palace, branches: [LIUCHONG_MAP[horse.branch as EarthlyBranch]],
-    condition: '马星' + horse.branch + '逢冲时，观察行动、迁移或消息流转是否启动',
-  });
+  if (horse && Object.hasOwn(LIUCHONG_MAP, horse.branch)) {
+    const clashBranch = LIUCHONG_MAP[horse.branch as EarthlyBranch];
+    const horseNear = context?.timestamp !== undefined
+      ? formatNearestGanzhiMatches(findNearestGanzhiDates(context.timestamp, { ...dateClock(context.chart), branches: [clashBranch], maxDays: 60, limit: 1 }))
+      : '';
+    candidateTriggers.push({
+      kind: '马星冲动', palace: horse.palace, branches: [clashBranch],
+      condition: '马星' + horse.branch + '逢冲时' + (horseNear ? `(${horseNear})` : '') + '，观察行动、迁移或消息流转是否启动',
+    });
+  }
   return { ...rhythm, candidateTriggers, boundary: QIMEN_TIMING_BOUNDARY };
 }
 
@@ -201,16 +220,20 @@ function targetDayNote(data: QimenData, label: string, cycle: string, focalGongs
     (data.voidPalaces ?? [])
       .filter((v) => v.branch !== br && v.branch !== chongBr && (!focalGongs.size || focalGongs.has(v.palace)))
       .map((v) => {
+        const fillNear = formatNearestGanzhiMatches(findNearestGanzhiDates(data.timestamp, {
+          ...dateClock(data), branches: [v.branch], maxDays: 12, limit: 1,
+        }));
+        const fillNote = fillNear ? `·填${fillNear}` : '';
         if (compactBoard) {
           const vClash = LIUCHONG_MAP[v.branch as keyof typeof LIUCHONG_MAP];
           const mClash = Boolean(monthBr && vClash === monthBr);
           const dClash = vClash === br;
           const heWithTmr = heBr === v.branch;
           if (mClash || dClash) {
-            return `${v.name}(${v.branch}·${mClash ? '已值月冲空' : `${label}冲空`}${heWithTmr ? `且${label}${br}合暂引` : ''}，仍待${v.branch}填实)`;
+            return `${v.name}(${v.branch}·${mClash ? '已值月冲空' : `${label}冲空`}${heWithTmr ? `且${label}${br}合暂引` : ''}，仍待${v.branch}填实${fillNear ? `(${fillNear})` : ''})`;
           }
         }
-        return `${v.name}(${v.branch})`;
+        return `${v.name}(${v.branch}${fillNote})`;
       }),
   )];
   return `${label}干支${cycle}${tmrPalace ? `（${br}${isTmrVoid ? '填' : '临'}${tmrPalace.name}${tmrTombNote}${pairTag ? `·${pairTag}` : ''}${brInteract ? `·${brInteract}` : ''}）` : ''}${stemNote}${stillEmpty.length ? `；焦点宫${stillEmpty.join('、')}仍空` : ''}`;

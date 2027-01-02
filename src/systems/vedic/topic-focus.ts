@@ -264,7 +264,19 @@ function buildDashaAndGocharaLine(data: VedicChartData, cfg: VedicTopicConfig): 
   const satStage = saturn.sadeSatiPhase ? '·SadeSati' : saturn.dhaiyaType ? '·Dhaiya' : '';
   const satText = `土星月${saturn.houseFromMoon}宫(BAV${saturn.bavBindus ?? 0}${satStage}${satHits.length ? `·照焦点${satHits.join('/')}宫` : ''})`;
   const doubleText = doubleHits.length ? `；木土双重过境引动第${doubleHits.join('/')}宫` : '';
-  return `- 时运与过境引动：${dashaPart}；${jupText}；${satText}${doubleText}。`;
+  const extraTransits: string[] = [];
+  if (data.gochara.nodes) {
+    const rHits = grahaTouchesHouses(data.gochara.nodes.rahu.houseFromLagna, 'rahu', cfg.houses);
+    const kHits = grahaTouchesHouses(data.gochara.nodes.ketu.houseFromLagna, 'ketu', cfg.houses);
+    if (rHits.length) extraTransits.push(`罗睺命${data.gochara.nodes.rahu.houseFromLagna}宫照${rHits.join('/')}宫`);
+    if (kHits.length) extraTransits.push(`计都命${data.gochara.nodes.ketu.houseFromLagna}宫照${kHits.join('/')}宫`);
+  }
+  if (data.gochara.planets?.mars) {
+    const mHits = grahaTouchesHouses(data.gochara.planets.mars.houseFromLagna, 'mars', cfg.houses);
+    if (mHits.length) extraTransits.push(`火星命${data.gochara.planets.mars.houseFromLagna}宫照${mHits.join('/')}宫`);
+  }
+  const extraText = extraTransits.length ? `；${extraTransits.join('、')}` : '';
+  return `- 时运与过境引动：${dashaPart}；${jupText}；${satText}${doubleText}${extraText}。`;
 }
 
 function buildSynastryFocusLine(data: VedicChartData): string {

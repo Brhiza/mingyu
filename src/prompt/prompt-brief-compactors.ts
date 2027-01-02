@@ -1,5 +1,6 @@
 import { promptSectionId, type PromptSectionId } from './prompt-section-ids';
 import { compactSynthesisSections } from './prompt-brief-synthesis';
+import { formatCappedList } from '../systems/shared/list-format';
 
 // Only count rendered aspect rows. Positions, headings, wide-orb notes and angle contacts are separate evidence.
 function compactTightestAspects(body: string, limit: number, total?: number): string {
@@ -50,7 +51,8 @@ const compactSections: ReadonlyMap<string, (body: string, header?: string) => st
   ['【指定时刻岁运】', (body) => {
     const kept = body.split('\n').map((line) => line.trim()).filter(Boolean)
       .filter((line) => !line.startsWith('未由所列岁运补全'));
-    return (kept.length > 0 ? kept.slice(0, 4) : body.split('\n').slice(0, 4)).join('\n');
+    const source = kept.length > 0 ? kept : body.split('\n').filter((line) => line.trim());
+    return formatCappedList(source, 4, { sep: '\n', unit: '条' });
   }],
   ['【用神裁定与落位】', (body) =>
     body
@@ -173,7 +175,7 @@ const compactSections: ReadonlyMap<string, (body: string, header?: string) => st
   ['【Vimshottari 120年大运时间线】', (body) => {
     const lines = body.split('\n');
     const currentIdx = lines.findIndex((line) => line.includes('〔当前大运〕'));
-    if (currentIdx < 0) return lines.slice(0, 6).join('\n');
+    if (currentIdx < 0) return formatCappedList(lines.filter((l) => l.trim()), 6, { sep: '\n', unit: '条' });
     const meta = lines.filter((line) => !/^- \d{4}-\d{2}/.test(line));
     const timeline = lines.filter((line) => /^- \d{4}-\d{2}/.test(line));
     const curInTimeline = timeline.findIndex((line) => line.includes('〔当前大运〕'));
@@ -181,7 +183,7 @@ const compactSections: ReadonlyMap<string, (body: string, header?: string) => st
     return [...meta, ...timeline.slice(start, start + 4)].join('\n');
   }],
   ['【土星与木星过境】', (body) =>
-    body.split('\n').slice(0, 3).join('\n'),
+    formatCappedList(body.split('\n').filter((l) => l.trim()), 3, { sep: '\n', unit: '条' }),
   ],
   ['【七曜六力与同九分同座】', (body) =>
     body.replace(/\nD1↔D9升降：[^\n]*/g, ''),
@@ -193,9 +195,16 @@ const compactSections: ReadonlyMap<string, (body: string, header?: string) => st
       || (multiple && (line.includes('组候选共同安全吉位') || /^命卦.+ × .+山.+宅（八宅/u.test(line))),
     ).join('\n');
   }],
-  ['【古典格局实证】', (body) =>
-    body.split('\n').map((line) => line.replace(/｜反证 [^\n]+/g, '｜反证详见全盘')).slice(0, 4).join('\n'),
-  ],
+  ['【古典格局实证】', (body) => {
+    const lines = body.split('\n').filter((line) => line.trim()).map((line) =>
+      line.replace(/｜反证 ([^\n]+)/g, (_m, detail: string) => {
+        const firstClause = detail.split(/[；;。]/u)[0]?.trim() ?? '';
+        const concise = firstClause.length > 28 ? `${firstClause.slice(0, 28)}…` : firstClause;
+        return concise ? `｜反证：${concise}` : '｜反证详见全盘';
+      }),
+    );
+    return formatCappedList(lines, 4, { sep: '\n', unit: '格' });
+  }],
   ['【本命、九分盘、十分盘与月宿】', (body) =>
     body.split('\n')
       .filter((line) => !/^-\s*(?:甲|乙)?(?:本命)?第7宫主/.test(line))

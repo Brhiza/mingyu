@@ -1,9 +1,9 @@
-import { formatOrb } from '../astronomy/circle-math';
-import { formatSignDeg, HORARY_OOB_LIMIT_DEG, horaryHouseLabel, signFromLon, SIGN_ZH } from './radicality-dignity';
+import { formatOrb, normalizeLongitude as normDeg, signedLongitudeOffset, zodiacSignIndex, formatZodiacDegree, houseCuspDirection } from '../astronomy/circle-math';
+import { formatSignDeg, HORARY_OOB_LIMIT_DEG, horaryDignityScore, horaryHouseLabel, horaryRulersAt, signFromLon, SIGN_ZH } from './radicality-dignity';
+import { formatCappedList } from '../shared/list-format';
 import copy from '../astrology/data/horary-interpretation.json';
 import horaryDataTables from '../astrology/horary-tables.json';
 import horaryData from '../classics/data/horary.json';
-import { formatZodiacDegree, houseCuspDirection, normalizeLongitude as normDeg, signedLongitudeOffset, zodiacSignIndex } from '../astronomy/circle-math';
 import {
   CLASSICAL_PLANETS,
   TRADITIONAL_RULER_BY_SIGN,
@@ -11,7 +11,6 @@ import {
   WESTERN_SIGNS_ZH,
   type ClassicalPlanet,
 } from '../astrology/constants';
-import { classicalRulersAt } from '../astrology/dignities';
 import type { z } from 'zod';
 import { formatSchoolGuidance } from '../../prompt/prompt-selection';
 import type { horaryInput } from '../../schemas/index';
@@ -28,8 +27,10 @@ import type { DigestRecord } from '../situation-digest/types';
 import {
   ASPECT_NAME_ZH,
   HORARY_SCHOOL_LABELS,
+  evaluateReceptionBetween,
   type HoraryAspectRecord,
   type PlanetHoraryStatus,
+  type RulersByPlanet,
 } from './ephemeris-events';
 import {
   buildSignificatorReceptionLines,
@@ -170,30 +171,17 @@ export function renderHoraryPrompt(data: RenderableHoraryData, question: string,
     const { sign, signDeg } = signFromLon(lon);
     return formatSignDeg(SIGN_ZH[sign], signDeg).replace(' ', '').replace("'", '′');
   };
-  const fortunePt = (data as { partOfFortune?: { sign: string; degreeInSign: number; house?: number; ruler?: string } }).partOfFortune;
+  const fortunePt = (data as { partOfFortune?: { sign: string; signIndex?: number; longitude?: number; degreeInSign: number; house?: number; ruler?: string } }).partOfFortune;
   const fortuneLine = fortunePt
     ? `- 卜卦福点（Part of Fortune）：${fortunePt.sign}${formatZodiacDegree(fortunePt.degreeInSign, 2)}°${fortunePt.house ? `（第${fortunePt.house}宫` : '（'}${fortunePt.ruler ? `·定位星${PLANET_ZH[fortunePt.ruler as keyof typeof PLANET_ZH] ?? fortunePt.ruler}` : ''}）。`
     : '';
+  const fortuneLon = (() => {
+    if (!fortunePt) return null;
+    if (typeof fortunePt.longitude === 'number' && Number.isFinite(fortunePt.longitude)) return fortunePt.longitude;
+    const idx = typeof fortunePt.signIndex === 'number' ? fortunePt.signIndex : WESTERN_SIGNS_ZH.indexOf(fortunePt.sign);
+    return idx >= 0 ? normDeg(idx * 30 + fortunePt.degreeInSign) : null;
+  })();
   const axisMirrorLines: string[] = [];
-  // 整宫宫首是星座起点，不能用一、十宫首替代缺失的 ASC 或 MC。
-  const axisAngles = [
-    { name: '上升(ASC)', lon: data.asc?.lon },
-    { name: '天顶(MC)', lon: data.mc?.lon },
-  ];
-  const sigPlanets = [...new Set([data.querentLord, 'moon' as const, data.quesitedLord].filter((p): p is keyof typeof data.planets => Boolean(p)))];
-  for (const sig of sigPlanets) {
-    const src = data.planets[sig];
-    for (const ax of axisAngles) {
-      if (typeof ax.lon !== 'number' || !Number.isFinite(ax.lon)) continue;
-      for (const [axis, label] of [[180, '映点'], [360, '反映点']] as const) {
-        const mLon = normDeg(axis - src.lon);
-        const diff = Math.abs(signedLongitudeOffset(mLon, ax.lon));
-        if (diff <= 1) {
-          axisMirrorLines.push(`- 四轴${label}：${PLANET_ZH[sig]} → ${ax.name}，偏差 ${diff.toFixed(2)}°（映位 ${formatDegInSign(mLon)}）。`);
-        }
-      }
-    }
-  }
   const mirrors = data.significatorAntiscia;
   const mirrorLines = mirrors ? Object.entries(copy.mirrors).flatMap(([key, label]) => {
     const axis = key === 'antiscia' ? 180 : 360;
@@ -207,6 +195,52 @@ export function renderHoraryPrompt(data: RenderableHoraryData, question: string,
       return `- ${label}：${PLANET_ZH[source]} → ${PLANET_ZH[target]}，偏差 ${deviation.toFixed(2)}°${phaseTag}（映位 ${formatDegInSign(mLon)}）。`;
     });
   }) : [];
+  // 整宫宫首是星座起点，不能用一、十宫首替代缺失的 ASC 或 MC。
+  const axisAngles = [
+    { name: '上升(ASC)', lon: data.asc?.lon },
+    { name: '天顶(MC)', lon: data.mc?.lon },
+  ];
+  const sigPlanets = [...new Set([data.querentLord, 'moon' as const, data.quesitedLord].filter((p): p is keyof typeof data.planets => Boolean(p)))];
+  const extraMirrorPlanets = data.cusps?.length === 12
+    ? [...new Set([4, 7, 9, 10].map((h) => TRADITIONAL_RULER_BY_SIGN[zodiacSignIndex(data.cusps![h - 1]!)]).filter((p) => !sigPlanets.includes(p)))]
+    : [];
+  const mirrorSources = [...sigPlanets, ...extraMirrorPlanets];
+  for (const sig of mirrorSources) {
+    const src = data.planets[sig];
+    const isCore = sigPlanets.includes(sig);
+    for (const ax of axisAngles) {
+      if (typeof ax.lon !== 'number' || !Number.isFinite(ax.lon)) continue;
+      for (const [axis, label] of [[180, '映点'], [360, '反映点']] as const) {
+        const mLon = normDeg(axis - src.lon);
+        const diff = Math.abs(signedLongitudeOffset(mLon, ax.lon));
+        if (diff <= 1) {
+          axisMirrorLines.push(`- ${isCore ? '四轴' : '辅宫主对四轴'}${label}：${PLANET_ZH[sig]} → ${ax.name}，偏差 ${diff.toFixed(2)}°（映位 ${formatDegInSign(mLon)}）。`);
+        }
+      }
+    }
+    if (isCore && fortuneLon !== null) {
+      for (const [axis, label] of [[180, '映点'], [360, '反映点']] as const) {
+        const mLon = normDeg(axis - src.lon);
+        const diff = Math.abs(signedLongitudeOffset(mLon, fortuneLon));
+        if (diff <= 1) {
+          axisMirrorLines.push(`- 福点${label}：${PLANET_ZH[sig]} → 福点，偏差 ${diff.toFixed(2)}°（映位 ${formatDegInSign(mLon)}）。`);
+        }
+      }
+    }
+    if (isCore && data.cusps?.length === 12) {
+      for (let h = 2; h <= 12; h++) {
+        if (h === 10 || h === 4 || h === 7) continue;
+        const cLon = data.cusps[h - 1]!;
+        for (const [axis, label] of [[180, '映点'], [360, '反映点']] as const) {
+          const mLon = normDeg(axis - src.lon);
+          const diff = Math.abs(signedLongitudeOffset(mLon, cLon));
+          if (diff <= 1) {
+            axisMirrorLines.push(`- 宫首${label}：${PLANET_ZH[sig]} → 第${h}宫首，偏差 ${diff.toFixed(2)}°（映位 ${formatDegInSign(mLon)}）。`);
+          }
+        }
+      }
+    }
+  }
   mirrorLines.push(...axisMirrorLines);
 
   const cuspsLine = (() => {
@@ -243,21 +277,40 @@ export function renderHoraryPrompt(data: RenderableHoraryData, question: string,
   const termDiffNote = (() => {
     if (!data.planets) return '';
     const dayFlag = data.sect === 'day';
-    const ptolemaic = data.input?.horary?.termsMode === 'ptolemaic';
-    const checkTargets = new Set<ClassicalPlanet | null>([data.querentLord, data.quesitedLord, 'moon']);
-    const diffs = [...checkTargets].flatMap((p) => {
-      if (!p) return [];
-      const st = data.planets?.[p];
+    const curMode = data.input?.horary?.termsMode === 'ptolemaic' ? 'ptolemaic' : 'egyptian';
+    const altMode = curMode === 'ptolemaic' ? 'egyptian' : 'ptolemaic';
+    const ptolemaic = curMode === 'ptolemaic';
+    const curRulers = Object.fromEntries(CLASSICAL_PLANETS.map((pl) => [pl, horaryRulersAt(data.planets[pl].lon, dayFlag, curMode)])) as RulersByPlanet;
+    const altRulers = Object.fromEntries(CLASSICAL_PLANETS.map((pl) => [pl, horaryRulersAt(data.planets[pl].lon, dayFlag, altMode)])) as RulersByPlanet;
+    const checkTargets = [...new Set<ClassicalPlanet>([data.querentLord, data.quesitedLord, 'moon'].filter((p): p is ClassicalPlanet => Boolean(p)))];
+    const diffs = checkTargets.flatMap((p) => {
+      const st = data.planets[p];
       if (!st) return [];
-      const egTerm = classicalRulersAt(st.lon, dayFlag, 'egyptian').term;
-      const ptTerm = classicalRulersAt(st.lon, dayFlag, 'ptolemaic').term;
-      if (egTerm === ptTerm) return [];
+      const curTerm = curRulers[p].term;
+      const altTerm = altRulers[p].term;
+      if (curTerm === altTerm) return [];
+      const delta = horaryDignityScore(p, altRulers[p]).total - horaryDignityScore(p, curRulers[p]).total;
+      const deltaNote = delta === 0 ? '分值不变' : `尊贵分${delta > 0 ? '+' : ''}${delta}`;
       const roles = [p === data.querentLord && '1宫主', p === data.quesitedLord && '事体主'].filter(Boolean);
-      const terms = [`埃及${PLANET_ZH[egTerm]}`, `托勒密${PLANET_ZH[ptTerm]}`];
-      if (ptolemaic) terms.reverse();
-      return [`${roles.join('兼')}${st.nameZh}(${terms.join('→')})`];
+      return [`${roles.join('兼')}${st.nameZh}(${ptolemaic ? '托勒密' : '埃及'}${PLANET_ZH[curTerm]}→${ptolemaic ? '埃及' : '托勒密'}${PLANET_ZH[altTerm]})[${deltaNote}]`];
     });
-    return diffs.length ? `；派别对照：若用${ptolemaic ? '埃及' : '托勒密'}界，${diffs.join('、')}，互容接纳须另核` : '';
+    if (!diffs.length) return '';
+    const recChanges: string[] = [];
+    for (const p of checkTargets) {
+      if (curRulers[p].term === altRulers[p].term) continue;
+      for (const other of CLASSICAL_PLANETS) {
+        if (other === p) continue;
+        const curRec = evaluateReceptionBetween(p, other, curRulers);
+        const altRec = evaluateReceptionBetween(p, other, altRulers);
+        const curHasTerm = Boolean(curRec?.dignitiesHeld.includes('term'));
+        const altHasTerm = Boolean(altRec?.dignitiesHeld.includes('term'));
+        if (curHasTerm === altHasTerm) continue;
+        const verb = altHasTerm ? '新增' : '取消';
+        recChanges.push(`${verb}${PLANET_ZH[other]}界接纳${PLANET_ZH[p]}`);
+      }
+    }
+    const recNote = recChanges.length ? formatCappedList(recChanges, 6, { sep: '、', unit: '项' }) : '无新增或取消界接纳';
+    return `；派别对照：若用${ptolemaic ? '埃及' : '托勒密'}界，${diffs.join('、')}，${recNote}`;
   })();
   const termsLabel = `本盘锁定口径：${data.input?.horary?.termsMode === 'ptolemaic' ? '托勒密界' : '埃及界（默认界表）'}；三分主（水象依 Lilly 取火星，余依传统昼夜表；无正向尊贵且失势/落陷叠游走-5）${termDiffNote}；原始尊贵分未扣强互容缓和`;
 
@@ -276,7 +329,7 @@ export function renderHoraryPrompt(data: RenderableHoraryData, question: string,
       [data.significatorAspects.querentToQuesited, data.significatorAspects.moonToQuesited, data.significatorAspects.moonToQuerent]
         .filter((a): a is HoraryAspectRecord => Boolean(a)).map((a) => [a.from, a.to].sort().join(':')),
     );
-    const extraAspects: string[] = [];
+    const extraAspects: Array<{ text: string; phaseRank: number; orb: number }> = [];
     for (let i = 0; i < CLASSICAL_PLANETS.length; i++) {
       for (let j = i + 1; j < CLASSICAL_PLANETS.length; j++) {
         const a = CLASSICAL_PLANETS[i]!, b = CLASSICAL_PLANETS[j]!;
@@ -284,10 +337,18 @@ export function renderHoraryPrompt(data: RenderableHoraryData, question: string,
         const asp = aspectFor(a, b);
         if (!asp) continue;
         const [first, second] = asp.phase === 'applying' && Math.abs(data.planets[b].speed) > Math.abs(data.planets[a].speed) ? [b, a] : [a, b];
-        extraAspects.push(`${PLANET_ZH[first]}${ASPECT_NAME_ZH[asp.aspect] ?? asp.aspect}${PLANET_ZH[second]}(${PHASE_ZH[asp.phase] ?? asp.phase}·${formatOrb(asp.orb)}°)`);
+        const phaseRank = asp.phase === 'exact' ? 0 : asp.phase === 'applying' ? 1 : asp.phase === 'separating' ? 2 : 3;
+        extraAspects.push({
+          text: `${PLANET_ZH[first]}${ASPECT_NAME_ZH[asp.aspect] ?? asp.aspect}${PLANET_ZH[second]}(${PHASE_ZH[asp.phase] ?? asp.phase}·${formatOrb(asp.orb)}°)`,
+          phaseRank,
+          orb: Math.abs(asp.orb),
+        });
       }
     }
-    return extraAspects.length ? `- 全盘主要出离/入相补充：${extraAspects.slice(0, 8).join('、')}` : '';
+    extraAspects.sort((a, b) => a.phaseRank - b.phaseRank || a.orb - b.orb);
+    return extraAspects.length
+      ? `- 全盘主要出离/入相补充：${formatCappedList(extraAspects, 18, { sep: '、', unit: '组', render: (item) => item.text })}`
+      : '';
   })();
 
   const moonBridgeNote = roles.gap ? '' : buildMoonBridgeNote(data, question);

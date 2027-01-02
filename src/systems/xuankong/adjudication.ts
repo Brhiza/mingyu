@@ -18,6 +18,7 @@ import {
   formatYearStarTag,
   isXuankongOfficeScenario,
   resolveXuankongEvaluationYun,
+  summarizeHourlyFlowHints,
   type FengshuiScenario,
   type XuankongData,
 } from './flow-alerts';
@@ -34,6 +35,7 @@ export {
   formatYearStarTag,
   isXuankongOfficeScenario,
   resolveXuankongEvaluationYun,
+  summarizeHourlyFlowHints,
   type FengshuiScenario,
   type XuankongData,
 };
@@ -194,8 +196,16 @@ export function buildXuankongPatternRelations(
     const centerConfined = robberyEv?.rule === 'seven-star-robbery'
       ? robberyEv.centerConfined
       : (yun !== 5 && yun === centerWaterStar);
+    const nextConfinementRange = (targetYun: number, refYear: number) => {
+      const refStart = Math.floor((refYear - 1864) / 20);
+      const refYun = ((refStart % 9) + 9) % 9 + 1;
+      const offset = (targetYun - refYun + 9) % 9;
+      const startYear = 1864 + (refStart + offset) * 20;
+      return `${startYear}–${startYear + 19}`;
+    };
+    const refYear = data.flow?.year.year ?? chart.period.year;
     const confinementDualNote = chart.combinations.some((c) => c.name.includes('打劫') || c.name.includes('入囚')) && centerWaterStar !== undefined && centerWaterStar !== sittingWaterStar
-      ? `（注：入囚双派口径——坐宫向星第${sittingWaterStar}运入囚，中宫向星第${centerWaterStar}运入囚；${sittingConfined || centerConfined ? `当前${yun}运已值入囚运期，须验实景水口是否破囚` : yun === 5 ? '当前5运五黄当令免囚' : `当前${yun}运尚未入囚（仅作历运对照提示）`}）`
+      ? `（注：入囚双派口径——坐宫向星第${sittingWaterStar}运入囚［${nextConfinementRange(sittingWaterStar, refYear)}］，中宫向星第${centerWaterStar}运入囚［${nextConfinementRange(centerWaterStar, refYear)}］；${sittingConfined || centerConfined ? `当前${yun}运已值入囚运期，须验实景水口是否破囚` : yun === 5 ? '当前5运五黄当令免囚' : `当前${yun}运尚未入囚（仅作历运对照提示）`}）`
       : '';
     if (rescues.length || constraints.length) {
       lines.push(`${prefix}特殊格局制衡：${rescues.length ? `解救增益格局［${rescues.join('、')}］` : ''}${rescues.length && constraints.length ? '；' : ''}${constraints.length ? `受制风险格局［${constraints.join('、')}］` : ''}${confinementDualNote}。`);

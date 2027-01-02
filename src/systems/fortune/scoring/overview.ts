@@ -75,7 +75,16 @@ export function buildFortuneOverview(input: ScoringInput): FortuneOverview {
     );
     const hasHardQimenGate = input.qimen?.zhiShi === '惊门' || input.qimen?.zhiShi === '死门';
     const poCap = hasHardQimenGate && hasPersonalBreakRisk ? 58 : hasHardQimenGate ? 62 : 69;
-    if (overallScore > poCap) overallScore = poCap;
+    if (overallScore > poCap) {
+      overallScore = poCap;
+      factors.push({
+        label: `破日封顶（${poCap}分）`,
+        category: 'almanac',
+        impact: -3,
+        sentiment: 'caution',
+        detail: `值日「破」${hasHardQimenGate ? '叠加奇门凶门' : ''}${hasPersonalBreakRisk ? '与个人岁日冲忌' : ''}，总分封顶至${poCap}。`,
+      });
+    }
   }
   const overallTier = toTier(overallScore);
   const dimensionScores = buildDimensions(overallScore, state, Boolean(bazi), solarTermCare, scope === 'daily' ? calendar.dayOfficer : '', Boolean(input.isMinor));

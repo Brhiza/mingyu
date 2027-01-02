@@ -26,6 +26,7 @@ import {
   formatYearStarTag,
   isXuankongOfficeScenario,
   resolveXuankongEvaluationYun,
+  summarizeHourlyFlowHints,
   type FengshuiScenario,
   type XuankongData,
 earthSetForRole,
@@ -90,8 +91,12 @@ export function renderXuankongPrompt(data: XuankongData, question: string, optio
         const note = pair ? `［${formatPairLabel(pairKey, pair.label, isOfficePrompt)}］` : '';
         const yearTag = p.yearStar ? formatYearStarTag(p.yearStar, evaluationYun) : '';
         const yearLabel = p.yearStar ? `、年${p.yearStar}${yearTag ? `(${yearTag})` : ''}` : '';
-        return `${dirLabel}（${p.earth}宫）：运${p.period}、山${p.mountain}（${starTimeliness(p.mountain, evaluationYun)}）、向${p.water}（${starTimeliness(p.water, evaluationYun)}）${yearLabel}${showMonthFlow && p.monthStar ? `、月${p.monthStar}` : ''}${showDayFlow && p.dayStar ? `、日${p.dayStar}` : ''}${showDayFlow && p.hourStar ? `、时${p.hourStar}` : ''}${note}`;
+        const monthLabel = showMonthFlow && p.monthStar ? `、月${p.monthStar}(${starTimeliness(p.monthStar, evaluationYun)})` : '';
+        const dayLabel = showDayFlow && p.dayStar ? `、日${p.dayStar}(${starTimeliness(p.dayStar, evaluationYun)})` : '';
+        const hourLabel = showDayFlow && p.hourStar ? `、时${p.hourStar}(${starTimeliness(p.hourStar, evaluationYun)})` : '';
+        return `${dirLabel}（${p.earth}宫）：运${p.period}、山${p.mountain}（${starTimeliness(p.mountain, evaluationYun)}）、向${p.water}（${starTimeliness(p.water, evaluationYun)}）${yearLabel}${monthLabel}${dayLabel}${hourLabel}${note}`;
       }),
+      ...(showDayFlow && data.flow?.hour ? [summarizeHourlyFlowHints(chart, evaluationYun, isOfficePrompt)].filter(Boolean) : []),
       `组合：${chart.combinations.map((item) => formatXuankongCombinationName(item, chart.palaces)).join('、') || '未命中已列组合'}。${chart.combinations.some((item) => 'scope' in item.evidence && item.evidence.scope === '单宫') ? '（注：单宫伏/反吟仅单宫数值巧合，非全盘反伏吟大凶）' : ''}`,
       ...(!isMultiChart && evaluationYun === 9 && yun !== 9 ? [jiuyunNote] : [])].join('\n');
   });

@@ -1,3 +1,4 @@
+import { formatCappedList } from '../shared/list-format';
 import { siderealDisplayLongitude } from '../vedic/nakshatra';
 import { asArr, asNum, asRec, asStr, field, labelAt, records } from './read-chart';
 import copy from './data/evidence-copy.json';
@@ -67,11 +68,14 @@ export function buildAstrolabeEvidenceCard(
     })
     .join('；');
 
-  const aspects = records(data.aspects)
+  const aspectsAll = records(data.aspects)
     .filter((a) => MAJOR_ASPECT_TYPES.has(asStr(a?.type)) && validAspectIds.has(asStr(a?.first)) && validAspectIds.has(asStr(a?.second)))
-    .sort((a, b) => Number(a?.deviation ?? 99) - Number(b?.deviation ?? 99))
-    .slice(0, 12)
-    .map((aspect) => `${pointName(aspect?.first)}${asStr(aspect?.name)}${pointName(aspect?.second)}(${Number(aspect?.deviation ?? 0).toFixed(1)}°)`);
+    .sort((a, b) => Number(a?.deviation ?? 99) - Number(b?.deviation ?? 99));
+  const aspectsText = formatCappedList(aspectsAll, 12, {
+    sep: '；',
+    unit: '条',
+    render: (aspect) => `${pointName(aspect?.first)}${asStr(aspect?.name)}${pointName(aspect?.second)}(${Number(aspect?.deviation ?? 0).toFixed(1)}°)`,
+  });
 
   const dispositorPoints = points
     .filter((p) => p && typeof p.id === 'string' && typeof p.signIndex === 'number')
@@ -84,7 +88,7 @@ export function buildAstrolabeEvidenceCard(
     `宫位制：${hsLabel || '普拉西度'}｜四轴：${angleText}`,
     `星体落宫：${pointText}`,
     dispositorLine,
-    aspects.length ? `▸ 紧密主相位（前${aspects.length}条）：${aspects.join('；')}` : '',
+    aspectsText ? `▸ 紧密主相位：${aspectsText}` : '',
     prompt('pattern'),
     prompt('timing'),
     asStr(asRec(asRec(data.flow)?.firdaria)?.summaryText),
@@ -118,10 +122,13 @@ export function buildQizhengEvidenceCard(
     })
     .join('；');
 
-  const aspects = records(data.aspects)
-    .sort((a, b) => Number(a?.orb ?? 99) - Number(b?.orb ?? 99))
-    .slice(0, 8)
-    .map((a) => `${asStr(a?.star1)}与${asStr(a?.star2)}${asStr(a?.type)}(${Number(a?.orb ?? 0).toFixed(1)}°)`);
+  const aspectsAll = records(data.aspects)
+    .sort((a, b) => Number(a?.orb ?? 99) - Number(b?.orb ?? 99));
+  const aspectsText = formatCappedList(aspectsAll, 8, {
+    sep: '；',
+    unit: '条',
+    render: (a) => `${asStr(a?.star1)}与${asStr(a?.star2)}${asStr(a?.type)}(${Number(a?.orb ?? 0).toFixed(1)}°)`,
+  });
 
   const enNanLine = enNan
     ? `${asStr(enNan.sect)}（${asStr(enNan.sectSummary)}）｜恩:${asArr(enNan.enStars).join('、')}｜用:${asArr(enNan.yongStars).join('、')}｜仇:${asArr(enNan.chouStars).join('、')}｜难:${asArr(enNan.nanStars).join('、')}`
@@ -134,7 +141,7 @@ export function buildQizhengEvidenceCard(
     `命度：命宫${mingBranch}、身宫${shenBranch}、命主${asStr(data.mingZhu)}、度主${asStr(mingDu?.duZhu)}${asStr(mingDu?.xiu) ? `（${asStr(mingDu?.xiu)}宿）` : ''}`,
     enNanLine ? `恩难仇用：${enNanLine}` : '',
     `十一星落宫：${stars}`,
-    aspects.length ? `▸ 紧密吊照：${aspects.join('；')}` : '',
+    aspectsText ? `▸ 紧密吊照：${aspectsText}` : '',
     prompt('pattern'),
     patterns,
     timingExcerpt || limit,
@@ -155,14 +162,17 @@ export function buildVedicEvidenceCard(entry: HecanComputedEntry): string {
   const atma = asRec(data.atmakaraka);
   const yogaKaraka = asRec(data.yogakarakas);
   const panchanga = asRec(data.panchanga);
-  const verifiedYogas = records(field(data.yogas, 'verifiedList'))
+  const verifiedYogasAll = records(field(data.yogas, 'verifiedList'))
     .filter((y) => y?.present === true && y.cancelled !== true && !VEDIC_KEY_YOGAS.has(asStr(y.category)))
     .filter((y) => y?.id !== 'kemadruma' || (
       !asStr(y.zhName).includes('已破格') &&
       !asArr(y.counterevidence).some((note) => asRec(note)?.code === 'kemadruma_cancellation')
-    ))
-    .slice(0, 6)
-    .map((y) => `${asStr(y?.zhName)}（${asStr(y?.evidence)}）`);
+    ));
+  const verifiedYogasText = formatCappedList(verifiedYogasAll, 6, {
+    sep: '；',
+    unit: '条',
+    render: (y) => `${asStr(y?.zhName)}（${asStr(y?.evidence)}）`,
+  });
 
   const grahaLine = grahas
     .map((g) => {
@@ -201,7 +211,7 @@ export function buildVedicEvidenceCard(entry: HecanComputedEntry): string {
     shadbala,
     vargottama,
     yogas ? `▸ 关键古典格局：${yogas}` : '',
-    verifiedYogas.length ? `▸ 其他古典格局：${verifiedYogas.join('；')}` : '',
+    verifiedYogasText ? `▸ 其他古典格局：${verifiedYogasText}` : '',
     birthMoon || activeVim
       ? `▸ 大运与月宿：出生月宿${asStr(birthMoon?.suyaoZh)} 第${String(birthMoon?.pada ?? '?')}足${vimLevels.length ? `｜当前大运：${vimLevels.join(' / ')}` : ''}${activeYog?.maha ? `（辅运：${asStr(activeYog.maha)}/${asStr(activeYog.antar)}）` : ''}`
       : '',

@@ -80,6 +80,32 @@ function pageDescription(page: { offset: number; limit: number; items: readonly 
   return `${position}，上限 ${page.limit}`;
 }
 
+function analyzeYaoPositions(id: number) {
+  const meta = getHexagramById(id);
+  if (!meta) return null;
+  const yaoYang = new Map<number, boolean>([1, 2, 3, 4, 5, 6].map((pos) => [pos, isYangLine(meta, pos)]));
+  const rightPos = [1, 2, 3, 4, 5, 6].filter((pos) => (pos % 2 === 1) === yaoYang.get(pos));
+  const wrongPos = [1, 2, 3, 4, 5, 6].filter((pos) => (pos % 2 === 1) !== yaoYang.get(pos));
+  const pairs = ([[1, 4], [2, 5], [3, 6]] as const)
+    .filter(([a, b]) => yaoYang.get(a) !== yaoYang.get(b))
+    .map(([a, b]) => `${a}-${b}`);
+  const middle2 = yaoYang.get(2) ? '二刚居中(未正)' : '二柔居中且正';
+  const middle5 = yaoYang.get(5) ? '五刚居中且正' : '五柔居中(未正)';
+  const qinBi: string[] = [];
+  const chengGang: string[] = [];
+  const shunCheng: string[] = [];
+  for (let pos = 1; pos < 6; pos++) {
+    const lowYang = yaoYang.get(pos);
+    const upYang = yaoYang.get(pos + 1);
+    if (lowYang !== upYang) {
+      qinBi.push(`${pos}-${pos + 1}`);
+      if (lowYang && !upYang) chengGang.push(`${pos + 1}乘${pos}刚`);
+      if (!lowYang && upYang) shunCheng.push(`${pos}承${pos + 1}阳`);
+    }
+  }
+  return { yaoYang, rightPos, wrongPos, pairs, middle2, middle5, qinBi, chengGang, shunCheng };
+}
+
 function render(data: Data, question: string, wings?: readonly ZhouyiWingEntry[], options?: Input['prompt']) {
   let body: string;
   if (data.result.kind === 'hexagram') {
@@ -95,36 +121,50 @@ function render(data: Data, question: string, wings?: readonly ZhouyiWingEntry[]
           .filter((item) => item.book === '周易·说卦传')
           .map((item) => `《说卦传·${item.title}》：${item.quote}`)
       : [];
+    const basePos = analyzeYaoPositions(h.id);
+    const yaoCheckLines: string[] = [];
+    if (basePos) {
+      if (h.yaos.length === 6) {
+        yaoCheckLines.push(
+          `爻位校核：当位[${basePos.rightPos.join('、') || '无'}]｜失位[${basePos.wrongPos.join('、') || '无'}]｜得中[${basePos.middle2}，${basePos.middle5}]｜正应[${basePos.pairs.join('、') || '全不应'}]｜亲比[${basePos.qinBi.join('、') || '无'}]${basePos.shunCheng.length ? `｜顺承[${basePos.shunCheng.join('、')}]` : ''}${basePos.chengGang.length ? `｜乘刚警戒[${basePos.chengGang.join('、')}]` : ''}；变爻取舍（朱熹法）：静取本卦，一二变取本卦动爻（两动主上），三变兼取本卦与之卦（前十主贞，后十主悔），四五变取之卦静爻（两静主下），六变乾坤取用九或用六，余取之卦卦辞。`,
+        );
+      } else if (h.yaos.length === 1) {
+        const pos = h.yaos[0]!.position;
+        const isRight = basePos.rightPos.includes(pos);
+        const isMid = pos === 2 || pos === 5;
+        const mate = pos <= 3 ? pos + 3 : pos - 3;
+        const hasResp = basePos.pairs.includes(pos <= 3 ? `${pos}-${mate}` : `${mate}-${pos}`);
+        const adj = [pos - 1, pos + 1].filter((p) => p >= 1 && p <= 6 && basePos.yaoYang.get(p) !== basePos.yaoYang.get(pos));
+        yaoCheckLines.push(
+          `单爻位校核（第${pos}爻${zhouyiLineName(h, pos)}）：${isRight ? '当位' : '失位'}${isMid ? '·得中' : ''}｜正应[${hasResp ? `与第${mate}爻正应` : `与第${mate}爻不应`}]｜亲比[${adj.length ? `第${adj.join('、')}爻` : '无'}]`,
+        );
+      }
+    }
+    const changedDiffLines: string[] = [];
+    if (data.result.change && basePos) {
+      const chg = data.result.change;
+      const chgStruct = formatHexagramStructure(chg.changedId);
+      const chgPos = analyzeYaoPositions(chg.changedId);
+      if (chgStruct) changedDiffLines.push(`之卦${chgStruct.replace(/^卦体结构：/u, '结构：')}`);
+      if (chgPos) {
+        const movingDiff = chg.movingLines.map((pos) => {
+          const fromRight = basePos.rightPos.includes(pos);
+          const toRight = chgPos.rightPos.includes(pos);
+          return `第${pos}爻(${fromRight ? '当位' : '失位'}→${toRight ? '当位' : '失位'})`;
+        }).join('、');
+        const gainedPairs = chgPos.pairs.filter((p) => !basePos.pairs.includes(p));
+        const lostPairs = basePos.pairs.filter((p) => !chgPos.pairs.includes(p));
+        changedDiffLines.push(
+          `之卦爻位变化：当位[${basePos.rightPos.length}→${chgPos.rightPos.length}爻]｜正应[${basePos.pairs.join('、') || '无'} → ${chgPos.pairs.join('、') || '无'}]${gainedPairs.length ? `（增正应${gainedPairs.join('、')}）` : ''}${lostPairs.length ? `（失正应${lostPairs.join('、')}）` : ''}${movingDiff ? `｜动爻变位：${movingDiff}` : ''}。`,
+        );
+      }
+    }
     const lines = [
       `第${h.id}卦：${h.name}（简称：${h.shortName}）`,
       structLine,
       data.result.change ? describeChange(data.result.change) : '',
-      ...(() => {
-        if (h.yaos.length !== 6) return [];
-        const yaoMap = new Map(h.yaos.map(({ position }) => [position, isYangLine(h, position)]));
-        const rightPos = [...yaoMap.keys()].filter((pos) => (pos % 2 === 1) === yaoMap.get(pos));
-        const wrongPos = [...yaoMap.keys()].filter((pos) => (pos % 2 === 1) !== yaoMap.get(pos));
-        const pairs = ([[1, 4], [2, 5], [3, 6]] as const)
-          .filter(([a, b]) => yaoMap.get(a) !== yaoMap.get(b))
-          .map(([a, b]) => `${a}-${b}`);
-        const middle2 = yaoMap.get(2) ? '二刚居中(未正)' : '二柔居中且正';
-        const middle5 = yaoMap.get(5) ? '五刚居中且正' : '五柔居中(未正)';
-        const qinBi: string[] = [];
-        const chengGang: string[] = [];
-        const shunCheng: string[] = [];
-        for (let pos = 1; pos < 6; pos++) {
-          const lowYang = yaoMap.get(pos);
-          const upYang = yaoMap.get(pos + 1);
-          if (lowYang !== upYang) {
-            qinBi.push(`${pos}-${pos + 1}`);
-            if (lowYang && !upYang) chengGang.push(`${pos + 1}乘${pos}刚`);
-            if (!lowYang && upYang) shunCheng.push(`${pos}承${pos + 1}阳`);
-          }
-        }
-        return [
-          `爻位校核：当位[${rightPos.join('、') || '无'}]｜失位[${wrongPos.join('、') || '无'}]｜得中[${middle2}，${middle5}]｜正应[${pairs.join('、') || '全不应'}]｜亲比[${qinBi.join('、') || '无'}]${shunCheng.length ? `｜顺承[${shunCheng.join('、')}]` : ''}${chengGang.length ? `｜乘刚警戒[${chengGang.join('、')}]` : ''}；变爻取舍（朱熹法）：静取本卦，一二变取本卦动爻（两动主上），三变兼取本卦与之卦（前十主贞，后十主悔），四五变取之卦静爻（两静主下），六变乾坤取用九或用六，余取之卦卦辞。`,
-        ];
-      })(),
+      ...changedDiffLines,
+      ...yaoCheckLines,
       `卦辞：${h.guaCi}`,
       `彖辞：${h.tuanCi}`,
       `大象：${h.daXiang}`,

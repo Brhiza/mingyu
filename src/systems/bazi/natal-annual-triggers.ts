@@ -2,7 +2,8 @@ import type { BaziPillar, PillarName } from './pillars';
 import { buildFortuneEvidence } from './fortune-evidence';
 import { baziCycleWindows, baziYearWindow, type BaziFlowRules } from './flow-boundaries';
 import { formatBeijingInterval as baziIntervalText } from '../shared/flow-window';
-import { halfGroups } from './natal-facts';
+import { halfGroups, matchSanhePair } from './natal-facts';
+import { classifyStorehouseClash, detectStemCompetition, TRIPLE_PUNISH_GROUPS } from './cycle-signals';
 import { buildPillarFact } from './pillars';
 import { getYearSixtyCycle, type EarthRule } from '../ganzhi-foundation';
 
@@ -46,6 +47,25 @@ export function formatRecentAnnualTriggersOnPillars(
       const matched = positionsToCheck.filter((pos) => pillars[pos].zhi === other);
       if (!matched.length) continue;
       hits.push(`${other}${pillar.zhi}半合${half.element}(合${matched.map((p) => shortLabels[p]).join('')}支)`);
+    }
+    const checkedBranches = new Set(positionsToCheck.map((pos) => pillars[pos].zhi));
+    const combinedBranches = new Set([...checkedBranches, pillar.zhi]);
+    for (const tp of TRIPLE_PUNISH_GROUPS) {
+      if (tp.members.includes(pillar.zhi) && !tp.members.every((b) => checkedBranches.has(b)) && tp.members.every((b) => combinedBranches.has(b))) {
+        hits.push(tp.label);
+      }
+    }
+    for (const pos of positionsToCheck) {
+      const store = classifyStorehouseClash(pillars, pos, pillar.zhi);
+      if (store) {
+        hits.push(`${store.relation === '六冲' ? '冲' : '刑'}${shortLabels[pos]}${store.storehouse}${store.storehouseElement}${store.tombOrTreasury}`);
+      }
+      const pair = matchSanhePair(pillars[pos].zhi, pillar.zhi);
+      if (pair?.kind === 'gonghe') hits.push(`${pillars[pos].zhi}${pillar.zhi}拱${pair.element}(待${pair.mid})`);
+    }
+    const stemPool = positionsToCheck.map((pos) => ({ label: shortLabels[pos], stem: pillars[pos].gan }));
+    for (const comp of detectStemCompetition(stemPool, pillar.gan, '流年')) {
+      hits.push(comp.text);
     }
     const cycleHitTags: string[] = [];
     if (activeCycles?.length) {

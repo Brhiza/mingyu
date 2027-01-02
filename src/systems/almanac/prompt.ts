@@ -10,6 +10,7 @@ import { formatClassicExcerpts } from '../classics/types';
 import { evaluateAlmanacSchoolAlgorithms } from '../school-algorithms/almanac';
 import { formatSchoolAlgorithmSection } from '../school-algorithms/format';
 import { fillTemplate, formatSections, indexBy } from '../shared/declarative';
+import { formatCappedList } from '../shared/list-format';
 import { getVoidBranches, isLiuchong } from '../ganzhi-foundation';
 import { isHuangdaoStar } from '../shichen-facts';
 import { formatPromptInstant } from '../shared/fixed-offset-time';
@@ -245,7 +246,8 @@ export function renderAlmanacPrompt(
     })();
     const isExpanded = expandedDates.has(day.date);
     const safetyLine = isExpanded ? `红线核对：${formatClashSafetyHint(day.clash)}。` : '';
-    const overview = `${day.date} ${day.weekday} ${day.lunarDate} ${day.ganzhi.day}日（${day.traditionalFacts.nayin}，旬空${day.traditionalFacts.kongWang.join('')}） ${day.dayOfficer}日 ${day.twelveStar} ${day.clash}：${matchText(day.match)}。初筛${day.screening.status}${screeningReasonText}。${compoundNote}${holidayWarning}${baziDayText}${weekendNote}${day.jieBoundary ? `${day.jieBoundary.name}于北京时间${day.jieBoundary.time}交节；前为${day.jieBoundary.before.year}年${day.jieBoundary.before.month}月，后为${day.jieBoundary.after.year}年${day.jieBoundary.after.month}月，正午事实需按具体时刻核对。` : ''}`;
+    const compactClash = !isExpanded && mode === 'compact' ? formatClashSafetyHint(day.clash).replace(/\(.*?\)/gu, '') : day.clash;
+    const overview = `${day.date} ${day.weekday} ${day.lunarDate} ${day.ganzhi.day}日（${day.traditionalFacts.nayin}，旬空${day.traditionalFacts.kongWang.join('')}） ${day.dayOfficer}日 ${day.twelveStar} ${compactClash}：${matchText(day.match)}。初筛${day.screening.status}${screeningReasonText}。${compoundNote}${holidayWarning}${baziDayText}${weekendNote}${day.jieBoundary ? `${day.jieBoundary.name}于北京时间${day.jieBoundary.time}交节；前为${day.jieBoundary.before.year}年${day.jieBoundary.before.month}月，后为${day.jieBoundary.after.year}年${day.jieBoundary.after.month}月，正午事实需按具体时刻核对。` : ''}`;
     const showAnnualDirs = idx === 0 || day.ganzhi.year !== selected[idx - 1].ganzhi.year;
     const dirs = day.traditionalFacts.dailyDirections;
     const dailyDirText = `吉神方：喜神${dirs.joy}、财神${dirs.wealth}、福神${dirs.mascot}、阳贵${dirs.yangGui}、阴贵${dirs.yinGui}；胎神：${day.traditionalFacts.fetusGod}`;
@@ -300,10 +302,27 @@ export function renderAlmanacPrompt(
         { showEmptyNote: true, emptyNote: reference.classicFallback },
       )
     : '';
-  const sliceWithTotal = <T,>(items: readonly T[], fmt: (item: T) => string, sep: string) => {
-    const shown = items.slice(0, 14).map(fmt).join(sep);
-    return items.length > 14 ? `${shown}…等共${items.length}天` : shown;
-  };
+  const sliceWithTotal = <T,>(items: readonly T[], fmt: (item: T) => string, sep: string) =>
+    formatCappedList(items, 14, { sep, unit: '天', render: fmt, suffix: (total, shown) => `…（共${total}天，列前${shown}天）` });
+  const monthlyPreferredSummary = (() => {
+    const months = new Map<string, { pref: number; sec: number; weekendPref: number }>();
+    for (const d of selected) {
+      const ym = d.date.slice(0, 7);
+      if (!months.has(ym)) months.set(ym, { pref: 0, sec: 0, weekendPref: 0 });
+    }
+    if (selected.length <= 14 && months.size < 2) return '';
+    for (const d of rec.preferredDays) {
+      const bucket = months.get(d.date.slice(0, 7));
+      if (!bucket) continue;
+      bucket.pref++;
+      if (d.weekday === '星期六' || d.weekday === '星期日') bucket.weekendPref++;
+    }
+    for (const d of rec.secondaryDays) {
+      const bucket = months.get(d.date.slice(0, 7));
+      if (bucket) bucket.sec++;
+    }
+    return `分月可用统计：${[...months.entries()].map(([ym, v]) => `${ym} 优选${v.pref}(周末${v.weekendPref})/次选${v.sec}`).join('；')}。`;
+  })();
   const sortedCaution = [...rec.cautionDays].sort((a, b) => a.date.localeCompare(b.date));
   const recDayByDate = indexBy(selected, (d) => d.date);
   const cautionReasonOf = (d: AlmanacData['recommendations']['ranked'][number]) => {
@@ -334,15 +353,26 @@ export function renderAlmanacPrompt(
     const clean = preferredAlmanacHours(d.bestHours, wantWorkClockNotice);
     return `${d.date}（${d.weekday}，${d.dayOfficer}日${emergencySet.has(d.date) ? '·应急候补' : ''}；可用时辰：${clean.map((h) => h.name).join('、') || d.bestHoursReason || '无合规吉时'}）`;
   };
+  const topExcludedZodiacs = !data.participants.length
+    ? (() => {
+        const pool = [...rec.preferredDays, ...rec.secondaryDays].slice(0, 3);
+        const hints = [...new Set(pool.map((item) => {
+          const day = recDayByDate.get(item.date);
+          return day ? `${item.date.slice(5)} ${formatClashSafetyHint(day.clash).replace(/\(.*?\)/gu, '')}` : '';
+        }).filter(Boolean))];
+        return hints.length ? `Top候选冲煞速查：${hints.join('、')}。` : '';
+      })()
+    : '';
   const recommendationLines = [
     buildAlmanacTopDigest(rec, selected, data.topicLabel, question, data.participants),
+    ...(monthlyPreferredSummary ? [monthlyPreferredSummary] : []),
     `优选日期（${rec.preferredDays.length}天）：${rec.preferredDays.length ? sliceWithTotal(rec.preferredDays, (d) => {
       const clean = preferredAlmanacHours(d.bestHours, wantWorkClockNotice);
       return `${d.date}（${d.weekday}，${d.dayOfficer}日，${d.huangdao ? '黄道' : '黑道'}${d.keyAuspiciousGods.length ? `，吉神${d.keyAuspiciousGods.join('、')}` : ''}；推荐时辰：${clean.map((h) => `${h.name}〔黄道〕`).join('、') || d.bestHoursReason || '无合规吉时'}）`;
     }, '；') : '无'}`,
     `次选日期（${normalSecondaryList.length}天）：${normalSecondaryList.length ? sliceWithTotal(normalSecondaryList, fmtSecondaryItem, '；') : '无'}${emergencySecondaryList.length ? `；应急兜底（${emergencySecondaryList.length}天，节期兼犯忌非推荐次选）：${sliceWithTotal(emergencySecondaryList, fmtSecondaryItem, '；')}` : ''}`,
     `慎用日期（${rec.cautionDays.length}天）：${sortedCaution.length ? sliceWithTotal(sortedCaution, (d) => `${d.date}${cautionReasonOf(d)}`, '、') : '无'}`,
-    ...(!data.participants.length ? ['安全核对：未提供参与人生肖与房屋坐向，落地前须核对主事人生肖避日冲、新宅坐向避日煞方。'] : []),
+    ...(!data.participants.length ? [`安全核对：未提供参与人生肖与房屋坐向，落地前须核对主事人生肖避日冲、新宅坐向避日煞方。${topExcludedZodiacs}`] : []),
   ];
   const custom = data.input.customKeyword;
   const rawBasis = fillTemplate(reference.basis, {

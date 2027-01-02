@@ -6,7 +6,7 @@ import type { AstrolabeIndependentData } from '../astrolabe';
 import type { AstrolabeClassicalDignities } from '../astrolabe/classical-dignities';
 import { uniqueFlowAxisContacts } from '../astrolabe/synastry-axes';
 import { formatAstroHouseSystem } from '../prompt-format';
-import { evaluateSchoolRules, signals } from './shared';
+import { evaluateSchoolRules, formatCappedList, signals } from './shared';
 
 export { evaluateQizhengSchoolAlgorithms } from './qizheng';
 export { evaluateHorarySchoolAlgorithms } from './astrology-horary';
@@ -26,9 +26,9 @@ function formatReceptionLine(
     const dirs = r.directions.map(({ host, guest, by }) => `${planetName(host)}以${by.map((b) => dignityZh[b] ?? b).join('/')}接纳${planetName(guest)}`);
     return r.mutual ? `${planetName(r.first)}↔${planetName(r.second)}(${r.mutualTypes.map((t) => dignityZh[t] ?? '混合').join('/')})` : dirs.join('；');
   };
-  const majors = receptions.filter((r) => r.mutual || r.hasAspect).slice(0, 3).map(fmtEntry);
-  const minors = minorReceptions.filter((r) => r.mutual || r.hasAspect).slice(0, 2).map(fmtEntry);
-  const all = [...majors, ...minors];
+  const majors = formatCappedList(receptions.filter((r) => r.mutual || r.hasAspect), 3, { sep: '；', render: fmtEntry });
+  const minors = formatCappedList(minorReceptions.filter((r) => r.mutual || r.hasAspect), 2, { sep: '；', render: fmtEntry });
+  const all = [majors, minors].filter(Boolean);
   return all.length ? `五层互容接纳：${all.join('；')}` : '五层互容接纳：七星未见显著互容或相位接纳';
 }
 
@@ -54,7 +54,7 @@ export function evaluateAstrolabeSchoolAlgorithms(
   const chain = dig?.dispositorChain ?? buildDispositorChain(points);
   const fixedStarRule = FIXED_STAR_RULE;
   const fixedStarLine = !dig?.fixedStars ? '' : dig.fixedStars.length
-    ? `${fixedStarRule}：${dig.fixedStars.slice(0, 3).map((s) => `${s.starNameZh}(${s.starSign}${formatZodiacDegree(s.starDegreeInSign, 1)}°)合${s.bodyNameZh}(${formatOrb(s.orbDeg, 2)}°)`).join('；')}`
+    ? `${fixedStarRule}：${formatCappedList(dig.fixedStars, 3, { sep: '；', render: (s) => `${s.starNameZh}(${s.starSign}${formatZodiacDegree(s.starDegreeInSign, 1)}°)合${s.bodyNameZh}(${formatOrb(s.orbDeg, 2)}°)` })}`
     : `${fixedStarRule}：按各星容许度（${[...new Set(CLASSICAL_FIXED_STARS.map(s => s.maxOrbDeg))].join('°/')}°）未见紧合`;
   const chainLine = formatDispositorSummary(chain);
 

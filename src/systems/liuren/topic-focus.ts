@@ -66,8 +66,8 @@ function buildChartHelper(data: LiurenData) {
   const seasonOf = (br: string) => (br && monthBranch ? getSeasonState(getBranchWuxing(br), monthBranch) : '');
   const isTomb = (br: string, under?: string) => {
     const el = br ? getBranchWuxing(br) : '';
-    return Boolean(el && ((under && getElementLifeStage(el, under, 'follow-fire') === '墓')
-      || (dayBranch && getElementLifeStage(el, dayBranch, 'follow-fire') === '墓')));
+    return Boolean(el && ((under && getElementLifeStage(el, under, 'follow-water') === '墓')
+      || (dayBranch && getElementLifeStage(el, dayBranch, 'follow-water') === '墓')));
   };
   const isControlled = (br: string, under?: string) => {
     const el = br ? getBranchWuxing(br) : '';
@@ -80,7 +80,7 @@ function buildChartHelper(data: LiurenData) {
     xunKong.includes(br) ? '旬空' : '',
     monthBranch && isChong(br, monthBranch) ? '月破' : '',
     under && xunKong.includes(under) ? `坐「${under}」空` : '',
-    extra && isTomb(br, under) ? (getBranchWuxing(br) === '土' ? '入墓（土随火）' : '入墓') : '',
+    extra && isTomb(br, under) ? '入墓' : '',
     extra && isControlled(br, under) ? '受克' : '',
   ].filter(Boolean).join('·');
 

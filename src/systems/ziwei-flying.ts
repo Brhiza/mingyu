@@ -1,5 +1,7 @@
-import { MUTAGEN_LABELS } from './ziwei/constants';
+import { formatCappedList } from './shared/list-format';
+import { HEAVENLY_STEMS, MUTAGEN_LABELS, STEM_MUTAGENS_BY_SCHOOL, TIGER_RULE } from './ziwei/constants';
 import { resolveHiddenCombinePalace, resolveOppositePalaceIndex } from './ziwei/palace-utils';
+import type { HeavenlyStem, MutagenSchool } from './ziwei/types';
 
 export {
   buildThreeTierMutagenOverlay,
@@ -80,16 +82,21 @@ export function buildScopePalaceFlying(palaces: readonly ScopeFlyingPalace[], pa
 export function formatScopeFlying(
   palaces: readonly ScopeFlyingPalace[],
   palaceNames: readonly string[],
-  options?: { onlyScopePalaces?: ReadonlySet<string> },
+  options?: { onlyScopePalaces?: ReadonlySet<string>; compact?: boolean },
 ) {
+  const compact = Boolean(options?.compact);
   return buildScopePalaceFlying(palaces, palaceNames)
     .filter((palace) => !options?.onlyScopePalaces || options.onlyScopePalaces.has(palace.scopePalace))
     .map((palace) => {
       const targets = palace.transformations.map((item) => {
         const relation = item.relation === 'self' ? '，自化' : item.relation === 'opposite' ? '，对宫' : '';
-        return `化${item.mutagen}${item.star}→${item.targetScopePalace}（本命${item.targetNatalPalace}·${item.targetBranch}${relation}）`;
+        return compact
+          ? `${item.mutagen}${item.star}→${item.targetScopePalace}(本${item.targetNatalPalace}·${item.targetBranch}${relation})`
+          : `化${item.mutagen}${item.star}→${item.targetScopePalace}（本命${item.targetNatalPalace}·${item.targetBranch}${relation}）`;
       });
-      return `${palace.scopePalace}（本命${palace.natalPalace}·${palace.earthlyBranch}，${palace.heavenlyStem}干）：${targets.join('；')}`;
+      return compact
+        ? `${palace.scopePalace}(本${palace.natalPalace}·${palace.earthlyBranch}，${palace.heavenlyStem})：${targets.join('；')}`
+        : `${palace.scopePalace}（本命${palace.natalPalace}·${palace.earthlyBranch}，${palace.heavenlyStem}干）：${targets.join('；')}`;
     }).join('\n');
 }
 
@@ -109,11 +116,108 @@ export function formatNatalFlying(palaces: readonly FlyingPalace[], compact = fa
     `化${item.mutagen}${item.star}→${item.targetName}${item.targetBranch}宫${item.relation === 'self' ? '（自化）' : item.relation === 'opposite' ? '（对宫）' : ''}`).join('；')}`).join('\n');
 }
 
-/**
- * 提炼本命十二宫的离心自化、对宫飞入向心（明确区分发射宫与受入宫）、
- * 生年四化与自化/向心交汇、暗合宫联动及多宫集禄/集忌焦点，辅助飞星派快速定位。
- */
-export function formatFeixingHighlights(palaces: readonly FlyingPalace[]): string {
+/** 按运限天干五虎遁真正起十二宫宫干，计算该运限层逐宫飞化及与本命生年四化的跨层引动链。 */
+export function buildDynamicScopeFlying(
+  palaces: readonly ScopeFlyingPalace[],
+  scopeStem: HeavenlyStem,
+  palaceNames: readonly string[],
+  scopeLabel: string,
+  mutagenSchool: MutagenSchool = 'default',
+) {
+  if (palaces.length !== 12 || palaceNames.length !== 12) throw new Error('紫微动态运限飞化宫序数据不完整。');
+  const startStemIdx = HEAVENLY_STEMS.indexOf(TIGER_RULE[scopeStem]);
+  const starTarget = new Map<string, ScopeFlyingPalace>();
+  const natalMutagens = new Map<string, string>();
+  for (const p of palaces) {
+    for (const s of [...(p.majorStars ?? []), ...(p.minorStars ?? [])]) {
+      starTarget.set(s.name, p);
+      if (s.mutagen) natalMutagens.set(`${p.index}:${s.name}`, s.mutagen);
+    }
+  }
+  const mutagenRow = STEM_MUTAGENS_BY_SCHOOL[mutagenSchool] ?? STEM_MUTAGENS_BY_SCHOOL.default;
+  const scopePalaces = palaces.map((palace) => {
+    const scopePalace = palaceNames[palace.index]!;
+    const dynamicStem = HEAVENLY_STEMS[(startStemIdx + palace.index) % 10]!;
+    const stars = mutagenRow[dynamicStem];
+    const transformations = MUTAGEN_LABELS.flatMap((mutagen, idx) => {
+      const star = stars[idx];
+      const target = starTarget.get(star);
+      if (!target) return [];
+      const relation = target.index === palace.index ? 'self' : target.index === resolveOppositePalaceIndex(palace.index) ? 'opposite' : 'other';
+      const birthMutagen = natalMutagens.get(`${target.index}:${star}`);
+      return [{
+        mutagen,
+        star,
+        targetIndex: target.index,
+        targetNatalPalace: target.name,
+        targetScopePalace: palaceNames[target.index]!,
+        targetBranch: target.earthlyBranch,
+        relation,
+        ...(birthMutagen ? { birthMutagen } : {}),
+      }];
+    });
+    return { index: palace.index, scopePalace, natalPalace: palace.name, dynamicStem, earthlyBranch: palace.earthlyBranch, transformations };
+  });
+  const byScopeIdx = new Map(scopePalaces.map((p) => [p.index, p]));
+  const crossLayerChains: string[] = [];
+  for (const p of scopePalaces) {
+    if (!['命宫', '财帛', '官禄', '迁移', '夫妻', '福德'].includes(p.scopePalace)) continue;
+    const lu = p.transformations.find((t) => t.mutagen === '禄');
+    const ji = p.transformations.find((t) => t.mutagen === '忌');
+    if (lu && lu.targetIndex !== p.index) {
+      const nextJi = byScopeIdx.get(lu.targetIndex)?.transformations.find((t) => t.mutagen === '忌');
+      if (nextJi) {
+        crossLayerChains.push(`${scopeLabel}${p.scopePalace}(${p.dynamicStem})禄${lu.star}→${nextJi.targetScopePalace}转忌${nextJi.star}→${nextJi.targetScopePalace}`);
+      }
+    }
+    if (ji) {
+      if (ji.birthMutagen === '忌') {
+        crossLayerChains.push(`${scopeLabel}${p.scopePalace}(${p.dynamicStem})忌${ji.star}引动本命${ji.targetNatalPalace}生年忌`);
+      } else if (ji.birthMutagen === '禄') {
+        crossLayerChains.push(`${scopeLabel}${p.scopePalace}(${p.dynamicStem})忌${ji.star}逢本命${ji.targetNatalPalace}生年禄（禄忌交战）`);
+      }
+      if (ji.targetIndex !== p.index) {
+        const nextJi = byScopeIdx.get(ji.targetIndex)?.transformations.find((t) => t.mutagen === '忌');
+        if (nextJi && nextJi.targetIndex !== ji.targetIndex) {
+          crossLayerChains.push(`${scopeLabel}${p.scopePalace}忌${ji.star}→${scopeLabel}${byScopeIdx.get(ji.targetIndex)!.scopePalace}追忌${nextJi.star}→本命${nextJi.targetNatalPalace}`);
+        }
+      }
+    }
+  }
+  return { scopeLabel, scopeStem, scopePalaces, crossLayerChains: [...new Set(crossLayerChains)] };
+}
+
+export function formatDynamicScopeFlying(
+  dynamic: ReturnType<typeof buildDynamicScopeFlying>,
+  options?: { onlyScopePalaces?: ReadonlySet<string>; compact?: boolean },
+): string {
+  const compact = Boolean(options?.compact);
+  const rows = dynamic.scopePalaces
+    .filter((p) => !options?.onlyScopePalaces || options.onlyScopePalaces.has(p.scopePalace))
+    .map((p) => {
+      const list = p.transformations.map((t) => {
+        const rel = t.relation === 'self' ? '·自' : t.relation === 'opposite' ? '·冲' : '';
+        const birth = t.birthMutagen ? `·生${t.birthMutagen}` : '';
+        if (compact) {
+          return `${t.mutagen}${t.star}→${t.targetScopePalace}${rel}${birth}`;
+        }
+        const relFull = t.relation === 'self' ? '·自化' : t.relation === 'opposite' ? '·对宫' : '';
+        const birthFull = t.birthMutagen ? `·叠生年${t.birthMutagen}` : '';
+        return `化${t.mutagen}${t.star}→${t.targetScopePalace}(本${t.targetNatalPalace}${relFull}${birthFull})`;
+      }).join(compact ? ' ' : '；');
+      return `${dynamic.scopeLabel}${p.scopePalace}(${p.dynamicStem}${p.earthlyBranch}${compact ? '' : `·本${p.natalPalace}`})：${list}`;
+    });
+  const chainCap = compact ? 3 : 6;
+  const chainLine = dynamic.crossLayerChains.length
+    ? `\n跨层连环：${dynamic.crossLayerChains.slice(0, chainCap).join('；')}${dynamic.crossLayerChains.length > chainCap ? `（共${dynamic.crossLayerChains.length}条，列前${chainCap}条）` : ''}`
+    : '';
+  return `${rows.join('\n')}${chainLine}`;
+}
+
+/** 提炼本命十二宫的离心自化、对宫飞入向心（明确区分发射宫与受入宫）、
+ * 生年四化与自化/向心交汇、暗合宫联动及多宫集禄/集忌、同宫禄忌交战、双忌冲本宫与三方四正汇入焦点。 */
+export function formatFeixingHighlights(palaces: readonly FlyingPalace[], options?: { compact?: boolean }): string {
+  const compact = Boolean(options?.compact);
   const selfItems: string[] = [];
   const centripetalIncoming: string[] = [];
   const natalSelfLinks: string[] = [];
@@ -176,7 +280,57 @@ export function formatFeixingHighlights(palaces: readonly FlyingPalace[]): strin
   const multiJi = [...jiTargets.entries()]
     .filter(([, sources]) => sources.length >= 2)
     .map(([target, sources]) => `${target}（${sources.join('、')}）`);
+  const luJiConflicts = [...luTargets.entries()]
+    .filter(([target]) => jiTargets.has(target))
+    .map(([target, luSources]) => `${target}（禄[${luSources.join('、')}]×忌[${jiTargets.get(target)!.join('、')}]）`);
+  const jiClashCounts = new Map<string, string[]>();
+  for (const palace of indexed) {
+    for (const item of palace.flyingTransformations) {
+      if (item.mutagen !== '忌') continue;
+      const tIdx = item.targetIndex ?? indexed.find((p) => p.name === item.targetName)?.index;
+      if (tIdx === undefined) continue;
+      const oppPal = indexed.find((p) => p.index === resolveOppositePalaceIndex(tIdx));
+      if (!oppPal) continue;
+      const list = jiClashCounts.get(oppPal.name) ?? [];
+      list.push(`${palace.name}忌${item.star}→${item.targetName}`);
+      jiClashCounts.set(oppPal.name, list);
+    }
+  }
+  const doubleJiClashes = [...jiClashCounts.entries()]
+    .filter(([, list]) => list.length >= 2)
+    .map(([oppName, list]) => `${oppName}受${list.length}忌反冲（${list.join('、')}）`);
+  const triadNet = ['命宫', '财帛', '官禄', '夫妻'].flatMap((name) => {
+    const p = indexed.find((item) => item.name === name);
+    if (!p) return [];
+    const triadNames = new Set([p.index, (p.index + 4) % 12, (p.index + 8) % 12, resolveOppositePalaceIndex(p.index)]
+      .map((idx) => indexed.find((item) => item.index === idx)?.name)
+      .filter((x): x is string => Boolean(x)));
+    const luIn = [...triadNames].reduce((sum, n) => sum + (luTargets.get(n)?.length ?? 0), 0);
+    const jiIn = [...triadNames].reduce((sum, n) => sum + (jiTargets.get(n)?.length ?? 0), 0);
+    return [`${name}三方禄${luIn}/忌${jiIn}`];
+  });
 
+  if (compact) {
+    const cap = (items: string[], limit = 2) => items.length ? formatCappedList(items, limit) : '无';
+    const shortNet = triadNet.map((s) => s.replace(/宫?三方禄/u, '').replace('/忌', '/'));
+    const compactSelf = selfItems.map((s) => s.replace('离心自化', ''));
+    const compactIn = centripetalIncoming.map((s) => s.replace(/^对宫/, '').replace(/（[^）]+）$/, ''));
+    const compactLuJi = [...luTargets.entries()]
+      .filter(([target]) => jiTargets.has(target))
+      .map(([target, luSources]) => `${target}(禄${luSources.length}×忌${jiTargets.get(target)!.length})`);
+    const compactDoubleJi = [...jiClashCounts.entries()]
+      .filter(([, list]) => list.length >= 2)
+      .map(([oppName, list]) => `${oppName}受${list.length}忌冲`);
+    return [
+      `离心自化：${cap(compactSelf, 2)}`,
+      `生年四化叠自化：${cap(natalSelfLinks, 1)}`,
+      `对宫射入：${cap(compactIn, 1)}`,
+      ...(hiddenLinks.length ? [`暗合：${cap(hiddenLinks, 1)}`] : []),
+      ...(compactLuJi.length ? [`禄忌交战：${cap(compactLuJi, 1)}`] : []),
+      ...(compactDoubleJi.length ? [`双忌反冲：${cap(compactDoubleJi, 1)}`] : []),
+      `三方净计：${shortNet.join(' ')}`,
+    ].join('\n');
+  }
   return [
     `离心自化：${selfItems.join('；') || '无'}`,
     `生年四化叠自化：${natalSelfLinks.join('；') || '无'}`,
@@ -185,6 +339,9 @@ export function formatFeixingHighlights(palaces: readonly FlyingPalace[]): strin
     `暗合宫禄忌联动：${hiddenLinks.join('；') || '无'}`,
     `多宫集禄焦点（>=2宫化禄入）：${multiLu.join('；') || '无'}`,
     `多宫集忌焦点（>=2宫化忌入）：${multiJi.join('；') || '无'}`,
+    `同宫禄忌交战：${luJiConflicts.join('；') || '无'}`,
+    `双忌及以上反冲对宫：${doubleJiClashes.join('；') || '无'}`,
+    `核心三方四正汇入净计：${triadNet.join('；')}`,
   ].join('\n');
 }
 
@@ -195,6 +352,7 @@ export function formatScopeFlyingHighlights(
   palaces: readonly ScopeFlyingPalace[],
   scopeLabel: string,
   palaceNames: readonly string[],
+  options?: { compact?: boolean },
 ): string {
   const focusPalaces = new Set(['命宫', '财帛', '官禄', '迁移']);
   const hits: string[] = [];
@@ -208,11 +366,14 @@ export function formatScopeFlyingHighlights(
         && (KEY_NATAL_TARGETS.has(item.targetName) || (targetScope !== undefined && KEY_NATAL_TARGETS.has(targetScope)))
       ) {
         hits.push(
-          `${scopeLabel}${scopePalace}（本命${palace.name}·${palace.heavenlyStem}干）化${item.mutagen}${item.star}→本命${item.targetName}（${scopeLabel}${targetScope}）`,
+          options?.compact
+            ? `${scopeLabel}${scopePalace}(${palace.heavenlyStem})化${item.mutagen}${item.star}→${item.targetName}`
+            : `${scopeLabel}${scopePalace}（本命${palace.name}·${palace.heavenlyStem}干）化${item.mutagen}${item.star}→本命${item.targetName}（${scopeLabel}${targetScope}）`,
         );
       }
     }
   }
   if (!hits.length) return '未命中重点宫位禄忌引动';
+  if (options?.compact) return formatCappedList(hits, 2);
   return hits.length > 2 ? `\n- ${hits.join('\n- ')}` : hits.join('；');
 }

@@ -1,3 +1,5 @@
+import { formatCappedList } from '../shared/list-format';
+import { detectStreakWindows } from './timeline';
 import { fortuneSchoolEvidence } from './school-evidence';
 import { fortuneFlowLayers } from './flow-layers';
 import { fortuneCalendarWarnings } from './calendar-warnings';
@@ -200,11 +202,39 @@ export function buildFortuneSections(computed: ComputedFortune, detailMode: 'com
   const personalMd = personalFacts(computed, detailMode === 'full', dayCounts, monthCounts, terms, isMinor);
   const dayExamples = (kind: '优选' | '慎用', limit: number) => timeline.days?.filter((d) => !d.generalOnly && d.rating === kind)
     .slice(0, limit).map((d) => `${d.day}日(${d.dayGanZhi}/${d.tag})`).join('、');
+  const streakNote = (() => {
+    if (timeline.days?.length) {
+      const { streaks, peak, trough } = detectStreakWindows(
+        timeline.days,
+        (d) => `${d.day}日`,
+        (d) => d.rating === '优选',
+        (d) => d.rating === '慎用',
+      );
+      return [
+        peak && trough ? `极值：峰值${peak.label}(${peak.score}分) / 低谷${trough.label}(${trough.score}分)` : '',
+        ...streaks.map((s) => `${s.kind === 'favorable' ? '连续优选窗' : '连续慎用窗'}：${s.startLabel}–${s.endLabel}(${s.length}天·均${s.avgScore}分)`),
+      ].filter(Boolean).join('；');
+    }
+    if (timeline.months?.length) {
+      const { streaks, peak, trough } = detectStreakWindows(
+        timeline.months,
+        (m) => `第${m.monthIndex}月(${m.monthGanZhi})`,
+        (m) => m.trend === '旺',
+        (m) => m.trend === '谨',
+      );
+      return [
+        peak && trough ? `极值：峰值${peak.label}(${peak.score}分) / 低谷${trough.label}(${trough.score}分)` : '',
+        ...streaks.map((s) => `${s.kind === 'favorable' ? '连续旺期窗' : '连续谨期窗'}：${s.startLabel}–${s.endLabel}(${s.length}个月·均${s.avgScore}分)`),
+      ].filter(Boolean).join('；');
+    }
+    return '';
+  })();
   const timelineMd = timeline.hours
     ? timeline.hours.map((h) => `- **${h.name}（${h.range} · ${h.ganzhi}）**：【${h.rating} · ${h.score}分】${h.note}`).join('\n')
     : timeline.days
       ? renderMd([
           ['本月节气', terms],
+          ['节奏窗口', streakNote],
           ['优选日参考', dayExamples('优选', 8) || '未列优选日'],
           ['慎用留意日', dayExamples('慎用', 6) || '未列慎用日'],
           ['日内分段', timeline.days.some(d => d.segments.length > 1) ? '黄历日依正午定月令，个人匹配按北京时分段（含起不含止），日概览按有效时长统计。' : '黄历按北京正午定日。'],
@@ -212,10 +242,13 @@ export function buildFortuneSections(computed: ComputedFortune, detailMode: 'com
             `${p.span}${p.generalOnly ? '仅通用' : p.personalDayGanZhi ? '八字' + p.personalYearGanZhi + '年' + p.personalMonthGanZhi + '月' + p.personalDayGanZhi + '日' : ''} ${p.tag}·${p.score}分`
           ).join('；')}`] as [string, string]),
         ])
-      : timeline.months?.map((m) => [
-          `- **第${m.monthIndex}流月 ${m.monthGanZhi}（${m.jieName}）**：有效时长加权统计【${m.trend} · ${m.score}分】${m.generalOnly ? '仅通用' : ''}`,
-          ...m.segments.map(p => `  - ${p.span}（含起不含止）${p.trend} · ${p.score}分｜${p.note}`),
-        ].join('\n')).join('\n') ?? '';
+      : [
+          streakNote ? `- **节奏窗口**：${streakNote}` : '',
+          ...(timeline.months?.map((m) => [
+            `- **第${m.monthIndex}流月 ${m.monthGanZhi}（${m.jieName}）**：有效时长加权统计【${m.trend} · ${m.score}分】${m.generalOnly ? '仅通用' : ''}`,
+            ...m.segments.map(p => `  - ${p.span}（含起不含止）${p.trend} · ${p.score}分｜${p.note}`),
+          ].join('\n')) ?? []),
+        ].filter(Boolean).join('\n');
   const sections = [
     { id: 'overview', title: `一、${scopeTitle}总览（${subjectLabel}）`, markdown: overviewMd },
     { id: 'basis', title: personal ? report.personalBasis : report.generalBasis, markdown: personalMd },
@@ -306,28 +339,35 @@ export async function buildSectionsAndPrompt(
   const rawPromptFactorsMd = detailMode === 'full'
     ? factorsMd
     : (() => {
+        const sortedAll = [...overview.scoreFactors].filter((f) => !/封顶/.test(f.label)).sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact));
         const finalPicked = topicLens
           ? topicLens.prioritizeFactors(overview.scoreFactors, overview.overallScore)
           : (() => {
-              const sorted = [...overview.scoreFactors].sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact));
-              const negatives = sorted.filter((f) => f.impact < 0);
-              const positives = sorted.filter((f) => f.impact >= 0);
+              const negatives = sortedAll.filter((f) => f.impact < 0);
+              const positives = sortedAll.filter((f) => f.impact >= 0);
               const negCap = overview.overallScore < 60 ? 6 : 5;
               const posCap = overview.overallScore < 60 ? 1 : 2;
               const picked = positives.length && negatives.length
                 ? [...negatives.slice(0, negCap), ...positives.slice(0, posCap), ...negatives.slice(negCap), ...positives.slice(posCap)].slice(0, 7)
-                : sorted.slice(0, 7);
+                : sortedAll.slice(0, 7);
               const hasZiweiJi = picked.some((f) => f.category === 'ziwei' && f.label.includes('化忌'));
               const extraZiweiJi = !hasZiweiJi ? negatives.find((f) => f.category === 'ziwei' && f.label.includes('化忌')) : undefined;
               return (extraZiweiJi ? [...picked, extraZiweiJi] : picked)
                 .sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact));
             })();
-        return finalPicked
-          .map((f) => {
+        const rawDeltaSum = Math.round(overview.scoreFactors.reduce((sum, f) => sum + f.impact, 0) * 10) / 10;
+        const capFactor = overview.scoreFactors.find((f) => /封顶/.test(f.label));
+        const attribution = `（总指数${overview.overallScore}/100｜因子净偏${rawDeltaSum >= 0 ? '+' : ''}${rawDeltaSum}${capFactor ? `｜已触发${capFactor.label}` : ''}）`;
+        const formatted = formatCappedList(finalPicked, finalPicked.length, {
+          sep: '\n',
+          unit: '条',
+          total: overview.scoreFactors.length,
+          render: (f) => {
             const tier = f.impact === 0 ? '中性' : Math.abs(f.impact) >= 4.5 ? (f.impact > 0 ? '强利' : '显著风险') : Math.abs(f.impact) >= 2.5 ? (f.impact > 0 ? '偏利' : '偏慎') : (f.impact > 0 ? '微利' : '微慎');
-            return `- **${f.label}**（${tier}）：${f.detail}`;
-          })
-          .join('\n') || reference.summaryFallback;
+            return `- **${f.label}**（${tier}·${f.impact > 0 ? '+' : ''}${f.impact}）：${f.detail}`;
+          },
+        });
+        return formatted ? `${attribution}\n${formatted}` : reference.summaryFallback;
       })();
   const promptFactorsMd = isMinor ? sanitizeMinorRomanceWording(rawPromptFactorsMd) : rawPromptFactorsMd;
   const promptTimelineMd = detailMode !== 'full' && computed.timeline.hours

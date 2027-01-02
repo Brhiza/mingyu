@@ -191,7 +191,7 @@ function baziFollowUps(data: UnknownRecord, currentYear: number): ChartFollowUpS
       `请重点拆解我当前所处的「${ganZhi}」十年大运，这十年最适合主攻事业、攒钱还是稳守沉淀？`, '基于当前所处大运干支'));
   out.push(
     suggest(`bazi-year-${flowYear}`, `${flowYear}年流年机会与避坑月份`,
-      `请结合 ${flowYear} 年流年干支与原局的刑冲合害，指出今年最适合发力的季度/月份，以及需要重点防守的风险。`, '基于当前参考流年', { targetYear: flowYear }),
+      `请依据上方已列出的 ${flowYear} 年流年及流月刑冲合害节点，归纳今年值得发力的阶段与需要防守的风险（未列具体月份处请按触发条件说明，不自行推估）。`, '基于当前参考流年', { targetYear: flowYear }),
     suggest(`bazi-next-year-${flowYear + 1}`, `提前看 ${flowYear + 1} 年走势变化`,
       `对比 ${flowYear} 年与 ${flowYear + 1} 年的流年切换，明年在事业、财务与感情上会有哪些明显转折？`, '前瞻下一年流年节奏', { targetYear: flowYear + 1 }),
   );

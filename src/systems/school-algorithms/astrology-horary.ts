@@ -6,7 +6,7 @@ import { ASPECT_NAME_ZH, horaryHouseLabel } from '../horary/radicality-dignity';
 import { WESTERN_PLANET_NAMES_ZH } from '../astrology/constants';
 import definitions from './definitions.json';
 import { selectedSchools } from '../shared/school-selection';
-import { evaluateSchoolRules, clampScore, signals } from './shared';
+import { evaluateSchoolRules, clampScore, formatCappedList, signals } from './shared';
 
 export function evaluateHorarySchoolAlgorithms(
   data: Pick<
@@ -30,7 +30,7 @@ export function evaluateHorarySchoolAlgorithms(
   }
   const warnCount = data.strictures.filter((s) => s.severity === 'warning').length;
   const cautionCount = data.strictures.length - warnCount;
-  const stricturesText = data.strictures.map((s) => s.messageZh.split('：')[0]).slice(0, 3).join('、');
+  const stricturesText = formatCappedList(data.strictures.map((s) => s.messageZh.split('：')[0]), 3);
   const { directPerfect, blocked, unresolved, relays, completed, relevantMutuals: coreMutuals, lillyRejection }
     = horaryPerfectionState(data);
   const perfects = Boolean(directPerfect && !lillyRejection);

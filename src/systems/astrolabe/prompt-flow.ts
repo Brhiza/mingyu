@@ -4,7 +4,9 @@ import { parseIsoTimestamp } from '../shared/fixed-offset-time';
 import { type FortuneTimingMode } from '../../router-model/fortune-timing-provider';
 import { formatZodiacDegree, normalizeDegrees, zodiacSignIndex } from '../astronomy/circle-math';
 import { calendarProfectionAge, profectionCivilClock, profectionPlacement } from '../astrology/profection';
-import { calculateFirdaria, firdariaOrderNote } from '../astrology/firdaria';
+import { calculateFirdaria, firdariaOrderNote, resolveFirdariaDates } from '../astrology/firdaria';
+import { DEFAULT_ACG_CITIES } from '../astrology/astrocartography';
+import { selectWindowLoosingOfBond } from './natal-extras';
 import { solarReturnAscBoundary, solarReturnYearBoundary } from './solar-return-boundaries';
 import { WESTERN_SIGNS_ZH } from '../astrology/constants';
 import { astroEventLabels, astroEventDirections, astroEclipseLabels, nodeTurnPrecision } from '../astrology/event-labels';
@@ -177,44 +179,67 @@ export function renderAstrolabeFlowSection(
   const period = flow.period && renderOptions?.includePeriod !== false ? `【周期事件】\n${formatSkyInstant(flow.period.page.start, tzOpts)} 至 ${formatSkyInstant(flow.period.page.end, tzOpts)}（不含终点）；${flow.period.page.nextCursor ? `后续游标 ${flow.period.page.nextCursor}` : '本次范围已扫描完毕'}；共 ${allPeriodEvents.length} 项，列出 ${shownPeriodEvents.length} 项。${confluenceLine}\n${shownPeriodEvents.map((e) => `${e.localDateTime} UTC${e.timezone >= 0 ? '+' : ''}${e.timezone} ${astroEventLabels[e.kind]} ${e.movingName ?? ''}${e.targetName ? `→${e.kind === 'transit_aspect' ? '本命' : ''}${e.targetName}` : ''}${e.aspectName ?? ''}${e.sign ? `进入${e.sign}` : ''}${e.house ? `进入第${e.house}宫` : ''}${e.direction ? `（${astroEventDirections[e.direction] ?? e.direction}）` : ''}${e.phase ?? ''}${e.eclipse ? astroEclipseLabels[e.eclipse] ?? e.eclipse : ''}${e.touches?.length ? `；触及本命${e.touches.map((t) => `${t.pointName}${t.aspect}（偏差${formatOrb(t.deviation, 2)}°）`).join('、')}` : ''}`).join('\n') || '本页无所选事件。'}${isDetailedFlow && flow.period.limitations.length ? `\n${flow.period.limitations.join('\n')}` : flow.period.limitations.includes(nodeTurnPrecision) ? `\n${nodeTurnPrecision}` : ''}` : '';
   const { firdaria } = flow;
   const order = firdaria && data.input.flow?.firdariaSchool ? `${firdariaOrderNote(firdaria)}。` : '';
-  const firdariaText = firdaria ? `【古典法达星限】\n${firdaria.summaryText}。${order}`
+  const firdariaDates = firdaria ? resolveFirdariaDates(data.basis.utcDateTime, firdaria) : null;
+  const firdariaDateNote = firdariaDates
+    ? `公历区间：主限 ${firdariaDates.majorStartDate}~${firdariaDates.majorEndDate}${firdariaDates.subStartDate && firdariaDates.subEndDate ? `，副限 ${firdariaDates.subStartDate}~${firdariaDates.subEndDate}` : ''}${firdariaDates.nextSubRuler && firdariaDates.nextSubStartDate ? `，下段 ${firdariaDates.nextSubRuler} 自 ${firdariaDates.nextSubStartDate} 起` : ''}。`
+    : '';
+  const firdariaText = firdaria ? `【古典法达星限】\n${firdaria.summaryText}。${firdariaDateNote}${order}`
     : flow.selected?.includes('firdaria') ? '【古典法达星限】\n参考时刻早于出生或时刻资料无效，未取得主副限。' : '';
   const profectionText = flow.profection
     ? flow.profection.status === 'calculated'
       ? `【年月小限（Profections）】\n${flow.profection.summaryText}`
       : `【年月小限（Profections）】\n${flow.profection.reason}`
     : '';
+  const refYmd = (renderOptions?.referenceTime ?? flow.reference.utcDateTime).slice(0, 10);
   const zrText = flow.zodiacalReleasing
     ? flow.zodiacalReleasing.status === 'calculated'
       ? (() => {
           const zr = flow.zodiacalReleasing;
           const sched = zr.schedule;
-          const fmtActiveWindow = (label: string, lotSched?: { activeL1: { signZh: string; startDate: string; endDate: string } | null; activeL2: { signZh: string; startDate: string; endDate: string; isPostBond: boolean } | null }) => {
+          const fmtActiveWindow = (label: string, lot: typeof zr.spirit, lotSched?: { activeL1: { signZh: string; startDate: string; endDate: string } | null; activeL2: { signZh: string; startDate: string; endDate: string; isPostBond: boolean } | null }) => {
             if (!lotSched?.activeL1) return '';
             const l2Note = lotSched.activeL2
               ? ` / L2 ${lotSched.activeL2.signZh}(${lotSched.activeL2.startDate}~${lotSched.activeL2.endDate}${lotSched.activeL2.isPostBond ? '·解绑后段' : ''})`
               : '';
-            return `\n${label}释放窗口：L1 ${lotSched.activeL1.signZh}(${lotSched.activeL1.startDate}~${lotSched.activeL1.endDate})${l2Note}`;
+            const deeper = lot.activeLevels.filter((lv) => lv.level >= 3)
+              .map((lv) => `L${lv.level} ${lv.signZh}(${lv.startDate}~${lv.endDate})`)
+              .join(' / ');
+            return `\n${label}释放窗口：L1 ${lotSched.activeL1.signZh}(${lotSched.activeL1.startDate}~${lotSched.activeL1.endDate})${l2Note}${deeper ? ` / ${deeper}` : ''}`;
           };
-          const lbLimit = isDetailedFlow ? 6 : 3;
-          const spiritLb = zr.spirit.loosingOfBondEvents.length
-            ? `\n精神点解绑转折（LB）：${zr.spirit.loosingOfBondEvents.slice(0, lbLimit).map((e) => `${e.lbJumpDate}（${e.l1SignZh}运中由${e.jumpFromSignZh}跃至${e.jumpToSignZh}）`).join('；')}`
-            : '';
-          const fortuneLb = zr.fortune.loosingOfBondEvents.length
-            ? `\n福点解绑转折（LB）：${zr.fortune.loosingOfBondEvents.slice(0, lbLimit).map((e) => `${e.lbJumpDate}（${e.l1SignZh}运中由${e.jumpFromSignZh}跃至${e.jumpToSignZh}）`).join('；')}`
-            : '';
+          const afterCount = isDetailedFlow ? 4 : 3;
+          const fmtLb = (label: string, events: typeof zr.spirit.loosingOfBondEvents) => {
+            if (!events.length) return '';
+            const { shown, total } = selectWindowLoosingOfBond(events, refYmd, 1, afterCount);
+            const suffix = total > shown.length ? `（全周期共${total}处，列当前参考日前后）` : '';
+            return `\n${label}解绑转折（LB）：${shown.map((e) => `${e.lbJumpDate}（${e.l1SignZh}运中由${e.jumpFromSignZh}跃至${e.jumpToSignZh}）`).join('；')}${suffix}`;
+          };
           return `【黄道释放（Zodiacal Releasing）】\n${zr.summaryText}` +
-            fmtActiveWindow('精神点', sched?.spirit) +
-            fmtActiveWindow('福点', sched?.fortune) +
+            fmtActiveWindow('精神点', zr.spirit, sched?.spirit) +
+            fmtActiveWindow('福点', zr.fortune, sched?.fortune) +
             `${zr.spirit.peakSummary.length ? `\n精神点巅峰：${zr.spirit.peakSummary.join('；')}` : ''}` +
             `${zr.fortune.peakSummary.length ? `\n福点巅峰：${zr.fortune.peakSummary.join('；')}` : ''}` +
-            spiritLb +
-            fortuneLb;
+            fmtLb('精神点', zr.spirit.loosingOfBondEvents) +
+            fmtLb('福点', zr.fortune.loosingOfBondEvents);
         })()
       : `【黄道释放（Zodiacal Releasing）】\n${flow.zodiacalReleasing.reason}`
     : '';
+  const fmtBand = (label: string, band: { minLon: number; maxLon: number; crossesAntimeridian: boolean } | null) =>
+    band ? `${label}带${band.minLon.toFixed(1)}°~${band.maxLon.toFixed(1)}°${band.crossesAntimeridian ? '(跨日界线)' : ''}` : '';
+  const acgMentioned = flow.astrocartography
+    ? DEFAULT_ACG_CITIES.filter((c) => question.includes(c.nameZh) || question.includes(c.nameZh.replace(/市$/u, '')))
+    : [];
+  const acgMentionLine = flow.astrocartography && acgMentioned.length
+    ? `\n问及城市线距：${acgMentioned.map((c) => {
+        const hit = flow.astrocartography!.cityHits.find((h) => h.city === c.nameZh);
+        if (hit) return `${c.nameZh}(${hit.hits.slice(0, 3).map((x) => `${x.bodyZh}-${x.angle}距${x.lonDeltaDeg.toFixed(2)}°`).join('、')})`;
+        const nearestMc = flow.astrocartography!.bodyLines
+          .map((b) => ({ name: `${b.bodyZh}-MC`, d: Math.min(Math.abs(c.lonEast - b.mcLonEast), 360 - Math.abs(c.lonEast - b.mcLonEast)) }))
+          .sort((a, b) => a.d - b.d)[0];
+        return `${c.nameZh}(未进紧命中带，最近子午线 ${nearestMc ? `${nearestMc.name}距${nearestMc.d.toFixed(1)}°` : '无'})`;
+      }).join('；')}`
+    : '';
   const acgText = flow.astrocartography
-    ? `【星图地理（Astrocartography）】\n${flow.astrocartography.summaryText}\n各星天顶/天底经度：${flow.astrocartography.bodyLines.map((b) => `${b.bodyZh}(MC ${Number(b.mcLonEast.toFixed(2))}°/IC ${Number(b.icLonEast.toFixed(2))}°)`).join('；')}`
+    ? `【星图地理（Astrocartography）】\n${flow.astrocartography.summaryText}\n各星四轴经度（纬带 ${flow.astrocartography.latBand[0]}°–${flow.astrocartography.latBand[1]}°）：${flow.astrocartography.bodyLines.map((b) => `${b.bodyZh}(MC ${b.mcLonEast.toFixed(1)}°/IC ${b.icLonEast.toFixed(1)}°${b.ascBandLonRange ? `/${fmtBand('ASC', b.ascBandLonRange)}` : ''}${b.dscBandLonRange ? `/${fmtBand('DSC', b.dscBandLonRange)}` : ''})`).join('；')}${acgMentionLine}`
     : '';
   const relevantLimits = isDetailedFlow
     ? flow.limitations

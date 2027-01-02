@@ -1,5 +1,6 @@
 import { getSeasonState, getVoidBranches } from '../calendar';
-import { BRANCH_WUXING, tryGetElementRelation } from '../ganzhi-foundation';
+import { BRANCH_WUXING, LIUCHONG_MAP, tryGetElementRelation } from '../ganzhi-foundation';
+import { findNearestGanzhiDates, formatNearestGanzhiMatches } from '../shared/ganzhi-date-scan';
 import { parseQuestionContext, type QuestionTopic } from '../question-context';
 import tables from '../data/xiaoliuren.json';
 
@@ -16,6 +17,8 @@ type PalaceMetaEntry = {
 
 export interface XiaoliurenTopicData {
   rule: 'common' | 'duoneng';
+  timestamp?: number;
+  timezoneOffsetMinutes?: number;
   ganzhi: { month: string; day: string; hour: string };
   sequence: {
     month: { name: string; verse: string };
@@ -108,17 +111,32 @@ export function buildXiaoliurenTopicFocusBlock(data: XiaoliurenTopicData, questi
   const monthBranch = data.ganzhi.month.slice(-1);
   const hourBranch = data.ganzhi.hour.slice(-1);
   const hourBranchEl = (BRANCH_WUXING as Record<string, string>)[hourBranch] ?? '水';
+  const monthSeason = getSeasonState(mMeta.element, monthBranch);
+  const daySeason = getSeasonState(dMeta.element, monthBranch);
   const hourSeason = getSeasonState(hMeta.element, monthBranch);
   const strong = hourSeason === '旺' || hourSeason === '相';
   const tiYongRel = tryGetElementRelation(hMeta.element, hourBranchEl) ?? '比和';
   const tiYongDesc = describeTiYong(hMeta.element, hourBranchEl, hName, hourBranch);
   const dayVoids = getVoidBranches(data.ganzhi.day);
   const hourBranchVoid = dayVoids.includes(hourBranch);
+  const voidNearNote = (() => {
+    if (!hourBranchVoid || data.timestamp === undefined || !Number.isFinite(data.timestamp)) return '';
+    const tz = data.timezoneOffsetMinutes ?? 480;
+    const fill = formatNearestGanzhiMatches(findNearestGanzhiDates(data.timestamp, {
+      branches: [hourBranch], requireNextXun: true, dayGanZhi: data.ganzhi.day, timezoneOffsetMinutes: tz, maxDays: 30, limit: 1,
+    }));
+    const clashBr = LIUCHONG_MAP[hourBranch as keyof typeof LIUCHONG_MAP];
+    const clash = clashBr ? formatNearestGanzhiMatches(findNearestGanzhiDates(data.timestamp, {
+      branches: [clashBr], timezoneOffsetMinutes: tz, maxDays: 30, limit: 1,
+    })) : '';
+    const items = [fill && `填实${fill}`, clash && `冲实${clash}`].filter(Boolean);
+    return items.length ? `；最近${items.join('、')}` : '';
+  })();
   const voidTag = hourBranchVoid
-    ? `用支${hourBranch}落日旬空(${dayVoids.join('')}空)`
+    ? `用支${hourBranch}落日旬空(${dayVoids.join('')}空${voidNearNote})`
     : `用支${hourBranch}不空(日旬空${dayVoids.join('') || '无'})`;
   const dirNum = `${hMeta.direction}(成数${hMeta.numbers.join('/')})`;
-  const sanGong = `月${mName}(${mMeta.deity}·${mVal})→日${dName}(${dMeta.deity}·${dVal})→时${hName}(${hMeta.deity}·${hVal})，走势「${trend}」`;
+  const sanGong = `月${mName}(${mMeta.deity}·${mVal}·${monthSeason})→日${dName}(${dMeta.deity}·${dVal}·${daySeason})→时${hName}(${hMeta.deity}·${hVal}·${hourSeason})，走势「${trend}」`;
   const mToH = tryGetElementRelation(mMeta.element, hMeta.element);
   const crossRestrainNote = mToH === '克' ? `；初宫${mName}(${mMeta.element})克制末宫${hName}(${hMeta.element})，开头有阻` : '';
   const jiDampenNote = hVal === '吉' && (hourBranchVoid || (!strong && tiYongRel === '被克'))

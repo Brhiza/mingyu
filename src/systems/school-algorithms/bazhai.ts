@@ -1,5 +1,5 @@
 import { extractSanYaoAndCourtsFromQuestion } from '../bazhai/sanyao-prompt';
-import { evaluateSchoolRules, signals } from './shared';
+import { evaluateSchoolRules, formatCappedList, signals } from './shared';
 import { deriveDaYouNianChain } from '../bazhai/dayounian';
 import { analyzeYangZhaiSanYao } from '../bazhai/sanyao';
 
@@ -61,7 +61,7 @@ export function evaluateBazhaiSchoolAlgorithms(
         : undefined;
       const sanYaoTabooLine = sanYao
         ? sanYao.taboos.length
-          ? `阳宅三要禁忌（${sanYao.taboos.length}项）：${sanYao.taboos.map((t) => `${t.title}[${t.severity}]`).join('、')}${sanYao.verdict.remedies.length ? `；化解：${sanYao.verdict.remedies.slice(0, 2).join('；')}` : ''}`
+          ? `阳宅三要禁忌（${sanYao.taboos.length}项）：${sanYao.taboos.map((t) => `${t.title}[${t.severity}]`).join('、')}${sanYao.verdict.remedies.length ? `；化解：${formatCappedList(sanYao.verdict.remedies, 2, { sep: '；', unit: '条' })}` : ''}`
           : '阳宅三要禁忌：门主灶未触火烧天门/水火相射等忌'
         : '阳宅三要禁忌待核：须提供门、主、灶实际方位。理论选址不能代替实测。';
       const extra = dedupedHouses.length > 1

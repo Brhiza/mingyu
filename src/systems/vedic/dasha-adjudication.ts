@@ -1,5 +1,6 @@
 import { YOGINI_LORDS } from 'caelus';
-import { visibleVimAntars } from './dasha-intervals';
+import { dashaSubdivisions, visibleVimAntars } from './dasha-intervals';
+import { formatCappedList } from '../shared/list-format';
 import { timingQuestion } from '../../router-model/question-clean';
 import { mentionedYears, normalizeChineseYears, stripBirthYearMentions } from '../../router-model/date-range-parser';
 import { isVedicEphemerisYear, VEDIC_EPHEMERIS_RANGE, vedicEphemerisYears } from './ephemeris-range';
@@ -206,16 +207,44 @@ export function buildVedicDashaAdjudication(
         return `- 目标年(${ty}年)主推分运聚焦：${list}（问及${ty}年运势须以此段分运为主轴，勿停留在起盘基准日旧分运）。`;
       }).filter(Boolean).join('\n')
     : '';
-  const sookshma = active?.vimshottari.sookshma;
-  const sookshmaSpan = active?.vimshottari.sookshmaPeriod
-    ? `[${active.vimshottari.sookshmaPeriod.startIso}, ${active.vimshottari.sookshmaPeriod.endIso})`
-    : '';
-  const activeDashaLine = active
-    ? `- 推运起算基准：${formatSkyInstant(active.targetUtcDateTime, { timezone: data.input.birth.timezone, timeZoneId: data.input.birth.timeZoneId })}。当前基准大运${active.vimshottari.maha}｜中运${active.vimshottari.antar}｜小运${active.vimshottari.pratyantar}${sookshma && sookshma !== '未知' ? `｜微运${sookshma}${isDetailed ? sookshmaSpan : ''}` : ''}。\n${dashaAdjudication}${futureAntarFocus ? `\n${futureAntarFocus}` : ''}${antarWindowLine ? `\n${antarWindowLine}` : ''}`
-    : '- 参考时刻无活跃大运记录。';
-
   const fmtIsoSpan = (p: { startIso: string; endIso: string } | null | undefined) =>
     p ? `[${p.startIso}, ${p.endIso})` : '';
+  const fmtDateSpan = (p: { startIso: string; endIso: string } | null | undefined) =>
+    p ? `(${p.startIso.slice(0, 10)}~${p.endIso.slice(0, 10)})` : '';
+  const pratyantarUpcoming = active ? (() => {
+    const targetSpan = active.vimshottari.antarPeriod;
+    const mKey = active.vimshottari.mahaKey;
+    const aKey = active.vimshottari.antarKey;
+    const mPeriod = timeline.find((d) => d.isActive);
+    if (!mPeriod || !targetSpan) return '';
+    const fullStartJd = mPeriod === timeline[0] && typeof data.dashas.firstMahaStartJd === 'number'
+      ? data.dashas.firstMahaStartJd : mPeriod.startJd;
+    const fullParent = { lord: mPeriod.lord, start: fullStartJd, end: mPeriod.endJd };
+    const curAntar = [...dashaSubdivisions(fullParent, VIMSHOTTARI_ORDER, VIMSHOTTARI_YEARS)].find((p) => p.lord === aKey);
+    if (!curAntar) return '';
+    const refMs = Date.parse(active.targetUtcDateTime);
+    const items = [...dashaSubdivisions(curAntar, VIMSHOTTARI_ORDER, VIMSHOTTARI_YEARS)]
+      .map((p) => {
+        const clamped = { ...p, start: Math.max(p.start, mPeriod.startJd) };
+        const span = dashaPeriodIso(clamped);
+        return { lord: p.lord, ...span, endMs: Date.parse(span.endIso) };
+      })
+      .filter((p) => Number.isFinite(p.endMs) && p.endMs > refMs);
+    if (!items.length) return '';
+    const label = formatCappedList(items, isDetailed ? 9 : 4, {
+      sep: ' → ',
+      unit: '段',
+      render: (p) => `${p.startIso.slice(0, 10)}~${p.endIso.slice(0, 10)} ${GRAHA_NAMES[mKey].zh}/${GRAHA_NAMES[aKey].zh}/${GRAHA_NAMES[p.lord].zh}`,
+    });
+    return `\n- 当前中运内三运（Pratyantardasha）起讫（UTC）：${label}`;
+  })() : '';
+  const sookshma = active?.vimshottari.sookshma;
+  const sookshmaSpan = active?.vimshottari.sookshmaPeriod
+    ? fmtIsoSpan(active.vimshottari.sookshmaPeriod)
+    : '';
+  const activeDashaLine = active
+    ? `- 推运起算基准：${formatSkyInstant(active.targetUtcDateTime, { timezone: data.input.birth.timezone, timeZoneId: data.input.birth.timeZoneId })}。当前基准大运${active.vimshottari.maha}${fmtDateSpan(active.vimshottari.mahaPeriod)}｜中运${active.vimshottari.antar}${fmtDateSpan(active.vimshottari.antarPeriod)}｜小运${active.vimshottari.pratyantar}${fmtDateSpan(active.vimshottari.pratyantarPeriod)}${sookshma && sookshma !== '未知' ? `｜微运${sookshma}${isDetailed ? sookshmaSpan : ''}` : ''}。\n${dashaAdjudication}${pratyantarUpcoming}${futureAntarFocus ? `\n${futureAntarFocus}` : ''}${antarWindowLine ? `\n${antarWindowLine}` : ''}`
+    : '- 参考时刻无活跃大运记录。';
   const auxTargetLines = active && targetYears.length
     ? targetYears.flatMap((ty) => {
         const natalTs = parseIsoTimestamp(data.basis.utcDateTime);

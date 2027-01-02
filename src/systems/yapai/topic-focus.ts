@@ -1,4 +1,4 @@
-import { evaluateYapaiPair } from './pair';
+import { scanYapaiTileFeatures } from './pair';
 import { yapaiTrendFacts } from './trend';
 import { parseQuestionContext, type QuestionTopic } from '../question-context';
 import type { YapaiSpread, YapaiTile } from '../yapai-meta';
@@ -41,21 +41,6 @@ const TOPIC_AXES: Record<FocusTopic, { title: string; wenBias: string; wuBias: s
   social: { title: '人际', wenBias: '文牌主以诚立信、文雅周旋与长期交情', wuBias: '武牌主事务往来、利益交换与临时搭档', guide: '文对/鹅牌和牌/至尊对最利人际补位，散局独牌忌轻信口头承诺' },
   decision: { title: '抉择', wenBias: '文牌偏重稳妥守规、留有余地的方案', wuBias: '武牌偏重突破转型、承担波动换取增量的方案', guide: '结合本次牌势定进退节奏' },
 };
-
-function scanTileFeatures(tiles: readonly YapaiTile[], indices: readonly number[]): string[] {
-  const hits: string[] = [];
-  for (let i = 0; i < indices.length; i++) {
-    for (let j = i + 1; j < indices.length; j++) {
-      const a = tiles[indices[i]!]!;
-      const b = tiles[indices[j]!]!;
-      const pair = evaluateYapaiPair([a, b]);
-      if (pair.pair) hits.push(pair.pair === 'wen-pair' ? `${a.nameZh}文对` : pair.nameZh);
-      if (pair.gang) hits.push(pair.gang);
-      if (pair.isHeShi) hits.push(`${a.nameZh}+${b.nameZh}合十`);
-    }
-  }
-  return [...new Set(hits)];
-}
 
 /** 生成牙牌神数 12 类占事专轴提示；通用或空问句返回空串。 */
 export function buildYapaiTopicFocus(data: YapaiTopicData, question: string): string {
@@ -100,7 +85,7 @@ export function buildYapaiTopicFocus(data: YapaiTopicData, question: string): st
       const tags = [g.result.pair ? g.result.nameZh : '', g.result.gang ?? '', g.result.isHeShi ? '合十' : `去十余${g.result.remainderPips}`].filter(Boolean);
       return [`${g.nameZh}(${tags.join('·')})`];
     }
-    const hits = scanTileFeatures(data.tiles, g.indices);
+    const hits = scanYapaiTileFeatures(data.tiles, g.indices);
     return hits.length ? [`${g.nameZh}见${hits.join('、')}`] : [];
   });
 

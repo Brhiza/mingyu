@@ -353,7 +353,7 @@ export function buildZiweiSynastryFlyingBalance(
   return { relationship, luPattern, p1ToP2Lu, p2ToP1Lu, jiModulations, coreOverlays, coreOverlayQuality };
 }
 
-/** 紫微合盘规则分，按百分制展示，限幅至 20–98。 */
+/** 紫微合盘规则分，按百分制展示，限幅至 20–98（既有公式严禁改动）。 */
 export function scoreZiweiSynastry(balance: ZiweiSynastryFlyingBalance) {
   const base = 55, floor = 20, ceiling = 98;
   const luScore = Math.min(25, balance.p1ToP2Lu.length * 4 + balance.p2ToP1Lu.length * 4 + (balance.luPattern === '双向互禄' ? 8 : 0));
@@ -372,5 +372,25 @@ export function scoreZiweiSynastry(balance: ZiweiSynastryFlyingBalance) {
     score,
     tier,
     summary: `合盘量化契合度：${score}/100（${tier}｜基数${base}分、互禄+${luScore}分、核心宫叠合${overlayLabel}分、缓冲+${relief}分、冲忌压力-${rawJiPenalty}分，合计${raw}分，限幅${floor}–${ceiling}）。规则分，非现实概率。`,
+  };
+}
+
+/** 只读辅助统计：双方核心宫位权/科跨盘飞入助力（不计入 scoreZiweiSynastry 既有分值）。 */
+export function summarizeQuanKeCrossBalance(
+  crossFlying: ReturnType<typeof locateCrossFlying>,
+  relationship: RelationshipKey,
+) {
+  const focusSet = new Set([...SELF_KEY_PALACES, ...(RELATION_FOCUS_PALACES[relationship] ?? ['命', '夫妻'])]);
+  const pick = (from: PersonId) => crossFlying.paths.filter((p) =>
+    p.sourcePerson === from
+    && (p.mutagen === '权' || p.mutagen === '科')
+    && focusSet.has(normalizeZiweiPalaceName(p.targetPalace)));
+  const p1ToP2 = pick('person1');
+  const p2ToP1 = pick('person2');
+  return {
+    p1ToP2Count: p1ToP2.length,
+    p2ToP1Count: p2ToP1.length,
+    p1ToP2Summary: p1ToP2.slice(0, 4).map((p) => `${p.sourcePalace}飞${p.mutagen}(${p.star})→${p.targetPalace}`),
+    p2ToP1Summary: p2ToP1.slice(0, 4).map((p) => `${p.sourcePalace}飞${p.mutagen}(${p.star})→${p.targetPalace}`),
   };
 }

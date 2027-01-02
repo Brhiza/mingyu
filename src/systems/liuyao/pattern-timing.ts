@@ -117,11 +117,14 @@ export function buildYingQiHints(params: {
         const positions = data.yaosDetail.filter(y => y.najiaDizhi === missing).map(y => y.position).join('、');
         const subjectPulled = targetVisibleYaos.some((t) => (hitActive as readonly string[]).includes(t.najiaDizhi)) && Boolean(jiElem && isSheng(group.elem, jiElem));
         const relWithSelf = [rel, subjectPulled ? '用神自入仇局' : ''].filter(Boolean).join('·');
+        const clashMissing = LIUCHONG_MAP[missing as keyof typeof LIUCHONG_MAP];
+        const nearMissing = formatNearestBranchDates(data, [missing, ...(clashMissing ? [clashMissing] : [])]);
+        const nearTag = nearMissing ? `，近${nearMissing}` : '';
         yingQiHints.push(positions
           ? hitActive.length === 1
-            ? `虚合(仅一动支+日月+静${positions}爻${missing}，非三合，待${missing}日/月填实或${LIUCHONG_MAP[missing as keyof typeof LIUCHONG_MAP]}冲动成${group.name}${relWithSelf ? `·${relWithSelf}` : ''})`
-            : `三合待引：${totalPresent.join('')}+静${positions}爻${missing}合${group.name}(待${missing}日值/冲动成局${relWithSelf ? `·${relWithSelf}` : ''})`
-          : `虚一：${totalPresent.join('')}半合${group.name.replace(/局$/u, '')}(待${missing}${relWithSelf ? `·${relWithSelf}` : ''})`);
+            ? `虚合(仅一动支+日月+静${positions}爻${missing}，非三合，待${missing}日/月填实或${clashMissing}冲动成${group.name}${relWithSelf ? `·${relWithSelf}` : ''}${nearTag})`
+            : `三合待引：${totalPresent.join('')}+静${positions}爻${missing}合${group.name}(待${missing}日值/冲动成局${relWithSelf ? `·${relWithSelf}` : ''}${nearTag})`
+          : `虚一：${totalPresent.join('')}半合${group.name.replace(/局$/u, '')}(待${missing}${relWithSelf ? `·${relWithSelf}` : ''}${nearTag})`);
       }
     }
   }
@@ -147,13 +150,39 @@ export function buildYingQiHints(params: {
     }
   }
 
-  if (heBanHints.length) yingQiHints.push(...heBanHints);
+  const seenChangedTiming = new Set<string>();
+  for (const yao of activeYaos) {
+    const chBr = yao.isChanging ? yao.changedYao?.dizhi : undefined;
+    if (!chBr) continue;
+    if (data.voidBranches.includes(chBr) && !seenChangedTiming.has(`${chBr}:void`)) {
+      seenChangedTiming.add(`${chBr}:void`);
+      const exitDateNote = formatNearestExitVoidDate(data, chBr);
+      yingQiHints.push(`动变空：第${yao.position}爻${yao.najiaDizhi}化${chBr}落旬空→待${exitDateNote}填实`);
+    }
+    if (monthBranch && isChong(chBr, monthBranch) && !seenChangedTiming.has(`${chBr}:broken`)) {
+      seenChangedTiming.add(`${chBr}:broken`);
+      const chHe = LIUHE_MAP[chBr as keyof typeof LIUHE_MAP];
+      yingQiHints.push(`动变月破：第${yao.position}爻${yao.najiaDizhi}化${chBr}月破→${brokenMonthTiming(data, chBr, chHe)}`);
+    }
+  }
+
+  for (const hint of heBanHints) {
+    const explicit = [...hint.matchAll(/([子丑寅卯辰巳午未申酉戌亥])冲/gu)].map((m) => m[1]!);
+    const fallback = !explicit.length
+      ? [...hint.slice(0, 2)].map((br) => LIUCHONG_MAP[br as keyof typeof LIUCHONG_MAP]).filter(Boolean)
+      : [];
+    const near = formatNearestBranchDates(data, explicit.length ? explicit : fallback);
+    yingQiHints.push(near ? `${hint}(${near})` : hint);
+  }
 
   if (question && monthBranch) {
     const targets = [...new Set([...targetVisibleYaos, ...targetHiddenSpirits].map(t => t.najiaDizhi))];
     const window = remainingMonthWindow(data, question, (b) => {
       const tags: string[] = [];
-      if (targetElem && getShiErGong(targetElem, b) === '墓' && targetElem !== '土') tags.push(`${targetElem}墓`);
+      if (targetElem && getShiErGong(targetElem, b) === '墓') {
+        if (targetElem !== '土') tags.push(`${targetElem}墓`);
+        else if (targets.some((br) => br !== b)) tags.push('休囚土墓');
+      }
       const el = getBranchWuxing(b);
       if (targetElem && isKe(el, targetElem)) {
         const clashes = targets.filter(t => isChong(b, t));

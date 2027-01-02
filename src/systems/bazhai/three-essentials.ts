@@ -37,6 +37,36 @@ export const LUCKY_STAR_RANK: Record<string, number> = { 生气: 4, 延年: 3, �
 export const BED_STAR_RANK: Record<string, number> = { 延年: 4, 天医: 3, 伏位: 2, 生气: 1 };
 export const BAD_PRESS_RANK: Record<string, number> = { 绝命: 4, 五鬼: 3, 六煞: 2, 祸害: 1 };
 
+const isBadEarthStovePair = (x: Data['housePalaces'][number]['starPalaces'][number]) =>
+  x.starElement === '土' && (x.relation === '星与宫比和' || x.relation === '宫生星');
+
+/** 统一按压凶优先级与乾兑/土生凶星回避筛选灶座，供三要素与理论三要复用。 */
+export function selectStovePressPool(
+  pool: Data['housePalaces'][number]['starPalaces'],
+  filterFn: (x: Data['housePalaces'][number]['starPalaces'][number]) => boolean = (x) => x.label in BAD_PRESS_RANK,
+) {
+  const safePool = pool.filter(filterFn);
+  const stoveCleanPool = safePool.filter((x) => x.direction !== '西北' && x.direction !== '西' && !(x.gua === '兑' && x.label === '五鬼') && !isBadEarthStovePair(x));
+  const stovePool = stoveCleanPool.length
+    ? stoveCleanPool
+    : safePool.filter((x) => x.direction !== '西北' && x.direction !== '西' && !(x.gua === '兑' && x.label === '五鬼'));
+  const stoveNoQian = stovePool.length ? stovePool : safePool.filter((x) => x.direction !== '西北');
+  const stoveBase = stoveNoQian.length ? stoveNoQian : (safePool.length ? safePool : pool);
+  const ranked = stoveBase.slice().sort((a, b) => (BAD_PRESS_RANK[b.label] ?? 0) - (BAD_PRESS_RANK[a.label] ?? 0));
+  return {
+    safePool,
+    stoveCleanPool,
+    stoveBase,
+    ranked,
+    qianWarn: stoveBase.some((x) => x.direction === '西北'),
+    fireEarthWarn: stoveCleanPool.length === 0 && stoveBase.some((x) => isBadEarthStovePair(x)),
+  };
+}
+
+export function pickPreferredStoveDir(items: Data['housePalaces'][number]['starPalaces']): string | undefined {
+  return selectStovePressPool(items).ranked[0]?.direction;
+}
+
 function bazhaiStarStrength(label: string, relation: string) {
   if (label === '伏位') {
     if (relation === '宫克星') return { tier: 2, note: '本宫归位' };
@@ -118,17 +148,9 @@ export function buildBazhaiThreeEssentials(data: Data, question = ''): string[] 
   const bedRankMode = isOfficeScenario ? undefined : 'safe-star-first';
   const groupedComparisons = dedupeComparisonsByHouseGua(data.comparisons);
   const pickStovePressDirs = (pool: Data['housePalaces'][number]['starPalaces'], filterFn: (x: Data['housePalaces'][number]['starPalaces'][number]) => boolean) => {
-    const safePool = pool.filter((x) => filterFn(x));
-    const isBadEarthPair = (x: Data['housePalaces'][number]['starPalaces'][number]) =>
-      x.starElement === '土' && (x.relation === '星与宫比和' || x.relation === '宫生星');
-    const stoveCleanPool = safePool.filter((x) => x.direction !== '西北' && x.direction !== '西' && !(x.gua === '兑' && x.label === '五鬼') && !isBadEarthPair(x));
-    const stovePool = stoveCleanPool.length
-      ? stoveCleanPool
-      : safePool.filter((x) => x.direction !== '西北' && x.direction !== '西' && !(x.gua === '兑' && x.label === '五鬼'));
-    const stoveNoQian = stovePool.length ? stovePool : safePool.filter((x) => x.direction !== '西北');
-    const stoveBase = stoveNoQian.length ? stoveNoQian : (safePool.length ? safePool : pool);
-    const stoveDirs = rankBazhaiBadDirs(stoveBase);
-    const stoveTopDir = stoveDirs[0]?.replace(/（[^）]*）/gu, '').trim();
+    const { safePool, ranked: stoveRanked, qianWarn, fireEarthWarn } = selectStovePressPool(pool, filterFn);
+    const stoveDirs = rankBazhaiBadDirs(stoveRanked);
+    const stoveTopDir = stoveRanked[0]?.direction;
     const bathBestPool = safePool.filter((x) => x.direction !== '西北' && x.label !== '六煞' && x.direction !== stoveTopDir);
     const bathSplitPool = bathBestPool.length
       ? bathBestPool
@@ -138,8 +160,8 @@ export function buildBazhaiThreeEssentials(data: Data, question = ''): string[] 
     return {
       stoveDirs,
       bathDirs: rankBazhaiBadDirs(bathBase),
-      qianWarn: stoveBase.some((x) => x.direction === '西北'),
-      fireEarthWarn: stoveCleanPool.length === 0 && stoveBase.some((x) => isBadEarthPair(x)),
+      qianWarn,
+      fireEarthWarn,
       bathQianWarn: bathBase.some((x) => x.direction === '西北'),
       bathLiuShaWarn: bathBestPool.length === 0 && bathBase.some((x) => x.label === '六煞'),
     };

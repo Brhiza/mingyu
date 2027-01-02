@@ -1,5 +1,5 @@
 import triggerRules from './data/fortune-trigger-rules.json';
-import { getSanxingPairType, isKe, isLiuhe, isSheng, isStemChong, isStemHe } from '../ganzhi-foundation';
+import { getSanxingPairType, getStemWuxing, isKe, isLiuhe, isSheng, isStemChong, isStemHe } from '../ganzhi-foundation';
 import { branchFormationGroups, branchesClash, comparePillars, halfGroups, seasonalState } from './natal-facts';
 import { pillarPositions } from './pillar-labels';
 import type { BaziPillar, PillarName } from './pillars';
@@ -23,6 +23,98 @@ export const TRIPLE_PUNISH_GROUPS: ReadonlyArray<{ members: readonly string[]; l
   { members: ['寅', '巳', '申'], label: '寅巳申三刑' },
   { members: ['丑', '戌', '未'], label: '丑戌未三刑' },
 ];
+
+export const STOREHOUSE_ELEMENTS: Readonly<Record<string, string>> = {
+  辰: '水',
+  戌: '火',
+  丑: '金',
+  未: '木',
+};
+
+export interface StemCompetitionHit {
+  competingStem: string;
+  targetStem: string;
+  count: number;
+  labels: string[];
+  favored: boolean;
+  text: string;
+}
+
+/** 检测两个及以上相同天干争合/妒合目标天干（含喜用被合绊标注）。 */
+export function detectStemCompetition(
+  pool: ReadonlyArray<{ label: string; stem: string }>,
+  targetStem: string,
+  targetLabel: string,
+  fav?: ReadonlySet<string>,
+): StemCompetitionHit[] {
+  const byStem = new Map<string, string[]>();
+  for (const item of pool) {
+    if (!item.stem || !isStemHe(item.stem, targetStem)) continue;
+    const labels = byStem.get(item.stem) ?? [];
+    labels.push(item.label);
+    byStem.set(item.stem, labels);
+  }
+  const hits: StemCompetitionHit[] = [];
+  for (const [stem, labels] of byStem) {
+    if (labels.length < 2) continue;
+    const el = getStemWuxing(stem);
+    const favored = Boolean(fav?.has(el));
+    const countWord = labels.length === 2 ? '两' : `${labels.length}个`;
+    hits.push({
+      competingStem: stem,
+      targetStem,
+      count: labels.length,
+      labels,
+      favored,
+      text: `${countWord}${stem}争合${targetLabel}${targetStem}${favored ? `(合绊喜${el})` : ''}`,
+    });
+  }
+  return hits;
+}
+
+export interface StorehouseClashInfo {
+  storehouse: string;
+  storehouseElement: string;
+  relation: '六冲' | '相刑';
+  openMode: '六冲开库' | '相刑开库';
+  natalOpened: boolean;
+  natalClash: boolean;
+  tombOrTreasury: '库' | '墓';
+  clashSeverity: '相刑引动' | '过冲损根' | '墓逢冲受制' | '适度开库';
+}
+
+/** 统一判定墓库地支受冲/相刑（剔除自刑）后的开库模式、衰旺库墓与过冲损根等级。 */
+export function classifyStorehouseClash(
+  natal: Pillars,
+  position: PillarName,
+  clashingBranch: string,
+  extraClashCount = 0,
+): StorehouseClashInfo | null {
+  const original = natal[position];
+  const element = STOREHOUSE_ELEMENTS[original.zhi];
+  if (!element) return null;
+  const isClash = branchesClash(original.zhi, clashingBranch);
+  const xing = getSanxingPairType(original.zhi, clashingBranch);
+  if (!isClash && (!xing || xing === '自刑')) return null;
+  const relation = isClash ? '六冲' as const : '相刑' as const;
+  const openMode = isClash ? '六冲开库' as const : '相刑开库' as const;
+  const natalClash = pillarPositions.some((other) => other !== position && branchesClash(original.zhi, natal[other].zhi));
+  const natalOpened = natalClash || pillarPositions.some((other) => {
+    const otherXing = getSanxingPairType(original.zhi, natal[other].zhi);
+    return other !== position && Boolean(otherXing && otherXing !== '自刑');
+  });
+  const season = seasonalState(natal.month.branchElement, element);
+  const exposedInNatal = pillarPositions.some((p) => natal[p].stemElement === element);
+  const tombOrTreasury: '库' | '墓' = ['旺', '相'].includes(season) || exposedInNatal ? '库' : '墓';
+  const clashSeverity = openMode === '相刑开库'
+    ? '相刑引动'
+    : (natalClash || extraClashCount >= 2)
+      ? '过冲损根'
+      : tombOrTreasury === '墓'
+        ? '墓逢冲受制'
+        : '适度开库';
+  return { storehouse: original.zhi, storehouseElement: element, relation, openMode, natalOpened, natalClash, tombOrTreasury, clashSeverity };
+}
 
 const SHORT_POS: Record<PillarName, string> = { year: '年', month: '月', day: '日', hour: '时' };
 const POS_CODE_MAP: Record<string, PillarName> = { 年: 'year', 月: 'month', 日: 'day', 时: 'hour' };
@@ -205,10 +297,16 @@ export function evaluateNatalInteractions(
 
   const maxTags = isCycle ? 7 : 6;
   collected.sort((a, b) => b.weight - a.weight);
+  let omittedCount = 0;
   for (const { tag } of collected) {
-    if (tags.length >= maxTags) break;
-    if (!tags.includes(tag)) tags.push(tag);
+    if (tags.includes(tag)) continue;
+    if (tags.length >= maxTags) {
+      omittedCount += 1;
+      continue;
+    }
+    tags.push(tag);
   }
+  if (omittedCount > 0) tags.push(`+${omittedCount}项`);
   return tags;
 }
 

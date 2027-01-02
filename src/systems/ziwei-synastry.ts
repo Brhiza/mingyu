@@ -15,6 +15,7 @@ import {
   type ZiweiExactData,
 } from './ziwei';
 import { locateCrossFlying } from './ziwei-cross-flying';
+import { computeZiweiSynastryFlowResonances, type PersonFlowMeta, type YearFlowMeta } from './ziwei-synastry-flow-resonance';
 import { formatFixedTimezoneOffset, parseIsoTimestamp } from './shared/civil-time';
 import { birthTimezoneOrDefault, isLunarDateDiscrepancyWarning } from './birth-time';
 import { aggregateCandidateFacts } from './shared/candidate-aggregate';
@@ -223,6 +224,66 @@ async function calculateData(input: Source, context?: RuntimeContext) {
         const locateOn = (natal: Natal, { earthlyBranch }: typeof h1.yearly) =>
           natal.palaces.find((palace) => palace.earthlyBranch === earthlyBranch)?.name ?? '';
         const { person1, person2 } = selected.natal;
+        const buildYearMeta = (natal: Natal, h: typeof h1): YearFlowMeta => {
+          const findMut = (layer: typeof h.yearly, m: string) => layer.mutagenPlacements.find((p) => p.mutagen === m);
+          const lu = findMut(h.yearly, '禄'), quan = findMut(h.yearly, '权'), ke = findMut(h.yearly, '科'), ji = findMut(h.yearly, '忌');
+          const dJi = findMut(h.decadal, '忌');
+          const yIdx = natal.palaces.findIndex((p) => p.earthlyBranch === h.yearly.earthlyBranch);
+          const dIdx = natal.palaces.findIndex((p) => p.earthlyBranch === h.decadal.earthlyBranch);
+          const branchOf = (baseIdx: number, offset: number) => (baseIdx >= 0 ? natal.palaces[(baseIdx + offset) % 12]?.earthlyBranch : undefined);
+          return {
+            gz: `${h.yearly.heavenlyStem}${h.yearly.earthlyBranch}`,
+            yDecStem: h.decadal.heavenlyStem,
+            yDecJi: dJi?.star ?? '',
+            yDecJiBranch: dJi?.targetBranch,
+            yJi: ji?.star ?? '',
+            yJiBranch: ji?.targetBranch,
+            yLu: lu?.star,
+            yLuBranch: lu?.targetBranch,
+            yQuan: quan?.star,
+            yQuanBranch: quan?.targetBranch,
+            yKe: ke?.star,
+            yKeBranch: ke?.targetBranch,
+            ySpouseBranch: branchOf(yIdx, 10),
+            yDecSpouseBranch: branchOf(dIdx, 10),
+            yGuanBranch: branchOf(yIdx, 4),
+            yCaiBranch: branchOf(yIdx, 8),
+            yDecGuanBranch: branchOf(dIdx, 4),
+            yDecCaiBranch: branchOf(dIdx, 8),
+            yTianBranch: branchOf(yIdx, 3),
+          };
+        };
+        const buildMeta = (natal: Natal, h: typeof h1): PersonFlowMeta => {
+          const dJi = h.decadal.mutagenPlacements.find((p) => p.mutagen === '忌');
+          const dIdx = natal.palaces.findIndex((p) => p.earthlyBranch === h.decadal.earthlyBranch);
+          return {
+            palaces: natal.palaces,
+            decBranch: h.decadal.earthlyBranch,
+            decPalName: h.decadal.natalPalace,
+            decJiStar: dJi?.star,
+            decJiBranch: dJi?.targetBranch,
+            decGuanBranch: dIdx >= 0 ? natal.palaces[(dIdx + 4) % 12]?.earthlyBranch : undefined,
+            decCaiBranch: dIdx >= 0 ? natal.palaces[(dIdx + 8) % 12]?.earthlyBranch : undefined,
+            decSpouseBranch: dIdx >= 0 ? natal.palaces[(dIdx + 10) % 12]?.earthlyBranch : undefined,
+            yearMeta: new Map([[year, buildYearMeta(natal, h)]]),
+          };
+        };
+        const rel = input.relationship ?? 'general';
+        const resonances = computeZiweiSynastryFlowResonances({
+          selected,
+          people: { person1: '甲方', person2: '乙方' },
+          m1: buildMeta(person1, h1),
+          m2: buildMeta(person2, h2),
+          currentFlowYears: { person1: year, person2: year },
+          periods: [{ year, key: year, span: '' }],
+          currentYearJi: {
+            person1: h1.yearly.mutagenPlacements.find((p) => p.mutagen === '忌'),
+            person2: h2.yearly.mutagenPlacements.find((p) => p.mutagen === '忌'),
+          },
+          isCareer: rel === 'career' || rel === 'workplace',
+          isMarriage: rel === 'marriage',
+          palLabel: (name) => name,
+        }).slice(0, 6);
         return {
           year,
           status: 'ok' as const,
@@ -241,6 +302,7 @@ async function calculateData(input: Source, context?: RuntimeContext) {
             person1YearlyOnPerson2Palace: locateOn(person2, h1.yearly),
             person2YearlyOnPerson1Palace: locateOn(person1, h2.yearly),
           },
+          ...(resonances.length ? { resonances } : {}),
         };
     }));
     return {

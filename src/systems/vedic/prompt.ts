@@ -22,6 +22,7 @@ import type { DigestRecord } from '../situation-digest/types';
 import { stripNegatedClauses, stripQuestionBackground } from '../question-context';
 import { ASTROLOGY_TOPIC_LABELS } from '../situation-digest/astrology-topic-labels';
 import { ASHTAKAVARGA_PLANETS } from './ashtakavarga';
+import { rashiDrishtiSigns } from './jaimini';
 import { ASHTAKOOTA_PERSPECTIVE_LABELS } from './ashtakoota';
 import { GRAHA_NAMES, RASHIS, VEDIC_SCHOOL_LABELS, type GrahaKey } from './constants';
 import { formatHigherVargaSummary, type ShodashavargaKey } from './vargas';
@@ -147,8 +148,18 @@ export function renderVedicData(
   const karakamsha8Note = data.jaimini.karakamsha8.signIndex !== data.jaimini.karakamsha.signIndex
     ? `；8星法Karakamsha ${data.jaimini.karakamsha8.signZh}(AK:${data.jaimini.karakamsha8.akZhName})`
     : '';
+  const fmtRashiDrishti = (label: string, sIdx: number) =>
+    `${label}(${RASHIS[sIdx].zhCN.replace('座', '')})↔${rashiDrishtiSigns(sIdx).map((t) => RASHIS[t].zhCN.replace('座', '')).join('/')}`;
+  const jaiminiDrishtiLine = (isDetailed || wantJaimini)
+    ? `；Rashi Drishti实算：${[
+        fmtRashiDrishti('AK', data.grahas[data.atmakaraka.key as GrahaKey].signIndex),
+        fmtRashiDrishti('AL', data.jaimini.arudhaLagna.signIndex),
+        fmtRashiDrishti('UL', data.jaimini.upapadaLagna.signIndex),
+        fmtRashiDrishti('Karakamsha', data.jaimini.karakamsha.signIndex),
+      ].join('、')}`
+    : '';
   const jaiminiHouseLine = (isDetailed || wantJaimini)
-    ? `Jaimini 参数：Karakamsha ${data.jaimini.karakamsha.signZh}(合D1第${data.jaimini.karakamsha.houseFromD1Lagna}宫·D9第${data.jaimini.karakamsha.d9HouseFromD9Lagna}宫)${karakamsha8Note}；AL ${data.jaimini.arudhaLagna.signZh}(D1第${data.jaimini.arudhaLagna.houseD1}宫${data.jaimini.arudhaLagna.exceptionApplied ? '·BPHS例外校正' : ''})；UL ${data.jaimini.upapadaLagna.signZh}(D1第${data.jaimini.upapadaLagna.houseD1}宫${data.jaimini.upapadaLagna.exceptionApplied ? '·BPHS例外校正' : ''})；8星对照(含罗睺30-deg)：${data.jaimini.charakarakas8.map((c) => `${c.role}:${c.zhName}(${comparisonText(c.effectiveDeg, 1, 0, 30, ...karakaDegrees)}°)`).join('、')}。`
+    ? `Jaimini 参数：Karakamsha ${data.jaimini.karakamsha.signZh}(合D1第${data.jaimini.karakamsha.houseFromD1Lagna}宫·D9第${data.jaimini.karakamsha.d9HouseFromD9Lagna}宫)${karakamsha8Note}；AL ${data.jaimini.arudhaLagna.signZh}(D1第${data.jaimini.arudhaLagna.houseD1}宫${data.jaimini.arudhaLagna.exceptionApplied ? '·BPHS例外校正' : ''})；UL ${data.jaimini.upapadaLagna.signZh}(D1第${data.jaimini.upapadaLagna.houseD1}宫${data.jaimini.upapadaLagna.exceptionApplied ? '·BPHS例外校正' : ''})；8星对照(含罗睺30-deg)：${data.jaimini.charakarakas8.map((c) => `${c.role}:${c.zhName}(${comparisonText(c.effectiveDeg, 1, 0, 30, ...karakaDegrees)}°)`).join('、')}${jaiminiDrishtiLine}。`
     : '';
   const houseLines = [
     `${!isDetailed ? `焦点(${focusDisplayLabel})：` : ''}${visibleHouses
@@ -281,23 +292,27 @@ export function renderVedicData(
 
   const relevantVargaKeys: ShodashavargaKey[] = (() => {
     if (!data.vargas) return [];
+    const ALL_EXTRA_VARGAS: readonly ShodashavargaKey[] = ['d2', 'd3', 'd4', 'd7', 'd12', 'd16', 'd20', 'd24', 'd27', 'd30', 'd40', 'd45', 'd60'];
     if (isDetailed && (options?.includeClassics || wantJaimini) && effectiveFocusTopic === 'life') {
-      return ['d4', 'd7', 'd12', 'd16', 'd20', 'd24', 'd27', 'd40', 'd45', 'd60'];
+      return [...ALL_EXTRA_VARGAS];
     }
     const picked = new Set<ShodashavargaKey>();
     const semanticQ = stripNegatedClauses(stripQuestionBackground(question));
+    if (effectiveFocusTopic === 'wealth' || /财富|求财|财务|赚钱|资产|收入|投资|存款/u.test(semanticQ)) picked.add('d2');
+    if (effectiveFocusTopic === 'family' || /兄弟|姐妹|手足|同胞|勇气|胆识/u.test(semanticQ)) picked.add('d3');
     if (effectiveFocusTopic === 'house' || /房产|田宅|置业|买房|住所|不动产/u.test(semanticQ)) picked.add('d4');
     if (/子女|备孕|育儿|怀孕/u.test(semanticQ)) picked.add('d7');
     if (/父母|长辈|家族|宗族/u.test(semanticQ)) { picked.add('d4'); picked.add('d12'); }
     if (/修行|灵性|宗教|冥想|信仰|悟道|业力/u.test(semanticQ)) picked.add('d20');
     if (effectiveFocusTopic === 'academic' || /学业|考试|升学|论文|求学/u.test(semanticQ)) picked.add('d24');
     if (effectiveFocusTopic === 'health' || /健康|体能|精力|疾病|体质|养生/u.test(semanticQ)) picked.add('d27');
+    if (effectiveFocusTopic === 'health' || /灾厄|隐疾|手术|重病|意外|风险|体检/u.test(semanticQ)) picked.add('d30');
     if (/母系|母亲|外祖|福泽|吉凶底蕴/u.test(semanticQ)) picked.add('d40');
     if (/父系|父亲|祖德|品格|德行/u.test(semanticQ)) picked.add('d45');
-    return (['d4', 'd7', 'd12', 'd16', 'd20', 'd24', 'd27', 'd40', 'd45', 'd60'] as const).filter((k) => picked.has(k));
+    return ALL_EXTRA_VARGAS.filter((k) => picked.has(k));
   })();
-  const vargaHeading = relevantVargaKeys.length === 10
-    ? '高阶分盘（D4/D7/D12/D16/D20/D24/D27/D40/D45/D60）'
+  const vargaHeading = relevantVargaKeys.length === 13
+    ? '高阶分盘（D2/D3/D4/D7/D12/D16/D20/D24/D27/D30/D40/D45/D60）'
     : `按需高阶分盘（${relevantVargaKeys.map((k) => k.toUpperCase()).join('/')}）`;
   const placementSection = `【本命、九分盘、十分盘与月宿】\n${placementLines}\n${buildVedicD9SeventhLine(data)}\n- 十分盘参看事业与社会成就；本命第十宫主${data.dashamsha.tenthLord.nameZh}落十分盘第${data.dashamsha.tenthLord.d10House}宫${data.dashamsha.tenthLord.d10SignZh}。${relevantVargaKeys.length && data.vargas ? `\n【${vargaHeading}】\n${formatHigherVargaSummary(data.vargas, relevantVargaKeys)}` : ''}`;
   const yuddhaByPair = new Map((data.shadbala.yuddhaWars ?? []).map((w) => [`${w.winner}:${w.loser}`, w.transferVirupas]));

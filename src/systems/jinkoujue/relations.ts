@@ -1,5 +1,6 @@
 import { matchRules } from '../shared/declarative';
-import { isLiuhai, SANHE_GROUPS, TIAN_GAN_HE, type HeavenlyStem } from '../ganzhi-foundation';
+import { getElementLifeStage, isLiuhai, SANHE_GROUPS, TIAN_GAN_HE, type HeavenlyStem } from '../ganzhi-foundation';
+import { findNearestGanzhiDates, formatNearestGanzhiMatches } from '../shared/ganzhi-date-scan';
 import { LU_SHEN, MONTH_TIAN_MA, SANHE_SHENSHA } from '../shared/shensha-tables';
 import { EARTHLY_BRANCHES, getBranchIndex, getHistoricalBeijingDateTimeParts, getSolarYmdDaySixtyCycle, isChong, isHe, isKe, isSheng, isXing } from '../calendar';
 import type { futureDayReferences } from '../../router-model/relative-day';
@@ -185,17 +186,60 @@ export function buildJinkoujueExtendedNotes(
   const dayStem = data.ganzhi.day[0] ?? '';
   const dayBranch = data.ganzhi.day[1] ?? '';
   const monthBranch = data.ganzhi.month[1] ?? '';
+  const chartTs = data.timestamp;
+  const tzOffset = data.timezoneOffsetMinutes ?? 480;
+  const nearBranchDate = (branch: string) =>
+    formatNearestGanzhiMatches(findNearestGanzhiDates(chartTs, {
+      branches: [branch],
+      timezoneOffsetMinutes: tzOffset,
+      maxDays: 30,
+      limit: 1,
+    }));
+
+  const refInteractions: string[] = [];
+  for (const pos of [guiShen, jiangShen, diFen]) {
+    if (!pos.branch) continue;
+    for (const [refLabel, refBranch] of [['月建', monthBranch], ['日支', dayBranch]] as const) {
+      if (!refBranch) continue;
+      const tags = matchRules([pos.branch, refBranch] as const, [
+        { when: ([a, b]) => a === b, produce: '值临' },
+        { when: ([a, b]) => isHe(a, b), produce: '六合' },
+        { when: ([a, b]) => isChong(a, b), produce: '六冲' },
+        { when: ([a, b]) => isXing(a, b), produce: '相刑' },
+        { when: ([a, b]) => isLiuhai(a, b), produce: '六害' },
+      ]);
+      if (pos.branch !== refBranch) {
+        const half = SANHE_ENTRIES.find((g) => g.slice(0, 3).includes(pos.branch) && g.slice(0, 3).includes(refBranch));
+        if (half) tags.push(`半合${half[3]}局`);
+      }
+      if (tags.length) refInteractions.push(`${pos.name}${pos.branch}与${refLabel}${refBranch}${tags.join('·')}`);
+    }
+  }
+  const lifeStageItems = [renYuan, guiShen, jiangShen, diFen].map((pos) => {
+    const mStage = monthBranch ? getElementLifeStage(pos.element, monthBranch, 'follow-water') : '';
+    const dStage = dayBranch ? getElementLifeStage(pos.element, dayBranch, 'follow-water') : '';
+    return `${pos.name}${pos.element}(${mStage}/${dStage})`;
+  });
+
   const chartBranches = new Set([guiShen.branch, jiangShen.branch, diFen.branch]);
   for (const [b1, b2, b3, elem] of SANHE_ENTRIES) {
     const missing = [b1, b2, b3].filter(b => !chartBranches.has(b));
     if (missing.length > 1) continue;
-    const srcs = [
-      ...(missing[0] === monthBranch ? [`月建${monthBranch}`] : []),
-      ...targetDays.filter(d => d.dayBranch === missing[0]).map(d => `${d.label}${d.dayGanZhi}`),
-    ];
-    if (!missing.length || srcs.length) branchInteractions.push(
-      `${b1}${b2}${b3}三合${elem}局（${srcs.length ? `课内两支逢${srcs.join('或')}补齐` : '课内成局'}）`,
-    );
+    const missingBranch = missing[0];
+    const srcs = missingBranch ? [
+      ...(missingBranch === monthBranch ? [`月建${monthBranch}`] : []),
+      ...targetDays.filter(d => d.dayBranch === missingBranch).map(d => `${d.label}${d.dayGanZhi}`),
+    ] : [];
+    const nearMissing = missingBranch ? nearBranchDate(missingBranch) : '';
+    if (!missingBranch) {
+      branchInteractions.push(`${b1}${b2}${b3}三合${elem}局（课内成局）`);
+    } else if (srcs.length || nearMissing) {
+      const detail = [
+        srcs.length ? `课内两支逢${srcs.join('或')}补齐` : `课内缺${missingBranch}`,
+        nearMissing ? `最近${nearMissing}` : '',
+      ].filter(Boolean).join('，');
+      branchInteractions.push(`${b1}${b2}${b3}三合${elem}局（${detail}）`);
+    }
   }
   for (const targetDay of targetDays) {
     const voidHits = [guiShen, jiangShen, diFen].filter((p) => p.isVoid && p.branch === targetDay.dayBranch).map((p) => `${p.name}${p.branch}`);
@@ -232,7 +276,10 @@ export function buildJinkoujueExtendedNotes(
     if (!branch) continue;
     const hits = [guiShen, jiangShen, diFen].filter((pos) => pos.branch === branch).map((pos) => pos.name);
     if (hits.length) inChartShensha.push(`${label}${branch}［入${hits.join('/')}］`);
-    else outChartShensha.push(`${label}${branch}`);
+    else {
+      const near = nearBranchDate(branch);
+      outChartShensha.push(`${label}${branch}${near ? `(${near})` : ''}`);
+    }
   }
 
   return [
@@ -240,6 +287,8 @@ export function buildJinkoujueExtendedNotes(
       ? `五行比合：${data.bihePoem}${includeClassics ? '（《入式歌》按同气多寡参详气势聚散）' : ''}。`
       : '五行比合：四位五行各异，无同气重见。',
     branchInteractions.length ? `四位支系冲合刑：${[...new Set(branchInteractions)].join('；')}。` : '',
+    refInteractions.length ? `四位与月日冲合刑：${refInteractions.join('；')}。` : '',
+    monthBranch || dayBranch ? `四位十二长生（月${monthBranch || '-'}/日${dayBranch || '-'}）：${lifeStageItems.join('、')}。` : '',
     stemHeHits.length ? `四位天干五合：${stemHeHits.join('；')}。` : '',
     `课内命中神煞：${inChartShensha.length ? inChartShensha.join('、') : '无'}${outChartShensha.length ? `；课外待应神煞：${outChartShensha.join('、')}` : ''}。`,
   ]

@@ -1,5 +1,5 @@
 import { EARTHLY_BRANCHES, LIUHE_MAP, LIUCHONG_MAP, SANXING_MAP, type EarthlyBranch } from '../ganzhi-foundation';
-import { evaluateSchoolRules, clampScore, compareWuxing, BRANCH_ELEMENT, STEM_ELEMENT, signals, schoolNotes, renderNote } from './shared';
+import { evaluateSchoolRules, clampScore, compareWuxing, formatCappedList, BRANCH_ELEMENT, STEM_ELEMENT, signals, schoolNotes, renderNote } from './shared';
 
 const LIUREN_AUSPICIOUS_GODS = new Set(['贵人', '青龙', '六合', '太常', '太阴', '天后']);
 const LIUREN_CHALLENGE_GODS = new Set(['白虎', '玄武', '螣蛇', '腾蛇', '朱雀', '勾陈', '天空']);
@@ -128,7 +128,7 @@ export function evaluateLiurenSchoolAlgorithms(
     }),
     bifafu: () => ({
       firstBranch: chu?.branch ?? '', lastBranch: mo?.branch ?? '',
-      patterns: data.patternTags?.slice(0, 6).join('、') || '常规传序',
+      patterns: (data.patternTags?.length ? formatCappedList(data.patternTags, 6) : '') || '常规传序',
       lessonInteraction, transmissionFlow, verdictLine, bifafuScore,
       stance: liurenTone(bifafuScore, '干支交涉'), concord: he,
       support: direction === '客生主' || direction === '比和',
@@ -140,7 +140,9 @@ export function evaluateLiurenSchoolAlgorithms(
     leishen: () => ({
       noble, noblePosition, voidBranches: data.xunKong?.join('、') || '无',
       goodTrans, badTrans, goodGods: goodTrans.join('、') || '无', badGods: badTrans.join('、') || '无',
-      shenSha: data.shenShaFacts?.slice(0, 5).map((item) => `${item.name}(${item.target})`).join('、'),
+      shenSha: data.shenShaFacts?.length
+        ? formatCappedList(data.shenShaFacts, 5, { render: (item) => `${item.name}(${item.target})` })
+        : undefined,
       verdictLine, stance: liurenTone(leishenScore, '天将神煞'), moVoid, leishenScore,
     }),
   });

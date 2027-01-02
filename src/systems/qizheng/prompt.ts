@@ -59,7 +59,8 @@ export function renderQizhengData(data: Data, question: string, options: Input['
 }
 
 export function buildQizhengPromptDocument(data: Data, question: string, options: Input['prompt'], referenceTime?: string, timingMode?: FortuneTimingMode, includeDigest = true,
-  presentation: 'standalone' | 'embedded' = 'standalone') {
+  presentation: 'standalone' | 'embedded' = 'standalone',
+  renderFlags?: { isRange?: boolean }) {
   const scope = options?.scope ?? (data.flowing ? 'full' : 'natal');
   if (scope !== 'natal' && !data.flowing) throw new DomainError('INPUT_VALIDATION_ERROR', '所选流曜范围需要原始流曜时点。', { path: 'prompt' });
   if (options?.eventDetail && (scope === 'natal' || !data.flowing?.period)) throw new DomainError('INPUT_VALIDATION_ERROR', '事件明细需要启用周期扫描并选择流曜范围。', { path: 'prompt' });
@@ -158,6 +159,7 @@ export function buildQizhengPromptDocument(data: Data, question: string, options
   const { refSlowSample, flowTextWithAnchor, limitText, eventText, rawFlowTransits } = buildQizhengFlowAndLimits({
     data, flowing, limits, measuredLimit, minorAdvanceNote,
     isYearlyAtRef, parsedRefTs, refDateStr, options, detailedStars, fmtStarDig, natalStarSignByName,
+    isRange: Boolean(renderFlags?.isRange),
   });
   const compactFortune = options?.scope === 'natal'
     ? ''
@@ -242,6 +244,22 @@ export function buildQizhengPromptDocument(data: Data, question: string, options
   const isMinor = detectQizhengMinor(data, question);
   const visibleShenshaStars = data.shensha.stars.filter((star) => !(isMinor && ROMANTIC_QIZHENG_SHENSHA.has(star.name)));
   const visibleExtendedShenshaStars = data.shensha.extendedStars.filter((star) => !(isMinor && ROMANTIC_QIZHENG_SHENSHA.has(star.name)));
+  const shenshaCrossHits = renderFlags?.isRange ? '' : (() => {
+    const palaceByBranch = new Map(data.twelvePalaces.map((p) => [p.signBranch, p.palace]));
+    const majorBranch = limits?.currentMajorLimit?.signBranch;
+    const minorBranch = limits?.currentMinorLimit?.signBranch;
+    const sourceList = detailedStars ? [...visibleShenshaStars, ...visibleExtendedShenshaStars] : visibleShenshaStars;
+    const mapped = sourceList.flatMap((star) => {
+      const palace = palaceByBranch.get(star.value);
+      if (!palace) return [];
+      const marks = [
+        star.value === majorBranch ? '大限' : '',
+        star.value === minorBranch ? '小限' : '',
+      ].filter(Boolean);
+      return [`${star.name}→${palace}${marks.length ? `(${marks.join('/')})` : ''}`];
+    });
+    return mapped.length ? `\n神煞落宫：${mapped.join('、')}。` : '';
+  })();
 
   const sections = promptSectionsFromCopy([
     { id: 'situation', title: '局势要点', lines: digestLines },
@@ -249,7 +267,7 @@ export function buildQizhengPromptDocument(data: Data, question: string, options
     { id: 'qizheng-stars', title: '十一星', lines: starLines },
     { lines: [detailedStars ? renderQizhengStarMeanings(data.stars) : ''] },
     { id: 'qizheng-aspects', title: '吊照', lines: aspectBlockLines },
-    { id: 'spirits', title: '神煞', lines: [`节气年${data.shensha.basis.yearGanZhi}、民用日${data.shensha.basis.dayGanZhi}（依传入经纬度时区计，若未填真实出生地须复核）：${visibleShenshaStars.map((star) => `${star.name}${star.value}${getAlternateNobleNote(data.shensha.basis.yearGanZhi, star.name, star.value)}`).join('、')}。${detailedStars ? `\n扩展神煞：${visibleExtendedShenshaStars.map((star) => `${star.name}${star.value}`).join('、')}。${data.shensha.limitation}` : ''}`] },
+    { id: 'spirits', title: '神煞', lines: [`节气年${data.shensha.basis.yearGanZhi}、民用日${data.shensha.basis.dayGanZhi}（依传入经纬度时区计，若未填真实出生地须复核）：${visibleShenshaStars.map((star) => `${star.name}${star.value}${getAlternateNobleNote(data.shensha.basis.yearGanZhi, star.name, star.value)}`).join('、')}。${shenshaCrossHits}${detailedStars ? `\n扩展神煞：${visibleExtendedShenshaStars.map((star) => `${star.name}${star.value}`).join('、')}。${data.shensha.limitation}` : ''}`] },
     { id: 'qizheng-stem-transforms', title: '十干化曜', lines: [transformText] },
     { id: 'qizheng-patterns', title: '古典格局', lines: [patternText] },
     { id: 'qizheng-balance', title: '恩用仇难与星曜制衡关系', lines: [

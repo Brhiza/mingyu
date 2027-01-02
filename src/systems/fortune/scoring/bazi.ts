@@ -1,6 +1,8 @@
 import reference from '../data/score-bazi-reference.json';
 import baziData from '../data/scoring-bazi.json';
 import { getBranchWuxing, getStemWuxing, isKe, isLiuchong, isLiupo, isLiuhe } from '../../ganzhi-foundation';
+import { branchFormationGroups } from '../../bazi/natal-facts';
+import { detectStemCompetition, STOREHOUSE_ELEMENTS, TRIPLE_PUNISH_GROUPS } from '../../bazi/cycle-signals';
 import {
   CHANGSHENG_ZERO_SCORE,
   clampRange,
@@ -225,6 +227,58 @@ export function scoreBazi({ scope, calendar, bazi }: ScoringInput, state: ScoreS
     if (isSuiYunBingLin) notes.push(`岁运并临（大运流年同值${dayunGz}）`);
     if (tripleSelfPunishBranches.length) notes.push(`原局叠岁运构成三${tripleSelfPunishBranches.join('/')}自刑`);
     addFactor(notes.join(' · '), -1.2, 'caution', '岁运叠见同干支或三自刑易放大内心内耗与旧症重演，重要决策宜减负慢行。');
+  }
+  if (isValidTwoCharGanZhi(activePillar) && bazi.natalPillars) {
+    const natalPos = ['year', 'month', 'day', 'hour'] as const;
+    const natalBranches = new Set(natalPos.map((p) => bazi.natalPillars![p]?.[1]).filter((b): b is string => Boolean(b)));
+    const combinedBranches = new Set([...natalBranches, ...(isValidTwoCharGanZhi(dayunGz) ? [dayunGz![1]!] : []), activePillar[1]!]);
+    const favSet = new Set(bazi.favorableWuxing);
+    const unfavSet = new Set(bazi.unfavorableWuxing);
+    for (const pos of ['day', 'month'] as const) {
+      const ngz = bazi.natalPillars[pos];
+      if (!isValidTwoCharGanZhi(ngz)) continue;
+      if (isLiuchong(activePillar[1]!, ngz[1]!) && (isKe(getStemWuxing(activePillar[0]!), getStemWuxing(ngz[0]!)) || isKe(getStemWuxing(ngz[0]!), getStemWuxing(activePillar[0]!)))) {
+        baziDelta -= 1.5;
+        addFactor(`${scopeName}与本命${pos === 'day' ? '日柱' : '月柱'}天克地冲`, -1.5, 'caution', '干克支冲并行，冲击强度高于普通单支六冲，宜防计划突变与情绪碰撞。');
+      }
+    }
+    for (const group of branchFormationGroups) {
+      const ms = [...group.members];
+      if (ms.includes(activePillar[1]!) && !ms.every((b) => natalBranches.has(b)) && ms.every((b) => combinedBranches.has(b))) {
+        const delta = favSet.has(group.element) ? 2.0 : unfavSet.has(group.element) ? -2.0 : 0;
+        if (delta !== 0) {
+          baziDelta += delta;
+          addFactor(`${scopeName}凑成${group.members}${group.name}${favSet.has(group.element) ? '喜' : '忌'}${group.element}`, delta, delta > 0 ? 'positive' : 'caution', `${group.name}五行属${group.element}，${delta > 0 ? '补益喜用' : '助长忌神'}。`);
+        }
+      }
+    }
+    for (const tp of TRIPLE_PUNISH_GROUPS) {
+      if (tp.members.includes(activePillar[1]!) && !tp.members.every((b) => natalBranches.has(b)) && tp.members.every((b) => combinedBranches.has(b))) {
+        baziDelta -= 2.4;
+        addFactor(`${scopeName}凑齐${tp.label}`, -2.4, 'caution', '三刑齐备易激化人际、规矩或奔波压力，宜守正留缓冲。');
+      }
+    }
+    for (const pos of natalPos) {
+      const ngz = bazi.natalPillars[pos];
+      if (!isValidTwoCharGanZhi(ngz)) continue;
+      const storeEl = STOREHOUSE_ELEMENTS[ngz[1]!];
+      if (storeEl && isLiuchong(activePillar[1]!, ngz[1]!)) {
+        const d = favSet.has(storeEl) ? 0.8 : unfavSet.has(storeEl) ? -0.8 : 0;
+        if (d !== 0) {
+          baziDelta += d;
+          addFactor(`${scopeName}冲开本命${pos === 'day' ? '日' : pos === 'month' ? '月' : pos === 'year' ? '年' : '时'}支${ngz[1]!}(${storeEl}库)`, d, d > 0 ? 'positive' : 'caution', `${storeEl}库逢冲释放能量，按原局喜忌参看。`);
+        }
+        break;
+      }
+    }
+    const stemPool = natalPos.flatMap((p) => {
+      const ngz = bazi.natalPillars![p];
+      return isValidTwoCharGanZhi(ngz) ? [{ label: p, stem: ngz[0]! }] : [];
+    });
+    for (const comp of detectStemCompetition(stemPool, activePillar[0]!, scopeName, favSet)) {
+      baziDelta -= 0.8;
+      addFactor(comp.text, -0.8, 'caution', '两干以上争合同一天干，易见拖延牵制与选择摇摆。');
+    }
   }
 
   const monthWx = scope === 'daily' ? wxScore(bazi.flowMonthGanZhi).delta : 0;

@@ -1,3 +1,5 @@
+import { formatCappedList } from '../systems/shared/list-format';
+
 export function compactMingluCrossTableForBrief(body: string, hasOverviewDigest: boolean): string {
   return body.split('\n')
     .filter((line) => !(hasOverviewDigest && line.startsWith('- 本命心性与能量分布：')))
@@ -53,7 +55,7 @@ export const compactSynthesisSections: ReadonlyMap<string, (body: string) => str
       && !line.startsWith('同一瞬时对照。')
       && !line.startsWith('成色:'),
     );
-    return lines.slice(0, 8).join('\n');
+    return formatCappedList(lines, 8, { sep: '\n', unit: '条' });
   }],
   ['【八字双盘合盘】', (body) =>
     body.split('\n')

@@ -138,7 +138,7 @@ export function buildLocatedBaziDynamicTriggers(
   located: ReturnType<typeof locateBaziFortune>,
 ) {
   return buildBaziDynamicTriggers(chart.pillars, {
-    dayun: located.cycle?.pillar, year: located.year, month: located.month,
+    dayun: located.cycle?.pillar, year: located.year, month: located.month, day: located.day, hour: located.hour,
   }, chart.usefulGod, () => located.shensha.layers.some((layer) =>
     layer.id === 'year' && layer.entries.some((entry) => entry.name === '羊刃')));
 }

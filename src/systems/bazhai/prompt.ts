@@ -7,7 +7,7 @@ import { formatClassicExcerpts } from '../classics/types';
 import { evaluateBazhaiSchoolAlgorithms } from '../school-algorithms/bazhai';
 import { formatSchoolAlgorithmSection } from '../school-algorithms/format';
 import { digestBazhai } from '../situation-digest/fengshui';
-import { mountainSectorDistance, mountains, mountainTrigram } from '../compass';
+import { measureBoundaryMargins, mountainSectorDistance, mountains, mountainTrigram } from '../compass';
 import { mingGuaBoundaryLabel, bazhaiStarGuidance, guaGroup, selectBazhaiFocusStars, trigramProfiles } from './foundation';
 import { buildBazhaiSanYaoLines } from './sanyao-prompt';
 import { isChinaDstApplicable } from '../birth-time';
@@ -15,7 +15,7 @@ import { buildBazhaiTopicFocus } from './topic-focus';
 import { stripNegatedClauses, stripQuestionBackground } from '../question-context';
 import { civilShichenHours, formatBeijingDateTime, formatCivilDate, formatCompactUtcOffset, pad2 } from '../shared/fixed-offset-time';
 import type { BazhaiCalculationData } from '../bazhai';
-import { bazhaiScopes, dedupeComparisonsByHouseGua, BED_STAR_RANK, BAD_PRESS_RANK, LUCKY_STAR_RANK, rankBazhaiLuckyEntries, buildBazhaiThreeEssentials } from './three-essentials';
+import { bazhaiScopes, dedupeComparisonsByHouseGua, BED_STAR_RANK, LUCKY_STAR_RANK, pickPreferredStoveDir, rankBazhaiLuckyEntries, buildBazhaiThreeEssentials } from './three-essentials';
 
 type Input = z.infer<typeof bazhaiInput>;
 type Data = BazhaiCalculationData;
@@ -156,10 +156,16 @@ export function renderBazhaiPrompt(data: Data, question: string, options?: Input
           .sort((a, b) => a.dist - b.dist)[0];
       })()
     : undefined;
+  const trueNorthMargins = data.measurement?.input.northReference === 'true'
+    ? measureBoundaryMargins(data.measurement.correctedDegree)
+    : undefined;
+  const boundaryMarginText = trueNorthMargins
+    ? `；双侧越界边距：逆时针 -${trueNorthMargins.ccwDeg.toFixed(1)}°入${trueNorthMargins.ccwMountain}山${trueNorthMargins.ccwGua}宅${trueNorthMargins.ccwGroupFlip ? `（-${trueNorthMargins.ccwGroupFlip.degrees.toFixed(1)}°翻入${trueNorthMargins.ccwGroupFlip.group}${trueNorthMargins.ccwGroupFlip.gua}宅）` : ''}｜顺时针 +${trueNorthMargins.cwDeg.toFixed(1)}°入${trueNorthMargins.cwMountain}山${trueNorthMargins.cwGua}宅${trueNorthMargins.cwGroupFlip ? `（+${trueNorthMargins.cwGroupFlip.degrees.toFixed(1)}°翻入${trueNorthMargins.cwGroupFlip.group}${trueNorthMargins.cwGroupFlip.gua}宅）` : ''}`
+    : '';
   const trueNorthHint = data.measurement?.input.northReference === 'true'
     ? (trueNorthFlipCandidate
-        ? `（⚠️真北未纠磁偏红线：传统罗盘以磁北为准，当前真北${trueNorthFlipCandidate.deg}°［${trueNorthFlipCandidate.curM.mountain}山${trueNorthFlipCandidate.curGua}宅·${trueNorthFlipCandidate.curGroup}］距邻山「${trueNorthFlipCandidate.m}山${trueNorthFlipCandidate.gua}宅·${trueNorthFlipCandidate.grp}」仅${trueNorthFlipCandidate.dist.toFixed(1)}°；若改用磁北且当地偏角方向和幅度使读数越界，可跨入${trueNorthFlipCandidate.gua}宅并使东/西四宅全盘翻转，换用磁北时须按住宅所在地磁偏角折算，远离钢制防盗门框及大件铁磁物，沿建筑主体外墙/梁柱轴线水平复测）`
-        : '（传统罗盘以磁北为准，若改用磁北须结合住宅所在地磁偏角折算复核，尤须核对坐山临界度数）')
+        ? `（⚠️真北未纠磁偏红线：传统罗盘以磁北为准，当前真北${trueNorthFlipCandidate.deg}°［${trueNorthFlipCandidate.curM.mountain}山${trueNorthFlipCandidate.curGua}宅·${trueNorthFlipCandidate.curGroup}］距邻山「${trueNorthFlipCandidate.m}山${trueNorthFlipCandidate.gua}宅·${trueNorthFlipCandidate.grp}」仅${trueNorthFlipCandidate.dist.toFixed(1)}°${boundaryMarginText}；若改用磁北且当地偏角方向和幅度使读数越界，可跨入${trueNorthFlipCandidate.gua}宅并使东/西四宅全盘翻转，换用磁北时须按住宅所在地磁偏角折算，远离钢制防盗门框及大件铁磁物，沿建筑主体外墙/梁柱轴线水平复测）`
+        : `（传统罗盘以磁北为准${boundaryMarginText}，若改用磁北须结合住宅所在地磁偏角折算复核，尤须核对坐山临界度数）`)
     : '';
   const stabilityDisplay = data.measurement
     ? (trueNorthFlipCandidate
@@ -218,8 +224,7 @@ export function renderBazhaiPrompt(data: Data, question: string, options?: Input
       bedDir: comparison?.match === '同组' && house
         ? rankBazhaiLuckyEntries(house.starPalaces, BED_STAR_RANK, 'safe-star-first')[0]?.x.direction
         : ming && rankBazhaiLuckyEntries(ming.starPalaces, LUCKY_STAR_RANK)[0]?.x.direction,
-      stoveDir: house?.starPalaces.find(x => x.label in BAD_PRESS_RANK && x.direction !== '西北' && x.direction !== '西')?.direction
-        ?? house?.starPalaces.find(x => x.label in BAD_PRESS_RANK)?.direction,
+      stoveDir: house ? pickPreferredStoveDir(house.starPalaces) : undefined,
       fallbackGua: ming?.gua,
     });
     return label ? lines.map(line => `若为${label}，${line}`) : lines;

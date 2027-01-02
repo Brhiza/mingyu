@@ -4,7 +4,9 @@ import type { analyzeMeihuaEvidence } from './evidence';
 import { contrastHexagrams } from '../shared/hexagrams';
 import { trigrams } from '../trigrams';
 import { isKe, isSheng } from '../calendar';
-import { getBranchWuxing, getStemWuxing, SHENG_BY_MAP, WUXING } from '../ganzhi-foundation';
+import { BRANCH_WUXING, EARTHLY_BRANCHES, getBranchWuxing, getStemWuxing, HEAVENLY_STEMS, SHENG_BY_MAP, STEM_WUXING, WUXING } from '../ganzhi-foundation';
+import { effectiveDivinationTimestamp } from '../shared/divination-clock';
+import { findNearestGanzhiDates, formatNearestGanzhiMatches } from '../shared/ganzhi-date-scan';
 import { meihuaMonthTiming } from './month-timing';
 import { parseQuestionContext, stripNegatedClauses, stripQuestionBackground, type QuestionTopic } from '../question-context';
 import { bulletList } from '../shared/declarative';
@@ -161,7 +163,17 @@ export function consolidateMeihuaTiming(data: MeihuaData, evidence: Evidence, qu
   const keTiElems = [...new Set([data.yongGua.element, data.changedYongGua.element].filter((el) => isKe(el, tiElem)))];
   const isBridging = keTiElems.some((k) => isSheng(k, motherElem) && isSheng(motherElem, tiElem));
   const bridgeLabel = isBridging ? '通关生体首选之气' : '生体印气';
-  const remedyWin = `转机/得力窗（生扶体卦）：首看${motherElem}气（${bridgeLabel}：${elemBranches[motherElem] ?? ''}），次看比助${tiElem}气（${elemBranches[tiElem] ?? ''}）`;
+  const nearElementDate = (el: string) =>
+    formatNearestGanzhiMatches(findNearestGanzhiDates(effectiveDivinationTimestamp(data), {
+      stems: HEAVENLY_STEMS.filter((s) => STEM_WUXING[s] === el),
+      branches: EARTHLY_BRANCHES.filter((b) => BRANCH_WUXING[b] === el),
+      timezoneOffsetMinutes: data.calculation.timezoneOffsetMinutes ?? 480,
+      maxDays: 30,
+      limit: 1,
+    }));
+  const motherNear = nearElementDate(motherElem);
+  const tiNear = nearElementDate(tiElem);
+  const remedyWin = `转机/得力窗（生扶体卦）：首看${motherElem}气（${bridgeLabel}：${elemBranches[motherElem] ?? ''}）${motherNear ? `[最近${motherNear}]` : ''}，次看比助${tiElem}气（${elemBranches[tiElem] ?? ''}）${tiNear ? `[最近${tiNear}]` : ''}`;
   const { startOk, endEffectiveOk, midStrained: interDrains } = data.analysis.timelineTrend.balance;
   const mainOrChangedDrains = !startOk || !endEffectiveOk;
   const drainScopeLabel = !mainOrChangedDrains && interDrains ? '互卦/用卦克泄消耗之气' : '用卦克泄消耗之气';

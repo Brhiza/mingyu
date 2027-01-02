@@ -11,6 +11,9 @@ import { digestZhuge } from './situation-digest/oracles';
 import { buildZhugeTopicFocus, HETU_WUXING_BY_DIGIT, XIANTIAN_BAGUA } from './oracle-topic-focus';
 export { HETU_WUXING_BY_DIGIT };
 import { loadStaticDataset } from './static-data-loader';
+import { flipHexagramLine, fromBottomUpLines, getHexagramByBinary } from './huangji/hexagram';
+import { trigrams } from './trigrams';
+import { summarizeMultiCharNumerology } from './naming-foundation';
 
 type Input = z.infer<typeof zhugeInput>;
 type StrokesByCharacter = Record<string, number>;
@@ -108,13 +111,24 @@ type TextData = ReturnType<typeof makeTextData>;
 type NumbersData = ReturnType<typeof makeNumbersData>;
 type SignData = TextData | NumbersData;
 
+const trigramLinesByName = new Map(Object.values(trigrams).map(({ name, lines }) => [name, lines]));
+
 function describeZhugeNumerology(digits: readonly number[]) {
   const [d1 = 0, d2 = 0, d3 = 0] = digits;
   const elements = digits.map((d) => `${d}→${HETU_WUXING_BY_DIGIT[d % 10]}`).join('、');
   const upper = XIANTIAN_BAGUA[d1 % 8]!;
   const lower = XIANTIAN_BAGUA[d2 % 8]!;
   const movingLine = (d3 % 6) || 6;
-  return `数理参看（河图数五行与先天八卦取象参考，非原书签序）：尾数五行 ${elements}；先天数取象上${upper}下${lower}、第${movingLine}爻动。`;
+  const lowerBits = trigramLinesByName.get(lower);
+  const upperBits = trigramLinesByName.get(upper);
+  const hexInfo = lowerBits && upperBits
+    ? (() => {
+        const base = getHexagramByBinary(fromBottomUpLines([...lowerBits, ...upperBits]));
+        const changed = base ? flipHexagramLine(base, movingLine) : undefined;
+        return base && changed ? `（对应《${base.name}》之《${changed.name}》）` : '';
+      })()
+    : '';
+  return `数理参看（河图数五行与先天八卦取象参考，非原书签序）：尾数五行 ${elements}；先天数取象上${upper}下${lower}、第${movingLine}爻动${hexInfo}。`;
 }
 
 function buildSignPrompt(data: SignData, question: string, options: Input['prompt']) {
@@ -130,11 +144,17 @@ function buildSignPrompt(data: SignData, question: string, options: Input['promp
     : `报数取数：${data.numbers.map((n, i) => `${n}→${data.digits[i]}`).join(' · ')} → ${modNote}`;
   const numerologyNote = describeZhugeNumerology(data.digits);
   const digestLines = digestZhuge(data);
+  const textStrokeNote = data.mode === 'text'
+    ? summarizeMultiCharNumerology(data.chars.map((char, i) => ({
+        char, kangxiStrokes: data.strokes[i]!, wuxing: HETU_WUXING_BY_DIGIT[data.digits[i]! % 10],
+      })))
+    : '';
   const auxLines = [
     detail.quote && !data.sign.poem.includes(detail.quote) ? `诗句：${detail.quote}` : '',
     `取象：${detail.imageMeaning}`,
     `解释：${detail.interpretation}`,
     `条件：${detail.condition}`,
+    textStrokeNote ? `三字康熙总笔与尾数五行流转：${textStrokeNote}。` : '',
     numerologyNote,
   ].filter(Boolean).join('\n');
   const user = [
@@ -166,11 +186,15 @@ function buildCoinsPrompt(data: CoinData, question: string, options: Input['prom
   const classical = interpretation.classicalImage;
   const yangCount = data.draws.filter((d) => d.polarity === '阳').length;
   const yinCount = 5 - yangCount;
+  let polarityFlips = 0;
+  for (let i = 1; i < data.draws.length; i++) {
+    if (data.draws[i]!.polarity !== data.draws[i - 1]!.polarity) polarityFlips++;
+  }
   const balanceTag = yangCount === 5 ? '五阳纯健' : yinCount === 5 ? '五阴纯静' : yangCount > yinCount ? '阳多阴少（主进动显发）' : '阴多阳少（主守成蓄势）';
   const digestLines = digestZhuge(data);
   const user = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【卦象】\n五枚铜钱：${data.draws.map((item) => `${item.index}:${item.polarity}`).join('、')}（${yangCount}阳${yinCount}阴·${balanceTag}）\n第${data.number}卦 ${data.name}（${data.grade}）\n卦诗：${data.poem}`,
+    `【卦象】\n五枚铜钱：${data.draws.map((item) => `${item.index}:${item.polarity}`).join('、')}（${yangCount}阳${yinCount}阴·${balanceTag}·阴阳跳变${polarityFlips}次）\n第${data.number}卦 ${data.name}（${data.grade}）\n卦诗：${data.poem}`,
     `【辅助释义】\n诗句：${interpretation.quote}\n取象：${interpretation.imageMeaning}\n解释：${interpretation.interpretation}\n条件：${interpretation.condition}`,
     buildZhugeTopicFocus(data, question, selected?.focusTopic),
     readingEvidence('zhuge', options, {

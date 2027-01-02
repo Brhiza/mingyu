@@ -914,8 +914,8 @@ describe("calendar and oracle accuracy", () => {
         limit: 50,
         question: '起名',
       });
-      assert.ok(ouyang.data.relations.crossHomophoneConflictCount >= 1);
-      assert.ok(ouyang.data.relations.crossHomophoneCandidates.some((s) => s.includes('歐陽沤蒙')));
+      assert.equal(ouyang.data.relations.crossHomophoneConflictCount, 0);
+      assert.ok(!ouyang.data.candidates.some((c) => c.fullName === '歐陽沤蒙'));
 
       // 4. rankFreeDoubleNames 向后兼容 4 参调用及新可选全姓氏跨位罚分参数
       const mkEntry = (char: string, strokes: number, pinyin: string, score: number): NamingEntry => ({

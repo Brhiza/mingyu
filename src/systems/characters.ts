@@ -210,6 +210,19 @@ export async function searchCharacters(
   if (strokes !== undefined && (strokes < (strokesMin ?? 1) || strokes > (strokesMax ?? 64))) throw inputError('指定笔画数不在筛选范围内。', 'query.strokes');
   const selected: number[] = [];
   let total = 0;
+  const byWuxing: Record<string, number> = {};
+  const byStructure: Record<string, number> = {};
+  const byStrokeRange: Record<string, number> = { '1-6': 0, '7-10': 0, '11-15': 0, '16-20': 0, '21+': 0 };
+  const recordFacet = (id: number) => {
+    const row = dict.rows[id];
+    const stroke = row[3];
+    const el = row[5] ?? '待考';
+    const structure = row[9] ?? '待考';
+    byWuxing[el] = (byWuxing[el] ?? 0) + 1;
+    byStructure[structure] = (byStructure[structure] ?? 0) + 1;
+    const bucket = stroke <= 6 ? '1-6' : stroke <= 10 ? '7-10' : stroke <= 15 ? '11-15' : stroke <= 20 ? '16-20' : '21+';
+    byStrokeRange[bucket]++;
+  };
   const searchIndex = searchIndices.get(dict);
   if (searchIndex) {
     const candidates = wuxing
@@ -238,6 +251,7 @@ export async function searchCharacters(
           if (!matched) continue;
         }
         if (total >= offset && selected.length < limit) selected.push(id);
+        recordFacet(id);
         total++;
       }
     }
@@ -257,10 +271,12 @@ export async function searchCharacters(
         if (!matched) continue;
       }
       if (total >= offset && selected.length < limit) selected.push(id);
+      recordFacet(id);
       total++;
     }
   }
   const details = await completeDetails(dict, selected, loadShard);
   const items = selected.map((id) => details[id]);
-  return { items, total, offset, nextOffset: offset + items.length < total ? offset + items.length : null };
+  const facetStats = { byWuxing, byStrokeRange, byStructure };
+  return { items, total, offset, nextOffset: offset + items.length < total ? offset + items.length : null, facetStats };
 }

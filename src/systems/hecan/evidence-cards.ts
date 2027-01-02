@@ -1,3 +1,4 @@
+import { formatCappedList } from '../shared/list-format';
 import { pillarPositions, shortPillarLabels as pillarLabels } from '../bazi/pillar-labels';
 import { asArr, asRec, asStr, field, labelAt, names, records } from './read-chart';
 import tables from './data/evidence-tables.json';
@@ -90,7 +91,7 @@ function buildBaziEvidenceCard(entry: HecanComputedEntry): string {
 
   const shenshaEntries = records(field(chart.shensha, 'entries'));
   const posCn: Record<string, string> = pillarLabels;
-  const keyShensha: string[] = [];
+  const keyShenshaEntries: string[] = [];
   const seenSs = new Set<string>();
   for (const s of shenshaEntries) {
     const name = asStr(s?.name);
@@ -99,9 +100,9 @@ function buildBaziEvidenceCard(entry: HecanComputedEntry): string {
     const key = `${name}(${pos})`;
     if (seenSs.has(key)) continue;
     seenSs.add(key);
-    keyShensha.push(key);
-    if (keyShensha.length >= 8) break;
+    keyShenshaEntries.push(key);
   }
+  const keyShenshaText = formatCappedList(keyShenshaEntries, 8);
 
   const depthParts = [
     clarity ? `用神成色：${asStr(clarity.truthStatus)}·${asStr(clarity.clarityStatus)}·${asStr(clarity.avoidControlStatus)}` : '',
@@ -113,7 +114,7 @@ function buildBaziEvidenceCard(entry: HecanComputedEntry): string {
     `四柱：${pillarStr}`,
     `格局与用神：${strength} · 主格「${pattern || ordPattern}」；主用${usefulMain || '待定'}，喜[${fav || '中和'}]，忌[${unfav || '偏颇'}]${climateFav ? `（调候参考：${climateFav}）` : ''}`,
     depthParts.length > 0 ? `▸ 根气与墓库：${depthParts.join('｜')}` : '',
-    keyShensha.length > 0 ? `▸ 核心神煞（精选）：${keyShensha.join('、')}` : '',
+    keyShenshaText ? `▸ 核心神煞（精选）：${keyShenshaText}` : '',
     prompt('pattern'),
     prompt('timing'),
   ].filter(Boolean).join('\n');
@@ -126,14 +127,19 @@ function buildZiweiEvidenceCard(entry: HecanComputedEntry): string {
 
   if ('unknown' in data) {
     const candidates = records(field(data.unknown, 'candidates'));
-    const rows = candidates.slice(0, 6).map((c, idx) => {
-      const natal = asRec(field(c?.chart, 'natal'));
-      const palaces = records(natal?.palaces);
-      const ming = palaces.find((p) => p?.name === '命宫');
-      const majors = compactMajorStars(ming);
-      return `候选${idx + 1}：命宫${asStr(natal?.soulBranch)}（${majors || '空宫'}）· 身宫${asStr(natal?.bodyBranch)} · ${asStr(natal?.fiveElementsClass)}`;
+    const candText = formatCappedList(candidates, 6, {
+      sep: '\n',
+      unit: '盘',
+      render: (c) => {
+        const idx = candidates.indexOf(c);
+        const natal = asRec(field(c?.chart, 'natal'));
+        const palaces = records(natal?.palaces);
+        const ming = palaces.find((p) => p?.name === '命宫');
+        const majors = compactMajorStars(ming);
+        return `候选${idx + 1}：命宫${asStr(natal?.soulBranch)}（${majors || '空宫'}）· 身宫${asStr(natal?.bodyBranch)} · ${asStr(natal?.fiveElementsClass)}`;
+      },
     });
-    return [`未知时辰紫微候选（共 ${candidates.length} 盘）：`, ...rows].join('\n');
+    return [`未知时辰紫微候选（共 ${candidates.length} 盘）：`, candText].filter(Boolean).join('\n');
   }
 
   const natal = asRec(data.natal);
@@ -145,7 +151,7 @@ function buildZiweiEvidenceCard(entry: HecanComputedEntry): string {
 
   return [
     `命身局：命宫${asStr(natal.soulBranch)}、身宫${asStr(natal.bodyBranch)}、命主${asStr(natal.soul)}、身主${asStr(natal.body)}、${asStr(natal.fiveElementsClass)}`,
-    patterns.length ? `命中格局：${patterns.slice(0, 8).join('、')}` : '',
+    patterns.length ? `命中格局：${formatCappedList(patterns, 8)}` : '',
     focusSummary ? `▸ 焦点宫三方四正与飞星精要：\n${focusSummary}` : '',
     prompt('pattern'),
     prompt('timing'),
@@ -177,24 +183,36 @@ function buildQimenEvidenceCard(entry: HecanComputedEntry): string {
     .join('、');
   const gongNameByNum = qimenPalaceNames(base);
 
-  const markers = records(data.personalMarkers)
-    .map((m) => `${asStr(m?.palaceName)}（${asStr(m?.value)}）：${asStr(m?.traditionalSignificance)}`)
-    .slice(0, 6);
+  const markersText = formatCappedList(
+    records(data.personalMarkers),
+    6,
+    {
+      sep: '\n',
+      unit: '条',
+      render: (m) => `${asStr(m?.palaceName)}（${asStr(m?.value)}）：${asStr(m?.traditionalSignificance)}`,
+    },
+  );
 
-  const topics = records(data.topicCandidates)
-    .slice(0, 5)
-    .map((t) => {
-      const pNames = asArr(t?.primaryPalaces)
-        .map((n) => (typeof n === 'number' ? gongNameByNum.get(n) ?? `${n}宫` : String(n)))
-        .join('、');
-      return `${asStr(t?.topicName) || asStr(t?.topic)}→主宫[${pNames}]`;
-    });
+  const topicsText = formatCappedList(
+    records(data.topicCandidates),
+    5,
+    {
+      sep: '｜',
+      unit: '项',
+      render: (t) => {
+        const pNames = asArr(t?.primaryPalaces)
+          .map((n) => (typeof n === 'number' ? gongNameByNum.get(n) ?? `${n}宫` : String(n)))
+          .join('、');
+        return `${asStr(t?.topicName) || asStr(t?.topic)}→主宫[${pNames}]`;
+      },
+    },
+  );
 
   return [
     `局象：${dun} · 值符${zhiFu} · 值使${zhiShi}${horse ? ` · 马星${horse}` : ''}${voidPalaces ? ` · 空亡${voidPalaces}` : ''}`,
     policy.join(' · '),
-    markers.length ? `▸ 个人标记：\n${markers.join('\n')}` : '',
-    topics.length ? `▸ 事项用神落宫：${topics.join('｜')}` : '',
+    markersText ? `▸ 个人标记：\n${markersText}` : '',
+    topicsText ? `▸ 事项用神落宫：${topicsText}` : '',
     prompt('pattern'),
     prompt('timing'),
   ].filter(Boolean).join('\n');

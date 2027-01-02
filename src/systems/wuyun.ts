@@ -40,10 +40,10 @@ export function buildWuyunKeyVerdict(
 ): string {
   const el = result.annualMovement.element;
   const revengeEl = shengFu.revengeElement;
-  const revengeMove = result.movementSteps.find((s) => s.guestMovement.element === revengeEl);
+  const revengeMoves = result.movementSteps.filter((s) => shengFu.revengeMovementSteps.includes(s.order));
   const revengeQi = result.qiSteps.filter((s) => shengFu.revengeQiSteps.includes(s.order));
   const revengeAnchor = [
-    revengeMove ? `${revengeMove.label}客${revengeMove.guestMovement.toneName}${revengeMove.guestMovement.element}` : '',
+    revengeMoves.map((m) => `${m.label}客${m.guestMovement.toneName}${m.guestMovement.element}`).join('、'),
     revengeQi.map(step => {
       const { hostQi, guestQi, label, hostGuestRelation } = step;
       if (hostQi.name === guestQi.name) return `${label}主客${guestQi.name}同气`;
@@ -78,8 +78,19 @@ export function buildWuyunKeyVerdict(
     if (isAnnualOverviewOnly) {
       timingText = '问全年运气须综观五步六气全盘（勿偏执单一步位）；';
     } else if (qiStep || moveStep) {
-      const mDesc = moveStep ? `${moveStep.label}（主${moveStep.hostMovement.toneName}/客${moveStep.guestMovement.toneName}·${moveStep.hostGuestRelation.kind}）` : '';
-      const qDesc = qiStep ? `${qiStep.label}（主${qiStep.hostQi.name}/客${qiStep.guestQi.name}${qiStep.guestRole ? `·${qiStep.guestRole}` : ''}·${qiStep.hostGuestRelation.kind}）` : '';
+      const moveProgress = (() => {
+        if (!moveStep?.gregorianStart || !moveStep.gregorianEnd) return '';
+        const bjMid = Date.parse(`${bjDate}T00:00:00Z`);
+        const startMid = Date.parse(`${moveStep.gregorianStart}T00:00:00Z`);
+        const endMid = Date.parse(`${moveStep.gregorianEnd}T00:00:00Z`);
+        if (!Number.isFinite(bjMid) || !Number.isFinite(startMid) || !Number.isFinite(endMid)) return '';
+        return `·已过${Math.max(0, Math.round((bjMid - startMid) / 86_400_000))}天/距交运约${Math.max(0, Math.round((endMid - bjMid) / 86_400_000))}天`;
+      })();
+      const qiProgress = qiStep?.boundaryTime
+        ? `·已过${Math.max(0, Math.floor((ts - qiStep.boundaryTime.startTimestamp) / 86_400_000))}天/距下步交节约${Math.max(0, Math.ceil((qiStep.boundaryTime.endTimestampExclusive - ts) / 86_400_000))}天`
+        : '';
+      const mDesc = moveStep ? `${moveStep.label}（主${moveStep.hostMovement.toneName}/客${moveStep.guestMovement.toneName}·${moveStep.hostGuestRelation.kind}${moveProgress}）` : '';
+      const qDesc = qiStep ? `${qiStep.label}（主${qiStep.hostQi.name}/客${qiStep.guestQi.name}${qiStep.guestRole ? `·${qiStep.guestRole}` : ''}·${qiStep.hostGuestRelation.kind}${qiProgress}）` : '';
       timingText += `当令坐标（${bjDate}）：${[mDesc, qDesc].filter(Boolean).join(' · ')}；`;
     } else if (result.qiSteps[0]?.boundaryTime) {
       timingText += `当前日期（${bjDate}）未落入本运气年度交节区间；`;
@@ -185,14 +196,17 @@ function buildPrompt(
   const triggerText = depression.depressionTriggers.length
     ? `；郁发触发：${depression.depressionTriggers.join('；')}`
     : '';
-  const revengeStepText = shengFu.revengeQiSteps.length
-    ? `（复气客气见第${shengFu.revengeQiSteps.join('、')}之气）`
-    : '';
+  const revengeParts = [
+    shengFu.revengeMovementSteps.length ? `复气客运见第${shengFu.revengeMovementSteps.join('、')}运` : '',
+    shengFu.revengeQiSteps.length ? `复气客气见第${shengFu.revengeQiSteps.join('、')}之气` : '',
+  ].filter(Boolean);
+  const revengeStepText = revengeParts.length ? `（${revengeParts.join('；')}）` : '';
   const depressionLine = `- 五郁与胜复机制：${shengFu.summary}${revengeStepText}；当运五郁治则「${depression.rule.treatmentPrinciple}」（${depression.rule.clinicalGuidance}）${triggerText}。`;
   const topicFocus = buildWuyunTopicFocus(result, depressionRevenge, now, question, options, requested);
+  const nowMs = parseIsoTimestamp(now);
   const user = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
-    `【年度运气资料】\n${keyVerdict}\n${depressionLine}\n${formatWuyunLiuqiPromptFacts(result, question)}${yearSwitchNote ? `\n${yearSwitchNote}` : ''}${constitutionLine ? `\n${constitutionLine}` : ''}${divergenceNote ? `\n${divergenceNote}` : ''}`,
+    `【年度运气资料】\n${keyVerdict}\n${depressionLine}\n${formatWuyunLiuqiPromptFacts(result, question, Number.isFinite(nowMs) ? nowMs : undefined)}${yearSwitchNote ? `\n${yearSwitchNote}` : ''}${constitutionLine ? `\n${constitutionLine}` : ''}${divergenceNote ? `\n${divergenceNote}` : ''}`,
     topicFocus,
     selection ? `【解读选择】\n${selection.section}` : '',
     formatSchoolAlgorithmSection(evaluateWuyunSchoolAlgorithms(result, options?.schools, parseIsoTimestamp(now))),

@@ -7,11 +7,11 @@ import worker from '../../src/worker';
 
 test('Worker 起名 50 候选完整响应基线等价，热态主线程 CPU P95 小于 4 ms', async (t) => {
   const examples = [
-    [{ surname: '张', givenNameLength: 2 }, '8c51bee87701d183d4ec7591dbc7412b383d0f49ebfbee0ccfbbc59d1cb6e1b8'],
-    [{ surname: '张' }, '87ee30a6a17ed7c7d546be88df9095d2c01922818b6a4d89e60dee69696e0d54'],
-    [{ surname: '單于', gender: 'female', generationCharacter: '檯', generationPosition: 'second', preferredCharacters: '鞦秋臺台檯', forbiddenCharacters: '寧' }, '028ddfad017e0fc96766290bfa2676344e548a0b7364c3eecede3a82393e7a48'],
-    [{ surname: '張', gender: 'male', givenNameLength: 1, preferredCharacters: '台臺檯', preferredElements: ['火', '木'] }, '04a6527855e9c738a05579fc79da7e74e320cd201d49a9b1959f530bb5bd4140'],
-    [{ surname: '歐陽', preferredCharacters: '台臺檯濛蒙', preferredElements: ['水'] }, '59384cb0a9c6751820844af6e78f19e25214f7b99a51118a3a84f6d7cf43b660'],
+    [{ surname: '张', givenNameLength: 2 }, '135f42a5869e9c079640fa1936240fd6ab9eaf388e9eac4d0037dc721cb816a5'],
+    [{ surname: '张' }, 'de64f762bec77aeab8fbc95129b866b0a13f0ced05c47f1bfd6aadb4f76da1b7'],
+    [{ surname: '單于', gender: 'female', generationCharacter: '檯', generationPosition: 'second', preferredCharacters: '鞦秋臺台檯', forbiddenCharacters: '寧' }, 'a20f10b0d6d44c43974525db6992083fe86f03d5f341ff92e180e7ffa1c587ab'],
+    [{ surname: '張', gender: 'male', givenNameLength: 1, preferredCharacters: '台臺檯', preferredElements: ['火', '木'] }, '682865bcf07366184125a34881b32f9b3b101f41a632b230bab101d99b3dd08d'],
+    [{ surname: '歐陽', preferredCharacters: '台臺檯濛蒙', preferredElements: ['水'] }, '9188ad923d52977263d26d49f38ba7e0324fca89dc34eb6fd19a989b90c0eea9'],
   ] as const;
   const assets = new Map<string, Promise<Buffer>>();
   const fetchAsset = async (request: Request) => {

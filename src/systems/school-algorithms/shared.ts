@@ -91,6 +91,7 @@ export function compareWuxing(subject: string, object: string) {
   return relation ? hostGuestRelation[relation] : '未明';
 }
 
+export { formatCappedList, type FormatCappedListOptions } from '../shared/list-format';
 export { default as schoolNotes } from './notes.json';
 export const signals = (...items: Array<string | false | number | undefined>): string[] =>
   items.filter((item): item is string => typeof item === 'string' && item.length > 0);

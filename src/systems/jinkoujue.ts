@@ -3,7 +3,8 @@ import { futureDaysForQuestion } from '../router-model/question-clean';
 import { noblemanBasisText } from './nobleman-prompt';
 import { isTianyiTable } from './shared/tianyi';
 import { formatPromptQuestion } from '../prompt/prompt-question';
-import { LIUCHONG_MAP, SHENG_BY_MAP } from './ganzhi-foundation';
+import { LIUCHONG_MAP, LIUHE_MAP, SHENG_BY_MAP } from './ganzhi-foundation';
+import { findNearestGanzhiDates, formatNearestGanzhiMatches, nextXunStartOffset } from './shared/ganzhi-date-scan';
 import type { z } from 'zod';
 import type { jinkoujueInput } from '../schemas/index';
 import type { JinkoujueData } from './jinkoujue/types';
@@ -138,18 +139,34 @@ function buildPrompt(data: Result, question: string, options: Input['prompt'], n
   const timingConditionsText = (() => {
     const usePos = evidence.positions.find((p) => p.position === data.yinYangUse.usePosition);
     const parts: string[] = [];
+    const nearDate = (options: Parameters<typeof findNearestGanzhiDates>[1]) =>
+      formatNearestGanzhiMatches(findNearestGanzhiDates(data.timestamp, {
+        timezoneOffsetMinutes: data.timezoneOffsetMinutes ?? 480,
+        maxDays: 30,
+        limit: 1,
+        ...options,
+      }));
     if (usePos) {
       const clash = usePos.branch ? LIUCHONG_MAP[usePos.branch as keyof typeof LIUCHONG_MAP] : undefined;
+      const combine = usePos.branch ? LIUHE_MAP[usePos.branch as keyof typeof LIUHE_MAP] : undefined;
       if (usePos.isVoid && usePos.branch) {
-        parts.push(`发用位「${usePos.position}（${usePos.branch}）」落日旬空（${data.xunKong.join('、')}空），须待出空填实或${clash ? `${clash}日/月` : ''}冲实触发`);
+        const fillDate = nearDate({ branches: [usePos.branch], requireNextXun: true, dayGanZhi: data.ganzhi.day });
+        const clashDate = clash ? nearDate({ branches: [clash] }) : '';
+        const dateNote = [fillDate && `填实${fillDate}`, clashDate && `冲实${clashDate}`].filter(Boolean).join('；');
+        parts.push(`发用位「${usePos.position}（${usePos.branch}）」落日旬空（${data.xunKong.join('、')}空），须待出空填实或${clash ? `${clash}日/月` : ''}冲实触发${dateNote ? `（最近：${dateNote}）` : ''}`);
       } else if (usePos.branch) {
-        parts.push(`发用位「${usePos.position}（${usePos.branch}）」不落日旬空，先看${usePos.branch}值临或六合之期`);
+        const valueDate = nearDate({ branches: [usePos.branch] });
+        const combineDate = combine ? nearDate({ branches: [combine] }) : '';
+        const dateNote = [valueDate && `值临${valueDate}`, combineDate && `六合${combineDate}`].filter(Boolean).join('；');
+        parts.push(`发用位「${usePos.position}（${usePos.branch}）」不落日旬空，先看${usePos.branch}值临或六合之期${dateNote ? `（最近：${dateNote}）` : ''}`);
       }
       const genEl = SHENG_BY_MAP[usePos.element as keyof typeof SHENG_BY_MAP];
       if (genEl) parts.push(`得力窗口看生扶${usePos.element}之气（${genEl}、${usePos.element}日/月）`);
     }
     if (fourGreatVoid.usePositionIsVoid && fourGreatVoid.voidElement) {
-      parts.push(`发用落四大空亡（${fourGreatVoid.voidElement}空），${fourGreatVoid.xunHead}旬内减力，待出旬或旺相生扶方稳`);
+      const nextXunDays = nextXunStartOffset(data.ganzhi.day);
+      const nextXunDate = nearDate({ startOffsetDays: nextXunDays, maxDays: nextXunDays + 1 });
+      parts.push(`发用落四大空亡（${fourGreatVoid.voidElement}空），${fourGreatVoid.xunHead}旬内减力，待出旬或旺相生扶方稳${nextXunDate ? `（最近出旬：${nextXunDate}）` : ''}`);
     }
     return parts.join('；') || '依四位旺衰及日旬空出空节点核验';
   })();

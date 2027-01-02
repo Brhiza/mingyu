@@ -1,4 +1,5 @@
 import { fillTemplate } from './shared/declarative';
+import { sanitizeMinorRomanceWording } from './minor-guard';
 import { formatPromptInstant } from './shared/fixed-offset-time';
 import tables from './bazi/data/bazi-ziwei-corroboration-tables.json';
 import judgments from './bazi/data/ziwei-corroboration-judgments.json';
@@ -287,7 +288,7 @@ export function formatBaziZiweiTiming(timing: NonNullable<ReturnType<typeof eval
 /** 格式化为精简的跨盘互证提示段落。 */
 export function formatCorroborationSection(
   result: BaziZiweiCorroborationResult,
-  options?: { hasCompactTiming?: boolean },
+  options?: { hasCompactTiming?: boolean; isMinor?: boolean; compact?: boolean },
 ): string {
   const relabelSingleCue = (text: string) => {
     let out = text.replace(/^［互补\/单盘线索］/u, '［单盘独立线索］');
@@ -297,9 +298,22 @@ export function formatCorroborationSection(
     }
     return out;
   };
+  const extraLine = (() => {
+    const rawItems = result.extraCorroborations ?? [];
+    const items = options?.isMinor ? rawItems.filter((item) => item.id !== 'taohua-luanxi') : rawItems;
+    if (!items.length) return '';
+    if (options?.hasCompactTiming || options?.compact) return '';
+    const active = items.filter((item) => item.relation !== '双盘皆无');
+    const absent = items.length - active.length;
+    if (!active.length) return `余项互证：${items.length}项双盘皆无`;
+    const body = active.map((item) => `${item.label}[${item.relation}]${item.summary}`).join('；');
+    const line = `余项互证：${body}${absent ? `（另${absent}项皆无）` : ''}`;
+    return options?.isMinor ? sanitizeMinorRomanceWording(line) : line;
+  })();
   return [
     `煞曜同参（羊刃/擎羊陀罗火铃）：${relabelSingleCue(result.shaYao.judgment)}`,
     `贵人同参（天乙贵人/辅弼魁钺）：${relabelSingleCue(result.guiRen.judgment)}`,
+    ...(extraLine ? [extraLine] : []),
     ...(result.timing ? [formatBaziZiweiTiming(result.timing)] : []),
   ].join('\n');
 }
@@ -318,7 +332,16 @@ export function formatCrossSystemBalanceSection(
   }
   const lines = (Object.keys(tables.balanceGroups) as (keyof typeof tables.balanceGroups)[]).flatMap((key) => {
     const { label, basis, empty } = tables.balanceGroups[key];
-    const items = bal[key];
+    let items = bal[key];
+    if (options?.compact && items.length) {
+      let seenStorehouse = false;
+      items = items.filter((item) => {
+        if (!/库|墓/.test(item.topic)) return true;
+        if (seenStorehouse) return false;
+        seenStorehouse = true;
+        return true;
+      });
+    }
     return items.length
       ? items.map(({ topic, baziSignal, ziweiSignal, condition: cond }) =>
           `- ［${label}·${topic}］八字：${baziSignal}｜紫微：${ziweiSignal}｜${basis}：${cond}。`)

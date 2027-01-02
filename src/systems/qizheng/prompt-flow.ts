@@ -1,3 +1,5 @@
+import { TROPICAL_YEAR_MS } from '../astronomy/ephemeris';
+import { formatCappedList } from '../shared/list-format';
 import { solarContactLabel } from './solar-state';
 import { aspectOrbText, qizhengMotionText } from './degree-text';
 import { comparisonText } from '../shared/comparison-text';
@@ -36,10 +38,11 @@ export function buildQizhengFlowAndLimits(params: {
   detailedStars: boolean;
   fmtStarDig: (star: Star) => string;
   natalStarSignByName: Map<string, number>;
+  isRange?: boolean;
 }) {
   const {
     data, flowing, limits, measuredLimit, minorAdvanceNote,
-    isYearlyAtRef, parsedRefTs, refDateStr, options, detailedStars, fmtStarDig, natalStarSignByName,
+    isYearlyAtRef, parsedRefTs, refDateStr, options, detailedStars, fmtStarDig, natalStarSignByName, isRange = false,
   } = params;
 
   const annualSlowIngresses = formatSlowIngresses(data, flowing);
@@ -99,17 +102,30 @@ export function buildQizhengFlowAndLimits(params: {
           stars: data.stars,
           palaces: data.twelvePalaces,
         });
-        const hits = annualTf.transforms
-          .filter((t) => ['天禄', '天贵', '天印', '天权', '天刑', '天囚'].includes(t.role))
-          .slice(0, 6)
+        const hits = (isRange
+          ? annualTf.transforms.filter((t) => ['天禄', '天贵', '天印', '天权', '天刑', '天囚'].includes(t.role)).slice(0, 6)
+          : annualTf.transforms)
           .map((t) => `${t.role}(${t.star}->${t.palace ?? '待定'})`)
           .join('、');
         const limitPalace = measuredLimit?.palace;
+        const minorPalace = limits?.currentMinorLimit?.palace;
+        const annualPalace = limits?.annualPalace?.palace;
+        const mingCanonical = qizhengStarName(data.mingZhu) ?? data.mingZhu;
+        const duCanonical = qizhengStarName(data.mingDu.duZhu) ?? data.mingDu.duZhu;
         const limitRisks = annualTf.transforms
-          .filter((t) => (t.role === '天刑' || t.role === '天囚' || t.role === '天暗' || t.role === '天耗')
-            && (t.palace === limitPalace || data.enNan.enStars.includes(t.star)))
-          .map((t) => `${t.role}${t.star}${t.palace === limitPalace ? `入大限${limitPalace}` : '临本命恩星'}`);
-        return hits ? `\n- 流年太岁十干化曜（${yearGz}年·${yearGz[0]}干）：${hits}${limitRisks.length ? `；预警：${limitRisks.join('、')}` : ''}。` : '';
+          .filter((t) => ['天刑', '天囚', '天暗', '天耗'].includes(t.role))
+          .flatMap((t) => {
+            const tags = [
+              limitPalace && t.palace === limitPalace ? `入大限${limitPalace}` : '',
+              minorPalace && t.palace === minorPalace ? `入小限${minorPalace}` : '',
+              annualPalace && t.palace === annualPalace ? `入太岁${annualPalace}` : '',
+              t.star === mingCanonical ? '临命主' : '',
+              t.star === duCanonical ? '临度主' : '',
+              data.enNan.enStars.includes(t.star) ? '临恩星' : '',
+            ].filter(Boolean);
+            return tags.length ? [`${t.role}${t.star}(${tags.join('·')})`] : [];
+          });
+        return hits ? `\n- 流年太岁十干化曜（${yearGz}年·${yearGz[0]}干）：${hits}${limitRisks.length ? `\n  · 预警：${formatCappedList(limitRisks, 8, { sep: '、', unit: '项' })}` : ''}。` : '';
       })()
     : '';
   const flowTextWithAnchor = flowing
@@ -125,11 +141,30 @@ export function buildQizhengFlowAndLimits(params: {
         handoverNominalAge: (limits.currentMajorLimit ? limits.currentMajorLimit.endAge : limits.elapsedAgeYears) + 1,
       }
     : undefined);
+  const handoverYm = (elapsedAge: number) => {
+    if (isRange) return '';
+    const ts = data.basis.utcTimestamp + elapsedAge * TROPICAL_YEAR_MS;
+    return Number.isFinite(ts) ? new Date(ts).toISOString().slice(0, 7) : '';
+  };
   const nextHandoverLine = nextHandover
-    ? `下一交限：虚岁${nextHandover.handoverNominalAge.toFixed(1)}岁(${nextHandover.handoverElapsedAge.toFixed(1)}周岁)交${nextHandover.signBranch}宫${nextHandover.palace}。`
+    ? (() => {
+        const ym = handoverYm(nextHandover.handoverElapsedAge);
+        return `下一交限：虚岁${nextHandover.handoverNominalAge.toFixed(1)}岁(${nextHandover.handoverElapsedAge.toFixed(1)}周岁${ym ? `·约${ym}` : ''})交${nextHandover.signBranch}宫${nextHandover.palace}。`;
+      })()
     : '';
   const dongweiTwelveLine = handovers?.length
-    ? `洞微十二宫：${handovers.map((h) => `${h.signBranch}${h.palace}${Number(h.years.toFixed(1))}年[${Number(h.handoverNominalAge.toFixed(1))}–${Number(h.endNominalAge.toFixed(1))}${detailedStars ? `/${Number(h.handoverElapsedAge.toFixed(1))}–${Number(h.endElapsedAge.toFixed(1))}` : ''}]`).join('、')}（括号起讫虚岁${detailedStars ? '/周岁' : ''}）。`
+    ? (() => {
+        const items = handovers.map((h) => {
+          const startYm = handoverYm(h.handoverElapsedAge);
+          const endYm = handoverYm(h.endElapsedAge);
+          const cal = startYm && endYm ? `/${startYm}~${endYm}` : '';
+          return `${h.signBranch}${h.palace}${Number(h.years.toFixed(1))}年[${Number(h.handoverNominalAge.toFixed(1))}–${Number(h.endNominalAge.toFixed(1))}${detailedStars ? `/${Number(h.handoverElapsedAge.toFixed(1))}–${Number(h.endElapsedAge.toFixed(1))}${cal}` : cal ? `·${startYm}` : ''}]`;
+        });
+        const label = `括号起讫虚岁${detailedStars ? `/周岁${isRange ? '' : '/公历年月'}` : isRange ? '' : '·公历起始'}`;
+        return isRange
+          ? `洞微十二宫：${items.join('、')}（${label}）。`
+          : `洞微十二宫：${label}\n- ${items.slice(0, 6).join('、')}\n- ${items.slice(6).join('、')}。`;
+      })()
     : limits
       ? `洞微十二宫：${limits.majorLimits.map((item) => `${item.signBranch}${item.palace}${Number(item.years.toFixed(1))}年`).join('、')}。`
       : '';

@@ -7,7 +7,10 @@ import { formatDerivedInstant, formatSkyInstant, jointSkyInstant } from '../shar
 import type { z } from 'zod';
 import type { astrolabeSynastryIndependentInput } from '../../schemas/index';
 import { formatAstrolabeClassics } from '../astrolabe';
-import { scoreClassicalDignity, type ClassicalPlanet } from '../astrology/dignities';
+import { CLASSICAL_PLANETS, type ClassicalPlanet, WESTERN_PLANETS } from '../astrology/constants';
+import { classicalRulersAt, scoreClassicalDignity } from '../astrology/dignities';
+import { natalEvidence } from '../astrology/natal-evidence';
+import { formatCappedList } from '../shared/list-format';
 import { classicalRulers } from './compact-fortune';
 import { parseQuestionContext } from '../question-context';
 import { resolveNatalMinor } from '../shared/natal-age';
@@ -209,11 +212,12 @@ export function renderAstrolabeSynastryPrompt(
     ? `${aspectItems.map((item) => `- ${item}`).join('\n')}${aspectTail ? `\n${aspectTail}` : ''}`
     : `${aspectItems.join('；')}${aspectTail}`;
 
-  const fallsIn = (visitor: 'person1' | 'person2') =>
-    data.overlays
-      .filter((o) => o.visitor === visitor && (isFull || data.overlays.length <= 16 || renderedPointIds.has(o.point) || CORE_POINT_PRIORITY.has(o.point)))
-      .map(({ pointName, house }) => `${pointName}${house}宫`)
-      .join('、');
+  const fallsIn = (visitor: 'person1' | 'person2') => {
+    const allForVisitor = data.overlays.filter((o) => o.visitor === visitor);
+    const shown = allForVisitor.filter((o) => isFull || data.overlays.length <= 16 || renderedPointIds.has(o.point) || CORE_POINT_PRIORITY.has(o.point));
+    const list = shown.map(({ pointName, house }) => `${pointName}${house}宫`).join('、');
+    return shown.length < allForVisitor.length ? `${list}（${shown.length}/${allForVisitor.length}）` : list;
+  };
   const overlays = kvLines([[`${label1}落${label2}宫位`, fallsIn('person1')], [`${label2}落${label1}宫位`, fallsIn('person2')]]).join('\n');
 
   const termsMode = data.input.options?.termsMode ?? 'egyptian';
@@ -224,6 +228,29 @@ export function renderAstrolabeSynastryPrompt(
     const dig = scoreClassicalDignity(pointId as ClassicalPlanet, pt.longitude, chart.basis.dayChart, termsMode);
     return dig.score <= -4 ? '（接纳方自身弱势，缓冲有限）' : '';
   };
+  const minorTermReceptions = (!isFull && !data.input.options?.termsMode) ? '' : (() => {
+    const c1 = data.charts.person1;
+    const c2 = data.charts.person2;
+    const cl1 = c1.points.filter((p) => (CLASSICAL_PLANETS as readonly string[]).includes(p.id));
+    const cl2 = c2.points.filter((p) => (CLASSICAL_PLANETS as readonly string[]).includes(p.id));
+    const labelMap: Record<string, string> = { triplicity: '三分', term: termsMode === 'ptolemaic' ? '托勒密界' : '埃及界', face: '面' };
+    const hits: string[] = [];
+    for (const a of cl1) {
+      const rA = classicalRulersAt(a.longitude, c1.basis.dayChart, termsMode);
+      for (const b of cl2) {
+        if (a.id === b.id) continue;
+        const rB = classicalRulersAt(b.longitude, c2.basis.dayChart, termsMode);
+        const aHosts = (['triplicity', 'term', 'face'] as const).filter((k) => rB[k] === a.id);
+        const bHosts = (['triplicity', 'term', 'face'] as const).filter((k) => rA[k] === b.id);
+        if (aHosts.length && bHosts.length) {
+          hits.push(`${label1}${a.name}(${bHosts.map((k) => labelMap[k]).join('/')})↔${label2}${b.name}(${aHosts.map((k) => labelMap[k]).join('/')})`);
+        }
+      }
+    }
+    return hits.length
+      ? `\n次级互容：${formatCappedList(hits, isFull ? 6 : 3, { sep: '；', unit: '组' })}`
+      : '';
+  })();
   const receptions = data.receptions.map((r) => r.type === 'mutual'
     ? `${label1}${r.person1Name}落${r.sign1}，${label2}${r.person2Name}落${r.sign2}：${r.mutualType === 'exaltation' ? '曜升互容' : r.mutualType === 'mixed' ? '庙旺混合互容' : '守护互容'}`
     : (() => {
@@ -232,7 +259,7 @@ export function renderAstrolabeSynastryPrompt(
         const hostLabel = r.receiver === 'person1' ? label1 + r.person1Name : label2 + r.person2Name;
         const guestLabel = r.receiver === 'person1' ? label2 + r.person2Name : label1 + r.person1Name;
         return `${hostLabel}以${r.dignity?.join('、')}接纳${guestLabel}，伴随${r.aspect}${receptionWeaknessNote(hostSide, hostId)}`;
-      })()).join('\n');
+      })()).join('\n') + minorTermReceptions;
 
   const chunkSyn = (items: string[], size = 5) => {
     const rows: string[] = [];
@@ -245,7 +272,22 @@ export function renderAstrolabeSynastryPrompt(
   const compAspectLines = compShownAspects.map((a) => `- ${a.point1Name}与${a.point2Name}${a.label}（偏差${formatOrb(a.deviation, 2)}°）`).join('\n');
   const compositeText = data.composite
     ? `【组合中点盘】\n中点上升：${data.composite.ascendant.sign}${formatZodiacDegree(data.composite.ascendant.degreeInSign, 2)}°（${data.composite.model}）${(() => {
-        const compPatterns = data.composite.patterns;
+        const compPts = data.composite.points;
+        const hasAllMain = WESTERN_PLANETS.every((id) => compPts.some((p) => p.id === id));
+        const compPatterns = hasAllMain
+          ? (() => {
+              const allAsp = (evidence.composite ?? data.composite).aspects.map((a) => ({
+                first: a.point1, second: a.point2, type: a.type, name: a.label,
+                deviation: a.deviation, allowedOrb: a.allowedOrb, strength: Math.max(0, 100 - a.orbRatio * 70),
+              }));
+              const ev = natalEvidence(
+                compPts.map((p) => ({ id: p.id, name: p.name, longitude: p.longitude, sign: p.sign, signIndex: p.signIndex, house: p.house, retrograde: false })),
+                allAsp,
+              );
+              const fullLabels = ev.patterns.map((pat) => `${pat.label}(${pat.members.map((m) => m.name).join('/')}${pat.apex ? `·顶点${pat.apex.name}` : ''})`);
+              return [...new Set([...data.composite.patterns, ...fullLabels])];
+            })()
+          : data.composite.patterns;
         return compPatterns.length ? `\n组合盘核心格局：${compPatterns.join('；')}。` : '';
       })()}\n中点星位：\n${chunkSyn(data.composite.points.map((pt) => `${pt.name}${pt.sign}${formatZodiacDegree(pt.degreeInSign, 2)}°（第${pt.house}宫）`), 4)}\n组合盘内部相位（前 ${compShownAspects.length}/${data.composite.totalAspects} 条）：\n${compAspectLines || '无命中相位'}`
     : '';

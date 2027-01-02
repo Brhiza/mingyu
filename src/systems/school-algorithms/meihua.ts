@@ -1,4 +1,4 @@
-import { clampScore, compareWuxing, evaluateSchoolRules, renderNote, schoolNotes, signals } from './shared';
+import { clampScore, compareWuxing, evaluateSchoolRules, formatCappedList, renderNote, schoolNotes, signals } from './shared';
 import { TRIGRAM_ELEMENTS as elements } from '../trigrams';
 import type { MeihuaTimeline } from '../meihua/chart';
 type Trigram = { name: string; element: string };
@@ -87,7 +87,9 @@ export function evaluateMeihuaSchoolAlgorithms(
       stance: tone(xiangshuScore, `象数演进(${transitionTag})`),
       middleFavorable: !balance?.midStrained && middleScore >= 65, improves: endFavorable && delta > 0,
       middleRisk: balance?.midStrained ?? (middleScore < 45), declines: !endFavorable && delta < 0,
-      meihuaFav: meihuaFav.slice(0, 2), meihuaRisk: meihuaRisk.slice(0, 2), initiative: upperMoves ? '外境先动' : '内因先动',
+      meihuaFav: meihuaFav.length > 2 ? [formatCappedList(meihuaFav, 2)] : meihuaFav,
+      meihuaRisk: meihuaRisk.length > 2 ? [formatCappedList(meihuaRisk, 2)] : meihuaRisk,
+      initiative: upperMoves ? '外境先动' : '内因先动',
       extra: xiangshuExtras,
     }),
     yaoci: () => ({

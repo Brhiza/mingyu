@@ -151,7 +151,19 @@ async function dataFor(
         scoredNames.push({ given: first.char + second.char, score });
       }
     } else {
-      scoredNames.push(...rankFreeDoubleNames(selectedEntries, scoreStrokes, surnameReading, limit));
+      const allSurnameReadings = surnameChars.length > 1
+        ? surnameChars.map((_, idx) => {
+            const r = getSurnameReading(surnameChars, idx, surnameMetas[idx]!.simplified);
+            return r === undefined ? characterReading(surnameMetas[idx]!) : namingReading(r);
+          })
+        : undefined;
+      scoredNames.push(...rankFreeDoubleNames(
+        selectedEntries,
+        scoreStrokes,
+        surnameReading,
+        limit,
+        allSurnameReadings ? { allSurnameReadings } : undefined,
+      ));
     }
 
     scoredNames.sort(byScore);

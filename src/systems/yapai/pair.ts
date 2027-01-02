@@ -35,3 +35,19 @@ export function evaluateYapaiPair(tiles: [YapaiTile, YapaiTile]) {
   if (isHeShi) return { ...base, nameZh: '合十', meaningZh: '两牌点数相加逢整十，可参看两牌如何互补。' };
   return { ...base, nameZh: '点数合参', meaningZh: '结合两牌的文武、红黑与总点奇偶参看。' };
 }
+
+/** 扫描一组牙牌内两两成对、天/地杠及合十特征（供主正文与占事专轴共用）。 */
+export function scanYapaiTileFeatures(tiles: readonly YapaiTile[], indices: readonly number[]): string[] {
+  const hits: string[] = [];
+  for (let i = 0; i < indices.length; i++) {
+    for (let j = i + 1; j < indices.length; j++) {
+      const a = tiles[indices[i]!]!;
+      const b = tiles[indices[j]!]!;
+      const pair = evaluateYapaiPair([a, b]);
+      if (pair.pair) hits.push(pair.pair === 'wen-pair' ? `${a.nameZh}文对` : pair.nameZh);
+      if (pair.gang) hits.push(pair.gang);
+      if (pair.isHeShi) hits.push(`${a.nameZh}+${b.nameZh}合十`);
+    }
+  }
+  return [...new Set(hits)];
+}

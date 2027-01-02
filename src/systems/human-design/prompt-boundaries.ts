@@ -2,6 +2,12 @@ import reference from './data/human-design-reference.json';
 import { formatSkyInstant } from '../shared/sky-clock';
 import { chinaDstAdvisory } from '../birth-time';
 import { formatOrb } from '../astronomy/circle-math';
+import { OUTER_END_MS, OUTER_START_MS } from '../astronomy/outer-planet-index';
+import { timestampToJulianDay } from '../shared/julian-day';
+import { parseIsoTimestamp } from '../shared/fixed-offset-time';
+import { embeddedEphemeris } from '../astrology/ephemeris';
+import { longitudeToGateSubstructure, solveDesignJulianDay } from './bodygraph';
+import { axisLongitude, axisSource } from './birth-sensitivity';
 import {
   CENTERS_META,
   PHS_COLORS,
@@ -10,8 +16,53 @@ import {
   DEFINITION_META,
   TYPE_META,
   type CenterId,
+  type HdBodyKey,
 } from './constants';
 import type { HumanDesignData } from '../human-design';
+
+function solveNearestLineShiftSeconds(
+  birthMs: number,
+  side: 'personality' | 'design',
+  body: HdBodyKey,
+  nodeType: 'true_node' | 'mean_node',
+  currentGateLine: string,
+): number | null {
+  const maxSec = 86_400;
+  const source = axisSource(body, nodeType);
+  const gateLineAt = (sec: number) => {
+    const ms = birthMs + sec * 1000;
+    if (ms < OUTER_START_MS || ms > OUTER_END_MS) return null;
+    const jd = timestampToJulianDay(ms);
+    const evalJd = side === 'design' ? solveDesignJulianDay(jd, embeddedEphemeris.longitude('sun', jd), embeddedEphemeris).designJdUt : jd;
+    const lon = axisLongitude(body, embeddedEphemeris.longitude(source, evalJd));
+    return longitudeToGateSubstructure(lon).gateLine;
+  };
+  let best: number | null = null;
+  for (const dir of [-1, 1] as const) {
+    let lo = 0;
+    for (let step = 300; lo < maxSec; step = Math.min(maxSec, step * 2)) {
+      const val = gateLineAt(dir * step);
+      if (val === null) break;
+      if (val === currentGateLine) {
+        lo = step;
+        if (step >= maxSec) break;
+        continue;
+      }
+      let left = lo, right = step;
+      while (right - left > 1) {
+        const mid = Math.floor((left + right) / 2);
+        const mv = gateLineAt(dir * mid);
+        if (mv === null) break;
+        if (mv === currentGateLine) left = mid;
+        else right = mid;
+      }
+      const signed = dir * right;
+      if (best === null || Math.abs(signed) < Math.abs(best)) best = signed;
+      break;
+    }
+  }
+  return best;
+}
 
 export function formatHdUtc(iso: string, tzOpts?: { timezone?: number; timeZoneId?: string }): string {
   return formatSkyInstant(iso, tzOpts);
@@ -54,13 +105,21 @@ export function buildHdPrecisionAndDisclaimerLines(data: HumanDesignData, questi
   ];
   const alerts: string[] = [];
   let nearSunLine = false;
+  const birthMs = parseIsoTimestamp(data.basis.natalUtcIso);
+  const nodeType = data.basis.nodeModel === 'mean' ? 'mean_node' : 'true_node';
   for (const side of ['personality', 'design'] as const) {
     for (const { body, lineDistance, arrow } of birthSensitivity[side]) {
       const activation = data[side].find(a => a.body === body)!;
       const name = sideLabel[side] + activation.nameZh;
       if (lineDistance <= 0.15) {
         if (body === 'sun') nearSunLine = true;
-        alerts.push(`${name}${activation.gateLine}(距爻界${formatOrb(lineDistance, 4)}°)`);
+        const shiftSec = Number.isFinite(birthMs)
+          ? solveNearestLineShiftSeconds(birthMs, side, body, nodeType, activation.gateLine)
+          : null;
+        const shiftNote = shiftSec === null
+          ? '±24h内未跨爻'
+          : `${shiftSec < 0 ? '提前' : '推后'}${Math.abs(shiftSec)}秒跨爻`;
+        alerts.push(`${name}${activation.gateLine}(距爻界${formatOrb(lineDistance, 4)}°·${shiftNote})`);
       }
       if (!arrow) continue;
       const key = side === 'personality'

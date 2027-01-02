@@ -2,6 +2,7 @@ import { pillarPositions as positions } from './pillar-labels';
 import { getTenStar } from '../ganzhi-foundation';
 import { isKe, isSheng } from '../calendar';
 import { branchFormationGroups, comparePillars, matchSanhePair } from './natal-facts';
+import { detectStemCompetition } from './cycle-signals';
 import type { buildUsefulGodCoverage } from './direction-coverage';
 import type { BaziPillar, PillarName } from './pillars';
 
@@ -51,10 +52,27 @@ export function buildBaziCompatibility(person1: Pillars, person2: Pillars) {
     const master = charts[observer].day.gan;
     return positions.map((pillar) => {
       const p = charts[source][pillar], main = p.hiddenStems[0].stem;
-      return { observer, source, pillar, stem: p.gan, stemTenGod: tenGod(master, p.gan), branch: p.zhi, mainStem: main, branchMainTenGod: tenGod(master, main) };
+      const secondaryHidden = p.hiddenStems.slice(1).map((h) => ({ stem: h.stem, tenGod: tenGod(master, h.stem) }));
+      return {
+        observer, source, pillar, stem: p.gan, stemTenGod: tenGod(master, p.gan),
+        branch: p.zhi, mainStem: main, branchMainTenGod: tenGod(master, main),
+        ...(secondaryHidden.length ? { secondaryHidden } : {}),
+      };
     });
   });
-  return { dayMasterRelation, comparisons, combinations, tenGodMappings,
+  const stemCompetitions = [
+    ...positions.flatMap((pos) => detectStemCompetition(
+      positions.map((otherPos) => ({ label: `乙方${otherPos}`, stem: person2[otherPos].gan })),
+      person1[pos].gan,
+      `甲方${pos}`,
+    ).map((hit) => ({ targetPerson: 'person1' as const, targetPillar: pos, ...hit }))),
+    ...positions.flatMap((pos) => detectStemCompetition(
+      positions.map((otherPos) => ({ label: `甲方${otherPos}`, stem: person1[otherPos].gan })),
+      person2[pos].gan,
+      `乙方${pos}`,
+    ).map((hit) => ({ targetPerson: 'person2' as const, targetPillar: pos, ...hit }))),
+  ];
+  return { dayMasterRelation, comparisons, combinations, tenGodMappings, stemCompetitions,
     usefulGodCoverage: pendingUsefulGodCoverage,
     limitation: '双方干支配对、十神映射及三支齐备仅为结构事实；不证明成化、双方感情、相处行为、合作收益或事件结果。' };
 }

@@ -188,8 +188,15 @@ export function buildXuankongFlowAlerts(
       }
     }
     const sideShaItems = (SAN_SHA_SIDE_MAP[annual.sanSha.mountains] ?? []).map((s) => s.label).join('、');
+    const exactMountainHits = [
+      chart.sitMountain === annual.taiSui.branch ? `坐${chart.sitMountain}山正犯太岁` : '',
+      chart.facingMountain === annual.taiSui.branch ? `向${chart.facingMountain}山正冲太岁（坐岁破）` : '',
+      chart.sitMountain === annual.suiPo.branch ? `坐${chart.sitMountain}山正犯岁破` : '',
+      annual.sanSha.mountains.includes(chart.sitMountain) ? `坐${chart.sitMountain}山正犯三煞(${annual.sanSha.mountains})` : '',
+      annual.sanSha.mountains.includes(chart.facingMountain) ? `向${chart.facingMountain}山临三煞(${annual.sanSha.mountains})` : '',
+    ].filter(Boolean);
     lines.push(
-      `流年岁方（${annual.ganZhi}年）：太岁${annual.taiSui.direction}、岁破${annual.suiPo.direction}、正三煞${annual.sanSha.direction}（${annual.sanSha.mountains}；兼及${sideShaItems || annual.sanSha.mountains}）忌动土${diggingWarnings.length ? `；重煞叠土（严禁动土）：${diggingWarnings.join('、')}` : ''}。`,
+      `流年岁方（${annual.ganZhi}年）：太岁${annual.taiSui.direction}、岁破${annual.suiPo.direction}、正三煞${annual.sanSha.direction}（${annual.sanSha.mountains}；兼及${sideShaItems || annual.sanSha.mountains}）忌动土${exactMountainHits.length ? `；坐向精确逢煞：${exactMountainHits.join('、')}` : ''}${diggingWarnings.length ? `；重煞叠土（严禁动土）：${diggingWarnings.join('、')}` : ''}。`,
     );
   }
   const combosByPalace = new Map<string, string[]>();
@@ -271,6 +278,35 @@ export function buildXuankongFlowAlerts(
     }
   }
   return lines;
+}
+
+/** 流时星单列只读参考提示（严守 HOURLY_STAR_SCOPE，绝不混入方位仲裁或 zone-verdicts）。 */
+export function summarizeHourlyFlowHints(
+  chart: XuankongData['charts'][number],
+  evaluationYun: number,
+  isOfficeScenario = false,
+): string {
+  const hits: string[] = [];
+  for (const p of chart.palaces) {
+    const hStar = p.hourStar;
+    if (hStar === undefined) continue;
+    const gongLabel = p.direction === '中' && p.name === '中' ? '中宫' : `${p.direction}${p.name}宫`;
+    const tags: string[] = [];
+    if (hStar === 5) tags.push('时五黄');
+    else if (hStar === 2) tags.push('时二黑');
+    for (const [baseLabel, baseStar] of [['山', p.mountain], ['向', p.water]] as const) {
+      const meta = lookupBadFlowCombo(hStar, baseStar, hStar === 2 || evaluationYun !== 9 || p.mountain === 5 || p.water === 5);
+      if (meta) tags.push(`时${hStar}叠${baseLabel}${baseStar}→${formatPairLabel(`${hStar}${baseStar}`, meta.label, isOfficeScenario)}`);
+    }
+    if (p.dayStar !== undefined) {
+      const hd = lookupBadFlowCombo(hStar, p.dayStar, true);
+      if (hd) tags.push(`时${hStar}叠日${p.dayStar}→${formatPairLabel(`${hStar}${p.dayStar}`, hd.label, isOfficeScenario)}`);
+    }
+    if (tags.length) hits.push(`${gongLabel}（${[...new Set(tags)].join('、')}）`);
+  }
+  return hits.length
+    ? `流时星单列参考（不入方位仲裁）：${hits.join('；')}。`
+    : '';
 }
 
 /** 从问题中识别风水场景重点（催财/书房文昌/桃花感情/健康主卧），无明确指向返回 null。 */

@@ -1,4 +1,5 @@
-import { resolveRelativeWindow } from './relative-window';
+import { resolveRelativeWindow, resolveRelativeWindows, type RelativeWindow } from './relative-window';
+import { ageToSolarYearSpan, type AgeSolarYearSpan } from '../systems/shared/age-normalize';
 import { futureDayReferences, relativeDayOffsets } from './relative-day';
 import { calendarPeriodDates, maxDailyWindow, resolveCalendarPeriods, type CalendarPeriods } from './calendar-periods';
 import { addCivilDays as addDays } from '../systems/shared/fixed-offset-time';
@@ -32,6 +33,10 @@ export interface FortuneScope {
   /** 真正的岁界由各盘的出生钟表和年龄流派决定；不预转为整公历年。 */
   explicitAges?: number[];
   explicitAgeSystem?: 'fullYears' | 'nominalAge';
+  /** 混合周岁/虚岁且已知出生年时，分别换算各自对应的公历年区间。 */
+  explicitAgeSpans?: AgeSolarYearSpan[];
+  /** 多目标、多年或回看等相对时间窗（含起点、不含终点）。 */
+  relativeWindows?: RelativeWindow[];
   months: TargetMonth[];
   /** 原题指定的公历月份，不含补列的相邻流月。 */
   explicitMonths?: TargetMonth[];
@@ -123,7 +128,7 @@ export function inferFortuneScope(
   const mode = resolveFortuneTimingMode(explicitMode);
   if (mode !== 'auto' && Object.hasOwn(MANUAL_WINDOWS, mode)) return preset(MANUAL_WINDOWS[mode]);
   const scopeText = resolveJoinedDays(stripBirthYearMentions(normalizeChineseYears(timingQuestion(question || '')), refYear), ref, yearRange);
-  const { ages, system, mixed, invalid: invalidAge } = requestedAges(scopeText, yearRange.maximumAge);
+  const { ages, entries: ageEntries, system, mixed, invalid: invalidAge } = requestedAges(scopeText, yearRange.maximumAge);
 
   const calendarPeriods = resolveCalendarPeriods(scopeText, ref, yearRange);
   if (calendarPeriods) {
@@ -241,8 +246,9 @@ export function inferFortuneScope(
   if (window?.rollingMonthCount) {
     const months = monthWindow(window.rollingMonthCount);
     const years = sortedUnique([...yearWindow(2), ...months.map((item) => item.year)]);
-    return scope('month-term', 'month', `${window.label}（${window.start} 至 ${window.endExclusive}，终点不含）`, { months, years });
+    return { ...scope('month-term', 'month', `${window.label}（${window.start} 至 ${window.endExclusive}，终点不含）`, { months, years }), relativeWindows: [window] };
   }
+  const relativeWindows = resolveRelativeWindows(scopeText, ref);
   const yearQuery = scopeText.replace(LUNAR_DATE_RE, ' ');
   const relativeYears = [...yearQuery.matchAll(RELATIVE_ANNUAL_TARGET)]
     .map(([term]) => resolveYear(term, refYear)).filter((year) => year >= minYear && year <= maxYear);
@@ -272,12 +278,22 @@ export function inferFortuneScope(
   }
 
   if (ages.length || invalidAge) {
-    const unavailable = mixed ? '同时指定周岁和虚岁，请分别按两种口径提问。'
-      : invalidAge ? `年龄须为1–${yearRange.maximumAge ?? 100}岁的整数，年龄区间请从小到大填写。`
-      : !birthYear || !Number.isInteger(birthYear) ? '未确定所问命主，请指定出生资料或改用公历年份。' : '';
+    const hasBirthYear = Boolean(birthYear && Number.isInteger(birthYear));
+    const unavailable = invalidAge ? `年龄须为1–${yearRange.maximumAge ?? 100}岁的整数，年龄区间请从小到大填写。`
+      : !hasBirthYear ? '未确定所问命主，请指定出生资料或改用公历年份。' : '';
     if (unavailable) {
       return { ...scope('explicit-years', 'year', unavailable, {}),
         calendarPeriods: { note: unavailable, ranges: [], explicitDates: [] } };
+    }
+    if (mixed) {
+      const spans = ageEntries
+        .filter((e): e is { age: number; system: 'fullYears' | 'nominalAge' } => Boolean(e.system))
+        .map((e) => ageToSolarYearSpan(birthYear!, e.age, e.system));
+      const spanYears = spans.flatMap((s) => s.years).filter(supported);
+      const mergedYears = sortedUnique([...explicitYears, ...spanYears]);
+      const reason = `混合年龄并列对照：${spans.map((s) => s.label).join('、')}` + (explicitYears.length ? `，另含公历${explicitYears.join('、')}年` : '');
+      return { ...scope('explicit-years', 'year', reason, { years: mergedYears, explicitYears }),
+        explicitAges: ages, explicitAgeSpans: spans };
     }
     const rule = system === 'fullYears' ? '周岁' : system === 'nominalAge' ? '虚岁' : '岁（按所选命盘口径）';
     const reason = `指定年龄${ages.join('、')}${rule}` + (explicitYears.length ? `，并列公历${explicitYears.join('、')}年` : '');
@@ -325,6 +341,25 @@ export function inferFortuneScope(
       if (pred.timeIntent.top === 'short_term') {
         return preset(['short-term', 'month', '近期流月与今明流年（智能识别，3月+3年窗）', 3, 3]);
       }
+    }
+  }
+  if (relativeWindows.length && !explicitYears.length) {
+    const spanYears = sortedUnique(relativeWindows.flatMap((w) => {
+      const sy = Number(w.start.slice(0, 4));
+      const ey = Number(w.endExclusive.slice(0, 4)) - (w.endExclusive.endsWith('-01-01') ? 1 : 0);
+      return Array.from({ length: Math.max(0, ey - sy + 1) }, (_, i) => sy + i);
+    })).filter(supported);
+    if (spanYears.length) {
+      const summary = relativeWindows.map((w) => `${w.label}（${w.start}至${w.endExclusive}，终点不含）`).join('；');
+      const hasRollingMonths = relativeWindows.length === 1 && relativeWindows[0]!.rollingMonthCount;
+      const focus: FortuneScopeFocus = hasRollingMonths ? 'month-term' : relativeWindows.length === 1 && spanYears.length === 1 ? 'explicit-years' : 'medium-term';
+      return {
+        ...scope(focus, hasRollingMonths ? 'month' : 'year', `相对时段锁窗：${summary}`, {
+          years: spanYears,
+          ...(hasRollingMonths ? { months: monthWindow(relativeWindows[0]!.rollingMonthCount!) } : {}),
+        }),
+        relativeWindows,
+      };
     }
   }
   return scope('default', 'year', '常规默认近期流年（3年窗）', { years: yearWindow(3) });

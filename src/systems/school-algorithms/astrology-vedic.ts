@@ -2,9 +2,10 @@ import { vedicDegree } from '../vedic/degree-precision';
 import type { VedicData } from '../vedic';
 import { evaluateD9DignityState } from '../vedic/dasha-adjudication';
 import { evaluateLagnaFunctionalRoles } from '../vedic/analysis';
-import { GRAHA_NAMES, type GrahaKey } from '../vedic/constants';
+import { rashiDrishtiSigns } from '../vedic/jaimini';
+import { GRAHA_NAMES, RASHIS, type GrahaKey } from '../vedic/constants';
 import { MANGALIK_SEVERITY_LABELS, SADE_SATI_LABELS, TRANSIT_OUTLOOK_LABELS, vedicDoubleTransitEvidence } from '../vedic/dosha';
-import { clampScore, evaluateSchoolRules, signals } from './shared';
+import { clampScore, evaluateSchoolRules, formatCappedList, signals } from './shared';
 
 const DASHA_SYNERGY_LABELS: Record<string, string> = {
   strong_auspicious: '强吉共振',
@@ -81,9 +82,21 @@ function formatOptionalJaiminiExtras(data: VedicSchoolInput): string[] {
   const contrast = changes.length ? '（七→八星法换职：' + changes.join('、') + '）'
     : seven.length === 7 && eight.length === 8 ? '（仅增PiK，七个共有职分不变）' : '';
   const rahuRole = eight.map(asRec).find((item) => item && (item.key === 'rahu' || item.planet === 'rahu'));
+  const kmSignIdx = asNum(km?.signIndex) ?? asNum(asRec(raw.karakamshaLagna)?.signIndex);
+  const drishtiTargets = ([
+    ['AK', asNum(data.grahas[data.atmakaraka.key as GrahaKey]?.signIndex)],
+    ['AL', asNum(al?.signIndex)],
+    ['UL', asNum(ul?.signIndex)],
+    ['Karakamsha', kmSignIdx],
+  ] as const).flatMap(([label, sIdx]) => {
+    if (sIdx === undefined) return [];
+    const seen = rashiDrishtiSigns(sIdx).map((t) => RASHIS[t]?.zhCN.replace('座', '') ?? String(t));
+    return [`${label}(${RASHIS[sIdx]?.zhCN.replace('座', '')})↔${seen.join('/')}`];
+  });
   return signals(
     (alText || ulText) && `Jaimini 映宫：${signals(alText, ulText).join('；')}${kmHouse}`,
     rahuRole && `8-Karaka 对照：罗睺任${asStr(rahuRole.roleZh) ?? asStr(rahuRole.role) ?? '备选征象星'}${contrast}`,
+    drishtiTargets.length && `实算 Rashi Drishti：${drishtiTargets.join('；')}`,
   );
 }
 
@@ -187,7 +200,7 @@ export function evaluateVedicSchoolAlgorithms(
         metShadbala >= 4 && `Shadbala六力达标${metShadbala}/7星`,
         vargottamaCount && `D1/D9同座(Vargottama)${vargottamaCount}处`,
         pushkaraCount && `Pushkara Navamsha吉祥九分${pushkaraCount}处`,
-        savStrong.length && `SAV强宫(≥30)：${savStrong.slice(0, 4).join('、')}`,
+        savStrong.length && `SAV强宫(≥30)：${formatCappedList(savStrong, 4, { unit: '宫' })}`,
         manglik.exemptions.length && `火星煞获${manglik.exemptions.length}项豁免`,
       );
       const riskSignals = signals(
@@ -195,7 +208,7 @@ export function evaluateVedicSchoolAlgorithms(
         sameSignDebilitated && 'Vargottama见同座落陷，须核Neecha Bhanga',
         d9Fallen.length && `七曜D9落陷：${d9Fallen.join('、')}`,
         manglik.effectiveSeverity !== 'none' && `火星煞净级=${MANGALIK_SEVERITY_LABELS[manglik.effectiveSeverity]}`,
-        savWeak.length && `SAV弱宫(≤25)：${savWeak.slice(0, 3).join('、')}`,
+        savWeak.length && `SAV弱宫(≤25)：${formatCappedList(savWeak, 3, { unit: '宫' })}`,
         data.grahaYuddha?.length && yuddhaNote,
       );
       return {

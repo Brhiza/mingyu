@@ -112,7 +112,11 @@ export function formatWuyunLiuqiFacts(result: WuyunLiuqiCalculation): string {
 }
 
 /** 面向五运六气独立提示词的精简事实输出，去除重复起止、自白与正反生泄复读（不改动 formatWuyunLiuqiFacts）。 */
-export function formatWuyunLiuqiPromptFacts(result: WuyunLiuqiCalculation, question = ''): string {
+export function formatWuyunLiuqiPromptFacts(result: WuyunLiuqiCalculation, question = '', nowTimestamp?: number): string {
+  const bjDate = nowTimestamp !== undefined && Number.isFinite(nowTimestamp)
+    ? new Date(nowTimestamp + 8 * 3_600_000).toISOString().slice(0, 10)
+    : undefined;
+  const bjMid = bjDate ? Date.parse(`${bjDate}T00:00:00Z`) : Number.NaN;
   const interQiLabels = ['在泉左间', '司天右间', undefined, '司天左间', '在泉右间', undefined] as const;
   const conciseRegime = result.pathomechanism.summary
     .replace('（按年干太过不及推得的基准）', '')
@@ -168,14 +172,20 @@ export function formatWuyunLiuqiPromptFacts(result: WuyunLiuqiCalculation, quest
       const span = step.gregorianStart && step.gregorianEnd
         ? `${step.gregorianStart}~${step.gregorianEnd}`
         : step.periodRule;
-      return `${step.order}.${step.label}(${span}) 主${step.hostMovement.toneName}${step.hostMovement.element}/客${step.guestMovement.toneName}${step.guestMovement.element}${step.guestRole ? `[${step.guestRole}]` : ''}；主客关系：${step.hostGuestRelation.kind}`;
+      const activeTag = bjDate && step.gregorianStart && step.gregorianEnd && bjDate >= step.gregorianStart && bjDate <= step.gregorianEnd && Number.isFinite(bjMid)
+        ? `（当令·已过${Math.max(0, Math.round((bjMid - Date.parse(`${step.gregorianStart}T00:00:00Z`)) / 86_400_000))}天/距交运约${Math.max(0, Math.round((Date.parse(`${step.gregorianEnd}T00:00:00Z`) - bjMid) / 86_400_000))}天）`
+        : '';
+      return `${step.order}.${step.label}(${span}) 主${step.hostMovement.toneName}${step.hostMovement.element}/客${step.guestMovement.toneName}${step.guestMovement.element}${step.guestRole ? `[${step.guestRole}]` : ''}；主客关系：${step.hostGuestRelation.kind}${activeTag}`;
     }),
     '六步主客气（精要·北京时间，起含止不含）：本步从交节时刻起，至下一步交节前。',
     ...result.qiSteps.map((step, index) => {
       const boundary = step.boundaryTime;
       const dates = boundary ? `${boundary.startBeijing}~${boundary.endBeijingExclusive}` : '';
       const roleText = step.guestRole ?? interQiLabels[index];
-      return `${step.order}.${step.label}(${step.solarTerms.join('·')}${dates ? ` ${dates}` : ''}) 主${step.hostQi.name}/客${step.guestQi.name}${roleText ? `[${roleText}]` : ''}；主客关系：${step.hostGuestRelation.kind}${step.hostGuestRelation.fireOrder ? `(二火并临·${step.hostGuestRelation.fireOrder}，防暑热亢盛)` : ''}`;
+      const activeTag = nowTimestamp !== undefined && Number.isFinite(nowTimestamp) && boundary && nowTimestamp >= boundary.startTimestamp && nowTimestamp < boundary.endTimestampExclusive
+        ? `（当令·已过${Math.max(0, Math.floor((nowTimestamp - boundary.startTimestamp) / 86_400_000))}天/距下步交节约${Math.max(0, Math.ceil((boundary.endTimestampExclusive - nowTimestamp) / 86_400_000))}天）`
+        : '';
+      return `${step.order}.${step.label}(${step.solarTerms.join('·')}${dates ? ` ${dates}` : ''}) 主${step.hostQi.name}/客${step.guestQi.name}${roleText ? `[${roleText}]` : ''}；主客关系：${step.hostGuestRelation.kind}${step.hostGuestRelation.fireOrder ? `(二火并临·${step.hostGuestRelation.fireOrder}，防暑热亢盛)` : ''}${activeTag}`;
     }),
   ].join('\n');
 }

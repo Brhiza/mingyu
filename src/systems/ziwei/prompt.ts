@@ -9,8 +9,10 @@ import { digestZiwei } from '../situation-digest/ziwei';
 import type { DigestRecord } from '../situation-digest/types';
 import type { ZiweiCalculationOptions, ZiweiExactData, ZiweiIndependentData } from '../ziwei';
 import {
+  buildDynamicScopeFlying,
   buildThreeTierMutagenOverlay,
   buildZiweiStructureHighlights,
+  formatDynamicScopeFlying,
   formatFeixingHighlights,
   formatNatalFlying,
   formatScopeFlying,
@@ -115,7 +117,8 @@ async function renderExactZiwei(
   const flyingText = formatNatalFlying(palaces);
   const focusSummaryText = formatZiweiFocusPalaceSummary(palaces, focusPalaceNames, { omitOutgoing: !isDetailedFlow && !isFeixing });
   const trace = precomputedTrace ?? traceForZiweiChart(data, options);
-  const feixingHighlights = isFeixing ? formatFeixingHighlights(palaces) : '';
+  const compactFeixing = (options?.schools?.length ?? 0) > 1;
+  const feixingHighlights = isFeixing ? formatFeixingHighlights(palaces, { compact: compactFeixing }) : '';
   const decadalLabel = flow?.kind === 'childhood' ? '童限' : '大限';
   const hasDynamicScope = selected.some((k) => k === 'decadal' || k === 'yearly' || k === 'monthly' || k === 'daily');
   const threeTierOverlayText = data.reference?.layers
@@ -137,10 +140,24 @@ async function renderExactZiwei(
     ? (scope === 'full' ? selected.filter((k) => k === 'decadal' || k === 'yearly') : selected).map((key) => {
         const layer = data.reference!.layers[key];
         const scopeLabel = key === 'decadal' ? decadalLabel : ZIWEI_SCOPE_LABELS[key];
-        const keyCollisions = formatScopeFlyingHighlights(palaces, scopeLabel, layer.palaceNames);
         const fullLayer = scope !== 'full' || (Boolean(data.input.includeTimeline) && (options?.schools?.length ?? 0) <= 1);
-        const scopeFlying = formatScopeFlying(palaces, layer.palaceNames, fullLayer ? undefined : { onlyScopePalaces: CORE_SCOPE_FLYING_PALACES });
-        return `【${scopeLabel}宫名对应的本命宫干飞化】\n${scopeLabel}重点引动（三方命财官迁→本命重点宫禄忌）：${keyCollisions}\n${scopeFlying}`;
+        const keyCollisions = formatScopeFlyingHighlights(palaces, scopeLabel, layer.palaceNames, fullLayer ? undefined : { compact: true });
+        const scopeFlying = formatScopeFlying(palaces, layer.palaceNames, fullLayer ? undefined : { onlyScopePalaces: CORE_SCOPE_FLYING_PALACES, compact: true });
+        const includeDynamicScope = fullLayer || (options?.schools?.length ?? 0) <= 1;
+        const dynamicBlock = includeDynamicScope
+          ? (() => {
+              const dynamicScope = buildDynamicScopeFlying(
+                palaces,
+                layer.heavenlyStem as import('./types').HeavenlyStem,
+                layer.palaceNames,
+                scopeLabel,
+                data.basis.rules.mutagenSchool,
+              );
+              const dynamicText = formatDynamicScopeFlying(dynamicScope, fullLayer ? undefined : { onlyScopePalaces: CORE_SCOPE_FLYING_PALACES, compact: true });
+              return `\n【${scopeLabel}真起宫干飞化（${layer.heavenlyStem}干起寅）】\n${dynamicText}`;
+            })()
+          : '';
+        return `【${scopeLabel}宫名对应的本命宫干飞化】\n${fullLayer ? `${scopeLabel}重点引动（三方命财官迁→本命重点宫禄忌）：` : `${scopeLabel}引动：`}${keyCollisions}\n${scopeFlying}${dynamicBlock}`;
       }).join('\n\n')
     : '';
   const timelineText = natalOnly ? '' : buildZiweiTimelineText(data);
@@ -178,7 +195,7 @@ async function renderExactZiwei(
     isMinor,
     options,
   });
-  const { boundaryClockNotice, dstHeaderNotice } = await buildZiweiBoundaryAndDstNotices(data, flow && refTs);
+  const { boundaryClockNotice, dstHeaderNotice } = await buildZiweiBoundaryAndDstNotices(data, flow && refTs, isMinor);
   const implOverlayText = !data.reference && compactBlock && flow
     ? formatThreeTierMutagenOverlay(buildThreeTierMutagenOverlay(
         palaces, flow.decadal.mutagenPlacements, flow.yearly.mutagenPlacements, decadalLabel, { isMinor },
@@ -203,7 +220,7 @@ async function renderExactZiwei(
     `【本命十二宫】\n${palaceText}`,
     `【本命宫干四化】\n${flyingText}`,
     `【空宫借星、夹宫与核心自化核验】\n${[focusSummaryText, structureHighlights].filter(Boolean).join('\n')}`,
-    feixingHighlights ? `【飞星关键脉络（离心自化/对宫/集禄集忌）】\n${feixingHighlights}` : '',
+    feixingHighlights ? `【${compactFeixing ? '飞星关键脉络' : '飞星关键脉络（离心自化/对宫/集禄集忌）'}】\n${feixingHighlights}` : '',
     `【本命格局】\n${formatZiweiPatterns(data.natal.patterns)}`,
     patternRelationsText ? `【格局叠合与成败制衡关系】\n${patternRelationsText}` : '',
     topicFocusBlock,

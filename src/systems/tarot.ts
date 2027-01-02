@@ -13,6 +13,7 @@ import { resolveTarotReversalMode, TAROT_REVERSAL_RATES, type TarotReversalMode 
 import {
   analyzeElementalDignities,
   analyzeNumerologyClusters,
+  analyzeTarotProgressionHints,
   elementName,
   elementRelation,
   getSpreadAdjacentEdges,
@@ -36,6 +37,7 @@ import {
 export {
   analyzeElementalDignities,
   analyzeNumerologyClusters,
+  analyzeTarotProgressionHints,
   MAJOR_ARCANA_ELEMENTS,
   NUMEROLOGY_CLUSTER_TABLE,
   summarizeTarotCompactStructure,

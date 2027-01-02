@@ -348,7 +348,7 @@ describe("worker and release integration", () => {
       assert.equal(payload.timezone, -5, id);
       assert.equal(payload.timeZoneId, birth.timeZoneId, id);
     }
-    const pairs = ['astro-trinity', 'bazi-qimen', 'human-design-astrolabe', 'vedic-suyao'];
+    const pairs = ['astro-trinity', 'bazi-qimen', 'bazi-qizheng', 'human-design-astrolabe', 'vedic-suyao', 'ziwei-qizheng'];
     const pairIds = (bundle: ReturnType<typeof evaluateHecanCorroborations>) => bundle.pairedCorroborations.map((item) => item.id).sort();
     assert.deepEqual(pairIds(evaluateHecanCorroborations({ computedMap, computedSystems: ALL_HECAN_SYSTEMS })), pairs);
     const incompatible = structuredClone(computedMap);
@@ -357,11 +357,11 @@ describe("worker and release integration", () => {
     ziwei.basis.utcDateTime = '2024-11-03T05:30:00.000Z';
     const bundle = evaluateHecanCorroborations({ computedMap: incompatible, computedSystems: ALL_HECAN_SYSTEMS });
     assert.equal(bundle.alignment?.kind, 'incompatible');
-    assert.deepEqual(pairIds(bundle), pairs);
+    assert.deepEqual(pairIds(bundle), ['astro-trinity', 'bazi-qimen', 'bazi-qizheng', 'human-design-astrolabe', 'vedic-suyao']);
     const hd = incompatible['human-design']!.result.data as { basis: { natalUtcIso: string } };
     hd.basis.natalUtcIso = ziwei.basis.utcDateTime;
     assert.deepEqual(pairIds(evaluateHecanCorroborations({ computedMap: incompatible, computedSystems: ALL_HECAN_SYSTEMS })),
-      ['astro-trinity', 'bazi-qimen', 'vedic-suyao']);
+      ['astro-trinity', 'bazi-qimen', 'bazi-qizheng', 'vedic-suyao']);
     ziwei.basis.utcDateTime = timestamp;
     ziwei.natal.palaces = [null];
     const invalid = evaluateHecanCorroborations({ computedMap: incompatible, computedSystems: ALL_HECAN_SYSTEMS });

@@ -75,7 +75,7 @@
       }
     },
     "get_current_time": {
-      "description": "获取当前本地日期时间、ISO 时间戳、时区以及用户在全局设置中配置的默认时间口径与参考地点。",
+      "description": "获取当前本地日期时间、ISO 时间戳、时区、北京时间星期/农历/日干支/当前与下一节气，以及用户在全局设置中配置的默认时间口径与参考地点。",
       "parameters": {"type": "object", "properties": {}, "additionalProperties": false}
     }
   }

@@ -1,3 +1,4 @@
+import { formatCappedList } from '../shared/list-format';
 import { solarContactLabel } from './solar-state';
 import {
   isGenericOverviewOnly,
@@ -213,7 +214,7 @@ function describePalaceTransforms(data: QizhengData, targetPalaces: readonly Pal
   }
   return [
     occupants.length ? `化曜直落：${occupants.join('、')}` : '',
-    careList.length ? `化曜关照：${careList.slice(0, 3).join('、')}` : '',
+    careList.length ? `化曜关照：${formatCappedList(careList, 6, { sep: '、', unit: '项' })}` : '',
   ].filter(Boolean).join('；') || '十干化曜未直落或照拱主轴宫';
 }
 
@@ -255,9 +256,24 @@ function describeLimitsContact(
     }).filter(Boolean);
     const minorRel = minorMaster === primaryRuler ? '同主' : safeTransformRel(primaryRuler, minorMaster);
     const annualHit = limits.annualPalace ? branchRelLabel(limits.annualPalace.signBranch, primary.signBranch) : '';
-    const flowHit = visibleTransits.find((t) => t.orb <= 3
-      && (qizhengStarName(t.star2.replace(/^本命/u, '')) ?? '') === primaryRuler);
-    parts.push(`小限飞星${minor.signBranch}宫${minor.palace}(主${minorMaster}${minorRel ? `·${minorRel}` : ''})：${minorHits.join('·') || '旁宫'}${annualHit ? `｜太岁${limits.annualBranch}${annualHit}${primary.palace}` : ''}${flowHit ? `｜${flowHit.star1}${flowHit.type}${primary.palace}主` : ''}`);
+    const targetSet = new Set<string>([
+      primaryRuler,
+      qizhengStarName(data.mingZhu) ?? data.mingZhu,
+      qizhengStarName(data.mingDu.duZhu) ?? data.mingDu.duZhu,
+      ...data.stars
+        .filter((s) => targetPalaces.some((tp) => tp.palace === s.palace || tp.signIndex === s.signIndex))
+        .map((s) => qizhengStarName(s.name) ?? s.name),
+    ]);
+    const flowHits = visibleTransits
+      .filter((t) => t.orb <= 3 && targetSet.has(qizhengStarName(t.star2.replace(/^本命/u, '')) ?? ''))
+      .map((t) => {
+        const s2 = qizhengStarName(t.star2.replace(/^本命/u, '')) ?? t.star2;
+        const tag = s2 === primaryRuler ? `${primary.palace}主` : t.star2.replace(/^本命/u, '');
+        return `${t.star1}${t.type}${tag}`;
+      });
+    const dedupFlowHits = [...new Set(flowHits)];
+    const flowNote = dedupFlowHits.length ? `｜${formatCappedList(dedupFlowHits, 4, { sep: '、', unit: '条' })}` : '';
+    parts.push(`小限飞星${minor.signBranch}宫${minor.palace}(主${minorMaster}${minorRel ? `·${minorRel}` : ''})：${minorHits.join('·') || '旁宫'}${annualHit ? `｜太岁${limits.annualBranch}${annualHit}${primary.palace}` : ''}${flowNote}`);
   }
   return parts.length ? `行限联动：${parts.join('；')}。` : '';
 }

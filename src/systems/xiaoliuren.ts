@@ -9,7 +9,8 @@ import { makeSnapshotTimeBasis } from '../prompt/reprompt/snapshot-verifier';
 import { trueSolarTime } from './astronomy/true-solar';
 import { buildTrueSolarTimeContext, divinationLunarDayTimestamp, effectiveDivinationTimestamp } from './shared/divination-clock';
 import { getSeasonState, getSolarTermPillarsAt, getVoidBranches } from './calendar';
-import { BRANCH_WUXING, tryGetElementRelation } from './ganzhi-foundation';
+import { BRANCH_WUXING, LIUCHONG_MAP, tryGetElementRelation } from './ganzhi-foundation';
+import { findNearestGanzhiDates, formatNearestGanzhiMatches } from './shared/ganzhi-date-scan';
 import { civilDayGanZhi, dayHourFromCivilDay } from './shared/day-cycle';
 import { getLunarDayAt } from './lunar-calendar';
 import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
@@ -323,7 +324,19 @@ function buildPrompt(data: Data, question: string, options: Input['prompt'], inc
   const hourBranch = data.ganzhi.hour.slice(-1);
   const monthBranch = data.ganzhi.month.slice(-1);
   const dayVoids = getVoidBranches(data.ganzhi.day);
+  const monthSeason = getSeasonState(mDetail.element, monthBranch);
+  const daySeason = getSeasonState(dDetail.element, monthBranch);
   const hourSeason = getSeasonState(hDetail.element, monthBranch);
+  const effTs = effectiveDivinationTimestamp(data);
+  const isHourVoid = dayVoids.includes(hourBranch);
+  const hourClash = LIUCHONG_MAP[hourBranch as keyof typeof LIUCHONG_MAP];
+  const hourFillNear = isHourVoid
+    ? formatNearestGanzhiMatches(findNearestGanzhiDates(effTs, { branches: [hourBranch], requireNextXun: true, dayGanZhi: data.ganzhi.day, maxDays: 30, limit: 1 }))
+    : '';
+  const hourClashNear = isHourVoid && hourClash
+    ? formatNearestGanzhiMatches(findNearestGanzhiDates(effTs, { branches: [hourClash], maxDays: 30, limit: 1 }))
+    : '';
+  const voidNearNote = [hourFillNear && `填实${hourFillNear}`, hourClashNear && `冲实${hourClashNear}`].filter(Boolean).join('、');
   const relAnalysis = analyzeXiaoliurenRelations({
     month: data.sequence.month.name as PalaceName,
     day: data.sequence.day.name as PalaceName,
@@ -333,7 +346,7 @@ function buildPrompt(data: Data, question: string, options: Input['prompt'], inc
   const methodNote = data.numbers ? `起课方式：三数起课（${data.numbers.join('、')}）；` : '';
   const digestLines = digestXiaoliuren(data as unknown as DigestRecord);
   const discrepancy = lunarWarning(data);
-  const wall = getCivilDateTimeAtFixedOffset(new Date(effectiveDivinationTimestamp(data)));
+  const wall = getCivilDateTimeAtFixedOffset(new Date(effTs));
   const clock = `${data.timeContext ? '真太阳钟表' : '北京时间'} ${formatCivilDateTime(wall).replace('T', ' ')}`;
   const lateZi = wall.hour === 23 && (data.ziHourMode ?? '00:00') === '00:00' ? '；晚子时干取次日' : '';
   const steps = [data.calculation.monthCount, data.calculation.dayCount, data.calculation.hourCount];
@@ -341,12 +354,12 @@ function buildPrompt(data: Data, question: string, options: Input['prompt'], inc
   const midPalaceLine = data.sequence.day.name !== data.primary.name
     ? `过程宫（日宫${data.sequence.day.name}）：${dDetail.nature}（${data.sequence.day.verse.split('，').slice(0, 2).join('，')}）。`
     : '';
-  const voidSeasonLine = `时空旺衰与旬空：${monthBranch}月${data.primary.name}(${hDetail.element})月令${hourSeason}；${dayVoids.includes(hourBranch) ? `用支${hourBranch}时落日旬空（${dayVoids.join('、')}空）` : `日旬空${dayVoids.join('、') || '无'}，用支${hourBranch}不空`}。`;
+  const voidSeasonLine = `时空旺衰与旬空：${monthBranch}月·月宫${data.sequence.month.name}(${mDetail.element}${monthSeason})、日宫${data.sequence.day.name}(${dDetail.element}${daySeason})、时宫${data.primary.name}(${hDetail.element}${hourSeason})；${isHourVoid ? `用支${hourBranch}时落日旬空（${dayVoids.join('、')}空${voidNearNote ? `；最近${voidNearNote}` : ''}）` : `日旬空${dayVoids.join('、') || '无'}，用支${hourBranch}不空`}。`;
   const sections = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【占卜资料】\n${clock}${lateZi}；${methodNote}${solarNote}起课口径：${data.rule === 'duoneng' ? '隔宫起日递推（《多能鄙事》口径）' : '通行掌诀'}；农历${data.isLeapMonth ? '闰' : ''}${data.lunarMonth}月${data.lunarDay}日，${data.hourLabel}；干支：${[data.ganzhi.year, data.ganzhi.month, data.ganzhi.day, data.ganzhi.hour].join(' ')}。\n月、日、时宫累计步数：${steps.join(' → ')}（从大安起一，六宫循环）。\n月宫（初/起因）：${data.sequence.month.name}（${mDetail.deity}·${mDetail.direction}·${mDetail.yinYang}${mDetail.element}）；日宫（中/过程）：${data.sequence.day.name}（${dDetail.deity}·${dDetail.direction}·${dDetail.yinYang}${dDetail.element}）；时宫（末/主占）：${data.primary.name}（${hDetail.deity}、${hDetail.direction}、${hDetail.yinYang}${hDetail.element}、成数 ${hDetail.numbers.join('/')}）。\n掌诀：${data.primary.verse}`,
     `【三宫与体用生克】\n${relAnalysis.text}\n${voidSeasonLine}${midPalaceLine ? `\n${midPalaceLine}` : ''}`,
-    buildXiaoliurenTopicFocusBlock(data, question, selection?.focusTopic),
+    buildXiaoliurenTopicFocusBlock({ ...data, timestamp: effTs, timezoneOffsetMinutes: 480 }, question, selection?.focusTopic),
     discrepancy ? `【历法差异】\n${discrepancy}` : '',
     selection ? `【解读选择】\n${selection.section}` : '',
     formatSchoolAlgorithmSection(evaluateXiaoliurenSchoolAlgorithms(data, options?.schools)),

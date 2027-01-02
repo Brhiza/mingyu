@@ -1,5 +1,10 @@
 import { selectedEvidence } from '../school-algorithms/selected-evidence';
 import { promptInlineValue } from '../../prompt/prompt-question';
+import { formatCappedList } from '../shared/list-format';
+import { embeddedEphemeris } from '../astrology/ephemeris';
+import { OUTER_END_MS, OUTER_START_MS } from '../astronomy/outer-planet-index';
+import { timestampToJulianDay } from '../shared/julian-day';
+import { parseIsoTimestamp } from '../shared/fixed-offset-time';
 import reference from './data/human-design-reference.json';
 import copy from './data/human-design-interpretation.json';
 import type { z } from 'zod';
@@ -10,13 +15,16 @@ import { digestHumanDesign } from '../situation-digest/human-design';
 import type { DigestRecord } from '../situation-digest/types';
 import { stripNegatedClauses, stripQuestionBackground } from '../question-context';
 import { forecastClockNote } from '../astrology/western-clock';
-import type { PlanetaryReturnResult, TransitChannelResult } from './cycles';
+import { calculateTransitOverlay, type PlanetaryReturnResult, type TransitChannelResult } from './cycles';
+import { deriveBodyGraphDefinition, longitudeToGateSubstructure } from './bodygraph';
+import { axisLongitude, axisSource } from './birth-sensitivity';
 import {
   AUTHORITY_META,
   CENTERS_META,
   DEFINITION_META,
   GATES_META,
   PLANET_META,
+  PLANET_ORDER,
   TYPE_META,
 } from './constants';
 import type { HumanDesignData, PlanetaryActivation } from '../human-design';
@@ -39,10 +47,75 @@ type Input = z.infer<typeof humanDesignInput>;
 
 const fmtChannels = (channels: TransitChannelResult[]) => channels.map(({ id, nameZh }) => `${id} ${nameZh}`).join('、') || '无';
 
-function formatReturn(label: string, result: PlanetaryReturnResult) {
-  const firstPass = result.passes[0];
-  const passText = firstPass ? `${formatHdUtc(firstPass.exactTimeUtc)} ${reference.returnDirection[firstPass.direction]}${result.passes.length > 1 ? `（共${result.passes.length}次过点）` : ''}` : '';
-  return `${label}：${[passText, reference.returnStatus[result.status]].filter(Boolean).join('；')}`;
+function fastActivationsAt(utcMs: number, nodeType: 'true_node' | 'mean_node') {
+  const jd = timestampToJulianDay(utcMs);
+  return PLANET_ORDER.map((body) => {
+    const source = axisSource(body, nodeType);
+    const lon = axisLongitude(body, embeddedEphemeris.longitude(source, jd));
+    const sub = longitudeToGateSubstructure(lon);
+    const meta = PLANET_META[body];
+    return {
+      body, symbol: meta.symbol, nameZh: meta.nameZh, nameEn: meta.nameEn,
+      lon, retrograde: false, center: GATES_META[sub.gate].center, ...sub,
+    };
+  });
+}
+
+function findGateExitTimeMs(body: 'sun' | 'moon', startMs: number, currentGate: number, nodeType: 'true_node' | 'mean_node'): number | null {
+  const maxMs = body === 'moon' ? 36 * 3_600_000 : 8 * 86_400_000;
+  const endLimit = Math.min(OUTER_END_MS, startMs + maxMs);
+  const stepMs = body === 'moon' ? 3_600_000 : 6 * 3_600_000;
+  const gateAt = (ms: number) => longitudeToGateSubstructure(axisLongitude(body, embeddedEphemeris.longitude(axisSource(body, nodeType), timestampToJulianDay(ms)))).gate;
+  let lo = startMs;
+  for (let hi = Math.min(endLimit, startMs + stepMs); lo < endLimit; hi = Math.min(endLimit, lo + stepMs)) {
+    if (gateAt(hi) !== currentGate) {
+      let left = lo, right = hi;
+      while (right - left > 60_000) {
+        const mid = Math.floor((left + right) / 2);
+        if (gateAt(mid) === currentGate) left = mid;
+        else right = mid;
+      }
+      return right;
+    }
+    lo = hi;
+  }
+  return null;
+}
+
+function summarizeOuterReturnOverlay(
+  natalGates: readonly number[],
+  result: PlanetaryReturnResult,
+  nodeType: 'true_node' | 'mean_node',
+): string {
+  const pass = result.primaryPass;
+  if (!pass || pass.exactTimeMs < OUTER_START_MS || pass.exactTimeMs > OUTER_END_MS) return '';
+  const overlay = calculateTransitOverlay(
+    pass.exactTimeMs,
+    natalGates,
+    (ms) => fastActivationsAt(ms, nodeType),
+    deriveBodyGraphDefinition,
+  );
+  if (overlay.status !== 'ok') return '';
+  const newCh = overlay.electromagneticChannels.map((c) => c.id);
+  const newCenters = overlay.transitingDefinedCenters.map(centerName);
+  const shifts = [
+    newCh.length ? `新通${newCh.join('、')}` : '',
+    newCenters.length ? `暂亮${newCenters.join('、')}` : '',
+    overlay.typeChanged ? `临转${TYPE_META[overlay.mergedType].nameZh}` : '',
+    overlay.authorityChanged ? `临转${AUTHORITY_META[overlay.mergedAuthority].nameZh}` : '',
+  ].filter(Boolean);
+  return shifts.length ? `（叠加：${shifts.join('；')}）` : '（叠加：中心/类型不变）';
+}
+
+function formatReturn(label: string, result: PlanetaryReturnResult, extraNote = '') {
+  const passText = result.passes.length
+    ? formatCappedList(result.passes, 3, {
+        sep: '、',
+        unit: '次',
+        render: (p) => `${formatHdUtc(p.exactTimeUtc)} ${reference.returnDirection[p.direction]}`,
+      }) + (result.passes.length > 1 ? `（共${result.passes.length}次过点）` : '')
+    : '';
+  return `${label}：${[passText, reference.returnStatus[result.status]].filter(Boolean).join('；')}${extraNote}`;
 }
 
 function formatTransitElectromagnetic(transit: HumanDesignData['transitOverlay']): string {
@@ -64,6 +137,8 @@ function returnPrompt(data: HumanDesignData) {
   if (!returns || !solar) return [];
   const { coreGates, composite, upcomingDesignReturn } = solar;
   const labels = copy.lifeReturns;
+  const nodeType = data.basis.nodeModel === 'mean' ? 'mean_node' : 'true_node';
+  const natalGates = data.activatedGates.map(({ gate }) => gate);
   return bulletList([
     solar.status === 'before_birth'
       ? labels.beforeBirth
@@ -76,9 +151,9 @@ function returnPrompt(data: HumanDesignData) {
     coreGates && kvLine('回归新增通道', fmtChannels(solar.newlyBridgedChannels)),
     coreGates && composite && kvLine('本命与回归合图', `${composite.definedCenters.map(centerName).join('、') || '无定义中心'}；${TYPE_META[composite.type].nameZh}／${AUTHORITY_META[composite.authority].nameZh}／${DEFINITION_META[composite.definition].nameZh}`),
     coreGates && composite && `交点主题：${solar.lunarNodesTheme!.map(({ node, gate, line }) => `${PLANET_META[node].nameZh} ${gate}.${line} ${GATES_META[gate].nameZh}`).join('；')}`,
-    ...returns.saturnReturns.map((result, index) => formatReturn(labels.saturn[index], result)),
-    formatReturn(labels.uranus, returns.uranusOpposition),
-    formatReturn(labels.chiron, returns.chironReturn),
+    ...returns.saturnReturns.map((result, index) => formatReturn(labels.saturn[index], result, summarizeOuterReturnOverlay(natalGates, result, nodeType))),
+    formatReturn(labels.uranus, returns.uranusOpposition, summarizeOuterReturnOverlay(natalGates, returns.uranusOpposition, nodeType)),
+    formatReturn(labels.chiron, returns.chironReturn, summarizeOuterReturnOverlay(natalGates, returns.chironReturn, nodeType)),
   ]);
 }
 
@@ -142,6 +217,8 @@ export function renderHumanDesignPrompt(chart: HumanDesignData, question: string
   const fmtAllActs = (list: PlanetaryActivation[]) =>
     list.map((act) => `${act.symbol}${act.nameZh}:${act.gateLine}`).join(' ｜ ');
 
+  const nodeType = data.basis.nodeModel === 'mean' ? 'mean_node' : 'true_node';
+  const transitMs = transit.status === 'ok' ? parseIsoTimestamp(transit.referenceTimeUtc) : NaN;
   const transitKeyLine = transit.status === 'ok'
     ? (() => {
         const activeTransitGates = new Set([
@@ -150,10 +227,46 @@ export function renderHumanDesignPrompt(chart: HumanDesignData, question: string
           ...transit.natalNewChannels.flatMap((c) => c.transitGatesPresent),
           ...transit.compromiseChannels.flatMap((c) => c.transitGatesPresent),
         ]);
-        const filtered = transit.transitActivations.filter((act) =>
-          activeTransitGates.has(act.gate) || ['sun', 'moon'].includes(act.body));
-        const list = filtered.length ? filtered : transit.transitActivations.slice(0, 6);
-        return list.map((act) => `${act.symbol}${act.nameZh}:${act.gateLine}`).join(' ｜ ');
+        const natalSet = new Set(data.activatedGates.map((g) => g.gate));
+        const undefinedSet = new Set(data.undefinedCenters);
+        const items = transit.transitActivations.flatMap((act) => {
+          const isChannel = activeTransitGates.has(act.gate);
+          const isFast = act.body === 'sun' || act.body === 'moon';
+          const isReinforce = !isChannel && natalSet.has(act.gate);
+          const isOpenHit = !isChannel && !isReinforce && undefinedSet.has(act.center);
+          if (!isChannel && !isFast && !isReinforce && !isOpenHit) return [];
+          const tag = isChannel ? '' : isReinforce ? '(强化本命门)' : isOpenHit ? '(落未定中心)' : '';
+          return [`${act.symbol}${act.nameZh}:${act.gateLine}${tag}`];
+        });
+        const shown = items.length ? items : transit.transitActivations.slice(0, 6).map((act) => `${act.symbol}${act.nameZh}:${act.gateLine}`);
+        return formatCappedList(shown, 13, { sep: ' ｜ ', unit: '星' });
+      })()
+    : '';
+  const transitShiftNote = transit.status === 'ok' && Number.isFinite(transitMs)
+    ? (() => {
+        const sunAct = transit.transitActivations.find((a) => a.body === 'sun');
+        const moonAct = transit.transitActivations.find((a) => a.body === 'moon');
+        const parts = ([['sun', sunAct], ['moon', moonAct]] as const).flatMap(([b, act]) => {
+          if (!act) return [];
+          const exit = findGateExitTimeMs(b, transitMs, act.gate, nodeType);
+          return exit ? [`${act.nameZh}闸门${act.gate}预计 ${formatHdUtc(new Date(exit).toISOString(), tzOpts).slice(0, 16)} 换门`] : [];
+        });
+        return parts.length ? `换门节点：${parts.join('；')}。` : '';
+      })()
+    : '';
+  const synastryTransitNote = transit.status === 'ok' && data.composite && Number.isFinite(transitMs)
+    ? (() => {
+        const p2 = data.composite.person2;
+        const p2Gates = [...new Set([...p2.personality, ...p2.design].map((a) => a.gate))];
+        const p1Gates = data.activatedGates.map((g) => g.gate);
+        const compGates = [...new Set([...p1Gates, ...p2Gates])];
+        const actFn = (ms: number) => fastActivationsAt(ms, nodeType);
+        const p2Ov = calculateTransitOverlay(transitMs, p2Gates, actFn, deriveBodyGraphDefinition);
+        const cOv = calculateTransitOverlay(transitMs, compGates, actFn, deriveBodyGraphDefinition);
+        const fmt = (ov: typeof p2Ov) => ov.status !== 'ok' ? '超出范围'
+          : (ov.electromagneticChannels.length ? `电磁${ov.electromagneticChannels.map((c) => c.id).join('、')}` : '无新电磁')
+            + (ov.transitingDefinedCenters.length ? `·暂亮${ov.transitingDefinedCenters.map(centerName).join('、')}` : '');
+        return `${data.composite.person2Name}个人过境：${fmt(p2Ov)}；合图叠加过境：${fmt(cOv)}。`;
       })()
     : '';
 
@@ -207,6 +320,8 @@ export function renderHumanDesignPrompt(chart: HumanDesignData, question: string
                   kvLine('关键过境星', transitKeyLine),
                   `过境电磁接通：${formatTransitElectromagnetic(transit)}｜妥协：${fmtChannels(transit.compromiseChannels)}｜纯过境：${fmtChannels(transit.pureTransitChannels)}｜过境新增（临时）：${fmtChannels(transit.natalNewChannels)}`,
                   `${transit.shiftSummary.replace(CENTERS_META.g.nameZh, centerName('g'))}。`,
+                  ...(transitShiftNote ? [transitShiftNote] : []),
+                  ...(synastryTransitNote ? [synastryTransitNote] : []),
                 ] : [reference.returnStatus.out_of_range + '。']),
               ],
             },

@@ -12,7 +12,7 @@ import { parseIsoTimestamp } from './shared/fixed-offset-time';
 import { sameJsonValue } from '../core/json-value';
 import { digestYapai } from './situation-digest/cards-yapai';
 import type { DigestRecord } from './situation-digest/types';
-import { evaluateYapaiPair, pairKind } from './yapai/pair';
+import { evaluateYapaiPair, pairKind, scanYapaiTileFeatures } from './yapai/pair';
 import { yapaiSectionTitle, yapaiTrendFacts } from './yapai/trend';
 export { evaluateYapaiPair } from './yapai/pair';
 import { buildYapaiTopicFocus } from './yapai/topic-focus';
@@ -238,10 +238,15 @@ export function summarizeYapaiTrend(data: YapaiSnapshot): string {
 
 function renderYapaiPrompt(data: YapaiSnapshot, question: string, options: Input['prompt']) {
   const groups = data.groups.map(({ nameZh, roleZh, indices, result }) => {
+    const groupTiles = indices.map((index) => data.tiles[index]!);
+    const gWen = groupTiles.filter((t) => t.category === 'wen').length;
+    const gRed = groupTiles.reduce((s, t) => s + t.redPips, 0);
+    const gBlack = groupTiles.reduce((s, t) => s + t.blackPips, 0);
+    const groupStat = `文${gWen}武${groupTiles.length - gWen}·红${gRed}黑${gBlack}`;
     if (result.kind === 'round') {
       const orderedTiles = indices.map((index) => `${data.tiles[index].nameZh} #${data.tiles[index].id}`).join('、');
       const evidence = result.sets.map((set) => `第 ${set.positions.join('、')} 位（ID ${set.tileIds.join('、')}）：${set.nameZh}，${set.openings} 开。`);
-      return [`${nameZh}｜${describeResult(result)}`, `牌序：${orderedTiles}`, ...evidence,
+      return [`${nameZh}｜${describeResult(result)}（${groupStat}）`, `牌序：${orderedTiles}`, ...evidence,
         ...(result.unmatchedPositions.length ? [`未计开牌位：${result.unmatchedPositions.join('、')}。`] : [])].join('\n');
     }
     const lines = indices.map((index) => {
@@ -251,23 +256,29 @@ function renderYapaiPrompt(data: YapaiSnapshot, question: string, options: Input
     const pairDetails = result.kind === 'pair'
       ? [`合十：${result.isHeShi ? '是' : '否'}；杠：${result.gang ?? '无'}；去十余 ${result.remainderPips} 点。`]
       : (() => {
-        const pairs = indices.flatMap((left, index) => indices.slice(index + 1).map((right) =>
-          evaluateYapaiPair([data.tiles[left], data.tiles[right]]))).filter(({ pair }) => pair);
-        return pairs.length ? [`副内配对：${pairs.map(({ nameZh }) => nameZh).join('、')}。`] : [];
+        const features = scanYapaiTileFeatures(data.tiles, indices);
+        return features.length ? [`副内特征（配对/杠/合十）：${features.join('、')}。`] : [];
       })();
     const meaningLine = result.meaningZh === '六面分布未成计开副型，宜审清条件再行动。' ? '' : result.meaningZh;
-    return [`${nameZh} · ${roleZh}｜${describeResult(result)}`, ...lines, meaningLine, ...pairDetails].filter(Boolean).join('\n');
+    return [`${nameZh} · ${roleZh}｜${describeResult(result)}（${groupStat}）`, ...lines, meaningLine, ...pairDetails].filter(Boolean).join('\n');
   });
   const schoolSection = formatSchoolGuidance(options?.schools, YAPAI_SCHOOL_LABELS, {
     heading: '解读流派', basisLabel: '传统依据',
   });
   const digestLines = digestYapai(data as unknown as DigestRecord);
   const trendNote = summarizeYapaiTrend(data);
+  const pipHistogramLine = data.spread === 'classic-three' || data.spread === 'classical-full'
+    ? (() => {
+        const pipCounts = [0, 0, 0, 0, 0, 0, 0];
+        for (const t of data.tiles) { pipCounts[t.topPip]++; pipCounts[t.bottomPip]++; }
+        return `全局点面频次(1–6点)：${pipCounts.slice(1).map((c, i) => `${i + 1}点×${c}`).join('、')}。`;
+      })()
+    : '';
   return {
     text: [
       digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
       data.classical ? `【三轮开数】\n${YAPAI_ROUND_LABEL}，逐轮独立，轮内不放回，不跨轮计开。\n${describeClassical(data.classical).join('\n')}` : '',
-      groups.length ? `【${yapaiSectionTitle[data.spread]}】\n${data.spreadNameZh} · 共 ${data.totalPips} 点（红 ${data.redPips}，黑 ${data.blackPips}）${trendNote ? `｜${trendNote}` : ''}\n\n${groups.join('\n\n')}` : '',
+      groups.length ? `【${yapaiSectionTitle[data.spread]}】\n${data.spreadNameZh} · 共 ${data.totalPips} 点（红 ${data.redPips}，黑 ${data.blackPips}）${trendNote ? `｜${trendNote}` : ''}${pipHistogramLine ? `\n${pipHistogramLine}` : ''}\n\n${groups.join('\n\n')}` : '',
       buildYapaiTopicFocus(data, question),
       dominoEvidence(data, options?.schools),
       schoolSection,

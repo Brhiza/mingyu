@@ -114,7 +114,12 @@ function buildPrompt(data: QimenData, question: string, options: Options, includ
   const special = getQimenActiveSpecialConditionText(data);
   const compactBoard = !options?.includeClassics;
   const rawSeason = seasonalityText(data);
-  const season = compactBoard ? rawSeason.replace('耗力而不失主权', '克令耗力、主动推进易受掣肘') : rawSeason;
+  const season = compactBoard
+    ? rawSeason
+        .replace('耗力而不失主权', '克令耗力、主动推进易受掣肘')
+        .replace('｜干支冲合：', '｜冲合：')
+        .replaceAll('天干相冲', '干冲')
+    : rawSeason;
   const digestLines = digestQimen((compactBoard ? { ...data, compactPrompt: true } : data) as unknown as DigestRecord);
   const rawPatternRelations = [
     formatQimenPatternRelations(data, { compact: compactBoard }),
@@ -197,7 +202,8 @@ function buildPrompt(data: QimenData, question: string, options: Options, includ
         .filter((line) => !(hasCandidateVoid && line.includes('空亡入局，需填实或冲实之月日方应'))
           && !(tomorrowNote && /取宫数\d+/u.test(line)))
         .map((line) => line
-          .replace('空亡入局，需填实或冲实之月日方应，应期偏迟', '空亡入局，候填/冲实应，偏迟')
+          .replace('空亡入局，需填实或冲实之月日方应，应期偏迟', '空亡入局，候填/冲应')
+        .replace(/([子丑寅卯辰巳午未申酉戌亥])空·\1填实\/([子丑寅卯辰巳午未申酉戌亥])冲空/gu, '$1填/$2冲')
         .replace('（主移动或外部变动触发）', '')
         .replace('，时间尺度随问题期限核定', '')
         .replace(/取宫数(\d+)作参考/u, '宫数$1')
@@ -207,11 +213,19 @@ function buildPrompt(data: QimenData, question: string, options: Options, includ
         .replace('参考宫旬空，候对支冲空：', '旬空候冲空：')
         .replace('参考宫旬空，候六合解空之支：', '旬空候六合解空：')
         .replace('，观察宫内事项变化：', '：')
-        .replace('，待填实/冲实之月日应', '，待填/冲之月日应')
-        .replace('（主过程阻折、拖延或反复拉扯）', '（阻折反复）')
-        .replace('，主急迫、反复或需先破局', '，主急或反复')
-        .replace('结合占事动静复核相应干的月日时', '复核相应干月日时')
-        .replace('支逢冲或六合：', '支冲/合：')
+        .replace('宫门迫，观察冲宫支与实际阻力缓解：', '门迫冲：')
+        .replace('反吟提示变化偏快或反复', '反吟主反复')
+        .replace(/值使落(\d+)宫，宫数\1/u, '值使$1宫')
+        .replace(/马星落([^（(]+)宫\(([^，]+)，待[^/]+\/([^）)]+)冲动\)/u, '马星$1($2/$3冲)')
+        .replace('，待填实/冲实之月日应', '，待填/冲应')
+        .replace('（主过程阻折、拖延或反复拉扯）', '(阻折)')
+        .replace('，主急迫、反复或需先破局', '主急反复')
+        .replace('结合占事动静复核相应干的月日时', '核相应干')
+        .replace('宫支逢冲或六合：', '冲合：')
+        .replace('支逢冲或六合：', '冲合：')
+        .replace('，主行动', '·动')
+        .replace(/^马星([子丑寅卯辰巳午未申酉戌亥])逢冲时\(/u, (_, br) =>
+          `马星${br}${data.horseStar?.sourceBranch ? `(${data.horseStar.sourceBranch}支起)` : ''}冲(`)
         .replace(/^马星([子丑寅卯辰巳午未申酉戌亥])逢冲/u, (_, br) =>
           `马星${br}${data.horseStar?.sourceBranch ? `(${data.horseStar.sourceBranch}支起)` : ''}逢冲`))
     : rawTimingLines;

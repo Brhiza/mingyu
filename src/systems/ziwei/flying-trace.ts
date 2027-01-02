@@ -1,3 +1,4 @@
+import { formatCappedList } from '../shared/list-format';
 import catalog from './data/flying-trace-catalog.json';
 import { MUTAGEN_LABELS } from './constants';
 import { resolveHiddenCombinePalace, resolveOppositePalaceIndex } from './palace-utils';
@@ -251,22 +252,31 @@ export function formatZiweiFlyingTrace(trace: ZiweiFlyingTrace, options?: { comp
         .join('；');
       return `${pair.palaceA.name}${pair.palaceA.earthlyBranch}↔${pair.palaceB.name}${pair.palaceB.earthlyBranch}${pair.mutualKind ? `[${pair.mutualKind}]` : ''}：${arrows}`;
     });
-  const chainLines = (trace.chains ?? [])
+  const rawChains = (trace.chains ?? [])
     .filter((c) => c.steps.some((s) => s.jiClash?.returnsToSource || focusPalaces.includes(s.target.name)))
-    .slice(0, 6)
-    .map((c) => {
+    .sort((a, b) => Number(b.steps.some((s) => s.jiClash?.returnsToSource)) - Number(a.steps.some((s) => s.jiClash?.returnsToSource)));
+  const chainText = formatCappedList(rawChains, 6, {
+    sep: '\n',
+    unit: '条',
+    render: (c) => {
       const [first, second] = c.steps;
       const clashNote = second.jiClash ? `→冲${second.jiClash.target.name}` : '';
       return `${c.label}：${first.source.name}化${first.mutagen}${first.star}→${second.source.name}化${second.mutagen}${second.star}→${second.target.name}${clashNote}`;
-    });
-  const deepChainLines = (trace.deepChains ?? [])
-    .filter((c) => c.steps.some((s) => focusPalaces.includes(s.target.name) || focusPalaces.includes(s.source.name)))
-    .slice(0, 2)
-    .map((c) => {
+    },
+  });
+  const rawDeepChains = (trace.deepChains ?? [])
+    .filter((c) => c.steps.some((s) => focusPalaces.includes(s.target.name) || focusPalaces.includes(s.source.name)));
+  const deepChainText = formatCappedList(rawDeepChains, 2, {
+    sep: '\n',
+    unit: '条',
+    render: (c) => {
       const [s1, s2, s3] = c.steps;
       const clashNote = s3.jiClash ? `→冲${s3.jiClash.target.name}` : '';
       return `${c.label}：${s1.source.name}化${s1.mutagen}${s1.star}→${s2.source.name}化${s2.mutagen}${s2.star}→${s3.source.name}化${s3.mutagen}${s3.star}→${s3.target.name}${clashNote}`;
-    });
+    },
+  });
+  const chainLines = chainText ? [chainText] : [];
+  const deepChainLines = deepChainText ? [deepChainText] : [];
 
   if (options?.compact) {
     const cycleLines = new Set<string>();

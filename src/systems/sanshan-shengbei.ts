@@ -236,7 +236,11 @@ function buildPrompt(data: SanshanShengbeiData, question: string, options: Input
       ...slotLines,
       kvLine('三山象意', base.tripod.summary),
       ...(recastLines.length ? [
-        fillTemplate(copy.evolved, { mode: evolution.mode, trend: evolution.trend, delta: signed(evolution.trendDelta) }),
+        (() => {
+          const totalThrows = 4 + evolution.recastTraces.reduce((sum, t) => sum + t.throws.length, 0);
+          const changedSlotCount = data.slots.filter((s, idx) => target.kinds[idx] !== s.kind).length;
+          return `${fillTemplate(copy.evolved, { mode: evolution.mode, trend: evolution.trend, delta: signed(evolution.trendDelta) })}（共掷${totalThrows}筶，终局易象${changedSlotCount}席）`;
+        })(),
         '复掷：', ...recastLines, fillTemplate(copy.target, {
           ju: target.juNumber, slots: targetSlots, name: target.tripod.name, pattern: target.tripod.pattern, balance: signed(target.balance),
         }),

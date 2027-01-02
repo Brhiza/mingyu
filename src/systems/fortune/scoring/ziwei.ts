@@ -36,6 +36,13 @@ function resolveZiweiPalaceProfile(palace: string, isMinor = false) {
   return base;
 }
 
+const PALACE_ORDER = ['命', '兄弟', '夫妻', '子女', '财帛', '疾厄', '迁移', '交友', '官禄', '田宅', '福德', '父母'] as const;
+
+function oppositePalaceName(name: string): string | undefined {
+  const idx = PALACE_ORDER.indexOf(normalizeZiweiPalaceName(name) as (typeof PALACE_ORDER)[number]);
+  return idx >= 0 ? PALACE_ORDER[(idx + 6) % 12] : undefined;
+}
+
 export function scoreZiwei({ scope, ziwei, isMinor = false }: ScoringInput, state: ScoreState) {
   if (!ziwei) return;
   const { keywords, activeSigmas, addDimReason, pushDimPolar } = state;
@@ -55,8 +62,38 @@ export function scoreZiwei({ scope, ziwei, isMinor = false }: ScoringInput, stat
     if (mutagen === '禄' || mutagen === '权') parentLuPalaces.add(palace);
     if (mutagen === '忌') parentJiPalaces.add(palace);
   }
-  const result = scoreZiweiLayerZeroMean({ activePalace, mutagens: ziwei[`${scope}Mutagens`], parentLuPalaces, parentJiPalaces });
+  const activeMutagens = ziwei[`${scope}Mutagens`];
+  const activeLuPalaces = new Set(activeMutagens.filter((m) => m.mutagen === '禄').map((m) => normalizeZiweiPalaceName(m.targetPalace)));
+  const activeJiPalaces = new Set(activeMutagens.filter((m) => m.mutagen === '忌').map((m) => normalizeZiweiPalaceName(m.targetPalace)));
+  const result = scoreZiweiLayerZeroMean({ activePalace, mutagens: activeMutagens, parentLuPalaces, parentJiPalaces });
   state.totalDelta += result.delta;
+  // 补齐对宫冲照（化忌对冲/化禄对拱当期宫）、三方四正会聚与同宫禄忌交战
+  if (activePalace) {
+    const opp = oppositePalaceName(activePalace);
+    const activeIdx = PALACE_ORDER.indexOf(normalizeZiweiPalaceName(activePalace) as (typeof PALACE_ORDER)[number]);
+    const triadSet = activeIdx >= 0
+      ? new Set([PALACE_ORDER[(activeIdx + 4) % 12], PALACE_ORDER[(activeIdx + 8) % 12], ...(opp ? [opp] : [])])
+      : new Set<string>();
+    if (opp && (activeJiPalaces.has(opp) || parentJiPalaces.has(opp))) {
+      state.totalDelta -= 1.8;
+      addFactor(`紫微对宫「${formatZiweiPalaceLabel(opp, isMinor)}」化忌冲照当期宫`, -1.8, 'caution', `对宫化忌直冲本命「${formatZiweiPalaceLabel(activePalace, isMinor)}」，外部拉锯与变动感增强。`);
+    } else if (opp && activeLuPalaces.has(opp)) {
+      state.totalDelta += 0.8;
+      addFactor(`紫微对宫「${formatZiweiPalaceLabel(opp, isMinor)}」化禄照拱`, 0.8, 'positive', `对宫化禄照拱当期宫，外力与机会较易对接。`);
+    }
+    const triadLuCount = [...triadSet].filter((p) => activeLuPalaces.has(p) || parentLuPalaces.has(p)).length;
+    if (triadLuCount >= 2) {
+      state.totalDelta += 1.2;
+      addFactor(`紫微三方四正会禄权（${triadLuCount}宫）`, 1.2, 'positive', '三方会聚吉化，行动支撑面较广。');
+    }
+  }
+  for (const p of activeLuPalaces) {
+    if (activeJiPalaces.has(p) || parentJiPalaces.has(p)) {
+      state.totalDelta -= 0.8;
+      addFactor(`紫微「${formatZiweiPalaceLabel(p, isMinor)}」禄忌交战`, -0.8, 'caution', '同宫兼见化禄与化忌，易先得后耗、得失并存。');
+      break;
+    }
+  }
   activeSigmas.push(scope === 'daily' ? 4.2 : scope === 'monthly' ? 3.8 : 3.5);
   if (activePalace) {
     const activeLabel = formatZiweiPalaceLabel(activePalace, isMinor);

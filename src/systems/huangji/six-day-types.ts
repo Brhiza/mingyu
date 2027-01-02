@@ -74,6 +74,11 @@ interface SixDayCalendar {
   logicalDayFraction: number;
   coordinateSpanDays: 360;
   cycleDay: number;
+  nextSwitches?: {
+    nextHourLineAt: string;
+    nextDayLineAt: string;
+    nextDayLineKind: 'civil' | 'proportional';
+  };
 }
 
 export interface HuangjiSixDayExplicitDateResult extends HuangjiSixDayDateResultBase {

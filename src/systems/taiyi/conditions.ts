@@ -66,6 +66,8 @@ export interface TaiyiFiveGeneralsCondition {
   /** 主客四将均未入中五宫（「杜塞」则无门可出，阻断五将发）。 */
   noCenterBlockage: boolean;
   blockedInCenterPalace?: Array<{ role: string; palace: number }>;
+  /** 定算将（定大将/定参将）复审提示，不影响五将发否与主客比较。 */
+  setGeneralReview?: Array<{ role: '定大将' | '定参将'; palace: number; issue: '同宫' | '迫' | '格' | '杜塞' }>;
   hostGuestElementRelation: TaiyiHostGuestElementFact;
   relations: TaiyiFiveGeneralsRelation[];
   launched: boolean;
@@ -96,7 +98,7 @@ export interface TaiyiRuleConditions {
   yinYangHarmony: TaiyiYinYangCondition;
 }
 
-export interface TaiyiConditionInput extends Partial<Pick<TaiyiResult, 'scope' | 'ganZhi'>>, Pick<TaiyiResult,
+export interface TaiyiConditionInput extends Partial<Pick<TaiyiResult, 'scope' | 'ganZhi' | 'setGeneral' | 'setAssistant'>>, Pick<TaiyiResult,
   | 'accumulatedValue' | 'taiyiPosition' | 'taiyiPalace' | 'wenChangPosition' | 'wenChangPalace'
   | 'shiJiPosition' | 'shiJiPalace' | 'lordCount' | 'guestCount' | 'lordGeneral' | 'lordAssistant'
   | 'guestGeneral' | 'guestAssistant'
@@ -155,16 +157,16 @@ function buildHostGuestElementRelation(data: TaiyiConditionInput): TaiyiHostGues
   const hostElement = CANONICAL_TAIYI_POINT_WUXING[data.wenChangPosition];
   const guestElement = CANONICAL_TAIYI_POINT_WUXING[data.shiJiPosition];
   const eyes = { hostPosition: data.wenChangPosition, hostElement, guestPosition: data.shiJiPosition, guestElement };
+  let relation: TaiyiHostGuestElementRelation = '未判定';
+  if (hostElement && guestElement) {
+    if (isKe(guestElement, hostElement)) relation = '客关主';
+    else if (isKe(hostElement, guestElement)) relation = '主关客';
+    else if (guestElement === hostElement) relation = '同类';
+    else relation = '未形成五行相制';
+  }
   if (data.scope === 'day' && data.ganZhi) {
     const dayNayin = getNayin(data.ganZhi);
     const dayNayinElement = getNayinWuxing(data.ganZhi) as TaiyiWuxing;
-    let relation: TaiyiHostGuestElementRelation = '未判定';
-    if (hostElement && guestElement) {
-      if (isKe(guestElement, hostElement)) relation = '客关主';
-      else if (isKe(hostElement, guestElement)) relation = '主关客';
-      else if (guestElement === hostElement) relation = '同类';
-      else relation = '未形成五行相制';
-    }
     const summaryParts = [
       `日计${data.ganZhi}纳音${dayNayin}（${dayNayinElement}）`,
       ...(hostElement ? [describeElementContact(dayNayinElement, hostElement, '日纳音', `文昌${data.wenChangPosition}`)] : []),
@@ -184,7 +186,7 @@ function buildHostGuestElementRelation(data: TaiyiConditionInput): TaiyiHostGues
   }
   return {
     ...eyes,
-    relation: '未判定',
+    relation,
     complete: false,
     usedForFiveGeneralsLaunch: false,
     basis:
@@ -240,6 +242,13 @@ function buildFiveGeneralsCondition(data: TaiyiConditionInput): TaiyiFiveGeneral
   const blockedInCenterPalace = [...hostGenerals, ...guestGenerals]
     .filter(([, palace]) => palace === 5)
     .map(([role, palace]) => ({ role, palace }));
+  const setGeneralReview: NonNullable<TaiyiFiveGeneralsCondition['setGeneralReview']> = [];
+  for (const [role, palace] of [['定大将', data.setGeneral], ['定参将', data.setAssistant]] as const) {
+    if (palace === undefined) continue;
+    if (palace === 5) setGeneralReview.push({ role, palace, issue: '杜塞' });
+    const rel = relationBetweenPalaces(palace, data.taiyiPalace);
+    if (rel === '同宫' || rel === '迫' || rel === '格') setGeneralReview.push({ role, palace, issue: rel });
+  }
   const noCenterBlockage = blockedInCenterPalace.length === 0;
   const hostGuestNoSamePalaceRelation = !relations.some((item) => item.kind === '主客同宫关');
   const noGuestOppositionOrWenChangOpposition = !relations.some(
@@ -260,6 +269,7 @@ function buildFiveGeneralsCondition(data: TaiyiConditionInput): TaiyiFiveGeneral
     noGuestOppositionOrWenChangOpposition,
     noCenterBlockage,
     ...(blockedInCenterPalace.length ? { blockedInCenterPalace } : {}),
+    ...(setGeneralReview.length ? { setGeneralReview } : {}),
     hostGuestElementRelation,
     relations,
     launched:

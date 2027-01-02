@@ -5,7 +5,7 @@ import { trueSolarTime } from '../astronomy/true-solar';
 import { selectZiweiClassics } from '../classics/ziwei';
 import { parseQuestionContext, type QuestionTopic } from '../question-context';
 import { resolveIsMinor } from '../minor-guard';
-import { alternateDstClock, previousShichenLongitude, shichenBoundaryMinutes } from '../shared/natal-boundary';
+import { alternateDstClock, previousShichenLongitude, shichenBoundaryMinutes, shichenLongitudeWindow } from '../shared/natal-boundary';
 import { parseIsoTimestamp, getCivilDateTimeAtFixedOffset, HOUR_MS } from '../shared/civil-time';
 import { natalAge, natalCivilDay } from '../shared/natal-age';
 import type { ZiweiExactData } from '../ziwei';
@@ -168,6 +168,7 @@ async function formatZiweiAdjAnchor(
   adjacent: { year: number; month: number; day: number; hour: number },
   utcMs: number,
   refTs?: number,
+  isMinor = false,
 ) {
   const branchNames = ['早子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥', '晚子'] as const;
   const adjIdx = timeIndex(adjacent.hour);
@@ -195,28 +196,44 @@ async function formatZiweiAdjAnchor(
   const changeNote = classChanged
     ? '两盘主星与局数皆变'
     : `两盘宫位与主星重排（五行局同为${adj.fiveElementsClass}）`;
-  return `邻近${branchNames[adjIdx]}时备选对照：命宫${adj.earthlyBranchOfSoulPalace}（${palaceStars('命宫')}）、官禄（${palaceStars('官禄')}）、财帛（${palaceStars('财帛')}）、身宫${adj.earthlyBranchOfBodyPalace}、${adj.fiveElementsClass}${decNote}（换盘提醒：${changeNote}，其余宫星与四化未展开，待核实夏令时与经度后重排勿补造）。`;
+  const birthMutagenDiff = (() => {
+    const pick = (palaces: typeof adj.palaces) => ['禄', '权', '科', '忌'].map((m) => {
+      const hit = palaces.flatMap((p) => [...p.majorStars, ...p.minorStars].filter((s) => s.mutagen === m).map((s) => `${s.name}@${p.name}`));
+      return `${m}${hit[0] ?? '无'}`;
+    }).join('/');
+    const cur = pick(data.natal.palaces);
+    const next = pick(adj.palaces);
+    return cur === next ? '生年四化宫位不变' : `备选生年四化：${next}`;
+  })();
+  return `邻近${branchNames[adjIdx]}时备选对照：命宫${adj.earthlyBranchOfSoulPalace}（${palaceStars('命宫')}）、官禄（${palaceStars('官禄')}）、财帛（${palaceStars('财帛')}）、${isMinor ? '人际互动位' : '夫妻'}（${palaceStars('夫妻')}）、迁移（${palaceStars('迁移')}）、田宅（${palaceStars('田宅')}）、身宫${adj.earthlyBranchOfBodyPalace}、${adj.fiveElementsClass}${decNote}；${birthMutagenDiff}（换盘提醒：${changeNote}，如核实须按备选重排）。`;
 }
 
-export async function buildZiweiBoundaryAndDstNotices(data: ZiweiExactData, refTs?: number) {
+export async function buildZiweiBoundaryAndDstNotices(data: ZiweiExactData, refTs?: number, isMinor = false) {
   const dstHasWarn = 'chinaDstWarning' in data.basis && Boolean(data.basis.chinaDstWarning);
   const boundaryClockNotice = await (async () => {
     if (data.basis.trueSolarCorrection || data.input.birth.clock.kind !== 'exact') return '';
-    const m = data.basis.correctedLocalDateTime.match(/T(\d{2}):(\d{2})/);
+    const m = data.basis.correctedLocalDateTime.match(/T(\d{2}):(\d{2})(?::(\d{2}))?/);
     if (!m) return '';
     const hour = Number(m[1]);
     const minute = Number(m[2]);
+    const second = Number(m[3] ?? '0');
     const { minDist } = shichenBoundaryMinutes(hour, minute);
     if (minDist > 35) return '';
     const refIsoMs = parseIsoTimestamp(data.basis.utcDateTime);
-    const eotMin = Number.isFinite(refIsoMs) ? Math.round(trueSolarTime(new Date(refIsoMs), 120).equationOfTimeMinutes) : 0;
+    const lonWin = Number.isFinite(refIsoMs)
+      ? shichenLongitudeWindow(refIsoMs, data.basis.timezone, hour, minute, second)
+      : undefined;
+    const eotMin = lonWin ? Math.round(lonWin.eot) : Math.round(trueSolarTime(new Date(refIsoMs), 120).equationOfTimeMinutes);
+    const lonBoundsNote = lonWin
+      ? `（约${lonWin.west.label}以西退入前一时辰，约${lonWin.east.label}以东进入下一时辰${lonWin.dateLineNote ? `；${lonWin.dateLineNote}` : ''}）`
+      : '';
     let adjLine = '';
     if (!dstHasWarn && minDist <= 20) {
       const shift = hour % 2 === 1 ? -HOUR_MS : HOUR_MS;
       const adjacent = getCivilDateTimeAtFixedOffset(new Date(parseIsoTimestamp(`${data.basis.correctedLocalDateTime}Z`) + shift), 0);
-      adjLine = `\n${await formatZiweiAdjAnchor(data, adjacent, refIsoMs, refTs)}`;
+      adjLine = `\n${await formatZiweiAdjAnchor(data, adjacent, refIsoMs, refTs, isMinor)}`;
     }
-    return `\n⚠️ 临界时辰：距邻近换时仅 ${minDist} 分钟，叠加经度差与当日均时差（约${eotMin >= 0 ? '+' : ''}${eotMin}分）或跨时换命宫，请核对出生地经度。${adjLine}`;
+    return `\n⚠️ 临界时辰：距邻近换时仅 ${minDist} 分钟，叠加经度差与当日均时差（约${eotMin >= 0 ? '+' : ''}${eotMin}分）或跨时换命宫${lonBoundsNote}，请核对出生地经度。${adjLine}`;
   })();
 
   const warning = 'chinaDstWarning' in data.basis && data.basis.chinaDstWarning;
@@ -232,7 +249,7 @@ export async function buildZiweiBoundaryAndDstNotices(data: ZiweiExactData, refT
         const shiftHint = crosses
           ? `（若按夏令时减1小时为${String(shiftedH).padStart(2, '0')}:${String(minute).padStart(2, '0')}将退入前一时辰重排命身宫，须先核实出生是否属夏令时${cut ? `；即使非夏令时，叠均时${cut.eot >= 0 ? '+' : ''}${cut.eot.toFixed(1)}分，${cut.label}以西折真太阳时亦退入前一时辰` : ''}）`
           : `（若按夏令时减1小时为${String(shiftedH).padStart(2, '0')}:${String(minute).padStart(2, '0')}，临近换时边界，另核经度与均时差）`;
-        const adjLine = `\n${await formatZiweiAdjAnchor(data, adjacent, timestamp, refTs)}`;
+        const adjLine = `\n${await formatZiweiAdjAnchor(data, adjacent, timestamp, refTs, isMinor)}`;
         return `\n⚠️ ${base}${shiftHint}。${adjLine}`;
       })()
     : '';

@@ -45,7 +45,14 @@ function render(data: Data, question: string) {
     `${item.char}（${item.pinyin ?? '待考'}，康熙${item.kangxiStrokes}画，${item.wuxing ?? '五行待考'}，部首${item.radical ?? '待考'}，结构${item.structure ?? '待考'}）：${item.definition ?? '字义待考'}`,
   ).join('\n') || '当前页无匹配汉字。' : '';
   const section = 'items' in data.result
-    ? `共 ${data.result.total} 字${data.result.items.length ? `（当前第 ${data.result.offset + 1}–${data.result.offset + data.result.items.length} 字${data.result.nextOffset !== null ? `，下一页起点 ${data.result.nextOffset}` : ''}）` : ''}；仅含摘要字段，未载入《康熙字典》原文。`
+    ? (() => {
+        const stats = data.result.total > 0 && 'facetStats' in data.result ? data.result.facetStats : undefined;
+        const wxLine = stats ? Object.entries(stats.byWuxing).filter(([, c]) => c > 0).map(([k, c]) => `${k}${c}`).join('/') : '';
+        const strokeLine = stats ? Object.entries(stats.byStrokeRange).filter(([, c]) => c > 0).map(([k, c]) => `${k}画:${c}`).join('/') : '';
+        const structLine = stats ? Object.entries(stats.byStructure).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, c]) => `${k}${c}`).join('/') : '';
+        const facetLine = stats ? `\n全命中分布：五行[${wxLine}]｜康熙笔画[${strokeLine}]｜结构[${structLine}]。` : '';
+        return `共 ${data.result.total} 字${data.result.items.length ? `（当前第 ${data.result.offset + 1}–${data.result.offset + data.result.items.length} 字${data.result.nextOffset !== null ? `，下一页起点 ${data.result.nextOffset}` : ''}）` : ''}；仅含摘要字段，未载入《康熙字典》原文。${facetLine}`;
+      })()
     : data.query.kind === 'text' && data.query.includeReferences === false ? '本次查询未载入《康熙字典》原文。' : '';
   const multiCharSummary = 'characters' in data.result && data.result.characters.length > 1
     ? data.result.totalKangxiStrokes === null

@@ -1,5 +1,5 @@
 import { numberEvidence } from './school-algorithms/oracle-evidence';
-import { magneticPositionRule, magneticPositionScore } from './number-energy/weights';
+import { lookupStarTier, magneticPositionRule, magneticPositionScore, type MagneticStarTier } from './number-energy/weights';
 import tables from './data/number-energy.json';
 import { normalizeNumberEnergyInput, validateNumberEnergyInput } from '../core/number-energy-input';
 import { promptInlineValue } from '../prompt/prompt-question';
@@ -57,17 +57,26 @@ function calculateBase(source: Source) {
   const pairs: Array<{
     pair: string; span: string; start: number; end: number; sourceText: string; sourceStart: number; sourceEnd: number;
     name: string; nature: '助益' | '守成' | '考验'; keywords: string[]; meaning: string;
+    tier: MagneticStarTier | null; tierLabel: string | null;
+    inheritedFrom: { pair: string; name: string; nature: '助益' | '守成' | '考验'; tier: MagneticStarTier | null; tierLabel: string | null } | null;
     trigramEvidence: ReturnType<typeof numberEnergyPair>; modifiers: Array<{ digit: 0 | 5; effect: '隐藏' | '增强' }>;
   }> = [];
   let previous: typeof sequence[number] | undefined;
+  let lastNonFuwei: { pair: string; name: string; nature: '助益' | '守成' | '考验'; tier: MagneticStarTier | null; tierLabel: string | null } | null = null;
   for (const item of sequence) {
     if (item.digit === 0 || item.digit === 5) continue;
     if (previous) {
       const pair = `${previous.digit}${item.digit}`, trigramEvidence = numberEnergyPair(String(previous.digit), String(item.digit)), info = definitions[trigramEvidence.name];
+      const tierInfo = lookupStarTier(pair);
       const modifiers = sequence.slice(previous.energyIndex + 1, item.energyIndex).map((value) => ({ digit: value.digit as 0 | 5, effect: value.digit === 0 ? '隐藏' as const : '增强' as const }));
+      const inheritedFrom = trigramEvidence.name === '伏位' ? (lastNonFuwei ? { ...lastNonFuwei } : null) : null;
       pairs.push({ pair, span: sequence.slice(previous.energyIndex, item.energyIndex + 1).map((value) => value.digit).join(''), start: previous.energyIndex, end: item.energyIndex,
         sourceText: alphanumeric.slice(previous.sourceIndex, item.sourceIndex + 1), sourceStart: previous.sourceIndex, sourceEnd: item.sourceIndex,
-        name: trigramEvidence.name, nature: info.nature, keywords: [...info.keywords], meaning: info.meaning, trigramEvidence, modifiers });
+        name: trigramEvidence.name, nature: info.nature, keywords: [...info.keywords], meaning: info.meaning,
+        tier: tierInfo?.tier ?? null, tierLabel: tierInfo?.tierLabel ?? null, inheritedFrom, trigramEvidence, modifiers });
+      if (trigramEvidence.name !== '伏位') {
+        lastNonFuwei = { pair, name: trigramEvidence.name, nature: info.nature, tier: tierInfo?.tier ?? null, tierLabel: tierInfo?.tierLabel ?? null };
+      }
     }
     previous = item;
   }
@@ -81,9 +90,20 @@ function calculateBase(source: Source) {
     const left = firstEffective >= 0 && firstEffective < item.energyIndex;
     const right = previous && previous.energyIndex > item.energyIndex;
     const placement = pair ? '组内' : left ? '尾部' : right ? '头部' : '独立', effect = item.digit === 0 ? '隐藏' as const : '增强' as const;
+    const adjacentRef = !pair && pairs.length
+      ? (placement === '头部' ? pairs[0] : placement === '尾部' ? pairs.at(-1) : undefined)
+      : undefined;
+    const adjacentPair = adjacentRef
+      ? { pair: adjacentRef.pair, span: adjacentRef.span, name: adjacentRef.name, nature: adjacentRef.nature, start: adjacentRef.start, end: adjacentRef.end }
+      : null;
     return { digit: item.digit as 0 | 5, position: item.energyIndex, effect, placement,
       relatedPair: pair ? { pair: pair.pair, span: pair.span, name: pair.name, start: pair.start, end: pair.end } : null,
-      meaning: pair ? `${pair.span} 取 ${pair.pair}，对应${pair.name}；按夹数口径，${item.digit}取${effect}象意。` : `${placement}位置，两端有效数字不足，保留${item.digit}的位置供整体阅读。` };
+      adjacentPair,
+      meaning: pair
+        ? `${pair.span} 取 ${pair.pair}，对应${pair.name}；按夹数口径，${item.digit}取${effect}象意。`
+        : adjacentPair
+          ? `${placement}位置，邻接${adjacentPair.span}（${adjacentPair.name}·${adjacentPair.nature}），保留${item.digit}的${placement}${effect}象意供整体阅读。`
+          : `${placement}位置，两端有效数字不足，保留${item.digit}的位置供整体阅读。` };
   });
   const order = ['天医', '生气', '延年', '伏位', '绝命', '五鬼', '六煞', '祸害'];
   const distribution = order.map((name) => ({ name, nature: definitions[name].nature, count: pairs.filter((pair) => pair.name === name).length, keywords: [...definitions[name].keywords] })).filter((item) => item.count > 0);
@@ -292,8 +312,14 @@ function render(data: Data, question: string, options: Input['prompt']) {
     const firstSeen = !seenStars.has(item.name);
     seenStars.add(item.name);
     const spanLabel = item.span === item.pair ? item.pair : `${item.span} → ${item.pair}`;
+    const tierTag = item.tierLabel ? `·${item.tierLabel}` : '';
+    const fuweiInherit = item.name === '伏位'
+      ? (item.inheritedFrom
+          ? `；伏位承前${item.inheritedFrom.pair}${item.inheritedFrom.name}(${item.inheritedFrom.nature}${item.inheritedFrom.tierLabel ? `·${item.inheritedFrom.tierLabel}` : ''})`
+          : '；先天独立伏位(前无异星)')
+      : '';
     const desc = firstSeen ? `${item.keywords.join('、')}：${item.meaning}` : `同取${item.name}之象`;
-    return `${index + 1}. ${spanLabel}：${item.name}（${item.nature}）${item.modifiers.length ? `；夹数${item.modifiers.map((modifier) => `${modifier.digit}${modifier.effect}`).join('、')}` : ''}；${desc}`;
+    return `${index + 1}. ${spanLabel}：${item.name}（${item.nature}${tierTag}）${item.modifiers.length ? `；夹数${item.modifiers.map((modifier) => `${modifier.digit}${modifier.effect}`).join('、')}` : ''}${fuweiInherit}；${desc}`;
   });
   const chainRel = data.magneticChain;
   const chainRelationsText = formatMagneticChainRelations(data, chainRel);
@@ -329,6 +355,7 @@ function render(data: Data, question: string, options: Input['prompt']) {
     ] },
     { title: '八星配对', lines: [
       pairs.join('\n') || '有效卦数不足，未形成八星配对。',
+      pairs.length ? '注：四级强弱档与伏位承接仅作只读参考口径，不改变下方位置加权净分既有权重。' : '',
       data.magneticSegments.length ? `连续段：${data.magneticSegments.map((item) => `${item.name}${item.span}（${item.pairCount}组）`).join(' → ')}${tailNote}。` : '',
     ] },
     { title: '磁场衔接与制化关系', lines: [chainRelationsText] },

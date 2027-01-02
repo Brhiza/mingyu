@@ -129,7 +129,7 @@ export function formatHigherVargaSummary(
   const table = vargas as Record<ShodashavargaKey, VargaChartSummary<SupportedVarga>>;
   return keys.map((k) => {
     const v = table[k];
-    const core = (['sun', 'moon', 'mars', 'mercury', 'jupiter', 'venus', 'saturn'] as const)
+    const core = (['sun', 'moon', 'mars', 'mercury', 'jupiter', 'venus', 'saturn', 'rahu', 'ketu'] as const)
       .map((g) => `${GRAHA_NAMES[g].zh[0]}${v.grahas[g].house}宫${v.grahas[g].signZh}`)
       .join(' ');
     return `- ${SHODASHAVARGA_LABELS[k]}：命宫${v.lagna.signZh}${v.lagna.part ? `(第${v.lagna.part}分)` : ''}｜${core}`;

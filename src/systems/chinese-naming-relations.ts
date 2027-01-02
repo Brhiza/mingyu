@@ -253,10 +253,10 @@ export function analyzeChineseNamingRelations(data: NamingDataPayload) {
     }
   }
 
-  const { smoothSancaiCount, balancedToneCount, variedStructureCount, homophoneConflictCount, favorableHitCount, avoidConflictCount } = counts;
+  const { smoothSancaiCount, balancedToneCount, variedStructureCount, homophoneConflictCount, crossHomophoneConflictCount, tabooConflictCount, favorableHitCount, avoidConflictCount } = counts;
   const lines = [
     `三才流通统计：共 ${total} 个候选，三才无相克 ${smoothSancaiCount}/${total} 个，含相克 ${total - smoothSancaiCount}/${total} 个。`,
-    `按已知首读检查：平仄错落 ${balancedToneCount}/${total} 个；字形结构错落 ${variedStructureCount}/${total} 个；相邻同音/近音冲突 ${homophoneConflictCount}/${total} 个。`,
+    `按已知首读检查：平仄错落 ${balancedToneCount}/${total} 个；字形结构错落 ${variedStructureCount}/${total} 个；相邻同音/近音冲突 ${homophoneConflictCount}/${total} 个；跨位同音/近音冲突 ${crossHomophoneConflictCount}/${total} 个；谐音忌讳提醒 ${tabooConflictCount}/${total} 个。`,
     manual ? `指定五行（${favorableAll.join('、')}）命中候选 ${favorableHitCount}/${total} 个。用户偏好不等于命局喜用。${birthElementCheck(data.birthContext, favorableAll)}`
       : data.birthContext && !favorableAll.length && !avoidElements.length
       ? '喜忌五行制衡：没有共同喜用或共同忌神，逐时段核对。'

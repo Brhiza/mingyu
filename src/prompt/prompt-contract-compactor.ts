@@ -103,6 +103,9 @@ const CLASSIC_TOPIC_GROUPS: readonly { queryRe: RegExp; entryRe: RegExp }[] = [
 
 function scoreClassicRelevance(text: string, questionText?: string): number {
   let score = text.includes('原典节录：「') ? 8 : 0;
+  if (text.includes('互斥/反证：')) score += 6;
+  const hitMatch = /命中条件：([^ ]+)/u.exec(text)?.[1] ?? '';
+  if (/破格|落陷|受克|冲|克|空亡|用神|喜用|忌神/u.test(hitMatch)) score += 6;
   if (!questionText) return score;
   for (const { queryRe, entryRe } of CLASSIC_TOPIC_GROUPS) {
     if (queryRe.test(questionText) && entryRe.test(text)) score += 12;
@@ -144,6 +147,7 @@ export function compactClassicsForUser(
   const seenMeta = new Set<string>();
   const dedupedItems = kept.map(({ text }) => {
     const segments = text.split(CLASSIC_META_SPLIT_RE);
+    const titleKey = segments[0]!.split('：')[0]?.trim() ?? '';
     const outSegments = [segments[0]!];
     for (let i = 1; i < segments.length; i++) {
       const seg = segments[i]!;
@@ -155,7 +159,8 @@ export function compactClassicsForUser(
       const key = seg.slice(0, colonIdx);
       const val = seg.slice(colonIdx + 1).trim();
       if (CLASSIC_DEDUP_KEYS.has(key)) {
-        const token = `${key}::${val}`;
+        // 互斥/反证按条目标题内去重，避免跨条误删各自专属限制。
+        const token = key === '互斥/反证' ? `${titleKey}::${key}::${val}` : `${key}::${val}`;
         if (seenMeta.has(token)) continue;
         seenMeta.add(token);
       }

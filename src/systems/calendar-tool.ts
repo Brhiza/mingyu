@@ -35,7 +35,7 @@ async function compute(request: Request) {
         modelDifferenceSeconds: term.seedDifferenceSeconds, adoptedLongitudeResidualDegrees: term.residualDegrees };
     });
     return { input: { calendar: request }, result: { kind: request.kind, terms }, limitations: [
-      '排盘采用精密节气历表；太阳视黄经低阶模型仅作交叉核验，不覆盖历表。',
+      '排盘采用精密节气历表；Astronomy Engine 太阳视黄经星历仅作交叉核验，不覆盖历表。',
       '数值求根到秒不等于观测级精度；单项索引 0 为序列起点冬至，通常位于上一公历年。',
     ] };
   }

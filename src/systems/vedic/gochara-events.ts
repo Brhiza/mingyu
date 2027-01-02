@@ -17,6 +17,76 @@ type AnnualSky = {
   reference: { saturn: number; jupiter: number; rahu: number };
 };
 const annualSkyCache = new Map<string, AnnualSky>();
+const saturnYearIngressCache = new Map<string, Array<{ at: number; sign: number; previousSign: number }>>();
+
+function loadSaturnYearIngresses(year: number, zodiac: VedicChartData['basis']['zodiacId']) {
+  const key = `${getEmbeddedEphemerisEpoch()}|${year}|${zodiac}`;
+  const cached = saturnYearIngressCache.get(key);
+  if (cached) {
+    saturnYearIngressCache.delete(key);
+    saturnYearIngressCache.set(key, cached);
+    return cached;
+  }
+  const start = Date.UTC(year, 0, 1), end = Date.UTC(year + 1, 0, 1);
+  const ingresses = transitArc('saturn', start, end, zodiac).ingresses()
+    .map(({ at, sign, direction }) => ({ at, sign, previousSign: (sign + (direction > 0 ? 11 : 1)) % 12 }));
+  if (saturnYearIngressCache.size >= 128) saturnYearIngressCache.delete(saturnYearIngressCache.keys().next().value!);
+  saturnYearIngressCache.set(key, ingresses);
+  return ingresses;
+}
+
+/** 按年缓存土星换座扫描，返回当前七年半期或小土星的精确起讫窗口（或未来 3 年内即将入期节点）。 */
+export function resolveSaturnCycleWindow(
+  refMs: number,
+  moonSignIndex: number,
+  saturnSignIndex: number,
+  zodiac: VedicChartData['basis']['zodiacId'],
+  isActiveSadeSati: boolean,
+  isActiveDhaiya: boolean,
+): { label: string; startDate: string | null; endDate: string | null } | null {
+  const refYear = new Date(refMs).getUTCFullYear();
+  const minYear = 1900, maxYear = 2100;
+  const sadeSigns = new Set([(moonSignIndex + 11) % 12, moonSignIndex, (moonSignIndex + 1) % 12]);
+  const fmt = (ms: number) => new Date(Math.floor(ms)).toISOString().slice(0, 10);
+
+  if (isActiveSadeSati || isActiveDhaiya) {
+    const targetSigns = isActiveSadeSati ? sadeSigns : new Set([saturnSignIndex]);
+    const label = isActiveSadeSati ? '土星七年半期' : '小土星期';
+    const maxSpanYears = isActiveSadeSati ? 9 : 4;
+    let startMs: number | null = null;
+    for (let y = refYear; y >= Math.max(minYear, refYear - maxSpanYears) && startMs === null; y--) {
+      const hits = loadSaturnYearIngresses(y, zodiac).filter((h) => h.at <= refMs).sort((a, b) => b.at - a.at);
+      for (const h of hits) {
+        if (targetSigns.has(h.sign) && !targetSigns.has(h.previousSign)) {
+          startMs = h.at;
+          break;
+        }
+      }
+    }
+    let endMs: number | null = null;
+    for (let y = refYear; y <= Math.min(maxYear, refYear + maxSpanYears) && endMs === null; y++) {
+      const hits = loadSaturnYearIngresses(y, zodiac).filter((h) => h.at > refMs).sort((a, b) => a.at - b.at);
+      for (const h of hits) {
+        if (targetSigns.has(h.previousSign) && !targetSigns.has(h.sign)) {
+          endMs = h.at;
+          break;
+        }
+      }
+    }
+    return { label, startDate: startMs === null ? null : fmt(startMs), endDate: endMs === null ? null : fmt(endMs) };
+  }
+
+  // 非在期仅前瞻 3 年，严守 Worker CPU < 10ms 预算。
+  const dhaiyaSigns = new Set([(moonSignIndex + 3) % 12, (moonSignIndex + 7) % 12]);
+  for (let y = refYear; y <= Math.min(maxYear, refYear + 2); y++) {
+    const hits = loadSaturnYearIngresses(y, zodiac).filter((h) => h.at > refMs).sort((a, b) => a.at - b.at);
+    for (const h of hits) {
+      if (sadeSigns.has(h.sign)) return { label: '下次入七年半期', startDate: fmt(h.at), endDate: null };
+      if (dhaiyaSigns.has(h.sign)) return { label: '下次入小土星期', startDate: fmt(h.at), endDate: null };
+    }
+  }
+  return null;
+}
 
 function loadAnnualSky(year: number, zodiac: VedicChartData['basis']['zodiacId'], nodeModel: VedicChartData['basis']['nodeModel']): AnnualSky {
   const key = `${getEmbeddedEphemerisEpoch()}|${year}|${zodiac}|${nodeModel}`;

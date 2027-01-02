@@ -3,16 +3,26 @@ import tables from './data/school-algorithms-tables.json';
 import { kvLines, fillTemplate } from '../shared/declarative';
 import rules from './data/school-rules.json';
 import definitions from '../school-algorithms/definitions.json';
-import { getStemWuxing, isKe } from '../ganzhi-foundation';
+import { getSanxingPairType, getStemWuxing, isKe, LIUCHONG_MAP } from '../ganzhi-foundation';
 import { clampScore, evaluateSelectedSchools, type SchoolAlgorithmEvaluation } from '../school-algorithms/shared';
 import { bodyTenGods, collectVisibleAndMainTenGods, hostPositions, positions, targetTenGods, type BaziChartForSchoolEval, type BaziSchoolId, type SchoolVerdict, } from './school-eval-shared';
 import { buildTraditionalTriadSynthesis, evaluateGejuAlgorithm, evaluateTiaohouAlgorithm, evaluateZipingAlgorithm, } from './school-traditional';
 import { evaluateXinpaiFacts } from './school-xinpai';
 
+function pendingStorehouseOpeners(branch: string): string {
+  const clash = LIUCHONG_MAP[branch as keyof typeof LIUCHONG_MAP];
+  const xings = (['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'] as const).filter((other) => {
+    if (other === branch) return false;
+    const t = getSanxingPairType(branch, other);
+    return Boolean(t && t !== '自刑');
+  });
+  return [clash ? `${clash}冲` : '', ...xings.map((b) => `${b}刑`)].filter(Boolean).join('/');
+}
+
 /** 先按库所在柱分宾主，再读该库的开闭事实。一次冲刑可能牵涉两库，
  * 同一库被多柱冲动只读一次，避免把损根累计成反复得用。 */
 function evaluateStorehouses(chart: BaziChartForSchoolEval) {
-  const opened: string[] = [], closed: string[] = [], other: string[] = [];
+  const opened: string[] = [], selfOpened: string[] = [], closed: string[] = [], other: string[] = [];
   let score = 0;
   let hostWealthOfficer = false;
   const profile = chart.usefulGod.storehouseProfile;
@@ -26,14 +36,19 @@ function evaluateStorehouses(chart: BaziChartForSchoolEval) {
       hostWealthOfficer ||= target && host;
       const action = target && host ? '开库得财官候选' : host ? '开库引动' : '宾位引动，不代作主位得用';
       opened.push(`${name}逢${entry.openMode === '六冲开库' ? '六冲' : '相刑'}${action}`);
+    } else if (openState === '透干自开') {
+      const target = tenGodRole === '财库' || tenGodRole === '官杀库';
+      score += target ? (host ? 6 : 4) : 3;
+      selfOpened.push(`${name}透干自开（待岁运冲刑放大）`);
     } else if (openState === '闭库待开') {
       score += 3;
-      closed.push(`${name}闭藏`);
+      const openers = pendingStorehouseOpeners(branch);
+      closed.push(`${name}闭藏${openers ? `（待${openers}开库）` : ''}`);
     } else {
       other.push(openState === '冲墓损根' ? `${name}逢${entry.openMode}引动衰墓（${openState}）` : `${name}${openState}`);
     }
   }
-  return { opened, closed, other, score, hostWealthOfficer, profile };
+  return { opened, selfOpened, closed, other, score, hostWealthOfficer, profile };
 }
 
 type WorkGroup = keyof typeof rules.workRelationGroups;
@@ -71,7 +86,7 @@ function evaluateMangpaiWorkPaths(chart: BaziChartForSchoolEval): SchoolVerdict 
   const zhiYongList: string[] = [];
   const heYongList: string[] = [];
   const chuanZhiList: string[] = [];
-  const { opened: tombWorkList, closed: closedTombs, other: otherTombs, score: tombScore, hostWealthOfficer: hasWealthOfficerTomb, profile: storehouse } = evaluateStorehouses(chart);
+  const { opened: tombWorkList, selfOpened: selfOpenedTombs, closed: closedTombs, other: otherTombs, score: tombScore, hostWealthOfficer: hasWealthOfficerTomb, profile: storehouse } = evaluateStorehouses(chart);
   const antiWorkWarnings: string[] = [];
   let hostGuestLinkCount = 0;
   let hostCapturesGuestTarget = false;
@@ -142,7 +157,7 @@ function evaluateMangpaiWorkPaths(chart: BaziChartForSchoolEval): SchoolVerdict 
 
   const methods = [
     ['制用', zhiYongList], ['穿制', chuanZhiList], ['合用', heYongList],
-    ['化用', huaYongList], ['开库', tombWorkList], ['闭库待开', closedTombs], ['透藏与损根', otherTombs],
+    ['化用', huaYongList], ['开库', tombWorkList], ['透干自开', selfOpenedTombs], ['闭库待开', closedTombs], ['透藏与损根', otherTombs],
   ] as const;
   const methodSummaries = kvLines(methods.map(([label, hits]) => [label, hits.join('、')]));
 
@@ -156,7 +171,7 @@ function evaluateMangpaiWorkPaths(chart: BaziChartForSchoolEval): SchoolVerdict 
     return '平缓流通/待岁运引动';
   })();
 
-  const activeWorkTypes = methods.slice(0, 5).filter(([, hits]) => hits.length > 0).length;
+  const activeWorkTypes = methods.slice(0, 6).filter(([, hits]) => hits.length > 0).length;
 
   let efficiency = '偏低';
   if ((hostCapturesGuestTarget || hasWealthOfficerTomb) && activeWorkTypes >= 2 && antiWorkWarnings.length === 0) {

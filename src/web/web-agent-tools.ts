@@ -238,12 +238,46 @@ const agentToolHandlers: Record<AgentToolName, AgentToolHandler> = {
       outputPreview: `读取到 ${items.length} 份已附加档案`,
     });
   },
-  get_current_time: (_parsedArgs, displayLabel) => {
+  get_current_time: async (_parsedArgs, displayLabel) => {
     const rules = loadGlobalRules();
     const now = new Date();
+    let calendarMeta: Record<string, unknown> = {};
+    try {
+      // 动态导入以守住首页静态闭包（+0 B），避免把历表拖入首屏。
+      const [{ getNoonGregorianDaySixtyCycle, getSolarTermBoundaries }, { getLunarDayAt }, { formatCivilDate, getCivilDateTimeAtFixedOffset }] =
+        await Promise.all([
+          import('../systems/calendar'),
+          import('../systems/lunar-calendar'),
+          import('../systems/shared/civil-time'),
+        ]);
+      const bj = getCivilDateTimeAtFixedOffset(now, 8);
+      const weekday = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][
+        new Date(Date.UTC(bj.year, bj.month - 1, bj.day)).getUTCDay()
+      ]!;
+      const lunar = getLunarDayAt(now.getTime(), 8);
+      const dayGanZhi = getNoonGregorianDaySixtyCycle(bj.year, bj.month, bj.day);
+      const terms = getSolarTermBoundaries(now.getTime(), 'all');
+      calendarMeta = {
+        beijingDate: formatCivilDate(bj),
+        weekday,
+        lunarDate: `${lunar.getLunarMonth().toString()}${lunar.getName()}`,
+        dayGanZhi,
+        ...(bj.hour === 23 ? { ziDayAdvanceNote: '当前为北京时间晚子时（23:00–24:00），按子初换日口径流派已进次日日柱。' } : {}),
+        ...(terms.active ? { currentSolarTerm: terms.active.term.getName() } : {}),
+        ...(terms.next ? {
+          nextSolarTerm: {
+            name: terms.next.term.getName(),
+            beijingDate: formatCivilDate(getCivilDateTimeAtFixedOffset(new Date(terms.next.utcTimestamp), 8)),
+          },
+        } : {}),
+      };
+    } catch {
+      calendarMeta = {};
+    }
     const out = {
       iso: toWholeSecondIso(now),
       localString: now.toLocaleString('zh-CN', { hour12: false }),
+      ...calendarMeta,
       defaultTimeStandard: rules.time.defaultTimeStandard,
       defaultPlace: {
         displayName: rules.time.defaultPlaceDisplayName,

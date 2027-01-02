@@ -144,13 +144,23 @@ export function buildCompactStageRelationsNote(
   visibleTopics: readonly TopicCandidate[],
   question: string,
 ): string {
-  if (!/(?:中晚年|晚年|中后期|后半生|老运)/u.test(question) || !stages.length) return '';
+  const isLateFocus = /(?:中晚年|晚年|中后期|后半生|老运)/u.test(question);
+  const isBroadStageFocus = /(?:大运|运势|阶段|青年|中年|前半生|早年|一生|全程|事业|财|婚|人生|格局|走势)/u.test(question);
+  if ((!isLateFocus && !isBroadStageFocus) || !stages.length) return '';
   const natalDayPalace = resolveNatalDayPalace(data.baseChart);
   if (!natalDayPalace) return '';
   const primary = topicPalaces(visibleTopics);
   const targets = [natalDayPalace, ...data.baseChart.jiuGongGe.filter(p => p.gong !== natalDayPalace.gong && primary.has(p.gong))];
   const decadal = data.basis.stagePolicy.model === 'decadalGanzhi';
-  const items = stages.filter(s => s.ageEnd >= 40).flatMap((stage) => {
+  const filteredStages = isLateFocus
+    ? stages.filter(s => s.ageEnd >= 40)
+    : stages.length > 2
+      ? (() => {
+          const idx = Math.max(0, stages.findIndex((s) => s.ageEnd >= 25 && s.ageStart <= 55));
+          return stages.slice(idx, idx + 2);
+        })()
+      : stages;
+  const items = filteredStages.flatMap((stage) => {
     const annualStem = 'ganzhi' in stage && typeof stage.ganzhi === 'string' ? getDunJiaStem(stage.ganzhi) : undefined;
     const heaven = annualStem ? findTianPanByStem(data.baseChart, annualStem) : undefined;
     const palaces = decadal ? (heaven ? [heaven] : []) :
@@ -158,13 +168,23 @@ export function buildCompactStageRelationsNote(
     const rows = palaces.map(palace => {
       const rels = targets.map(target => {
         const label = target === natalDayPalace ? '日干宫' : target.name;
-        return palace.gong === target.gong ? '同' + label : elementImpactTag(palace.element, target.element, label);
+        const raw = palace.gong === target.gong ? '同' + label : elementImpactTag(palace.element, target.element, label);
+        return isLateFocus ? raw : raw.replace(/日干宫/u, '日');
       });
-      return palace.name + '：' + rels.join('/');
+      return `${palace.name}${isLateFocus ? '：' : ':'}${rels.join('/')}`;
     });
-    return rows.length ? [`${stage.title.replace(/大运$/, '')}(${Math.max(40, stage.ageStart)}-${stage.ageEnd}岁·${rows.join('；')})`] : [];
+    const startAge = isLateFocus ? Math.max(40, stage.ageStart) : stage.ageStart;
+    return rows.length ? [`${stage.title.replace(/大运$/, '')}(${startAge}-${stage.ageEnd}${isLateFocus ? '岁' : ''}·${rows.join(isLateFocus ? '；' : ';')})`] : [];
   });
-  return items.length ? `中晚年（取已列40岁起区间）${decadal ? '天盘运干' : '阶段主宫'}生克：${items.join('｜')}` : '';
+  const prefix = isLateFocus ? '中晚年（取已列40岁起区间）' : '各运（已列区间）';
+  const header = `${prefix}${decadal ? '天盘运干' : '阶段主宫'}生克：`;
+  if (!items.length) return '';
+  if (`${header}${items.join('｜')}`.length <= 220) return `${header}${items.join('｜')}`;
+  const lines: string[] = [];
+  for (let i = 0; i < items.length; i += 3) {
+    lines.push(`${i === 0 ? header : '  '}${items.slice(i, i + 3).join('｜')}`);
+  }
+  return lines.join('\n');
 }
 
 /** 构造紧邻【阶段运限】的 3 行压平精要，并返回基准当地公历日期 refDateStr。 */
@@ -326,19 +346,29 @@ export function buildCompactQimenFortuneBlock(
     };
   };
 
+  const horseBranch = data.baseChart.horseStar?.branch;
+  const natalBranchFlags = (branch: string | undefined, scopeLabel: '太岁' | '流月') => {
+    if (!branch) return { fillVoid: '', extra: '' };
+    const fillVoid = natalVoidBranches.includes(branch) ? '填实空亡' : '';
+    const clashedVoids = !fillVoid ? natalVoidBranches.filter((vb) => isChong(branch, vb)) : [];
+    const horseTags = [
+      horseBranch && branch === horseBranch ? '同本命驿马' : '',
+      horseBranch && isChong(branch, horseBranch) ? `冲本命驿马(${horseBranch})` : '',
+    ].filter(Boolean);
+    const notes = [
+      clashedVoids.length ? `${scopeLabel}${branch}冲原局空(${clashedVoids.join('/')})` : '',
+      ...horseTags,
+    ].filter(Boolean);
+    return { fillVoid, extra: notes.length ? `·${notes.join('·')}` : '' };
+  };
   const yearItems = annualRows
     .map(({ label, ganzhi: ganZhi, interval }) => {
       const landing = evaluateStemLanding(ganZhi);
       const { stemLabel } = landing;
       if (!landing.palace) return `${label}(${stemLabel}未落宫)${interval}`;
-      const extraFlags: string[] = [];
-      if (ganZhi[1] && natalVoidBranches.includes(ganZhi[1]!)) extraFlags.push('填实空亡');
-      const clashedVoids = ganZhi[1] && !natalVoidBranches.includes(ganZhi[1]!)
-        ? natalVoidBranches.filter((vb) => isChong(ganZhi[1]!, vb))
-        : [];
-      const voidNote = clashedVoids.length ? `·太岁${ganZhi[1]}冲原局空(${clashedVoids.join('/')})` : '';
-      const fullDetail = [landing.detail, ...extraFlags].filter(Boolean).join('·');
-      return `${label}(${stemLabel}落${landing.palace.name}${fullDetail ? `·${fullDetail}` : ''})${voidNote}${interval}`;
+      const { fillVoid, extra } = natalBranchFlags(ganZhi[1], '太岁');
+      const fullDetail = [landing.detail, fillVoid].filter(Boolean).join('·');
+      return `${label}(${stemLabel}落${landing.palace.name}${fullDetail ? `·${fullDetail}` : ''})${extra}${interval}`;
     });
 
   // 流月和流年必须覆盖同一问日。在指定长期动态期下，只取所问日期窗与该期的交集。
@@ -351,9 +381,11 @@ export function buildCompactQimenFortuneBlock(
   const monthItems = splitLifetimeFlowMonths(monthWindows).map(({ year, month, startTimestamp, endTimestamp }) => {
     const landing = evaluateStemLanding(month);
     const clashYear = isChong(month[1], year[1]) ? '·冲岁' : '';
+    const { fillVoid, extra } = natalBranchFlags(month[1], '流月');
+    const detailText = [landing.detail, fillVoid].filter(Boolean).join('·');
     const stem = landing.stemLabel.replace(/^天盘/u, '');
-    const location = landing.palace ? `${stem}落${landing.palace.name}${landing.detail ? `·${landing.detail}` : ''}` : `${stem}未落宫`;
-    return `[${formatLocalBoundary(startTimestamp)}, ${formatLocalBoundary(endTimestamp)}) ${month}月·月干${location}${clashYear}`;
+    const location = landing.palace ? `${stem}落${landing.palace.name}${detailText ? `·${detailText}` : ''}` : `${stem}未落宫`;
+    return `[${formatLocalBoundary(startTimestamp)}, ${formatLocalBoundary(endTimestamp)}) ${month}月·月干${location}${clashYear}${extra}`;
   });
 
   const rawYearLine = yearItems.length ? `流年：${yearItems.join('｜')}` : selectedStage ? '所列时间窗与选定阶段无有效交集。' : '所问区间内无可列流年。';

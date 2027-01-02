@@ -24,17 +24,21 @@ function detectSpouseResonanceSignals(
   const spouseGods = getSpouseTenGods(gender);
   const yearHasSpouseStar = spouseGods.includes(year.tenGod)
     || spouseGods.includes(year.hiddenStems[0]?.tenGod ?? '');
+  const yearHasHiddenSpouseStar = !yearHasSpouseStar
+    && year.hiddenStems.slice(1).some((h) => spouseGods.includes(h.tenGod));
   const cycleHasSpouseStar = Boolean(cycle && (
     spouseGods.includes(cycle.tenGod)
     || spouseGods.includes(cycle.hiddenStems[0]?.tenGod ?? '')
   ));
+  const cycleHasHiddenSpouseStar = Boolean(cycle && !cycleHasSpouseStar
+    && cycle.hiddenStems.slice(1).some((h) => spouseGods.includes(h.tenGod)));
   const dayPalaceHarmony = relations.some(({ kind }) => kind === 'liuhe' || kind === 'tianhe' || kind === 'fuyin');
   const dayPalaceClash = relations.some(({ kind }) => ['tiankediChong', 'tianchong', 'liuchong', 'xing'].includes(kind));
   const isTreasuryDayBranch = '辰戌丑未'.includes(natalDay.zhi);
   const opensTreasury = isTreasuryDayBranch && relations.some(({ kind }) => kind === 'liuchong' || kind === 'xing');
   const marriageTrigger = (yearHasSpouseStar && (dayPalaceHarmony || opensTreasury || cycleHasSpouseStar))
     || (dayPalaceHarmony && !dayPalaceClash);
-  return { marriageTrigger, dayPalaceClash };
+  return { marriageTrigger, dayPalaceClash, hiddenSpouseStar: yearHasHiddenSpouseStar || cycleHasHiddenSpouseStar };
 }
 
 export function synastryYearSignals(
@@ -53,6 +57,7 @@ export function synastryYearSignals(
       dayun: cycle?.ganZhi ?? '童限',
       yearTendency: overallTendency,
       spousePalaceRelations: relations.map(({ name }) => name),
+      ...(signals.hiddenSpouseStar ? { hiddenSpouseNote: '藏中/余气见配偶星' } : {}),
     },
   };
 }

@@ -1,3 +1,4 @@
+import { formatCappedList } from '../shared/list-format';
 import { getBranchIndex, isBranch, isLiuchong, isStemChong, ZODIACS } from '../ganzhi-foundation';
 import { formatPromptInstant } from '../shared/fixed-offset-time';
 import { chinaDstCivilOffsetAt } from '../birth-time';
@@ -141,11 +142,19 @@ export function formatAlmanacParticipantAlerts(
     });
     personLines.push(
       safeSharedDays.length
-        ? `多参与人共同无直接冲刑害破交集日（${safeSharedDays.length}天）：${safeSharedDays.slice(0, 10).map((d) => `${d.date}(${d.ganzhi.day})`).join('、')}`
+        ? `多参与人共同无直接冲刑害破交集日（${safeSharedDays.length}天）：${formatCappedList(safeSharedDays, 10, { unit: '天', render: (d) => `${d.date}(${d.ganzhi.day})` })}`
         : selectedDays.every(day => day.participation?.excludedIds.length)
           ? '所选日期无全员已出生的完整候选时辰，不计算共同交集。'
           : '多参与人交集提示：所选日期中暂无所有参与人均零地支冲刑害破之日，须按主事人优先避开天克地冲及正冲。',
     );
+    if (safeSharedDays.length && participants.some((p) => p.baziUsefulGod)) {
+      const zeroPrimaryBaziDays = safeSharedDays.filter((day) => !day.baziMatch?.hasPrimaryUnfavorable);
+      personLines.push(
+        zeroPrimaryBaziDays.length
+          ? `多参与人无冲且零主忌神交集日（${zeroPrimaryBaziDays.length}天）：${formatCappedList(zeroPrimaryBaziDays, 10, { unit: '天', render: (d) => `${d.date}(${d.ganzhi.day})` })}`
+          : '多参与人无冲且零主忌神交集日：所选日期内暂无全员既无地支冲刑害破又零主忌神之日。',
+      );
+    }
   }
   return personLines;
 }

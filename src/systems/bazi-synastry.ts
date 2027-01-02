@@ -10,7 +10,8 @@ import type { RuntimeContext } from '../core/runtime-context';
 import { resolveBaziRules } from './defaults';
 import { calculateBaziPillars } from './bazi/pillars';
 import { calculateBaziFortune, locateBaziFortune } from './bazi/fortune';
-import { comparePillars } from './bazi/natal-facts';
+import { branchFormationGroups, comparePillars } from './bazi/natal-facts';
+import { detectStemCompetition } from './bazi/cycle-signals';
 import { buildBaziCompatibility, summarizeUsefulGodCoverage } from './bazi/compatibility';
 import { calculateUnknownBaziTime, resolveUnknownBaziSegments } from './bazi/unknown-time';
 import { formatCivilDateTime, parseIsoTimestamp } from './shared/civil-time';
@@ -153,6 +154,28 @@ async function buildData(input: Source, context?: RuntimeContext) {
       const p1 = synastryYearSignals(loc1.year, loc1.cycle, first.exactChart!, first.gender);
       const p2 = synastryYearSignals(loc2.year, loc2.cycle, second.exactChart!, second.gender);
       const { syncAssessment, resonanceWindow } = synastryYearWindow(p1, p2);
+      const p1Branches = new Set(positions.map((pos) => first.exactChart!.pillars[pos].zhi));
+      const p2Branches = new Set(positions.map((pos) => second.exactChart!.pillars[pos].zhi));
+      const allBranches = new Set([...p1Branches, ...p2Branches, loc1.year.zhi]);
+      const crossFormations: string[] = [];
+      for (const group of branchFormationGroups) {
+        const ms = [...group.members];
+        if (ms.includes(loc1.year.zhi) && !ms.every((b) => p1Branches.has(b)) && !ms.every((b) => p2Branches.has(b)) && ms.every((b) => allBranches.has(b))) {
+          crossFormations.push(`跨盘${group.members}${group.name}${group.element}`);
+        }
+      }
+      if (['辰', '戌', '丑', '未'].includes(loc1.year.zhi)
+        && ['辰', '戌', '丑', '未'].every((b) => allBranches.has(b))
+        && !['辰', '戌', '丑', '未'].every((b) => new Set([...p1Branches, ...p2Branches]).has(b))) {
+        crossFormations.push('跨盘辰戌丑未四库齐冲');
+      }
+      const yearStemPool = [
+        ...positions.map((pos) => ({ label: `甲${pos}`, stem: first.exactChart!.pillars[pos].gan })),
+        ...positions.map((pos) => ({ label: `乙${pos}`, stem: second.exactChart!.pillars[pos].gan })),
+      ];
+      for (const comp of detectStemCompetition(yearStemPool, loc1.year.gan, '流年')) {
+        crossFormations.push(comp.text);
+      }
       if (resonanceWindow === '同步动婚引动') marriageWindows.push(part.span);
       if (resonanceWindow === '同步冲克高压') clashWindows.push(part.span);
       return {
@@ -161,6 +184,7 @@ async function buildData(input: Source, context?: RuntimeContext) {
         person1: p1.evidence,
         person2: p2.evidence,
         crossDayunRelations: loc1.cycle && loc2.cycle ? comparePillars(loc1.cycle.pillar, loc2.cycle.pillar).map((r) => r.name) : [],
+        ...(crossFormations.length ? { crossFormations } : {}),
         syncAssessment,
         ...(resonanceWindow ? { resonanceWindow } : {}),
       };

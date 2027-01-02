@@ -8,6 +8,7 @@ import {
   getDivinationTime, getHistoricalBeijingDateTimeParts,
   historicalBeijingLabelToUtcTimestamp, isPreGregorianReformUtc,
 } from './calendar';
+import { formatCappedList } from './shared/list-format';
 import { getSixtyCycleIndex, getYearSixtyCycle } from './ganzhi-foundation';
 import { baziDayHourFromCivilDay } from './bazi/day-hour';
 import { baziChinaCivilMidnight } from './bazi/flow-boundaries';
@@ -255,7 +256,26 @@ function render(data: Data, question: string) {
   const relationLine = relationParts.join('；') || '未见明显干支合冲刑害';
   const digestLines = digestBaziReverse(data as unknown as DigestRecord);
   const isZiHour = getSixtyCycleIndex(data.input.pillars.hour) % 12 === 0;
-  const ziNote = isZiHour && data.input.rules?.ziHourMode !== 'split-zi' ? '（当前按 23:00 换日口径；若原盘按 00:00 换日，23:00–24:00 段日柱归属须另行核对。）' : '';
+  const ziNote = isZiHour && data.input.rules?.ziHourMode !== 'split-zi'
+    ? (() => {
+        try {
+          const alt = searchBaziDates({
+            ...data.input,
+            rules: { ...data.input.rules, ziHourMode: 'split-zi' },
+          });
+          const altSummary = alt.candidates.length
+            ? `同柱按早晚子分日（00:00 换日）得 ${alt.candidates.length} 段：${formatCappedList(alt.candidates, 2, {
+                sep: '；',
+                unit: '段',
+                render: (item) => `${item.start.slice(0, 16).replace('T', ' ')}–${item.end.slice(11, 16)}`,
+              })}`
+            : '同柱按早晚子分日（00:00 换日）无匹配段（须改取次日日柱再查）';
+          return `（当前按 23:00 换日；${altSummary}。）`;
+        } catch {
+          return '（当前按 23:00 换日口径；晚子 23:00–24:00 属五鼠遁口径冲突，按 00:00 换日须改核次日日柱。）';
+        }
+      })()
+    : '';
   const yearSpan = data.input.startYear === data.input.endYear ? `${data.input.startYear}年` : `${data.input.startYear}–${data.input.endYear}年`;
   const cluesBlock = buildBaziReverseCluesBlock(data, question, pillarFacts);
   const text = [`【四柱反推】\n四柱：${keys.map((key) => data.input.pillars[key]).join(' ')}；年份 ${yearSpan}；北京时间 UTC+8，${data.policy.year ? `${data.policy.year}，` : ''}${data.policy.month}，${data.policy.dayChange}${data.input.longitude !== undefined ? `，经度 ${data.input.longitude}° 真太阳时` : ''}${data.input.applyChinaDst ? '（含中国历史夏令时标注）' : ''}。${ziNote}`,

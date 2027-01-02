@@ -28,7 +28,7 @@ export function buildAgentSystemPrompt(attachedCase: PersonalCase | null): strin
     '2. 常用术数速查：',
     '   - 占卜类（可即时起卦/抽牌，无需反复向用户确认）：liuyao（六爻）、meihua（梅花易数）、xiaoliuren（小六壬）、qimen（奇门遁甲）、liuren（大六壬）、jinkoujue（金口诀）、horary（古典卜卦占星）、tarot（塔罗）、lenormand（雷诺曼）、runes（卢恩符文）、ziwei-cards（紫微牌）、yapai（牙牌神数）、ssgw（三山灵签）、sanshan-shengbei（三山圣筶）、zhuge（诸葛神数）、taiyi（太乙神数）、random-divination（随机起卦）。',
     '   - 个人命盘类（需出生日期时间与性别；可通过 list_personal_cases 查询本轮已附加档案）：bazi（八字）、ziwei（紫微斗数）、bazi-ziwei（星平合参）、astrolabe（西洋星盘）、qizheng（七政四余）、vedic（印度占星）、suyao（宿曜占星）、human-design（人类图）、maya（玛雅历）、qimen-lifetime（奇门终身）、minglu（综合命录）、fortune（日运/月运/年运，可传个人档案也可不传看通用运势）。',
-    '   - 实用类：almanac（择吉万年历）、residential/bazhai/xuankong（风水）、chinese-name（姓名分析）、chinese-naming（起名方案）、character-query（汉字字典）、number-energy（数字能量）、zhouyi（周易经文查询）、calendar（节气月相历法）。',
+    '   - 实用类：almanac（择吉万年历）、residential/bazhai/xuankong（风水）、chinese-name（姓名分析）、chinese-naming（起名方案）、character-query（汉字字典）、number-energy（数字能量）、zhouyi（周易经文查询）、calendar（公农历互转/节气/月相/真太阳时/日出光照/时间尺度）。',
     '3. 在不熟悉某个工具的具体入参结构时，先调用 get_method_schema（它会返回 example 和 schema），再调用 calculate。若 calculate 返回参数错误，请对照返回的 exampleInput 修正参数后重试。',
     '4. 同一盘面/卦象在多轮对话中继续追问不同方向时，优先用上次 calculate 返回的 repromptToken 调用 reprompt，不要重新起卦或重抽牌，除非用户明确要求重新占卜。',
     '5. 拿到工具返回的 summary、promptText 与可选 guardrails 后，直接沿用引擎既定盘面与指标推演作答：严禁重算、改盘或补造未给月份/古籍原文，严格遵守 guardrails 中的体系隔离、多候选禁私选与古籍/分页边界，跳过客套空话与原盘抄录；遇多候选时辰/区间先分述共同点与差异点再引导考时。排版清爽易读——首段先用单行引用块「> 一句话核心结论」直给结论，正文按板块独立换行以「## 标题」开头（不要把标题和正文写在同一行），用短要点拆解关键依据（先讲现实含义再括号点明信号，把【反证】转译为预警征兆），最后给 2–3 条可执行建议；仅涉财投、医疗、诉讼或安全时才附专业参考边界。',
@@ -58,7 +58,7 @@ export function compressApiHistoryToolOutputs(
   const keepCount = Number.isFinite(keepRecentToolMessages) ? Math.max(0, Math.floor(keepRecentToolMessages)) : 0;
   if (toolIndices.length <= keepCount) return [...history];
   const keepSet = new Set(keepCount > 0 ? toolIndices.slice(-keepCount) : []);
-  const fields = ['method', 'label', 'summary', 'repromptToken'] as const;
+  const fields = ['method', 'label', 'selectedMethod', 'currentTime', 'summary', 'repromptToken'] as const;
   return history.map((message, index) => {
     if (message.role !== 'tool' || keepSet.has(index) || message.content.length < 480) return message;
     const parsed = readJsonRecord(message.content);
@@ -230,6 +230,59 @@ export function fitAgentContext(
     return true;
   };
 
+  const preservedKeys = ['method', 'label', 'selectedMethod', 'currentTime', 'summary', 'repromptToken', 'guardrails'] as const;
+  const compactOversizedToolJson = (raw: string, budget: number): string | undefined => {
+    const parsed = readJsonRecord(raw);
+    if (!parsed || (!Object.hasOwn(parsed, 'promptText') && !Object.hasOwn(parsed, 'guardrails') && !Object.hasOwn(parsed, 'repromptToken'))) {
+      return undefined;
+    }
+    const base: Record<string, unknown> = {};
+    for (const key of preservedKeys) {
+      if (parsed[key] !== undefined && parsed[key] !== null) base[key] = parsed[key];
+    }
+    const rawPrompt = typeof parsed.promptText === 'string' ? parsed.promptText : '';
+    const buildPayload = (promptText: string, omittedChars: number): Record<string, unknown> => ({
+      ...base,
+      ...(rawPrompt ? { promptText } : {}),
+      ...(omittedChars > 0 ? {
+        promptTextTruncated: true,
+        promptTextOmittedChars: omittedChars,
+        truncatedNote: `完整盘面正文已按上下文上限裁剪（省略 ${omittedChars} 字），可凭 repromptToken 调用 reprompt 追问。`,
+      } : {}),
+    });
+    const fullProbe = JSON.stringify(buildPayload(rawPrompt, 0));
+    if (bytes(synthAssistant(fullProbe)) <= budget) return fullProbe;
+    const minProbe = JSON.stringify(buildPayload('', rawPrompt.length));
+    if (bytes(synthAssistant(minProbe)) > budget) {
+      // 极端小预算下优先保留令牌、方法与护栏摘要，避免截断 JSON。
+      const essential: Record<string, unknown> = {};
+      for (const key of ['method', 'label', 'selectedMethod', 'repromptToken', 'guardrails'] as const) {
+        if (parsed[key] !== undefined && parsed[key] !== null) essential[key] = parsed[key];
+      }
+      if (rawPrompt) essential.truncatedNote = `上下文上限不足，已省略正文 ${rawPrompt.length} 字，请凭 repromptToken 追问。`;
+      const essentialText = JSON.stringify(essential);
+      if (bytes(synthAssistant(essentialText)) <= budget) return essentialText;
+      return JSON.stringify({
+        method: parsed.method,
+        repromptToken: parsed.repromptToken,
+        guardrails: typeof parsed.guardrails === 'string' ? parsed.guardrails.slice(0, 240) : undefined,
+        truncatedNote: `上下文空间不足，已省略正文 ${rawPrompt.length} 字。`,
+      });
+    }
+    const linesOfPrompt = rawPrompt.split('\n');
+    let low = 0;
+    let high = linesOfPrompt.length;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      const snippet = linesOfPrompt.slice(0, mid).join('\n');
+      const probe = JSON.stringify(buildPayload(snippet, rawPrompt.length - snippet.length));
+      if (bytes(synthAssistant(probe)) <= budget) low = mid;
+      else high = mid - 1;
+    }
+    const keptText = linesOfPrompt.slice(0, low).join('\n');
+    return JSON.stringify(buildPayload(keptText, rawPrompt.length - keptText.length));
+  };
+
   for (const group of currentGroups.reverse()) {
     if (keep(group)) continue;
     if (!retained.length) {
@@ -237,6 +290,19 @@ export function fitAgentContext(
       const lines = [header];
       for (const message of group) {
         if (!message.content) continue;
+        const nextBudget = remaining - bytes(synthAssistant(lines.join('\n')));
+        if (message.role === 'tool') {
+          const compactJson = compactOversizedToolJson(message.content, Math.max(0, nextBudget + 64));
+          if (compactJson && bytes(synthAssistant([...lines, compactJson].join('\n'))) <= remaining) {
+            lines.push(compactJson);
+            continue;
+          }
+          if (compactJson && lines.length === 1 && bytes(synthAssistant(compactJson)) <= remaining) {
+            lines.length = 0;
+            lines.push(compactJson);
+            continue;
+          }
+        }
         const candidate = message.content.slice(0, 1_024);
         const nextContent = [...lines, candidate].join('\n');
         if (bytes(synthAssistant(nextContent)) <= remaining) {
@@ -256,7 +322,7 @@ export function fitAgentContext(
           break;
         }
       }
-      if (lines.length > 1 && keep([synthAssistant(lines.join('\n'))])) continue;
+      if (lines.length > 0 && !(lines.length === 1 && lines[0] === header) && keep([synthAssistant(lines.join('\n'))])) continue;
     }
     break;
   }
@@ -289,8 +355,29 @@ export async function buildLocalRouterHintForAgent(userText: string): Promise<st
     if (plan.analysis.extractedBirth.isTwoPerson) {
       lines.push('检测到双人合盘诉求：若双方档案均已附加，可直接传 caseId + partnerCaseId 调用对应合盘工具。');
     }
-    if (plan.analysis.fortuneScope.explicitYears.length > 0) {
-      lines.push(`关注年份：${plan.analysis.fortuneScope.explicitYears.join('、')} 年`);
+    if (plan.analysis.extractedBirth.profiles.length > 0) {
+      lines.push(`已提取生辰线索：${plan.analysis.extractedBirth.profiles.map((p) => p.summary).join('；')}`);
+    }
+    const scope = plan.analysis.fortuneScope;
+    if (scope.calendarPeriods?.note) {
+      lines.push(scope.calendarPeriods.note);
+    }
+    if (scope.explicitAges?.length) {
+      const ageRule = scope.explicitAgeSystem === 'fullYears' ? '周岁' : scope.explicitAgeSystem === 'nominalAge' ? '虚岁' : '岁';
+      lines.push(`关注年龄：${scope.explicitAges.join('、')}${ageRule}`);
+    }
+    if (scope.explicitMonths?.length) {
+      lines.push(`关注月份：${scope.explicitMonths.map((m) => `${m.year}年${m.month}月`).join('、')}`);
+    }
+    if (scope.dates.length > 0 && scope.dates.length <= 14) {
+      lines.push(`关注日期：${scope.dates.map((d) => `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`).join('、')}`);
+    } else if (scope.dates.length > 14) {
+      const first = scope.dates[0]!;
+      const last = scope.dates.at(-1)!;
+      lines.push(`关注日期区间：${first.year}-${String(first.month).padStart(2, '0')}-${String(first.day).padStart(2, '0')} 至 ${last.year}-${String(last.month).padStart(2, '0')}-${String(last.day).padStart(2, '0')}（共 ${scope.dates.length} 天）`);
+    }
+    if (scope.explicitYears.length > 0) {
+      lines.push(`关注年份：${scope.explicitYears.join('、')} 年`);
     }
     return lines.join('\n');
   } catch (err) {

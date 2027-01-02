@@ -422,6 +422,7 @@ const AGE_EXPR = new RegExp(String.raw`(?<![\d一二两三四五六七八九十�
 const SELF_REPORTED_AGE = /(?:我|本人|目前|现在|今年|现年|刚满|年龄|年纪|岁数|男|女)(?:是|为|已满|已经|已|才)?\s*[:：]?\s*(?:虚岁|周岁|实岁)?\s*$/u;
 export function requestedAges(text: string, maximumAge = 100) {
   const ages = new Set<number>();
+  const entryMap = new Map<string, { age: number; system?: 'fullYears' | 'nominalAge' }>();
   const query = text.replace(AGE_AFTER_SYSTEM, '$1$2岁');
   let invalid = false, full = false, nominal = false;
   const numberOf = (value: string) => {
@@ -437,13 +438,20 @@ export function requestedAges(text: string, maximumAge = 100) {
     if (!match[1] && SELF_REPORTED_AGE.test(prefix) && !/^\s*(?:那年|的?(?:运势|财运|事业|婚姻|工作)|时|的时候|左右|前后|前|后|适合|会|能否|怎么样|好不好)/u.test(after)) continue;
     const qualifier = (/[周实虚]岁\s*$/u.exec(prefix)?.[0] ?? '') + match[0]
       + (/^\s*[（(]?(?:按)?[周实虚]岁/u.exec(after)?.[0] ?? '');
-    full ||= /周岁|实岁/u.test(qualifier);
-    nominal ||= /虚岁/u.test(qualifier);
+    const isFull = /周岁|实岁/u.test(qualifier);
+    const isNominal = /虚岁/u.test(qualifier);
+    full ||= isFull;
+    nominal ||= isNominal;
+    const itemSystem = isNominal && !isFull ? 'nominalAge' as const : isFull && !isNominal ? 'fullYears' as const : undefined;
     const first = numberOf(match[1] ?? match[2]), last = numberOf(match[2]);
     if (!(first >= 1 && first <= last && last <= maximumAge)) { invalid = true; continue; }
-    for (let age = first; age <= last; age++) ages.add(age);
+    for (let age = first; age <= last; age++) {
+      ages.add(age);
+      const key = `${age}:${itemSystem ?? ''}`;
+      if (!entryMap.has(key)) entryMap.set(key, { age, ...(itemSystem && { system: itemSystem }) });
+    }
   }
-  return { ages: [...ages], mixed: full && nominal, invalid,
+  return { ages: [...ages], entries: [...entryMap.values()], mixed: full && nominal, invalid,
     system: nominal ? 'nominalAge' as const : full ? 'fullYears' as const : undefined };
 }
 const YEAR_RANGE = /([12]\d{3})\s*年?\s*(?:-|~|～|到|至)\s*([12]\d{3})\s*年?/g;

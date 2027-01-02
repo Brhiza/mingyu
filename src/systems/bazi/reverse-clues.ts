@@ -1,3 +1,4 @@
+import { formatCappedList } from '../shared/list-format';
 import { getSixtyCycleIndex, getYearSixtyCycle } from '../ganzhi-foundation';
 import { calculateDecadalRange } from '../luck';
 import { formatDecadalAgeRange } from './decadal-window';
@@ -10,9 +11,11 @@ import { extractAgeMentions } from '../minor-guard';
 import { divinationSubject, parseQuestionContext } from '../question-context';
 import { createUtcTimestamp, formatCivilDate, getCivilDateTimeAtFixedOffset } from '../shared/fixed-offset-time';
 import { trueSolarTime } from '../astronomy/true-solar';
+import { TRIPLE_PUNISH_GROUPS } from './cycle-signals';
 import { comparePillars } from './natal-facts';
 import { pillarLabels, pillarPositions } from './pillar-labels';
 import { buildPillarFact, resolveBaziTermTimestamp, type BaziPillar, type PillarName } from './pillars';
+import { yangRenBranchOf } from './shensha';
 
 export interface ReverseClueCandidate {
   start: string;
@@ -24,11 +27,64 @@ export interface ReverseClueCandidate {
   chinaDst?: { inDst: boolean; ambiguousFallback?: boolean };
 }
 
+function evaluateReverseEventTrigger(
+  eventId: string,
+  yp: BaziPillar,
+  cyclePillar: BaziPillar | null,
+  pillarFacts: Record<PillarName, BaziPillar>,
+): boolean {
+  const actives = [yp, ...(cyclePillar ? [cyclePillar] : [])];
+  const linked = (pos: PillarName, kinds: readonly string[]) =>
+    actives.some((active) => comparePillars(active, pillarFacts[pos]).some((r) => kinds.includes(r.kind)));
+  const hasGod = (pattern: RegExp) => actives.some((active) =>
+    pattern.test(active.tenGod) || pattern.test(active.hiddenStems[0]?.tenGod ?? ''));
+  const hasTriplePunish = (() => {
+    const natalSet = new Set(pillarPositions.map((p) => pillarFacts[p].zhi));
+    const allSet = new Set([...natalSet, ...actives.map((a) => a.zhi)]);
+    return TRIPLE_PUNISH_GROUPS.some((tp) =>
+      actives.some((a) => tp.members.includes(a.zhi))
+      && !tp.members.every((b) => natalSet.has(b))
+      && tp.members.every((b) => allSet.has(b)));
+  })();
+  const yangRen = yangRenBranchOf(pillarFacts.day);
+  const hitsYangRen = Boolean(yangRen && actives.some((a) => a.zhi === yangRen || comparePillars(a, { ...pillarFacts.day, zhi: yangRen }).some((r) => r.kind === 'liuchong')));
+  const yimaSet = new Set(['寅', '午', '戌'].includes(pillarFacts.day.zhi) ? ['申']
+    : ['申', '子', '辰'].includes(pillarFacts.day.zhi) ? ['寅']
+    : ['巳', '酉', '丑'].includes(pillarFacts.day.zhi) ? ['亥'] : ['巳']);
+  switch (eventId) {
+    case 'marriage':
+      return linked('day', ['liuhe', 'liuchong', 'tianhe', 'fuyin']) || hasGod(/财|官/u);
+    case 'exam':
+    case 'graduate':
+      return linked('month', ['liuhe', 'liuchong', 'tianhe']) || hasGod(/印|食|伤/u);
+    case 'childbirth':
+      return linked('hour', ['liuhe', 'liuchong', 'tianhe', 'fuyin']) || hasGod(/食|伤|官|杀/u);
+    case 'career':
+      return linked('month', ['liuhe', 'liuchong', 'tiankediChong', 'fuyin']) || hasGod(/官|杀|印|财/u);
+    case 'move':
+      return linked('day', ['liuchong', 'xing']) || linked('hour', ['liuchong', 'liuhe'])
+        || actives.some((a) => yimaSet.has(a.zhi));
+    case 'surgery':
+      return linked('day', ['tiankediChong', 'fuyin', 'liuchong', 'xing'])
+        || linked('month', ['tiankediChong', 'liuchong', 'xing'])
+        || hasTriplePunish || (hitsYangRen && hasGod(/七杀|偏官|伤官/u));
+    case 'lawsuit':
+      return linked('month', ['tiankediChong', 'liuchong', 'xing'])
+        || linked('day', ['tiankediChong', 'xing'])
+        || hasTriplePunish || hasGod(/七杀|伤官/u);
+    case 'retire':
+      return linked('month', ['liuchong', 'tiankediChong', 'fuyin'])
+        || linked('hour', ['liuhe', 'liuchong', 'fuyin']) || hasGod(/印|食/u);
+    default:
+      return false;
+  }
+}
+
 export interface ReverseClueData {
   input: {
     pillars: Record<PillarName, string>;
     longitude?: number;
-    rules?: BaziFlowRules;
+    rules?: BaziFlowRules & { fortuneRule?: 'exact-3days' | 'round-day' };
   };
   candidates: readonly ReverseClueCandidate[];
 }
@@ -235,7 +291,11 @@ export function buildBaziReverseCluesBlock(
         ? calculateDecadalRange([{
             startTimestamp: startTs, endTimestamp: endTs,
             monthCommander: getMonthCommanderAt(resolveBaziTermTimestamp(startTs, data.input.rules?.solarTermMode)),
-          }], reverseGender, { yearStem: pillarFacts.year.gan, monthPillar: pillarFacts.month.ganZhi })
+          }], reverseGender, {
+            yearStem: pillarFacts.year.gan,
+            monthPillar: pillarFacts.month.ganZhi,
+            fortuneRule: data.input.rules?.fortuneRule,
+          })
         : null;
       const tags = [
         item.startBoundary === '节气交接' || item.endBoundary === '节气交接' ? '涉节气交接' : '',
@@ -265,26 +325,34 @@ export function buildBaziReverseCluesBlock(
             let eventFitBonus = 0;
             const partYear = civilYear(y);
             const parts = timeline ? baziCycleWindows(partYear, timeline.cycles) : [];
-            // 题中只有公历年份；每段都呼应才加分，不能将同编号干支年当作整个公历年。
             const activeCycle = parts.length === 1 ? parts[0]?.cycle : undefined;
             const cyclePillar = activeCycle ? buildPillarFact(activeCycle.ganZhi, pillarFacts.day.gan, false) : null;
+            const splitCycleNotes: string[] = [];
             if (!warnings.length && !ageUncertain && evs.length && y > last) {
-              const evidence = yearsInBaziWindow(partYear, data.input.rules).map(year => {
-                const yp = buildPillarFact(getYearSixtyCycle(year), pillarFacts.day.gan, false);
-                const linked = (pillar: BaziPillar) => [yp, cyclePillar].some(active => active
-                  && comparePillars(active, pillar).some(r => r.kind === 'liuhe' || r.kind === 'liuchong'));
-                return {
-                  marriage: linked(pillarFacts.day) || /财|官/u.test(yp.tenGod) || /财|官/u.test(cyclePillar?.tenGod ?? ''),
-                  exam: linked(pillarFacts.month) || /印|食|伤/u.test(yp.tenGod) || cyclePillar?.tenGod.includes('印'),
-                };
-              });
-              if (evs.some(e => e.id === 'marriage') && evidence.every(part => part.marriage)) eventFitBonus += 10;
-              if (evs.some(e => e.id === 'exam') && evidence.every(part => part.exam)) eventFitBonus += 10;
+              const flowYears = yearsInBaziWindow(partYear, data.input.rules);
+              if (parts.length > 1 || parts[0]?.uncertain) {
+                for (const seg of parts) {
+                  const segCycle = seg.cycle ? buildPillarFact(seg.cycle.ganZhi, pillarFacts.day.gan, false) : null;
+                  const segHits = evs.filter((e) =>
+                    flowYears.every((fy) => evaluateReverseEventTrigger(e.id, buildPillarFact(getYearSixtyCycle(fy), pillarFacts.day.gan, false), segCycle, pillarFacts)));
+                  const label = seg.cycle ? `${seg.cycle.ganZhi}运` : seg.uncertain ? '交运未定' : '无大运';
+                  splitCycleNotes.push(`${baziIntervalText(seg)}${label}${segHits.length ? `(呼应${segHits.map((e) => e.label).join('/')})` : '(无明引)'}`);
+                }
+                if (parts.every((seg) => !seg.uncertain) && splitCycleNotes.every((n) => n.includes('(呼应'))) {
+                  eventFitBonus += 10;
+                }
+              } else {
+                const matchedEvs = evs.filter((e) =>
+                  flowYears.every((fy) => evaluateReverseEventTrigger(e.id, buildPillarFact(getYearSixtyCycle(fy), pillarFacts.day.gan, false), cyclePillar, pillarFacts)));
+                eventFitBonus += Math.min(20, matchedEvs.length * 10);
+              }
             }
             feasibility += (warnings.length ? -30 : !ageUncertain && evs.length && y > last ? 20 : 0) + eventFitBonus;
             const cycleTag = cyclePillar ? `·公历全年共行${cyclePillar.ganZhi}(${cyclePillar.tenGod})运`
-              : parts.length > 1 || parts[0]?.uncertain
-                ? `·${parts.map(p => baziIntervalText(p) + (p.cycle ? p.cycle.ganZhi + '运' : p.uncertain ? '交运未定' : '无大运')).join('、')}，分段不计大运加分` : '';
+              : splitCycleNotes.length
+                ? `·${splitCycleNotes.join('、')}`
+                : parts.length > 1 || parts[0]?.uncertain
+                  ? `·${parts.map(p => baziIntervalText(p) + (p.cycle ? p.cycle.ganZhi + '运' : p.uncertain ? '交运未定' : '无大运')).join('、')}` : '';
             checks.push(
               warnings.length
                 ? `${y}年约${ageLabel}周岁（${warnings.join('、')}）`
@@ -307,13 +375,14 @@ export function buildBaziReverseCluesBlock(
       );
     }
 
-    for (const entry of scored.slice(0, 8)) {
-      lines.push(`- 候选${entry.number}（${entry.item.start.slice(0, 19).replace('T', ' ')}，${entry.birthYear}年生${entry.tags.length ? `·${entry.tags.join('·')}` : ''}）：${entry.checks.join('；')}`);
-    }
-    if (scored.length > 8) {
-      const infeasibleTail = scored.slice(8).filter((e) => e.feasibility < 0).length;
-      lines.push(`- 其余 ${scored.length - 8} 段候选已按可行性排后${infeasibleTail ? `（其中 ${infeasibleTail} 段属时代/年龄明显冲突）` : ''}，可比照上述年代与年龄规则核对。`);
-    }
+    const infeasibleTail = scored.slice(8).filter((e) => e.feasibility < 0).length;
+    const candidateLines = formatCappedList(scored, 8, {
+      sep: '\n',
+      unit: '段',
+      render: (entry) => `- 候选${entry.number}（${entry.item.start.slice(0, 19).replace('T', ' ')}，${entry.birthYear}年生${entry.tags.length ? `·${entry.tags.join('·')}` : ''}）：${entry.checks.join('；')}`,
+      suffix: (total, shown) => `\n- （共${total}段，列前${shown}段${infeasibleTail ? `；其余中 ${infeasibleTail} 段属时代/年龄明显冲突` : ''}）`,
+    });
+    if (candidateLines) lines.push(candidateLines);
   }
 
   const candidateBirthYears = new Set(data.candidates.flatMap((c) => {
@@ -321,15 +390,22 @@ export function buildBaziReverseCluesBlock(
     return [first, last];
   }));
   const eventYears = years.filter((y) => !candidateBirthYears.has(y));
-  for (const y of eventYears.slice(0, 6)) {
-    const interval = civilYear(y);
-    for (const year of yearsInBaziWindow(interval, data.input.rules)) {
-      for (const span of clipFlowWindow(interval, baziYearWindow(year, year + 1, data.input.rules))) {
-        lines.push(`${baziIntervalText(span)} ${summarizeYearRelations(year, pillarFacts, eventsNearYear(trimmed, y, matchedEvents))}`);
+  const eventYearLines = formatCappedList(eventYears, 6, {
+    sep: '\n',
+    unit: '年',
+    render: (y) => {
+      const interval = civilYear(y);
+      const rows: string[] = [];
+      for (const year of yearsInBaziWindow(interval, data.input.rules)) {
+        for (const span of clipFlowWindow(interval, baziYearWindow(year, year + 1, data.input.rules))) {
+          rows.push(`${baziIntervalText(span)} ${summarizeYearRelations(year, pillarFacts, eventsNearYear(trimmed, y, matchedEvents))}`);
+        }
       }
-    }
-  }
-  if (eventYears.length > 6) lines.push(`另${eventYears.length - 6}个年份已参与候选比对，此处仅展开前6个公历年。`);
+      return rows.join('\n');
+    },
+    suffix: (total, shown) => `\n- （共${total}个事件年，展开前${shown}年）`,
+  });
+  if (eventYearLines) lines.push(eventYearLines);
   if (data.candidates.length === 1) lines.push(...ageChecks(data.candidates[0]!));
 
   if (!lines.length && matchedEvents.length && data.candidates.length === 1) {

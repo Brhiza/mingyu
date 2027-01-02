@@ -116,6 +116,7 @@ export function analyzeGrandTableauGeometry(
       cycle,
     });
   }
+  const targetCoords = cards.flatMap(({ id }, idx) => (activeIndicators.has(id) ? [{ id, ...indexToCoord(idx, layout) }] : []));
   const indicators = cards.flatMap(({ id }, idx) => {
     if (!activeIndicators.has(id)) return [];
     const { row, col, isFateRow } = indexToCoord(idx, layout);
@@ -131,8 +132,23 @@ export function analyzeGrandTableauGeometry(
       const index = coordToIndex(row + dr, col + dc, layout);
       return index === null ? [] : [index];
     });
+    const distances = targetCoords
+      .filter((other) => other.idx !== idx)
+      .map((other) => {
+        const rowDiff = other.row - row;
+        const colDiff = other.col - col;
+        const chebyshevDist = Math.max(Math.abs(rowDiff), Math.abs(colDiff));
+        const manhattanDist = Math.abs(rowDiff) + Math.abs(colDiff);
+        const zone = chebyshevDist <= 1 ? '近身' : chebyshevDist <= 3 ? '中距' : '远距';
+        const horiz = isFateRow || other.isFateRow
+          ? (colDiff < 0 ? '宿命左' : colDiff > 0 ? '宿命右' : '同列')
+          : (colDiff < 0 ? '左过去' : colDiff > 0 ? '右未来' : '同列');
+        const vert = rowDiff < 0 ? '上显意' : rowDiff > 0 ? '下根基' : '同行';
+        return { id: other.id, idx: other.idx, rowDiff, colDiff, chebyshevDist, manhattanDist, zone, side: `${horiz}·${vert}` };
+      })
+      .sort((a, b) => a.chebyshevDist - b.chebyshevDist || a.manhattanDist - b.manhattanDist);
     return [{
-      id, idx, knightIndices,
+      id, idx, knightIndices, distances,
       cross: {
         past: isFateRow ? [] : ray(0, -1).reverse(),
         future: isFateRow ? fateRowIndices.filter((index) => index !== idx) : ray(0, 1),

@@ -83,7 +83,7 @@ const sanitizeMinor = (text: string, isMinor: boolean) =>
 
 function prioritizeTopicFactors(factors: readonly FortuneScoreFactor[], overallScore: number, matchRe: RegExp) {
   const hit = (f: FortuneScoreFactor) => matchRe.test(`${f.label} ${f.detail}`);
-  const sorted = [...factors].sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact));
+  const sorted = [...factors].filter((f) => !/封顶/.test(f.label)).sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact));
   const matched = sorted.filter(hit);
   const negCap = overallScore < 60 ? 6 : 5;
   const posCap = overallScore < 60 ? 1 : 2;

@@ -2,7 +2,7 @@ import data from './data/bazi.json';
 import { baziAliases } from './data/matching.json';
 import { selectQiongtongExcerpt } from './bazi-qiongtong';
 import { createClassicMatcher, lookupClassic } from './selectors';
-import type { ClassicExcerpt } from './types';
+import { dedupeExcerpts, type ClassicExcerpt } from './types';
 
 export type BaziDitiansuiEntry = (typeof data.ditiansui)[keyof typeof data.ditiansui];
 export type BaziZipingPatternEntry = (typeof data.zipingPatterns)[keyof typeof data.zipingPatterns] & { category: '正格' | '变格' };
@@ -15,7 +15,7 @@ const classic = createClassicMatcher('bazi');
 export type BaziClassicsContext = {
   climateApplicability?: string; climateMissingInputs?: string[]; climateConflicts?: string[];
   patternStatus?: string; patternReason?: string; schools?: string[]; isUnknownTime?: boolean;
-  hasSevenKillFocus?: boolean;
+  hasSevenKillFocus?: boolean; secondaryPatterns?: readonly string[];
 };
 
 export function getBaziDitiansuiAdvice(dayMaster: string): BaziDitiansuiEntry | undefined {
@@ -57,7 +57,13 @@ export function selectBaziClassics(
   const entry = getBaziDitiansuiAdvice(dayMaster);
   const [book, chapter] = entry?.sourceBook.split('·') ?? [];
   const pattern = patternName && getBaziZipingPatternAdvice(patternName);
-  return [
+  const secondaryExcerpts = (context?.secondaryPatterns ?? []).flatMap((raw) => {
+    const clean = raw.trim();
+    const matched = clean && clean !== patternName?.trim() ? getBaziZipingPatternAdvice(clean) : undefined;
+    if (!matched || matched === pattern) return [];
+    return [patternExcerpt(matched, clean, { ...context, patternStatus: undefined, patternReason: undefined })];
+  });
+  return dedupeExcerpts([
     entry && classic('dayStem', {
       book, chapter, entry, school: school ?? '十干体象通论',
       variantNote: entry.stem === '庚' ? '部分《滴天髓阐微》通行本作「刚健为最」。' : undefined,
@@ -67,7 +73,9 @@ export function selectBaziClassics(
       applicability: climateApplicability, missingInputs: climateMissingInputs, conflicts: climateConflicts, isUnknownTime, schoolNote: school,
     }),
     patternName && pattern && patternExcerpt(pattern, patternName.trim(), context),
-    (context?.hasSevenKillFocus || (patternName && /偏官|七杀|阳刃/.test(patternName))) && classic('supplemental', {
+    ...secondaryExcerpts,
+    (context?.hasSevenKillFocus || (patternName && /偏官|七杀|阳刃/.test(patternName))
+      || secondaryExcerpts.some((ex) => /偏官|七杀|阳刃/.test(ex.condition ?? ''))) && classic('supplemental', {
       entry: data.verifiedSupplemental.yuanhai_pianguan,
       school: school ?? '宋明渊海子平/格局煞刃参论',
     }),
@@ -75,5 +83,5 @@ export function selectBaziClassics(
       entry: data.verifiedSupplemental.bingyao,
       school: school ?? '明清子平/神峰病药派',
     }),
-  ].filter((excerpt): excerpt is ClassicExcerpt => Boolean(excerpt));
+  ].filter((excerpt): excerpt is ClassicExcerpt => Boolean(excerpt)));
 }

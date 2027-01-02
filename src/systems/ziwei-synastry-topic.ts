@@ -1,3 +1,4 @@
+import { formatCappedList } from './shared/list-format';
 import catalog from './ziwei/data/independent-ziwei-synastry-catalog.json';
 import { isGenericOverviewOnly, parseQuestionContext, stripNegatedClauses } from './question-context';
 import { civilYmdFromIso, resolveIsMinor } from './minor-guard';
@@ -299,8 +300,8 @@ export function buildZiweiSynastryRelationshipBlock(
     ...(overlayLines.length ? overlayLines : ['  - 双方当前核心宫位未见直接同支叠合']),
     `核心宫位双向飞化牵引（直落或忌冲核心宫）：`,
     `  - 双向飞禄：${people.person1}→${people.person2}[${p1Lu.join('、') || '无'}] ｜ ${people.person2}→${people.person1}[${p2Lu.join('、') || '无'}]`,
-    `  - 双向飞权科：${people.person1}→${people.person2}[${p1QuanKe.slice(0, 6).join('、') || '无'}] ｜ ${people.person2}→${people.person1}[${p2QuanKe.slice(0, 6).join('、') || '无'}]`,
-    `  - 双向飞忌与叠忌承压：${coreJi.length ? coreJi.slice(0, 10).map(formatJiItem).join('；') : '未见飞忌或生年化忌直落/忌冲本关系核心宫位'}`,
+    `  - 双向飞权科：${people.person1}→${people.person2}[${formatCappedList(p1QuanKe, 6) || '无'}] ｜ ${people.person2}→${people.person1}[${formatCappedList(p2QuanKe, 6) || '无'}]`,
+    `  - 双向飞忌与叠忌承压：${coreJi.length ? formatCappedList(coreJi, 10, { sep: '；', unit: '条', render: formatJiItem }) : '未见飞忌或生年化忌直落/忌冲本关系核心宫位'}`,
     `  - 叠忌承压焦点：${stressJi.length ? stressJi.map((m) => {
       const from = m.direction === 'person1->person2' ? people.person1 : people.person2;
       const to = m.direction === 'person1->person2' ? people.person2 : people.person1;

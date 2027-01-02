@@ -7,7 +7,7 @@ import type { z } from 'zod';
 import { formatBeijingDateTime } from './shared/fixed-offset-time';
 import { formatSchoolGuidance } from '../prompt/prompt-selection';
 import { ziweiCardsInput } from '../schemas/divination';
-import { getProlepticGregorianDaySixtyCycle } from './calendar';
+import { getProlepticGregorianDaySixtyCycle, getSolarYmdHmsPillars } from './calendar';
 import { KE_MAP as controls, SHENG_MAP as generates } from './ganzhi-foundation';
 import { randomContext } from './random';
 import { drawWithoutReplacement } from './shared/deck-shuffle';
@@ -276,6 +276,48 @@ function renderPrompt(data: ZiweiCardsData, question: string, options: Input['pr
   const directionNote = buildZiweiCardsDirectionNote(data, question);
   const yearEndNote = buildZiweiCardsYearEndNote(data.snapshot.divinationTime, question);
   const beijing = formatBeijingDateTime(new Date(data.timestamp));
+  const decisionArmsSummary = data.spread === 'decision' && data.drawn.length >= 5
+    ? (() => {
+        const core = data.drawn[0]!;
+        const summarizeArm = (branch: string, pair: readonly [number, number]) => {
+          const cards3 = [core, data.drawn[pair[0]]!, data.drawn[pair[1]]!];
+          const elCounts = { 木: 0, 火: 0, 土: 0, 金: 0, 水: 0 };
+          const gpCounts = { major: 0, auspicious: 0, malefic: 0 };
+          let siHuaHits = 0;
+          for (const item of cards3) {
+            elCounts[item.card.element]++;
+            gpCounts[item.card.group]++;
+            if (item.siHua) siHuaHits++;
+          }
+          const elText = Object.entries(elCounts).filter(([, c]) => c > 0).map(([k, c]) => `${k}${c}`).join('/');
+          const g = data.drawn[pair[0]]!.card.element;
+          const cost = data.drawn[pair[1]]!.card.element;
+          const flow = g === cost ? '比和' : generates[g] === cost ? '机会生代价(耗力推进)' : generates[cost] === g ? '代价生机会(投入见效)' : controls[g] === cost ? '机会克代价' : '代价克机会';
+          return `${branch}案(含核心3张)：主${gpCounts.major}/吉${gpCounts.auspicious}/煞${gpCounts.malefic}｜五行[${elText}]｜机会→代价：${g}→${cost}(${flow})${siHuaHits ? `｜四化${siHuaHits}` : ''}`;
+        };
+        return `【两案分线统计】\n${summarizeArm(armA.branch, armA.pair)}\n${summarizeArm(armB.branch, armB.pair)}`;
+      })()
+    : '';
+  const timeStemResonance = data.enableSihua && data.siHuaStemSource === 'divination-day'
+    ? (() => {
+        try {
+          const bj = new Date(data.timestamp + 8 * 3_600_000);
+          const pillars = getSolarYmdHmsPillars(bj.getUTCFullYear(), bj.getUTCMonth() + 1, bj.getUTCDate(), bj.getUTCHours(), bj.getUTCMinutes(), bj.getUTCSeconds());
+          const layers = ([['年干', pillars.year[0]], ['月干', pillars.month[0]], ['时干', pillars.hour[0]]] as const).flatMap(([lbl, stem]) => {
+            const stars = STEM_MUTAGENS[stem as HeavenlyStem] ?? [];
+            const hits = data.drawn.flatMap((d) => {
+              const idx = stars.indexOf(d.card.nameZh);
+              return idx >= 0 ? [`${d.card.nameZh}化${MUTAGEN_LABELS[idx]}`] : [];
+            });
+            return hits.length ? [`${lbl}${stem}(${hits.join('、')})`] : [];
+          });
+          return layers.length ? `年月时干四化交叠参考（不改占日干主判）：${layers.join('；')}。` : '';
+        } catch (error) {
+          if (error instanceof DomainError) return '';
+          throw error;
+        }
+      })()
+    : '';
   const headMeta = [
     data.deckScope === 'major' ? `牌组：${ZIWEI_CARD_DECK_LABELS[data.deckScope]}` : '',
     `占时：${data.snapshot.divinationTime.endsWith('Z') ? `${beijing}（北京时间）` : data.snapshot.divinationTime}`,
@@ -284,6 +326,7 @@ function renderPrompt(data: ZiweiCardsData, question: string, options: Input['pr
       : '',
     yearEndNote,
     `四化天干：${four}`,
+    timeStemResonance,
     elements ? `五行：${elements}` : '',
     groups ? `星群：${groups}` : '',
     !data.groupCounts.major ? '全辅煞无主星：按实际辅煞牌位参看，不补造主星。' : '',
@@ -302,6 +345,7 @@ ${data.spread === 'decision' ? '抉择牌位' : data.spread === 'five' ? '阵眼
 ${data.elementFlow.links.map(({ from, to, elements, relation }) => `- ${from}（${elements[0]}）${relation === '比和' ? '↔' : '→'} ${to}（${elements[1]}）：${relation}`).join('\n')}`
         : '',
       combinations ? `【经典组合与制衡】\n${combinations}` : '',
+      decisionArmsSummary,
       data.spread === 'decision' ? `【两案分别取共同核心复核】\n${decisionCombinations(data.drawn)}` : '',
       buildZiweiCardsTopicFocus(data, question),
       starCardEvidence(data, options?.schools),

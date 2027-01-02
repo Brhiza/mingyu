@@ -1,5 +1,7 @@
 import { formatOrb } from '../astronomy/circle-math';
 import { formatZodiacDegree } from '../astronomy/circle-math';
+import { formatCappedList } from '../shared/list-format';
+import { buildAstrolabeClassicalExtras, selectWindowLoosingOfBond } from './natal-extras';
 import { promptInlineValue } from '../../prompt/prompt-question';
 import copy from './astrolabe-interpretation.json';
 import astrolabeData from '../classics/data/astrolabe.json';
@@ -128,13 +130,11 @@ function formatClassicalDignities(
     lines.push(formatReceptionEntry(reception));
   }
   if (detailed && dignities.minorReceptions?.length) {
-    for (const reception of dignities.minorReceptions.slice(0, 8)) {
-      lines.push(`次级尊贵互容/接纳：${formatReceptionEntry(reception)}`);
-    }
+    lines.push(`次级尊贵互容/接纳：${formatCappedList(dignities.minorReceptions, 8, { sep: '；', unit: '组', render: formatReceptionEntry })}`);
   }
   const visibleStars = (dignities.fixedStars ?? []).filter((s) => detailed || s.orbDeg <= 1.0);
   if (visibleStars.length) {
-    lines.push(`${FIXED_STAR_RULE}合相：${visibleStars.slice(0, 6).map((s) => `${s.starNameZh}(${s.starSign}${formatZodiacDegree(s.starDegreeInSign, 2)}°)合${s.bodyNameZh}（偏差${formatOrb(s.orbDeg, 2)}°·${s.natureZh}）`).join('；')}。`);
+    lines.push(`${FIXED_STAR_RULE}合相：${formatCappedList(visibleStars, 6, { sep: '；', unit: '颗', render: (s) => `${s.starNameZh}(${s.starSign}${formatZodiacDegree(s.starDegreeInSign, 2)}°)合${s.bodyNameZh}（偏差${formatOrb(s.orbDeg, 2)}°·${s.natureZh}）` })}。`);
   }
   return lines.join('\n');
 }
@@ -250,8 +250,11 @@ export function renderAstrolabeIndependentData(
         const fmtSlot = (label: string, s: typeof sched.spirit) => {
           const l1 = s.activeL1 ? `L1 ${s.activeL1.signZh}(${s.activeL1.startDate}~${s.activeL1.endDate})` : '周期外';
           const l2 = s.activeL2 ? ` / L2 ${s.activeL2.signZh}(${s.activeL2.startDate}~${s.activeL2.endDate}${s.activeL2.isPostBond ? '·解绑后段' : ''})` : '';
-          const lb = s.loosingOfBondEvents.slice(0, 3).map((e) => `${e.lbJumpDate}(${e.l1SignZh}运 ${e.jumpFromSignZh}→${e.jumpToSignZh})`).join('；');
-          return `${label}（自${s.releasingStartSignZh}释放）：${l1}${l2}${lb ? `；LB：${lb}` : ''}`;
+          const targetYmd = Number.isFinite(parsedRef) ? new Date(parsedRef).toISOString().slice(0, 10) : data.basis.utcDateTime.slice(0, 10);
+          const { shown, total } = selectWindowLoosingOfBond(s.loosingOfBondEvents, targetYmd, 1, 3);
+          const lb = shown.map((e) => `${e.lbJumpDate}(${e.l1SignZh}运 ${e.jumpFromSignZh}→${e.jumpToSignZh})`).join('；');
+          const lbSuffix = total > shown.length ? `（全周期共${total}处）` : '';
+          return `${label}（自${s.releasingStartSignZh}释放）：${l1}${l2}${lb ? `；LB：${lb}${lbSuffix}` : ''}`;
         };
         const basis = Number.isFinite(parsedRef) ? '' : '无参考时刻，仅列出生瞬间的起始周期。\n';
         return `【黄道释放（Zodiacal Releasing L1/L2）】\n${basis}${fmtSlot('精神点', sched.spirit)}\n${fmtSlot('福点', sched.fortune)}`;
@@ -275,7 +278,7 @@ export function renderAstrolabeIndependentData(
       const prof = buildAstrolabeCompactProfection(data, question, renderOptions?.referenceTime, renderOptions?.timingMode, Boolean(autoTransitText));
       return prof ? `【小限与年运窗口（压平精要）】\n${prof}` : '';
     })(),
-    [flowText, fallbackZrText, autoTransitText].filter(Boolean).join('\n\n'),
+    [flowText, buildAstrolabeClassicalExtras(data.basis.julianDay, data.points, data.angles, isFullFlow || Boolean(wantsClassical)), fallbackZrText, autoTransitText].filter(Boolean).join('\n\n'),
     formatSchoolAlgorithmSection(evaluateAstrolabeSchoolAlgorithms(data, options?.schools, dignities, isMinor)),
     schools ? `【解读口径】\n${schools}` : '',
     formatAstrolabeClassics(options?.includeClassics, { ...data, classicalDignities: dignities }, options?.schools),

@@ -28,6 +28,7 @@ import { evaluateBaziZiweiTiming } from './bazi-ziwei-timing';
 import type {
   BaziCorroborationInput,
   BaziZiweiCorroborationResult,
+  ExtraCorroborationItem,
   GuiRenCorroborationResult,
   ShaYaoCorroborationResult,
   ZiweiCorroborationInput,
@@ -325,6 +326,64 @@ export function evaluateCrossSystemBalance(
   };
 }
 
+function evaluateExtraPairs(
+  bazi: BaziCorroborationInput,
+  ziwei: ZiweiCorroborationInput,
+): ExtraCorroborationItem[] {
+  const entries = bazi.shensha?.entries;
+  const palaces = ziwei.natal?.palaces;
+  if (bazi.isThreePillars || !Array.isArray(entries) || !hasCompleteZiweiOrigin(ziwei) || !palaces) return [];
+  const pairs = tables.extraPairs as ReadonlyArray<{
+    id: string;
+    label: string;
+    baziShensha: readonly string[];
+    ziweiStars: readonly string[];
+    matchMutagen?: string;
+  }>;
+  return pairs.map((pair) => {
+    const baziNames = new Set(pair.baziShensha);
+    const zwNames = new Set(pair.ziweiStars);
+    const baziBranches = new Set<string>();
+    const baziHits: string[] = [];
+    for (const entry of entries) {
+      if (!baziNames.has(entry.name)) continue;
+      const pos = entry.position as BaziPillarKey;
+      const branch = bazi.pillars[pos]?.zhi ?? entry.branch ?? '';
+      if (branch) baziBranches.add(branch);
+      const tag = `${entry.name}@${PILLAR_NAMES[pos]}${branch}`;
+      if (!baziHits.includes(tag)) baziHits.push(tag);
+    }
+    const zwBranches = new Set<string>();
+    const ziweiHits: string[] = [];
+    for (const p of palaces) {
+      for (const s of [...p.majorStars, ...p.minorStars, ...p.adjectiveStars]) {
+        const hit = zwNames.has(s.name) || (pair.matchMutagen && s.mutagen === pair.matchMutagen);
+        if (!hit) continue;
+        if (p.earthlyBranch) zwBranches.add(p.earthlyBranch);
+        const tag = `${s.name}${s.mutagen === pair.matchMutagen && pair.matchMutagen ? `化${s.mutagen}` : ''}@${p.name}${p.earthlyBranch ?? ''}`;
+        if (!ziweiHits.includes(tag)) ziweiHits.push(tag);
+      }
+    }
+    const overlap = [...baziBranches].filter((b) => zwBranches.has(b));
+    const sameBranch = overlap.length > 0;
+    const relation: ExtraCorroborationItem['relation'] = sameBranch
+      ? '同支共振'
+      : baziHits.length && ziweiHits.length
+        ? '同象呼应'
+        : baziHits.length || ziweiHits.length
+          ? '单盘独见'
+          : '双盘皆无';
+    const summary = sameBranch
+      ? `同落${overlap.join('/')}支（八字${baziHits.join('、')} × 紫微${ziweiHits.join('、')}）`
+      : relation === '同象呼应'
+        ? `八字${baziHits.join('、')}；紫微${ziweiHits.join('、')}`
+        : relation === '单盘独见'
+          ? `仅见${baziHits.length ? `八字${baziHits.join('、')}` : `紫微${ziweiHits.join('、')}`}`
+          : '双盘未见对应星煞';
+    return { id: pair.id, label: pair.label, baziHits, ziweiHits, sameBranch, relation, summary };
+  }).filter((item) => item.relation !== '双盘皆无');
+}
+
 /** 跨体系合参综合互证。 */
 export function evaluateBaziZiweiCorroboration(
   bazi: BaziCorroborationInput,
@@ -334,10 +393,12 @@ export function evaluateBaziZiweiCorroboration(
   const scopeMutagens = collectActiveMutagensByStarAndPalace(ziwei.reference);
   const shaYao = assessShaYao(bazi, ziwei, scopeMutagens);
   const guiRen = assessGuiRen(bazi, ziwei, scopeMutagens);
+  const extraCorroborations = evaluateExtraPairs(bazi, ziwei);
   const crossSystemBalance = evaluateCrossSystemBalance(bazi, ziwei, shaYao, guiRen);
   return {
     shaYao,
     guiRen,
+    ...(extraCorroborations.length ? { extraCorroborations } : {}),
     crossSystemBalance,
     ...(timing ? { timing } : {}),
     corroborationPoints: [shaYao.judgment, guiRen.judgment],

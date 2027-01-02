@@ -1,6 +1,7 @@
 import tables from './data/evidence-data.json';
 import { estimateYingQi } from './timing';
 import { getDirectionTiming } from './methods';
+import { effectiveDivinationTimestamp } from '../shared/divination-clock';
 import { evidenceText } from './evidence-text';
 import { buildMeihuaCalculation } from './calculation-evidence';
 import {
@@ -330,6 +331,8 @@ export function analyzeMeihuaEvidence(data: MeihuaData) {
     movingYaoIndex: data.movingYao.position, tiElement: data.tiGua.element, yongElement: data.yongGua.element,
     seasonState: data.analysis.tiSeasonState, ti: data.tiGua, yong: data.yongGua,
     changedTi: data.changedTiGua, changedYong: data.changedYongGua, interTi: data.interTiGua, interYong: data.interYongGua,
+    timestamp: effectiveDivinationTimestamp(data),
+    timezoneOffsetMinutes: data.calculation.timezoneOffsetMinutes,
   });
   return { calculationFact, calculationFacts, calculationSteps,
     candidateTriggers: timing.candidateTriggers, timingBoundary: timing.boundary,

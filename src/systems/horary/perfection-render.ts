@@ -1,6 +1,7 @@
 import { formatOrb } from '../astronomy/circle-math';
 import { timestampToJulianDay } from '../astronomy/ephemeris';
 import { zodiacSignIndex } from '../astronomy/circle-math';
+import { addCivilDays, getUtcDateParts, parseIsoTimestamp } from '../shared/fixed-offset-time';
 import { stripNegatedClauses, stripQuestionBackground } from '../question-context';
 import {
   CLASSICAL_PLANETS,
@@ -17,6 +18,65 @@ import {
   type PlanetHoraryStatus,
 } from './ephemeris-events';
 import { horaryAspectLookup, type RenderableHoraryData } from './reception-render';
+
+type SignModality = 'cardinal' | 'fixed' | 'mutable';
+type HouseAngularity = NonNullable<PlanetHoraryStatus['angularity']>;
+
+const MODALITY_ZH: Record<SignModality, string> = { cardinal: '本位', fixed: '固定', mutable: '变动' };
+const ANGULARITY_SHORT_ZH: Record<HouseAngularity, string> = { angular: '角宫', succedent: '续宫', cadent: '果宫' };
+
+/** William Lilly 经典 3×3 宫位×星座模式象征应期基准表（单位：度→日/周/月/年）。 */
+const LILLY_SYMBOLIC_TIMING: Record<HouseAngularity, Record<SignModality, { unitZh: string; daysPerDeg: number }>> = {
+  angular: {
+    cardinal: { unitZh: '天', daysPerDeg: 1 },
+    mutable: { unitZh: '周', daysPerDeg: 7 },
+    fixed: { unitZh: '月', daysPerDeg: 30 },
+  },
+  succedent: {
+    cardinal: { unitZh: '周', daysPerDeg: 7 },
+    mutable: { unitZh: '月', daysPerDeg: 30 },
+    fixed: { unitZh: '月', daysPerDeg: 30 },
+  },
+  cadent: {
+    cardinal: { unitZh: '月', daysPerDeg: 30 },
+    mutable: { unitZh: '月', daysPerDeg: 30 },
+    fixed: { unitZh: '年', daysPerDeg: 365 },
+  },
+};
+
+function signModality(signIndex: number): SignModality {
+  const m = ((signIndex % 3) + 3) % 3;
+  return m === 0 ? 'cardinal' : m === 1 ? 'fixed' : 'mutable';
+}
+
+function fmtCivilYmd(parts: { year: number; month: number; day: number }): string {
+  return `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
+}
+
+/** 按 Lilly 3×3 表将入相容许度折算为候选象征应期（非物理成相，供流派参考）。 */
+export function estimateHorarySymbolicTiming(
+  orbDeg: number,
+  utcIso: string,
+  candidates: readonly (PlanetHoraryStatus | undefined)[],
+): Array<{ planetZh: string; basisZh: string; amount: string; unitZh: string; approxDate: string | null }> {
+  const orb = Math.abs(orbDeg);
+  const castMs = parseIsoTimestamp(utcIso);
+  const baseDate = Number.isFinite(castMs) ? getUtcDateParts(new Date(castMs)) : null;
+  const amount = orb < 10 ? orb.toFixed(1) : String(Math.round(orb));
+  const seen = new Set<string>();
+  const out: Array<{ planetZh: string; basisZh: string; amount: string; unitZh: string; approxDate: string | null }> = [];
+  for (const st of candidates) {
+    if (!st || seen.has(st.planet)) continue;
+    seen.add(st.planet);
+    const mod = signModality(st.signIndex);
+    const rule = st.angularity ? LILLY_SYMBOLIC_TIMING[st.angularity][mod] : LILLY_SYMBOLIC_TIMING.succedent[mod];
+    const basisZh = st.angularity ? `${ANGULARITY_SHORT_ZH[st.angularity]}+${MODALITY_ZH[mod]}` : `宫退化+${MODALITY_ZH[mod]}`;
+    const offsetDays = Math.round(orb * rule.daysPerDeg);
+    const approxDate = baseDate ? fmtCivilYmd(addCivilDays(baseDate, offsetDays)) : null;
+    out.push({ planetZh: st.nameZh, basisZh, amount, unitZh: rule.unitZh, approxDate });
+  }
+  return out;
+}
 
 export function adjudicateHoraryPerfectionPath(data: RenderableHoraryData, question = ''): string {
   if (data.houseSystem === null) return '宫头退化，无法确定主客征象星，不作成事判断。';
@@ -41,7 +101,11 @@ export function adjudicateHoraryPerfectionPath(data: RenderableHoraryData, quest
       parts.push(`${directPerfect.key}有入相成事路径（${ASPECT_NAME_ZH[directPerfect.asp.aspect] ?? directPerfect.asp.aspect}，容许度${formatOrb(directPerfect.asp.orb)}°）`);
     }
     if (!lillyRejection && directPerfect.asp.phase !== 'exact') {
-      parts.push(`象征应期参考：入相容许度${formatOrb(directPerfect.asp.orb)}°可依征象星落宫（角快/续中/果缓）与星座（本位快/固定慢/变动居中）折算天/周/月级节点`);
+      const sym = estimateHorarySymbolicTiming(directPerfect.asp.orb, data.utcIso, [ql, qs]);
+      if (sym.length) {
+        const text = sym.map((s) => `${s.planetZh}[${s.basisZh}]≈${s.amount}${s.unitZh}${s.approxDate ? `(${s.approxDate})` : ''}`).join('／');
+        parts.push(`象征应期参考：入相容许度${formatOrb(directPerfect.asp.orb)}°（非物理成相，流派口径参考）：${text}`);
+      }
     }
   } else if (relays.length) {
     parts.push(`主征象无直成入相，由光线传递/收集间接牵线（${relays.length}条）`);

@@ -1,3 +1,4 @@
+import { formatCappedList } from '../shared/list-format';
 import { kvLines } from '../shared/declarative';
 import {
   ZIWEI_GOOD_AUX_STARS as GOOD_AUX_STARS,
@@ -218,12 +219,14 @@ export function buildZiweiStructureHighlights(palaces: readonly StructurePalaceI
     }
   }
 
+  const sortedOpp = [...oppMutagens].sort((a, b) => Number(b.includes('忌')) - Number(a.includes('忌')));
+  const sortedHidden = [...hiddenLinks].sort((a, b) => Number(b.includes('化忌')) - Number(a.includes('化忌')));
   return kvLines([
     ['- 空宫借星', emptyBorrows.length ? `${emptyBorrows.join('；')}。` : undefined],
     ['- 夹宫格局', flankingHits.length ? `${flankingHits.join('、')}。` : undefined],
     ['- 核心离心自化', selfMutagens.length ? `${selfMutagens.join('、')}。` : undefined],
-    ['- 对宫射入', oppMutagens.length ? `${oppMutagens.slice(0, 6).join('、')}。` : undefined],
-    ['- 暗合宫联动', hiddenLinks.length ? `${hiddenLinks.slice(0, 4).join('、')}。` : undefined],
+    ['- 对宫射入', sortedOpp.length ? `${formatCappedList(sortedOpp, 6)}。` : undefined],
+    ['- 暗合宫联动', sortedHidden.length ? `${formatCappedList(sortedHidden, 4)}。` : undefined],
   ]).join('\n');
 }
 

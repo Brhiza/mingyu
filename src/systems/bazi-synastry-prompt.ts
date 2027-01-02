@@ -10,8 +10,11 @@ import tables from './bazi/data/bazi-synastry-tables.json';
 import type { z } from 'zod';
 import type { baziSynastryIndependentInput } from '../schemas/birth';
 import { getBranchWuxing } from './ganzhi-foundation';
-import { resolveBaziDayHour } from './bazi/pillars';
-import { alternateDstClock, previousShichenLongitude, shichenBoundaryMinutes } from './shared/natal-boundary';
+import { comparePillars } from './bazi/natal-facts';
+import { buildPillarFact, resolveBaziDayHour } from './bazi/pillars';
+import { buildDayMasterStrength } from './bazi/strength';
+import { determineUsefulGod } from './bazi/useful-god';
+import { alternateDstClock, shichenBoundaryMinutes, shichenLongitudeWindow } from './shared/natal-boundary';
 import { formatCivilDateTime, formatCompactUtcOffset, HOUR_MS } from './shared/civil-time';
 import { baziSchools } from './bazi/prompt-options';
 import { summarizeClimate } from './bazi/climate';
@@ -169,8 +172,9 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
         const bTs = 'utcTimestamp' in chart.basis && typeof chart.basis.utcTimestamp === 'number'
           ? chart.basis.utcTimestamp
           : Date.parse(`${chart.basis.localDateTime}Z`) - chart.basis.timezone * HOUR_MS;
-        const cut = previousShichenLongitude(bTs, chart.basis.timezone, distToPrevOdd + new Date(bTs).getUTCSeconds() / 60);
-        if (cut) return `（未经真太阳时校正：约${cut.label}以西折真太阳时将退入前一时辰）`;
+        const sec = new Date(bTs).getUTCSeconds();
+        const win = shichenLongitudeWindow(bTs, chart.basis.timezone, hour, minute, sec);
+        return `（未经真太阳时校正：约${win.west.label}以西折真太阳时将退入前一时辰，约${win.east.label}以东进入下一时辰${win.crossesDateLine ? '；跨日界线' : ''}）`;
       }
       return '';
     })();
@@ -182,16 +186,45 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
       if (!alternative) return '';
       const { shifted: { hour: h, minute: min, second }, adjacent, crosses, timestamp } = alternative;
       // 子初退至亥时时需重新取日干。早子与晚子是否同日还取决于用户的换日规则。
-      const { hour: altHourGz } = resolveBaziDayHour(adjacent, data.input.rules ?? {});
+      const { day: altDayGz, hour: altHourGz } = resolveBaziDayHour(adjacent, data.input.rules ?? {});
       const targetBranch = altHourGz[1]!;
-      const cut = crosses ? null : previousShichenLongitude(timestamp, chart.basis.timezone, min + second / 60);
-      const cutLon = cut ? `（约${cut.label}以西，已计均时${cut.eot >= 0 ? '+' : ''}${cut.eot.toFixed(1)}分）` : '';
+      const win = crosses ? null : shichenLongitudeWindow(timestamp, chart.basis.timezone, h, min, second);
+      const cutLon = win ? `（约${win.west.label}以西，已计均时${win.eot >= 0 ? '+' : ''}${win.eot.toFixed(1)}分）` : '';
       const oldHourEl = getBranchWuxing(chart.pillars.hour.zhi);
       const newHourEl = getBranchWuxing(targetBranch);
-      const favShift = oldHourEl !== newHourEl
-        ? `（去${chart.pillars.hour.zhi}${oldHourEl}添${targetBranch}${newHourEl}，若退${altHourGz}，双盘跨柱合刑破同步重构，须重排核对）`
-        : '';
-      return `；减1小时约${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}${crosses ? '已退' : `紧邻换时分界${cutLon}，若偏西退`}入${targetBranch}时，时柱改「${altHourGz}」${favShift}且格局喜忌须重核`;
+      const partnerId: PersonId = id === 'person1' ? 'person2' : 'person1';
+      const partner = charts[partnerId];
+      const altDayPillar = altDayGz !== chart.pillars.day.ganZhi
+        ? buildPillarFact(altDayGz, altDayGz[0]!, true, data.input.rules?.earthRule)
+        : chart.pillars.day;
+      const altHourPillar = buildPillarFact(altHourGz, altDayPillar.gan, false, data.input.rules?.earthRule);
+      const altPillars = { ...chart.pillars, day: altDayPillar, hour: altHourPillar };
+      const altStrength = buildDayMasterStrength(altPillars, chart.monthCommander.stem);
+      const altUseful = determineUsefulGod({
+        pillars: altPillars,
+        strength: altStrength,
+        patternOverview: chart.patternOverview,
+        patternEvidence: chart.patternEvidence,
+        transformation: chart.transformation,
+        climate: chart.climate,
+        climateDecision: chart.climateDecision,
+        monthCommander: chart.monthCommander,
+      });
+      const oldCrossDay = comparePillars(chart.pillars.hour, partner.pillars.day).map((r) => r.name).join('/') || '平';
+      const newCrossDay = comparePillars(altHourPillar, partner.pillars.day).map((r) => r.name).join('/') || '平';
+      const oldCrossMonth = comparePillars(chart.pillars.hour, partner.pillars.month).map((r) => r.name).join('/') || '平';
+      const newCrossMonth = comparePillars(altHourPillar, partner.pillars.month).map((r) => r.name).join('/') || '平';
+      const relDiffParts = [
+        oldCrossDay !== newCrossDay ? `时×对方日${oldCrossDay}→${newCrossDay}` : '',
+        oldCrossMonth !== newCrossMonth ? `时×对方月${oldCrossMonth}→${newCrossMonth}` : '',
+      ].filter(Boolean);
+      const usefulChanged = altUseful.useful !== chart.usefulGod.useful
+        || altUseful.favorableWuxing.join('') !== chart.usefulGod.favorableWuxing.join('');
+      const favShift = `去${chart.pillars.hour.zhi}${oldHourEl}添${targetBranch}${newHourEl}`
+        + `${altDayGz !== chart.pillars.day.ganZhi ? `，日柱改${altDayGz}` : ''}`
+        + `，${usefulChanged ? `用神${chart.usefulGod.useful}→${altUseful.useful}(喜${altUseful.favorableWuxing.join('')})` : '用神不变'}`
+        + `${relDiffParts.length ? `，双盘跨柱合刑破同步重构：${relDiffParts.join('；')}` : '，时×对方日月关系不变'}`;
+      return `；减1小时约${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}${crosses ? '已退' : `紧邻换时分界${cutLon}，若偏西退`}入${targetBranch}时，时柱改「${altHourGz}」（${favShift}）`;
     })();
     const dstNote = cleanDst ? `（⚠️ ${cleanDst}${dstBoundaryAddon}）` : '';
     const climateStatus = chart.usefulGod.tradeoffAnalysis?.climateVsBalance.status;
@@ -306,16 +339,20 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
     const rows = sync.years.map((item) => {
       if ('reason' in item) return `${item.year} 年：${item.reason}`;
       const details = personIds.map((id) => {
-        const { dayun, yearTendency, spousePalaceRelations } = item[id];
+        const pInfo = item[id];
+        const { dayun, yearTendency, spousePalaceRelations } = pInfo;
+        const hiddenSpouse = 'hiddenSpouseNote' in pInfo && pInfo.hiddenSpouseNote ? `，${pInfo.hiddenSpouseNote}` : '';
         const branches = spousePalaceRelations.length ? `，日柱${spousePalaceRelations.join('、')}` : '';
-        return `${persons[id]}[${dayun === '童限' ? dayun : `大运${dayun}`}，流年${yearTendency}${branches}]`;
+        return `${persons[id]}[${dayun === '童限' ? dayun : `大运${dayun}`}，流年${yearTendency}${branches}${hiddenSpouse}]`;
       });
       const crossKey = `${item.person1.dayun}|${item.person2.dayun}|${item.crossDayunRelations.join('、')}`;
       const showCycleRel = item.crossDayunRelations.length > 0 && crossKey !== prevCrossKey;
       if (item.crossDayunRelations.length > 0) prevCrossKey = crossKey;
       const cycleRelations = showCycleRel ? `；大运关系：${item.crossDayunRelations.join('、')}` : '';
+      const crossForm = 'crossFormations' in item && Array.isArray(item.crossFormations) && item.crossFormations.length
+        ? `；跨盘引动：${item.crossFormations.join('、')}` : '';
       const resTag = 'resonanceWindow' in item && item.resonanceWindow ? `｜${item.resonanceWindow}` : '';
-      return `${item.year} ${item.yearGanZhi}年${item.span}（${item.syncAssessment}${resTag}）：${details.join('；')}${cycleRelations}。`;
+      return `${item.year} ${item.yearGanZhi}年${item.span}（${item.syncAssessment}${resTag}）：${details.join('；')}${cycleRelations}${crossForm}。`;
     });
     const winSummary = 'syncWindowsSummary' in sync && sync.syncWindowsSummary ? [`共振窗口提示：${sync.syncWindowsSummary}`] : [];
     return [`【双方多年流年同步（${sync.startYear}–${sync.endYear}）】`, ...winSummary, ...rows, sync.limitation].join('\n');

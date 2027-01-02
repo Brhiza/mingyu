@@ -3,7 +3,10 @@ import { fixIndex } from './ziwei/calendar';
 import { getLuYangTuoMaIndex, getLuanXiIndex } from './ziwei/stars';
 import { normalizeZiweiPalaceName, type EarthlyBranch, type HeavenlyStem } from './ziwei/index';
 import catalog from './ziwei/data/independent-ziwei-synastry-catalog.json';
-import type { ZiweiSynastryData, ZiweiSynastryPersonId } from './ziwei-synastry';
+import type { ZiweiExactData } from './ziwei';
+import type { ZiweiSynastryFlyingBalance } from './ziwei-synastry-balance';
+
+type SynastryPersonId = 'person1' | 'person2';
 
 export function isSynastryKeyPalace(name: string): boolean {
   return catalog.SELF_KEY_PALACES.includes(normalizeZiweiPalaceName(name));
@@ -32,7 +35,7 @@ export interface YearFlowMeta {
 }
 
 export interface PersonFlowMeta {
-  palaces: NonNullable<ZiweiSynastryData['selected']>['natal']['person1']['palaces'];
+  palaces: ZiweiExactData['natal']['palaces'];
   decBranch?: string;
   decPalName?: string;
   decJiStar?: string;
@@ -45,13 +48,13 @@ export interface PersonFlowMeta {
 
 /** 计算紫微双人合盘流运共振（大限/流年化忌交叉冲叠、禄煞交错锚点、事业/婚恋共振）。 */
 export function computeZiweiSynastryFlowResonances(params: {
-  selected: NonNullable<ZiweiSynastryData['selected']>;
-  people: Record<ZiweiSynastryPersonId, string>;
+  selected: { evidence: { flyingBalance: ZiweiSynastryFlyingBalance } };
+  people: Record<SynastryPersonId, string>;
   m1: PersonFlowMeta;
   m2: PersonFlowMeta;
   currentFlowYears: { person1: number; person2: number };
   periods: readonly { year: number; key: number; span: string }[];
-  currentYearJi: Record<ZiweiSynastryPersonId, { star: string; targetBranch: string } | undefined>;
+  currentYearJi: Record<SynastryPersonId, { star: string; targetBranch: string } | undefined>;
   isCareer: boolean;
   isMarriage: boolean;
   palLabel: (name: string) => string;
@@ -89,7 +92,7 @@ export function computeZiweiSynastryFlowResonances(params: {
       flowResonances.push(`${scopeTag}${actorName}化${jiStar}忌落${jiBranch}（叠${otherName}本${palLabel(otherPal?.name ?? jiBranch)}：${reasonText}）`);
     }
   };
-  const current = (meta: PersonFlowMeta, id: ZiweiSynastryPersonId) => ({
+  const current = (meta: PersonFlowMeta, id: SynastryPersonId) => ({
     yDecJi: meta.decJiStar, yDecJiBranch: meta.decJiBranch,
     yJi: currentYearJi[id]?.star, yJiBranch: currentYearJi[id]?.targetBranch,
   });

@@ -8,7 +8,7 @@ import {
   resolveHiddenCombinePalace,
 } from '../ziwei/palace-utils';
 import { analyzeZiweiPatternRelations } from '../ziwei-patterns';
-import { evaluateSchoolRules, clampScore, schoolNotes, renderNote, signals } from './shared';
+import { evaluateSchoolRules, clampScore, formatCappedList, schoolNotes, renderNote, signals } from './shared';
 
 const auspicious = new Set(['左辅', '右弼', '文昌', '文曲', '天魁', '天钺', '禄存', '天马']);
 const malefic = new Set(['擎羊', '陀罗', '火星', '铃星', '地空', '地劫']);
@@ -139,7 +139,8 @@ export function evaluateZiweiSchoolAlgorithms(
       const caseId = brightCount >= 2 && netGood > shaHits.length + badMutagens.length * 2 && !weakCount ? 'strong'
         : hasRisk ? netGood > 0 ? 'rescued' : 'blocked' : emptyCount >= 2 || weakCount > brightCount ? 'weak' : 'even';
       const verdict = renderNote(notes.sanheVerdicts[caseId], {
-        good: [...goodHits.slice(0, 3), ...goodMutagens].join('、'), bad: [...shaHits.slice(0, 3), ...badMutagens].join('、'),
+        good: [goodHits.length ? formatCappedList(goodHits, 3) : '', ...goodMutagens].filter(Boolean).join('、'),
+        bad: [shaHits.length ? formatCappedList(shaHits, 3) : '', ...badMutagens].filter(Boolean).join('、'),
       });
       const sanfang = effectiveEntries.map(({ palace, eff }) => {
         const stars = !eff.isBorrowed
@@ -153,7 +154,7 @@ export function evaluateZiweiSchoolAlgorithms(
         goodThree: goodHits.join('、'), badThree: shaHits.join('、'),
         goodTransformations: goodMutagens.join('、'), badTransformations: badMutagens.join('、'),
         transformationNote: mutagens.length ? '，生年四化见' + mutagens.join('、') : '',
-        patternNames: names((patterns ?? []).slice(0, 6)) || '未见特殊格局', verdict,
+        patternNames: patterns?.length ? formatCappedList(patterns, 6, { render: (p) => p.name, unit: '格' }) : '未见特殊格局', verdict,
         stance: {
           strong: '三方庙旺吉多煞轻', rescued: '成中有破·吉煞交战', blocked: '三方煞忌偏重',
           weak: '三方空陷偏重', even: '三方中和待运',
@@ -291,8 +292,8 @@ export function evaluateZiweiSchoolAlgorithms(
   }
   if (!shareOverlap && (favOverlayTags.length || riskOverlayTags.length)) {
     for (const item of results) {
-      if (favOverlayTags.length) item.structuredVerdict?.favorableSignals.push(...favOverlayTags.slice(0, 2));
-      if (riskOverlayTags.length) item.structuredVerdict?.riskSignals.push(...riskOverlayTags.slice(0, 2));
+      if (favOverlayTags.length) item.structuredVerdict?.favorableSignals.push(formatCappedList(favOverlayTags, 2));
+      if (riskOverlayTags.length) item.structuredVerdict?.riskSignals.push(formatCappedList(riskOverlayTags, 2));
     }
   }
   return results;

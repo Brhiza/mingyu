@@ -34,6 +34,14 @@ export interface HuangjiDateTimeForecast {
     dayOfYear: number;
     hourSegment: number;
     hourRange: string;
+    nextSwitches?: {
+      nextHourJingAt: string;
+      nextDailyAt?: string;
+      nextXunWeiAt?: string;
+      nextMonthJingAt?: string;
+      nextSolarTermName?: string;
+      nextSolarTermAt?: string;
+    };
   };
   hexagrams: {
     annual: HuangjiHexagramSummary & { year: number; ganzhi: string };
@@ -171,6 +179,51 @@ export function calculateHuangjiDateTimeForecast(
   const xunWei = changeLine(monthJing, xunWeiLine);
   const daily = advanceInCircle(monthJing, dayInJing);
   const hourJing = changeLine(daily, resolved.hourSegment);
+  const nextSwitches = (() => {
+    const beijing = getBeijingDate(date);
+    const msIntoBlock = ((hour % 4) * 3600 + minute * 60 + second) * 1000 + beijing.getUTCMilliseconds();
+    const nextHourJingAt = formatBeijingDateTime(getBeijingDate(new Date(date.getTime() + (4 * HOUR_MS - msIntoBlock))));
+    const refTs = (termReferenceDate ?? date).getTime();
+    const bounds = getSolarTermBoundaries(refTs);
+    const active = bounds.active;
+    const nextTerm = bounds.next;
+    const fmtUtc = (ts?: number) => ts !== undefined ? formatBeijingDateTime(getBeijingDate(new Date(ts))) : undefined;
+    const resolveTargetDayUtc = (targetDayIndex: number) => {
+      if (!active) return undefined;
+      const wrappedIndex = targetDayIndex % 360;
+      const targetTermIndex = Math.floor(wrappedIndex / 15);
+      const targetDayInTerm = (wrappedIndex % 15) + 1;
+      let cursor = active;
+      for (let step = 0; step < 6; step++) {
+        if (cursor.term.getIndex() === targetTermIndex && (targetDayIndex < 360 || step > 0)) {
+          const termNext = getSolarTermBoundaries(cursor.utcTimestamp + 1000).next;
+          const raw = cursor.utcTimestamp + (targetDayInTerm - 1) * MILLISECONDS_PER_DAY;
+          return fmtUtc(termNext && raw >= termNext.utcTimestamp ? termNext.utcTimestamp : raw);
+        }
+        const upcoming = getSolarTermBoundaries(cursor.utcTimestamp + 1000).next;
+        if (!upcoming) return undefined;
+        cursor = upcoming;
+      }
+      return undefined;
+    };
+    const nextDailyTs = active
+      ? (resolved.actualDayInSolarTerm < 15
+          ? (() => {
+              const raw = active.utcTimestamp + resolved.actualDayInSolarTerm * MILLISECONDS_PER_DAY;
+              return nextTerm && raw >= nextTerm.utcTimestamp ? nextTerm.utcTimestamp : raw;
+            })()
+          : nextTerm?.utcTimestamp)
+      : undefined;
+    const nextXunWeiDayIndex = (Math.floor(dayInJing / 10) + 1) * 10 + Math.floor(dayIndex / 60) * 60;
+    const nextMonthJingDayIndex = (Math.floor(dayIndex / 60) + 1) * 60;
+    return {
+      nextHourJingAt,
+      ...(nextDailyTs !== undefined ? { nextDailyAt: fmtUtc(nextDailyTs) } : {}),
+      ...(resolveTargetDayUtc(nextXunWeiDayIndex) ? { nextXunWeiAt: resolveTargetDayUtc(nextXunWeiDayIndex) } : {}),
+      ...(resolveTargetDayUtc(nextMonthJingDayIndex) ? { nextMonthJingAt: resolveTargetDayUtc(nextMonthJingDayIndex) } : {}),
+      ...(nextTerm ? { nextSolarTermName: nextTerm.term.getName(), nextSolarTermAt: fmtUtc(nextTerm.utcTimestamp) } : {}),
+    };
+  })();
 
   return {
     model: '经纬卦年月日时推衍',
@@ -178,7 +231,7 @@ export function calculateHuangjiDateTimeForecast(
       dateTime, ...(referenceDateTime ? { termReferenceDateTime: referenceDateTime } : {}),
       timezone, year, month, day, hour, minute, second,
     },
-    calendar,
+    calendar: { ...calendar, nextSwitches },
     hexagrams: { annual, monthJing, xunWei, daily, hourJing },
     calculationChain: [
       `${resolved.dateTime}按${referenceDateTime ? `真太阳时钟表起盘，节气参照实际占时${referenceDateTime}` : '北京时间起盘'}，定位于${resolved.activeSolarTerm}后第${resolved.actualDayInSolarTerm}日，对应皇极${resolved.monthBranch}月第${resolved.dayOfMonth}日`,

@@ -171,9 +171,20 @@ export interface GuiRenCorroborationResult {
   ziweiCheckStatus: 'checked' | 'origin-missing';
 }
 
+export interface ExtraCorroborationItem {
+  id: string;
+  label: string;
+  baziHits: string[];
+  ziweiHits: string[];
+  sameBranch: boolean;
+  relation: '同支共振' | '同象呼应' | '单盘独见' | '双盘皆无';
+  summary: string;
+}
+
 export interface BaziZiweiCorroborationResult {
   shaYao: ShaYaoCorroborationResult;
   guiRen: GuiRenCorroborationResult;
+  extraCorroborations?: ExtraCorroborationItem[];
   crossSystemBalance: CrossSystemBalanceResult;
   timing?: ReturnType<typeof evaluateBaziZiweiTiming>;
   corroborationPoints: string[];

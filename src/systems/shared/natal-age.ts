@@ -2,6 +2,8 @@ import { chinaDstCivilOffsetAt } from '../birth-time';
 import { civilYmdFromIso, computeExactAge, resolveIsMinor, type PartialBirthYmd } from '../minor-guard';
 import { civilDateAtReference, formatCivilDate, parseIsoTimestamp, type CivilDateParts, type CivilTimeZoneInput } from './civil-time';
 
+export { ageToSolarYearSpan, normalizeAgeSystem, type AgeCountingSystem, type AgeSolarYearSpan } from './age-normalize';
+
 type BirthZone = CivilTimeZoneInput & { applyChinaDst?: boolean };
 
 /** 周岁始终取出生地民用日期。排盘日、交节年和出生时偏移不能替代当地生日或参考日。 */

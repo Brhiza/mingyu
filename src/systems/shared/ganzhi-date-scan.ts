@@ -1,5 +1,16 @@
+import { inputError } from '../../core/domain-error-base';
 import { getNoonGregorianDaySixtyCycle } from '../calendar';
+import { SIXTY_CYCLE } from '../ganzhi-tables';
 import { createTimezoneOffsetReader, resolveCivilDateThreshold } from './civil-time';
+
+/** 返回给定日干支距离下一旬首日的天数（1..10）；非法干支抛输入校验错误。 */
+export function nextXunStartOffset(dayGanZhi: string): number {
+  const index = SIXTY_CYCLE.indexOf(dayGanZhi as (typeof SIXTY_CYCLE)[number]);
+  if (index < 0) {
+    throw inputError(`无效的六十甲子日干支：${dayGanZhi || '（空）'}。`, 'dayGanZhi');
+  }
+  return 10 - (index % 10);
+}
 
 export type GanzhiDateMatch = {
   date: string;
@@ -24,6 +35,8 @@ export function findNearestGanzhiDates(
     startOffsetDays?: number;
     timezoneOffsetMinutes?: number;
     timeZoneId?: string;
+    requireNextXun?: boolean;
+    dayGanZhi?: string;
   },
 ): GanzhiDateMatch[] {
   if (!Number.isFinite(startUtcMs)) return [];
@@ -31,10 +44,17 @@ export function findNearestGanzhiDates(
   const stemSet = options.stems ? new Set(options.stems) : null;
   const maxDays = options.maxDays ?? 60;
   const limit = options.limit ?? 2;
-  const startOffset = options.startOffsetDays ?? 1;
+  let startOffset = options.startOffsetDays ?? 1;
   const results: GanzhiDateMatch[] = [];
 
   const firstDay = chartCivilDayIndex(startUtcMs, options.timezoneOffsetMinutes);
+  if (options.requireNextXun) {
+    const baseGanZhi = options.dayGanZhi ?? (() => {
+      const baseDate = new Date(firstDay * 86_400_000);
+      return getNoonGregorianDaySixtyCycle(baseDate.getUTCFullYear(), baseDate.getUTCMonth() + 1, baseDate.getUTCDate());
+    })();
+    startOffset = Math.max(startOffset, nextXunStartOffset(baseGanZhi));
+  }
   const read = options.timeZoneId ? createTimezoneOffsetReader(options.timeZoneId) : undefined;
   for (let offset = startOffset; offset <= maxDays; offset++) {
     const d = new Date((firstDay + offset) * 86_400_000);

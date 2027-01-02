@@ -947,8 +947,8 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "divinationTime": "2026-06-15T04:00:00Z"
       },
-      "digest": "b80c761f7a25eafa69492d8a45a0e2c6c007d2fc3c8bda3e4c6f824427fc56b9",
-      "prompt": "fb93851412c0ad44f380456f817e6b9ae62d3738cb457797c88bb31ff74c4e4f"
+      "digest": "9445dabf58dff5607eba54b336ea85c91703506e9796057446fb649997fab7a6",
+      "prompt": "b4a304ab1c7c02d9659e86e4497b6986429c66943eced68e54b20e5160b68286"
     },
     {
       "method": "qimen",
@@ -963,8 +963,8 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "divinationTime": "2016-06-10T04:00:00Z"
       },
-      "digest": "aa02232178d180eabbd5507fc29c791b7a02d0398aa3c01f28ce3b6ecfa3c489",
-      "prompt": "c38a9b2d1a8f4a8ed7eace58a636dda03f6fec6d64384d26c5aabd38eb2bde80"
+      "digest": "8a1263a00d93aea79f5a0433b1fff738b9a1397c8760c6cb3dcd39abe1238fb1",
+      "prompt": "9bae825a7c0b7e3c63a47d2b3c167162f5ff7881daac48f502ebf59bd5504e88"
     },
     {
       "method": "qimen",
@@ -981,8 +981,8 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "divinationTime": "2024-02-04T08:30:00Z"
       },
-      "digest": "130069a67219d10a24bc2a52777ffc30d67a8d02ccead26dedc7b267dcffca55",
-      "prompt": "c2638a4a86452cfe9461c67c573ce075f80ff8699998e8aae5ae47ebfbe2a0a2"
+      "digest": "578499fc16b4a5c4b208638272e2297aae0d80168463a81fd3e9f2a309287a5c",
+      "prompt": "f00df32a10ae3a75cbbb9f3f8457e4f53d1f70d0fba6b6d649b76b1129bf68d1"
     },
     {
       "method": "qimen",
@@ -998,8 +998,8 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "divinationTime": "2026-06-15T04:00:00Z"
       },
-      "digest": "dfef1769b6b9d0b30ef0fd5833d0bdb647897145a9d30641370d93881e8b35ab",
-      "prompt": "5db282db4da76d03b449ea81c7498df67be37fdb9c79054ee686c71c89b12806"
+      "digest": "1240dc4c135a642ccb2b81d5b740deec86c1417921b7a09f85ab9702f4d45cc2",
+      "prompt": "ec3dafae9b359ea6ff85f95dcd2539e96b69a4d44cdfe5ff0c92a78925d9308d"
     },
     {
       "method": "qimen",
@@ -1012,8 +1012,8 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "divinationTime": "2016-06-10T04:00:00Z"
       },
-      "digest": "1e32977f0c12937367e814049ccdbe58ec9ebedf6ccd04c9c74551486c2ecab6",
-      "prompt": "bdaadcbb26f6316a659a96a8d4d9eb8320fc020b00ddc9f7e9d9c8229d9ba370"
+      "digest": "a8e1a4eb8b03f29b4aa6331ba59c0d809fc0eb9e3c523b11947de93e636f0918",
+      "prompt": "d2810a9339d7f1725055dae8eca25455cc0a2c1fdaa1b4ce78b58767abaa74a6"
     },
     {
       "method": "qimen",
@@ -1026,8 +1026,8 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "divinationTime": "2024-02-04T08:30:00Z"
       },
-      "digest": "6b87a233118947a108731f574e56299e0993ceebf7ea778ba92034b70dd4a7dd",
-      "prompt": "6dfe7a28d42a26d3d4d84982e68a0f59396e1c323f68088181ddbebaf71227f7"
+      "digest": "90138f22efdc284f2ccdea8bb3ffdf26b66c62ffc2d270e660ca72fad90bb36b",
+      "prompt": "426d3f6618cbba20b0d62bbb4a34c2a366d47ece64b39902f295d69856fbcb3c"
     },
     {
       "method": "qimen-lifetime",
@@ -1049,7 +1049,7 @@ describe("bazi ziwei qimen evidence", () => {
         "currentTime": "2026-06-15T04:00:00Z"
       },
       "digest": "0053d539d89cdf356303663b2560397cee3e11b1efb4c22ca79ccbf26116b194",
-      "prompt": "5258849e82db79b1fe580f1f4f5c6c8e59f62f32a77414d5f54ef05c83899c2a"
+      "prompt": "9e4a4403ca2bd7d39e7d28cd475a65bca5e46043a8119edb378e81fbc2357c63"
     }
   ] as const;
 

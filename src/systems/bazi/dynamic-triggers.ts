@@ -1,14 +1,14 @@
 import { pillarPositions as positions, pillarLabels as natalLabels } from './pillar-labels';
 import tables from './data/dynamic-triggers-tables.json';
-import { getSanxingPairType, isKe } from '../ganzhi-foundation';
-import { branchesClash, comparePillars, seasonalState } from './natal-facts';
+import { isKe } from '../ganzhi-foundation';
+import { branchesClash, comparePillars, matchSanhePair, seasonalState } from './natal-facts';
 import { findBaziFormationCompletions, type buildFortuneEvidence } from './fortune-evidence';
-import { TRIPLE_PUNISH_GROUPS } from './cycle-signals';
+import { classifyStorehouseClash, detectStemCompetition, STOREHOUSE_ELEMENTS, TRIPLE_PUNISH_GROUPS } from './cycle-signals';
 import type { BaziPillar, PillarName } from './pillars';
 
 type Pillars = Record<PillarName, BaziPillar>;
-type Layer = 'dayun' | 'year' | 'month';
-type AnyFortuneLayer = 'dayun' | 'year' | 'month' | 'day' | 'hour';
+type Layer = 'dayun' | 'year' | 'month' | 'day' | 'hour';
+type AnyFortuneLayer = Layer;
 const anyLayerLabels: Record<AnyFortuneLayer, string> = { dayun: '大运', year: '流年', month: '流月', day: '流日', hour: '流时' };
 const storehouseLabelMap: Record<string, string> = { 木: '木库', 火: '火库', 土: '土库', 金: '金库', 水: '水库' };
 const keyTenGodDomain = (tenGod: string) => {
@@ -26,9 +26,9 @@ export type BaziTriggerDirections = {
   conditionalUnfavorableStems?: readonly string[];
 };
 type DynamicPillars = Partial<Record<Layer, BaziPillar>>;
-const layers = ['dayun', 'year', 'month'] as const;
-const layerLabels = tables.layerLabels;
-const storehouseElements: Record<string, string> = tables.storehouseElements;
+const layers: readonly Layer[] = ['dayun', 'year', 'month', 'day', 'hour'];
+const layerLabels: Record<Layer, string> = { ...tables.layerLabels, day: '流日', hour: '流时' };
+const storehouseElements: Readonly<Record<string, string>> = STOREHOUSE_ELEMENTS;
 const tenGodFamilies: Record<string, string> = tables.tenGodFamilies;
 
 const concurrenceClassic = tables.concurrenceClassic;
@@ -60,9 +60,9 @@ function formationVerdict(evidence: FormationEvidence, scope: number) {
 }
 
 export function buildBaziDynamicTriggers(natal: Pillars, dynamic: DynamicPillars, directions?: BaziTriggerDirections, yangBlade?: () => boolean) {
-  const pillarPairs = layers.flatMap((layer) => {
-    const active = dynamic[layer];
-    if (!active) return [];
+  const activeLayers: readonly Layer[] = layers.filter((layer) => Boolean(dynamic[layer]));
+  const pillarPairs = activeLayers.flatMap((layer) => {
+    const active = dynamic[layer]!;
     return positions.flatMap((position) => {
       const original = natal[position];
       const relations = comparePillars(active, original);
@@ -113,10 +113,7 @@ export function buildBaziDynamicTriggers(natal: Pillars, dynamic: DynamicPillars
     };
   })() : null;
 
-  const active = layers.flatMap((layer) => {
-    const pillar = dynamic[layer];
-    return pillar ? [{ layer, branch: pillar.zhi, activeGanZhi: pillar.ganZhi }] : [];
-  });
+  const active = activeLayers.map((layer) => ({ layer, branch: dynamic[layer]!.zhi, activeGanZhi: dynamic[layer]!.ganZhi }));
   const natalBranches = new Set(positions.map((position) => natal[position].zhi));
   const sources = [
     ...positions.map((position) => ({ layer: 'natal' as const, position, pillar: natal[position] })),
@@ -159,38 +156,45 @@ export function buildBaziDynamicTriggers(natal: Pillars, dynamic: DynamicPillars
     const element = storehouseElements[original.zhi];
     if (!element) return [];
     const contributions = active.flatMap((item) => {
-      const clash = branchesClash(original.zhi, item.branch);
-      const xing = getSanxingPairType(original.zhi, item.branch);
-      if (!clash && (!xing || xing === '自刑')) return [];
-      return [{ ...item, relation: clash ? '六冲' as const : '相刑' as const }];
+      const info = classifyStorehouseClash(natal, position, item.branch);
+      if (!info) return [];
+      return [{ ...item, relation: info.relation }];
     });
     if (!contributions.length) return [];
-    const primary = contributions.find((item) => item.relation === '六冲') ?? contributions[0];
+    const primary = contributions.find((item) => item.relation === '六冲') ?? contributions[0]!;
     const { layer, activeGanZhi, branch: clashingBranch } = primary;
-    const openMode = primary.relation === '六冲' ? ('六冲开库' as const) : ('相刑开库' as const);
-    const natalClash = positions.some((other) => branchesClash(original.zhi, natal[other].zhi));
-    const natalOpened = natalClash || positions.some((other) => {
-      const xing = getSanxingPairType(original.zhi, natal[other].zhi);
-      return other !== position && xing && xing !== '自刑';
-    });
-    const season = seasonalState(natal.month.branchElement, element);
-    const exposedInNatal = positions.some((p) => natal[p].stemElement === element);
-    const tombOrTreasury: '库' | '墓' = ['旺', '相'].includes(season) || exposedInNatal ? '库' : '墓';
-    const clashSeverity = openMode === '相刑开库' ? '相刑引动'
-      : (natalClash || contributions.filter((entry) => entry.relation === '六冲').length >= 2) ? '过冲损根'
-        : tombOrTreasury === '墓' ? '墓逢冲受制' : '适度开库';
+    const info = classifyStorehouseClash(
+      natal,
+      position,
+      clashingBranch,
+      contributions.filter((entry) => entry.relation === '六冲').length,
+    )!;
     return [{
       stableKey: `墓库逢冲:${position}:${original.zhi}:${clashingBranch}`,
       layer, position, natalGanZhi: original.ganZhi, activeGanZhi, contributions,
       layers: contributions.map((item) => item.layer),
       name: '墓库逢冲' as const, storehouse: original.zhi, clashingBranch, storehouseElement: element,
-      openMode, natalOpened, natalClash, tombOrTreasury, clashSeverity,
+      openMode: info.openMode, natalOpened: info.natalOpened, natalClash: info.natalClash,
+      tombOrTreasury: info.tombOrTreasury, clashSeverity: info.clashSeverity,
       contents: original.hiddenStems.map((hidden) => ({ ...hidden, family: tenGodFamilies[hidden.tenGod] })),
     }];
   });
 
+  const stemCompetitions = activeLayers.flatMap((layer) => {
+    const target = dynamic[layer]!;
+    const pool = [
+      ...positions.map((pos) => ({ label: natalLabels[pos], stem: natal[pos].gan })),
+      ...activeLayers.filter((other) => layers.indexOf(other) < layers.indexOf(layer)).map((other) => ({ label: layerLabels[other], stem: dynamic[other]!.gan })),
+    ];
+    return detectStemCompetition(pool, target.gan, layerLabels[layer], new Set(directions?.favorableWuxing ?? [])).map((hit) => ({
+      layer,
+      activeGanZhi: target.ganZhi,
+      ...hit,
+    }));
+  });
+
   return {
-    pillarPairs, concurrence, cycleYearOpposition, formations, triplePunishments, storehouseClashes,
+    pillarPairs, concurrence, cycleYearOpposition, formations, triplePunishments, storehouseClashes, stemCompetitions,
     limitation: '三合三会补齐后按原局月令、透干及六冲列成化条件。三刑只记三支齐备，墓库刑冲须合参衰旺与喜忌。',
   };
 }
@@ -248,6 +252,7 @@ export function formatBaziDynamicTriggers(value: BaziDynamicTriggers, scope: num
         return `${layerLabels[layer]}${activeGanZhi}${relation === '相刑' ? '刑' : '冲'}本命${natalLabels[item.position]}${item.natalGanZhi}（${branch}${item.storehouse}${relation}，${item.storehouseElement}${item.tombOrTreasury}藏${item.contents.map((hidden) => hidden.stem + hidden.tenGod).join('、')}${stateTag}）`;
       });
     }),
+    ...(value.stemCompetitions ?? []).filter((item) => allowed(item.layer)).map((item) => item.text),
   ];
   return lines.join('；');
 }
@@ -280,10 +285,25 @@ export function formatBaziLayerMatrix(
     const hits = evidence.comparisons
       .filter((pair) => pair.source === id && pair.relations.length > 0)
       .map((pair) => `${natalTargetLabel(pair.target)}[${pair.relations.map((r) => r.name).join('、')}]`);
-    const store = positions
-      .filter((pos) => storehouseElements[natal[pos].zhi] && branchesClash(natal[pos].zhi, pillar.zhi))
-      .map((pos) => `冲${natalLabels[pos]}${storehouseLabelMap[storehouseElements[natal[pos].zhi]] ?? '墓库'}`);
-    const allHits = [...hits, ...store];
+    const favSet = new Set(directions?.favorableWuxing ?? []);
+    const store = positions.flatMap((pos) => {
+      const info = classifyStorehouseClash(natal, pos, pillar.zhi);
+      if (!info) return [];
+      const action = info.relation === '六冲' ? '冲' : '刑';
+      const label = storehouseLabelMap[info.storehouseElement] ?? '墓库';
+      const state = info.clashSeverity === '过冲损根' ? '(过冲损根)' : info.tombOrTreasury === '墓' && info.relation === '六冲' ? '(衰墓)' : info.relation === '相刑' ? '(刑动)' : '';
+      return [`${action}${natalLabels[pos]}${label}${state}`];
+    });
+    const stemPool = [
+      ...positions.map((pos) => ({ label: natalLabels[pos], stem: natal[pos].gan })),
+      ...activeLayers.filter((other) => other.id !== id).map((other) => ({ label: anyLayerLabels[other.id], stem: other.pillar.gan })),
+    ];
+    const compTags = detectStemCompetition(stemPool, pillar.gan, anyLayerLabels[id], favSet).map((c) => c.text);
+    const gongheTags = positions.flatMap((pos) => {
+      const pair = matchSanhePair(natal[pos].zhi, pillar.zhi);
+      return pair?.kind === 'gonghe' ? [`与${natalLabels[pos]}拱${pair.element}(待${pair.mid}填)`] : [];
+    });
+    const allHits = [...hits, ...store, ...compTags, ...gongheTags];
     return `${anyLayerLabels[id]}${pillar.ganZhi}［干${stemTag}/支${branchTag}·引动${activeFamilies}］：${allHits.length ? allHits.join('；') : '与原局无直接刑冲合害'}`;
   });
   const formLines = evidence.formations.map((item) =>

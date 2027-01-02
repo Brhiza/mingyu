@@ -6,6 +6,7 @@ import { LIUREN_RI_DE, LU_SHEN, SANHE_SHENSHA } from '../shared/shensha-tables';
 import { getBranchWuxing, getStemWuxing, isChong, isHe, isKe, isSheng, isXing } from '../calendar';
 import { getDayStemResidence } from './plate';
 import { matchLiurenBifaRules } from './bifa-rules';
+import { findNearestGanzhiDates, formatNearestGanzhiMatches } from '../shared/ganzhi-date-scan';
 import type { LiurenData } from './types';
 
 const dayRelationText = catalog.dayRelationText;
@@ -139,7 +140,10 @@ export function buildLiurenPatternRelations(data: LiurenData, question = '', bif
   ];
   for (const sh of sanheDefs) {
     const present = sh.members.filter((b) => nodeBranchSet.has(b));
-    if (present.length === 2) {
+    if (present.length === 3) {
+      const rolesText = sh.members.map((b) => uniqByBranch.get(b) ?? b).join('/');
+      pairTags.add(`${sh.members.join('')}三合${sh.name}(${rolesText})`);
+    } else if (present.length === 2) {
       const rolesText = present.map((b) => uniqByBranch.get(b) ?? b).join('/');
       pairTags.add(`${present.join('')}半合${sh.name}(${rolesText})`);
     }
@@ -289,31 +293,52 @@ export function buildLiurenPatternRelations(data: LiurenData, question = '', bif
 
   const factorsLine = `关键制衡因子：${factors.length ? factors.join('；') : '三传无空亡破损，禄德马未见明显冲克空亡'}。`;
 
+  const baseTs = data.termReferenceTimestamp ?? data.timestamp;
+  const nearDate = (branches: readonly string[], requireNextXun = false) => {
+    const clean = [...new Set(branches.filter(Boolean))];
+    if (!clean.length || !Number.isFinite(baseTs)) return '';
+    const matches = findNearestGanzhiDates(baseTs, {
+      branches: clean,
+      timezoneOffsetMinutes: data.timezoneOffsetMinutes ?? 480,
+      maxDays: 60,
+      limit: 1,
+      requireNextXun,
+      dayGanZhi: data.ganzhi.day,
+    });
+    const text = formatNearestGanzhiMatches(matches);
+    return text ? `(${text})` : '';
+  };
   const yingQiParts: string[] = [];
-  if (chu?.isVoid) yingQiParts.push(`初传${chu.branch}空亡→待${chu.branch}（填实）或${LIUCHONG_MAP[chu.branch as EarthlyBranch]}（冲空）`);
-  else if (chu) {
+  if (chu?.isVoid) {
+    const clash = LIUCHONG_MAP[chu.branch as EarthlyBranch];
+    yingQiParts.push(`初传${chu.branch}空亡→待${chu.branch}（填实${nearDate([chu.branch], true)}）或${clash}（冲空${nearDate([clash])}）`);
+  } else if (chu) {
     const chuGround = data.heavenlyPlate.find((p) => p.branch === chu.branch)?.under;
     const chuGroundVoid = Boolean(chuGround && data.xunKong?.includes(chuGround));
     const dayResVoid = Boolean(dayStemRes && data.xunKong?.includes(dayStemRes));
     if (chuGroundVoid || dayResVoid) {
-      const targetEmpty = dayStemRes && data.xunKong?.includes(dayStemRes) ? dayStemRes : chuGround!;
-      yingQiParts.push(`发端看初传${chu.branch}（${chuGroundVoid ? `坐地盘${chuGround}陷空` : ''}${chuGroundVoid && dayResVoid ? '兼' : ''}${dayResVoid ? `日干寄${dayStemRes}旬空` : ''}→待${targetEmpty}出空填实或${LIUCHONG_MAP[targetEmpty as EarthlyBranch]}冲实）`);
+      const emptyBranches = [...new Set([dayResVoid ? dayStemRes! : '', chuGroundVoid ? chuGround! : ''].filter(Boolean))];
+      const clashBranches = emptyBranches.map((b) => LIUCHONG_MAP[b as EarthlyBranch]).filter(Boolean);
+      yingQiParts.push(
+        `发端看初传${chu.branch}（${chuGroundVoid ? `坐地盘${chuGround}陷空` : ''}${chuGroundVoid && dayResVoid ? '兼' : ''}${dayResVoid ? `日干寄${dayStemRes}旬空` : ''}→待${emptyBranches.join('/')}出空填实${nearDate(emptyBranches, true)}或${clashBranches.join('/')}冲实${nearDate(clashBranches)}）`,
+      );
     } else {
-      yingQiParts.push(`发端看初传${chu.branch}值/合之期`);
+      yingQiParts.push(`发端看初传${chu.branch}值/合之期${nearDate([chu.branch])}`);
     }
   }
-  if (mo?.isVoid) yingQiParts.push(`末传${mo.branch}空亡→归宿待${mo.branch}出空填实`);
+  if (mo?.isVoid) yingQiParts.push(`末传${mo.branch}空亡→归宿待${mo.branch}出空填实${nearDate([mo.branch], true)}`);
   else if (mo && mo.branch !== chu?.branch) {
     const moEl = getBranchWuxing(mo.branch);
     const dayStemEl = getStemWuxing(dayStem);
     const moRel = moEl && dayStemEl
       ? (isSheng(moEl, dayStemEl) ? '（生干贵人收尾）' : isKe(moEl, dayStemEl) ? '（克干官鬼收压）' : isKe(dayStemEl, moEl) ? '（日克财归）' : isSheng(dayStemEl, moEl) ? '（脱气泄耗）' : '（比和助身）')
       : '';
-    yingQiParts.push(`收尾归宿看末传${mo.branch}${moRel}`);
+    yingQiParts.push(`收尾归宿看末传${mo.branch}${moRel}${nearDate([mo.branch])}`);
   }
   const yimaBranch = SANHE_SHENSHA[dayBranch]?.yima;
   if (yimaBranch && data.threeTransmissions.some((t) => t.branch === yimaBranch)) {
-    yingQiParts.push(`驿马${yimaBranch}入传，应期偏快`);
+    const yimaClash = LIUCHONG_MAP[yimaBranch as EarthlyBranch];
+    yingQiParts.push(`驿马${yimaBranch}入传，应期偏快（逢${yimaClash}冲动${nearDate([yimaClash])}）`);
   }
   const yingQiLine = yingQiParts.length ? `应期地支候选窗：${yingQiParts.join('；')}。` : '';
 
