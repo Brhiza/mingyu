@@ -157,10 +157,9 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
     return updateFloorPlan(buildCompassMovePatch(point, renderedCompassSize));
   };
 
-  const handleStageClickForMarker = async (e: React.MouseEvent<HTMLDivElement>) => {
-    const point = activeMarkerTool ? getStagePointPct(stageRef.current, e.clientX, e.clientY) : undefined;
-    if (!activeMarkerTool || !point) return;
-    const nextMarker = buildPlacedFloorMarker(activeMarkerTool, point.x, point.y);
+  const placeActiveMarkerAt = async (x: number, y: number) => {
+    if (!activeMarkerTool) return;
+    const nextMarker = buildPlacedFloorMarker(activeMarkerTool, x, y);
     setActiveMarkerTool(null);
     let full = false;
     const saved = await onUpdateProfile((live) => {
@@ -169,6 +168,25 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
       return next;
     });
     if (saved) setMessage(full ? `户型图最多可添加 ${MAX_FLOOR_PLAN_MARKERS} 个标记，请先删除一个标记。` : '');
+  };
+
+  const handleStageClickForMarker = async (e: React.MouseEvent<HTMLDivElement>) => {
+    const point = activeMarkerTool ? getStagePointPct(stageRef.current, e.clientX, e.clientY) : undefined;
+    if (!activeMarkerTool || !point) return;
+    await placeActiveMarkerAt(point.x, point.y);
+  };
+
+  const handleStageKeyDownForMarker = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!activeMarkerTool) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      setActiveMarkerTool(null);
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      void placeActiveMarkerAt(50, 50);
+    }
   };
 
   const rejectedVectorIdRef = React.useRef<string | null>(null);
@@ -342,10 +360,15 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
           </button>;
         })}
       </div>
-      <div ref={stageRef} onClick={handleStageClickForMarker}
+      <div ref={stageRef} onClick={handleStageClickForMarker} onKeyDown={handleStageKeyDownForMarker}
+        role={activeMarkerTool ? 'application' : 'region'}
+        tabIndex={activeMarkerTool ? 0 : undefined}
+        aria-label={activeMarkerTool
+          ? `户型图标注画布：点击位置或按回车在画布中央放置「${FLOOR_MARKER_META.find((item) => item.kind === activeMarkerTool)?.label ?? activeMarkerTool}」，按 Esc 取消`
+          : '户型图与罗盘叠加预览'}
         className={cn(
           'fs-floor-stage relative mx-auto min-h-[260px] max-h-[58dvh] w-full touch-none overflow-hidden rounded-[12px] border border-border bg-muted',
-          !hasImage && 'bg-[#faf8f4]',
+          !hasImage && 'bg-[var(--surface-soft)]',
           activeMarkerTool && 'cursor-crosshair ring-2 ring-primary',
         )} style={buildFloorPlanStageStyle(hasImage, fp)}>
         {hasImage ? <img src={imageUrl} alt="户型图" draggable={false}

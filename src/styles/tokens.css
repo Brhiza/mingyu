@@ -23,6 +23,7 @@
   --accent-soft: color-mix(in srgb, var(--accent) calc(var(--accent-soft-opacity, 0.09) * 100%), transparent);
   --accent-soft-strong: color-mix(in srgb, var(--accent) calc(var(--accent-soft-strong-opacity, 0.16) * 100%), transparent);
   --accent-contrast: #ffffff;
+  --accent-text: var(--accent-strong);
   --secondary: #9a7740;
   --secondary-strong: #7d5d2c;
   --secondary-soft: color-mix(in srgb, var(--secondary) 12%, transparent);
@@ -128,6 +129,7 @@
   --accent-deep: #f4a496;
   --accent-surface-solid: #361a16;
   --accent-contrast: #ffffff;
+  --accent-text: color-mix(in srgb, var(--accent) 82%, var(--text-strong));
   --secondary: #c9a461;
   --secondary-strong: #dcc088;
   --secondary-soft: color-mix(in srgb, var(--secondary) 16%, transparent);
@@ -161,10 +163,16 @@
   --surface-highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 :root[data-theme='dark'] { @apply dark-palette-blossom; }
+:root[data-theme='dark'] :is(.text-primary-strong, .text-\[var\(--accent-strong\)\]) {
+  color: var(--accent-text);
+}
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     @apply dark-palette-blossom;
+  }
+  :root:not([data-theme='light']) :is(.text-primary-strong, .text-\[var\(--accent-strong\)\]) {
+    color: var(--accent-text);
   }
 }
 

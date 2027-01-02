@@ -54,27 +54,31 @@ export function HomeFortuneBar({
         <span className="mobile-home-fortune-mark inline-flex size-7 flex-none items-center justify-center rounded-[8px] bg-[var(--accent-soft)] text-primary-strong" aria-hidden="true">
           <Sun className="h-4 w-4" />
         </span>
-        <span className="mobile-home-fortune-copy grid min-w-0 flex-auto gap-px">
-          <small className="truncate font-bold text-muted-foreground max-[679.01px]:text-[11px] max-[679.01px]:leading-[1.2]">
+        <span className="mobile-home-fortune-copy grid min-w-0 flex-auto gap-0.5">
+          <small className="min-w-0 truncate font-bold text-muted-foreground max-[679.01px]:text-[11px] max-[679.01px]:leading-[1.3]">
             {titleLabel}
             {calendarMeta ? ` · ${calendarMeta}` : ''}
           </small>
-          <strong className="line-clamp-2 font-bold text-foreground max-[679.01px]:text-[12px] max-[679.01px]:leading-[1.3]">{headlineText}</strong>
+          <strong className="min-w-0 line-clamp-2 font-bold text-foreground max-[679.01px]:text-[12px] max-[679.01px]:leading-[1.35]">{headlineText}</strong>
         </span>
         {homeFortune ? (
-          <span className="mobile-home-fortune-trailing inline-flex flex-none items-center gap-1.5">
+          <span className={`mobile-home-fortune-tier inline-flex flex-none shrink-0 items-center gap-1.5
+            max-[679.01px]:border max-[679.01px]:border-[color-mix(in_srgb,_var(--accent)_32%,_var(--border-soft))]
+            max-[679.01px]:py-0.5 max-[679.01px]:[padding-inline:8px] max-[679.01px]:text-[11px] max-[679.01px]:leading-[1.2]
+            rounded-full bg-[var(--accent-soft)] text-[var(--accent-deep)] font-bold whitespace-nowrap tabular-nums`}>
             <span
-              className="mobile-home-fortune-color max-[679.01px]:border-[2px] max-[679.01px]:border-popover max-[679.01px]:shadow-[0_0_0_1px_var(--border-soft)] size-3.5 flex-none rounded-full"
-              style={{ backgroundColor: homeFortune.luckyColorHex }}
-              title={homeFortune.luckyColorName ? `今日开运色：${homeFortune.luckyColorName}` : '今日开运色'}
+              className="size-2 shrink-0 rounded-full"
+              style={{
+                backgroundColor:
+                  homeFortune.score >= 75
+                    ? 'var(--wuxing-mu)'
+                    : homeFortune.score >= 60
+                      ? 'var(--secondary)'
+                      : 'var(--accent)',
+              }}
               aria-hidden="true"
             />
-            <span className={`mobile-home-fortune-tier max-[679.01px]:border
-              max-[679.01px]:border-[color-mix(in_srgb,_var(--accent)_28%,_var(--border-soft))] max-[679.01px]:py-0.5
-              max-[679.01px]:[padding-inline:7px] max-[679.01px]:text-[10.5px] max-[679.01px]:leading-[1.2] rounded-full
-              bg-[var(--accent-soft)] text-primary-strong font-bold whitespace-nowrap tabular-nums`}>
-              {homeFortune.tier} · {homeFortune.score}分
-            </span>
+            <span>{homeFortune.tier} · {homeFortune.score}分</span>
           </span>
         ) : null}
         <ChevronRight className="mobile-home-fortune-arrow text-muted-foreground h-4 w-4 shrink-0" aria-hidden="true" />
@@ -89,12 +93,11 @@ export function HomeFortuneBar({
       onPointerDown={onPreload}
       onClick={onClick}
       className={`home-desktop-fortune-bar group flex flex-wrap min-[820px]:flex-nowrap
-        home-fortune-gradient
-        shadow-[var(--surface-highlight-inset),var(--shadow-card)]
-        [transition:border-color_var(--motion-fast)_var(--ease-standard),_box-shadow_var(--motion-fast)_var(--ease-standard),_background-color_var(--motion-fast)_var(--ease-standard),_transform_var(--motion-fast)_var(--ease-standard)]
+        bg-[var(--surface-elevated-strong)]
+        [transition:border-color_var(--motion-fast)_var(--ease-standard),_background-color_var(--motion-fast)_var(--ease-standard),_transform_var(--motion-fast)_var(--ease-standard)]
         min-h-[48px] w-full min-w-0 max-w-full items-center gap-x-3 gap-y-1.5 overflow-hidden rounded-2xl border
-        border-[var(--border-soft)] px-4 py-2.5 text-left cursor-pointer
-        hover:-translate-y-px hover:border-[var(--accent)] hover:shadow-[var(--surface-highlight-inset),var(--shadow-md)]
+        border-[var(--border-strong)] px-4 py-2.5 text-left cursor-pointer
+        hover:-translate-y-px hover:border-[var(--accent)] hover:bg-[var(--surface-base)]
         active:translate-y-0 active:scale-[0.995]`}
       aria-label={`查看${titleLabel}`}
     >
@@ -111,19 +114,26 @@ export function HomeFortuneBar({
           </span>
         ) : null}
       </span>
-      <span title={headlineText} className="order-3 basis-full truncate text-[13px] font-medium text-[var(--text-primary)] min-[820px]:order-none min-[820px]:min-w-0 min-[820px]:flex-1 min-[820px]:basis-auto">
+      <span title={headlineText} className="order-3 basis-full line-clamp-2 text-[13px] font-medium leading-snug text-[var(--text-primary)] min-[820px]:order-none min-[820px]:min-w-0 min-[820px]:flex-1 min-[820px]:basis-auto">
         {headlineText}
       </span>
       <span className="ml-auto flex shrink-0 items-center gap-2 min-[820px]:ml-0">
         {homeFortune ? (
           <>
             <span
-              className="size-2.5 rounded-full shadow-[0_0_0_1px_var(--border-soft)]"
-              style={{ backgroundColor: homeFortune.luckyColorHex }}
-              title={homeFortune.luckyColorName ? `今日开运色：${homeFortune.luckyColorName}` : '今日开运色'}
+              className="size-2.5 rounded-full"
+              style={{
+                backgroundColor:
+                  homeFortune.score >= 75
+                    ? 'var(--wuxing-mu)'
+                    : homeFortune.score >= 60
+                      ? 'var(--secondary)'
+                      : 'var(--accent)',
+              }}
+              title={`今日运势：${homeFortune.tier}`}
               aria-hidden="true"
             />
-            <span className="text-[13px] font-bold text-[var(--accent-strong)] tabular-nums whitespace-nowrap">
+            <span className="text-[13px] font-bold text-primary-strong tabular-nums whitespace-nowrap">
               {homeFortune.tier} · {homeFortune.score}分
             </span>
           </>
@@ -161,9 +171,9 @@ export function HomePage({
   onOpenCustomShortcutTarget,
 }: HomePageProps) {
   const mobileShortcuts = [
-    { label: '双人合盘', Icon: Users, open: () => onOpenChartInput('compat'), featured: true },
-    { label: `档案${caseCount > 0 ? `(${caseCount})` : ''}`, Icon: FolderOpen, open: onOpenCasesDrawer },
-    { label: '工具箱', Icon: LayoutGrid, open: () => onOpenCustomShortcutTarget('tools') },
+    { label: '双人合盘', Icon: Users, open: () => onOpenChartInput('compat'), featured: false },
+    { label: `档案${caseCount > 0 ? `(${caseCount})` : ''}`, Icon: FolderOpen, open: onOpenCasesDrawer, featured: false },
+    { label: '工具箱', Icon: LayoutGrid, open: () => onOpenCustomShortcutTarget('tools'), featured: false },
   ];
   const foldableShortcuts = [
     ...(activeCase && onOpenCaseChart ? [{
@@ -180,11 +190,11 @@ export function HomePage({
     <div
       className={cn(
         'workspace-home-page mx-auto w-full min-w-0 max-w-(--ws-canvas) py-0.5 min-[680px]:py-0 max-lg:content-start',
-        'min-h-[calc(100dvh-212px-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] flex flex-col justify-center min-[680px]:min-h-[calc(100dvh-116px)] min-[680px]:max-lg:min-h-[calc(100dvh-142px)] min-[680px]:justify-center',
+        'flex flex-col justify-start pt-2.5 min-[680px]:min-h-0 min-[680px]:justify-start min-[680px]:pt-7 lg:pt-8',
       )}
     >
       <div
-        className="mx-auto grid w-full min-w-0 max-w-[780px] min-[680px]:max-lg:max-w-[860px] grid-cols-1 gap-3.5 pb-[124px] min-[680px]:gap-5 min-[680px]:pt-0 min-[680px]:pb-6 min-[680px]:max-lg:pb-2"
+        className="mx-auto grid w-full min-w-0 max-w-[1040px] grid-cols-1 gap-3 pb-24 min-[680px]:gap-3.5 min-[680px]:pt-0 min-[680px]:pb-4 max-lg:pb-2"
       >
         {/* 1. 智能路由主输入框（保持首屏第一主角，端侧智能路由直达排盘） */}
         {agentChat ? (
@@ -195,8 +205,8 @@ export function HomePage({
           />
         ) : null}
 
-        {/* 2. 桌面与折叠屏：今日运势轻通栏 + 折叠屏单行直达条 */}
-        <div className="hidden min-w-0 grid-cols-1 gap-3.5 min-[680px]:grid" data-testid="desktop-home-core">
+        {/* 2. 桌面与折叠屏：今日运势轻通栏 + 单行快捷直达条 */}
+        <div className="hidden min-w-0 grid-cols-1 gap-2.5 min-[680px]:grid" data-testid="desktop-home-core">
           <HomeFortuneBar
             variant="desktop"
             homeFortune={homeFortune}
@@ -206,8 +216,10 @@ export function HomePage({
           <div
             data-testid="foldable-home-shortcuts"
             className={cn(
-              'hidden min-[680px]:grid lg:hidden gap-2.5',
-              foldableShortcuts.length >= 4 ? 'grid-cols-2 min-[760px]:grid-cols-4' : 'grid-cols-3',
+              'hidden min-[680px]:grid gap-2.5',
+              foldableShortcuts.length >= 4
+                ? 'grid-cols-2 min-[760px]:grid-cols-4'
+                : 'grid-cols-3',
             )}
           >
             {foldableShortcuts.map(({ key, label, Icon, open, featured }) => (

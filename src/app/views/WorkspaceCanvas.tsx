@@ -125,7 +125,8 @@ export function WorkspaceCanvas({ renderBrandSeal }: WorkspaceCanvasProps) {
           onScopeChange={(nextScope) => { setFortuneScope(nextScope); fortune(nextScope); }} />;
       case 'tools':
         return <ToolsHubPage onOpenShortcut={openCustomShortcutTarget} onInstant={execution.quickExecuteHomeTile}
-          instantClock={`${execution.homeInstantTimeStandard === 'true-solar' ? '真太阳时' : '北京时间'} · 观测地 ${execution.homeInstantPlace.displayName}`} />;
+          instantClock={`${execution.homeInstantTimeStandard === 'true-solar' ? '真太阳时' : '北京时间'} · 观测地 ${execution.homeInstantPlace.displayName}`}
+          onOpenTimeSettings={() => openSettings('general')} />;
       case 'me':
         return <MePage activeCase={selectedHomeCase} caseCount={personalCases.length} aiActive={webAiReady}
           historyCount={divinationRecords.length + compatibilityRecords.length + agentSessions.length}
@@ -157,7 +158,7 @@ export function WorkspaceCanvas({ renderBrandSeal }: WorkspaceCanvasProps) {
         'workspace-page min-w-0 px-2 pt-1 pb-[calc(82px+env(safe-area-inset-bottom,0px))]',
         'min-[680px]:pl-[max(12px,env(safe-area-inset-left,0px))] min-[680px]:pr-[max(12px,env(safe-area-inset-right,0px))] lg:px-6',
         !result && !chatView && 'min-[680px]:pt-[max(10px,env(safe-area-inset-top,0px))] min-[680px]:pb-[calc(76px+env(safe-area-inset-bottom,0px))] lg:pt-5 lg:pb-9',
-        home && 'max-[679px]:px-3 max-[679px]:flex max-[679px]:min-h-0 max-[679px]:flex-auto max-[679px]:flex-col max-[679px]:overflow-hidden max-[679px]:pt-1.5 max-[679px]:pb-[calc(186px+env(safe-area-inset-bottom,0px))] [@media(max-width:679px)_and_(max-height:620px)]:overflow-y-auto',
+        home && 'max-[679px]:px-3 max-[679px]:flex max-[679px]:min-h-0 max-[679px]:flex-auto max-[679px]:flex-col max-[679px]:overflow-y-auto max-[679px]:pt-2 max-[679px]:pb-[calc(148px+env(safe-area-inset-bottom,0px))]',
         result && 'min-[680px]:pt-[max(6px,env(safe-area-inset-top,0px))] min-[680px]:pb-0 lg:pt-1.5 lg:pb-0 max-[679px]:px-2.5 max-[679px]:pb-[calc(24px+env(safe-area-inset-bottom,0px))] max-[379px]:px-1.5',
         chatView && 'min-[680px]:flex min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:flex-col min-[680px]:overflow-hidden min-[680px]:pt-[max(10px,env(safe-area-inset-top,0px))] min-[680px]:pb-[max(12px,env(safe-area-inset-bottom,0px))] lg:pt-3.5 lg:pb-4',
       )}>
@@ -165,7 +166,7 @@ export function WorkspaceCanvas({ renderBrandSeal }: WorkspaceCanvasProps) {
           <React.Suspense fallback={<WorkspaceSkeleton variant="page" />}>
             {!result && <div key={`route:${activeRoute}`} className={cn(
               'w-full min-w-0', fade ? 'ws-fade-in' : enter + ' max-[679px]:ws-app-push',
-              home && 'flex flex-1 flex-col max-[679px]:min-h-0 max-[679px]:justify-center',
+              home && 'flex flex-1 flex-col max-[679px]:min-h-0 max-[679px]:justify-start',
               chatView && 'min-[680px]:flex min-[680px]:min-h-0 min-[680px]:flex-1 min-[680px]:flex-col',
             )}>{renderPage()}</div>}
           </React.Suspense>
@@ -183,15 +184,15 @@ export function WorkspaceCanvas({ renderBrandSeal }: WorkspaceCanvasProps) {
           </React.Suspense>
         </ChunkErrorBoundary>
         <footer className={cn(
-          'workspace-global-footer mt-4 w-full shrink-0 px-3 pt-2 pb-0.5 text-center text-[11px] text-muted-foreground',
+          'workspace-global-footer mt-4 flex w-full shrink-0 flex-wrap items-center justify-center gap-x-2 gap-y-1 px-3 pt-2 pb-0.5 text-center text-[12px] text-muted-foreground',
           result && 'hidden',
           (chatView || home) && 'max-[679px]:hidden',
           chatView && 'min-[680px]:max-lg:hidden min-[680px]:mt-0 min-[680px]:pt-1 min-[680px]:pb-1.5',
         )} aria-label="免责声明">
           <span>传统文化数术与文化娱乐参考，不作为医疗、法律或重大决策依据</span>
-          <span aria-hidden="true" className="mx-1.5 opacity-45">·</span>
+          <span aria-hidden="true" className="text-[var(--text-secondary)]">·</span>
           <Button variant={null} size={null} type="button" onClick={() => openSettings('about')}
-            className="cursor-pointer border-0 bg-transparent p-0 text-inherit underline-offset-2 hover:text-content-secondary hover:underline">关于</Button>
+            className="inline-flex min-h-8 cursor-pointer items-center border-0 bg-transparent px-0 py-0 text-inherit underline-offset-2 hover:text-content-secondary hover:underline [@media(pointer:coarse)]:min-h-11">关于</Button>
         </footer>
       </div>
     </main>

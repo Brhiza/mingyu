@@ -182,15 +182,16 @@ export function AgentChatPanel({
   };
 
   return <section aria-label={isHomeHero ? '智能路由' : '对话详情'} className={cn(
-    'mx-auto flex w-full min-w-0 max-w-195 flex-col',
-    hasHero ? 'pt-2 pb-1 min-[680px]:gap-3'
+    'mx-auto flex w-full min-w-0 flex-col',
+    isHomeHero ? 'max-w-[1040px]' : 'max-w-195',
+    hasHero ? 'pt-1 pb-0 min-[680px]:gap-2.5'
       : isHomeHero ? `gap-3 py-1 ${fullHeight}` : 'h-full min-h-0 flex-1 gap-2',
   )}>
     {hasHero ? <div className="flex flex-col items-center gap-2.5 text-center min-[680px]:gap-3">
       {brandSeal ?? <span className="grid size-10 place-items-center rounded-[12px] bg-primary-strong text-primary-foreground shadow-[0_4px_14px_var(--accent-soft-strong)]">
         <HeroIcon className="size-5" aria-hidden="true" />
       </span>}
-      <h1 className="m-0 pl-[0.42em] font-sans text-[21px] font-extrabold tracking-tight text-foreground min-[680px]:text-[26px]">今天想问什么？</h1>
+      <h1 className="m-0 pl-[0.42em] font-sans text-[20px] font-semibold leading-[1.25] tracking-[-0.02em] text-foreground min-[680px]:text-[22px]">今天想问什么？</h1>
     </div> : hasMessages && <div className="flex flex-wrap items-center justify-between gap-2 px-1">
       <div className="flex min-w-0 items-center gap-2">
         <span className="grid size-6.5 shrink-0 place-items-center rounded-lg bg-primary-strong text-primary-foreground">

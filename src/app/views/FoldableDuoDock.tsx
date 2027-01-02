@@ -259,7 +259,7 @@ export function FoldableDuoDock({
       data-testid="foldable-duo-dock"
       className={cn(
         'workspace-duo-dock pointer-events-none fixed z-950 hidden items-end gap-2',
-        'right-[max(12px,env(safe-area-inset-right,0px))] bottom-[max(12px,env(safe-area-inset-bottom,0px))]',
+        'left-1/2 -translate-x-1/2 bottom-[max(12px,env(safe-area-inset-bottom,0px))]',
         'min-[680px]:flex lg:hidden',
       )}
     >
@@ -327,7 +327,7 @@ export function FoldableDuoDock({
                 className={cn(
                   'workspace-duo-tab inline-flex cursor-pointer touch-manipulation select-none items-center justify-center rounded-full transition-[background-color,color,padding,gap,transform] duration-200 active:scale-95',
                   active
-                    ? 'is-active h-9.5 gap-1.5 bg-accent px-3 text-[12px] font-bold text-primary-strong'
+                    ? 'is-active h-9.5 gap-1.5 bg-accent px-3 text-[12px] font-bold text-[var(--accent-deep)]'
                     : 'size-9.5 text-muted-foreground hover:bg-hover hover:text-foreground',
                 )}
               >

@@ -125,7 +125,7 @@
 
 @layer utilities {
   @media (max-width: 679px) {
-    .workspace-main.is-home-idle .workspace-home-page { display: flex; flex: auto; flex-direction: column; justify-content: center; min-height: 0; height: 100%; }
+    .workspace-main.is-home-idle .workspace-home-page { display: flex; flex: auto; flex-direction: column; justify-content: flex-start; min-height: 0; height: 100%; }
     .workspace-main.is-home-idle .workspace-home-page > div { padding-bottom: 0; }
     html.is-mobile-keyboard-open #v2-workspace-root :is(.mobile-home-fortune-strip, .workspace-mobile-bottombar, [data-testid="mobile-home-shortcuts"]) { display: none; }
     html.is-mobile-keyboard-open #v2-workspace-root .workspace-home-page > div { padding-block: 4px 12px; }

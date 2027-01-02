@@ -74,7 +74,13 @@
   .tarot-arc-fan-card.is-focused {
     z-index: 200 !important;
     transform: translateX(-50%) translateY(-24px) rotate(0deg) scale(1.08);
+  }
+  .tarot-arc-fan-card.is-focused:focus:not(:focus-visible) {
     outline: none;
+  }
+  .tarot-arc-fan-card.is-focused:focus-visible {
+    outline: 2px solid var(--accent-strong);
+    outline-offset: 3px;
   }
   .tarot-arc-fan-card.is-picked {
     @apply pointer-events-none;

@@ -43,10 +43,10 @@ function BaziMiniBoard({ data }: BoardProps) {
         const pillar = record(pillars[key]);
         if (!pillar) return null;
         return <div key={key} className={cn(tileClass, 'flex flex-col items-center p-1.5 text-center')}>
-          <span className="text-[10px] text-muted-foreground">{title}</span>
-          <span className="text-[10px] font-semibold text-primary-strong">{key === 'day' ? '日主' : label(pillar.tenGod)}</span>
+          <span className="text-[11px] text-muted-foreground">{title}</span>
+          <span className="text-[11px] font-semibold text-primary-strong">{key === 'day' ? '日主' : label(pillar.tenGod)}</span>
           <strong className="mt-0.5 text-[15px] tracking-wider text-foreground">{label(pillar.gan)}{label(pillar.zhi)}</strong>
-          {Boolean(pillar.naYin) && <span className="text-[9.5px] text-muted-foreground">{label(pillar.naYin)}</span>}
+          {Boolean(pillar.naYin) && <span className="text-[11px] text-muted-foreground">{label(pillar.naYin)}</span>}
         </div>;
       })}
     </div>
@@ -76,7 +76,7 @@ function ZiweiMiniBoard({ data }: BoardProps) {
           return [label(star.name) + (star.brightness ? `(${star.brightness})` : '') + (star.mutagen ? `[化${star.mutagen}]` : '')];
         });
         return <div key={index} className={cn(tileClass, 'px-2 py-1.5')}>
-          <div className="flex items-center justify-between text-[10.5px]">
+          <div className="flex items-center justify-between text-[11px]">
             <strong className="text-foreground">{label(palace.name)}</strong>
             <span className="text-muted-foreground">{label(palace.heavenlyStem)}{label(palace.earthlyBranch)}</span>
           </div>
@@ -96,23 +96,23 @@ function LiuyaoMiniBoard({ data }: BoardProps) {
     <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-foreground">
       <span>{original}</span>
       {changed && changed !== original && <><span className="text-muted-foreground">→</span><span className="text-primary-strong">{changed}</span></>}
-      {Boolean(data.specialPattern) && <span className={cn(tagClass, 'text-[10px] font-medium text-content-secondary')}>{label(data.specialPattern)}</span>}
+      {Boolean(data.specialPattern) && <span className={cn(tagClass, 'text-[11px] font-medium text-content-secondary')}>{label(data.specialPattern)}</span>}
     </div>
     <div className={cn(tileClass, 'grid gap-1 px-2.5 py-2 font-mono text-[11px]')}>
       {[...lines].reverse().map((raw, index) => {
         const line = record(raw);
         if (!line) return null;
         const yang = line.yaoType === '阳';
-        return <div key={index} className="grid grid-cols-[40px_1fr_76px_26px] items-center gap-1.5">
-          <span className="text-[10px] text-muted-foreground">{label(line.sixGod)}</span>
+        return <div key={index} className="grid grid-cols-[44px_1fr_84px_26px] items-center gap-1.5">
+          <span className="text-[11px] text-muted-foreground">{label(line.sixGod)}</span>
           <div className="flex items-center gap-1">
             <span className="flex w-full items-center gap-2">
               {Array.from({ length: yang ? 1 : 2 }, (_, part) => <span key={part} className="h-1.5 flex-1 rounded-sm bg-foreground" />)}
             </span>
-            {Boolean(line.isChanging) && <span className="shrink-0 text-[10px] font-bold text-primary-strong">{yang ? '○' : '×'}</span>}
+            {Boolean(line.isChanging) && <span className="shrink-0 text-[11px] font-bold text-primary-strong">{yang ? '○' : '×'}</span>}
           </div>
-          <span className="truncate text-right text-[10.5px] text-card-foreground">{['sixRelative', 'najiaDizhi', 'wuxing'].map((key) => label(line[key])).join('')}</span>
-          <span className="text-right text-[10px] font-bold text-primary-strong">{line.isWorld ? '世' : line.isResponse ? '应' : ''}</span>
+          <span className="truncate text-right text-[11px] text-card-foreground">{['sixRelative', 'najiaDizhi', 'wuxing'].map((key) => label(line[key])).join('')}</span>
+          <span className="text-right text-[11px] font-bold text-primary-strong">{line.isWorld ? '世' : line.isResponse ? '应' : ''}</span>
         </div>;
       })}
     </div>
@@ -133,7 +133,7 @@ function QimenMiniBoard({ data }: BoardProps) {
       {compassOrder.map((number) => {
         const cell = palaces.get(number);
         const heaven = record(cell?.tianPan);
-        return <div key={number} className={cn(tileClass, 'px-1.5 py-1 text-[10px] leading-tight')}>
+        return <div key={number} className={cn(tileClass, 'px-1.5 py-1 text-[11px] leading-tight')}>
           <div className="flex items-center justify-between text-muted-foreground">
             <span>{label(record(cell?.shenPan)?.god ?? (number === 5 ? '中五宫' : ''))}</span>
             <span>{label(heaven?.stem)}/{label(record(cell?.diPan)?.stem)}</span>
@@ -156,9 +156,9 @@ function CardsMiniBoard({ data }: BoardProps) {
       if (!card?.name) return null;
       const reversed = Boolean(card.reversed);
       return <div key={index} className={cn(tileClass, 'flex flex-col px-2 py-1 text-[11px]')}>
-        {Boolean(card.position) && <span className="text-[9.5px] text-muted-foreground">{label(card.position)}</span>}
+        {Boolean(card.position) && <span className="text-[11px] text-muted-foreground">{label(card.position)}</span>}
         <span className="font-semibold text-foreground">{label(card.name)}{'reversed' in card &&
-          <span className={cn('ml-1 text-[10px] font-medium', reversed ? 'text-destructive' : 'text-primary-strong')}>
+          <span className={cn('ml-1 text-[11px] font-medium', reversed ? 'text-destructive' : 'text-primary-strong')}>
             {reversed ? '逆位' : '正位'}
           </span>}
         </span>
@@ -173,7 +173,7 @@ function SummaryFallbackMiniBoard({ trace }: { trace: AgentToolTrace }) {
   return <div className={boardClass}>
     {tags.length > 0 && <div className="flex flex-wrap gap-1">
       {tags.slice(0, 8).map((tag, index) => <span key={index}
-        className={cn(tagClass, 'border border-border text-[10.5px] font-medium text-card-foreground')}>{tag}</span>)}
+        className={cn(tagClass, 'border border-border text-[11px] font-medium text-card-foreground')}>{tag}</span>)}
     </div>}
     {lines.length > 0 && <ul className="m-0 list-disc space-y-0.5 pl-4 text-[11px] leading-snug text-content-secondary">
       {lines.slice(0, 3).map((line, index) => <li key={index}>{line}</li>)}

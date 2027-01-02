@@ -18,7 +18,7 @@ export interface GlobalCaseSwitcherProps {
 
 const triggerStyle = {
   desktop: 'workspace-topbar-action-btn',
-  mobile: 'h-8 max-w-27 rounded-lg border border-border bg-popover px-2 text-xs font-bold hover:border-ring',
+  mobile: 'h-9 min-h-9 [@media(pointer:coarse)]:min-h-10 max-w-27 rounded-lg border border-border bg-popover px-2.5 text-xs font-bold hover:border-ring',
 };
 
 export function GlobalCaseSwitcher(props: GlobalCaseSwitcherProps) {

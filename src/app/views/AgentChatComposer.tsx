@@ -186,10 +186,10 @@ export function AgentChatComposer({
     >
       <div
         className={cn(
-          'mx-auto w-full max-w-[780px] border border-[var(--border-soft)] bg-[var(--surface-elevated-strong)] transition-[border-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] focus-within:border-[var(--border-contrast)] focus-within:shadow-[0_12px_32px_var(--accent-soft)]',
+          'mx-auto w-full border border-[var(--border-strong)] bg-[var(--surface-elevated-strong)] transition-[border-color,background-color] duration-150 focus-within:border-[var(--border-contrast)]',
           isHomeHero
-            ? 'rounded-[24px] px-4 pt-3.5 pb-2.5 shadow-[0_8px_24px_rgba(28,25,23,0.08)] min-[680px]:rounded-3xl min-[680px]:p-4 min-[680px]:shadow-[0_10px_28px_rgba(28,25,23,0.06)]'
-            : 'rounded-2xl min-[680px]:rounded-3xl p-2.5 min-[680px]:p-4 shadow-[0_8px_24px_rgba(28,25,23,0.06)]',
+            ? 'max-w-[1040px] rounded-[20px] px-4 pt-3 pb-2 min-[680px]:rounded-2xl min-[680px]:px-4 min-[680px]:py-3'
+            : 'max-w-[780px] rounded-2xl min-[680px]:rounded-3xl p-2.5 min-[680px]:p-4',
         )}
       >
         <Textarea
@@ -217,18 +217,18 @@ export function AgentChatComposer({
             'w-full resize-none border-0 bg-transparent px-0 text-[var(--text-strong)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-60',
             isHomeHero
               ? isMobileViewport && keyboardOpen
-                ? 'min-h-[48px] max-h-[144px] text-[16px] leading-[1.45] min-[680px]:min-h-[78px] min-[680px]:max-h-[180px] min-[680px]:text-[14.5px] min-[680px]:leading-relaxed'
+                ? 'min-h-[44px] max-h-[144px] text-[16px] leading-[1.45] min-[680px]:min-h-[54px] min-[680px]:max-h-[180px] min-[680px]:text-[14.5px] min-[680px]:leading-relaxed'
                 : !hasMessages
-                  ? 'min-h-[56px] max-h-[144px] text-[16px] leading-[1.5] min-[680px]:min-h-[78px] min-[680px]:max-h-[180px] min-[680px]:text-[14.5px] min-[680px]:leading-relaxed'
-                  : 'min-h-[56px] max-h-[144px] text-[16px] leading-[1.5] min-[680px]:min-h-[68px] min-[680px]:max-h-[180px] min-[680px]:text-[14.5px] min-[680px]:leading-relaxed'
-              : 'min-h-[68px] max-h-[180px] text-[14.5px] leading-relaxed',
+                  ? 'min-h-[44px] max-h-[144px] text-[16px] leading-[1.5] min-[680px]:min-h-[54px] min-[680px]:max-h-[180px] min-[680px]:text-[14.5px] min-[680px]:leading-relaxed'
+                  : 'min-h-[44px] max-h-[144px] text-[16px] leading-[1.5] min-[680px]:min-h-[54px] min-[680px]:max-h-[180px] min-[680px]:text-[14.5px] min-[680px]:leading-relaxed'
+              : 'min-h-[60px] max-h-[180px] text-[14.5px] leading-relaxed',
           )}
         />
 
         <div
           className={cn(
             'flex flex-wrap items-center justify-between gap-2',
-            isHomeHero ? 'mt-2 pt-0.5' : 'mt-1 min-[680px]:mt-2 pt-1',
+            isHomeHero ? 'mt-1.5 pt-0.5' : 'mt-1 min-[680px]:mt-2 pt-1',
           )}
         >
           <div className="flex flex-wrap items-center gap-1.5">
@@ -285,10 +285,10 @@ export function AgentChatComposer({
               variant="primary"
               size="sm"
               className={cn(
-                'rounded-full',
+                'rounded-full disabled:opacity-100 disabled:border-[var(--border-strong)] disabled:bg-[var(--surface-muted-solid)] disabled:text-[var(--text-secondary)]',
                 isHomeHero
-                  ? 'size-8 shrink-0 p-0 min-[680px]:h-8 min-[680px]:w-auto min-[680px]:px-3.5'
-                  : 'px-3.5',
+                  ? 'min-h-9 min-w-9 shrink-0 p-0 min-[680px]:h-9 min-[680px]:w-auto min-[680px]:px-4 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11'
+                  : 'min-h-9 px-4 [@media(pointer:coarse)]:min-h-11',
               )}
               aria-label="发送"
               disabled={disabled || (!useLocalRouter && isRunning) || !draft.trim()}

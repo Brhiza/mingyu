@@ -37,18 +37,20 @@
 
 /* Chart typography, rings and hit targets. */
 :is(.astrolabe-zodiac-label, .horary-zodiac-label) { font-size: 13.5px; font-weight: 700; }
-:is(.astrolabe-house-num, .horary-house-num) { font-size: 10.5px; font-weight: 700; }
+:is(.astrolabe-house-num, .horary-house-num) { font-size: 11px; font-weight: 700; }
 :is(.astrolabe-planet-label, .horary-planet-label) { font-size: 11.5px; font-weight: 700; }
 :is(.astrolabe-zodiac-label, .astrolabe-house-num, .astrolabe-planet-label, .astrolabe-axis-tag) { text-anchor: middle; }
-.astrolabe-axis-tag { font-size: 10.5px; font-weight: 800; }
-.horary-axis-tag { font-size: 10px; font-weight: 700; }
+.astrolabe-axis-tag { font-size: 11px; font-weight: 800; }
+.horary-axis-tag { font-size: 11px; font-weight: 700; }
 .horary-house-num { fill: var(--text-muted); }
 .horary-house-num.is-quesited { fill: var(--wuxing-huo); font-weight: 800; }
 .horary-core-title { font-size: 14px; font-weight: 800; }
-.horary-core-sub { font-size: 10.5px; font-weight: 600; }
+.horary-core-sub { font-size: 11px; font-weight: 600; }
 
 :is(.astrolabe-house-sector, .astrolabe-planet-marker, .qizheng-palace-sector, .qizheng-star-marker) { cursor: pointer; }
-:is(.horary-planet-marker, .hd-center-node, .suyao-sector, .vedic-cell-group) { cursor: pointer; outline: none; }
+:is(.horary-planet-marker, .hd-center-node, .suyao-sector, .vedic-cell-group) { cursor: pointer; }
+:is(.horary-planet-marker, .hd-center-node, .suyao-sector, .vedic-cell-group):focus:not(:focus-visible) { outline: none; }
+:is(.horary-planet-marker, .hd-center-node, .suyao-sector, .vedic-cell-group):focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 :is(.astrolabe-planet-tick, .horary-planet-label, .qizheng-star-text, .qizheng-mingdu-ray, .vedic-sign-num, .vedic-graha-txt),
 .astrolabe-house-sector:is(:hover, :focus-visible, .is-active) .astrolabe-house-active-label { pointer-events: none; }
 
@@ -103,12 +105,12 @@
 
 .suyao-mansion-name { font-size: 13.5px; font-weight: 800; }
 .suyao-mansion-name.is-28 { font-size: 12.6px; }
-.suyao-role-char { font-size: 10.5px; font-weight: 700; }
-.suyao-role-char.is-28 { font-size: 9.8px; }
+.suyao-role-char { font-size: 11px; font-weight: 700; }
+.suyao-role-char.is-28 { font-size: 11px; }
 .suyao-role-char.is-self { fill: var(--accent-strong); font-weight: 800; }
 .suyao-core-title { font-size: 18px; font-weight: 800; }
 .suyao-core-sub { font-size: 11px; font-weight: 700; }
-.suyao-core-meta { font-size: 10px; font-weight: 600; }
+.suyao-core-meta { font-size: 11px; font-weight: 600; }
 .suyao-quad-arc.is-east { stroke: var(--wuxing-mu); }
 .suyao-quad-arc.is-north { stroke: var(--wuxing-shui); }
 .suyao-quad-arc.is-west { stroke: var(--wuxing-jin); }
@@ -120,7 +122,7 @@
 .suyao-marker-dot.is-duty { fill: var(--wuxing-tu); }
 .suyao-system-view[hidden] { display: none; }
 
-.vedic-sign-num { font-size: 9.5px; font-weight: 600; }
+.vedic-sign-num { font-size: 11px; font-weight: 600; }
 .vedic-graha-txt { font-size: 12px; font-weight: 700; }
 .vedic-graha-txt.is-sub, .vedic-core-sub { font-size: 11px; }
 .vedic-core-title { font-size: 13.5px; font-weight: 800; }

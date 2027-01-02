@@ -183,7 +183,7 @@ const WorkspaceNavigationHeaders = React.memo(function WorkspaceNavigationHeader
           {showMobileBack ? (
             <MobileBackButton ariaLabel={activeRoute === 'result' ? '返回修改' : '返回上一页'} onClick={handleMobileBack} />
           ) : (
-            <Button variant="ghost" size="icon" className="workspace-mobile-brand-btn" aria-label="返回首页" onClick={goHome}>
+            <Button variant="ghost" size="icon" className="workspace-mobile-brand-btn size-9 min-h-9 min-w-9 [@media(pointer:coarse)]:min-h-10.5 [@media(pointer:coarse)]:min-w-10.5" aria-label="返回首页" onClick={goHome}>
               {renderBrandSeal()}
             </Button>
           )}

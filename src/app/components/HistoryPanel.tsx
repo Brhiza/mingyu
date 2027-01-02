@@ -55,11 +55,11 @@ function HistoryListRows({ items, compact = false, onSelect, onAskDelete }: {
       <button type="button" onClick={() => onSelect(item)} className="flex min-w-0 flex-1 cursor-pointer flex-col items-start gap-1.5 overflow-hidden text-left">
         <strong className="line-clamp-2 w-full text-[13.5px] leading-snug text-foreground sm:line-clamp-1">{item.title}</strong>
         <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-muted-foreground">
-          <Badge variant={item.kind === 'compatibility' || item.kind === 'chat' ? 'accent' : 'outline'} className="shrink-0 px-1.5 py-0 text-[10.5px]">
+          <Badge variant={item.kind === 'compatibility' || item.kind === 'chat' ? 'accent' : 'outline'} className="shrink-0 px-1.5 py-0 text-[11px]">
             {item.badgeText}
           </Badge>
           {item.subtitle && <span className="min-w-0 flex-1 truncate">{item.subtitle}</span>}
-          <time className="shrink-0 font-mono text-[10.5px]">{formatUpdatedAt(item.updatedAt)}</time>
+          <time className="shrink-0 font-mono text-[11px]">{formatUpdatedAt(item.updatedAt)}</time>
         </div>
       </button>
       <Button variant="ghost" size="icon" className="size-9 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"

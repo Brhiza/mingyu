@@ -36,7 +36,7 @@ export function CardArtFrame({
       style={reversed ? { transform: 'rotate(180deg)' } : undefined}>
       {symbol ? <span className="text-[28px] leading-none text-primary-strong">{symbol}</span> : null}
       <strong className="leading-snug">{title}</strong>
-      {subtitle ? <span className="text-[10px] font-semibold text-primary-strong">{subtitle}</span> : null}
+      {subtitle ? <span className="text-[11px] font-semibold text-primary-strong">{subtitle}</span> : null}
     </div>)}
     {showImage && <img ref={imgRef} key={url} className={`card-art-image absolute inset-0 size-full transition-opacity ${oracle ? 'object-contain' : 'object-cover'} ${imgClassName ?? ''} ${loaded ? 'opacity-100 is-loaded' : 'opacity-0'}`}
       src={url} alt={alt} loading="eager" draggable={false} width={oracle ? 360 : undefined}
