@@ -122,7 +122,7 @@ export function resolveQimenMatterFocus(
     const tombDisambig = variantStem === '乙' && (number === 2 || number === 6 || ruMu)
       ? '（乙墓别派：阴逆坤2未 vs 五行顺行乾6戌）'
       : variantStem === '辛' && (number === 8 || number === 4 || ruMu)
-        ? '（辛墓别派：统宗艮8丑 vs 阳顺阴逆巽4辰）'
+        ? '（辛墓别派：阳顺阴逆巽4辰 vs 统宗艮8丑）'
         : (variantStem === '丁' || variantStem === '己') && (number === 8 || number === 6 || ruMu)
           ? '（丁己别派：阴逆艮8丑 vs 《奇门统宗》乾6戌）'
           : variantStem === '癸' && (number === 2 || number === 4 || ruMu)

@@ -233,15 +233,15 @@ describe("loose input and agent context", () => {
   const thirdBirth = { year: 1992, month: 8, day: 12, clock: { kind: 'unknown' }, timezone: 8 } as const;
 
   const fortuneCases = [
-    { input: daily, score: 76, dimensions: [79, 67, 87, 65, 83], timeline: { hours: 13 } },
-    { input: yearly, score: 77, dimensions: [80, 88, 73, 65, 80], timeline: { months: 12 } },
+    { input: daily, score: 79, dimensions: [82, 70, 90, 68, 86], timeline: { hours: 13 } },
+    { input: yearly, score: 71, dimensions: [74, 82, 67, 59, 74], timeline: { months: 12 } },
     {
       input: { ...yearly, birth: secondBirth, target: { year: 2024 }, gender: 'male', prompt: { detailMode: 'full', topic: 'career' } },
-      score: 56, dimensions: [66, 61, 62, 52, 44], timeline: { months: 12 }, focus: '事业工作',
+      score: 53, dimensions: [63, 62, 55, 47, 41], timeline: { months: 12 }, focus: '事业工作',
     },
     {
       input: { ...daily, birth: secondBirth, scope: 'monthly', target: { year: 2024, month: 2 }, prompt: { detailMode: 'full', topic: 'wealth' } },
-      score: 72, dimensions: [81, 62, 63, 70, 83], timeline: { solarTerms: 2, days: 29 }, focus: '财富资源',
+      score: 55, dimensions: [67, 44, 51, 51, 60], timeline: { solarTerms: 2, days: 29 }, focus: '财富资源',
     },
     {
       input: { ...daily, birth: thirdBirth, scope: 'monthly', target: { year: 2026, month: 1 }, gender: 'male' },

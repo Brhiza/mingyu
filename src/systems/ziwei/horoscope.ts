@@ -75,6 +75,7 @@ export function buildZiweiHoroscope(
     solarTermTimestamp: options?.solarTermTimestamp,
   });
 
+  // ageDivide 与 horoscopeDivide 正交解耦：normal 虚岁按农历新年换岁，birthday 按公历生日换岁；horoscopeDivide 仅决定流年/流月干支分界。
   let nominalAge = targetLunar.lunarYear - birthLunar.lunarYear + 1;
   if (astrolabe.rules.ageDivide === 'birthday') {
     const birthDate = options?.birthCivilDate ?? astrolabe.rawDates.birthSolarDate ?? parseSolarDate(astrolabe.solarDate);
@@ -175,14 +176,21 @@ export function buildZiweiHoroscope(
       yearlyDecStar: getYearly12(pillars.yearly[1], astrolabe.rules.algorithm),
     },
     monthly: {
-      ...buildLayer(monthlyIndex, '流月', pillars.monthly[0], pillars.monthly[1], 'monthly'),
+      ...buildLayer(monthlyIndex, '流月', pillars.monthly[0], astrolabe.palaces[monthlyIndex].earthlyBranch, 'monthly'),
+      calendarGanZhi: `${pillars.monthly[0]}${pillars.monthly[1]}`,
       monthLabel: astrolabe.rules.horoscopeDivide === 'exact'
         ? `节气${pillars.monthly[1]}月`
         : `农历${targetLunar.isLeap ? '闰' : ''}${targetLunar.lunarMonth}月${targetLunar.isLeap && astrolabe.rules.leapMonthMode === 'split-15'
           ? (targetLeapAddition ? '（十六至月末）' : '（初一至十五）')
           : ''}`,
     },
-    daily: buildLayer(dailyIndex, '流日', pillars.daily[0], pillars.daily[1], 'daily'),
-    hourly: buildLayer(hourlyIndex, '流时', pillars.hourly[0], pillars.hourly[1], 'hourly'),
+    daily: {
+      ...buildLayer(dailyIndex, '流日', pillars.daily[0], astrolabe.palaces[dailyIndex].earthlyBranch, 'daily'),
+      calendarGanZhi: `${pillars.daily[0]}${pillars.daily[1]}`,
+    },
+    hourly: {
+      ...buildLayer(hourlyIndex, '流时', pillars.hourly[0], astrolabe.palaces[hourlyIndex].earthlyBranch, 'hourly'),
+      calendarGanZhi: `${pillars.hourly[0]}${pillars.hourly[1]}`,
+    },
   };
 }

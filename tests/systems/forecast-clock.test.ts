@@ -7,6 +7,10 @@ import observations from '../../src/systems/astronomy/time-observations.json';
 import { westernDeltaT } from '../../src/systems/astrology/western-clock';
 import { embeddedEphemeris as e } from '../../src/systems/astrology/ephemeris';
 import { oppositeSiderealLongitude } from '../../src/systems/vedic/nakshatra';
+import { sampleLongitudes } from '../../src/systems/qizheng/positions';
+import { signedDegreesDifference } from '../../src/systems/astronomy/circle-math';
+import { longitudeArc } from '../../src/systems/astronomy/longitude-arc';
+import { DAY_MS, julianDayToTimestamp } from '../../src/systems/shared/julian-day';
 import coverage from '../../src/systems/astronomy/time-coverage.json';
 import { calculate } from '../../src/core';
 
@@ -163,4 +167,39 @@ test('计都对点不因加一圈的舍入误进下一座',()=>{
     assert.equal(oppositeSiderealLongitude(k),k%360>=180?k-180:180);
   }
   assert.ok(oppositeSiderealLongitude(180-2**-45)<360);
+});
+
+test('冥王星 1885 与 2101 切点经 C² 过渡窗无缝衔接，无阶跃、无速度暴冲、无伪跨界', () => {
+  for (const seamJd of [2409542.5, 2488435.5]) {
+    // 接缝两侧 ±0.01 日与 ±1e-4 日速度变化平滑，消除原 -6.9″/-11.0″ 阶跃与 390× 速度暴冲
+    for (const edge of [seamJd - 180, seamJd, seamJd + 180]) {
+      const before = e.position('pluto', edge - 0.01);
+      const after = e.position('pluto', edge + 0.01);
+      assert.ok(Math.abs(signedDegreesDifference(after.lon, before.lon)) < 0.002, `lon jump at ${edge}`);
+      assert.ok(Math.abs(after.speed - before.speed) < 0.0002, `speed jump at ${edge}: ${before.speed} -> ${after.speed}`);
+    }
+    const startMs = julianDayToTimestamp(seamJd - 5);
+    const endMs = julianDayToTimestamp(seamJd + 5);
+    const arc = longitudeArc(startMs, endMs, (ms) => e.longitude('pluto', ms / DAY_MS + 2440587.5), 0.05);
+    const seamLon = e.longitude('pluto', seamJd);
+    // 单调窗内穿过自身切点黄经至多 1 次，且不得产生伪来回跨界
+    assert.ok(arc.crossings(seamLon).length <= 1, `spurious crossings at ${seamJd}`);
+  }
+  // 过渡窗内侧 [1900..2100] 仍与 Caelus 逐位一致
+  assert.ok(Number.isFinite(e.longitude('pluto', julianDay(2100, 9, 15, 14, 30))));
+});
+
+test('七政平均月交点与平均月孛改用 TT + 章动，与西占真黄道偏差小于 2 角秒', () => {
+  for (const iso of ['1900-01-01T00:00:00Z', '1950-06-15T12:00:00Z', '2000-01-01T12:00:00Z', '2026-06-15T04:00:00Z', '2100-01-01T00:00:00Z']) {
+    const ms = Date.parse(iso);
+    const jd = ms / DAY_MS + 2440587.5;
+    const sampled = Object.fromEntries(
+      sampleLongitudes(ms, ['罗睺(火余)', '计都(土余)', '月孛(水余)'], { nodeModel: 'mean' }).map((x) => [x.name, x.longitude]),
+    );
+    const nodeDiff = Math.abs(signedDegreesDifference(sampled['罗睺(火余)'], e.longitude('mean_node', jd))) * 3600;
+    const lilithDiff = Math.abs(signedDegreesDifference(sampled['月孛(水余)'], e.longitude('mean_lilith', jd))) * 3600;
+    assert.ok(nodeDiff < 0.5, `${iso} nodeDiff=${nodeDiff}"`);
+    assert.ok(lilithDiff < 2.0, `${iso} lilithDiff=${lilithDiff}"`);
+    assert.ok(Math.abs(Math.abs(signedDegreesDifference(sampled['计都(土余)'], sampled['罗睺(火余)'])) - 180) < 1e-9);
+  }
 });

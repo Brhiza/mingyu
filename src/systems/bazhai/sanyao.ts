@@ -175,8 +175,9 @@ export function analyzeYangZhaiSanYao(input: YangZhaiSanYaoInput) {
     youNian: m2sStar,
     elementRelation: m2sElem,
     sameGroup: master.group === stove.group,
-    favorableInSanYao: !LUCKY_STARS.has(m2sStar.label) && m2sElem.isHarmonious,
-    summary: `主(${master.gua})翻至灶座(${stove.gua})落「${m2sStar.label}·${m2sStar.starName}」（${!LUCKY_STARS.has(m2sStar.label) ? '压主之凶方' : '压主之吉方'}）；${m2sElem.summary}`,
+    // 灶座重「坐凶压凶」：对主房而言落凶星即合压凶，不再要求宫位五行与主宫相生比和（否则震/巽木主在西四金土宫数学恒假）。
+    favorableInSanYao: !LUCKY_STARS.has(m2sStar.label),
+    summary: `主(${master.gua})翻至灶座(${stove.gua})落「${m2sStar.label}·${m2sStar.starName}」（${!LUCKY_STARS.has(m2sStar.label) ? '压主之凶方合宜' : '压主之吉方'}）；${m2sElem.summary}`,
   };
 
   const stoveMouth = stoveFacing
@@ -197,6 +198,25 @@ export function analyzeYangZhaiSanYao(input: YangZhaiSanYaoInput) {
     : null;
 
   const groupConsistency = classifyGroupConsistency(door, master, stove);
+  const isPureSameGroup = door.group === master.group && master.group === stove.group;
+  const houseStoveStar = houseChain?.palaceMap[stove.gua].label;
+  const schoolCalibers = {
+    sanYaoSameGroup: {
+      matched: isPureSameGroup,
+      verdict: isPureSameGroup ? '合三要同组纯清' : '未成三要纯清',
+      note: isPureSameGroup
+        ? `门、主、灶同属${door.group}，按《阳宅三要》同组一气法论纯清，不因灶落同组吉星作降格忌讳。`
+        : `当前为${groupConsistency}，未成三要同组纯清。`,
+    },
+    bazhaiSuppressEvil: {
+      doorPressesEvil: !LUCKY_STARS.has(d2sStar.label),
+      masterPressesEvil: !LUCKY_STARS.has(m2sStar.label),
+      housePressesEvil: houseStoveStar ? !LUCKY_STARS.has(houseStoveStar) : null,
+      note: !LUCKY_STARS.has(d2sStar.label)
+        ? `灶落门游年「${d2sStar.label}」凶方，合八宅压凶法。`
+        : `灶落门游年「${d2sStar.label}」${houseStoveStar && STRONG_LUCKY_STARS.has(houseStoveStar) ? `（宅游年「${houseStoveStar}」）` : ''}吉方，若采八宅压凶法须另注泄吉（宜灶口向吉）。`,
+    },
+  };
   const taboos: SanYaoTabooFlag[] = [];
 
   if (stove.gua === '乾') {
@@ -245,8 +265,8 @@ export function analyzeYangZhaiSanYao(input: YangZhaiSanYaoInput) {
       remedy: clashHint ? `于门厅玄关或主卧门区${clashHint.hint}。` : '以通关五行软装调和门主气场。',
     });
   }
-  if (STRONG_LUCKY_STARS.has(d2sStar.label) || (houseChain && STRONG_LUCKY_STARS.has(houseChain.palaceMap[stove.gua].label))) {
-    const houseStoveStar = houseChain?.palaceMap[stove.gua].label;
+  // 三要同组纯清局灶必落同组吉方，按「三要同组法」不作降格忌讳，仅于口径字段中对照八宅压凶法。
+  if (!isPureSameGroup && (STRONG_LUCKY_STARS.has(d2sStar.label) || (houseStoveStar && STRONG_LUCKY_STARS.has(houseStoveStar)))) {
     taboos.push({
       code: 'STOVE_PRESSES_LUCKY',
       title: '灶座压吉方（泄耗吉神）',
@@ -319,6 +339,7 @@ export function analyzeYangZhaiSanYao(input: YangZhaiSanYaoInput) {
       stoveStar: mingChain.palaceMap[stove.gua].label,
     } : null,
     groupConsistency,
+    schoolCalibers,
     elementChain,
     taboos,
     verdict: {
@@ -326,7 +347,7 @@ export function analyzeYangZhaiSanYao(input: YangZhaiSanYaoInput) {
       favorableFactors,
       riskFactors,
       remedies,
-      summary: `阳宅三要定格「${level}」（${groupConsistency}）：${doorToMaster.summary}；${doorToStove.summary}${stoveMouth ? `；${stoveMouth.summary}` : ''}。`,
+      summary: `阳宅三要定格「${level}」（${groupConsistency}）：${doorToMaster.summary}；${doorToStove.summary}${stoveMouth ? `；${stoveMouth.summary}` : ''}${isPureSameGroup ? '；口径对照：三要同组法论纯清，八宅压凶法另注灶居吉方（宜灶口向吉调和）' : ''}。`,
     },
   };
 }

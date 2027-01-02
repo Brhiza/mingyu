@@ -20,12 +20,19 @@ import {
 } from '../../src/systems/birth-time';
 import { trueSolarTime } from '../../src/systems/astronomy/true-solar';
 import {
+  beijingSolarTimeToUtcTimestamp,
   EARTHLY_BRANCHES,
+  getHistoricalBeijingDateTimeParts,
   getSolarTerm,
+  getSolarYmdDaySixtyCycle,
   getUtcSolarTermTimestamp,
   HEAVENLY_STEMS,
+  solarTimeFromCivilParts,
+  utcTimestampToHistoricalBeijingLabel,
 } from '../../src/systems/calendar';
 import { getLunarDayForSolarDate, getSolarDateFromLunarDate } from '../../src/systems/lunar-calendar';
+import { calculateSolarTermEvidence } from '../../src/systems/astronomy/solar-term-evidence';
+import { resolveWallClockWithDstPolicy } from '../../src/systems/shared/civil-time';
 import {
   lunarBirthCivilDate,
   lunarBirthMonthLength,
@@ -213,6 +220,49 @@ test('真太阳时在国际日期变更线两侧校正日期与经度', () => {
   const aleutian = applyBirthSolarCorrection(trueSolarTime(new Date('2025-06-15T00:00:00Z'), 175), -10);
   assert.equal(aleutian.dateLineDays, -1);
   assert.equal(aleutian.correction.longitudeCorrectionMinutes, -140);
+
+  // 边界包含等号且按中央经线圆弧差计算：±150° 附近连续无 24 小时断崖跳变，远端民用钟表保持不折算
+  for (const [lon, tz, expected] of [
+    [-150, 14, 1], [-149.9, 14, 1], [-150.1, 14, 1],
+    [-150, 13, 1], [-149.9, 13, 1],
+    [-150, 12, 1], [-149.9, 12, 1],
+    [150, -10, -1], [149.9, -10, -1], [150.1, -10, -1],
+    [150, -9, -1], [149.9, -9, -1],
+    [-100, 8, 0], [175, 0, 0], [0, 13, 0],
+  ] as const) {
+    assert.equal(birthSolarDateLineDays(lon, tz), expected, `lon=${lon} tz=${tz}`);
+  }
+  const s14a = applyBirthSolarCorrection(trueSolarTime(new Date('2025-06-15T00:00:00Z'), -150), 14);
+  const s14b = applyBirthSolarCorrection(trueSolarTime(new Date('2025-06-15T00:00:00Z'), -149.9), 14);
+  assert.ok(Math.abs(s14a.correction.longitudeCorrectionMinutes - s14b.correction.longitudeCorrectionMinutes) < 1);
+});
+
+test('节气独立核验改用 Astronomy Engine 太阳视黄经，1900–2199 全年差值小于 45 秒', () => {
+  for (const year of [1900, 1950, 2000, 2024, 2050, 2100, 2199]) {
+    for (let idx = 0; idx < 24; idx++) {
+      const ev = calculateSolarTermEvidence(year, idx);
+      assert.ok(Math.abs(ev.seedDifferenceSeconds) <= 45, `${year} term ${idx}: ${ev.seedDifferenceSeconds}s`);
+      assert.ok(ev.residualDegrees < 0.001, `${year} term ${idx}: ${ev.residualDegrees}°`);
+    }
+  }
+});
+
+test('混合历入口拒绝 1582 年 10 月跳日，resolveWallClockWithDstPolicy 对分数秒偏移无浮点漏匹配', () => {
+  for (const day of [5, 10, 14]) {
+    assert.throws(() => getLunarDayForSolarDate({ year: 1582, month: 10, day }), /illegal solar day/);
+    assert.throws(() => getSolarYmdDaySixtyCycle(1582, 10, day), /illegal solar day/);
+    assert.throws(() => solarTimeFromCivilParts({ year: 1582, month: 10, day, hour: 12, minute: 0, second: 0 }), /illegal solar day/);
+  }
+  // 历史秒级偏移 +00:09:21：9/60 + 21/3600 乘以 3_600_000 易带浮点尾差
+  const fractionalOffset = 9 / 60 + 21 / 3600;
+  const wallMs = Date.UTC(1900, 5, 15, 12, 0, 0);
+  const resolved = resolveWallClockWithDstPolicy(wallMs, () => fractionalOffset);
+  assert.equal(resolved, wallMs - 561_000);
+
+  // 1500-02-29 儒略历百年闰日：无损字段可读，Date 标签转换显式拒绝静默溢出为 3 月 1 日
+  const julianLeap1500 = beijingSolarTimeToUtcTimestamp(solarTimeFromCivilParts({ year: 1500, month: 2, day: 29, hour: 12, minute: 0, second: 0 }));
+  assert.deepEqual(getHistoricalBeijingDateTimeParts(julianLeap1500), { year: 1500, month: 2, day: 29, hour: 12, minute: 0, second: 0 });
+  assert.throws(() => utcTimestampToHistoricalBeijingLabel(julianLeap1500), /1500-02-29/);
 });
 
 test('玄空 9 运 × 24 山 × 2（下卦/替卦）= 432 局与 216 城门全穷举校验', () => {

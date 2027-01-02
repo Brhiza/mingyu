@@ -8,23 +8,47 @@ import type { AstrolabeSynastryData } from '../../src/systems/astrolabe-synastry
 
 const now = { question: '本盘证据是什么？', currentTime: '2026-06-15T04:00:00Z' };
 
-test('位置加权独立枚举 1 到 8 组性质和三种尾位，以分数交叉相乘处理恰好半分', async () => {
+test('位置加权独立枚举 1 到 8 组性质和三种尾位，验证尾0正衰减负加重与夹0/5调制', async () => {
   const natures = ['助益', '守成', '考验'] as const;
   for (let n = 1; n <= 8; n++) {
     for (let seq = 0; seq < 3 ** n; seq++) {
       const parts = Array.from({ length: n }, (_, i) => Math.floor(seq / 3 ** i) % 3);
       const pairs = parts.map(i => ({ nature: natures[i] }));
       for (const tail of [undefined, 0, 5] as const) {
-        // 权重单位 1/4，星性按 50 倍取 +50、+10、-60，移项后整除。
-        const weights = parts.map((_, i) => i === n - 1 && tail !== undefined ? (tail ? 12 : 5)
-          : i >= n - 2 ? 10 : i < Math.floor(n / 2) ? 4 : 6);
+        // 权重按 20 倍整数化（early=20, late=30, tail=50, tail5=60）；星性按 10 倍（+10/+2/-12），
+        // 尾 0 仅调制星性强度（正×0.5、负×1.1）而不缩减分母，避免单组 130 抵消或 13120 反升。
+        const weights = parts.map((_, i) => i === n - 1 && tail === 5 ? 60
+          : i >= n - 2 ? 50 : i < Math.floor(n / 2) ? 20 : 30);
+        const vals = parts.map((p, i) => {
+          const base = [10, 2, -12][p];
+          if (i === n - 1 && tail === 0) return base * (base > 0 ? 5 : 11);
+          return base * 10;
+        });
         const total = weights.reduce<number>((a, b) => a + b, 0);
-        const sum = weights.reduce<number>((acc, w, i) => acc + w * [100, 60, -10][parts[i]], 0);
-        const exact = Math.max(0, Math.floor((2 * sum + total) / (2 * total)));
+        const sum = weights.reduce<number>((acc, w, i) => acc + w * vals[i], 0);
+        const num = sum + total * 100;
+        const den = total * 2;
+        const exact = Math.max(0, Math.min(100, Math.floor((2 * num + den) / (2 * den))));
         assert.equal(magneticPositionScore(pairs, tail), exact);
       }
     }
   }
+  const scoreOf = (value: string) => calculate('number-energy', { ...now, value }).then((r) => r.data.magneticChain.positionWeightedScore!);
+  // P0-19 反例回归：凶尾加 0 绝不反暴涨（旧 1312=54 → 13120=71），助益尾加 0 严格衰减，夹 0/夹 5 纳入调制且连 5 不叠乘。
+  assert.equal(await scoreOf('13'), 100);
+  assert.equal(await scoreOf('130'), 75);
+  assert.equal(await scoreOf('1312'), 54);
+  assert.equal(await scoreOf('13120'), 52);
+  assert.ok(await scoreOf('13120') <= await scoreOf('1312'));
+  assert.equal(await scoreOf('1213'), 36);
+  assert.equal(await scoreOf('12130'), 25);
+  assert.equal(await scoreOf('1313'), 100);
+  assert.equal(await scoreOf('13103'), 94);
+  assert.equal(await scoreOf('13102'), 54);
+  assert.equal(await scoreOf('13152'), 50);
+  assert.equal(await scoreOf('12153'), 40);
+  assert.equal(await scoreOf('1215553'), await scoreOf('12153'));
+
   const result = await calculate('number-energy', { ...now, value: '13122125' });
   assert.equal(result.data.magneticChain.positionWeightedScore, 23);
   const repromptToken = await packRepromptToken(result);

@@ -115,6 +115,7 @@ export async function buildZiweiReferenceHoroscope(params: {
       name: item.name,
       heavenlyStem: item.heavenlyStem,
       earthlyBranch: item.earthlyBranch,
+      ...('calendarGanZhi' in item && item.calendarGanZhi ? { calendarGanZhi: item.calendarGanZhi } : {}),
       palaceNames: item.palaceNames,
       mutagen: item.mutagen,
       mutagenPlacements: locateScopeMutagens(palaces, item),
@@ -127,6 +128,7 @@ export async function buildZiweiReferenceHoroscope(params: {
     name: string;
     heavenlyStem: string;
     earthlyBranch: string;
+    calendarGanZhi?: string;
     palaceNames: string[];
     mutagen: string[];
     mutagenPlacements: ReturnType<typeof locateScopeMutagens>;
@@ -140,7 +142,7 @@ export async function buildZiweiReferenceHoroscope(params: {
   const birthHourZhiIdx = EARTHLY_BRANCHES.indexOf(birthHourZhi as (typeof EARTHLY_BRANCHES)[number]);
   const janPalaceIdx = birthHourZhiIdx >= 0
     ? resolveFlowYearDoujunIndex(layers.yearly.index, birthMonth, birthHourZhiIdx)
-    : (layers.monthly.index - Math.max(0, MONTH_BRANCHES.indexOf(layers.monthly.earthlyBranch as EarthlyBranch)) + 12) % 12;
+    : (layers.monthly.index - Math.max(0, MONTH_BRANCHES.indexOf((layers.monthly.calendarGanZhi?.[1] ?? layers.monthly.earthlyBranch) as EarthlyBranch)) + 12) % 12;
   const monthlyLayers = params.includeTimeline
     ? rules.horoscopeDivide === 'exact'
       ? MONTH_BRANCHES.map((branch, m) => ({ month: m + 1, isLeap: false, offset: 0, label: `节气${branch}月` }))
@@ -327,7 +329,7 @@ export function ziweiDailyHoroscopes(
             span: intervals.length === 1 && part.startTimestamp === startTimestamp && part.endTimestamp === endTimestamp ? ''
               : formatZiweiWindow(part.startTimestamp, part.endTimestamp, flowClock.readCivilOffset),
             index: daily.index,
-            ganZhi: daily.heavenlyStem + daily.earthlyBranch,
+            ganZhi: daily.calendarGanZhi ?? (daily.heavenlyStem + daily.earthlyBranch),
             natalPalaceName: palaces[daily.index].name,
             jiStar: daily.mutagen[3],
           });

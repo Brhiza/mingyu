@@ -9,7 +9,7 @@ import type { QimenMethod, QimenCenterPalace, QimenFeipanMode } from './layout';
 import { getQimenJuShu, type QimenJuMethod, type QimenJuShuResult, type QimenTermClock } from './jushu';
 import { getDivinationTime, getHistoricalBeijingDateTimeParts, getSolarTermName, getVoidBranches, isPreGregorianReformUtc } from '../calendar';
 import { getMonthQimenJuShu, getYearQimenJuShu } from './year-month';
-import { arrangeJiuGongGe, checkSpecialHourConditions, getDunJiaStem, getZhiFuZhiShiByGanZhi } from './layout';
+import { arrangeJiuGongGe, checkSpecialHourConditions, getDunJiaStem, getZhiFuZhiShiByGanZhi, resolveCenterPalaceTarget } from './layout';
 import { getQimenPatternTags, buildPatternDetails, buildPalaceInsights } from './patterns';
 import { getStemRelations } from './stem-relations';
 import { buildDirectionAdvice } from './directions';
@@ -56,17 +56,24 @@ function arrangePeriodBoard(
   );
   const jiuGongGe = arrangeJiuGongGe(ju.isYangDun, ju.juShu, zhiFu, zhiShi,
     { hour: activeGanZhi }, method, centerPalace, feipanMode);
-  return { zhiFu, zhiShi, jiuGongGe, palaceIndex: indexQimenPalaces(jiuGongGe) };
+  const palaceIndex = indexQimenPalaces(
+    jiuGongGe,
+    method === 'zhuanpan' ? { hostedCenterPalace: resolveCenterPalaceTarget(ju.isYangDun, centerPalace) } : undefined,
+  );
+  return { zhiFu, zhiShi, jiuGongGe, palaceIndex };
 }
 
 /** 流年已按真实立春切分，年家格局只依该三元年和布盘法，不另取代表时刻。 */
 export function annualQimenPatterns(
   year: number, yearGanZhi: string, { method, centerPalace, feipanMode }: QimenData,
 ) {
+  const ju = getYearQimenJuShu(yearGanZhi, year);
   const { palaceIndex, ...context } = arrangePeriodBoard(
-    yearGanZhi, getYearQimenJuShu(yearGanZhi, year), method ?? 'zhuanpan', centerPalace, feipanMode,
+    yearGanZhi, ju, method ?? 'zhuanpan', centerPalace, feipanMode,
   );
-  return mapClassicPatterns(getClassicPatterns({ ...context, yearGanZhi }, palaceIndex));
+  return mapClassicPatterns(getClassicPatterns({
+    ...context, method: method ?? 'zhuanpan', isYangDun: ju.isYangDun, centerPalace, yearGanZhi,
+  }, palaceIndex));
 }
 
 export function generateQimen(
@@ -158,7 +165,7 @@ export function generateQimen(
   const day = localDay ? { dayGanZhi: ganzhi.day, dayStem: ganzhi.day[0], dayBranch: ganzhi.day[1] } : {};
   const hour = scope === 'hour' ? { hourGanZhi: ganzhi.hour, hourStem: ganzhi.hour[0], hourBranch: ganzhi.hour[1] } : {};
   const classicPatternContext: PatternContext = {
-    jiuGongGe, zhiFu, zhiShi, yearGanZhi: ganzhi.year,
+    jiuGongGe, zhiFu, zhiShi, method, isYangDun, centerPalace, yearGanZhi: ganzhi.year,
     ...(scope !== 'year' ? { monthGanZhi: ganzhi.month } : {}), ...day, ...hour,
   };
   const classicPatternsRaw = getClassicPatterns(classicPatternContext, palaceIndex);

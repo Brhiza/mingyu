@@ -329,6 +329,7 @@ test('七百二十课按外部全表逐旬比对，分辨孟仲优先与深浅�
     ['己丑卯 己酉卯 癸未酉', '巳丑酉'], ['庚辰午 庚午午', '午辰寅'], ['癸酉申', '卯戌巳'],
   ]) for (const key of line.split(' ')) other.set(key, result);
   const marks = new Map<string,string[]>();
+  const mzjMarks = new Map<string,string[]>();
   for (const [n, day] of days.entries()) for (const p of branches) {
     const shift = (12 + branches.indexOf(p) - [2,4,5,7,5,7,8,10,11,1][n%10])%12;
     const depth = makeChart(day, shift);
@@ -340,11 +341,19 @@ test('七百二十课按外部全表逐旬比对，分辨孟仲优先与深浅�
     if (day+p === '乙卯亥') assert.equal(chain, '午丑申');
     assert.equal(alt.threeTransmissions.map(t=>t.branch).join(''), other.get(day+p) ?? chain, day+p);
     for (const tag of depth.patternTags ?? []) marks.set(tag,[...(marks.get(tag) ?? []),day+p]);
+    for (const tag of alt.patternTags ?? []) mzjMarks.set(tag,[...(mzjMarks.get(tag) ?? []),day+p]);
   }
   assert.deepEqual(buffers.map(h=>h.digest('hex')),digests);
-  assert.equal(marks.get('见机')?.length, 9);
-  assert.deepEqual(marks.get('察微'), ['丁卯申','庚午子','庚戌子']);
-  assert.deepEqual(marks.get('缀瑕'), ['戊辰子','戊辰亥','戊戌亥']);
+  // 深浅法不混入孟仲季，故无见机/察微，复等按阳日一二/阴日三四课记缀瑕；见机/察微仅在孟仲季模式产生。
+  assert.equal(marks.get('见机'), undefined);
+  assert.equal(marks.get('察微'), undefined);
+  assert.deepEqual(marks.get('缀瑕'), [
+    '戊辰子','戊辰亥','庚午子','乙亥子','丙子子','己卯卯','丁亥卯',
+    '戊戌亥','己亥卯','庚戌子','辛亥午','壬子未','壬戌未','癸亥酉',
+  ]);
+  assert.equal(mzjMarks.get('见机')?.length, 54);
+  assert.equal(mzjMarks.get('察微')?.length, 25);
+  assert.deepEqual(mzjMarks.get('缀瑕'), ['戊辰子','戊辰亥','戊戌亥']);
 });
 
 test('原注实课核地盘引从、空陷与转救，异本不改传', () => {
@@ -410,7 +419,7 @@ test('涉害正确副课名用于点盘及范围追问，旧标签和错传均�
   const currentTime = '2024-01-04T00:00:00+08:00';
   const question = '问事业';
   for (const extra of [{}, { range: { start:currentTime,end:'2024-01-04T00:02:00+08:00' } }]) {
-    const result = await calculate('liuren',{ currentTime, question,...extra });
+    const result = await calculate('liuren',{ currentTime, question, liuren: { shehaiMode: 'meng-zhong-ji' }, ...extra });
     const chart = result.data.branches?.[0].data ?? result.data;
     assert.equal(chart.patternTags[2],'察微');
     const replay = () => reprompt({method:'liuren',currentTime,result,question});
@@ -423,6 +432,9 @@ test('涉害正确副课名用于点盘及范围追问，旧标签和错传均�
     chart.threeTransmissions[0].branch='酉';
     await assert.rejects(replay(),/不一致/);
   }
+  const depthResult = await calculate('liuren',{ currentTime, question });
+  assert.equal(depthResult.data.patternTags[2],'传不逢空');
+  assert.ok(!depthResult.data.patternTags.includes('察微'));
 });
 
 test('卷九回还、斗鬼与德入天门，各取旁格条件而不倒推主格', () => {

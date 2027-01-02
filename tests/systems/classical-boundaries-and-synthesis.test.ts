@@ -685,15 +685,20 @@ describe("classical divination and huangji depth", () => {
     assert.equal(chart.sanheInHexagramAll?.length, 1);
     assert.equal(
       chart.sanheInHexagramAll![0]!.description,
-      '第1、3两爻动合变爻，亥卯未齐，变爻化空待填或待卯填实后成三合木局',
+      '第1、3两爻动合变爻，亥卯未齐，待卯填实后成三合木局',
     );
 
-    // 直接调用 collectLiuyaoInHexagramSanhe 时，严格超集分支也应被精简去重
-    const direct = collectLiuyaoInHexagramSanhe([
+    // 直接调用 collectLiuyaoInHexagramSanhe 时：外墓不被无关变爻(1卯)掩蔽；同局动墓(dongMuPositions:[1])自动去除伪标
+    const directExternal = collectLiuyaoInHexagramSanhe([
       { position: 1, branch: '未', isChanging: true, changedEntry: { position: 1, branch: '卯', isVoid: true } },
       { position: 3, branch: '卯', isChanging: true, isVoid: true, isTomb: true, changedEntry: { position: 3, branch: '亥' } },
     ]);
-    assert.equal(direct[0]?.description, '第1、3两爻动合变爻，亥卯未齐，待卯填实后成三合木局');
+    assert.equal(directExternal[0]?.description, '第1、3两爻动合变爻，亥卯未齐，待卯填实、待卯冲墓(丑冲未墓)后成三合木局');
+    const directSameTrine = collectLiuyaoInHexagramSanhe([
+      { position: 1, branch: '未', isChanging: true, changedEntry: { position: 1, branch: '卯', isVoid: true } },
+      { position: 3, branch: '卯', isChanging: true, isVoid: true, dongMuPositions: [1], changedEntry: { position: 3, branch: '亥' } },
+    ]);
+    assert.equal(directSameTrine[0]?.description, '第1、3两爻动合变爻，亥卯未齐，待卯填实后成三合木局');
   });
 
   test('P2 #8: 塔罗大阿卡纳黄金黎明序号（力量=8、正义=11）与马赛/托特序号（正义=8、力量=11）区分准确', () => {
@@ -749,8 +754,12 @@ describe("classical divination and huangji depth", () => {
     const allFly = arrangeJiuGongGe(true, 1, '天蓬', '休门', { hour: '丁丑' }, 'feipan', 'kun2', 'all-fly');
     assert.equal(allFly.every((p) => p.renPan.door.length > 0), true, '全飞盘九宫均应有明确门名');
     const yiWei = checkSpecialHourConditions('乙未', '甲子');
-    assert.match(yiWei.description, /三奇时干入墓/);
-    assert.doesNotMatch(yiWei.description, /三奇日时干入墓/);
+    assert.equal(yiWei.isShiGanRuMu, false);
+    const bingXu = checkSpecialHourConditions('丙戌', '甲子');
+    assert.match(bingXu.description, /三奇时干入墓/);
+    assert.doesNotMatch(bingXu.description, /三奇日时干入墓/);
+    const dingChou = checkSpecialHourConditions('丁丑', '甲子');
+    assert.match(dingChou.description, /三奇时干入墓/);
 
     // 5. 奇门 seasonality 从同盘月支与日支推导建除，且修正“宜不宜动土”笔误与 phaseIndex 下界保护
     const earlyDay = buildSeasonality(
@@ -2206,7 +2215,8 @@ describe("sanshi exhaustive", () => {
             );
             const shiPalace = board.find((p) => p.renPan.door === zhiShi)!;
             assert.equal(shiPalace.gong, expectedShiGong);
-            assert.equal(board[expectedShiGong - 1]!.anGan.stem, dunStem);
+            const expectedAnStart = board[expectedShiGong - 1]!.diPan.stem === dunStem ? 5 : expectedShiGong;
+            assert.equal(board[expectedAnStart - 1]!.anGan.stem, dunStem);
 
             for (const p of board) {
               if (p.tianPan.star) {

@@ -1064,7 +1064,7 @@ describe("astro vedic truth", () => {
       ascendant: 250,
       planets: sbInput.planets,
       grahaTotalVirupas: Object.fromEntries(sb.ranking.map((r) => [r.key, r.totalVirupas])) as Record<(typeof ASHTAKAVARGA_PLANETS)[number], number>,
-      benefic: { sun: false, moon: sb.phase.waxing, mars: false, mercury: sb.phase.mercuryBenefic, jupiter: true, venus: true, saturn: false },
+      benefic: { sun: false, moon: sb.phase.moonBenefic, mars: false, mercury: sb.phase.mercuryBenefic, jupiter: true, venus: true, saturn: false },
     });
     assert.deepEqual(directBhava, sb.bhavaBala);
 

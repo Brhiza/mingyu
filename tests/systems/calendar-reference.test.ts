@@ -11,6 +11,7 @@ import { lunarBirthCivilDate, lunarBirthToCivilDate } from '../../src/systems/lu
 import { createLunarDateReader } from '../../src/systems/lunar-calendar';
 import { formatCivilDate, getUtcDateParts } from '../../src/systems/shared/fixed-offset-time';
 import { calculateTimeScales } from '../../src/systems/astronomy/time-scales';
+import { westernDeltaT } from '../../src/systems/astrology/western-clock';
 import { buildAstroCalendarPayload } from '../../src/app/components/culture/astro-calendar-payload';
 
 const dayMs = 86400000;
@@ -146,16 +147,23 @@ test('J2000 TT 基准、UTC 频率漂移、闰秒前后、历史与预报范围'
   assert.equal(at('2027-01-01').ttMinusUtcSeconds, 69.184);
   assert.equal(at('2027-01-02').ttMinusUtcSeconds, null);
   assert.equal(at('2028-05-01').source, 'usno-predicted');
-  assert.equal(at('2040-01-01').source, 'interpolated');
+  assert.equal(at('2040-01-01').source, 'polynomial');
   assert.equal(at('2100-01-01').source, 'polynomial');
-  for (const date of ['1973-01-02', '2027-01-01', '2033-10-01', '2050-01-01']) {
+  for (const date of ['2034-01-01', '2040-01-01', '2050-01-01', '2100-01-01', '2202-01-01']) {
+    const ms = Date.parse(date);
+    const jd = ms / dayMs + 2440587.5;
+    assert.ok(Math.abs(calculateTimeScales(ms).deltaTSeconds - westernDeltaT(jd)) < 0.001, date);
+  }
+  for (const date of ['1899-01-01', '1973-01-02', '2027-01-01', '2033-10-01', '2050-01-01']) {
     const before = calculateTimeScales(Date.parse(date) - 1000);
     const after = calculateTimeScales(Date.parse(date) + 1000);
     assert.ok(Math.abs(after.deltaTSeconds - before.deltaTSeconds) < 0.001, date);
   }
   assert.throws(() => calculateTimeScales(NaN));
-  assert.throws(() => at('1898-12-31'));
-  assert.throws(() => at('2202-01-01'));
+  assert.equal(at('1898-12-31').source, 'polynomial');
+  assert.ok(Number.isFinite(at('1898-12-31').deltaTSeconds));
+  assert.equal(at('2202-01-01').source, 'polynomial');
+  assert.ok(Number.isFinite(at('2202-01-01').deltaTSeconds) && at('2202-01-01').deltaTSeconds > 150);
 });
 
 test('现行节气和时间尺度完整复算后追问，旧版或篡改数据须重排', async () => {

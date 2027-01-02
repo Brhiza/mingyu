@@ -159,7 +159,7 @@ async function compute(settings: Settings, now: string) {
     : { scope, date: date!.toISOString(), ...(settings.ganZhi ? { ganZhi: settings.ganZhi } : {}), ...(settings.timeStandard ? { timeStandard: settings.timeStandard } : {}), ...(settings.longitude !== undefined ? { longitude: settings.longitude } : {}) };
   const chartParts = correction ? getHistoricalBeijingDateTimeParts(correction.effectiveTimestamp) : undefined;
   const chartClock = correction
-    ? new Date(utcTimestampToHistoricalBeijingLabel(correction.effectiveTimestamp))
+    ? new Date(correction.effectiveTimestamp)
     : date;
   const termReferenceParts = correction && date ? getHistoricalBeijingDateTimeParts(historicalBeijingLabelToUtcTimestamp(date.getTime())) : undefined;
   const { chart, hourSolstice } = scope === 'year'
@@ -263,7 +263,7 @@ export async function generateTaiyiRange(
     const actual = new Date(timestamp), value = await compute({ ...settings, date: actual.toISOString() }, actual.toISOString());
     if (range.pillars) {
       const date = value.correction
-        ? new Date(utcTimestampToHistoricalBeijingLabel(value.correction.effectiveTimestamp))
+        ? new Date(value.correction.effectiveTimestamp)
         : actual;
       assertRangePillars(
         range.pillars,

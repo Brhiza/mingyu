@@ -27,16 +27,37 @@ export function buildOrdinaryPattern(pillars: Pillars, commanderStem: string) {
   const exposedHidden = hidden.map((item, index) => ({ ...item, hiddenIndex: index, positions: exposures(item.stem) }));
   const prioritized = exposedHidden.find((item) => item.positions.length && item.tenGod !== '比肩' && item.tenGod !== '劫财');
   const isStorage = '辰戌丑未'.includes(branch);
-  // 《子平真诠·论用神变化》以辛生寅月甲丙并透为财主官兼。
-  const companionPatterns = day === '辛' && branch === '寅' && exposures('甲').length && exposures('丙').length
-    ? [{ pattern: '正官格', rule: '正官' as const, stem: '丙', positions: exposures('丙'), isCommander: commanderStem === '丙' }]
+  const commanderIsMonthHidden = hidden.some((item) => item.stem === commanderStem);
+  const middle = hidden[1];
+  const principalExposed = exposures(principal.stem);
+  const middleExposed = middle ? exposures(middle.stem) : [];
+  // 主气与中气并透（如辛生寅月甲丙并透）时，主取月令本气，中气列为兼格。
+  const companionPatterns = !isStorage
+    && middle
+    && principal.tenGod !== '比肩' && principal.tenGod !== '劫财'
+    && middle.tenGod !== '比肩' && middle.tenGod !== '劫财'
+    && principal.tenGod !== middle.tenGod
+    && principalExposed.length > 0 && middleExposed.length > 0
+    ? [{
+        pattern: patternFor(middle.tenGod),
+        rule: middle.tenGod as TenStarName,
+        stem: middle.stem,
+        positions: middleExposed,
+        isCommander: commanderStem === middle.stem,
+      }]
     : [];
   let pattern: string, source: string, selectedStem: string;
   if (lu[day] === branch) { pattern = '建禄格'; source = '月支禄位'; selectedStem = principal.stem; }
   else if (blade[day] === branch) { pattern = '月刃格'; source = '月支刃位'; selectedStem = principal.stem; }
   else if (!isStorage && principal.tenGod === '劫财') { pattern = '劫财格'; source = '月支本气'; selectedStem = principal.stem; }
-  else if (companionPatterns.length) { pattern = '正财格'; source = '月令甲丙并透，财主官兼'; selectedStem = '甲'; }
-  else if (exposures(commanderStem).length && commanderGod !== '比肩' && commanderGod !== '劫财') { pattern = patternFor(commanderGod); source = '司权透干'; selectedStem = commanderStem; }
+  else if (companionPatterns.length && middle) {
+    pattern = patternFor(principal.tenGod);
+    source = principal.tenGod === '正财' && middle.tenGod === '正官'
+      ? `月令${principal.stem}${middle.stem}并透，财主官兼`
+      : `月令${principal.stem}${middle.stem}并透，${principal.tenGod}兼${middle.tenGod}`;
+    selectedStem = principal.stem;
+  }
+  else if (commanderIsMonthHidden && exposures(commanderStem).length && commanderGod !== '比肩' && commanderGod !== '劫财') { pattern = patternFor(commanderGod); source = '司权透干'; selectedStem = commanderStem; }
   else if (prioritized) { pattern = `${isStorage && prioritized.stem !== commanderStem ? '杂气' : ''}${prioritized.tenGod}格`; source = '月支藏干透干'; selectedStem = prioritized.stem; }
   else if (commanderGod !== '比肩' && commanderGod !== '劫财' && stemElementOf(commanderStem) === stemElementOf(principal.stem)) { pattern = patternFor(commanderGod); source = '司权'; selectedStem = commanderStem; }
   else {
@@ -47,7 +68,7 @@ export function buildOrdinaryPattern(pillars: Pillars, commanderStem: string) {
   const rule: OrdinaryPatternRule = lu[day] === branch ? 'jian-lu' : blade[day] === branch ? 'month-blade' : tenGod(selectedStem);
   return { candidate: pattern, rule, source, selectedStem, dayMaster: day, monthBranch: branch,
     monthPrincipal: { stem: principal.stem, tenGod: principal.tenGod, rule: principalRule, pattern: patternFor(principal.tenGod) },
-    commander: { stem: commanderStem, tenGod: commanderGod, isMonthHidden: hidden.some((item) => item.stem === commanderStem), positions: exposures(commanderStem), pattern: patternFor(commanderGod) },
+    commander: { stem: commanderStem, tenGod: commanderGod, isMonthHidden: commanderIsMonthHidden, positions: exposures(commanderStem), pattern: patternFor(commanderGod) },
     ...(companionPatterns.length ? { companionPatterns } : {}),
     monthHiddenStems: exposedHidden,
     limitation: '仅为普通月令取格候选；特殊格另按所列条件模型核验，也未判断成败、调候或用神。' };

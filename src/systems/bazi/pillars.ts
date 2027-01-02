@@ -8,7 +8,6 @@ import { chinaDstAdvisory, correctBirthClock, resolveBirthClock } from '../birth
 import {
   type EarthRule,
   type EarthlyBranch,
-  LIUHE_MAP,
   getBranchIndex,
   getBranchWuxing,
   getBranchYinYang,
@@ -174,9 +173,9 @@ export function buildExtraPalaces(
   const dayBranchIdx = dayIdx % 12;
   const hourBranchIdx = getBranchIndex(names.hour[1]);
 
-  const solarPosBranch = getBranchIndex(LIUHE_MAP[getMonthLeaderByZhongqi(termTimestamp) as EarthlyBranch]);
+  const monthLeaderIdx = getBranchIndex(getMonthLeaderByZhongqi(termTimestamp) as EarthlyBranch);
   const traditionalOffset = (27 - monthBranchIdx - hourBranchIdx) % 12;
-  const solarPosOffset = (27 - solarPosBranch - hourBranchIdx) % 12;
+  const solarPosOffset = (monthLeaderIdx + 1 - hourBranchIdx + 12) % 12;
   const traditionalShenOffset = (11 + monthBranchIdx + hourBranchIdx) % 12;
 
   const lunarDay = ziweiClock

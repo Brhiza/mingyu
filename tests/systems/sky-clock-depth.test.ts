@@ -73,10 +73,12 @@ test('印占节入在凌晨三点前仍可能已日出。两地同刻换日不�
     const afterRise = minute - noaaRiseMinutes(longitude);
     assert.ok(Math.abs(afterRise) > 5);
     assert.equal(ingress.masa, afterRise > 0 ? 'mercury' : 'mars');
-    assert.equal(lords.masa, 'mercury');
-    assert.equal(lords.varsha, 'venus');
-    assert.match(result.prompt.text, /六力采用公历首日：月主水星、年主金星/);
-    assert.ok(result.prompt.text.includes('不计入六力：月主' + (afterRise > 0 ? '水星' : '火星') + '（2016-06-15 02:50'));
+    assert.equal(lords.masa, ingress.masa);
+    assert.equal(lords.varsha, 'mercury');
+    assert.equal(ingress.varsha, 'mercury');
+    const expectedMasaZh = afterRise > 0 ? '水星' : '火星';
+    assert.ok(result.prompt.text.includes(`六力采用恒星太阳入座（Sankranti）：月主${expectedMasaZh}、年主水星`));
+    assert.ok(result.prompt.text.includes(`月主${expectedMasaZh}（2016-06-15 02:50`));
     const board = await renderBoard(VedicBoard, { method, result, data: result.data });
     for (const text of [result.prompt.text, board]) assert.match(text, /乙方出生.*2024-11-03 01:30:00（America\/New_York） UTC-05:00/);
   }

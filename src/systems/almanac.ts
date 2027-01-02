@@ -120,7 +120,7 @@ async function calculateWithNextDay(source: Source, context?: RuntimeContext) {
     const fourTermination = gods.find((god) => god.name === '四绝')?.adjacentTerm ?? null;
     const moonPhase = dayOffset < offset + count ? moonPhaseAt?.(noonTimestamp) : undefined;
     const dayMatch = match(recommends, avoids, keywords);
-    const taboos = assessAlmanacTaboos(gods, strictScreening);
+    const taboos = assessAlmanacTaboos(gods, strictScreening, keywords);
     const eligibleHours = hours.filter((hour) => hour.preference.withinWorkHours);
     const noUsableHours = !eligibleHours.some((hour) => hour.screening.status !== '有明确限制');
     const screening = screenAlmanac(dayMatch, dayBranch, roster.people, {

@@ -65,7 +65,7 @@
 
 - [TAI−UTC 表](https://maia.usno.navy.mil/ser7/tai-utc.dat)包含 1961 年起的频率漂移及 1972 年起的整数秒偏移。依 [IERS 公告 C 72](https://hpiers.obspm.fr/iers/bul/bulc/bulletinc.dat)使用至 2027-01-01 00:00:00 UTC。超出已知覆盖期时不推测闰秒，以 UTC 近似 UT1，不输出虚构的原子时偏移。输入不支持 23:59:60 标签。
 - 1973-01-02 起采用 [IERS 逐日地球自转参数](https://maia.usno.navy.mil/products/bulletin-a)。先扣除闰秒造成的阶跃，再在 ΔT 上逐日插值。当前快照的观测项止于 2026-12-10 零时，此后为预报。与 1973-02 至 2026-10 的 [USNO 月表](https://maia.usno.navy.mil/ser7/deltat.data)核对 645 个点，平均绝对差 0.025 毫秒，最大 0.050 毫秒。两表可能共享观测资料，差值只说明数据处理一致性。
-- 更早的时刻使用 [USNO 历史半年表](https://maia.usno.navy.mil/ser7/historic_deltat.data)。逐日预报范围之后采用 [USNO 长期预报](https://maia.usno.navy.mil/ser7/deltat.preds)至 2033-10-01。此后至 2050 年初，由项目在末次预报 71.25 秒和 [NASA 分段公式](https://eclipse.gsfc.nasa.gov/SEhelp/deltatpoly2004.html)的 2050 年初估值 93 秒之间线性插值，避免直接切换产生 8.908 秒跳变。结果标为 `interpolated`，仅供估算。2050 年起直接使用分段公式。
+- 1899 年起至 1973-01-01 使用 [USNO 历史半年表](https://maia.usno.navy.mil/ser7/historic_deltat.data)；早于 1899 年采用 [NASA/Espenak–Meeus 历史分段多项式](https://eclipse.gsfc.nasa.gov/SEhelp/deltatpoly2004.html)并在 1899 年前半年内平滑衔接。逐日预报范围之后采用 [USNO 长期预报](https://maia.usno.navy.mil/ser7/deltat.preds)至 2033-10-01。此后 `time-scales` 与西洋星历时标 `western-clock` 共用同一现代长期二次外推曲线（`69.2 − 0.04·Δy + 32·(Δy/100)²`，`Δy = 年 − 2025`，与 Caelus 远期模型同式）并锚定末次预报值 71.25 秒连续外推，消除此前两套模型在 2100 年约 116 秒的分歧，结果标为 `polynomial`。
 
 ## 规则修正与扩展
 

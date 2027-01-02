@@ -311,10 +311,10 @@ describe("ephemeris numerical parity", () => {
 
   test('unknown-time BaZi preserves full JSON across fortune directions, a jie and a leap-day clamp', async () => {
     const cases = [
-      [{ year: 1990, month: 6, day: 15, timezone: 8 }, 'male', 'round-day', 'f85beb8507db9f2c2a5a3576ec611ea12f2682d5e11f9942f6e391dcaf75656a'],
-      [{ year: 1990, month: 6, day: 15, timezone: 8 }, 'female', 'round-day', '9391521a0798c23bf6aff1dcbc7ac8c51ff2d6e968204ec72c041bfbd109956e'],
-      [{ year: 1990, month: 6, day: 6, timezone: 8 }, 'female', 'exact-3days', 'e1d2603b0bce4e14f9e836ce86edbfe608775713c5db554c4af88bb3d15434bf'],
-      [{ year: 1992, month: 2, day: 29, timezone: 8 }, 'female', 'round-day', 'dd9549292da89ae2c965a1abc807f86073928ac28a91a7275cd0c50a2c7623b9'],
+      [{ year: 1990, month: 6, day: 15, timezone: 8 }, 'male', 'round-day', '5263f1398ef1e33d651c376a86bebee433a1173392d9975449537d79e08ec4a1'],
+      [{ year: 1990, month: 6, day: 15, timezone: 8 }, 'female', 'round-day', 'edd15ec8bfb7bd3cd9d5fd70d5a6378c8c741cc6784d60675624c60f41f72b53'],
+      [{ year: 1990, month: 6, day: 6, timezone: 8 }, 'female', 'exact-3days', '51ed4d0bd0a0b52be7b2f4853caf748a8784b6f9a725dbe3831595b996ff282c'],
+      [{ year: 1992, month: 2, day: 29, timezone: 8 }, 'female', 'round-day', '0bd2af4b454fa9566151f57c1b2b810ccde147394824ab5d1e2e9482e1d44c2c'],
     ] as const;
     for (const [input, gender, fortuneRule, hash] of cases) {
       const data = await calculateUnknownBaziTime(input, gender, undefined, resolveBaziRules({ fortuneRule }));

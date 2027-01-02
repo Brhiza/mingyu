@@ -44,7 +44,7 @@ describe("almanac evidence", () => {
     assert.equal(weekendWork.data.days[0].hours[5].preference.withinWorkHours, true);
   });
 
-  test('寅月不将采用己干，土王用事保留夏季母仓并增巳午', () => {
+  test('寅月不将采用己干，土王用事保留夏季母仓并增巳午且补出神煞提示', async () => {
     const afterLichun = SolarTime.fromYmdHms(2022, 2, 4, 18, 0, 0);
     assert.ok(!getAlmanacSolarDayGods(afterLichun.getSolarDay(), afterLichun).some(({ name }) => name === '不将'));
     assert.ok(getAlmanacSolarDayGods(SolarDay.fromYmd(2022, 2, 5)).some(({ name }) => name === '不将'));
@@ -53,6 +53,46 @@ describe("almanac evidence", () => {
     assert.equal(motherCount(18), 0);
     assert.equal(motherCount(28), 1);
     assert.equal(motherCount(30), 1);
+    assert.ok(!getAlmanacSolarDayGods(SolarDay.fromYmd(2026, 7, 18)).some(({ name }) => name === '土王用事'));
+    assert.ok(getAlmanacSolarDayGods(SolarDay.fromYmd(2026, 7, 28)).some(({ name }) => name === '土王用事'));
+    const { assessAlmanacTaboos } = await import('../../src/systems/almanac/gods');
+    const july28 = getAlmanacSolarDayGods(SolarDay.fromYmd(2026, 7, 28));
+    assert.ok(assessAlmanacTaboos(july28, false, ['动土']).some((t) => t.name === '土王用事' && t.appliesTo === '动土修造'));
+    assert.ok(!assessAlmanacTaboos(july28, false, ['嫁娶']).some((t) => t.name === '土王用事'));
+    const reno = await calculate('almanac', { question: '动土修造', topic: 'renovation', startDate: '2026-07-28', endDate: '2026-07-28' });
+    assert.match(reno.prompt.text, /土王用事/);
+  });
+
+  test('无可用吉时且命中民俗大煞或主忌神时不得穿透进次选', async () => {
+    const { data } = await calculate('almanac', {
+      question: '查询出行', topic: 'travel', startDate: '2026-04-08', endDate: '2026-04-08',
+    });
+    const base = data.days[0];
+    const common = {
+      ...base,
+      dayOfficer: '成',
+      gods: [],
+      match: { support: ['出行'], caution: [], restriction: null },
+      hours: [],
+      screening: { status: '需要核对' as const, reasons: [], limitation: '' },
+    };
+    const withFolk = buildAlmanacRecommendations([{
+      ...common,
+      taboos: [{ name: '三娘煞', appliesTo: '全部事项' as const, source: '主要大煞' as const, strength: '条件提示' as const, basis: '通书民俗避忌' }],
+    }]);
+    assert.equal(withFolk.secondaryDays.length, 0);
+    assert.equal(withFolk.cautionDays.length, 1);
+
+    const withPrimaryClash = buildAlmanacRecommendations([{
+      ...common,
+      taboos: [],
+      baziMatch: {
+        stemElement: '火', branchElement: '火', scoreDelta: -5, minPersonDelta: -5,
+        hasPrimaryUnfavorable: true, participants: [], summary: '触及主忌神',
+      },
+    }]);
+    assert.equal(withPrimaryClash.secondaryDays.length, 0);
+    assert.equal(withPrimaryClash.cautionDays.length, 1);
   });
 
   test('三格具体宜项保留且没有混入诸事不宜', async () => {

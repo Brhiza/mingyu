@@ -47,12 +47,13 @@ export function buildCongEr(pillars: Pillars, strength: Strength, commanderStem:
   const resolvedStems = new Set<PillarName>();
   for (let i = 0; i < positions.length - 1; i++) {
     const left = positions[i], right = positions[i + 1], a = pillars[left].gan, b = pillars[right].gan;
-    if (outputElement !== '木' || !((a === '丁' && b === '壬') || (a === '壬' && b === '丁'))) continue;
+    const pair = TIAN_GAN_HE[a as HeavenlyStem];
+    if (!pair || pair.partner !== b || pair.wuxing !== outputElement) continue;
     if (positions.some((p) => p !== left && p !== right && (pillars[p].gan === a || pillars[p].gan === b))) continue;
     if (!outputFormation && pillars.month.branchElement !== outputElement) continue;
     resolvedStems.add(left);
     resolvedStems.add(right);
-    resolutions.push(`${labels[left]}${a}与${labels[right]}${b}紧贴合木，木气得月建或成局支持，按从儿原例记为食伤同向`);
+    resolutions.push(`${labels[left]}${a}与${labels[right]}${b}紧贴合${outputElement}，${outputElement}气得月建或成局支持，按从儿顺势记为食伤同向`);
   }
   const visibleWealth = visible.filter((item) => wealth(item.tenGod) && !resolvedStems.has(item.position));
   const outputRoots = roots(outputElement), wealthRoots = structuralRoots(wealthElement), actionableWealthRoots = roots(wealthElement);

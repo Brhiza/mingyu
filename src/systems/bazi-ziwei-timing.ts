@@ -10,13 +10,12 @@ const POSITIVE_OVERLAY_KINDS = new Set(['double-lu', 'lu-ma-chariot']);
 const KEY_HOROSCOPE_STAR_RE = /^(?:运|流)(?:禄|马|羊|陀|魁|钺|鸾|喜)$/;
 const KEY_PALACE_NAMES = new Set(['命宫', '身宫', '财帛', '官禄', '夫妻', '迁移', '福德', '田宅']);
 
-function resolveOverlayRelation(positiveOverlay: boolean, hasFavorable: boolean, hasAdverse: boolean): string {
-  const matches = positiveOverlay ? hasFavorable : hasAdverse;
-  const diverges = positiveOverlay ? hasAdverse : hasFavorable;
-  if (matches && diverges) return '喜忌并见';
-  if (matches) return '同向';
-  if (diverges) return '有张力';
-  return '互补';
+function resolveOverlayRelation(positiveOverlay: boolean, favScore: number, advScore: number): string {
+  const matches = positiveOverlay ? favScore : advScore;
+  const diverges = positiveOverlay ? advScore : favScore;
+  if (matches === 0 && diverges === 0) return '互补';
+  if (matches > 0 && diverges > 0 && Math.abs(matches - diverges) <= 1) return '喜忌并见';
+  return matches > diverges ? '同向' : '有张力';
 }
 
 export function evaluateBaziZiweiTiming(
@@ -40,15 +39,28 @@ export function evaluateBaziZiweiTiming(
     decadalTierLabel,
   ).filter((item) => item.kind === 'multi-lu' || item.kind === 'multi-ji' || item.kind === 'lu-ji-clash');
 
-  const hasFavorable = active.some((layer) => layer.stem === '喜' || layer.branch === '喜');
-  const hasAdverse = active.some((layer) => layer.stem === '忌' || layer.branch === '忌')
-    || triggers.pillarPairs.some((item) => item.layer !== 'month' && item.fanyin);
+  // 按 流年支(4) > 大运支(3) > 流年干(2) > 大运干(1) 加权净势，避免次要天干把偏倾岁运一律折成「喜忌并见」。
+  const layerWeights: Record<string, { stem: number; branch: number }> = {
+    流年: { stem: 2, branch: 4 },
+    大运: { stem: 1, branch: 3 },
+  };
+  let favScore = 0;
+  let advScore = 0;
+  for (const layer of active) {
+    const w = layerWeights[layer.layer] ?? { stem: 1, branch: 2 };
+    if (layer.stem === '喜') favScore += w.stem;
+    else if (layer.stem === '忌') advScore += w.stem;
+    if (layer.branch === '喜') favScore += w.branch;
+    else if (layer.branch === '忌') advScore += w.branch;
+  }
+  if (triggers.pillarPairs.some((item) => item.layer !== 'month' && item.fanyin)) advScore += 3;
+  const isBalancedMix = favScore > 0 && advScore > 0 && Math.abs(favScore - advScore) <= 1;
 
   const comparisons = overlay.map((item) => {
     if (item.kind === 'lu-ji-clash') {
-      return { ...item, relation: hasFavorable && hasAdverse ? '喜忌并见' : '有张力' };
+      return { ...item, relation: isBalancedMix ? '喜忌并见' : '有张力' };
     }
-    return { ...item, relation: resolveOverlayRelation(item.kind === 'multi-lu', hasFavorable, hasAdverse) };
+    return { ...item, relation: resolveOverlayRelation(item.kind === 'multi-lu', favScore, advScore) };
   });
 
   const horoscopeOverlays = reference.horoscopeOverlays ?? buildZiweiHoroscopeOverlays({
@@ -62,7 +74,7 @@ export function evaluateBaziZiweiTiming(
     label: item.label,
     natalPalace: item.natalPalace,
     detail: item.detail,
-    relation: resolveOverlayRelation(POSITIVE_OVERLAY_KINDS.has(item.kind), hasFavorable, hasAdverse),
+    relation: resolveOverlayRelation(POSITIVE_OVERLAY_KINDS.has(item.kind), favScore, advScore),
   }));
 
   const decStars = reference.horoscopeStars?.decadal

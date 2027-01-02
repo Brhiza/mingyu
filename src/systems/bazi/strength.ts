@@ -73,6 +73,13 @@ function collectRootFacts(pillars: Pillars, targetElement?: string, clashMap: Cl
         ? Math.max(...clashSources.map((source) => seasonRank[seasonalState(month, pillars[source.position].branchElement)] ?? 2))
         : 2;
       const remoteValid = remoteClash && selfRank >= maxOppRank;
+      const clashFactor = stable ? 1
+        : storageClash ? 0.9
+        : weakClash ? 0.85
+        : remoteValid ? 0.8
+        : selfRank > maxOppRank ? 0.35
+        : selfRank === maxOppRank ? 0.2
+        : 0.1;
       let clashStatus: string;
       if (stable) clashStatus = '未受冲';
       else if (storageClash) clashStatus = '库土本气同类冲动';
@@ -86,7 +93,7 @@ function collectRootFacts(pillars: Pillars, targetElement?: string, clashMap: Cl
             : '受冲减力（势均互损）';
       }
       return [{ position, branch: pillar.zhi, stem, hiddenIndex, hiddenRole: (['本气', '中气', '余气'] as const)[hiddenIndex],
-        source: (principal ? 'branch-main-qi' : 'hidden-qi') as Source, stable, actionable: stable || storageClash || weakClash || remoteValid, clashStatus, clashSources }];
+        source: (principal ? 'branch-main-qi' : 'hidden-qi') as Source, stable, actionable: stable || storageClash || weakClash || remoteValid, clashFactor, clashStatus, clashSources }];
     });
   });
 }
@@ -95,6 +102,7 @@ const storage: Record<string, string> = tables.storage;
 const residual: Record<string, string> = tables.residual;
 const strongStages = new Set(['长生', '临官', '帝旺']);
 const SOLID_ROOT_KINDS = new Set(['本气', '正库', '生禄']);
+const HIDDEN_KIND_WEIGHT: Record<string, number> = { 本气: 1, 生禄: 0.65, 正库: 0.5, 余气: 0.3, 弱藏: 0.15 };
 /** 保留藏干层次和传统根类；二者不是同一个概念。 */
 export function collectTraditionalRoots(pillars: Pillars, element: string) {
   return collectAdjudicatedRoots(pillars, element).map((root) => classifyTraditionalRoot(root, pillars.day.earthRule));
@@ -164,6 +172,7 @@ export interface TransformationStrengthFeedback {
   transformedElement: string;
   partner: string;
   partnerPosition: PillarName;
+  originalStatus?: string;
   note: string;
 }
 
@@ -184,11 +193,13 @@ export function applyTransformationToStrength<T extends ReturnType<typeof buildD
   if (transformation.status === '成化') {
     return {
       ...strength,
+      status: `从化（化${transformation.element}）`,
       transformationFeedback: {
         mode: '成化',
         transformedElement: transformation.element,
         partner: transformation.partner,
         partnerPosition: transformation.partnerPosition,
+        originalStatus: strength.status,
         note: `日干${transformation.dayStem}与${posLabel}${transformation.partner}真化为${transformation.element}，舍原日主扶抑而从化神顺势`,
       },
     };
@@ -227,8 +238,13 @@ export function buildDayMasterStrength(pillars: Pillars, commanderStem: string):
   const day = pillars.day.stemElement, month = pillars.month.branchElement;
   const clashMap = buildClashMap(pillars);
   const rootsByElement: Record<string, ReturnType<typeof collectTraditionalRoots>> = { 木: [], 火: [], 土: [], 金: [], 水: [] };
-  for (const root of collectRootFacts(pillars, undefined, clashMap)) {
-    rootsByElement[stemElementOf(root.stem)]?.push(classifyTraditionalRoot(root, pillars.day.earthRule));
+  const allRootFacts = collectRootFacts(pillars, undefined, clashMap).map((root) => classifyTraditionalRoot(root, pillars.day.earthRule));
+  for (const root of allRootFacts) {
+    rootsByElement[stemElementOf(root.stem)]?.push(root);
+  }
+  const hiddenRootMeta = new Map<string, { kind: string; clashFactor: number }>();
+  for (const root of allRootFacts) {
+    hiddenRootMeta.set(`${root.position}:${root.stem}`, { kind: root.kind, clashFactor: root.clashFactor });
   }
   const roots = rootsByElement[day];
   const support: Array<{ position: PillarName; value: string; element: string; effect: Effect; source: Source; stable: boolean; actionable: boolean; solidRoot?: boolean }> = [];
@@ -354,10 +370,27 @@ export function buildDayMasterStrength(pillars: Pillars, commanderStem: string):
   };
   const sumDirect = (items: ReadonlyArray<{ position: PillarName; source: Source; solidRoot?: boolean; effect?: Effect }>) =>
     items.reduce((sum, item) => sum + directWeight(item), 0);
-  const countDirectItems = (items: ReadonlyArray<{ position: PillarName; source: Source; solidRoot?: boolean; effect?: Effect }>) =>
-    items.filter((item) => directWeight(item) > 0).length;
+  const residualWeight = (item: { position: PillarName; value?: string; stem?: string; source: Source; effect?: Effect; kind?: string; clashFactor?: number; actionable?: boolean }) => {
+    const scale = sealDominatedRootless && item.effect === '生身' ? 0.75 : 1;
+    if (item.source === 'hidden-qi') {
+      const stem = item.stem ?? (item.value?.includes('(') ? item.value.slice(item.value.indexOf('(') + 1, item.value.indexOf(')')) : item.value ?? '');
+      const meta = hiddenRootMeta.get(`${item.position}:${stem}`);
+      const kind = item.kind ?? meta?.kind ?? '弱藏';
+      const clashFactor = item.clashFactor ?? meta?.clashFactor ?? (item.actionable ? 1 : 0.15);
+      return (HIDDEN_KIND_WEIGHT[kind] ?? 0.15) * BRANCH_MAIN_QI_WEIGHT[item.position] * 0.5 * clashFactor * scale;
+    }
+    if (item.source === 'branch-main-qi' && item.actionable === false) {
+      const clashFactor = item.clashFactor ?? 0.15;
+      return BRANCH_MAIN_QI_WEIGHT[item.position] * clashFactor * 0.5 * scale;
+    }
+    return 0;
+  };
+  const sumResidual = (items: ReadonlyArray<{ position: PillarName; value?: string; stem?: string; source: Source; effect?: Effect; kind?: string; clashFactor?: number; actionable?: boolean }>) =>
+    items.reduce((sum, item) => sum + residualWeight(item), 0);
   const directSupport = sumDirect(activeRoots) + sumDirect(activeSupport);
   const directConstraint = sumDirect(activeConstraint);
+  const residualSupport = sumResidual(roots) + sumResidual(support);
+  const residualConstraint = sumResidual(constraint);
   const totalSupportScore = supportingFormations * 2 + supportingHalfFormations + partialDirectionalSupport + liuheImpact.supportingBoost + directSupport;
   const totalConstraintScore = constrainingFormations * 2 + constrainingHalfFormations + liuheImpact.constrainingBoost + directConstraint;
   const proximityWeight = (item: { position: PillarName; source: Source; solidRoot?: boolean }) => {
@@ -373,9 +406,9 @@ export function buildDayMasterStrength(pillars: Pillars, commanderStem: string):
     ? compare(proximitySupport, proximityConstraint)
     : '相持';
   const primary = compare(totalSupportScore, totalConstraintScore);
-  const secondarySupport = activeRoots.length + activeSupport.length - countDirectItems(activeRoots) - countDirectItems(activeSupport);
-  const secondaryConstraint = activeConstraint.length - countDirectItems(activeConstraint);
-  const secondaryTendency = compare(secondarySupport, secondaryConstraint);
+  const secondaryTendency: Tendency = Math.abs(residualSupport - residualConstraint) >= 0.5
+    ? compare(residualSupport, residualConstraint)
+    : '相持';
   const structureTendency = primary !== '相持'
     ? primary
     : secondaryTendency !== '相持'

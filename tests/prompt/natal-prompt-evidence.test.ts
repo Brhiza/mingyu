@@ -868,7 +868,7 @@ describe("natal prompt scenarios", () => {
       assert.equal(result.prompt.text.includes('首段按公历月初截取'), /公历\d{4}\/\d+(?:–\d+)?月（\d{4}-\d{2}-01 00:00/u.test(result.prompt.text));
       assert.match(result.prompt.text, /通行四化\(庚干阳武阴同\)/u);
       assert.doesNotMatch(result.prompt.text, /对宫向心射入/u);
-      assert.match(result.prompt.text, /飞入对宫[^\n]*非本宫自化/u);
+      assert.match(result.prompt.text, /向心飞入对宫[^\n]*非[^\n]*离心自化/u);
       assert.match(result.prompt.text, /交脱|空库|露库/u);
     }
   });

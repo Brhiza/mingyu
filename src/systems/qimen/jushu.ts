@@ -109,7 +109,8 @@ export function getQimenJuShu(
     const yuanIndex = Math.floor(index / 5) % 3;
     const fuTou = SIXTY_CYCLE[index - index % 5];
     const fuTouDay = today.next(-(index % 5));
-    const leadDays = dayDiff(fuTouDay, dayOfTerm(actualTerm));
+    const upperFuTouDay = today.next(-(index % 15));
+    const leadDays = dayDiff(upperFuTouDay, dayOfTerm(actualTerm));
     const activeRule = rule(actualJieQi);
     return {
       isYangDun: activeRule.isYangDun, juShu: activeRule.ju[yuanIndex], yuan: yuanNames[yuanIndex],

@@ -52,7 +52,7 @@ export function applySpecialStrongOutputConditions(
   patternEvidence: PatternEvidence,
   dmWuxing: string,
 ): void {
-  if (patternOverview.source === '普通月令取格候选' || patternOverview.pattern !== '专旺格') return;
+  if (patternOverview.source === '普通月令取格候选' || patternOverview.pattern === '曲直格' || !rules.strongFollowPatterns.includes(patternOverview.pattern)) return;
   const outputWuxing = GENERATES[dmWuxing];
   const paths = patternEvidence.paths.filter((path) => path.status === '满足' && path.pairs.length > 0
     && path.pairs.every(({ source, target }) => RESOURCE_TEN_GODS.has(source.tenGod) && OUTPUT_TEN_GODS.has(target.tenGod)));

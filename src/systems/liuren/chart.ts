@@ -14,7 +14,7 @@ import type { NoblemanDayNightSettings, SunlightAt } from '../nobleman-day-night
 import { renSetup } from '../shared/ren-setup';
 import { TIANYI_STANDARD } from '../shared/tianyi';
 import { buildShenShaFacts } from './shensha';
-import { getLifeStage, getXunHead } from '../ganzhi-foundation';
+import { getElementLifeStage, getStemWuxing, getXunHead } from '../ganzhi-foundation';
 import type { TaggedTransmissionResult } from './lesson-candidates';
 
 type XunDingFact = ReturnType<typeof buildShenShaFacts>[number] & {
@@ -28,7 +28,7 @@ export type LiurenChart = LiurenData & {
   readonly [chartBrand]: true;
   heavenlyPlate: ReturnType<typeof placeLiurenXunStems>;
   threeTransmissions: Array<LiurenTransmission & Pick<ReturnType<typeof placeLiurenXunStems>[number], 'xunStem' | 'isVoid'> & {
-    dayStemStage: ReturnType<typeof getLifeStage>;
+    dayStemStage: ReturnType<typeof getElementLifeStage>;
   }>;
   shenShaFacts: Array<ReturnType<typeof buildShenShaFacts>[number] | XunDingFact>;
 };
@@ -92,8 +92,8 @@ export function generateLiurenChart(customDate: Date, termReferenceDate?: Date, 
       isVoid: plateItem.isVoid,
       dayRelation: describeRelation(branch, dayBranch),
       dayStemRelation,
-      // 日干十二长生采用阳顺阴逆、火土同宫，与月令旺衰分别计算。
-      dayStemStage: getLifeStage(dayStem, branch, { earthRule: 'follow-fire' }),
+      // 日干十二长生统一按五行水土同宫（follow-water），与毕法上下文一致，并与月令旺衰分别计算。
+      dayStemStage: getElementLifeStage(getStemWuxing(dayStem), branch, 'follow-water'),
       ...(index === 0 ? { residenceRelation: describeRelation(branch, dayStemResidence) } : {}),
     };
   });

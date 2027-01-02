@@ -253,6 +253,10 @@ export function renderAlmanacPrompt(
     const annualDirText = showAnnualDirs ? `。年岁忌方（${day.ganzhi.year}年）：${coreAnnualDirs.map((god) => `${god.name}${god.branch}${god.direction}`).join('、')}` : '';
     const isIrrelevantRangeDay = selected.length > 1 && idx > 0 && !expandedDates.has(day.date) && (day.screening.status === '有明确限制' || day.match.support.length === 0);
     const isFuneralQuery = data.input.topic === 'burial' || /(?:葬|丧|迁坟|破土|安葬|立碑|修坟)/u.test(semanticQ);
+    const isEarthworkQuery = data.input.topic === 'renovation' || isFuneralQuery || /(?:动土|修造|起基|竖柱|上梁|盖屋|装修)/u.test(semanticQ);
+    const tuWangWarn = isEarthworkQuery && day.gods.some((g) => g.name === '土王用事')
+      ? '⚠️ 命中土王用事（四立前十八日土旺，动土/修造宜避或从简）。'
+      : '';
     const visibleGods = isFuneralQuery ? day.gods : day.gods.filter((g) => g.name !== '鸣吠' && g.name !== '鸣吠对');
 
     const compactPhase = Boolean(idx > 0 && day.moonPhase && selected[idx - 1]?.moonPhase?.eightPhaseName === day.moonPhase.eightPhaseName);
@@ -263,14 +267,14 @@ export function renderAlmanacPrompt(
         ? '⚠️ 命中归忌（忌入宅/移徙/远行归来）。'
         : '';
       const zhiWarn = day.dayOfficer === '执' ? '⚠️ 执日（宜固守签约、大兴移徙开张慎用）。' : '';
-      const godsLine = `\n值日神煞：${visibleGods.map((god) => `${god.name}（${god.luck}${god.source === 'tongshu-folk' ? '·民间俗神' : ''}）`).join('、') || '未列'}。${guiJiWarn}${zhiWarn}${safetyLine}`;
+      const godsLine = `\n值日神煞：${visibleGods.map((god) => `${god.name}（${god.luck}${god.source === 'tongshu-folk' ? '·民间俗神' : ''}）`).join('、') || '未列'}。${tuWangWarn}${guiJiWarn}${zhiWarn}${safetyLine}`;
       const hoursLine = formatFullHours(day.hours, false, day.ganzhi.day, day.traditionalFacts.kongWang);
       return `${overview}${godsLine}${moonPhaseText}\n${hoursLine}`;
     }
 
     const tradition = isIrrelevantRangeDay
-      ? `\n值日神煞：${visibleGods.map((god) => `${god.name}（${god.luck}${god.source === 'tongshu-folk' ? '·民间俗神' : ''}）`).join('、') || '未列'}。二十八宿：${day.traditionalFacts.twentyEightStar.name}（${day.traditionalFacts.twentyEightStar.luck}）；九星：${day.traditionalFacts.nineStar.fullName}。`
-      : `\n值日神煞：${visibleGods.map((god) => `${god.name}（${god.luck}${god.source === 'tongshu-folk' ? '·民间俗神' : ''}）`).join('、') || '未列'}。生肖：${day.traditionalFacts.zodiac}年；二十八宿：${day.traditionalFacts.twentyEightStar.name}${day.traditionalFacts.twentyEightStar.element}${day.traditionalFacts.twentyEightStar.animal}、${day.traditionalFacts.twentyEightStar.direction}方（${day.traditionalFacts.twentyEightStar.luck}）；九星：${day.traditionalFacts.nineStar.fullName}（${day.traditionalFacts.nineStar.color}${day.traditionalFacts.nineStar.wuxing}、${day.traditionalFacts.nineStar.dipper}、${day.traditionalFacts.nineStar.direction}）。${dailyDirText}。彭祖传统避忌：${day.traditionalFacts.pengzu.stem}，${day.traditionalFacts.pengzu.branch}${annualDirText}。${safetyLine ? `\n${safetyLine}` : ''}`;
+      ? `\n值日神煞：${visibleGods.map((god) => `${god.name}（${god.luck}${god.source === 'tongshu-folk' ? '·民间俗神' : ''}）`).join('、') || '未列'}。${tuWangWarn}二十八宿：${day.traditionalFacts.twentyEightStar.name}（${day.traditionalFacts.twentyEightStar.luck}）；九星：${day.traditionalFacts.nineStar.fullName}。`
+      : `\n值日神煞：${visibleGods.map((god) => `${god.name}（${god.luck}${god.source === 'tongshu-folk' ? '·民间俗神' : ''}）`).join('、') || '未列'}。${tuWangWarn}生肖：${day.traditionalFacts.zodiac}年；二十八宿：${day.traditionalFacts.twentyEightStar.name}${day.traditionalFacts.twentyEightStar.element}${day.traditionalFacts.twentyEightStar.animal}、${day.traditionalFacts.twentyEightStar.direction}方（${day.traditionalFacts.twentyEightStar.luck}）；九星：${day.traditionalFacts.nineStar.fullName}（${day.traditionalFacts.nineStar.color}${day.traditionalFacts.nineStar.wuxing}、${day.traditionalFacts.nineStar.dipper}、${day.traditionalFacts.nineStar.direction}）。${dailyDirText}。彭祖传统避忌：${day.traditionalFacts.pengzu.stem}，${day.traditionalFacts.pengzu.branch}${annualDirText}。${safetyLine ? `\n${safetyLine}` : ''}`;
     const hoursLine = formatFullHours(day.hours, day.screening.status === '有明确限制' && !isExpanded, day.ganzhi.day, day.traditionalFacts.kongWang);
     return `${overview}${tradition}${moonPhaseText}\n${hoursLine}`;
   });

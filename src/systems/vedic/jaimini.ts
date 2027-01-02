@@ -39,8 +39,9 @@ export interface ArudhaPadaResult {
   bhavaHouse: number;
   baseSignIndex: number;
   baseSignZh: string;
-  lord: AshtakavargaPlanet;
+  lord: GrahaKey;
   lordZh: string;
+  coLord?: GrahaKey;
   lordSignIndex: number;
   lordHouseD1: number;
   stepCount: number;
@@ -57,7 +58,7 @@ export interface ArudhaPadaResult {
 }
 
 export interface KarakamshaResult {
-  akKey: AshtakavargaPlanet;
+  akKey: GrahaKey;
   akZhName: string;
   signIndex: number;
   signZh: string;
@@ -74,6 +75,7 @@ export interface JaiminiProfile {
   charakarakas8: CharaKarakaEntry<CharaKaraka8Role>[];
   eightKarakaDiffersFromSeven: boolean;
   karakamsha: KarakamshaResult;
+  karakamsha8: KarakamshaResult;
   arudhaLagna: ArudhaPadaResult;
   upapadaLagna: ArudhaPadaResult;
 }
@@ -125,14 +127,62 @@ function rankKarakas<R extends string>(
   });
 }
 
-/** 按 BPHS 第29章计算指定本命宫位的 Arudha Pada，含第1/7宫落点取第10宫例外修正。 */
+const DUAL_LORDS: Readonly<Partial<Record<number, readonly [AshtakavargaPlanet, 'rahu' | 'ketu']>>> = {
+  7: ['mars', 'ketu'],
+  10: ['saturn', 'rahu'],
+};
+
+const JAIMINI_EXALT_SIGNS: Readonly<Partial<Record<GrahaKey, number>>> = {
+  mars: 9,
+  saturn: 6,
+  rahu: 1,
+  ketu: 7,
+};
+
+/** Jaimini Sutra 1.1.32–33：天蝎（火/计）、水瓶（土/罗）双主比强。 */
+function resolveSignLord(
+  baseSignIndex: number,
+  grahas: Record<GrahaKey, Pick<VedicPlacement, 'signIndex' | 'houseD1'> & Partial<Pick<VedicPlacement, 'signDeg'>>>,
+): { lord: GrahaKey; coLord?: GrahaKey } {
+  const primary = RASHIS[baseSignIndex]!.lord;
+  const pair = DUAL_LORDS[baseSignIndex];
+  if (!pair) return { lord: primary };
+  const [a, b] = pair;
+  const aInOwn = grahas[a].signIndex === baseSignIndex;
+  const bInOwn = grahas[b].signIndex === baseSignIndex;
+  if (aInOwn !== bInOwn) {
+    return aInOwn ? { lord: b, coLord: a } : { lord: a, coLord: b };
+  }
+  const allKeys = Object.keys(GRAHA_NAMES) as GrahaKey[];
+  const countInSign = (sign: number) => allKeys.filter((k) => grahas[k].signIndex === sign).length;
+  const countA = countInSign(grahas[a].signIndex);
+  const countB = countInSign(grahas[b].signIndex);
+  if (countA !== countB) {
+    return countA > countB ? { lord: a, coLord: b } : { lord: b, coLord: a };
+  }
+  const exaltA = Number(grahas[a].signIndex === JAIMINI_EXALT_SIGNS[a]);
+  const exaltB = Number(grahas[b].signIndex === JAIMINI_EXALT_SIGNS[b]);
+  if (exaltA !== exaltB) {
+    return exaltA > exaltB ? { lord: a, coLord: b } : { lord: b, coLord: a };
+  }
+  const degA = grahas[a].signDeg;
+  const degB = grahas[b].signDeg;
+  if (degA !== undefined && degB !== undefined) {
+    const effA = degA;
+    const effB = 30 - degB;
+    if (effA !== effB) return effA > effB ? { lord: a, coLord: b } : { lord: b, coLord: a };
+  }
+  return { lord: a, coLord: b };
+}
+
+/** 按 BPHS 第29章计算指定本命宫位的 Arudha Pada，含天蝎/水瓶双主比强与第1/7宫落点例外修正。 */
 export function calculateArudhaPada(
   bhavaHouse: number,
   lagnaSignIndex: number,
-  grahas: Record<GrahaKey, Pick<VedicPlacement, 'signIndex' | 'houseD1'>>,
+  grahas: Record<GrahaKey, Pick<VedicPlacement, 'signIndex' | 'houseD1'> & Partial<Pick<VedicPlacement, 'signDeg'>>>,
 ): ArudhaPadaResult {
   const baseSignIndex = (((lagnaSignIndex + bhavaHouse - 1) % 12) + 12) % 12;
-  const lord = RASHIS[baseSignIndex]!.lord;
+  const { lord, coLord } = resolveSignLord(baseSignIndex, grahas);
   const lordPlacement = grahas[lord];
   const lordSignIndex = lordPlacement.signIndex;
   const stepCount = (lordSignIndex - baseSignIndex + 12) % 12;
@@ -155,6 +205,7 @@ export function calculateArudhaPada(
     baseSignZh: RASHIS[baseSignIndex]!.zhCN,
     lord,
     lordZh: GRAHA_NAMES[lord].zh,
+    ...(coLord ? { coLord } : {}),
     lordSignIndex,
     lordHouseD1: lordPlacement.houseD1,
     stepCount,
@@ -171,24 +222,16 @@ export function calculateArudhaPada(
   };
 }
 
-/** 构建完整 Jaimini 盘面核心参数：7/8-Karaka、Karakamsha、AL、UL。 */
-export function buildJaiminiProfile(
+function buildKarakamsha(
+  ak: CharaKarakaEntry<string>,
   lagnaSignIndex: number,
   grahas: Record<GrahaKey, VedicPlacement>,
-  rawGrahas: Record<GrahaKey, { lon: number }>,
-): JaiminiProfile {
-  const charakarakas7 = rankKarakas(ASHTAKAVARGA_PLANETS, KARAKA_7_ROLES, grahas, rawGrahas);
-  const charakarakas8 = rankKarakas([...ASHTAKAVARGA_PLANETS, 'rahu'], KARAKA_8_ROLES, grahas, rawGrahas);
-  // 比较同一职分所归的星体。若罗睺正好只补入 PiK，其余七职不变。
-  const eightKarakaDiffersFromSeven = charakarakas7.some(a => charakarakas8.find(b => b.role === a.role)?.key !== a.key);
-
-  const ak = charakarakas7[0]!;
+): KarakamshaResult {
   const twelfthSign = (ak.d9SignIndex + 11) % 12;
   const occupantsInD9 = (Object.keys(GRAHA_NAMES) as GrahaKey[])
     .filter((k) => grahas[k].d9SignIndex === ak.d9SignIndex);
-
-  const karakamsha: KarakamshaResult = {
-    akKey: ak.key as AshtakavargaPlanet,
+  return {
+    akKey: ak.key,
     akZhName: ak.zhName,
     signIndex: ak.d9SignIndex,
     signZh: ak.d9SignZh,
@@ -199,12 +242,28 @@ export function buildJaiminiProfile(
     twelfthFromKarakamshaSignZh: RASHIS[twelfthSign]!.zhCN,
     aspectingSigns: rashiDrishtiSigns(ak.d9SignIndex),
   };
+}
+
+/** 构建完整 Jaimini 盘面核心参数：7/8-Karaka、7/8-Karakamsha、AL、UL。 */
+export function buildJaiminiProfile(
+  lagnaSignIndex: number,
+  grahas: Record<GrahaKey, VedicPlacement>,
+  rawGrahas: Record<GrahaKey, { lon: number }>,
+): JaiminiProfile {
+  const charakarakas7 = rankKarakas(ASHTAKAVARGA_PLANETS, KARAKA_7_ROLES, grahas, rawGrahas);
+  const charakarakas8 = rankKarakas([...ASHTAKAVARGA_PLANETS, 'rahu'], KARAKA_8_ROLES, grahas, rawGrahas);
+  // 比较同一职分所归的星体。若罗睺正好只补入 PiK，其余七职不变。
+  const eightKarakaDiffersFromSeven = charakarakas7.some(a => charakarakas8.find(b => b.role === a.role)?.key !== a.key);
+
+  const karakamsha = buildKarakamsha(charakarakas7[0]!, lagnaSignIndex, grahas);
+  const karakamsha8 = buildKarakamsha(charakarakas8[0]!, lagnaSignIndex, grahas);
 
   return {
     charakarakas7,
     charakarakas8,
     eightKarakaDiffersFromSeven,
     karakamsha,
+    karakamsha8,
     arudhaLagna: calculateArudhaPada(1, lagnaSignIndex, grahas),
     upapadaLagna: calculateArudhaPada(12, lagnaSignIndex, grahas),
   };

@@ -17,6 +17,8 @@ export interface LiuyaoSanheEntry {
   dongMuPositions?: readonly number[];
   changedIsVoid?: boolean;
   changedIsBroken?: boolean;
+  isHuaJue?: boolean;
+  isRetreating?: boolean;
 }
 
 export interface LiuyaoSanheResult {
@@ -54,6 +56,8 @@ function describeFormation(
           ...(entry.isVoid || entry.isBroken ? [`待${entry.branch}填实`] : []),
           ...(entry.changedIsVoid ? [`变爻化空待填`] : []),
           ...(entry.changedIsBroken ? [`变爻化破待合`] : []),
+          ...(entry.isHuaJue ? [`动化绝受阻`] : []),
+          ...(entry.isRetreating ? [`动化退神受阻`] : []),
           ...(tomb
             ? [
                 (() => {
@@ -148,13 +152,22 @@ export function collectLiuyaoInHexagramSanhe(activeYaos: readonly ActiveYao[]): 
       const firstYao = movingByPosition.get(first);
       const lastYao = movingByPosition.get(last);
       if (!firstYao || !lastYao) continue;
-      const entries = [firstYao, lastYao].flatMap(yao => yao.changedEntry ? [yao, yao.changedEntry] : [yao]);
-      if (members.every((member) => entries.some(({ branch }) => branch === member))) {
-        results.push({
-          group, members: [...members], trigram: label, positions: [first, last],
-          ...describeFormation(`第${first}、${last}两爻动合变爻`, `成三合${group}`, match, entries, 2),
-        });
-      }
+      // 严格校验初三/四六两本爻均属该三合局且互异，仅允许其中一爻变爻补足第三支。
+      if (
+        !members.includes(firstYao.branch as EarthlyBranch)
+        || !members.includes(lastYao.branch as EarthlyBranch)
+        || firstYao.branch === lastYao.branch
+      ) continue;
+      const missing = members.find((member) => member !== firstYao.branch && member !== lastYao.branch)!;
+      const fillers = [firstYao.changedEntry, lastYao.changedEntry].filter(
+        (entry): entry is LiuyaoSanheEntry => Boolean(entry && entry.branch === missing),
+      );
+      if (!fillers.length) continue;
+      const entries = [firstYao, lastYao, ...fillers];
+      results.push({
+        group, members: [...members], trigram: label, positions: [first, last],
+        ...describeFormation(`第${first}、${last}两爻动合变爻`, `成三合${group}`, match, entries, 2),
+      });
     }
   }
   return results;

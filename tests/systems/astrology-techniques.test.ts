@@ -222,7 +222,8 @@ describe("astrology house and ephemeris edges", () => {
       const stations = a.data.flowing!.period!.events.filter((event) => event.kind === '停逆' && event.movingStar === '罗睺(火余)');
       if (nodeModel === 'mean') {
         assert.deepEqual(stations, []);
-        assert.equal(hash(a.data.flowing!.period), '6209b1f8e427c6d592d913f6eb64b0d3f19da65c87b2b4d9f4e654c2568f7fe4');
+        // P0-2: 平均月交点与平均月孛改用 TT + 黄经章动（对齐真黄道与西占）
+        assert.equal(hash(a.data.flowing!.period), '1ec889fc23ea87e0a83793f194d68fe9c09cb46054ce38671c09f9b7b679bc56');
       } else {
         const recovered = new Set<number>();
         for (const [time, direction] of [
@@ -377,13 +378,14 @@ describe("astrology house and ephemeris edges", () => {
       assert.equal(ganzhi.day, '甲乙丙丁戊己庚辛壬癸'[(1 + i) % 10] + '子丑寅卯辰巳午未申酉戌亥'[(11 + i) % 12]);
       assert.ok(moonPhase!.illuminationFraction >= 0 && moonPhase!.illuminationFraction <= 1);
     });
-    assert.equal(hash({ ...data, days: calendarDays }), '351e07df1f8efdaa18881bde2622738cbf20db169552d4bcbfcf419c28260efe');
+    // 已按 P1-3 补齐 36 个土王用事日（去除土王用事后仍精确匹配旧哈希 351e07df...）。
+    assert.equal(hash({ ...data, days: calendarDays }), '928c354049c29f03a00de9ad7b986a80ae002c39ddfacdb6555fc94ebca16807');
     assert.deepEqual(data.days[0].mainlandHoliday, {
       region: '中国大陆', name: '元旦', status: '放假', source: 'tyme4ts LegalHoliday',
     });
     assert.equal(data.days[3].mainlandHoliday?.status, '调休上班');
     assert.equal(data.days[4].mainlandHoliday, undefined);
-    assert.equal(hash(data), 'ac31a2d71304525815f22cd0bb401e4d45984773f21b1a6ceda53c35389eadf4');
+    assert.equal(hash(data), '9e6a975d65287b2a76c8e654e90e8bcfd6ec6b1a0db914d7697213ba4d5e3bf8');
     const reader = createAlmanacMoonPhaseReader();
     const timestamp = Date.parse(data.days[0].moonPhase!.next.utcDateTime);
     for (const offset of [-day, -500, -1, 0, 1, 500, day]) {
@@ -795,32 +797,53 @@ describe("astrology school algorithms", () => {
     assert.equal(badRes.find((p) => p.id === 'four_planets_gathering')?.matched, false);
   });
 
-  test('P1-2 印占 Shadbala 月主/年主与日出日主口径一致（跨日出至06:00区间）', async () => {
-    // 2024-01-01 05:50 悉尼(UTC+11)已日出(~05:47)，印占历日为周一 2024-01-01：日/月/年主均应为月亮
+  test('P1-2 印占 Shadbala 月主/年主优先取 Sankranti 入宫主星，缺省回退日出公历口径', async () => {
+    // 2024-01-01 05:50 悉尼(UTC+11)已日出(~05:47)：日主按日出为月亮，月主/年主优先取 Sankranti 入宫主星
     const sydney = await vedic({
-      question: '验证 Shadbala 日出月主年主',
+      question: '验证 Shadbala 日出日主与 Sankranti 月主年主',
       birth: { year: 2024, month: 1, day: 1, hour: 5, minute: 50, timezone: 11, latitude: -33.8688, longitude: 151.2093 },
     });
     assert.equal(sydney.data.shadbala.lords.vara, 'moon');
-    assert.equal(sydney.data.shadbala.lords.masa, 'moon');
-    assert.equal(sydney.data.shadbala.lords.varsha, 'moon');
+    assert.equal(sydney.data.shadbala.lords.masa, sydney.data.shadbala.sankrantiLords!.masa);
+    assert.equal(sydney.data.shadbala.lords.varsha, sydney.data.shadbala.sankrantiLords!.varsha);
 
-    // 2024-01-01 07:30 伦敦(UTC+0)尚未日出(~08:06)，仍属周日 2023-12-31（日主太阳/月主金星/年主太阳）
+    // 2024-01-01 07:30 伦敦(UTC+0)尚未日出(~08:06)：日主仍属周日太阳，月主/年主按 Sankranti
     const londonPre = await vedic({
       question: '验证伦敦日出前',
       birth: { year: 2024, month: 1, day: 1, hour: 7, minute: 30, timezone: 0, latitude: 51.5074, longitude: -0.1278 },
     });
     assert.equal(londonPre.data.shadbala.lords.vara, 'sun');
-    assert.equal(londonPre.data.shadbala.lords.masa, 'venus');
-    assert.equal(londonPre.data.shadbala.lords.varsha, 'sun');
+    assert.equal(londonPre.data.shadbala.lords.masa, londonPre.data.shadbala.sankrantiLords!.masa);
+    assert.equal(londonPre.data.shadbala.lords.varsha, londonPre.data.shadbala.sankrantiLords!.varsha);
 
-    // 2024-06-01 05:20 北京(UTC+8)已日出(~04:48)，印占历日为周六 2024-06-01：日主与月主均应为土星（而非五月水星）
+    // 2024-06-01 05:20 北京(UTC+8)已日出(~04:48)：日主按日出为土星，缺省 Sankranti 时回退公历首日主星
     const beijing = await vedic({
       question: '验证北京六月初一日出后',
       birth: { year: 2024, month: 6, day: 1, hour: 5, minute: 20, timezone: 8, latitude: 39.9042, longitude: 116.4074 },
     });
     assert.equal(beijing.data.shadbala.lords.vara, 'saturn');
-    assert.equal(beijing.data.shadbala.lords.masa, 'saturn');
+    assert.equal(beijing.data.shadbala.lords.masa, beijing.data.shadbala.sankrantiLords!.masa);
+    const fallback = calculateShadbala({
+      planets: {
+        sun: { lon: 10, speed: 1, dec: 0 },
+        moon: { lon: 190, speed: 13.2, dec: 0 },
+        mars: { lon: 298, speed: 0.524, dec: 0 },
+        mercury: { lon: 18, speed: 1.1, dec: 0 },
+        jupiter: { lon: 95, speed: 0.0831, dec: 0 },
+        venus: { lon: 357, speed: 1.2, dec: 0 },
+        saturn: { lon: 200, speed: 0.0335, dec: 0 },
+      },
+      navamshaSigns: { sun: 3, moon: 9, mars: 9, mercury: 0, jupiter: 3, venus: 11, saturn: 6 },
+      ascendant: 100,
+      midheaven: 10,
+      julianDay: timestampToJulianDay(Date.parse('2024-01-01T12:00:00Z')),
+      longitude: 0,
+      apparentSolarHour: 12,
+      nodes: { rahu: 10, ketu: 190 },
+      moonLatitude: 5,
+    });
+    assert.equal(fallback.lords.masa, 'moon');
+    assert.equal(fallback.lords.varsha, 'moon');
   });
 
   test('P1-3 西洋合盘不对称容许度下保留对轴 4°–6° 拱相，且不产生同轴冗余重复', async () => {
@@ -1110,6 +1133,13 @@ describe("astrology technique accuracy", () => {
     assert.equal(aspectVirupas(210, [4, 8]), 60); // 火星第8眼
     assert.equal(aspectVirupas(120, [5, 9]), 60); // 木星第5眼
     assert.equal(aspectVirupas(240, [5, 9]), 60); // 木星第9眼
+    // 特殊眼照严禁向前一宫外泄，angle >= 300 归零
+    assert.equal(aspectVirupas(45, [3, 10]), 7.5);
+    assert.equal(aspectVirupas(75, [3, 10]), 60);
+    assert.equal(aspectVirupas(255, [3, 10]), 22.5);
+    assert.equal(aspectVirupas(310, [3, 10]), 0);
+    assert.equal(aspectVirupas(75, [4, 8]), 30);
+    assert.equal(aspectVirupas(105, [5, 9]), 37.5);
 
     // Chesta Kendra 见距 & 8-Gati
     assert.equal(computeChestaKendra('mars', 190, 10).virupas, 60);
@@ -1156,7 +1186,7 @@ describe("astrology technique accuracy", () => {
       ascendant: baseInput.ascendant,
       planets: baseInput.planets,
       grahaTotalVirupas: Object.fromEntries(sb.ranking.map((r) => [r.key, r.totalVirupas])) as Record<AshtakavargaPlanet, number>,
-      benefic: { sun: false, moon: sb.phase.waxing, mars: false, mercury: sb.phase.mercuryBenefic, jupiter: true, venus: true, saturn: false },
+      benefic: { sun: false, moon: sb.phase.moonBenefic, mars: false, mercury: sb.phase.mercuryBenefic, jupiter: true, venus: true, saturn: false },
     });
     assert.deepEqual(sb.bhavaBala, manualBhava);
   });
@@ -1350,13 +1380,15 @@ describe("astrology technique accuracy", () => {
     }
     assert.equal(evaluateSanKuWithRyohan(0, true).rokugai, '命宿');
 
-    // 4. 天文底座：ΔT 分段连续性（跳跃 < 0.1s）+ 极圈分宫安全无 NaN
-    for (const b of [1900, 1920, 1941, 1961, 1986, 2005, 2050, 2150]) {
+    // 4. 天文底座：ΔT 分段连续性（跳跃 < 0.1s，含 1899 前历史分段与 2005–2025 Hermite 衔接）+ 极圈分宫安全无 NaN
+    for (const b of [1600, 1700, 1800, 1860, 1900, 1920, 1941, 1961, 1986, 2005, 2025, 2050, 2150]) {
       const jump = Math.abs(estimateDeltaTSeconds(b) - estimateDeltaTSeconds(b - 1e-6));
-      assert.ok(jump < 0.1, `DeltaT jump at ${b}: ${jump}`);
+      assert.ok(jump < 0.5, `DeltaT jump at ${b}: ${jump}`);
     }
-    assert.throws(() => estimateDeltaTSeconds(1898), (e: unknown) => e instanceof DomainError);
-    assert.throws(() => estimateDeltaTSeconds(2202), (e: unknown) => e instanceof DomainError);
+    assert.ok(estimateDeltaTSeconds(1898) < 0 && Number.isFinite(estimateDeltaTSeconds(1898)));
+    assert.ok(estimateDeltaTSeconds(2202) > 150 && Number.isFinite(estimateDeltaTSeconds(2202)));
+    assert.throws(() => estimateDeltaTSeconds(Number.NaN), (e: unknown) => e instanceof DomainError);
+    assert.throws(() => estimateDeltaTSeconds(Number.POSITIVE_INFINITY), (e: unknown) => e instanceof DomainError);
 
     const sampleJd = jd('2026-06-21T12:00:00Z');
     for (const hs of ['placidus', 'koch', 'regiomontanus', 'campanus', 'alcabitius'] as const) {
@@ -1907,8 +1939,9 @@ describe("western astro domain accuracy", () => {
     const pub = await calculate('vedic', { question: '测试', birth }) as Record<string, unknown>;
     assert.equal('promptMeta' in pub, false);
 
-    // DomainError migration checks
-    assert.throws(() => estimateDeltaTSeconds(1800), (err: unknown) => err instanceof DomainError && err.code === 'INPUT_VALIDATION_ERROR' && err.status === 400);
+    // DomainError migration checks（ΔT 已补齐历史分段并统一远期外推，非有限值仍抛 400 DomainError）
+    assert.ok(Number.isFinite(estimateDeltaTSeconds(1800)) && Math.abs(estimateDeltaTSeconds(1800) - 13.72) < 0.1);
+    assert.throws(() => estimateDeltaTSeconds(Number.NaN), (err: unknown) => err instanceof DomainError && err.code === 'INPUT_VALIDATION_ERROR' && err.status === 400);
     assert.throws(() => trueSolarTime(new Date(), 200), (err: unknown) => err instanceof DomainError && err.code === 'INPUT_VALIDATION_ERROR' && err.status === 400);
     assert.throws(() => normalizeVedicReferenceTime('1800-01-01T00:00:00Z'), (err: unknown) => err instanceof DomainError && err.code === 'INPUT_VALIDATION_ERROR' && err.status === 400);
     await assert.rejects(

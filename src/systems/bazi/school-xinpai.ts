@@ -34,8 +34,9 @@ export function evaluateXinpaiFacts(chart: BaziChartForSchoolEval): SchoolVerdic
 
   const dayElement = chart.pillars.day.stemElement;
   const { support: supportElems, drain: drainElems } = getElementGroups(dayElement);
-  const tradStrong = ['身强', '偏强', '极强'].includes(chart.strength.status);
-  const tradWeak = ['身弱', '偏弱', '极弱'].includes(chart.strength.status);
+  const baseStrengthStatus = chart.strength.transformationFeedback?.originalStatus ?? chart.strength.status;
+  const tradStrong = ['身强', '偏强', '极强'].includes(baseStrengthStatus);
+  const tradWeak = ['身弱', '偏弱', '极弱'].includes(baseStrengthStatus);
 
   const monthStemFloat = (rootStatusByPos.get('month') ?? '').includes('无根');
   const hourStemFloat = (rootStatusByPos.get('hour') ?? '').includes('无根');
@@ -91,8 +92,8 @@ export function evaluateXinpaiFacts(chart: BaziChartForSchoolEval): SchoolVerdic
   const isXinpaiStrong = xinpaiStrengthStatus === '新派身旺';
   const isXinpaiWeak = xinpaiStrengthStatus === '新派身弱';
 
-  const followDominant = !monthVoidByDay && chart.strength.status === '极强';
-  const followWeak = !monthVoidByDay && chart.strength.status === '极弱';
+  const followDominant = !monthVoidByDay && baseStrengthStatus === '极强';
+  const followWeak = !monthVoidByDay && baseStrengthStatus === '极弱';
   const xinpaiFavElements = followDominant
     ? supportElems
     : followWeak
@@ -109,7 +110,7 @@ export function evaluateXinpaiFacts(chart: BaziChartForSchoolEval): SchoolVerdic
     // 月令未空且极强、极弱时，本模型已切换顺势，紧贴三字也必须用同一取向。
     const followRole = isSupport === followDominant ? '用神' : '忌神';
     const [baseTag, role] = follow
-      ? [followRole, `紧贴为${followRole}（${chart.strength.status}顺势）`]
+      ? [followRole, `紧贴为${followRole}（${baseStrengthStatus}顺势）`]
       : rules.adjacentRoles[xinpaiStrengthStatus][isSupport ? 'support' : 'drain'];
     const modifier: string[] = [];
     if (isVoidBranch) modifier.push('坐空减力/防反断');
@@ -146,7 +147,7 @@ export function evaluateXinpaiFacts(chart: BaziChartForSchoolEval): SchoolVerdic
     56 + adjacentUsefulList.length * 10 - adjacentAvoidList.length * 9 - adjacentReverseList.length * 4 + (xinpaiRecomputedReversed ? -3 : 3),
   );
 
-  const stance = `${xinpaiStrengthStatus}${follow ? `（本模型${chart.strength.status}顺势）` : ''}·喜${xinpaiFavElements.join('、')}${monthVoidByDay ? '（月空改看年支）' : ''}`;
+  const stance = `${xinpaiStrengthStatus}${follow ? `（本模型${baseStrengthStatus}顺势）` : ''}·喜${xinpaiFavElements.join('、')}${monthVoidByDay ? '（月空改看年支）' : ''}`;
   const clarity = chart.usefulGod.clarityProfile;
   const primaryUsefulWuxing = chart.usefulGod.primaryFavorableWuxing ?? chart.usefulGod.favorableWuxing[0];
   const primaryAvoidWuxing = chart.usefulGod.primaryUnfavorableWuxing ?? chart.usefulGod.unfavorableWuxing[0];

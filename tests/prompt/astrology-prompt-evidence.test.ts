@@ -710,7 +710,8 @@ describe("astrology prompt scenarios", () => {
       assert.match(result.prompt.text, /第7宫主木星落D9第3宫天蝎座（友/u);
       assert.match(result.prompt.text, /D9照临：木星/u);
       assert.match(result.prompt.text, /2027-06-25 23:48:52木星/u);
-      assert.match(result.prompt.text, /仅月亮第\d+宫四正/u);
+      // P0-9：1990-10-12 06:20 日月距角 279.99° 属明月自然吉星（72°–288°），象狮格由误判亏月无支援改为受克减力成立。
+      assert.match(result.prompt.text, /象狮格〔[^〕]*受克减力〕：木星D1第11宫巨蟹座，月亮起第1宫；月亮与木星同座/u);
       assert.match(result.prompt.text, /水日合智格〔[^〕]*受克减力〕/u);
       assert.match(result.prompt.text, /2027年木土双照（至下次换座或年末）：01-01 00:00:00起\(土双鱼座\/木狮子座→命4\/月6\)/u);
       assert.doesNotMatch(result.prompt.text, /影星牵动多变数/u);

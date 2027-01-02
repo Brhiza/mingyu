@@ -155,16 +155,17 @@ export async function formatRequestedFlowMonths(
         }
       }
       const mutagenText = `${monthlyMutagenBase}${mEvents.length ? `；${mEvents.join('；')}` : ''}`;
+      const monthlyGanZhi = monthly.calendarGanZhi ?? `${monthly.heavenlyStem}${monthly.earthlyBranch}`;
       return {
         year,
         month,
         start: timestamp,
         end: cuts[i + 1]!,
         monthLabel: monthly.monthLabel,
-        ganZhi: `${monthly.heavenlyStem}${monthly.earthlyBranch}`,
+        ganZhi: monthlyGanZhi,
         natalPalaceName: `${data.natal.palaces[monthly.index].name}/${decShort}${decadal.palaceNames[monthly.index] ?? ''}/流${yearly.palaceNames[monthly.index] ?? ''}`,
         mutagenText,
-        mergeKey: `${monthly.monthLabel}|${monthly.heavenlyStem}${monthly.earthlyBranch}|${monthly.index}|${decadal.kind}|${decadal.index}|${yearly.index}|${mutagenText}`,
+        mergeKey: `${monthly.monthLabel}|${monthlyGanZhi}|${monthly.index}|${decadal.kind}|${decadal.index}|${yearly.index}|${mutagenText}`,
       };
     }));
   }));

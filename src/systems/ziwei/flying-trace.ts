@@ -226,7 +226,7 @@ export function buildZiweiFlyingTrace(palaces: readonly Palace[], mutagenSchool:
     chains,
     deepChains,
     hiddenCombines,
-    basis: '以本命宫干与化星实际落宫为据。本宫飞回本宫为离心自化，对宫宫干飞入本宫为本宫向心自化。化忌入宫后另标落宫的对宫为受冲位。同化续飞回起点列闭环，另追踪核心宫跨化连环转飞及六合暗合宫（子丑/寅亥/卯戌/辰酉/巳申/午未）暗合联动。',
+    basis: '以本命宫干与化星实际落宫为据。本宫飞回本宫为离心自化，对宫宫干飞入本宫为向心飞入（须与本宫自发之离心自化区分）。化忌入宫后另标落宫的对宫为受冲位。同化续飞回起点列闭环，另追踪核心宫跨化连环转飞及六合暗合宫（子丑/寅亥/卯戌/辰酉/巳申/午未）暗合联动。',
   };
 }
 
@@ -236,8 +236,8 @@ export function formatZiweiFlyingTrace(trace: ZiweiFlyingTrace, options?: { comp
   const fmt = (item: ZiweiFlyingTrace['sources'][number]['flights'][number]) => {
     const { source, target, star, mutagen, direction, jiClash } = item;
     const motion = direction === 'centrifugal' ? '（离心自化）'
-      : direction === 'centripetal' && mutagen === '忌' ? `（由${source.name}飞忌射入对宫${target.name}）`
-      : direction === 'centripetal' ? `（由${source.name}飞入对宫${target.name}·照冲发射宫，非本宫自化）` : '';
+      : direction === 'centripetal' && mutagen === '忌' ? `（由${source.name}飞忌向心射入对宫${target.name}·非${target.name}离心自化）`
+      : direction === 'centripetal' ? `（由${source.name}向心飞入对宫${target.name}·照冲发射宫，非${target.name}离心自化）` : '';
     return `${source.name}${source.earthlyBranch}${source.heavenlyStem}干化${mutagen}${star}→${target.name}${target.earthlyBranch}${motion}${jiClash ? `→忌冲${jiClash.target.name}${jiClash.target.earthlyBranch}` : ''}`;
   };
   const hiddenLines = (trace.hiddenCombines ?? [])

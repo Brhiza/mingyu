@@ -276,7 +276,10 @@ export function buildAlmanacRecommendations(days: readonly DayForRecommendation[
       && !hasPrimaryBaziClash
       && (isHuangdao || hasTopBlessing)
         ? '优选'
-        : day.screening.status !== '有明确限制' && orthodoxMajorTaboos.length === 0 && !CAUTION_OFFICERS.has(day.dayOfficer)
+        : day.screening.status !== '有明确限制'
+          && orthodoxMajorTaboos.length === 0
+          && !CAUTION_OFFICERS.has(day.dayOfficer)
+          && !(bestHours.length === 0 && (folkTaboos.length > 0 || hasPrimaryBaziClash))
           ? '次选'
           : '慎用';
     return {

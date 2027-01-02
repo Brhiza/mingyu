@@ -23,9 +23,23 @@ export function getEmbeddedEphemerisEpoch(): number {
 
 const PLUTO_MEEUS_START_JDE = 2409542.5; // 1885-01-01 00:00 TT
 const PLUTO_MEEUS_END_JDE = 2488435.5;   // 2101-01-02 00:00 TT (retains full 2100 Caelus parity)
+const PLUTO_BLEND_DAYS = 180;
 const EPS0_J2000_FRAME = 84381.448 * ARCSEC;
 const SIN_EPS0 = Math.sin(EPS0_J2000_FRAME);
 const COS_EPS0 = Math.cos(EPS0_J2000_FRAME);
+
+function quinticSmoothstep(u: number): number {
+  return u * u * u * (10 + u * (-15 + 6 * u));
+}
+
+function plutoBlendWeight(jde: number): number {
+  if (jde <= PLUTO_MEEUS_START_JDE - PLUTO_BLEND_DAYS || jde >= PLUTO_MEEUS_END_JDE + PLUTO_BLEND_DAYS) return 0;
+  if (jde >= PLUTO_MEEUS_START_JDE && jde <= PLUTO_MEEUS_END_JDE) return 1;
+  const u = jde < PLUTO_MEEUS_START_JDE
+    ? (jde - (PLUTO_MEEUS_START_JDE - PLUTO_BLEND_DAYS)) / PLUTO_BLEND_DAYS
+    : (PLUTO_MEEUS_END_JDE + PLUTO_BLEND_DAYS - jde) / PLUTO_BLEND_DAYS;
+  return quinticSmoothstep(u);
+}
 
 function plutoHelioJ2000Ecliptic(jde: number): [x: number, y: number, z: number] {
   const targetTt = jde - J2000;
@@ -350,12 +364,16 @@ export class EmbeddedEphemeris extends Engine {
         (this === embedded && !this.data.moonCheb && (body === 'moon' || body === 'true_node' || body === 'true_lilith'))) {
         point = this.apparentMoonPoint(body, jde, frame);
       } else if (body === 'pluto' && !this.data.chebPacks?.pluto) {
-        const useCaelusPluto = jde >= PLUTO_MEEUS_START_JDE && jde < PLUTO_MEEUS_END_JDE;
-        point = this.apparentOuterBody(
-          body, jde,
-          frame,
-          useCaelusPluto ? (at) => eclipticToCartesian(plutoHeliocentric(this.data, at)) : plutoHelioJ2000Ecliptic,
-        );
+        // C² 五次 Hermite 过渡窗置于 [1885-01-01, 2101-01-02] 外侧，兼顾 1900–2100 Caelus 逐位一致与接缝无阶跃、无速度尖峰。
+        const plutoXyz = (at: number): Cartesian => {
+          const w = plutoBlendWeight(at);
+          if (w === 1) return eclipticToCartesian(plutoHeliocentric(this.data, at));
+          if (w === 0) return plutoHelioJ2000Ecliptic(at);
+          const [cx, cy, cz] = eclipticToCartesian(plutoHeliocentric(this.data, at));
+          const [ax, ay, az] = plutoHelioJ2000Ecliptic(at);
+          return [ax + w * (cx - ax), ay + w * (cy - ay), az + w * (cz - az)];
+        };
+        point = this.apparentOuterBody(body, jde, frame, plutoXyz);
       } else if (body === 'chiron' && this.data.chiron) {
         const series = this.chironSeries ??= new ChebSeries(this.data.chiron);
         point = this.apparentOuterBody(body, jde, frame, (at) => series.xyz(at));

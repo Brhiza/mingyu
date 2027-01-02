@@ -37,6 +37,7 @@ export interface ZiweiSynastryFlyingBalance {
   p2ToP1Lu: string[];
   jiModulations: ZiweiSynastryJiModulation[];
   coreOverlays: string[];
+  coreOverlayQuality?: Record<string, number>;
 }
 
 export function buildZiweiSynastryFlyingBalance(
@@ -318,7 +319,21 @@ export function buildZiweiSynastryFlyingBalance(
     const eff = resolveEffectivePalaceMajorStars(palaces, p);
     return eff.isBorrowed ? `空宫借${eff.stars.map((s) => s.name).join('、')}` : '空宫';
   };
+  const scorePalaceStars = (palace: Natal['palaces'][number]) => {
+    const allStars = stars(palace);
+    const breaksLuCun = allStars.some((s) => VOID_STARS.has(s.name) || s.mutagen === '忌');
+    let delta = 0;
+    for (const s of allStars) {
+      if (s.mutagen === '禄') delta += 2;
+      else if (s.mutagen === '权' || s.mutagen === '科') delta += 1;
+      else if (s.mutagen === '忌') delta -= 2;
+      if (AUSPICIOUS_RELIEF_STARS.has(s.name) && !(s.name === '禄存' && breaksLuCun)) delta += 1;
+      if (MALEFIC_STARS.has(s.name)) delta -= 1;
+    }
+    return delta;
+  };
   const coreOverlays: string[] = [];
+  const coreOverlayQuality: Record<string, number> = {};
   for (const p1 of first.palaces) {
     const p2 = byBranchSecond.get(p1.earthlyBranch);
     if (!p2) continue;
@@ -329,27 +344,33 @@ export function buildZiweiSynastryFlyingBalance(
     const s2 = formatOverlayMajors(second.palaces, p2);
     const tag1 = [p1.isBodyPalace ? '身' : '', p1.isOriginalPalace ? '来因' : ''].filter(Boolean).join('/');
     const tag2 = [p2.isBodyPalace ? '身' : '', p2.isOriginalPalace ? '来因' : ''].filter(Boolean).join('/');
-    coreOverlays.push(
-      `第一人${p1.name}${tag1 ? `(${tag1})` : ''}（${s1}）叠第二人${p2.name}${tag2 ? `(${tag2})` : ''}（${s2}）于${p1.earthlyBranch}宫`,
-    );
+    const label = `第一人${p1.name}${tag1 ? `(${tag1})` : ''}（${s1}）叠第二人${p2.name}${tag2 ? `(${tag2})` : ''}（${s2}）于${p1.earthlyBranch}宫`;
+    coreOverlays.push(label);
+    const net = scorePalaceStars(p1) + scorePalaceStars(p2);
+    coreOverlayQuality[label] = Math.max(-2, Math.min(5, 2 + Math.trunc(net / 2)));
   }
 
-  return { relationship, luPattern, p1ToP2Lu, p2ToP1Lu, jiModulations, coreOverlays };
+  return { relationship, luPattern, p1ToP2Lu, p2ToP1Lu, jiModulations, coreOverlays, coreOverlayQuality };
 }
 
 /** 紫微合盘规则分，按百分制展示，限幅至 20–98。 */
 export function scoreZiweiSynastry(balance: ZiweiSynastryFlyingBalance) {
   const base = 55, floor = 20, ceiling = 98;
   const luScore = Math.min(25, balance.p1ToP2Lu.length * 4 + balance.p2ToP1Lu.length * 4 + (balance.luPattern === '双向互禄' ? 8 : 0));
-  const overlayScore = Math.min(15, balance.coreOverlays.length * 3);
+  const overlayRaw = balance.coreOverlays.reduce(
+    (sum, item) => sum + (balance.coreOverlayQuality && Object.hasOwn(balance.coreOverlayQuality, item) ? balance.coreOverlayQuality[item]! : 3),
+    0,
+  );
+  const overlayScore = Math.max(-10, Math.min(15, overlayRaw));
+  const overlayLabel = overlayScore >= 0 ? `+${overlayScore}` : `${overlayScore}`;
   const relief = balance.jiModulations.filter((j) => j.status === '有缓冲').length * 2;
-  const rawJiPenalty = balance.jiModulations.reduce((sum, j) => sum + (j.status === '无明解' ? 6 : j.status === '叠忌承压' ? 5 : j.status === '吉煞并见（须防叠忌/交战）' ? 3 : 1), 0);
+  const rawJiPenalty = balance.jiModulations.reduce((sum, j) => sum + (j.status === '叠忌承压' ? 9 : j.status === '无明解' ? 6 : j.status === '吉煞并见（须防叠忌/交战）' ? 4 : 1), 0);
   const raw = base + luScore + overlayScore + relief - rawJiPenalty;
   const score = Math.max(floor, Math.min(ceiling, raw));
   const tier = score >= 80 ? '高契合' : score >= 65 ? '中高可磨合' : score >= 50 ? '喜忌交织' : '磨合阻力偏大';
   return {
     score,
     tier,
-    summary: `合盘量化契合度：${score}/100（${tier}｜基数${base}分、互禄+${luScore}分、核心宫叠合+${overlayScore}分、缓冲+${relief}分、冲忌压力-${rawJiPenalty}分，合计${raw}分，限幅${floor}–${ceiling}）。规则分，非现实概率。`,
+    summary: `合盘量化契合度：${score}/100（${tier}｜基数${base}分、互禄+${luScore}分、核心宫叠合${overlayLabel}分、缓冲+${relief}分、冲忌压力-${rawJiPenalty}分，合计${raw}分，限幅${floor}–${ceiling}）。规则分，非现实概率。`,
   };
 }

@@ -171,7 +171,7 @@ test('调候逐干核查，专旺不强套普通格分，金神格火制独立�
   assert.match(hidden, /戊年支藏、日支藏/);
   assert.match(hidden, /调候首选「土」仅支藏/);
   const special = await ask(exact(2009, 7, 22, 1, 20));
-  assert.match(special, /专旺格：特殊格暂不套用普通调候/);
+  assert.match(special, /稼穑格：特殊格暂不套用普通调候/);
   assert.doesNotMatch(special, /调候分\d+|调候主药与扶抑喜忌冲突|调候派-分|原局已见调候首选/);
   const external = await ask(exact(2020, 5, 6, 2), true);
   assert.match(external, /金神格（外格火制）/);

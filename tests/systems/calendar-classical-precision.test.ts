@@ -5,6 +5,13 @@ import { inferFortuneScope } from '../../src/router-model/fortune-scope';
 import { extractBirthProfiles } from '../../src/router-model/birth-extractor';
 import { resolveBoardClassicsData } from '../../src/app/components/boards/shared/board-classics';
 import { pressuredStemElement } from '../../src/systems/qimen/combo-board';
+import { getQimenJuShu } from '../../src/systems/qimen/jushu';
+import { arrangeJiuGongGe, checkSpecialHourConditions } from '../../src/systems/qimen/layout';
+import { indexQimenPalaces, palaceForStemPair } from '../../src/systems/qimen/palace-index';
+import { hourStemTombs, stemTombs } from '../../src/systems/qimen/palace';
+import { getClassicPatterns } from '../../src/systems/qimen/classic-patterns';
+import { collectLiuyaoInHexagramSanhe, getLiuyaoSanheWithTriggerFromEntries } from '../../src/systems/liuyao/sanhe';
+import { canLiuyaoLineEnterTomb } from '../../src/systems/liuyao/line-strength';
 
 const date = (year: number, month: number, day: number) => ({ year, month, day });
 test('连续农历问期以末端滚年，保留正在进行的腊正跨年及中间闰月', () => {
@@ -80,13 +87,14 @@ test('奇门摘要与逐宫正文去重后，三重全局制约仍须完整保�
   assert.equal(result.data.ganzhi.hour, '癸未');
   for (const promptProfile of ['standard', 'user', 'agent', 'audit', 'ultra-compact'] as const) {
     const { prompt } = await reprompt({ method, result, ...input }, { promptProfile });
-    assert.match(prompt.text, /全局约束：门伏吟：[^\n]+；星反吟：[^\n]+；时干入墓：[^\n]+｜吉格折损：坎一宫、坤二宫、艮八宫/u);
+    assert.match(prompt.text, /全局约束：门伏吟：[^\n]+；星反吟：[^\n]+；时干入墓：[^\n]+｜吉格折损：坎一宫、坤二宫。/u);
     assert.equal(prompt.text.match(/全局约束：/gu)?.length, 1);
     // 超紧凑档按契约省去格局复述，九宫正文仍须逐宫列证。
     assert.match(prompt.text, /^坎一宫.*月奇受制/mu);
     assert.match(prompt.text, /^坤二宫.*死门.*青龙得光.*空亡申/mu);
-    assert.match(prompt.text, /^艮八宫.*虎遁.*辛入墓/mu);
-    if (promptProfile !== 'ultra-compact') assert.match(prompt.text, /吉格折损\/反凶检查：坎一宫［[^\n]+坤二宫［[^\n]+艮八宫［/u);
+    assert.match(prompt.text, /^艮八宫.*虎遁/mu);
+    assert.doesNotMatch(prompt.text, /^艮八宫.*辛入墓/mu);
+    if (promptProfile !== 'ultra-compact') assert.match(prompt.text, /吉格折损\/反凶检查：坎一宫［[^\n]+坤二宫［/u);
   }
 });
 
@@ -127,4 +135,67 @@ test('六爻同一卦内真假空、月破有救无救须分别标出，盘面�
       assert.ok(prompt.text.includes(matches[0].counterCondition!));
     }
   }
+});
+
+test('Round 5 反例回归：奇门中五寄干检索/时干墓拆分/全飞九神与六爻三合严格校验', () => {
+  // P1-1: 转盘中五宫地盘干寄坤二后可经 palaceForStemPair 与 getClassicPatterns 检出
+  const hostedBoard = arrangeJiuGongGe(true, 1, '天蓬', '休门', { hour: '丁卯' }, 'zhuanpan', 'kun2');
+  const centerEarth = hostedBoard[4].diPan.stem;
+  const kunHeaven = hostedBoard[1].tianPan.stem;
+  assert.equal(centerEarth, '壬');
+  assert.equal(palaceForStemPair(indexQimenPalaces(hostedBoard), kunHeaven, centerEarth), undefined);
+  assert.equal(palaceForStemPair(indexQimenPalaces(hostedBoard, { hostedCenterPalace: 2 }), kunHeaven, centerEarth)?.gong, 2);
+  // P1-1 格局联动：阳遁1局天盘庚落坤二配中五寄干壬（丙寅时太白入荧惑等或日伏干）
+  const fuGanBoard = arrangeJiuGongGe(true, 1, '天蓬', '休门', { hour: '丙寅' }, 'zhuanpan', 'kun2');
+  const fuKunHeaven = fuGanBoard[1].tianPan.stem;
+  assert.equal(palaceForStemPair(indexQimenPalaces(fuGanBoard, { hostedCenterPalace: 2 }), fuKunHeaven, '壬')?.gong, 2);
+  if (fuKunHeaven === '庚') {
+    const patterns = getClassicPatterns({
+      jiuGongGe: fuGanBoard, zhiFu: '天蓬', zhiShi: '休门',
+      method: 'zhuanpan', isYangDun: true, centerPalace: 'kun2', dayGanZhi: '壬子',
+    });
+    assert.ok(patterns.some((p) => p.name === '伏干格' && p.palace === 2));
+  }
+
+  // P1-2: 拆补法超接对齐上元符头（2025-01-05 下元甲戌符头，旧按当前符头判正授，改按上元符头判超神）
+  assert.equal(getQimenJuShu({ year: 2025, month: 1, day: 5, hour: 12, minute: 0, second: 0 }, 'chaibu').chaoShenOrJieQi, '超神');
+
+  // P1-4: 时柱自身入墓表与九宫天盘入墓表分离，且阳顺阴逆统一辛→辰(巽4)
+  assert.deepEqual(stemTombs.辛, { branch: '辰', palace: 4 });
+  assert.deepEqual(stemTombs.乙, { branch: '未', palace: 2 });
+  assert.deepEqual(hourStemTombs.乙, { branch: '戌', palace: 6 });
+  assert.equal(checkSpecialHourConditions('乙未', '甲子').isShiGanRuMu, false);
+  assert.equal(checkSpecialHourConditions('丙戌', '甲子').isShiGanRuMu, true);
+  assert.equal(checkSpecialHourConditions('丁丑', '甲子').isShiGanRuMu, true);
+
+  // P1-5: 全飞盘九神按阴阳遁切换勾陈/朱雀（阳）与白虎/玄武（阴）
+  const yangGods = new Set(arrangeJiuGongGe(true, 1, '天蓬', '休门', { hour: '甲子' }, 'feipan', 'kun2', 'all-fly').map((p) => p.shenPan.god));
+  const yinGods = new Set(arrangeJiuGongGe(false, 9, '天英', '景门', { hour: '甲子' }, 'feipan', 'kun2', 'all-fly').map((p) => p.shenPan.god));
+  assert.ok(yangGods.has('勾陈') && yangGods.has('朱雀'));
+  assert.ok(!yangGods.has('白虎') && !yangGods.has('玄武'));
+  assert.ok(yinGods.has('白虎') && yinGods.has('玄武'));
+  assert.ok(!yinGods.has('勾陈') && !yinGods.has('朱雀'));
+
+  // P0-18: 日月三合不混入变爻；初三/四六合变要求两本爻均属该局且互异
+  const withChangedOnly = [{ position: 1, branch: '亥', changedEntry: { position: 1, branch: '卯' } }, { position: 3, branch: '丑' }];
+  assert.equal(getLiuyaoSanheWithTriggerFromEntries(withChangedOnly, '未', '日辰'), null);
+  assert.equal(collectLiuyaoInHexagramSanhe([
+    { position: 1, branch: '丑', isChanging: true, changedEntry: { position: 1, branch: '亥' } },
+    { position: 3, branch: '卯', isChanging: true, changedEntry: { position: 3, branch: '未' } },
+  ]).length, 0);
+  assert.equal(collectLiuyaoInHexagramSanhe([
+    { position: 1, branch: '卯', isChanging: true, changedEntry: { position: 1, branch: '亥' } },
+    { position: 3, branch: '卯', isChanging: true, changedEntry: { position: 3, branch: '未' } },
+  ]).length, 0);
+
+  // P1-7: 土爻休囚死可入辰墓（辰不自墓、旺相不墓）；三合纳入化绝/化退受阻
+  assert.equal(canLiuyaoLineEnterTomb({ wuxing: '土', najiaDizhi: '丑', seasonState: '死' }), true);
+  assert.equal(canLiuyaoLineEnterTomb({ wuxing: '土', najiaDizhi: '辰', seasonState: '死' }), false);
+  assert.equal(canLiuyaoLineEnterTomb({ wuxing: '土', najiaDizhi: '丑', seasonState: '相' }), false);
+  const hindered = collectLiuyaoInHexagramSanhe([
+    { position: 1, branch: '未', isChanging: true, isHuaJue: true, isRetreating: true },
+    { position: 3, branch: '卯', isChanging: true, changedEntry: { position: 3, branch: '亥' } },
+  ]);
+  assert.match(hindered[0]?.description ?? '', /动化绝受阻/);
+  assert.match(hindered[0]?.description ?? '', /动化退神受阻/);
 });

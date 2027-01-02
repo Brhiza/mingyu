@@ -46,7 +46,9 @@ export function scoreZiwei({ scope, ziwei, isMinor = false }: ScoringInput, stat
     : scope === 'monthly' ? [...decadalParents, ...ziwei.yearlyMutagens] : decadalParents;
   const parentLuPalaces = new Set<string>(), parentJiPalaces = new Set<string>();
   for (const { mutagen, targetPalace } of ziwei.natalMutagens ?? []) {
-    if (mutagen === '忌') parentJiPalaces.add(normalizeZiweiPalaceName(targetPalace));
+    const palace = normalizeZiweiPalaceName(targetPalace);
+    if (mutagen === '禄' || mutagen === '权') parentLuPalaces.add(palace);
+    if (mutagen === '忌') parentJiPalaces.add(palace);
   }
   for (const { mutagen, targetPalace } of parents) {
     const palace = normalizeZiweiPalaceName(targetPalace);

@@ -31,7 +31,7 @@ describe("ziwei synastry", () => {
     const balance = result.data.selected.evidence.flyingBalance;
     const printed = scoreZiweiSynastry(balance);
     assert.ok(result.prompt.text.includes(printed.summary));
-    const match = /基数(\d+)分、互禄\+(\d+)分、核心宫叠合\+(\d+)分、缓冲\+(\d+)分、冲忌压力-(\d+)分，合计(-?\d+)分，限幅20–98.*非现实概率/u.exec(printed.summary);
+    const match = /基数(\d+)分、互禄\+(\d+)分、核心宫叠合([+-]?\d+)分、缓冲\+(\d+)分、冲忌压力-(\d+)分，合计(-?\d+)分，限幅20–98.*非现实概率/u.exec(printed.summary);
     assert.ok(match);
     const [base, lu, overlay, relief, penalty, raw] = match.slice(1).map(Number);
     assert.equal(base + lu + overlay + relief - penalty, raw);

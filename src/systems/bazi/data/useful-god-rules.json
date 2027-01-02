@@ -7,7 +7,7 @@
   },
   {
     "id": "follow-special-strong", "label": "专旺格顺势规则",
-    "patterns": ["专旺格"], "favorable": "resource_companion", "unfavorable": "wealth_officer",
+    "patterns": ["专旺格", "炎上格", "稼穑格", "从革格", "润下格"], "favorable": "resource_companion", "unfavorable": "wealth_officer",
     "description": "通用专旺格以印比顺势为确定取向；原局印轻时食伤可泄秀为喜，印重则食伤与印相碍不取，若已有印食具体冲克则按实际作用干限制。",
     "trace": "专旺格以印比顺势；原局印轻时食伤可泄秀，印重则不取食伤", "primaryReason": "顺势"
   },

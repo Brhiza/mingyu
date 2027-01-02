@@ -128,17 +128,18 @@ function evaluateZhuanwangSpec(pillars: Pillars, spec: ZhuanwangSpec): Zhuanwang
   const visibleWealth = positions.flatMap((position) =>
     position !== 'day' && spec.wealths.includes(pillars[position].gan) ? [{ position, stem: pillars[position].gan }] : []);
   const isSanheRoute = !spec.isEarth && Boolean(spec.sanhe && route.startsWith(spec.sanhe.members));
+  const sanheOffSeason = isSanheRoute && !seasonalMonths.includes(pillars.month.zhi);
   const heavyWealthBreak = spec.isEarth
     ? visibleWealth.length >= 2 || allBranches.some((b) => '亥子'.includes(b))
-    : visibleWealth.length >= 2
-      || (isSanheRoute && !seasonalMonths.includes(pillars.month.zhi) && visibleWealth.length >= 1 && visibleOutput.length >= 1);
+    : visibleWealth.length >= 2;
   const officerBreakLabel = `${spec.officers}透干`;
   const hiddenOfficerLabel = `${spec.officers}藏支`;
   const blockers = [
+    ...(sanheOffSeason ? ['三合专旺未得当季月令支持'] : []),
     ...(visibleOfficer.length ? [officerBreakLabel] : []),
     ...(hiddenOfficer.length ? [hiddenOfficerLabel] : []),
     ...(externalClashes.length ? ['局外支直接冲局'] : []),
-    ...(heavyWealthBreak ? [spec.isEarth ? '强水财破稼穑土势' : visibleWealth.length >= 2 ? '财星重透通根破专旺' : '非当季月令且见泄耗成势破专旺'] : []),
+    ...(heavyWealthBreak ? [spec.isEarth ? '强水财破稼穑土势' : '财星重透通根破专旺'] : []),
   ];
   return {
     pattern: spec.pattern,

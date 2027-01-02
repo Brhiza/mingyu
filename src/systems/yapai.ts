@@ -62,7 +62,7 @@ function tripletCandidates(tiles: [YapaiTile, YapaiTile, YapaiTile]) {
   const lowRuns = Math.min(counts[1], counts[2], counts[3]);
   const highRuns = Math.min(counts[4], counts[5], counts[6]);
   if (lowRuns === 2) matches.push(result('yao-er-san'));
-  if (highRuns > 0 && lowRuns + highRuns === 2) matches.push(result('ma-jun'));
+  if (highRuns === 2) matches.push(result('ma-jun'));
   const pairs = [[a, b], [a, c], [b, c]] as const;
   if (pairs.some(([first, second]) => {
     const pair = pairKind(first, second);

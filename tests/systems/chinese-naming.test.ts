@@ -638,7 +638,7 @@ describe("character query", () => {
     test('笔画修订保留既有字目数量、排序文件和诸葛取数', async () => {
       const dictionary = await loadCharacterDictionary();
       const expected = { 王: 4, 卜: 2, 扎: 5, 捻: 12, 涌: 11, 沓: 8, 憷: 17, 苘: 11, 莜: 13, 攥: 24,
-        咸: 9, 鹹: 20, 药: 19, 藥: 19, 葯: 15, 脏: 24, 臟: 24 };
+        咸: 9, 鹹: 20, 药: 21, 藥: 21, 葯: 15, 涩: 16, 澀: 16, 潞: 17, 范: 11, 朴: 6, 岳: 8, 脏: 24, 臟: 24 };
       for (const [char, strokes] of Object.entries(expected)) {
         assert.equal(dictionary.metadata(char)?.kangxiStrokes, strokes, char);
       }
@@ -652,7 +652,9 @@ describe("character query", () => {
       const salty = await searchCharacters({ pinyin: 'xian', strokes: 20, commonOnly: false });
       assert.ok(salty.items.some((item) => item.char === '鹹'));
       const zhuge = await calculate('zhuge', { zhuge: { text: '卜王咸' }, question });
-      assert.deepEqual(zhuge.data.strokes, [2, 4, 20]);
+      assert.deepEqual(zhuge.data.strokes, [2, 4, 9]);
+      const zhugeTrad = await calculate('zhuge', { zhuge: { text: '潞澀鹹' }, question });
+      assert.deepEqual(zhugeTrad.data.strokes, [17, 16, 20]);
     });
 
     test('纠正错配原文并分开咸鹹、藥葯的字义', async () => {
@@ -704,7 +706,30 @@ describe("character query", () => {
       const net = grids.find(({ num }) => num === 46);
       const ambition = grids.find(({ num }) => num === 73);
       assert.equal(net?.level, '大凶');
-      assert.equal(ambition?.level, '吉');
+      assert.equal(ambition?.level, '半吉');
+    });
+
+    test('复姓令狐/褚师与单姓褚专读纠偏、80/81数理一致性及数词四至十笔画说明', async () => {
+      assert.equal(getSurnameReading(['令', '狐'], 0), 'líng');
+      assert.equal(getSurnameReading(['令', '狐'], 1), 'hú');
+      assert.equal(getSurnameReading(['褚', '师'], 0), 'chǔ');
+      assert.equal(getSurnameReading(['褚', '师'], 1), 'shī');
+      assert.equal(getSurnameReading(['褚'], 0), 'chǔ');
+      assert.equal(getSurnameReading(['諶'], 0), 'shèn、chén');
+      const namingTables = (await import('../../src/systems/data/naming-foundation.json')).default;
+      assert.equal('諶' in namingTables.COMPOUND_SURNAME_TRAD_TO_SIMP, false);
+      const numerology80 = (await import('../../src/systems/number-numerology.json')).default;
+      const shuli81 = (await import('../../src/data/characters/shuli-81.json')).default;
+      assert.equal(numerology80[0]!.level, '大吉');
+      assert.equal(shuli81.level, '大吉');
+      assert.equal(numerology80[37]!.level, '半吉');
+      assert.equal(numerology80[57]!.level, '半吉');
+      assert.equal(numerology80[72]!.level, '半吉');
+      assert.equal('73' in shuli81.overrides, false);
+      const { characters } = await lookupCharacters('四五六七八九十', false);
+      for (const { char, detail } of characters) {
+        assert.match(detail?.strokeNote ?? '', /按《康熙字典》字形取 \d+ 画；部分姓名学数理派按数词本义计 \d+ 画。/, char);
+      }
     });
   });
 });

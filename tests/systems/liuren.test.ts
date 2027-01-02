@@ -15,17 +15,33 @@ import type { LiurenData } from '../../src/systems/liuren/types';
 const currentTime = '2025-01-01T00:00:00Z';
 const base = { question: '事业如何', currentTime };
 
-test('大六壬保留涉害与八专宗门并分别标记察微、独足', () => {
+test('大六壬保留涉害与八专宗门并分别在孟仲季模式标察微、八专标独足', () => {
   for (const [instant, day, monthLeader, hourBranch, rule, mainTag, subTag, branches] of [
     ['2024-01-04T00:00:00+08:00', '丁卯', '丑', '子', '涉害法', '涉害', '察微', ['辰', '巳', '午']],
     ['2025-08-18T08:00:00+08:00', '己未', '午', '辰', '八专法', '八专', '独足', ['酉', '酉', '酉']],
   ] as const) {
-    const chart = generateLiurenChart(new Date(instant));
+    const chart = generateLiurenChart(new Date(instant), undefined, subTag === '察微' ? { shehaiMode: 'meng-zhong-ji' } : undefined);
     assert.deepEqual([chart.ganzhi.day, chart.monthLeader, chart.divinationBranch], [day, monthLeader, hourBranch]);
     assert.equal(chart.transmissionRule, rule);
     assert.deepEqual(chart.threeTransmissions.map(({ branch }) => branch), branches);
     assert.ok(chart.patternTags?.includes(mainTag));
     assert.ok(chart.patternTags?.includes(subTag));
+  }
+  const depthChart = generateLiurenChart(new Date('2024-01-04T00:00:00+08:00'));
+  assert.equal(depthChart.transmissionRule, '涉害法');
+  assert.ok(depthChart.patternTags?.includes('涉害'));
+  assert.ok(!depthChart.patternTags?.includes('察微'));
+});
+
+test('大六壬主盘戊己土干三传十二长生统一按水土同宫顺行', () => {
+  const wuChart = generateLiurenChart(new Date('2024-01-05T12:00:00+08:00'));
+  assert.equal(wuChart.ganzhi.day[0], '戊');
+  const earthStages: Record<string, string> = {
+    申: '长生', 酉: '沐浴', 戌: '冠带', 亥: '临官', 子: '帝旺', 丑: '衰',
+    寅: '病', 卯: '死', 辰: '墓', 巳: '绝', 午: '胎', 未: '养',
+  };
+  for (const tx of wuChart.threeTransmissions) {
+    assert.equal(tx.dayStemStage, earthStages[tx.branch]);
   }
 });
 

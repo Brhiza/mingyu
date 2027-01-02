@@ -3,10 +3,13 @@ import observations from './time-observations.json';
 import { inputError } from '../../core/domain-error-base';
 import { createUtcTimestamp } from '../shared/fixed-offset-time';
 import { DAY_MS, timestampToJulianDay } from '../shared/julian-day';
-import { estimateDeltaTSeconds } from './delta-t';
+import { estimateDeltaTSeconds, postForecastDeltaTSeconds } from './delta-t';
 
 const { startMjd, lastObservedMjd, throughMjd, tai } = observations;
-const interpolate = (a: number, b: number, fraction: number) => a + (b - a) * fraction;
+const MJD_EPOCH = 2400000.5;
+const HISTORICAL_TRANSITION_DAYS = 365 / 2;
+const FIRST_HISTORICAL_OFFSET = tabulatedDeltaT(firstHistoricalMjd) - estimateDeltaTSeconds(1899);
+const FORECAST_END_JD_UT = MJD_EPOCH + forecastEndMjd;
 const rounded = (value: number) => Number(value.toFixed(7));
 
 function decimalYear(timestamp: number) {
@@ -35,22 +38,26 @@ function deltaT(timestamp: number, mjd: number) {
       basis: `按${product}插值（至${mjdDate(daily ? dailyEndMjd : forecastEndMjd)}），预报锚点误差参考 ${predictedErrorReference(mjd)} 秒，非实际误差上限。` };
   }
   if (mjd < startMjd) {
-    if (mjd < firstHistoricalMjd) throw inputError('ΔT 历史表从 UTC 1899 年开始。', 'year');
+    if (mjd < firstHistoricalMjd) {
+      const raw = estimateDeltaTSeconds(decimalYear(timestamp));
+      const daysBefore = firstHistoricalMjd - mjd;
+      const seconds = daysBefore >= HISTORICAL_TRANSITION_DAYS
+        ? raw
+        : (() => {
+            const u = 1 - daysBefore / HISTORICAL_TRANSITION_DAYS;
+            return raw + u * u * (3 - 2 * u) * FIRST_HISTORICAL_OFFSET;
+          })();
+      return { seconds, source: 'polynomial',
+        basis: '早于美国海军天文台 1899 年历史半年表起点，采用 Espenak–Meeus 历史分段多项式估算 ΔT（接缝前半年平滑衔接），早期地球自转存在显著不确定性。' };
+    }
     const seconds = tabulatedDeltaT(mjd);
     return { seconds, source: 'usno-historical', basis: '按美国海军天文台历史半年表插值，早期授时与地球自转资料有不确定性。' };
   }
-  const from = forecastEndMjd, value = forecastEndSeconds;
-  // Joining the two source tables directly would introduce an 8.9 s step in
-  // October 2033. Only interpolate to the next published polynomial boundary.
-  const nextModel = createUtcTimestamp(2050, 0, 1) / DAY_MS + 40587;
-  if (mjd < nextModel) {
-    const seconds = interpolate(value, estimateDeltaTSeconds(2050), (mjd - from) / (nextModel - from));
-    const lastDate = mjdDate(from);
-    return { seconds, source: 'interpolated',
-      basis: `项目在美国海军天文台 ${lastDate} 的末次预报与 NASA 公式的 2050 年初估值之间线性插值，仅供远期估算。` };
-  }
-  return { seconds: estimateDeltaTSeconds(decimalYear(timestamp)), source: 'polynomial',
-    basis: '已超出长期预报范围。采用 NASA/Espenak–Meeus 分段多项式估算 ΔT。' };
+  return {
+    seconds: postForecastDeltaTSeconds(MJD_EPOCH + mjd, FORECAST_END_JD_UT, forecastEndSeconds),
+    source: 'polynomial',
+    basis: `已超出美国海军天文台 ${mjdDate(forecastEndMjd)} 长期预报范围。采用与星历时标统一的现代长期二次外推（69.2 − 0.04·Δy + 32·(Δy/100)²，Δy = 年 − 2025）并锚定末次预报值连续外推。`,
+  };
 }
 
 export function calculateTimeScales(timestamp: number) {

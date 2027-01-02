@@ -716,7 +716,7 @@ describe("calendar and oracle accuracy", () => {
       birth: { year: 2000, month: 3, day: 15, clock: { kind: 'unknown' }, timezone: 8 },
       question: '名字是否涉忌？',
     });
-    assert.match(cnAvoid.prompt.text, /条件涉忌：桐·木\[13\/14时段忌\]/);
+    assert.match(cnAvoid.prompt.text, /条件涉忌：桐·木\[12\/14时段忌\]/);
     assert.doesNotMatch(cnAvoid.prompt.text, /T\d{2}:\d{2}:\d{2}\.\d{3}Z/);
     assert.match(cnAvoid.prompt.text, /同质时辰：/);
 

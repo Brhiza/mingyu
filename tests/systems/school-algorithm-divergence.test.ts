@@ -913,7 +913,8 @@ describe('eastern school depth', () => {
       evaluateQimenSchoolAlgorithms({ ...chart, classicPatterns, patternTags }, ['geju'])[0].structuredVerdict!;
     assert.ok(compare([pattern]).score! > compare([{ ...pattern, name: '荧入太白', type: 'bad' }]).score!);
     assert.equal(compare([]).score, compare([], ['青龙逃走']).score);
-    assert.equal(stemTombs.辛.palace, 8);
+    assert.equal(stemTombs.辛.palace, 4);
+    assert.equal(stemTombs.辛.branch, '辰');
     assert.equal(stemTombs.乙.palace, 2);
     assert.equal(QIMEN_PUNISHMENTS.辛, 9);
     assert.equal(chart.jiuGongGe[1].element, QIMEN_PALACE_ELEMENTS[2]);

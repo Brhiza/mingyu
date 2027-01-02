@@ -214,7 +214,7 @@ export function evaluateZiweiSchoolAlgorithms(
       const verdict = signals(lu && renderNote(lu.self ? notes.sihua.selfLu : notes.sihua.otherLu, lu),
         ji && renderNote(ji.self ? notes.sihua.selfJi : notes.sihua.otherJi, ji),
         jiOpposite && `生年忌冲${clashesSelf ? '我宫' : '他宫'}${jiOpposite.name}`).join('；') || notes.sihua.none;
-      const score = clampScore(58 + (lu?.self ? 14 : lu ? 6 : 0) + (ji?.self ? 4 : ji ? -12 : 0) + (selfCount - otherCount) * 3 + overlayDelta);
+      const score = clampScore(58 + (lu?.self ? 14 : lu ? 6 : 0) + (ji?.self ? 4 : ji ? -12 : 0) - (clashesSelf ? 6 : 0) + (selfCount - otherCount) * 3 + overlayDelta);
       return {
         birthStem, laiyin, lu, ji, jiOpposite, clashesSelf, selfCount, otherCount, score, overlapSummary, verdict,
         laiyinSummary: laiyin ? `${laiyin.name}(${laiyin.heavenlyStem}${laiyin.earthlyBranch})` : '未在所列宫干中检出（按生年四化落宫直断）',
@@ -232,13 +232,47 @@ export function evaluateZiweiSchoolAlgorithms(
       const good = paired(notes.pairs.good), bad = paired(notes.pairs.bad);
       const goodCount = stars.filter((star) => auspicious.has(star)).length, badCount = stars.filter((star) => malefic.has(star)).length;
       const empty = !mingPalace.majorStars.length, opp = opposite(mingPalace);
+      const effectiveMajors = empty ? (opp?.majorStars ?? []) : mingPalace.majorStars;
+      const majorKey = effectiveMajors.map((s) => s.name).sort().join('·');
+      const starPairNotes: Record<string, string> = {
+        '天府·紫微': '紫府同宫（双星·帝相统筹，重守成与局势整合）',
+        '七杀·紫微': '紫杀（双星·化杀为权，重决断魄力）',
+        '紫微·贪狼': '紫贪（双星·欲望与约束并见，重自律）',
+        '天相·紫微': '紫相（双星·权印相生，重名分与制衡）',
+        '紫微·破军': '紫破（双星·先破后立，重开创革新）',
+        '天机·太阴': '机阴（双星·谋略细腻，忌情绪摇摆）',
+        '天机·天梁': '机梁（双星·善筹划辨析，宜实干落地）',
+        '天机·巨门': '机巨（双星·思辩求真，忌多疑反复）',
+        '太阴·太阳': '日月同宫（双星·阴阳交错，须察昼夜与庙陷）',
+        '太阳·巨门': '巨日（双星·光耀宣扬，防口舌暗滞）',
+        '太阳·天梁': '阳梁（双星·清贵公心，宜重名节）',
+        '七杀·武曲': '武杀（双星·刚锐决断，防孤克过急）',
+        '武曲·贪狼': '武贪（双星·先砺后发，忌急躁贪进）',
+        '武曲·破军': '武破（双星·财动剧烈，宜控杠杆）',
+        '天府·武曲': '武府（双星·财库相逢，重稳健积蓄）',
+        '天相·武曲': '武相（双星·执守有度，防刚柔失衡）',
+        '天同·太阴': '同阴（双星·温润重情，忌被动拖延）',
+        '天同·天梁': '同梁（双星·福荫自得，宜防安逸）',
+        '天同·巨门': '同巨（双星·内耗敏锐，重疏导沟通）',
+        '七杀·廉贞': '廉杀（双星·峻厉执行，忌偏激冲突）',
+        '廉贞·贪狼': '廉贪（双星·风月才情，重边界自律）',
+        '廉贞·破军': '廉破（双星·变革锐利，防起伏折损）',
+        '天府·廉贞': '廉府（双星·刚柔相济，宜守规范）',
+        '天相·廉贞': '廉相（双星·规制明晰，重名实相符）',
+      };
+      const starSystemNote = majorKey
+        ? (starPairNotes[majorKey] ?? (effectiveMajors.length === 1
+          ? `${effectiveMajors[0]!.name}独坐（${empty ? '对宫借星，重对宫庙陷转化' : '单星立极，兼察三方六十星系辅煞交涉'}）`
+          : `${effectiveMajors.map((s) => s.name).join('＋')}双星同度（重星系阴阳制衡）`))
+        : '本对宫皆无主星（纯借三方星系转化）';
       const status = good ? bad ? 'mixed' : 'good' : bad ? 'bad' : empty ? 'empty' : 'ordinary';
-      const score = clampScore(58 + (good ? 18 : 0) - (bad ? 18 : 0) + (goodCount - badCount) * 4 + (empty ? -4 : 4));
+      const score = clampScore(58 + (good ? 18 : 0) - (bad ? 18 : 0) + (goodCount - badCount) * 4 + (empty ? -4 : 4) + overlayDelta);
       return {
         mingPalace, opp, empty, occupied: !empty, good, bad, goodCount, badCount, score, overlapSummary,
         starsOpp: empty ? names(opp?.majorStars ?? []) || '无' : '', starsMing: brightStars(mingPalace), majorNames: names(mingPalace.majorStars),
         adjacent: adjacent.flatMap((p) => p ? [`${p.name}[${names(p.minorStars) || '无辅煞'}]`] : []).join(' 夹 '),
-        stance: notes.clamps[status].stance, verdict: notes.clamps[status].verdict,
+        stance: notes.clamps[status].stance,
+        verdict: `${starSystemNote}；${notes.clamps[status].verdict}`,
       };
     },
   });

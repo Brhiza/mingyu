@@ -144,8 +144,11 @@ export function renderVedicData(
     ];
   })() : [];
   const karakaDegrees = data.jaimini.charakarakas8.map(c => c.effectiveDeg);
+  const karakamsha8Note = data.jaimini.karakamsha8.signIndex !== data.jaimini.karakamsha.signIndex
+    ? `；8星法Karakamsha ${data.jaimini.karakamsha8.signZh}(AK:${data.jaimini.karakamsha8.akZhName})`
+    : '';
   const jaiminiHouseLine = (isDetailed || wantJaimini)
-    ? `Jaimini 参数：Karakamsha ${data.jaimini.karakamsha.signZh}(合D1第${data.jaimini.karakamsha.houseFromD1Lagna}宫·D9第${data.jaimini.karakamsha.d9HouseFromD9Lagna}宫)；AL ${data.jaimini.arudhaLagna.signZh}(D1第${data.jaimini.arudhaLagna.houseD1}宫${data.jaimini.arudhaLagna.exceptionApplied ? '·BPHS例外校正' : ''})；UL ${data.jaimini.upapadaLagna.signZh}(D1第${data.jaimini.upapadaLagna.houseD1}宫${data.jaimini.upapadaLagna.exceptionApplied ? '·BPHS例外校正' : ''})；8星对照(含罗睺30-deg)：${data.jaimini.charakarakas8.map((c) => `${c.role}:${c.zhName}(${comparisonText(c.effectiveDeg, 1, 0, 30, ...karakaDegrees)}°)`).join('、')}。`
+    ? `Jaimini 参数：Karakamsha ${data.jaimini.karakamsha.signZh}(合D1第${data.jaimini.karakamsha.houseFromD1Lagna}宫·D9第${data.jaimini.karakamsha.d9HouseFromD9Lagna}宫)${karakamsha8Note}；AL ${data.jaimini.arudhaLagna.signZh}(D1第${data.jaimini.arudhaLagna.houseD1}宫${data.jaimini.arudhaLagna.exceptionApplied ? '·BPHS例外校正' : ''})；UL ${data.jaimini.upapadaLagna.signZh}(D1第${data.jaimini.upapadaLagna.houseD1}宫${data.jaimini.upapadaLagna.exceptionApplied ? '·BPHS例外校正' : ''})；8星对照(含罗睺30-deg)：${data.jaimini.charakarakas8.map((c) => `${c.role}:${c.zhName}(${comparisonText(c.effectiveDeg, 1, 0, 30, ...karakaDegrees)}°)`).join('、')}。`
     : '';
   const houseLines = [
     `${!isDetailed ? `焦点(${focusDisplayLabel})：` : ''}${visibleHouses

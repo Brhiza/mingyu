@@ -190,12 +190,29 @@ export function timeLords(input: {
     const majorLimitIsNominal = input.referenceNominalAge === undefined ? false : isNominalAge;
     const currentMajorLimit = resolveDongweiMajorLimit(majorLimits, mingDegree, input.mansionBoundaries, majorLimitAge, majorLimitIsNominal);
     const dongweiHandovers = listDongweiHandovers(majorLimits, currentMajorLimit.cycleNumber);
-    measured = { mingDegree, mingYears, childLimitEndNominalAge: Math.round(mingYears + 1), totalCycleYears: startAge,
-      majorLimits, dongweiHandovers, currentMajorLimit, cycleNumber: currentMajorLimit.cycleNumber, isPostCycle: currentMajorLimit.isPostCycle };
+    measured = {
+      mingDegree,
+      mingYears,
+      childLimitEndNominalAge: Math.round(mingYears + 1),
+      childLimit: {
+        status: '约数' as const,
+        startNominalAge: 1,
+        endAgeYears: mingYears,
+        endNominalAge: Math.round(mingYears + 1),
+        basis: '命宫近似式 10 + 宫内命度 / 3（约数，不等同于各派精确出童限岁数）' as const,
+      },
+      mingGongMajorLimit: majorLimits[0] ?? null,
+      totalCycleYears: startAge,
+      majorLimits,
+      dongweiHandovers,
+      currentMajorLimit,
+      cycleNumber: currentMajorLimit.cycleNumber,
+      isPostCycle: currentMajorLimit.isPostCycle,
+    };
   }
   return { yearStem: birthYear[0], yearStemYinYang: getStemYinYang(birthYear[0]), birthBranch, ...(input.gender ? { gender: input.gender } : {}), direction: '顺行' as const, nominalAge: age,
     elapsedAgeYears,
-    model: '洞微年分' as const, mingDegree: null, mingYears: null, childLimitEndNominalAge: null, totalCycleYears: null,
+    model: '洞微年分' as const, mingDegree: null, mingYears: null, childLimitEndNominalAge: null, childLimit: null, mingGongMajorLimit: null, totalCycleYears: null,
     currentMajorLimit: null, majorLimits: [], dongweiHandovers: [], cycleNumber: null, isPostCycle: false, ...measured, majorPalaceYears,
     majorLimitStatus: measured ? '按实测命度起洞微大限' as const : '按洞微百岁定式推算' as const,
     dongweiStandard: { role: '参考' as const, mingGongYears: standardMingGongYears, totalCycleYears: totalSpan, limits: standardLimits, activeLimit: activeStandardLimit },

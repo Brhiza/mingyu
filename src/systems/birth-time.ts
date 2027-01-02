@@ -237,8 +237,13 @@ export async function correctBirthClock(birth: BirthClock, resolved: Pick<Return
 }
 
 export function birthSolarDateLineDays(longitude: number, timezone: number) {
-  // Only wrap neighboring civil zones. Other inputs may deliberately use a distant civil clock.
-  return timezone > 11 && longitude < -150 ? 1 : timezone <= -9 && longitude > 150 ? -1 : 0;
+  if (!Number.isFinite(longitude) || !Number.isFinite(timezone)) return 0;
+  // 按时区中央经线圆弧差折算跨国际日期变更线（±180°）的邻近民用时区，边界包含等号消除 ±150° 24 小时断崖跳变。
+  // 远端民用钟表（如以北京时间排北美出生地）不受影响。
+  const rawDiff = longitude - timezone * 15;
+  if (timezone > 11 && rawDiff < -180 && Math.abs(rawDiff + 360) <= 90) return 1;
+  if (timezone <= -9 && rawDiff > 180 && Math.abs(rawDiff - 360) <= 90) return -1;
+  return 0;
 }
 
 /** 将东八区口径的真太阳时结果转换为出生时区口径。 */

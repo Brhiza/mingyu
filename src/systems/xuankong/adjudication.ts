@@ -181,10 +181,21 @@ export function buildXuankongPatternRelations(
       ...chart.combinations.filter((c) => c.kind === 'inauspicious' && !('scope' in c.evidence && c.evidence.scope === '单宫')).map((c) => formatXuankongCombinationName(c, chart.palaces)),
       ...chart.combinations.filter((c) => c.kind === 'auspicious' && isTaintedFake(c)).map((c) => `${formatXuankongCombinationName(c, chart.palaces)}${formatTaintedFakeNote(c)}`),
     ];
-    const centerWaterStar = chart.palaces.find((p) => p.earth === 5)?.water;
-    const sittingWaterStar = chart.formationEvidence.sitting.water;
+    const robberyEv = chart.combinations.find((c) => c.evidence.rule === 'seven-star-robbery')?.evidence;
+    const centerWaterStar = robberyEv?.rule === 'seven-star-robbery'
+      ? robberyEv.centerWaterStar
+      : chart.palaces.find((p) => p.earth === 5)?.water;
+    const sittingWaterStar = robberyEv?.rule === 'seven-star-robbery'
+      ? robberyEv.sittingWaterStar
+      : chart.formationEvidence.sitting.water;
+    const sittingConfined = robberyEv?.rule === 'seven-star-robbery'
+      ? robberyEv.sittingConfined
+      : (yun !== 5 && yun === sittingWaterStar);
+    const centerConfined = robberyEv?.rule === 'seven-star-robbery'
+      ? robberyEv.centerConfined
+      : (yun !== 5 && yun === centerWaterStar);
     const confinementDualNote = chart.combinations.some((c) => c.name.includes('打劫') || c.name.includes('入囚')) && centerWaterStar !== undefined && centerWaterStar !== sittingWaterStar
-      ? `（注：入囚双派口径——坐宫向星第${sittingWaterStar}运入囚，中宫向星第${centerWaterStar}运入囚；${yun === sittingWaterStar || yun === centerWaterStar ? `当前${yun}运已值入囚运期，须验实景水口是否破囚` : `当前${yun}运尚未入囚（仅作历运对照提示）`}）`
+      ? `（注：入囚双派口径——坐宫向星第${sittingWaterStar}运入囚，中宫向星第${centerWaterStar}运入囚；${sittingConfined || centerConfined ? `当前${yun}运已值入囚运期，须验实景水口是否破囚` : yun === 5 ? '当前5运五黄当令免囚' : `当前${yun}运尚未入囚（仅作历运对照提示）`}）`
       : '';
     if (rescues.length || constraints.length) {
       lines.push(`${prefix}特殊格局制衡：${rescues.length ? `解救增益格局［${rescues.join('、')}］` : ''}${rescues.length && constraints.length ? '；' : ''}${constraints.length ? `受制风险格局［${constraints.join('、')}］` : ''}${confinementDualNote}。`);

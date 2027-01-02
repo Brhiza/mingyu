@@ -1694,4 +1694,103 @@ describe("derived astrology fengshui replay", () => {
     assert.match(text, /主门\/主卧优选\[南方（流年忌动土）\]/);
     assert.match(text, /南方［命宅同吉但逢太岁］：仅宜静用，严忌动土/);
   });
+
+  test('P0-20 灶位推荐优先回避乾（西北）/兑（正西），仅无替代位时兜底并附化解警示', () => {
+    const mkDir = (direction: string, gua: string, house = '绝命', ming = '绝命') => ({
+      direction, gua, ming, house, yunStar: 9, shanStar: 9, xiangStar: 9, yearStar: 1,
+    });
+    const baseCtx = (directions: ReturnType<typeof mkDir>[]) => ({
+      xuankong: undefined,
+      links: [{
+        personYear: 1990, mingGua: '坎', sitMountain: '子', houseGua: '坎',
+        mingHouseMatch: '同组' as const, xuanChartIndex: 0, yun: 9, xuanFormation: '旺山旺向',
+        directions,
+      }],
+    });
+    const [avoided] = buildResidentialThreeEssentials(baseCtx([
+      mkDir('西北', '乾', '绝命', '绝命'),
+      mkDir('正西', '兑', '祸害', '祸害'),
+      mkDir('东北', '艮', '五鬼', '五鬼'),
+    ]));
+    assert.match(avoided, /灶座\/厨卫宜 东北方/);
+    assert.doesNotMatch(avoided, /火烧天门/);
+
+    const [fallbackQian] = buildResidentialThreeEssentials(baseCtx([
+      mkDir('西北', '乾', '绝命', '绝命'),
+    ]));
+    assert.match(fallbackQian, /灶座\/厨卫宜 西北方.*火烧天门高危/);
+
+    const [fallbackDui] = buildResidentialThreeEssentials(baseCtx([
+      mkDir('正西', '兑', '祸害', '祸害'),
+    ]));
+    assert.match(fallbackDui, /灶座\/厨卫宜 正西方.*火克兑金警戒/);
+  });
+
+  test('P1-1 阳宅三要区分同组法与压凶法且修复震/巽主宫压凶恒假', async () => {
+    const { analyzeYangZhaiSanYao } = await import('../../src/systems/bazhai/sanyao');
+    // 门震、主离、灶巽：三要纯清（全东四），不报 STOVE_PRESSES_LUCKY 降格
+    const pureEast = analyzeYangZhaiSanYao({ door: '震', master: '离', stove: '巽', house: '震' });
+    assert.equal(pureEast.schoolCalibers.sanYaoSameGroup.matched, true);
+    assert.equal(pureEast.schoolCalibers.bazhaiSuppressEvil.doorPressesEvil, false);
+    assert.ok(!pureEast.taboos.some((t) => t.code === 'STOVE_PRESSES_LUCKY'));
+    assert.equal(pureEast.verdict.level, '上吉');
+    assert.match(pureEast.verdict.summary, /三要同组法论纯清，八宅压凶法另注灶居吉方/);
+
+    // 震/巽木主配西四金土灶宫时，按压凶法 masterToStove.favorableInSanYao 须为 true
+    const zhenMaster = analyzeYangZhaiSanYao({ door: '震', master: '震', stove: '坤' });
+    const xunMaster = analyzeYangZhaiSanYao({ door: '巽', master: '巽', stove: '艮' });
+    assert.equal(zhenMaster.masterToStove.favorableInSanYao, true);
+    assert.equal(xunMaster.masterToStove.favorableInSanYao, true);
+  });
+
+  test('P1-2 玄空七星打劫 5 运免囚并统一双派入囚结构化字段', () => {
+    let foundFiveExempt = 0;
+    for (let yun = 1; yun <= 9; yun++) {
+      if (yun === 5) continue;
+      for (const sit of mountains) {
+        const plate = calculateXuanKongPlate(1869 + (yun - 1) * 20, sit, '下卦', 5);
+        const robbery = plate.combinations.find((c) => c.evidence.rule === 'seven-star-robbery');
+        if (robbery?.evidence.rule === 'seven-star-robbery') {
+          assert.equal(robbery.evidence.sittingWaterStar, robbery.evidence.confinementYun);
+          assert.equal(robbery.evidence.sittingConfined, robbery.evidence.confined);
+          assert.equal(robbery.evidence.centerWaterStar, plate.palaces.find((p) => p.earth === 5)!.water);
+          assert.equal(robbery.evidence.centerConfined, false);
+          if (robbery.evidence.confinementYun === 5) {
+            assert.equal(robbery.evidence.confined, false);
+            assert.equal(robbery.evidence.sittingConfined, false);
+            assert.match(robbery.note, /五黄当令居中免囚/);
+            foundFiveExempt++;
+          }
+        }
+      }
+    }
+    assert.ok(foundFiveExempt > 0, '应命中至少一局坐宫向星为 5 在 5 运评估的打劫盘');
+  });
+
+  test('P1-5 牙牌六不同不误判为马军', async () => {
+    const { evaluateYapaiTriplet, yapai, YAPAI_TILES } = await import('../../src/systems/yapai');
+    const findTile = (a: number, b: number) => YAPAI_TILES.find((t) =>
+      (t.topPip === a && t.bottomPip === b) || (t.topPip === b && t.bottomPip === a))!;
+    const sixDiff = evaluateYapaiTriplet([findTile(1, 4), findTile(2, 5), findTile(3, 6)]);
+    assert.equal(sixDiff.type, 'different');
+    // 也验证 4-5-6 双顺真马军与不同不冲突
+    const trueMaJun = evaluateYapaiTriplet([findTile(4, 5), findTile(5, 6), findTile(4, 6)]);
+    assert.equal(trueMaJun.type, 'ma-jun');
+    const round = await yapai({
+      question: '六不同不开成马军',
+      yapai: {
+        spread: 'classical-full',
+        manualTileIds: [
+          findTile(1, 4).id, findTile(2, 5).id, findTile(3, 6).id,
+          ...YAPAI_TILES.filter((t) => ![findTile(1, 4).id, findTile(2, 5).id, findTile(3, 6).id].includes(t.id)).map((t) => t.id),
+          ...YAPAI_TILES.map((t) => t.id),
+          ...YAPAI_TILES.map((t) => t.id),
+        ],
+      },
+    }, '2026-06-15T04:00:00Z');
+    const r0 = round.data.groups[0]!.result;
+    assert.equal(r0.kind, 'round');
+    assert.equal(r0.sets[0]!.nameZh, '不同');
+    assert.equal(r0.sets[0]!.openings, 6);
+  });
 });

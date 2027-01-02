@@ -140,10 +140,11 @@ export function buildVedicYogasAndCounterevidence(data: VedicChartData) {
       const notes = [...y.counterevidence.map((item) => item.text), ...extraNotes].join('、');
       const cleanName = y.cancelled ? y.zhName.replace(/（已破格）$/u, '') : y.zhName;
       if (y.id === 'gajakesari' && !y.present && y.counterevidence.some((c) => c.code === 'no_benefic_support')) {
-        const waningMoonNote = !lunarWaxing && (data.grahas.moon.dignityState === 'own' || data.grahas.moon.dignityState === 'exalted')
-          ? '；注：月亮虽居庙旺位惟黑半月亏月失自然吉性'
+        const moonBright = data.shadbala.phase.moonBenefic ?? lunarWaxing;
+        const waningMoonNote = !moonBright && (data.grahas.moon.dignityState === 'own' || data.grahas.moon.dignityState === 'exalted')
+          ? '；注：月亮虽居庙旺位惟暗月（距日<72°或>288°）失自然吉性'
           : '';
-        return `- ${cleanName}〔条件性象狮格〕：${y.evidence}（宽口径月木同宫/四正成象狮格；严口径因${notes || (lunarWaxing ? '月虽盈满但木星缺吉曜照援' : '亏月且木星缺吉曜照援')}${waningMoonNote}仅作条件参考）`;
+        return `- ${cleanName}〔条件性象狮格〕：${y.evidence}（宽口径月木同宫/四正成象狮格；严口径因${notes || (moonBright ? '月虽明满但木星缺吉曜照援' : '暗月且木星缺吉曜照援')}${waningMoonNote}仅作条件参考）`;
       }
       const hasMajorAffliction = !y.cancelled && y.counterevidence.some(isVedicYogaAffliction);
       const baseTag = y.cancelled ? '已破格' : !y.present && y.status === 'weakened' ? '条件性证据' : y.type + (y.status === 'suppressed' ? '格受压制' : '');

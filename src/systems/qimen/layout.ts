@@ -4,7 +4,7 @@ import { getXunHead, getStemIndex } from '../ganzhi-foundation';
 import { SIXTY_CYCLE_INDEX as cycleIndexes } from '../shared/ganzhi-constants';
 import { mod } from '../shared/declarative';
 import type { QimenData, QimenJiuGongGe } from './types';
-import { HOME_DOOR_BY_GONG, QIMEN_PALACE_ELEMENTS, palaceStars as stars, palacePositions as positions, stemTombs } from './palace';
+import { HOME_DOOR_BY_GONG, QIMEN_PALACE_ELEMENTS, hourStemTombs, palaceStars as stars, palacePositions as positions } from './palace';
 import { CLOCKWISE_GONGS as path } from '../compass';
 
 export type QimenMethod = 'zhuanpan' | 'feipan';
@@ -39,7 +39,6 @@ const instruments = [...'戊己庚辛壬癸丁丙乙'];
 const rotatingStars = path.map(gong => stars[gong - 1]);
 const doors = path.map(gong => HOME_DOOR_BY_GONG[gong]);
 const feipanDoors = positions.map((_, index) => index === 4 ? '中门' : HOME_DOOR_BY_GONG[index + 1]);
-const feipanGods = catalog.feipanGods;
 const gods = catalog.gods;
 const starIndexes = new Map(stars.map((star, index) => [star, index]));
 const instrumentIndexes = new Map(instruments.map((stem, index) => [stem, index]));
@@ -117,7 +116,7 @@ export function getZhiFuZhiShiByGanZhi(
 export function checkSpecialHourConditions(hour: string, day: string) {
   const index = cyclePosition(hour), hourStem = hour[0], dayStem = day[0];
   const isLiuJiaHour = index % 10 === 0, isLiuGuiHour = index % 10 === 9;
-  const tomb = stemTombs[hourStem];
+  const tomb = hourStemTombs[hourStem];
   const isShiGanRuMu = tomb?.branch === hour[1];
   const isWuBuYuShi = getStemIndex(hourStem) === (getStemIndex(dayStem) + 6) % 10;
   let description = '';
@@ -172,9 +171,10 @@ export function arrangeJiuGongGe(
   const isAllFly = method === 'feipan' && feipanMode === 'all-fly';
   if (method === 'zhuanpan' && landing === 5) landing = centerTarget;
   const doorLanding = resolveZhiShiLandingPalace(isYangDun, zhiShi, ganzhi.hour, home, method, centerPalace, isAllFly);
-  // 值使落宫起主动干，逢甲取本旬遁仪，按阳顺阴逆飞布九宫。
+  // 值使落宫起主动干（逢甲取本旬遁仪），若值使落宫地盘干与时干相同则转中五宫起布，按阳顺阴逆飞布九宫。
+  const anGanStart = palaces[doorLanding - 1].diPan.stem === dunStem ? 5 : doorLanding;
   for (let i = 0; i < 9; i++) {
-    const palace = palaces[mod(doorLanding - 1 + step * i, 9)];
+    const palace = palaces[mod(anGanStart - 1 + step * i, 9)];
     palace.anGan.stem = instruments[(firstHiddenStem + i) % 9];
   }
 
@@ -204,6 +204,7 @@ export function arrangeJiuGongGe(
 
   if (isAllFly) {
     const doorHomeIdx = feipanDoors.indexOf(zhiShi);
+    const feipanGods = isYangDun ? catalog.feipanGodsYang : catalog.feipanGodsYin;
     for (let i = 0; i < 9; i++) {
       palaces[mod(doorLanding - 1 + step * i, 9)].renPan.door = feipanDoors[mod(doorHomeIdx + step * i, 9)];
       palaces[mod(landing - 1 + step * i, 9)].shenPan.god = feipanGods[i];

@@ -17,17 +17,18 @@ import { julianDayToUtcIso } from '../../src/systems/shared/julian-day';
 const currentTime = '2026-06-15T04:00:00Z';
 const birth = { year: 1990, month: 5, day: 15, timezone: 8, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 } } as const;
 
-test('真太阳时换算保留夏令时退一天和跨日期线退两天', async () => {
+test('真太阳时换算保留夏令时退一日，且 UTC+14 中央经线 -150° 不再误退两日', async () => {
   for (const [birth, longitude, shift] of [
     [{ year: 1991, month: 9, day: 14, hour: 0, minute: 30, second: 0, timeZoneId: 'Asia/Shanghai' }, 121.47, -1],
-    [{ year: 2026, month: 2, day: 10, hour: 0, minute: 1, second: 0, timezone: 14 }, -150, -2],
+    [{ year: 2026, month: 2, day: 10, hour: 0, minute: 1, second: 0, timezone: 14 }, -150, -1],
+    [{ year: 2026, month: 2, day: 10, hour: 0, minute: 1, second: 0, timezone: 14 }, -150.01, -1],
   ] as const) {
     const { data, prompt } = await calculate('calendar', {
       question: '真太阳跨日', currentTime, calendar: { kind: 'true-solar', birth, longitude },
     });
     assert.ok('dayChange' in data.result);
     assert.equal(data.result.dayChange, shift);
-    if (shift === -2) assert.match(prompt.text, /退2日/);
+    assert.match(prompt.text, /退一日/);
   }
 });
 

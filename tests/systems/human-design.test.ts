@@ -18,7 +18,11 @@ import {
   signedAngleDiff,
   solveDesignJulianDay,
 } from '../../src/systems/human-design';
-import { jdToUtcIso } from '../../src/systems/astronomy/ephemeris';
+import {
+  jdToUtcIso,
+  julianDayToHistoricalUtcIso,
+  julianDayToProlepticGregorianUtcIso,
+} from '../../src/systems/shared/julian-day';
 
 function makeDummyActivations(
   overrides: Partial<Record<HdBodyKey, { gate: number; line: number; tone?: number }>>,
@@ -435,9 +439,10 @@ test('人类图：热路径变更参考日的平均 CPU 低于 5 ms', async () =
   assert.ok(meanMs < meanCpuBudgetMs, `平均 CPU ${meanMs.toFixed(2)} ms`);
 });
 
-test('人类图保留午夜毫秒截顶及历史历法输出', () => {
+test('人类图与儒略日格式化消除午夜截顶并显式区分历史混合历与外推格里历', () => {
   const beforeMidnight = 2461218.5 - 2 ** -31;
-  assert.match(julianDayToUtcIso(beforeMidnight), /T23:59:59\.999Z$/);
-  assert.match(jdToUtcIso(beforeMidnight), /T00:00:00\.000Z$/);
-  assert.notEqual(julianDayToUtcIso(2299160), jdToUtcIso(2299160));
+  assert.match(julianDayToUtcIso(beforeMidnight), /T00:00:00\.000Z$/);
+  assert.equal(julianDayToHistoricalUtcIso(beforeMidnight), jdToUtcIso(beforeMidnight));
+  assert.equal(julianDayToProlepticGregorianUtcIso(beforeMidnight), jdToUtcIso(beforeMidnight));
+  assert.notEqual(julianDayToHistoricalUtcIso(2299160), julianDayToProlepticGregorianUtcIso(2299160));
 });

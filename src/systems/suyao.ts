@@ -287,6 +287,7 @@ export async function calculateSuyaoData(source: Source, defaultDate: Date | str
     : null;
 
   const timing = {
+    // 省略 options.oxMergeRule 时保留既定双默认：值日归女（nv），值年归斗（dou）。
     ...calculateSuyaoTiming(referenceDate, person1.lunarMansion.index27, leapMonthPolicy, input.options?.oxMergeRule),
     sidereal: calculateSuyaoSiderealDayEvidence(referenceDate, input.person1, person1, person2),
   };

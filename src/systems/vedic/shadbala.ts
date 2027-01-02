@@ -98,26 +98,31 @@ function positionalStrength(key: Planet, lon: number, sign: number, d9: number, 
 }
 
 // BPHS 26 grades the directed aspect between sign distances; the special
-// aspects lift the corresponding exact angle to 60 and taper to its neighbors.
+// aspects add their extra virupas strictly inside each 30° target house zone.
 export function aspectVirupas(angle: number, special: readonly number[]): number {
+  const a = mod(angle, 360);
   let ordinary = 0;
-  if (angle >= 180) ordinary = (300 - angle) / 2;
-  else if (angle >= 150) ordinary = (angle - 150) * 2;
-  else if (angle >= 120) ordinary = 150 - angle;
-  else if (angle >= 90) ordinary = 45 - (angle - 90) / 2;
-  else if (angle >= 60) ordinary = angle - 45;
-  else if (angle >= 30) ordinary = (angle - 30) / 2;
+  if (a >= 300 || a < 30) ordinary = 0;
+  else if (a >= 180) ordinary = (300 - a) / 2;
+  else if (a >= 150) ordinary = (a - 150) * 2;
+  else if (a >= 120) ordinary = 150 - a;
+  else if (a >= 90) ordinary = 45 - (a - 90) / 2;
+  else if (a >= 60) ordinary = a - 45;
+  else ordinary = (a - 30) / 2;
 
   let strength = ordinary;
   for (const order of special) {
-    const exact = (order - 1) * 30;
-    const base = order === 3 || order === 10 ? 15 : order === 4 || order === 8 ? 45 : 30;
-    strength += (60 - base) * Math.max(0, 1 - Math.abs(angle - exact) / 30);
+    const start = (order - 1) * 30;
+    const end = order * 30;
+    if (a < start || a >= end) continue;
+    if (order === 3 || order === 10) strength += 45;
+    else if (order === 4 || order === 8) strength += 15;
+    else if (order === 5 || order === 9) strength += 30;
   }
   return clamp60(strength);
 }
 
-function timeLords({ julianDay, longitude, solarArc, zone }: ShadbalaInput) {
+function timeLords({ julianDay, longitude, solarArc, zone, sankrantiLords }: ShadbalaInput) {
   const localDay = julianDay + 0.5 + longitude / 360 - 6 / 24;
   const sunrise = solarArc?.sunrise !== undefined ? (solarArc.sunrise ?? undefined) : (solarArc?.isDay ? solarArc.start : undefined);
   const day = sunrise === undefined ? localDay : localSolarDayNumber(sunrise, longitude, zone);
@@ -129,7 +134,12 @@ function timeLords({ julianDay, longitude, solarArc, zone }: ShadbalaInput) {
     ? (solarArc.isDay ? 0 : 12) + solarArcPartition(julianDay, solarArc, 12).index
     : Math.floor(mod(localDay, 1) * 24);
   const hora = HORA_ORDER[(HORA_ORDER.indexOf(vara) + hour) % 7];
-  return { vara, hora, masa: WEEKDAY_LORDS[firstWeekday], varsha: WEEKDAY_LORDS[date.getUTCDay()] };
+  return {
+    vara,
+    hora,
+    masa: sankrantiLords?.masa ?? WEEKDAY_LORDS[firstWeekday],
+    varsha: sankrantiLords?.varsha ?? WEEKDAY_LORDS[date.getUTCDay()],
+  };
 }
 
 // BPHS 27.12: three daylight lords followed by three night lords.
@@ -178,23 +188,34 @@ export function computeChestaKendra(key: Planet, lon: number, sunLon: number) {
   return { kendraDeg, virupas: kendraDeg / 3 };
 }
 
+// BPHS Ch.27 v.21–25: fixed Chesta Bala virupas for the eight motion states (Ashtagati).
+const CHESTA_GATI_VIRUPAS: Readonly<Record<ChestaGati, number>> = {
+  vakra: 60,
+  anuvakra: 30,
+  vikala: 15,
+  manda: 30,
+  mandatara: 15,
+  sama: 7.5,
+  chara: 45,
+  atichara: 30,
+};
+
 function motionalStrength(key: Planet, speed: number, kala: ReturnType<typeof temporalStrength>) {
   if (key === 'sun') return { state: 'ayana', gati: 'sama' as ChestaGati, virupas: kala.ayana } as const;
   if (key === 'moon') return { state: 'paksha', gati: 'sama' as ChestaGati, virupas: kala.paksha } as const;
   const ratio = Math.abs(speed) / MEAN_DAILY_MOTION[key];
   const stationaryRatio = 0.05;
-  if (ratio <= stationaryRatio) return { state: 'stationary', gati: 'vikala' as ChestaGati, virupas: 15 } as const;
-  const movingRatio = (ratio - stationaryRatio) / (1 - stationaryRatio);
+  if (ratio <= stationaryRatio) return { state: 'stationary', gati: 'vikala' as ChestaGati, virupas: CHESTA_GATI_VIRUPAS.vikala } as const;
   if (speed < 0) {
     const gati: ChestaGati = ratio < 0.4 ? 'anuvakra' : 'vakra';
-    return { state: 'retrograde', gati, virupas: clamp60(15 + 45 * movingRatio) } as const;
+    return { state: 'retrograde', gati, virupas: CHESTA_GATI_VIRUPAS[gati] } as const;
   }
   const gati: ChestaGati = ratio < 0.45 ? 'mandatara'
     : ratio < 0.85 ? 'manda'
       : ratio <= 1.15 ? 'sama'
         : ratio <= 1.5 ? 'chara'
           : 'atichara';
-  return { state: 'direct', gati, virupas: clamp60(15 + 15 * movingRatio) } as const;
+  return { state: 'direct', gati, virupas: CHESTA_GATI_VIRUPAS[gati] } as const;
 }
 
 type YuddhaPlanet = GrahaYuddhaPair['winner'];
@@ -242,6 +263,8 @@ export function calculateShadbala(input: ShadbalaInput) {
   const ascSign = signOf(ascendant);
   const elongation = mod(planets.moon.lon - planets.sun.lon, 360);
   const waxing = elongation >= 0 && elongation < 180;
+  // Bright Moon (72°–288° elongation around Full Moon) acts as a natural benefic, independent of waxing/waning.
+  const moonBenefic = elongation >= 72 && elongation <= 288;
   const phaseBala = Math.min(elongation, 360 - elongation) / 3;
   const nodeProximity = syzygyNodeProximity(input);
   const nearestNode = distance(planets.moon.lon, input.nodes.rahu) <= distance(planets.moon.lon, input.nodes.ketu) ? 'rahu' : 'ketu';
@@ -253,9 +276,9 @@ export function calculateShadbala(input: ShadbalaInput) {
     ? nodeProximity?.kind : input.eclipseAtBirth;
   const eclipse = eclipseKind ? { kind: eclipseKind, node: nearestNode } : null;
   const maleficMercury = signs.mercury === signs.sun || signs.mercury === signs.mars ||
-    signs.mercury === signs.saturn || (!waxing && signs.mercury === signs.moon) ||
+    signs.mercury === signs.saturn || (!moonBenefic && signs.mercury === signs.moon) ||
     (nodeProximity !== null && signs.mercury === signOf(input.nodes[nodeProximity.node]));
-  const benefic = { sun: false, moon: waxing, mars: false, mercury: !maleficMercury, jupiter: true, venus: true, saturn: false };
+  const benefic = { sun: false, moon: moonBenefic, mars: false, mercury: !maleficMercury, jupiter: true, venus: true, saturn: false };
   const strongestAngle = {
     sun: midheaven, moon: midheaven + 180, mars: midheaven, mercury: ascendant,
     jupiter: ascendant, venus: midheaven + 180, saturn: ascendant + 180,
@@ -355,7 +378,7 @@ export function calculateShadbala(input: ShadbalaInput) {
     drekkanaVersion: 'bphs-sex-order-v2' as const,
     coverage: [
       COVERAGE[0],
-      '宫位力用整宫，方向力用实际升降点与天顶天底。日主与时主按实际日出日落推算，无昼夜弧时按均太阳时 06:00 开日，年、月取公历首日主星。',
+      '宫位力用整宫，方向力用实际升降点与天顶天底。日主与时主按实际日出日落推算，无昼夜弧时按均太阳时 06:00 开日，年、月主星优先取恒星黄道太阳入宫（Sankranti）主星，缺省回退公历首日主星。',
       COVERAGE[2], COVERAGE[3],
       'Drekkana 按男、中性、女曜顺序对应每座第一、第二、第三个 10°；提供行星战争力差转移（Yuddha Bala，含黄纬输入时生效）与十二宫力量（Bhava Bala）。',
       tribhagaCoverage,
@@ -363,7 +386,7 @@ export function calculateShadbala(input: ShadbalaInput) {
     lords,
     ...(input.sankrantiLords ? { sankrantiLords: input.sankrantiLords } : {}),
     tribhaga,
-    phase: { waxing, elongation, mercuryBenefic: benefic.mercury, eclipse, nodeProximity,
+    phase: { waxing, moonBenefic, elongation, mercuryBenefic: benefic.mercury, eclipse, nodeProximity,
       eclipseBasis: input.eclipseAtBirth === undefined ? 'exact-coordinate-alignment-only' as const : 'global-ephemeris-contacts' as const },
     yuddhaWars,
     bhavaBala,

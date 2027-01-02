@@ -678,13 +678,17 @@ describe("chinese calendar and chart primitives", () => {
     }
   });
 
-  test('奇门甲戌值使死门从坤二起暗己，并跟随中五寄宫和全飞盘', () => {
+  test('奇门甲戌值使死门遇地盘同干转中五起暗己，否则从值使宫起布', () => {
     const chart = generateQimen(new Date('2024-01-01T12:00:00Z'));
+    assert.equal(chart.isYangDun, true);
+    assert.equal(chart.juShu, 1);
     assert.equal(chart.ganzhi.hour, '甲戌');
     assert.equal(chart.zhiShi, '死门');
     const gate = chart.jiuGongGe.find((palace) => palace.renPan.door === chart.zhiShi);
     assert.equal(gate?.gong, 2);
-    assert.deepEqual(gate.anGan, { stem: '己', method: 'zhishi-fly' });
+    assert.equal(gate?.diPan.stem, '己');
+    assert.deepEqual(chart.jiuGongGe[4].anGan, { stem: '己', method: 'zhishi-fly' });
+    assert.deepEqual(gate.anGan, { stem: '丙', method: 'zhishi-fly' });
     assert.equal(new Set(chart.jiuGongGe.map((palace) => palace.anGan.stem)).size, 9);
     for (const [method, center, flight, expected] of [
       ['zhuanpan', 'kun2', 'star-only', 2],
@@ -697,8 +701,11 @@ describe("chinese calendar and chart primitives", () => {
       assert.equal(layout[expected - 1].anGan.stem, '己');
     }
     const yin = arrangeJiuGongGe(false, 3, '天芮', '死门', { hour: '甲戌' });
-    assert.equal(yin[1].anGan.stem, '己');
-    assert.equal(yin[0].anGan.stem, '庚');
+    assert.equal(yin[1].diPan.stem, '己');
+    assert.equal(yin[4].anGan.stem, '己');
+    assert.equal(yin[3].anGan.stem, '庚');
+    assert.equal(yin[1].anGan.stem, '壬');
+    assert.equal(yin[0].anGan.stem, '癸');
   });
 
   test('奇门建除与同盘立春和子初换日同步', () => {
@@ -895,16 +902,21 @@ describe("chinese calendar and chart primitives", () => {
     assert.ok(boundaries.length >= 72);
   });
 
-  test('时间尺度按 UTC 判断历史表起点，公元 50 年不能当作 1950 年', async () => {
+  test('时间尺度按 UTC 判断历史表起点，公元 50 年走历史多项式而不当作 1950 年', async () => {
     const scales = (year: number, timezone: number) => calendarTool({
       calendar: { kind: 'time-scales', time: { year, month: 1, day: 1, hour: 0, minute: 0, timezone } },
     });
-    for (const [year, zone] of [[50, 0], [1899, 8]]) {
-      await assert.rejects(() => scales(year, zone), { code: 'INPUT_VALIDATION_ERROR', path: 'year' });
-    }
-    const { result } = (await scales(1899, 0)).data;
-    assert.equal(result.kind, 'time-scales');
-    assert.ok(Number.isFinite(result.deltaTSeconds));
+    const year50 = (await scales(50, 0)).data.result;
+    assert.equal(year50.kind, 'time-scales');
+    assert.equal(year50.source, 'polynomial');
+    assert.ok(year50.deltaTSeconds > 5000, `year 50 ΔT should be historical, got ${year50.deltaTSeconds}`);
+    const before1899 = (await scales(1899, 8)).data.result;
+    assert.equal(before1899.kind, 'time-scales');
+    assert.equal(before1899.source, 'polynomial');
+    const at1899 = (await scales(1899, 0)).data.result;
+    assert.equal(at1899.kind, 'time-scales');
+    assert.equal(at1899.source, 'usno-historical');
+    assert.ok(Math.abs(before1899.deltaTSeconds - at1899.deltaTSeconds) < 0.1);
   });
 
   test('Layer 1 Hardening: location 支持自治州简写及异常 limit 防护', () => {

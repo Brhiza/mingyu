@@ -100,7 +100,10 @@ export function buildZiweiDedupedFlowLines(params: {
         const extraStars = key === 'yearly' && yearlyStarNote ? `；${yearlyStarNote}` : key === 'decadal' && decadalStarNote ? `；${decadalStarNote}` : '';
         return `${label}（${gz}·叠本命${natalName}）四化${preSpringNote}：${formatScopeMutagens(layer.mutagenPlacements, scopeTag)}${extraStars}。`;
       }
-      const core = `${label}：${key === 'monthly' ? `${data.reference!.monthLabel}，` : ''}${layer.heavenlyStem}${layer.earthlyBranch}，叠本命${natalPalTag}${layer.nominalAge === undefined ? '' : `，虚岁${layer.nominalAge}岁`}；${formatScopeMutagens(layer.mutagenPlacements, scopeTag)}${key === 'monthly' ? '（注：月建干依流年五虎遁起四化，非流月命宫落宫宫干）' : ''}`;
+      const layerGanZhi = 'calendarGanZhi' in layer && typeof layer.calendarGanZhi === 'string' && layer.calendarGanZhi !== `${layer.heavenlyStem}${layer.earthlyBranch}`
+        ? `${layer.calendarGanZhi}（落${layer.earthlyBranch}宫）`
+        : `${layer.heavenlyStem}${layer.earthlyBranch}`;
+      const core = `${label}：${key === 'monthly' ? `${data.reference!.monthLabel}，` : ''}${layerGanZhi}，叠本命${natalPalTag}${layer.nominalAge === undefined ? '' : `，虚岁${layer.nominalAge}岁`}；${formatScopeMutagens(layer.mutagenPlacements, scopeTag)}${key === 'monthly' ? '（注：月建干依流年五虎遁起四化，非流月命宫落宫宫干）' : ''}`;
       if (!isDetailedFlow) {
         const inlineStars = key === 'yearly' && yearlyStarNote ? `；${yearlyStarNote}` : key === 'decadal' && decadalStarNote ? `；${decadalStarNote}` : '';
         return `${core}${inlineStars}。`;

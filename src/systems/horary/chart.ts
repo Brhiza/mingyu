@@ -83,12 +83,8 @@ export function calculateHoraryChart(input: HoraryCalculationSource) {
 
   const marsLon = raw.mars.lon;
   const saturnLon = raw.saturn.lon;
-  const marsSign = signFromLon(marsLon).signIndex;
-  const saturnSign = signFromLon(saturnLon).signIndex;
   const venusLon = raw.venus.lon;
   const jupiterLon = raw.jupiter.lon;
-  const venusSign = signFromLon(venusLon).signIndex;
-  const jupiterSign = signFromLon(jupiterLon).signIndex;
   const termsMode = input.horary.termsMode ?? 'egyptian';
   const planets = {} as Record<ClassicalPlanet, PlanetHoraryStatus>;
   const rulers = {} as RulersByPlanet;
@@ -107,14 +103,16 @@ export function calculateHoraryChart(input: HoraryCalculationSource) {
     // 星历 Position.dec 已将赤道坐标由弧度转换为度。出界按本盘固定阈值取绝对值。
     const outOfBounds = Math.abs(body.dec) > HORARY_OOB_LIMIT_DEG;
     let besieged = false;
-    if (p !== 'mars' && p !== 'saturn' && marsSign === sInfo.signIndex && saturnSign === sInfo.signIndex) {
-      const lo = Math.min(marsLon, saturnLon);
-      const hi = Math.max(marsLon, saturnLon);
-      if (hi - lo < 30 && body.lon > lo && body.lon < hi) {
-        const hasBeneficBetween =
-          (venusSign === sInfo.signIndex && venusLon > lo && venusLon < hi)
-          || (jupiterSign === sInfo.signIndex && jupiterLon > lo && jupiterLon < hi);
-        besieged = !hasBeneficBetween;
+    if (p !== 'mars' && p !== 'saturn') {
+      const arcMS = normalizeDegrees(saturnLon - marsLon);
+      const start = arcMS > 0 && arcMS < 180 ? marsLon : saturnLon;
+      const span = arcMS > 0 && arcMS < 180 ? arcMS : normalizeDegrees(marsLon - saturnLon);
+      const between = (lon: number) => {
+        const d = normalizeDegrees(lon - start);
+        return d > 0 && d < span;
+      };
+      if (span > 0 && span < 30 && between(body.lon)) {
+        besieged = !(between(venusLon) || between(jupiterLon));
       }
     }
     const { solarCondition: solarCond, inSect: sectMatched } = evaluateClassicalSolarAndSectState(

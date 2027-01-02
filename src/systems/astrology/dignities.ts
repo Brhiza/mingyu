@@ -7,10 +7,12 @@ import { CLASSICAL_PLANETS, type ClassicalPlanet, TRADITIONAL_RULER_BY_SIGN as D
 
 export { CLASSICAL_PLANETS, type ClassicalPlanet } from './constants';
 
-// Dorothean sect rulers, ordered by element: fire, earth, air, water.
+// Dorothean sect rulers (day, night), ordered by element: fire, earth, air, water.
+// Note: horary overrides water triplicity to Mars day & night per William Lilly (see horary/radicality-dignity.ts).
 const TRIPLICITIES = dignitiesData.TRIPLICITIES as readonly (readonly ClassicalPlanet[])[];
 
-// Egyptian bounds, Tetrabiblos I.20, and Ptolemaic bounds, Tetrabiblos I.21. Each endpoint is exclusive.
+// Egyptian bounds (Tetrabiblos I.20) and Ptolemaic bounds (unified to F. E. Robbins Loeb 1940 Tetrabiblos I.21).
+// Each endpoint is exclusive. Note: William Lilly's Christian Astrology (1647) differs slightly in several signs.
 export type TermsMode = 'egyptian' | 'ptolemaic';
 type TermTable = readonly (readonly { planet: ClassicalPlanet; end: number }[])[];
 const EGYPTIAN_TERMS: TermTable = dignitiesData.EGYPTIAN_TERMS as TermTable;

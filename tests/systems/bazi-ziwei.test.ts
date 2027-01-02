@@ -947,7 +947,7 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "divinationTime": "2026-06-15T04:00:00Z"
       },
-      "digest": "3efa00ef660eca925a269f62ad7f27e51a2933ffbede691867103e0a4a452ec4",
+      "digest": "b80c761f7a25eafa69492d8a45a0e2c6c007d2fc3c8bda3e4c6f824427fc56b9",
       "prompt": "fb93851412c0ad44f380456f817e6b9ae62d3738cb457797c88bb31ff74c4e4f"
     },
     {
@@ -963,8 +963,8 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "divinationTime": "2016-06-10T04:00:00Z"
       },
-      "digest": "d906566948262b303ac035779ee333e95686f913441ac3678712fe9401982a7d",
-      "prompt": "c3a65b9f20a5bc733ad42ab6c8b3966cf38927b91f2eefe5ef8efb5fbf089078"
+      "digest": "aa02232178d180eabbd5507fc29c791b7a02d0398aa3c01f28ce3b6ecfa3c489",
+      "prompt": "c38a9b2d1a8f4a8ed7eace58a636dda03f6fec6d64384d26c5aabd38eb2bde80"
     },
     {
       "method": "qimen",
@@ -981,8 +981,8 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "divinationTime": "2024-02-04T08:30:00Z"
       },
-      "digest": "811da0a1ad7a07fed50790ac72b27bbfd29af4c7e5380e49b503a893a1c1f995",
-      "prompt": "5d6bf5557a1f93da681bd419d87247e3a7475e96194f0702c3aa909bd6124853"
+      "digest": "130069a67219d10a24bc2a52777ffc30d67a8d02ccead26dedc7b267dcffca55",
+      "prompt": "c2638a4a86452cfe9461c67c573ce075f80ff8699998e8aae5ae47ebfbe2a0a2"
     },
     {
       "method": "qimen",
@@ -998,7 +998,7 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "divinationTime": "2026-06-15T04:00:00Z"
       },
-      "digest": "0c17d7fd17d8761a6b36f9e014daa0302aa7ce4092c8a854c57413fe14d2beb4",
+      "digest": "dfef1769b6b9d0b30ef0fd5833d0bdb647897145a9d30641370d93881e8b35ab",
       "prompt": "5db282db4da76d03b449ea81c7498df67be37fdb9c79054ee686c71c89b12806"
     },
     {
@@ -1012,8 +1012,8 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "divinationTime": "2016-06-10T04:00:00Z"
       },
-      "digest": "6337b1b3e9c5d44ceee3b360b6320959bcf5359a99cd2aaa763e647e5e7e0223",
-      "prompt": "96e9765ad16a8982f3535e20d90d5d0690f73ffe838b3651fd217ce168d0a9c6"
+      "digest": "1e32977f0c12937367e814049ccdbe58ec9ebedf6ccd04c9c74551486c2ecab6",
+      "prompt": "bdaadcbb26f6316a659a96a8d4d9eb8320fc020b00ddc9f7e9d9c8229d9ba370"
     },
     {
       "method": "qimen",
@@ -1026,8 +1026,8 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "divinationTime": "2024-02-04T08:30:00Z"
       },
-      "digest": "dd753950630d3965b3924755f6a3ae7d5c27e59fa77c0bb86974502b69e051c4",
-      "prompt": "f0b17e2618b985219b32aa6c54f985d79ae6fd27015e169d3a428f029be1bab4"
+      "digest": "6b87a233118947a108731f574e56299e0993ceebf7ea778ba92034b70dd4a7dd",
+      "prompt": "6dfe7a28d42a26d3d4d84982e68a0f59396e1c323f68088181ddbebaf71227f7"
     },
     {
       "method": "qimen-lifetime",
@@ -1048,7 +1048,7 @@ describe("bazi ziwei qimen evidence", () => {
         },
         "currentTime": "2026-06-15T04:00:00Z"
       },
-      "digest": "f4210bb61ff4887cceec33a7a3a982d8e65e157c05f7dc3c36757542adfe91e0",
+      "digest": "0053d539d89cdf356303663b2560397cee3e11b1efb4c22ca79ccbf26116b194",
       "prompt": "5258849e82db79b1fe580f1f4f5c6c8e59f62f32a77414d5f54ef05c83899c2a"
     }
   ] as const;
@@ -1058,25 +1058,25 @@ describe("bazi ziwei qimen evidence", () => {
     "method": "19a8e68c58acb6c9542fe66fa6aaf79f72f25cd4301c1cc274bda4d4900904ca",
     "scope": "48a6f41a2ae3f4b9be62ef6ca88f0f44f49e1b424069f62e6ff44c6014823746",
     "juMethod": "51e2ddee4a669eaf455e31bd1e7dfb38b144be68c7e605ed207dbd06caf538e9",
-    "timeInfo": "df9e86eb8b6e6f59c8955bf73c64310018bb9e3cc042f2573e8253a3a3fbf822",
+    "timeInfo": "1a4c724858f8b4689cefe0cee36b6ade1cef9d673a750982c9ebb90cc3eb4a39",
     "ganzhi": "4b461e80698d402c212f01445bb79fd36ed28366514ef18b4478b6296ddbcd6f",
     "isYangDun": "ccf56c22c149f231ac18f467bce7e82e6a568008e3ed687324afbf0c91af9942",
     "juShu": "82ddd4aba3d8a795355e7b0d2b2f245ad32a37e742fdd6dc06c9ef712e2e4ad1",
     "zhiFu": "2f25466d9d9a20203effa70244234076e7214bda7b96cecefa69869f00b0b676",
     "zhiShi": "f8712988de8433766ccfaab37accc7e7957c4f03e47cbc78c43af79ce499cf0a",
-    "patternTags": "407b2e11a969a95b1d4dd7f764e10aa336b4d67d23f765cef2ef44fab355cb8e",
-    "patternDetails": "487b2cd66a60cf13c9f2595e946f0b1bba6ce24a3bd769450986a8085aee12bf",
-    "palaceInsights": "e5c93b7b28e58c42f5d81f0780245910501b07eda8fa57ecac87fac0584a89b7",
+    "patternTags": "719fe17d39154bf04a00f2acda3cdc952e10a63b04bcb9e5aea4eb4ff5151d2e",
+    "patternDetails": "99aadc363ff6e134304751726f3f886da2f89f91320c7f8c061ba0fb860e567c",
+    "palaceInsights": "367ccc9d2c566587f505209f3dc25b34705e575b857c1775570becfaca428255",
     "voidBranches": "c76121f1ddbb7fcc8343877a19dbe755f9e7894578691613f244aef37ca82440",
     "voidPalaces": "8f498664f22e59a20a0ab83d8b6816d6b8687e8d692014d26133d7a5cb8bba6c",
     "horseStar": "767fc2fdfd1c5939b03d08abf94c602f617a70db218f9c02a1bb7681fc7ea927",
     "specialConditions": "cf57965ab8f90e64086118dfff24318eb9cc22d8bbe55831361034e9bf81c695",
     "seasonality": "72d6f4f4e387ec759f26c237e0ac43c47920c7927f19ec79a7d2337253316ee7",
-    "jiuGongGe": "64e45b354c14275ff0fcf510ec47b5e2f5247cfb6ed34e12f9accbf8b889a30e",
-    "classicPatterns": "6d76e36b458380bf7f2313ba31a4608710f9a208379fa62f95b52c9d9aae8155",
-    "stemRelations": "99549b30ac87ba1949ee73d701789abfcf304ca14d2b69ae8518d7b85fd96846",
-    "patternCombos": "1a8cbf423126d17c3207bc56c8337d153f043d07c7057d07d37d3ac83d88a070",
-    "directions": "c83e88b952c4b98dae27994eeff62dd936080351103d5edd912c76418ddec9d6",
+    "jiuGongGe": "a25e6c42ae7938aaf2dcb3dbec0d8ddcdd507d661197dfc24c5831d75b262a29",
+    "classicPatterns": "5904ec9b8d4e6591d846251164615e3bed909aa0f8c2f8174f0daa47963f2542",
+    "stemRelations": "4469bd0ee28447111e34949ed7c3716e6d8687ff3f5c1cc346f11c0a68d931d4",
+    "patternCombos": "1c29c8806d9ac903fe7fb8ff69abd8c77288cf41c11264f252cf063fb8e7b54b",
+    "directions": "096ef7a32b6bd323f0e093f1907d85c56af93e8123229cb78056ad13cbb4381d",
     "yingQi": "7da5aea5dc46f6fc6619ab7cf62e432b3a35956bfcbafa3da3367492d2f4ba9c",
     "timestamp": "4b8510ad12a649998d537bd7e65cfa8e77f111505b6c3500b8cea4fa30d5afce",
     "centerPalace": "1e2b5653a44827ed5630c455752731a8c0645d303c9e2f549392c024121f4a95",
@@ -1126,8 +1126,8 @@ describe("bazi ziwei qimen evidence", () => {
       [/值符\/值使宫逢旬空/u, /弊病重扣-9，格局分50\/100/u],
       // 日家庚在艮八，击刑、入墓、丑空各一次。天禽与死门同在坤二，癸墓一次。
       [/日干宫庚击刑、日干宫庚入墓、日干宫逢旬空、值符\/值使宫癸入墓/u, /弊病重扣-46，格局分10\/100/u],
-      // 甲午遁辛与符使同巽四，甲辰遁壬与符使同震三。同宫旬空不可按角色叠加。
-      [/月干\/值符\/值使宫逢旬空/u, /弊病重扣-9，格局分41\/100/u],
+      // 甲午遁辛与符使同巽四（阳顺阴逆辛墓辰/巽4增计辛入墓），甲辰遁壬与符使同震三。同宫旬空不可按角色叠加。
+      [/月干\/值符\/值使宫逢旬空/u, /弊病重扣-21，格局分29\/100/u],
       [/年干\/值符\/值使宫逢旬空/u, /弊病重扣-9，格局分29\/100/u],
     ];
     assert.equal(followFacts.length, qimenFixtures.filter(f => f.method === 'qimen').length);

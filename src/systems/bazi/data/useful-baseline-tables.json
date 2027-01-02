@@ -2,6 +2,10 @@
   "special": {
     "\u66f2\u76f4\u683c": {"rule": "曲直顺势","favorable": ["resource","companion","output"],"unfavorable": ["officer"],"basis": "印比顺势、食伤泄秀；土财见火通关可用，无火克印则忌"},
     "\u4e13\u65fa\u683c": {"rule": "专旺顺势","favorable": ["resource","companion"],"unfavorable": ["wealth","officer"],"basis": "印比顺势","conditional": ["原局印轻时食伤可泄秀为喜，印重则食伤与印相碍不取"]},
+    "炎上格": {"rule": "专旺顺势","favorable": ["resource","companion"],"unfavorable": ["wealth","officer"],"basis": "印比顺势","conditional": ["原局印轻时食伤可泄秀为喜，印重则食伤与印相碍不取"]},
+    "稼穑格": {"rule": "专旺顺势","favorable": ["resource","companion"],"unfavorable": ["wealth","officer"],"basis": "印比顺势","conditional": ["原局印轻时食伤可泄秀为喜，印重则食伤与印相碍不取"]},
+    "从革格": {"rule": "专旺顺势","favorable": ["resource","companion"],"unfavorable": ["wealth","officer"],"basis": "印比顺势","conditional": ["原局印轻时食伤可泄秀为喜，印重则食伤与印相碍不取"]},
+    "润下格": {"rule": "专旺顺势","favorable": ["resource","companion"],"unfavorable": ["wealth","officer"],"basis": "印比顺势","conditional": ["原局印轻时食伤可泄秀为喜，印重则食伤与印相碍不取"]},
     "\u4ece\u513f\u683c": {"rule": "从儿顺局","favorable": ["wealth","output"],"unfavorable": ["resource","officer"],"basis": "食伤生财顺局，忌印星制食与官杀逆局","conditional": ["比劫在财旺时可生食伤助顺局，财轻时则争财转忌"]},
     "\u4ece\u8d22\u683c": {"rule": "从财顺势","favorable": ["wealth","output"],"unfavorable": ["resource","companion"],"basis": "财星顺势、食伤生财"},
     "\u4ece\u6740\u683c": {"rule": "从杀顺势","favorable": ["officer","wealth"],"unfavorable": ["output","resource","companion"],"basis": "官杀顺势、财星生杀"},

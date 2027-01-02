@@ -72,12 +72,14 @@ export function evaluateGejuAlgorithm(
   const isSpecial = key === undefined;
   const targetPattern = chart.patternOverview.pattern;
   const { pattern: monthlyPattern, basis: monthlyBasis } = monthlySelection(chart);
-  const spec = isSpecial ? specialGejuRule : gejuRules.get(key);
-  if (!spec) throw new Error(`格局派缺少${targetPattern}的取用规则。`);
+  const { stems, all } = collectVisibleAndMainTenGods(chart);
+  const rawSpec = isSpecial ? specialGejuRule : gejuRules.get(key);
+  if (!rawSpec) throw new Error(`格局派缺少${targetPattern}的取用规则。`);
+  // 偏印无食神时依印绶顺用；见食神成枭神夺食方转财制枭逆用口径。
+  const spec = key === '偏印' && all.has('食神') ? (rules.xiaoDuoShiRule as GejuRuleSpec) : rawSpec;
   const external = usesJinShenControl(chart);
   const mode = external ? '外格火制' : spec.mode;
   const route = external ? '制神' : '顺势';
-  const { stems, all } = collectVisibleAndMainTenGods(chart);
 
   // 顺势取向不是明透事实。与普通格的十神口径一样，只在年、月、时干查透。
   const exposedElements = new Set<string>(isSpecial ? positions.filter(pos => pos !== 'day').map(pos => getStemWuxing(chart.pillars[pos].gan)) : []);
@@ -370,7 +372,7 @@ export function evaluateZipingAlgorithm(
       ? '时干'
       : '年干';
   const strengthLine = isTrueTransform
-    ? `月支${chart.monthCommander.branch}司权${chart.monthCommander.stem}；日主本命原气「${chart.strength.status}」，但已真化成格（${chart.patternOverview.pattern}），舍原身扶抑而从化神顺势`
+    ? `月支${chart.monthCommander.branch}司权${chart.monthCommander.stem}；日主本命原气「${chart.strength.transformationFeedback?.originalStatus ?? chart.strength.status}」，但已真化成格（${chart.patternOverview.pattern}），舍原身扶抑而从化神顺势`
     : isAdjacentBind && chart.transformation
       ? `月支${chart.monthCommander.branch}司权${chart.monthCommander.stem}；日主旺衰模型为「${chart.strength.status}」（日干${chart.transformation.dayStem}与紧贴${bindPosLabel}${chart.transformation.partner}合而不化形成合绊，按正格扶抑兼辨岁运冲开解绊）`
       : `月支${chart.monthCommander.branch}司权${chart.monthCommander.stem}；日主旺衰模型为「${chart.strength.status}」`;

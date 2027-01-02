@@ -240,7 +240,7 @@ export function analyzeMagneticChainRelations(data: BaseData): MagneticChainRela
   const positionWeightedScore = magneticPositionScore(pairs, tailMod?.placement === '尾部' ? tailMod.digit : undefined);
   const tailStar = pairs.at(-1);
   const tailModTag = tailMod?.placement === '尾部'
-    ? (tailMod.digit === 0 ? '（尾0隐化/泄气）' : '（尾5凸显）')
+    ? (tailMod.digit === 0 ? (tailStar?.nature === '考验' ? '（尾0暗耗/负权加重）' : '（尾0隐化/泄气）') : '（尾5凸显）')
     : '';
   const tailVerdict = tailStar
     ? `尾组${tailStar.span}落${tailStar.name}(${tailStar.nature})${tailModTag}`

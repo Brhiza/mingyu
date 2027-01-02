@@ -598,10 +598,10 @@ describe("vedic", () => {
     assert.match(cueOnlyMinor, /^【印占占事专轴·同伴人际】/u);
     assert.doesNotMatch(cueOnlyMinor, /双盘合婚要点|婚恋|配偶|伴侣|合婚|婚姻|(?<![第月])7宫\(|D9第7宫|火星煞/u);
 
-    // 3. Gochara Vedha 对称豁免表（日月/土日/月水 + 罗计互免，去除不对称 jupiter/saturn 残留）
+    // 3. Gochara Vedha 对称豁免表（仅土日/月水 + 罗计互免；移除错误的日月互免）
     assert.deepEqual(VEDHA_MUTUAL_EXEMPTIONS, {
-      sun: ['saturn', 'moon'],
-      moon: ['sun', 'mercury'],
+      sun: ['saturn'],
+      moon: ['mercury'],
       mars: [],
       mercury: ['moon'],
       jupiter: [],
@@ -817,7 +817,7 @@ describe("vedic school algorithms", () => {
     assert.equal(polar.data.kp.cusps.length, 12);
   });
 
-  test('V5-3. 全九曜 Gochara Vedha 表与日月/土日/月水经典豁免及罗计互免', (t) => {
+  test('V5-3. 全九曜 Gochara Vedha 表与土日/月水经典豁免、罗计互免及日月不互免', (t) => {
     const natalSigns = { sun: 0, moon: 0, mars: 0, mercury: 0, jupiter: 0, venus: 0, saturn: 0, rahu: 0, ketu: 0 };
     const natal = Object.fromEntries(
       Object.entries(natalSigns).map(([k, s]) => [k, { signIndex: s, lon: s * 30 + 5 }]),
@@ -834,41 +834,43 @@ describe("vedic school algorithms", () => {
       return origLon(body as never, jd, opts as never);
     });
 
-    // 3a. 土日互不 Vedha + 日月互不 Vedha：太阳过境第3宫(吉, Vedha=第9宫)
-    // 若仅土星与月亮落第9宫，太阳不应受 Vedha
+    // 3a. 土日互不 Vedha，但日月不再互免：太阳过境第3宫(吉, Vedha=第9宫)
+    // 仅土星落第9宫时不阻滞；月亮落第9宫须触发太阳 Vedha
     mockLons = {
       sun: 2 * 30 + 5,      // 3宫
-      moon: 8 * 30 + 5,     // 9宫（日月互不 Vedha）
+      moon: 8 * 30 + 5,     // 9宫（日月不互免）
       saturn: 8 * 30 + 15,  // 9宫（土日互不 Vedha）
       mars: 0, mercury: 0, jupiter: 0, venus: 0, rahu: 0, ketu: 180,
     };
     let g = evaluateGochara(natal, 0, ak, { referenceTime: '2026-06-15T12:00:00Z' });
     assert.equal(g.planets.sun.isBeneficFromMoon, true);
     assert.equal(g.planets.sun.vedhaHouse, 9);
-    assert.equal(g.planets.sun.vedhaActive, false);
-    assert.equal(g.planets.sun.effectiveOutlook, 'benefic');
+    assert.equal(g.planets.sun.vedhaActive, true);
+    assert.deepEqual(g.planets.sun.vedhaPlanets, ['moon']);
+    assert.equal(g.planets.sun.effectiveOutlook, 'mixed');
 
-    // 火星落第9宫 -> 触发太阳 Vedha
+    // 火星落第9宫 -> 同时阻滞太阳（土星仍豁免）
     mockLons.mars = 8 * 30 + 20;
     g = evaluateGochara(natal, 0, ak, { referenceTime: '2026-06-15T12:00:00Z' });
     assert.equal(g.planets.sun.vedhaActive, true);
-    assert.deepEqual(g.planets.sun.vedhaPlanets, ['mars']);
+    assert.deepEqual(g.planets.sun.vedhaPlanets, ['moon', 'mars']);
     assert.equal(g.planets.sun.effectiveOutlook, 'mixed');
 
-    // 3b. 月亮过境第1宫(吉, Vedha=第5宫)：太阳与水星落第5宫均豁免，木星落第5宫触发阻滞
+    // 3b. 月亮过境第1宫(吉, Vedha=第5宫)：水星豁免，太阳须触发阻滞
     mockLons = {
-      sun: 4 * 30 + 5,      // 5宫（日月互不 Vedha）
+      sun: 4 * 30 + 5,      // 5宫（日月不互免）
       moon: 5,              // 1宫
       mercury: 4 * 30 + 10, // 5宫（月水互不 Vedha）
       mars: 0, jupiter: 0, venus: 0, saturn: 0, rahu: 0, ketu: 180,
     };
     g = evaluateGochara(natal, 0, ak, { referenceTime: '2026-06-15T12:00:00Z' });
     assert.equal(g.planets.moon.vedhaHouse, 5);
-    assert.equal(g.planets.moon.vedhaActive, false);
+    assert.equal(g.planets.moon.vedhaActive, true);
+    assert.deepEqual(g.planets.moon.vedhaPlanets, ['sun']);
     mockLons.jupiter = 4 * 30 + 20;
     g = evaluateGochara(natal, 0, ak, { referenceTime: '2026-06-15T12:00:00Z' });
     assert.equal(g.planets.moon.vedhaActive, true);
-    assert.deepEqual(g.planets.moon.vedhaPlanets, ['jupiter']);
+    assert.deepEqual(g.planets.moon.vedhaPlanets, ['sun', 'jupiter']);
 
     // 3c. 水星过境第2宫(吉, Vedha=第5宫)：月亮落第5宫不阻滞水星
     mockLons = {
@@ -1044,7 +1046,13 @@ describe("vedic strength and yogas", () => {
     }), 'mars');
     assert.equal(marsAtSpeed(0).details.motion, 'stationary');
     assert.equal(marsAtSpeed(0).components.chesta, 15);
-    assert.equal(marsAtSpeed(0.524).components.chesta, 30);
+    // BPHS Ch.27 v.21–25 Ashtagati fixed table: vakra 60, anuvakra 30, vikala 15, manda 30, mandatara 15, sama 7.5, chara 45, atichara 30
+    assert.equal(marsAtSpeed(0.524).components.chesta, 7.5);
+    assert.equal(marsAtSpeed(0.524 * 0.2).components.chesta, 15);
+    assert.equal(marsAtSpeed(0.524 * 0.6).components.chesta, 30);
+    assert.equal(marsAtSpeed(0.524 * 1.3).components.chesta, 45);
+    assert.equal(marsAtSpeed(0.524 * 1.8).components.chesta, 30);
+    assert.equal(marsAtSpeed(-0.524 * 0.2).components.chesta, 30);
     assert.equal(marsAtSpeed(-0.524).components.chesta, 60);
     const sunWith = (longitudes: Partial<Record<AshtakavargaPlanet, number>>) =>
       score(calculateShadbala(strengthInput(longitudes)), 'sun').components.drik;
@@ -1065,19 +1073,32 @@ describe("vedic strength and yogas", () => {
       return [key, { lon, signIndex, d9SignIndex: varga(lon, 9).sign_index, isCombust: false, ...override }];
     })) as Record<GrahaKey, YogaPlacement>;
   }
-  // 手工格局没有食相接触，按所给经度区分盈亏及水星同宫受克。
+  // 手工格局没有食相接触，按明月自然吉星（距日 72°–288°）及水星同宫受克判定。
   const yogaPhase = (chart: ReturnType<typeof yogaChart>) => {
-    const waxing = (chart.moon.lon - chart.sun.lon + 360) % 360 < 180;
-    const malefics = [chart.sun, chart.mars, chart.saturn, ...(!waxing ? [chart.moon] : [])];
-    return { waxing, mercuryBenefic: malefics.every(p => p.signIndex !== chart.mercury.signIndex) };
+    const elongation = (chart.moon.lon - chart.sun.lon + 360) % 360;
+    const waxing = elongation < 180;
+    const moonBenefic = elongation >= 72 && elongation <= 288;
+    const malefics = [chart.sun, chart.mars, chart.saturn, ...(!moonBenefic ? [chart.moon] : [])];
+    return { waxing, moonBenefic, mercuryBenefic: malefics.every(p => p.signIndex !== chart.mercury.signIndex) };
   };
   const item = (id: string, chart: ReturnType<typeof yogaChart>, asc = 0) =>
     evaluateClassicalYogas(asc, chart, yogaPhase(chart)).find((yoga) => yoga.id === id)!;
 
-  test('象狮格的唯一吉星若为月亮，盈月支持与亏月不支持严格分开', () => {
+  test('象狮格的唯一吉星若为月亮，按明月区间 72°–288° 严格区分（1° 新月凶、181° 满月吉）', () => {
     const placements = { moon: 2, jupiter: 8, venus: 7, mercury: 5 };
-    assert.equal(item('gajakesari', yogaChart({ ...placements, sun: 1 })).present, true);
+    // moon=72°: sun=71° -> elongation 1° (dark new Moon -> malefic)
+    assert.equal(item('gajakesari', yogaChart({ ...placements }, { sun: { lon: 71, signIndex: 2 } })).present, false);
+    // sun=42° -> elongation 30° (waxing crescent -> still dark/malefic)
+    assert.equal(item('gajakesari', yogaChart({ ...placements, sun: 1 })).present, false);
+    // sun=102° -> elongation 330° (dark waning -> malefic)
     assert.equal(item('gajakesari', yogaChart({ ...placements, sun: 3 })).present, false);
+    // sun=251° -> elongation 181° (waning just past Full Moon -> bright/benefic)
+    assert.equal(item('gajakesari', yogaChart({ ...placements }, { sun: { lon: 251, signIndex: 8 } })).present, true);
+    // exact 72° / 288° boundaries
+    assert.equal(item('gajakesari', yogaChart({ ...placements }, { sun: { lon: 0, signIndex: 0 } })).present, true);
+    assert.equal(item('gajakesari', yogaChart({ ...placements }, { sun: { lon: 144, signIndex: 4 } })).present, true);
+    assert.equal(item('gajakesari', yogaChart({ ...placements }, { sun: { lon: 0.1, signIndex: 0 } })).present, false);
+    assert.equal(item('gajakesari', yogaChart({ ...placements }, { sun: { lon: 143.9, signIndex: 4 } })).present, false);
   });
 
   test('五大伟人格分别核对尊贵与四正，支持仅从月亮成立', () => {
@@ -1483,10 +1504,12 @@ describe("vedic strength and yogas", () => {
     assert.equal(marsAtStation.motionState, '留');
     assert.ok(typeof marsAtStation.speedDegPerDay === 'number');
 
-    // 3. 四余历元与 qizheng-range 导出兼容
+    // 3. 四余历元与 qizheng-range 导出兼容（P0-2: 平均交点已按 TT + 黄经章动 -14.04″ 对齐真黄道之日与西占）
     const j2000 = Date.UTC(2000, 0, 1, 12, 0, 0);
     const meanNode = positionsAt(j2000, { nodeModel: 'mean' }).find((s) => s.name === '罗睺(火余)')!;
-    assert.ok(Math.abs(meanNode.longitude - 125.0446) < 0.001);
+    const westernMeanNode = embeddedEphemeris.longitude('mean_node', 2_451_545);
+    assert.ok(Math.abs(meanNode.longitude - 125.0406) < 0.001);
+    assert.ok(Math.abs(meanNode.longitude - westernMeanNode) < 1 / 3600);
     assert.ok(Math.abs(ziqiLongitude(j2000) - 189.4797) < 0.001);
     assert.equal(typeof renderQizhengRange, 'function');
     assert.equal(typeof qizhengPeriodEventOccurrences, 'function');

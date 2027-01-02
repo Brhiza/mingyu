@@ -107,32 +107,56 @@ export function scoreBazi({ scope, calendar, bazi }: ScoringInput, state: ScoreS
   }
 
   for (const hit of hits) {
+    const natalGz = bazi.natalPillars?.[hit.layer];
+    const natalBranchEl = isValidTwoCharGanZhi(natalGz) ? getBranchWuxing(natalGz[1]!) : undefined;
+    const natalBranchTone: MatchTone = natalBranchEl
+      ? bazi.favorableWuxing.includes(natalBranchEl)
+        ? 'fav'
+        : bazi.unfavorableWuxing.includes(natalBranchEl)
+          ? 'unfav'
+          : 'neutral'
+      : 'neutral';
     if (hit.kind === 'clash') {
       const isCoreLayer = hit.layer === 'day' || hit.layer === 'month';
-      const natalGz = bazi.natalPillars?.[hit.layer];
-      const natalBranchEl = isValidTwoCharGanZhi(natalGz) ? getBranchWuxing(natalGz[1]!) : undefined;
-      const natalBranchTone: MatchTone = natalBranchEl
-        ? bazi.favorableWuxing.includes(natalBranchEl)
-          ? 'fav'
-          : bazi.unfavorableWuxing.includes(natalBranchEl)
-            ? 'unfav'
-            : 'neutral'
-        : 'neutral';
-      const clashPenalty = natalBranchTone === 'unfav'
-        ? (isCoreLayer ? -1.8 : -1.4)
+      // 冲去忌神转正（去滞松绑），冲伤喜用重扣，中性偏稳守变动。
+      const clashDelta = natalBranchTone === 'unfav'
+        ? (isCoreLayer ? 1.2 : 1.6)
         : natalBranchTone === 'fav'
           ? (isCoreLayer ? -4.2 : -3.2)
-          : (isCoreLayer ? -3.8 : -2.8);
-      baziDelta += clashPenalty;
+          : (isCoreLayer ? -3.0 : -2.2);
+      baziDelta += clashDelta;
       applyEffect(state, clashEffects[hit.layer]);
       keywords.add(`冲${hit.pillarLabel}`);
-      addFactor(hit.detail, clashPenalty, 'caution', `${hit.pillarLabel}受冲主变动感增强，涉及该领域事宜宜多核对、少硬碰。`);
+      addFactor(
+        hit.detail,
+        clashDelta,
+        clashDelta > 0 ? 'positive' : 'caution',
+        clashDelta > 0
+          ? `${hit.pillarLabel}本为忌神之地，逢冲有疏动去滞之意，仍须兼防短期节奏变化。`
+          : `${hit.pillarLabel}受冲主变动感增强，涉及该领域事宜宜多核对、少硬碰。`,
+      );
     } else if (hit.kind === 'harmony' || hit.kind === 'stem-he') {
-      const harmBonus = wx.overallTone === 'fav' ? 3.0 : wx.overallTone === 'unfav' ? 1.5 : 2.4;
-      baziDelta += harmBonus;
+      const flowTone: MatchTone = hit.kind === 'stem-he' ? wx.stemTone : wx.overallTone;
+      const harmDelta = flowTone === 'fav'
+        ? 3.0
+        : flowTone === 'unfav'
+          ? -1.6
+          : natalBranchTone === 'fav'
+            ? 1.8
+            : natalBranchTone === 'unfav'
+              ? -0.8
+              : 1.2;
+      baziDelta += harmDelta;
       applyEffect(state, hit.layer === 'day' ? effects.harmonyDay : hit.layer === 'month' ? effects.harmonyMonth : effects.harmonyOther);
       keywords.add(`合${hit.pillarLabel}`);
-      addFactor(hit.detail, harmBonus, 'positive', '相合主牵线搭桥与缓冲化解，有利于沟通破冰与协作落实。');
+      addFactor(
+        hit.detail,
+        harmDelta,
+        harmDelta > 0 ? 'positive' : 'caution',
+        harmDelta > 0
+          ? '喜用相合主牵线搭桥与缓冲化解，有利于沟通破冰与协作落实。'
+          : '忌神相合易生牵绊耗滞，合作与承诺须防被动拖累。',
+      );
     } else if (hit.kind === 'fuyin') {
       baziDelta -= 1.2;
       applyEffect(state, effects.repeatedPillar);

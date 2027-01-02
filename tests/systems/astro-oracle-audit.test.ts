@@ -112,15 +112,14 @@ test('玛雅双方均为闰日未知时间时保留四种组合，分别与 11 �
   assert.equal((await rebuild()).prompt.text, unknown.prompt.text);
 });
 
-test('数字能量重复夹数不额外配对，尾 0 和尾 5 仅影响末组权重', async () => {
-  for (const [value, tailFactor] of [['12130', 0.5], ['1200135', 1.2]] as const) {
+test('数字能量重复夹数不额外配对，尾 0 和尾 5 按新权重调制末组', async () => {
+  for (const [value, score] of [['12130', 25], ['1200135', 41]] as const) {
     const { data, prompt } = await calculate('number-energy', { ...common, value, purpose: 'phone' });
     assert.deepEqual(data.energyPairs.map(p => p.pair), ['12', '21', '13']);
-    const score = Math.round(50 + 50 * (-1.2 * (1 + 2.5) + 2.5 * tailFactor) / (1 + 2.5 + 2.5 * tailFactor));
     assert.equal(data.magneticChain.positionWeightedScore, score);
     assert.ok(prompt.text.includes('位置加权净分 ' + score + '/100'));
     assert.ok(prompt.text.includes(data.formula));
-    assert.match(prompt.text, /尾组权重再乘 0.5 或 1.2/);
+    assert.match(prompt.text, /末位为 0 时尾组助益\/守成强度乘 0\.5、考验负权乘 1\.1.*末位为 5 时尾组权重乘 1\.2/);
   }
 });
 

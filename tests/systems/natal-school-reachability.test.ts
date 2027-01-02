@@ -69,7 +69,7 @@ test('固定 1300 例遍历七档强弱及月空重算，验证紧贴十神对�
     const signals = structuredVerdict.signals;
     const monthVoid = day.voidBranches.includes(month.zhi);
     assert.equal(signals.monthVoidFallbackToYear, monthVoid);
-    statuses.add(chart.strength.status);
+    if (chart.strength.transformationFeedback?.mode !== '成化') statuses.add(chart.strength.status);
     modes.add(`${monthVoid}:${signals.xinpaiStrength}`);
     if (signals.xinpaiStrength === 'balanced') continue;
     const judgments = findings[1].split('；').filter(text => text.includes('→紧贴为'));

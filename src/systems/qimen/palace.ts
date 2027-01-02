@@ -40,6 +40,10 @@ export const HOME_DOOR_BY_GONG: Readonly<Record<number, string>> = Object.fromEn
 export const stemTombs: Record<string, { branch: EarthlyBranch; palace: number }> = Object.fromEntries(
   Object.entries(catalog.tombBranches).map(([stem, branch]) => [stem, { branch: branch as EarthlyBranch, palace: branchPalaces[branch] }]),
 );
+/** 时柱自身长生入墓（阳顺阴逆）：与九宫天盘入墓（乙奇入坤二未）分离维护。 */
+export const hourStemTombs: Record<string, { branch: EarthlyBranch; palace: number }> = Object.fromEntries(
+  Object.entries(catalog.hourTombBranches).map(([stem, branch]) => [stem, { branch: branch as EarthlyBranch, palace: branchPalaces[branch] }]),
+);
 export const QIMEN_INNER_GONGS: ReadonlySet<number> = new Set(rotatingPath.slice(0, 4));
 
 /** 阳遁坎艮震巽为内，阴遁反之。中宫独立，不因阴阳遁而归内外。 */

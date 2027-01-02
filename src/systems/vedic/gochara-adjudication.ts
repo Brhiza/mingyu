@@ -129,7 +129,7 @@ export function buildVedicGocharaSection(
           ? (p.vedhaActive ? `吉受${p.vedhaPlanets.map((vp) => GRAHA_NAMES[vp].zh).join('·')}阻${p.vedhaHouse}宫` : '吉')
           : '平';
         return `${shortName}${p.houseFromMoon}(${status})`;
-      }).filter(Boolean).join('｜')}（日月/土日/月水免Vedha）。`
+      }).filter(Boolean).join('｜')}（土日/月水免Vedha）。`
     : '';
   return (futureTargetYears.length && forwardIngressNote
     ? [

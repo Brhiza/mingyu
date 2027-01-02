@@ -131,7 +131,7 @@ export function buildQizhengRangePromptDocument(
           if (l.startsWith('十二宫主飞宫：')) {
             const kept = l.replace(/^十二宫主飞宫：|。$/g, '').split('；')
               .filter((item) => [...focusSet].some((k) => item.startsWith(k)));
-            return `核心宫主飞宫：${kept.join('；')}。`;
+            return `宫主：${kept.join('；')}。`;
           }
           if (l.startsWith('生年（')) return '';
           return l;
@@ -158,7 +158,7 @@ export function buildQizhengRangePromptDocument(
       sharedTheme = sections.filter(({ id }) => id === 'theme');
       baseSections = new Map(bodyParts.map((section) => [section.header, section]));
       return [
-        promptSection({ id: 'qizheng-range-branch', header: branchHeader, body: `起点${spanSeconds}。` }),
+        promptSection({ id: 'qizheng-range-branch', header: branchHeader, body: `${spanSeconds}。` }),
         ...bodyParts.map((section) => labelBranchSection(section, index)),
         ...(rangeBlock ? [rangeBlock] : []),
       ];
@@ -195,7 +195,7 @@ export function buildQizhengRangePromptDocument(
             diffBlocks.push(labelBranchSection({
               id: part.id,
               header: '【十一星（仅列变化项）】',
-              body: `${changed.join('\n')}\n余${Math.max(0, branch.first.stars.length - changed.length)}星落点类别同分支1`,
+              body: `${changed.join('\n')}\n余${Math.max(0, branch.first.stars.length - changed.length)}星同分支1`,
             }, index));
           }
           continue;
@@ -217,7 +217,7 @@ export function buildQizhengRangePromptDocument(
             continue;
           }
           const patch = additions
-            ? '在分支 1 基础上新增：\n' + additions.join('\n')
+            ? '分支1外新增：\n' + additions.join('\n')
             : branchReplacements(baseLines, lines, key);
           if (patch && patch.length < part.body.length) {
             if (!additions) hasReplacements = true;
@@ -234,10 +234,10 @@ export function buildQizhengRangePromptDocument(
     }
     const moonPhase = bodyParts.find(part => part.id === 'qizheng-natal')?.body.split('\n').find(line => line.startsWith('月相：'));
     const moonNote = moonPhase && !diffBlocks.some(part => part.body.includes(moonPhase)) ? moonPhase + '。' : '';
-    const replacementNote = hasReplacements ? '替换分支1对应行句（分号断句），余同。' : '';
+    const replacementNote = hasReplacements ? '替换分支1对应行句，余同。' : '';
     const missingNote = absentBranchHeaders(baseSections.keys(), bodyParts);
     const sameNote = sameHeaders.length
-      ? `已折同分支1（${sameHeaders.join('、')}）差异:`
+      ? `已折同分支1（${sameHeaders.join('、')}）:`
       : '';
     // 正文去重时忽略出生行的时刻，因此必须在各分支另列自己的首秒。
     // 秒数从原区间起点算，不能以页首或前一分支为原点。
@@ -263,7 +263,7 @@ export function buildQizhengRangePromptDocument(
         const sameMing = new Set(data.branches.map((b) => b.first.mingGong)).size === 1;
         const limitConclusion = sameMing
           ? '命宫相同，百岁定式大限同起宫；实测洞微大限仍看命度，小限仍按各分支出生时点换岁。'
-          : '行限分化：命宫切宫，大/小限起宫不同，禁混同。';
+          : '命宫切宫，大小限起宫不同。';
         return `【分支差异速览】\n${branchLines.join('\n')}\n${limitConclusion}`;
       })()
     : '';

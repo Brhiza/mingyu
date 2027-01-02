@@ -100,7 +100,7 @@ function isKendra(house: number): boolean {
 }
 
 export function evaluateClassicalYogas(ascSign: number, chart: Chart,
-  phase: { waxing: boolean; mercuryBenefic: boolean }) {
+  phase: { waxing: boolean; moonBenefic?: boolean; mercuryBenefic: boolean }) {
   const moonSign = chart.moon.signIndex;
   const house = (p: GrahaKey) => relativeHouse(chart[p].signIndex, ascSign);
   const moonHouse = (p: GrahaKey) => relativeHouse(chart[p].signIndex, moonSign);
@@ -197,9 +197,12 @@ export function evaluateClassicalYogas(ascSign: number, chart: Chart,
     }
   }
   const { waxing, mercuryBenefic } = phase;
+  const elongation = ((chart.moon.lon - chart.sun.lon) % 360 + 360) % 360;
+  const moonIsBenefic = phase.moonBenefic ?? (elongation >= 72 && elongation <= 288);
   const benefics: Planet[] = ['venus'];
-  if (waxing) benefics.push('moon');
+  if (moonIsBenefic) benefics.push('moon');
   if (mercuryBenefic) benefics.push('mercury');
+  void waxing;
   const contacts = benefics.flatMap((planet) => {
     const sign = chart[planet].signIndex;
     if (sign === jupiterSign) return [{ planet, text: `${name(planet)}与木星同座` }];

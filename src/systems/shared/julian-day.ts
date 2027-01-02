@@ -20,9 +20,12 @@ export function jdnToUtcMidnight(jdn: number): number {
   return julianDayToTimestamp(jdn - 0.5);
 }
 
+/** 外推格里历（proleptic Gregorian）格式化为 ISO UTC 字符串，与 JS Date 历制一致。 */
 export function jdToUtcIso(julianDay: number): string {
   return new Date(julianDayToRoundedTimestamp(julianDay)).toISOString();
 }
+
+export const julianDayToProlepticGregorianUtcIso = jdToUtcIso;
 
 function pad2(n: number): string {
   return String(Math.trunc(n)).padStart(2, '0');
@@ -32,11 +35,18 @@ function pad3(n: number): string {
   return String(Math.trunc(n)).padStart(3, '0');
 }
 
-/** Format a JD with the historical Julian-to-Gregorian cutover and day-end clamping. */
-export function julianDayToUtcIso(jdUt: number): string {
+/** 混合历（1582-10-15 / JD 2299161 前为儒略历，之后为格里历）格式化；先取整毫秒再进位，消除午夜 <0.5ms 截顶。 */
+export function julianDayToHistoricalUtcIso(jdUt: number): string {
   const jdPlusHalf = jdUt + 0.5;
-  const z = Math.floor(jdPlusHalf);
-  const f = jdPlusHalf - z;
+  let z = Math.floor(jdPlusHalf);
+  let totalMs = Math.round((jdPlusHalf - z) * DAY_MS);
+  if (totalMs >= DAY_MS) {
+    z += 1;
+    totalMs -= DAY_MS;
+  } else if (totalMs < 0) {
+    z -= 1;
+    totalMs += DAY_MS;
+  }
 
   let a = z;
   if (z >= 2299161) {
@@ -53,16 +63,17 @@ export function julianDayToUtcIso(jdUt: number): string {
   const month = e < 14 ? e - 1 : e - 13;
   const year = month > 2 ? c - 4716 : c - 4715;
 
-  const totalMs = Math.round(f * DAY_MS);
-  const clampedMs = Math.min(DAY_MS - 1, Math.max(0, totalMs));
-  const hour = Math.floor(clampedMs / 3_600_000);
-  const minute = Math.floor((clampedMs % 3_600_000) / 60_000);
-  const second = Math.floor((clampedMs % 60_000) / 1_000);
-  const ms = clampedMs % 1_000;
+  const hour = Math.floor(totalMs / 3_600_000);
+  const minute = Math.floor((totalMs % 3_600_000) / 60_000);
+  const second = Math.floor((totalMs % 60_000) / 1_000);
+  const ms = totalMs % 1_000;
 
   const yearText = year < 0 ? `-${String(-year).padStart(4, '0')}` : String(year).padStart(4, '0');
   return `${yearText}-${pad2(month)}-${pad2(day)}T${pad2(hour)}:${pad2(minute)}:${pad2(second)}.${pad3(ms)}Z`;
 }
+
+/** 兼容入口：按历史混合历制（1582-10-15 起格里历，此前儒略历）输出；若需外推格里历请用 jdToUtcIso / julianDayToProlepticGregorianUtcIso。 */
+export const julianDayToUtcIso = julianDayToHistoricalUtcIso;
 
 export function julianDayToLocalIso(jdUt: number, tzOffsetMinutes: number): string {
   const roundedMinutes = Math.round(tzOffsetMinutes);

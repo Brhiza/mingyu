@@ -61,6 +61,66 @@ export function resolveMingluSubjectAge(computed: MingluComputed, question = '')
   return natalAge(birthday, ref, question);
 }
 
+function evaluateStructuredTimingTones(computed: MingluComputed): Array<'positive' | 'negative' | 'neutral'> {
+  const tones: Array<'positive' | 'negative' | 'neutral'> = [];
+  const baziChart = computed.baziResult.data.chart;
+  const baziLocated = computed.baziResult.data.located;
+  if (baziChart && baziLocated) {
+    const fav = new Set(baziChart.usefulGod.favorableWuxing);
+    const unfav = new Set(baziChart.usefulGod.unfavorableWuxing);
+    const scoreEl = (el: string) => (fav.has(el) ? 1 : unfav.has(el) ? -1 : 0);
+    const net = scoreEl(baziLocated.year.branchElement) * 2
+      + scoreEl(baziLocated.year.stemElement)
+      + (baziLocated.cycle ? scoreEl(baziLocated.cycle.pillar.branchElement) * 1.5 + scoreEl(baziLocated.cycle.pillar.stemElement) * 0.5 : 0);
+    tones.push(net > 0 ? 'positive' : net < 0 ? 'negative' : 'neutral');
+  }
+  const ziweiData = computed.ziweiResult?.data;
+  const ziweiRef = ziweiData && !('unknown' in ziweiData) ? ziweiData.reference : null;
+  if (ziweiRef) {
+    const overlays = ziweiRef.horoscopeOverlays ?? [];
+    let zwNet = 0;
+    for (const o of overlays) {
+      if (o.kind === 'double-lu' || o.kind === 'lu-ma-chariot') zwNet += 1;
+      else zwNet -= 1;
+    }
+    if (zwNet === 0) {
+      const yearlyMuts = ziweiRef.layers.yearly.mutagenPlacements ?? [];
+      for (const m of yearlyMuts) {
+        if (m.mutagen === '禄' || m.mutagen === '科') zwNet += 0.5;
+        else if (m.mutagen === '忌') zwNet -= 1;
+      }
+    }
+    tones.push(zwNet > 0 ? 'positive' : zwNet < 0 ? 'negative' : 'neutral');
+  }
+  const astroAspects = computed.astrolabeResult?.data?.flow?.transit?.aspects;
+  if (astroAspects?.length) {
+    let aNet = 0;
+    for (const aspect of astroAspects) {
+      const t = String(aspect.label ?? '');
+      if (/三合|六合|拱/.test(t)) aNet += 1;
+      else if (/刑|冲|克|四分|对分/.test(t)) aNet -= 1;
+    }
+    tones.push(aNet > 0 ? 'positive' : aNet < 0 ? 'negative' : 'neutral');
+  }
+  const qimenData = computed.qimenLifetimeResult?.data;
+  if (qimenData?.stages?.length) {
+    const ev = qimenData.baseChart?.evidenceAnalysis;
+    const posPatterns = (ev?.patternFacts ?? []).filter((f) => f.traditionalTone === '有利').length;
+    const negPatterns = (ev?.patternFacts ?? []).filter((f) => f.traditionalTone === '风险').length;
+    const counterCount = ev?.counterEvidenceFacts?.length ?? 0;
+    const qNet = posPatterns - negPatterns - (counterCount > 0 ? 1 : 0);
+    tones.push(qNet > 0 ? 'positive' : qNet < 0 ? 'negative' : 'neutral');
+  }
+  const vedicGochara = computed.vedicResult?.data?.gochara;
+  if (vedicGochara) {
+    const saturnHard = Boolean(vedicGochara.saturn?.sadeSatiPhase || vedicGochara.saturn?.dhaiyaType);
+    const jupGood = /auspicious|support|favorable/i.test(String(vedicGochara.jupiter?.effectiveOutlook ?? ''));
+    const vNet = (jupGood ? 1 : 0) - (saturnHard ? 1 : 0);
+    tones.push(vNet > 0 ? 'positive' : vNet < 0 ? 'negative' : 'neutral');
+  }
+  return tones;
+}
+
 export function buildCrossSynthesis(
   computed: MingluComputed,
   topic: NonNullable<NonNullable<MingluInput['prompt']>['topic']>,
@@ -121,10 +181,10 @@ export function buildCrossSynthesis(
       }
     : timing;
   const timingFields = [mergedTiming.baziFocus, mergedTiming.ziweiFocus, mergedTiming.astrolabeFocus, mergedTiming.qizhengFocus, mergedTiming.qimenFocus, mergedTiming.vedicFocus].filter((v): v is string => Boolean(v));
-  const negatedNegRe = /(?:无|未|不|非)[忌冲克破迫刑空煞]/gu;
-  const posTimingCount = timingFields.filter((v) => /喜用|禄|科|合|顺|旺|助/.test(v) && !/无|期外/.test(v.replace(negatedNegRe, ''))).length;
-  const negTimingCount = timingFields.filter((v) => /忌|冲|克|破|迫|刑|空|煞/.test(v.replace(/空宫/gu, '').replace(negatedNegRe, ''))).length;
-  if (mergedTiming.baziFocus && timingFields.length >= 2) {
+  const timingTones = evaluateStructuredTimingTones(computed);
+  const posTimingCount = timingTones.filter((t) => t === 'positive').length;
+  const negTimingCount = timingTones.filter((t) => t === 'negative').length;
+  if (mergedTiming.baziFocus && timingFields.length >= 2 && timingTones.length >= 2) {
     mergedTiming.baziFocus = `${mergedTiming.baziFocus}［多盘共振：${posTimingCount}顺/${negTimingCount}压］`;
   }
   const hasTiming = topic === 'timing' || (Object.keys(emptyFocus) as (keyof SynthesisFocus)[]).some((key) => timing[key]);

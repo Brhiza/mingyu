@@ -279,14 +279,23 @@ describe("bazi pattern", () => {
       assert.equal(syn.includes('丙食神'), false, '专旺格不可把丙火食神误标为反向气机');
     });
 
-    test('从儿存在反证时可取成立的通用从势格', () => {
-      const { strength, conger, extreme, patternOverview } = buildNatalPatterns(from('庚子', '乙酉', '戊子', '癸亥'), '辛', 'standard');
-      assert.equal(strength.status, '极弱');
-      assert.equal(conger?.route, '月建食伤当权');
-      assert.equal(conger.status, '存在反证');
-      assert.equal(extreme?.competingStructure, false);
-      assert.equal(extreme?.status, '条件成立');
-      assert.equal(patternOverview.pattern, '从势格');
+    test('从儿五合泛化后乙庚合金转从财优先，未合官杀反证则转通用从势格', () => {
+      const transformed = buildNatalPatterns(from('庚子', '乙酉', '戊子', '癸亥'), '辛', 'standard');
+      assert.equal(transformed.strength.status, '极弱');
+      assert.equal(transformed.conger?.route, '月建食伤当权');
+      assert.equal(transformed.conger.competingWealth, '食伤当令而财归日时');
+      assert.ok(transformed.conger.resolutions.some((item) => item.includes('紧贴合金')));
+      assert.equal(transformed.extreme?.competingStructure, true);
+      assert.equal(transformed.patternOverview.pattern, '从财格');
+
+      // 年干改壬不合乙木正官，从儿存在反证并落回通用从势格
+      const blocked = buildNatalPatterns(from('壬子', '乙酉', '戊子', '癸亥'), '辛', 'standard');
+      assert.equal(blocked.strength.status, '极弱');
+      assert.equal(blocked.conger?.route, '月建食伤当权');
+      assert.equal(blocked.conger.status, '存在反证');
+      assert.equal(blocked.extreme?.competingStructure, false);
+      assert.equal(blocked.extreme?.status, '条件成立');
+      assert.equal(blocked.patternOverview.pattern, '从势格');
     });
 
     test('金会专旺允许食伤泄秀，并独立核验官杀和财星', () => {
@@ -295,7 +304,7 @@ describe("bazi pattern", () => {
       assert.deepEqual(output.strength.tendencies, { month: '扶身', root: '扶身', structure: '扶身' });
       assert.equal(output.extreme?.specializedName, '从革格');
       assert.equal(output.extreme?.status, '条件成立');
-      assert.equal(output.patternOverview.pattern, '专旺格');
+      assert.equal(output.patternOverview.pattern, '从革格');
 
       const officer = buildNatalPatterns(from('戊申', '壬戌', '辛酉', '丙子'), '戊', 'standard');
       assert.equal(officer.strength.status, '身强');
@@ -364,7 +373,7 @@ describe("bazi pattern", () => {
     test('曲直两条路线、火土透出和庚辛冲局反证分开保留', () => {
       for (const [names, route, status] of [
         [['癸亥', '乙卯', '乙卯', '癸未'], '亥卯未木局', '条件成立'],
-        [['癸亥', '戊午', '乙卯', '癸未'], '亥卯未木局', '条件成立'],
+        [['癸亥', '戊午', '乙卯', '癸未'], '亥卯未木局', '存在反证'],
         [['甲寅', '戊辰', '乙卯', '癸亥'], '寅卯辰东方', '条件成立'],
         [['辛亥', '乙卯', '乙卯', '癸未'], '亥卯未木局', '存在反证'],
         [['甲戌', '乙卯', '乙亥', '癸未'], '亥卯未木局', '存在反证'],
@@ -1056,17 +1065,21 @@ describe("bazi school depth and tradeoff", () => {
     const withoutPalaces = await calculateBaziPillars(birth, undefined, { includeExtraPalaces: false });
     assert.equal(withoutPalaces.extraPalaces, undefined);
 
-    // 立春后、雨水前（太阳未过双鱼宫，traditional 与 solar-position 命宫地支差一位）
+    // 立春后、雨水前（太阳仍在子将/大寒中气，traditional 与 solar-position 同落酉宫）
     const beforeYushui = { year: 2025, month: 2, day: 10, clock: { kind: 'exact' as const, hour: 12, minute: 0, second: 0 }, timezone: 8 };
     const trad = await calculateBaziPillars(beforeYushui, undefined, { mingGongMethod: 'traditional' });
     const solarPos = await calculateBaziPillars(beforeYushui, undefined, { mingGongMethod: 'solar-position' });
-    assert.notEqual(trad.extraPalaces?.mingGong.zhi, solarPos.extraPalaces?.mingGong.zhi);
+    assert.equal(trad.extraPalaces?.mingGong.zhi, '酉');
+    assert.equal(solarPos.extraPalaces?.mingGong.zhi, '酉');
+    assert.equal(trad.extraPalaces?.mingGong.ganZhi, solarPos.extraPalaces?.mingGong.ganZhi);
 
-    // 雨水后、惊蛰前（太阳已过宫，两种口径一致）
+    // 雨水后、惊蛰前（太阳已过宫入亥将，solar-position 命宫移至申，与传统酉差一位）
     const afterYushui = { year: 2025, month: 2, day: 25, clock: { kind: 'exact' as const, hour: 12, minute: 0, second: 0 }, timezone: 8 };
     const tradAfter = await calculateBaziPillars(afterYushui, undefined, { mingGongMethod: 'traditional' });
     const solarAfter = await calculateBaziPillars(afterYushui, undefined, { mingGongMethod: 'solar-position' });
-    assert.equal(tradAfter.extraPalaces?.mingGong.ganZhi, solarAfter.extraPalaces?.mingGong.ganZhi);
+    assert.equal(tradAfter.extraPalaces?.mingGong.zhi, '酉');
+    assert.equal(solarAfter.extraPalaces?.mingGong.zhi, '申');
+    assert.notEqual(tradAfter.extraPalaces?.mingGong.ganZhi, solarAfter.extraPalaces?.mingGong.ganZhi);
   });
 
   test('独立八字 API 渲染辅助宫位与排盘口径，追问保留 rules 并拒绝篡改', async () => {
@@ -1995,7 +2008,7 @@ describe("bazi accuracy regressions", () => {
       const yanshangOk = evaluateChart({ year: '甲寅', month: '丙午', day: '丙戌', hour: '甲午' }, '丁', '夏至');
       assert.equal(yanshangOk.extreme?.specializedName, '炎上格');
       assert.equal(yanshangOk.extreme?.status, '条件成立');
-      assert.equal(yanshangOk.patternOverview.pattern, '专旺格');
+      assert.equal(yanshangOk.patternOverview.pattern, '炎上格');
 
       const yanshangBroken = buildZhuanwangPattern(buildPillarFacts({ year: '壬寅', month: '丙午', day: '丙戌', hour: '甲午' }));
       assert.equal(yanshangBroken?.pattern, '炎上格');
@@ -2006,12 +2019,12 @@ describe("bazi accuracy regressions", () => {
       const jiaseOk = evaluateChart({ year: '戊辰', month: '己未', day: '戊戌', hour: '己丑' }, '己', '大暑');
       assert.equal(jiaseOk.extreme?.specializedName, '稼穑格');
       assert.equal(jiaseOk.extreme?.status, '条件成立');
-      assert.equal(jiaseOk.patternOverview.pattern, '专旺格');
+      assert.equal(jiaseOk.patternOverview.pattern, '稼穑格');
 
       const jiaseBroken = evaluateChart({ year: '甲辰', month: '己未', day: '戊戌', hour: '己丑' }, '己', '大暑');
       assert.equal(jiaseBroken.extreme?.specializedName, '稼穑格');
       assert.equal(jiaseBroken.extreme?.status, '存在反证');
-      assert.notEqual(jiaseBroken.patternOverview.pattern, '专旺格');
+      assert.notEqual(jiaseBroken.patternOverview.pattern, '稼穑格');
 
       // 3. 从革格（巳酉丑金局成立，不被巳中合从丙火误破；见丙透破格）
       const conggeOk = evaluateChart({ year: '己巳', month: '癸酉', day: '庚申', hour: '辛巳' }, '辛', '秋分');
@@ -2028,7 +2041,7 @@ describe("bazi accuracy regressions", () => {
       const runxiaOk = evaluateChart({ year: '壬申', month: '壬子', day: '壬辰', hour: '辛亥' }, '癸', '冬至');
       assert.equal(runxiaOk.extreme?.specializedName, '润下格');
       assert.equal(runxiaOk.extreme?.status, '条件成立');
-      assert.equal(runxiaOk.patternOverview.pattern, '专旺格');
+      assert.equal(runxiaOk.patternOverview.pattern, '润下格');
 
       const runxiaBroken = evaluateChart({ year: '戊申', month: '壬子', day: '壬辰', hour: '辛亥' }, '癸', '冬至');
       assert.equal(runxiaBroken.extreme?.status, '存在反证');

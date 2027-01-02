@@ -9,6 +9,7 @@ import { JulianDay, SolarDay, SolarTerm, SolarTime } from 'tyme4ts';
 import {
   BEIJING_TIMEZONE_HOURS,
   civilDateTimeToUtcTimestamp,
+  daysInGregorianMonth,
   getCivilDateTimeAtFixedOffset,
   validateCivilDate,
   type CivilDateTimeParts,
@@ -44,12 +45,21 @@ export {
 export { getJulianDaySixtyCycleIndex, getProlepticGregorianDaySixtyCycle };
 const zhongqi: Record<string, string> = tables.zhongqi;
 
-/** 历表日期采用儒略历至 1582-10-04，格里历自 1582-10-15 起。子初进次日。 */
+/** 混合历日期标签采用儒略历至 1582-10-04，格里历自 1582-10-15 起；1582-10-05 至 10-14 跳日非法。子初进次日。 */
 export function getSolarYmdDaySixtyCycle(year: number, month: number, day: number, hour = 12): string {
-  const jd = SolarDay.fromYmd(year, month, day).getJulianDay().getDay();
+  if (year === 1582 && month === 10 && day >= 5 && day <= 14) {
+    throw inputError('该日期落在 1582 年 10 月儒略历改格里历跳日区间内，混合历表无此日（illegal solar day）。');
+  }
+  let jd: number;
+  try {
+    jd = SolarDay.fromYmd(year, month, day).getJulianDay().getDay();
+  } catch {
+    throw inputError(`混合历日期无效：${year}年${month}月${day}日不存在或超出历表支持范围。`);
+  }
   return dayGanZhiAtHour(getSixtyCycleName(getJulianDaySixtyCycleIndex(jd)), hour);
 }
 
+/** 外推格里历（proleptic Gregorian，保留 1582-10-05..14、不含 1500-02-29）的日柱干支。 */
 export function getNoonGregorianDaySixtyCycle(year: number, month: number, day: number): string {
   validateCivilDate({ year, month, day });
   return civilDayGanZhi({ year, month, day });
@@ -197,7 +207,11 @@ export function historicalBeijingLabelToUtcTimestamp(label: number): number {
   return beijingSolarTimeToUtcTimestamp(solarTimeFromCivilParts(p));
 }
 
+/** 构造历史混合历 SolarTime（1582-10-05 至 10-14 为非法跳日，外推格里历请先通过 getProlepticGregorianSolarDay 转换）。 */
 export function solarTimeFromCivilParts({ year, month, day, hour, minute, second }: CivilDateTimeParts): SolarTime {
+  if (year === 1582 && month === 10 && day >= 5 && day <= 14) {
+    throw inputError('该日期落在 1582 年 10 月儒略历改格里历跳日区间内，混合历表无此日（illegal solar day）。');
+  }
   return SolarTime.fromYmdHms(year, month, day, hour, minute, second);
 }
 
@@ -229,10 +243,20 @@ export function getHistoricalBeijingDateTimeParts(utcTimestamp: number): CivilDa
   };
 }
 
-/** 将连续 UTC 瞬时投影为历表混合历制的东八区标签，并以 Date 编码。 */
+/**
+ * 将连续 UTC 瞬时投影为历表混合历制的东八区标签，并以格里历 Date 编码。
+ * 注意：JS Date 使用外推格里历，无法无损表示 1582 年前的儒略历百年闰日（如 1500-02-29）；
+ * 遇此类日期显式抛错拒绝静默溢出为 3 月 1 日，需读取无损字段请改用 getHistoricalBeijingDateTimeParts。
+ */
 export function utcTimestampToHistoricalBeijingLabel(utcTimestamp: number): number {
   if (utcTimestamp >= GREGORIAN_REFORM_UTC) return utcTimestamp;
-  return civilDateTimeToUtcTimestamp(getHistoricalBeijingDateTimeParts(utcTimestamp), BEIJING_TIMEZONE_HOURS);
+  const parts = getHistoricalBeijingDateTimeParts(utcTimestamp);
+  if (parts.month === 2 && parts.day === 29 && daysInGregorianMonth(parts.year, 2) < 29) {
+    throw inputError(
+      `儒略历百年闰日 ${parts.year}-02-29 无法以格里历 Date 标签无损编码（会溢出为 3 月 1 日），请改用 getHistoricalBeijingDateTimeParts。`,
+    );
+  }
+  return civilDateTimeToUtcTimestamp(parts, BEIJING_TIMEZONE_HOURS);
 }
 
 export function resolveActiveJieAt(utcTimestamp: number) {

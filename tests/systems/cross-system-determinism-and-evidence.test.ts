@@ -1456,7 +1456,8 @@ describe("eastern engines and cross chart parity", () => {
 
     // horoscopeDivide='exact' 在 2024-02-05（立春次日、农历腊月廿六）流月为丙寅正月，流月宫位与正月初二(丙寅月同寅月)月支逻辑一致，不落十二月
     const hAfterLichun = buildZiweiHoroscope(natalNormalExact, '2024-02-05', 5);
-    assert.equal(`${hAfterLichun.monthly.heavenlyStem}${hAfterLichun.monthly.earthlyBranch}`.slice(-1), '寅');
+    assert.equal(hAfterLichun.monthly.calendarGanZhi?.slice(-1), '寅');
+    assert.equal(hAfterLichun.monthly.earthlyBranch, natalNormalExact.palaces[hAfterLichun.monthly.index].earthlyBranch);
     const hInLunar1 = buildZiweiHoroscope(natalNormalExact, '2024-02-11', 5);
     assert.equal(hAfterLichun.monthly.index, hInLunar1.monthly.index);
 
@@ -1824,7 +1825,8 @@ describe("eastern engines and cross chart parity", () => {
       for (const data of [after, apparent]) {
         const { yearly, monthly } = data.reference!.layers;
         assert.equal(yearly.heavenlyStem + yearly.earthlyBranch, '乙巳');
-        assert.equal(monthly.heavenlyStem + monthly.earthlyBranch, '戊寅');
+        assert.equal(monthly.calendarGanZhi, '戊寅');
+        assert.equal(monthly.earthlyBranch, data.natal!.palaces[monthly.index].earthlyBranch);
       }
     });
 

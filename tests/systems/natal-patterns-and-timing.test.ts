@@ -72,7 +72,7 @@ import { evaluateGochara, relativeHouse } from '../../src/systems/vedic/dosha';
 
 describe("natal patterns and timing", () => {
   test('P0 #1: 特殊格(专旺/从势)与金水伤官见官不触发常规破格链，不反转岁运喜忌极性', async () => {
-    // 1973-01-25 02:00 壬子 癸丑 辛酉 己丑 -> 专旺格(喜土金/忌木火)
+    // 1973-01-25 02:00 壬子 癸丑 辛酉 己丑 -> 从革格(喜土金/忌木火)
     const zw = await baziIndependent({
       birth: { year: 1973, month: 1, day: 25, clock: { kind: 'exact', hour: 2, minute: 0, second: 0 }, timezone: 8 },
       gender: 'male',
@@ -80,7 +80,7 @@ describe("natal patterns and timing", () => {
       referenceTime: '2026-06-01T12:00:00+08:00',
     });
     const zwChart = zw.data.chart!;
-    assert.equal(zwChart.patternOverview.pattern, '专旺格');
+    assert.equal(zwChart.patternOverview.pattern, '从革格');
     const zwRel = buildPatternRelations(zwChart);
     assert.equal(zwRel.conflictChains.length, 0);
     const zwComp = buildCompactFortuneDynamics({
@@ -763,7 +763,7 @@ describe("natal patterns and timing", () => {
     const ysStrength = buildDayMasterStrength(yanShangPillars, '丁');
     assert.equal(ysStrength.status, '极强');
     const ysExt = buildExtremePattern(yanShangPillars, ysStrength, '丁', null, null);
-    assert.equal(ysExt?.candidate, '专旺格');
+    assert.equal(ysExt?.candidate, '炎上格');
 
     // 经典润下格：壬子 辛亥 壬子 庚子
     const runXiaPillars = buildPillarFacts({ year: '壬子', month: '辛亥', day: '壬子', hour: '庚子' });

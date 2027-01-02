@@ -906,7 +906,7 @@ test('六爻坤之明夷的亥卯未木局等待填实，提示词不误报同�
     question: '近期求财合作能否成局？', currentTime: '2024-06-15T12:00:00+08:00',
     liuyao: { method: 'manual', yaos: [6, 8, 6, 8, 8, 8] },
   });
-  assert.match(result.prompt.text, /亥卯未齐，变爻化空待填或待卯填实后成三合木局/);
+  assert.match(result.prompt.text, /亥卯未齐，待卯填实后成三合木局/);
   assert.doesNotMatch(result.prompt.text, /同局动墓|未土自墓/);
 });
 

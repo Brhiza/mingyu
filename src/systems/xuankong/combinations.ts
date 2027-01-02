@@ -24,7 +24,8 @@ type CombinationEvidence =
   | { rule: 'center-confinement'; plate: DirectionalPlate; natalYun: number; evaluationYun: number; centerStar: number; waterFivePalace: PalaceKey | null }
   | { rule: 'seven-star-robbery'; triad: '离宫' | '坎宫'; facingPalace: PalaceKey; natalYun: number;
       waterStars: readonly number[]; matches: readonly PalaceStars[]; blockedBy: readonly string[];
-      evaluationYun: number; confinementYun: number; confined: boolean };
+      evaluationYun: number; confinementYun: number; confined: boolean;
+      sittingWaterStar: number; sittingConfined: boolean; centerWaterStar: number; centerConfined: boolean };
 
 export interface XuankongCombination {
   readonly name: string;
@@ -154,18 +155,26 @@ function detectDaJie(
   const truth = group === LI_TRIAD;
   const facing = matches.find((p) => p.key === facingPalace)!;
   const sitting = palaces.find((p) => p.earth + facing.earth === 10)!;
+  const centerWaterStar = palaces.find((p) => p.key === 'center')!.water;
   const confinementYun = sitting.water;
-  const confined = confinementYun === evaluationYun;
+  // 卷二〈论令星入囚〉：五黄居中当令免囚，打劫双派（坐宫向星 vs 中宫向星）同步豁免。
+  const confined = evaluationYun !== 5 && confinementYun === evaluationYun;
+  const centerConfined = evaluationYun !== 5 && centerWaterStar === evaluationYun;
   const waterStars = matches.map((p) => p.water);
+  const fiveExemptNote = evaluationYun === 5 && (confinementYun === 5 || centerWaterStar === 5) ? '（五黄当令居中免囚）' : '';
+  const centerDualNote = centerWaterStar !== confinementYun
+    ? `；中宫向星派${centerWaterStar}运论囚${centerConfined ? '（已逢该运）' : ''}`
+    : '';
   out.push({
     name: truth ? '七星真打劫' : '七星假打劫',
     kind: blockedBy.length || confined ? 'inauspicious' : 'auspicious',
     palaces: group,
     evidence: { rule: 'seven-star-robbery', triad: truth ? '离宫' : '坎宫', facingPalace, natalYun: period,
-      waterStars, matches: matches.map(toStars), blockedBy, evaluationYun, confinementYun, confined },
+      waterStars, matches: matches.map(toStars), blockedBy, evaluationYun, confinementYun, confined,
+      sittingWaterStar: confinementYun, sittingConfined: confined, centerWaterStar, centerConfined },
     note: `双星会向，${matches.map((p) => p.name).join('、')}三宫向星为${waterStars.join('、')}。须核实三宫通气及${truth ? '乾' : '巽'}方形势。`
       + (blockedBy.length ? `盘犯${blockedBy.join('、')}，此打劫局受制。` : '')
-      + `按打劫入囚表法，向盘坐宫星${confinementYun}当令时论囚${confined ? '，已逢该运' : ''}。`,
+      + `按打劫入囚表法，向盘坐宫星${confinementYun}当令时论囚${confined ? '，已逢该运' : ''}${fiveExemptNote}${centerDualNote}。`,
   });
 }
 

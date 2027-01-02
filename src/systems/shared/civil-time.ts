@@ -86,8 +86,8 @@ export function resolveCivilTime(input: CivilInput) {
 }
 /** 按回拨取首次出现、跳时按偏移差顺延的策略，将墙上钟毫秒反解为唯一 UTC 瞬时。 */
 export function resolveWallClockWithDstPolicy(wallMs: number, offsetAt: (timestamp: number) => number): number {
-  const candidates = [-36, 36].map((hours) => wallMs - offsetAt(wallMs + hours * HOUR_MS) * HOUR_MS);
-  const exact = candidates.filter((instant) => instant + offsetAt(instant) * HOUR_MS === wallMs);
+  const candidates = [-36, 36].map((hours) => shiftUtcTimestampByTimezone(wallMs, -offsetAt(wallMs + hours * HOUR_MS)));
+  const exact = candidates.filter((instant) => shiftUtcTimestampByTimezone(instant, offsetAt(instant)) === wallMs);
   return exact.length ? Math.min(...exact) : Math.max(...candidates);
 }
 

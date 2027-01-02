@@ -159,16 +159,12 @@ export function buildOrdinaryTransmissionAdjudication(args: {
         reason = `涉害深度${candidateDepth}低于最大深度${depth}`;
       } else if (firstPool.length === 1) {
         reason = `涉害深度${depth}为唯一最大值，取为初传`;
-      } else if (!inBestClass) {
-        reason = `涉害深度同为${depth}，所临地盘孟仲季次序未取`;
-      } else if (finalists.length === 1) {
-        reason = `涉害深度同为${depth}，按所临地盘孟仲季次序取定`;
       } else if (preferred) {
-        reason = `涉害深度及所临孟仲季复等，${preferenceText}`;
+        reason = `涉害深度同为${depth}复等，${preferenceText}`;
       } else {
         reason = selected
-          ? `涉害深度同为${depth}，按所临地盘孟仲季后再依原课序取定`
-          : '涉害深度与所临地盘孟仲季类别相同，按原课序未取';
+          ? `涉害深度同为${depth}复等，依原课序取定`
+          : `涉害深度同为${depth}复等，按原课序未取`;
       }
       output.reasons.push(reason);
     }
@@ -265,7 +261,7 @@ export function buildOrdinaryTransmissionAdjudication(args: {
         const [condition, reason] = classFirst ? config.classFirst : config.depthFirst;
         stages.push(createOrdinaryStage(
           config.sheHai, 'selected',
-          [condition, classFirst ? '复等时再比涉害深浅与干支上神' : '深浅复等时按干支上神与孟仲季次序取舍'],
+          [condition, classFirst ? '复等时再比涉害深浅与阳日一二/阴日三四课' : '深浅复等时按阳日一二课、阴日三四课取舍'],
           eligibleKeys(plan.sheHaiCandidates), reason, selectedCandidateKey ?? undefined,
         ));
       }

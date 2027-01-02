@@ -40,6 +40,7 @@ export interface BaziChartForSchoolEval {
     element?: string;
     hasRoot?: boolean;
     strongRoot?: boolean;
+    transformationFeedback?: { mode: '成化' | '假化'; originalStatus?: string };
     month: { season: string; commanderStem: string; commanderEffect: string };
   };
   ordinaryPattern: { candidate: string; source: string; selectedStem: string };

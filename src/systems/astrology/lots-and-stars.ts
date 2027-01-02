@@ -98,8 +98,8 @@ export function arabicPartRule(dayChart: boolean, fortune: Pick<ArabicPartEntry,
  * 阿拉伯点昼夜翻转校验：福点、精神点、婚姻点、事业点。
  * - 福点：昼 ASC+月-日 / 夜 ASC+日-月（支持 ptolemy-constant 恒昼式）
  * - 精神点：昼 ASC+日-月 / 夜 ASC+月-日
- * - 婚姻点：昼 ASC+金-土 / 夜 ASC+土-金
- * - 事业点：昼 MC+月-日 / 夜 MC+日-月
+ * - 婚姻点（现代简化式）：昼 ASC+金-土 / 夜 ASC+土-金（注：希腊化/中世纪古典婚姻点另有男/女盘固定式及 ASC+DSC-金式）
+ * - 事业点（现代简化式）：昼 MC+月-日 / 夜 MC+日-月（注：古典事业点常用 ASC+火-土或 ASC+土-月）
  */
 export function calculateArabicParts(input: {
   asc: number;
@@ -159,14 +159,14 @@ export function calculateArabicParts(input: {
       '婚姻点',
       rev(asc, venus, saturn, dayChart),
       dayChart,
-      dayChart ? 'ASC + 金星 - 土星（昼式）' : 'ASC + 土星 - 金星（夜式翻转）',
+      dayChart ? 'ASC + 金星 - 土星（现代简化昼式）' : 'ASC + 土星 - 金星（现代简化夜式翻转）',
     ),
     career: build(
       'career',
       '事业点',
       rev(mc, moon, sun, dayChart),
       dayChart,
-      dayChart ? 'MC + 月亮 - 太阳（昼式）' : 'MC + 太阳 - 月亮（夜式翻转）',
+      dayChart ? 'MC + 月亮 - 太阳（现代简化昼式）' : 'MC + 太阳 - 月亮（现代简化夜式翻转）',
     ),
   };
 }

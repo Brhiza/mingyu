@@ -9,9 +9,9 @@ test('Worker 起名 50 候选完整响应基线等价，热态主线程 CPU P95 
   const examples = [
     [{ surname: '张', givenNameLength: 2 }, '8c51bee87701d183d4ec7591dbc7412b383d0f49ebfbee0ccfbbc59d1cb6e1b8'],
     [{ surname: '张' }, '87ee30a6a17ed7c7d546be88df9095d2c01922818b6a4d89e60dee69696e0d54'],
-    [{ surname: '單于', gender: 'female', generationCharacter: '檯', generationPosition: 'second', preferredCharacters: '鞦秋臺台檯', forbiddenCharacters: '寧' }, '39bdd0841d36e5ca0e86d98e3f3a9ec435cf3ba5546e99a1b4a1d61f348fa912'],
+    [{ surname: '單于', gender: 'female', generationCharacter: '檯', generationPosition: 'second', preferredCharacters: '鞦秋臺台檯', forbiddenCharacters: '寧' }, '028ddfad017e0fc96766290bfa2676344e548a0b7364c3eecede3a82393e7a48'],
     [{ surname: '張', gender: 'male', givenNameLength: 1, preferredCharacters: '台臺檯', preferredElements: ['火', '木'] }, '04a6527855e9c738a05579fc79da7e74e320cd201d49a9b1959f530bb5bd4140'],
-    [{ surname: '歐陽', preferredCharacters: '台臺檯濛蒙', preferredElements: ['水'] }, '4555c5e560c2944761631056f629f719f5f8147551ef52543e7090d66803f0cb'],
+    [{ surname: '歐陽', preferredCharacters: '台臺檯濛蒙', preferredElements: ['水'] }, '59384cb0a9c6751820844af6e78f19e25214f7b99a51118a3a84f6d7cf43b660'],
   ] as const;
   const assets = new Map<string, Promise<Buffer>>();
   const fetchAsset = async (request: Request) => {

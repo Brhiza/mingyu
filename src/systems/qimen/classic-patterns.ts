@@ -3,7 +3,7 @@ import type { QimenJiuGongGe } from './types';
 import { indexQimenPalaces, palaceForStemPair, type QimenPalaceIndex } from './palace-index';
 import { isKe, isSheng } from '../calendar';
 import { STEM_WUXING, type HeavenlyStem } from '../ganzhi-foundation';
-import { getDunJiaStem } from './layout';
+import { getDunJiaStem, resolveCenterPalaceTarget, type QimenCenterPalace, type QimenMethod } from './layout';
 import { QIMEN_PUNISHMENTS, doorElements, stemTombs, getTianPanStemForStar, getTianPanStems } from './palace';
 import { getNamedStemPairPattern } from './stem-pairs';
 import { fillText } from './rule-text';
@@ -21,6 +21,9 @@ export interface PatternContext {
   jiuGongGe: QimenJiuGongGe[];
   zhiFu: string;
   zhiShi: string;
+  method?: QimenMethod;
+  isYangDun?: boolean;
+  centerPalace?: QimenCenterPalace;
   yearGanZhi?: string;
   monthGanZhi?: string;
   dayStem?: string;
@@ -193,7 +196,15 @@ function addTiming(ctx: PatternContext, index: QimenPalaceIndex, out: ClassicPat
   }
 }
 
-export function getClassicPatterns(ctx: PatternContext, index = indexQimenPalaces(ctx.jiuGongGe)): ClassicPattern[] {
+export function getClassicPatterns(
+  ctx: PatternContext,
+  index = indexQimenPalaces(
+    ctx.jiuGongGe,
+    ctx.method !== 'feipan' && ctx.isYangDun !== undefined
+      ? { hostedCenterPalace: resolveCenterPalaceTarget(ctx.isYangDun, ctx.centerPalace) }
+      : undefined,
+  ),
+): ClassicPattern[] {
   const { zhiFu, zhiShi } = ctx;
   const board = collectPalacePatterns(ctx.jiuGongGe);
   const out = [...board.dun, ...board.deShi];

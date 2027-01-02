@@ -105,6 +105,9 @@ export function readAlmanacReference(
   if (reference.motherBranches[season].includes(motherBranch) || (earthActive && '巳午'.includes(motherBranch))) {
     gods.push({ name: '母仓', luck: '吉' });
   }
+  if (earthActive && !gods.some((god) => god.name === '土王用事')) {
+    gods.push({ name: '土王用事', luck: '凶', source: 'xiejibianfang' });
+  }
   for (const [name, offset] of [['四离', 0], ['四绝', 3]] as const) {
     const next = dayTerm.next(positiveOneBased(24 + offset - dayTerm.getIndex(), 6));
     if (getSolarTermTime(next).getSolarDay().subtract(solarDay) === 1 && !gods.some((god) => god.name === name)) {
@@ -130,16 +133,46 @@ export function getAlmanacSolarDayGods(solarDay: SolarDay, referenceTime?: Solar
 }
 
 const MAJOR_TABOO_GODS = new Set(reference.MAJOR_TABOO_GODS);
+const EARTHWORK_KEYWORD_RE = /动土|修造|起基|破土|竖柱|上梁|盖屋|修坟|安葬/u;
 
-/** 当前核心避忌适用于各预设与自定义事项，民俗大煞在标准初筛中按条件提示。 */
-export function assessAlmanacTaboos(gods: readonly AlmanacGodEntry[], strict: boolean) {
-  return gods.filter(({ name, luck }) => luck === '凶' && MAJOR_TABOO_GODS.has(name)).map((god) => {
+export interface AlmanacTabooEntry {
+  name: string;
+  appliesTo: '全部事项' | '动土修造';
+  source: '四离四绝' | '主要大煞';
+  strength: '明确限制' | '条件提示';
+  basis: string;
+}
+
+/** 当前核心避忌适用于各预设与自定义事项，民俗大煞在标准初筛中按条件提示；土王用事仅对动土/修造类事项提示或限制。 */
+export function assessAlmanacTaboos(
+  gods: readonly AlmanacGodEntry[],
+  strict: boolean,
+  keywords?: readonly string[],
+): AlmanacTabooEntry[] {
+  const isEarthwork = Boolean(keywords?.some((keyword) => EARTHWORK_KEYWORD_RE.test(keyword)));
+  const result: AlmanacTabooEntry[] = [];
+  for (const god of gods) {
+    if (god.luck !== '凶') continue;
+    if (god.name === '土王用事') {
+      if (isEarthwork) {
+        result.push({
+          name: god.name,
+          appliesTo: '动土修造',
+          source: '主要大煞',
+          strength: strict ? '明确限制' : '条件提示',
+          basis: '四立前十八日土旺，动土修造宜慎',
+        });
+      }
+      continue;
+    }
+    if (!MAJOR_TABOO_GODS.has(god.name)) continue;
     const seasonal = god.name === '四离' || god.name === '四绝';
-    const source = seasonal ? '四离四绝' as const : '主要大煞' as const;
-    const strength = seasonal || strict ? '明确限制' as const : '条件提示' as const;
+    const source = seasonal ? '四离四绝' : '主要大煞';
+    const strength = seasonal || strict ? '明确限制' : '条件提示';
     const tradition = god.source ?? classifyAlmanacGodSource(god.name);
     const basis = god.adjacentTerm ? `${god.adjacentTerm}前一日`
       : tradition === 'tongshu-folk' ? '通书民俗避忌' : '协纪择日神煞';
-    return { name: god.name, appliesTo: '全部事项' as const, source, strength, basis };
-  });
+    result.push({ name: god.name, appliesTo: '全部事项', source, strength, basis });
+  }
+  return result;
 }

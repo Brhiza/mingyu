@@ -12,7 +12,7 @@ import { getSixAnimals, isLiuhe, isLiuhai, isSanxing, getSanxingType, getSeasonS
 import { getShiErGong } from './life-stage';
 import { collectLiuyaoInHexagramSanhe, collectLiuyaoPendingSanhe, getLiuyaoSanheWithTriggerFromEntries } from './sanhe';
 import { getLiuyaoChangeDirection, getLiuyaoChangeRelations } from './change';
-import { isEffectiveLiuyaoMover, resolveLiuyaoStageEffects } from './line-strength';
+import { canLiuyaoLineEnterTomb, isEffectiveLiuyaoMover, resolveLiuyaoStageEffects } from './line-strength';
 import { collectSanxingInBranches, eightPalacePlacement, getLiuyaoFanFuRelations, getLiuyaoHexagramRelations, getNaJiaAndLiuQin, getSpecialPattern, hexagramsByBinary } from './hexagram';
 import { buildHiddenSpirits, findLiuyaoGuaShenMatches, getLiuyaoGuaShenBranch } from './gua-shen-and-hidden-spirits';
 export type { LiuyaoFanFuKind, LiuyaoFanFuRelationItem, LiuyaoFanFuRelations, LiuyaoFanFuScope } from './types';
@@ -127,7 +127,11 @@ export function generateLiuyaoChart(
         stage: getShiErGong(info.wuxing, branch),
       }));
     const changedLifeStage = changedInfo ? getShiErGong(info.wuxing, changedInfo.dizhi) : undefined;
-    const isRiMuFlag = dayLifeStage === '墓' && info.wuxing !== '土';
+    const isRiMuFlag = dayLifeStage === '墓' && canLiuyaoLineEnterTomb({
+      wuxing: info.wuxing,
+      najiaDizhi: info.dizhi,
+      seasonState,
+    });
 
     const liuhePartner = [dayBranch, monthBranch].find((branch) => isLiuhe(info.dizhi, branch));
     const yaoSanxing = [dayBranch, monthBranch].some((branch) =>
@@ -181,19 +185,25 @@ export function generateLiuyaoChart(
     position: yao.position, branch: yao.najiaDizhi, isChanging: yao.isChanging,
     isVoid: yao.isVoid, isBroken: yao.isMonthBreak || yao.isDayBreak, isTomb: yao.isRuMu,
     isExternalTomb: yao.isRiMu || yao.isHuaMu,
+    isHuaJue: Boolean(yao.isHuaJue),
+    isRetreating: yao.changeDirection === '化退神',
     dongMuPositions: yao.dongMuPositions,
     changedEntry: yao.changedYao ? {
       position: yao.position, branch: yao.changedYao.dizhi,
       changedIsVoid: yao.changedYao.isVoid,
       changedIsBroken: isLiuchong(yao.changedYao.dizhi, monthBranch) || isLiuchong(yao.changedYao.dizhi, dayBranch),
-      isTomb: yao.changedYao.wuxing !== '土'
+      isTomb: canLiuyaoLineEnterTomb({
+        wuxing: yao.changedYao.wuxing,
+        najiaDizhi: yao.changedYao.dizhi,
+        seasonState: getSeasonState(yao.changedYao.wuxing, monthBranch),
+      })
         && !isLiuchong(yao.najiaDizhi, yao.changedYao.dizhi)
         && getShiErGong(yao.changedYao.wuxing, dayBranch) === '墓',
     } : undefined,
   }));
-  const activeEntries = sanheEntries.flatMap((entry) => entry.changedEntry ? [entry, entry.changedEntry] : [entry]);
-  const sanheWithDay = getLiuyaoSanheWithTriggerFromEntries(activeEntries, dayBranch, '日辰');
-  const sanheWithMonth = getLiuyaoSanheWithTriggerFromEntries(activeEntries, monthBranch, '月建');
+  // 日月三合局仅取本爻明动/暗动支，不混入变爻；卦内初三/四六合变在 collectLiuyaoInHexagramSanhe 独立核验。
+  const sanheWithDay = getLiuyaoSanheWithTriggerFromEntries(sanheEntries, dayBranch, '日辰');
+  const sanheWithMonth = getLiuyaoSanheWithTriggerFromEntries(sanheEntries, monthBranch, '月建');
   const sanheInHexagramAll = collectLiuyaoInHexagramSanhe(sanheEntries);
   const pendingSanhe = collectLiuyaoPendingSanhe(sanheYaos, [sanheWithDay, sanheWithMonth, ...sanheInHexagramAll]);
 

@@ -5,6 +5,7 @@ import { calculate, reprompt } from '../../src/core';
 import { packRepromptToken } from '../../src/core/compact';
 import { formatSlowIngresses } from '../../src/systems/qizheng/annual-ingress';
 import { qizhengSolarState } from '../../src/systems/qizheng/chart-geometry';
+import { QIZHENG_SOLAR_ORBS } from '../../src/systems/qizheng/solar-state';
 import { positionsAt, sampleLongitudes } from '../../src/systems/qizheng/positions';
 import { isSlowAnnualStar, slowSampleAt } from '../../src/systems/qizheng/transit-evidence';
 
@@ -13,11 +14,18 @@ const flow = { kind: 'instant', at: ref } as const;
 const sample = { ...methodExamples.qizheng, currentTime: ref };
 const question = '合作条件如何？';
 
-test('五星日距与速度临界先取原值，跨 0° 同样区分 3° 和 5°', () => {
-  for (const key of ['水', '金', '火', '木', '土']) {
-    for (const [longitude, state] of [[1, '伏日焦伤'], [1.00001, '伏日'], [3, '伏日'], [3.00001, '显明']] as const) {
-      const actual = qizhengSolarState(key, longitude, 358);
-      assert.equal(actual.solarState, state);
+test('五星日距与速度临界先取原值，跨 0° 按星区分焦伤 3° 与伏日距度', () => {
+  for (const [key, { burn, hidden }] of Object.entries(QIZHENG_SOLAR_ORBS)) {
+    const sunLon = 358;
+    const cases: Array<[number, '伏日焦伤' | '伏日' | '显明']> = [
+      [burn - 2, '伏日焦伤'],
+      [burn - 2 + 0.00001, '伏日'],
+      [hidden - 2, '伏日'],
+      [hidden - 2 + 0.00001, '显明'],
+    ];
+    for (const [longitude, state] of cases) {
+      const actual = qizhengSolarState(key, longitude, sunLon);
+      assert.equal(actual.solarState, state, `${key} lon=${longitude}`);
       assert.ok(Math.abs(actual.sunSeparationDeg! - longitude - 2) < 1e-8);
     }
   }

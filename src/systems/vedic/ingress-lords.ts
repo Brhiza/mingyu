@@ -17,6 +17,6 @@ export function ingressLordComparison(lords: Lords, ingress: IngressLords, zone?
     return (name === 'masa' ? '月主' : '年主') + GRAHA_NAMES[ingress[name]].zh +
       `（${formatSkyInstant(jdToUtcIso(jd), zone)}${note}）`;
   };
-  return `六力采用公历首日：月主${GRAHA_NAMES[lords.masa].zh}、年主${GRAHA_NAMES[lords.varsha].zh}。另列恒星太阳入座的日出历日对照，不计入六力：` +
-    line('masa', ingress.masaIngressJd) + '、' + line('varsha', ingress.varshaIngressJd) + '。';
+  return `六力采用恒星太阳入座（Sankranti）：月主${GRAHA_NAMES[lords.masa].zh}、年主${GRAHA_NAMES[lords.varsha].zh}（` +
+    line('masa', ingress.masaIngressJd) + '、' + line('varsha', ingress.varshaIngressJd) + '）。';
 }

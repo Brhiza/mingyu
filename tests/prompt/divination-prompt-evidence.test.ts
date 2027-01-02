@@ -62,7 +62,9 @@ describe("divination prompt evidence", () => {
     assert.doesNotMatch(text, /\[(?:日干|时干)落宫/u);
     assert.match(text, /契约文书（丁奇）落巽四宫[^\n]*逢空亡/u);
     assert.match(text, /利润回报（生门）落乾六宫/u);
-    assert.match(text, /天盘乙实落艮八宫/u);
+    // P1-4 拆分时柱自身入墓表（乙→戌）后，乙未时不再触发“时干入墓…天盘乙实落艮八宫”；仍须核验时干乙落艮八宫且不报时干入墓。
+    assert.match(text, /事体\/时干（乙）落艮八宫：[^\n]*天乙\/地己/u);
+    assert.doesNotMatch(text, /时干入墓[（：]/u);
   });
 
   test('奇门终身局：精确六甲遁仪、阻断乙丙自救、离9克乾6、流年比和/被克/填实与中晚年摘要', async () => {

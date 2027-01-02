@@ -166,8 +166,11 @@ function summarizeLinkThreeEssentials(
     || (b.shanScore - a.shanScore)
     || (Number(b.houseLucky) - Number(a.houseLucky)),
   )[0];
+  const kitchenMetalPenalty = (d: EvaluatedLinkDir) =>
+    d.direction === '西北' ? 2 : d.direction === '正西' ? 1 : 0;
   const kitchenPick = allowed.filter(d => !d.hasFireRisk).sort((a, b) =>
-    (Number(b.direction !== bedPick?.direction && b.direction !== doorPick?.direction) - Number(a.direction !== bedPick?.direction && a.direction !== doorPick?.direction))
+    (kitchenMetalPenalty(a) - kitchenMetalPenalty(b))
+    || (Number(b.direction !== bedPick?.direction && b.direction !== doorPick?.direction) - Number(a.direction !== bedPick?.direction && a.direction !== doorPick?.direction))
     || (Number(a.houseLucky) - Number(b.houseLucky))
     || (Number(a.mingLucky) - Number(b.mingLucky)),
   )[0];
@@ -176,6 +179,12 @@ function summarizeLinkThreeEssentials(
   const kitchenConflictNote = kitchenPick?.zlRole === '零神'
     ? '，该方兼玄空零神宜见水纳气，作厨灶须避开外局水口，或改取次优压凶位'
     : '';
+  const kitchenMetalWarning = kitchenPick?.direction === '西北'
+    ? '；⚠️无避开乾宫之备选，灶落西北犯火烧天门高危，须移灶或以陶瓷土器/米黄色泄火生金并严控明火排烟'
+    : kitchenPick?.direction === '正西'
+      ? '；⚠️无避开兑宫之备选，灶落正西犯火克兑金警戒，宜用陶瓷土质或米黄台面泄火生金'
+      : '';
+  const kitchenNotes = `${kitchenConflictNote}${kitchenMetalWarning}`;
   const scenarioLine = summarizeResidentialScenario(dirs, detectFengshuiScenario(question));
   const parsed = extractSanYaoAndCourtsFromQuestion(question);
   const includeSanYao = parsed.wantsSanYaoOrChain || Boolean(context?.schools?.some((s) => s === 'bazhaimingjing' || s === 'hecan'));
@@ -197,7 +206,7 @@ function summarizeLinkThreeEssentials(
       }).join('\n  ')}`
     : includeSanYao ? '\n  门主灶资料不足且无完整适宜备选，不推三要定格。' : '';
   const facingText = stoveFacing ? `灶口宜向 ${stoveFacing.direction}方命${stoveFacing.ming}` : '灶口暂无命吉且避煞的推荐朝向';
-  return `- 三要素落位：大门/纳气优选 ${label(doorPick, `宅${doorPick?.house}·向${doorPick?.xiangStar}${doorPick?.gatePriority ? '·' + doorPick.gateLabel : ''}${doorPick?.zlRole ? `·${doorPick.zlRole}` : ''}`)}；主卧/静室优选 ${label(bedPick, `命${bedPick?.ming}·山${bedPick?.shanStar}`)}；灶座/厨卫宜 ${label(kitchenPick, `宅${kitchenPick?.house}${kitchenConflictNote}`)}（${facingText}）。${scenarioLine}${sanYaoText}`;
+  return `- 三要素落位：大门/纳气优选 ${label(doorPick, `宅${doorPick?.house}·向${doorPick?.xiangStar}${doorPick?.gatePriority ? '·' + doorPick.gateLabel : ''}${doorPick?.zlRole ? `·${doorPick.zlRole}` : ''}`)}；主卧/静室优选 ${label(bedPick, `命${bedPick?.ming}·山${bedPick?.shanStar}`)}；灶座/厨卫宜 ${label(kitchenPick, `宅${kitchenPick?.house}${kitchenNotes}`)}（${facingText}）。${scenarioLine}${sanYaoText}`;
 }
 
 /** 跨八宅、玄空、城门与流年岁煞生成八方交叉定性表（纯渲染期函数）。 */

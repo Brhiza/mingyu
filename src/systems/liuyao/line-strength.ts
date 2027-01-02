@@ -107,6 +107,12 @@ function tombGeneratesInstead(
   );
 }
 
+/** 土爻休囚死可入辰墓；辰土不自墓，旺相土爻不入墓。 */
+export function canLiuyaoLineEnterTomb(line: Pick<Line, 'wuxing' | 'najiaDizhi' | 'seasonState'>): boolean {
+  if (line.wuxing !== '土') return true;
+  return line.najiaDizhi !== '辰' && line.seasonState !== '旺' && line.seasonState !== '相';
+}
+
 /**
  * 《增删卜易·生旺墓绝章》动墓仲裁：
  * 1) 墓爻本身须有效发动（非旬空、非月破、非日破、非动化回头克、非化退神）；
@@ -119,7 +125,7 @@ export function isEffectiveDongMu(
   dayBranch: string,
 ): boolean {
   if (!mover.isChanging) return false;
-  if (target.wuxing === '土' && mover.wuxing === '土') return false;
+  if (!canLiuyaoLineEnterTomb(target)) return false;
   if (mover.isVoid || mover.isMonthBreak || mover.isDayBreak) return false;
   if (mover.changeRelations?.includes('回头克') || mover.changeDirection === '化退神') return false;
   return !tombGeneratesInstead(target, mover.wuxing, monthBranch, dayBranch);
@@ -140,10 +146,10 @@ export function resolveLiuyaoStageEffects(lines: Line[], month: string, day: str
   const byPosition = new Map(lines.map(line => [line.position, line]));
   for (const line of lines) {
     const changed = line.changedYao;
-    line.isHuaMu = line.changedLifeStage === '墓' && line.wuxing !== '土' && !!changed
+    line.isHuaMu = line.changedLifeStage === '墓' && canLiuyaoLineEnterTomb(line) && !!changed
       && !isLiuchong(changed.dizhi, day) && !tombGeneratesInstead(line, changed.wuxing, month, day);
     line.dongMuPositions = (line.movingLifeStages ?? []).flatMap(({ position, stage }) => {
-      if (stage !== '墓' || line.wuxing === '土') return [];
+      if (stage !== '墓' || !canLiuyaoLineEnterTomb(line)) return [];
       const mover = byPosition.get(position);
       return mover && isEffectiveDongMu(line, mover, month, day) ? [position] : [];
     });

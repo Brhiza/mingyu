@@ -173,7 +173,7 @@ export function buildExtremePattern(pillars: Pillars, strength: ReturnType<typeo
       : undefined;
   const candidate = isFakeFollow && !eligible
     ? fakeCandidate
-    : routeStrong ? '专旺格' : categories.length === 1 && categories[0] === '财' ? '从财格' : categories.length === 1 && categories[0] === '官杀' ? '从杀格' : pureOutputOnly ? '从儿格' : '从势格';
+    : routeStrong ? (specializedName ?? '专旺格') : categories.length === 1 && categories[0] === '财' ? '从财格' : categories.length === 1 && categories[0] === '官杀' ? '从杀格' : pureOutputOnly ? '从儿格' : '从势格';
   const status: '条件成立' | '存在反证' | '假从候选（印根受日支冲破）' | '假从候选（独根受邻支冲破）' | '假从候选（虚浮独干受合克制）' = eligible
     ? '条件成立'
     : brokenSealFakeFollow
@@ -202,6 +202,6 @@ export function formatExtremePattern(value: ReturnType<typeof buildExtremePatter
   const routeLine = value.zhuanwangRoute
     ? `\n专旺路线：${value.zhuanwangRoute}（${value.zhuanwangMethod}）；破格反证：${value.zhuanwangBlockers?.join('、') || '未见'}。`
     : '';
-  const displayName = value.specializedName ? `${value.candidate}（${value.specializedName}）` : value.candidate;
+  const displayName = value.specializedName && value.specializedName !== value.candidate ? `${value.candidate}（${value.specializedName}）` : value.candidate;
   return `${displayName}：${value.status}；旺衰${value.strengthStatus}，司权${value.commanderStem}${value.commanderGod}（${value.commanderSatisfied ? '符合' : '不符合'}）；其他特殊结构${value.competingStructure ? '存在，不能按本路线取格' : '未命中所列冲突'}。${routeLine}\n明干与本气：${facts(value.direct)}；中余气：${facts(value.residual)}。\n反向明干本气：${facts(value.opposingDirect)}；反向中余气：${facts(value.opposingResidual)}；成势支局：${[...value.sameFormations, ...value.oppositeFormations].map((item) => `${item.members}${item.name}${item.element}`).join('、') || '无'}；结构条件${value.forceSatisfied ? '满足' : '不满足'}。\n异党类别：${value.categories.join('、') || '无'}。${hintLine}${value.limitation}`;
 }

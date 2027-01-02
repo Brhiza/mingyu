@@ -72,9 +72,9 @@ function walkBranches(start: string, end: string) {
     throw new Error(`涉害深度计算收到非法地支：${start} -> ${end}。`);
   }
 
-  // 《大六壬大全·涉害课》：自所临地盘本位起（含起点地支及其所寄天干），顺归上神本家前一位止。
+  // 《大六壬大全·涉害课》：自所临地盘本位起（含起点与终点本家地支及其所寄天干），顺归上神本家止。
   const length = branchOrder.length;
-  const distance = (endIndex - startIndex + length) % length || length;
+  const distance = ((endIndex - startIndex + length) % length) + 1;
   return Array.from({ length: distance }, (_, index) => getBranchAt(startIndex + index));
 }
 
@@ -121,7 +121,7 @@ export function rankHarmCandidates(candidates: KeCandidate[], context: IndexedTr
   const bestClass = (pool: typeof ranked) => Math.min(...pool.map((item) => item.branchRank));
   const bestDepth = (pool: typeof ranked) => Math.max(...pool.map((item) => item.assessment.depth));
 
-  // 《六壬指南》见机察微先取孟仲季，《六壬大全》先取涉害最深。
+  // 《六壬指南》见机察微先取孟仲季再比深度；《大六壬大全》涉害深浅法仅比涉害深度，不混入孟仲季。
   const firstClass = classFirst ? bestClass(ranked) : undefined;
   const firstDepth = classFirst ? undefined : bestDepth(ranked);
   const firstPool = ranked.filter((item) => classFirst
@@ -129,11 +129,27 @@ export function rankHarmCandidates(candidates: KeCandidate[], context: IndexedTr
     : item.assessment.depth === firstDepth);
   const classRank = firstClass ?? bestClass(firstPool);
   const depth = firstDepth ?? bestDepth(firstPool);
-  const finalists = firstPool.filter((item) => item.branchRank === classRank && item.assessment.depth === depth);
+  const finalists = classFirst
+    ? firstPool.filter((item) => item.branchRank === classRank && item.assessment.depth === depth)
+    : firstPool;
   const yangDay = yangStems.has(context.dayStem);
-  const preference = yangDay ? '干上神' : '支上神';
-  const preferredUpper = context.upperByUnder.get(yangDay ? context.dayStemResidence : context.dayBranch);
-  const preferred = finalists.find(({ candidate }) => candidate.lesson.upper === preferredUpper);
+  const lesson1 = context.upperByUnder.get(context.dayStemResidence);
+  const lesson2 = lesson1 ? context.upperByUnder.get(lesson1) : undefined;
+  const lesson3 = context.upperByUnder.get(context.dayBranch);
+  const lesson4 = lesson3 ? context.upperByUnder.get(lesson3) : undefined;
+  const preferredEntries = yangDay
+    ? ([['一课干上神', lesson1], ['二课干阴上神', lesson2]] as const)
+    : ([['三课支上神', lesson3], ['四课支阴上神', lesson4]] as const);
+  const matchedPref = preferredEntries
+    .map(([label, upper]) => ({
+      label,
+      upper,
+      hit: upper ? finalists.find(({ candidate }) => candidate.lesson.upper === upper) : undefined,
+    }))
+    .find((entry) => entry.hit);
+  const preference = matchedPref?.label ?? (yangDay ? '干上一二课' : '支上三四课');
+  const preferredUpper = matchedPref?.upper;
+  const preferred = matchedPref?.hit;
   return { ranked, firstPool, finalists, classFirst, classRank, depth, preference, preferredUpper, preferred };
 }
 
@@ -151,8 +167,8 @@ function resolveMultipleCandidatePlan(
   const { preferred, finalists, firstPool, classFirst, classRank } = rankHarmCandidates(plan.sheHaiCandidates, context);
   const initial = (preferred ?? finalists[0]).candidate.lesson.upper;
   const name = `${prefix}涉害`;
-  // 《大六壬探原》推演篇。仅同深者按孟仲再分，仍复等才属缀瑕。若选择孟仲优先，用实际裁决顺序。
-  const categoryDecided = classFirst ? firstPool.length === 1 : firstPool.length > 1 && finalists.length === 1;
+  // 《大六壬探原》推演篇：孟仲季优先模式下唯一按孟仲定者为见机/察微；深度模式下复等按阳日一二课、阴日三四课取缀瑕。
+  const categoryDecided = classFirst && firstPool.length === 1;
   const subPattern = directionTag ? undefined
     : finalists.length > 1 && preferred ? '缀瑕'
       : categoryDecided && classRank === 0 ? '见机'

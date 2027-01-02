@@ -1143,8 +1143,9 @@ describe("traditional engine parity", () => {
     assert.match(ext.fakeFollowHint ?? '', /年柱亥.*遭月柱巳直接六冲受破/);
   });
 
-  test('六爻修复：丑土化辰土化进神不误判化墓/入墓、辰土发动不误标动墓及晚子时五鼠遁一致', () => {
+  test('六爻修复：丑土休囚入辰墓而旺相不墓、辰土不自墓及晚子时五鼠遁一致', () => {
     // 兑为泽(兑宫): 六爻全兑, 3爻为阴(6)老阴变阳 -> 泽天夬(下卦乾, 3爻为甲辰土), 丑土化辰土
+    // 2026-02-15 为庚寅月（木令，土死），休囚死土爻入辰墓；旺相土（如巳月火生土为相）不入墓
     const date = new Date('2026-02-15T04:00:00Z');
     const duiToGuai = castLiuyao(date.getTime(), { method: 'manual', yaos: [7, 7, 6, 8, 7, 8] });
     const chart = generateLiuyaoChart(date, duiToGuai);
@@ -1152,15 +1153,28 @@ describe("traditional engine parity", () => {
     assert.equal(yao3.najiaDizhi, '丑');
     assert.equal(yao3.changedYao?.dizhi, '辰');
     assert.equal(yao3.changeDirection, '化进神');
-    assert.equal(yao3.isHuaMu, false);
-    assert.equal(yao3.isRuMu, false);
+    assert.equal(yao3.seasonState, '死');
+    assert.equal(yao3.isHuaMu, true);
+    assert.equal(yao3.isRuMu, true);
 
-    // 地天泰(下乾初子二寅三辰, 上坤四丑五亥六酉): 3爻老阳(9)辰土发动, 4爻丑土静爻
+    const siMonthDate = new Date('2026-05-10T04:00:00Z');
+    const siChart = generateLiuyaoChart(siMonthDate, castLiuyao(siMonthDate.getTime(), { method: 'manual', yaos: [7, 7, 6, 8, 7, 8] }));
+    const siYao3 = siChart.yaosDetail[2]!;
+    assert.equal(siYao3.seasonState, '相');
+    assert.equal(siYao3.isHuaMu, false);
+    assert.equal(siYao3.isRuMu, false);
+
+    // 地天泰(下乾初子二寅三辰, 上坤四丑五亥六酉): 3爻老阳(9)辰土发动化丑(化退神), 4爻丑土静爻；辰土在辰日不自墓
     const taiCast = castLiuyao(date.getTime(), { method: 'manual', yaos: [7, 7, 9, 8, 8, 8] });
     const taiChart = generateLiuyaoChart(date, taiCast);
     assert.equal(taiChart.yaosDetail[2]!.najiaDizhi, '辰');
     assert.equal(taiChart.yaosDetail[3]!.najiaDizhi, '丑');
     assert.equal(taiChart.yaosDetail[3]!.isDongMu, false);
+    const chenDayDate = new Date('2026-02-23T04:00:00Z');
+    const chenDayChart = generateLiuyaoChart(chenDayDate, castLiuyao(chenDayDate.getTime(), { method: 'manual', yaos: [7, 7, 7, 8, 8, 8] }));
+    assert.equal(chenDayChart.ganzhi.day.charAt(1), '辰');
+    assert.equal(chenDayChart.yaosDetail[2]!.najiaDizhi, '辰');
+    assert.equal(chenDayChart.yaosDetail[2]!.isRiMu, false);
 
     // 00:00 晚子时日柱与时柱符合五鼠遁
     const lateZi = generateLiuyaoChart(new Date('2026-02-15T15:30:00Z'), castLiuyao(0, { method: 'manual', yaos: [8, 8, 8, 8, 8, 8] }), 480, '00:00');

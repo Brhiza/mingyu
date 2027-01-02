@@ -2,7 +2,7 @@ import { DomainError, inputError } from '../../core/domain-error-base';
 import tables from './data/chart-data.json';
 import { assertSixtyCycle, getSixtyCycleIndex, getYearSixtyCycle } from '../ganzhi-foundation';
 import type { CivilDateTimeParts } from '../shared/civil-time';
-import { civilShichenIndex } from '../shared/shichen';
+import { hourBranchIndex } from '../shared/shichen';
 import { SolarDay } from 'tyme4ts';
 import { BEIJING_TIMEZONE_HOURS, HOUR_MS, getUtcDateTimeParts } from '../shared/fixed-offset-time';
 import { getSplitSolarPillars, getSolarTermBoundaries, historicalBeijingLabelToUtcTimestamp } from '../calendar';
@@ -141,7 +141,8 @@ export function calculateAccumulatedValue(
     return alignToGanZhi(rawValue, ganZhi);
   }
 
-  const accumulatedDays = 708011105 + daysSince(date, 1900, 12, 21, explicitParts);
-  const timeIndex = civilShichenIndex(readCivilParts(date, explicitParts).hour);
+  const dayOffset = readCivilParts(date, explicitParts).hour === 23 ? 1 : 0;
+  const accumulatedDays = 708011105 + daysSince(date, 1900, 12, 21, explicitParts) + dayOffset;
+  const timeIndex = hourBranchIndex(readCivilParts(date, explicitParts).hour);
   return (accumulatedDays - 1) * 12 + timeIndex + 1;
 }

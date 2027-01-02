@@ -3,19 +3,35 @@ import { inputError } from '../core/domain-error-base';
 import { beijingJulianDayToUtcTimestamp, getHistoricalBeijingSolarDayAt } from './calendar';
 import { createUtcTimestamp, BEIJING_TIMEZONE_HOURS, assertFixedTimezoneHours, getCivilDateTimeAtFixedOffset, shiftUtcTimestampByTimezone, type CivilDateParts } from './shared/civil-time';
 
-/** 输入为历表日期标签，沿用儒略历至 1582-10-04、格里历自 1582-10-15 起。 */
+/**
+ * 输入为历史混合历日期标签（儒略历至 1582-10-04，格里历自 1582-10-15 起；1582-10-05 至 10-14 跳日非法）。
+ * 若持有外推格里历日期，请先通过 getProlepticGregorianSolarDay 转换后再取农历。
+ */
 export function getLunarDayForSolarDate({ year, month, day }: CivilDateParts): LunarDay {
-  return SolarDay.fromYmd(year, month, day).getLunarDay();
+  if (year === 1582 && month === 10 && day >= 5 && day <= 14) {
+    throw inputError('该日期落在 1582 年 10 月儒略历改格里历跳日区间内，混合历表无此日（illegal solar day）。');
+  }
+  try {
+    return SolarDay.fromYmd(year, month, day).getLunarDay();
+  } catch {
+    throw inputError(`混合历日期无效：${year}年${month}月${day}日不存在或超出历表支持范围。`);
+  }
 }
 
-/** 将瞬时投影到指定偏移的历表日期，子初换日由调用方决定。 */
+/**
+ * 将 UTC 瞬时投影到指定固定时区偏移对应的民用日历标签，再读取农历日；子初换日由调用方决定。
+ * 注意：底层朔望月与闰月定朔表始终按东八区（UTC+8）北京时间定朔，不随 timezone 参数重算海外当地朔日。
+ */
 export function getLunarDayAt(utcTimestamp: number, timezone = BEIJING_TIMEZONE_HOURS): LunarDay {
   assertFixedTimezoneHours(timezone);
   const shifted = shiftUtcTimestampByTimezone(utcTimestamp, timezone - BEIJING_TIMEZONE_HOURS);
   return getHistoricalBeijingSolarDayAt(shifted).getLunarDay();
 }
 
-/** signedMonth 为负数时表示闰月，与历表的月序一致。 */
+/**
+ * 农历转外推格里历公历日期（signedMonth 为负数表示闰月，与历表月序一致）。
+ * 1582-10-15 之前已由儒略历连续换算为外推格里历日期。
+ */
 export function getSolarDateFromLunarDate(year: number, signedMonth: number, day: number): CivilDateParts {
   if (!Number.isInteger(year) || !Number.isInteger(signedMonth) || !Number.isInteger(day)) {
     throw inputError('农历年月日须为整数。', 'birth');

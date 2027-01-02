@@ -6,7 +6,6 @@ import {
   DAY_MS,
   normalizeDegrees as normalizeLongitude,
   signedDegreesDifference as signedAngle,
-  timestampToJulianDay,
 } from '../astronomy/ephemeris';
 import { normalizeLongitude as normalizePeriodAngle } from '../astronomy/circle-math';
 import { MOTION_HALF_STEP_DAYS } from '../astronomy/root-finder';
@@ -31,16 +30,24 @@ function meanLunarElement(jd: number, { cycle, linear, correction, epoch, secula
 }
 
 const meanLunarElements = positionsData.meanLunarElements;
-function moshierMeanNodeLongitude(jd: number): number {
-  const node = meanLunarElement(jd, meanLunarElements.node);
-  const elongation = meanLunarElement(jd, meanLunarElements.elongation);
+function meanNodeOfDate(jdTt: number): number {
+  const node = meanLunarElement(jdTt, meanLunarElements.node);
+  const elongation = meanLunarElement(jdTt, meanLunarElements.elongation);
   return normalizeLongitude(((elongation - node) / 3600 + 360) % 360);
 }
 
-function moshierMeanApogeeLongitude(jd: number): number {
-  const anomaly = meanLunarElement(jd, meanLunarElements.anomaly);
-  const elongation = meanLunarElement(jd, meanLunarElements.elongation);
+function meanApogeeOfDate(jdTt: number): number {
+  const anomaly = meanLunarElement(jdTt, meanLunarElements.anomaly);
+  const elongation = meanLunarElement(jdTt, meanLunarElements.elongation);
   return normalizeLongitude((modArcSeconds(elongation - anomaly + 648_000) / 3600 + 360) % 360);
+}
+
+/** 改用 TT 与黄经章动对齐真黄道之日（与西占 mean_node 同口径）。 */
+function moshierMeanNodeLongitude(utcMs: number): number {
+  const time = astroTimeAt(utcMs);
+  const jdTt = time.tt + J2000_JD;
+  const nutationDeg = Astronomy.e_tilt(time).dpsi / 3600;
+  return normalizeLongitude(meanNodeOfDate(jdTt) + nutationDeg);
 }
 
 function trueNodeLongitude(utcMs: number, moonAt = GeoMoon): number {
@@ -74,15 +81,16 @@ function trueNodeLongitude(utcMs: number, moonAt = GeoMoon): number {
 }
 
 function moshierMeanLilithLongitude(utcMs: number): number {
-  const jd = timestampToJulianDay(utcMs);
-  const node = moshierMeanNodeLongitude(jd);
-  const apogee = moshierMeanApogeeLongitude(jd);
+  const time = astroTimeAt(utcMs);
+  const jdTt = time.tt + J2000_JD;
+  const node = meanNodeOfDate(jdTt);
+  const apogee = meanApogeeOfDate(jdTt);
   const u = ((apogee - node) * Math.PI) / 180;
-  return normalizeLongitude(
+  const meanLon =
     node +
-      Math.atan2(Math.cos((LUNAR_INCLINATION_DEGREES * Math.PI) / 180) * Math.sin(u), Math.cos(u)) *
-        (180 / Math.PI),
-  );
+    Math.atan2(Math.cos((LUNAR_INCLINATION_DEGREES * Math.PI) / 180) * Math.sin(u), Math.cos(u)) *
+      (180 / Math.PI);
+  return normalizeLongitude(meanLon + Astronomy.e_tilt(time).dpsi / 3600);
 }
 
 const planets: readonly [string, Body, string][] = [
@@ -131,7 +139,7 @@ export function sampleLongitudes(timestamp: number, names: readonly string[], op
   }
   if (wanted.has('罗睺(火余)') || wanted.has('计都(土余)')) {
     const node = options?.nodeModel === 'mean'
-      ? moshierMeanNodeLongitude(timestampToJulianDay(timestamp))
+      ? moshierMeanNodeLongitude(timestamp)
       : trueNodeLongitude(timestamp, moonAt);
     if (wanted.has('罗睺(火余)')) byName.set('罗睺(火余)', node);
     if (wanted.has('计都(土余)')) byName.set('计都(土余)', normalizeLongitude(node + 180));
@@ -161,7 +169,7 @@ export function createPeriodLongitudeSampler() {
 function remaindersAt(timestamp: number, useMeanNode: boolean) {
   const lilith = moshierMeanLilithLongitude(timestamp);
   const node = useMeanNode
-    ? moshierMeanNodeLongitude(timestampToJulianDay(timestamp))
+    ? moshierMeanNodeLongitude(timestamp)
     : trueNodeLongitude(timestamp);
   const nodeRetrograde = useMeanNode || motionDelta(
     trueNodeLongitude(timestamp - MOTION_HALF_STEP_MS), trueNodeLongitude(timestamp + MOTION_HALF_STEP_MS),

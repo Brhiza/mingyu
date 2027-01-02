@@ -110,6 +110,8 @@ export interface ZiweiHoroscopeScopeItem {
   name: string;
   heavenlyStem: HeavenlyStem;
   earthlyBranch: EarthlyBranch;
+  /** 干支历该层原本的年月/日/时柱干支（当与落宫地支不同时保留以便校验与展示）。 */
+  calendarGanZhi?: string;
   palaceNames: string[];
   mutagen: string[];
   stars?: ZiweiStar[][];

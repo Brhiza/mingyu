@@ -184,8 +184,8 @@ const DHAIYA_TYPES = { 4: 'kantaka_shani', 8: 'ashtama_shani' } as const;
 const ALL_GRAHAS: readonly GrahaKey[] = ['sun', 'moon', 'mars', 'mercury', 'jupiter', 'venus', 'saturn', 'rahu', 'ketu'];
 export const GOCHARA_VEDHA_TABLES = doshaData.GOCHARA_VEDHA_TABLES as Readonly<Record<GrahaKey, Readonly<Partial<Record<number, number>>>>>;
 export const VEDHA_MUTUAL_EXEMPTIONS: Readonly<Record<GrahaKey, readonly GrahaKey[]>> = {
-  sun: ['saturn', 'moon'],
-  moon: ['sun', 'mercury'],
+  sun: ['saturn'],
+  moon: ['mercury'],
   mars: [],
   mercury: ['moon'],
   jupiter: [],
