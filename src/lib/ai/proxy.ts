@@ -495,18 +495,17 @@ function isBuiltinAiEnabled(env?: AiEnv): boolean {
 
 function enforceBuiltinAiRateLimit(
   request: Request,
-  provider: ResolvedAiProvider,
+  _provider: ResolvedAiProvider,
   env: AiEnv | undefined,
   runtime: AiRuntime,
 ): Response | null {
-  if (provider.mode !== 'builtin') return null;
   const result = consumeBuiltinAiRateLimit(request, env, runtime.now?.() ?? Date.now());
   if (!result || result.allowed === true) return null;
 
   return aiJsonError(
     429,
     'AI_RATE_LIMITED',
-    `内置 AI 请求过于频繁，请在 ${result.retryAfterSeconds} 秒后重试，或在设置里改用自己的接口。`,
+    `AI 请求过于频繁，请在 ${result.retryAfterSeconds} 秒后重试。`,
     {
       retryable: true,
       retryAfterSeconds: result.retryAfterSeconds,

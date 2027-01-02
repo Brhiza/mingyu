@@ -133,4 +133,54 @@ test('Docker 在线计算读取独立 REST 与 MCP 预设，并使用配置的�
   const preflight = await fetch(`${origin}/sse`, { method: 'OPTIONS' });
   assert.equal(preflight.status, 204);
   assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), '*');
+  assert.equal(server.requestTimeout, 120_000);
+  assert.equal(server.headersTimeout, 15_000);
+});
+
+test('自定义 AI 代理拒绝私网/回环/CGNAT/元数据解析结果并对 custom 模式执行 IP 限流', async () => {
+  const { handleAiAnalyze } = await import('../src/lib/ai/proxy');
+  const { AI_CLIENT_ADDRESS_HEADER } = await import('../src/lib/ai/rate-limit');
+  for (const unsafeIp of ['127.0.0.1', '10.0.0.1', '172.16.0.1', '192.168.1.1', '100.64.0.1', '169.254.169.254']) {
+    const res = await handleAiAnalyze(
+      new Request('https://aov.cc/api/v1/ai/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', [AI_CLIENT_ADDRESS_HEADER]: '198.51.100.99' },
+        body: JSON.stringify({
+          prompt: 'hello',
+          aiConfig: { mode: 'custom', apiKey: 'k', baseUrl: 'https://custom.example.com/v1', model: 'm' },
+        }),
+      }),
+      { AI_RATE_LIMIT_MAX_REQUESTS: '2' },
+      { resolveHostname: async () => [unsafeIp] },
+    );
+    assert.equal(res.status, 400, unsafeIp);
+    assert.equal((await res.json()).error.code, 'AI_CUSTOM_HOST_UNSAFE', unsafeIp);
+  }
+
+  let upstreamCalls = 0;
+  const makeReq = () =>
+    handleAiAnalyze(
+      new Request('https://aov.cc/api/v1/ai/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', [AI_CLIENT_ADDRESS_HEADER]: '203.0.113.77' },
+        body: JSON.stringify({
+          prompt: 'hello',
+          aiConfig: { mode: 'custom', apiKey: 'k', baseUrl: 'https://custom.example.com/v1', model: 'm' },
+        }),
+      }),
+      { AI_RATE_LIMIT_MAX_REQUESTS: '1' },
+      {
+        resolveHostname: async () => ['93.184.216.34'],
+        fetch: async () => {
+          upstreamCalls += 1;
+          return new Response('data: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+        },
+      },
+    );
+  const first = await makeReq();
+  assert.equal(first.status, 200);
+  await first.text();
+  const second = await makeReq();
+  assert.equal(second.status, 429);
+  assert.equal(upstreamCalls, 1);
 });

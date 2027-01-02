@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createReadStream } from 'node:fs';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -145,29 +146,64 @@ async function handleApiRequest(request: IncomingMessage, response: ServerRespon
     headers.delete(AI_CLIENT_ADDRESS_HEADER);
   }
 
-  const apiResponse = await handlePublicApiRequest(
-    new Request(url, {
-      method: request.method === 'HEAD' ? 'GET' : request.method,
-      headers,
-      body: body ? new Uint8Array(body) : undefined,
-    }),
-    undefined,
-    process.env as AiEnv,
-    undefined,
-    { preset: readRuntimePreset(process.env.MINGYU_API_PRESET) },
-  );
+  const requestAbort = new AbortController();
+  const abortRequest = () => requestAbort.abort();
+  const onResponseClose = () => {
+    if (!response.writableEnded) requestAbort.abort();
+  };
+  request.on('aborted', abortRequest);
+  response.on('close', onResponseClose);
+  const cleanupAbort = () => {
+    request.off('aborted', abortRequest);
+    response.off('close', onResponseClose);
+  };
 
-  response.statusCode = apiResponse.status;
-  apiResponse.headers.forEach((value, key) => {
-    response.setHeader(key, value);
-  });
+  try {
+    const apiResponse = await handlePublicApiRequest(
+      new Request(url, {
+        method: request.method === 'HEAD' ? 'GET' : request.method,
+        headers,
+        body: body ? new Uint8Array(body) : undefined,
+        signal: requestAbort.signal,
+      }),
+      undefined,
+      process.env as AiEnv,
+      {
+        resolveHostname: async (hostname) => {
+          const records = await dnsLookup(hostname, { all: true, verbatim: true });
+          return records.map((record) => record.address);
+        },
+      },
+      { preset: readRuntimePreset(process.env.MINGYU_API_PRESET) },
+    );
 
-  if (request.method === 'HEAD' || !apiResponse.body) {
-    response.end();
-    return;
+    response.statusCode = apiResponse.status;
+    apiResponse.headers.forEach((value, key) => {
+      response.setHeader(key, value);
+    });
+
+    if (request.method === 'HEAD' || !apiResponse.body) {
+      response.end();
+      cleanupAbort();
+      return;
+    }
+
+    const upstreamStream = Readable.from(apiResponse.body, { objectMode: false });
+    const onAbortStream = () => upstreamStream.destroy();
+    requestAbort.signal.addEventListener('abort', onAbortStream, { once: true });
+    upstreamStream.on('error', () => {
+      if (!response.writableEnded) response.destroy();
+    });
+    response.once('close', () => {
+      requestAbort.signal.removeEventListener('abort', onAbortStream);
+      upstreamStream.destroy();
+      cleanupAbort();
+    });
+    upstreamStream.pipe(response);
+  } catch (error) {
+    cleanupAbort();
+    throw error;
   }
-
-  Readable.from(apiResponse.body, { objectMode: false }).pipe(response);
 }
 
 async function handleMcpServerRequest(
@@ -401,7 +437,13 @@ async function handleStaticRequest(
 }
 
 export function createDockerServer(staticRoot = distDir) {
-  return createServer((request, response) => {
+  return createServer(
+    {
+      requestTimeout: 120_000,
+      headersTimeout: 15_000,
+      keepAliveTimeout: 30_000,
+    },
+    (request, response) => {
     void (async () => {
       const url = getRequestUrl(request);
 
@@ -433,11 +475,33 @@ export function createDockerServer(staticRoot = distDir) {
         response.end();
       }
     });
-  });
+  },
+  );
 }
 
 export function startDockerServer() {
   const server = createDockerServer();
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`收到 ${signal}，正在优雅关闭命语服务…`);
+    const forceTimer = setTimeout(() => {
+      server.closeAllConnections();
+      process.exit(1);
+    }, 10_000);
+    forceTimer.unref();
+    server.close((error) => {
+      clearTimeout(forceTimer);
+      if (error) {
+        console.error('关闭命语服务失败', error);
+        process.exit(1);
+      }
+      process.exit(0);
+    });
+  };
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
   server.listen(port, host, () => {
     console.log(`命语 Docker 服务已启动：http://${host}:${port}`);
   });
