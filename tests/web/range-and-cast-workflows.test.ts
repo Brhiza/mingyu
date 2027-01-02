@@ -1336,7 +1336,7 @@ describe("divination settings and spread", () => {
     );
     assert.match(tarotToolbarHtml, /role="combobox"/);
     assert.ok(tarotToolbarHtml.includes('占卜设置'));
-    assert.ok(tarotToolbarHtml.includes('max-[680px]:basis-full'));
+    assert.ok(tarotToolbarHtml.includes('max-[679px]:basis-full'));
     assert.doesNotMatch(tarotToolbarHtml, /card-studio-mobile-toggle|is-mobile-collapsed|78张|30%逆/);
 
     const yapaiToolbarHtml = renderToStaticMarkup(
@@ -1355,7 +1355,7 @@ describe("divination settings and spread", () => {
     );
     assert.match(yapaiToolbarHtml, /role="combobox"/);
     assert.ok(yapaiToolbarHtml.includes('占卜设置'), '牙牌可选副数与象意解读');
-    assert.ok(yapaiToolbarHtml.includes('max-[680px]:basis-full'));
+    assert.ok(yapaiToolbarHtml.includes('max-[679px]:basis-full'));
     assert.doesNotMatch(yapaiToolbarHtml, /card-studio-mobile-toggle|is-mobile-collapsed/);
 
     const oracleToolbarHtml = renderToStaticMarkup(
@@ -1373,7 +1373,7 @@ describe("divination settings and spread", () => {
     );
     assert.match(oracleToolbarHtml, /role="combobox"/);
     assert.equal(oracleToolbarHtml.includes('占卜设置'), false);
-    assert.ok(oracleToolbarHtml.includes('max-[680px]:flex-1'));
+    assert.ok(oracleToolbarHtml.includes('max-[679px]:flex-1'));
   });
 
   test('牌卡占卜配置构建器按当前模式和牌阵条件返回对应设置项', () => {

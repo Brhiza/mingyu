@@ -241,6 +241,7 @@ export function calculateBaziShensha(pillars: Pillars, gender?: 'male' | 'female
       ? ((nayinElement === '火' ? '戌亥' : nayinElement === '水' || nayinElement === '土' ? '辰巳' : '').includes(branch)
         ? [{ pillar: 'year', kind: '纳音', value: pillars.year.naYin, target: branch }]
         : [])
+      // 既定 Layer 3 契约：any-pair 传入岁运 target 时仅核对年月柱（见 tests/systems/bazi.test.ts）。
       : (target ? (tianLuoMode === 'any-pair' ? positions.filter((p) => p !== 'hour') : basePillars) : tianLuoMode === 'any-pair' ? positions : basePillars).flatMap((pillar) =>
         (target && tianLuoMode === 'any-pair' ? true : pillar !== position) && net[pillars[pillar].zhi] === branch
           ? [{ pillar, kind: '支' as const, value: pillars[pillar].zhi, target: branch }]

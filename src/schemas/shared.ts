@@ -1,6 +1,7 @@
 import { baziRulesSchema } from './natal-rules';
 import { z } from 'zod';
 import { supportsClassicalReferences, type Method, type MethodWithClassics } from '../method-meta';
+import { OUTPUT_LANGUAGE_PATTERN } from '../core/output-language';
 import { parseWholeSecondIso } from '../core/whole-second-iso';
 import { isBaziBirthRangeDuration } from '../systems/birth-time';
 
@@ -40,7 +41,7 @@ export function uniqueSchools<const T extends string>(schools: readonly T[]) {
 
 export const question = z.string().max(2000).optional();
 export const requiredQuestion = z.string().min(1).max(2000).regex(/\S/, '问题不能为空。');
-export const OUTPUT_LANGUAGE_PATTERN = /^[\p{L}\p{N} _()/-]+$/u;
+export { OUTPUT_LANGUAGE_PATTERN };
 export const outputLanguage = z
   .string()
   .trim()
@@ -117,9 +118,16 @@ export const comparisonPageSchema = z.object({ offset: z.number().int().min(0).o
 export const mingGuaYearBoundary = z.enum(['lichun', 'lunar-new-year']).optional()
   .describe('八宅命卦年界。默认按立春瞬时，可对照农历新年（北京时间正月初一零点）。不改变八字年柱、玄空宅运及流年。');
 
+export const measurementFields = {
+  degree: z.number().min(0).max(360),
+  northReference: z.enum(['unspecified', 'true', 'magnetic']).optional(),
+  magneticDeclinationDegrees: z.number().min(-30).max(30).optional(),
+  uncertaintyDegrees: z.number().min(0).max(45).optional(),
+};
+
 export const houseSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('mountain'), sitMountain: z.string().length(1) }).strict(),
-  z.object({ kind: z.literal('measurement'), reading: z.enum(['sit', 'door-to-interior']), degree: z.number().min(0).max(360), northReference: z.enum(['unspecified', 'true', 'magnetic']).optional(), magneticDeclinationDegrees: z.number().min(-30).max(30).optional(), uncertaintyDegrees: z.number().min(0).max(45).optional() }).strict(),
+  z.object({ kind: z.literal('measurement'), reading: z.enum(['sit', 'door-to-interior']), ...measurementFields }).strict(),
 ]);
 
 export function validComparisonPage(input: { compareCandidates?: boolean; comparisonPage?: unknown }) {

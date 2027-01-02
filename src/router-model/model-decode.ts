@@ -39,12 +39,22 @@ export function decodeBase64Int8(base64: string): Int8Array {
 export function decodeMatrix(spec: PackedLinear): DecodedMatrix;
 export function decodeMatrix(spec: PackedMatrix): DecodedMatrixWithOptionalBias;
 export function decodeMatrix(spec: PackedMatrix): DecodedMatrixWithOptionalBias {
+  const { rows, cols } = spec;
+  if (!Number.isSafeInteger(rows) || rows < 0 || !Number.isSafeInteger(cols) || cols < 0) {
+    throw new RangeError('路由模型矩阵维度无效。');
+  }
+  const w = decodeBase64Int8(spec.wInt8);
+  const scales = Float64Array.from(spec.scales);
+  const bias = spec.bias ? Float64Array.from(spec.bias) : undefined;
+  if (w.length !== rows * cols || scales.length !== rows || (bias !== undefined && bias.length !== rows)) {
+    throw new RangeError('路由模型权重长度与矩阵维度不一致。');
+  }
   return {
-    rows: spec.rows,
-    cols: spec.cols,
-    w: decodeBase64Int8(spec.wInt8),
-    scales: Float64Array.from(spec.scales),
-    ...(spec.bias && { bias: Float64Array.from(spec.bias) }),
+    rows,
+    cols,
+    w,
+    scales,
+    ...(bias && { bias }),
   };
 }
 

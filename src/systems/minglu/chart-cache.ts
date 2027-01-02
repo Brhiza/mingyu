@@ -141,7 +141,7 @@ function explicitZiweiHourKey(source: Parameters<typeof mingluZiweiKey>[0]) {
   const local = new Date(shiftUtcTimestampByTimezone(timestamp, offset));
   if (local.getUTCFullYear() < 1 || local.getUTCFullYear() > 2500) return;
   const iso = local.toISOString();
-  const localDateTime = `${local.getUTCFullYear()}${iso.slice(4, -5)}`;
+  const localDateTime = `${String(local.getUTCFullYear()).padStart(4, '0')}${iso.slice(4, -5)}`;
   const solarTerms = (source.rules?.horoscopeDivide ?? UNIVERSAL_DEFAULTS.ziwei.horoscopeDivide) === 'exact'
     ? getSolarTermPillarsAt(timestamp) : undefined;
   const key = JSON.stringify([birth, natal,

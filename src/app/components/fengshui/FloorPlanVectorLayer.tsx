@@ -1,6 +1,8 @@
 import * as React from 'react';
 import { createClientId } from '../../../lib/client-id';
 import {
+  MAX_VECTOR_OPENINGS,
+  MAX_VECTOR_ROOMS,
   getVectorRoomMeta,
   type FloorPlanVectorPlan,
   type VectorPoint,
@@ -26,6 +28,7 @@ export interface FloorPlanVectorLayerProps {
   onSelectId: (id: string | null) => void;
   onChangePlan: (next: FloorPlanVectorPlan) => void;
   onToolDone?: () => void;
+  onLimitReached?: (message: string) => void;
 }
 
 type DragAction =
@@ -43,6 +46,7 @@ export function FloorPlanVectorLayer({
   onSelectId,
   onChangePlan,
   onToolDone,
+  onLimitReached,
 }: FloorPlanVectorLayerProps) {
   const hazardArrowId = React.useId();
   const svgRef = React.useRef<SVGSVGElement | null>(null);
@@ -96,11 +100,16 @@ export function FloorPlanVectorLayer({
     if (tool === 'mainDoor' || tool === 'roomDoor' || tool === 'window') {
       event.preventDefault();
       event.stopPropagation();
+      if (plan.openings.length >= MAX_VECTOR_OPENINGS) {
+        onLimitReached?.(`户型图最多可添加 ${MAX_VECTOR_OPENINGS} 处门窗，请先删除一处门窗再继续添加。`);
+        onToolDone?.();
+        return;
+      }
       const id = createClientId('vo');
       const opening = snapOpeningToNearestWall(pt, plan, tool, id);
       onChangePlan({
         ...plan,
-        openings: [...plan.openings.slice(0, 31), opening],
+        openings: [...plan.openings, opening],
       });
       onSelectId(id);
       onToolDone?.();
@@ -177,13 +186,18 @@ export function FloorPlanVectorLayer({
     if (drag.kind === 'freehand') {
       const nextRoom = buildRoomFromFreehand(drag.points, plan.rooms.length);
       if (nextRoom) {
-        onChangePlan({
-          ...plan,
-          source: 'sketch',
-          rooms: [...plan.rooms.slice(0, 23), nextRoom],
-        });
-        onSelectId(nextRoom.id);
-        onToolDone?.();
+        if (plan.rooms.length >= MAX_VECTOR_ROOMS) {
+          onLimitReached?.(`户型图最多可添加 ${MAX_VECTOR_ROOMS} 个房间，请先删除一个房间再继续添加。`);
+          onToolDone?.();
+        } else {
+          onChangePlan({
+            ...plan,
+            source: 'sketch',
+            rooms: [...plan.rooms, nextRoom],
+          });
+          onSelectId(nextRoom.id);
+          onToolDone?.();
+        }
       }
       setDraft(null);
       setDrag(null);

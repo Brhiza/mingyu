@@ -1,14 +1,11 @@
 import { classicsPromptFields } from './shared';
 import { z } from 'zod';
-import { baziBirth, civilClock, civilDate, houseSchema, ianaZone, integer, mingGuaYearBoundary, requiredQuestionBase, uniqueArray, uniqueSchools, utcOffset, } from './shared';
+import { baziBirth, civilClock, civilDate, houseSchema, ianaZone, integer, measurementFields, mingGuaYearBoundary, requiredQuestionBase, uniqueArray, uniqueSchools, utcOffset, } from './shared';
 
 const degreeMeasurement = <const T extends [string, ...string[]]>(readingValues: T) => z.object({
   kind: z.literal('degree'),
   reading: z.enum(readingValues),
-  degree: z.number().min(0).max(360),
-  northReference: z.enum(['unspecified', 'true', 'magnetic']).optional(),
-  magneticDeclinationDegrees: z.number().min(-30).max(30).optional(),
-  uncertaintyDegrees: z.number().min(0).max(45).optional(),
+  ...measurementFields,
 }).strict();
 
 export const almanacInput = z.object({

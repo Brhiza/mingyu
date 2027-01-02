@@ -47,10 +47,21 @@ function match(recommends: string[], avoids: string[], keywords: readonly string
   const restriction = general.includes('诸事不宜') ? '诸事不宜' : general.some((item) => /[余馀]事勿取/.test(item)) && support.length === 0 ? '余事勿取，事项未列明宜项' : null;
   return { support, caution, restriction };
 }
+function parseStrictUtcDate(raw: string, path: 'startDate' | 'endDate'): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (!m) throw inputError(`日期格式无效：${raw}，请使用 YYYY-MM-DD。`, path);
+  const year = Number(m[1]), month = Number(m[2]), day = Number(m[3]);
+  const ts = Date.UTC(year, month - 1, day);
+  const check = new Date(ts);
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() + 1 !== month || check.getUTCDate() !== day) {
+    throw inputError(`不存在的公历日期：${raw}。`, path);
+  }
+  return ts;
+}
 async function calculateWithNextDay(source: Source, context?: RuntimeContext) {
   const input = { topic: source.topic, ...(source.customKeyword !== undefined ? { customKeyword: source.customKeyword } : {}), startDate: source.startDate, endDate: source.endDate, ...(source.page ? { page: source.page } : {}), ...(source.participants ? { participants: source.participants } : {}), ...(source.includeBaziMatch !== undefined ? { includeBaziMatch: source.includeBaziMatch } : {}), ...(source.screeningMode ? { screeningMode: source.screeningMode } : {}), ...(source.includeMoonPhase !== undefined ? { includeMoonPhase: source.includeMoonPhase } : {}), ...(source.weekendPreference ? { weekendPreference: source.weekendPreference } : {}), ...(source.timePreferences ? { timePreferences: source.timePreferences } : {}), ...(source.prompt ? { prompt: source.prompt } : {}) };
   const strictScreening = input.screeningMode === 'strict';
-  const start = Date.parse(`${input.startDate}T00:00:00Z`), end = Date.parse(`${input.endDate}T00:00:00Z`);
+  const start = parseStrictUtcDate(input.startDate, 'startDate'), end = parseStrictUtcDate(input.endDate, 'endDate');
   const startYear = Number(input.startDate.slice(0, 4)), endYear = Number(input.endDate.slice(0, 4));
   if (!Number.isFinite(start) || !Number.isFinite(end) || startYear < 1900 || endYear > 2100) throw inputError('日期须在 1900 至 2100 年之间。', 'startDate');
   const diff = (end - start) / 86_400_000;

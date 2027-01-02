@@ -72,10 +72,10 @@ export function ManualCardSelector({ method, drawn, spread, deck, strategy, roun
   const changeCard = strategy.manualPick ?? replaceManualCard;
   const preview = drawn.slice(0, strategy.manualPreviewLimit ?? strategy.previewLimit ?? 6);
   const layout = previewGeometry(method, spread.cardCount);
-  const grid = layout?.grid ?? 'grid-cols-[repeat(auto-fit,_minmax(88px,_118px))] justify-center max-[680px]:grid-cols-3';
+  const grid = layout?.grid ?? 'grid-cols-[repeat(auto-fit,_minmax(88px,_118px))] justify-center max-[679px]:grid-cols-3';
   return <div className={cardTableSurfaceClass}>
     <div className="workspace-ui-form-body card-studio-manual-wrap w-[min(100%,_640px)]">
-      <div className={`tarot-manual-preview-row grid w-full min-w-0 gap-3 max-[680px]:gap-2 ${grid}`} data-count={drawn.length}>
+      <div className={`tarot-manual-preview-row grid w-full min-w-0 gap-3 max-[679px]:gap-2 ${grid}`} data-count={drawn.length}>
         {preview.map((card, index) => <div key={index} className="grid min-w-0 justify-items-center gap-1"
           style={layout?.areas && { gridArea: layout.areas[index] }}>
           {layout && <span className="text-center text-xs">{index + 1}. {spread.positions[index]}</span>}

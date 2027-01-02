@@ -1,3 +1,5 @@
+import { waitFor } from './abort';
+
 const EMPTY_BYTES = new Uint8Array(0);
 
 export async function readStreamWithLimit(
@@ -17,7 +19,7 @@ export async function readStreamWithLimit(
       signal.throwIfAborted();
     }
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = signal ? await waitFor(reader.read(), signal) : await reader.read();
       signal?.throwIfAborted();
       if (done) break;
       total += value.byteLength;
@@ -29,7 +31,7 @@ export async function readStreamWithLimit(
     }
   } finally {
     signal?.removeEventListener('abort', cancel);
-    reader.releaseLock();
+    try { reader.releaseLock(); } catch {}
   }
   if (chunks.length === 0) return EMPTY_BYTES;
   if (chunks.length === 1) return chunks[0]!;

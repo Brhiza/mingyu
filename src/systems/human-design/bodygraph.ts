@@ -97,6 +97,7 @@ const BASES_PER_GATE = 6 * 6 * 6 * 5;
 const MANDALA_START_INDEX = RAVE_MANDALA_START_DEG * BASES_PER_DEGREE;
 
 function mandalaIndex(lonDeg: number) {
+  if (!Number.isFinite(lonDeg)) throw new RangeError('人类图黄经必须为有限数值。');
   const lon = Math.abs(lonDeg) <= 720 ? lonDeg : lonDeg % 360;
   let index = Math.floor(lon * BASES_PER_DEGREE);
   if (lon < index / BASES_PER_DEGREE) index--;

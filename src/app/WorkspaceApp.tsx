@@ -1,4 +1,4 @@
-import { Suspense, lazy, memo, useEffect, useRef } from 'react';
+import { Suspense, lazy, memo, useCallback, useEffect, useRef } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import { APP_SEAL_CHAR } from '../brand-config';
 import { WorkspaceProvider } from './contexts/WorkspaceContext';
@@ -81,7 +81,7 @@ export function WorkspaceApp() {
   const { showSkinLogo, skinLogoUrl, logoLoaded, setLoadedLogoUrl, setFailedLogoUrl } = appearance;
   const { showMobileBottomBar, edgeSwipeEnabled, handleMobileBack } = browser;
 
-  const renderBrandSeal = (variant: 'nav' | 'hero' = 'nav') => {
+  const renderBrandSeal = useCallback((variant: 'nav' | 'hero' = 'nav') => {
     const imgNode = showSkinLogo && skinLogoUrl ? (
       <img
         src={skinLogoUrl}
@@ -105,7 +105,7 @@ export function WorkspaceApp() {
       <span>{APP_SEAL_CHAR}</span>
       {imgNode}
     </span>;
-  };
+  }, [showSkinLogo, skinLogoUrl, logoLoaded, setLoadedLogoUrl, setFailedLogoUrl]);
 
   const resultView = activeRoute === 'result';
   const chatView = activeRoute === 'chat';

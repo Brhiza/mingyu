@@ -26,12 +26,15 @@ export function mergeRangeMetrics(first: Record<string, RangeMetric>, second: Re
     const previous = first[key];
     if (!previous) return [key, next];
     const anchor = bandAnchorKey(key, next.circularPeriod);
+    if (anchor && (!first[anchor] || !second[anchor])) {
+      throw new Error('迁移线带宽缺少中点锚点指标。');
+    }
     return [key, anchor ? mergeShiftedMetric(previous, next, circularShift(first[anchor], second[anchor])) : mergeRangeMetric(previous, next)];
   }));
 }
 
 export function validateRangeMetric(value: RangeMetric) {
-  if (!value) return value;
+  if (!value) return false;
   const { first, last, min, max, circularPeriod } = value;
   return [first, last, min, max].every(Number.isFinite)
     && min <= first && first <= max && min <= last && last <= max

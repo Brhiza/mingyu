@@ -267,6 +267,14 @@ export function predictMultiTaskFromTokens(tokens: readonly string[]): MultiTask
 
 const PREDICTION_CACHE = new Map<string, MultiTaskPrediction>();
 const MAX_PREDICTION_CACHE_KEY_LEN = 512;
+const MAX_NEURAL_QUERY_CHARS = 2048;
+
+function boundNeuralQuery(query: string): string {
+  if (query.length <= MAX_NEURAL_QUERY_CHARS) return query;
+  const codePoints = Array.from(query);
+  if (codePoints.length <= MAX_NEURAL_QUERY_CHARS) return query;
+  return `${codePoints.slice(0, 1536).join('')} ${codePoints.slice(-512).join('')}`;
+}
 
 function cloneHeadPrediction<T extends string>(head: HeadPrediction<T>): HeadPrediction<T> {
   return { ...head, probs: { ...head.probs } };
@@ -301,15 +309,16 @@ export function predictQueryMultiTask(
       return cloneMultiTaskPrediction(cached);
     }
   }
+  const boundedQuery = boundNeuralQuery(query);
+  const prep = boundedQuery === query && prepared ? prepared : prepareQuery(boundedQuery);
   const input: RouterInput = {
-    query,
+    query: boundedQuery,
     birthTimeStatus: options.birthTimeStatus as RouterInput['birthTimeStatus'],
     traditionPref: options.traditionPref as RouterInput['traditionPref'],
     depthPref: options.depthPref as RouterInput['depthPref'],
     hasManualCast: options.hasManualCast,
     hasHouseFacing: options.hasHouseFacing,
   };
-  const prep = prepared ?? prepareQuery(query);
   const tokens = collectFeatureTokens(input, prep);
   const result = predictMultiTaskFromTokens(tokens);
   if (canCache) {
@@ -335,14 +344,15 @@ export function embedQuery(query: string): Float32Array {
     if (cached) {
       EMBED_CACHE.delete(clean);
       EMBED_CACHE.set(clean, cached);
-      return cached;
+      return cached.slice();
     }
   }
 
   const rt = ensureDecoded();
   const s = rt.scratch;
-  const prep = prepareQuery(clean);
-  const tokens = collectFeatureTokens({ query: clean }, prep);
+  const bounded = boundNeuralQuery(clean);
+  const prep = prepareQuery(bounded);
+  const tokens = collectFeatureTokens({ query: bounded }, prep);
   runPureTextBranches(rt, tokens);
 
   let out: Float32Array;
@@ -373,6 +383,7 @@ export function embedQuery(query: string): Float32Array {
       if (oldest !== undefined) EMBED_CACHE.delete(oldest);
     }
     EMBED_CACHE.set(clean, out);
+    return out.slice();
   }
   return out;
 }

@@ -113,7 +113,7 @@ export function ScrollableCardDeckPanel({ fanCount, pickedIndices, isShuffling, 
   return <div className={`tarot-arc-fan-panel my-1 w-full overflow-hidden rounded-xl border border-border bg-muted p-2.5 text-center`}>
     <div className="tarot-arc-fan-head mb-1 flex items-center justify-between gap-2 px-0.5 min-w-0">
       <div className="card-deck-active-status inline-flex items-center gap-1.5 min-w-0 flex-auto">
-        <span className="tarot-arc-fan-hint text-[12px] font-semibold text-content-secondary text-left min-w-0 overflow-hidden text-ellipsis whitespace-nowrap max-[680px]:text-[11.5px]">{`待抽：${nextPositionName}`}</span>
+        <span className="tarot-arc-fan-hint text-[12px] font-semibold text-content-secondary text-left min-w-0 overflow-hidden text-ellipsis whitespace-nowrap max-[679px]:text-[11.5px]">{`待抽：${nextPositionName}`}</span>
         <span className="card-deck-active-badge inline-flex items-center shrink-0 p-0 rounded-none bg-transparent border-0 text-muted-foreground text-[11px] font-medium tabular-nums whitespace-nowrap" data-testid="deck-active-badge">
           {isShuffling
             ? '洗牌中…'
@@ -146,7 +146,7 @@ export function ScrollableCardDeckPanel({ fanCount, pickedIndices, isShuffling, 
     </div> : <div className="card-deck-rail-wrap relative w-full min-w-0">
       <div {...scrub.handlers}
         ref={setStageEl}
-        className={`card-deck-fan-stage relative select-none w-full touch-pan-y px-2.5 pt-7 pb-2 outline-none cursor-grab max-[680px]:px-1.5 max-[680px]:pt-5.5 max-[680px]:pb-1.5${isScrubbing ? ' is-scrubbing' : ''}`}
+        className={`card-deck-fan-stage relative select-none w-full touch-pan-y px-2.5 pt-7 pb-2 outline-none cursor-grab max-[679px]:px-1.5 max-[679px]:pt-5.5 max-[679px]:pb-1.5${isScrubbing ? ' is-scrubbing' : ''}`}
         tabIndex={0} role="slider" aria-label="滑动切换弹起的牌" aria-valuemin={1} aria-valuemax={fanCount}
         aria-valuenow={activeIndex !== null ? activeIndex + 1 : undefined}
         onKeyDown={(e) => {

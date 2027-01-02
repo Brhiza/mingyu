@@ -69,8 +69,8 @@ export function JinkoujueStudio({ mode, branch, numberValue, previewPayload, tim
       <ChartField value={mode} labels={JINKOUJUE_MODES} onChange={onChangeMode} />
       <DivinationSettingsButton method="jinkoujue" />
     </div>}>
-    {mode === 'branch' ? <div className="jkj-branch-split w-full grid grid-cols-[236px_minmax(0,_1fr)] items-center gap-6 max-[680px]:grid-cols-[minmax(0,_1fr)] max-[680px]:gap-3.5">
-      <div className="jkj-branch-wheel relative mx-auto w-59 h-59 rounded-[50%] border border-dashed border-[color-mix(in_srgb,_var(--secondary)_44%,_transparent)] max-[680px]:w-56 max-[680px]:h-56" role="group" aria-label="十二地支选地分">
+    {mode === 'branch' ? <div className="jkj-branch-split w-full grid grid-cols-[236px_minmax(0,_1fr)] items-center gap-6 max-[679px]:grid-cols-[minmax(0,_1fr)] max-[679px]:gap-3.5">
+      <div className="jkj-branch-wheel relative mx-auto w-59 h-59 rounded-[50%] border border-dashed border-[color-mix(in_srgb,_var(--secondary)_44%,_transparent)] max-[679px]:w-56 max-[679px]:h-56" role="group" aria-label="十二地支选地分">
         <div className={`jkj-wheel-center inset-1/3 grid place-content-center rounded-full border border-border bg-popover text-center absolute`}>
           <strong>{`${branch}位`}</strong>
           <small>地分</small>

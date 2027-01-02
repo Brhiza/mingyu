@@ -228,7 +228,7 @@ function analyzeZiweiFacet(
   const triadGood = [...new Set(triadPalaces.filter((p) => p.index !== primary.index).flatMap((p) => [...p.minorStars, ...p.adjectiveStars]).filter((s) => spec.goodAux.includes(s.name)).map((s) => s.name))];
   const triadBad = [...new Set(triadPalaces.filter((p) => p.index !== primary.index).flatMap((p) => [...p.minorStars, ...p.adjectiveStars]).filter((s) => spec.badAux.includes(s.name)).map((s) => s.name))];
 
-  if (localBad.some((s) => s === '地空' || s === '地劫' || VOID_STARS.has(s))) {
+  if (localBad.some((s) => VOID_STARS.has(s))) {
     negSignals.push(`${primary.name}逢${localBad.filter((s) => VOID_STARS.has(s)).join('/')}`);
   } else if (localBad.length) {
     negSignals.push(`${primary.name}坐煞(${localBad.slice(0, 2).join('、')})`);

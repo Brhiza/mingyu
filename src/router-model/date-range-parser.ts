@@ -137,7 +137,7 @@ export function stripBirthYearMentions(text: string, refYear: number): string {
 
 export function resolveYear(term: string | undefined, reference: number, fallbackOffset = 0): number {
   if (!term) return reference + fallbackOffset;
-  return term in RELATIVE_YEAR ? reference + RELATIVE_YEAR[term] : Number(term);
+  return Object.hasOwn(RELATIVE_YEAR, term) ? reference + RELATIVE_YEAR[term] : Number(term);
 }
 
 export function resolveLunarTarget(text: string, ref: TargetDate, { minYear, maxYear }: YearRange): TargetDate | undefined {
@@ -388,7 +388,9 @@ export function extractSeasonalMonths(text: string, ref: TargetDate, monthWindow
     const afterEnd = text.slice((yearEndMatch.index ?? 0) + yearEndMatch[0].length);
     const rangeEndMatch = afterEnd.match(/^\s*(?:至|到|—|-|~)\s*(?:(?<endYear>[12]\d{3})\s*年?|(?<endRel>明年|后年))/);
     const through = rangeEndMatch ? resolveYear(rangeEndMatch.groups?.endYear ?? rangeEndMatch.groups?.endRel, ref.year) : targetYear;
-    return monthWindow((through - targetYear) * 12 + 13 - startMonth, 0, { year: targetYear, month: startMonth });
+    const monthCount = (through - targetYear) * 12 + 13 - startMonth;
+    if (monthCount <= 0) return [];
+    return monthWindow(Math.min(monthCount, 2412), 0, { year: targetYear, month: startMonth });
   }
   return [];
 }

@@ -169,7 +169,8 @@ function normalizeAstroBirth(
   opts: NormalizeToolInputOptions,
   shape: Extract<BirthShape, { kind: 'astro' }>,
 ) {
-  if (out.calendar === 'lunar' || out.calendar === '农历' || out.calendar === '阴历' || out.leapMonth === true) {
+  const calendarLabel = typeof out.calendar === 'string' ? out.calendar.trim().toLowerCase() : undefined;
+  if (calendarLabel === 'lunar' || calendarLabel === '农历' || calendarLabel === '阴历' || out.leapMonth === true) {
     normalizationError('此方法需要公历出生日期。', 'calendar');
   }
 

@@ -183,7 +183,7 @@ export function BoardDetailUnifiedTrigger({
       </div>
       {open ? (
         <Dialog open={open} onOpenChange={setOpen}>
-          <DialogContent className="max-w-[820px]" aria-label={dialogTitle}>
+          <DialogContent aria-describedby={undefined} className="max-w-[820px]" aria-label={dialogTitle}>
             <DialogHeader>
               <DialogTitle>{dialogTitle}</DialogTitle>
             </DialogHeader>

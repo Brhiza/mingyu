@@ -24,7 +24,7 @@ export function hasUncertainTimeSignal(method: Method, promptText: string, meta?
   if (meta?.uncertainTime !== undefined) return meta.uncertainTime;
   if (method === 'astrolabe-synastry') return false;
   if (method === 'astrolabe-range' || method === 'qizheng-range') return true;
-  if (method === 'bazi-reverse') return /候选\s*(?:[2-9]|\d{2,})|候选范围[^\n]*(?:[2-9]|\d{2,})|【候选范围】\s*共\s*(?:[2-9]|\d{2,})\s*段/.test(promptText);
+  if (method === 'bazi-reverse') return /候选\s*(?:[2-9]|\d{2,})\b|【候选范围】\s*共\s*(?:[2-9]|\d{2,})\s*段|共\s*(?:[2-9]|\d{2,})\s*段(?:候选|（东八区)|(?:[2-9]|\d{2,})\s*个候选范围/.test(promptText);
   return /(?:【区间分支\s*1】|【分支\s*1】|【稳定与候选】|【候选时段|【出生时间交集】|【合参出生候选\s*\d+】|该区间并非确定出生时刻|不能将任一候选当作确定出生时刻|出生时段未定|当前出生时刻未锁定单一确切瞬时)/.test(
     promptText,
   );

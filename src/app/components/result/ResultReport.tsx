@@ -77,7 +77,7 @@ export function ResultReport({ board, question, inDialog }: { board: Board; ques
         </Button>
       </div>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-[900px]">
+        <DialogContent aria-describedby={undefined} className="max-w-[900px]">
           <DialogHeader><DialogTitle>详细报告与推演依据</DialogTitle></DialogHeader>
           <DialogBody>
             <BoardDetailTabsDialogBody

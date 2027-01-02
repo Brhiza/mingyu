@@ -116,7 +116,19 @@ export async function encodeToken(bytes: Uint8Array<ArrayBuffer>, rebuild: boole
 
 export function encodeRebuildToken(recipe: Uint8Array<ArrayBuffer>, digest: string): Promise<string> {
   // The 43 ASCII digest bytes occupy the last JSON field, immediately before the closing quote and brace.
-  encoder.encodeInto(digest, recipe.subarray(recipe.length - REBUILD_DIGEST_PLACEHOLDER.length - 2));
+  const target = recipe.subarray(recipe.length - REBUILD_DIGEST_PLACEHOLDER.length - 2);
+  if (
+    digest.length !== REBUILD_DIGEST_PLACEHOLDER.length
+    || target.length !== REBUILD_DIGEST_PLACEHOLDER.length + 2
+    || target[target.length - 2] !== 34
+    || target[target.length - 1] !== 125
+  ) {
+    throw new DomainError('INTERNAL_ERROR', '追问令牌摘要占位格式无效。', { path: 'repromptToken' });
+  }
+  const { written } = encoder.encodeInto(digest, target);
+  if (written !== REBUILD_DIGEST_PLACEHOLDER.length) {
+    throw new DomainError('INTERNAL_ERROR', '追问令牌摘要写入长度无效。', { path: 'repromptToken' });
+  }
   return encodeToken(recipe, true);
 }
 
@@ -166,6 +178,9 @@ export function setCachedRebuildDigest(data: object, envelopeKey: string, digest
 
 export async function digestRebuildSnapshot(json: string, timingMode?: RebuildTimingMode, bytes?: Uint8Array<ArrayBuffer>): Promise<string> {
   // d2 appends timingMode after data. Reuse the base snapshot serialization used to select d1 or d2.
+  if (timingMode !== undefined && (json.length < 2 || !json.endsWith('}'))) {
+    throw new DomainError('INTERNAL_ERROR', '追问令牌快照结构无效，无法生成摘要。', { path: 'repromptToken' });
+  }
   const input = timingMode === undefined ? bytes ?? encoder.encode(json)
     : encoder.encode(`${json.slice(0, -1)},"timingMode":${JSON.stringify(timingMode)}}`);
   return bytesToBase64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', input)));

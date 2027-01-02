@@ -430,7 +430,7 @@ export function scanPeriodEvents(input: ScanInput, sharedSamples?: PeriodSampleC
     }
     for (const { target, rule, angle } of aspects) {
       const a = wrap(wrap(before - target.longitude) - angle), b = wrap(wrap(after - target.longitude) - angle);
-      if (Math.sign(a) === Math.sign(b) || (right === input.endUtcMs && nearZero(b)) || Math.abs(b - a) >= 180) continue;
+      if ((Math.sign(a) === Math.sign(b) && !nearZero(a) && !nearZero(b)) || (right === input.endUtcMs && nearZero(b)) || Math.abs(b - a) >= 180) continue;
       const residual = (time: number) => wrap(wrap(at(time, [name]).get(name)! - target.longitude) - angle);
       const crossing = nearZero(a) ? left : nearZero(b) ? right
         : input.sample || hasSubsecondBounds ? bisect(left, right, residual) : aspectRoot(left, right, residual, a, b);

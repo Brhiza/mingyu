@@ -27,7 +27,7 @@ export function ResultReadingSchools({ session }: { session: ResultSession }) {
       解读流派{count ? ` · ${count}` : ''}
     </Button>
     {open && <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-w-[560px]">
+      <DialogContent aria-describedby={undefined} className="max-w-[560px]">
         <DialogHeader><DialogTitle>{methodLabels[method]} · 原盘换解读</DialogTitle></DialogHeader>
         <DialogBody>
           <React.Suspense fallback={<div className="py-4 text-xs text-muted-foreground">正在加载流派选项…</div>}>

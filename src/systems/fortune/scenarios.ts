@@ -286,7 +286,7 @@ export function buildDayPeriodRhythm(
 ): DayPeriodSlice[] {
   if (!hours?.length) return [];
 
-  return scenariosData.dayPeriods.filter(p => hours.some(h => !h.generalOnly && p.matchRanges.includes(h.shichenRange))).map(({ key, label, matchRanges }) => {
+  return scenariosData.dayPeriods.filter(p => hours.some(h => !h.generalOnly && p.matchRanges.includes(h.shichenRange))).flatMap(({ key, label, matchRanges }) => {
     const slice = hours.filter(h => !h.generalOnly && matchRanges.includes(h.shichenRange));
     const range = `${slice[0]!.range.split('-')[0]}–${slice.at(-1)!.range.split('-')[1]}`;
     // 每个时辰原有权重相同。若中途交运或出生，先在同一时辰内按有效时长汇总。
@@ -296,6 +296,7 @@ export function buildDayPeriodRhythm(
       if (!duration) return [];
       return [group.reduce((sum, h) => sum + h.durationSeconds * h.score, 0) / duration];
     });
+    if (!scores.length) return [];
     const avg = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
     const usable = slice.filter(h => h.rating !== '慎');
     const status: DayPeriodSlice['status'] = !usable.length ? '谨' : avg >= 77 ? '旺' : avg >= 62 ? '平' : '谨';
@@ -313,8 +314,8 @@ export function buildDayPeriodRhythm(
           ? `${bestRange} 最顺`
           : range;
 
-    return { key: key as DayPeriodSlice['key'], label, range, score: avg, status, tone, highlightHour,
-      summary: scenariosData.periodSummaries[tone] };
+    return [{ key: key as DayPeriodSlice['key'], label, range, score: avg, status, tone, highlightHour,
+      summary: scenariosData.periodSummaries[tone] }];
   });
 }
 

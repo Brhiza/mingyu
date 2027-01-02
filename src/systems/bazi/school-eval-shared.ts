@@ -72,6 +72,8 @@ export interface BaziChartForSchoolEval {
     primaryReason?: string;
     favorableWuxing: string[];
     unfavorableWuxing: string[];
+    primaryFavorableWuxing?: string;
+    primaryUnfavorableWuxing?: string;
     incrementStatus: string;
     clarityProfile?: UsefulGodClarityProfile;
     storehouseProfile?: StorehouseProfile;

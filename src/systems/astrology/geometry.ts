@@ -12,6 +12,9 @@ export function hasDegenerateAxes(latitude: number): boolean {
 }
 
 export function chartAxesAt(engine: Engine, jd: number, latitude: number, longitude: number) {
+  if (!Number.isFinite(jd) || !Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude)) {
+    throw inputError('星盘计算需要有效儒略日与经纬度（|纬度| ≤ 90°）。', 'birth.latitude');
+  }
   if (hasDegenerateAxes(latitude)) return { axes: null, degeneracyReason: polarAxisDegeneracy };
   const axes = angles(engine.data, jd, latitude, canonicalMeridian(longitude));
   const [, , armc, eps] = axes;
@@ -94,6 +97,9 @@ export function westernChartAt(engine: Engine, jd: number, latitude: number, lon
   if (!axes) throw inputError(degeneracyReason ?? polarAxisDegeneracy, 'birth.latitude');
   longitude = canonicalMeridian(longitude);
   const chart = engine.chartAt(jd, latitude, longitude, options);
+  if (!Number.isFinite(chart.angles.asc) || !Number.isFinite(chart.angles.mc)) {
+    throw inputError('星盘四轴计算结果无效，请核对出生时刻与纬度。', 'birth.latitude');
+  }
   // Refine near-station velocities consistently for full engines; skip minimal stubs without longitude().
   if (typeof engine.longitude === 'function') {
     const calc = options.topocentric ? { ...options, observer: options.observer ?? { lat: latitude, lonEast: longitude, altM: 0 } } : options;

@@ -72,7 +72,10 @@ function endpoint(baseUrl: string, path: string) {
 
 function headers(apiKey?: string, json = true): HeadersInit {
   const token = apiKey?.trim();
-  if (token && /\s/.test(token)) throw new Error('模型密钥不能包含空白字符。');
+  if (token) {
+    if (/\s/.test(token)) throw new Error('模型密钥不能包含空白字符。');
+    if (!/^[!-~]+$/.test(token)) throw new Error('模型密钥须使用 ASCII 字符。');
+  }
   return { ...(json ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) };
 }
 
@@ -84,9 +87,15 @@ export async function listModels(config: Pick<AiConfig, 'baseUrl' | 'apiKey'>, f
   const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
   try {
     requestSignal.throwIfAborted();
-    const response = await waitFor(fetcher(endpoint(config.baseUrl, 'models'), {
+    let accepted = false;
+    const responsePromise = fetcher(endpoint(config.baseUrl, 'models'), {
       headers: headers(config.apiKey, false), credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: requestSignal,
-    }), requestSignal);
+    });
+    void responsePromise.then((late) => {
+      if (!accepted && requestSignal.aborted) void late?.body?.cancel?.().catch?.(() => undefined);
+    }, () => undefined);
+    const response = await waitFor(responsePromise, requestSignal);
+    accepted = true;
     if (!response.ok) {
       void response.body?.cancel().catch(() => undefined);
       throw new Error(`获取模型失败（HTTP ${response.status}）。`);
@@ -94,7 +103,12 @@ export async function listModels(config: Pick<AiConfig, 'baseUrl' | 'apiKey'>, f
     const bytes = response.body
       ? await readStreamWithLimit(response.body, MODEL_LIST_MAX_BYTES, () => new Error('模型列表响应超过 2 MiB，请手动填写模型名称。'), requestSignal)
       : new Uint8Array();
-    const result = JSON.parse(new TextDecoder().decode(bytes)) as { data?: unknown };
+    let result: { data?: unknown };
+    try {
+      result = JSON.parse(new TextDecoder().decode(bytes)) as { data?: unknown };
+    } catch {
+      throw new Error('模型列表响应不是有效 JSON，请手动填写模型名称。');
+    }
     if (!Array.isArray(result?.data)) throw new Error('模型列表格式不受支持，请手动填写模型名称。');
     return [...new Set(result.data.flatMap((item: unknown) => item && typeof item === 'object' && 'id' in item && typeof item.id === 'string' && item.id ? [item.id] : []))].sort();
   } catch (error) {

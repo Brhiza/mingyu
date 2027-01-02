@@ -1,13 +1,13 @@
 import * as React from 'react';
 import { ChunkErrorBoundary } from '../components/WorkspaceSkeleton';
-import { useWorkspace } from '../contexts/WorkspaceContext';
+import { useWorkspaceShell } from '../contexts/WorkspaceContext';
 
 const CasesDrawer = React.lazy(() =>
   import('../components/CasesDrawer').then((m) => ({ default: m.CasesDrawer })),
 );
 
-export function WorkspaceCaseDrawer() {
-  const { casesStore, dialogs, selection, execution, openNewCase, closeModalAndNavigate } = useWorkspace();
+export const WorkspaceCaseDrawer = React.memo(function WorkspaceCaseDrawer() {
+  const { casesStore, dialogs, selection, execution, openNewCase, closeModalAndNavigate } = useWorkspaceShell();
   const { personalCases } = casesStore;
   const { handleFillCase, closeCasesDrawer, setCaseEditorState, drawerTab, drawerFillTarget } = dialogs;
   const { handleToggleCasePin, handleDeleteCase } = selection;
@@ -35,4 +35,4 @@ export function WorkspaceCaseDrawer() {
         ) : null}
     </>
   );
-}
+});

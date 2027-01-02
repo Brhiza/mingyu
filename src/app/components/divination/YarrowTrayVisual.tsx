@@ -86,7 +86,7 @@ export function YarrowTrayVisual({ yarrowYaos, selectedSplit, lastDayangDetail, 
           {`第 ${selectedSplit} 策`}
         </span> : null}
         <div {...scrub.handlers}
-          className={`yarrow-mat-stalks select-none flex items-center justify-center gap-[2.5px] w-full max-w-full px-1 pt-3.5 pb-1.5 touch-pan-y outline-none focus-visible:rounded-[10px] max-[680px]:gap-[1.5px] max-[680px]:px-0.5 max-[680px]:pt-3 max-[680px]:pb-1${activeSplitInfo ? ' is-split' : ''}${splitInteractive ? ' is-interactive' : ''
+          className={`yarrow-mat-stalks select-none flex items-center justify-center gap-[2.5px] w-full max-w-full px-1 pt-3.5 pb-1.5 touch-pan-y outline-none focus-visible:rounded-[10px] max-[679px]:gap-[1.5px] max-[679px]:px-0.5 max-[679px]:pt-3 max-[679px]:pb-1${activeSplitInfo ? ' is-split' : ''}${splitInteractive ? ' is-interactive' : ''
             }`} tabIndex={doneCount < 6 ? 0 : undefined} role="slider" aria-label="滑动调整大衍分二位置，点击弹起竹策演爻"
           aria-valuemin={minSplit} aria-valuemax={maxSplit} aria-valuenow={selectedSplit}
           onKeyDown={(e) => {
@@ -114,7 +114,7 @@ export function YarrowTrayVisual({ yarrowYaos, selectedSplit, lastDayangDetail, 
             const isEdgeMuted = isWaitingPick && (idx < minSplit - 1 || idx > maxSplit - 1);
 
             return <StudioButton key={idx} disabled={!splitInteractive} data-active={isFocused ? 'true' : undefined}
-              className={`yarrow-single-reed [flex:1_1_3px] max-w-[5px] min-w-0.5 h-10.5 p-0 border-0 rounded-[2px] [transition:transform_0.14s_ease,_margin_0.2s_ease,_filter_0.14s_ease,_opacity_0.16s_ease] max-[680px]:min-w-0.5 max-[680px]:h-9.5${isFocused ? ' is-focused' : ''}${isNear1 ? ' is-near-1' : isNear2 ? ' is-near-2' : ''
+              className={`yarrow-single-reed [flex:1_1_3px] max-w-[5px] min-w-0.5 h-10.5 p-0 border-0 rounded-[2px] [transition:transform_0.14s_ease,_margin_0.2s_ease,_filter_0.14s_ease,_opacity_0.16s_ease] max-[679px]:min-w-0.5 max-[679px]:h-9.5${isFocused ? ' is-focused' : ''}${isNear1 ? ' is-near-1' : isNear2 ? ' is-near-2' : ''
                 }${isRightBundle ? ' is-right-bundle' : ''}${isPreviewGap ? ' is-preview-gap' : ''
                 }${isRightHalf ? ' is-right-half' : ''}${isSplitGap ? ' is-split-gap' : ''}${isEdgeMuted ? ' is-edge-muted' : ''
                 }`}

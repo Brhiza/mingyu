@@ -68,7 +68,7 @@ export function MeihuaStudio({ mode, numberValue, charText, charLeft = '', charR
           onChangeSoundCount(String(parsedSoundCount + 1));
         }}>
         {gongPulseKey > 0 ? <span key={gongPulseKey} className="mh-sound-ripple absolute inset-[-4px] pointer-events-none rounded-full border-[2px] border-primary-strong animate-[gongRippleWave_0.6s_ease-out_forwards]" aria-hidden="true" /> : null}
-        <strong className="mh-sound-gong-count font-serif text-[28px] font-bold leading-[1.05] text-primary-strong max-[680px]:text-[24px]">{parsedSoundCount > 0 ? parsedSoundCount : '磬'}</strong>
+        <strong className="mh-sound-gong-count font-serif text-[28px] font-bold leading-[1.05] text-primary-strong max-[679px]:text-[24px]">{parsedSoundCount > 0 ? parsedSoundCount : '磬'}</strong>
         <small>{parsedSoundCount > 0 ? `已闻 ${parsedSoundCount} 声 · 续击` : '轻击闻声计数'}</small>
       </StudioButton>
       <div className="mh-sound-inline-controls flex items-center justify-center gap-2">
@@ -144,7 +144,7 @@ export function MeihuaStudio({ mode, numberValue, charText, charLeft = '', charR
         <p className="m-0 text-center text-xs text-muted-foreground">{`共 ${charCount} 字：11 字以上自动前后平分起卦`}</p>
       ) : null}
     </div>}
-    {mode === 'direction' ? <div className="mh-direction-split w-full grid grid-cols-[minmax(250px,_0.9fr)_minmax(0,_1.1fr)] items-center gap-5.5 max-[680px]:grid-cols-[minmax(0,_1fr)] max-[680px]:gap-3.5">
+    {mode === 'direction' ? <div className="mh-direction-split w-full grid grid-cols-[minmax(250px,_0.9fr)_minmax(0,_1.1fr)] items-center gap-5.5 max-[679px]:grid-cols-[minmax(0,_1fr)] max-[679px]:gap-3.5">
       <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="梅花八方取象罗盘">
         {COMPASS_ORDER.map((id) => {
           const item = MEIHUA_DIRECTIONS.find(({ value }) => value === id);

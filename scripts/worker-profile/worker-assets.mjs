@@ -23,8 +23,17 @@ export async function prepareWorkerAssets(root, homeClosureFiles, workerInputs) 
   const offlineManifest = JSON.parse(await readFile(join(root, 'dist/pwa-offline-manifest.json'), 'utf8'));
   assert.match(String(offlineManifest.version ?? ''), /^[a-f0-9]{8}$/, 'pwa-offline-manifest.json version 格式无效');
   assert.ok(isCompleteOfflineCore(offlineManifest.coreAssets, offlineManifest.shellAssets), 'pwa-offline-manifest.json 核心资源不完整或重复');
-  assert.deepEqual(new Set(offlineManifest.shellAssets), new Set([...homeClosureFiles].map((file) => `/${file}`)),
-    '离线清单中的核心壳必须覆盖首页静态闭包');
+  const shellAssetSet = new Set(offlineManifest.shellAssets);
+  const homeClosureUrls = new Set([...homeClosureFiles].map((file) => `/${file}`));
+  for (const url of homeClosureUrls) {
+    assert.ok(shellAssetSet.has(url), `离线清单中的核心壳必须覆盖首页静态闭包：${url}`);
+  }
+  // 除首页静态闭包外，仅允许纳入纯壳离线必需的 PwaStatusBar / PortalModalsHost 及其静态依赖，防止 shellAssets 无序膨胀。
+  const extraShellAssets = [...shellAssetSet].filter((url) => !homeClosureUrls.has(url));
+  assert.ok(
+    extraShellAssets.length <= 6,
+    `离线清单中的额外核心壳资源超出上限（${extraShellAssets.length} > 6）：${extraShellAssets.join(', ')}`,
+  );
   assert.ok(Array.isArray(offlineManifest.characterAssets) && offlineManifest.characterAssets.length > 0, 'pwa-offline-manifest.json 缺少 characterAssets');
   for (const item of offlineManifest.characterAssets) {
     assert.ok(

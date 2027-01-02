@@ -19,7 +19,7 @@ export function CardSpreadSlots<Card extends { id: number }>({ deck, positions, 
   const coveredRow = mode === 'covered' || (mode === 'revealed' && deck === 'oracle');
   const row = coveredRow ? 'tarot-preview-cards-row' : 'tarot-interactive-spread-row';
   return <div className={layout ? cn(row, 'grid w-full min-w-0 gap-2', layout.grid) : cn(row, 'grid w-full grid-cols-3 justify-center gap-2 min-[680px]:grid-cols-[repeat(auto-fit,minmax(88px,118px))] min-[680px]:gap-3',
-    count === 1 && 'max-[680px]:grid-cols-[minmax(96px,120px)]',
+    count === 1 && 'max-[679px]:grid-cols-[minmax(96px,120px)]',
     count <= 3 && 'min-[680px]:grid-cols-[repeat(auto-fit,minmax(104px,120px))] min-[680px]:gap-4')} data-count={count}>
     {positions.map((position, index) => {
       const card = cards[index];

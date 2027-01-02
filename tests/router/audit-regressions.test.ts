@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { extractBirthProfiles } from '../../src/router-model/birth-extractor';
+import { extractSeasonalMonths, resolveYear } from '../../src/router-model/date-range-parser';
 import { matchExplicitMethod } from '../../src/router-model/feature-intents';
 import { inferFortuneScope } from '../../src/router-model/fortune-scope';
 import { normalizeQuery } from '../../src/router-model/feature-query';
+import { scoreLocalMethodHistory } from '../../src/router-model/local-preferences';
+import { decodeMatrix } from '../../src/router-model/model-decode';
+import { embedQuery, predictQueryMultiTask } from '../../src/router-model/neural-inference';
+import { parseCalendarNumber } from '../../src/router-model/text-patterns';
 import { inferFloorPlanFromRgba } from '../../src/app/components/fengshui/floorplan-vision-engine';
 import { extractSlots } from '../../src/router-model/slot-ner-inference';
 
@@ -113,5 +118,58 @@ describe('audit regressions: router, date parsing, vision, and slot NER', () => 
 
     const baby = extractBirthProfiles('27年1月1日10点出生男孩');
     assert.equal(baby.profiles[0]?.year, 2027);
+  });
+
+  test('parseCalendarNumber, resolveYear, and local history ignore prototype keys', () => {
+    for (const key of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      assert.ok(Number.isNaN(parseCalendarNumber(key)));
+      assert.ok(Number.isNaN(resolveYear(key, 2026)));
+      assert.equal(scoreLocalMethodHistory(key as never, {}), 0);
+    }
+    assert.ok(Number.isNaN(parseCalendarNumber('十十')));
+    assert.ok(Number.isNaN(parseCalendarNumber('廿x')));
+    assert.equal(parseCalendarNumber('正'), 1);
+    assert.equal(parseCalendarNumber('腊'), 12);
+    assert.equal(parseCalendarNumber('廿'), 20);
+    assert.equal(parseCalendarNumber('廿五'), 25);
+    assert.equal(resolveYear('明年', 2026), 2027);
+  });
+
+  test('extractSeasonalMonths bounds extreme year-end ranges', () => {
+    const monthWindow = (count: number, offset = 0, start = { year: 2026, month: 1 }) =>
+      Array.from({ length: count }, (_, i) => {
+        const total = start.year * 12 + start.month - 1 + offset + i;
+        return { year: Math.floor(total / 12), month: ((total % 12) + 12) % 12 + 1 };
+      });
+    const wide = extractSeasonalMonths('1000年底到2999年', { year: 2026, month: 1, day: 1 }, monthWindow);
+    assert.ok(wide.length <= 2412);
+    assert.deepEqual(extractSeasonalMonths('2999年底到1900年', { year: 2026, month: 1, day: 1 }, monthWindow), []);
+  });
+
+  test('decodeMatrix validates tensor dimensions and lengths', () => {
+    assert.throws(() => decodeMatrix({ rows: -1, cols: 2, wInt8: '', scales: [], bias: [] }), RangeError);
+    assert.throws(() => decodeMatrix({ rows: 2, cols: 2, wInt8: 'AA==', scales: [1, 1], bias: [0, 0] }), RangeError);
+    assert.throws(() => decodeMatrix({ rows: 2, cols: 1, wInt8: 'AAA=', scales: [1], bias: [0, 0] }), RangeError);
+    assert.throws(() => decodeMatrix({ rows: 2, cols: 1, wInt8: 'AAA=', scales: [1, 1], bias: [0] }), RangeError);
+  });
+
+  test('neural inference bounds oversized queries and isolates cached embeddings', () => {
+    const huge = `${'我想看看事业和财运走向。'.repeat(400)}😀`;
+    const start = performance.now();
+    const pred = predictQueryMultiTask(huge);
+    const emb1 = embedQuery('今年事业运势如何');
+    assert.ok(Number.isFinite(pred.topic.confidence));
+    assert.ok(performance.now() - start < 2000);
+    const saved0 = emb1[0];
+    emb1[0] = 999;
+    const emb2 = embedQuery('今年事业运势如何');
+    assert.equal(emb2[0], saved0);
+  });
+
+  test('matchExplicitMethod avoids slow backtracking on long non-matching inputs', () => {
+    const huge = `${'周易'.repeat(5000)}普通句子${'倒推'.repeat(5000)}`;
+    const start = performance.now();
+    assert.equal(matchExplicitMethod(huge, normalizeQuery(huge)), null);
+    assert.ok(performance.now() - start < 100);
   });
 });

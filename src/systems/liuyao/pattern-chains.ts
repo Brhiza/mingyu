@@ -263,13 +263,19 @@ export function collectActiveLineInteractions(params: {
       primaryChains.push(`动变害：${yao.position}${yao.najiaDizhi}变${yao.changedYao.dizhi}害`);
     }
   }
-  const baseActiveBranchSet = new Set(activeYaos.map((y) => y.najiaDizhi));
+  const baseActiveBranchCounts = new Map<string, number>();
+  for (const y of activeYaos) {
+    baseActiveBranchCounts.set(y.najiaDizhi, (baseActiveBranchCounts.get(y.najiaDizhi) ?? 0) + 1);
+  }
   const activeSanxing = collectSanxingInBranches([
     ...activeYaos.map((y) => y.najiaDizhi),
     ...activeYaos.flatMap((y) => (y.isChanging && y.changedYao?.dizhi ? [y.changedYao.dizhi] : [])),
   ]);
   for (const sx of activeSanxing) {
-    if (sx.branches.every((b) => baseActiveBranchSet.has(b))) {
+    const needed = new Map<string, number>();
+    for (const b of sx.branches) needed.set(b, (needed.get(b) ?? 0) + 1);
+    const allInActive = [...needed.entries()].every(([b, count]) => (baseActiveBranchCounts.get(b) ?? 0) >= count);
+    if (allInActive) {
       primaryChains.push(`动变刑：${sx.branches.join('')}${sx.type}`);
     } else {
       secondaryChains.push(`跨爻变刑：${sx.branches.join('')}${sx.type}`);

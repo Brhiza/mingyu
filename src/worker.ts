@@ -15,7 +15,7 @@ import { DomainError, formatDomainErrorBody, formatDomainRpcError, unsupportedMe
 import { executeCalculate, executeReprompt, getMethodJsonSchema, getRepromptJsonSchema } from './core/service';
 import { BUILTIN_CHAT_REQUEST_BYTES } from './ai';
 import { handleBuiltinAi, isBuiltinAiConfigured, parseHttpOrigin, type BuiltinAiEnvironment } from './workers/builtin-ai';
-import { parseEnvFlag } from './workers/builtin-ai-policy';
+import { matchesOriginPattern, parseEnvFlag, resolveConfiguredOrigins } from './workers/builtin-ai-policy';
 import { assetContext } from './data/loaders/worker-assets';
 import { APP_VERSION } from './app-version';
 
@@ -58,45 +58,21 @@ function readonlyCacheHeaders(env: Env): HeadersInit | undefined {
   return env.ACCESS_TOKEN !== undefined ? undefined : { 'cache-control': PUBLIC_READONLY_CACHE_CONTROL };
 }
 
-function matchesCorsOrigin(patterns: readonly string[], origin: string | null): boolean {
-  if (origin === null) return false;
-  if (patterns.includes(origin)) return true;
-  const source = parseHttpOrigin(origin);
-  if (!source || source.protocol !== 'https:' || source.port) return false;
-  return patterns.some((pattern) =>
-    pattern.startsWith('https://*.') && source.hostname.endsWith(pattern.slice('https://*'.length)));
-}
-
-function resolveTrustedAiCorsOrigins(env: Env, fallbackOrigin: string): string[] {
-  const raw = env.AI_TRUSTED_ORIGINS?.split(',').map((value) => value.trim()).filter(Boolean) ?? [];
-  const normalized: string[] = [];
-  for (const pattern of raw) {
-    if (pattern === '*' || pattern === 'null') {
-      normalized.push(pattern);
-      continue;
-    }
-    const match = /^(https?:\/\/)(\*\.)?([^/\\?#@\s*]+)\/*$/i.exec(pattern);
-    if (!match) continue;
-    const [, scheme, wildcard, host] = match;
-    try {
-      const parsed = new URL(scheme + host);
-      if (!wildcard) normalized.push(parsed.origin);
-      else if (parsed.protocol === 'https:' && !parsed.port) normalized.push(`https://*.${parsed.hostname}`);
-    } catch {}
-  }
-  return normalized.length > 0 ? normalized : [fallbackOrigin];
-}
-
-function withCors(response: Response, origins: readonly string[], origin: string | null): Response {
+function withCors(
+  response: Response,
+  origins: readonly string[],
+  origin: string | null,
+  restricted = origins.length > 0,
+): Response {
   const headers = new Headers(response.headers);
   for (const [key, value] of Object.entries(API_HEADERS)) {
     if (!headers.has(key)) headers.set(key, value);
   }
   headers.delete('access-control-allow-origin');
-  if (!origins.length || origins.includes('*')) {
+  if (!restricted || origins.includes('*')) {
     headers.set('access-control-allow-origin', '*');
   } else {
-    if (matchesCorsOrigin(origins, origin)) headers.set('access-control-allow-origin', origin!);
+    if (matchesOriginPattern(origins, origin)) headers.set('access-control-allow-origin', origin!);
     const vary = headers.get('vary')?.split(',').map((value) => value.trim().toLowerCase()) ?? [];
     if (!vary.includes('origin') && !vary.includes('*')) headers.append('vary', 'Origin');
   }
@@ -150,9 +126,36 @@ async function readLimitedText(request: Request, maxBytes = MAX_REQUEST_BODY_BYT
   }
 }
 
-async function readJsonBody(request: Request, checkStructure = false): Promise<unknown> {
+function checkJsonNestingDepth(text: string, maxDepth = 32): void {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (code === 92) escaped = true;
+      else if (code === 34) inString = false;
+      continue;
+    }
+    if (code === 34) inString = true;
+    else if (code === 123 || code === 91) {
+      if (++depth > maxDepth) {
+        throw new DomainError('INPUT_VALIDATION_ERROR', '请求资料嵌套层级超过限制。');
+      }
+    } else if ((code === 125 || code === 93) && depth > 0) {
+      depth--;
+    }
+  }
+}
+
+async function readJsonBody(
+  request: Request,
+  checkStructure: boolean | 'depth' = false,
+): Promise<unknown> {
   const text = await readLimitedText(request);
-  if (checkStructure) checkRemoteJsonPrefix(text);
+  if (checkStructure === true) checkRemoteJsonPrefix(text);
+  else if (checkStructure === 'depth') checkJsonNestingDepth(text);
   return JSON.parse(text);
 }
 
@@ -164,12 +167,16 @@ function isAllowedJsonMediaType(request: Request, { allowSameOrigin = false } = 
   return request.headers.get('origin') === new URL(request.url).origin;
 }
 
-async function readApiJsonBody(request: Request, snapshotPath?: readonly string[]): Promise<unknown> {
+async function readApiJsonBody(
+  request: Request,
+  snapshotPath?: readonly string[],
+  checkStructure: boolean | 'depth' = snapshotPath !== undefined,
+): Promise<unknown> {
   if (!isAllowedJsonMediaType(request, { allowSameOrigin: true })) {
     void request.body?.cancel().catch(() => undefined);
     throw unsupportedJsonMediaType();
   }
-  const body = await readJsonBody(request, snapshotPath !== undefined);
+  const body = await readJsonBody(request, checkStructure);
   if (snapshotPath !== undefined) checkRemoteJsonStructure(body, snapshotPath);
   return body;
 }
@@ -227,30 +234,34 @@ export default {
     if (!isApiOrMcp) return env.ASSETS.fetch(request);
 
     const origin = request.headers.get('origin');
-    const origins = env.CORS_ORIGIN?.split(',').map((value) => value.trim().replace(/\/+$/, '')).filter(Boolean) ?? [];
+    const configuredCors = resolveConfiguredOrigins(env.CORS_ORIGIN);
     const isMcp = url.pathname === '/mcp' || url.pathname.startsWith('/mcp/');
     const isAi = url.pathname === '/api/ai' || url.pathname.startsWith('/api/ai/');
-    const corsOrigins = origins.length > 0
-      ? origins
+    const trustedAiOrigins = isAi && !configuredCors.configured
+      ? resolveConfiguredOrigins(env.AI_TRUSTED_ORIGINS).origins
+      : [];
+    const corsOrigins = configuredCors.configured
+      ? configuredCors.origins
       : isMcp
         ? [url.origin]
         : isAi
-          ? resolveTrustedAiCorsOrigins(env, url.origin)
-          : origins;
-    return withCors(await handleApiRequest(request, url, env, ctx, origins, origin), corsOrigins, origin);
+          ? (trustedAiOrigins.length > 0 ? trustedAiOrigins : [url.origin])
+          : configuredCors.origins;
+    const corsRestricted = configuredCors.configured || isMcp || isAi;
+    return withCors(await handleApiRequest(request, url, env, ctx, configuredCors, origin), corsOrigins, origin, corsRestricted);
   },
 };
 
 async function handleApiRequest(
   request: Request, url: URL, env: Env, ctx: WorkerExecutionContext | undefined,
-  origins: readonly string[], origin: string | null,
+  configuredCors: { configured: boolean; origins: readonly string[] }, origin: string | null,
 ): Promise<Response> {
   if (url.pathname === '/mcp' && origin !== null) {
     const forbidden = new DomainError('FORBIDDEN', '当前来源未被允许调用 MCP。');
     if (request.method === 'OPTIONS') {
       if (!parseHttpOrigin(origin)) return calculationError(forbidden);
-    } else if (!parseHttpOrigin(origin) || !(origins.length
-      ? origins.includes('*') || matchesCorsOrigin(origins, origin)
+    } else if (!parseHttpOrigin(origin) || !(configuredCors.configured
+      ? configuredCors.origins.includes('*') || matchesOriginPattern(configuredCors.origins, origin)
       : origin === url.origin)) {
       return rpcError(forbidden);
     }
@@ -292,7 +303,9 @@ async function handleApiRequest(
     }
     if (aiEndpoint) {
       return handleBuiltinAi(request, env, tokenValidated, url.pathname === '/api/ai/status', {
-      json: apiJson, error: calculationError, readBody: readApiJsonBody,
+        json: apiJson,
+        error: calculationError,
+        readBody: (req) => readApiJsonBody(req, undefined, 'depth'),
       });
     }
     if (url.pathname === '/api/methods') {

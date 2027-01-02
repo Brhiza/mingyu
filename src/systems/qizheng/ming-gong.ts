@@ -10,7 +10,7 @@ export function resolveMingGong(
   const normalized = normalizeLongitude(longitude);
   const sign = zodiacSignIndex(normalized);
   const mingGong = useAscendant ? sign : (sign - 3 + branchIndex + 12) % 12;
-  const mingDuDegreeInSign = useAscendant ? normalized % 30 : sunLongitude % 30;
+  const mingDuDegreeInSign = normalized % 30;
   const mingDuLongitude = useAscendant ? normalized : (mingGong * 30 + mingDuDegreeInSign) % 360;
   return { mingGong, mingDuDegreeInSign, mingDuLongitude };
 }

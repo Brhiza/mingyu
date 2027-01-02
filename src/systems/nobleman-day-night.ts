@@ -21,6 +21,15 @@ function createNoblemanSunlight(settings: NoblemanDayNightSettings): SunlightAt 
   return createSolarAltitudeReader(latitude, longitude).daylightMarginAt;
 }
 
+function validateNoblemanCoords(latitude: number | undefined, longitude: number | undefined) {
+  if (latitude !== undefined && (!Number.isFinite(latitude) || Math.abs(latitude) > 90)) {
+    throw new Error('贵人昼夜分界纬度必须在 -90 至 90 度之间。');
+  }
+  if (longitude !== undefined && (!Number.isFinite(longitude) || Math.abs(longitude) > 180)) {
+    throw new Error('贵人昼夜分界经度必须在 -180 至 180 度之间。');
+  }
+}
+
 export function resolveNoblemanDayNight(timestamp: number, hourBranch: string, settings?: NoblemanDayNightSettings, sunlight?: SunlightAt) {
   if (settings?.dayNightMode !== 'sunrise-sunset') {
     assertBranch(hourBranch, '时辰地支');
@@ -28,12 +37,7 @@ export function resolveNoblemanDayNight(timestamp: number, hourBranch: string, s
   }
   const { longitude, latitude } = settings;
   if (!Number.isFinite(timestamp)) throw new Error('贵人昼夜分界参考时间无效。');
-  if (latitude !== undefined && (!Number.isFinite(latitude) || Math.abs(latitude) > 90)) {
-    throw new Error('贵人昼夜分界纬度必须在 -90 至 90 度之间。');
-  }
-  if (longitude !== undefined && (!Number.isFinite(longitude) || Math.abs(longitude) > 180)) {
-    throw new Error('贵人昼夜分界经度必须在 -180 至 180 度之间。');
-  }
+  validateNoblemanCoords(latitude, longitude);
   const altitude = (sunlight ?? createNoblemanSunlight(settings))(timestamp);
   const basis: NoblemanDayNightBasis = {
     dayNightMode: 'sunrise-sunset',
@@ -52,6 +56,8 @@ export function resolveNoblemanDayNight(timestamp: number, hourBranch: string, s
 
 export function noblemanDayNightRange(start: number, end: number, settings: NoblemanDayNightSettings) {
   if (settings.dayNightMode !== 'sunrise-sunset') return {};
+  if (!Number.isFinite(start) || !Number.isFinite(end)) throw new Error('贵人昼夜分界时间区间无效。');
+  validateNoblemanCoords(settings.latitude, settings.longitude);
   const sunlight = createNoblemanSunlight(settings);
   const extraCuts: number[] = [];
   // 高度差的变化不超过地平坐标系内太阳上缘的角位移。以四倍周日运动
@@ -61,6 +67,7 @@ export function noblemanDayNightRange(start: number, end: number, settings: Nobl
   let previous: boolean | undefined;
   for (let cursor = start; cursor < end;) {
     const margin = sunlight(cursor);
+    if (!Number.isFinite(margin)) throw new Error('贵人昼夜分界太阳高度角计算无效。');
     const day = margin >= 0;
     if (previous !== undefined && previous !== day) extraCuts.push(cursor);
     previous = day;

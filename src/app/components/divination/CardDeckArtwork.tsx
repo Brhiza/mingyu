@@ -112,7 +112,7 @@ export function CardStageBanner() {
   return <div className="card-stage-banner relative w-full max-w-120 overflow-hidden rounded-xl border border-border bg-muted shadow-sm" data-testid="divination-skin-banner">
     <img ref={imgRef} key={bannerUrl} src={bannerUrl} alt="" aria-hidden="true" loading="eager" decoding="async"
       draggable={false}
-      className={`card-stage-banner-img block w-full h-auto max-h-52.5 object-cover [object-position:center_22%] [transition:opacity_0.2s_ease] max-[680px]:max-h-42 ${isLoaded ? 'opacity-100 is-loaded' : 'opacity-0'}`}
+      className={`card-stage-banner-img block w-full h-auto max-h-52.5 object-cover [object-position:center_22%] [transition:opacity_0.2s_ease] max-[679px]:max-h-42 ${isLoaded ? 'opacity-100 is-loaded' : 'opacity-0'}`}
       onLoad={() => setLoadedUrl(bannerUrl)} onError={() => setFailedUrl(bannerUrl)} />
   </div>;
 }

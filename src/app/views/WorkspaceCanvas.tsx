@@ -5,7 +5,7 @@ import { applyPwaUpdate } from '../../lib/pwa';
 import { cn } from '../../lib/utils';
 import { HomeFortuneBar, HomePage } from '../components/HomePage';
 import { ChunkErrorBoundary, WorkspaceSkeleton } from '../components/WorkspaceSkeleton';
-import { useWorkspace } from '../contexts/WorkspaceContext';
+import { useWorkspaceChatState, useWorkspaceResult, useWorkspaceShell } from '../contexts/WorkspaceContext';
 import { preloadDomainAssets } from '../preload-scheduler';
 
 const WorkspaceInputRoutes = React.lazy(() => import('./WorkspaceInputRoutes').then(({ WorkspaceInputRoutes }) => ({ default: WorkspaceInputRoutes })));
@@ -22,10 +22,9 @@ interface WorkspaceCanvasProps {
 }
 
 export function WorkspaceCanvas({ renderBrandSeal }: WorkspaceCanvasProps) {
-  const {
-    route, casesStore, dialogs, chat, resultState, selection, navigation, browser, execution, history, agent, results,
-    openNewCase,
-  } = useWorkspace();
+  const { route, casesStore, dialogs, selection, navigation, browser, execution, history, openNewCase } = useWorkspaceShell();
+  const { resultState, results } = useWorkspaceResult();
+  const { chat, agent } = useWorkspaceChatState();
   const {
     resultWorkbenchElement: resultWorkbench,
     resultMainClassName,
@@ -66,7 +65,6 @@ export function WorkspaceCanvas({ renderBrandSeal }: WorkspaceCanvasProps) {
   const openHistory = () => navigateToRoute('history', { domain: 'history' });
   const openHome = () => navigateToRoute('home', { domain: 'home' });
   const home = activeRoute === 'home';
-  const idleHome = home;
   const result = activeRoute === 'result';
   const chatView = activeRoute === 'chat';
   const readyResult = result && resultControllerReady;
@@ -150,17 +148,16 @@ export function WorkspaceCanvas({ renderBrandSeal }: WorkspaceCanvasProps) {
       'workspace-main', home && 'is-home', result && 'is-result', resultMainClassName,
       'min-w-0 w-full min-[680px]:min-h-0 min-[680px]:w-auto min-[680px]:flex-auto',
       'max-[679px]:pt-[calc(46px+env(safe-area-inset-top,0px))]',
-      idleHome && 'is-home-idle max-[679px]:flex max-[679px]:min-h-0 max-[679px]:flex-auto max-[679px]:flex-col max-[679px]:overflow-hidden',
+      home && 'is-home-idle max-[679px]:flex max-[679px]:min-h-0 max-[679px]:flex-auto max-[679px]:flex-col max-[679px]:overflow-hidden',
       chatView && 'min-[680px]:flex min-[680px]:h-full min-[680px]:flex-col min-[680px]:overflow-hidden',
     )}>
-      {idleHome && <HomeFortuneBar variant="mobile" homeFortune={homeFortunePreview} activeCase={selectedHomeCase}
+      {home && <HomeFortuneBar variant="mobile" homeFortune={homeFortunePreview} activeCase={selectedHomeCase}
         onPreload={() => preloadDomainAssets('fortune')} onClick={() => openCustomShortcutTarget('fortune')} />}
       <div className={cn(
         'workspace-page min-w-0 px-2 pt-1 pb-[calc(82px+env(safe-area-inset-bottom,0px))]',
         'min-[680px]:pl-[max(12px,env(safe-area-inset-left,0px))] min-[680px]:pr-[max(12px,env(safe-area-inset-right,0px))] lg:px-6',
         !result && !chatView && 'min-[680px]:pt-[max(10px,env(safe-area-inset-top,0px))] min-[680px]:pb-[calc(76px+env(safe-area-inset-bottom,0px))] lg:pt-5 lg:pb-9',
-        home && 'max-[679px]:px-3 max-[679px]:pt-2.5 max-[679px]:pb-[calc(88px+env(safe-area-inset-bottom,0px))]',
-        idleHome && 'max-[679px]:flex max-[679px]:min-h-0 max-[679px]:flex-auto max-[679px]:flex-col max-[679px]:overflow-hidden max-[679px]:pt-1.5 max-[679px]:pb-[calc(186px+env(safe-area-inset-bottom,0px))] [@media(max-width:679px)_and_(max-height:620px)]:overflow-y-auto',
+        home && 'max-[679px]:px-3 max-[679px]:flex max-[679px]:min-h-0 max-[679px]:flex-auto max-[679px]:flex-col max-[679px]:overflow-hidden max-[679px]:pt-1.5 max-[679px]:pb-[calc(186px+env(safe-area-inset-bottom,0px))] [@media(max-width:679px)_and_(max-height:620px)]:overflow-y-auto',
         result && 'min-[680px]:pt-[max(6px,env(safe-area-inset-top,0px))] min-[680px]:pb-0 lg:pt-1.5 lg:pb-0 max-[679px]:px-2.5 max-[679px]:pb-[calc(24px+env(safe-area-inset-bottom,0px))] max-[379px]:px-1.5',
         chatView && 'min-[680px]:flex min-[680px]:h-full min-[680px]:min-h-0 min-[680px]:flex-col min-[680px]:overflow-hidden min-[680px]:pt-[max(10px,env(safe-area-inset-top,0px))] min-[680px]:pb-[max(12px,env(safe-area-inset-bottom,0px))] lg:pt-3.5 lg:pb-4',
       )}>
@@ -168,7 +165,7 @@ export function WorkspaceCanvas({ renderBrandSeal }: WorkspaceCanvasProps) {
           <React.Suspense fallback={<WorkspaceSkeleton variant="page" />}>
             {!result && <div key={`route:${activeRoute}`} className={cn(
               'w-full min-w-0', fade ? 'ws-fade-in' : enter + ' max-[679px]:ws-app-push',
-              home && 'flex flex-1 flex-col', idleHome && 'max-[679px]:min-h-0 max-[679px]:justify-center',
+              home && 'flex flex-1 flex-col max-[679px]:min-h-0 max-[679px]:justify-center',
               chatView && 'min-[680px]:flex min-[680px]:min-h-0 min-[680px]:flex-1 min-[680px]:flex-col',
             )}>{renderPage()}</div>}
           </React.Suspense>
@@ -188,7 +185,7 @@ export function WorkspaceCanvas({ renderBrandSeal }: WorkspaceCanvasProps) {
         <footer className={cn(
           'workspace-global-footer mt-4 w-full shrink-0 px-3 pt-2 pb-0.5 text-center text-[11px] text-muted-foreground',
           result && 'hidden',
-          (chatView || idleHome) && 'max-[679px]:hidden',
+          (chatView || home) && 'max-[679px]:hidden',
           chatView && 'min-[680px]:max-lg:hidden min-[680px]:mt-0 min-[680px]:pt-1 min-[680px]:pb-1.5',
         )} aria-label="免责声明">
           <span>传统文化数术与文化娱乐参考，不作为医疗、法律或重大决策依据</span>

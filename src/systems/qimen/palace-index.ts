@@ -6,7 +6,7 @@ type Lookup = Partial<Record<string, Palace>>;
 type Repeated = Partial<Record<string, Palace[]>>;
 
 function indexPalace(first: Lookup, repeated: Repeated, key: string | undefined, palace: Palace) {
-  if (key === undefined) return;
+  if (!key) return;
   if (!first[key]) first[key] = palace;
   else (repeated[key] ??= []).push(palace);
 }
@@ -25,13 +25,13 @@ export function indexQimenPalaces(palaces: readonly Palace[]) {
   for (const palace of palaces) {
     const { gong, tianPan, diPan, renPan, shenPan } = palace;
     byGong[gong] ??= palace;
-    byStar[tianPan.star] ??= palace;
-    if (tianPan.companionStar !== undefined) byStar[tianPan.companionStar] ??= palace;
-    byGod[shenPan.god] ??= palace;
+    if (tianPan.star) byStar[tianPan.star] ??= palace;
+    if (tianPan.companionStar) byStar[tianPan.companionStar] ??= palace;
+    if (shenPan.god) byGod[shenPan.god] ??= palace;
     indexPalace(byDoor, repeatedDoors, renPan.door, palace);
     indexPalace(byEarthStem, repeatedEarthStems, diPan.stem, palace);
     indexPalace(byHeavenStem, repeatedHeavenStems, tianPan.stem, palace);
-    if (tianPan.companionStem !== tianPan.stem) {
+    if (tianPan.companionStem && tianPan.companionStem !== tianPan.stem) {
       indexPalace(byHeavenStem, repeatedHeavenStems, tianPan.companionStem, palace);
     }
   }

@@ -81,7 +81,7 @@ export function natalAge(birth: CivilDateParts, ref: CivilDateParts | undefined,
 export function pairedAgeAnchor(date: string, isMinor: boolean, age: number | null, bazi?: number, ziwei?: number) {
   if (!date) return '';
   const nominal = bazi !== undefined && bazi === ziwei ? `虚岁${bazi}岁`
-    : [bazi && `八字虚岁${bazi}岁`, ziwei && `紫微虚岁${ziwei}岁`].filter(Boolean).join('/');
+    : [bazi !== undefined && `八字虚岁${bazi}岁`, ziwei !== undefined && `紫微虚岁${ziwei}岁`].filter(Boolean).join('/');
   const ages = age !== null && nominal ? `（${age}周岁/${nominal}）` : '';
   return `；基准${date}${ages}${isMinor ? '·未成年' : ''}`;
 }

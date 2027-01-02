@@ -17,6 +17,7 @@ import { buildBazhaiTopicFocus, resolveBazhaiScenario } from '../../src/systems/
 import { buildXuankongTopicFocus, resolveXuankongScenario } from '../../src/systems/xuankong/topic-focus';
 import { buildResidentialTopicFocus, resolveResidentialScenario } from '../../src/systems/residential/topic-focus';
 import { residential, buildResidentialCrossMatrix, buildResidentialThreeEssentials, promptForSavedResidential } from '../../src/systems/residential';
+import { buildResidentialPatternRelations, evaluateLinksForResidential } from '../../src/systems/residential/matrix';
 import { xuankong, buildXuankongFlowAlerts, buildXuankongZoneVerdicts, detectFengshuiScenario } from '../../src/systems/xuankong';
 import { createSurnameStrokeScorer, evaluateStrokeScore } from '../../src/systems/naming-foundation';
 import { zhouyiInput } from '../../src/schemas/reference';
@@ -1650,5 +1651,47 @@ describe("derived astrology fengshui replay", () => {
       '追问难星解救',
     );
     assert.match(reprompt.text, /【恩用仇难与星曜制衡关系】/);
+  });
+
+  test('主门/主卧优选命中流年太岁/岁破/三煞时保留位置并标注流年忌动土', () => {
+    const xk = xuankong({
+      question: '检查流年岁煞标注',
+      construction: { year: 2024, month: 6, day: 1 },
+      orientation: { kind: 'mountain', sitMountain: '子' },
+      flow: { kind: 'year', year: 2026 },
+    }).data;
+    const southPalace = xk.charts[0]!.palaces.find((p) => p.direction === '南')!;
+    const ctx = {
+      xuankong: xk,
+      links: [
+        {
+          personYear: 1990,
+          mingGua: '坎',
+          sitMountain: '子',
+          houseGua: '坎',
+          mingHouseMatch: '同组' as const,
+          xuanChartIndex: 0,
+          yun: 9,
+          xuanFormation: xk.charts[0]!.formation,
+          directions: [
+            {
+              direction: '南',
+              gua: '离',
+              ming: '延年',
+              house: '延年',
+              yunStar: southPalace.base,
+              shanStar: 9,
+              xiangStar: 9,
+              yearStar: 1,
+            },
+          ],
+        },
+      ],
+    };
+    const [evaluated] = evaluateLinksForResidential(ctx);
+    assert.ok(evaluated!.evalDirs[0]!.annualTags.includes('太岁'));
+    const text = buildResidentialPatternRelations(ctx);
+    assert.match(text, /主门\/主卧优选\[南方（流年忌动土）\]/);
+    assert.match(text, /南方［命宅同吉但逢太岁］：仅宜静用，严忌动土/);
   });
 });

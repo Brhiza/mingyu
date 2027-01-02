@@ -38,7 +38,7 @@
       {"source": "双人合盘需另用\\s*(?:bazi-synastry|八字合盘)[，,]?\\s*(?:仍有专业分析缺口。?)?", "flags": "gi", "replacement": ""},
       {"source": "（(?:V2 聚合|普通月令取格候选)）", "flags": "g", "replacement": ""},
       {"source": "条件层(有利|不利)", "flags": "g", "replacement": "$1"},
-      {"source": "mode[：:]\\s*[a-z-]+", "flags": "gi", "replacement": ""}
+      {"source": "\\bmode[：:]\\s*[a-z-]+", "flags": "gi", "replacement": ""}
     ],
     "explanations": [
       {"source": "[。；]?\\s*此为所列条件下的旺衰模型[^。\\n]*。?", "flags": "g", "replacement": ""},

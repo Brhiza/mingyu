@@ -1,5 +1,5 @@
 import type { FortuneScope, TargetDate } from '../../router-model/fortune-scope';
-import { createTimezoneOffsetReader, formatCivilDate, HOUR_MS, parseIsoTimestamp, type CivilTimeZoneInput } from '../shared/civil-time';
+import { createTimezoneOffsetReader, formatCivilDate, HOUR_MS, parseIsoTimestamp, resolveWallClockWithDstPolicy, type CivilTimeZoneInput } from '../shared/civil-time';
 import { lunarBirthToCivilDate } from '../lunar-birth-date';
 import { getUtcDateParts } from '../shared/fixed-offset-time';
 import { skyCivilIntervals } from './civil-windows';
@@ -18,10 +18,7 @@ export function astroCivilClock(zone: CivilTimeZoneInput = {}) {
   const toWall = (instant: number) => instant + offsetAt(instant) * HOUR_MS;
   const fromWall = (wall: number) => {
     if (!zone.timeZoneId) return wall - offsetAt(wall) * HOUR_MS;
-    const candidates = [-36, 36].map((hours) => wall - offsetAt(wall + hours * HOUR_MS) * HOUR_MS);
-    // 回拨优先第一次出现的钟点，跳时按偏移差顺延。
-    const exact = candidates.filter((instant) => toWall(instant) === wall);
-    return exact.length ? Math.min(...exact) : Math.max(...candidates);
+    return resolveWallClockWithDstPolicy(wall, offsetAt);
   };
   const dates = (start: number, end: number) => skyCivilIntervals(
     getUtcDateParts(new Date(start)), getUtcDateParts(new Date(end)),

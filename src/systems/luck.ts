@@ -126,6 +126,7 @@ function* decadalBoundaryTimelines(
         const offset = (midnight - atStart) / slope;
         const boundary = first + (slope > 0 ? Math.ceil(offset) : Math.floor(offset) + 1);
         for (const second of [boundary - 1, boundary]) {
+          if (second < first || second > last) continue;
           yield buildDecadalTimeline(second * 1000, chinaParts(second * 1000), forward, monthPillar, termInfo, rule);
         }
       }

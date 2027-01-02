@@ -18,7 +18,7 @@ export function ResultAiAssistant({ session, copyPrompt, expanded, onExpandToggl
   return (
     <div className={cn('flex h-full min-h-0 flex-1 flex-col', mode === 'divination' && 'divination-ai-card mx-auto w-full')}>
       <div className={cn('workspace-ai-layout is-answer-workbench mx-auto flex h-full min-h-0 w-full flex-1 flex-col', expanded ? 'max-w-[780px]' : 'max-w-[900px]')}>
-        <section className="workspace-ui-surface panel-ai-chat is-workspace-chat flex h-full min-h-0 flex-1 flex-col rounded-2xl border border-border bg-popover p-3 max-[680px]:border-0 max-[680px]:rounded-none max-[680px]:bg-transparent max-[680px]:p-0 max-[680px]:shadow-none">
+        <section className="workspace-ui-surface panel-ai-chat is-workspace-chat flex h-full min-h-0 flex-1 flex-col rounded-2xl border border-border bg-popover p-3 max-[679px]:border-0 max-[679px]:rounded-none max-[679px]:bg-transparent max-[679px]:p-0 max-[679px]:shadow-none">
           <SingleChartAiPanel key={state.contextKey} method={activeMethod} recordId={currentCtx?.recordId}
             mode={inferInspirationMode(activeMethod, mode === 'personal' ? undefined : mode)}
             compatRelationship={mode === 'compatibility' ? state.compatRelationship : undefined}

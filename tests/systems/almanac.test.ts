@@ -8,7 +8,8 @@ import { getDayTaboos } from '../../src/systems/almanac/rules';
 import { buildAlmanacRecommendations, screenAlmanac } from '../../src/systems/almanac/screening';
 import { almanacTradition } from '../../src/systems/almanac/tradition';
 import { calculateBaziPillars } from '../../src/systems/bazi/pillars';
-import { buildAlmanacTopDigest, formatAlmanacParticipantAlerts, resolveAlmanacQuestionFocus } from '../../src/systems/almanac';
+import { buildAlmanacTopDigest, calculateAlmanacData, formatAlmanacParticipantAlerts, resolveAlmanacQuestionFocus } from '../../src/systems/almanac';
+import { createParticipationReader } from '../../src/systems/almanac/participation';
 import { participantBranchConflicts } from '../../src/systems/almanac/participants';
 
 describe("almanac evidence", () => {
@@ -390,6 +391,21 @@ describe("almanac pagination", () => {
       const topDigest = buildAlmanacTopDigest(res.data.recommendations, res.data.days, res.data.topicLabel, '想挑下周搬家入宅最佳两小时窗');
       assert.match(topDigest, /【搬家入宅】.*Top 优选直出|【搬家入宅】.*次选折中Top|全段均属慎用/);
       assert.equal(resolveAlmanacQuestionFocus('自定义事项', '近期签合同立券顺不顺？').focusLabel, '自定义事项·签约立券');
+    });
+
+    test('直调择日拒绝不存在的公历日期，且无可用时段时不产生 NaN 排除', async () => {
+      await assert.rejects(
+        () => calculateAlmanacData({ topic: 'move', startDate: '2026-02-30', endDate: '2026-03-01' }),
+        /不存在的公历日期/,
+      );
+      const reader = createParticipationReader(
+        [{ id: 'p1', basis: { utcTimestamp: Date.parse('2026-06-01T00:00:00Z') }, variants: [], relationsByBranch: [] } as any],
+        false,
+        Array.from({ length: 13 }, () => ({ withinWorkHours: false })),
+      );
+      const day = reader(Date.UTC(2026, 0, 1));
+      assert.deepEqual(day.day.people, []);
+      assert.deepEqual(day.window?.excludedIds, ['p1']);
     });
   });
 });

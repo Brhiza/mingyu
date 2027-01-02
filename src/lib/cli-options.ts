@@ -1,6 +1,6 @@
+import { createReadStream } from 'node:fs';
 import { DomainError } from '../core/domain-error';
 import { normalizeOutputLanguage } from '../core/output-language';
-import { readFile } from 'node:fs/promises';
 
 interface ParsedArgs {
   command?: string;
@@ -114,6 +114,7 @@ export function flagBool(flags: Map<string, string | boolean>, name: string): bo
 }
 
 export const MAX_CLI_STDIN_BYTES = 16 * 1024 * 1024;
+export const MAX_CLI_FILE_BYTES = 64 * 1024 * 1024;
 
 export function isBrokenPipeError(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'EPIPE');
@@ -135,15 +136,32 @@ export function installBrokenPipeHandler(
 }
 
 export async function readCliFile(filePath: string, label: string): Promise<string> {
+  const stream = createReadStream(filePath);
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
   try {
-    return await readFile(filePath, 'utf8');
+    for await (const chunk of stream) {
+      const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+      totalBytes += buf.byteLength;
+      if (totalBytes > MAX_CLI_FILE_BYTES) {
+        stream.destroy();
+        throw new DomainError('PAYLOAD_TOO_LARGE', `${label}超出 64 MiB 上限，请精简文件后重试。`, { path: '' });
+      }
+      chunks.push(buf);
+    }
+    return Buffer.concat(chunks, totalBytes).toString('utf8');
   } catch (error) {
+    stream.destroy();
+    if (error instanceof DomainError) throw error;
     const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
     if (code === 'ENOENT') {
       throw new DomainError('INPUT_VALIDATION_ERROR', `${label}不存在：${filePath}`, { path: '', cause: error });
     }
     if (code === 'EISDIR') {
       throw new DomainError('INPUT_VALIDATION_ERROR', `${label}路径是目录而非文件：${filePath}`, { path: '', cause: error });
+    }
+    if (code === 'ENOTDIR') {
+      throw new DomainError('INPUT_VALIDATION_ERROR', `${label}父路径包含非目录文件：${filePath}`, { path: '', cause: error });
     }
     if (code === 'EACCES' || code === 'EPERM') {
       throw new DomainError('INPUT_VALIDATION_ERROR', `无权限读取${label}：${filePath}`, { path: '', cause: error });

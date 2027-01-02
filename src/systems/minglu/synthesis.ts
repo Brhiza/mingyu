@@ -121,8 +121,9 @@ export function buildCrossSynthesis(
       }
     : timing;
   const timingFields = [mergedTiming.baziFocus, mergedTiming.ziweiFocus, mergedTiming.astrolabeFocus, mergedTiming.qizhengFocus, mergedTiming.qimenFocus, mergedTiming.vedicFocus].filter((v): v is string => Boolean(v));
-  const posTimingCount = timingFields.filter((v) => /喜用|禄|科|合|顺|旺|助/.test(v) && !/无|期外/.test(v)).length;
-  const negTimingCount = timingFields.filter((v) => /忌|冲|克|破|迫|刑|空|煞/.test(v)).length;
+  const negatedNegRe = /(?:无|未|不|非)[忌冲克破迫刑空煞]/gu;
+  const posTimingCount = timingFields.filter((v) => /喜用|禄|科|合|顺|旺|助/.test(v) && !/无|期外/.test(v.replace(negatedNegRe, ''))).length;
+  const negTimingCount = timingFields.filter((v) => /忌|冲|克|破|迫|刑|空|煞/.test(v.replace(/空宫/gu, '').replace(negatedNegRe, ''))).length;
   if (mergedTiming.baziFocus && timingFields.length >= 2) {
     mergedTiming.baziFocus = `${mergedTiming.baziFocus}［多盘共振：${posTimingCount}顺/${negTimingCount}压］`;
   }

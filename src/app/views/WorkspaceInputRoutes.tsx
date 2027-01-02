@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useWorkspace } from '../contexts/WorkspaceContext';
+import { useWorkspaceResult, useWorkspaceShell } from '../contexts/WorkspaceContext';
 
 const ChartInputView = React.lazy(() => import('./ChartInputView'));
 const DivinationInputView = React.lazy(() => import('./DivinationInputView'));
@@ -8,8 +8,9 @@ const TimeReversePage = React.lazy(() =>
   import('../components/TimeReversePage').then((m) => ({ default: m.TimeReversePage })),
 );
 
-export function WorkspaceInputRoutes() {
-  const { route, casesStore, dialogs, resultState, selection, navigation, browser, execution } = useWorkspace();
+export const WorkspaceInputRoutes = React.memo(function WorkspaceInputRoutes() {
+  const { route, casesStore, dialogs, selection, navigation, browser, execution } = useWorkspaceShell();
+  const { resultState } = useWorkspaceResult();
   const {
     activeRoute, preferredPersonalChartTab, currentUtilityMainTab, currentNameCharSubTab,
     compatibilityMethod, isCompatibilityMode, isRangeMode, activeMethod,
@@ -88,4 +89,4 @@ export function WorkspaceInputRoutes() {
     default:
       return null;
   }
-}
+});

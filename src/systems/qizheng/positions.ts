@@ -206,8 +206,12 @@ export function positionsAt(timestamp: number, options?: { nodeModel?: 'true' | 
 
 /** 计算出生地地平真上升点（Ascendant）视黄经。 */
 export function ascendantLongitude(timestamp: number, latitude: number, longitude: number): number {
+  if (!Number.isFinite(timestamp)) throw inputError('计算地平真上升点（ASC）需要有效时刻。', 'birth');
   if (!Number.isFinite(latitude) || Math.abs(latitude) >= 90) {
     throw inputError('计算地平真上升点（ASC）不支持南北极点（|纬度| >= 90°）。', 'birth.latitude');
+  }
+  if (!Number.isFinite(longitude)) {
+    throw inputError('计算地平真上升点（ASC）需要有效经度。', 'birth.longitude');
   }
   const time = MakeTime(new Date(timestamp));
   const gst = Astronomy.SiderealTime(time);
@@ -224,6 +228,9 @@ export function ascendantLongitude(timestamp: number, latitude: number, longitud
 }
 
 export function skyAt(timestamp: number, latitude: number, longitude: number) {
+  if (!Number.isFinite(timestamp) || !Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude)) {
+    throw inputError('太阳地平高度计算需要有效时刻及经纬度。', 'birth');
+  }
   const time = Astronomy.MakeTime(new Date(timestamp)), observer = new Astronomy.Observer(latitude, longitude, 0);
   const equatorial = Astronomy.Equator(Astronomy.Body.Sun, time, observer, true, true);
   const horizon = Astronomy.Horizon(time, observer, equatorial.ra, equatorial.dec, 'normal');

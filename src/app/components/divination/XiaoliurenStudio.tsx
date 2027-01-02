@@ -97,7 +97,7 @@ export function XiaoliurenStudio({ mode, numbers, previewPayload, timeControl, s
       }} />
       <DivinationSettingsButton method="xiaoliuren" />
     </div>}>
-    <div className="xlr-workbench w-full grid grid-cols-[minmax(0,_1.08fr)_minmax(260px,_0.92fr)] items-center gap-6 max-[680px]:grid-cols-[minmax(0,_1fr)] max-[680px]:gap-3.5">
+    <div className="xlr-workbench w-full grid grid-cols-[minmax(0,_1.08fr)_minmax(260px,_0.92fr)] items-center gap-6 max-[679px]:grid-cols-[minmax(0,_1fr)] max-[679px]:gap-3.5">
       <div className="xlr-palm-altar grid grid-cols-3 gap-2.5 w-full" aria-label="小六壬掌中六宫">
         {PALACES.map(([index, name, detail]) => {
           const tags: string[] = [];
@@ -116,8 +116,8 @@ export function XiaoliurenStudio({ mode, numbers, previewPayload, timeControl, s
         })}
       </div>
       <div className="xlr-detail-pane flex flex-col gap-3.5 min-w-0">
-        {liveData ? <div className="xlr-live-result grid gap-2 pb-3 border-b border-b-border text-left max-[680px]:text-center max-[680px]:pb-2.5" aria-live="polite">
-          <div className="xlr-live-head flex flex-wrap items-center gap-2 text-xs max-[680px]:justify-center">
+        {liveData ? <div className="xlr-live-result grid gap-2 pb-3 border-b border-b-border text-left max-[679px]:text-center max-[679px]:pb-2.5" aria-live="polite">
+          <div className="xlr-live-head flex flex-wrap items-center gap-2 text-xs max-[679px]:justify-center">
             <span className="xlr-live-badge px-2.5 py-0.5 rounded-full bg-primary-strong text-primary-foreground font-bold">{`主占 ${liveData.primary.name}`}</span>
             <span className="xlr-live-trace font-serif font-bold text-foreground">
               {`${liveData.sequence.month.name} → ${liveData.sequence.day.name} → ${liveData.primary.name}`}
@@ -128,7 +128,7 @@ export function XiaoliurenStudio({ mode, numbers, previewPayload, timeControl, s
           </div>
           <p className="xlr-live-verse m-0 font-serif text-[13px] leading-[1.65] text-content-secondary">{liveData.primary.verse}</p>
         </div> : null}
-        <div className="xlr-control-pane flex flex-col items-start gap-2.5 max-[680px]:items-center max-[680px]:justify-items-center">
+        <div className="xlr-control-pane flex flex-col items-start gap-2.5 max-[679px]:items-center max-[679px]:justify-items-center">
           <RitualNumberFields maxLength={4} fields={tripleNumberFields(numbers,
             ['初数（月）', '次数（日）', '末数（时）'], ['1', '2', '3'], onChangeNumbers)}
             onRandom={() => {

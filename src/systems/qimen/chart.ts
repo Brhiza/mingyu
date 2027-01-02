@@ -208,6 +208,7 @@ export function generateQimen(
     classicPatterns: classicPatternsRaw,
     patternTags,
     voidPalaces,
+    // 仅在驿马同落值符或值使宫时触发静中藏动/动荡翻滚，避免每盘必有驿马导致组合失去区分度。
     horseStar: hasHorse ? horsePalace || undefined : undefined,
     activeGanZhi,
     zhiFu,

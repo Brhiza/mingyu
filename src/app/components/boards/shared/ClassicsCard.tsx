@@ -54,7 +54,7 @@ export function ClassicsExcerptContent({
             return (
               <article key={`${item.book}-${item.title}-${idx}`} className={cn(
                 'wb-classics-item m-0 flex flex-col gap-[5px] rounded-[10px] border border-border bg-muted px-3.5 py-[11px]',
-                'max-[680px]:px-2.5 max-[680px]:py-2',
+                'max-[679px]:px-2.5 max-[679px]:py-2',
               )}>
                 <div className="wb-classics-item-top flex flex-wrap items-center justify-between gap-1.5">
                   <span className="wb-classics-book text-[0.74rem] font-bold text-primary-strong">{source}</span>

@@ -147,7 +147,7 @@ export function HexagramDivinationForm(options: DivinationFormOptions) {
       {(parts) => <RitualStageShell showSubmitButton={showSubmit} submitLabel="开始占卜" stepBar={parts.stepBar} actions={parts.actions} isComplete={parts.isComplete}
         subHeader={<div className="mx-auto w-full max-w-[860px]">{fields.renderUnifiedTime('起卦时间', '起卦', true, undefined, 'inline', true)}</div>}
         headerRight={<div className="flex w-full items-center justify-between gap-2 sm:w-auto">{renderLiveModeControl(createModeDescriptor(parts.cancelPendingYarrowCast), 'toolbar')}<DivinationSettingsButton method="liuyao" /></div>}>
-        {liuyaoCastMode === 'manual' ? <div className="liuyao-ritual-single w-[min(100%,_580px)] grid gap-2.5">{parts.rightContent}</div> : <div className="liuyao-ritual-split grid grid-cols-[minmax(0,_1fr)_minmax(0,_1fr)] items-center gap-5 w-full max-[680px]:grid-cols-[minmax(0,_1fr)] max-[680px]:gap-3.5">
+        {liuyaoCastMode === 'manual' ? <div className="liuyao-ritual-single w-[min(100%,_580px)] grid gap-2.5">{parts.rightContent}</div> : <div className="liuyao-ritual-split grid grid-cols-[minmax(0,_1fr)_minmax(0,_1fr)] items-center gap-5 w-full max-[679px]:grid-cols-[minmax(0,_1fr)] max-[679px]:gap-3.5">
           <div className="liuyao-ritual-pane flex flex-col gap-3 min-w-0">{parts.leftExtra}</div>
           <div className="liuyao-ritual-pane flex flex-col gap-3 min-w-0">{parts.rightContent}</div>
         </div>}

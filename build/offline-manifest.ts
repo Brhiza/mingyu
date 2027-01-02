@@ -37,6 +37,23 @@ function listDirFilesWithSizes(dir: string, urlPrefix: string, filterFn: (name: 
     }));
 }
 
+const OFFLINE_SHELL_HOST_ENTRIES = [
+  'index.html',
+  'src/app/components/PwaStatusBar.tsx',
+  'src/app/components/PortalModalsHost.tsx',
+] as const;
+
+export function collectOfflineShellAssets(
+  manifest: Record<string, { file?: string; css?: string[]; imports?: string[] }>,
+): string[] {
+  const seen = new Set<string>();
+  const out = new Set<string>();
+  for (const entryKey of OFFLINE_SHELL_HOST_ENTRIES) {
+    collectManifestEntryFiles(manifest, entryKey, seen, out);
+  }
+  return [...out];
+}
+
 function normalizeSwAssetOrigin(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
@@ -87,7 +104,7 @@ export function swVersionStampPlugin(rootDir: string, assetOrigin = ''): Plugin 
         string,
         { file?: string; css?: string[]; imports?: string[] }
       >;
-      const precacheAssets = collectManifestEntryFiles(viteManifest, 'index.html');
+      const precacheAssets = collectOfflineShellAssets(viteManifest);
       if (!isOfflineShellAssetList(precacheAssets)) {
         throw new Error('PRECACHE_ASSETS must include the Vite entry script and stylesheet');
       }

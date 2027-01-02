@@ -5,7 +5,11 @@ export const MAX_AI_STREAM_BYTES = 2 * 1024 * 1024;
 /**
  * 代理内置 AI 上游 SSE 响应流：在分块边界安全识别 `[DONE]` 终止帧并强制限制 2 MiB 体积上限。
  */
-export function proxyEventStream(body: ReadableStream<Uint8Array>, signal: AbortSignal): ReadableStream<Uint8Array> {
+export function proxyEventStream(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+  onClose?: () => void,
+): ReadableStream<Uint8Array> {
   const reader = body.getReader();
   const scanTerminal = createSseTerminalScanner();
 
@@ -13,10 +17,14 @@ export function proxyEventStream(body: ReadableStream<Uint8Array>, signal: Abort
   let closed = false;
   let abort: () => void;
   const cleanup = () => {
+    if (closed) return;
     closed = true;
     signal.removeEventListener('abort', abort);
+    onClose?.();
   };
-  const cancelReader = () => reader.cancel().catch(() => undefined).finally(() => reader.releaseLock());
+  const cancelReader = () => reader.cancel().catch(() => undefined).finally(() => {
+    try { reader.releaseLock(); } catch {}
+  });
   return new ReadableStream({
     start(controller) {
       abort = () => {
@@ -29,6 +37,7 @@ export function proxyEventStream(body: ReadableStream<Uint8Array>, signal: Abort
       else signal.addEventListener('abort', abort, { once: true });
     },
     async pull(controller) {
+      if (closed) return;
       try {
         const chunk = await reader.read();
         if (closed) return;

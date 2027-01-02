@@ -12,6 +12,7 @@ import {
 } from '../../src/systems/qimen/layout';
 import { analyzeQimenPatternRelations, getQimenPatternTags } from '../../src/systems/qimen/patterns';
 import { hasTianPanStar, hasTianPanStem } from '../../src/systems/qimen/palace';
+import { indexQimenPalaces } from '../../src/systems/qimen/palace-index';
 import { buildQimenStarDoorStateSummary } from '../../src/systems/qimen/evidence';
 import { getDivinationTime, getSolarTermName } from '../../src/systems/calendar';
 import { ChildLimit, China95ChildLimitProvider } from 'tyme4ts';
@@ -887,5 +888,16 @@ describe("qimen lifetime birth range", () => {
       const saved = await assertCalculationParity(send, 'qimen-lifetime', input);
       assert.equal((await send('/api/prompt', { method: 'qimen-lifetime', result: saved, question: '继续问' })).status, 200);
     });
+  });
+
+  test('转盘中五宫空字符串不会污染奇门宫位索引表', () => {
+    const chart = generateQimen(new Date('2026-06-15T04:00:00Z'), 'zhuanpan', 'hour', 'chaibu');
+    const index = indexQimenPalaces(chart.jiuGongGe);
+    assert.equal(index.byStar[''], undefined);
+    assert.equal(index.byDoor[''], undefined);
+    assert.equal(index.byGod[''], undefined);
+    assert.equal(index.byHeavenStem[''], undefined);
+    assert.equal(index.byEarthStem[''], undefined);
+    assert.equal(index.byGong[5]?.gong, 5);
   });
 });

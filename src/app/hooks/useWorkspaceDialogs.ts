@@ -3,6 +3,7 @@ import * as React from 'react';
 import { NAVIGATE_CONNECT_EVENT, OPEN_CASE_PICKER_EVENT } from '../workspace-events';
 import {
   createBirthPlaceModal,
+  hasOpenWorkspacePortalModal,
   useWorkspaceModals,
 } from '../contexts/WorkspaceModalContext';
 import { setActiveCaseId, type PersonalCase } from '../../web/workspace/cases-store';
@@ -42,11 +43,10 @@ export function useWorkspaceDialogs() {
     setDrawerFillTarget(null);
   }, []);
   const closeCaseEditor = React.useCallback(() => setCaseEditorState({ open: false, editingCase: null }), []);
-  const isPortalModalOpen = React.useCallback(() => {
-    const { place, inspiration, term, detail } = modals.getSnapshot();
-    const hasDetail = Array.isArray(detail) ? detail.length > 0 : Boolean(detail);
-    return Boolean(place || inspiration || term || hasDetail);
-  }, [modals]);
+  const isPortalModalOpen = React.useCallback(
+    () => hasOpenWorkspacePortalModal(modals.getSnapshot()),
+    [modals],
+  );
   const reactModalLayers = React.useMemo(() => [
     ...(drawerTab === 'cases' ? [{ id: 'cases', dismiss: closeCasesDrawer }] : []),
     ...(caseEditorState.open ? [{ id: 'case-editor', dismiss: closeCaseEditor }] : []),

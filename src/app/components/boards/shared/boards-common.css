@@ -51,9 +51,11 @@
     @apply [font:inherit] text-inherit underline decoration-dotted decoration-[rgba(154,111,43,0.42)] underline-offset-[3px];
     @apply transition-[background-color,border-color] duration-150;
   }
-  .board-term-trigger:hover,
+  .board-term-trigger:hover {
+    @apply border-border-strong bg-hover;
+  }
   .board-term-trigger:focus-visible {
-    @apply border-border-strong bg-hover [outline:none];
+    @apply border-border-strong bg-hover outline-2 -outline-offset-2 outline-primary-strong;
   }
 
   [data-wuxing='木'] { color: var(--wuxing-mu); }

@@ -5,7 +5,7 @@ import { createTimezoneOffsetReader, type CivilTimeZoneInput } from '../shared/c
 
 import { WEEKDAY_PLANET_RULERS as dayRulers, CHALDEAN_PLANET_ORDER as chaldean } from './constants';
 import { julianDayToTimestamp, timestampToJulianDay } from '../shared/julian-day';
-import { canonicalMeridian } from '../astronomy/circle-math';
+import { canonicalMeridian, normalizeDegrees } from '../astronomy/circle-math';
 import { monotoneJulianRoot } from '../astronomy/root-finder';
 
 const tau = 2 * Math.PI;
@@ -131,7 +131,7 @@ export function solarPlanetaryHour(engine: Engine, jd: number, latitude: number,
   const { index, start, end } = solarArcPartition(jd, arc, 12);
   const hour = index + (isDay ? 0 : 12);
   // The weekday is that of the sunrise at the observation site, even during the nocturnal hours.
-  const dayRuler = dayRulers[(localSolarDayNumber(sunrise, longitude, zone) + 1) % 7];
+  const dayRuler = dayRulers[normalizeDegrees(localSolarDayNumber(sunrise, longitude, zone) + 1, 7)];
   const result = { ruler: chaldean[(chaldean.indexOf(dayRuler) + hour) % 7], kind: isDay ? 'day' as const : 'night' as const,
     hour: hour + 1, dayRuler, start, end, dayNightBasis: PLANETARY_HOUR_DAY_NIGHT_BASIS };
   // Keep the original Caelus-compatible JSON shape of the hour record.

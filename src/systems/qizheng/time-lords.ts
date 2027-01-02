@@ -1,7 +1,7 @@
 import timeLordsData from './time-lords-tables.json';
 import { EARTHLY_BRANCHES, getDivinationTime, getStemYinYang } from '../calendar';
 import { getTwentyEightStarSevenStar, getYearSixtyCycle } from '../ganzhi-foundation';
-import { createTimezoneOffsetReader, createUtcTimestamp, getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
+import { createTimezoneOffsetReader, createUtcTimestamp, getCivilDateTimeAtFixedOffset, resolveWallClockWithDstPolicy } from '../shared/civil-time';
 import { locateMansion, type QizhengMansionBoundary } from './mansions';
 import { inputError } from '../../core/domain-error-base';
 
@@ -32,10 +32,7 @@ function birthdayAnniversaryUtc(
   const birthday = createUtcTimestamp(targetYear, birth.month - 1, birthdayDay, birth.hour, birth.minute, birth.second);
   const hour = 3_600_000;
   if (offsetAt && targetYear > birth.year) {
-    // 回拨取第一次出现的钟点，跳时按偏移差顺延，确保换宫只发生一次。
-    const candidates = [-36, 36].map((offset) => birthday - offsetAt(birthday + offset * hour) * hour);
-    const exact = candidates.filter((time) => time + offsetAt(time) * hour === birthday);
-    return exact.length ? Math.min(...exact) : Math.max(...candidates);
+    return resolveWallClockWithDstPolicy(birthday, offsetAt);
   }
   return birthday - birthCivilTimezone * hour;
 }

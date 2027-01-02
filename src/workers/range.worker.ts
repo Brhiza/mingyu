@@ -18,7 +18,13 @@ const ctx = self as unknown as {
 };
 
 ctx.onmessage = async (event: MessageEvent<RangeWorkerRequest>) => {
-  const { id, kind, payload } = event.data;
+  const data = event.data;
+  if (!data || typeof data !== 'object' || typeof data.id !== 'number') return;
+  const { id, kind, payload } = data;
+  if (kind !== 'astrolabe-range' && kind !== 'qizheng-range') {
+    ctx.postMessage({ id, type: 'error', error: '不支持的范围扫描类型。' });
+    return;
+  }
   ctx.postMessage({ id, type: 'ready' });
   const options = {
     onProgress: (completed: number, total: number) => {

@@ -258,6 +258,7 @@ export function UtilitiesView({
             }}
           >
             <DialogContent
+              aria-describedby={undefined}
               className="max-h-[88dvh] max-w-[820px]"
               aria-label="天文历法"
             >

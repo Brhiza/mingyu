@@ -49,6 +49,7 @@ export async function handleBuiltinAi(
   const { error, upstreamUrl } = builtinAiAvailability(request, env, tokenValidated);
   if (error) return respondError(error);
   if (request.signal.aborted) {
+    void request.body?.cancel().catch(() => undefined);
     return respondError(new DomainError('UPSTREAM_ERROR', '内置 AI 上游连接失败。'));
   }
   try {
@@ -147,7 +148,9 @@ export async function handleBuiltinAi(
           const mime = contentType?.split(';')[0].trim().toLowerCase();
           if (useStream) {
             if (upstream.ok && upstream.body && mime === 'text/event-stream') {
-              return new Response(proxyEventStream(upstream.body, overallSignal), { headers: { 'content-type': contentType! } });
+              return new Response(proxyEventStream(upstream.body, overallSignal), {
+                headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+              });
             }
             void upstream.body?.cancel().catch(() => undefined);
             lastError = upstream.ok

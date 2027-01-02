@@ -109,13 +109,13 @@ export function BoardInfoDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="wb-info-modal-dialog max-w-[640px]" aria-label={title}>
+      <DialogContent aria-describedby={undefined} className="wb-info-modal-dialog max-w-[640px]" aria-label={title}>
         <DialogHeader className="wb-info-modal-head items-center justify-between bg-(--surface-elevated)">
           <DialogTitle className="wb-info-modal-title">{title}</DialogTitle>
         </DialogHeader>
         <DialogBody className={cn(
           'wb-info-modal-body box-border flex min-w-0 flex-col gap-3 pb-6',
-          'max-[680px]:px-[18px] max-[680px]:pt-3.5 max-[680px]:pb-[calc(24px+env(safe-area-inset-bottom,0px))]',
+          'max-[679px]:px-[18px] max-[679px]:pt-3.5 max-[679px]:pb-[calc(24px+env(safe-area-inset-bottom,0px))]',
         )}>
           {children}
         </DialogBody>
@@ -173,7 +173,7 @@ export function BoardModalTrigger({ label, title = label, badge, renderContent, 
           'border border-border bg-muted px-3 py-[5px] text-[0.78rem]/[1.35] font-semibold text-content-secondary',
           'transition-[border-color,background-color,color] duration-150',
           'hover:border-border-contrast hover:bg-ring-soft hover:text-primary-strong',
-          'max-[680px]:px-[11px] max-[680px]:text-[0.74rem]',
+          'max-[679px]:px-[11px] max-[679px]:text-[0.74rem]',
         )}
         onClick={() => setOpen(true)}
       >

@@ -20,33 +20,38 @@ function trimsamsaSignIndex(rasi: number, within: number): number {
   return bands[bands.length - 1][1];
 }
 
-/** 计算指定恒星黄经在波罗奢罗分盘 D-n 中的星座索引（0–11，白羊=0）。 */
-export function vargaSignIndex(siderealLon: number, n: SupportedVarga): number {
-  if (n === 9) return locateNakshatraPada(siderealLon).d9SignIndex;
+function vargaDivision(siderealLon: number, n: SupportedVarga): { div: number; signIndex: number } {
   const lon = normalizeDegrees(siderealLon);
+  if (n === 9) return { div: 0, signIndex: locateNakshatraPada(lon).d9SignIndex };
   const rasi = zodiacSignIndex(lon);
-  const within = lon - rasi * 30;
-  if (n === 30) return trimsamsaSignIndex(rasi, within);
+  if (n === 30) return { div: 0, signIndex: trimsamsaSignIndex(rasi, lon - rasi * 30) };
   let total = Math.min(12 * n - 1, Math.floor((lon * n) / 30));
   if (lon < (total * 30) / n) total--;
   else if (total + 1 < 12 * n && lon >= ((total + 1) * 30) / n) total++;
   const div = total % n;
+  let signIndex: number;
   switch (n) {
-    case 1: return rasi;
-    case 2: return ((rasi % 2 === 0) === (div === 0)) ? 4 : 3;
-    case 3: return (rasi + 4 * div) % 12;
-    case 4: return (rasi + 3 * div) % 12;
-    case 7: return (rasi + (rasi % 2) * 6 + div) % 12;
-    case 10: return (rasi + (rasi % 2) * 8 + div) % 12;
-    case 12: return (rasi + div) % 12;
-    case 16: return ((rasi % 3) * 4 + div) % 12;
-    case 20: return (([0, 8, 4] as const)[rasi % 3] + div) % 12;
-    case 24: return ((rasi % 2 === 0 ? 4 : 3) + div) % 12;
-    case 27: return ((rasi % 4) * 3 + div) % 12;
-    case 40: return ((rasi % 2) * 6 + div) % 12;
-    case 45: return ((rasi % 3) * 4 + div) % 12;
-    case 60: return (rasi + div) % 12;
+    case 1: signIndex = rasi; break;
+    case 2: signIndex = ((rasi % 2 === 0) === (div === 0)) ? 4 : 3; break;
+    case 3: signIndex = (rasi + 4 * div) % 12; break;
+    case 4: signIndex = (rasi + 3 * div) % 12; break;
+    case 7: signIndex = (rasi + (rasi % 2) * 6 + div) % 12; break;
+    case 10: signIndex = (rasi + (rasi % 2) * 8 + div) % 12; break;
+    case 12: signIndex = (rasi + div) % 12; break;
+    case 16: signIndex = ((rasi % 3) * 4 + div) % 12; break;
+    case 20: signIndex = (([0, 8, 4] as const)[rasi % 3] + div) % 12; break;
+    case 24: signIndex = ((rasi % 2 === 0 ? 4 : 3) + div) % 12; break;
+    case 27: signIndex = ((rasi % 4) * 3 + div) % 12; break;
+    case 40: signIndex = ((rasi % 2) * 6 + div) % 12; break;
+    case 45: signIndex = ((rasi % 3) * 4 + div) % 12; break;
+    case 60: signIndex = (rasi + div) % 12; break;
   }
+  return { div, signIndex };
+}
+
+/** 计算指定恒星黄经在波罗奢罗分盘 D-n 中的星座索引（0–11，白羊=0）。 */
+export function vargaSignIndex(siderealLon: number, n: SupportedVarga): number {
+  return vargaDivision(siderealLon, n).signIndex;
 }
 
 export interface VargaPlacement {
@@ -87,15 +92,13 @@ export function buildVargaChart<D extends SupportedVarga>(
   grahaLongitudes: Readonly<Record<GrahaKey, number>>,
 ): VargaChartSummary<D> {
   const keys = Object.keys(GRAHA_NAMES) as GrahaKey[];
-  const lagnaSign = vargaSignIndex(lagnaLon, division);
-  const lagnaWithin = normalizeDegrees(lagnaLon) % 30;
-  const lagnaPart = division === 60 ? Math.min(60, Math.floor(lagnaWithin * 2) + 1) : undefined;
+  const lagnaCalc = vargaDivision(lagnaLon, division);
+  const lagnaSign = lagnaCalc.signIndex;
+  const lagnaPart = division === 60 ? lagnaCalc.div + 1 : undefined;
   const grahas = {} as Record<GrahaKey, VargaPlacement>;
   for (const key of keys) {
-    const lon = grahaLongitudes[key];
-    const signIndex = vargaSignIndex(lon, division);
-    const within = normalizeDegrees(lon) % 30;
-    const part = division === 60 ? Math.min(60, Math.floor(within * 2) + 1) : undefined;
+    const { signIndex, div } = vargaDivision(grahaLongitudes[key], division);
+    const part = division === 60 ? div + 1 : undefined;
     grahas[key] = {
       signIndex,
       signZh: RASHIS[signIndex].zhCN,

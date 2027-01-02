@@ -44,7 +44,7 @@ export function birthNumber(value: unknown, whole = false): number | undefined {
   const pattern = whole ? /^-?\d+$/ : /^-?\d+(?:\.\d+)?$/;
   const number = typeof value === 'string' && pattern.test(value.trim()) ? Number(value) : value;
   const valid = whole ? Number.isSafeInteger : Number.isFinite;
-  return typeof number === 'number' && valid(number) ? number : undefined;
+  return typeof number === 'number' && valid(number) ? (number === 0 ? 0 : number) : undefined;
 }
 
 export function clockNumber(value: unknown, field: string, max: number): number | undefined {
@@ -93,7 +93,7 @@ export function parseLooseDateTimeString(raw: string): ParsedDateTimeParts | nul
   const date = /^(\d{4})[-/年.](\d{1,2})[-/月.](\d{1,2})日?/.exec(s);
   if (!date) return null;
   const [, year, month, day] = date;
-  const remainder = s.slice(date[0].length).replace(/^[\sT,，]+/, '');
+  const remainder = s.slice(date[0].length).replace(/^[\sTt,，]+/, '');
   const clock = remainder && !unknownClockText.test(remainder)
     ? parseClockString(remainder)
     : undefined;

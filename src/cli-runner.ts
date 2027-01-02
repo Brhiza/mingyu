@@ -69,8 +69,14 @@ async function emitOutput(
       if (code === 'EISDIR') {
         throw new DomainError('INPUT_VALIDATION_ERROR', `输出路径是目录而非文件：${outputPath}`, { path: 'output', cause: error });
       }
-      if (code === 'EACCES' || code === 'EPERM') {
+      if (code === 'ENOTDIR') {
+        throw new DomainError('INPUT_VALIDATION_ERROR', `输出路径父级包含非目录文件：${outputPath}`, { path: 'output', cause: error });
+      }
+      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') {
         throw new DomainError('INPUT_VALIDATION_ERROR', `无权限写入输出文件：${outputPath}`, { path: 'output', cause: error });
+      }
+      if (code === 'ENOSPC') {
+        throw new DomainError('INTERNAL_ERROR', `磁盘空间不足，无法写入输出文件：${outputPath}`, { path: 'output', cause: error });
       }
       throw error;
     }
@@ -159,7 +165,7 @@ async function executeCliArgs(argv: string[], io: CliRunIo): Promise<void> {
     const request = { ...rawPayload } as Record<string, unknown>;
     // An explicit null must reach the shared request schema unchanged.
     if (request.method !== null) {
-      const savedMethod = request.result && typeof request.result === 'object' && 'method' in request.result
+      const savedMethod = request.result && typeof request.result === 'object' && !Array.isArray(request.result) && 'method' in request.result
         ? request.result.method : undefined;
       const flagMethod = flagString(flags, 'method');
       const methods = [flagMethod, positionalMethod, request.method, savedMethod].filter((method) => method !== undefined);

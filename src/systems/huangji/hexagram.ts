@@ -13,7 +13,7 @@ const hexagramsById = indexBy(hexagramsData, (item) => item.id);
 const pureNames = new Map(Object.entries(PURE_HEXAGRAM_NAMES).map(([short, full]) => [full, short]));
 const hexagramsBySuffix = new Map<string, HexagramData>();
 for (const hexagram of hexagramsData) {
-  for (let start = 0; start <= hexagram.name.length; start++) {
+  for (let start = 0; start < hexagram.name.length; start++) {
     const suffix = hexagram.name.slice(start);
     if (!hexagramsBySuffix.has(suffix)) hexagramsBySuffix.set(suffix, hexagram);
   }

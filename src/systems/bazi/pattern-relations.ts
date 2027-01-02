@@ -1,6 +1,7 @@
 import { pillarPositions as POSITIONS, shortPillarLabels as LABELS } from './pillar-labels';
 import tables from './data/pattern-relations-tables.json';
 import conflicts from './data/pattern-conflicts.json';
+import { isKe } from '../ganzhi-foundation';
 import { matchRules, type DeclarativeRule, fillTemplate } from '../shared/declarative';
 /**
  * 八字格局组合、互制与成败救应关系引擎
@@ -244,8 +245,8 @@ export function buildPatternRelations(input: {
     const foodOnYear = visFood.some((f) => f.pos === 'year') && !visFood.some((f) => f.pos === 'month' || f.pos === 'hour');
     const yearMonthCombined = STEM_COMBINE_PAIR[pillars.year.gan] === pillars.month.gan;
     const wealthOnlyHour = visWealth.length > 0 && visWealth.every((w) => w.pos === 'hour');
-    const dayControlsHourWealth = pillars.day.stemElement !== '' && visWealth.some((w) => w.pos === 'hour' && ['正财', '偏财'].includes(w.tenGod));
-    const positionalBlocked = foodOnYear && wealthOnlyHour && (yearMonthCombined || dayControlsHourWealth);
+    const monthControlsYear = isKe(pillars.month.stemElement, pillars.year.stemElement);
+    const positionalBlocked = foodOnYear && wealthOnlyHour && (yearMonthCombined || monthControlsYear);
     if (positionalBlocked) {
       const { conflict, remedyNeeded } = conflicts.unseatingFood;
       conflictChains.push({

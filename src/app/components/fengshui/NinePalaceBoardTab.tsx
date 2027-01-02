@@ -52,7 +52,7 @@ export function NinePalaceBoardTab({ snapshot }: { snapshot: WorkbenchSnapshot }
               {p.xuankong && (p.xuankong.hasFiveSha || p.xuankong.hasTwoSha) ? <span className={`${fsMiniTagClass} is-warn`}>{p.xuankong.hasFiveSha ? '五黄' : '二黑'}</span> : null}
             </div>
             {layerMode !== 'bazhai' && p.xuankong ? <div className="fs-palace-stars flex items-baseline justify-between gap-1.5">
-              <span className="fs-star-pair text-[16px] font-extrabold text-foreground tabular-nums max-[680px]:text-[14px]">{`山${p.xuankong.mountainStar} 向${p.xuankong.waterStar}`}</span>
+              <span className="fs-star-pair text-[16px] font-extrabold text-foreground tabular-nums max-[679px]:text-[14px]">{`山${p.xuankong.mountainStar} 向${p.xuankong.waterStar}`}</span>
               <span className="fs-star-sub text-[11px] font-semibold tabular-nums text-muted-foreground">
                 {[
                   `运${p.xuankong.periodStar}`,

@@ -280,7 +280,7 @@ export function useDivinationFormFields({ initialPayload = {} }: DivinationFormO
         value={value} placeholder={String(nowParts.year)}
         onChange={(event) => onChangeYear(event.target.value.replace(/[^\d-]/g, '').slice(0, 5))} />
       {button(Math.min(max, year + 1), '+1')}
-      {button(nowParts.year, <span>今年<span className="max-[680px]:hidden">({nowParts.year})</span></span>)}
+      {button(nowParts.year, <span>今年<span className="max-[679px]:hidden">({nowParts.year})</span></span>)}
     </div>;
   }
 

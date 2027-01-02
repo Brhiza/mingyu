@@ -63,6 +63,9 @@ export async function runRangeScanInBackground(
         finished = true;
         clearTimeout(timer);
         options.signal?.removeEventListener('abort', onAbort);
+        worker.onmessage = null;
+        worker.onerror = null;
+        worker.onmessageerror = null;
         worker.terminate();
       };
       const armTimeout = () => {
@@ -97,7 +100,11 @@ export async function runRangeScanInBackground(
           completed = msg.completed;
           total = msg.total;
           armTimeout();
-          options.onProgress?.(completed, total);
+          try {
+            options.onProgress?.(completed, total);
+          } catch (err) {
+            fail('CALCULATION_FAILED', err);
+          }
           return;
         }
         if (msg.type !== 'error' && msg.type !== 'result') return;
@@ -113,7 +120,10 @@ export async function runRangeScanInBackground(
         cleanup();
         reject(new RangeScanError(code, cause));
       };
-      worker.onerror = (event) => fail('WORKER_LOAD_FAILED', event.error ?? event);
+      worker.onerror = (event) => {
+        event.preventDefault?.();
+        fail('WORKER_LOAD_FAILED', event.error ?? event);
+      };
       worker.onmessageerror = (event) => fail('MESSAGE_ERROR', event);
       const req: RangeWorkerRequest = { id, kind, payload };
       try {

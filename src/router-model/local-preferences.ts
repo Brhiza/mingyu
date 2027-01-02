@@ -150,7 +150,7 @@ export function recordLocalRouterMethodChoice(method: MethodId): boolean | Promi
     }
     const counts = { ...prefs.counts } as LocalRouterPreferences['counts'];
     for (const [id, increment] of pendingMethodCounts) {
-      const prior = Number(counts[id] ?? 0);
+      const prior = Object.hasOwn(counts, id) ? Number(counts[id] ?? 0) : 0;
       counts[id] = Math.min(50, (Number.isFinite(prior) ? Math.max(0, prior) : 0) + increment);
     }
     storage.setItem(ROUTER_METHOD_COUNTS_KEY, JSON.stringify({ counts, updatedAt: new Date().toISOString() }));
@@ -174,7 +174,7 @@ export function resetLocalRouterPreferences(): boolean | Promise<boolean> {
 }
 
 export function scoreLocalMethodHistory(method: MethodId, counts: LocalRouterPreferences['counts']): number {
-  const count = Number(counts[method] ?? 0);
+  const count = Object.hasOwn(counts, method) ? Number(counts[method] ?? 0) : 0;
   if (!Number.isFinite(count) || count < 2) return 0;
   return Math.min(0.18, Math.log1p(count - 1) * 0.06);
 }

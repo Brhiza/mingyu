@@ -273,7 +273,10 @@ export class EmbeddedEphemeris extends Engine {
     const k = 20.4898 * ARCSEC;
     const e = 0.016708634 - 0.000042037 * t;
     const perihelion = (102.93735 + 1.71946 * t) * DEG;
-    lon += (-k * Math.cos(sunLon - lon) + e * k * Math.cos(perihelion - lon)) / Math.cos(lat);
+    const cosLat = Math.cos(lat);
+    if (Math.abs(cosLat) > 1e-12) {
+      lon += (-k * Math.cos(sunLon - lon) + e * k * Math.cos(perihelion - lon)) / cosLat;
+    }
     lat += -k * Math.sin(lat) * (Math.sin(sunLon - lon) - e * Math.sin(perihelion - lon));
     return [mod(lon + this.frameNutation(jde, frame)[0], tau), lat, distance];
   }

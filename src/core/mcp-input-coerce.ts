@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isPlainRecord } from './clock-parser';
 import { checkRemoteJsonPrefix, checkRemoteJsonStructure, maxSnapshotArrayLength, RemoteInputStructureError } from './remote-json';
 
 export interface CoerceMcpInputOptions {
@@ -35,10 +36,6 @@ interface ZodDef {
 const MAX_COERCE_DEPTH = 24;
 const MAX_UNWRAP_DEPTH = 16;
 const NUMERIC_STRING_RE = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
 
 function setOwnProperty(target: Record<string, unknown>, key: string, val: unknown): void {
   if (key === '__proto__') {

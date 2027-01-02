@@ -1,4 +1,4 @@
-import { DomainError } from '../../core/domain-error';
+import { DomainError, fromZodError } from '../../core/domain-error';
 import { inputSchemas, type Method } from '../../schemas/index';
 import type { RuntimeContext } from '../../core/runtime-context';
 import type { RebuildMethod } from '../../core/method-capabilities';
@@ -65,7 +65,7 @@ function makeSavedBirthHandler<M extends BirthSavedMethod>(
       timingMode?: FortuneTimingMode;
     },
   ) => Promise<RepromptOutput>,
-  parsePromptWithInput = false,
+  parsePromptWithInput: boolean | 'validate-only' = false,
 ): RepromptHandler {
   return async ({ request, data, promptOptions, context, timingMode }) => {
     requireSavedInput(data, missingMessage);
@@ -73,13 +73,18 @@ function makeSavedBirthHandler<M extends BirthSavedMethod>(
     const saved = schema.parse({
       ...data.input,
       question: request.question,
-      ...(parsePromptWithInput ? { prompt: promptOptions } : {}),
+      ...(parsePromptWithInput === true ? { prompt: promptOptions } : {}),
     }) as ReturnType<(typeof inputSchemas)[M]['parse']>;
-    const options = (
-      parsePromptWithInput
-        ? (saved as { prompt?: unknown }).prompt
-        : schema.shape.prompt.parse(promptOptions)
-    ) as ReturnType<(typeof inputSchemas)[M]['shape']['prompt']['parse']>;
+    let options: ReturnType<(typeof inputSchemas)[M]['shape']['prompt']['parse']>;
+    if (parsePromptWithInput === true) {
+      options = (saved as { prompt?: unknown }).prompt as ReturnType<(typeof inputSchemas)[M]['shape']['prompt']['parse']>;
+    } else if (parsePromptWithInput === 'validate-only') {
+      const checked = schema.safeParse({ ...data.input, question: request.question, prompt: promptOptions });
+      if (!checked.success) throw fromZodError(checked.error);
+      options = (checked.data as { prompt?: unknown }).prompt as ReturnType<(typeof inputSchemas)[M]['shape']['prompt']['parse']>;
+    } else {
+      options = schema.shape.prompt.parse(promptOptions) as ReturnType<(typeof inputSchemas)[M]['shape']['prompt']['parse']>;
+    }
     return run(data, saved, request.question, options, {
       request,
       context,
@@ -98,11 +103,11 @@ export const birthHandlers = {
   'astrolabe': makeSavedBirthHandler('astrolabe', '星盘结果缺少出生资料。', async (data, saved, question, options, { context, referenceTime, timingMode }) =>
     (await import('../../systems/astrolabe')).promptForSavedAstrolabeIndependent(data, saved, question, options, context, referenceTime, timingMode)),
   'bazi-ziwei': makeSavedBirthHandler('bazi-ziwei', '合参结果缺少出生资料。', async (data, saved, question, options, { context, referenceTime }) =>
-    (await import('../../systems/bazi-ziwei')).promptForSavedBaziZiweiIndependent(data, saved, question, options, context, referenceTime)),
+    (await import('../../systems/bazi-ziwei')).promptForSavedBaziZiweiIndependent(data, saved, question, options, context, referenceTime), 'validate-only'),
   'ziwei-synastry': makeSavedBirthHandler('ziwei-synastry', '紫微双盘结果缺少双方出生资料。', async (data, saved, question, options, { context, savedCurrentTime, referenceTime }) =>
     (await import('../../systems/ziwei-synastry')).promptForSavedZiweiSynastryIndependent(data, saved, question, options, context, savedCurrentTime, referenceTime)),
   'ziwei': makeSavedBirthHandler('ziwei', '紫微结果缺少出生资料。', async (data, saved, question, options, { savedCurrentTime, referenceTime, timingMode }) =>
-    (await import('../../systems/ziwei')).promptForSavedZiweiIndependent(data, saved, question, options, savedCurrentTime, referenceTime, timingMode)),
+    (await import('../../systems/ziwei')).promptForSavedZiweiIndependent(data, saved, question, options, savedCurrentTime, referenceTime, timingMode), 'validate-only'),
   'qizheng-range': makeSavedBirthHandler('qizheng-range', '七政出生范围结果缺少输入。', async (data, saved, question, options, { context, referenceTime, timingMode }) =>
     (await import('../../systems/qizheng-range')).promptForSavedQizhengRange(data, saved, question, options, context, referenceTime, timingMode)),
   'qizheng': makeSavedBirthHandler('qizheng', '七政四余结果缺少出生资料。', async (data, saved, question, options, { context, referenceTime, timingMode }) =>

@@ -128,6 +128,7 @@ function chooseCard<T extends { id: number; name: string }>(
   const preDeck = options?.preShuffledDeck;
   if (!preDeck?.length) {
     const remaining = deck.filter(({ id }) => !ids.has(id));
+    if (!remaining.length) throw new Error('可用牌面不足。');
     return { card: remaining[random.integer(remaining.length)]!, preShuffled: false } as const;
   }
   const available = ({ id }: DeckCard) => !ids.has(id) && (!checkPreShuffledIds || deckIds.has(id));

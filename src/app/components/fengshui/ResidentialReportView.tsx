@@ -20,7 +20,7 @@ import {
 } from './fengshui-engine';
 import { residentToAlmanacParticipant, type HouseProfile, type HouseProfilesStore } from './fengshui-store';
 
-const reportGrid = 'fs-plain-cards-grid grid grid-cols-2 gap-2.5 max-[680px]:grid-cols-1';
+const reportGrid = 'fs-plain-cards-grid grid grid-cols-2 gap-2.5 max-[679px]:grid-cols-1';
 const reportTitle = 'text-sm font-extrabold text-foreground';
 const FACT_CARDS = 'grid gap-1.5 rounded-xl border border-border bg-muted p-2.5';
 const noticeClass = 'm-0 rounded-lg px-2.5 py-1.5 text-[11.5px]';
@@ -274,7 +274,7 @@ function MonthlyPalaces({ annual, snapshot, month, onMonthChange }: {
   const plates = annual.monthlyPlates.filter(plate => plate.month === month);
   return <div className="mt-2.5 grid gap-2.5">
     <p>{annual.year} 年公历月内按实际交节时刻分段，含起不含止。立春起同时换年盘。</p>
-    <div className="fs-month-strip grid grid-cols-6 gap-1.5 max-[680px]:grid-cols-4">
+    <div className="fs-month-strip grid grid-cols-6 gap-1.5 max-[679px]:grid-cols-4">
       {Array.from({ length: 12 }, (_, idx) => idx + 1).map(value => <button key={value} type="button" onClick={() => onMonthChange(value)}
         className={cn('fs-month-btn flex cursor-pointer flex-col items-center gap-0.5 rounded-lg border border-border bg-popover px-1 py-1.5 text-xs', month === value && 'is-active')}>
         <strong>{value}月</strong>
@@ -297,7 +297,7 @@ function MonthlyPalaces({ annual, snapshot, month, onMonthChange }: {
             {avoidDigging && <span className={`${fsMiniTagClass} is-warn`}>忌动土</span>}
           </div>
           <div className="fs-palace-stars flex items-baseline justify-between gap-1.5">
-            <span className="fs-star-pair text-base font-extrabold text-foreground tabular-nums max-[680px]:text-sm">{`年${star} · 月${monthStar}`}</span>
+            <span className="fs-star-pair text-base font-extrabold text-foreground tabular-nums max-[679px]:text-sm">{`年${star} · 月${monthStar}`}</span>
             {xuankong && <span className="fs-star-sub text-[11px] font-semibold tabular-nums text-muted-foreground">
               {`山${xuankong.mountainStar}向${xuankong.waterStar}`}
             </span>}

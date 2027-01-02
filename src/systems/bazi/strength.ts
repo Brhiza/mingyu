@@ -396,7 +396,7 @@ export function buildDayMasterStrength(pillars: Pillars, commanderStem: string):
   else if (up === down && sealDominatedRootless && effectOf(pillars.day.branchElement, day) === '克身' && directConstraint > directSupport) status = '偏弱';
   else if (up === down && weightedDiff >= 2 && (supportingFormations > 0 || mainQiRootCount >= 2 || supportingHalfFormations > 0)) {
     status = '偏强';
-  } else if (up === down && (partialDirectionalSupport > 0 || (Math.abs(weightedDiff) >= 3 && (constrainingFormations > supportingFormations || supportingFormations > constrainingFormations || Math.abs(supportingHalfFormations - constrainingHalfFormations) > 0)))) {
+  } else if (up === down && (partialDirectionalSupport > 0 || (Math.abs(weightedDiff) >= 3 && (constrainingFormations !== supportingFormations || Math.abs(supportingHalfFormations - constrainingHalfFormations) > 0)))) {
     if (partialDirectionalSupport > 0 && weightedDiff <= 0) {
       status = '中和';
     } else {

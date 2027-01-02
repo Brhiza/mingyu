@@ -8,6 +8,9 @@ export const VARNA_BY_RASHI = [2, 1, 0, 3, 2, 1, 0, 3, 2, 1, 0, 3] as const;
 export function getVashyaTypeIndex(rashiIndex: number, degreeInSign: number): number {
   const division = ashtakootaData.vashyaBySign[rashiIndex];
   if (!division) throw new Error(`Invalid rashiIndex: ${rashiIndex}`);
+  if (!Number.isFinite(degreeInSign) || degreeInSign < 0 || degreeInSign >= 30) {
+    throw new RangeError(`星座内度数须位于 [0, 30)：${degreeInSign}`);
+  }
   return division[degreeInSign < 15 ? 0 : 1];
 }
 

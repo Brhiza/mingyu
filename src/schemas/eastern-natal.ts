@@ -115,8 +115,8 @@ export const ziweiIndependentInput = z.object({
     ...classicsPromptFields('ziwei'),
     candidateIndex: integer(0, 200).optional().describe('出生时间不确定时选择一个候选，省略时比较全部候选。'),
   }).strict().optional(),
-}).strict().refine((input) => !input.prompt?.scope || input.prompt.scope === 'origin' || !!input.referenceTime, '选择运限层级必须提供 referenceTime。')
-  .refine((input) => input.birth.clock.kind !== 'exact' || input.prompt?.candidateIndex === undefined, '精确出生不接受候选索引。')
+}).strict().refine((input) => !input.prompt?.scope || input.prompt.scope === 'origin' || !!input.referenceTime, { path: ['prompt', 'scope'], message: '选择运限层级必须提供 referenceTime。' })
+  .refine((input) => input.birth.clock.kind !== 'exact' || input.prompt?.candidateIndex === undefined, { path: ['prompt', 'candidateIndex'], message: '精确出生不接受候选索引。' })
   .describe('独立紫微预览：精确或不确定出生、本命十二宫、星曜四化和指定瞬时运限。');
 
 const ziweiIndependentPerson = z.object({
@@ -150,7 +150,7 @@ export const baziZiweiIndependentInput = z.object({
     ...classicsPromptFields('bazi-ziwei'),
     candidateIndex: integer(0, 200).optional().describe('出生时段不确定时聚焦一个八字、紫微时间交集候选。'),
   }).strict().optional(),
-}).strict().refine((input) => input.birth.clock.kind !== 'exact' || input.prompt?.candidateIndex === undefined, '精确出生不接受候选索引。')
+}).strict().refine((input) => input.birth.clock.kind !== 'exact' || input.prompt?.candidateIndex === undefined, { path: ['prompt', 'candidateIndex'], message: '精确出生不接受候选索引。' })
   .describe('独立八字紫微合参：共用出生瞬时，未知时辰按两套分段的真实时间交集匹配。');
 
 type GenderedBirth = { gender?: z.output<typeof gender>; clock?: { kind: string } };

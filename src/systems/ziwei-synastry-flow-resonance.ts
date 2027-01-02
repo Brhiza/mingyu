@@ -1,6 +1,7 @@
-import { getLuanXiIndex } from './ziwei/stars';
-import { YANG_REN_GUANDAI } from './shared/shensha-tables';
-import { normalizeZiweiPalaceName, type EarthlyBranch } from './ziwei/index';
+import { EARTHLY_BRANCHES } from './ziwei/constants';
+import { fixIndex } from './ziwei/calendar';
+import { getLuYangTuoMaIndex, getLuanXiIndex } from './ziwei/stars';
+import { normalizeZiweiPalaceName, type EarthlyBranch, type HeavenlyStem } from './ziwei/index';
 import catalog from './ziwei/data/independent-ziwei-synastry-catalog.json';
 import type { ZiweiSynastryData, ZiweiSynastryPersonId } from './ziwei-synastry';
 
@@ -106,9 +107,11 @@ export function computeZiweiSynastryFlowResonances(params: {
     otherYm?: YearFlowMeta,
   ) => {
     const notes: string[] = [];
-    if (actorYm.yDecStem && YANG_REN_GUANDAI[actorYm.yDecStem] === branch) notes.push(`${actorName}大羊`);
-    if (otherYm?.yDecStem && YANG_REN_GUANDAI[otherYm.yDecStem] === branch) notes.push(`${otherName}大羊`);
-    if (YANG_REN_GUANDAI[actorYm.gz[0]!] === branch) notes.push(`${year}流羊`);
+    const ziweiYangBranch = (stem: string) =>
+      EARTHLY_BRANCHES[fixIndex(getLuYangTuoMaIndex(stem as HeavenlyStem, '子').yangIndex + 2)];
+    if (actorYm.yDecStem && ziweiYangBranch(actorYm.yDecStem) === branch) notes.push(`${actorName}大羊`);
+    if (otherYm?.yDecStem && ziweiYangBranch(otherYm.yDecStem) === branch) notes.push(`${otherName}大羊`);
+    if (actorYm.gz[0] && ziweiYangBranch(actorYm.gz[0]) === branch) notes.push(`${year}流羊`);
     if (actorYm.yJiBranch === branch) notes.push(`${year}流年${actorYm.yJi}忌`);
     if (actorYm.yDecJiBranch === branch) notes.push(`${actorName}大限${actorYm.yDecJi}忌`);
     if (otherYm?.yDecJiBranch === branch) notes.push(`${otherName}大限${otherYm.yDecJi}忌`);

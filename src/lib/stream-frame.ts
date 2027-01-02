@@ -4,7 +4,7 @@ export function createStreamFrame(render: () => void) {
   let lastRender = -Infinity;
 
   const tick = (now: number) => {
-    if (now - lastRender < 32) {
+    if (now >= lastRender && now - lastRender < 32) {
       frame = requestAnimationFrame(tick);
       return;
     }

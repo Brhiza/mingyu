@@ -4,9 +4,18 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { z } from 'zod';
 import { DomainError } from '../../src/core/domain-error-base';
+import { parseLooseBirth } from '../../src/core/birth-shape-adapter';
+import { birthNumber, parseLooseDateTimeString } from '../../src/core/clock-parser';
+import { coerceMcpInput } from '../../src/core/mcp-input-coerce';
+import { OUTPUT_LANGUAGE_PATTERN as coreLangPattern } from '../../src/core/output-language';
+import { mergeRangeMetrics, validateRangeMetric } from '../../src/core/range-metrics';
 import { checkRemoteJsonPrefix, RemoteInputStructureError } from '../../src/core/remote-json';
+import { digestRebuildSnapshot, encodeRebuildToken } from '../../src/core/reprompt-token-codec';
 import { isValidOffsetIsoDateTime } from '../../src/core/whole-second-iso';
+import { calculate } from '../../src/calculate';
+import { reprompt } from '../../src/reprompt';
 import { methodIds } from '../../src/schemas/index';
+import { OUTPUT_LANGUAGE_PATTERN as schemaLangPattern } from '../../src/schemas/shared';
 import { promptForQimenRange } from '../../src/systems/qimen';
 import worker from '../../src/worker';
 import { generateOpenApiDocument } from '../../scripts/generate-openapi';
@@ -178,5 +187,104 @@ describe('audit regressions: remote-json, OpenAPI, and llms.txt', () => {
     }), env);
     assert.equal(rejected.status, 403);
     assert.equal(rejected.headers.get('access-control-allow-origin'), null);
+  });
+
+  test('clock-parser normalizes -0 and accepts lowercase ISO t separator', () => {
+    assert.ok(Object.is(birthNumber('-0'), 0));
+    assert.ok(Object.is(birthNumber(-0), 0));
+    assert.deepEqual(parseLooseDateTimeString('1990-05-15t10:30'), {
+      year: 1990,
+      month: 5,
+      day: 15,
+      hour: 10,
+      minute: 30,
+    });
+  });
+
+  test('coerceMcpInput skips non-plain objects and astro rejects case-variant lunar calendar', () => {
+    const schema = z.object({ when: z.object({ year: z.number() }).strict() }).strict();
+    const dateValue = new Date('2025-01-01T00:00:00Z');
+    const coerced = coerceMcpInput({ when: dateValue }, schema);
+    assert.equal((coerced.value as { when: unknown }).when, dateValue);
+
+    for (const calendar of ['LUNAR', 'Lunar', ' 农历 ']) {
+      assert.throws(
+        () => parseLooseBirth({ year: 1990, month: 5, day: 15, hour: 10, minute: 30, calendar }, {}, {
+          kind: 'astro',
+          allowLocationName: true,
+          clockMode: 'exact',
+        }),
+        DomainError,
+      );
+    }
+  });
+
+  test('reprompt-token-codec rejects malformed digest placeholder and snapshot JSON', async () => {
+    const encoder = new TextEncoder();
+    assert.throws(() => encodeRebuildToken(encoder.encode('{"a":"1"}'), 'x'.repeat(43)), DomainError);
+    assert.throws(() => encodeRebuildToken(encoder.encode(`{"digest":"${'0'.repeat(43)}"}`), 'short'), DomainError);
+    await assert.rejects(() => digestRebuildSnapshot('not-json', 'years'), DomainError);
+    assert.strictEqual(coreLangPattern, schemaLangPattern);
+  });
+
+  test('range-metrics throws clear error on missing band anchor and returns strict boolean false', () => {
+    const bandKey = 'flow.astrocartography.bodyLines.sun.ascBandLonRange.minLon';
+    const sample = { first: 10, last: 11, min: 10, max: 11, circularPeriod: 360 };
+    assert.throws(
+      () => mergeRangeMetrics({ [bandKey]: sample }, { [bandKey]: sample }),
+      /中点锚点指标/,
+    );
+    assert.strictEqual(validateRangeMetric(undefined as unknown as typeof sample), false);
+    assert.strictEqual(validateRangeMetric(null as unknown as typeof sample), false);
+  });
+
+  test('ziwei and bazi-ziwei reprompt enforce input-prompt cross-field refinements', async () => {
+    const baseBirth = {
+      year: 1990,
+      month: 5,
+      day: 15,
+      clock: { kind: 'exact' as const, hour: 10, minute: 30, second: 0 },
+      timezone: 8,
+    };
+    const ziweiRes = await calculate('ziwei', {
+      question: '看性格',
+      birth: baseBirth,
+      gender: 'male',
+      currentTime: '2026-01-01T00:00:00Z',
+    });
+    await assert.rejects(
+      () => reprompt({
+        method: 'ziwei',
+        result: ziweiRes,
+        question: '看流年',
+        prompt: { scope: 'yearly' },
+      }),
+      DomainError,
+    );
+    await assert.rejects(
+      () => reprompt({
+        method: 'ziwei',
+        result: ziweiRes,
+        question: '看性格',
+        prompt: { candidateIndex: 0 },
+      }),
+      DomainError,
+    );
+
+    const bzRes = await calculate('bazi-ziwei', {
+      question: '看性格',
+      birth: baseBirth,
+      gender: 'male',
+      currentTime: '2026-01-01T00:00:00Z',
+    });
+    await assert.rejects(
+      () => reprompt({
+        method: 'bazi-ziwei',
+        result: bzRes,
+        question: '看性格',
+        prompt: { candidateIndex: 0 },
+      }),
+      DomainError,
+    );
   });
 });

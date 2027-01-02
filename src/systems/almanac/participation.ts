@@ -46,7 +46,8 @@ export function createParticipationReader(people: Participant[], includeBaziMatc
     if (midnight >= confirmedAt) return { hour, day: all, window: undefined };
     // 不拆开时辰。日级比对仅纳入至少有一个完整候选时辰的人，保留其他人的独立依据。
     const first = allowedStarts.find(start => midnight + start * HOUR_MS >= confirmedAt);
-    const day = at(midnight + allowedStarts.at(-1)! * HOUR_MS);
+    const lastStart = allowedStarts.at(-1);
+    const day = lastStart === undefined ? screeningGroup([], includeBaziMatch) : at(midnight + lastStart * HOUR_MS);
     const excludedIds = people.filter(p => !day.people.includes(p)).map(p => p.id);
     const note = first === undefined
       ? `所选时段无全员均已出生的完整时辰，参与人编号${excludedIds.join('、')}未纳入日级比对，不作共同择日推荐`

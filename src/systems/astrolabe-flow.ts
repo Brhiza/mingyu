@@ -108,12 +108,14 @@ function progressedSolarArcAngles(natalJd: number, progressedJd: number, latitud
   }
   const x = Math.cos(phi) * Math.cos(armc);
   const y = Math.cos(phi) * Math.sin(armc) * Math.cos(eps) + Math.sin(phi) * Math.sin(eps);
+  if (Math.hypot(x, y) < 1e-12) return [];
   let asc = Math.atan2(x, -y);
   const east = -Math.sin(armc) * Math.cos(asc) + Math.cos(armc) * Math.sin(asc) * Math.cos(eps);
   if (east < 0) asc += Math.PI;
   asc = mod(asc, 2 * Math.PI);
   const ascDeg = norm(asc / DEG);
   const mcDeg = norm(mc / DEG);
+  if (!Number.isFinite(ascDeg) || !Number.isFinite(mcDeg)) return [];
   return [
     { id: 'asc', name: '上升', longitude: ascDeg },
     { id: 'desc', name: '下降', longitude: norm(ascDeg + 180) },

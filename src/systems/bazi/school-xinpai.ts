@@ -148,6 +148,8 @@ export function evaluateXinpaiFacts(chart: BaziChartForSchoolEval): SchoolVerdic
 
   const stance = `${xinpaiStrengthStatus}${follow ? `（本模型${chart.strength.status}顺势）` : ''}·喜${xinpaiFavElements.join('、')}${monthVoidByDay ? '（月空改看年支）' : ''}`;
   const clarity = chart.usefulGod.clarityProfile;
+  const primaryUsefulWuxing = chart.usefulGod.primaryFavorableWuxing ?? chart.usefulGod.favorableWuxing[0];
+  const primaryAvoidWuxing = chart.usefulGod.primaryUnfavorableWuxing ?? chart.usefulGod.unfavorableWuxing[0];
   const clarityLine = clarity
     ? [`原盘用神真假与制忌参验：${clarity.truthStatus}·${clarity.clarityStatus}·${clarity.avoidControlStatus}（${clarity.evidence.slice(0, 2).join('；')}）`]
     : [];
@@ -166,13 +168,13 @@ export function evaluateXinpaiFacts(chart: BaziChartForSchoolEval): SchoolVerdic
       favorableSignals: [
         `新派喜用五行：${xinpaiFavElements.join('、')}`,
         ...adjacentUsefulList,
-        ...(clarity?.avoidControlStatus === '忌神受制' && chart.usefulGod.avoid && !xinpaiFavElements.includes(chart.usefulGod.avoid) ? ['原盘主忌神受制（参验）'] : []),
+        ...(clarity?.avoidControlStatus === '忌神受制' && primaryAvoidWuxing && !xinpaiFavElements.includes(primaryAvoidWuxing) ? ['原盘主忌神受制（参验）'] : []),
       ],
       riskSignals: [
         ...adjacentAvoidList,
         ...adjacentReverseList,
         ...(xinpaiRecomputedReversed ? [`月空改看年支导致旺衰与传统「${chart.strength.status}」反转`] : []),
-        ...(clarity && xinpaiFavElements.includes(chart.usefulGod.useful) && (clarity.truthStatus === '虚浮无根' || clarity.truthStatus === '原局缺位') ? [`主用神${clarity.truthStatus}待岁运引实`] : []),
+        ...(clarity && primaryUsefulWuxing && xinpaiFavElements.includes(primaryUsefulWuxing) && (clarity.truthStatus === '虚浮无根' || clarity.truthStatus === '原局缺位') ? [`主用神${clarity.truthStatus}待岁运引实`] : []),
       ],
       score: xinpaiScore,
       keyConclusion: `${stance}；紧贴实用${adjacentUsefulList.length}字、实忌${adjacentAvoidList.length}字、虚空反断${adjacentReverseList.length}字（评分${xinpaiScore}/100）。`,

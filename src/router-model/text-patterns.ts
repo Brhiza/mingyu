@@ -39,16 +39,23 @@ export function replaceChineseYears(text: string, includeShortYear = false): str
 export function parseCalendarNumber(raw: string, _lunar = false): number {
   const text = raw.trim();
   if (/^\d+$/.test(text)) return Number(text);
-  if (text in CALENDAR_NUMBERS) return CALENDAR_NUMBERS[text];
+  if (Object.hasOwn(CALENDAR_NUMBERS, text)) return CALENDAR_NUMBERS[text];
   if (text.startsWith('初')) {
     return parseCalendarNumber(text.slice(1));
   }
-  if (text.startsWith('廿')) return 20 + (text.length === 1 ? 0 : CHINESE_DIGITS[text[1]]);
-  if (text.includes('十')) {
-    const [tens, units] = text.split('十');
-    return (tens ? CHINESE_DIGITS[tens] : 1) * 10 + (units ? CHINESE_DIGITS[units] : 0);
+  if (text.startsWith('廿')) {
+    if (text.length === 1) return 20;
+    return text.length === 2 && Object.hasOwn(CHINESE_DIGITS, text[1]) ? 20 + CHINESE_DIGITS[text[1]] : NaN;
   }
-  return CHINESE_DIGITS[text] ?? NaN;
+  if (text.includes('十')) {
+    const parts = text.split('十');
+    if (parts.length !== 2) return NaN;
+    const [tens, units] = parts;
+    const tensVal = tens === '' ? 1 : Object.hasOwn(CHINESE_DIGITS, tens) ? CHINESE_DIGITS[tens] : NaN;
+    const unitsVal = units === '' ? 0 : Object.hasOwn(CHINESE_DIGITS, units) ? CHINESE_DIGITS[units] : NaN;
+    return tensVal * 10 + unitsVal;
+  }
+  return Object.hasOwn(CHINESE_DIGITS, text) ? CHINESE_DIGITS[text] : NaN;
 }
 
 export function isRealGregorianDate(year: number, month: number, day: number): boolean {

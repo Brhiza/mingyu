@@ -77,7 +77,7 @@ export function TermDetailModal({ session }: { session: TermModalSession }) {
 
   return (
     <Dialog open onOpenChange={open => { if (!open) modals.close('term', session.key); }}>
-      <DialogContent layer="nested" className="max-w-2xl" aria-label={title}>
+      <DialogContent layer="nested" className="max-w-2xl" aria-label={title} {...(!subtitle ? { 'aria-describedby': undefined } : {})}>
         <DialogHeader>
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="accent">{category}</Badge>

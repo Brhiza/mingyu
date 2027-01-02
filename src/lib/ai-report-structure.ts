@@ -233,7 +233,7 @@ function splitLeadingBlockquote(text: string): { quote: string; rest: string } {
   };
 }
 
-function capSections(sections: AiReportSection[], rawLinesMap: readonly string[]): AiReportSection[] {
+function capSections(sections: AiReportSection[]): AiReportSection[] {
   if (sections.length <= MAX_RENDERED_SECTIONS) return sections;
   const head = sections.slice(0, MAX_RENDERED_SECTIONS - 1);
   const tail = sections.slice(MAX_RENDERED_SECTIONS - 1);
@@ -245,7 +245,7 @@ function capSections(sections: AiReportSection[], rawLinesMap: readonly string[]
     ...tail[0],
     index: head.length,
     number: String(head.length + 1).padStart(2, '0'),
-    body: mergedBody || rawLinesMap.join('\n'),
+    body: mergedBody,
   };
   return [...head, last];
 }
@@ -350,7 +350,7 @@ export function parseAiReport(content: string): ParsedAiReport {
     });
   }
 
-  const capped = capSections(rawSections, lines);
+  const capped = capSections(rawSections);
   if (!summary && capped.length > 0 && LEAD_TITLE_RE.test(capped[0].title)) {
     capped[0] = { ...capped[0], isLead: true };
   }

@@ -62,8 +62,9 @@ function sampleBaziAt(source: MinimalBaziDayContext | null | undefined, timestam
 }
 
 function durationWeightedScore(parts: readonly { score: number; startTimestamp: number; endTimestamp: number }[]) {
-  const duration = (p: typeof parts[number]) => p.endTimestamp - p.startTimestamp;
-  return Math.round(parts.reduce((sum, p) => sum + duration(p) * p.score, 0) / parts.reduce((sum, p) => sum + duration(p), 0));
+  const total = parts.reduce((sum, p) => sum + (p.endTimestamp - p.startTimestamp), 0);
+  if (total <= 0) return parts[0]?.score ?? 0;
+  return Math.round(parts.reduce((sum, p) => sum + (p.endTimestamp - p.startTimestamp) * p.score, 0) / total);
 }
 
 export function dayRating(score: number): MonthlyDaySlice['rating'] {

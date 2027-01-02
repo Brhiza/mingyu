@@ -1,4 +1,5 @@
 import { serviceUnavailableError } from '../../core/domain-error-base';
+import { cloneJsonValue } from '../shared/clone';
 import { pillarPositions as positions } from './pillar-labels';
 import { freezeJsonValue } from '../../core/json-value';
 import { validateStaticDataset, type StaticDatasetLoader } from '../../data/loaders/static-data';
@@ -42,20 +43,6 @@ export async function ensureClimateRulesLoaded(load?: StaticDatasetLoader): Prom
 
 function matchesKnown(values: string[] | undefined, value: string | undefined) {
   return !values?.length || value === undefined || values.includes(value);
-}
-
-// Policy fields are static JSON, but each result owns its copy.
-function cloneJsonValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(cloneJsonValue);
-  if (value && typeof value === 'object') {
-    const clone: Record<string, unknown> = { ...value };
-    for (const key of Object.keys(clone)) {
-      const item = clone[key];
-      if (item && typeof item === 'object') clone[key] = cloneJsonValue(item);
-    }
-    return clone;
-  }
-  return value;
 }
 
 /** 条件候选与参考用途分开记录，协调结果另见调候条件层。 */

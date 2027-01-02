@@ -1,7 +1,7 @@
 import { isKe, isSheng } from '../calendar';
 import { KE_BY_MAP, LIUCHONG_MAP } from '../ganzhi-foundation';
 import { getBranchWuxing, isLiuhe, isLiuchong } from './relations';
-import { classifyLiuyaoVoidStatus, evaluateLiuyaoMonthBreakStatus, sourceStageLimit } from './line-strength';
+import { classifyLiuyaoVoidStatus, evaluateLiuyaoMonthBreakStatus, isEffectiveLiuyaoMover, sourceStageLimit } from './line-strength';
 import { assessSchoolMove } from './school-focus';
 import { hasReturnSupport } from './change-labels';
 import { indexLiuyaoLines } from './line-index';
@@ -161,7 +161,7 @@ export function summarizeYaoVerdicts(
         const chDamagedBy: string[] = [];
         if (chBranch) {
           for (const other of data.yaosDetail) {
-            if (other.position === yao.position || (!other.isChanging && !other.isHiddenMove)) continue;
+            if (other.position === yao.position || !isEffectiveLiuyaoMover(other) || other.isVoid || other.isMonthBreak) continue;
             if (isLiuchong(chBranch, other.najiaDizhi)) chDamagedBy.push(`${other.position}${other.najiaDizhi}冲`);
             else if (isLiuhe(chBranch, other.najiaDizhi)) chDamagedBy.push(`${other.position}${other.najiaDizhi}合`);
           }

@@ -31,13 +31,13 @@ export function CardStudioToolbar({ method, mode, onChangeMode, spreadId, spread
 }) {
   const hasSettings = Boolean(extraFields?.length) || Boolean(method && (getMethodSchoolRuleSections(method).length || schoolGroups(method).length));
   return <div className="card-table-toolbar mx-auto">
-    <div className="card-studio-config-bar flex items-center justify-between gap-2 rounded-xl border border-border bg-popover p-2 max-[680px]:flex-wrap max-[680px]:gap-1.5 max-[680px]:px-2 max-[680px]:py-1.5">
+    <div className="card-studio-config-bar flex items-center justify-between gap-2 rounded-xl border border-border bg-popover p-2 max-[679px]:flex-wrap max-[679px]:gap-1.5 max-[679px]:px-2 max-[679px]:py-1.5">
       <div className="card-studio-config-mode shrink-0">
         <SegmentedControl size="sm" value={mode} options={DRAW_MODES} onChange={onChangeMode} />
       </div>
       <div className={cn(
-        'card-studio-config-select min-w-37.5 [flex:1_1_160px] max-[680px]:min-w-0',
-        hasSettings ? 'max-[680px]:order-3 max-[680px]:basis-full' : 'max-[680px]:flex-1',
+        'card-studio-config-select min-w-37.5 [flex:1_1_160px] max-[679px]:min-w-0',
+        hasSettings ? 'max-[679px]:order-3 max-[679px]:basis-full' : 'max-[679px]:flex-1',
       )}>
         <Select size="sm" aria-label={spreadLabel} value={spreadId} onValueChange={onChangeSpread}>{children}</Select>
       </div>
@@ -45,7 +45,7 @@ export function CardStudioToolbar({ method, mode, onChangeMode, spreadId, spread
         <DivinationSettingsButton
           method={method}
           extraFields={extraFields}
-          className="max-[680px]:order-2"
+          className="max-[679px]:order-2"
         />
       ) : null}
     </div>

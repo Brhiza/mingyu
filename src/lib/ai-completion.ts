@@ -120,6 +120,7 @@ export async function decodeCompletion(
   let streaming: boolean | undefined;
   let buffer = '';
   let done = false;
+  let failed = false;
   let responseBytes = 0;
   let accumulator: ToolCallAccumulator | undefined;
 
@@ -257,6 +258,7 @@ export async function decodeCompletion(
       drain(false);
     }
   } catch (error) {
+    failed = true;
     callerSignal?.throwIfAborted();
     throw error;
   } finally {
@@ -264,9 +266,9 @@ export async function decodeCompletion(
     clearTimeout(tailTimer);
     if (reader) {
       void reader.cancel().catch(() => undefined);
-      reader.releaseLock();
+      try { reader.releaseLock(); } catch {}
     }
-    if (!callerSignal?.aborted) splitter.end();
+    if (!failed && !callerSignal?.aborted) splitter.end();
   }
   callerSignal?.throwIfAborted();
   if (accumulator && accumulator.size() > MAX_AGENT_TOOL_CALLS_PER_ROUND) rejectToolBatch(AGENT_TOOL_CALL_LIMIT_FINISH_REASON);

@@ -217,7 +217,7 @@ export default function FengShuiWorkbench({ personalCases, onExecuteDivination, 
       </div>
     </div>}
     <Dialog open={floorPlanModalOpen} onOpenChange={setFloorPlanModalOpen}>
-      <DialogContent className="min-h-[420px] max-h-[90dvh] max-w-210" aria-label="户型图与手绘体检">
+      <DialogContent aria-describedby={undefined} className="min-h-[420px] max-h-[90dvh] max-w-210" aria-label="户型图与手绘体检">
         <DialogHeader><DialogTitle>户型图 / 手绘体检</DialogTitle></DialogHeader>
         <DialogBody>
           {floorPlanModalOpen ? <FloorPlanOverlayTab key={activeProfile.id} profile={activeProfile} snapshot={snapshot}

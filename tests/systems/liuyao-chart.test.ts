@@ -11,6 +11,8 @@ import reference from '../../src/systems/liuyao-reference.json';
 import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
 import { evaluateLiuyaoSchoolAlgorithms } from '../../src/systems/school-algorithms/liuyao';
 import { analyzeLiuyaoEvidence, type LiuyaoEvidenceTopic } from '../../src/systems/liuyao/evidence';
+import { summarizeYaoVerdicts } from '../../src/systems/liuyao/yao-verdicts';
+import { collectActiveLineInteractions } from '../../src/systems/liuyao/pattern-chains';
 import { buildLiuyaoTopicFocusBlock } from '../../src/systems/liuyao/topic-focus';
 
 test('反吟排除巽震、兑艮相变，保留乾坤卦例', () => {
@@ -549,4 +551,95 @@ test('整秒 ISO 工具与默认 currentTime 均去除毫秒部分', async () =>
   const res = await calculate('liuyao', { question: '默认整秒时间' });
   assert.match(res.currentTime, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
   assert.equal(res.data.timestamp % 1000, 0);
+});
+
+test('自刑仅单支在动爻另一支由变爻带出时归类为跨爻变刑', () => {
+  const date = new Date('2024-01-06T12:00:00+08:00');
+  const chart = generateLiuyaoChart(date, castLiuyao(date.getTime(), { method: 'manual', yaos: [7, 7, 7, 7, 7, 7] }));
+  const base = chart.yaosDetail[0]!;
+  const res = collectActiveLineInteractions({
+    activeYaos: [
+      { ...base, position: 1, najiaDizhi: '辰', wuxing: '土', isChanging: false, isHiddenMove: true },
+      { ...base, position: 2, najiaDizhi: '卯', wuxing: '木', isChanging: true, isHiddenMove: false, changedYao: { ...base.changedYao!, dizhi: '辰', wuxing: '土' } },
+    ],
+    monthBranch: '丑',
+    dayBranch: '子',
+    targetElem: '水',
+  });
+  assert.ok(res.secondaryChains.some((item) => item.includes('跨爻变刑') && item.includes('辰辰')));
+  assert.ok(!res.primaryChains.some((item) => item.includes('动变刑') && item.includes('辰辰')));
+});
+
+test('回头生不受空亡、月破或休囚回头克动爻误报受制', () => {
+  const date = new Date('2024-01-06T12:00:00+08:00');
+  const baseChart = generateLiuyaoChart(date, castLiuyao(date.getTime(), { method: 'manual', yaos: [7, 7, 7, 7, 7, 7] }));
+  const yao0 = baseChart.yaosDetail[0]!;
+  const yao1 = baseChart.yaosDetail[1]!;
+  const targetYao = {
+    ...yao0,
+    position: 1,
+    sixRelative: '妻财',
+    najiaDizhi: '寅',
+    wuxing: '木',
+    seasonState: '旺',
+    isChanging: true,
+    isHiddenMove: false,
+    isVoid: false,
+    isMonthBreak: false,
+    isDayBreak: false,
+    isRiMu: false,
+    isDongMu: false,
+    isRiJue: false,
+    isHuaMu: false,
+    isHuaJue: false,
+    changeDirection: undefined,
+    changeRelations: ['回头生'],
+    changedYao: { ...yao0.changedYao!, dizhi: '子', wuxing: '水', isVoid: false },
+  };
+  const ineffectiveVoidMover = {
+    ...yao1,
+    position: 2,
+    najiaDizhi: '午',
+    wuxing: '火',
+    seasonState: '旺',
+    isChanging: true,
+    isVoid: true,
+    isMonthBreak: false,
+    changeRelations: [],
+  };
+  const ineffectiveBreakMover = {
+    ...yao1,
+    position: 3,
+    najiaDizhi: '丑',
+    wuxing: '土',
+    seasonState: '休',
+    isChanging: true,
+    isVoid: false,
+    isMonthBreak: true,
+    changeRelations: [],
+  };
+  const ineffectiveWeakCountered = {
+    ...yao1,
+    position: 4,
+    najiaDizhi: '午',
+    wuxing: '火',
+    seasonState: '休',
+    isChanging: true,
+    isVoid: false,
+    isMonthBreak: false,
+    changeRelations: ['回头克'],
+  };
+  const makeVerdict = (other: typeof ineffectiveVoidMover) => {
+    const chart = {
+      ...baseChart,
+      yaosDetail: [targetYao, other, ...baseChart.yaosDetail.slice(2).map((y) => ({ ...y, isChanging: false, isHiddenMove: false }))],
+    };
+    const ev = analyzeLiuyaoEvidence(chart, { topic: 'caifu' });
+    return summarizeYaoVerdicts(chart, ev);
+  };
+  assert.doesNotMatch(makeVerdict(ineffectiveVoidMover), /回头生\(受/);
+  assert.doesNotMatch(makeVerdict(ineffectiveBreakMover), /回头生\(受/);
+  assert.doesNotMatch(makeVerdict(ineffectiveWeakCountered), /回头生\(受/);
+  const effectiveMover = { ...ineffectiveVoidMover, isVoid: false };
+  assert.match(makeVerdict(effectiveMover), /回头生\(受2午冲制\)/);
 });

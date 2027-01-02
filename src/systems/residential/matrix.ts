@@ -112,24 +112,21 @@ function summarizeResidentialScenario(dirs: EvaluatedLinkDir[], scenario: Fengsh
   if (!dirs.length) return '\n- 场景聚焦：无可直接推荐方位，先核对当年岁煞和飞星制约。';
   if (scenario === 'wealth') {
     const pick = dirs.slice().sort((a, b) =>
-      (Number(!b.hasHardSha) - Number(!a.hasHardSha))
-      || (b.xiangScore - a.xiangScore)
+      (b.xiangScore - a.xiangScore)
       || (Number(b.houseLucky || b.mingLucky) - Number(a.houseLucky || a.mingLucky))
       || (Number(b.house === '生气' || b.ming === '生气') - Number(a.house === '生气' || a.ming === '生气'))
       || (Number(b.zlRole === '零神' || b.gatePriority) - Number(a.zlRole === '零神' || a.gatePriority)),
     )[0];
-    return pick ? `\n- 场景聚焦（催财/财位）：优选 ${pick.direction}方（向${pick.xiangStar}·命${pick.ming}/宅${pick.house}${pick.zlRole === '零神' ? '·零神' : ''}${pick.gatePriority ? '·' + pick.gateLabel : ''}${pick.hasHardSha ? '，须先化煞' : ''}）。` : '';
+    return pick ? `\n- 场景聚焦（催财/财位）：优选 ${pick.direction}方（向${pick.xiangStar}·命${pick.ming}/宅${pick.house}${pick.zlRole === '零神' ? '·零神' : ''}${pick.gatePriority ? '·' + pick.gateLabel : ''}）。` : '';
   }
   if (scenario === 'academic') {
     const pick = dirs.slice().sort((a, b) =>
-      (Number(!b.hasHardSha) - Number(!a.hasHardSha))
-      || (Number(b.isWenchang) - Number(a.isWenchang))
+      (Number(b.isWenchang) - Number(a.isWenchang))
       || (Number(b.shanStar === 4 || b.xiangStar === 4 || b.shanStar === 1 || b.xiangStar === 1) - Number(a.shanStar === 4 || a.xiangStar === 4 || a.shanStar === 1 || a.xiangStar === 1))
       || (Number(b.house === '生气' || b.ming === '生气') - Number(a.house === '生气' || a.ming === '生气')),
     )[0];
     const deskFacing = dirs.slice().sort((a, b) =>
-      (Number(!b.hasHardSha && !b.hasFive && !b.hasTwo) - Number(!a.hasHardSha && !a.hasFive && !a.hasTwo))
-      || (Number(b.tier === 'safe') - Number(a.tier === 'safe'))
+      (Number(b.tier === 'safe') - Number(a.tier === 'safe'))
       || (b.xiangScore - a.xiangScore),
     )[0];
     if (!pick) return '';
@@ -139,18 +136,17 @@ function summarizeResidentialScenario(dirs: EvaluatedLinkDir[], scenario: Fengsh
   }
   if (scenario === 'love') {
     const pick = dirs.slice().sort((a, b) =>
-      (Number(!b.hasHardSha) - Number(!a.hasHardSha))
-      || (Number(b.ming === '延年' || b.house === '延年') - Number(a.ming === '延年' || a.house === '延年'))
+      (Number(b.ming === '延年' || b.house === '延年') - Number(a.ming === '延年' || a.house === '延年'))
       || (Number(b.shanStar === 1 || b.xiangStar === 1 || b.shanStar === 9 || b.xiangStar === 9) - Number(a.shanStar === 1 || a.xiangStar === 1 || a.shanStar === 9 || a.xiangStar === 9)),
     )[0];
     return pick ? `\n- 场景聚焦（桃花/感情）：优选 ${pick.direction}方（命${pick.ming}/宅${pick.house}·山${pick.shanStar}向${pick.xiangStar}，忌独居五二煞方）。` : '';
   }
   const pick = dirs.slice().sort((a, b) =>
-    (Number(!b.hasHardSha && !b.hasFive && !b.hasTwo && !b.hasFireRisk) - Number(!a.hasHardSha && !a.hasFive && !a.hasTwo && !a.hasFireRisk))
+    (Number(!b.hasFireRisk) - Number(!a.hasFireRisk))
     || (Number(b.ming === '天医' || b.house === '天医') - Number(a.ming === '天医' || a.house === '天医'))
     || (b.shanScore - a.shanScore),
   )[0];
-  return pick ? `\n- 场景聚焦（健康/静养）：优选 ${pick.direction}方（命${pick.ming}/宅${pick.house}·山${pick.shanStar}${pick.hasHardSha ? '，须先化煞' : ''}），避二黑病符与五黄。` : '';
+  return pick ? `\n- 场景聚焦（健康/静养）：优选 ${pick.direction}方（命${pick.ming}/宅${pick.house}·山${pick.shanStar}），避二黑病符与五黄。` : '';
 }
 
 function summarizeLinkThreeEssentials(
@@ -289,7 +285,9 @@ function summarizeResidentialLinkPatterns(
     if (period8In9 && !options?.sharedPeriodNote) {
       lines.push('- 运期流转补充：本盘按建造 8 运立极（原盘正神艮/零神坤仅作底层参考）；2024 年起已入下元 9 运（9 紫当令，当下实际催水纳气以 9 运正神离[南]/零神坎[北]为主用，南方纳气宜通明稳重、慎见急水）。');
     }
-    const primaryRoomDirs = evalDirs.filter((d) => d.bothBazhaiLucky && d.xkGood && !d.hasHardSha).map((d) => `${d.direction}方`);
+    const primaryRoomDirs = evalDirs
+      .filter((d) => d.bothBazhaiLucky && d.xkGood && !d.hasHardSha)
+      .map((d) => `${d.direction}方${d.annualTags.length ? '（流年忌动土）' : ''}`);
     const lightUseOnlyDirs = evalDirs.filter((d) => !d.anyBazhaiLucky && d.xkGood && !d.hasHardSha).map((d) => `${d.direction}方`);
     const strictAvoidDirs = evalDirs.filter((d) => d.hasFive || d.hasTwo || (!d.anyBazhaiLucky && d.hasHardSha)).map((d) => `${d.direction}方`);
     const zlEntry = ZHENG_LING_TABLE[yun] ?? ZHENG_LING_TABLE[9]!;

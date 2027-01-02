@@ -20,6 +20,7 @@ function compareDates(from: 'solar' | 'lunar', date: CivilDateParts, leapMonth: 
     const lunar = { year: value.getYear(), month: Math.abs(value.getMonth()), day: value.getDay(), leapMonth: value.getMonth() < 0 };
     return [{ solar: date, lunar }, { solar: date, lunar: reference }];
   }
+  if (!Number.isInteger(year) || year < 1900 || year > 2101) throw inputError(outside, 'calendar');
   const lunar = { ...date, leapMonth };
   const reference = hkoCivilDate(lunar);
   const length = lunarBirthMonthLength(year, month, leapMonth);

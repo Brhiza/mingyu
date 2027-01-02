@@ -329,7 +329,8 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
         {fp.vectorPlan && fp.showVectorLayer !== false && (
           <FloorPlanVectorLayer plan={fp.vectorPlan} geometry={geometryReport} tool={vectorTool}
             selectedId={selectedVectorId} disabled={Boolean(activeMarkerTool)} onSelectId={handleSelectVectorId}
-            onChangePlan={handleVectorChange} onToolDone={() => setVectorTool('select')} />
+            onChangePlan={handleVectorChange} onToolDone={() => setVectorTool('select')}
+            onLimitReached={setMessage} />
         )}
         {fp.showNineGrid && <FloorPlanGrid />}
         {showCompassOverlay ? <CompassOverlaySvg ref={compassSvgRef} layers={fp} palaceByDir={palaceByDir}

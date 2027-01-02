@@ -188,7 +188,7 @@ export function ChatPage({ sessions, activeSession, onSelectSession, onDeleteSes
       </div>
 
       <Dialog open={mobileSessionsOpen} onOpenChange={setMobileSessionsOpen}>
-        <DialogContent className="max-w-sm" aria-label="聊天会话列表">
+        <DialogContent aria-describedby={undefined} className="max-w-sm" aria-label="聊天会话列表">
           <DialogHeader>
             <DialogTitle>聊天会话</DialogTitle>
           </DialogHeader>

@@ -12,7 +12,7 @@ const ROLLING = /(?:未来|接下来|往后|今后)\s*([1一]年|半年|(?:十[�
 const CALENDAR = /(今年|明年|后年|去年|前年|明后年|今明两?年)(上半年|下半年|(?:十[一二]?|[一二三四五六七八九]|1[0-2]|0?[1-9])月(?:\d{1,2}[日号])?)?/gu;
 const YEAR_OFFSET: Record<string, number> = { 前年: -2, 去年: -1, 今年: 0, 明年: 1, 后年: 2, 明后年: 1, 今明年: 0, 今明两年: 0 };
 const MONTHS: Record<string, number> = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10, 十一: 11, 十二: 12 };
-const monthNumber = (value: string) => MONTHS[value] ?? Number(value);
+const monthNumber = (value: string) => Object.hasOwn(MONTHS, value) ? MONTHS[value] : Number(value);
 
 export function resolveRelativeWindow(question: string, day: CivilDateParts): RelativeWindow | undefined {
   // 多个独立时间目标、年龄自述、回顾与展望混问或方向不明时不强制锁窗。
@@ -31,6 +31,7 @@ export function resolveRelativeWindow(question: string, day: CivilDateParts): Re
   }
 
   const [label, term, part] = calendar[0];
+  if (!Object.hasOwn(YEAR_OFFSET, term)) return;
   const year = day.year + YEAR_OFFSET[term];
   const paired = term === '明后年' || term.startsWith('今明');
   if (year < 1 || year + Number(paired) >= 9999 || (paired && part)) return;

@@ -22,7 +22,7 @@ export function evaluateTaiyiSchoolAlgorithms(
   const formationText = formations.map((f) => `${f.left}${f.eyePosition ?? f.leftPalace}与${f.right}${f.targetPosition ?? f.rightPalace}成${f.classification}`);
   const sideDesc = (label: string, p: ReturnType<typeof evaluateTaiyiAdjudication>['set'], nature?: string) =>
     `${label}${p.count}(${p.length}${p.parity ?? ''}${nature ? `·${nature}` : ''}·${p.missingThreePowers.length ? p.missingThreePowers.join('/') : '三才俱足'})`;
-  const zhukeDetail = `主客算析：${sideDesc('主算', host, data.countNatures?.lord)} vs ${sideDesc('客算', guest, data.countNatures?.guest)}｜${sideDesc('定算', set, data.countNatures?.set)}；${shared.equalCountGuan ? '主客同算齐关；' : ''}长算取缓深入、短算取急浅为`;
+  const zhukeDetail = `主客算析：${sideDesc('主算', host, data.countNatures?.lord)} vs ${sideDesc('客算', guest, data.countNatures?.guest)}｜${sideDesc('定算', set, data.countNatures?.set)}；${shared.equalCountGuan ? '主客同算齐关；' : ''}长算取缓深入、短算取急浅为要`;
   const generalCenter = data.lordGeneral !== undefined && data.guestGeneral !== undefined
     ? `四将落宫：主大将${data.lordGeneral}宫/参${data.lordAssistant}宫，客大将${data.guestGeneral}宫/参${data.guestAssistant}宫`
     : '';

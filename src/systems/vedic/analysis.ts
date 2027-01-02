@@ -262,7 +262,7 @@ export function toAshtakootaPerson(
 ) {
   return {
     rashiIndex: moon.signIndex,
-    degreeInSign: longitude % 30,
+    degreeInSign: normalizeDeg(longitude) % 30,
     nakshatraIndex: moon.nakshatra.index,
     pada: moon.nakshatra.pada,
     d9RashiIndex: moon.d9SignIndex,

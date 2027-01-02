@@ -138,7 +138,7 @@ export function BoardTabs<T extends string | number>({ options, active, onSelect
           className={cn(
             'wb-tab cursor-pointer appearance-none rounded-full border border-border bg-muted font-semibold text-content-secondary',
             'transition-[background-color,border-color,color] duration-150',
-            'hover:border-border-strong hover:bg-hover focus-visible:border-border-strong focus-visible:bg-hover focus-visible:[outline:none]',
+            'hover:border-border-strong hover:bg-hover focus-visible:border-border-strong focus-visible:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-strong',
             value === active && 'is-active',
           )}
           role={tabList ? 'tab' : undefined}
@@ -186,7 +186,7 @@ export function DetailList({ items }: { items: readonly DetailItem[] }) {
       {items.map(({ key, title, description, quote, tone }, index) => (
         <div key={key ?? index} className={cn(
           'wb-computed-item grid gap-[3px] rounded-[9px] border border-border bg-(--surface-elevated) px-2.5 py-2',
-          'max-[680px]:px-[9px] max-[680px]:py-[7px]',
+          'max-[679px]:px-[9px] max-[679px]:py-[7px]',
           tone === 'good' && 'is-good border-[rgba(22,163,74,0.35)] bg-[rgba(240,253,244,0.55)]',
           tone === 'bad' && 'is-bad border-[rgba(220,38,38,0.32)] bg-[rgba(254,242,242,0.55)]',
           tone && 'in-[.wb-info-modal-body]:border-l-[3px]',

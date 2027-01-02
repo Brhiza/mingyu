@@ -98,7 +98,7 @@ export function ResultHecanConfigBar({ person, selected, onChange, data, loading
             <Button type="button" variant="secondary" size="sm" onClick={() => setOpen(true)}>互证详析</Button>
           </div>
           <Dialog open={open} onOpenChange={setOpen}>
-            <DialogContent className="max-w-[800px]">
+            <DialogContent aria-describedby={undefined} className="max-w-[800px]">
               <DialogHeader><DialogTitle>八字×紫微结构化互证详析</DialogTitle></DialogHeader>
               <DialogBody>
                 {corroboration ? <p className="wb-note-box">煞曜互证：{corroboration.shaYao.judgment}；贵人互证：{corroboration.guiRen.judgment}</p> : null}

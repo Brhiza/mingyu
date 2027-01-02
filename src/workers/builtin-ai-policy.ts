@@ -1,6 +1,7 @@
 import type { AiMessage } from '../ai';
 import { DomainError } from '../core/domain-error-base';
 import { isJsonObject } from '../lib/ai-completion-tool-data';
+import { parseBaseUrl } from '../lib/ai-config';
 
 export interface BuiltinAiEnvironment {
   AI_BUILTIN_ENABLED?: string;
@@ -57,7 +58,7 @@ export function hasValidJsonCompletion(payload: unknown): payload is Record<stri
   return typeof first.message.content === 'string' && first.message.content.trim().length > 0;
 }
 
-function normalizeTrustedAiOrigin(pattern: string): string | undefined {
+export function normalizeOriginPattern(pattern: string): string | undefined {
   if (pattern === '*' || pattern === 'null') return pattern;
   const match = /^(https?:\/\/)(\*\.)?([^/\\?#@\s*]+)\/*$/i.exec(pattern);
   if (!match) return undefined;
@@ -72,6 +73,22 @@ function normalizeTrustedAiOrigin(pattern: string): string | undefined {
   return undefined;
 }
 
+export function resolveConfiguredOrigins(raw: string | undefined): {
+  configured: boolean;
+  origins: string[];
+  invalid?: string;
+} {
+  const entries = raw?.split(',').map((origin) => origin.trim()).filter(Boolean) ?? [];
+  const origins: string[] = [];
+  let invalid: string | undefined;
+  for (const entry of entries) {
+    const normalized = normalizeOriginPattern(entry);
+    if (normalized === undefined) invalid ??= entry;
+    else origins.push(normalized);
+  }
+  return { configured: entries.length > 0, origins, invalid };
+}
+
 export function parseHttpOrigin(origin: string): URL | undefined {
   try {
     const source = new URL(origin);
@@ -80,7 +97,16 @@ export function parseHttpOrigin(origin: string): URL | undefined {
   return undefined;
 }
 
-function isOriginAllowedForBuiltinAi(request: Request, patterns: readonly (string | undefined)[], tokenValidated: boolean): boolean {
+export function matchesOriginPattern(patterns: readonly string[], origin: string | null): boolean {
+  if (origin === null) return false;
+  if (patterns.includes(origin)) return true;
+  const source = parseHttpOrigin(origin);
+  if (!source || source.protocol !== 'https:' || source.port) return false;
+  return patterns.some((pattern) =>
+    pattern.startsWith('https://*.') && source.hostname.endsWith(pattern.slice('https://*'.length)));
+}
+
+function isOriginAllowedForBuiltinAi(request: Request, patterns: readonly string[], tokenValidated: boolean): boolean {
   if (patterns.length === 0) return tokenValidated;
   // Browsers omit Origin on same-origin GET. Fetch Metadata identifies that
   // status request without granting originless cross-site POSTs access.
@@ -88,10 +114,8 @@ function isOriginAllowedForBuiltinAi(request: Request, patterns: readonly (strin
     (request.method === 'GET' && request.headers.get('sec-fetch-site') === 'same-origin' ? new URL(request.url).origin : undefined);
   if (!origin) return tokenValidated;
   if (origin === 'null') return patterns.includes('null');
-  const source = parseHttpOrigin(origin);
-  if (!source) return false;
-  return patterns.includes(origin) || patterns.includes('*') || (source.protocol === 'https:' && !source.port && patterns.some((pattern) =>
-    pattern?.startsWith('https://*.') && source.hostname.endsWith(pattern.slice('https://*'.length))));
+  if (!parseHttpOrigin(origin)) return false;
+  return patterns.includes('*') || matchesOriginPattern(patterns, origin);
 }
 
 export function parseEnvFlag(value: string | undefined): boolean {
@@ -106,12 +130,44 @@ export function isRetryableUpstreamStatus(status: number): boolean {
   return status === 408 || status === 429 || status >= 500;
 }
 
+const BLOCKED_METADATA_HOSTS = new Set([
+  'metadata.google.internal',
+  'metadata.goog',
+  'metadata.azure.internal',
+  '100.100.100.200',
+  '0.0.0.0',
+  '[::]',
+  '[fd00:ec2::254]',
+  '[::ffff:0:0]',
+  '[::ffff:6464:64c8]',
+]);
+
+function isBlockedMetadataHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.+$/, '');
+  if (BLOCKED_METADATA_HOSTS.has(host)) return true;
+  if (host.startsWith('169.254.')) return true;
+  // Node/WHATWG URL normalizes IPv4-mapped IPv6 addresses to hex groups (e.g. [::ffff:a9fe:a9fe]).
+  if (host.startsWith('[::ffff:a9fe:')) return true;
+  if (/^\[fe[89ab][0-9a-f]:/.test(host) || host.startsWith('[fe80:')) return true;
+  return false;
+}
+
 export function resolveBuiltinChatUrl(baseUrl: string, allowInsecureHttp: boolean): string {
+  const candidate = baseUrl.trim() || 'https://api.deepseek.com/v1';
   let url: URL;
-  try { url = new URL(baseUrl.trim() || 'https://api.deepseek.com/v1'); }
-  catch { throw new DomainError('INTERNAL_ERROR', '内置 AI 模型接口地址无效。'); }
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-    throw new DomainError('INTERNAL_ERROR', '内置 AI 模型接口地址须为不含账号、查询参数或片段的 HTTP(S) 地址。');
+  try { url = parseBaseUrl(candidate); }
+  catch {
+    let syntaxValid = false;
+    try { new URL(candidate); syntaxValid = true; } catch {}
+    throw new DomainError(
+      'INTERNAL_ERROR',
+      syntaxValid
+        ? '内置 AI 模型接口地址须为不含账号、查询参数或片段的 HTTP(S) 地址。'
+        : '内置 AI 模型接口地址无效。',
+    );
+  }
+  if (isBlockedMetadataHost(url.hostname)) {
+    throw new DomainError('INTERNAL_ERROR', '内置 AI 上游禁止指向元数据或链路本地地址。');
   }
   if (url.protocol === 'http:' && !allowInsecureHttp && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
     throw new DomainError('INTERNAL_ERROR', '内置 AI 上游必须使用 HTTPS。');
@@ -124,13 +180,11 @@ export function resolveBuiltinChatUrl(baseUrl: string, allowInsecureHttp: boolea
 export function builtinAiAvailability(request: Request, env: BuiltinAiEnvironment, tokenValidated: boolean) {
   const configured = isBuiltinAiConfigured(env);
   const apiType = env.AI_API_TYPE?.trim().toLowerCase() || 'chat';
-  const rawOrigins = env.AI_TRUSTED_ORIGINS?.split(',').map((origin) => origin.trim()).filter(Boolean) ?? [];
-  const origins = rawOrigins.map(normalizeTrustedAiOrigin);
-  const invalidOriginIndex = origins.findIndex((origin) => origin === undefined);
+  const { origins, invalid: invalidOrigin } = resolveConfiguredOrigins(env.AI_TRUSTED_ORIGINS);
   const error = !configured
     ? new DomainError('FORBIDDEN', '站内内置 AI 未开启，请在设置中配置自己的模型接口或使用复制提示词。')
-    : invalidOriginIndex >= 0
-      ? new DomainError('INTERNAL_ERROR', `AI_TRUSTED_ORIGINS 配置格式无效（${rawOrigins[invalidOriginIndex]}），请使用完整的 http(s):// 来源。`)
+    : invalidOrigin !== undefined
+      ? new DomainError('INTERNAL_ERROR', `AI_TRUSTED_ORIGINS 配置格式无效（${invalidOrigin}），请使用完整的 http(s):// 来源。`)
       : !isOriginAllowedForBuiltinAi(request, origins, tokenValidated)
         ? new DomainError('FORBIDDEN', origins.length
           ? '当前来源未被允许调用站内内置 AI。'

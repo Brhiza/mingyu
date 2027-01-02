@@ -249,7 +249,7 @@ export function MethodSettingsModalButton({
       </Button>
       {open ? (
         <Dialog open={open} onOpenChange={setOpen}>
-          <DialogContent className="max-w-[560px]" aria-label={title}>
+          <DialogContent aria-describedby={undefined} className="max-w-[560px]" aria-label={title}>
             <DialogHeader>
               <DialogTitle>{title}</DialogTitle>
             </DialogHeader>

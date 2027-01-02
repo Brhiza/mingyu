@@ -39,7 +39,7 @@ export function PersonBirthWheel({
               aria-invalid={Boolean(quickError)}
               placeholder={isLunar ? '快捷输入农历日期，如 19950812 或 1995-08-12' : '快捷输入日期，如 19950812 或 1995-08-12'}
               className={cn(
-                'ui-picker-quick-input flex-auto min-w-0 h-8 py-0 px-2.5 rounded-[8px] border border-border bg-card text-foreground text-[12.5px] focus:[outline:none] focus:border-primary',
+                'ui-picker-quick-input flex-auto min-w-0 h-8 py-0 px-2.5 rounded-[8px] border border-border bg-card text-foreground text-[12.5px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-strong focus:border-primary',
                 quickError && 'border-destructive focus:border-destructive',
               )}
               onChange={(e) => {

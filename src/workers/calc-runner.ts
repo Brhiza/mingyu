@@ -39,7 +39,7 @@ const loadInputErrorModule = loadModule(() => import('../core/input-error'), 'fo
 async function normalizeExecutionError(err: unknown): Promise<Error> {
   try {
     const { formatInputError } = await loadInputErrorModule();
-    return new Error(formatInputError(err));
+    return new Error(formatInputError(err), { cause: err });
   } catch {
     return err instanceof Error && /[\u3400-\u9fff]/.test(err.message)
       ? err : new Error('计算失败，请稍后重试。', { cause: err });
@@ -80,7 +80,9 @@ export async function runCalculateInBackground<T = unknown>(
     return result as T;
   } catch (err) {
     options.signal?.throwIfAborted();
-    throw await normalizeExecutionError(err);
+    const formatted = await normalizeExecutionError(err);
+    options.signal?.throwIfAborted();
+    throw formatted;
   }
 }
 
@@ -104,6 +106,8 @@ export async function runRepromptInBackground<T = unknown>(
     return result;
   } catch (err) {
     options.signal?.throwIfAborted();
-    throw await normalizeExecutionError(err);
+    const formatted = await normalizeExecutionError(err);
+    options.signal?.throwIfAborted();
+    throw formatted;
   }
 }

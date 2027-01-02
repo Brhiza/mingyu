@@ -12,7 +12,7 @@ import { type DivinationFormMethod } from '../../web/workspace/chart-tabs';
 import { cn } from '../../lib/utils';
 import { GlobalCaseSwitcher } from '../components/GlobalCaseSwitcher';
 import { ChunkErrorBoundary } from '../components/WorkspaceSkeleton';
-import { useOptionalWorkspace } from '../contexts/WorkspaceContext';
+import { useOptionalWorkspaceShell } from '../contexts/WorkspaceContext';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { preloadDomainAssets } from '../preload-scheduler';
 import { isStandaloneHomeMethod } from '../workspace-router';
@@ -34,142 +34,118 @@ const NAV_TAB_APPEARANCE = {
 
 const FoldableDuoDock = React.lazy(() => import('./FoldableDuoDock').then(({ FoldableDuoDock }) => ({ default: FoldableDuoDock })));
 
+type NavRouteSlice = Pick<ReturnType<typeof useWorkspaceRouteState>,
+  'activeRoute' | 'activeDomain' | 'preferredPersonalChartTab' | 'currentDivinationMethod'
+>;
+type NavDialogsSlice = Pick<ReturnType<typeof useWorkspaceDialogs>,
+  'setCaseEditorState' | 'pwa' | 'handleInstallPwa' | 'openSettings'
+>;
+type NavSelectionSlice = Pick<ReturnType<typeof useWorkspaceCaseSelection>,
+  'sortedCases' | 'activeStoreCaseId' | 'handleGlobalSelectCase'
+>;
+type NavNavigationSlice = Pick<ReturnType<typeof useWorkspaceNavigation>,
+  'navigateToRoute'
+>;
+type NavBrowserSlice = Pick<ReturnType<typeof useWorkspaceBrowserNavigation>,
+  'showMobileBottomBar' | 'domainTabs' | 'showMobileBack' | 'handleMobileBack' | 'resolveMobileTitle'
+>;
+
 interface WorkspaceNavigationProps {
-  route?: Pick<ReturnType<typeof useWorkspaceRouteState>,
-    'activeRoute' | 'activeDomain' | 'preferredPersonalChartTab' | 'currentDivinationMethod'
-  >;
-  dialogs?: Pick<ReturnType<typeof useWorkspaceDialogs>,
-    'setCaseEditorState' | 'pwa' | 'handleInstallPwa' | 'openSettings'
-  >;
-  selection?: Pick<ReturnType<typeof useWorkspaceCaseSelection>,
-    'sortedCases' | 'activeStoreCaseId' | 'handleGlobalSelectCase'
-  >;
-  navigation?: Pick<ReturnType<typeof useWorkspaceNavigation>,
-    'navigateToRoute'
-  >;
-  browser?: Pick<ReturnType<typeof useWorkspaceBrowserNavigation>,
-    'showMobileBottomBar' | 'domainTabs' | 'showMobileBack' | 'handleMobileBack' | 'resolveMobileTitle'
-  >;
+  route?: NavRouteSlice;
+  dialogs?: NavDialogsSlice;
+  selection?: NavSelectionSlice;
+  navigation?: NavNavigationSlice;
+  browser?: NavBrowserSlice;
   children: React.ReactNode;
   renderBrandSeal: (variant?: 'nav' | 'hero') => React.ReactNode;
 }
 
-export function WorkspaceNavigation(props: WorkspaceNavigationProps) {
-  const workspace = useOptionalWorkspace();
-  const showDuoDock = useMediaQuery('(min-width: 680px) and (max-width: 1023px)');
-  const route = props.route ?? workspace?.route;
-  const dialogs = props.dialogs ?? workspace?.dialogs;
-  const selection = props.selection ?? workspace?.selection;
-  const navigation = props.navigation ?? workspace?.navigation;
-  const browser = props.browser ?? workspace?.browser;
-  if (!route || !dialogs || !selection || !navigation || !browser) {
-    throw new Error('WorkspaceNavigation 必须在 WorkspaceProvider 内使用，或显式传入导航切片。');
-  }
-  const { children, renderBrandSeal } = props;
-  const { activeRoute, activeDomain, preferredPersonalChartTab, currentDivinationMethod } = route;
-  const { setCaseEditorState, pwa, handleInstallPwa, openSettings } = dialogs;
-  const { sortedCases, activeStoreCaseId, handleGlobalSelectCase } = selection;
-  const { navigateToRoute } = navigation;
-  const { showMobileBottomBar, domainTabs, showMobileBack, handleMobileBack, resolveMobileTitle } = browser;
-  const openCaseManager = () => navigateToRoute('cases', { domain: 'cases' });
-  const openNewCase = () => setCaseEditorState({ open: true, editingCase: null });
-  const renderCaseSwitcher = (variant: 'desktop' | 'mobile') => (
-    <GlobalCaseSwitcher
-      variant={variant}
-      cases={sortedCases}
-      activeCaseId={activeStoreCaseId}
-      onSelectCase={handleGlobalSelectCase}
-      onOpenManage={openCaseManager}
-      onNewCase={openNewCase}
-    />
+interface WorkspaceNavChromeProps {
+  route: NavRouteSlice;
+  dialogs: NavDialogsSlice;
+  selection: NavSelectionSlice;
+  navigation: NavNavigationSlice;
+  browser: NavBrowserSlice;
+  renderBrandSeal: (variant?: 'nav' | 'hero') => React.ReactNode;
+}
+
+function buildChromeModel(route: NavRouteSlice, dialogs: NavDialogsSlice, navigation: NavNavigationSlice, browser: NavBrowserSlice) {
+  const { activeDomain, preferredPersonalChartTab, currentDivinationMethod } = route;
+  const defaultDivination = isStandaloneHomeMethod(currentDivinationMethod)
+    ? 'liuyao'
+    : (currentDivinationMethod as DivinationFormMethod);
+  const navTabs = browser.domainTabs.map((tab) => ({
+    ...tab,
+    ...NAV_TAB_APPEARANCE[tab.id],
+    active: activeDomain === tab.id,
+    warm: () => preloadDomainAssets(tab.id, { defaultChart: preferredPersonalChartTab, defaultDivination }),
+  }));
+  return {
+    navTabs,
+    desktopTabs: navTabs.filter((tab) => tab.desktop),
+    goHome: () => navigation.navigateToRoute('home', { domain: 'home' }),
+    openCaseManager: () => navigation.navigateToRoute('cases', { domain: 'cases' }),
+    openNewCase: () => dialogs.setCaseEditorState({ open: true, editingCase: null }),
+  };
+}
+
+function renderNavTab(tab: ReturnType<typeof buildChromeModel>['navTabs'][number], variant: 'desktop' | 'mobile') {
+  const { id, label, compactLabel, active, Icon, warm, onClick } = tab;
+  const desktop = variant === 'desktop';
+  return (
+    <Button key={id} variant={null} size={null} onClick={onClick}
+      onPointerEnter={warm} onPointerDown={warm} onFocus={warm}
+      aria-current={active ? 'page' : undefined}
+      className={cn(
+        'touch-manipulation select-none transition-colors hover:bg-hover hover:text-foreground',
+        desktop && 'workspace-topbar-tab relative min-h-10 rounded-md px-3.5 text-sm font-semibold',
+        variant === 'mobile' && 'workspace-mobile-bottom-tab flex-col gap-0.5 text-[10.5px]',
+        active ? 'is-active text-primary-strong' : 'text-muted-foreground',
+        active && desktop && 'font-extrabold after:absolute after:inset-x-3.5 after:bottom-0.5 after:h-0.5 after:rounded-full after:bg-primary',
+      )}>
+      {desktop ? label : (
+        <>
+          <span aria-hidden="true" className={cn(
+            'workspace-mobile-bottom-mark grid h-6 w-9 place-items-center rounded-full', active && 'bg-accent',
+          )}>
+            <Icon className="size-4.5" strokeWidth={active ? 2.2 : 1.8} />
+          </span>
+          <span className="workspace-mobile-bottom-label">{compactLabel}</span>
+        </>
+      )}
+    </Button>
   );
+}
 
-  const navTabs = domainTabs.map((tab) => {
-    const warm = () => preloadDomainAssets(tab.id, {
-      defaultChart: preferredPersonalChartTab,
-      defaultDivination: isStandaloneHomeMethod(currentDivinationMethod)
-        ? 'liuyao'
-        : (currentDivinationMethod as DivinationFormMethod),
-    });
-    return {
-      ...tab,
-      ...NAV_TAB_APPEARANCE[tab.id],
-      active: activeDomain === tab.id,
-      warm,
-    };
-  });
-  const desktopTabs = navTabs.filter((tab) => tab.desktop);
-  const renderNavigationActions = () => {
-    const buttonClass = 'workspace-topbar-action-btn inline-flex items-center gap-1.5';
-    const iconClass = 'h-3.5 w-3.5 shrink-0';
-    const actions = [
-      {
-        label: '安装', ariaLabel: '安装应用', title: '安装为独立应用', Icon: Download,
-        visible: pwa.canNativeInstall && !pwa.isStandalone, onClick: () => void handleInstallPwa?.(),
-      },
-      {
-        label: '历史', ariaLabel: '历史记录', title: '历史记录', Icon: Clock, visible: true,
-        active: activeDomain === 'history', warm: () => preloadDomainAssets('history'),
-        onClick: () => navigateToRoute('history', { domain: 'history' }),
-      },
-      {
-        label: '设置', ariaLabel: '设置', title: '设置', Icon: Settings, visible: true,
-        warm: () => preloadDomainAssets('settings'), onClick: () => openSettings('general'),
-      },
-    ];
-    return (
-      <>
-        {renderCaseSwitcher('desktop')}
-        {MERIT_BOX_URL ? (
-          <a
-            href={MERIT_BOX_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={cn(buttonClass, 'text-[var(--accent-strong)] no-underline')}
-          >
-            <Heart className={cn(iconClass, 'fill-current')} aria-hidden="true" />
-            <span>功德箱</span>
-          </a>
-        ) : null}
-        {actions.filter(({ visible }) => visible).map(({ label, ariaLabel, title, Icon, active, warm, onClick }) =>
-          <Button key={label} variant={null} size={null} aria-label={ariaLabel} title={title}
-            aria-current={active ? 'page' : undefined} className={cn(buttonClass, active && 'is-active')}
-            onPointerEnter={warm} onPointerDown={warm} onFocus={warm} onClick={onClick}>
-            <Icon className={iconClass} aria-hidden="true" />
-            <span className="hidden min-[920px]:inline">{label}</span>
-          </Button>)}
-      </>
-    );
-  };
-
-  const goHome = () => navigateToRoute('home', { domain: 'home' });
-  const renderTab = (tab: (typeof navTabs)[number], variant: 'desktop' | 'mobile') => {
-    const { id, label, compactLabel, active, Icon, warm, onClick } = tab;
-    const desktop = variant === 'desktop';
-    return (
-      <Button key={id} variant={null} size={null} onClick={onClick}
-        onPointerEnter={warm} onPointerDown={warm} onFocus={warm}
-        aria-current={active ? 'page' : undefined}
-        className={cn(
-          'touch-manipulation select-none transition-colors hover:bg-hover hover:text-foreground',
-          desktop && 'workspace-topbar-tab relative min-h-10 rounded-md px-3.5 text-sm font-semibold',
-          variant === 'mobile' && 'workspace-mobile-bottom-tab flex-col gap-0.5 text-[10.5px]',
-          active ? 'is-active text-primary-strong' : 'text-muted-foreground',
-          active && desktop && 'font-extrabold after:absolute after:inset-x-3.5 after:bottom-0.5 after:h-0.5 after:rounded-full after:bg-primary',
-        )}>
-        {desktop ? label : (
-          <>
-            <span aria-hidden="true" className={cn(
-              'workspace-mobile-bottom-mark grid h-6 w-9 place-items-center rounded-full', active && 'bg-accent',
-            )}>
-              <Icon className="size-4.5" strokeWidth={active ? 2.2 : 1.8} />
-            </span>
-            <span className="workspace-mobile-bottom-label">{compactLabel}</span>
-          </>
-        )}
-      </Button>
-    );
-  };
+const WorkspaceNavigationHeaders = React.memo(function WorkspaceNavigationHeaders({
+  route, dialogs, selection, navigation, browser, renderBrandSeal,
+}: WorkspaceNavChromeProps) {
+  const { desktopTabs, goHome, openCaseManager, openNewCase } = buildChromeModel(route, dialogs, navigation, browser);
+  const { activeRoute, activeDomain } = route;
+  const { pwa, handleInstallPwa, openSettings } = dialogs;
+  const { sortedCases, activeStoreCaseId, handleGlobalSelectCase } = selection;
+  const { showMobileBack, handleMobileBack, resolveMobileTitle } = browser;
+  const switcher = (variant: 'desktop' | 'mobile') => (
+    <GlobalCaseSwitcher variant={variant} cases={sortedCases} activeCaseId={activeStoreCaseId}
+      onSelectCase={handleGlobalSelectCase} onOpenManage={openCaseManager} onNewCase={openNewCase} />
+  );
+  const buttonClass = 'workspace-topbar-action-btn inline-flex items-center gap-1.5';
+  const iconClass = 'h-3.5 w-3.5 shrink-0';
+  const actions = [
+    {
+      label: '安装', ariaLabel: '安装应用', title: '安装为独立应用', Icon: Download,
+      visible: pwa.canNativeInstall && !pwa.isStandalone, onClick: () => void handleInstallPwa?.(),
+    },
+    {
+      label: '历史', ariaLabel: '历史记录', title: '历史记录', Icon: Clock, visible: true,
+      active: activeDomain === 'history', warm: () => preloadDomainAssets('history'),
+      onClick: () => navigation.navigateToRoute('history', { domain: 'history' }),
+    },
+    {
+      label: '设置', ariaLabel: '设置', title: '设置', Icon: Settings, visible: true,
+      warm: () => preloadDomainAssets('settings'), onClick: () => openSettings('general'),
+    },
+  ];
 
   return (
     <>
@@ -180,10 +156,24 @@ export function WorkspaceNavigation(props: WorkspaceNavigationProps) {
             <strong className="workspace-topbar-brand-copy text-[17px] font-extrabold text-foreground">{APP_NAME}</strong>
           </Button>
           <nav aria-label="核心功能领域" className="workspace-topbar-nav flex items-center gap-1.5">
-            {desktopTabs.map(tab => renderTab(tab, 'desktop'))}
+            {desktopTabs.map((tab) => renderNavTab(tab, 'desktop'))}
           </nav>
           <div className="workspace-topbar-actions flex shrink-0 items-center gap-2">
-            {renderNavigationActions()}
+            {switcher('desktop')}
+            {MERIT_BOX_URL ? (
+              <a href={MERIT_BOX_URL} target="_blank" rel="noopener noreferrer"
+                className={cn(buttonClass, 'text-[var(--accent-strong)] no-underline')}>
+                <Heart className={cn(iconClass, 'fill-current')} aria-hidden="true" />
+                <span>功德箱</span>
+              </a>
+            ) : null}
+            {actions.filter(({ visible }) => visible).map(({ label, ariaLabel, title, Icon, active, warm, onClick }) =>
+              <Button key={label} variant={null} size={null} aria-label={ariaLabel} title={title}
+                aria-current={active ? 'page' : undefined} className={cn(buttonClass, active && 'is-active')}
+                onPointerEnter={warm} onPointerDown={warm} onFocus={warm} onClick={onClick}>
+                <Icon className={iconClass} aria-hidden="true" />
+                <span className="hidden min-[920px]:inline">{label}</span>
+              </Button>)}
           </div>
         </div>
       </header>
@@ -191,13 +181,9 @@ export function WorkspaceNavigation(props: WorkspaceNavigationProps) {
       <header className={cn('workspace-mobile-header fixed inset-x-0 top-0 z-900 min-[680px]:hidden', MOBILE_TOPBAR_CHROME_CLASS)}>
         <div className={cn('workspace-mobile-header-left', MOBILE_TOPBAR_LEFT_CLASS)}>
           {showMobileBack ? (
-            <MobileBackButton
-              ariaLabel={activeRoute === 'result' ? '返回修改' : '返回上一页'}
-              onClick={handleMobileBack}
-            />
+            <MobileBackButton ariaLabel={activeRoute === 'result' ? '返回修改' : '返回上一页'} onClick={handleMobileBack} />
           ) : (
-            <Button variant="ghost" size="icon" className="workspace-mobile-brand-btn"
-              aria-label="返回首页" onClick={goHome}>
+            <Button variant="ghost" size="icon" className="workspace-mobile-brand-btn" aria-label="返回首页" onClick={goHome}>
               {renderBrandSeal()}
             </Button>
           )}
@@ -210,13 +196,26 @@ export function WorkspaceNavigation(props: WorkspaceNavigationProps) {
               <Heart className="size-3 fill-current" aria-hidden="true" />功德箱
             </a>
           )}
-          {renderCaseSwitcher('mobile')}
+          {switcher('mobile')}
         </div>
       </header>
-      {children}
+    </>
+  );
+});
+
+const WorkspaceNavigationFooter = React.memo(function WorkspaceNavigationFooter({
+  route, dialogs, selection, navigation, browser, renderBrandSeal,
+}: WorkspaceNavChromeProps) {
+  const showDuoDock = useMediaQuery('(min-width: 680px) and (max-width: 1023px)');
+  const { navTabs, desktopTabs, goHome, openCaseManager, openNewCase } = buildChromeModel(route, dialogs, navigation, browser);
+  const { pwa, handleInstallPwa, openSettings } = dialogs;
+  const { sortedCases, activeStoreCaseId, handleGlobalSelectCase } = selection;
+
+  return (
+    <>
       {showDuoDock && <ChunkErrorBoundary resetKey="duo-dock"><React.Suspense fallback={null}><FoldableDuoDock
-        activeRoute={activeRoute}
-        activeDomain={activeDomain}
+        activeRoute={route.activeRoute}
+        activeDomain={route.activeDomain}
         tabs={desktopTabs}
         cases={sortedCases}
         activeCaseId={activeStoreCaseId}
@@ -224,22 +223,50 @@ export function WorkspaceNavigation(props: WorkspaceNavigationProps) {
         onOpenCaseManager={openCaseManager}
         onNewCase={openNewCase}
         onGoHome={goHome}
-        onOpenHistory={() => navigateToRoute('history', { domain: 'history' })}
+        onOpenHistory={() => navigation.navigateToRoute('history', { domain: 'history' })}
         onOpenSettings={() => openSettings('general')}
         canInstallPwa={pwa.canNativeInstall && !pwa.isStandalone}
         onInstallPwa={() => void handleInstallPwa?.()}
         meritBoxUrl={MERIT_BOX_URL || undefined}
         renderBrandSeal={() => renderBrandSeal()}
       /></React.Suspense></ChunkErrorBoundary>}
-      {showMobileBottomBar && (
+      {browser.showMobileBottomBar && (
         <nav aria-label="移动端底部主导航" className={`workspace-mobile-bottombar ws-glass-chrome fixed inset-x-0 bottom-0 z-900
           grid h-[calc(52px+env(safe-area-inset-bottom,0px))] grid-cols-4 border-t border-border
           pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]
           min-[680px]:hidden
           `}>
-          {navTabs.filter(tab => tab.mobile).map(tab => renderTab(tab, 'mobile'))}
+          {navTabs.filter((tab) => tab.mobile).map((tab) => renderNavTab(tab, 'mobile'))}
         </nav>
       )}
+    </>
+  );
+});
+
+export function WorkspaceNavigation(props: WorkspaceNavigationProps) {
+  const shell = useOptionalWorkspaceShell();
+  const route = props.route ?? shell?.route;
+  const dialogs = props.dialogs ?? shell?.dialogs;
+  const selection = props.selection ?? shell?.selection;
+  const navigation = props.navigation ?? shell?.navigation;
+  const browser = props.browser ?? shell?.browser;
+  if (!route || !dialogs || !selection || !navigation || !browser) {
+    throw new Error('WorkspaceNavigation 必须在 WorkspaceProvider 内使用，或显式传入导航切片。');
+  }
+  const chromeProps: WorkspaceNavChromeProps = {
+    route,
+    dialogs,
+    selection,
+    navigation,
+    browser,
+    renderBrandSeal: props.renderBrandSeal,
+  };
+
+  return (
+    <>
+      <WorkspaceNavigationHeaders {...chromeProps} />
+      {props.children}
+      <WorkspaceNavigationFooter {...chromeProps} />
     </>
   );
 }

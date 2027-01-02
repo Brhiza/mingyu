@@ -5,6 +5,7 @@ import test from 'node:test';
 import { calculate, reprompt } from '../../src/core';
 import { PROMPT_CATALOG as catalog } from '../../src/prompt/prompt-catalog';
 import { calculateHuangjiSixDayCycle } from '../../src/systems/huangji/six-day';
+import { getHexagramByShortName } from '../../src/systems/huangji/hexagram';
 import {
   buildDivinationPayload,
   toBeijingIsoFromDate,
@@ -387,5 +388,9 @@ describe('huangji six day', () => {
     const customCycle = customResult.data.chart.sixDayCycle!;
     assert.equal(customCycle.civilTime.dateTime, '2026-08-24T15:30:00+08:00');
     assert.equal(customCycle.civilTime.timezone, 8);
+  });
+
+  test('简称查卦拒绝空字符串而非静默回落首卦', () => {
+    assert.throws(() => getHexagramByShortName(''), /缺少皇极经世卦象资料/);
   });
 });

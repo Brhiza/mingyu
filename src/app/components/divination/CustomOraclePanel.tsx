@@ -194,7 +194,7 @@ export function CustomOraclePanel({ restorePayload = null, onOpenConnect }: Cust
   </section>;
 
   const manualForm = mode === 'manual' ? <div className="workspace-ui-form-body card-studio-manual-wrap w-[min(100%,_640px)]">
-    <div className="tarot-manual-preview-row grid grid-cols-[repeat(auto-fit,_minmax(88px,_118px))] justify-center gap-3 w-full max-[680px]:grid-cols-3 max-[680px]:gap-2">
+    <div className="tarot-manual-preview-row grid grid-cols-[repeat(auto-fit,_minmax(88px,_118px))] justify-center gap-3 w-full max-[679px]:grid-cols-3 max-[679px]:gap-2">
       {manualDrawnCards.slice(0, 6).map((card) => <OracleCardVisual key={card.id} card={card} skinId={skinId} compact />)}
     </div>
     {spread.positions.map((position, index) => <LabeledSelect key={position} label={`${index + 1}. ${position}`} value={String(manualIds[index] ?? 0)}

@@ -50,6 +50,7 @@ function appendToolCallFragment(slot: ToolCallSlot, fragment: ToolCallFragment):
   if (extra) {
     const merged = call.extra_content ? sanitizeToolCallExtraContent(mergeToolCallExtraContent(call.extra_content, extra)) : extra;
     if (merged) call.extra_content = merged;
+    else delete call.extra_content;
   }
   slot.fragments.push(fragment);
 }

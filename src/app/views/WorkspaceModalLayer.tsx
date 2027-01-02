@@ -2,7 +2,7 @@ import * as React from 'react';
 import { toast } from '../../components/ui/toast';
 import { saveGlobalRules } from '../../web/web-settings';
 import { ChunkErrorBoundary } from '../components/WorkspaceSkeleton';
-import { useWorkspace } from '../contexts/WorkspaceContext';
+import { useWorkspaceShell } from '../contexts/WorkspaceContext';
 import { useWorkspaceModals } from '../contexts/WorkspaceModalContext';
 import { saveWorkspacePreferences } from '../workspace-catalog';
 
@@ -49,8 +49,8 @@ function LazyModal({ open, id, onClose, children }: {
   </ChunkErrorBoundary>;
 }
 
-export function WorkspaceModalLayer() {
-  const { appearance, route, dialogs, selection, navigation } = useWorkspace();
+export const WorkspaceModalLayer = React.memo(function WorkspaceModalLayer() {
+  const { appearance, route, dialogs, selection, navigation } = useWorkspaceShell();
   const { preferences, setPreferences } = appearance;
   const { setCurrentDivinationMethod, setPreferredPersonalChartTab } = route;
   const { closeCaseEditor, closeSettings, settingsCloseRef, parkModalHistoryGuard, handleInstallPwa, sharedPlaceModal, setSettingsOpen, caseEditorState, settingsOpen, settingsInitialTab } = dialogs;
@@ -85,4 +85,4 @@ export function WorkspaceModalLayer() {
       <PortalModalsGate />
     </>
   );
-}
+});

@@ -406,7 +406,7 @@ const compactSections: ReadonlyMap<string, (body: string, header?: string) => st
       .join('\n')],
 ]);
 
-export function compactQimenStagesForBrief(body: string): string {
+function compactQimenStagesForBrief(body: string): string {
   // 保留全部阶段与大运干支（避免摘要替代全量大运），仅压缩重复的秒级时区偏移（精确交运时刻仍见流年落宫）。
   return body
     .replace(/(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}/g, '$1')

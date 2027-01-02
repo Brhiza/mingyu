@@ -84,6 +84,13 @@ export function resolveCivilTime(input: CivilInput) {
   }
   return { localTime, localDateTime: formatCivilDateTime(localTime), timezone, ...(timeZoneId ? { timeZoneId } : {}), utcTimestamp, utcDateTime: new Date(utcTimestamp).toISOString() };
 }
+/** 按回拨取首次出现、跳时按偏移差顺延的策略，将墙上钟毫秒反解为唯一 UTC 瞬时。 */
+export function resolveWallClockWithDstPolicy(wallMs: number, offsetAt: (timestamp: number) => number): number {
+  const candidates = [-36, 36].map((hours) => wallMs - offsetAt(wallMs + hours * HOUR_MS) * HOUR_MS);
+  const exact = candidates.filter((instant) => instant + offsetAt(instant) * HOUR_MS === wallMs);
+  return exact.length ? Math.min(...exact) : Math.max(...candidates);
+}
+
 export function resolveCivilDayStart(input: CivilDateParts & CivilTimeZoneInput) {
   const midnight = { year: input.year, month: input.month, day: input.day, hour: 0, minute: 0, second: 0 };
   const timeZoneId = input.timeZoneId?.trim();

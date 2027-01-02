@@ -183,7 +183,7 @@ export function useInteractiveLiuyaoParts({ mode, coinThrows, manualYaos, yarrow
   </div>;
 
   const stackNode = (
-    <div className="liuyao-reveal-stack mx-auto grid gap-1.5 w-[min(100%,_580px)] max-[680px]:gap-1" aria-label="逐爻显示六爻卦象">
+    <div className="liuyao-reveal-stack mx-auto grid gap-1.5 w-[min(100%,_580px)] max-[679px]:gap-1" aria-label="逐爻显示六爻卦象">
       {[5, 4, 3, 2, 1, 0].map((i) => {
         const val = visibleYaos[i];
         const isYin = Boolean(val) && !isYangYao(val);
@@ -191,21 +191,21 @@ export function useInteractiveLiuyaoParts({ mode, coinThrows, manualYaos, yarrow
         const yaoLabel = YAO_PILL_CHOICES.find(([value]) => value === val)?.[1] ?? '';
 
         return <div key={i}
-          className={`liuyao-reveal-row grid items-center min-h-8.5 max-[680px]:min-h-7 ${
+          className={`liuyao-reveal-row grid items-center min-h-8.5 max-[679px]:min-h-7 ${
             val ? 'text-content-secondary is-filled' : 'text-subtle-foreground'
           } ${
             mode === 'manual'
-              ? 'grid-cols-[40px_minmax(64px,1fr)_auto] gap-2.5 max-[680px]:grid-cols-[32px_minmax(28px,1fr)_auto] max-[680px]:gap-1.5'
-              : 'grid-cols-[42px_minmax(100px,1fr)_minmax(72px,0.85fr)] gap-3 max-[680px]:grid-cols-[32px_minmax(42px,1fr)_auto] max-[680px]:gap-1.5'
+              ? 'grid-cols-[40px_minmax(64px,1fr)_auto] gap-2.5 max-[679px]:grid-cols-[32px_minmax(28px,1fr)_auto] max-[679px]:gap-1.5'
+              : 'grid-cols-[42px_minmax(100px,1fr)_minmax(72px,0.85fr)] gap-3 max-[679px]:grid-cols-[32px_minmax(42px,1fr)_auto] max-[679px]:gap-1.5'
           }${i === visibleYaos.length - 1 ? ' is-latest' : ''}`}>
-          <span className="liuyao-reveal-label text-[13px] max-[680px]:text-xs">{YAO_POS_LABELS[i]}</span>
+          <span className="liuyao-reveal-label text-[13px] max-[679px]:text-xs">{YAO_POS_LABELS[i]}</span>
           <span
-            className={`liuyao-reveal-line justify-center flex items-center gap-3.5 max-[680px]:gap-2 min-w-0 h-3.5 ${
+            className={`liuyao-reveal-line justify-center flex items-center gap-3.5 max-[679px]:gap-2 min-w-0 h-3.5 ${
               val ? 'border-transparent is-filled' : '[border-block:1px_dashed_var(--border-soft)]'
             }${isYin ? ' is-yin' : ' is-yang'}${isMoving ? ' is-moving' : ''}`}>
             {val && <><i />{isYin && <i />}</>}
           </span>
-          {mode === 'manual' ? <div className="manual-yao-pill-group grid shrink-0 grid-cols-4 gap-1.5 max-[680px]:gap-1">
+          {mode === 'manual' ? <div className="manual-yao-pill-group grid shrink-0 grid-cols-4 gap-1.5 max-[679px]:gap-1">
             {YAO_PILL_CHOICES.map(([value, label]) => {
               const isActive = manualYaos[i] === value;
               const isMovingPill = isMovingYao(value);
@@ -216,7 +216,7 @@ export function useInteractiveLiuyaoParts({ mode, coinThrows, manualYaos, yarrow
                 : `bg-card border-border text-content-secondary font-medium hover:border-primary-strong hover:text-primary-strong${isMovingPill ? ' is-moving' : ''}`;
               return <StudioButton key={value}
                 aria-pressed={isActive}
-                className={`manual-yao-pill whitespace-nowrap px-2.5 py-1 rounded-full border text-xs cursor-pointer transition-colors max-[680px]:px-1.5 max-[680px]:text-[11px] ${stateClass}`}
+                className={`manual-yao-pill whitespace-nowrap px-2.5 py-1 rounded-full border text-xs cursor-pointer transition-colors max-[679px]:px-1.5 max-[679px]:text-[11px] ${stateClass}`}
                 title={`${YAO_POS_LABELS[i]}设为${label} (${value})`}
                 onClick={() => {
                   const next = [...manualYaos] as Array<6 | 7 | 8 | 9>;
