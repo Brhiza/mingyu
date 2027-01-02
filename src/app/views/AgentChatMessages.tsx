@@ -1,6 +1,6 @@
 import { IconLabelButton } from '../components/shared/IconLabelButton';
 import * as React from 'react';
-import { ArrowDown, ArrowUpRight, Bot, Check, Copy, Eye, Loader2, X } from 'lucide-react';
+import { ArrowDown, ArrowUpRight, Bot, Check, Copy, Eye, Loader2, RotateCcw, X } from 'lucide-react';
 import type { AgentChatSession, AgentToolTrace } from '../../web/web-agent';
 import { Button } from '../../components/ui/index';
 import { cn } from '../../lib/utils';
@@ -105,12 +105,14 @@ const ChatMessageRow = React.memo(function ChatMessageRow({
   statusText,
   onOpenVisualResult,
   onCopy,
+  onRetry,
 }: {
   msg: AgentChatSession['messages'][number];
   copied: boolean;
   statusText: string;
   onOpenVisualResult: (trace: AgentToolTrace) => void;
   onCopy: (id: string, text: string) => Promise<unknown> | void;
+  onRetry?: () => void;
 }) {
   if (msg.role === 'user') {
     return (
@@ -123,7 +125,9 @@ const ChatMessageRow = React.memo(function ChatMessageRow({
   }
   const canCopy = Boolean(msg.content && msg.status !== 'streaming');
   const CopyIcon = copied ? Check : Copy;
+  // 流式期间固定使用 AgentMarkdown，避免满 120 字瞬间卸载重挂切换渲染器造成跳闪。
   const isReport = Boolean(
+    msg.status !== 'streaming' &&
     msg.content &&
     (msg.content.length >= 120 ||
       (msg.toolTraces && msg.toolTraces.length > 0) ||
@@ -191,6 +195,13 @@ const ChatMessageRow = React.memo(function ChatMessageRow({
               {copied ? '已复制' : '复制'}
             </IconLabelButton>
           ) : null}
+          {onRetry && (msg.status === 'stopped' || msg.status === 'error') ? (
+            <IconLabelButton icon={RotateCcw} iconClassName="h-3 w-3" variant={null} size={null}
+              onClick={onRetry}
+              className="inline-flex items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)] cursor-pointer hover:bg-[var(--surface-soft)] hover:text-[var(--text-strong)]">
+              重试
+            </IconLabelButton>
+          ) : null}
           {msg.status === 'incomplete' ? <span>回复达到长度上限，尚未完成</span> : null}
           {msg.status === 'stopped' ? <span>已停止</span> : null}
           {msg.status === 'error' ? <span className="text-[var(--danger-text)]">请求失败</span> : null}
@@ -201,7 +212,7 @@ const ChatMessageRow = React.memo(function ChatMessageRow({
 });
 
 export function AgentChatMessages({
-  scrollRef, nearBottomRef, isHomeHero, hasMessages, brandSeal, session, onOpenVisualResult, statusText, handleCopy, copiedMsgId,
+  scrollRef, nearBottomRef, isHomeHero, hasMessages, brandSeal, session, onOpenVisualResult, statusText, handleCopy, copiedMsgId, onRetryMessage,
 }: {
   scrollRef: React.RefObject<HTMLDivElement | null>;
   nearBottomRef: React.RefObject<boolean>;
@@ -213,6 +224,7 @@ export function AgentChatMessages({
   statusText: string;
   handleCopy: (id: string, text: string) => Promise<unknown> | void;
   copiedMsgId: string | null;
+  onRetryMessage?: (msgId: string) => void;
 }) {
   const [showScrollBottom, setShowScrollBottom] = React.useState(false);
 
@@ -258,7 +270,7 @@ export function AgentChatMessages({
           )}
         </div>
       ) : (
-        session.messages.map((msg) => (
+        session.messages.map((msg, idx) => (
           <ChatMessageRow
             key={msg.id}
             msg={msg}
@@ -266,6 +278,11 @@ export function AgentChatMessages({
             statusText={msg.status === 'streaming' ? statusText : ''}
             onOpenVisualResult={onOpenVisualResult}
             onCopy={handleCopy}
+            onRetry={
+              onRetryMessage && idx === session.messages.length - 1 && (msg.status === 'error' || msg.status === 'stopped')
+                ? () => onRetryMessage(msg.id)
+                : undefined
+            }
           />
         ))
       )}

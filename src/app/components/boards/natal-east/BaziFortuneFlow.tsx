@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { selectedSmallFortune } from './bazi-selected-fortune';
 import {
   getBaziFlowMonths, getFlowDayHoursForDay, getFlowMonthDays,
@@ -62,8 +62,9 @@ export function useBaziFortune(payload: BaziChartPayload) {
   const locatedDate = located?.timestamp !== undefined ? getHistoricalBeijingDateTimeParts(located.timestamp) : undefined;
   const locatedDay = locatedDate ? dateKey(locatedDate) : '';
   const birthTimestamp = chart.basis?.candidatesBornBy ?? chart.basis?.utcTimestamp;
-  const birthFlowYear = birthTimestamp !== undefined
-    ? baziFlowYearForPillar(Number(formatYear(birthTimestamp)), chart.pillars.year.ganZhi)
+  const yearGanZhi = chart.pillars?.year?.ganZhi ?? '';
+  const birthFlowYear = birthTimestamp !== undefined && yearGanZhi
+    ? baziFlowYearForPillar(Number(formatYear(birthTimestamp)), yearGanZhi)
     : undefined;
   // 年龄以本命柱归年；流运窗口按北京时界。海外正月初一或交节日可能分属两年。
   const childhoodStartYear = birthTimestamp !== undefined ? flowYearAt(birthTimestamp, rules) : undefined;
@@ -208,7 +209,7 @@ export function formatFlowHourChoice(label: string, range: string, clipped = fal
   };
 }
 
-function FortuneRow({ id, label, items, dayStem, earthRule, tenGodMode }: {
+const FortuneRow = memo(function FortuneRow({ id, label, items, dayStem, earthRule, tenGodMode }: {
   id: RowKey; label: string; items: FlowItem[]; dayStem: string; earthRule?: EarthRule; tenGodMode: TenGodDisplayMode;
 }) {
   return <div className="bazi-fortune-row" data-row-key={id}>
@@ -216,10 +217,10 @@ function FortuneRow({ id, label, items, dayStem, earthRule, tenGodMode }: {
     <CycleStrip label={label} className="bazi-fortune-strip" buttonClassName="bazi-fortune-item"
       active={items.findIndex((item) => item.selected)} layoutKey={items[0]?.title} onSelect={(index) => items[index].select()}
       choices={items.map(({ title, subtitle, tooltip, ganZhi, god, current }, value) => {
-        const [gan, zhi] = ganZhi;
+        const [gan = '', zhi = ''] = ganZhi ?? '';
         const fact = gan && zhi && dayStem ? buildPillarFact(ganZhi, dayStem, false, earthRule) : undefined;
         const pairs = ganZhi
-          ? [[gan || '—', fact?.stemElement, god || fact?.tenGod], [zhi, fact?.branchElement, fact?.hiddenStems?.[0]?.tenGod]] as const
+          ? [[gan || '—', fact?.stemElement, god || fact?.tenGod], [zhi || '—', fact?.branchElement, fact?.hiddenStems?.[0]?.tenGod]] as const
           : [['童', undefined, undefined], ['限', undefined, undefined]] as const;
         return { value, current, tooltip, content: <>
           <span className="bazi-fortune-top">{title}</span><span className="bazi-fortune-sub">{subtitle}</span>
@@ -231,7 +232,7 @@ function FortuneRow({ id, label, items, dayStem, earthRule, tenGodMode }: {
         </> };
       })} />
   </div>;
-}
+});
 
 export function BaziFortuneFlow({ flow, approximate, simple = false }: {
   flow: BaziFortune; approximate?: BaziShellOptions['approximateFortune']; simple?: boolean;
@@ -290,7 +291,7 @@ export function BaziFortuneFlow({ flow, approximate, simple = false }: {
         selected: year === value, current: currentCycle && today.flowYear === value, select: () => select({ year: value, month: -1 }) };
     }) },
     { id: 'month', label: '流月', items: months.map((item, index) => ({
-      title: `${item.ganZhi[1]}月`, subtitle: `${item.termName} ${item.shortDate}`, ganZhi: item.ganZhi,
+      title: `${item.ganZhi?.[1] ?? '—'}月`, subtitle: `${item.termName} ${item.shortDate}`, ganZhi: item.ganZhi ?? '',
       selected: month === index, current: item.startTimestamp <= today.timestamp && today.timestamp < item.endTimestamp,
       select: () => select({ month: index }),
     })) },
@@ -326,7 +327,7 @@ export function BaziFortuneFlow({ flow, approximate, simple = false }: {
       {(simple ? rows.filter((row) => row.id === 'dayun' || row.id === 'year') : rows)
         .filter(({ items }) => items.length)
         .map(({ id, label, items }) =>
-          <FortuneRow key={id} id={id} label={label} items={items} dayStem={chart.pillars.day.gan} earthRule={earthRule} tenGodMode={tenGodDisplayMode} />)}
+          <FortuneRow key={id} id={id} label={label} items={items} dayStem={chart.pillars?.day?.gan ?? ''} earthRule={earthRule} tenGodMode={tenGodDisplayMode} />)}
     </div>
   </section>;
 }

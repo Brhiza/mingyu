@@ -211,6 +211,11 @@ export function WheelColumnsView({
     onChange?.(next);
   };
 
+  const columnsRef = React.useRef(columns);
+  const onChangeRef = React.useRef(onChange);
+  columnsRef.current = columns;
+  onChangeRef.current = onChange;
+
   const handleScroll = (colIdx: number, event: React.UIEvent<HTMLDivElement>) => {
     const now = Date.now();
     const lockUntil = programmaticScrollUntil.current.get(colIdx) ?? 0;
@@ -220,7 +225,8 @@ export function WheelColumnsView({
     clearColumnTimers(colIdx);
 
     const timer = window.setTimeout(() => {
-      const col = columns[colIdx];
+      const latestColumns = columnsRef.current;
+      const col = latestColumns[colIdx];
       if (!col?.options.length) return;
       const n = col.options.length;
       const loop = isLoopColumn(col);
@@ -230,12 +236,12 @@ export function WheelColumnsView({
       const picked = col.options[modIdx];
       if (!picked || picked.disabled) return;
 
-      const next = normalizeWheelDraft(columns, draftRef.current);
+      const next = normalizeWheelDraft(latestColumns, draftRef.current);
       if (next[colIdx] !== picked.value) {
         next[colIdx] = picked.value;
         setDraft(next);
         draftRef.current = next;
-        onChange?.(next);
+        onChangeRef.current?.(next);
       }
 
       const alignedDelta = Math.abs(target.scrollTop - rawSlot * ROW_HEIGHT);

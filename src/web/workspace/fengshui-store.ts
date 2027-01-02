@@ -86,6 +86,7 @@ export function getSimpleDirectionLabel(sitMountain: string): string {
   return SIMPLE_HOUSE_DIRECTIONS.find((direction) => direction.trigram === trigram)?.label ?? '坐北朝南';
 }
 
+/** 'unknown' 仅作为内存态未校准哨兵（供报告/几何计算输出“待定”），持久化与下拉框统一收敛为 'north'（上北下南）。 */
 export const PLAN_DIRECTION_OPTIONS = ([
   ['unknown', '请选择图纸上方朝向', 0], ['north', '北', 0], ['northeast', '东北', -45],
   ['east', '东', -90], ['southeast', '东南', -135], ['south', '南', 180],
@@ -238,6 +239,7 @@ function sanitizeFloorPlan(raw: Partial<FloorPlanConfig> | undefined): FloorPlan
   return {
     ...plan, ...(typeof input.imageId === 'string' && { imageId: input.imageId }),
     imageName: clipText(input.imageName, 180),
+    // 持久化阶段过滤未校准哨兵 'unknown'，与 FloorPlanControls 下拉选项及默认 'north' 保持一致。
     topDirection: PLAN_DIRECTION_OPTIONS.find(({ value }) => value !== 'unknown' && value === input.topDirection)?.value ?? 'north',
     showCompass: input.showCompass !== false, showBazhaiLayer: input.showBazhaiLayer !== false,
     showXuankongLayer: input.showXuankongLayer !== false, showNineGrid: Boolean(input.showNineGrid),

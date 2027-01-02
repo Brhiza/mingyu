@@ -106,27 +106,69 @@ export async function restoreToolTraceResult(trace: AgentToolTrace): Promise<{
 const MAX_TOOL_IDENTIFIER_LENGTH = 256;
 const MAX_TOOL_ARGUMENTS_LENGTH = 256 * 1024;
 
-export function validateAgentToolCall(call: AgentToolCall): Record<string, unknown> | undefined {
+export type AgentToolCallValidation =
+  | { ok: true; args: Record<string, unknown> }
+  | {
+      ok: false;
+      fatal: boolean;
+      reason: string;
+      definition?: (typeof AGENT_TOOLS)[number];
+    };
+
+export function inspectAgentToolCall(call: AgentToolCall): AgentToolCallValidation {
   if (!call || typeof call.id !== 'string' || !call.id.trim() || call.id.length > MAX_TOOL_IDENTIFIER_LENGTH
       || call.type !== 'function' || !call.function
       || typeof call.function.name !== 'string' || typeof call.function.arguments !== 'string'
-      || call.function.arguments.length > MAX_TOOL_ARGUMENTS_LENGTH) return;
+      || call.function.arguments.length > MAX_TOOL_ARGUMENTS_LENGTH) {
+    return { ok: false, fatal: true, reason: '工具调用结构或大小超出限制。' };
+  }
   const definition = AGENT_TOOLS.find((tool) => tool.function.name === call.function.name);
-  if (!definition) return;
+  if (!definition) {
+    return { ok: false, fatal: false, reason: `未知的工具：${call.function.name}` };
+  }
   const args = readJsonRecord(call.function.arguments);
-  if (!args) return;
+  if (!args) {
+    return { ok: false, fatal: true, reason: '工具参数不是有效的 JSON 对象。', definition };
+  }
   const { properties, required = [] } = definition.function.parameters as {
     properties: Record<string, { type: string; enum?: string[] }>;
     required?: string[];
   };
-  if (required.some((key) => !Object.hasOwn(args, key))) return;
-  for (const [key, value] of Object.entries(args)) {
-    if (!Object.hasOwn(properties, key)) return;
-    const property = properties[key];
-    if (typeof value !== property.type || (property.type === 'object' && (!value || Array.isArray(value)))
-      || (property.enum && !property.enum.includes(value as string))) return;
+  const missing = required.filter((key) => !Object.hasOwn(args, key));
+  if (missing.length > 0) {
+    return { ok: false, fatal: false, reason: `缺少必填参数：${missing.join('、')}`, definition };
   }
-  return args;
+  const normalized: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(args)) {
+    if (!Object.hasOwn(properties, key)) {
+      return { ok: false, fatal: true, reason: `包含未定义的参数：${key}`, definition };
+    }
+    if (value === null && !required.includes(key)) continue;
+    const property = properties[key];
+    if (typeof value !== property.type || (property.type === 'object' && (!value || Array.isArray(value)))) {
+      return {
+        ok: false,
+        fatal: false,
+        reason: `参数「${key}」类型无效，预期为 ${property.type}。`,
+        definition,
+      };
+    }
+    if (property.enum && !property.enum.includes(value as string)) {
+      return {
+        ok: false,
+        fatal: false,
+        reason: `参数「${key}」取值无效，可选值为：${property.enum.join(' / ')}。`,
+        definition,
+      };
+    }
+    normalized[key] = value;
+  }
+  return { ok: true, args: normalized };
+}
+
+export function validateAgentToolCall(call: AgentToolCall): Record<string, unknown> | undefined {
+  const checked = inspectAgentToolCall(call);
+  return checked.ok ? checked.args : undefined;
 }
 
 export type AgentToolResult = { contentForModel: string; tracePatch: Partial<AgentToolTrace> };

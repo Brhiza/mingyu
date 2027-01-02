@@ -116,6 +116,35 @@
     .workspace-shell.is-result-view :is(.result-tab-stage.workspace-result-split.is-ai-split, .divination-result-workspace.is-split .divination-result-stage.is-ai-split) { grid-template-columns: minmax(0, 1.04fr) minmax(470px, 1.02fr); }
     .workspace-shell.is-result-view .result-tab-stage.workspace-result-split.is-hecan-stage { grid-template-columns: minmax(380px, 440px) minmax(0, 1fr); gap: 16px; }
   }
+  @media (min-width: 680px) and (max-width: 1023px) and (horizontal-viewport-segments: 2) {
+    .workspace-shell.is-result-view .workspace-main.is-result > .workspace-page:has(
+      .result-tab-stage.workspace-result-split:not(.is-minglu-stage):not(.is-assistant-collapsed):not(.is-assistant-expanded),
+      .divination-result-workspace.is-split .divination-result-stage:not(.is-assistant-collapsed):not(.is-assistant-expanded)
+    ) {
+      padding-inline: 0;
+    }
+    .workspace-shell.is-result-view :is(
+      .result-tab-stage.workspace-result-split:not(.is-minglu-stage):not(.is-assistant-collapsed):not(.is-assistant-expanded),
+      .divination-result-workspace.is-split .divination-result-stage:not(.is-assistant-collapsed):not(.is-assistant-expanded)
+    ) {
+      grid-template-columns: minmax(0, env(viewport-segment-right 0 0, 50%)) minmax(0, 1fr);
+      column-gap: max(0px, calc(env(viewport-segment-left 1 0, 50%) - env(viewport-segment-right 0 0, 50%)));
+    }
+    .workspace-shell.is-result-view :is(
+      .result-tab-stage.workspace-result-split:not(.is-minglu-stage):not(.is-assistant-collapsed):not(.is-assistant-expanded) > .workspace-result-chart-pane,
+      .divination-result-workspace.is-split .divination-result-stage:not(.is-assistant-collapsed):not(.is-assistant-expanded) > .divination-result-board-pane
+    ) {
+      padding-left: max(12px, env(safe-area-inset-left, 0px));
+      padding-right: 12px;
+    }
+    .workspace-shell.is-result-view :is(
+      .result-tab-stage.workspace-result-split:not(.is-minglu-stage):not(.is-assistant-collapsed):not(.is-assistant-expanded) > .workspace-result-assistant-pane,
+      .divination-result-workspace.is-split .divination-result-stage:not(.is-assistant-collapsed):not(.is-assistant-expanded) > .divination-result-assistant-pane
+    ) {
+      padding-left: 12px;
+      padding-right: max(12px, env(safe-area-inset-right, 0px));
+    }
+  }
 }
 
 @layer components.base {

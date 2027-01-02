@@ -248,7 +248,7 @@ export function QuestionInspirationModal({ session }: { session: InspirationModa
     close();
   }
   return <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
-    <DialogContent layer="nested" className="max-w-190">
+    <DialogContent layer="nested" aria-describedby={undefined} className="max-w-190">
       <DialogHeader className="flex-row flex-wrap items-center justify-between gap-2">
         <DialogTitle className="flex items-center gap-2"><Sparkles className="size-4 text-primary-strong" />问题灵感</DialogTitle>
         {resolved?.canSwitchToMatter && <div className="inline-flex items-center rounded-lg border border-border bg-muted p-0.5"
@@ -309,7 +309,7 @@ export function QuestionInspirationModal({ session }: { session: InspirationModa
                   active ? 'border-primary-strong bg-accent text-accent-foreground' : 'border-border bg-muted text-card-foreground hover:border-border-contrast hover:bg-card',
                 )}>
                   <button type="button" onClick={() => select(item)} className={cn(
-                    'flex w-full cursor-pointer flex-col items-start gap-1 rounded-xl px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'flex w-full cursor-pointer flex-col items-start gap-1 rounded-xl px-3 py-2.5 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
                     hasDimensions && 'pr-9',
                   )}>
                     {item.label && <span className={cn('text-[13px] font-bold leading-snug', active ? 'text-accent-foreground' : 'text-foreground')}>{item.label}</span>}

@@ -156,9 +156,6 @@ export function analyzeFloorPlanGeometry(
   const completenessPct = Math.round((count / (boxW * boxH)) * 1000) / 10;
 
   const rotation = floorPlanCompassRotation(fp);
-  const boxCx = minGx + boxW / 2;
-  const boxCy = minGy + boxH / 2;
-
   const missingCorners: MissingCornerReport[] = [];
   for (let row = 0; row < 3; row++) {
     for (let col = 0; col < 3; col++) {
@@ -187,11 +184,8 @@ export function analyzeFloorPlanGeometry(
       }
 
       const missingPct = cellTotal > 0 ? Math.round(((cellTotal - cellOcc) / cellTotal) * 1000) / 10 : 0;
-      const cellCx = (rx0 + rx1) / 2;
-      const cellCy = (ry0 + ry1) / 2;
-      const dx = cellCx - boxCx;
-      const dy = (cellCy - boxCy) / aspectRatio;
-      const angle = (Math.atan2(dx, -dy) * 180) / Math.PI;
+      // 直接按规范 3×3 九宫格偏移映射到八方基础角，避免细长户型外接框长宽比挤压导致四隅丢失/方位重复。
+      const angle = (Math.atan2(col - 1, -(row - 1)) * 180) / Math.PI;
       const bearing = (((angle - rotation) % 360) + 360) % 360;
       const direction = fp.topDirection === 'unknown' ? '待定' : bearingToEightDirection(bearing);
       const guide = CORNER_GUA_GUIDE[direction] ?? { trigram: '—', impact: '对应方位气场弱', remedy: '请先选择图纸上方朝向后查看化解建议。' };
@@ -222,7 +216,9 @@ export function analyzeFloorPlanGeometry(
   const hazards = detectFloorPlanHazards(plan, grid, centroidX, centroidY, bounds, aspectRatio);
   const houseDiag = Math.hypot(boxW, boxH / aspectRatio);
 
-  // Room diagnoses mapped around geometric centroid (or compass center if aligned)
+  // Room diagnoses mapped around compass center when calibrated (aligned with marker evaluations)
+  const originX = Number.isFinite(fp.compassCenterX) ? fp.compassCenterX : centroidX;
+  const originY = Number.isFinite(fp.compassCenterY) ? fp.compassCenterY : centroidY;
   const palaces = new Map(snapshot.palaces.map((palace) => [palace.earth, palace]));
   const totalRoomArea = plan.rooms.reduce((sum, r) => sum + r.width * r.height, 0) || count;
   const centerR = Math.max(8, houseDiag * 0.13);
@@ -246,8 +242,8 @@ export function analyzeFloorPlanGeometry(
       };
     }
 
-    const dx = rx - centroidX;
-    const dy = (ry - centroidY) / aspectRatio;
+    const dx = rx - originX;
+    const dy = (ry - originY) / aspectRatio;
     const dist = Math.hypot(dx, dy);
 
     if (dist <= centerR && room.kind !== 'balcony') {

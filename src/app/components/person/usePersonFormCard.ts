@@ -251,7 +251,12 @@ export function usePersonFormCard({
     commitPerson({ ...stripReverse(personRef.current), year, month, day });
     setWheelOpen(false);
   };
-  const wheelColumns = buildBirthWheelColumns(person, wheelDraft, isLunar);
+  const wheelYear = wheelDraft[0] ?? person.year;
+  const wheelMonth = wheelDraft[1] ?? person.month;
+  const wheelColumns = React.useMemo(
+    () => buildBirthWheelColumns({ year: wheelYear, month: wheelMonth }, [], isLunar),
+    [wheelYear, wheelMonth, isLunar],
+  );
 
   const birthDateDisplay = `${isLunar ? (person.isLeapMonth ? '农历闰' : '农历') : '公历'} ${
     person.year || '----'

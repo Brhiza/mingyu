@@ -33,10 +33,16 @@ export interface ResultAdvancedOptions {
   qimenPeriodEndDate: string;
 }
 
+function formatLocalDate(date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 export function createDefaultResultAdvancedOptions(): ResultAdvancedOptions {
-  const year = new Date().getFullYear();
-  const today = new Date().toISOString().slice(0, 10);
-  const weekEnd = new Date(Date.now() + 6 * 86_400_000).toISOString().slice(0, 10);
+  const now = new Date();
+  const year = now.getFullYear();
+  const today = formatLocalDate(now);
+  const weekEnd = formatLocalDate(new Date(year, now.getMonth(), now.getDate() + 6));
   return {
     dailyRangeMode: 'none',
     dailyStartDate: today,
@@ -61,7 +67,7 @@ export function createDefaultResultAdvancedOptions(): ResultAdvancedOptions {
 }
 
 function clampDateRange(start: string, end: string, maxDays: number): { startDate: string; endDate: string } {
-  const safeStart = /^\d{4}-\d{2}-\d{2}$/.test(start) ? start : new Date().toISOString().slice(0, 10);
+  const safeStart = /^\d{4}-\d{2}-\d{2}$/.test(start) ? start : formatLocalDate();
   const rawEnd = /^\d{4}-\d{2}-\d{2}$/.test(end) && end >= safeStart ? end : safeStart;
   const startMs = Date.parse(`${safeStart}T00:00:00Z`);
   const endMs = Date.parse(`${rawEnd}T00:00:00Z`);

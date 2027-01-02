@@ -3,7 +3,6 @@ import { methodLabels, type Method } from '../../method-meta';
 import { APP_NAME } from '../../brand-config';
 import { PERSONAL_CHART_TABS } from '../../web/workspace/chart-tabs';
 import { isWebAiConfigured, isWebAiEnabled } from '../../web/web-ai-core';
-import { useEdgeSwipeBack } from './useEdgeSwipeBack';
 import { closeWorkspacePortalModals } from './useModalBackDismiss';
 import type { TopDomainId, WorkspacePreferences } from '../workspace-catalog';
 import {
@@ -42,7 +41,7 @@ export function useWorkspaceBrowserNavigation(
   >,
   dialogs: Pick<ReturnType<typeof useWorkspaceDialogs>,
     'consumeModalBackPopState' | 'hasOpenWorkspaceModal'
-  >,
+  > & { isPortalModalOpen?: () => boolean },
   preferences: WorkspacePreferences,
   chat: Pick<ReturnType<typeof useWorkspaceChat>,
     'agentSessionsRef' | 'setActiveAgentSessionId'
@@ -61,7 +60,7 @@ export function useWorkspaceBrowserNavigation(
     currentAlmanacSubTab, compatibilityMethod, activeDomainHint,
   } = route;
   const { mobileResultAssistantOpen, resultControllerRef, activeResultMetaRef, lastResultContextRef } = resultState;
-  const { consumeModalBackPopState, hasOpenWorkspaceModal } = dialogs;
+  const { consumeModalBackPopState, hasOpenWorkspaceModal, isPortalModalOpen } = dialogs;
   const { agentSessionsRef, setActiveAgentSessionId } = chat;
   const { navigateToRoute, navBackStackRef } = navigation;
   const { restoreResultFromLocation, callbacksRef } = results;
@@ -117,8 +116,15 @@ export function useWorkspaceBrowserNavigation(
       if (divinationMethod) setCurrentDivinationMethod(divinationMethod);
       if (personalChartTab) setPreferredPersonalChartTab(personalChartTab);
       if (compatibilityMethod) setCompatibilityMethod(compatibilityMethod);
-      if (chatSessionId && agentSessionsRef.current.some(({ id }) => id === chatSessionId)) {
-        setActiveAgentSessionId(chatSessionId);
+      if (route === 'chat') {
+        const matched = chatSessionId
+          ? agentSessionsRef.current.find(({ id }) => id === chatSessionId)
+          : undefined;
+        if (matched) setActiveAgentSessionId(matched.id);
+        else if (!chatSessionId) {
+          const empty = agentSessionsRef.current.find((session) => session.messages.length === 0);
+          setActiveAgentSessionId(empty?.id ?? '');
+        }
       }
       navigateToRoute(route, { ...parsed, domain, historyMode: 'none', skipBackStack: true });
 
@@ -160,6 +166,7 @@ export function useWorkspaceBrowserNavigation(
   const showMobileBack = ['result', 'fortune', 'cases', 'history', 'tools', 'time-reverse', 'utilities', 'connect', 'chat'].includes(activeRoute)
     || (activeRoute === 'divination-input' && standalone);
   const handleMobileBack = () => {
+    if (isPortalModalOpen?.()) return;
     if (
       activeRoute === 'result' &&
       mobileResultAssistantOpen &&
@@ -189,6 +196,7 @@ export function useWorkspaceBrowserNavigation(
         featureId: isCompatibilityMode ? 'compatibility' : preferredPersonalChartTab,
         method: isCompatibilityMode ? compatibilityMethod : preferredPersonalChartTab,
         domain: 'personal-chart',
+        historyMode: 'replace',
         skipBackStack: true,
       });
       return;
@@ -202,11 +210,15 @@ export function useWorkspaceBrowserNavigation(
       return;
     }
     if (activeRoute === 'utilities' || (activeRoute === 'divination-input' && standalone)) {
-      return navigateToRoute('tools', { domain: activeRoute === 'utilities' && activeDomainHint === 'me' ? 'me' : 'tools', skipBackStack: true });
+      return navigateToRoute('tools', {
+        domain: activeRoute === 'utilities' && activeDomainHint === 'me' ? 'me' : 'tools',
+        historyMode: 'replace',
+        skipBackStack: true,
+      });
     }
     if (activeRoute === 'chat') {
       const domain = activeDomainHint === 'history' ? 'history' : 'home';
-      return navigateToRoute(domain, { domain, skipBackStack: true });
+      return navigateToRoute(domain, { domain, historyMode: 'replace', skipBackStack: true });
     }
     const isNarrowMobile = typeof window !== 'undefined' && window.innerWidth < 680;
     if (
@@ -216,18 +228,15 @@ export function useWorkspaceBrowserNavigation(
         activeRoute === 'connect' ||
         (activeRoute === 'tools' && activeDomainHint === 'me'))
     ) {
-      navigateToRoute('me', { domain: 'me', skipBackStack: true });
+      navigateToRoute('me', { domain: 'me', historyMode: 'replace', skipBackStack: true });
       return;
     }
-    navigateToRoute('home', { domain: 'home', skipBackStack: true });
+    navigateToRoute('home', { domain: 'home', historyMode: 'replace', skipBackStack: true });
   };
-  const edgeSwipe = useEdgeSwipeBack({
-    enabled: showMobileBack && !hasOpenWorkspaceModal,
-    onBack: handleMobileBack,
-  });
+  const edgeSwipeEnabled = showMobileBack && !hasOpenWorkspaceModal;
 
   return {
     showMobileBottomBar, domainTabs, showMobileBack, handleMobileBack, resolveMobileTitle,
-    edgeSwipe,
+    edgeSwipeEnabled,
   };
 }

@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
-import { hasOpenNestedDialog } from '../../../../components/ui/select-utils';
+import { DialogBodyLock, isTopModalDialog, useDialogFocusTrap } from '../../../../components/ui/dialog';
 import { cn } from '../../../../lib/utils';
 import { useWorkspaceDetailDismiss } from '../../../contexts/WorkspaceModalContext';
 import { matchesMediaQuery, useMediaQuery } from '../../../hooks/useMediaQuery';
@@ -38,6 +38,8 @@ export function MobileDetailSheet({
   }, [isMobile, open, onClose]);
 
   const sheetActive = open && isMobile;
+  const panelRef = React.useRef<HTMLDivElement | null>(null);
+  useDialogFocusTrap(panelRef, sheetActive);
   useWorkspaceDetailDismiss(sheetActive, (next) => {
     if (!next) onClose();
   });
@@ -45,7 +47,7 @@ export function MobileDetailSheet({
   React.useEffect(() => {
     if (!sheetActive) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !hasOpenNestedDialog()) {
+      if (event.key === 'Escape' && !event.defaultPrevented && (!panelRef.current || isTopModalDialog(panelRef.current))) {
         event.preventDefault();
         onClose();
       }
@@ -55,13 +57,16 @@ export function MobileDetailSheet({
   }, [sheetActive, onClose]);
 
   const sheetNode = (
-    <div className={cn('wb-detail-sheet', sheetActive && 'is-open')}>
+    <div className={cn('wb-detail-sheet', sheetActive && 'is-open z-[1400]')}>
+      {sheetActive ? <DialogBodyLock /> : null}
       <div
         className={cn('wb-detail-backdrop absolute inset-0 bg-scrim backdrop-blur-sm', !sheetActive && 'hidden')}
         aria-hidden="true"
         onClick={onClose}
       />
       <div
+        ref={panelRef}
+        tabIndex={sheetActive ? -1 : undefined}
         className={cn(
           'wb-detail-sheet-panel',
           sheetActive && [

@@ -148,12 +148,19 @@ export function isSightlineBlockedBySolidWall(
   return false;
 }
 
-export function perpendicularDistanceToOpeningLine(p: VectorPoint, opening: VectorOpening): number {
+export function perpendicularDistanceToOpeningLine(
+  p: VectorPoint,
+  opening: VectorOpening,
+  aspectRatio = 1,
+): number {
+  const ar = Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 1;
   const dx = opening.x2 - opening.x1;
-  const dy = opening.y2 - opening.y1;
+  const dy = (opening.y2 - opening.y1) / ar;
+  const px = p.x - opening.x1;
+  const py = (p.y - opening.y1) / ar;
   const len = Math.hypot(dx, dy);
-  if (len < 1e-4) return Math.hypot(p.x - opening.x1, p.y - opening.y1);
-  return Math.abs(dx * (opening.y1 - p.y) - (opening.x1 - p.x) * dy) / len;
+  if (len < 1e-4) return Math.hypot(px, py);
+  return Math.abs(dx * py - px * dy) / len;
 }
 
 export function findOpeningRooms(opening: VectorOpening, rooms: readonly VectorRoom[]): VectorRoom[] {
@@ -174,16 +181,21 @@ export function pickEnclosedTargetRoom(rooms: readonly VectorRoom[]): VectorRoom
   return rooms.find((r) => r.kind !== 'living' && r.kind !== 'balcony') ?? rooms[0];
 }
 
-export function angleMatchesFacing(fromOp: VectorOpening, targetPt: VectorPoint): boolean {
+export function angleMatchesFacing(
+  fromOp: VectorOpening,
+  targetPt: VectorPoint,
+  aspectRatio = 1,
+): boolean {
+  const ar = Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 1;
   const mid = openingMidpoint(fromOp);
   const dx = fromOp.x2 - fromOp.x1;
-  const dy = fromOp.y2 - fromOp.y1;
+  const dy = (fromOp.y2 - fromOp.y1) / ar;
   const len = Math.hypot(dx, dy);
   if (len < 1e-4) return true;
   const nx = -dy / len;
   const ny = dx / len;
   const vx = targetPt.x - mid.x;
-  const vy = targetPt.y - mid.y;
+  const vy = (targetPt.y - mid.y) / ar;
   const vlen = Math.hypot(vx, vy);
   if (vlen < 1e-4) return false;
   return Math.abs((vx * nx + vy * ny) / vlen) >= 0.68;
@@ -206,8 +218,8 @@ export function detectFloorPlanHazards(
     for (const light of exteriorLights) {
       const p2 = openingMidpoint(light);
       if (aspectDist(p1, p2, aspectRatio) < 22) continue;
-      if (perpendicularDistanceToOpeningLine(p2, door) < 18) continue;
-      if (!angleMatchesFacing(door, p2)) continue;
+      if (perpendicularDistanceToOpeningLine(p2, door, aspectRatio) < 18) continue;
+      if (!angleMatchesFacing(door, p2, aspectRatio)) continue;
       if (!isSightlineBlockedBySolidWall(p1, p2, plan, grid)) {
         hazards.push({
           id: `hz_ct_${door.id}_${light.id}`,
@@ -257,7 +269,7 @@ export function detectFloorPlanHazards(
       if (item.room.kind !== 'bath' && item.room.kind !== 'kitchen' && item.room.kind !== 'masterBed') continue;
       const dist = aspectDist(p1, item.mid, aspectRatio);
       if (dist < 10 || dist > 55) continue;
-      if (!angleMatchesFacing(main, item.mid)) continue;
+      if (!angleMatchesFacing(main, item.mid, aspectRatio)) continue;
       if (isSightlineBlockedBySolidWall(p1, item.mid, plan, grid)) continue;
       const label =
         item.room.kind === 'bath'
@@ -290,7 +302,7 @@ export function detectFloorPlanHazards(
         (b.room!.kind === 'masterBed' || b.room!.kind === 'bedroom');
       if (!isWaterFire && !isBedClash) continue;
       if (aspectDist(a.mid, b.mid, aspectRatio) > 26) continue;
-      if (!angleMatchesFacing(a.op, b.mid) || !angleMatchesFacing(b.op, a.mid)) continue;
+      if (!angleMatchesFacing(a.op, b.mid, aspectRatio) || !angleMatchesFacing(b.op, a.mid, aspectRatio)) continue;
       if (isSightlineBlockedBySolidWall(a.mid, b.mid, plan, grid)) continue;
       hazards.push({
         id: `hz_rr_${a.op.id}_${b.op.id}`,

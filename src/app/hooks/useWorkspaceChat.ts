@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { isWebAiConfigured, isWebAiEnabled, subscribeWebAiConfig } from '../../web/web-ai-core';
+import { isChatAgentActive, isWebAiConfigured, isWebAiEnabled, subscribeWebAiConfig } from '../../web/web-ai-core';
 import { useAgentChat } from './useAgentChat';
 import type { useWorkspaceRouteState } from './useWorkspaceRouteState';
 import type { useCasesStore } from './useCasesStore';
@@ -18,9 +18,13 @@ export function useWorkspaceChat(
   const { personalCases } = casesStore;
 
   const [webAiReady, setWebAiReady] = React.useState<boolean>(readWebAiReady);
+  const [onlineAiActive, setOnlineAiActive] = React.useState<boolean>(isChatAgentActive);
 
   React.useEffect(() => {
-    const syncWebAiReady = () => setWebAiReady(readWebAiReady());
+    const syncWebAiReady = () => {
+      setWebAiReady(readWebAiReady());
+      setOnlineAiActive(isChatAgentActive());
+    };
     return subscribeWebAiConfig(syncWebAiReady);
   }, []);
   const chat = useAgentChat({
@@ -28,7 +32,7 @@ export function useWorkspaceChat(
     activeRoute,
     activeDomainHint,
     personalCases,
-    onlineAiActive: false,
+    onlineAiActive,
   });
 
   return { webAiReady, ...chat };

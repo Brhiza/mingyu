@@ -1,5 +1,5 @@
 import type { MethodFields } from './divination-fields';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarClock, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { Input } from '../../../components/ui/index';
 import { divinationTimeError, validateDivinationRangeWindow } from './divination-form-validation';
@@ -309,11 +309,34 @@ export function useDivinationSubmission(fields: ReturnType<typeof useDivinationF
     setFormError(clockError);
     return () => setFormError(previous => previous === clockError ? null : previous);
   }, [buildPayload, onChange, clockError, setFormError]);
+  const submittingRef = useRef(false);
+  const submitCooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearSubmitCooldown = useCallback(() => {
+    if (submitCooldownRef.current !== null) {
+      clearTimeout(submitCooldownRef.current);
+      submitCooldownRef.current = null;
+    }
+    submittingRef.current = false;
+  }, []);
+  useEffect(() => clearSubmitCooldown, [clearSubmitCooldown, snapshot]);
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
+    if (submittingRef.current) return;
     const error = validateDivinationFormInput(snapshot);
     setFormError(error);
-    if (!error) onSubmit?.(buildPayload());
+    if (error || !onSubmit) return;
+    submittingRef.current = true;
+    try {
+      const outcome = onSubmit(buildPayload()) as unknown;
+      if (outcome && typeof (outcome as PromiseLike<unknown>).then === 'function') {
+        void Promise.resolve(outcome).finally(clearSubmitCooldown);
+      } else {
+        submitCooldownRef.current = setTimeout(clearSubmitCooldown, 400);
+      }
+    } catch (submitError) {
+      clearSubmitCooldown();
+      throw submitError;
+    }
   };
   return { buildPayload, handleSubmit, onOpenConnect, showSubmit: Boolean(showSubmitButton && onSubmit) };
 }

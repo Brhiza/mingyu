@@ -1,8 +1,9 @@
 import * as React from 'react';
-import { useWorkspaceModals, useWorkspaceModalSnapshot } from '../contexts/WorkspaceModalContext';
+import { useWorkspaceModals } from '../contexts/WorkspaceModalContext';
 export { closeWorkspacePortalModals } from '../contexts/WorkspaceModalContext';
 
 const MODAL_HISTORY_FLAG = '__mingyuModal';
+const MODAL_BASE_URL_FLAG = '__mingyuModalBaseUrl';
 
 type ModalDismissLayer = {
   id: string;
@@ -18,17 +19,31 @@ export function createModalBackDismiss(
   let guardUrl: string | undefined;
 
   const getGuard = (): true | 'dismissed' | undefined => history.state?.[MODAL_HISTORY_FLAG];
+  const getGuardBaseUrl = (): string | undefined => {
+    const raw = history.state?.[MODAL_BASE_URL_FLAG];
+    return typeof raw === 'string' && raw ? raw : undefined;
+  };
   const syncGuard = () => {
     const guard = getGuard();
     const open = reactLayers.length > 0 || Boolean(getTopPortalDismiss());
-    guardUrl = guard ? location.href : undefined;
+    if (!guard) {
+      guardUrl = undefined;
+    } else {
+      // Do not overwrite guardUrl with the mutated location.href after replaceState on the guard entry.
+      guardUrl = getGuardBaseUrl() ?? guardUrl ?? location.href;
+    }
     if (open ? guard === true : guard !== true) return;
 
     try {
-      const state = { ...history.state, [MODAL_HISTORY_FLAG]: open ? true : 'dismissed' };
+      const baseUrl = guard ? (guardUrl ?? location.href) : location.href;
+      const state = {
+        ...history.state,
+        [MODAL_HISTORY_FLAG]: open ? true : 'dismissed',
+        [MODAL_BASE_URL_FLAG]: baseUrl,
+      };
       if (guard) history.replaceState(state, '', location.href);
       else history.pushState(state, '', location.href);
-      guardUrl = location.href;
+      guardUrl = baseUrl;
     } catch {
       // The browser may restrict history writes until the document is interactive.
     }
@@ -39,7 +54,11 @@ export function createModalBackDismiss(
     parkGuard() {
       if (getGuard() !== true) return;
       try {
-        history.replaceState({ ...history.state, [MODAL_HISTORY_FLAG]: 'dismissed' }, '', location.href);
+        history.replaceState({
+          ...history.state,
+          [MODAL_HISTORY_FLAG]: 'dismissed',
+          [MODAL_BASE_URL_FLAG]: getGuardBaseUrl() ?? guardUrl ?? location.href,
+        }, '', location.href);
       } catch {
         // Navigation can still proceed if the history entry is read-only.
       }
@@ -57,7 +76,7 @@ export function createModalBackDismiss(
     },
     consumePopState(): boolean {
       const fromGuard = guardUrl === location.href && !getGuard();
-      guardUrl = getGuard() ? location.href : undefined;
+      guardUrl = getGuard() ? (getGuardBaseUrl() ?? location.href) : undefined;
       if (!fromGuard) return false;
 
       const dismissPortal = getTopPortalDismiss();
@@ -78,14 +97,15 @@ export function createModalBackDismiss(
 /** 让浏览器返回键每次关闭一层弹窗。 */
 export function useModalBackDismiss(layers: ModalDismissLayer[]) {
   const modals = useWorkspaceModals();
-  const snapshot = useWorkspaceModalSnapshot();
   const [controller] = React.useState(() =>
     typeof window === 'undefined' ? null : createModalBackDismiss(window, () => {
       const { place, inspiration, term, detail } = modals.getSnapshot();
-      const newestKey = Math.max(place?.key ?? 0, inspiration?.key ?? 0, term?.key ?? 0, detail?.key ?? 0);
+      const topDetail = detail[detail.length - 1];
+      const newestKey = Math.max(place?.key ?? 0, inspiration?.key ?? 0, term?.key ?? 0, topDetail?.key ?? 0);
+      if (newestKey === 0) return undefined;
       if (place?.key === newestKey) return () => modals.close('place', place.key);
       if (inspiration?.key === newestKey) return () => modals.close('inspiration', inspiration.key);
-      if (detail?.key === newestKey) return () => modals.close('detail', detail.key);
+      if (topDetail?.key === newestKey) return () => modals.close('detail', topDetail.key);
       if (term?.key === newestKey) return () => modals.close('term', term.key);
       return undefined;
     }),
@@ -93,7 +113,12 @@ export function useModalBackDismiss(layers: ModalDismissLayer[]) {
 
   React.useLayoutEffect(() => {
     controller?.setReactLayers(layers);
-  }, [controller, layers, snapshot]);
+  }, [controller, layers]);
+
+  React.useLayoutEffect(() => {
+    if (!controller) return undefined;
+    return modals.subscribe(() => controller.syncGuard());
+  }, [controller, modals]);
 
   return {
     consumePopState: controller?.consumePopState ?? ignorePopState,

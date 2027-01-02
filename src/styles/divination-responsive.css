@@ -183,11 +183,11 @@
     html[data-duo-dock-minimized='true'] .workspace-shell:has(.live-chart-split, .card-table-split.is-complete, .ssgw-altar-split.is-complete) .divination-prompt-dock .live-prompt-dock:not(.is-chat-mode):not(.is-expanded) {
       max-height: calc(100% - 64px - env(safe-area-inset-bottom, 0px));
     }
-    .live-chart-controls .workspace-ui-segmented.is-compact { @apply h-7.5 min-h-7.5; }
+    .live-chart-controls .workspace-ui-segmented.is-compact { @apply h-9 min-h-9; }
     .live-chart-controls .workspace-ui-segmented.is-compact .workspace-ui-segmented-item { @apply px-1.5; }
-    .live-chart-controls .utb-now-chip { @apply h-7.5 px-1.5; }
-    .live-chart-controls .utb-clock-group > button:not(.utb-now-chip) { @apply size-7; }
-    .live-chart-toolbar > .divination-settings-btn { @apply h-7.5 min-h-7.5 px-2; }
+    .live-chart-controls .utb-now-chip { @apply h-9 px-2; }
+    .live-chart-controls .utb-clock-group > button:not(.utb-now-chip) { @apply size-9 min-w-9 min-h-9 shrink-0; }
+    .live-chart-toolbar > .divination-settings-btn { @apply h-9 min-h-9 px-2.5; }
   }
   @media (min-width: 680px) {
     .live-chart-controls :is(.unified-time-block, .unified-time-controls) { display: contents; }

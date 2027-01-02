@@ -93,7 +93,7 @@ export function CaseEditorModal({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="case-editor-modal max-w-[720px]">
+      <DialogContent aria-describedby={undefined} className="case-editor-modal max-w-[720px]">
         <DialogHeader className="case-editor-head pr-12">
           <DialogTitle id="case-editor-title">
             {editingCase ? '编辑个人生辰档案' : '新建个人生辰档案'}

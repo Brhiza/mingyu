@@ -1,5 +1,4 @@
 import { createClientId } from '../lib/client-id';
-import { readDatabaseRequest } from './browser-storage';
 import {
   ASSET_CACHE_NAME,
   makeAbortError,
@@ -75,36 +74,70 @@ const REMOTE_CACHE_COORDINATION = 'mingyu-remote-cache-coordination-v1';
 const remoteGenerationUrl = (prefix: string) =>
   `https://mingyu-cache.invalid/remote-generation/${encodeURIComponent(prefix)}`;
 
-// A readwrite IndexedDB transaction provides the same exclusion on browsers
-// without Web Locks. Keep it active until Cache Storage finishes the mutation.
+// Same-tab mutex queue + best-effort short-lived IDB coordination without
+// spinning readwrite transactions while Cache Storage I/O is pending.
+let localCacheQueue: Promise<unknown> = Promise.resolve();
+const REMOTE_CACHE_OPEN_TIMEOUT_MS = 3000;
+
+async function withLocalCacheQueue<T>(work: () => Promise<T>): Promise<T> {
+  const prev = localCacheQueue.catch(() => undefined);
+  const current = prev.then(work);
+  localCacheQueue = current;
+  return await current;
+}
+
+async function openRemoteCacheDb(database: IDBFactory): Promise<IDBDatabase | null> {
+  return await new Promise<IDBDatabase | null>((resolve) => {
+    let settled = false;
+    const finish = (db: IDBDatabase | null) => {
+      if (settled) {
+        db?.close();
+        return;
+      }
+      settled = true;
+      globalThis.clearTimeout(timer);
+      resolve(db);
+    };
+    const timer = globalThis.setTimeout(() => finish(null), REMOTE_CACHE_OPEN_TIMEOUT_MS);
+    try {
+      const open = database.open(REMOTE_CACHE_COORDINATION, 1);
+      open.onupgradeneeded = () => {
+        if (!open.result.objectStoreNames.contains('lock')) {
+          open.result.createObjectStore('lock');
+        }
+      };
+      open.onblocked = () => finish(null);
+      open.onerror = () => finish(null);
+      open.onsuccess = () => {
+        const db = open.result;
+        db.onversionchange = () => db.close();
+        finish(db);
+      };
+    } catch {
+      finish(null);
+    }
+  });
+}
+
 async function withRemoteCacheTransaction<T>(database: IDBFactory, work: () => Promise<T>): Promise<T> {
-  const open = database.open(REMOTE_CACHE_COORDINATION, 1);
-  open.onupgradeneeded = () => {
-    open.result.createObjectStore('lock');
-  };
-  const db = await readDatabaseRequest(open);
-  try {
-    return await new Promise<T>((resolve, reject) => {
+  return await withLocalCacheQueue(async () => {
+    const db = await openRemoteCacheDb(database);
+    if (!db) return await work();
+    try {
+      const token = createClientId('lock');
       const tx = db.transaction('lock', 'readwrite');
       const store = tx.objectStore('lock');
-      let result: Promise<T> | undefined;
-      let settled = false;
-      tx.onabort = () => reject(tx.error);
-      tx.oncomplete = () => resolve(result!);
-      const keepAlive = () => {
-        store.get('cache').onsuccess = () => {
-          if (!result) {
-            result = work();
-            void result.then(() => { settled = true; }, () => { settled = true; });
-          }
-          if (!settled) keepAlive();
-        };
-      };
-      keepAlive();
-    });
-  } finally {
-    db.close();
-  }
+      store.put({ token, at: Date.now() }, 'lease');
+      await new Promise<void>((resolve) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+        tx.onabort = () => resolve();
+      });
+      return await work();
+    } finally {
+      db.close();
+    }
+  });
 }
 
 async function withRemoteCacheLock<T>(mode: LockMode, work: () => Promise<T>): Promise<T> {

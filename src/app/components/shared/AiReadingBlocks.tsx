@@ -2,6 +2,7 @@ import { IconLabelButton } from './IconLabelButton';
 import * as React from 'react';
 import { ArrowUp, Loader2, Send, Square } from 'lucide-react';
 import { Button, CopyButton } from '../../../components/ui/index';
+import { lockDialogBody } from '../../../components/ui/dialog';
 import { hasOpenBaseOrNestedDialog } from '../../../components/ui/select-utils';
 import { cn } from '../../../lib/utils';
 import { AgentMarkdown } from '../AgentMarkdown';
@@ -58,11 +59,10 @@ export function useExpandableOverlay(active: boolean, onClose: () => void) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented && !hasOpenBaseOrNestedDialog()) onCloseRef.current();
     };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockBody = lockDialogBody();
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      unlockBody();
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [active]);
@@ -308,7 +308,7 @@ export function AiFollowupComposer({
         placeholder={placeholder}
         disabled={inputDisabled || (streaming && !isResult)}
         className={cn(
-          'w-full min-h-[52px] max-h-40 resize-none border-0 bg-transparent px-0 py-0 text-[14px] max-[679px]:text-[16px] leading-[1.5] text-foreground placeholder:text-muted-foreground outline-none',
+          'w-full min-h-[52px] max-h-40 resize-none border-0 bg-transparent px-0 py-0 text-[14px] max-[679px]:text-[16px] leading-[1.5] text-foreground placeholder:text-muted-foreground focus-visible:outline-hidden',
           isDock && 'live-dock-chat-input',
         )}
         onChange={(e) => onChange(e.currentTarget.value)}

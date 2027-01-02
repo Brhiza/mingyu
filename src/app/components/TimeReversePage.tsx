@@ -5,7 +5,7 @@ import { Button, Card, PageHeader, Textarea } from '../../components/ui/index';
 import { toast } from '../../components/ui/toast';
 import { createClientId } from '../../lib/client-id';
 import { subscribePageHideRescue } from '../../lib/page-lifecycle';
-import { formatWebAiModelLabel, isWebAiEnabled, readWebAiConfig } from '../../web/web-ai';
+import { formatWebAiModelLabel, isWebAiConfigured, isWebAiEnabled, readWebAiConfig } from '../../web/web-ai';
 import type { PersonalCase } from '../../web/workspace/cases-store';
 import {
   buildTimeReversePrompt,
@@ -123,7 +123,7 @@ export function TimeReversePage({
 
   const filledCount = React.useMemo(() => countFilledTimeReverseClues(draft), [draft]);
   const hasDate = React.useMemo(() => hasValidBirthDateForCandidates(draft.known), [draft.known]);
-  const aiConfigured = Boolean(webAiEnabled && aiConfig.baseUrl.trim() && aiConfig.model.trim());
+  const aiConfigured = Boolean(webAiEnabled && isWebAiConfigured(aiConfig));
 
   const handleOpenPlaceModal = () => {
     birthPlaceModal.open({
@@ -240,6 +240,11 @@ export function TimeReversePage({
       }
       activeStreamRef.current = null;
       if (frame.phase === 'failed') {
+        setStreamingContent('');
+        if (followup && messages.length > 0 && messages.at(-1)?.role === 'user') {
+          setFollowupDraft(messages.at(-1)!.content);
+          setConversation(messages.slice(0, -1));
+        }
         setAiStatus(resolveTimeReverseTerminalStatus('failed', false, undefined, frame.error));
         return;
       }

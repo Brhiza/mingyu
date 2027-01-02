@@ -99,10 +99,10 @@
     @apply border-border-contrast bg-ring-soft text-primary-strong;
   }
   .wb-badge-good {
-    @apply border-[rgba(38,104,71,0.25)] bg-[rgba(38,104,71,0.12)] text-(--success-text);
+    @apply border-[color-mix(in_srgb,var(--success-text)_28%,transparent)] bg-[color-mix(in_srgb,var(--success-text)_12%,transparent)] text-(--success-text);
   }
   .wb-badge-warn {
-    @apply border-[rgba(180,35,24,0.24)] bg-[rgba(180,35,24,0.1)] text-destructive;
+    @apply border-[color-mix(in_srgb,var(--danger-text)_28%,transparent)] bg-[color-mix(in_srgb,var(--danger-text)_12%,transparent)] text-destructive;
   }
   .wb-chip-wrap { @apply flex flex-wrap gap-x-[5px] gap-y-1; }
   .wb-info-modal-body .wb-chip-wrap { @apply gap-1.5; }
@@ -123,7 +123,7 @@
   .al-hour-gz { @apply text-[0.76rem] font-semibold text-primary-strong; }
   .al-hour-range { @apply wrap-anywhere text-[0.73rem] text-muted-foreground; }
   .al-hour-card { @apply border-border; }
-  .al-hour-card.is-warn { @apply border-[rgba(180,35,24,0.3)]; }
+  .al-hour-card.is-warn { @apply border-[color-mix(in_srgb,var(--danger-text)_32%,transparent)]; }
 
   /* 栅格与标签尺寸保留在同一层，供各盘面的容器和断点规则覆盖。 */
   .wb-meta-grid { @apply grid-cols-3 gap-x-[10px] gap-y-2; }

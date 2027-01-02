@@ -56,7 +56,7 @@ interface WorkspaceNavigationProps {
 
 export function WorkspaceNavigation(props: WorkspaceNavigationProps) {
   const workspace = useOptionalWorkspace();
-  const showDuoDock = useMediaQuery('(680px <= width < 1024px)');
+  const showDuoDock = useMediaQuery('(min-width: 680px) and (max-width: 1023px)');
   const route = props.route ?? workspace?.route;
   const dialogs = props.dialogs ?? workspace?.dialogs;
   const selection = props.selection ?? workspace?.selection;

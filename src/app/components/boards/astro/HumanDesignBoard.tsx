@@ -77,8 +77,8 @@ function BodyGraph({ chart }: { chart: HumanDesignData }) {
   const strokeFor = (gate: number) => {
     const color = colors.get(gate);
     if (color === 'both') return `url(#${patternId})`;
-    if (color === 'personality') return '#1f2937';
-    if (color === 'design') return '#dc2626';
+    if (color === 'personality') return 'var(--text-strong)';
+    if (color === 'design') return 'var(--danger-text)';
     return undefined;
   };
 
@@ -86,8 +86,8 @@ function BodyGraph({ chart }: { chart: HumanDesignData }) {
     <svg viewBox="0 0 400 546" className="hd-body-svg mx-auto block h-auto w-full max-w-[340px]" role="group" aria-label="人类图身体图">
       <defs>
         <pattern id={patternId} width="8" height="8" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
-          <rect width="4" height="8" fill="#1f2937" />
-          <rect x="4" width="4" height="8" fill="#dc2626" />
+          <rect width="4" height="8" fill="var(--text-strong)" />
+          <rect x="4" width="4" height="8" fill="var(--danger-text)" />
         </pattern>
       </defs>
       {CHANNELS.map(({ id, gates, centers }) => (

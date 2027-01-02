@@ -112,12 +112,43 @@ function argmaxClasses(logits: Float32Array, numClasses: number, spatial: number
   return mask;
 }
 
+const yieldToMain = (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+
+function buildPrediction(
+  inputSize: number,
+  cropBox: CropBox,
+  structLogits: Float32Array,
+  roomLogits: Float32Array,
+  t0: number,
+): FloorPlanVisionPrediction {
+  const spatial = inputSize * inputSize;
+  const structMask = argmaxClasses(structLogits, 5, spatial);
+  const roomMask = argmaxClasses(roomLogits, 6, spatial);
+  const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  return {
+    inputSize,
+    cropBox,
+    structMask,
+    roomMask,
+    structLogits,
+    roomLogits,
+    inferenceMs: Math.round((t1 - t0) * 10) / 10,
+  };
+}
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
+
 export function inferFloorPlanFromRgba(
   rgba: Uint8ClampedArray | Uint8Array,
   width: number,
   height: number,
 ): FloorPlanVisionPrediction {
-  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const t0 = nowMs();
   const S = artifact.inputSize || 128;
   const { input, cropBox } = preprocessRgbaToInput(rgba, width, height, S);
 
@@ -137,20 +168,58 @@ export function inferFloorPlanFromRgba(
   const structLogits = pointwiseConv1x1(x0.data, 20, 128, 128, getDecodedLayer('struct_head'), false);
   const roomLogits = pointwiseConv1x1(x0.data, 20, 128, 128, getDecodedLayer('room_head'), false);
 
-  const spatial = S * S;
-  const structMask = argmaxClasses(structLogits, 5, spatial);
-  const roomMask = argmaxClasses(roomLogits, 6, spatial);
-  const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  return buildPrediction(S, cropBox, structLogits, roomLogits, t0);
+}
 
-  return {
-    inputSize: S,
-    cropBox,
-    structMask,
-    roomMask,
-    structLogits,
-    roomLogits,
-    inferenceMs: Math.round((t1 - t0) * 10) / 10,
-  };
+/**
+ * 分片让出主线程的异步推理入口：与同步版共享完全一致的算子与层权重，
+ * 确保数值与 ml/eval_floorplan_vision_parity.ts 逐像素一致，同时避免长帧阻塞 UI 交互。
+ */
+export async function inferFloorPlanFromRgbaAsync(
+  rgba: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  options?: { shouldAbort?: () => boolean },
+): Promise<FloorPlanVisionPrediction | null> {
+  const aborted = () => Boolean(options?.shouldAbort?.());
+  const t0 = nowMs();
+  const S = artifact.inputSize || 128;
+  const { input, cropBox } = preprocessRgbaToInput(rgba, width, height, S);
+  await yieldToMain();
+  if (aborted()) return null;
+
+  const stem0 = conv3x3Full(input, 4, S, S, getDecodedLayer('stem'), true);
+  const s0 = runDSBlock(stem0, 'stem_ref', S, S, true);
+  await yieldToMain();
+  if (aborted()) return null;
+
+  const s1 = runDSBlock(runDSBlock(s0.data, 'd1_a', 128, 128, false).data, 'd1_b', 64, 64, true);
+  await yieldToMain();
+  if (aborted()) return null;
+
+  const s2 = runDSBlock(runDSBlock(s1.data, 'd2_a', 64, 64, false).data, 'd2_b', 32, 32, true);
+  const s3 = runDSBlock(runDSBlock(s2.data, 'd3_a', 32, 32, false).data, 'd3_b', 16, 16, true);
+  const d4a = runDSBlock(s3.data, 'd4_a', 16, 16, false);
+  const b = runDSBlock(runDSBlock(d4a.data, 'd4_b', 8, 8, true).data, 'd4_c', 8, 8, true);
+  await yieldToMain();
+  if (aborted()) return null;
+
+  const x3 = runDSBlock(concatTensors(bilinearUpsample2x(b.data, 160, 8, 8), s3.data), 'u3', 16, 16, false);
+  const x2 = runDSBlock(concatTensors(bilinearUpsample2x(x3.data, 80, 16, 16), s2.data), 'u2', 32, 32, false);
+  await yieldToMain();
+  if (aborted()) return null;
+
+  const x1 = runDSBlock(concatTensors(bilinearUpsample2x(x2.data, 48, 32, 32), s1.data), 'u1', 64, 64, false);
+  await yieldToMain();
+  if (aborted()) return null;
+
+  const x0 = runDSBlock(concatTensors(bilinearUpsample2x(x1.data, 28, 64, 64), s0.data), 'u0', 128, 128, false);
+  await yieldToMain();
+  if (aborted()) return null;
+
+  const structLogits = pointwiseConv1x1(x0.data, 20, 128, 128, getDecodedLayer('struct_head'), false);
+  const roomLogits = pointwiseConv1x1(x0.data, 20, 128, 128, getDecodedLayer('room_head'), false);
+  return buildPrediction(S, cropBox, structLogits, roomLogits, t0);
 }
 
 export function inferAndVectorizeFromRgba(
@@ -164,14 +233,19 @@ export function inferAndVectorizeFromRgba(
   return { ...vec, inferenceMs: pred.inferenceMs };
 }
 
-export function inferAndVectorizeFromImageSource(
+function extractImageSourceRgba(
   source: HTMLImageElement | HTMLCanvasElement,
-  vectorSource: FloorPlanVectorSource = 'ai_photo',
-): VectorizeResult & { inferenceMs: number } {
+  vectorSource: FloorPlanVectorSource,
+):
+  | { ok: true; data: Uint8ClampedArray; width: number; height: number }
+  | { ok: false; result: VectorizeResult & { inferenceMs: number } } {
   const w = source instanceof HTMLImageElement ? source.naturalWidth || source.width : source.width;
   const h = source instanceof HTMLImageElement ? source.naturalHeight || source.height : source.height;
   if (!w || !h) {
-    return { plan: null, source: vectorSource, roomCount: 0, openingCount: 0, inferenceMs: 0, warning: '图片尺寸无效，无法识别。' };
+    return {
+      ok: false,
+      result: { plan: null, source: vectorSource, roomCount: 0, openingCount: 0, inferenceMs: 0, warning: '图片尺寸无效，无法识别。' },
+    };
   }
   const downScale = Math.min(1, 512 / Math.max(w, h));
   const cw = Math.max(1, Math.round(w * downScale));
@@ -183,21 +257,49 @@ export function inferAndVectorizeFromImageSource(
   if (!ctx) {
     canvas.width = 0;
     canvas.height = 0;
-    return { plan: null, source: vectorSource, roomCount: 0, openingCount: 0, inferenceMs: 0, warning: '当前浏览器不支持离屏画布解析。' };
+    return {
+      ok: false,
+      result: { plan: null, source: vectorSource, roomCount: 0, openingCount: 0, inferenceMs: 0, warning: '当前浏览器不支持离屏画布解析。' },
+    };
   }
   try {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, cw, ch);
     ctx.drawImage(source, 0, 0, cw, ch);
     const { data } = ctx.getImageData(0, 0, cw, ch);
-    return inferAndVectorizeFromRgba(data, cw, ch, vectorSource);
+    return { ok: true, data, width: cw, height: ch };
   } catch (err) {
     const detail = err instanceof Error && err.name === 'SecurityError'
       ? '图片受跨域限制，请下载后本地上传。'
       : '图片内容损坏或无法读取像素，请更换图片后重试。';
-    return { plan: null, source: vectorSource, roomCount: 0, openingCount: 0, inferenceMs: 0, warning: detail };
+    return {
+      ok: false,
+      result: { plan: null, source: vectorSource, roomCount: 0, openingCount: 0, inferenceMs: 0, warning: detail },
+    };
   } finally {
     canvas.width = 0;
     canvas.height = 0;
   }
+}
+
+export function inferAndVectorizeFromImageSource(
+  source: HTMLImageElement | HTMLCanvasElement,
+  vectorSource: FloorPlanVectorSource = 'ai_photo',
+): VectorizeResult & { inferenceMs: number } {
+  const extracted = extractImageSourceRgba(source, vectorSource);
+  if (!extracted.ok) return extracted.result;
+  return inferAndVectorizeFromRgba(extracted.data, extracted.width, extracted.height, vectorSource);
+}
+
+export async function inferAndVectorizeFromImageSourceAsync(
+  source: HTMLImageElement | HTMLCanvasElement,
+  vectorSource: FloorPlanVectorSource = 'ai_photo',
+  options?: { shouldAbort?: () => boolean },
+): Promise<(VectorizeResult & { inferenceMs: number }) | null> {
+  const extracted = extractImageSourceRgba(source, vectorSource);
+  if (!extracted.ok) return extracted.result;
+  const pred = await inferFloorPlanFromRgbaAsync(extracted.data, extracted.width, extracted.height, options);
+  if (!pred) return null;
+  const vec = vectorizeFloorPlanMasks(pred.structMask, pred.roomMask, pred.cropBox, pred.inputSize, vectorSource);
+  return { ...vec, inferenceMs: pred.inferenceMs };
 }

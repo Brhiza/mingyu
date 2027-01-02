@@ -12,7 +12,11 @@ export function useBirthPlaceController(session: PlaceModalSession) {
   const index = React.useMemo(() => getBirthPlaceCascadeIndex(), []);
   const domesticProvinces = React.useMemo(() => index.provinces.filter((p) => !p.isOverseas), [index]);
   const overseasContinents = React.useMemo(() => getOverseasContinentTree(), []);
-  const todayStr = React.useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const todayStr = React.useMemo(() => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  }, []);
 
   const [tab, setTab] = React.useState<PlaceTabMode>('domestic');
   const [searchQuery, setSearchQuery] = React.useState('');
@@ -201,9 +205,23 @@ export function useBirthPlaceController(session: PlaceModalSession) {
       ? `${activeContinent?.label || '未选大洲'} / ${activeCity?.label || '未选国家'} / ${activeDistrict?.label || '未选城市'} · ${activeDistrict?.timeZoneId ? `${activeDistrict.timeZoneId} (${activeOffsetTag})` : activeOffsetTag}`
       : `${activeProvince?.label || '未选省份'} / ${activeCity?.label || '未选城市'} / ${activeDistrict?.label || '未选区县'} · UTC+08:00`;
 
+  const parseCoord = (raw: string, min: number, max: number) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return { valid: true };
+    if (!/^-?\d+(?:\.\d+)?$/.test(trimmed)) return { valid: false };
+    const n = Number(trimmed);
+    return { valid: Number.isFinite(n) && n >= min && n <= max };
+  };
+  const customLonValid = parseCoord(customLongitude, -180, 180).valid;
+  const customLatValid = parseCoord(customLatitude, -90, 90).valid;
+  const customCoordError = tab === 'timezone' && (!customLonValid || !customLatValid)
+    ? (!customLonValid ? '请输入 -180 到 180 之间的有效经度' : '请输入 -90 到 90 之间的有效纬度')
+    : '';
+
   const handleConfirm = () => {
     if (modals.getSnapshot().place?.key !== session.key) return;
     if (tab === 'timezone') {
+      if (!customLonValid || !customLatValid) return;
       session.options.onConfirm?.(customBirthPlaceSelection(customOffset, customName, customLongitude, customLatitude));
       modals.close('place', session.key);
       return;
@@ -251,8 +269,8 @@ export function useBirthPlaceController(session: PlaceModalSession) {
     switchSearchRegion: () => setTab(tab === 'overseas' ? 'domestic' : 'overseas'),
     wheelColumns, wheelValue, handleWheelChange,
     customOffset, changeCustomOffset, customName, setCustomName,
-    customLongitude, setCustomLongitude, customLatitude, setCustomLatitude,
-    canConfirm: tab === 'timezone' || Boolean(activeDistrict?.id),
+    customLongitude, setCustomLongitude, customLatitude, setCustomLatitude, customCoordError,
+    canConfirm: tab === 'timezone' ? (customLonValid && customLatValid) : Boolean(activeDistrict?.id),
     close: () => modals.close('place', session.key),
     handleConfirm, handleLocate,
   };

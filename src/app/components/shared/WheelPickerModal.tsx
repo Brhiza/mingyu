@@ -1,5 +1,7 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
+import { DialogBodyLock, isTopModalDialog, useDialogFocusTrap } from '../../../components/ui/dialog';
+import { isExpandedSelectTarget } from '../../../components/ui/select-utils';
 import {
   normalizeWheelDraft,
   WheelColumnsView,
@@ -37,6 +39,8 @@ export function WheelPickerModal({
   const [draft, setDraft] = React.useState<string[]>(() => normalizeWheelDraft(columns, value));
   const draftRef = React.useRef(draft);
   draftRef.current = draft;
+  const dialogRef = React.useRef<HTMLElement | null>(null);
+  useDialogFocusTrap(dialogRef, open);
 
   React.useEffect(() => {
     if (!open) return;
@@ -48,7 +52,13 @@ export function WheelPickerModal({
   React.useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !document.querySelector('.birth-place-modal-card')) {
+      if (
+        event.key === 'Escape'
+        && !event.defaultPrevented
+        && !isExpandedSelectTarget(event.target)
+        && dialogRef.current
+        && isTopModalDialog(dialogRef.current)
+      ) {
         event.preventDefault();
         event.stopPropagation();
         onCancel();
@@ -63,14 +73,15 @@ export function WheelPickerModal({
   return createPortal(
     <div
       data-dialog-layer="nested"
-      className={`ui-picker-layer ws-fade-in fixed inset-0 z-[1680] flex items-center justify-center bg-scrim p-4.5 backdrop-blur-[3px]
+      className={`ui-picker-layer ws-fade-in fixed inset-0 z-[1700] flex items-center justify-center bg-scrim p-4.5 backdrop-blur-[3px]
         max-[679px]:items-end max-[679px]:p-0`}
       role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget) onCancel();
       }}
     >
-      <section className={`ui-picker-dialog ws-dialog-in w-[min(460px,_100%)] rounded-2xl border border-border bg-popover
+      <DialogBodyLock />
+      <section ref={dialogRef} tabIndex={-1} className={`ui-picker-dialog ws-dialog-in w-[min(460px,_100%)] rounded-2xl border border-border bg-popover
         [box-shadow:var(--surface-highlight-inset),var(--shadow-lg)] overflow-hidden
         max-[679px]:w-full max-[679px]:rounded-t-[22px] max-[679px]:rounded-b-none max-[679px]:border-x-0 max-[679px]:border-b-0
         max-[679px]:[padding-bottom:env(safe-area-inset-bottom,_0px)] max-[679px]:[animation-name:ws-sheet-up]`} role="dialog" aria-modal="true" aria-label={title}>

@@ -26,7 +26,12 @@ export function WorkspaceCanvas({ renderBrandSeal }: WorkspaceCanvasProps) {
     route, casesStore, dialogs, chat, resultState, selection, navigation, browser, execution, history, agent, results,
     openNewCase,
   } = useWorkspace();
-  const { resultWorkbenchElement: resultWorkbench, resultMainClassName } = results;
+  const {
+    resultWorkbenchElement: resultWorkbench,
+    resultMainClassName,
+    resetResultWorkbench,
+    retryResultWorkbench,
+  } = results;
   const {
     activeRoute, preferredPersonalChartTab, activeFeatureId, currentUtilityMainTab,
     currentNameCharSubTab, compatibilityMethod, activeDomainHint, fortuneScope,
@@ -166,7 +171,14 @@ export function WorkspaceCanvas({ renderBrandSeal }: WorkspaceCanvasProps) {
               home && 'flex flex-1 flex-col', idleHome && 'max-[679px]:min-h-0 max-[679px]:justify-center',
               chatView && 'min-[680px]:flex min-[680px]:min-h-0 min-[680px]:flex-1 min-[680px]:flex-col',
             )}>{renderPage()}</div>}
-            {result && !readyResult && <WorkspaceSkeleton variant="page" />}
+          </React.Suspense>
+        </ChunkErrorBoundary>
+        <ChunkErrorBoundary
+          resetKey={result ? 'result-active' : 'result-idle'}
+          onError={resetResultWorkbench}
+          onReset={retryResultWorkbench}
+        >
+          <React.Suspense fallback={result ? <WorkspaceSkeleton variant="page" /> : null}>
             <div hidden={!readyResult} className={cn(
               'workspace-result-stage-host w-full min-w-0 min-[680px]:flex min-[680px]:min-h-0 min-[680px]:flex-1 min-[680px]:flex-col min-[680px]:overflow-hidden',
               readyResult && enter,

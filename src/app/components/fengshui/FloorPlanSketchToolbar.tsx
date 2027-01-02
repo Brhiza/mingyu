@@ -3,6 +3,8 @@ import { Button, Input, Select } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
 import {
   FLOOR_PLAN_TEMPLATES,
+  MAX_VECTOR_OPENINGS,
+  MAX_VECTOR_ROOMS,
   VECTOR_OPENING_META,
   VECTOR_ROOM_META,
   type FloorPlanTemplateKey,
@@ -12,6 +14,7 @@ import {
   type VectorRoomKind,
 } from './fengshui-store';
 import { profileChip } from './fengshui-styles';
+import { rotateOpening90 } from './floor-plan-vector-snap';
 import type { VectorEditTool } from './FloorPlanVectorLayer';
 
 export interface FloorPlanSketchToolbarProps {
@@ -29,6 +32,7 @@ export interface FloorPlanSketchToolbarProps {
   onSelectId: (id: string | null) => void;
   onAlignTaiji: () => void;
   onSyncMarkers: () => void;
+  onNotify?: (message: string) => void;
 }
 
 const TOOLS: ReadonlyArray<{ tool: VectorEditTool; label: string; Icon: typeof MousePointer }> = [
@@ -54,6 +58,7 @@ export function FloorPlanSketchToolbar({
   onSelectId,
   onAlignTaiji,
   onSyncMarkers,
+  onNotify,
 }: FloorPlanSketchToolbarProps) {
   const selectedRoom = vectorPlan?.rooms.find((r) => r.id === selectedId);
   const selectedOpening = vectorPlan?.openings.find((o) => o.id === selectedId);
@@ -73,7 +78,20 @@ export function FloorPlanSketchToolbar({
               key={itemTool}
               type="button"
               className={cn(profileChip, tool === itemTool && 'is-active')}
-              onClick={() => onToolChange(itemTool)}
+              onClick={() => {
+                if (itemTool === 'drawRoom' && (vectorPlan?.rooms.length ?? 0) >= MAX_VECTOR_ROOMS) {
+                  onNotify?.(`户型图最多可添加 ${MAX_VECTOR_ROOMS} 个房间，请先删除一个房间再继续添加。`);
+                  return;
+                }
+                if (
+                  (itemTool === 'mainDoor' || itemTool === 'roomDoor' || itemTool === 'window') &&
+                  (vectorPlan?.openings.length ?? 0) >= MAX_VECTOR_OPENINGS
+                ) {
+                  onNotify?.(`户型图最多可添加 ${MAX_VECTOR_OPENINGS} 处门窗，请先删除一处门窗再继续添加。`);
+                  return;
+                }
+                onToolChange(itemTool);
+              }}
             >
               <Icon className="size-3" />
               <span>{label}</span>
@@ -217,16 +235,11 @@ export function FloorPlanSketchToolbar({
             variant="secondary"
             size="xs"
             onClick={() => {
-              const cx = (selectedOpening.x1 + selectedOpening.x2) / 2;
-              const cy = (selectedOpening.y1 + selectedOpening.y2) / 2;
-              const dx = selectedOpening.x2 - selectedOpening.x1;
-              const dy = selectedOpening.y2 - selectedOpening.y1;
+              const rotated = rotateOpening90(selectedOpening, vectorPlan.aspectRatio);
               onChangePlan({
                 ...vectorPlan,
                 openings: vectorPlan.openings.map((o) =>
-                  o.id === selectedOpening.id
-                    ? { ...o, x1: cx - dy / 2, y1: cy + dx / 2, x2: cx + dy / 2, y2: cy - dx / 2 }
-                    : o,
+                  o.id === selectedOpening.id ? rotated : o,
                 ),
               });
             }}

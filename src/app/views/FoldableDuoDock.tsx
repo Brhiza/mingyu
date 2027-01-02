@@ -116,6 +116,9 @@ export function FoldableDuoDock({
   const utilityBtnRef = React.useRef<HTMLButtonElement>(null);
   const utilityPanelRef = React.useRef<HTMLDivElement>(null);
   const lastScrollYRef = React.useRef(0);
+  const scrollPositionsRef = React.useRef(new WeakMap<EventTarget, number>());
+  const utilityOpenRef = React.useRef(utilityOpen);
+  utilityOpenRef.current = utilityOpen;
 
   // 路由切换时同步收缩默认态（全高结果/对话工作台默认收起为浮球）并关闭伴生面板
   React.useEffect(() => {
@@ -128,17 +131,20 @@ export function FoldableDuoDock({
   React.useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined' || immersiveRoute) return;
     lastScrollYRef.current = window.scrollY;
-    const scrollPositions = new WeakMap<EventTarget, number>();
+    const scrollPositions = scrollPositionsRef.current;
     let rafId = 0;
+    let latestTarget: EventTarget | null = null;
 
     const handleScroll = (event: Event) => {
-      const target = event.target;
-      if (shouldIgnoreDuoDockScrollTarget(target, dockRef.current)) return;
+      latestTarget = event.target;
       if (rafId) return;
       rafId = window.requestAnimationFrame(() => {
         rafId = 0;
+        const target = latestTarget;
+        latestTarget = null;
+        if (shouldIgnoreDuoDockScrollTarget(target, dockRef.current)) return;
         const focusInside = Boolean(dockRef.current?.contains(document.activeElement));
-        if (utilityOpen || focusInside) {
+        if (utilityOpenRef.current || focusInside) {
           setScrollMinimized(false);
           return;
         }
@@ -165,14 +171,12 @@ export function FoldableDuoDock({
       });
     };
 
-    window.addEventListener('scroll', handleScroll, { passive: true });
     document.addEventListener('scroll', handleScroll, { passive: true, capture: true });
     return () => {
-      window.removeEventListener('scroll', handleScroll);
       document.removeEventListener('scroll', handleScroll, { capture: true });
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [immersiveRoute, utilityOpen]);
+  }, [immersiveRoute]);
 
   // 点击外部或按 Esc 关闭伴生悬浮面板
   React.useEffect(() => {

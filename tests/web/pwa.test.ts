@@ -94,7 +94,8 @@ describe("pwa", () => {
       ({
         async match(request: RequestInfo | URL) {
           const key = typeof request === 'string' ? request : String(request);
-          return bucket.get(key);
+          const hit = bucket.get(key);
+          return hit && typeof hit.clone === 'function' ? hit.clone() : hit;
         },
         async put(request: RequestInfo | URL, response: Response) {
           const key = typeof request === 'string' ? request : String(request);
@@ -664,6 +665,179 @@ describe("pwa", () => {
     assert.equal(manifestCalls, 0);
   });
 
+  test('其他标签页触发 controllerchange 时发出刷新提示，点击更新执行 reload，且 pagehide 按 persisted 传 leaving', async (t) => {
+    const messages: unknown[] = [];
+    let reloads = 0;
+    const oldWorker = { state: 'activated', postMessage: (msg: unknown) => messages.push(msg) };
+    const newWorker = { state: 'activated', postMessage: (msg: unknown) => messages.push(msg) };
+    const reg = Object.assign(new EventTarget(), { waiting: null, installing: null, update: async () => {} });
+    const sw = Object.assign(new EventTarget(), {
+      controller: oldWorker as unknown as ServiceWorker | null,
+      register: async () => reg,
+      getRegistration: async () => reg,
+    });
+    const win = Object.assign(new EventTarget(), {
+      matchMedia: () => Object.assign(new EventTarget(), { matches: false }),
+      location: { reload: () => { reloads++; } },
+      setTimeout: () => 1,
+      clearTimeout: () => {},
+    });
+    setGlobal(t, 'window', win);
+    setGlobal(t, 'document', Object.assign(new EventTarget(), { readyState: 'complete', visibilityState: 'visible' }));
+    setGlobal(t, 'navigator', { serviceWorker: sw, onLine: true });
+
+    const pwa = await import('../../src/lib/pwa.ts?other-tab-controllerchange');
+    pwa.initPwaLifecycle({ isProd: true });
+    await new Promise(setImmediate);
+    assert.equal(pwa.getPwaSnapshot().updateAvailable, false);
+
+    // bfcache persisted pagehide must not signal leaving; real exit must signal leaving: true.
+    messages.length = 0;
+    win.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }));
+    assert.deepEqual(messages, []);
+    win.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: false }));
+    assert.deepEqual(messages, [{ type: 'PRUNE_OBSOLETE_CACHES', leaving: true }]);
+
+    // Another tab activated newWorker: this tab surfaces updateAvailable and keeps it across update checks.
+    sw.controller = newWorker as unknown as ServiceWorker;
+    sw.dispatchEvent(new Event('controllerchange'));
+    assert.equal(pwa.getPwaSnapshot().updateAvailable, true);
+    assert.equal(await pwa.checkForPwaUpdate(), 'update-available');
+    assert.equal(pwa.getPwaSnapshot().updateAvailable, true);
+
+    pwa.applyPwaUpdate();
+    assert.equal(reloads, 1);
+  });
+
+  test('首次安装 controllerchange（null -> v1）不误报新版本刷新提示', async (t) => {
+    const reg = Object.assign(new EventTarget(), { waiting: null, installing: null });
+    const sw = Object.assign(new EventTarget(), {
+      controller: null as unknown as ServiceWorker | null,
+      register: async () => reg,
+    });
+    const win = Object.assign(new EventTarget(), {
+      matchMedia: () => Object.assign(new EventTarget(), { matches: false }),
+      location: { reload: () => {} },
+      setTimeout: () => 1,
+      clearTimeout: () => {},
+    });
+    setGlobal(t, 'window', win);
+    setGlobal(t, 'document', Object.assign(new EventTarget(), { readyState: 'complete' }));
+    setGlobal(t, 'navigator', { serviceWorker: sw, onLine: true });
+
+    const pwa = await import('../../src/lib/pwa.ts?first-install-controllerchange');
+    pwa.initPwaLifecycle({ isProd: true });
+    await new Promise(setImmediate);
+    sw.controller = { state: 'activated', postMessage: () => {} } as unknown as ServiceWorker;
+    sw.dispatchEvent(new Event('controllerchange'));
+    assert.equal(pwa.getPwaSnapshot().updateAvailable, false);
+  });
+
+  test('远程清单区分本地水合态与网络已校验态，联网首次调用不短路', async (t) => {
+    const storage = installStorage(t);
+    const origin = 'https://assets-hydrate.example';
+    const hash = 'a'.repeat(20);
+    const makeManifest = (label: string) => ({
+      version: 1,
+      skins: [{ id: 'jade-test', label, swatches: ['#111', '#222', '#333'] }],
+      packages: {
+        'theme:jade-test': {
+          fingerprint: hash,
+          bytes: 1,
+          files: [{ path: '/divination-themes/jade-test/logo.webp', hash, bytes: 1 }],
+        },
+      },
+    });
+    storage.setItem(`mingyu.remote.manifest.v1:${origin}`, JSON.stringify(makeManifest('旧水合')));
+    setGlobal(t, 'window', Object.assign(new EventTarget(), { localStorage: storage }));
+    setGlobal(t, 'navigator', { onLine: true });
+    setCustomAssetOriginOverride(origin);
+    t.after(() => setCustomAssetOriginOverride(null));
+
+    let fetches = 0;
+    const onlineResult = await loadAssetManifest({
+      fetcher: async () => {
+        fetches++;
+        return Response.json(makeManifest('新网络'));
+      },
+    });
+    assert.equal(fetches, 1);
+    assert.equal(onlineResult?.skins?.[0]?.label, '新网络');
+
+    // Second online call reuses verified manifest without re-fetching.
+    const cachedResult = await loadAssetManifest({
+      fetcher: async () => {
+        fetches++;
+        return Response.json(makeManifest('不应重复请求'));
+      },
+    });
+    assert.equal(fetches, 1);
+    assert.equal(cachedResult?.skins?.[0]?.label, '新网络');
+  });
+
+  test('存储安全异常、IDB 阻塞态与 AI 方案启用校验均按契约拦截', async (t) => {
+    await t.test('requireBrowserStorage SecurityError', async (sub) => {
+      const { requireBrowserStorage } = await import('../../src/web/browser-storage');
+      const throwingWindow = {};
+      Object.defineProperty(throwingWindow, 'localStorage', {
+        get() { throw new DOMException('blocked', 'SecurityError'); },
+      });
+      setGlobal(sub, 'window', throwingWindow);
+      assert.throws(() => requireBrowserStorage(), /浏览器已拦截本地存储访问/);
+    });
+
+    await t.test('openHistoryDb unavailable vs blocked', async (sub) => {
+      const idb = await import('../../src/web/workspace/history-idb-connection');
+      setGlobal(sub, 'indexedDB', undefined);
+      assert.equal(await idb.openHistoryDb(), null);
+      assert.equal(idb.getHistoryDbStatus(), 'unavailable');
+
+      Object.defineProperty(globalThis, 'indexedDB', {
+        configurable: true,
+        writable: true,
+        value: {
+          open() {
+            const req: { onblocked?: () => void; onerror?: () => void; onsuccess?: () => void } = {};
+            queueMicrotask(() => req.onblocked?.());
+            return req;
+          },
+        },
+      });
+      assert.equal(await idb.openHistoryDb(), null);
+      assert.equal(idb.getHistoryDbStatus(), 'blocked');
+
+      Object.defineProperty(globalThis, 'indexedDB', {
+        configurable: true,
+        writable: true,
+        value: {
+          open() {
+            const req: { onerror?: () => void } = {};
+            queueMicrotask(() => req.onerror?.());
+            return req;
+          },
+        },
+      });
+      assert.equal(await idb.openHistoryDb(), null);
+      assert.equal(idb.getHistoryDbStatus(), 'unavailable');
+    });
+
+    await t.test('activateWebAiProfile validates and normalizes', async (sub) => {
+      const storage = installStorage(sub);
+      setGlobal(sub, 'window', Object.assign(new EventTarget(), { localStorage: storage }));
+      const { activateWebAiProfile } = await import('../../src/web/web-ai-profiles');
+      const { WEB_AI_STORAGE_KEYS } = await import('../../src/web/web-ai-core');
+      storage.setItem(WEB_AI_STORAGE_KEYS.profiles, JSON.stringify([
+        { id: 'bad', name: 'Bad', baseUrl: 'http://evil.example/v1', apiKey: 'k', model: 'm', updatedAt: '' },
+        { id: 'ok', name: 'Ok', baseUrl: 'https://good.example/v1///', apiKey: ' key ', model: ' gpt ', updatedAt: '' },
+      ]));
+      assert.throws(() => activateWebAiProfile('bad'), /接口地址无效或不受支持/);
+      const activated = activateWebAiProfile('ok');
+      assert.equal(activated?.baseUrl, 'https://good.example/v1');
+      assert.equal(activated?.apiKey, 'key');
+      assert.equal(activated?.model, 'gpt');
+    });
+  });
+
   describe('theme favicon', () => {
     interface MockLinkNode {
       tagName: string;
@@ -954,6 +1128,33 @@ describe("preload recovery", () => {
     assert.equal(window.dispatchEvent(new Event('vite:preloadError', { cancelable: true })), false);
     assert.equal(window.dispatchEvent(new Event('vite:preloadError', { cancelable: true })), true);
     assert.equal(refreshes, 1);
+  });
+
+  test('triggerSafeChunkReload 离线时拒绝刷新，且会话内超过上限后停止自动重载', async (t) => {
+    const { triggerSafeChunkReload } = await import('../../src/app/components/WorkspaceSkeleton');
+    let refreshes = 0;
+    const values = new Map<string, string>();
+    const window = Object.assign(new EventTarget(), {
+      sessionStorage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+      },
+      location: { reload: () => { refreshes++; } },
+    });
+    setGlobal(t, 'window', window);
+    setGlobal(t, 'navigator', { onLine: false });
+    assert.equal(triggerSafeChunkReload(), false);
+    assert.equal(refreshes, 0);
+
+    setGlobal(t, 'navigator', { onLine: true });
+    assert.equal(triggerSafeChunkReload(), true);
+    assert.equal(refreshes, 1);
+    values.set('mingyu.chunk.reloadAt', String(Date.now() - 20_000));
+    assert.equal(triggerSafeChunkReload(), true);
+    assert.equal(refreshes, 2);
+    values.set('mingyu.chunk.reloadAt', String(Date.now() - 20_000));
+    assert.equal(triggerSafeChunkReload(), false);
+    assert.equal(refreshes, 2);
   });
 
   for (const failure of ['空模块', '加载异常']) {

@@ -112,7 +112,7 @@ export const AgentMarkdown = React.memo(function AgentMarkdown({
     });
   }, []);
   const containerRef = React.useRef<HTMLDivElement>(null);
-  const stableStateRef = React.useRef<{ prefixLen: number; tailNodes: ChildNode[] } | null>(null);
+  const stableStateRef = React.useRef<{ prefixText: string; tailNodes: ChildNode[] } | null>(null);
   const latestContentRef = React.useRef(content);
   const latestStreamingRef = React.useRef(streaming);
   const onSectionsChangeRef = React.useRef(onSectionsChange);
@@ -138,23 +138,24 @@ export const AgentMarkdown = React.memo(function AgentMarkdown({
       if (canSplice && split > 0 && split < text.length) {
         const doc = el.ownerDocument;
         let state = stableStateRef.current;
-        if (!state || split < state.prefixLen) {
+        const prefixText = text.slice(0, split);
+        if (!state || split < state.prefixText.length || !text.startsWith(state.prefixText)) {
           const prefixDraft = doc.createDocumentFragment();
-          renderMarkdownContent(prefixDraft, text.slice(0, split));
+          renderMarkdownContent(prefixDraft, prefixText);
           const tailDraft = doc.createDocumentFragment();
           renderMarkdownContent(tailDraft, text.slice(split));
           const tailNodes = Array.from(tailDraft.childNodes ?? tailDraft.children ?? []);
           el.replaceChildren(prefixDraft, tailDraft);
-          stableStateRef.current = { prefixLen: split, tailNodes };
+          stableStateRef.current = { prefixText, tailNodes };
         } else {
           for (const node of state.tailNodes) {
             if (node.parentNode === el) el.removeChild(node);
           }
-          if (split > state.prefixLen) {
+          if (split > state.prefixText.length) {
             const chunkDraft = doc.createDocumentFragment();
-            renderMarkdownContent(chunkDraft, text.slice(state.prefixLen, split));
+            renderMarkdownContent(chunkDraft, text.slice(state.prefixText.length, split));
             el.appendChild(chunkDraft);
-            state.prefixLen = split;
+            state.prefixText = prefixText;
           }
           const tailDraft = doc.createDocumentFragment();
           renderMarkdownContent(tailDraft, text.slice(split));

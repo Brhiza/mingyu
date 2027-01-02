@@ -214,7 +214,7 @@ export function useCultureTool(activeTab: CultureToolTabId, { onChange, onResult
     }
   }
 
-  React.useLayoutEffect(() => {
+  React.useEffect(() => {
     setReport(emptyReport);
     if (!guideMessage(activeTab, draftPayload)) void executeAndRenderCard();
   }, [activeTab]);

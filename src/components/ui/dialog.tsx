@@ -25,6 +25,16 @@ function mergeDialogRefs<T>(
   };
 }
 
+function isElementVisible(el: HTMLElement): boolean {
+  if (el.getAttribute('aria-hidden') === 'true' || el.closest('[aria-hidden="true"], [inert]')) return false;
+  if (el.getClientRects().length === 0) return false;
+  if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+    const visibility = window.getComputedStyle(el).visibility;
+    if (visibility === 'hidden' || visibility === 'collapse') return false;
+  }
+  return true;
+}
+
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
   const selector = [
     'a[href]',
@@ -34,10 +44,7 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
     'textarea:not([disabled])',
     '[tabindex]:not([tabindex="-1"])',
   ].join(',');
-  return [...container.querySelectorAll<HTMLElement>(selector)].filter((el) => {
-    if (el.getAttribute('aria-hidden') === 'true') return false;
-    return el.getClientRects().length > 0;
-  });
+  return [...container.querySelectorAll<HTMLElement>(selector)].filter(isElementVisible);
 }
 
 const DIALOG_LAYER_RANK: Readonly<Record<string, number>> = {
@@ -54,41 +61,61 @@ function getDialogLayerRank(dialog: HTMLElement): number {
   return Object.hasOwn(DIALOG_LAYER_RANK, layer) ? DIALOG_LAYER_RANK[layer]! : 0;
 }
 
-export function useDialogFocusTrap(containerRef: React.RefObject<HTMLDivElement | null>) {
+function getTopModalDialog(exclude?: HTMLElement | null): HTMLElement | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const allDialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')];
+  let topDialog: HTMLElement | undefined;
+  let topRank = -1;
+  for (const dialog of allDialogs) {
+    if (dialog === exclude || !isElementVisible(dialog)) continue;
+    const rank = getDialogLayerRank(dialog);
+    if (rank >= topRank) {
+      topRank = rank;
+      topDialog = dialog;
+    }
+  }
+  return topDialog;
+}
+
+export function isTopModalDialog(container: HTMLElement): boolean {
+  return getTopModalDialog() === container;
+}
+
+export function useDialogFocusTrap(
+  containerRef: React.RefObject<HTMLElement | null>,
+  active = true,
+) {
   React.useEffect(() => {
-    if (typeof document === 'undefined') return;
+    if (!active || typeof document === 'undefined') return;
+    const container = containerRef.current;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (container && isTopModalDialog(container)) {
+      const currentActive = document.activeElement;
+      if (!currentActive || !container.contains(currentActive)) {
+        const focusables = getFocusableElements(container);
+        (focusables[0] ?? container).focus({ preventScroll: true });
+      }
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Tab') return;
-      const container = containerRef.current;
-      if (!container) return;
-      const allDialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')];
-      let topDialog: HTMLElement | undefined;
-      let topRank = -1;
-      for (const dialog of allDialogs) {
-        const rank = getDialogLayerRank(dialog);
-        if (rank >= topRank) {
-          topRank = rank;
-          topDialog = dialog;
-        }
-      }
-      if (topDialog !== container) return;
-      const active = document.activeElement;
-      if (active instanceof Element && !container.contains(active) && active.closest('[data-ui-select-menu="true"], [role="listbox"]')) return;
-      const focusables = getFocusableElements(container);
+      const el = containerRef.current;
+      if (!el || !isTopModalDialog(el)) return;
+      const activeEl = document.activeElement;
+      if (activeEl instanceof Element && !el.contains(activeEl) && activeEl.closest('[data-ui-select-menu="true"], [role="listbox"]')) return;
+      const focusables = getFocusableElements(el);
       if (focusables.length === 0) {
         event.preventDefault();
-        container.focus();
+        el.focus();
         return;
       }
       const first = focusables[0]!;
       const last = focusables[focusables.length - 1]!;
       if (event.shiftKey) {
-        if (!active || !container.contains(active) || active === first || active === container) {
+        if (!activeEl || !el.contains(activeEl) || activeEl === first || activeEl === el) {
           event.preventDefault();
           last.focus();
         }
-      } else if (!active || !container.contains(active) || active === last) {
+      } else if (!activeEl || !el.contains(activeEl) || activeEl === last) {
         event.preventDefault();
         first.focus();
       }
@@ -96,22 +123,32 @@ export function useDialogFocusTrap(containerRef: React.RefObject<HTMLDivElement 
     document.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('keydown', onKeyDown, true);
-      if (previous && previous.isConnected && typeof previous.focus === 'function') {
+      const currentActive = document.activeElement;
+      const focusMovedElsewhere = currentActive instanceof Element && currentActive !== document.body && !container?.contains(currentActive);
+      const topOther = getTopModalDialog(container);
+      const previousAllowed = !topOther || (previous ? topOther.contains(previous) : false);
+      if (!focusMovedElsewhere && previousAllowed && previous && previous.isConnected && typeof previous.focus === 'function') {
         previous.focus();
       }
     };
-  }, [containerRef]);
+  }, [containerRef, active]);
+}
+
+export function lockDialogBody(): () => void {
+  const body = typeof document === 'undefined' ? null : document.body;
+  if (!body) return () => {};
+  if (++mountedDialogContents === 1) body.classList.add('has-workspace-dialog');
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    mountedDialogContents = Math.max(0, mountedDialogContents - 1);
+    if (mountedDialogContents === 0) body.classList.remove('has-workspace-dialog');
+  };
 }
 
 export function DialogBodyLock() {
-  React.useLayoutEffect(() => {
-    const body = typeof document === 'undefined' ? null : document.body;
-    if (!body) return;
-    if (++mountedDialogContents === 1) body.classList.add('has-workspace-dialog');
-    return () => {
-      if (--mountedDialogContents === 0) body.classList.remove('has-workspace-dialog');
-    };
-  }, []);
+  React.useLayoutEffect(() => lockDialogBody(), []);
   return null;
 }
 
@@ -145,14 +182,14 @@ export const DialogContent = React.forwardRef<
         data-dialog-layer={layer}
         className={cn(
           'ws-fade-in fixed inset-0 bg-scrim backdrop-blur-[3px]',
-          layer === 'nested' ? 'z-[1700]' : 'z-[1600]',
+          layer === 'nested' ? 'z-[1720]' : 'z-[1600]',
         )}
       />
       <div
         data-dialog-layer={layer}
         className={cn(
           'fixed inset-0 flex items-center justify-center p-3 sm:p-5 max-[679px]:items-end max-[679px]:p-0',
-          layer === 'nested' ? 'z-[1710]' : 'z-[1610]',
+          layer === 'nested' ? 'z-[1730]' : 'z-[1610]',
         )}
       >
         <DialogPrimitive.Content
@@ -164,7 +201,7 @@ export const DialogContent = React.forwardRef<
           onFocusOutside={protectDialogLayer(onFocusOutside, layer)}
           onInteractOutside={protectDialogLayer(onInteractOutside, layer)}
           className={cn(
-            'ws-dialog-in relative flex max-h-[90dvh] w-full max-w-[740px] flex-col overflow-hidden rounded-[20px] border border-border bg-card text-card-foreground [box-shadow:var(--surface-highlight-inset),var(--shadow-lg)] focus:outline-none max-[679px]:max-w-none max-[679px]:rounded-t-[24px] max-[679px]:rounded-b-none max-[679px]:border-x-0 max-[679px]:border-b-0 max-[679px]:max-h-[88dvh] max-[679px]:pb-[env(safe-area-inset-bottom,0px)] max-[679px]:animate-[ws-sheet-up_220ms_var(--ease-enter)_backwards]',
+            'ws-dialog-in relative flex max-h-[90dvh] w-full max-w-[740px] flex-col overflow-hidden rounded-[20px] border border-border bg-card text-card-foreground [box-shadow:var(--surface-highlight-inset),var(--shadow-lg)] focus-visible:outline-hidden max-[679px]:max-w-none max-[679px]:rounded-t-[24px] max-[679px]:rounded-b-none max-[679px]:border-x-0 max-[679px]:border-b-0 max-[679px]:max-h-[88dvh] max-[679px]:pb-[env(safe-area-inset-bottom,0px)] max-[679px]:animate-[ws-sheet-up_220ms_var(--ease-enter)_backwards]',
             className,
           )}
           {...props}

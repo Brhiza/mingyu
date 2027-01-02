@@ -141,13 +141,13 @@ export function BaziRelationsDiagram({
     const base: GraphPillarColumn[] = pillarPositions
       .filter((key) => key !== 'hour' || !hideHour)
       .map((key) => {
-        const p = chart.pillars[key];
+        const p = chart.pillars?.[key];
         return {
           key,
           label: pillarLabels[key],
           caption: key === 'day' ? '日主' : undefined,
-          gan: p.gan,
-          zhi: p.zhi,
+          gan: p?.gan ?? '',
+          zhi: p?.zhi ?? '',
           stemElement: p.stemElement,
           branchElement: p.branchElement,
         };

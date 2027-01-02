@@ -27,7 +27,7 @@ export default defineConfig(({ mode }) => {
       localDevAssetPreviewPlugin(env.VITE_LOCAL_ASSET_DIR),
       ...versionedAssetPlugins(rootDir),
       aiConnectArtifactsPlugin(rootDir, brand),
-      swVersionStampPlugin(rootDir),
+      swVersionStampPlugin(rootDir, brand.assetOrigin),
     ],
     define: {
       __MINGYU_BROWSER_ASSETS__: 'true',

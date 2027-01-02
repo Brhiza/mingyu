@@ -89,11 +89,17 @@
 :is(.qizheng-palace-text, .qizheng-core-sub, .qizheng-mansion-text) { font-size: 11px; }
 :is(.qizheng-palace-text.is-ming, .qizheng-palace-text.is-shen, .qizheng-mansion-text) { font-weight: 700; }
 :is(.qizheng-branch-text.is-ming, .qizheng-palace-text.is-ming, .qizheng-palace-text.is-shen) { fill: var(--accent-strong); }
-:is(.qizheng-star-dot, .qizheng-star-text).is-en { fill: #15803d; }
-:is(.qizheng-star-dot, .qizheng-star-text).is-chou { fill: #6d28d9; }
-:is(.qizheng-star-dot, .qizheng-star-text).is-nan { fill: #b91c1c; }
+.qizheng-star-dot { fill: var(--accent-strong); }
+.qizheng-star-text { fill: var(--text-primary); }
+:is(.qizheng-star-dot, .qizheng-star-text).is-en { fill: var(--success-text); }
+:is(.qizheng-star-dot, .qizheng-star-text).is-chou { fill: var(--qizheng-chou, #6d28d9); }
+:is(.qizheng-star-dot, .qizheng-star-text).is-nan { fill: var(--danger-text); }
 .qizheng-star-text.is-retro { fill: var(--danger-text); }
 :is(.qizheng-star-dot, .qizheng-star-text).is-yong { fill: var(--accent-strong); }
+:root[data-theme='dark'] :is(.qizheng-star-dot, .qizheng-star-text).is-chou { --qizheng-chou: #c084fc; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) :is(.qizheng-star-dot, .qizheng-star-text).is-chou { --qizheng-chou: #c084fc; }
+}
 
 .suyao-mansion-name { font-size: 13.5px; font-weight: 800; }
 .suyao-mansion-name.is-28 { font-size: 12.6px; }

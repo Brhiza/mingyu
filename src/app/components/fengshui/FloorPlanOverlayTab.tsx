@@ -19,9 +19,10 @@ import { FloorPlanCalibration, FloorPlanGrid, FloorPlanToolbar, FloorPlanUpload 
 import { renderFloorPlanMarkerList } from './floor-plan-marker-list';
 import { saveFloorPlanImage, showFloorPlanImage, type UpdateHouseProfile } from './floor-plan-images';
 import {
-  buildAlignTaijiResult, buildCompassMovePatch, buildCompassOverlayStyle, buildExportFloorPlanOptions,
-  buildFloorPlanStageStyle, buildPlacedFloorMarker, buildTemplateApplyResult, buildVectorSyncMarkersResult,
-  computeFloorPlanOverlayDerived, getStagePointPct, runFloorPlanVisionRecognition,
+  buildAlignTaijiResult, buildAutoInitVectorPlanPatch, buildCompassMovePatch, buildCompassOverlayStyle,
+  buildExportFloorPlanOptions, buildFloorPlanStageStyle, buildPlacedFloorMarker, buildTemplateApplyResult,
+  buildVectorSyncMarkersResult, computeFloorPlanOverlayDerived, getStagePointPct, guardVectorPlanLimits,
+  runFloorPlanVisionRecognition,
 } from './floor-plan-overlay-actions';
 
 const fsMarkerPinClass = `fs-marker-pin absolute z-20 inline-flex -translate-1/2 cursor-grab touch-none select-none items-center gap-1 rounded-full border border-white px-2 py-0.5 text-xs font-bold text-white shadow-md`;
@@ -77,20 +78,55 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
   }, [hasStage, fp.imageWidth, fp.imageHeight, fp.vectorPlan?.aspectRatio]);
 
   const updateFloorPlan = (patch: Partial<typeof fp> | ((live: typeof fp) => Partial<typeof fp>)) =>
-    onUpdateProfile((prev) => ({
-      ...prev, floorPlan: {
-        ...prev.floorPlan,
-        ...(typeof patch === 'function' ? patch(prev.floorPlan) : patch),
-      }
-    }));
+    onUpdateProfile((prev) => {
+      const nextPatch = typeof patch === 'function' ? patch(prev.floorPlan) : patch;
+      if (Object.keys(nextPatch).length === 0) return prev;
+      return { ...prev, floorPlan: { ...prev.floorPlan, ...nextPatch } };
+    });
 
   const updateMarkers = (update: (markers: FloorPlanMarker[]) => FloorPlanMarker[]) =>
     updateFloorPlan(({ markers }) => ({ markers: update(markers) }));
   const patchMarker = (id: string, patch: Partial<Pick<FloorPlanMarker, 'x' | 'y' | 'label'>>) =>
     updateMarkers((markers) => markers.map((marker) => marker.id === id ? { ...marker, ...patch } : marker));
 
+  const [pinPreview, setPinPreview] = React.useState<{
+    compass?: { x: number; y: number };
+    marker?: { id: string; x: number; y: number };
+  } | null>(null);
+  const effectiveFp = React.useMemo(() => {
+    if (!pinPreview) return fp;
+    return {
+      ...fp,
+      ...(pinPreview.compass ? { compassCenterX: pinPreview.compass.x, compassCenterY: pinPreview.compass.y } : {}),
+      ...(pinPreview.marker
+        ? {
+            markers: fp.markers.map((marker) =>
+              marker.id === pinPreview.marker!.id ? { ...marker, x: pinPreview.marker!.x, y: pinPreview.marker!.y } : marker,
+            ),
+          }
+        : {}),
+    };
+  }, [fp, pinPreview]);
+
   const movePin = (clientX: number, clientY: number, markerId?: string) => {
     const point = getStagePointPct(stageRef.current, clientX, clientY);
+    if (!point) return;
+    if (markerId) {
+      setPinPreview({ marker: { id: markerId, x: clampNumber(point.x, 50, 2, 98), y: clampNumber(point.y, 50, 2, 98) } });
+      return;
+    }
+    const patch = buildCompassMovePatch(point, renderedCompassSize);
+    setPinPreview({
+      compass: {
+        x: patch.compassCenterX ?? fp.compassCenterX,
+        y: patch.compassCenterY ?? fp.compassCenterY,
+      },
+    });
+  };
+
+  const commitPin = (clientX: number, clientY: number, markerId?: string) => {
+    const point = getStagePointPct(stageRef.current, clientX, clientY);
+    setPinPreview(null);
     if (!point) return;
     if (markerId) {
       return patchMarker(markerId, { x: clampNumber(point.x, 50, 2, 98), y: clampNumber(point.y, 50, 2, 98) });
@@ -112,8 +148,34 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
     if (saved) setMessage(full ? `户型图最多可添加 ${MAX_FLOOR_PLAN_MARKERS} 个标记，请先删除一个标记。` : '');
   };
 
+  const rejectedVectorIdRef = React.useRef<string | null>(null);
+  const handleSelectVectorId = (id: string | null) => {
+    if (id && rejectedVectorIdRef.current === id) {
+      rejectedVectorIdRef.current = null;
+      return;
+    }
+    setSelectedVectorId(id);
+  };
+
   const handleVectorChange = (nextPlan: FloorPlanVectorPlan) => {
-    void updateFloorPlan({ vectorPlan: nextPlan, showVectorLayer: true });
+    const syncCheck = guardVectorPlanLimits(fp.vectorPlan, nextPlan);
+    if (!syncCheck.allowed) {
+      if (syncCheck.rejectedId) rejectedVectorIdRef.current = syncCheck.rejectedId;
+      setMessage(syncCheck.message);
+      return;
+    }
+    let liveLimitMessage = '';
+    void updateFloorPlan((live) => {
+      const liveCheck = guardVectorPlanLimits(live.vectorPlan, nextPlan);
+      if (!liveCheck.allowed) {
+        liveLimitMessage = liveCheck.message;
+        if (liveCheck.rejectedId) rejectedVectorIdRef.current = liveCheck.rejectedId;
+        return {};
+      }
+      return { vectorPlan: nextPlan, showVectorLayer: true };
+    }).then((saved) => {
+      if (saved && liveLimitMessage) setMessage(liveLimitMessage);
+    });
   };
 
   const handleApplyTemplate = (key: FloorPlanTemplateKey) => {
@@ -153,12 +215,15 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
 
   const handleRunVision = async () => {
     if (!imageUrl || isRecognizing) return;
+    const release = leaseImage();
     const generation = ++visionGenRef.current;
     setIsRecognizing(true);
     setMessage('正在端侧加载并识别户型轮廓与门窗…');
     try {
-      const result = await runFloorPlanVisionRecognition(imageUrl, profile, snapshot);
-      if (!mountedRef.current || visionGenRef.current !== generation) return;
+      const result = await runFloorPlanVisionRecognition(imageUrl, profile, snapshot, {
+        shouldAbort: () => !mountedRef.current || visionGenRef.current !== generation,
+      });
+      if (!result || !mountedRef.current || visionGenRef.current !== generation) return;
       if (result.patch) {
         setSelectedVectorId(null);
         setVectorTool('select');
@@ -172,6 +237,7 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
         setMessage(error instanceof Error ? error.message : '端侧户型识别失败，请重试。');
       }
     } finally {
+      release?.();
       if (mountedRef.current && visionGenRef.current === generation) {
         setIsRecognizing(false);
       }
@@ -223,9 +289,19 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
       <FloorPlanSketchToolbar hasImage={hasImage} recognizing={isRecognizing} vectorPlan={fp.vectorPlan}
         tool={vectorTool} selectedId={selectedVectorId} taijiAligned={geometryReport?.taijiAligned ?? true}
         residents={profile.residents} onRunVision={() => void handleRunVision()} onApplyTemplate={handleApplyTemplate}
-        onChangePlan={handleVectorChange} onSelectId={setSelectedVectorId} onAlignTaiji={handleAlignTaiji}
-        onSyncMarkers={handleSyncMarkers}
-        onToolChange={(nextTool) => { setVectorTool(nextTool); if (nextTool !== 'select') setActiveMarkerTool(null); }} />
+        onChangePlan={handleVectorChange} onSelectId={handleSelectVectorId} onAlignTaiji={handleAlignTaiji}
+        onSyncMarkers={handleSyncMarkers} onNotify={setMessage}
+        onToolChange={(nextTool) => {
+          if (nextTool !== 'select') {
+            setActiveMarkerTool(null);
+            const autoInit = buildAutoInitVectorPlanPatch(fp);
+            if (autoInit) {
+              void updateFloorPlan((live) => buildAutoInitVectorPlanPatch(live)?.patch ?? {});
+              setMessage(autoInit.message);
+            }
+          }
+          setVectorTool(nextTool);
+        }} />
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="flex items-center gap-1 font-bold text-muted-foreground">
           <MapPin className="size-3.5" /> 标出房间：
@@ -252,25 +328,31 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
           className="pointer-events-none block h-full w-full select-none object-contain" /> : null}
         {fp.vectorPlan && fp.showVectorLayer !== false && (
           <FloorPlanVectorLayer plan={fp.vectorPlan} geometry={geometryReport} tool={vectorTool}
-            selectedId={selectedVectorId} disabled={Boolean(activeMarkerTool)} onSelectId={setSelectedVectorId}
+            selectedId={selectedVectorId} disabled={Boolean(activeMarkerTool)} onSelectId={handleSelectVectorId}
             onChangePlan={handleVectorChange} onToolDone={() => setVectorTool('select')} />
         )}
         {fp.showNineGrid && <FloorPlanGrid />}
         {showCompassOverlay ? <CompassOverlaySvg ref={compassSvgRef} layers={fp} palaceByDir={palaceByDir}
-          {...floorPlanPointerHandlers<SVGSVGElement>(dragging, null, movePin, Boolean(activeMarkerTool) || vectorTool !== 'select')}
+          {...floorPlanPointerHandlers<SVGSVGElement>(dragging, null, movePin, Boolean(activeMarkerTool) || vectorTool !== 'select', commitPin)}
           className={cn(
             'absolute z-10 select-none touch-none',
             activeMarkerTool || vectorTool !== 'select'
               ? 'pointer-events-none' : 'cursor-grab active:cursor-grabbing',
           )}
-          style={buildCompassOverlayStyle(fp, renderedCompassSize, compassRotation)} /> : null}
-        {fp.showMarkers && fp.markers.map((marker) => {
+          style={buildCompassOverlayStyle(effectiveFp, renderedCompassSize, compassRotation)} /> : null}
+        {effectiveFp.showMarkers && effectiveFp.markers.map((marker) => {
           const report = markerReportMap.get(marker.id);
           const tone = report?.status === '宜' ? 'is-good' : report?.status === '慎' ? 'is-warn' : 'is-flat';
           return <button key={marker.id} type="button" className={cn(fsMarkerPinClass, tone)}
             style={{ left: `${marker.x}%`, top: `${marker.y}%` }} title={report?.summary}
             onClick={(event) => event.stopPropagation()}
-            {...floorPlanPointerHandlers<HTMLButtonElement>(dragging, marker.id, (x, y) => movePin(x, y, marker.id))}>
+            {...floorPlanPointerHandlers<HTMLButtonElement>(
+              dragging,
+              marker.id,
+              (x, y) => movePin(x, y, marker.id),
+              false,
+              (x, y) => commitPin(x, y, marker.id),
+            )}>
             <span>{marker.label}</span>
             {report && report.direction !== '待定' && <span className="opacity-85">{report.direction}</span>}
           </button>;
@@ -315,13 +397,13 @@ function useFloorPlanImageActions(
 ) {
   const imageId = profile.floorPlan.imageId;
   const active = React.useRef('');
-  const leased = React.useRef('');
+  const leases = React.useRef(new Map<string, number>());
   const upload = React.useRef<AbortController | null>(null);
   const generation = React.useRef(0);
   const releaseActive = React.useCallback(() => {
     const url = active.current;
     active.current = '';
-    if (url && url !== leased.current) URL.revokeObjectURL(url);
+    if (url && !(leases.current.get(url) ?? 0)) URL.revokeObjectURL(url);
   }, []);
 
   React.useLayoutEffect(() => () => {
@@ -377,11 +459,19 @@ function useFloorPlanImageActions(
   }
 
   function leaseImage() {
-    if (!imageUrl || imageUrl !== active.current || leased.current) return;
-    leased.current = imageUrl;
+    if (!imageUrl || imageUrl !== active.current) return;
+    const url = imageUrl;
+    leases.current.set(url, (leases.current.get(url) ?? 0) + 1);
+    let released = false;
     return () => {
-      leased.current = '';
-      if (active.current !== imageUrl) URL.revokeObjectURL(imageUrl);
+      if (released) return;
+      released = true;
+      const nextCount = Math.max(0, (leases.current.get(url) ?? 0) - 1);
+      if (nextCount > 0) leases.current.set(url, nextCount);
+      else {
+        leases.current.delete(url);
+        if (active.current !== url) URL.revokeObjectURL(url);
+      }
     };
   }
 

@@ -178,18 +178,20 @@ export function ChartInputView({
       />
 
       {isRangeMode ? (
-        <BirthRangeScanPanel
-          birthPlaceModal={sharedPlaceModal}
-          initialMethod={
-            activeMethod === 'qizheng-range'
-              ? 'qizheng-range'
-              : rangeScanContext?.method ??
-                (preferredPersonalChartTab === 'qizheng' ? 'qizheng-range' : 'astrolabe-range')
-          }
-          initialPerson={rangeScanContext?.person ?? seededPerson}
-          onBack={onBackFromRange}
-          onScanComplete={onRangeScanComplete}
-        />
+        <FormFallback>
+          <BirthRangeScanPanel
+            birthPlaceModal={sharedPlaceModal}
+            initialMethod={
+              activeMethod === 'qizheng-range'
+                ? 'qizheng-range'
+                : rangeScanContext?.method ??
+                  (preferredPersonalChartTab === 'qizheng' ? 'qizheng-range' : 'astrolabe-range')
+            }
+            initialPerson={rangeScanContext?.person ?? seededPerson}
+            onBack={onBackFromRange}
+            onScanComplete={onRangeScanComplete}
+          />
+        </FormFallback>
       ) : (
         <>
           {!isCompatibilityMode && personalCases.length > 0 && onOpenCaseChart ? (

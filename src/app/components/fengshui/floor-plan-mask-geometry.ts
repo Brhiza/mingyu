@@ -136,29 +136,41 @@ export function traceOuterOutline(occ: Uint8Array, size: number, box: CropBox): 
     [-1, 0], [-1, -1], [0, -1], [1, -1],
     [1, 0], [1, 1], [0, 1], [-1, 1],
   ];
+  const startEnterDir = 0;
   const contour: VectorPoint[] = [];
+  const visitedEdges = new Set<number>();
   let cx = startX;
   let cy = startY;
-  let enterDir = 0;
+  let enterDir = startEnterDir;
   const maxSteps = size * size * 2;
 
   for (let step = 0; step < maxSteps; step++) {
-    contour.push({ x: cx + 0.5, y: cy + 0.5 });
     let found = false;
+    let chosenDir = -1;
+    let nx = cx;
+    let ny = cy;
     for (let k = 0; k < 8; k++) {
       const d = (enterDir + k) % 8;
-      const nx = cx + dirs[d]![0]!;
-      const ny = cy + dirs[d]![1]!;
-      if (nx >= 0 && nx < size && ny >= 0 && ny < size && occ[ny * size + nx]) {
-        cx = nx;
-        cy = ny;
-        enterDir = (d + 5) % 8;
+      const tx = cx + dirs[d]![0]!;
+      const ty = cy + dirs[d]![1]!;
+      if (tx >= 0 && tx < size && ty >= 0 && ty < size && occ[ty * size + tx]) {
+        chosenDir = d;
+        nx = tx;
+        ny = ty;
         found = true;
         break;
       }
     }
     if (!found) break;
-    if (cx === startX && cy === startY && contour.length > 4) break;
+    // Jacob's stopping criterion: stop when revisiting the directed boundary edge or (startX, startY, startEnterDir).
+    const edgeKey = (cy * size + cx) * 8 + chosenDir;
+    if (visitedEdges.has(edgeKey)) break;
+    visitedEdges.add(edgeKey);
+    contour.push({ x: cx + 0.5, y: cy + 0.5 });
+    cx = nx;
+    cy = ny;
+    enterDir = (chosenDir + 5) % 8;
+    if (cx === startX && cy === startY && enterDir === startEnterDir) break;
   }
 
   if (contour.length < 4) return [];

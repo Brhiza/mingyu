@@ -10,7 +10,57 @@ export function WorkspaceProvider({
   value: WorkspaceController;
   children: React.ReactNode;
 }) {
-  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
+  const {
+    appearance,
+    route,
+    casesStore,
+    dialogs,
+    chat,
+    resultState,
+    selection,
+    navigation,
+    results,
+    browser,
+    execution,
+    history,
+    agent,
+    openNewCase,
+    closeModalAndNavigate,
+  } = value;
+  const memoizedValue = React.useMemo<WorkspaceController>(() => ({
+    appearance,
+    route,
+    casesStore,
+    dialogs,
+    chat,
+    resultState,
+    selection,
+    navigation,
+    results,
+    browser,
+    execution,
+    history,
+    agent,
+    openNewCase,
+    closeModalAndNavigate,
+  }), [
+    appearance,
+    route,
+    casesStore,
+    dialogs,
+    chat,
+    resultState,
+    selection,
+    navigation,
+    results,
+    browser,
+    execution,
+    history,
+    agent,
+    openNewCase,
+    closeModalAndNavigate,
+  ]);
+  return <WorkspaceContext.Provider value={memoizedValue}>{children}</WorkspaceContext.Provider>;
 }
 
 export function useWorkspace(): WorkspaceController {

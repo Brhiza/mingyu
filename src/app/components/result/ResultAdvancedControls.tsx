@@ -1,3 +1,4 @@
+import * as React from 'react';
 import { Button } from '../../../components/ui/button';
 import { Select } from '../../../components/ui/select';
 import { DateField } from '../../../components/ui/date-field';
@@ -42,9 +43,37 @@ export function AdvancedFields({ session, hasBaziDaily, hasAstro, hasQizheng, ha
   hasQizheng: boolean;
   hasQimenLifetime: boolean;
 }) {
-  const { advancedOptions: opts } = session.state;
-  const patch = (next: Partial<ResultAdvancedOptions>) =>
-    session.setAdvancedOptions((prev) => ({ ...prev, ...next }));
+  const [draft, setDraft] = React.useState(session.state.advancedOptions);
+  const pendingRef = React.useRef<Partial<ResultAdvancedOptions> | null>(null);
+  const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(() => {
+    if (!pendingRef.current) setDraft(session.state.advancedOptions);
+  }, [session.state.advancedOptions]);
+  React.useEffect(() => () => {
+    if (timerRef.current !== null) clearTimeout(timerRef.current);
+  }, []);
+  const opts = draft;
+  const patch = (next: Partial<ResultAdvancedOptions>, debounce = false) => {
+    setDraft((prev) => ({ ...prev, ...next }));
+    if (!debounce) {
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      const merged = { ...pendingRef.current, ...next };
+      pendingRef.current = null;
+      session.setAdvancedOptions((prev) => ({ ...prev, ...merged }));
+      return;
+    }
+    pendingRef.current = { ...pendingRef.current, ...next };
+    if (timerRef.current !== null) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      const merged = pendingRef.current;
+      pendingRef.current = null;
+      if (merged) session.setAdvancedOptions((prev) => ({ ...prev, ...merged }));
+    }, 260);
+  };
 
   return (
     <div className="mt-2 grid gap-2 rounded-lg border border-border/70 bg-muted/40 p-2.5">
@@ -101,12 +130,12 @@ export function AdvancedFields({ session, hasBaziDaily, hasAstro, hasQizheng, ha
           <div className="flex flex-wrap items-center gap-3">
             <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-foreground">
               <input type="checkbox" className="size-3.5 accent-[var(--accent)]" checked={opts.astroIncludeAcg}
-                onChange={(e) => patch({ astroIncludeAcg: e.target.checked })} />
+                onChange={(e) => patch({ astroIncludeAcg: e.target.checked }, true)} />
               <span>星图地理线（ACG）</span>
             </label>
             <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-foreground">
               <input type="checkbox" className="size-3.5 accent-[var(--accent)]" checked={opts.astroUseSolarReturnLocation}
-                onChange={(e) => patch({ astroUseSolarReturnLocation: e.target.checked })} />
+                onChange={(e) => patch({ astroUseSolarReturnLocation: e.target.checked }, true)} />
               <span>太阳返照重定地</span>
             </label>
             {opts.astroUseSolarReturnLocation && (
@@ -123,7 +152,7 @@ export function AdvancedFields({ session, hasBaziDaily, hasAstro, hasQizheng, ha
             )}
             <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-foreground">
               <input type="checkbox" className="size-3.5 accent-[var(--accent)]" checked={opts.astroUsePeriodScan}
-                onChange={(e) => patch({ astroUsePeriodScan: e.target.checked })} />
+                onChange={(e) => patch({ astroUsePeriodScan: e.target.checked }, true)} />
               <span>周期天象扫描（每页7日）</span>
             </label>
           </div>
@@ -192,7 +221,7 @@ export function AdvancedFields({ session, hasBaziDaily, hasAstro, hasQizheng, ha
                   aria-pressed={active}
                   onClick={() => patch({
                     qimenTopics: active ? opts.qimenTopics.filter((x) => x !== id) : [...opts.qimenTopics, id],
-                  })}>
+                  }, true)}>
                   {label}
                 </Button>
               );

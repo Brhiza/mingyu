@@ -1,10 +1,31 @@
 /* Shared controls and compatibility styles for the board and utility packages. */
 @layer components.base {
-  *, *::before, *::after {
-    @apply box-border scrollbar-none;
-    -ms-overflow-style: none;
+  *, *::before, *::after { @apply box-border; }
+  @media (hover: none), (pointer: coarse) {
+    *, *::before, *::after {
+      @apply scrollbar-none;
+      -ms-overflow-style: none;
+    }
+    *::-webkit-scrollbar { @apply w-0 h-0 hidden; }
   }
-  *::-webkit-scrollbar { @apply w-0 h-0 hidden; }
+  @media (hover: hover) and (pointer: fine) {
+    *, *::before, *::after {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb) transparent;
+    }
+    @supports not (scrollbar-color: auto) {
+      *::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      *::-webkit-scrollbar-track { background: transparent; }
+      *::-webkit-scrollbar-thumb {
+        border-radius: 999px;
+        background: var(--scrollbar-thumb);
+      }
+      *::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
+    }
+  }
   a, button, input, select, textarea, label, summary, [role='button'] { @apply [-webkit-tap-highlight-color:transparent]; }
   html {
     @apply [-webkit-tap-highlight-color:transparent] [overscroll-behavior-y:none] bg-background;
@@ -58,9 +79,9 @@
   .workspace-ui-button.is-small { @apply min-h-8 h-8 px-3 rounded-[8px] text-xs font-medium; }
   .workspace-ui-button.is-medium { @apply min-h-9 h-9; }
   #v2-workspace-root input:not([type='checkbox']):not([type='radio']):not([type='range']), #v2-workspace-root select, #v2-workspace-root textarea { @apply rounded-[9px]; }
-  .workspace-ui-control { @apply w-full min-w-0 min-h-9 h-9 box-border [padding-block:7px] px-3 border border-border rounded-[9px] [outline:none] [-webkit-appearance:none] [-moz-appearance:none] [appearance:none] bg-card text-foreground [font:inherit] text-[13px] font-normal leading-[1.45] [transition:border-color_0.16s_ease,_box-shadow_0.16s_ease,_background_0.16s_ease]; }
+  .workspace-ui-control { @apply w-full min-w-0 min-h-9 h-9 box-border [padding-block:7px] px-3 border border-border rounded-[9px] [-webkit-appearance:none] [-moz-appearance:none] [appearance:none] bg-card text-foreground [font:inherit] text-[13px] font-normal leading-[1.45] [transition:border-color_0.16s_ease,_box-shadow_0.16s_ease,_background_0.16s_ease]; }
   .workspace-ui-control::placeholder { @apply text-subtle-foreground; }
-  .workspace-ui-control:focus { @apply border-border-contrast bg-popover shadow-[0_0_0_3px_var(--accent-surface)]; }
+  .workspace-ui-control:focus { @apply outline-hidden border-border-contrast bg-popover shadow-[0_0_0_3px_var(--accent-surface)]; }
   textarea.workspace-ui-control { @apply h-auto min-h-24 [resize:vertical]; }
   .workspace-ui-control.is-compact { @apply w-auto min-w-37 flex-initial h-8 min-h-8 pt-0 pr-7.5 pb-0 pl-2.5 rounded-[8px] text-xs leading-[30px]; }
   .workspace-ui-form-surface { @apply min-w-0 grid gap-3.5 p-4.5 border border-border rounded-2xl bg-card shadow-[none]; }
@@ -99,7 +120,7 @@
   .workspace-ui-tab:hover:not(.is-active) { @apply bg-hover text-foreground; }
   .workspace-ui-tab.is-active { @apply bg-accent text-accent-foreground font-semibold [box-shadow:var(--surface-highlight-inset),var(--shadow-sm)]; }
   .workspace-ui-tab-divider { @apply w-[1px] h-3.5 my-0 [margin-inline:3px] [flex:0_0_1px] bg-[color-mix(in_srgb,_var(--border-strong)_55%,_transparent)]; }
-  .workspace-ui-tab:focus-visible { @apply [outline:none] ring-2 ring-inset ring-primary/45; }
+  .workspace-ui-tab:focus-visible { @apply outline-hidden ring-2 ring-inset ring-primary/45; }
   .workspace-ui-tab:focus-visible:not(.is-active) { @apply bg-hover; }
   .workspace-tier2-method-pill {
     @apply inline-flex items-center h-8 py-0 [padding-inline:13px] rounded-full border border-border bg-popover text-content-secondary [font:inherit] text-xs font-medium cursor-pointer whitespace-nowrap;
@@ -125,7 +146,7 @@
   .ui-date-clear-btn:hover { @apply bg-hover text-foreground; }
   .ui-picker-quickbar { @apply flex flex-nowrap items-center gap-1.5 min-w-0; }
   .ui-picker-quick-input { @apply flex-auto min-w-0 h-8 py-0 px-2.5 rounded-[8px] border border-border bg-card text-foreground [font:inherit] text-[12.5px]; }
-  .ui-picker-quick-input:focus { @apply [outline:none] border-primary; }
+  .ui-picker-quick-input:focus { @apply outline-hidden border-primary; }
   .ui-picker-quick-btn { @apply flex-none h-8 py-0 px-2.5 rounded-[8px] border border-border bg-card text-primary-strong [font:inherit] text-[12px] font-bold whitespace-nowrap cursor-pointer; }
   .ui-picker-quick-btn:hover { @apply border-primary-strong; }
   .workspace-prompt-focus-pill { @apply py-1 px-2.5 rounded-full border border-border bg-card text-content-secondary [font:inherit] text-[12px] font-medium whitespace-nowrap shrink-0 cursor-pointer [transition:border-color_150ms_ease,_background-color_150ms_ease,_color_150ms_ease]; }

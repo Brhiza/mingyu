@@ -22,6 +22,16 @@ export interface DomainPreloadOptions {
 }
 
 const startedPreloadKeys = new Set<string>();
+let activeBackgroundPreloads = 0;
+let lastBackgroundPreloadErrorAt = 0;
+const BACKGROUND_PRELOAD_ERROR_WINDOW_MS = 250;
+
+export function isBackgroundPreloadErrorWindow(): boolean {
+  return activeBackgroundPreloads > 0 || (
+    lastBackgroundPreloadErrorAt > 0 &&
+    Date.now() - lastBackgroundPreloadErrorAt <= BACKGROUND_PRELOAD_ERROR_WINDOW_MS
+  );
+}
 
 /** 仅预热常用且无需加载天文星历分片的计算器。 */
 const IDLE_LIGHT_CALCULATOR_METHODS = new Set<string>([
@@ -47,6 +57,8 @@ export function canIdlePreloadCalculator(method: Method): boolean {
 
 export function resetPreloadCacheForTest(): void {
   startedPreloadKeys.clear();
+  activeBackgroundPreloads = 0;
+  lastBackgroundPreloadErrorAt = 0;
 }
 
 function runPreloadOnce(key: string, loader: () => Promise<unknown>): Promise<void> {
@@ -54,11 +66,16 @@ function runPreloadOnce(key: string, loader: () => Promise<unknown>): Promise<vo
     return Promise.resolve();
   }
   startedPreloadKeys.add(key);
+  activeBackgroundPreloads += 1;
   return loader()
     .then(() => undefined)
     .catch((err) => {
+      lastBackgroundPreloadErrorAt = Date.now();
       startedPreloadKeys.delete(key);
       warnDev('preload-scheduler', `预加载分片失败（${key}）`, err);
+    })
+    .finally(() => {
+      activeBackgroundPreloads = Math.max(0, activeBackgroundPreloads - 1);
     });
 }
 
@@ -79,10 +96,15 @@ function preloadResultAssets(
   opts?: { skipCalculator?: boolean },
 ): Promise<void> {
   void runPreloadOnce('view/ResultWorkbench', () => import('./components/result/ResultWorkbench'));
+  activeBackgroundPreloads += 1;
   return import('./components/result/preload-result')
     .then((module) => module.preloadResultWorkspace(method, opts))
     .catch((error) => {
+      lastBackgroundPreloadErrorAt = Date.now();
       warnDev('preload-scheduler', '预热结果页样式与盘面资源失败', error);
+    })
+    .finally(() => {
+      activeBackgroundPreloads = Math.max(0, activeBackgroundPreloads - 1);
     });
 }
 

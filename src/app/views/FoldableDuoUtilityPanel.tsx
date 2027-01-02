@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { APP_NAME } from '../../brand-config';
 import { Button } from '../../components/ui/button';
+import { useDialogFocusTrap } from '../../components/ui/dialog';
 import { cn } from '../../lib/utils';
 import { formatCaseBirthSummary, type PersonalCase } from '../../web/workspace/cases-store';
 
@@ -67,12 +68,15 @@ export function FoldableDuoUtilityPanel({
     ? cases.filter(item => `${item.name} ${item.birthPlace} ${item.year}-${item.month}-${item.day}`.toLowerCase().includes(keyword))
     : cases;
   const selectedCaseId = cases.some(item => item.id === activeCaseId) ? activeCaseId : null;
+  useDialogFocusTrap(utilityPanelRef);
 
   return (
     <div
       ref={utilityPanelRef}
       role="dialog"
+      aria-modal="true"
       aria-label="档案与快捷功能面板"
+      tabIndex={-1}
       className={cn(
         'workspace-duo-utility-panel ws-duo-glass ws-popover-in pointer-events-auto fixed z-960 flex flex-col overflow-hidden rounded-2xl',
         'right-[max(12px,env(safe-area-inset-right,0px))] bottom-[calc(66px+env(safe-area-inset-bottom,0px))]',
@@ -161,7 +165,7 @@ export function FoldableDuoUtilityPanel({
             autoComplete="off"
             placeholder="搜索档案…"
             aria-label="搜索可切换档案"
-            className="min-w-0 flex-1 bg-transparent text-xs outline-none"
+            className="min-w-0 flex-1 bg-transparent text-xs focus-visible:outline-hidden"
             value={caseQuery}
             onChange={event => onCaseQueryChange(event.target.value)}
           />

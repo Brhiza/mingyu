@@ -257,11 +257,13 @@ export const PersonFormCard = React.forwardRef<PersonFormCardHandle, PersonFormC
                     </FormField>
                   </div>
                 </div>
-                {!form.forcePrecise && <div className="workspace-ui-form-row flex flex-wrap items-center gap-x-5 gap-y-2">
-                  <Checkbox id={inputId('precise-birth-mode')} checked
-                    label="精准时间与出生地" onChange={(event) => togglePreciseMode(event.target.checked)} />
-                  <Checkbox id={inputId('true-solar-time')} checked={Boolean(person.useTrueSolarTime)}
-                    label="真太阳时校正" onChange={(event) => toggleSolarTime(event.target.checked)} />
+                {(!form.forcePrecise || form.canApplyChinaDst) && <div className="workspace-ui-form-row flex flex-wrap items-center gap-x-5 gap-y-2">
+                  {!form.forcePrecise && <>
+                    <Checkbox id={inputId('precise-birth-mode')} checked
+                      label="精准时间与出生地" onChange={(event) => togglePreciseMode(event.target.checked)} />
+                    <Checkbox id={inputId('true-solar-time')} checked={Boolean(person.useTrueSolarTime)}
+                      label="真太阳时校正" onChange={(event) => toggleSolarTime(event.target.checked)} />
+                  </>}
                   {form.canApplyChinaDst ? (
                     <Checkbox id={inputId('china-dst')} checked={Boolean(person.applyChinaDst)}
                       label="1986–1991中国夏令时校正" onChange={(event) => patch({ applyChinaDst: event.target.checked })} />

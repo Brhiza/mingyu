@@ -177,7 +177,7 @@
     border-color: color-mix(in srgb, var(--secondary-strong) 54%, var(--accent));
     @apply p-2;
     box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--surface-base) 56%, transparent), 0 8px 20px color-mix(in srgb, var(--accent) 14%, transparent);
-    background: radial-gradient(circle at 38% 32%, color-mix(in srgb, var(--accent-soft) 72%, #fff8eb), color-mix(in srgb, var(--secondary-soft) 82%, var(--surface-soft)));
+    background: radial-gradient(circle at 38% 32%, color-mix(in srgb, var(--accent-soft) 72%, var(--surface-elevated-strong)), color-mix(in srgb, var(--secondary-soft) 82%, var(--surface-soft)));
     transition: transform 0.15s ease, box-shadow 0.2s ease;
   }
   .mh-sound-gong small { font-size: 10.5px; @apply font-semibold text-content-secondary; }
@@ -295,7 +295,7 @@
   .card-table-split.is-complete .card-table-surface { @apply max-w-none; }
   .card-deck-fan-stage:focus-visible, .yarrow-mat-stalks:focus-visible { @apply outline-2 outline-primary; }
   .ssgw-cup-cushion.is-still { @apply pointer-events-none; }
-  .ssgw-altar-toolbar .ssgw-ritual-steps { @apply max-[680px]:hidden; }
+  .ssgw-altar-toolbar .ssgw-ritual-steps { @apply max-[679px]:hidden; }
   .ritual-mini-btn { @apply border-border bg-popover text-content-secondary hover:border-primary hover:text-primary-strong; }
   .sssb-recast-attempt .ritual-mini-btn.is-active, .sssb-bei-btn.is-active { @apply border-primary bg-accent text-accent-foreground; }
   .ritual-brand-text { @apply flex items-baseline gap-2 text-xs text-muted-foreground; }

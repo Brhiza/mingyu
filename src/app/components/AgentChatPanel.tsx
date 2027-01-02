@@ -218,7 +218,17 @@ export function AgentChatPanel({
     </div>}
     {!hasHero && <React.Suspense fallback={<WorkspaceSkeleton variant="chat" />}>
       <AgentChatMessages {...{ scrollRef, nearBottomRef, isHomeHero, hasMessages, brandSeal, session,
-        onOpenVisualResult, statusText, handleCopy }} copiedMsgId={copiedMsgId} />
+        onOpenVisualResult, statusText, handleCopy }} copiedMsgId={copiedMsgId}
+        onRetryMessage={canInteract && !isRunning && !isLocalRouting ? (msgId) => {
+          const idx = session.messages.findIndex((m) => m.id === msgId);
+          for (let i = idx - 1; i >= 0; i--) {
+            const candidate = session.messages[i];
+            if (candidate?.role === 'user' && candidate.content.trim()) {
+              void handleSubmit(candidate.content);
+              return;
+            }
+          }
+        } : undefined} />
     </React.Suspense>}
     <AgentChatComposer {...composer} />
   </section>;

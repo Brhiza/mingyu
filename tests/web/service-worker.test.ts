@@ -138,13 +138,15 @@ describe("service worker", () => {
     return asset('missing', 'text/plain', 404);
   }
 
-  const workerCode = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8')
-    .replace('__MINGYU_SW_VERSION__', VERSION);
+  const workerTemplate = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8');
 
   function startWorker(
     network: (url: string, init?: RequestInit) => Response | Promise<Response> = shellResponse,
-    options: { clients?: Array<{ id: string }> } = {},
+    options: { clients?: Array<{ id: string }>; assetOrigin?: string } = {},
   ) {
+    const workerCode = workerTemplate
+      .replace('__MINGYU_SW_VERSION__', VERSION)
+      .replace('__MINGYU_ASSET_ORIGIN__', () => options.assetOrigin ?? 'https://assets.example');
     const buckets = new Map<string, Map<string, Response>>();
     const listeners = new Map<string, (event: any) => void>();
     const requests: string[] = [];
@@ -339,6 +341,46 @@ describe("service worker", () => {
     assert.equal(liveSw.buckets.has('mingyu-v2-static-old'), false);
     assert.equal(liveSw.buckets.has('mingyu-v2-media-old'), false);
     assert.equal(liveSw.buckets.has(SHELL), true);
+
+    // Activate with multiple prior versions: keep only the latest prior version and delete older ones immediately.
+    const multiClients = [{ id: 'tab-a' }, { id: 'tab-b' }];
+    const multiSw = startWorker(() => {
+      throw new Error('offline');
+    }, { clients: multiClients });
+    multiSw.put('mingyu-v2-static-old1', '/assets/index-old1.js', asset('export {};', 'text/javascript'));
+    multiSw.put('mingyu-v2-runtime-old1', '/assets/chunk-old1.js', asset('export {};', 'text/javascript'));
+    multiSw.put('mingyu-v2-static-old2', '/assets/index-old2.js', asset('export {};', 'text/javascript'));
+    multiSw.put('mingyu-v2-runtime-old2', '/assets/chunk-old2.js', asset('export {};', 'text/javascript'));
+    multiSw.put('mingyu-v2-media-old2', '/cards/back.webp', asset(new Uint8Array([1]), 'image/webp'));
+    await multiSw.dispatch('activate');
+    assert.equal(multiSw.buckets.has('mingyu-v2-static-old1'), false);
+    assert.equal(multiSw.buckets.has('mingyu-v2-runtime-old1'), false);
+    assert.equal(multiSw.buckets.has('mingyu-v2-static-old2'), true);
+    assert.equal(multiSw.buckets.has('mingyu-v2-runtime-old2'), true);
+    assert.equal(multiSw.buckets.has('mingyu-v2-media-old2'), true);
+
+    const pruneFrom = (sourceId: string, leaving: boolean) => new Promise<{ removed?: number }>((resolve) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = ({ data }) => {
+        channel.port1.close();
+        channel.port2.close();
+        resolve(data as { removed?: number });
+      };
+      void multiSw.dispatch('message', {
+        data: leaving ? { type: 'PRUNE_OBSOLETE_CACHES', leaving: true } : { type: 'PRUNE_OBSOLETE_CACHES' },
+        source: { id: sourceId },
+        ports: [channel.port2],
+      });
+    });
+    // Non-leaving heartbeat from an open retained tab must preserve its caches.
+    assert.equal((await pruneFrom('tab-a', false)).removed, 0);
+    // Leaving tab-a still keeps caches while tab-b remains open.
+    assert.equal((await pruneFrom('tab-a', true)).removed, 0);
+    multiClients.shift();
+    // Last retained tab leaving via pagehide excludes event.source.id and prunes immediately.
+    assert.equal((await pruneFrom('tab-b', false)).removed, 0);
+    assert.equal((await pruneFrom('tab-b', true)).removed, 3);
+    assert.equal(multiSw.buckets.has('mingyu-v2-static-old2'), false);
   });
 
   test('offline navigation and manifest use the installed shell while API, MCP, and downloads bypass caching', async () => {
@@ -546,6 +588,57 @@ describe("service worker", () => {
     const navFallback = await sw.fetch('/chart', { mode: 'navigate' });
     assert.equal(await navFallback?.text(), HTML);
     assert.ok(canceled.includes('nav-503'));
+
+    // Navigation 408/429 and non-HTML 4xx must fall back to the offline shell; HTML 404 passes through.
+    let navInstalled = false;
+    const navSw = startWorker((url) => {
+      if (url === '/timeout') return asset('timeout', 'text/html', 408);
+      if (url === '/ratelimit') return asset('slow down', 'text/html', 429);
+      if (url === '/api-like-404') return asset('{"error":"missing"}', 'application/json', 404);
+      if (url === '/html-404') return asset('<h1>not found</h1>', 'text/html', 404);
+      if (navInstalled && url === '/favicon.png') return asset('missing', 'text/plain', 404);
+      return shellResponse(url);
+    });
+    await navSw.dispatch('install');
+    navInstalled = true;
+    assert.equal(await (await navSw.fetch('/timeout', { mode: 'navigate' }))?.text(), HTML);
+    assert.equal(await (await navSw.fetch('/ratelimit', { mode: 'navigate' }))?.text(), HTML);
+    assert.equal(await (await navSw.fetch('/api-like-404', { mode: 'navigate' }))?.text(), HTML);
+    const real404 = await navSw.fetch('/html-404', { mode: 'navigate' });
+    assert.equal(real404?.status, 404);
+    assert.equal(await real404?.text(), '<h1>not found</h1>');
+    assert.equal((await navSw.fetch('/favicon.png'))?.status, 404);
+
+    // Remote image proxy enforces allowlisted origin and 8MB streaming limit.
+    const evilSource = `https://evil.example/divination-themes/jade/logo.webp?asset=${hash}`;
+    assert.equal((await sw.fetch('/_mingyu/remote-image?src=' + encodeURIComponent(evilSource), { destination: 'image' }))?.status, 404);
+    const closedSw = startWorker(() => { throw new Error('must not fetch'); }, { assetOrigin: '' });
+    assert.equal((await closedSw.fetch(proxy, { destination: 'image' }))?.status, 404);
+    assert.deepEqual(closedSw.requests, []);
+
+    const bigSource = `https://assets.example/divination-themes/jade/banner.webp?asset=${hash}`;
+    const bigHeaderSw = startWorker(() => new Response(new Uint8Array(1), {
+      status: 200,
+      headers: { 'content-type': 'image/webp', 'content-length': String(8 * 1024 * 1024 + 1) },
+    }));
+    assert.equal((await bigHeaderSw.fetch('/_mingyu/remote-image?src=' + encodeURIComponent(bigSource), { destination: 'image' }))?.status, 404);
+
+    let streamCanceled = false;
+    let sentChunks = 0;
+    const bigStreamSw = startWorker(() => new Response(new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sentChunks >= 10) {
+          controller.close();
+          return;
+        }
+        sentChunks++;
+        controller.enqueue(new Uint8Array(1024 * 1024));
+      },
+      cancel() { streamCanceled = true; },
+    }, { highWaterMark: 0 }), { status: 200, headers: { 'content-type': 'image/webp' } }));
+    assert.equal((await bigStreamSw.fetch('/_mingyu/remote-image?src=' + encodeURIComponent(bigSource), { destination: 'image' }))?.status, 404);
+    assert.equal(streamCanceled, true);
+    assert.equal(sentChunks, 9);
 
     // Corrupted retained-builds metadata must resolve prune with 0 instead of rejecting.
     sw.put(SHELL, '/_mingyu/retained-builds', asset('{"retained":"not-array","clientIds":null}', 'application/json'));
@@ -2173,6 +2266,8 @@ describe("card studios settings and offline", () => {
   function serviceWorker(cacheStorage: CacheStorage, fetcher: typeof fetch, dataPrefixes: string[] = []) {
     const listeners = new Map<string, (event: Record<string, unknown>) => void>();
     vm.runInNewContext(readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8')
+      .replace('__MINGYU_SW_VERSION__', 'legacy01')
+      .replace('__MINGYU_ASSET_ORIGIN__', 'https://assets.example')
       .replace("'__MINGYU_PRECACHE_ASSETS__'", "['/assets/current.js']")
       .replace("'__MINGYU_DATA_PREFIXES__'", JSON.stringify(dataPrefixes))
       .replace("'__MINGYU_CARD_BACKS__'", "['/cards/runes/back.webp']"), {

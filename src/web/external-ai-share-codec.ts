@@ -41,16 +41,20 @@ export const DEFAULT_EXTERNAL_AI_CLIENTS: readonly ExternalAiClientConfig[] = EX
     id, label, appUrl, webUrl, enabled, builtIn: true,
   }));
 
-const UNSAFE_SCHEME_RE = /^(javascript|data|vbscript|file):/i;
-const VALID_SCHEME_RE = /^[a-z][a-z0-9+.-]{1,23}:\/\//i;
+const VALID_SCHEME_RE = /^([a-z][a-z0-9+.-]{1,23}):\/\//i;
 const WEB_SCHEME_RE = /^https?:\/\//i;
+const ALLOWED_EXTERNAL_APP_SCHEMES = new Set<string>([
+  ...EXTERNAL_CLIENT_PRESETS.map((preset) => preset.appUrl.slice(0, preset.appUrl.indexOf(':') + 1).toLowerCase()),
+  'chatglm:',
+  'perplexity:',
+  'poe:',
+]);
 
 const trimText = (value: unknown): string => typeof value === 'string' ? value.trim() : '';
 
-export function isSafeExternalClientUrl(rawUrl: string): boolean {
+export function isSafeExternalWebUrl(rawUrl: string): boolean {
   const trimmed = rawUrl.trim();
-  if (/[\s\u0000-\u001f\u007f<>"'`\\]/.test(trimmed) || UNSAFE_SCHEME_RE.test(trimmed) || !VALID_SCHEME_RE.test(trimmed)) return false;
-  if (!WEB_SCHEME_RE.test(trimmed)) return true;
+  if (/[\s\u0000-\u001f\u007f<>"'`\\]/.test(trimmed) || !WEB_SCHEME_RE.test(trimmed)) return false;
   try {
     return Boolean(new URL(trimmed).hostname);
   } catch {
@@ -58,14 +62,16 @@ export function isSafeExternalClientUrl(rawUrl: string): boolean {
   }
 }
 
-export function isSafeExternalWebUrl(rawUrl: string): boolean {
-  const trimmed = rawUrl.trim();
-  return WEB_SCHEME_RE.test(trimmed) && isSafeExternalClientUrl(trimmed);
-}
-
 export function isSafeExternalAppUrl(rawUrl: string): boolean {
   const trimmed = rawUrl.trim();
-  return !WEB_SCHEME_RE.test(trimmed) && isSafeExternalClientUrl(trimmed);
+  if (/[\s\u0000-\u001f\u007f<>"'`\\]/.test(trimmed) || WEB_SCHEME_RE.test(trimmed)) return false;
+  const match = trimmed.match(VALID_SCHEME_RE);
+  if (!match) return false;
+  return ALLOWED_EXTERNAL_APP_SCHEMES.has(`${match[1]!.toLowerCase()}:`);
+}
+
+export function isSafeExternalClientUrl(rawUrl: string): boolean {
+  return isSafeExternalWebUrl(rawUrl) || isSafeExternalAppUrl(rawUrl);
 }
 
 export function createDefaultExternalAiQuickJumpSettings(): ExternalAiQuickJumpSettings {

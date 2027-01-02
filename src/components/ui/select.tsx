@@ -272,6 +272,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
               'aria-labelledby': ariaLabelledBy,
             }}
             accessibleTitle={accessibleTitle}
+            options={parsedOptions}
             groupedOptions={groupedOptions}
             currentValue={currentValue}
             highlightedIdx={highlightedIdx}

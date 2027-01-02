@@ -42,6 +42,7 @@
 
 /openapi.json
   Cache-Control: no-cache
+  Access-Control-Allow-Origin: *
 
 /llms.txt
   Cache-Control: no-cache

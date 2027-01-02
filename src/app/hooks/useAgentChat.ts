@@ -38,10 +38,17 @@ export function useAgentChat({
     });
   }
   const controller = controllerRef.current;
-  controller.updateOptions({ activeRoute, activeDomainHint, personalCases, onlineAiActive });
 
   const [snapshot, setSnapshot] = React.useState<AgentChatViewSnapshot>(() => controller.getSnapshot());
-  controller.setSnapshotListener(setSnapshot);
+  const useSyncEffect = typeof React.useLayoutEffect === 'function' ? React.useLayoutEffect : React.useEffect;
+
+  useSyncEffect(() => {
+    controller.updateOptions({ activeRoute, activeDomainHint, personalCases, onlineAiActive });
+  }, [controller, activeRoute, activeDomainHint, personalCases, onlineAiActive]);
+
+  useSyncEffect(() => {
+    controller.setSnapshotListener(setSnapshot);
+  }, [controller, setSnapshot]);
 
   const activeAgentSession = controller.getActiveSession();
 

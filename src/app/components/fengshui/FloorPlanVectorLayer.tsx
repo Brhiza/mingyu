@@ -29,10 +29,10 @@ export interface FloorPlanVectorLayerProps {
 }
 
 type DragAction =
-  | { kind: 'moveRoom'; id: string; startX: number; startY: number; origX: number; origY: number }
-  | { kind: 'resizeRoom'; id: string; startX: number; startY: number; origW: number; origH: number }
-  | { kind: 'moveOpening'; id: string; startX: number; startY: number; x1: number; y1: number; x2: number; y2: number }
-  | { kind: 'freehand'; points: VectorPoint[] };
+  | { kind: 'moveRoom'; pointerId: number; id: string; startX: number; startY: number; origX: number; origY: number }
+  | { kind: 'resizeRoom'; pointerId: number; id: string; startX: number; startY: number; origW: number; origH: number }
+  | { kind: 'moveOpening'; pointerId: number; id: string; startX: number; startY: number; x1: number; y1: number; x2: number; y2: number }
+  | { kind: 'freehand'; pointerId: number; points: VectorPoint[] };
 
 export function FloorPlanVectorLayer({
   plan,
@@ -44,8 +44,24 @@ export function FloorPlanVectorLayer({
   onChangePlan,
   onToolDone,
 }: FloorPlanVectorLayerProps) {
+  const hazardArrowId = React.useId();
   const svgRef = React.useRef<SVGSVGElement | null>(null);
   const [drag, setDrag] = React.useState<DragAction | null>(null);
+  const [draftPlan, setDraftPlan] = React.useState<FloorPlanVectorPlan | null>(null);
+  const draftPlanRef = React.useRef<FloorPlanVectorPlan | null>(null);
+  const activePlan = draftPlan ?? plan;
+
+  const setDraft = (next: FloorPlanVectorPlan | null) => {
+    draftPlanRef.current = next;
+    setDraftPlan(next);
+  };
+
+  const commitDraftAndReset = () => {
+    const latest = draftPlanRef.current;
+    setDraft(null);
+    setDrag(null);
+    if (latest) onChangePlan(latest);
+  };
 
   const toPct = (clientX: number, clientY: number): VectorPoint | null => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -65,7 +81,7 @@ export function FloorPlanVectorLayer({
   };
 
   const handleBackgroundDown = (event: React.PointerEvent<SVGSVGElement>) => {
-    if (disabled) return;
+    if (disabled || drag) return;
     const pt = toPct(event.clientX, event.clientY);
     if (!pt) return;
 
@@ -73,7 +89,7 @@ export function FloorPlanVectorLayer({
       event.preventDefault();
       event.stopPropagation();
       capturePointer(event.pointerId);
-      setDrag({ kind: 'freehand', points: [pt] });
+      setDrag({ kind: 'freehand', pointerId: event.pointerId, points: [pt] });
       return;
     }
 
@@ -95,19 +111,19 @@ export function FloorPlanVectorLayer({
   };
 
   const handlePointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
-    if (!drag || disabled) return;
+    if (!drag || disabled || event.pointerId !== drag.pointerId) return;
     const pt = toPct(event.clientX, event.clientY);
     if (!pt) return;
 
     if (drag.kind === 'freehand') {
-      setDrag((prev) => (prev?.kind === 'freehand' ? { kind: 'freehand', points: [...prev.points, pt] } : prev));
+      setDrag((prev) => (prev?.kind === 'freehand' && prev.pointerId === event.pointerId ? { ...prev, points: [...prev.points, pt] } : prev));
       return;
     }
 
     const dx = pt.x - drag.startX;
     const dy = pt.y - drag.startY;
     if (drag.kind === 'moveRoom') {
-      onChangePlan({
+      setDraft({
         ...plan,
         rooms: plan.rooms.map((r) =>
           r.id === drag.id
@@ -120,7 +136,7 @@ export function FloorPlanVectorLayer({
         ),
       });
     } else if (drag.kind === 'resizeRoom') {
-      onChangePlan({
+      setDraft({
         ...plan,
         rooms: plan.rooms.map((r) =>
           r.id === drag.id
@@ -133,16 +149,22 @@ export function FloorPlanVectorLayer({
         ),
       });
     } else if (drag.kind === 'moveOpening') {
-      onChangePlan({
+      const minDx = -Math.min(drag.x1, drag.x2);
+      const maxDx = 100 - Math.max(drag.x1, drag.x2);
+      const minDy = -Math.min(drag.y1, drag.y2);
+      const maxDy = 100 - Math.max(drag.y1, drag.y2);
+      const cdx = clamp(dx, minDx, maxDx);
+      const cdy = clamp(dy, minDy, maxDy);
+      setDraft({
         ...plan,
         openings: plan.openings.map((o) =>
           o.id === drag.id
             ? {
                 ...o,
-                x1: snapHalf(clamp(drag.x1 + dx, 0, 100)),
-                y1: snapHalf(clamp(drag.y1 + dy, 0, 100)),
-                x2: snapHalf(clamp(drag.x2 + dx, 0, 100)),
-                y2: snapHalf(clamp(drag.y2 + dy, 0, 100)),
+                x1: snapHalf(drag.x1 + cdx),
+                y1: snapHalf(drag.y1 + cdy),
+                x2: snapHalf(drag.x2 + cdx),
+                y2: snapHalf(drag.y2 + cdy),
               }
             : o,
         ),
@@ -150,8 +172,8 @@ export function FloorPlanVectorLayer({
     }
   };
 
-  const handlePointerUp = () => {
-    if (!drag) return;
+  const handlePointerUp = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
     if (drag.kind === 'freehand') {
       const nextRoom = buildRoomFromFreehand(drag.points, plan.rooms.length);
       if (nextRoom) {
@@ -163,11 +185,19 @@ export function FloorPlanVectorLayer({
         onSelectId(nextRoom.id);
         onToolDone?.();
       }
+      setDraft(null);
+      setDrag(null);
+      return;
     }
-    setDrag(null);
+    commitDraftAndReset();
   };
 
-  const outlinePoints = plan.outline.map((p) => `${p.x},${p.y}`).join(' ');
+  const handlePointerCancel = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    commitDraftAndReset();
+  };
+
+  const outlinePoints = activePlan.outline.map((p) => `${p.x},${p.y}`).join(' ');
   const isDrawingMode = tool !== 'select';
 
   return (
@@ -183,17 +213,17 @@ export function FloorPlanVectorLayer({
       onPointerDown={handleBackgroundDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      onPointerCancel={() => setDrag(null)}
-      onLostPointerCapture={() => setDrag(null)}
+      onPointerCancel={handlePointerCancel}
+      onLostPointerCapture={handlePointerCancel}
     >
       <defs>
-        <marker id="fs-hazard-arrow" viewBox="0 0 6 6" refX="4.5" refY="3" markerWidth="4" markerHeight="4" orient="auto-start-reverse">
+        <marker id={hazardArrowId} viewBox="0 0 6 6" refX="4.5" refY="3" markerWidth="4" markerHeight="4" orient="auto-start-reverse">
           <path d="M 0 1 L 5 3 L 0 5 z" fill="#dc2626" />
         </marker>
       </defs>
 
       {/* Outer house footprint */}
-      {plan.outline.length >= 3 && (
+      {activePlan.outline.length >= 3 && (
         <polygon
           points={outlinePoints}
           fill="rgba(255, 255, 255, 0.12)"
@@ -231,7 +261,7 @@ export function FloorPlanVectorLayer({
       ))}
 
       {/* Editable rooms */}
-      {plan.rooms.map((room) => {
+      {activePlan.rooms.map((room) => {
         const meta = getVectorRoomMeta(room.kind);
         const isSelected = room.id === selectedId;
         return (
@@ -239,13 +269,13 @@ export function FloorPlanVectorLayer({
             key={room.id}
             className={!disabled && tool === 'select' ? 'cursor-move' : undefined}
             onPointerDown={(event) => {
-              if (disabled || tool !== 'select') return;
+              if (disabled || tool !== 'select' || drag) return;
               const pt = toPct(event.clientX, event.clientY);
               if (!pt) return;
               event.stopPropagation();
               onSelectId(room.id);
               capturePointer(event.pointerId);
-              setDrag({ kind: 'moveRoom', id: room.id, startX: pt.x, startY: pt.y, origX: room.x, origY: room.y });
+              setDrag({ kind: 'moveRoom', pointerId: event.pointerId, id: room.id, startX: pt.x, startY: pt.y, origX: room.x, origY: room.y });
             }}
           >
             <rect
@@ -281,11 +311,12 @@ export function FloorPlanVectorLayer({
                 strokeWidth="0.4"
                 className="cursor-nwse-resize"
                 onPointerDown={(event) => {
+                  if (drag) return;
                   const pt = toPct(event.clientX, event.clientY);
                   if (!pt) return;
                   event.stopPropagation();
                   capturePointer(event.pointerId);
-                  setDrag({ kind: 'resizeRoom', id: room.id, startX: pt.x, startY: pt.y, origW: room.width, origH: room.height });
+                  setDrag({ kind: 'resizeRoom', pointerId: event.pointerId, id: room.id, startX: pt.x, startY: pt.y, origW: room.width, origH: room.height });
                 }}
               />
             )}
@@ -294,7 +325,7 @@ export function FloorPlanVectorLayer({
       })}
 
       {/* Openings: mainDoor / roomDoor / balconyDoor / window */}
-      {plan.openings.map((op) => {
+      {activePlan.openings.map((op) => {
         const isSelected = op.id === selectedId;
         const color =
           op.kind === 'mainDoor'
@@ -311,13 +342,13 @@ export function FloorPlanVectorLayer({
             key={op.id}
             className={!disabled && tool === 'select' ? 'cursor-grab' : undefined}
             onPointerDown={(event) => {
-              if (disabled || tool !== 'select') return;
+              if (disabled || tool !== 'select' || drag) return;
               const pt = toPct(event.clientX, event.clientY);
               if (!pt) return;
               event.stopPropagation();
               onSelectId(op.id);
               capturePointer(event.pointerId);
-              setDrag({ kind: 'moveOpening', id: op.id, startX: pt.x, startY: pt.y, x1: op.x1, y1: op.y1, x2: op.x2, y2: op.y2 });
+              setDrag({ kind: 'moveOpening', pointerId: event.pointerId, id: op.id, startX: pt.x, startY: pt.y, x1: op.x1, y1: op.y1, x2: op.x2, y2: op.y2 });
             }}
           >
             <line
@@ -365,7 +396,7 @@ export function FloorPlanVectorLayer({
               stroke="#dc2626"
               strokeWidth="0.6"
               strokeDasharray="1.8 1.2"
-              markerEnd="url(#fs-hazard-arrow)"
+              markerEnd={`url(#${hazardArrowId})`}
             />
           </g>
         ) : (

@@ -1,18 +1,18 @@
 @layer components.base {
-  .divination-group-shell { @apply grid min-w-0 gap-3 max-[680px]:gap-2; }
+  .divination-group-shell { @apply grid min-w-0 gap-3 max-[679px]:gap-2; }
   .divination-group-stage { @apply w-full min-w-0; }
   :is(.card-table-split, .ssgw-altar-split, .live-chart-split) { grid-template-columns: minmax(0, 1fr); @apply gap-3; }
   .divination-sub-nav { @apply border-b border-border; }
   .divination-sub-track {
-    @apply flex w-full items-center justify-center gap-1.5 overflow-x-auto [scrollbar-width:none] max-[680px]:justify-start max-[680px]:gap-0.5;
+    @apply flex w-full items-center justify-center gap-1.5 overflow-x-auto [scrollbar-width:none] max-[679px]:justify-start max-[679px]:gap-0.5;
   }
   .divination-sub-tab {
-    @apply relative shrink-0 cursor-pointer whitespace-nowrap px-3.5 pt-1.5 pb-2 text-sm font-semibold text-muted-foreground hover:text-foreground max-[680px]:grow max-[680px]:px-2 max-[680px]:text-xs;
+    @apply relative shrink-0 cursor-pointer whitespace-nowrap px-3.5 pt-1.5 pb-2 text-sm font-semibold text-muted-foreground hover:text-foreground max-[679px]:grow max-[679px]:px-2 max-[679px]:text-xs;
   }
   .divination-sub-tab.is-active {
     @apply font-bold text-primary-strong after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary-strong;
   }
-  .divination-sub-nav[data-count='2'] .divination-sub-tab { @apply max-[680px]:basis-0; }
+  .divination-sub-nav[data-count='2'] .divination-sub-tab { @apply max-[679px]:basis-0; }
   .live-dock-guide-box { @apply grid gap-2; }
   .live-dock-guide-drawer { @apply grid gap-2.5 pt-2; }
   .live-dock-guide-pills-row { @apply grid gap-1.5; }
@@ -37,7 +37,7 @@
   .divination-prompt-dock .live-dock-ai-msg.is-user { max-width: 85%; justify-self: flex-end; @apply rounded-2xl rounded-br-sm border border-border-contrast bg-accent/80 px-3.5 py-2 text-[13.5px] leading-[1.55] text-foreground; }
   .divination-prompt-dock .live-dock-backdrop {
     @apply fixed inset-0;
-    z-index: 1590;
+    z-index: 1640;
     @apply bg-scrim;
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
@@ -61,7 +61,7 @@
     bottom: 12px;
     height: calc(100dvh - 24px);
     left: calc(1 / 2 * 100%);
-    z-index: 1600;
+    z-index: 1650;
     width: min(880px, calc(100vw - 24px));
     translate: -50% 0;
   }

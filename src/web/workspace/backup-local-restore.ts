@@ -1,7 +1,7 @@
 import { decodeHouseProfilesStore, PROFILES_STORAGE_KEY } from './fengshui-store';
 import { decodeSingleReadings, MAX_STORED_SINGLE_READINGS, SINGLE_READINGS_STORAGE_KEY } from './single-reading-storage';
 import { COMPAT_SYSTEMS_STORAGE_KEY, HECAN_STORAGE_KEY } from './system-preference-keys';
-import { ROUTER_METHOD_COUNTS_KEY } from '../../router-model/local-preferences';
+import { ROUTER_METHOD_COUNTS_KEY, ROUTER_SETTINGS_STORAGE_KEY } from '../../router-model/local-preferences';
 import { DAILY_HEXAGRAM_STORAGE_KEY, FORTUNE_REPORT_STORAGE_KEY, mergeFortuneReports, sanitizeFortuneReports } from './fortune-storage';
 import { applyWorkspaceTheme, applyWuxingColorMode, BACKUP_SETTINGS_RESTORED_EVENT, DISPLAY_THEME_MODE_STORAGE_KEY, DRAWER_PINNED_STORAGE_KEY, initSavedDisplayThemeMode, readWorkspacePreferences, WORKSPACE_PREFERENCES_STORAGE_KEY, } from './workspace-preferences';
 import { loadExternalAiQuickJumpSettings } from '../external-ai-share';
@@ -16,7 +16,7 @@ import { ACTIVE_CASE_ID_STORAGE_KEY, COMPATIBILITY_RECORDS_STORAGE_KEY, DIVINATI
 import { getHistoryLocalStorage, readLocalValueStrict, writeLocalValue } from './history-tx';
 import { warnDev } from '../../lib/dev-log';
 import { expectsFloorPlanImage } from './floor-plan-backup';
-import { BACKUP_ARRAY_KEYS, BACKUP_OBJECT_KEYS, BACKUP_SCALAR_KEYS, compatibilityArchive, decodeArchiveRows, emptyImportSummary, parseBackupArray, parseBackupObject, personalArchive, readBackupObject, readIncomingArray, validateStructuredSetting, type LocalDataImportSummary } from './backup-validation';
+import { BACKUP_ARRAY_KEYS, BACKUP_OBJECT_KEYS, BACKUP_SCALAR_KEYS, compatibilityArchive, decodeArchiveRows, emptyImportSummary, isSafeRouterMethodCountKey, parseBackupArray, parseBackupObject, personalArchive, readBackupObject, readIncomingArray, validateStructuredSetting, type LocalDataImportSummary } from './backup-validation';
 
 type StructuredSettingMergeContext = {
   key: string;
@@ -68,22 +68,59 @@ const STRUCTURED_SETTING_MERGERS: Readonly<Record<string, (ctx: StructuredSettin
   },
   [DAILY_HEXAGRAM_STORAGE_KEY]: ({ key, parsed, storage }) => {
     const local = readBackupObject(key, storage);
-    return local && validateStructuredSetting(key, local) && String(local.date) >= String(parsed.date)
+    const clean = {
+      date: String(parsed.date),
+      name: String(parsed.name).trim(),
+      promptText: String(parsed.promptText),
+      drawnAt: Number(parsed.drawnAt),
+    };
+    return local && validateStructuredSetting(key, local) && String(local.date) >= clean.date
       ? { skip: true }
-      : { value: JSON.stringify(parsed) };
+      : { value: JSON.stringify(clean) };
+  },
+  [WORKSPACE_PREFERENCES_STORAGE_KEY]: ({ parsed }) => {
+    const allowed = [
+      'theme', 'defaultChartFeature', 'defaultDivinationFeature',
+      'shenshaSortMode', 'shenshaLabelMode', 'wuxingColorMode',
+      'tenGodDisplayMode', 'baziDefaultColumns',
+    ] as const;
+    const clean: Record<string, unknown> = {};
+    for (const field of allowed) {
+      if (Object.hasOwn(parsed, field) && parsed[field] !== undefined) clean[field] = parsed[field];
+    }
+    return { value: JSON.stringify(clean) };
+  },
+  [ROUTER_SETTINGS_STORAGE_KEY]: ({ parsed }) => {
+    const allowed = [
+      'preferredChart', 'preferredDivination', 'disabledMethods',
+      'traditionPref', 'preferenceWeight', 'learnFromHistory',
+    ] as const;
+    const clean: Record<string, unknown> = {};
+    for (const field of allowed) {
+      if (Object.hasOwn(parsed, field) && parsed[field] !== undefined) {
+        clean[field] = field === 'disabledMethods' && Array.isArray(parsed[field])
+          ? parsed[field].slice(0, 120)
+          : parsed[field];
+      }
+    }
+    return { value: JSON.stringify(clean) };
   },
   [ROUTER_METHOD_COUNTS_KEY]: ({ key, parsed, storage }) => {
     const current = readBackupObject(key, storage) ?? { counts: {}, updatedAt: '' };
     if (!validateStructuredSetting(key, current)) throw new Error();
-    const counts = { ...current.counts as Record<string, number> };
-    for (const [method, count] of Object.entries(parsed.counts as Record<string, number>)) {
-      Object.defineProperty(counts, method, {
-        value: Math.max(Object.hasOwn(counts, method) ? counts[method]! : 0, count),
-        enumerable: true,
-        configurable: true,
-      });
+    const counts: Record<string, number> = Object.create(null) as Record<string, number>;
+    for (const [method, count] of Object.entries(current.counts as Record<string, number>)) {
+      if (isSafeRouterMethodCountKey(method)) counts[method] = count;
     }
-    return { value: JSON.stringify({ counts, updatedAt: [current.updatedAt, parsed.updatedAt].sort().at(-1) }) };
+    for (const [method, count] of Object.entries(parsed.counts as Record<string, number>)) {
+      if (!isSafeRouterMethodCountKey(method)) continue;
+      counts[method] = Math.max(Object.hasOwn(counts, method) ? counts[method]! : 0, count);
+    }
+    const mergedCounts: Record<string, number> = {};
+    for (const [method, count] of Object.entries(counts)) {
+      Object.defineProperty(mergedCounts, method, { value: count, enumerable: true, configurable: true });
+    }
+    return { value: JSON.stringify({ counts: mergedCounts, updatedAt: [current.updatedAt, parsed.updatedAt].sort().at(-1) }) };
   },
 };
 
@@ -174,7 +211,11 @@ export function restoreLocalItems(
       }
       if ((key === DISPLAY_THEME_MODE_STORAGE_KEY && rawValue !== 'auto' && rawValue !== 'light' && rawValue !== 'dark') ||
           (key === DRAWER_PINNED_STORAGE_KEY && rawValue !== '0' && rawValue !== '1') ||
-          (key === AGENT_ACTIVE_SESSION_KEY && !rawValue.trim())) throw new Error();
+          (key === AGENT_ACTIVE_SESSION_KEY && (!rawValue.trim() || !(() => {
+            const rawSessions = readLocalValueStrict(AGENT_SESSIONS_STORAGE_KEY, storage);
+            const sessions = rawSessions ? parseJsonArray(rawSessions) : null;
+            return Boolean(sessions?.some((row) => row && typeof row === 'object' && (row as { id?: unknown }).id === rawValue));
+          })()))) throw new Error();
 
       let value = rawValue;
       let rules: ReturnType<typeof normalizeGlobalRules> | undefined;

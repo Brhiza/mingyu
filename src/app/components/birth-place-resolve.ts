@@ -34,8 +34,12 @@ export function districtOffsetTag(district: CascadeDistrictOption, date: string)
 }
 
 export function customBirthPlaceSelection(customOffset: number, customName: string, customLongitude: string, customLatitude: string) {
-  const lon = Math.max(-180, Math.min(180, Number.parseFloat(customLongitude) || defaultLongitudeForOffset(customOffset)));
-  const lat = Math.max(-90, Math.min(90, Number.parseFloat(customLatitude) || 35));
+  const lonRaw = customLongitude.trim();
+  const latRaw = customLatitude.trim();
+  const parsedLon = lonRaw === '' ? Number.NaN : Number(lonRaw);
+  const parsedLat = latRaw === '' ? Number.NaN : Number(latRaw);
+  const lon = Math.max(-180, Math.min(180, Number.isFinite(parsedLon) ? parsedLon : defaultLongitudeForOffset(customOffset)));
+  const lat = Math.max(-90, Math.min(90, Number.isFinite(parsedLat) ? parsedLat : 35));
   const label = customName.trim() || `${formatUtcOffsetTag(customOffset)} 地方时`;
   return {
     displayName: label,

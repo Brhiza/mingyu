@@ -1352,4 +1352,11 @@ describe("wave 3 ui a11y and css hygiene", () => {
     assert.ok(cleared >= 3);
     r3.dispose();
   });
+
+  test('自选时区经纬度为 0 时保留零度坐标而非被 falsy 回退篡改', async () => {
+    const { customBirthPlaceSelection } = await import('../../src/app/components/birth-place-resolve');
+    const selected = customBirthPlaceSelection(1, '本初子午线赤道', '0', '0');
+    assert.equal(selected.longitude, 0);
+    assert.equal(selected.latitude, 0);
+  });
 });

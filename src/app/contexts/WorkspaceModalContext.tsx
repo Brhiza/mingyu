@@ -62,17 +62,27 @@ export interface TermModalSession {
   fallback?: TermModalFallback;
 }
 
+export interface DetailModalSession {
+  key: number;
+  dismiss: () => void;
+}
+
 export interface WorkspaceModalSnapshot {
   place: PlaceModalSession | null;
   inspiration: InspirationModalSession | null;
   term: TermModalSession | null;
-  detail: { key: number; dismiss: () => void } | null;
+  detail: readonly DetailModalSession[];
+}
+
+export function hasOpenWorkspacePortalModal(snapshot: WorkspaceModalSnapshot): boolean {
+  return Boolean(snapshot.place || snapshot.inspiration || snapshot.term || snapshot.detail.length > 0);
 }
 
 type ModalKind = keyof WorkspaceModalSnapshot;
-const empty: WorkspaceModalSnapshot = { place: null, inspiration: null, term: null, detail: null };
+const empty: WorkspaceModalSnapshot = { place: null, inspiration: null, term: null, detail: [] };
 const fallbackActions: WorkspaceModalActions = {
   getSnapshot: () => empty,
+  subscribe: () => () => {},
   openPlace: () => 0,
   openInspiration: () => 0,
   openTerm: () => {},
@@ -85,6 +95,7 @@ type InspirationOptions = Omit<InspirationModalSession, 'key'>;
 
 interface WorkspaceModalActions {
   getSnapshot: () => WorkspaceModalSnapshot;
+  subscribe: (listener: () => void) => () => void;
   openPlace: (options: BirthPlaceModalOptions) => number;
   openInspiration: (options: InspirationOptions) => number;
   openTerm: (query: string, fallback?: TermModalFallback) => void;
@@ -103,20 +114,35 @@ export function WorkspaceModalProvider({ children }: React.PropsWithChildren) {
   const [snapshot, setSnapshot] = React.useState(empty);
   const current = React.useRef(empty);
   const sequence = React.useRef(0);
+  const listeners = React.useRef(new Set<() => void>());
   const actions = React.useMemo<WorkspaceModalActions>(() => {
     function update(next: WorkspaceModalSnapshot) {
       current.current = next;
       setSnapshot(next);
+      for (const listener of [...listeners.current]) listener();
     }
     function close(kind: ModalKind, key?: number) {
+      if (kind === 'detail') {
+        const stack = current.current.detail;
+        const target = key !== undefined ? stack.find((item) => item.key === key) : stack[stack.length - 1];
+        if (!target) return;
+        update({ ...current.current, detail: stack.filter((item) => item.key !== target.key) });
+        target.dismiss();
+        return;
+      }
       const session = current.current[kind];
       if (!session || (key !== undefined && session.key !== key)) return;
       update({ ...current.current, [kind]: null });
       if ('options' in session) session.options.onClose?.();
-      if ('dismiss' in session) session.dismiss();
     }
     return {
       getSnapshot: () => current.current,
+      subscribe: (listener) => {
+        listeners.current.add(listener);
+        return () => {
+          listeners.current.delete(listener);
+        };
+      },
       openPlace: (options) => {
         const key = ++sequence.current;
         update({ ...current.current, place: { key, options } });
@@ -134,16 +160,18 @@ export function WorkspaceModalProvider({ children }: React.PropsWithChildren) {
       },
       registerDetail: (dismiss) => {
         const key = ++sequence.current;
-        update({ ...current.current, detail: { key, dismiss } });
+        update({ ...current.current, detail: [...current.current.detail, { key, dismiss }] });
         return () => {
-          if (current.current.detail?.key === key) update({ ...current.current, detail: null });
+          const stack = current.current.detail;
+          if (!stack.some((item) => item.key === key)) return;
+          update({ ...current.current, detail: stack.filter((item) => item.key !== key) });
         };
       },
       close,
       closeAll() {
         const { place, detail } = current.current;
         update(empty);
-        detail?.dismiss();
+        for (const entry of [...detail].reverse()) entry.dismiss();
         place?.options.onClose?.();
       },
     };

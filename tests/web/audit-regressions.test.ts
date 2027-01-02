@@ -179,7 +179,8 @@ describe('audit regressions: pwa, cache bounds, and release ci symmetry', () => 
     const REMOTE_PACK = 'mingyu-remote-assets-v1';
     const REMOTE_IMAGES = 'mingyu-remote-images-v1';
     const workerCode = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8')
-      .replace('__MINGYU_SW_VERSION__', VERSION);
+      .replace('__MINGYU_SW_VERSION__', VERSION)
+      .replace('__MINGYU_ASSET_ORIGIN__', 'https://assets.example');
     const bytes = 'test webp bytes';
     const hash = createHash('sha256').update(bytes).digest('hex');
 
@@ -300,7 +301,7 @@ describe('audit regressions: pwa, cache bounds, and release ci symmetry', () => 
 
     messages.length = 0;
     win.dispatchEvent(new Event('pagehide'));
-    assert.deepEqual(messages, [{ type: 'PRUNE_OBSOLETE_CACHES' }]);
+    assert.deepEqual(messages, [{ type: 'PRUNE_OBSOLETE_CACHES', leaving: true }]);
   });
 
   test('theme-favicon caps verifiedSkinFaviconUrls at 64 entries with LRU eviction', async (t) => {

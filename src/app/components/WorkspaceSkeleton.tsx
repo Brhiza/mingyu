@@ -86,7 +86,10 @@ export function WorkspaceSkeleton({ variant = 'page', className }: {
 }
 
 const CHUNK_RELOAD_STORAGE_KEY = 'mingyu.chunk.reloadAt';
+const CHUNK_RELOAD_COUNT_KEY = 'mingyu.chunk.reloadCount';
 const CHUNK_RELOAD_COOLDOWN_MS = 15_000;
+const CHUNK_RELOAD_WINDOW_MS = 10 * 60_000;
+const CHUNK_RELOAD_MAX_COUNT = 2;
 
 export function isChunkLoadError(error: unknown): boolean {
   const msg = error instanceof Error ? `${error.name} ${error.message}` : String(error ?? '');
@@ -97,13 +100,19 @@ export function isChunkLoadError(error: unknown): boolean {
 
 export function triggerSafeChunkReload(): boolean {
   if (typeof window === 'undefined') return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
   const storage = readSessionStorage();
   if (!storage) return false;
   try {
     const now = Date.now();
     const last = Number(storage.getItem(CHUNK_RELOAD_STORAGE_KEY) || '0');
     if (last > 0 && now - last < CHUNK_RELOAD_COOLDOWN_MS) return false;
+    const prevCount = last > 0 && now - last < CHUNK_RELOAD_WINDOW_MS
+      ? Number(storage.getItem(CHUNK_RELOAD_COUNT_KEY) || '0')
+      : 0;
+    if (prevCount >= CHUNK_RELOAD_MAX_COUNT) return false;
     storage.setItem(CHUNK_RELOAD_STORAGE_KEY, String(now));
+    storage.setItem(CHUNK_RELOAD_COUNT_KEY, String(prevCount + 1));
     window.location.reload();
     return true;
   } catch {
@@ -114,6 +123,7 @@ export function triggerSafeChunkReload(): boolean {
 interface ChunkErrorBoundaryProps {
   resetKey: string;
   children: React.ReactNode;
+  onError?: (error: unknown) => void;
   onReset?: () => void;
   modal?: boolean;
 }
@@ -133,6 +143,7 @@ export class ChunkErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: unknown, info: React.ErrorInfo) {
+    this.props.onError?.(error);
     if (isChunkLoadError(error)) {
       triggerSafeChunkReload();
     } else {

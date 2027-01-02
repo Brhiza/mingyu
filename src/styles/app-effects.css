@@ -85,19 +85,15 @@
   backdrop-filter: blur(24px) saturate(1.8);
   border: 1px solid var(--ws-duo-glass-border);
   box-shadow: var(--ws-duo-glass-shadow);
-}
-
-.workspace-duo-tab.is-active {
-  box-shadow: var(--ws-duo-tab-active-shadow);
-}
-
-@media (forced-colors: active) {
-  .ws-duo-glass {
+  @media (forced-colors: active) {
     border: 1px solid CanvasText;
   }
 }
 
 @layer components.base {
+  .workspace-duo-tab.is-active {
+    box-shadow: var(--ws-duo-tab-active-shadow);
+  }
   @keyframes ws-skeleton-pulse {
     0% { background-position: 100% 0; opacity: 0.68; }
     50% { opacity: 1; }

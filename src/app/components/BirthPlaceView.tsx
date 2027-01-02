@@ -15,7 +15,7 @@ export function BirthPlaceView({ observer, controller }: {
     activeSearchList, alternateSearchCount, pickSearchResult, switchSearchRegion,
     wheelColumns, wheelValue, handleWheelChange,
     customOffset, changeCustomOffset, customName, setCustomName,
-    customLongitude, setCustomLongitude, customLatitude, setCustomLatitude,
+    customLongitude, setCustomLongitude, customLatitude, setCustomLatitude, customCoordError,
     canConfirm, close, handleConfirm, handleLocate,
   } = controller;
 
@@ -107,6 +107,9 @@ export function BirthPlaceView({ observer, controller }: {
                   />
                 </label>
               </div>
+              {customCoordError ? (
+                <p role="alert" className="m-0 text-[11px] font-medium text-destructive">{customCoordError}</p>
+              ) : null}
               <p className="m-0 text-[11px] leading-relaxed text-muted-foreground">
                 适用于偏远地区或未收录城市；默认按时区中央经线估算参考经度，需要真太阳时校正时可微调经度。
               </p>

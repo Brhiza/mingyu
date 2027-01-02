@@ -229,10 +229,19 @@ export function commitWebAiValues(prepare: (storage: Storage) => readonly AiStor
       storage.removeItem(WEB_AI_PENDING_WRITE_KEY);
     }
     const changes = storageChanges(storage, [...new Map(prepare(storage))]);
-    const journal = changes.length > 1;
+    const previousBytes = changes.reduce((sum, { previous }) => sum + (previous?.length ?? 0), 0);
+    const nextBytes = changes.reduce((sum, { value }) => sum + (value?.length ?? 0), 0);
+    const isShrinking = changes.every(({ value }) => value === null) || nextBytes <= previousBytes;
+    let journal = changes.length > 1;
     if (journal) {
       const pendingTx: PendingAiWrite = { startedAt: Date.now(), previous: changes.map(({ key, previous }) => [key, previous]) };
-      storage.setItem(WEB_AI_PENDING_WRITE_KEY, JSON.stringify(pendingTx));
+      try {
+        storage.setItem(WEB_AI_PENDING_WRITE_KEY, JSON.stringify(pendingTx));
+      } catch (journalError) {
+        if (!isShrinking) throw journalError;
+        // 满配额下删减/清空 AI 配置时跳过写日志，避免陷入无法释放空间的死锁。
+        journal = false;
+      }
     }
     applyStorageChanges(storage, changes, (errors, cause) => {
       warnDev('web-ai', '写入 AI 配置失败，正在尝试恢复原设置', cause instanceof Error ? cause.name : undefined);

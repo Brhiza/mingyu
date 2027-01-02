@@ -37,7 +37,23 @@ function listDirFilesWithSizes(dir: string, urlPrefix: string, filterFn: (name: 
     }));
 }
 
-export function swVersionStampPlugin(rootDir: string): Plugin {
+function normalizeSwAssetOrigin(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    throw new Error(`无效的远程资源源地址：${trimmed}`);
+  }
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || !/^\/+$/.test(url.pathname)) {
+    throw new Error(`远程资源源地址必须为纯 HTTPS origin：${trimmed}`);
+  }
+  return url.origin;
+}
+
+export function swVersionStampPlugin(rootDir: string, assetOrigin = ''): Plugin {
+  const normalizedAssetOrigin = normalizeSwAssetOrigin(assetOrigin);
   return {
     name: 'mingyu-sw-version-stamp',
     enforce: 'post',
@@ -48,7 +64,10 @@ export function swVersionStampPlugin(rootDir: string): Plugin {
       if (!swSource.includes('__MINGYU_SW_VERSION__')) {
         throw new Error('Service worker source is missing its version placeholder');
       }
-      const hash = createHash('sha256').update(swSource);
+      if (!swSource.includes('__MINGYU_ASSET_ORIGIN__')) {
+        throw new Error('Service worker source is missing its asset origin placeholder');
+      }
+      const hash = createHash('sha256').update(swSource).update(normalizedAssetOrigin);
       const charVersionPath = join(rootDir, 'src/data/characters/version.json');
       const staticVersionPath = join(rootDir, staticDataVersionFile);
       const asteroidVersionPath = join(rootDir, 'src/systems/astrology/data/version.json');
@@ -112,23 +131,25 @@ export function swVersionStampPlugin(rootDir: string): Plugin {
         hash.update(readFileSync(join(outDir, url)));
       }
       const version = hash.update(JSON.stringify([coreAssets, characterAssets])).digest('hex').slice(0, 8);
-      writeFileSync(swPath, swSource.replace('__MINGYU_SW_VERSION__', version), 'utf8');
+      writeFileSync(
+        swPath,
+        swSource
+          .replace('__MINGYU_SW_VERSION__', version)
+          .replace('__MINGYU_ASSET_ORIGIN__', () => normalizedAssetOrigin),
+        'utf8',
+      );
       writeFileSync(
         join(outDir, 'pwa-offline-manifest.json'),
-        JSON.stringify(
-          {
-            version,
-            coreCount: coreAssets.length,
-            coreBytes: totalBytes(coreAssets),
-            characterCount: characterAssets.length,
-            characterBytes: totalBytes(characterAssets),
-            shellAssets: precacheAssets,
-            coreAssets,
-            characterAssets,
-          },
-          null,
-          2,
-        ) + '\n',
+        JSON.stringify({
+          version,
+          coreCount: coreAssets.length,
+          coreBytes: totalBytes(coreAssets),
+          characterCount: characterAssets.length,
+          characterBytes: totalBytes(characterAssets),
+          shellAssets: precacheAssets,
+          coreAssets,
+          characterAssets,
+        }),
         'utf8',
       );
     },

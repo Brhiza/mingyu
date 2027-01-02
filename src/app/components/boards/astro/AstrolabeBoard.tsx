@@ -25,8 +25,32 @@ export function AstrolabeBoard({ method, data, result, personName, showDensityTo
   const [aspectView, setAspectView] = useState<'list' | 'matrix'>('list');
   const decoded = useMemo(() => decodeAstrolabeBoard({ method, data, result }), [method, data, result]);
   const model = useMemo(() => decoded && buildAstrolabeBoardModel(decoded, simple), [decoded, simple]);
+  const staticWheelLayer = useMemo(
+    () => model ? <ZodiacHouseWheelLayer variant="astrolabe" ascLongitude={model.ascLongitude} houses={model.houses} /> : null,
+    [model],
+  );
+  const houseSectors = useMemo(() => {
+    if (!model) return [];
+    const { cx, cy, core, zodiacInner } = ZODIAC_WHEEL;
+    return zodiacHouseSectors(model.houses, model.ascLongitude).flatMap(({ house, midpoint, start, span }) => {
+      if (!span) return [];
+      return [{
+        house,
+        label: toWheelPoint(midpoint, model.ascLongitude, 144),
+        path: buildWedgePath(cx, cy, core, zodiacInner, start, start + span),
+      }];
+    });
+  }, [model]);
+  const axisLabels = useMemo(() => {
+    if (!model) return [];
+    const { outer } = ZODIAC_WHEEL;
+    return model.axes.map(({ label, longitude }) => ({
+      label,
+      pos: toWheelPoint(longitude, model.ascLongitude, outer + 13),
+    }));
+  }, [model]);
   if (!model) return null;
-  const { chart, raw, houses, axes, pointById, fortune, visiblePoints, nameOf, markers, details } = model;
+  const { chart, raw, houses, pointById, fortune, visiblePoints, nameOf, markers, details } = model;
   const ascLongitude = model.ascLongitude;
   const houseSystem = model.kind === 'charted' ? model.houseSystem : undefined;
   const activePoint = selection && 'point' in selection ? pointById.get(selection.point) : undefined;
@@ -36,7 +60,7 @@ export function AstrolabeBoard({ method, data, result, personName, showDensityTo
     (activeHouse !== undefined && pointById.get(id)?.house === activeHouse);
   const selectPoint = (id: string) => setSelection((prev) => prev && 'point' in prev && prev.point === id ? null : { point: id });
   const selectHouse = (house: number) => setSelection((prev) => prev && 'house' in prev && prev.house === house ? null : { house });
-  const { cx, cy, core, outer, zodiacInner } = ZODIAC_WHEEL;
+  const { core } = ZODIAC_WHEEL;
   const hasSelection = Boolean(activePoint) || activeHouse !== undefined;
   return <BoardShell className="astrolabe-board-shell" ariaLabel="西洋星盘图">
     <BoardHeader title={formatPersonalBoardTitle('西洋占星星盘', personName, '西洋星盘')} subtitle={chart.basis?.utcDateTime?.replace('T', ' ').replace('.000Z', ' 世界时')}
@@ -54,23 +78,20 @@ export function AstrolabeBoard({ method, data, result, personName, showDensityTo
       <div className="astrolabe-svg-wrap flex min-w-0 justify-center @[640px]:sticky @[640px]:top-2">
         <svg className="astrolabe-svg mx-auto block h-auto w-full max-w-[440px]" viewBox="0 0 420 420" role="group"
           aria-label={fortune ? `西洋星盘图，福点位于${positionText(fortune)}` : '西洋星盘图'}>
-          <ZodiacHouseWheelLayer variant="astrolabe" ascLongitude={ascLongitude} houses={houses} />
-          {zodiacHouseSectors(houses, ascLongitude).map(({ house, midpoint, start, span }) => {
-            if (!span) return null;
-            const label = toWheelPoint(midpoint, ascLongitude, 144);
+          {staticWheelLayer}
+          {houseSectors.map(({ house, label, path }) => {
             const selected = house === activeHouse || house === activePoint?.house;
             return <g key={house} className={`astrolabe-house-sector group${selected ? ' is-active' : ''}`}
               {...svgButton(`第${house}宫`, house === activeHouse, () => selectHouse(house))}>
-              <path className="astrolabe-house-hit fill-transparent" d={buildWedgePath(cx, cy, core, zodiacInner, start, start + span)} />
+              <path className="astrolabe-house-hit fill-transparent" d={path} />
               <text x={label.x} y={label.y} dominantBaseline="central" className="astrolabe-house-num astrolabe-house-active-label invisible pointer-events-none group-hover:visible group-focus-visible:visible group-[.is-active]:visible fill-(--text-muted)">
                 {ROMAN_HOUSES[house - 1]}
               </text>
             </g>;
           })}
-          {axes.map(({ label, longitude }) => {
-            const pos = toWheelPoint(longitude, ascLongitude, outer + 13);
-            return <text key={label} x={pos.x} y={pos.y} className="astrolabe-axis-tag fill-(--accent-strong)" dominantBaseline="central">{label}</text>;
-          })}
+          {axisLabels.map(({ label, pos }) => (
+            <text key={label} x={pos.x} y={pos.y} className="astrolabe-axis-tag fill-(--accent-strong)" dominantBaseline="central">{label}</text>
+          ))}
           {chart.aspects.slice(0, simple ? 8 : 16).map((aspect, index) => {
             const first = pointById.get(aspect.first);
             const second = pointById.get(aspect.second);
@@ -132,8 +153,9 @@ export function AstrolabeBoard({ method, data, result, personName, showDensityTo
             onClick={() => selectHouse(house)}>第{house}宫</button>],
           ['宫头', positionText],
           ['宫主飞宫', (house) => {
-            const index = WESTERN_SIGNS_ZH.findIndex((name) => name === house.sign.replace(/座$/u, ''));
-            const ruler = pointById.get(TRADITIONAL_RULER_BY_SIGN[index]);
+            const signName = typeof house.sign === 'string' ? house.sign.replace(/座$/u, '') : '';
+            const index = WESTERN_SIGNS_ZH.findIndex((name) => name === signName);
+            const ruler = index >= 0 ? pointById.get(TRADITIONAL_RULER_BY_SIGN[index]) : undefined;
             return ruler?.house ? `主${ruler.name.slice(0, 1)}飞${ruler.house}宫` : '—';
           }],
         ]} rowClassName={({ house }) => house === (activeHouse ?? activePoint?.house) ? 'bg-ring-soft' : undefined} />

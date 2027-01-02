@@ -2,8 +2,12 @@ import * as React from 'react';
 import * as ReactDOM from 'react-dom';
 import { Check } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { useDialogFocusTrap } from './dialog';
-import type { GroupedSelectOptionsBlock } from './select-options';
+import { DialogBodyLock, useDialogFocusTrap } from './dialog';
+import {
+  findEdgeEnabledOptionIndex,
+  findNextEnabledOptionIndex,
+  type GroupedSelectOptionsBlock,
+} from './select-options';
 import type { DropdownPositionResult, SelectOptionItem } from './select-utils';
 
 function SelectPhoneSheet({
@@ -11,6 +15,11 @@ function SelectPhoneSheet({
   menuRef,
   listboxProps,
   accessibleTitle,
+  options,
+  highlightedIdx,
+  optionId,
+  onSelect,
+  onHighlight,
   onClose,
   children,
 }: {
@@ -18,11 +27,70 @@ function SelectPhoneSheet({
   menuRef: React.MutableRefObject<HTMLDivElement | null>;
   listboxProps: SelectPopupProps['listboxProps'];
   accessibleTitle: string;
+  options: readonly SelectOptionItem[];
+  highlightedIdx: number;
+  optionId: (index: number) => string;
+  onSelect: (option: SelectOptionItem) => void;
+  onHighlight: (index: number) => void;
   onClose: () => void;
   children: React.ReactNode;
 }) {
   const sheetRef = React.useRef<HTMLDivElement | null>(null);
+  const highlightedRef = React.useRef(highlightedIdx);
+  highlightedRef.current = highlightedIdx;
   useDialogFocusTrap(sheetRef);
+
+  React.useLayoutEffect(() => {
+    const idx = highlightedRef.current;
+    const preferred = idx >= 0 && options[idx] && !options[idx].disabled
+      ? document.getElementById(optionId(idx))
+      : null;
+    const fallbackSelected = menuRef.current?.querySelector<HTMLButtonElement>(
+      '[role="option"][aria-selected="true"]:not([disabled])',
+    );
+    const fallbackFirst = menuRef.current?.querySelector<HTMLButtonElement>(
+      '[role="option"]:not([disabled])',
+    );
+    (preferred ?? fallbackSelected ?? fallbackFirst ?? menuRef.current)?.focus({ preventScroll: true });
+    // Run once when the phone sheet opens so later highlights are driven by user interaction.
+  }, []);
+
+  const moveHighlight = (nextIdx: number) => {
+    if (nextIdx < 0) return;
+    highlightedRef.current = nextIdx;
+    onHighlight(nextIdx);
+    document.getElementById(optionId(nextIdx))?.focus({ preventScroll: true });
+  };
+
+  const handleListboxKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      event.stopPropagation();
+      moveHighlight(findNextEnabledOptionIndex(options, highlightedRef.current, 1));
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      event.stopPropagation();
+      moveHighlight(findNextEnabledOptionIndex(options, highlightedRef.current, -1));
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      event.stopPropagation();
+      moveHighlight(findEdgeEnabledOptionIndex(options, 'first'));
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      event.stopPropagation();
+      moveHighlight(findEdgeEnabledOptionIndex(options, 'last'));
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      event.stopPropagation();
+      const item = options[highlightedRef.current];
+      if (item && !item.disabled) onSelect(item);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    }
+  };
+
   return (
     <div
       ref={popupRef}
@@ -34,6 +102,7 @@ function SelectPhoneSheet({
       }}
       onClick={(e) => e.stopPropagation()}
     >
+      <DialogBodyLock />
       <div
         ref={sheetRef}
         role="dialog"
@@ -49,7 +118,13 @@ function SelectPhoneSheet({
             关闭
           </button>
         </div>
-        <div ref={menuRef} {...listboxProps} className="ui-custom-select-sheet-list">
+        <div
+          ref={menuRef}
+          {...listboxProps}
+          tabIndex={-1}
+          onKeyDown={handleListboxKeyDown}
+          className="ui-custom-select-sheet-list"
+        >
           {children}
         </div>
       </div>
@@ -69,6 +144,7 @@ export interface SelectPopupProps {
     'aria-labelledby'?: string;
   };
   accessibleTitle: string;
+  options: readonly SelectOptionItem[];
   groupedOptions: readonly GroupedSelectOptionsBlock[];
   currentValue: string;
   highlightedIdx: number;
@@ -88,6 +164,7 @@ export function SelectPopup({
   menuRef,
   listboxProps,
   accessibleTitle,
+  options,
   groupedOptions,
   currentValue,
   highlightedIdx,
@@ -98,8 +175,14 @@ export function SelectPopup({
 }: SelectPopupProps) {
   if ((!isPhoneSheet && !menuPos) || typeof document === 'undefined') return null;
 
+  const phoneTabStopIdx = isPhoneSheet
+    ? (highlightedIdx >= 0 && options[highlightedIdx] && !options[highlightedIdx].disabled
+      ? highlightedIdx
+      : findEdgeEnabledOptionIndex(options, 'first'))
+    : -1;
+
   const renderOptions = () => groupedOptions.map(({ group, items }, index) => {
-    const options = items.map(({ option, flatIdx }) => {
+    const optionButtons = items.map(({ option, flatIdx }) => {
       const isSelected = option.value === currentValue;
       return (
         <button
@@ -107,7 +190,7 @@ export function SelectPopup({
           id={optionId(flatIdx)}
           type="button"
           role="option"
-          tabIndex={-1}
+          tabIndex={isPhoneSheet ? (flatIdx === phoneTabStopIdx ? 0 : -1) : -1}
           aria-selected={isSelected}
           disabled={option.disabled}
           className={cn(
@@ -120,6 +203,9 @@ export function SelectPopup({
           onMouseEnter={() => {
             if (!isPhoneSheet && !option.disabled) onHighlight(flatIdx);
           }}
+          onFocus={() => {
+            if (isPhoneSheet && !option.disabled) onHighlight(flatIdx);
+          }}
           onClick={() => onSelect(option)}
         >
           <span className="ui-custom-select-option-label">{option.label}</span>
@@ -130,9 +216,9 @@ export function SelectPopup({
     return group ? (
       <div key={index} role="group" aria-label={group}>
         <div className="ui-custom-select-group-label" aria-hidden="true">{group}</div>
-        {options}
+        {optionButtons}
       </div>
-    ) : <React.Fragment key={index}>{options}</React.Fragment>;
+    ) : <React.Fragment key={index}>{optionButtons}</React.Fragment>;
   });
 
   const content = isPhoneSheet ? (
@@ -141,6 +227,11 @@ export function SelectPopup({
       menuRef={menuRef}
       listboxProps={listboxProps}
       accessibleTitle={accessibleTitle}
+      options={options}
+      highlightedIdx={highlightedIdx}
+      optionId={optionId}
+      onSelect={onSelect}
+      onHighlight={onHighlight}
       onClose={onClose}
     >
       {renderOptions()}

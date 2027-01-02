@@ -101,7 +101,7 @@ export function FortuneAiReportSection({
     <>
       {expanded ? (
         <div
-          className="ws-fade-in fixed inset-0 z-[1590] bg-scrim backdrop-blur-[3px]"
+          className="ws-fade-in fixed inset-0 z-[1640] bg-scrim backdrop-blur-[3px]"
           aria-hidden="true"
           onClick={() => setExpanded(false)}
         />
@@ -110,7 +110,7 @@ export function FortuneAiReportSection({
         className={cn(
           'p-4 sm:p-5',
           expanded
-            ? 'ws-dialog-in fixed inset-3 sm:inset-6 z-[1600] mx-auto flex max-w-[880px] flex-col gap-3 overflow-hidden [box-shadow:var(--surface-highlight-inset),var(--shadow-lg)]'
+            ? 'ws-dialog-in fixed inset-3 sm:inset-6 z-[1650] mx-auto flex max-w-[880px] flex-col gap-3 overflow-hidden [box-shadow:var(--surface-highlight-inset),var(--shadow-lg)]'
             : 'grid gap-3',
         )}
       >

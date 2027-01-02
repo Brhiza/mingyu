@@ -42,6 +42,7 @@ interface AssetSourceState {
   generation: number;
   promise?: Promise<RemoteAssetManifest | null>;
   manifest?: RemoteAssetManifest;
+  networkVerified: boolean;
   files: Map<string, RemoteAssetFile>;
 }
 
@@ -68,20 +69,21 @@ export function isDevLocalAssetMode(explicitOrigin?: string): boolean {
   return Boolean(DEV_LOCAL_ASSET_PREFIX && !explicitOrigin && customAssetOriginOverride === null);
 }
 
-function storeManifest(state: AssetSourceState, manifest: RemoteAssetManifest): void {
+function storeManifest(state: AssetSourceState, manifest: RemoteAssetManifest, networkVerified = false): void {
   state.manifest = manifest;
+  state.networkVerified = networkVerified;
   state.files = new Map(Object.values(manifest.packages).flatMap((pkg) => pkg.files.map((file) => [file.path, file])));
 }
 
 function sourceState(origin: string, skipStorage = false): AssetSourceState {
   const existing = assetSources.get(origin);
   if (existing) return existing;
-  const state: AssetSourceState = { generation: 0, files: new Map() };
+  const state: AssetSourceState = { generation: 0, networkVerified: false, files: new Map() };
   assetSources.set(origin, state);
   if (!skipStorage) {
     const raw = readLocalValue(REMOTE_MANIFEST_CACHE_PREFIX + origin);
     const manifest = raw && raw.length <= MAX_MANIFEST_BYTES && validateRemoteAssetManifest(readJsonRecord(raw));
-    if (manifest) storeManifest(state, manifest);
+    if (manifest) storeManifest(state, manifest, false);
   }
   return state;
 }
@@ -198,7 +200,7 @@ export async function loadAssetManifest(
   const state = sourceState(origin, useDevLocal);
   if (!options?.forceRefresh && state.promise) return state.promise;
   const offline = globalThis.navigator?.onLine === false;
-  if (!options?.forceRefresh && state.manifest && !offline) return state.manifest;
+  if (!options?.forceRefresh && state.manifest && state.networkVerified && !offline) return state.manifest;
 
   const fetcher = options?.fetcher ?? globalThis.fetch;
   const cacheStorage = options?.cacheStorage ?? globalThis.caches;
@@ -208,7 +210,7 @@ export async function loadAssetManifest(
 
   const applyManifest = (manifest: RemoteAssetManifest, fromNetwork: boolean) => {
     if (!isCurrent()) return assetSources.get(origin)?.manifest ?? null;
-    storeManifest(state, manifest);
+    storeManifest(state, manifest, fromNetwork);
     if (fromNetwork && !useDevLocal) {
       writeBrowserValue(REMOTE_MANIFEST_CACHE_PREFIX + origin, JSON.stringify(manifest));
     }

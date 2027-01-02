@@ -87,7 +87,15 @@ function writeNavigationHistory(
     backStack: backStack.slice(), ...(chartMethod && { chartMethod }),
   };
   if (location.pathname + location.search !== url || anonymousResult) {
-    const state = { mingyuNavigation: navigation, ...(anonymousResult ? { mingyuResultEntryId: createClientId() } : {}) };
+    const prevState = replace && history.state && typeof history.state === 'object'
+      ? history.state as Record<string, unknown>
+      : undefined;
+    const state = {
+      ...(prevState && Object.hasOwn(prevState, '__mingyuModal') ? { __mingyuModal: prevState.__mingyuModal } : {}),
+      ...(prevState && Object.hasOwn(prevState, '__mingyuModalBaseUrl') ? { __mingyuModalBaseUrl: prevState.__mingyuModalBaseUrl } : {}),
+      mingyuNavigation: navigation,
+      ...(anonymousResult ? { mingyuResultEntryId: createClientId() } : {}),
+    };
     if (replace) history.replaceState(state, '', url);
     else history.pushState(state, '', url);
   } else if (!entry || entry.chartMethod !== chartMethod || resetBackStack) {

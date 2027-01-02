@@ -1,3 +1,4 @@
+import { warnDev } from '../../lib/dev-log';
 import { readDatabaseRequest as readHistoryRequest } from '../browser-storage';
 import { hasRenderableDivinationResult } from './divination-codec';
 import {
@@ -19,12 +20,19 @@ export interface StoredResultEntry {
   updatedAt?: string;
 }
 
+export type HistoryDbStatus = 'unknown' | 'ready' | 'blocked' | 'unavailable';
+
 let dbOpenPromise: Promise<IDBDatabase | null> | null = null;
 let cachedDb: IDBDatabase | null = null;
 let dbFactory: IDBFactory | undefined;
+let dbOpenStatus: HistoryDbStatus = 'unknown';
 
 export function getCachedHistoryDb(): IDBDatabase | null {
   return cachedDb;
+}
+
+export function getHistoryDbStatus(): HistoryDbStatus {
+  return dbOpenStatus;
 }
 
 export function isIndexedDbAvailable(): boolean {
@@ -36,26 +44,34 @@ export function isIndexedDbAvailable(): boolean {
 }
 
 export function openHistoryDb(): Promise<IDBDatabase | null> {
-  if (!isIndexedDbAvailable()) return Promise.resolve(null);
+  if (!isIndexedDbAvailable()) {
+    dbOpenStatus = 'unavailable';
+    return Promise.resolve(null);
+  }
   const factory = indexedDB;
   if (dbFactory !== factory) {
     if (cachedDb) resetHistoryDbConnection(cachedDb);
     dbFactory = factory;
     dbOpenPromise = null;
+    dbOpenStatus = 'unknown';
   }
   if (dbOpenPromise) return dbOpenPromise;
 
   const attempt = new Promise<IDBDatabase | null>((resolve) => {
     let abandoned = false;
-    const finish = (db: IDBDatabase | null) => {
+    let settled = false;
+    const finish = (db: IDBDatabase | null, status: HistoryDbStatus) => {
       clearTimeout(timer);
-      if (!db) {
-        abandoned = true;
-        if (dbOpenPromise === attempt) dbOpenPromise = null;
+      if (settled) return;
+      settled = true;
+      if (dbOpenPromise === attempt) {
+        dbOpenStatus = status;
+        if (!db) dbOpenPromise = null;
       }
+      if (!db) abandoned = true;
       resolve(db);
     };
-    const timer = setTimeout(() => finish(null), 5000);
+    const timer = setTimeout(() => finish(null, 'unavailable'), 5000);
     try {
       const request = factory.open(HISTORY_DB_NAME, HISTORY_DB_VERSION);
       request.onupgradeneeded = () => {
@@ -78,12 +94,16 @@ export function openHistoryDb(): Promise<IDBDatabase | null> {
         cachedDb = db;
         db.onversionchange = () => resetHistoryDbConnection(db);
         db.onclose = () => resetHistoryDbConnection(db);
-        finish(db);
+        finish(db, 'ready');
       };
-      request.onerror = request.onblocked = () => finish(null);
+      request.onblocked = () => {
+        warnDev('history-idb', '占卜历史数据库被其他标签页占用，请关闭旧页面后重试');
+        finish(null, 'blocked');
+      };
+      request.onerror = () => finish(null, 'unavailable');
     } catch {
       // Clear the cached attempt once it has been assigned.
-      queueMicrotask(() => finish(null));
+      queueMicrotask(() => finish(null, 'unavailable'));
     }
   });
   dbOpenPromise = attempt;
@@ -94,6 +114,7 @@ export function resetHistoryDbConnection(db: IDBDatabase): void {
   if (cachedDb === db) {
     cachedDb = null;
     dbOpenPromise = null;
+    dbOpenStatus = 'unknown';
   }
   db.onversionchange = null;
   db.onclose = null;

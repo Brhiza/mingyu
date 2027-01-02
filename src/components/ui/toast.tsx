@@ -95,7 +95,7 @@ export function Toaster() {
             type="button"
             aria-label="关闭提示"
             onClick={() => dismiss(item.id)}
-            className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+            className="relative inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-[var(--text-muted)] after:absolute after:-inset-2 after:content-[''] hover:text-[var(--text-strong)]"
           >
             <X className="size-3.5" aria-hidden="true" />
           </button>

@@ -60,7 +60,11 @@ export async function inspectOfflinePackStatus(
     for (const item of items) {
       if (signal?.aborted) throw signal.reason;
       const hit = await buckets?.shell?.match(item.url) ?? await buckets?.pack?.match(item.url);
-      if (await validAsset(item.url, hit, deepVerify)) hits.push(item);
+      try {
+        if (await validAsset(item.url, hit, deepVerify)) hits.push(item);
+      } finally {
+        cancelResponseBody(hit);
+      }
     }
     return { count: hits.length, bytes: totalBytes(hits) };
   };
@@ -92,7 +96,13 @@ export async function downloadOfflinePack(
       const { url, bytes } = items[cursor++];
       try {
         const hit = await shell?.match(url) ?? await pack.match(url);
-        if (await validAsset(url, hit, true)) { result.skipped++; continue; }
+        let hitValid = false;
+        try {
+          hitValid = await validAsset(url, hit, true);
+        } finally {
+          cancelResponseBody(hit);
+        }
+        if (hitValid) { result.skipped++; continue; }
         if (signal.aborted) throw signal.reason;
         const downloaded = await withDeadline(async (signal) => {
           let accepted = false;

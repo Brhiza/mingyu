@@ -175,7 +175,7 @@ export function ConnectPage(_props: ConnectPageProps = {}) {
     rest: { url: `${origin}/api-docs`, actions: [
       { path: '/api-docs', label: '网页文档', primary: true },
       { path: '/api-docs.md', label: 'Markdown (.md)' },
-    ].map(({ path, label, primary }) => <a key={path} href={path} target="_blank" rel="noopener"
+    ].map(({ path, label, primary }) => <a key={path} href={path} target="_blank" rel="noopener noreferrer"
       className={buttonVariants({ variant: primary ? 'primary' : undefined, size: 'xs' })}>
       {primary && <ExternalLink className="size-3" />}{label}
     </a>) },

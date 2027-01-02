@@ -21,15 +21,20 @@ export function floorPlanPointerHandlers<Element extends HTMLElement | SVGElemen
   target: string | null,
   move: (x: number, y: number) => void,
   placingMarker = false,
+  onCommit?: (x: number, y: number) => void,
 ): Pick<DOMAttributes<Element>, 'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel' | 'onLostPointerCapture'> {
   const ownsPointer = ({ pointerId }: PointerEvent<Element>) =>
     dragging.current?.pointerId === pointerId && dragging.current.target === target;
   const clearPointer = (event: PointerEvent<Element>) => {
-    if (ownsPointer(event)) dragging.current = null;
+    if (ownsPointer(event)) {
+      dragging.current = null;
+      onCommit?.(event.clientX, event.clientY);
+    }
   };
   return {
     onPointerDown: (event) => {
       if (target === null && placingMarker) return;
+      if (dragging.current) return;
       event.preventDefault();
       if (target !== null) event.stopPropagation();
       dragging.current = { target, pointerId: event.pointerId };
@@ -43,7 +48,8 @@ export function floorPlanPointerHandlers<Element extends HTMLElement | SVGElemen
     onPointerMove: (event) => { if (ownsPointer(event)) move(event.clientX, event.clientY); },
     onPointerUp: (event) => {
       if (!ownsPointer(event)) return;
-      move(event.clientX, event.clientY);
+      if (onCommit) onCommit(event.clientX, event.clientY);
+      else move(event.clientX, event.clientY);
       dragging.current = null;
     },
     onPointerCancel: clearPointer,

@@ -124,6 +124,8 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
   const [generation] = React.useState(createAsyncGeneration);
   const lastBoardSigRef = React.useRef('');
   const [snapshot, setSnapshot] = React.useState<LiveDivinationSnapshot | null>(null);
+  const snapshotRef = React.useRef<LiveDivinationSnapshot | null>(null);
+  snapshotRef.current = snapshot;
   const [progress, setProgress] = React.useState<'idle' | 'board' | 'prompt'>('idle');
   const [error, setError] = React.useState<string | null>(null);
   const [retryCount, setRetryCount] = React.useState(0);
@@ -150,15 +152,30 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
     if (preloadBoard) preloadVisualBoardAssets(method);
   }, [method, preloadBoard, preview]);
 
-  const { question: defaultQuestion, ...boardRest } = payload;
-  const boardPayloadKey = JSON.stringify(preview ? payload : boardRest);
-  const questionFor = (value: string) => value.trim() || (typeof defaultQuestion === 'string' ? defaultQuestion : '');
+  const defaultQuestion = typeof payload.question === 'string' ? payload.question : '';
+  const boardPayloadKey = React.useMemo(() => {
+    if (preview) return JSON.stringify(payload);
+    const { question: _defaultQuestion, ...boardRest } = payload;
+    return JSON.stringify(boardRest);
+  }, [preview, payload]);
+  const rulesBoardKey = React.useMemo(
+    () => JSON.stringify({ ...rules, prompt: undefined }),
+    [rules],
+  );
+  const questionFor = (value: string) => value.trim() || defaultQuestion;
   const effectiveQuestion = questionFor(debouncedQuestion);
   const supportsClassics = supportsPromptClassicsTier(method);
   const effectiveTier = !supportsClassics && promptTier === 'deep' ? 'standard' : promptTier;
-  const boardSignature = `${method}:${JSON.stringify({ ...rules, prompt: undefined })}:${boardPayloadKey}${drawRevision ? `:${drawRevision}` : ''}`;
-  const cacheKey = liveDivinationCacheKey(boardSignature, rules.prompt, effectiveTier, preview ? undefined : effectiveQuestion);
-  const currentKey = preview ? cacheKey : liveDivinationCacheKey(boardSignature, rules.prompt, effectiveTier, questionFor(question));
+  const boardSignature = `${method}:${rulesBoardKey}:${boardPayloadKey}${drawRevision ? `:${drawRevision}` : ''}`;
+  const cacheKey = React.useMemo(
+    () => liveDivinationCacheKey(boardSignature, rules.prompt, effectiveTier, preview ? undefined : effectiveQuestion),
+    [boardSignature, rules.prompt, effectiveTier, preview, effectiveQuestion],
+  );
+  const instantQuestion = questionFor(question);
+  const currentKey = React.useMemo(
+    () => preview ? cacheKey : liveDivinationCacheKey(boardSignature, rules.prompt, effectiveTier, instantQuestion),
+    [preview, cacheKey, boardSignature, rules.prompt, effectiveTier, instantQuestion],
+  );
   const calculationKey = `${cacheKey}:${retryCount}`;
 
   const skipCacheNonceRef = React.useRef(0);
@@ -167,6 +184,7 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
   React.useLayoutEffect(() => {
     if (!enabled) {
       lastBoardSigRef.current = '';
+      snapshotRef.current = null;
       setSnapshot(null);
       setProgress('idle');
       setError(null);
@@ -176,8 +194,9 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
     const retrying = skipCacheNonceRef.current !== consumedSkipNonceRef.current;
     if (retrying) consumedSkipNonceRef.current = skipCacheNonceRef.current;
     const boardChanged = lastBoardSigRef.current !== boardSignature || retrying;
-    const reuse = !preview && !boardChanged && snapshot?.boardSignature === boardSignature
-      && snapshot.question === effectiveQuestion && schoolGroups(method).length ? snapshot : undefined;
+    const prevSnapshot = snapshotRef.current;
+    const reuse = !preview && !boardChanged && prevSnapshot?.boardSignature === boardSignature
+      && prevSnapshot.question === effectiveQuestion && schoolGroups(method).length ? prevSnapshot : undefined;
     const cached = retrying || (reuse && reuse.calculationKey !== calculationKey) ? undefined : calcCache.read(cacheKey);
     setProgress(cached ? 'idle' : (boardChanged || preview) ? 'board' : 'prompt');
     setError(null);
@@ -200,17 +219,22 @@ export function useLiveDivinationCalc(options: UseLiveDivinationCalcOptions): Us
         if (!isCurrent()) return;
         if (!cached) calcCache.write(cacheKey, value);
         lastBoardSigRef.current = boardSignature;
-        setSnapshot({
+        const nextSnapshot: LiveDivinationSnapshot = {
           ...value, boardSignature, calculationKey,
           prompt: extractDivinationPromptText(value.result),
           question: effectiveQuestion,
-        });
+        };
+        snapshotRef.current = nextSnapshot;
+        setSnapshot(nextSnapshot);
       } catch (err) {
         if (!isCurrent()) return;
         warnDev('useLiveDivinationCalc', `计算盘面失败（${method}）`, err);
         const fallback = preview ? '测算失败，请稍后重试' : '排盘计算失败，请稍后重试';
         setError(err instanceof Error ? err.message : fallback);
-        if (preview) setSnapshot(null);
+        if (preview) {
+          snapshotRef.current = null;
+          setSnapshot(null);
+        }
       } finally {
         if (isCurrent()) setProgress('idle');
       }

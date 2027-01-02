@@ -117,10 +117,8 @@ export function DivinationInputView({
       setSeededQuestion(matched ? { method: activeDivMethod, text: matched } : null);
       return;
     }
-    if (seededQuestion && seededQuestion.method !== activeDivMethod) {
-      setSeededQuestion(null);
-    }
-  });
+    setSeededQuestion((prev) => (prev && prev.method !== activeDivMethod ? null : prev));
+  }, [activeDivMethod, pendingQuestionRef]);
 
   const panel = <FormFallback>
     {activeDivId === 'custom-oracle' ? <LazyCustomOraclePanel restorePayload={customOracleRestorePayload} onOpenConnect={onOpenConnect} />

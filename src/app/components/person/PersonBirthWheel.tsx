@@ -53,6 +53,7 @@ export function PersonBirthWheel({
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
+                  if (quickError) return;
                   const parsed = parseQuickDateYmd(wheelQuickText, { isLunar, padded: false });
                   confirmWheelPicker(parsed ?? wheelDraft);
                 }

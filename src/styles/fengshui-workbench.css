@@ -17,9 +17,29 @@
     border-color: color-mix(in srgb, var(--success-text) 35%, var(--border-soft));
     color: var(--success-text);
   }
-  .fs-marker-pin.is-flat { background-color: #5b5360; }
-  .fs-marker-pin.is-good { background-color: #1b6e4a; }
-  .fs-marker-pin.is-warn { background-color: #a93226; }
+  .fs-marker-pin.is-flat { background-color: var(--text-secondary); }
+  .fs-marker-pin.is-good { background-color: var(--success-text); }
+  .fs-marker-pin.is-warn { background-color: var(--danger-text); }
+  :root[data-theme='dark'] .fs-marker-pin.is-flat {
+    background-color: color-mix(in srgb, var(--text-secondary) 38%, var(--surface-base));
+  }
+  :root[data-theme='dark'] .fs-marker-pin.is-good {
+    background-color: color-mix(in srgb, var(--success-text) 42%, var(--surface-base));
+  }
+  :root[data-theme='dark'] .fs-marker-pin.is-warn {
+    background-color: color-mix(in srgb, var(--danger-text) 48%, var(--surface-base));
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) .fs-marker-pin.is-flat {
+      background-color: color-mix(in srgb, var(--text-secondary) 38%, var(--surface-base));
+    }
+    :root:not([data-theme='light']) .fs-marker-pin.is-good {
+      background-color: color-mix(in srgb, var(--success-text) 42%, var(--surface-base));
+    }
+    :root:not([data-theme='light']) .fs-marker-pin.is-warn {
+      background-color: color-mix(in srgb, var(--danger-text) 48%, var(--surface-base));
+    }
+  }
   :is(.fs-room-cell, .fs-palace-cell).is-center { @apply bg-ring-soft; }
   :is(.fs-room-cell, .fs-palace-cell).is-selected { @apply border-primary-strong ring-2 ring-ring-soft; }
   .fs-palace-cell.is-good { background-color: color-mix(in srgb, var(--success-text) 6%, var(--surface-elevated-strong)); }

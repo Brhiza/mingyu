@@ -188,10 +188,10 @@ export function QizhengWheel({ chart, stars, palaces, roles, selection, onSelect
         return <g key={index} className={`qizheng-star-marker${highlighted ? ' is-active' : ''}`}
           {...svgButton(description, selected, () => onSelect(selected ? null : { star: index }))}>
           <title>{description}</title>
-          <circle cx={dotX} cy={dotY} r={2.8} className={`qizheng-star-dot ${roleClass} fill-(--accent-strong)`} />
+          <circle cx={dotX} cy={dotY} r={2.8} className={`qizheng-star-dot ${roleClass}`} />
           <circle cx={x} cy={y} r={9} className="qizheng-star-hit fill-transparent" />
           <text x={x} y={y} textAnchor="middle" dominantBaseline="central"
-            className={`qizheng-star-text ${roleClass}${retrograde ? ' is-retro' : ''} fill-(--text-primary)`}>{key}{retrograde ? '℞' : ''}</text>
+            className={`qizheng-star-text ${roleClass}${retrograde ? ' is-retro' : ''}`}>{key}{retrograde ? '℞' : ''}</text>
         </g>;
       })}
       <text x={CENTER} y={CENTER - 12} className="qizheng-core-title fill-(--text-strong)" textAnchor="middle">{mingZhu ? `命主 ${mingZhu}` : '七政四余'}</text>

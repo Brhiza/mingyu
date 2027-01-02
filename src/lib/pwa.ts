@@ -53,6 +53,7 @@ let installPrompt: BeforeInstallPromptEvent | null = null;
 let registration: ServiceWorkerRegistration | undefined;
 let applyingWorker: ServiceWorker | undefined;
 let initialized = false;
+let controllerRefreshPending = false;
 let lastUpdateCheck = Date.now();
 const inspectedWaiting = new WeakSet<ServiceWorker>();
 const silentlyActivating = new WeakSet<ServiceWorker>();
@@ -157,7 +158,7 @@ async function inspectWaitingWorker(reg: ServiceWorkerRegistration, waiting: Ser
     try {
       waiting.postMessage({ type: 'SKIP_WAITING' });
       silentlyActivating.add(waiting);
-      updateSnapshot({ updateAvailable: false, swReady: Boolean(workers()?.controller) });
+      updateSnapshot({ updateAvailable: controllerRefreshPending, swReady: Boolean(workers()?.controller) });
       return;
     } catch (error) { log(error); }
   }
@@ -171,11 +172,11 @@ function observeRegistration(reg: ServiceWorkerRegistration) {
     const waiting = reg.waiting;
     const swReady = Boolean(workers()?.controller);
     if (!waiting) {
-      updateSnapshot({ updateAvailable: false, swReady });
+      updateSnapshot({ updateAvailable: controllerRefreshPending, swReady });
       return;
     }
     if (silentlyActivating.has(waiting)) {
-      updateSnapshot({ updateAvailable: false, swReady });
+      updateSnapshot({ updateAvailable: controllerRefreshPending, swReady });
       return;
     }
     if (!inspectedWaiting.has(waiting)) {
@@ -193,6 +194,7 @@ function observeRegistration(reg: ServiceWorkerRegistration) {
 export function initPwaLifecycle({ isProd }: { isProd: boolean }): void {
   if (initialized || typeof window === 'undefined') return;
   initialized = true;
+  controllerRefreshPending = false;
   updateSnapshot({ isOnline: online(), isStandalone: standalone() });
   window.matchMedia?.(appDisplayModes).addEventListener?.('change', () => updateSnapshot({ isStandalone: standalone() }));
   window.addEventListener('beforeinstallprompt', (event) => {
@@ -231,18 +233,33 @@ export function initPwaLifecycle({ isProd }: { isProd: boolean }): void {
       void prepareOfflinePack(false);
     }, 4000);
   };
-  const pruneObsoleteCaches = () => {
+  let previousController: ServiceWorker | null = sw.controller ?? null;
+  const pruneObsoleteCaches = (leaving = false) => {
     const controller = sw.controller;
     if (!controller) return;
-    try { controller.postMessage({ type: 'PRUNE_OBSOLETE_CACHES' }); } catch (error) { log(error); }
+    try {
+      controller.postMessage(leaving ? { type: 'PRUNE_OBSOLETE_CACHES', leaving: true } : { type: 'PRUNE_OBSOLETE_CACHES' });
+    } catch (error) { log(error); }
   };
   sw.addEventListener('controllerchange', () => {
     if (applyingWorker && sw.controller === applyingWorker) {
       applyingWorker = undefined;
+      controllerRefreshPending = false;
       return window.location.reload();
     }
+    const nextController = sw.controller ?? null;
+    const changedFromAnotherTab = Boolean(
+      previousController && nextController && nextController !== previousController && !silentlyActivating.has(nextController),
+    );
+    if (nextController) previousController = nextController;
+    if (changedFromAnotherTab) controllerRefreshPending = true;
     abortWarmup();
-    updateSnapshot({ swReady: Boolean(sw.controller), updateAvailable: Boolean(registration?.waiting), offlinePhase: 'idle', offlinePercent: 0 });
+    updateSnapshot({
+      swReady: Boolean(nextController),
+      updateAvailable: Boolean(controllerRefreshPending || (registration?.waiting && !silentlyActivating.has(registration.waiting))),
+      offlinePhase: 'idle',
+      offlinePercent: 0,
+    });
     pruneObsoleteCaches();
     scheduleWarmup();
   });
@@ -253,7 +270,9 @@ export function initPwaLifecycle({ isProd }: { isProd: boolean }): void {
       void checkForPwaUpdate();
     }
   });
-  window.addEventListener('pagehide', pruneObsoleteCaches);
+  window.addEventListener('pagehide', (event) => {
+    if (!event.persisted) pruneObsoleteCaches(true);
+  });
   const register = () => sw.register('/sw.js')
     .then((reg) => { observeRegistration(reg); pruneObsoleteCaches(); scheduleWarmup(); }).catch(log);
   if (document.readyState !== 'complete') window.addEventListener('load', register, { once: true });
@@ -273,11 +292,17 @@ export async function promptNativeInstall(): Promise<'accepted' | 'dismissed' | 
 }
 export function applyPwaUpdate(): void {
   const waiting = registration?.waiting;
-  if (!waiting || waiting === applyingWorker) return;
-  try {
-    waiting.postMessage({ type: 'SKIP_WAITING' });
-    applyingWorker = waiting;
-  } catch (error) { log(error); }
+  if (waiting && waiting !== applyingWorker && waiting !== workers()?.controller) {
+    try {
+      waiting.postMessage({ type: 'SKIP_WAITING' });
+      applyingWorker = waiting;
+    } catch (error) { log(error); }
+    return;
+  }
+  if (controllerRefreshPending) {
+    controllerRefreshPending = false;
+    globalThis.window?.location?.reload?.();
+  }
 }
 export async function checkForPwaUpdate(): Promise<'update-available' | 'up-to-date' | 'unsupported' | 'error'> {
   const sw = workers();
@@ -299,7 +324,7 @@ export async function checkForPwaUpdate(): Promise<'update-available' | 'up-to-d
       inspectedWaiting.add(waiting);
       await inspectWaitingWorker(reg, waiting);
     } else {
-      updateSnapshot({ updateAvailable: Boolean(waiting && !silentlyActivating.has(waiting)) });
+      updateSnapshot({ updateAvailable: Boolean(controllerRefreshPending || (waiting && !silentlyActivating.has(waiting))) });
     }
     return snapshot.updateAvailable ? 'update-available' : 'up-to-date';
   } catch (error) { log(error); return 'error'; }

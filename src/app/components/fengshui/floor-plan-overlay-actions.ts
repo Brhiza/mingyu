@@ -14,6 +14,8 @@ import {
 import {
   FLOOR_MARKER_META,
   MAX_FLOOR_PLAN_MARKERS,
+  MAX_VECTOR_OPENINGS,
+  MAX_VECTOR_ROOMS,
   clampNumber,
   createTemplateVectorPlan,
   type FloorMarkerKind,
@@ -23,6 +25,74 @@ import {
   type HouseProfile,
 } from './fengshui-store';
 import { loadHtmlImage } from './floor-plan-images';
+
+const COMPASS_CLONE_MARKER = Symbol.for('mingyu.floorPlan.compassSvgClone');
+
+export type VectorPlanLimitCheck =
+  | { allowed: true }
+  | { allowed: false; message: string; rejectedId?: string };
+
+export function buildAutoInitVectorPlanPatch(
+  fp: HouseProfile['floorPlan'],
+): { patch: Partial<HouseProfile['floorPlan']>; message: string } | null {
+  if (!fp.vectorPlan) {
+    const aspectRatio =
+      fp.imageWidth > 0 && fp.imageHeight > 0
+        ? Math.min(3, Math.max(0.35, Math.round((fp.imageWidth / fp.imageHeight) * 1000) / 1000))
+        : 4 / 3;
+    return {
+      patch: {
+        vectorPlan: { ...createTemplateVectorPlan('blank'), aspectRatio },
+        showVectorLayer: true,
+        topDirection: fp.topDirection === 'unknown' ? 'north' : fp.topDirection,
+      },
+      message: '已自动创建空白手绘图层，可在图上框画房间或点击墙面加门窗。',
+    };
+  }
+  if (fp.showVectorLayer === false) {
+    return {
+      patch: { showVectorLayer: true },
+      message: '已开启矢量编辑图层，可继续画房间或加门窗。',
+    };
+  }
+  return null;
+}
+
+export function guardVectorPlanLimits(
+  prevPlan: FloorPlanVectorPlan | undefined,
+  nextPlan: FloorPlanVectorPlan,
+): VectorPlanLimitCheck {
+  if (!prevPlan) return { allowed: true };
+  if (prevPlan.rooms.length >= MAX_VECTOR_ROOMS && nextPlan.rooms.length === MAX_VECTOR_ROOMS) {
+    const prevIds = new Set(prevPlan.rooms.map((r) => r.id));
+    const nextIds = new Set(nextPlan.rooms.map((r) => r.id));
+    const added = nextPlan.rooms.filter((r) => !prevIds.has(r.id));
+    const removed = prevPlan.rooms.filter((r) => !nextIds.has(r.id));
+    const lastPrev = prevPlan.rooms[MAX_VECTOR_ROOMS - 1];
+    if (added.length === 1 && removed.length === 1 && removed[0]?.id === lastPrev?.id) {
+      return {
+        allowed: false,
+        message: `户型图最多可添加 ${MAX_VECTOR_ROOMS} 个房间，请先删除一个房间再继续添加。`,
+        rejectedId: added[0]!.id,
+      };
+    }
+  }
+  if (prevPlan.openings.length >= MAX_VECTOR_OPENINGS && nextPlan.openings.length === MAX_VECTOR_OPENINGS) {
+    const prevIds = new Set(prevPlan.openings.map((o) => o.id));
+    const nextIds = new Set(nextPlan.openings.map((o) => o.id));
+    const added = nextPlan.openings.filter((o) => !prevIds.has(o.id));
+    const removed = prevPlan.openings.filter((o) => !nextIds.has(o.id));
+    const lastPrev = prevPlan.openings[MAX_VECTOR_OPENINGS - 1];
+    if (added.length === 1 && removed.length === 1 && removed[0]?.id === lastPrev?.id) {
+      return {
+        allowed: false,
+        message: `户型图最多可添加 ${MAX_VECTOR_OPENINGS} 处门窗，请先删除一处门窗再继续添加。`,
+        rejectedId: added[0]!.id,
+      };
+    }
+  }
+  return { allowed: true };
+}
 
 export type MarkerEvalEntry = ReturnType<typeof evaluateFloorPlanMarkers>[number];
 
@@ -150,13 +220,16 @@ export async function runFloorPlanVisionRecognition(
   imageUrl: string,
   profile: HouseProfile,
   snapshot: WorkbenchSnapshot,
-): Promise<{ patch?: Partial<HouseProfile['floorPlan']>; message: string }> {
+  options?: { shouldAbort?: () => boolean },
+): Promise<{ patch?: Partial<HouseProfile['floorPlan']>; message: string } | null> {
   const fp = profile.floorPlan;
-  const [img, { inferAndVectorizeFromImageSource }] = await Promise.all([
+  const [img, { inferAndVectorizeFromImageSourceAsync }] = await Promise.all([
     loadHtmlImage(imageUrl),
     import('./floorplan-vision-engine'),
   ]);
-  const result = inferAndVectorizeFromImageSource(img, 'ai_photo');
+  if (options?.shouldAbort?.()) return null;
+  const result = await inferAndVectorizeFromImageSourceAsync(img, 'ai_photo', options);
+  if (!result) return null;
   if (!result.plan) {
     return {
       message: result.warning || '未能从图面识别出清晰户型轮廓，可点击模板直接速画。',
@@ -187,6 +260,9 @@ export function buildExportFloorPlanOptions(params: {
   geometryReport: FloorPlanGeometryReport | null;
 }) {
   const compassSvgSnapshot = params.compassSvg?.cloneNode(true) as SVGSVGElement | undefined;
+  if (compassSvgSnapshot) {
+    Object.defineProperty(compassSvgSnapshot, COMPASS_CLONE_MARKER, { value: true });
+  }
   return {
     imageUrl: params.hasImage ? params.imageUrl : '',
     profileName: params.profileName,

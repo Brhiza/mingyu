@@ -39,7 +39,7 @@ export function PickerTrigger({ kind, displayLabel, onOpen, ...props }: PickerFi
         </span>
       </button>
       {clearable && value && !disabled ? (
-        <button type="button" className="ui-date-clear-btn" aria-label={`清除${ariaLabel ?? label}`} title="清除"
+        <button type="button" className="ui-date-clear-btn after:absolute after:-inset-2 after:content-['']" aria-label={`清除${ariaLabel ?? label}`} title="清除"
           onClick={(event) => {
             event.stopPropagation();
             onChange('');

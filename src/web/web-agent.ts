@@ -18,8 +18,8 @@ import {
   AGENT_TOOLS,
   executeAgentToolCall,
   formatToolDisplayLabel,
+  inspectAgentToolCall,
   restoreToolTraceResult,
-  validateAgentToolCall,
   type AgentCaseAccess,
 } from './web-agent-tools';
 import {
@@ -248,14 +248,12 @@ export async function runAgentTurn(params: {
       roundIds.add(call.id);
       return true;
     });
-    const calls = turn.finishReason === 'tool_calls' && hasUniqueIds
-      ? turn.toolCalls.flatMap((call) => {
-          const args = validateAgentToolCall(call);
-          return args ? [{ call, args }] : [];
-        })
+    const checkedCalls = turn.finishReason === 'tool_calls' && hasUniqueIds
+      ? turn.toolCalls.map((call) => ({ call, validation: inspectAgentToolCall(call) }))
       : [];
-    // 工具调用与历史消息成组提交，避免把不完整的调用序列发回模型。
-    if (!calls.length || calls.length !== turn.toolCalls.length) {
+    const hasFatalCall = checkedCalls.some(({ validation }) => !validation.ok && validation.fatal);
+    // 结构/大小/标识异常、非法 JSON 半包及未知越界字段整轮中止；其余单个工具参数缺失或类型/枚举错误交由模型作为 tool 错误自纠。
+    if (!checkedCalls.length || hasFatalCall) {
       setRoundTraces([]);
       return finishTurn(
         turn,
@@ -267,18 +265,44 @@ export async function runAgentTurn(params: {
     for (const id of roundIds) seenToolCallIds.add(id);
 
     workingHistory.push(assistantApiMessage(turn, true));
-    const roundTraces = calls.map(({ call, args }) => ({
-      ...newTrace(call, args, call.id), ...(call.extra_content && { extra_content: call.extra_content }),
+    const roundTraces = checkedCalls.map(({ call, validation }) => ({
+      ...newTrace(call, validation.ok ? validation.args : undefined, call.id),
+      ...(call.extra_content && { extra_content: call.extra_content }),
     }));
     setRoundTraces(roundTraces);
 
-    for (const [i, { call: tc, args }] of calls.entries()) {
+    for (const [i, { call: tc, validation }] of checkedCalls.entries()) {
       assertAttachmentAccess();
       const trace = roundTraces[i];
+      if (!validation.ok) {
+        const errorLabel = `参数校验失败：${tc.function.name}`;
+        Object.assign(trace, {
+          label: errorLabel,
+          status: 'error',
+          errorMessage: validation.reason,
+        });
+        publishAssistant(`工具提示：${errorLabel}`, null);
+        assertAttachmentAccess();
+        workingHistory.push({
+          role: 'tool',
+          tool_call_id: tc.id,
+          name: tc.function.name,
+          content: JSON.stringify({
+            error: validation.reason,
+            tool: tc.function.name,
+            ...(validation.definition
+              ? { expectedParameters: validation.definition.function.parameters }
+              : { availableTools: AGENT_TOOLS.map((tool) => tool.function.name) }),
+            hint: '请对照参数定义修正 JSON 后重新调用。',
+          }),
+        });
+        continue;
+      }
+
       publishAssistant(`正在执行：${trace.label}…`, null);
 
       assertAttachmentAccess();
-      const executed = await executeAgentToolCall(tc, args, caseAccess, signal);
+      const executed = await executeAgentToolCall(tc, validation.args, caseAccess, signal);
       assertAttachmentAccess();
       Object.assign(trace, executed.tracePatch);
       publishAssistant(trace.status === 'success' ? `已完成：${trace.label}` : `工具提示：${trace.label}`, null);

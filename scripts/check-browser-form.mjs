@@ -369,6 +369,27 @@ try {
   );
   assert.equal(await clickByText('button', '户型图 / 手绘体检'), true);
   await waitFor("Boolean(document.querySelector('[role=\"dialog\"][aria-label=\"户型图与手绘体检\"]'))", '户型图弹窗未打开');
+  const fsDialog = '[role="dialog"][aria-label="户型图与手绘体检"]';
+  await waitFor(
+    `Boolean([...document.querySelectorAll('${fsDialog} button')].find((b) => b.textContent?.trim() === '租房单间'))`,
+    '户型图上传面板速画模板入口未渲染',
+  );
+  assert.equal(await clickByText(`${fsDialog} button`, '租房单间'), true);
+  const templateTrigger = `${fsDialog} button[role="combobox"][aria-label="套用户型模板"]`;
+  await waitFor(`Boolean(document.querySelector('${templateTrigger}'))`, '户型模板选择器未渲染');
+  await evaluate(`document.querySelector('${templateTrigger}')?.click()`);
+  assert.equal(await clickByText('[role="listbox"][aria-label="套用户型模板"] [role="option"]', 'L型缺角户型'), true);
+  await waitFor(
+    `Boolean(document.querySelector('${fsDialog} svg[aria-label="户型图矢量编辑画布"] polygon')) &&
+      (document.querySelector('${fsDialog}')?.textContent ?? '').includes('明显缺角')`,
+    'L 型缺角户型模板未渲染缺角几何体检结果',
+  );
+  assert.equal(await clickByText(`${fsDialog} button`, '同步标点'), true);
+  await waitFor(
+    `(document.querySelector('${fsDialog}')?.textContent ?? '').includes('同步为罗盘标点') &&
+      document.querySelectorAll('${fsDialog} .fs-marker-pin').length >= 4`,
+    'L 型户型未同步生成罗盘标点',
+  );
   await evaluate(`(() => {
     const btn = document.querySelector('[role="dialog"] [aria-label="关闭窗口"]');
     if (btn) btn.click();
@@ -394,6 +415,54 @@ try {
     "(document.querySelector('.culture-tools-result-panel')?.textContent ?? '').includes('易')",
     '汉字字典查询结果未显示「易」字内容',
   );
+
+  // 6g. 每日运势页面冒烟（周期切换）
+  await send('Page.navigate', { url: new URL('/fortune', pageUrl).toString() });
+  await waitFor(
+    "Boolean(document.querySelector('[aria-label=\"运势周期切换\"]')) && (document.body.textContent ?? '').includes('每日运势')",
+    '每日运势页面未渲染',
+  );
+  assert.equal(await clickByText('[aria-label="运势周期切换"] button', '本月'), true);
+  await waitFor(
+    "Boolean([...document.querySelectorAll('[aria-label=\"运势周期切换\"] button')].find((b) => b.textContent?.includes('本月') && (b.getAttribute('aria-selected') === 'true' || b.getAttribute('aria-pressed') === 'true')))",
+    '每日运势未能切换至本月',
+  );
+  assert.equal(await clickByText('[aria-label="运势周期切换"] button', '今年'), true);
+  await waitFor(
+    "Boolean([...document.querySelectorAll('[aria-label=\"运势周期切换\"] button')].find((b) => b.textContent?.includes('今年') && (b.getAttribute('aria-selected') === 'true' || b.getAttribute('aria-pressed') === 'true')))",
+    '每日运势未能切换至今年',
+  );
+
+  // 6h. AI 对话页面冒烟（侧栏收起与展开）
+  await send('Page.navigate', { url: new URL('/chat', pageUrl).toString() });
+  await waitFor(
+    "Boolean(document.querySelector('aside[aria-label=\"历史对话列表\"]')) && Boolean(document.querySelector('textarea'))",
+    'AI 对话页面未渲染',
+  );
+  assert.equal(await clickByText('button', '收起列表'), true);
+  await waitFor("!document.querySelector('aside[aria-label=\"历史对话列表\"]')", 'AI 对话列表未能收起');
+  assert.equal(await clickByText('button', '会话列表'), true);
+  await waitFor("Boolean(document.querySelector('aside[aria-label=\"历史对话列表\"]'))", 'AI 对话列表未能重新展开');
+
+  // 6i. 中屏折叠屏 FoldableDuoDock 冒烟（800×900）
+  await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 900, deviceScaleFactor: 2, mobile: false });
+  await send('Page.navigate', { url: pageUrl });
+  await waitFor(
+    "Boolean(document.querySelector('[data-testid=\"foldable-duo-dock\"] nav[aria-label=\"折叠屏主导航\"]'))",
+    '中屏折叠屏悬浮导航未渲染',
+  );
+  const duoUtilBtn = '[data-testid="foldable-duo-dock"] button[aria-label="档案与快捷功能"]';
+  await evaluate(`document.querySelector('${duoUtilBtn}')?.click()`);
+  await waitFor(
+    `document.querySelector('${duoUtilBtn}')?.getAttribute('aria-expanded') === 'true'`,
+    '折叠屏伴生快捷面板未展开',
+  );
+  await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await waitFor(
+    `document.querySelector('${duoUtilBtn}')?.getAttribute('aria-expanded') === 'false'`,
+    '折叠屏伴生快捷面板未响应 Escape 关闭',
+  );
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
 
   if (process.env.MINGYU_BROWSER_SCREENSHOT) {
     const shot = await send('Page.captureScreenshot', { format: 'png' });

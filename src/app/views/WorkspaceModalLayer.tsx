@@ -1,10 +1,34 @@
 import * as React from 'react';
 import { toast } from '../../components/ui/toast';
 import { saveGlobalRules } from '../../web/web-settings';
-import { PortalModalsHost } from '../components/PortalModalsHost';
 import { ChunkErrorBoundary } from '../components/WorkspaceSkeleton';
 import { useWorkspace } from '../contexts/WorkspaceContext';
+import { useWorkspaceModals } from '../contexts/WorkspaceModalContext';
 import { saveWorkspacePreferences } from '../workspace-catalog';
+
+const LazyPortalModalsHost = React.lazy(() =>
+  import('../components/PortalModalsHost').then((m) => ({ default: m.PortalModalsHost })),
+);
+
+function PortalModalsGate() {
+  const modals = useWorkspaceModals();
+  const hasPortalHost = React.useSyncExternalStore(
+    modals.subscribe,
+    () => {
+      const snapshot = modals.getSnapshot();
+      return Boolean(snapshot.place || snapshot.inspiration || snapshot.term);
+    },
+    () => false,
+  );
+  if (!hasPortalHost) return null;
+  return (
+    <ChunkErrorBoundary resetKey="portal-modals" modal onReset={() => modals.closeAll()}>
+      <React.Suspense fallback={null}>
+        <LazyPortalModalsHost />
+      </React.Suspense>
+    </ChunkErrorBoundary>
+  );
+}
 
 const CaseEditorModal = React.lazy(() =>
   import('../components/CaseEditorModal').then((m) => ({ default: m.CaseEditorModal })),
@@ -29,7 +53,7 @@ export function WorkspaceModalLayer() {
   const { appearance, route, dialogs, selection, navigation } = useWorkspace();
   const { preferences, setPreferences } = appearance;
   const { setCurrentDivinationMethod, setPreferredPersonalChartTab } = route;
-  const { closeCaseEditor, closeSettings, settingsCloseRef, portalModalOpen, parkModalHistoryGuard, handleInstallPwa, sharedPlaceModal, setSettingsOpen, caseEditorState, settingsOpen, settingsInitialTab } = dialogs;
+  const { closeCaseEditor, closeSettings, settingsCloseRef, parkModalHistoryGuard, handleInstallPwa, sharedPlaceModal, setSettingsOpen, caseEditorState, settingsOpen, settingsInitialTab } = dialogs;
   const { handleCaseSaved } = selection;
   const { navigateToRoute } = navigation;
   return (
@@ -58,7 +82,7 @@ export function WorkspaceModalLayer() {
           }}
           onInstallPwa={handleInstallPwa} />
       </LazyModal>
-      {portalModalOpen && <PortalModalsHost />}
+      <PortalModalsGate />
     </>
   );
 }

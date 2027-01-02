@@ -18,7 +18,8 @@ export function evaluateFloorPlanMarkers(profile: HouseProfile, snapshot: Workbe
   const fp = profile.floorPlan;
   const rotation = floorPlanCompassRotation(fp);
   const width = fp.imageWidth > 0 ? fp.imageWidth : 1000;
-  const height = fp.imageHeight > 0 ? fp.imageHeight : 1000;
+  const vectorAspect = fp.vectorPlan && fp.vectorPlan.aspectRatio > 0 ? fp.vectorPlan.aspectRatio : 4 / 3;
+  const height = fp.imageHeight > 0 ? fp.imageHeight : (fp.vectorPlan ? 1000 / vectorAspect : 1000);
   const centerRadius = Math.max(12, (floorPlanCompassDiameter(width, height, fp.compassSize) / 2) * 0.16);
   const palaces = new Map(snapshot.palaces.map((palace) => [palace.earth, palace]));
   return fp.markers.map((marker) => {

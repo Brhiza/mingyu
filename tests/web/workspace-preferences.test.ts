@@ -569,6 +569,10 @@ describe("autosave settings and share", () => {
     assert.equal(isSafeExternalClientUrl('dpsk://chat/new'), true);
     assert.equal(isSafeExternalClientUrl('javascript:alert(1)'), false);
     assert.equal(isSafeExternalClientUrl('data:text/html,<script>'), false);
+    assert.equal(isSafeExternalAppUrl('ms-msdt://id/PCWDiagnostic'), false);
+    assert.equal(isSafeExternalAppUrl('smb://attacker.example/share'), false);
+    assert.equal(isSafeExternalAppUrl('vscode://file/etc/passwd'), false);
+    assert.equal(isSafeExternalClientUrl('ssh://user@host'), false);
     assert.equal(isSafeExternalClientUrl('not a url'), false);
   });
 });

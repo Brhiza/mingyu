@@ -96,8 +96,18 @@ export function activateWebAiProfile(id: string): AiConfigProfile | null {
   const profiles = loadWebAiProfiles(false);
   const hit = profiles.find((p) => p.id === id);
   if (!hit) return null;
-  commitWebAiProfile(profiles, hit);
-  return hit;
+  if (!getWebAiProviderOrigin(hit.baseUrl)) {
+    throw new Error('该 AI 方案的接口地址无效或不受支持，请编辑后重试。');
+  }
+  const normalized = normalizeWebAiDraft(hit);
+  const active: AiConfigProfile = {
+    ...hit,
+    baseUrl: normalized.baseUrl,
+    apiKey: normalized.apiKey ?? '',
+    model: normalized.model,
+  };
+  commitWebAiProfile(profiles, active);
+  return active;
 }
 
 export function deleteWebAiProfile(id: string): AiConfigProfile[] {

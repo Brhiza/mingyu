@@ -100,6 +100,23 @@ export function SubPillBar<T extends string = string>({
 }: SubPillBarProps<T>) {
   const isSecondary = tone === 'secondary';
   const listRef = React.useRef<HTMLDivElement | null>(null);
+  const tabRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+  const hasActiveItem = items.some((item) => item.id === value);
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (items.length <= 1) return;
+    let nextIndex = -1;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % items.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + items.length) % items.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = items.length - 1;
+    else return;
+    event.preventDefault();
+    const target = items[nextIndex];
+    if (!target) return;
+    onValueChange(target.id);
+    tabRefs.current[nextIndex]?.focus();
+  };
 
   React.useEffect(() => {
     const el = listRef.current;
@@ -135,6 +152,7 @@ export function SubPillBar<T extends string = string>({
     >
       {items.map((item, idx) => {
         const active = value === item.id;
+        const tabIndex = active || (!hasActiveItem && idx === 0) ? 0 : -1;
         const prevGroup = idx > 0 ? items[idx - 1]?.group : undefined;
         const showDivider = Boolean(item.group && prevGroup && item.group !== prevGroup);
         return (
@@ -151,11 +169,17 @@ export function SubPillBar<T extends string = string>({
               />
             ) : null}
             <button
+              ref={(el) => {
+                tabRefs.current[idx] = el;
+              }}
               type="button"
               role="tab"
+              tabIndex={tabIndex}
               aria-selected={active}
               onClick={() => onValueChange(item.id)}
+              onKeyDown={(event) => handleKeyDown(event, idx)}
               className={cn(
+                'focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
                 isSecondary
                   ? cn(
                       'workspace-tier2-method-pill whitespace-nowrap cursor-pointer transition-[color,background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.97]',

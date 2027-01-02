@@ -216,11 +216,13 @@ describe("classifier and routing catalog", () => {
       moveTo: t.mock.fn(), setLineDash: t.mock.fn(), lineTo: noop, beginPath: noop, stroke: noop,
       fill: noop, roundRect: noop, save: noop, restore: noop, measureText: () => ({ width: 100 }),
     };
+    let renderedSize: [number, number] | undefined;
     const canvas = {
       width: 0, height: 0,
       getContext: (kind: string) => (assert.equal(kind, '2d'), ctx),
       toBlob: (callback: (blob: Blob) => void, type: string) => {
         assert.equal(type, 'image/png');
+        renderedSize = [canvas.width, canvas.height];
         callback(new Blob(['png'], { type }));
       },
     };
@@ -273,7 +275,8 @@ describe("classifier and routing catalog", () => {
     await exportFloorPlanCanvas(options);
     const width = 4096;
     const height = 2048;
-    assert.deepEqual([canvas.width, canvas.height], [width, height]);
+    assert.deepEqual(renderedSize, [width, height]);
+    assert.deepEqual([canvas.width, canvas.height], [0, 0]);
     const calls = (mock: typeof ctx.drawImage) => mock.mock.calls.map((call) => call.arguments);
     assert.deepEqual(calls(ctx.drawImage), [[source, 0, 0, width, height], [raster, -512, -512, 1024, 1024]]);
     assert.deepEqual(calls(ctx.setLineDash), [[[12, 8]]]);

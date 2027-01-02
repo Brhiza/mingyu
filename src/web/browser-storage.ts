@@ -11,9 +11,19 @@ export function readBrowserStorage(): Storage | undefined {
 }
 
 export function requireBrowserStorage(): Storage {
-  const storage = typeof window !== 'undefined' && 'localStorage' in window
-    ? window.localStorage
-    : globalThis.localStorage;
+  let storage: Storage | undefined;
+  try {
+    storage = typeof window !== 'undefined' && 'localStorage' in window
+      ? window.localStorage
+      : globalThis.localStorage;
+  } catch (cause) {
+    if (typeof cause === 'object' && cause !== null && 'name' in cause && cause.name === 'SecurityError') {
+      const error = new Error('浏览器已拦截本地存储访问，请检查隐私模式或站点权限设置（SecurityError）。', { cause });
+      error.name = 'SecurityError';
+      throw error;
+    }
+    throw cause;
+  }
   if (!storage) throw new Error('浏览器本地存储不可用。');
   return storage;
 }

@@ -346,9 +346,45 @@ describe("fengshui workbench engine", () => {
     assert.match(prompt, /大门直冲卫生间门/);
   });
 
+  test('细长户型缺角九宫严格一一对应八方不重复，无底图矢量模式与标点方位一致', () => {
+    const longPlan = createTemplateVectorPlan('studio');
+    longPlan.aspectRatio = 4 / 3;
+    longPlan.rooms = [{ id: 'r_long', kind: 'living', label: '长厅', x: 5, y: 30, width: 90, height: 30 }];
+    longPlan.openings = [];
+    const profile = createDefaultHouseProfile({
+      floorPlan: { ...createDefaultFloorPlan(), topDirection: 'north', compassCenterX: 50, compassCenterY: 50, vectorPlan: longPlan },
+    });
+    const snap = computeWorkbenchSnapshot(profile);
+    const geo = analyzeFloorPlanGeometry(profile, snap);
+    assert.ok(geo);
+    const dirs = geo.missingCorners.map((item) => item.direction);
+    assert.equal(new Set(dirs).size, 8);
+
+    const vectorProfile = createDefaultHouseProfile({
+      floorPlan: {
+        ...createDefaultFloorPlan(),
+        topDirection: 'north',
+        imageWidth: 0,
+        imageHeight: 0,
+        compassCenterX: 50,
+        compassCenterY: 50,
+        vectorPlan: { ...createTemplateVectorPlan('studio'), aspectRatio: 4 / 3, rooms: [{ id: 'r_test', kind: 'bedroom', label: '次卧', x: 65, y: 15, width: 20, height: 20 }], openings: [] },
+        markers: [{ id: 'mk_test', kind: 'bedroom', label: '次卧', x: 75, y: 25 }],
+      },
+    });
+    const vSnap = computeWorkbenchSnapshot(vectorProfile);
+    const vGeo = analyzeFloorPlanGeometry(vectorProfile, vSnap);
+    const vMarkers = evaluateFloorPlanMarkers(vectorProfile, vSnap);
+    assert.ok(vGeo);
+    assert.equal(vMarkers[0]?.direction, vGeo.roomDiagnoses[0]?.direction);
+  });
+
   test('无底图纯矢量手绘 Canvas 导出不依赖源图片 URL，且 Store 清洗保留合法矢量数据', async (t: TestContext) => {
     const { exportFloorPlanCanvas } = await import('../../src/app/components/fengshui/exportFloorPlanCanvas');
-    const plan = createTemplateVectorPlan('studio');
+    const plan = createTemplateVectorPlan('l_missing');
+    plan.rooms.push({ id: 'r_balc_test', kind: 'balcony', label: '南阳台', x: 56, y: 78, width: 30, height: 10 });
+    plan.rooms.push({ id: 'r_bath_center', kind: 'bath', label: '中卫', x: 42, y: 46, width: 16, height: 14 });
+    plan.openings.push({ id: 'o_balc_test', kind: 'balconyDoor', x1: 60, y1: 78, x2: 76, y2: 78 });
     const floorPlan = {
       ...createDefaultFloorPlan(),
       topDirection: 'north' as const,
@@ -362,10 +398,13 @@ describe("fengshui workbench engine", () => {
     const geo = analyzeFloorPlanGeometry(profile, snap);
 
     const calls: string[] = [];
+    const strokes: string[] = [];
     const noop = () => {};
+    let lastStrokeStyle = '';
     const ctx = {
       fillStyle: '',
-      strokeStyle: '',
+      get strokeStyle() { return lastStrokeStyle; },
+      set strokeStyle(v: string) { lastStrokeStyle = v; strokes.push(v); },
       lineWidth: 1,
       font: '',
       textAlign: 'left',
@@ -373,6 +412,7 @@ describe("fengshui workbench engine", () => {
       fillRect: (x: number, y: number, w: number, h: number) => calls.push(`fillRect:${w}x${h}`),
       strokeRect: noop,
       fillText: (text: string) => calls.push(`text:${text}`),
+      arc: (_x: number, _y: number, r: number) => calls.push(`arc:${Math.round(r)}`),
       beginPath: noop,
       closePath: noop,
       moveTo: noop,
@@ -419,10 +459,14 @@ describe("fengshui workbench engine", () => {
       },
     });
 
-    assert.equal(canvas.width, 1200);
-    assert.equal(canvas.height, 900);
+    assert.equal(canvas.width, 0);
+    assert.equal(canvas.height, 0);
     assert.ok(calls.includes('fillRect:1200x900'));
-    assert.ok(calls.some((c) => c === 'text:起居卧区'));
+    assert.ok(calls.some((c) => c === 'text:客厅'));
+    assert.ok(calls.some((c) => /^text:东北缺\d+%$/.test(c)), '应绘制缺角文字');
+    assert.ok(strokes.includes('#059669'), '应使用 balconyDoor 绿色色值');
+    assert.ok(strokes.includes('#7b3148'), '应绘制太极准星');
+    assert.ok(calls.filter((c) => c.startsWith('arc:')).length >= 2, '应绘制 center_wet 隐患圆与太极准星圆');
     assert.equal(link.download, '手绘单间-户型吉凶图.png');
     assert.equal(link.click.mock.callCount(), 1);
 

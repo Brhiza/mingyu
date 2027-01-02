@@ -1,3 +1,4 @@
+import * as React from 'react';
 import { useCasesStore } from './useCasesStore';
 import { useWorkspacePreferences } from './useWorkspacePreferences';
 import { useWorkspaceRouteState } from './useWorkspaceRouteState';
@@ -31,14 +32,17 @@ export function useWorkspaceController() {
   const history = useWorkspaceHistory(resultState, dialogs, navigation, route, results, chat);
   const agent = useWorkspaceAgentNavigation(resultState, navigation, results, selection, dialogs, route, execution);
 
-  const openNewCase = () => dialogs.setCaseEditorState({ open: true, editingCase: null });
-  const closeModalAndNavigate = (close: () => void, navigate: () => void) => {
+  const openNewCase = React.useCallback(
+    () => dialogs.setCaseEditorState({ open: true, editingCase: null }),
+    [dialogs.setCaseEditorState],
+  );
+  const closeModalAndNavigate = React.useCallback((close: () => void, navigate: () => void) => {
     dialogs.parkModalHistoryGuard();
     close();
     navigate();
-  };
+  }, [dialogs.parkModalHistoryGuard]);
 
-  return {
+  return React.useMemo(() => ({
     appearance,
     route,
     casesStore,
@@ -54,7 +58,23 @@ export function useWorkspaceController() {
     agent,
     openNewCase,
     closeModalAndNavigate,
-  };
+  }), [
+    appearance,
+    route,
+    casesStore,
+    dialogs,
+    chat,
+    resultState,
+    selection,
+    navigation,
+    results,
+    browser,
+    execution,
+    history,
+    agent,
+    openNewCase,
+    closeModalAndNavigate,
+  ]);
 }
 
 export type WorkspaceController = ReturnType<typeof useWorkspaceController>;

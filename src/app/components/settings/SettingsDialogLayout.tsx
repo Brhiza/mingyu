@@ -25,7 +25,7 @@ export function renderSettingsDialog({ open, activePage, onPageChange, onClose, 
 }) {
   return (
     <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
-      <DialogContent showClose={false} aria-labelledby="workspace-settings-title"
+      <DialogContent showClose={false} aria-labelledby="workspace-settings-title" aria-describedby={undefined}
         className="workspace-settings-modal fixed inset-0 w-screen max-w-none rounded-none border-0 max-[679px]:h-dvh! max-[679px]:max-h-dvh! max-[679px]:rounded-none! max-[679px]:pb-0! min-[680px]:relative min-[680px]:inset-auto min-[680px]:h-[min(680px,86dvh)] min-[680px]:w-[min(820px,calc(100vw-1.5rem))] min-[680px]:rounded-2xl min-[680px]:border">
         <DialogHeader className="workspace-settings-head flex flex-row items-center justify-between gap-2 max-[679px]:ws-glass-chrome max-[679px]:h-[calc(46px+env(safe-area-inset-top,0px))] max-[679px]:py-0 max-[679px]:pt-[env(safe-area-inset-top,0px)] max-[679px]:pl-[max(12px,env(safe-area-inset-left,0px))] max-[679px]:pr-[max(12px,env(safe-area-inset-right,0px))] min-[680px]:px-5 min-[680px]:py-2.5 min-[680px]:pr-5">
           <div className={MOBILE_TOPBAR_LEFT_CLASS}>

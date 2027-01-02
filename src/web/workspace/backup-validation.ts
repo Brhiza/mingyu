@@ -82,6 +82,16 @@ export interface LocalDataImportSummary {
 
 type StructuredSettingValidator = (value: Record<string, unknown>) => boolean;
 
+const SAFE_ROUTER_METHOD_KEY_RE = /^[a-z0-9-]{1,40}$/;
+const DANGEROUS_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MAX_ROUTER_METHOD_COUNTS = 100;
+const MAX_DAILY_HEXAGRAM_NAME_LENGTH = 80;
+const MAX_DAILY_HEXAGRAM_PROMPT_LENGTH = 32_768;
+
+export function isSafeRouterMethodCountKey(key: string): boolean {
+  return !DANGEROUS_OBJECT_KEYS.has(key) && SAFE_ROUTER_METHOD_KEY_RE.test(key);
+}
+
 const STRUCTURED_SETTING_VALIDATORS: Readonly<Record<string, StructuredSettingValidator>> = {
   [PROFILES_STORAGE_KEY]: (value) => {
     const decoded = decodeHouseProfilesStore(value);
@@ -89,11 +99,16 @@ const STRUCTURED_SETTING_VALIDATORS: Readonly<Record<string, StructuredSettingVa
   },
   [DAILY_HEXAGRAM_STORAGE_KEY]: (value) =>
     typeof value.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.date) &&
-    typeof value.name === 'string' && Boolean(value.name.trim()) &&
-    typeof value.promptText === 'string' && typeof value.drawnAt === 'number' && Number.isFinite(value.drawnAt),
-  [ROUTER_METHOD_COUNTS_KEY]: (value) =>
-    asRecord(value.counts) !== undefined && typeof value.updatedAt === 'string' &&
-    Object.values(value.counts as Record<string, unknown>).every((count) => Number.isInteger(count) && Number(count) >= 0 && Number(count) <= 50),
+    typeof value.name === 'string' && Boolean(value.name.trim()) && value.name.length <= MAX_DAILY_HEXAGRAM_NAME_LENGTH &&
+    typeof value.promptText === 'string' && value.promptText.length <= MAX_DAILY_HEXAGRAM_PROMPT_LENGTH &&
+    typeof value.drawnAt === 'number' && Number.isFinite(value.drawnAt),
+  [ROUTER_METHOD_COUNTS_KEY]: (value) => {
+    const counts = asRecord(value.counts);
+    if (!counts || typeof value.updatedAt !== 'string' || value.updatedAt.length > 64) return false;
+    const entries = Object.entries(counts);
+    return entries.length <= MAX_ROUTER_METHOD_COUNTS &&
+      entries.every(([method, count]) => isSafeRouterMethodCountKey(method) && Number.isInteger(count) && Number(count) >= 0 && Number(count) <= 50);
+  },
   [ROUTER_SETTINGS_STORAGE_KEY]: (value) =>
     ['preferredChart', 'preferredDivination'].every((field) => value[field] === undefined || value[field] === null || typeof value[field] === 'string') &&
     (value.disabledMethods === undefined || (Array.isArray(value.disabledMethods) && value.disabledMethods.every((method) => typeof method === 'string'))) &&

@@ -14,6 +14,27 @@ import { hasTurnMessages, type AttachmentOverride, type PrestartedAgentTurn, typ
 export { hasTurnMessages, type AttachmentOverride, type RunningTurn };
 type Ref<T> = { current: T };
 
+function formatAgentTurnError(err: unknown): string {
+  if (err instanceof TypeError) return '无法连接模型服务，请检查地址和网络。';
+  if (err instanceof AiCompletionSizeError) return err.message;
+  if (err instanceof Error) {
+    const raw = err.message.trim();
+    const statusMatch = raw.match(/\b(?:HTTP\s*|status\s*[:=]?\s*)?(401|403|404|408|429|5\d{2})\b/i);
+    if (statusMatch) {
+      const code = Number(statusMatch[1]);
+      if (code === 401 || code === 403) return '模型鉴权失败，请检查 API 密钥或接口权限。';
+      if (code === 404) return '未找到对应模型或接口路径，请检查接口地址与模型名称。';
+      if (code === 408) return '模型响应超时，请稍后重试。';
+      if (code === 429) return '请求过于频繁或额度已满，请稍后再试。';
+      return '模型服务暂时异常，请稍后重试。';
+    }
+    if (/context|token|length|上下文|超限|过长/i.test(raw) && /[\u4e00-\u9fff]/.test(raw) && raw.length <= 160 && !/(?:sk-|bearer\s|api[_-]?key=|\?token=)/i.test(raw)) {
+      return raw;
+    }
+  }
+  return '模型请求失败，请稍后重试。';
+}
+
 export async function sendAgentMessage(text: string, {
   selectedSessionRef, activeSessionId, agentSessionsRef, agentAbortRef, runningTurn, pendingDraftSends,
   persistedSessionIds, attachmentOverrides, selectionRevisionRef, mountedRef, reconcileStoredAttachments,
@@ -80,7 +101,8 @@ export async function sendAgentMessage(text: string, {
   let lastCheckedStorage: Storage | undefined;
   let lastRawSessions: string | null | undefined;
   let lastRawCases: string | null | undefined;
-  let lastLegacyCase: string | null | undefined;
+  let lastRawLegacyCase: string | null | undefined;
+  let hasCheckedStorage = false;
   let storageDirty = true;
   const markStorageDirty = () => { storageDirty = true; };
   const hasWindowEvents = typeof window !== 'undefined' && typeof window.addEventListener === 'function';
@@ -102,20 +124,22 @@ export async function sendAgentMessage(text: string, {
     const rawCases = storage && authorizedCaseId !== null ? readLocalValue(PERSONAL_CASES_STORAGE_KEY, storage) : null;
     const legacyCase = storage && authorizedCaseId !== null ? readLocalValue(`mingyu.v2.personalCase:${authorizedCaseId}`, storage) : null;
     if (
+      hasCheckedStorage &&
       !force && !storageDirty &&
       currentVersion === lastCheckedSessionVersion &&
       storage === lastCheckedStorage &&
       rawSessions === lastRawSessions &&
       rawCases === lastRawCases &&
-      legacyCase === lastLegacyCase
+      legacyCase === lastRawLegacyCase
     ) {
       return false;
     }
+    hasCheckedStorage = true;
     lastCheckedSessionVersion = currentVersion;
     lastCheckedStorage = storage;
     lastRawSessions = rawSessions;
     lastRawCases = rawCases;
-    lastLegacyCase = legacyCase;
+    lastRawLegacyCase = legacyCase;
     storageDirty = false;
     const stored = readStoredAgentSessions();
     if (stored) reconcileStoredAttachments(stored);
@@ -295,9 +319,7 @@ export async function sendAgentMessage(text: string, {
     if (!saved) notifySaveFailure();
   } catch (err) {
     frame.cancel();
-    const errorMessage = err instanceof TypeError
-      ? '无法连接模型服务，请检查地址和网络。'
-      : err instanceof AiCompletionSizeError ? err.message : '模型请求失败，请稍后重试。';
+    const errorMessage = formatAgentTurnError(err);
     try {
       const saved = await updateSession(sessionId, (session) => {
         if (!hasTurn(session)) return session;

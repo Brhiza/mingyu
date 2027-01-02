@@ -1546,4 +1546,31 @@ describe("workspace restore and remote skins", () => {
     assert.equal(formatCardDrawMethodLabel('interactive', 'ssgw'), '摇筒亲抽');
     assert.equal(formatCardDrawMethodLabel('manual', 'ssgw'), '直录签号');
   });
+
+  test('备份导入清洗对象设置未知字段与危险键，且满配额下清空 AI 配置不因日志写失败死锁', async (t) => {
+    const { commitWebAiValues, clearWebAiValues, WEB_AI_STORAGE_KEYS } = await import('../../src/web/web-ai-core');
+    const storage = createMemoryStorage();
+    setGlobal(t, 'window', Object.assign(new EventTarget(), { localStorage: storage }));
+    const backup = encodeBackupPayload({
+      mingyu_workspace_preferences_v5: JSON.stringify({ theme: 'jade', extraEvil: 'x'.repeat(2048) }),
+      'mingyu.v2.router.userMethodPrefs': '{"counts":{"bazi":3,"__proto__":9},"updatedAt":"2026-01-01T00:00:00.000Z"}',
+    });
+    const summary = await importLocalDataBackupAsync(JSON.stringify(backup), storage);
+    const prefs = JSON.parse(storage.getItem('mingyu_workspace_preferences_v5') ?? '{}');
+    assert.equal(prefs.theme, 'jade');
+    assert.equal(Object.hasOwn(prefs, 'extraEvil'), false);
+    assert.ok(summary.failedItems.includes('mingyu.v2.router.userMethodPrefs'));
+
+    storage.setItem(WEB_AI_STORAGE_KEYS.baseUrl, 'https://api.example.com/v1');
+    storage.setItem(WEB_AI_STORAGE_KEYS.model, 'gpt-test');
+    storage.setItem(WEB_AI_STORAGE_KEYS.credentials, JSON.stringify({ origin: 'https://api.example.com', apiKey: 'sk-test' }));
+    const origSetItem = storage.setItem.bind(storage);
+    storage.setItem = (key: string, value: string) => {
+      if (key === 'mingyu.v2.ai.pendingWrite') throw new DOMException('quota', 'QuotaExceededError');
+      origSetItem(key, value);
+    };
+    assert.equal(commitWebAiValues(() => clearWebAiValues(), false), true);
+    assert.equal(storage.getItem(WEB_AI_STORAGE_KEYS.credentials), null);
+    assert.equal(storage.getItem(WEB_AI_STORAGE_KEYS.baseUrl), null);
+  });
 });

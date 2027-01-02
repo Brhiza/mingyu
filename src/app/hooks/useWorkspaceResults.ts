@@ -2,6 +2,7 @@ import * as React from 'react';
 import { toast } from '../../components/ui/toast';
 import { type AsyncGenerationToken } from '../../lib/async-generation';
 import { createClientId } from '../../lib/client-id';
+import { retryableModule } from '../../lib/retryable-module';
 import { type PersonalCase } from '../../web/workspace/cases-store';
 import { isPersonalChartMethod } from '../../web/workspace/chart-tabs';
 import type { ResultPageController, ResultPageOptions, ResultPublicationContext, ResultViewState } from '../components/result/result-state';
@@ -20,9 +21,10 @@ import {
 } from './workspace-result-coordinator';
 import { type PendingCaseOpen } from './workspace-result-guards';
 
-const ResultWorkbench = React.lazy(() =>
+const resultWorkbenchModule = retryableModule(() =>
   import('../components/result/ResultWorkbench').then(({ ResultWorkbench }) => ({ default: ResultWorkbench })),
 );
+const ResultWorkbench = React.lazy(() => resultWorkbenchModule.load());
 
 export function useWorkspaceResults(
   resultState: Pick<ReturnType<typeof useWorkspaceResultState>,
@@ -77,17 +79,29 @@ export function useWorkspaceResults(
     if (activeRoute === 'result') setWorkbenchEnabled(true);
   }, [activeRoute]);
 
-  function resolveController(controller: ResultPageController | null) {
+  const resolveController = React.useCallback((controller: ResultPageController | null) => {
     const pending = controllerWaiter.current;
     controllerWaiter.current = null;
     pending?.resolve(controller);
-  }
+  }, []);
+
+  const resetResultWorkbench = React.useCallback(() => {
+    resultControllerRef.current = null;
+    setResultControllerReady(false);
+    resolveController(null);
+    setWorkbenchEnabled(false);
+  }, [resolveController, resultControllerRef, setResultControllerReady]);
+
+  const retryResultWorkbench = React.useCallback(() => {
+    if (activeRoute === 'result') setWorkbenchEnabled(true);
+    else setWorkbenchEnabled(false);
+  }, [activeRoute]);
 
   const handleControllerReady = React.useCallback((controller: ResultPageController | null) => {
     resultControllerRef.current = controller;
     setResultControllerReady(Boolean(controller));
     if (controller) resolveController(controller);
-  }, [resultControllerRef, setResultControllerReady]);
+  }, [resolveController, resultControllerRef, setResultControllerReady]);
 
   const ensureResultController = React.useCallback(() => {
     if (resultControllerRef.current) return Promise.resolve(resultControllerRef.current);
@@ -222,9 +236,10 @@ export function useWorkspaceResults(
     () => callbacksRef.current.onOpenSwitchPerson?.(),
     [callbacksRef],
   );
+  const { openSettings } = dialogs;
   const handleConfigureAiFromResult = React.useCallback(
-    () => dialogs.openSettings('ai'),
-    [dialogs],
+    () => openSettings('ai'),
+    [openSettings],
   );
   const active = activeRoute === 'result';
   const resultWorkbenchElement = React.useMemo(
@@ -237,5 +252,13 @@ export function useWorkspaceResults(
     [workbenchEnabled, callbacksRef, active, handleControllerReady, setResultMainClassName, handleBackFromResult, handleSwitchPersonFromResult, handleConfigureAiFromResult],
   );
 
-  return { restoreResultFromLocation, callbacksRef, openResult, resultWorkbenchElement, resultMainClassName };
+  return {
+    restoreResultFromLocation,
+    callbacksRef,
+    openResult,
+    resultWorkbenchElement,
+    resultMainClassName,
+    resetResultWorkbench,
+    retryResultWorkbench,
+  };
 }

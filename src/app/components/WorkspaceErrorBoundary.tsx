@@ -49,13 +49,7 @@ export class WorkspaceErrorBoundary extends React.Component<
   };
 
   private handleGoHome = (): void => {
-    try {
-      window.history.pushState(null, '', '/');
-    } catch {
-      // ignore history errors
-    }
-    this.setState(initialState);
-    window.location.href = '/';
+    window.location.replace('/');
   };
 
   private handleReload = (): void => {

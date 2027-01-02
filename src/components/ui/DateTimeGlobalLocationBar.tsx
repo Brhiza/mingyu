@@ -136,7 +136,7 @@ export function DateTimeGlobalLocationBar({
               className="inline-flex h-7 items-center gap-1 rounded-lg border border-border bg-muted px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-hover cursor-pointer"
               title="选择地区、时区或自动定位"
             >
-              <MapPin className="h-3 w-3 shrink-0 text-accent" aria-hidden="true" />
+              <MapPin className="h-3 w-3 shrink-0 text-primary-strong" aria-hidden="true" />
               <span className="max-w-[140px] truncate">{value.placeDisplayName || '地区 / 定位'}</span>
               <span className="text-[10px] text-muted-foreground tabular-nums">{formatUtcOffsetTag(zoneMeta.offsetHours)}</span>
             </button>
@@ -154,7 +154,7 @@ export function DateTimeGlobalLocationBar({
             onClick={() => onChange({ ...value, useTrueSolar: !value.useTrueSolar })}
             className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition-colors cursor-pointer ${
               value.useTrueSolar
-                ? 'border-accent bg-accent-soft text-accent-strong'
+                ? 'border-primary-strong bg-accent text-primary-strong'
                 : 'border-border bg-muted text-muted-foreground hover:text-foreground'
             }`}
           >

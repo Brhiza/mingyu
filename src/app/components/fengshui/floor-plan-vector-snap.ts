@@ -1,3 +1,4 @@
+import { createClientId } from '../../../lib/client-id';
 import { clamp } from '../../../components/ui/date-picker-utils';
 import type {
   FloorPlanVectorPlan,
@@ -96,10 +97,36 @@ export function snapOpeningToNearestWall(
   };
 }
 
+function clampAxisPair(a: number, b: number): [number, number] {
+  const min = Math.min(a, b);
+  const max = Math.max(a, b);
+  if (max - min >= 100) {
+    return [Math.round(clamp(a, 0, 100) * 100) / 100, Math.round(clamp(b, 0, 100) * 100) / 100];
+  }
+  let shift = 0;
+  if (min < 0) shift = -min;
+  else if (max > 100) shift = 100 - max;
+  return [
+    Math.round(clamp(a + shift, 0, 100) * 100) / 100,
+    Math.round(clamp(b + shift, 0, 100) * 100) / 100,
+  ];
+}
+
+export function rotateOpening90(opening: VectorOpening, aspectRatio = 4 / 3): VectorOpening {
+  const ar = Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 4 / 3;
+  const cx = (opening.x1 + opening.x2) / 2;
+  const cy = (opening.y1 + opening.y2) / 2;
+  const pdx = opening.x2 - opening.x1;
+  const pdy = (opening.y2 - opening.y1) / ar;
+  const [x1, x2] = clampAxisPair(cx - pdy / 2, cx + pdy / 2);
+  const [y1, y2] = clampAxisPair(cy + (pdx / 2) * ar, cy - (pdx / 2) * ar);
+  return { ...opening, x1, y1, x2, y2 };
+}
+
 export function buildRoomFromFreehand(
   pts: readonly VectorPoint[],
   existingCount: number,
-  id = `vr_${Date.now().toString(36)}`,
+  id = createClientId('vr'),
 ): VectorRoom | null {
   if (pts.length < 2) return null;
   const xs = pts.map((p) => p.x);

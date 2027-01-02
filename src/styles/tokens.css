@@ -19,22 +19,22 @@
   --accent-hover: #832216;
   --accent-deep: #7a2115;
   --accent-surface-solid: #faf1ee;
-  --accent-surface: rgb(from var(--accent-surface-solid) r g b / var(--accent-surface-opacity, 0.94));
-  --accent-soft: rgb(from var(--accent) r g b / var(--accent-soft-opacity, 0.09));
-  --accent-soft-strong: rgb(from var(--accent) r g b / var(--accent-soft-strong-opacity, 0.16));
+  --accent-surface: color-mix(in srgb, var(--accent-surface-solid) calc(var(--accent-surface-opacity, 0.94) * 100%), transparent);
+  --accent-soft: color-mix(in srgb, var(--accent) calc(var(--accent-soft-opacity, 0.09) * 100%), transparent);
+  --accent-soft-strong: color-mix(in srgb, var(--accent) calc(var(--accent-soft-strong-opacity, 0.16) * 100%), transparent);
   --accent-contrast: #ffffff;
   --secondary: #9a7740;
   --secondary-strong: #7d5d2c;
-  --secondary-soft: rgb(from var(--secondary) r g b / 0.12);
-  --secondary-soft-strong: rgb(from var(--secondary) r g b / 0.2);
+  --secondary-soft: color-mix(in srgb, var(--secondary) 12%, transparent);
+  --secondary-soft-strong: color-mix(in srgb, var(--secondary) 20%, transparent);
   --highlight-soft: rgba(201, 164, 97, 0.18);
   --surface-page: #f6f3ec;
   --surface-page-end: #eee9de;
   --surface-base: #fffdfa;
   --surface-base-rgb: 255 253 250;
   --surface-panel: rgb(var(--surface-base-rgb) / var(--surface-panel-opacity, 0.94));
-  --surface-soft: rgb(from var(--surface-soft-solid) r g b / var(--surface-soft-opacity, 0.95));
-  --surface-muted: rgb(from var(--surface-muted-solid) r g b / var(--surface-muted-opacity, 0.96));
+  --surface-soft: color-mix(in srgb, var(--surface-soft-solid) calc(var(--surface-soft-opacity, 0.95) * 100%), transparent);
+  --surface-muted: color-mix(in srgb, var(--surface-muted-solid) calc(var(--surface-muted-opacity, 0.96) * 100%), transparent);
   --surface-elevated: rgba(255, 254, 252, 0.98);
   --surface-elevated-strong: rgba(255, 254, 251, 0.99);
   --surface-soft-solid: #f4efe6;
@@ -42,7 +42,7 @@
   --surface-overlay: rgb(var(--surface-base-rgb) / 0.92);
   --border-soft: rgba(120, 108, 92, 0.12);
   --border-strong: rgba(100, 88, 72, 0.22);
-  --border-contrast: rgb(from var(--accent-strong) r g b / 0.3);
+  --border-contrast: color-mix(in srgb, var(--accent-strong) 30%, transparent);
   --state-idle-surface: color-mix(in srgb, var(--surface-muted) 45%, var(--surface-base));
   --state-hover-surface: color-mix(in srgb, var(--text-muted) 7%, var(--surface-base));
   --state-selected-surface: color-mix(in srgb, var(--accent-strong) 12%, var(--surface-base));
@@ -108,7 +108,7 @@
 
 @utility dark-palette-blossom {
   color-scheme: dark;
-  --border-contrast: rgb(from var(--accent) r g b / 0.36);
+  --border-contrast: color-mix(in srgb, var(--accent) 36%, transparent);
   --accent-soft-strong-opacity: 0.25;
   --accent-soft-opacity: 0.16;
   --accent-surface-opacity: 0.9;
@@ -130,8 +130,8 @@
   --accent-contrast: #ffffff;
   --secondary: #c9a461;
   --secondary-strong: #dcc088;
-  --secondary-soft: rgb(from var(--secondary) r g b / 0.16);
-  --secondary-soft-strong: rgb(from var(--secondary) r g b / 0.24);
+  --secondary-soft: color-mix(in srgb, var(--secondary) 16%, transparent);
+  --secondary-soft-strong: color-mix(in srgb, var(--secondary) 24%, transparent);
   --highlight-soft: rgba(120, 92, 48, 0.36);
   --surface-page: #111110;
   --surface-page-end: #171513;
@@ -181,8 +181,8 @@
   --accent-surface-solid: #f4eef7;
   --secondary: #8e6d9c;
   --secondary-strong: #735382;
-  --secondary-soft: rgb(from var(--secondary) r g b / 0.13);
-  --secondary-soft-strong: rgb(from var(--secondary) r g b / 0.21);
+  --secondary-soft: color-mix(in srgb, var(--secondary) 13%, transparent);
+  --secondary-soft-strong: color-mix(in srgb, var(--secondary) 21%, transparent);
   --highlight-soft: rgba(221, 207, 228, 0.3);
   --surface-page: #f6f2f8;
   --surface-page-end: #ede6f2;
@@ -204,8 +204,8 @@
   --accent-surface-solid: #ecf3f9;
   --secondary: #5c82a3;
   --secondary-strong: #466b8c;
-  --secondary-soft: rgb(from var(--secondary) r g b / 0.13);
-  --secondary-soft-strong: rgb(from var(--secondary) r g b / 0.21);
+  --secondary-soft: color-mix(in srgb, var(--secondary) 13%, transparent);
+  --secondary-soft-strong: color-mix(in srgb, var(--secondary) 21%, transparent);
   --highlight-soft: rgba(203, 221, 237, 0.32);
   --surface-page: #f1f5f9;
   --surface-page-end: #e6edf5;
@@ -227,8 +227,8 @@
   --accent-surface-solid: #eaf5f0;
   --secondary: #5d8a78;
   --secondary-strong: #467361;
-  --secondary-soft: rgb(from var(--secondary) r g b / 0.13);
-  --secondary-soft-strong: rgb(from var(--secondary) r g b / 0.21);
+  --secondary-soft: color-mix(in srgb, var(--secondary) 13%, transparent);
+  --secondary-soft-strong: color-mix(in srgb, var(--secondary) 21%, transparent);
   --highlight-soft: rgba(202, 229, 217, 0.34);
   --surface-page: #f1f6f3;
   --surface-page-end: #e7f0eb;
@@ -250,8 +250,8 @@
   --accent-surface-solid: #f9f1e4;
   --secondary: #b5893e;
   --secondary-strong: #966c27;
-  --secondary-soft: rgb(from var(--secondary) r g b / 0.14);
-  --secondary-soft-strong: rgb(from var(--secondary) r g b / 0.22);
+  --secondary-soft: color-mix(in srgb, var(--secondary) 14%, transparent);
+  --secondary-soft-strong: color-mix(in srgb, var(--secondary) 22%, transparent);
   --highlight-soft: rgba(238, 217, 179, 0.34);
   --surface-page: #f8f4ec;
   --surface-page-end: #f0e8d8;
@@ -273,8 +273,8 @@
   --accent-surface-solid: #2d2234;
   --secondary: #bfa3c9;
   --secondary-strong: #d1bad9;
-  --secondary-soft: rgb(from var(--secondary) r g b / 0.18);
-  --secondary-soft-strong: rgb(from var(--secondary) r g b / 0.26);
+  --secondary-soft: color-mix(in srgb, var(--secondary) 18%, transparent);
+  --secondary-soft-strong: color-mix(in srgb, var(--secondary) 26%, transparent);
   --highlight-soft: rgba(78, 58, 86, 0.4);
   --surface-page: #131017;
   --surface-page-end: #1a1520;
@@ -298,8 +298,8 @@
   --accent-surface-solid: #1c2b3a;
   --secondary: #96b4cc;
   --secondary-strong: #b1c9dc;
-  --secondary-soft: rgb(from var(--secondary) r g b / 0.18);
-  --secondary-soft-strong: rgb(from var(--secondary) r g b / 0.26);
+  --secondary-soft: color-mix(in srgb, var(--secondary) 18%, transparent);
+  --secondary-soft-strong: color-mix(in srgb, var(--secondary) 26%, transparent);
   --highlight-soft: rgba(48, 72, 92, 0.4);
   --surface-page: #0e1319;
   --surface-page-end: #141b24;
@@ -324,8 +324,8 @@
   --accent-surface-solid: #193028;
   --secondary: #92c2ae;
   --secondary-strong: #add4c4;
-  --secondary-soft: rgb(from var(--secondary) r g b / 0.18);
-  --secondary-soft-strong: rgb(from var(--secondary) r g b / 0.26);
+  --secondary-soft: color-mix(in srgb, var(--secondary) 18%, transparent);
+  --secondary-soft-strong: color-mix(in srgb, var(--secondary) 26%, transparent);
   --highlight-soft: rgba(46, 78, 66, 0.4);
   --surface-page: #0e1412;
   --surface-page-end: #141d19;
@@ -350,8 +350,8 @@
   --accent-surface-solid: #36291a;
   --secondary: #d1b27e;
   --secondary-strong: #e2c798;
-  --secondary-soft: rgb(from var(--secondary) r g b / 0.18);
-  --secondary-soft-strong: rgb(from var(--secondary) r g b / 0.26);
+  --secondary-soft: color-mix(in srgb, var(--secondary) 18%, transparent);
+  --secondary-soft-strong: color-mix(in srgb, var(--secondary) 26%, transparent);
   --highlight-soft: rgba(86, 65, 38, 0.4);
   --surface-page: #14120e;
   --surface-page-end: #1c1812;

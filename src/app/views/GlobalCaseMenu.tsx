@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { BookOpen, Check, ChevronRight, Plus, Search, UserRoundX, X } from 'lucide-react';
 import { formatCaseBirthSummary } from '../../web/workspace/cases-store';
 import { Button } from '../../components/ui/button';
+import { DialogBodyLock } from '../../components/ui/dialog';
 import { cn } from '../../lib/utils';
 import type { GlobalCaseSwitcherProps } from '../components/GlobalCaseSwitcher';
 
@@ -77,7 +78,8 @@ export function GlobalCaseMenu({ cases, activeCaseId, variant, rootRef, onClose,
   );
   if (variant === 'desktop' || typeof document === 'undefined') return menu;
   return createPortal(mobile ? (
-    <div className="ws-fade-in fixed inset-0 z-2100 flex items-end justify-center bg-scrim backdrop-blur-[3px]">
+    <div className="ws-fade-in fixed inset-0 z-[1520] flex items-end justify-center bg-scrim backdrop-blur-[3px]">
+      <DialogBodyLock />
       {menu}
     </div>
   ) : menu, document.body);

@@ -219,7 +219,7 @@ function AlmanacChart({ data }: { data: AlmanacData }) {
       const fav = useful ? strings(useful.favorable).join('') : '';
       const master = useful ? asString(useful.dayMaster) : '';
       const label = asString((p as { name?: unknown }).name) ?? `参与人${idx + 1}`;
-      if (days[active]?.participation?.excludedIds.includes(idx + 1)) return { text: `${label}（当日未纳入比对）` };
+      if (Array.isArray(days[active]?.participation?.excludedIds) && days[active]!.participation!.excludedIds.includes(idx + 1)) return { text: `${label}（当日未纳入比对）` };
       return { text: fav ? `${label}（日主${master ?? ''} · 喜${fav}）` : label };
     })} />}
     {ranked.length > 1 && <BoardSection title={`择日总览 · 前${Math.min(6, ranked.length)}日`}>

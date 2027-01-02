@@ -71,7 +71,7 @@ export function CoinTrayVisual({ coinThrows, animatingIndex, isShakingShell, isH
   const content = showingShell || !latest ? <div className={`manual-shell-stage relative flex flex-col items-center gap-2${isShakingShell || isHoldingShell ? ' is-shaking' : ''}${isHoldingShell ? ' is-holding' : ''}`}>
     <div className={`manual-shell-aura absolute pointer-events-none`} aria-hidden="true" />
     {!shellImgFailed ? <img
-      className="manual-shell-img relative z-[1] w-27.5 h-29.5 object-contain [filter:drop-shadow(0_10px_16px_rgba(92,_58,_20,_0.22))] max-[680px]:w-20.5 max-[680px]:h-22"
+      className="manual-shell-img relative z-[1] w-27.5 h-29.5 object-contain [filter:drop-shadow(0_10px_16px_rgba(92,_58,_20,_0.22))] max-[679px]:w-20.5 max-[679px]:h-22"
       src="/divination-assets/ritual/shell.webp" alt={isHoldingShell || isShakingShell ? '龟壳正在摇卦' : '按住或轻触龟壳起初爻'} loading="eager" decoding="async"
       draggable={false} onError={() => setShellImgFailed(true)} /> : null}
     <span className="manual-shell-caption text-[12.5px] font-semibold text-muted-foreground">

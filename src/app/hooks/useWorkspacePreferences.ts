@@ -107,6 +107,8 @@ export function useWorkspacePreferences() {
   }, []);
   React.useEffect(() => {
     setActiveThemeId(preferences.theme);
+  }, [preferences.theme]);
+  React.useEffect(() => {
     const pkgId = packageIdForSkinTheme(preferences.theme);
     if (pkgId) {
       void warmAssetPackageInBackground(pkgId);
@@ -145,10 +147,10 @@ export function useWorkspacePreferences() {
   const showSkinLogo = Boolean(skinLogoUrl && skinLogoUrl !== failedLogoUrl);
   const logoLoaded = Boolean(skinLogoUrl && loadedLogoUrl === skinLogoUrl);
 
-  return {
+  return React.useMemo(() => ({
     preferences, showSkinLogo, skinLogoUrl, logoLoaded, setLoadedLogoUrl, setFailedLogoUrl,
     setPreferences,
-  };
+  }), [preferences, showSkinLogo, skinLogoUrl, logoLoaded]);
 }
 
 export interface BoardDisplayPreferences {
@@ -169,17 +171,62 @@ function pickBoardDisplayPreferences(prefs: WorkspacePreferences): BoardDisplayP
   };
 }
 
-export function useBoardDisplayPreferences(): BoardDisplayPreferences {
-  const [prefs, setPrefs] = React.useState<BoardDisplayPreferences>(() => pickBoardDisplayPreferences(
-    typeof window === 'undefined' ? DEFAULT_WORKSPACE_PREFERENCES : readWorkspacePreferences(),
-  ));
-  React.useEffect(() => {
-    setPrefs(pickBoardDisplayPreferences(readWorkspacePreferences()));
-    return subscribeSavedWorkspacePreferences((next) => {
-      setPrefs(pickBoardDisplayPreferences(next));
+const DEFAULT_BOARD_DISPLAY_PREFERENCES = pickBoardDisplayPreferences(DEFAULT_WORKSPACE_PREFERENCES);
+const boardPrefsListeners = new Set<() => void>();
+let boardPrefsSnapshot: BoardDisplayPreferences | null = null;
+let stopBoardPrefsSubscription: (() => void) | undefined;
+
+function sameBoardDisplayPreferences(left: BoardDisplayPreferences, right: BoardDisplayPreferences): boolean {
+  return left.shenshaSortMode === right.shenshaSortMode
+    && left.shenshaLabelMode === right.shenshaLabelMode
+    && left.wuxingColorMode === right.wuxingColorMode
+    && left.tenGodDisplayMode === right.tenGodDisplayMode
+    && left.baziDefaultColumns === right.baziDefaultColumns;
+}
+
+function getBoardDisplayPreferencesSnapshot(): BoardDisplayPreferences {
+  if (typeof window === 'undefined') return DEFAULT_BOARD_DISPLAY_PREFERENCES;
+  const next = pickBoardDisplayPreferences(readWorkspacePreferences());
+  if (boardPrefsSnapshot && sameBoardDisplayPreferences(boardPrefsSnapshot, next)) {
+    return boardPrefsSnapshot;
+  }
+  boardPrefsSnapshot = next;
+  return next;
+}
+
+function getBoardDisplayPreferencesServerSnapshot(): BoardDisplayPreferences {
+  return DEFAULT_BOARD_DISPLAY_PREFERENCES;
+}
+
+function subscribeBoardDisplayPreferences(listener: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  if (boardPrefsListeners.size === 0) {
+    boardPrefsSnapshot = getBoardDisplayPreferencesSnapshot();
+    stopBoardPrefsSubscription = subscribeSavedWorkspacePreferences((next) => {
+      const picked = pickBoardDisplayPreferences(next);
+      if (!boardPrefsSnapshot || !sameBoardDisplayPreferences(boardPrefsSnapshot, picked)) {
+        boardPrefsSnapshot = picked;
+        boardPrefsListeners.forEach((notify) => notify());
+      }
     });
-  }, []);
-  return prefs;
+  }
+  boardPrefsListeners.add(listener);
+  return () => {
+    boardPrefsListeners.delete(listener);
+    if (boardPrefsListeners.size === 0) {
+      stopBoardPrefsSubscription?.();
+      stopBoardPrefsSubscription = undefined;
+      boardPrefsSnapshot = null;
+    }
+  };
+}
+
+export function useBoardDisplayPreferences(): BoardDisplayPreferences {
+  return React.useSyncExternalStore(
+    subscribeBoardDisplayPreferences,
+    getBoardDisplayPreferencesSnapshot,
+    getBoardDisplayPreferencesServerSnapshot,
+  );
 }
 
 export function useShenshaSortMode(): ShenshaSortMode {

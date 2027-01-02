@@ -3,7 +3,7 @@ import * as React from 'react';
 import { NAVIGATE_CONNECT_EVENT, OPEN_CASE_PICKER_EVENT } from '../workspace-events';
 import {
   createBirthPlaceModal,
-  useWorkspaceModalSnapshot,
+  useWorkspaceModals,
 } from '../contexts/WorkspaceModalContext';
 import { setActiveCaseId, type PersonalCase } from '../../web/workspace/cases-store';
 import type { PersonFormSaveChoices, PersonFormWorkspaceHandle, PersonRole } from '../components/person/person-form-helpers';
@@ -17,14 +17,15 @@ import type { SettingsPageId } from '../components/SettingsModal';
 export function useWorkspaceDialogs() {
   const sharedPlaceModal = React.useMemo(() => createBirthPlaceModal(), []);
 
+  const modals = useWorkspaceModals();
   const [drawerTab, setDrawerTab] = React.useState<'cases' | null>(null);
   const [drawerFillTarget, setDrawerFillTarget] = React.useState<CaseFillTarget | null>(null);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const settingsCloseRef = React.useRef<(() => void) | null>(null);
-  const closeSettings = () => {
+  const closeSettings = React.useCallback(() => {
     if (settingsCloseRef.current) settingsCloseRef.current();
     else setSettingsOpen(false);
-  };
+  }, []);
   const [settingsInitialTab, setSettingsInitialTab] = React.useState<SettingsPageId>('general');
   const openSettings = React.useCallback((tab: SettingsPageId = 'general') => {
     setSettingsInitialTab(tab);
@@ -36,18 +37,21 @@ export function useWorkspaceDialogs() {
   }>({ open: false, editingCase: null });
   const pwa = usePwaStatus();
   const handleInstallPwa: (() => void) | undefined = pwa.canNativeInstall && !pwa.isStandalone ? promptNativeInstall : undefined;
-  const closeCasesDrawer = () => {
+  const closeCasesDrawer = React.useCallback(() => {
     setDrawerTab(null);
     setDrawerFillTarget(null);
-  };
-  const closeCaseEditor = () => setCaseEditorState({ open: false, editingCase: null });
-  const portalModals = useWorkspaceModalSnapshot();
-  const portalModalOpen = Boolean(portalModals.place || portalModals.inspiration || portalModals.term || portalModals.detail);
-  const reactModalLayers = [
+  }, []);
+  const closeCaseEditor = React.useCallback(() => setCaseEditorState({ open: false, editingCase: null }), []);
+  const isPortalModalOpen = React.useCallback(() => {
+    const { place, inspiration, term, detail } = modals.getSnapshot();
+    const hasDetail = Array.isArray(detail) ? detail.length > 0 : Boolean(detail);
+    return Boolean(place || inspiration || term || hasDetail);
+  }, [modals]);
+  const reactModalLayers = React.useMemo(() => [
     ...(drawerTab === 'cases' ? [{ id: 'cases', dismiss: closeCasesDrawer }] : []),
     ...(caseEditorState.open ? [{ id: 'case-editor', dismiss: closeCaseEditor }] : []),
     ...(settingsOpen ? [{ id: 'settings', dismiss: closeSettings }] : []),
-  ];
+  ], [drawerTab, caseEditorState.open, settingsOpen, closeCasesDrawer, closeCaseEditor, closeSettings]);
   const { consumePopState: consumeModalBackPopState, parkGuard: parkModalHistoryGuard } =
     useModalBackDismiss(reactModalLayers);
   const [chartError, setChartError] = React.useState<string | null>(null);
@@ -86,7 +90,7 @@ export function useWorkspaceDialogs() {
     };
   }, [openSettings]);
 
-  const handleFillCase: (record: PersonalCase) => void = (record) => {
+  const handleFillCase: (record: PersonalCase) => void = React.useCallback((record) => {
     try {
       if (drawerFillTarget) {
         drawerFillTarget.applyCase(record, false);
@@ -98,16 +102,24 @@ export function useWorkspaceDialogs() {
       return;
     }
     closeCasesDrawer();
-  };
+  }, [drawerFillTarget, closeCasesDrawer]);
 
-  return {
+  const hasOpenWorkspaceModal = reactModalLayers.length > 0;
+  return React.useMemo(() => ({
     handleFillCase, closeCasesDrawer, closeCaseEditor, closeSettings, settingsCloseRef,
-    portalModalOpen, hasOpenWorkspaceModal: portalModalOpen || reactModalLayers.length > 0,
+    isPortalModalOpen, hasOpenWorkspaceModal,
     personWorkspaceRef, setDrawerTab, setDrawerFillTarget, setChartError, setPartnerSeed,
     consumeModalBackPopState, parkModalHistoryGuard, timeReverseContext, setCustomOracleRestorePayload, partnerSeed,
     setCaseEditorState, pwa, handleInstallPwa, openSettings, rangeScanContext, sharedPlaceModal,
     personFormReady, chartError, setSettingsOpen, setTimeReverseContext, setRangeScanContext,
     setPersonFormReady, divinationLatestPayloadRef, customOracleRestorePayload, almanacPreset, setAlmanacPreset,
     drawerTab, drawerFillTarget, caseEditorState, settingsOpen, settingsInitialTab,
-  };
+  }), [
+    handleFillCase, closeCasesDrawer, closeCaseEditor, closeSettings,
+    isPortalModalOpen, hasOpenWorkspaceModal,
+    consumeModalBackPopState, parkModalHistoryGuard, timeReverseContext, partnerSeed,
+    pwa, handleInstallPwa, openSettings, rangeScanContext, sharedPlaceModal,
+    personFormReady, chartError, customOracleRestorePayload, almanacPreset,
+    drawerTab, drawerFillTarget, caseEditorState, settingsOpen, settingsInitialTab,
+  ]);
 }

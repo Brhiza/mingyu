@@ -164,18 +164,20 @@ export function UtilitiesView({
             onValueChange={(next) => onNavigateToUtilities(next)}
           />
           {currentNameCharSubTab === 'zhouyi' ? (
-            <ZhouyiLookupPanel
-              onOpenInResult={(payload, res) => {
-                onOpenZhouyiResult(
-                  payload,
-                  res as {
-                    summary?: unknown;
-                    prompt?: { text: string };
-                    data?: unknown;
-                  },
-                );
-              }}
-            />
+            <FormFallback>
+              <ZhouyiLookupPanel
+                onOpenInResult={(payload, res) => {
+                  onOpenZhouyiResult(
+                    payload,
+                    res as {
+                      summary?: unknown;
+                      prompt?: { text: string };
+                      data?: unknown;
+                    },
+                  );
+                }}
+              />
+            </FormFallback>
           ) : currentNameCharSubTab === 'terms' ? (
             <FormFallback>
               <LazyTermGlossaryPanel />
