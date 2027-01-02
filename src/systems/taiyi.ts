@@ -12,14 +12,16 @@ import { sameJsonValue } from '../core/json-value';
 import { snapshotTampered } from '../core/snapshot-verify';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
-import { evaluateTaiyiSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
-import { buildMethodSituationDigest } from './situation-digest';
+import { formatSchoolAlgorithmSection } from './school-algorithms/format';
+import { evaluateTaiyiSchoolAlgorithms } from './school-algorithms/taiyi';
+import { digestTaiyi } from './situation-digest/taiyi';
+import type { DigestRecord } from './situation-digest/types';
+import { selectTaiyiClassics } from './classics/taiyi';
 import {
   formatClassicExcerpts,
   formatReferenceClassics,
-  selectTaiyiClassics,
   type ReferenceClassicEntry,
-} from './classics/index';
+} from './classics/types';
 import reference from './taiyi-reference.json';
 import { assertRangePillars, describeRangeTimeStandard, matchesDivinationRangeSnapshot, parseDivinationRange, partitionDivinationRange, renderDivinationRangePrompt, withoutCachedEvidence } from './divination-range';
 import { getHistoricalBeijingDateTimeParts, historicalBeijingLabelToUtcTimestamp, utcTimestampToHistoricalBeijingLabel } from './calendar';
@@ -222,7 +224,7 @@ function buildPrompt(result: TaiyiChartWithPrompt, question: string, options: In
   const classicExcerpts = options?.includeClassics
     ? formatClassicExcerpts(selectTaiyiClassics(activeTaiyiGenerals), '典籍片段', { showEmptyNote: true })
     : '';
-  const digestLines = buildMethodSituationDigest('taiyi', result, question);
+  const digestLines = digestTaiyi(result as unknown as DigestRecord);
   const user = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     correction ? `【时间】\n真太阳时（经度 ${correction.longitude}°，按北京时间口径；日时依真太阳时，节气、年月及阴阳遁依实际起局时刻）` : '',

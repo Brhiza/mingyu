@@ -2,6 +2,9 @@ import type { SectionBlock } from '../systems/shared/declarative';
 import { parsePromptBlocks, renderPromptBlock, renderPromptBlocks, type ParsePromptBlocksOptions } from './prompt-blocks';
 import { formatPromptQuestion, joinPromptQuestion, quoteBodyQuestionHeadings, splitPromptQuestion } from './prompt-question';
 import { promptSectionId, type PromptSectionId } from './prompt-section-ids';
+import type { PromptMeta } from './prompt-meta';
+
+export type RepromptOutput = { text: string; promptMeta?: PromptMeta };
 
 interface SectionCopy {
   header: string;
@@ -97,6 +100,15 @@ export function documentPrompt<T extends object = {}>(doc: PromptDocument, metad
 
 export function sourcePromptDocument(prompt: object): PromptDocument | undefined {
   return sourceDocuments.get(prompt);
+}
+
+export async function withPromptMeta(
+  prompt: Promise<{ text: string }> | { text: string },
+  promptMeta: PromptMeta,
+): Promise<RepromptOutput> {
+  const resolved = await prompt;
+  const doc = sourcePromptDocument(resolved);
+  return doc ? documentPrompt(doc, { promptMeta }) : { ...resolved, promptMeta };
 }
 
 export function readPromptDocument(prompt: { text: string }): PromptDocument {

@@ -11,7 +11,7 @@ import {
 import { AGENT_ACTIVE_SESSION_KEY, AGENT_SESSIONS_STORAGE_KEY } from '../web-agent-session-store';
 import { mergeAgentSessions } from '../web-agent-backup';
 import { GLOBAL_RULES_STORAGE_KEY, normalizeGlobalRules, notifyGlobalRulesChanged } from '../web-settings';
-import { CASES_STORE_EVENT, HISTORY_RECORDS_EVENT, ensureDivinationHistoryReady, persistCompatibilityRecords, readStoredPersonalCaseRows, writePersonalCaseRows } from './cases-store';
+import { CASES_STORE_EVENT, HISTORY_RECORDS_EVENT, persistCompatibilityRecords, readStoredPersonalCaseRows, writePersonalCaseRows } from './cases-store';
 import { ACTIVE_CASE_ID_STORAGE_KEY, COMPATIBILITY_RECORDS_STORAGE_KEY, DIVINATION_RECORDS_STORAGE_KEY, MAX_COMPATIBILITY_RECORDS, MAX_PERSONAL_CASES, decodePersonalCase, mergeArrayById, parseJsonArray, planArchiveMerge } from './case-codec';
 import { getHistoryLocalStorage, readLocalValueStrict, writeLocalValue } from './history-tx';
 import { warnDev } from '../../lib/dev-log';
@@ -201,7 +201,6 @@ export function restoreLocalItems(
     }
   }
 
-  if (restoresCurrentStorage && summary.historyAdded > 0) void ensureDivinationHistoryReady(true);
   if (!preflight && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
     if (restoresCurrentStorage && restoredSettings.size) {
       if (typeof document !== 'undefined') {

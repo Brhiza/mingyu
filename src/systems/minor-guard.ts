@@ -119,24 +119,31 @@ export function extractAgeMentions(text: string): number[] {
   return [...ages];
 }
 
-/** 统一从提示词文本提取周岁实龄：优先显式实龄，其次出生与参考日期差，最后将孤立虚岁保守折算为 N - 1 周岁。 */
+/** 统一从提示词文本提取周岁实龄：优先显式实龄，其次出生与参考日期差，最后将孤立虚岁保守折算为 N - 1 周岁；多龄/合盘取最小值。 */
 export function extractExactAgeFromText(promptText: string): number | null {
-  const exactAgeMatch = promptText.match(/(?:基准\d{4}-\d{2}-\d{2}[（(]约?\s*|当前实龄约?\s*|实龄约?\s*|流年小限：[^\n]*?[（(])(\d{1,3})\s*(?:周岁|岁)/u);
-  if (exactAgeMatch) return Number(exactAgeMatch[1]);
-  const birthMatch = promptText.match(/(?:出生[^\n]*?|(?:当地)?公历日\s*)(\d{4})(?:-(\d{2})-(\d{2}))?/u);
-  const refMatch = promptText.match(/(?:当前参考[：:]\s*|基准|推演基准日[：:]\s*|参考年份\s*|流年小限：|流年：|参考(?:当地|时刻)?\s*)(\d{4})(?:-(\d{2})-(\d{2}))?/u);
-  if (birthMatch && refMatch) {
-    if (birthMatch[2] && birthMatch[3] && refMatch[2] && refMatch[3]) {
-      const exact = computeExactAge(
-        { year: Number(birthMatch[1]), month: Number(birthMatch[2]), day: Number(birthMatch[3]) },
-        { year: Number(refMatch[1]), month: Number(refMatch[2]), day: Number(refMatch[3]) },
-      );
-      return exact >= 0 ? exact : null;
+  const body = promptText.split(/\n+【问题】\n/u)[0] ?? promptText;
+  const exactAges = [...body.matchAll(/(?:基准\d{4}-\d{2}-\d{2}[（(]约?\s*|当前实龄约?\s*|实龄约?\s*|流年小限：[^\n]*?[（(])(\d{1,3})\s*(?:周岁|岁)/gu)]
+    .map((m) => Number(m[1]));
+  if (exactAges.length) return Math.min(...exactAges);
+  const birthMatches = [...body.matchAll(/(?:出生[^\n]*?|(?:当地)?公历日\s*)(\d{4})(?:-(\d{2})-(\d{2}))?/gu)];
+  const refMatch = body.match(/(?:当前参考[：:]\s*|基准|推演基准日[：:]\s*|参考年份\s*|流年小限：|流年：|参考(?:当地|时刻)?\s*)(\d{4})(?:-(\d{2})-(\d{2}))?/u);
+  if (birthMatches.length && refMatch) {
+    const derived: number[] = [];
+    for (const birthMatch of birthMatches) {
+      if (birthMatch[2] && birthMatch[3] && refMatch[2] && refMatch[3]) {
+        const exact = computeExactAge(
+          { year: Number(birthMatch[1]), month: Number(birthMatch[2]), day: Number(birthMatch[3]) },
+          { year: Number(refMatch[1]), month: Number(refMatch[2]), day: Number(refMatch[3]) },
+        );
+        if (exact >= 0) derived.push(exact);
+      } else {
+        const diff = Number(refMatch[1]) - Number(birthMatch[1]);
+        if (diff >= 0) derived.push(diff);
+      }
     }
-    const diff = Number(refMatch[1]) - Number(birthMatch[1]);
-    return diff >= 0 ? diff : null;
+    if (derived.length) return Math.min(...derived);
   }
-  const nominalAgeMatch = promptText.match(/虚岁(\d{1,3})岁/u);
-  if (nominalAgeMatch) return Math.max(0, Number(nominalAgeMatch[1]) - 1);
+  const nominalAges = [...body.matchAll(/虚岁(\d{1,3})岁/gu)].map((m) => Math.max(0, Number(m[1]) - 1));
+  if (nominalAges.length) return Math.min(...nominalAges);
   return null;
 }

@@ -11,7 +11,7 @@ import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import { bazhaiPalaces } from './bazhai/palaces';
 import { trigrams } from './trigrams';
 import numerology from './number-numerology.json';
-import { buildMethodSituationDigest } from './situation-digest';
+import { digestNumberEnergy } from './situation-digest/naming';
 import { buildNumberEnergyTopicFocus } from './number-energy/topic-focus';
 
 type Input = z.infer<typeof numberEnergyInput>;
@@ -298,7 +298,7 @@ function render(data: Data, question: string, options: Input['prompt']) {
   const chainRel = data.magneticChain;
   const chainRelationsText = formatMagneticChainRelations(data, chainRel);
   const topicFocus = buildNumberEnergyTopicFocus(data, chainRel, question);
-  const digestLines = buildMethodSituationDigest('number-energy', data, question);
+  const digestLines = digestNumberEnergy(data);
   const consecutiveBridgeNotes = data.energyPairs
     .filter((item) => item.modifiers.length >= 2)
     .map((item) => {

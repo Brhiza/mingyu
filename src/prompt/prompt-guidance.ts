@@ -29,7 +29,7 @@ function hasDstWarning(promptText: string): boolean {
     .split('\n')
     .filter((line) => !/(?:四柱完全不变|可直接按原盘直断|不改变四柱)/.test(line))
     .join('\n');
-  return /(?:1986–1991[^\n]*夏令时|未校夏令时|未扣夏令时|⚠️\s*夏令时)/u.test(unresolvedLines);
+  return /(?:1986–1991[^\n]*夏令时|中国历史夏令时[，,]?\s*未启用校正|未校夏令时|未扣夏令时|⚠️\s*夏令时)/u.test(unresolvedLines);
 }
 
 function formatTimeWindow(window: RelativeWindow | undefined) {
@@ -207,17 +207,13 @@ function buildGuidanceSections(
         : '';
   const boundaryScopeNote = isHd
     ? (dstWarn
-        ? '若出生精确时刻（UTC/夏令时）待核则明示切换条件、不跨盘强断（人类图按地心UTC排盘，不受真太阳时或出生地经度影响）'
-        : '若出生精确时刻（UTC）待核则明示切换条件、不跨盘强断（人类图按地心UTC排盘，不受真太阳时或出生地经度影响）')
-    : dstWarn
-      ? '若出生地或夏令时待核则明示切换条件、不跨盘强断'
-      : '若出生时刻或出生地待核则明示切换条件、不跨盘强断';
+        ? 'UTC/夏令时待核明示切换条件；人类图按地心UTC排盘，不受真太阳时或出生地经度影响'
+        : 'UTC待核明示切换条件；人类图按地心UTC排盘，不受真太阳时或出生地经度影响')
+    : '待核示切换条件';
   const boundaryLead = boundaryKind
-    ? `前置定盘核验：开篇先提示${boundaryKind}与核验锚点，声明以当前盘成立为前提（${boundaryScopeNote}）；如前提成立，`
+    ? `前置定盘核验：先提${boundaryKind}（${boundaryScopeNote}），依此盘`
     : '';
-  const conclusionLead = boundaryLead
-    ? '按前提直接依上方盘面给明确结论'
-    : '直接依上方盘面给明确结论';
+  const conclusionLead = boundaryLead ? '直断' : '直接依上方盘面给明确结论：';
   const exactCrossBalance = hasExactBaziZiweiCrossBalance(method, promptText, uncertainMultiNatalTime, meta);
   const noFabricatePhrase = method === 'human-design' || method === 'maya' ? '不编造出处或体系外概念' : '不编造出处或古籍原句';
   const window = !uncertainForStructure && meta?.referenceDay && meta.hasTiming !== false
@@ -229,7 +225,9 @@ function buildGuidanceSections(
     ? '场景权重：当前问题聚焦事业/合伙，跨盘婚恋情缘神煞仅作相处默契背景，勿替代分工与利害边界。'
     : '';
   return render([
-    `${boundaryLead}${conclusionLead}：「${getEvidenceFocus(method, promptText, exactCrossBalance, meta)}」用大白话讲清要点；不重算盘面、不抄录内部标签、${noFabricatePhrase}${timingGapNote}${ziweiSynMonthlyGap}。`,
+    boundaryLead
+      ? `${boundaryLead}${conclusionLead}「${getEvidenceFocus(method, promptText, exactCrossBalance, meta)}」；不重算盘面、不抄录内部标签、${noFabricatePhrase}${timingGapNote}${ziweiSynMonthlyGap}。`
+      : `${conclusionLead}「${getEvidenceFocus(method, promptText, exactCrossBalance, meta)}」用大白话讲清要点；不重算盘面、不抄录内部标签、${noFabricatePhrase}${timingGapNote}${ziweiSynMonthlyGap}。`,
     highRiskRule,
     formatTimeWindow(window),
     synastryTopicWeight,

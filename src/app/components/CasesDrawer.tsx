@@ -139,7 +139,7 @@ export function CasesPage({
 
         {canImportLegacy ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted px-3 py-2 text-xs">
-            <span className="text-content-secondary">检测到浏览器中保留了旧版 sydf.cc 本地档案记录</span>
+            <span className="text-content-secondary">检测到浏览器中保留了旧版本地档案记录</span>
             <Button type="button" variant="secondary" size="xs" disabled={importingLegacy} onClick={() => void handleImportLegacy()}>
               <Upload className="size-3.5" aria-hidden="true" />
               {importingLegacy ? '正在导入...' : '导入旧版档案'}

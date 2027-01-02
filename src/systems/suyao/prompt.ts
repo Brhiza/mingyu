@@ -8,10 +8,12 @@ import { formatSections } from '../shared/declarative';
 import { resolveOffsetAtInstant } from '../shared/resolved-instant';
 import { formatCivilDate, formatCivilDateTime, formatCompactUtcOffset, getCivilDateTimeAtFixedOffset } from '../shared/fixed-offset-time';
 import { formatSchoolGuidance } from '../../prompt/prompt-selection';
-import { formatClassicExcerpts, type ClassicExcerpt } from '../classics/index';
-import { evaluateSuyaoSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
+import { formatClassicExcerpts, type ClassicExcerpt } from '../classics/types';
+import { formatSchoolAlgorithmSection } from '../school-algorithms/format';
+import { evaluateSuyaoSchoolAlgorithms } from '../school-algorithms/suyao';
 import { isKe, isSheng } from '../ganzhi-foundation';
-import { buildMethodSituationDigest } from '../situation-digest';
+import { digestSuyao } from '../situation-digest/suyao';
+import type { DigestRecord } from '../situation-digest/types';
 import { siderealBirthEvidence, siderealRelationVariants } from './sidereal';
 import { siderealDisplayLongitude } from '../vedic/nakshatra';
 import type { z } from 'zod';
@@ -213,7 +215,7 @@ export function renderSuyaoData(chart: SuyaoData, question: string, options?: In
     : '';
 
   const schoolSection = formatSchoolGuidance(options?.schools, SUYAO_SCHOOL_LABELS, copy.school);
-  const digestLines = buildMethodSituationDigest('suyao', data, question);
+  const digestLines = digestSuyao(data as unknown as DigestRecord);
 
   const calendarWarnings = data.limitations.filter((line) => /香港天文台|历表|相差一天/u.test(line));
 

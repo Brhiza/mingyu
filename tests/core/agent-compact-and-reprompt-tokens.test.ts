@@ -191,8 +191,8 @@ test('预设提示词按术数类别与提问主题自动附带精炼无串味�
     question: '我明年适合换工作或跳槽吗？',
   })) as { prompt: { text: string } };
   assert.ok(baziRes.prompt.text.includes('【解读与交付契约】'));
-  assert.ok(baziRes.prompt.text.includes('直接依上方盘面给明确结论'));
-  assert.ok(baziRes.prompt.text.includes('用大白话讲清'));
+  assert.match(baziRes.prompt.text, /前置定盘核验：[\s\S]*直断|直接依上方盘面给明确结论/);
+  assert.match(baziRes.prompt.text, /直断「原局、格局与岁运」|用大白话讲清/);
   assert.ok(baziRes.prompt.text.includes('事业焦点'));
   assert.equal(baziRes.prompt.text.includes('多候选考时'), false, '精确八字单盘不应误触发多候选考时');
   assert.equal(baziRes.prompt.text.includes('咨询相关专业人士'), false, '提示词契约不应堆砌诱发模型敷衍的免责声明');

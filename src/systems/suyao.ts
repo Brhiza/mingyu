@@ -1,3 +1,4 @@
+import { nowWholeSecondIso } from '../core/whole-second-iso';
 import copy from './suyao/suyao-interpretation.json';
 import suyaoDataTables from './suyao/suyao-tables.json';
 import { matchRules } from './shared/declarative';
@@ -246,7 +247,7 @@ function calculateTargetDayInfo(
   };
 }
 
-export async function calculateSuyaoData(source: Source, defaultDate: Date | string = new Date()) {
+export async function calculateSuyaoData(source: Source, defaultDate: Date | string = nowWholeSecondIso()) {
   const referenceDate = source.targetDate ?? civilDateAtReference(defaultDate, source.person1, 8);
   const input = {
     person1: source.person1,

@@ -75,6 +75,7 @@ function useHistoryList({
   onSelectDivination, onSelectCompatibility, onSelectChatSession, onDeleteRecord,
 }: SharedHistoryProps) {
   const [keyword, setKeyword] = React.useState('');
+  const deferredKeyword = React.useDeferredValue(keyword);
   const [filter, setFilter] = React.useState<HistoryFilter>('all');
   const [pendingDelete, setPendingDelete] = React.useState<UnifiedHistoryItem | null>(null);
   const [semanticReady, setSemanticReady] = React.useState(0);
@@ -87,8 +88,8 @@ function useHistoryList({
     );
     return () => { active = false; };
   }, [keyword]);
-  const items = React.useMemo(() => filterHistoryItems(divinationRecords, compatibilityRecords, agentSessions, filter, keyword),
-    [divinationRecords, compatibilityRecords, agentSessions, filter, keyword, semanticReady]);
+  const items = React.useMemo(() => filterHistoryItems(divinationRecords, compatibilityRecords, agentSessions, filter, deferredKeyword),
+    [divinationRecords, compatibilityRecords, agentSessions, filter, deferredKeyword, semanticReady]);
 
   const onSelect = (item: UnifiedHistoryItem) => {
     if (item.kind === 'compatibility') onSelectCompatibility(item.rawCompat);

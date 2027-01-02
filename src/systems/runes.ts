@@ -5,11 +5,13 @@ import { sameJsonValue } from '../core/json-value';
 import { DomainError, inputError } from '../core/domain-error-base';
 import { parseIsoTimestamp } from './shared/fixed-offset-time';
 import { formatSchoolGuidance } from '../prompt/prompt-selection';
-import { evaluateRunesSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
+import { evaluateRunesSchoolAlgorithms } from './school-algorithms/cards-runes';
+import { formatSchoolAlgorithmSection } from './school-algorithms/format';
 import type { runesInput } from '../schemas/index';
 import { randomContext } from './random';
-import { shuffleDeck } from './random-divination';
-import { buildMethodSituationDigest } from './situation-digest';
+import { shuffleDeck } from './shared/deck-shuffle';
+import { digestRunes } from './situation-digest/cards-runes';
+import type { DigestRecord } from './situation-digest/types';
 import { buildRunesTopicFocus } from './runes/topic-focus';
 import {
   ELDER_FUTHARK_RUNES,
@@ -139,7 +141,7 @@ export function calculateRunesData(
     }
   }
 
-  const timestamp = new Date(now).getTime();
+  const timestamp = parseIsoTimestamp(now);
   if (!Number.isFinite(timestamp)) throw inputError('起占时间无效。', 'currentTime');
   return {
     spread,
@@ -256,7 +258,7 @@ function renderRunesPrompt(data: RunesData, question: string, options: Input['pr
     heading: '解读流派',
     basisLabel: '传统依据',
   });
-  const digestLines = buildMethodSituationDigest('runes', data, question);
+  const digestLines = digestRunes(data as unknown as DigestRecord);
   const spreadNote = `牌阵：${data.spreadNameZh}（共 ${data.drawn.length} 枚${data.allowReversed ? '，启用正逆位' : '，仅正位'}${data.orientationMode === 'historical-upright' ? '·历史无逆位口径' : ''}）`;
   const balanceLine = analyzeRunesBalance(data.drawn, data.allowReversed);
 

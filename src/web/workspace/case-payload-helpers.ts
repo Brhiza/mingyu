@@ -1,3 +1,4 @@
+import { toWholeSecondIso } from '../../core/whole-second-iso';
 import { inferFortuneScope } from '../../router-model/fortune-scope';
 import { mayaShichen } from '../../systems/maya/birth-time';
 import type { SynastryRelationship } from '../../systems/focus-presets';
@@ -78,7 +79,7 @@ export function chartReferenceTime(year?: number | null, referenceTime?: string,
       : `${year}-06-15T12:00:00+08:00`;
   }
   const validFallback = hasValidReferenceTime(fallbackTime) ? fallbackTime : undefined;
-  return validRef ?? validFallback ?? new Date(Math.floor(Date.now() / 1000) * 1000).toISOString().replace('.000Z', 'Z');
+  return validRef ?? validFallback ?? toWholeSecondIso();
 }
 
 export function midyearDate(year: number) {

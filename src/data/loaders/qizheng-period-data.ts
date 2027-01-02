@@ -34,10 +34,32 @@ export async function parseQizhengPeriodShard(response: Response, filename?: str
 interface BrowserShard {
   pending: Promise<QizhengPeriodShard>;
   reloaded: boolean;
+  settled: boolean;
   revision?: string | null;
 }
 
+const MAX_BROWSER_SHARDS = 16;
 const browserShards = new Map<string, BrowserShard>();
+
+function touchBrowserShard(shard: string, entry: BrowserShard): BrowserShard {
+  browserShards.delete(shard);
+  browserShards.set(shard, entry);
+  return entry;
+}
+
+function pruneBrowserShards(): void {
+  if (browserShards.size <= MAX_BROWSER_SHARDS) return;
+  for (const [key, candidate] of browserShards) {
+    if (browserShards.size <= MAX_BROWSER_SHARDS) break;
+    if (candidate.settled) browserShards.delete(key);
+  }
+}
+
+function getOrLoadBrowserShard(shard: string): BrowserShard {
+  const existing = browserShards.get(shard);
+  if (existing) return touchBrowserShard(shard, existing);
+  return loadBrowserShard(shard);
+}
 
 async function evictBrowserShard(url: string, revision?: string | null, data?: QizhengPeriodShard): Promise<void> {
   const worker = globalThis.navigator?.serviceWorker?.controller;
@@ -70,23 +92,36 @@ function loadBrowserShard(shard: string, reload = false) {
   };
   const entry: BrowserShard = {
     reloaded: reload,
+    settled: false,
     pending: fetchShard(reload).catch((error: unknown) => {
       if (reload || !(error instanceof JsonAssetError)) throw error;
       entry.reloaded = true;
       return fetchShard(true);
     }).then(freezeJsonValue),
   };
+  browserShards.delete(shard);
   browserShards.set(shard, entry);
-  void entry.pending.catch(() => { if (browserShards.get(shard) === entry) browserShards.delete(shard); });
+  pruneBrowserShards();
+  entry.pending.then(
+    () => {
+      entry.settled = true;
+      pruneBrowserShards();
+    },
+    () => {
+      entry.settled = true;
+      if (browserShards.get(shard) === entry) browserShards.delete(shard);
+      pruneBrowserShards();
+    },
+  );
   return entry;
 }
 
 export function browserQizhengPeriodDataset(shard: string) {
-  return (browserShards.get(shard) ?? loadBrowserShard(shard)).pending;
+  return getOrLoadBrowserShard(shard).pending;
 }
 
 export async function decodeBrowserQizhengPeriodDataset<T>(shard: string, decode: (data: QizhengPeriodShard) => T): Promise<T> {
-  const entry = browserShards.get(shard) ?? loadBrowserShard(shard);
+  const entry = getOrLoadBrowserShard(shard);
   const data = await entry.pending;
   try {
     return decode(data);
@@ -94,7 +129,8 @@ export async function decodeBrowserQizhengPeriodDataset<T>(shard: string, decode
     void evictBrowserShard(browserShardUrl(shard), entry.revision, data);
     if (browserShards.get(shard) === entry) browserShards.delete(shard);
     if (entry.reloaded) throw error;
-    const fresh = browserShards.get(shard) ?? loadBrowserShard(shard, true);
+    const existing = browserShards.get(shard);
+    const fresh = existing ? touchBrowserShard(shard, existing) : loadBrowserShard(shard, true);
     const refreshedData = await fresh.pending;
     try {
       return decode(refreshedData);

@@ -104,8 +104,8 @@ self.addEventListener('activate', (event) => event.waitUntil((async () => {
   const retained = [];
   const obsolete = (await caches.keys()).filter((key) => {
     if (!key.startsWith('mingyu-v2-') || current.includes(key)) return false;
-    // Preserve prior static/runtime asset caches while older tabs remain open so lazy chunks stay resolvable.
-    if (clients.length > 0 && (key.startsWith('mingyu-v2-static-') || key.startsWith('mingyu-v2-runtime-'))) {
+    // Preserve prior static/runtime/media caches while older tabs remain open so lazy chunks and artwork stay resolvable.
+    if (clients.length > 0 && (key.startsWith('mingyu-v2-static-') || key.startsWith('mingyu-v2-runtime-') || key.startsWith('mingyu-v2-media-'))) {
       retained.push(key);
       return false;
     }
@@ -157,9 +157,9 @@ async function networkFirst(request, fallback, timeout = 3000) {
   return new Response('当前离线，资源暂不可用。', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8' } });
 }
 
-async function trimMedia(cache) {
+async function trimMedia(cache, maxEntries = 256) {
   const keys = await cache.keys();
-  await Promise.all(keys.slice(0, Math.max(0, keys.length - 256)).map((key) => cache.delete(key)));
+  await Promise.all(keys.slice(0, Math.max(0, keys.length - maxEntries)).map((key) => cache.delete(key)));
 }
 
 async function cacheFirst(request, path, bucket) {
@@ -200,7 +200,7 @@ async function cacheFirst(request, path, bucket) {
         response = new Response(response.body, { status: response.status, headers });
       }
       await cache.put(request, response.clone());
-      if (bucket === MEDIA_CACHE) await trimMedia(cache);
+      if (bucket === MEDIA_CACHE) await trimMedia(cache, 256);
     } catch (error) {
       console.warn('[pwa] Cache write failed', error);
     }
@@ -275,7 +275,7 @@ async function remoteImage(proxyUrl) {
     const image = await readRemoteImage(response, hash);
     if (!image || signal.aborted) return notFound();
     if (cache) {
-      operation.write = cache.put(source.href, image.clone()).then(() => trimMedia(cache));
+      operation.write = cache.put(source.href, image.clone()).then(() => trimMedia(cache, 128));
       await operation.write.catch((error) => console.warn('[pwa] Remote image cache write failed', error));
     }
     return image;

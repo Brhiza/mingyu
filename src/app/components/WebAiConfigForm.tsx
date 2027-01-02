@@ -153,8 +153,8 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
   };
   const removeProfile = (id: string) => {
     try {
-      const profiles = deleteWebAiProfile(id);
-      setSaved(previous => ({ ...previous, profiles, profileId: getActiveWebAiProfileId() }));
+      deleteWebAiProfile(id);
+      setSaved(readSavedConfig());
       if (id === saved.profileId) {
         invalidateRequests();
         setDraft(readCustomWebAiConfig());

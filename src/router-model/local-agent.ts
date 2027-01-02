@@ -169,8 +169,8 @@ export async function runLocalAgentPlan(rawQuery: string, options?: AgentOptions
   const clean = rawQuery.trim();
   const [routerMod] = await Promise.all([
     import('./index'),
-    import('./neural-engine'),
-    import('./slot-ner-engine'),
+    import('./neural-engine').catch(() => undefined),
+    import('./slot-ner-engine').catch(() => undefined),
   ]);
   const extracted = extractBirthProfiles(clean);
   const { profiles, structured, isTwoPerson } = extracted;

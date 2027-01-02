@@ -251,6 +251,12 @@ function readSessions(storage: Storage): AgentChatSession[] {
   return sanitizeAgentSessions(parsed);
 }
 
+let agentSessionsWriteVersion = 0;
+
+export function getAgentSessionsWriteVersion(): number {
+  return agentSessionsWriteVersion;
+}
+
 /** 每次只应用当前操作，保留其他标签页或备份导入写入的会话。 */
 export function commitAgentSessions(
   update: (current: AgentChatSession[]) => AgentChatSession[],
@@ -268,6 +274,7 @@ export function commitAgentSessions(
     }
     storage.setItem(AGENT_SESSIONS_STORAGE_KEY, JSON.stringify(retained));
     if (typeof window !== 'undefined' && storage === getAgentStorage()) {
+      agentSessionsWriteVersion += 1;
       window.dispatchEvent(new Event(AGENT_SESSIONS_EVENT));
     }
     return retained;

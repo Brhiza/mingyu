@@ -154,6 +154,10 @@ export function AgentChatPanel({
           if (composerRef.current) composerRef.current.style.height = '';
         }
         await onApplyLocalAgentRecommendation(result.payload);
+      } catch {
+        if (mountedRef.current) {
+          setLocalRoutingNotice('本地智能分流暂不可用，请检查网络或直接从顶部菜单选择术数起盘。');
+        }
       } finally {
         if (mountedRef.current) setIsLocalRouting(false);
       }

@@ -11,9 +11,11 @@ import { parseIsoTimestamp } from './shared/civil-time';
 import { baziNominalAge, resolveFlowYearAndGanZhi } from './bazi/fortune';
 import { resolveCompactZiweiReference } from './ziwei/horoscope-range';
 import { formatFortuneShensha } from './bazi/fortune-shensha';
-import { dedupeExcerpts, formatClassicExcerpts, selectBaziClassics } from './classics/index';
+import { selectBaziClassics } from './classics/bazi';
+import { dedupeExcerpts, formatClassicExcerpts } from './classics/types';
 import { parseQuestionContext } from './question-context';
-import { buildMethodSituationDigest } from './situation-digest';
+import { digestBaziZiwei } from './situation-digest/bazi-ziwei';
+import type { DigestRecord } from './situation-digest/types';
 import { selectZiweiClassicsForPalaces } from './ziwei';
 import { formatNatalFlying, formatScopeMutagens, formatZiweiFocusPalaceSummary } from './ziwei-flying';
 import { formatCorroborationSection, formatCrossSystemBalanceSection } from './bazi-ziwei-corroboration';
@@ -266,7 +268,7 @@ export async function renderBaziZiweiPrompt(params: {
         return formatClassicExcerpts(selectedExcerpts, '典籍片段', { showEmptyNote: true });
       })()
     : '';
-  const situationLines = buildMethodSituationDigest('bazi-ziwei', data, question);
+  const situationLines = digestBaziZiwei(data as unknown as DigestRecord);
   const calendarWarnings = data.limitations.filter((line) => /香港天文台|历表|相差一天/u.test(line));
   const activeView = data.alignment.kind === 'exact'
     ? view()

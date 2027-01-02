@@ -162,7 +162,7 @@ export function getScenarioRule(
 
 export function hasTimingData(promptText: string, meta?: PromptMeta): boolean {
   if (meta?.hasTiming !== undefined) return meta.hasTiming;
-  return /(?:【岁运动态|【大运】|【参考大运|【当前大限参考（|【双方当前大运与目标流年参考】|【近期动态窗口】|【多年度外行星过境扫描】|大限：|流年：|参考流月|近期流月|【流年|【运限动态|【阶段运限|【指定时刻岁运】|【流年十二流月时间线】|【推运参考】|【行限与流年小限|【黄历|【基准时间与历法数据】|小限年运：|流曜：|Vimshottari|行运焦点：)/.test(
+  return /(?:【岁运动态|【大运】|【参考大运|【当前(?:大|运)限参考（|【双方当前大运与目标流年参考】|【近期动态窗口】|【多年度外行星过境扫描】|大限：|流年：|参考流月|近期流月|【流年|【运限动态|【阶段运限|【指定时刻岁运】|【流年十二流月时间线】|【推运参考】|【行限与流年小限|【黄历|【基准时间与历法数据】|小限年运：|流曜：|Vimshottari|行运焦点：)/.test(
     promptText,
   );
 }

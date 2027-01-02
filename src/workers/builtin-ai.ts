@@ -42,8 +42,8 @@ export async function handleBuiltinAi(
       available: !error,
       ...(configured && tokenValidated ? { tokenRequired: true } : {}),
       ...(error ? { reason: error.message } : {}),
-      ...(configured && env.AI_MODEL?.trim() ? { model: env.AI_MODEL.trim() } : {}),
-      ...(configured && fallbackModels.length > 0 ? { fallbackModel: fallbackModels[0] } : {}),
+      ...(!error && configured && env.AI_MODEL?.trim() ? { model: env.AI_MODEL.trim() } : {}),
+      ...(!error && configured && fallbackModels.length > 0 ? { fallbackModel: fallbackModels[0] } : {}),
     }, 200, { vary: 'Origin, Sec-Fetch-Site' });
   }
   const { error, upstreamUrl } = builtinAiAvailability(request, env, tokenValidated);
@@ -60,15 +60,24 @@ export async function handleBuiltinAi(
     if (rawMessages.length > BUILTIN_CHAT_MAX_RAW_MESSAGES) {
       throw new BuiltinChatSizeError(`内置 AI 单次请求最多接收 ${BUILTIN_CHAT_MAX_RAW_MESSAGES} 条对话消息。`);
     }
-    const messages = rawMessages.filter(
-      (m): m is AiMessage =>
-        Boolean(m) &&
-        typeof m === 'object' &&
-        typeof (m as { role?: unknown }).role === 'string' &&
-        ['system', 'user', 'assistant'].includes(String((m as { role?: unknown }).role)) &&
-        typeof (m as { content?: unknown }).content === 'string' &&
-        Boolean((m as { content: string }).content.trim()),
-    ).map(({ role, content }) => ({ role, content }));
+    const messages: AiMessage[] = [];
+    let seenNonSystem = false;
+    for (let i = 0; i < rawMessages.length; i++) {
+      const m = rawMessages[i];
+      if (!m || typeof m !== 'object') continue;
+      const { role, content } = m as { role?: unknown; content?: unknown };
+      if (typeof role !== 'string' || !['system', 'user', 'assistant'].includes(role) || typeof content !== 'string' || !content.trim()) {
+        continue;
+      }
+      if (role === 'system') {
+        if (seenNonSystem) {
+          return respondError(new DomainError('INPUT_VALIDATION_ERROR', 'system 消息只能放在对话开头。', { path: `messages.${i}.role` }));
+        }
+      } else {
+        seenNonSystem = true;
+      }
+      messages.push({ role: role as AiMessage['role'], content });
+    }
     if (messages.length === 0) {
       return respondError(new DomainError('INPUT_VALIDATION_ERROR', '对话消息不能为空。'));
     }
@@ -174,12 +183,15 @@ export async function handleBuiltinAi(
         if (!hasNext || request.signal.aborted || deadline.aborted || (!upstream.ok && !isRetryableUpstreamStatus(upstream.status))) {
           return respondError(lastError);
         }
-      } catch {
+      } catch (err) {
         if (request.signal.aborted) {
           return respondError(new DomainError('UPSTREAM_ERROR', '内置 AI 上游连接失败。'));
         }
         if (deadline.aborted) {
           return respondError(new DomainError('UPSTREAM_TIMEOUT', '内置 AI 上游请求超时。'));
+        }
+        if (err instanceof DomainError) {
+          return respondError(err);
         }
         lastError = attemptController?.signal.aborted
           ? new DomainError('UPSTREAM_TIMEOUT', '内置 AI 上游请求超时。')

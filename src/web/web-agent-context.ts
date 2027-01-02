@@ -203,7 +203,11 @@ export function fitAgentContext(
   prior: readonly AgentApiMessage[],
   current: readonly AgentApiMessage[],
   finalInstruction?: string,
+  requiresToolReasoning = false,
 ): AgentApiMessage[] {
+  const synthAssistant = (content: string): AgentApiMessage => (
+    requiresToolReasoning ? { role: 'assistant', content, reasoning_content: '' } : { role: 'assistant', content }
+  );
   const system: AgentApiMessage = { role: 'system', content: systemPrompt };
   const continuation: AgentApiMessage = {
     role: 'user',
@@ -235,7 +239,7 @@ export function fitAgentContext(
         if (!message.content) continue;
         const candidate = message.content.slice(0, 1_024);
         const nextContent = [...lines, candidate].join('\n');
-        if (bytes({ role: 'assistant', content: nextContent }) <= remaining) {
+        if (bytes(synthAssistant(nextContent)) <= remaining) {
           lines.push(candidate);
         } else if (lines.length === 1) {
           let low = 0;
@@ -243,7 +247,7 @@ export function fitAgentContext(
           while (low < high) {
             const mid = Math.ceil((low + high) / 2);
             const probe = [...lines, candidate.slice(0, mid)].join('\n');
-            if (bytes({ role: 'assistant', content: probe }) <= remaining) low = mid;
+            if (bytes(synthAssistant(probe)) <= remaining) low = mid;
             else high = mid - 1;
           }
           if (low > 0) lines.push(candidate.slice(0, low));
@@ -252,7 +256,7 @@ export function fitAgentContext(
           break;
         }
       }
-      if (lines.length > 1 && keep([{ role: 'assistant', content: lines.join('\n') }])) continue;
+      if (lines.length > 1 && keep([synthAssistant(lines.join('\n'))])) continue;
     }
     break;
   }

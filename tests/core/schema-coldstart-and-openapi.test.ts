@@ -53,7 +53,8 @@ test('all 48 method schemas and reprompt conditions agree with OpenAPI', async (
   const { generateOpenApiDocument } = await import('../../scripts/generate-openapi');
   assert.equal(methodIds.length, 48);
   const openApi = generateOpenApiDocument('https://example.test');
-  const full = z.toJSONSchema(createRepromptRequest(methodIds));
+  const rawFull = z.toJSONSchema(createRepromptRequest(methodIds));
+  const { $schema: _fullDialect, ...full } = rawFull;
   const components: Record<string, unknown> = openApi.components.schemas;
   assert.equal(JSON.stringify(components.RepromptRequest), JSON.stringify(full));
   for (const [index, method] of methodIds.entries()) {
@@ -61,7 +62,7 @@ test('all 48 method schemas and reprompt conditions agree with OpenAPI', async (
     assert.equal(methodPromptSchema(method), 'prompt' in shape ? shape.prompt : undefined, method);
     const eager = z.toJSONSchema(inputSchemas[method], { io: 'input' });
     const { $schema: _dialect, ...component } = eager;
-    assert.equal(JSON.stringify(openApi['x-mingyu-method-schemas'][method]), JSON.stringify(eager), method);
+    assert.equal(JSON.stringify(openApi['x-mingyu-method-schemas'][method]), JSON.stringify(component), method);
     assert.equal(JSON.stringify(components[`CalculateInput-${method}`]), JSON.stringify(component), method);
 
     const request = z.toJSONSchema(createRepromptRequest([method]));
@@ -71,7 +72,7 @@ test('all 48 method schemas and reprompt conditions agree with OpenAPI', async (
     assert.equal(JSON.stringify(request.allOf), JSON.stringify([full.allOf?.[index]]), method);
   }
 
-  assert.equal(digest(z.toJSONSchema(createRepromptRequest(methodIds), { io: 'input' })), digest(full));
+  assert.equal(digest(z.toJSONSchema(createRepromptRequest(methodIds), { io: 'input' })), digest(rawFull));
 });
 
 test('Qizheng prompt relations use the shared five-element mappings', async () => {

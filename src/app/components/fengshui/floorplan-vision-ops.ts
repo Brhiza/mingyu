@@ -44,20 +44,33 @@ export function preprocessRgbaToInput(
   height: number,
   targetSize = 128,
 ): { input: Float32Array; cropBox: CropBox } {
-  const scale = Math.min(targetSize / Math.max(1, width), targetSize / Math.max(1, height));
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
+    throw new Error('户型图尺寸无效，无法进行视觉识别。');
+  }
+  if (!rgba || rgba.length < width * height * 4) {
+    throw new Error('户型图像素数据不完整，无法进行视觉识别。');
+  }
+  if (!Number.isInteger(targetSize) || targetSize <= 0) {
+    throw new Error('户型图目标推理尺寸无效。');
+  }
+  const scale = Math.min(targetSize / width, targetSize / height);
   const nw = Math.max(1, Math.round(width * scale));
   const nh = Math.max(1, Math.round(height * scale));
   const padX = Math.floor((targetSize - nw) / 2);
   const padY = Math.floor((targetSize - nh) / 2);
 
+  const cornerRgbOverWhite = (idx: number, ch: number) => {
+    const a = rgba[idx + 3]! / 255;
+    return rgba[idx + ch]! * a + 255 * (1 - a);
+  };
   const cornerIdx = (x: number, y: number) => (y * width + x) * 4;
   const c0 = cornerIdx(0, 0);
   const c1 = cornerIdx(Math.max(0, width - 1), 0);
   const c2 = cornerIdx(0, Math.max(0, height - 1));
   const c3 = cornerIdx(Math.max(0, width - 1), Math.max(0, height - 1));
-  const bgR = (rgba[c0]! + rgba[c1]! + rgba[c2]! + rgba[c3]!) * 0.25;
-  const bgG = (rgba[c0 + 1]! + rgba[c1 + 1]! + rgba[c2 + 1]! + rgba[c3 + 1]!) * 0.25;
-  const bgB = (rgba[c0 + 2]! + rgba[c1 + 2]! + rgba[c2 + 2]! + rgba[c3 + 2]!) * 0.25;
+  const bgR = (cornerRgbOverWhite(c0, 0) + cornerRgbOverWhite(c1, 0) + cornerRgbOverWhite(c2, 0) + cornerRgbOverWhite(c3, 0)) * 0.25;
+  const bgG = (cornerRgbOverWhite(c0, 1) + cornerRgbOverWhite(c1, 1) + cornerRgbOverWhite(c2, 1) + cornerRgbOverWhite(c3, 1)) * 0.25;
+  const bgB = (cornerRgbOverWhite(c0, 2) + cornerRgbOverWhite(c1, 2) + cornerRgbOverWhite(c2, 2) + cornerRgbOverWhite(c3, 2)) * 0.25;
 
   const totalPx = targetSize * targetSize;
   const rCanvas = new Float32Array(totalPx);
@@ -90,10 +103,30 @@ export function preprocessRgbaToInput(
       const w01 = oneMinusWy * wx;
       const w10 = wy * oneMinusWx;
       const w11 = wy * wx;
+      const a00 = rgba[i00 + 3]! / 255;
+      const a01 = rgba[i01 + 3]! / 255;
+      const a10 = rgba[i10 + 3]! / 255;
+      const a11 = rgba[i11 + 3]! / 255;
+      const w00Inv = 255 * (1 - a00);
+      const w01Inv = 255 * (1 - a01);
+      const w10Inv = 255 * (1 - a10);
+      const w11Inv = 255 * (1 - a11);
       const dst = dstRow + tx;
-      rCanvas[dst] = rgba[i00]! * w00 + rgba[i01]! * w01 + rgba[i10]! * w10 + rgba[i11]! * w11;
-      gCanvas[dst] = rgba[i00 + 1]! * w00 + rgba[i01 + 1]! * w01 + rgba[i10 + 1]! * w10 + rgba[i11 + 1]! * w11;
-      bCanvas[dst] = rgba[i00 + 2]! * w00 + rgba[i01 + 2]! * w01 + rgba[i10 + 2]! * w10 + rgba[i11 + 2]! * w11;
+      rCanvas[dst] =
+        (rgba[i00]! * a00 + w00Inv) * w00 +
+        (rgba[i01]! * a01 + w01Inv) * w01 +
+        (rgba[i10]! * a10 + w10Inv) * w10 +
+        (rgba[i11]! * a11 + w11Inv) * w11;
+      gCanvas[dst] =
+        (rgba[i00 + 1]! * a00 + w00Inv) * w00 +
+        (rgba[i01 + 1]! * a01 + w01Inv) * w01 +
+        (rgba[i10 + 1]! * a10 + w10Inv) * w10 +
+        (rgba[i11 + 1]! * a11 + w11Inv) * w11;
+      bCanvas[dst] =
+        (rgba[i00 + 2]! * a00 + w00Inv) * w00 +
+        (rgba[i01 + 2]! * a01 + w01Inv) * w01 +
+        (rgba[i10 + 2]! * a10 + w10Inv) * w10 +
+        (rgba[i11 + 2]! * a11 + w11Inv) * w11;
     }
   }
 

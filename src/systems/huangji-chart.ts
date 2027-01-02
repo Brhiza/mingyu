@@ -6,19 +6,20 @@ import { inputError } from '../core/domain-error-base';
 import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
+import { selectHuangjiClassics } from './classics/huangji';
 import {
   formatClassicExcerpts,
   formatReferenceClassics,
-  selectHuangjiClassics,
   type ReferenceClassicEntry,
-} from './classics/index';
+} from './classics/types';
 import { calculateCycle } from './huangji/cycle';
 import { calculateHuangjiDateTimeForecast } from './huangji/datetime';
 import { calculateHuangjiSixDayCycleFromDate, parseHuangjiSixDayDateTime } from './huangji/six-day';
 import { formatHuangjiCivilYear } from './huangji/standard';
 import reference from './huangji-reference.json';
 import { assertRangePillars, describeRangeTimeStandard, parseDivinationRange, partitionDivinationRange, renderDivinationRangePrompt } from './divination-range';
-import { buildMethodSituationDigest } from './situation-digest';
+import { digestHuangjiJingshiChart } from './situation-digest/huangji';
+import type { DigestRecord } from './situation-digest/types';
 import { getDivinationTime } from './calendar';
 import { resolveTrueSolarDivinationClock } from './shared/divination-clock';
 import { buildHuangjiTopicFocus } from './huangji/topic-focus';
@@ -164,7 +165,7 @@ function buildPrompt(chart: Chart, question: string, options: Input['prompt'], i
     }
     return '';
   }
-  const digestLines = buildMethodSituationDigest('huangji-jingshi', chart, question);
+  const digestLines = digestHuangjiJingshiChart(chart as unknown as DigestRecord);
   // 范围只在末尾汇总一次问题，各段仍按本段盘面生成占事专轴。
   const topicFocus = buildHuangjiTopicFocus(chart, question, options);
   const guayiRaw = chart.limitations.find((item) => item.startsWith('挂一图'));

@@ -3,6 +3,7 @@ import { fnv1a32 } from '../shared/hash';
 import { angleModel, angleOffsets, angleMargin, angleSpan, stationStart, stationEnd } from './station-format';
 import table from './angle-brackets.json';
 
+const MAX_ANGLE_BRACKET_CACHE = 256;
 const cache = new Map<string, Float64Array>();
 
 /**
@@ -15,7 +16,11 @@ export function bracketedAngleSecond(p: string, q: string, offset: number, left:
   const key = p < q ? p + '/' + q : q + '/' + p;
   const angle = p < q || offset === 180 ? offset : -offset;
   let roots = cache.get(key);
-  if (!roots) {
+  if (roots) {
+    cache.delete(key);
+    cache.set(key, roots);
+  } else {
+    if (!Object.hasOwn(table.index, key)) return undefined;
     const row = (table.index as Record<string, { data: string; hash: number }>)[key];
     if (!row?.data || fnv1a32(row.data) !== row.hash) return undefined;
     const raw = atob(row.data);
@@ -29,6 +34,7 @@ export function bracketedAngleSecond(p: string, q: string, offset: number, left:
       seconds += word >>> 3;
       decoded.push(seconds * 8 + (word & 7));
     }
+    if (cache.size >= MAX_ANGLE_BRACKET_CACHE) cache.delete(cache.keys().next().value!);
     cache.set(key, roots = Float64Array.from(decoded));
   }
   const threshold = (left - stationStart) / 1000 * 8;

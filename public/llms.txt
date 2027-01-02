@@ -8,11 +8,14 @@ Supports **any AI output language** via optional `outputLanguage` (`en`, `zh-TW`
 
 ## Quick Method Routing / 日常请求识别
 
-- **Natal destiny / Life chart / Overall fortune** (“算命、看命、看整体运势”): `bazi` (BaZi Four Pillars), `ziwei` (Zi Wei Dou Shu), `bazi-ziwei` (Cross-reading), `astrolabe` (Western Astrology), or `minglu` (Comprehensive Dossier).
+- **Natal destiny / Life chart / Overall fortune** (“算命、看命、看整体运势”): `bazi` (BaZi Four Pillars), `ziwei` (Zi Wei Dou Shu), `bazi-ziwei` (Cross-reading), `qizheng` (Qi Zheng Si Yu), `qimen-lifetime` (Qi Men Lifetime Chart), `astrolabe` (Western Astrology), `vedic` (Vedic / Jyotish), `suyao` (Suyao 27 Mansions), `human-design` (Human Design), `maya` (Mayan Tzolkin & Long Count), or `minglu` (10-system Comprehensive Dossier).
+- **Birth-time rectification & reverse lookup** (“生时校正、四柱反推”): `astrolabe-range` (Western Astrology birth-time range), `qizheng-range` (Qi Zheng Si Yu birth-time range), or `bazi-reverse` (Four Pillars to Gregorian birth dates).
 - **Annual / Monthly / Daily fortune** (“看今年运势、流年/流月/流日”): `fortune` or `bazi` / `ziwei` with `referenceTime` and topic.
 - **Compatibility / Synastry** (“合婚、合盘、看两个人合不合”): `bazi-synastry`, `ziwei-synastry`, or `astrolabe-synastry`.
-- **Event divination & timing** (“占卜能不能成、该不该做、应期”): `liuyao` (Liu Yao I Ching), `qimen` (Qi Men Dun Jia), `liuren` (Da Liu Ren), or `meihua`.
-- **Tarot / Lenormand / Oracle lots** (“抽牌、求签”): `tarot`, `lenormand`, `ssgw` (Three Mountain Kings 92 Lots), or `zhuge` (Zhuge Shenshu).
+- **Event divination & timing** (“占卜能不能成、该不该做、应期”): `liuyao` (Liu Yao I Ching), `qimen` (Qi Men Dun Jia), `liuren` (Da Liu Ren), `xiaoliuren` (Xiao Liu Ren), `jinkoujue` (Da Jin Kou Jue), `taiyi` (Taiyi Shenshu), `meihua`, `horary` (Classical Horary Astrology), `instant` (Instant Chart at current time), `random-divination` (Random Divination), or `sanshan-shengbei` (Sanshan Divination Blocks).
+- **Tarot / Lenormand / Oracle lots & decks** (“抽牌、求签、符文”): `tarot`, `lenormand`, `runes` (Elder Futhark Runes), `ziwei-cards` (Zi Wei Cards), `yapai` (Yapai Dominoes), `ssgw` (Three Mountain Kings 92 Lots), or `zhuge` (Zhuge Shenshu).
+- **Calendar, classics & macro cycles** (“历法节气、周易原文、五运六气、皇极经世”): `calendar` (Solar/Lunar conversion, solar terms & true solar time), `zhouyi` (Zhouyi / I Ching text lookup), `wuyun-liuqi` (Five Movements & Six Qi), or `huangji-jingshi` (Huangji Jingshi).
+- **Naming, characters & number energy** (“测名、起名、康熙查字、数字能量”): `chinese-name` (Name Evaluation), `chinese-naming` (Baby/Custom Naming), `character-query` (Kangxi Character Lookup), or `number-energy` (Phone/Plate Number Energy).
 - **Auspicious date selection** (“选好日子、黄道吉日”): `almanac` (Chinese Almanac Ze Ri, 180-day pagination & clash check).
 - **Feng Shui** (“看住宅风水”): `residential` (Ba Zhai + Flying Stars), `bazhai`, or `xuankong`.
 

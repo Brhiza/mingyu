@@ -4,9 +4,8 @@ import {
   getSkinRuneCardUrl,
   getSkinTarotCardUrl,
 } from '../../../../web/remote-assets';
-import tarotData from '../../../../systems/tarot-data.json';
-import lenormandData from '../../../../systems/lenormand-data.json';
-import { ELDER_FUTHARK_RUNES, RUNE_MAP } from '../../../../systems/runes';
+import { LENORMAND_CARD_NAME_IDS, TAROT_CARD_NAMES } from './card-art-names';
+import { ELDER_FUTHARK_RUNES, RUNE_MAP } from '../../../../systems/runes-meta';
 import { cn } from '../../../../lib/utils';
 import { numberedCardArtworkUrl } from '../../shared/card-artwork-url';
 import { useSkinArtwork, useSkinArtworkVersion } from '../../../hooks/useSkinArtwork';
@@ -56,8 +55,8 @@ export function DeckArtwork(props: DeckArtworkProps) {
 
 type CardFaceProps<Card> = { card: Card; size?: CardFaceSize; className?: string };
 type NamedCard = { id?: number; name: string };
-const tarotIndexByName = new Map(tarotData.cards.map((card, index) => [card.name, index]));
-const lenormandIdByName = new Map(lenormandData.cards.map((card) => [card.name, card.id]));
+const tarotIndexByName = new Map(TAROT_CARD_NAMES.map((name, index) => [name, index]));
+const lenormandIdByName = new Map(LENORMAND_CARD_NAME_IDS);
 export const cardWidths = { sm: 'max-w-[124px]', md: 'max-w-[156px]', lg: 'max-w-[196px]' };
 const artworkFrame = 'relative mx-auto block aspect-[2/3] w-full select-none overflow-hidden rounded-xl drop-shadow-md';
 const artworkImage = 'block size-full object-cover';

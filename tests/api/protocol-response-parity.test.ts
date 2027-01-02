@@ -267,17 +267,20 @@ describe("protocol response parity", () => {
   test('OpenAPI、发现接口和文档生成器复用同一份协议', async () => {
     const api = generateOpenApiDocument(origin);
     const { CalculateRequest, RepromptRequest, ServiceError } = api.components.schemas;
+    const stripDialect = (schema: Record<string, unknown>) => {
+      const { $schema: _dialect, ...rest } = schema;
+      return rest;
+    };
     assert.deepEqual(CalculateRequest.properties, z.toJSONSchema(createCalculateRequest(methodIds), { io: 'input' }).properties);
-    assert.deepEqual(RepromptRequest, z.toJSONSchema(createRepromptRequest(methodIds)));
-    assert.deepEqual(ServiceError, z.toJSONSchema(domainErrorBodySchema));
+    assert.deepEqual(RepromptRequest, stripDialect(z.toJSONSchema(createRepromptRequest(methodIds))));
+    assert.deepEqual(ServiceError, stripDialect(z.toJSONSchema(domainErrorBodySchema)));
     assert.deepEqual(api.components.schemas.MethodId.enum, methodIds);
     for (const path of ['/api/prompt', '/api/calculate'] as const) {
       for (const status of ['400', '401', '413', '422', '500', '503'] as const) {
         assert.equal(api.paths[path].post.responses[status].content['application/json'].schema.$ref, '#/components/schemas/ServiceError');
       }
     }
-    const { $schema: _dialect, ...schema } = RepromptRequest;
-    const validate = new AjvJsonSchemaValidator().getValidator(schema);
+    const validate = new AjvJsonSchemaValidator().getValidator(RepromptRequest);
     const result = await savedTarot();
     const request = { ...query, method: 'tarot', result };
     for (const [payload, valid] of [
@@ -292,7 +295,7 @@ describe("protocol response parity", () => {
       assert.equal(createRepromptRequest(methodIds).safeParse(payload).success, valid);
     }
     const discovery = await worker.fetch(new Request(origin + '/api/schema'), env);
-    assert.deepEqual((await discovery.json()).reprompt, RepromptRequest);
+    assert.deepEqual(stripDialect((await discovery.json()).reprompt), RepromptRequest);
   });
 
   test('HTTP、MCP JSON-RPC 和 CLI 的 JSON 解析失败共享领域错误载荷', async () => {

@@ -18,7 +18,8 @@ import { calculateAstrolabeIndependentData, formatAstrolabeClassics, renderAstro
 import { astrolabePeriodOccurrences, astrolabeRangeFingerprint, astrolabeRangeSamples } from './astrolabe/range-evidence';
 import { astroEventLabels, astroEventDirections, astroEclipseLabels } from './astrology/event-labels';
 import { ASTRO_BODY_LABELS } from './prompt-format';
-import { buildMethodSituationDigest } from './situation-digest';
+import { digestAstrologyRange } from './situation-digest/astrology-range';
+import type { DigestRecord } from './situation-digest/types';
 
 export { astrolabePeriodOccurrences, astrolabeRangeFingerprint, astrolabeRangeSamples };
 
@@ -177,7 +178,7 @@ export function renderAstrolabeRange(data: AstrolabeRangeData, question: string,
       ...(eventBlock ? [eventBlock] : []),
     ]);
   });
-  const digestLines = buildMethodSituationDigest('astrolabe-range', data, question);
+  const digestLines = digestAstrologyRange(data as unknown as DigestRecord);
   const digestBlock = digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '';
   const crossBranchBlock = branchDiffSummaries.length >= 2
     ? `【跨分支核心差异对照】\n${branchDiffSummaries.join('\n')}`

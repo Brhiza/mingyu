@@ -29,7 +29,7 @@ const periodOccurrenceCache = new WeakMap<readonly PeriodEvent[], PeriodOccurren
 /** Repeated events keep an ordinal within each identical event type and page. */
 export function astrolabePeriodOccurrences(events: readonly PeriodEvent[]): PeriodOccurrence[] {
   const cached = periodOccurrenceCache.get(events);
-  if (cached) return cached;
+  if (cached) return [...cached];
   const counts = new Map<string, number>();
   const computed = [...events].sort((a, b) => a.utcTimestamp - b.utcTimestamp).map((event) => {
     const touches = (event.touches ?? []).map((touch) => [touch.point, touch.aspect] as const).sort(compareTuples);
@@ -39,7 +39,7 @@ export function astrolabePeriodOccurrences(events: readonly PeriodEvent[]): Peri
     return { identity: `${base}#${sequence}`, sequence, event };
   });
   periodOccurrenceCache.set(events, computed);
-  return computed;
+  return [...computed];
 }
 function dynamicShape(chart: Chart) {
   const flow = chart.flow;

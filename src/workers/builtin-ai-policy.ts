@@ -94,8 +94,12 @@ function isOriginAllowedForBuiltinAi(request: Request, patterns: readonly (strin
     pattern?.startsWith('https://*.') && source.hostname.endsWith(pattern.slice('https://*'.length))));
 }
 
+export function parseEnvFlag(value: string | undefined): boolean {
+  return value?.trim().toLowerCase() === 'true';
+}
+
 export function isBuiltinAiConfigured(env: BuiltinAiEnvironment) {
-  return env.AI_BUILTIN_ENABLED?.trim().toLowerCase() === 'true' && Boolean(env.AI_API_KEY?.trim());
+  return parseEnvFlag(env.AI_BUILTIN_ENABLED) && Boolean(env.AI_API_KEY?.trim());
 }
 
 export function isRetryableUpstreamStatus(status: number): boolean {
@@ -136,7 +140,7 @@ export function builtinAiAvailability(request: Request, env: BuiltinAiEnvironmen
           : undefined;
   if (error) return { configured, error };
   try {
-    return { configured, upstreamUrl: resolveBuiltinChatUrl(env.AI_BASE_URL ?? '', env.AI_ALLOW_INSECURE_HTTP === 'true') };
+    return { configured, upstreamUrl: resolveBuiltinChatUrl(env.AI_BASE_URL ?? '', parseEnvFlag(env.AI_ALLOW_INSECURE_HTTP)) };
   } catch (err) {
     if (!(err instanceof DomainError)) throw err;
     return { configured, error: err };

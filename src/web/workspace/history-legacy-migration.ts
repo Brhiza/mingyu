@@ -96,7 +96,12 @@ export async function migrateLegacyLocalHistoryToDb(
     };
   }, originalIds);
 
-  if (!committed) return false;
+  if (!committed) {
+    if (options?.strict) {
+      throw new Error('旧版占卜历史迁移至本地数据库失败，请稍后重试。');
+    }
+    return false;
+  }
   const activeDb = getCachedHistoryDb();
   if (activeDb) {
     let byStorage = migratedLegacyHistoryByDb.get(activeDb);

@@ -1,5 +1,6 @@
 import { onStorageChange } from '../../web/browser-storage';
 import * as React from 'react';
+import { ChunkErrorBoundary } from './WorkspaceSkeleton';
 import {
   EXTERNAL_AI_JUMP_CHANGED_EVENT,
   EXTERNAL_AI_JUMP_STORAGE_KEY,
@@ -91,10 +92,19 @@ function useSyncedSettingsDraft<T>(load: () => T) {
   return [edits, ref, apply] as const;
 }
 
+const createSettingsDataTabLazy = () => React.lazy(() => import('./settings/SettingsDataTab')
+  .then(({ SettingsDataTab }) => ({ default: SettingsDataTab })));
+let SettingsDataTabLazy: ReturnType<typeof createSettingsDataTabLazy> | undefined;
+
 function SettingsDataSection(props: SettingsDataTabProps) {
-  const [DataTab] = React.useState(() => React.lazy(() => import('./settings/SettingsDataTab')
-    .then(({ SettingsDataTab }) => ({ default: SettingsDataTab }))));
-  return <React.Suspense fallback={<div role="status" aria-label="正在加载应用与数据" className="grid gap-3 py-1"><div className="ws-skeleton-block h-11 w-full" /><div className="ws-skeleton-block h-28 w-full" /></div>}><DataTab {...props} /></React.Suspense>;
+  const DataTab = (SettingsDataTabLazy ??= createSettingsDataTabLazy());
+  return (
+    <ChunkErrorBoundary resetKey="settings-data">
+      <React.Suspense fallback={<div role="status" aria-label="正在加载应用与数据" className="grid gap-3 py-1"><div className="ws-skeleton-block h-11 w-full" /><div className="ws-skeleton-block h-28 w-full" /></div>}>
+        <DataTab {...props} />
+      </React.Suspense>
+    </ChunkErrorBoundary>
+  );
 }
 
 export function SettingsModal({

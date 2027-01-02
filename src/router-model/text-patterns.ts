@@ -36,13 +36,12 @@ export function replaceChineseYears(text: string, includeShortYear = false): str
   return includeShortYear ? normalized.replace(SHORT_CHINESE_YEAR, replaceYear) : normalized;
 }
 
-export function parseCalendarNumber(raw: string, lunar = false): number {
+export function parseCalendarNumber(raw: string, _lunar = false): number {
   const text = raw.trim();
   if (/^\d+$/.test(text)) return Number(text);
   if (text in CALENDAR_NUMBERS) return CALENDAR_NUMBERS[text];
   if (text.startsWith('初')) {
-    if (lunar) return parseCalendarNumber(text.slice(1));
-    return CHINESE_DIGITS[text.length === 2 ? text[1] : text] ?? NaN;
+    return parseCalendarNumber(text.slice(1));
   }
   if (text.startsWith('廿')) return 20 + (text.length === 1 ? 0 : CHINESE_DIGITS[text[1]]);
   if (text.includes('十')) {
@@ -50,6 +49,11 @@ export function parseCalendarNumber(raw: string, lunar = false): number {
     return (tens ? CHINESE_DIGITS[tens] : 1) * 10 + (units ? CHINESE_DIGITS[units] : 0);
   }
   return CHINESE_DIGITS[text] ?? NaN;
+}
+
+export function isRealGregorianDate(year: number, month: number, day: number): boolean {
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  return probe.getUTCFullYear() === year && probe.getUTCMonth() + 1 === month && probe.getUTCDate() === day;
 }
 
 export function firstMatch(text: string, patterns: readonly RegExp[]): RegExpExecArray | undefined {

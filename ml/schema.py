@@ -184,10 +184,21 @@ _ISO_DATE_RE = re.compile(
     r"(?:19|20)\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}[日号]?|(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])"
 )
 _ISO_DATE_NON_BIRTH_RE = re.compile(r"(?:运势|复盘|日运|月运|年运|流年|黄历|择日|吉日|宜忌)")
+_CONTRAST_PIVOT_SRC = r"只看|只算|只问|但看|但是|改看|改问|而是|主要看|重点看|顺便看"
 _NEGATED_CLAUSE_RE = re.compile(
-    r"(?:不问|不是问|不是关于|不是给我|别提|别看|别算|别拿|别扯|别跟我(?:扯|提|谈|说)|(?<!要)不要|(?<!用)不用|不想看|不想排|并非|无关|根本不想)[^，。；！？,\n]{0,14}"
+    rf"(?:不问|不是问|不是关于|不是给我|别提|别看|别算|别拿|别扯|别跟我(?:扯|提|谈|说)|(?<!要)不要|(?<!用)不用|不想看|不想排|并非|无关|根本不想)(?:(?!(?:{_CONTRAST_PIVOT_SRC}|[，。；！？,\n])).){{0,14}}"
 )
-_STRUCTURED_PUNCT_RE = re.compile(r"[\s,，、.;；:：\-/()（）【】\[\]?？!！]+")
+_RELATIVE_DAY_TERM_RE = re.compile(
+    r"先天?[、与和及\s]*后天|(?<!大)后天(?:的)?\s*(?:八卦|卦(?:位|数|序|宫|象)|洛书|方位|五行|数理|宫位|受困|无力|环境|努力|养成|培养|性格|因素)"
+)
+
+
+def _relative_day_text(text: str) -> str:
+    return _RELATIVE_DAY_TERM_RE.sub(lambda m: " " * len(m.group(0)), text.replace("後天", "后天"))
+_JS_WS_CHARS = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+_JS_WS_CLASS = r"[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]"
+_JS_WS_RE = re.compile(rf"{_JS_WS_CLASS}+")
+_STRUCTURED_PUNCT_RE = re.compile(rf"[{_JS_WS_CHARS},，、.;；:：\-/()（）【】\[\]?？!！]+")
 _PILLAR_FILLER_RE = re.compile(r"(乾造|坤造|四柱|干支|八字|男|女|反推|公历|出生|日期|查一下)")
 _NUMBER_FILLER_RE = re.compile(
     r"(手机号|手机|号码|尾号|车牌号|车牌|门牌号|门牌|看看|测一下|测测|好不好|怎么样|数字|能量|磁场|和|与|对比|哪个好)"
@@ -196,8 +207,8 @@ _DATE_FILLER_RE = re.compile(
     r"(公历|阳历|农历|阴历|早上|上午|中午|下午|晚上|凌晨|半夜|左右|男|女|生|出生|和|与|合|配|北京|上海|广州|深圳|成都|杭州|南京|武汉|西安|重庆|长沙|青岛|苏州|天津|郑州)"
 )
 _DATE_CLOCK_RE = re.compile(r"\d{1,2}[:点时]\d{0,2}分?半?")
-_PURE_NUMBERS_RE = re.compile(r"^\d{1,3}\s*[,，、\s/\-]+\s*\d{1,3}(?:\s*[,，、\s/\-]+\s*(\d{1,3}))?$")
-_HAN_STRIP_RE = re.compile(r"[\s,，、.;；:：\"'“”‘’「」『』()（）【】\[\]?？!！]+")
+_PURE_NUMBERS_RE = re.compile(rf"^\d{{1,3}}{_JS_WS_CLASS}*[,，、{_JS_WS_CHARS}/\-]+{_JS_WS_CLASS}*\d{{1,3}}(?:{_JS_WS_CLASS}*[,，、{_JS_WS_CHARS}/\-]+{_JS_WS_CLASS}*(\d{{1,3}}))?$")
+_HAN_STRIP_RE = re.compile(rf"[{_JS_WS_CHARS},，、.;；:：\"'“”‘’「」『』()（）【】\[\]?？!！]+")
 _PURE_HAN_RE = re.compile(r"^[\u4e00-\u9fff]{1,2}$")
 
 _YEAR_TOKEN_RE = re.compile(r"\d{4}年")
@@ -217,7 +228,7 @@ _STRUCTURED_FEATURES: list[tuple[str, re.Pattern[str]]] = [
     ("has_clock_time", re.compile(r"\d{1,2}\s*[点时:]\s*\d{0,2}")),
 ]
 _TWO_BIRTHDATES_RE = re.compile(
-    r"(?:19\d{2}|20(?:0\d|1\d)|(?<!\d)(?:[5-9]\d|0\d|1[0-4]))[-/.年]\s*(?:农历|阴历|公历|阳历)?\s*(?:\d{1,2}|[正冬腊一二三四五六七八九十]{1,2})[-/.月]"
+    r"(?:19\d{2}|20[0-2]\d|(?<!\d)(?:[5-9]\d|0\d|1\d|2[0-9]))[-/.年]\s*(?:农历|阴历|公历|阳历)?\s*(?:\d{1,2}|[正冬腊一二三四五六七八九十]{1,2})[-/.月]"
 )
 
 _RANGE_ASTRO_RE = re.compile(r"(星盘|上升|西洋|占星)")
@@ -230,7 +241,8 @@ def fold_query(text: str) -> str:
 
 
 def replace_query_aliases(text: str) -> str:
-    normalized = re.sub(r"\s+", " ", text).strip()
+    # Align with JS String.prototype.replace(/\s+/g, ' ').trim(), which excludes U+0085 (NEL) and includes U+FEFF.
+    normalized = _JS_WS_RE.sub(" ", text).strip(_JS_WS_CHARS)
     for pattern, replacement in _NORMALIZE_REPLACEMENTS:
         normalized = pattern.sub(replacement, normalized)
     return normalized
@@ -288,13 +300,13 @@ def match_structured_input(text: str) -> str | None:
 
 
 def prepare_query(original: str) -> dict[str, Any]:
-    simplified = fold_query(original).strip()
+    simplified = fold_query(original).strip(_JS_WS_CHARS)
     text = replace_query_aliases(simplified)
     positive_text = _NEGATED_CLAUSE_RE.sub(" ", text)
     return {
         "text": text,
         "positive_text": positive_text,
-        "wide_length": len(re.sub(r"\s+", "", original or "")),
+        "wide_length": len(_JS_WS_RE.sub("", original or "")),
         "wild": match_structured_input(simplified),
         "long_term": bool(_LONG_TERM_RE.search(positive_text)),
         "short_term": bool(_SHORT_TERM_RE.search(positive_text)),
@@ -307,7 +319,9 @@ def _emit_ngrams(tokens: list[str], text: str, prefix: str = "") -> None:
         " ",
         _DIGITS_RE.sub("N", _YEAR_TOKEN_RE.sub("Y年", _PHONE_GLOBAL.sub("P", text))),
     )
-    for seg in cleaned.split():
+    for seg in _JS_WS_RE.split(cleaned):
+        if not seg:
+            continue
         chars = list(seg)
         n = len(chars)
         for i in range(n):
@@ -340,7 +354,7 @@ def _push_pattern_tokens(
 ) -> None:
     pos = text if positive_text is None else positive_text
     for signal, pattern, required in patterns:
-        src = text if signal == "negation_cue" else pos
+        src = text if signal == "negation_cue" else (_relative_day_text(pos) if signal == "time_short_horizon" else pos)
         if pattern.search(src) and (required is None or required.search(src)):
             tokens.append(f"SEM:{signal}")
 

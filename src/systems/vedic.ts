@@ -1,3 +1,4 @@
+import { nowWholeSecondIso } from '../core/whole-second-iso';
 import { forecastClockNote } from './astrology/western-clock';
 import { solarDiskNotices } from './astrology/ephemeris';
 import { detectVedicMinor } from './vedic/topic-focus';
@@ -93,7 +94,7 @@ async function calculateVedicChart(source: VedicSource, currentTime: string | un
     ...(source.options ? { options: source.options } : {}),
     ...(source.prompt ? { prompt: source.prompt } : {}),
   };
-  const referenceTime = normalizeVedicReferenceTime(source.referenceTime ?? currentTime ?? Date.now());
+  const referenceTime = normalizeVedicReferenceTime(source.referenceTime ?? currentTime ?? nowWholeSecondIso());
   const natal = await readVedicNatal(input);
   const { rawGrahas, natalJdUt, firstYogini, ashtApplicable, ashtMansion, ashtBirth, partner, synastry } = natal;
   const { basis, lagna, ashtakavarga } = natal.data;

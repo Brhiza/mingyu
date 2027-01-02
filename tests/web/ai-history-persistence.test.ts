@@ -1069,7 +1069,8 @@ describe("ai report rendering", () => {
       const host = doc.createElement('div');
       let latestSections: ReadonlyArray<MarkdownSectionHeading> = [];
 
-      const streamEl = runner.render(() => AgentMarkdown({
+      const renderAgentMd = (AgentMarkdown as unknown as { type: (props: Parameters<typeof AgentMarkdown>[0]) => ReactElement<{ className?: string }> }).type;
+      const streamEl = runner.render(() => renderAgentMd({
         content: '',
         streaming: true,
         onSectionsChange: (sections) => { latestSections = sections; },
@@ -1081,7 +1082,7 @@ describe("ai report rendering", () => {
       divRef!(host as unknown as HTMLDivElement);
 
       const chunk1 = '## 局势总断\n**核心结论**：宜守不宜躁。\n- 关键一：稳住节奏\n\n## 应期判断\n> 留意秋分前后。\n\n```md\n## 代码块内假标题\n```';
-      runner.render(() => AgentMarkdown({
+      runner.render(() => renderAgentMd({
         content: chunk1,
         streaming: true,
         onSectionsChange: (sections) => { latestSections = sections; },
@@ -1102,7 +1103,7 @@ describe("ai report rendering", () => {
 
       // 验证 75ms 节流窗内新到达的流式增量会在尾随定时器后自动刷新
       const chunk2 = `${chunk1}\n\n## 应对策略\n- 稳扎稳打`;
-      runner.render(() => AgentMarkdown({
+      runner.render(() => renderAgentMd({
         content: chunk2,
         streaming: true,
         onSectionsChange: (sections) => { latestSections = sections; },
@@ -1110,6 +1111,34 @@ describe("ai report rendering", () => {
       await new Promise((resolve) => setTimeout(resolve, 95));
       assert.equal(latestSections.length, 3);
       assert.equal(latestSections[2]?.text, '应对策略');
+    });
+
+    it('AgentMarkdown 4-backtick 外层围栏内含 3-backtick 与空行时不误拆，超过 64 KiB 时流式回退完整截断预算', async (t) => {
+      const doc = installMockDom(t);
+      const runner = createHookRunner();
+      t.after(() => runner.dispose());
+      const host = doc.createElement('div');
+      const renderAgentMd = (AgentMarkdown as unknown as { type: (props: Parameters<typeof AgentMarkdown>[0]) => ReactElement }).type;
+
+      const mount = runner.render(() => renderAgentMd({ content: '', streaming: true })) as ReactElement;
+      (mount as unknown as { ref?: (node: unknown) => void }).ref!(host as unknown as HTMLDivElement);
+
+      const nestedFence = '````markdown\n```js\nconst a = 1;\n\nconst b = 2;\n```\n````\n\n结尾段落';
+      runner.render(() => renderAgentMd({ content: nestedFence, streaming: true }));
+      const tags = collectTags(host);
+      assert.equal(tags.filter((tag) => tag === 'PRE').length, 1, '4-backtick 外层围栏不应被内部 3-backtick 与空行拆成多个块');
+      assert.match(host.textContent, /const a = 1;/);
+      assert.match(host.textContent, /const b = 2;/);
+      assert.match(host.textContent, /结尾段落/);
+
+      const oversized = `${'段落一\n\n'.repeat(14_000)}尾部内容`;
+      assert.ok(oversized.length > 65_536);
+      await new Promise((resolve) => setTimeout(resolve, 95));
+      runner.render(() => renderAgentMd({ content: oversized, streaming: true }));
+      assert.ok(
+        host.children.some((node) => node instanceof MockElement && node.className === 'markdown-truncated'),
+        '流式内容超过 64 KiB 应回退完整 renderMarkdownContent 截断保护',
+      );
     });
 
     it('extractMarkdownSectionHeadings 支持【小标题】清洗、H3 回退及单标题不生成目录', (t) => {
@@ -1449,6 +1478,79 @@ describe("ai report rendering", () => {
         renderMarkdownContent(hostileRoot as unknown as HTMLElement, hostile);
         assert.ok(Date.now() - t0 < 500, '病态 Markdown 应在线性时间内完成渲染');
       });
+    });
+
+    it('系统性加固：get_current_time 整秒、fitAgentContext 思考字段、applyChinaDst 指纹、builtin 删方案保活与风水 clock 校验', async (t) => {
+      const { executeAgentToolCall } = await import('../../src/web/web-agent-tools');
+      const { parseWholeSecondIso } = await import('../../src/core/whole-second-iso');
+      const { fitAgentContext } = await import('../../src/web/web-agent-context');
+      const { personalCaseFingerprintFields } = await import('../../src/web/workspace/result-cache');
+      const { decodeHouseProfilesStore } = await import('../../src/web/workspace/fengshui-store');
+      const { setWebAiMode, getWebAiMode, saveWebAiProfile, deleteWebAiProfile } = await import('../../src/web/web-ai');
+
+      const timeRes = await executeAgentToolCall({ id: 't1', type: 'function', function: { name: 'get_current_time', arguments: '{}' } }, {}, {
+        allowedCaseIds: new Set(), cases: new Map(), attachedCaseId: null,
+      });
+      const parsedTime = JSON.parse(timeRes.contentForModel) as { iso: string };
+      assert.ok(Number.isFinite(parseWholeSecondIso(parsedTime.iso)), `get_current_time 须返回整秒 ISO，实际：${parsedTime.iso}`);
+
+      const huge = 'x'.repeat(130_000);
+      const fitted = fitAgentContext(
+        'sys',
+        [],
+        [
+          { role: 'user', content: 'hi' },
+          { role: 'assistant', content: 'calling', reasoning_content: '' },
+          { role: 'tool', tool_call_id: 'c1', content: huge },
+        ],
+        'go',
+        true,
+      );
+      const synth = fitted.find((m) => m.role === 'assistant');
+      assert.equal(synth?.reasoning_content, '');
+
+      const baseCase = {
+        id: 'c1', name: '甲', gender: 'male' as const, calendar: 'solar' as const, isLeapMonth: false,
+        year: 1990, month: 5, day: 15, birthTimeKind: 'exact' as const, timeIndex: 7,
+        birthHour: 14, birthMinute: 30, birthSecond: 0, useTrueSolarTime: false,
+        birthPlace: '北京', longitude: 116.4, latitude: 39.9, timezone: 8,
+        createdAt: '', updatedAt: '', lastUsedAt: '', birthText: '', applyChinaDst: false,
+      };
+      assert.notDeepEqual(
+        personalCaseFingerprintFields({ ...baseCase, applyChinaDst: false }),
+        personalCaseFingerprintFields({ ...baseCase, applyChinaDst: true }),
+      );
+
+      const decoded = decodeHouseProfilesStore({
+        activeId: 'h1',
+        profiles: [{
+          id: 'h1', name: '测试宅', sitMountain: '子',
+          residents: [{ id: 'r1', name: '甲', birthYear: 1990, birthMonth: 5, birthDay: 15, gender: 'male', applyChinaDst: true, clock: { kind: 'shichen', index: 99 } }],
+        }],
+      });
+      assert.ok(decoded);
+      assert.ok(!decoded.readFailed);
+      assert.equal(decoded.profiles[0]?.residents[0]?.clock, undefined);
+
+      const entries = new Map<string, string>();
+      const localStorage: Storage = {
+        get length() { return entries.size; },
+        clear: () => entries.clear(),
+        getItem: (k) => entries.get(k) ?? null,
+        key: (i) => [...entries.keys()][i] ?? null,
+        removeItem: (k) => { entries.delete(k); },
+        setItem: (k, v) => { entries.set(k, v); },
+      };
+      const prevWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: Object.assign(new EventTarget(), { localStorage }) });
+      t.after(() => {
+        if (prevWindow) Object.defineProperty(globalThis, 'window', prevWindow);
+        else Reflect.deleteProperty(globalThis, 'window');
+      });
+      const prof = saveWebAiProfile({ baseUrl: 'https://example.com/v1', apiKey: 'k', model: 'm', name: 'P1' });
+      setWebAiMode('builtin', true);
+      deleteWebAiProfile(prof.id);
+      assert.equal(getWebAiMode(), 'builtin');
     });
   });
 });

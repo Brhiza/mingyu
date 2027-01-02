@@ -376,7 +376,7 @@ function NumberEnergyChart({ data }: { data: NumberEnergyData }) {
       badge={modifiers.length ? `${modifiers.length}处` : undefined} renderContent={() => <>
         <BoardMetaGrid items={[[`主数${primaryIndex ?? ''}详注`, primaryText], [`总和数${sumIndex ?? ''}详注`, sumText]]} />
         <DetailList items={modifiers.map((item) => ({
-          title: joinText([`数字 ${asNumber(item?.digit) ?? ''}`, `序列第${item.position + 1}位`, item?.placement, item?.effect]), description: asString(item?.meaning),
+          title: joinText([`数字 ${asNumber(item?.digit) ?? ''}`, asNumber(item?.position) !== undefined ? `序列第${asNumber(item.position)! + 1}位` : '', item?.placement, item?.effect]), description: asString(item?.meaning),
         }))} />
       </>} />}
   </>;

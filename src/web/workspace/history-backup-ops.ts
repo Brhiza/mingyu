@@ -5,7 +5,7 @@ import { sameJsonValue } from '../../core/json-value';
 import { methodLabels } from '../../method-meta';
 import { HISTORY_RESULT_STORE, isHistoryTombstoneRow, type HistoryDbRecordShape, type HistoryTombstoneRow } from './history-db';
 import { DIVINATION_RECORDS_STORAGE_KEY, MAX_DIVINATION_RECORDS } from './case-codec';
-import { decodeHistoryMetadata, encodeDivinationRecord, extractSummaryTitleFromResult, hasRenderableDivinationResult, planDivinationImport, pruneHistoryResultSnapshots, rememberHistoryResultVersion, sortDivinationRecords, type DivinationRecord } from './divination-codec';
+import { decodeHistoryMetadata, canonicalHistoryInput, encodeDivinationRecord, extractSummaryTitleFromResult, hasRenderableDivinationResult, planDivinationImport, pruneHistoryResultSnapshots, rememberHistoryResultVersion, sortDivinationRecords, type DivinationRecord } from './divination-codec';
 import {
   createHistoryWriteQueue, decodeStoredDivinationHistory, decodeStoredDivinationRecord,
   getHistoryLocalStorage, isIndexedDbAvailable, migrateLegacyLocalHistoryToDb, normalizeHistoryOriginal, originalAtRevision,
@@ -71,9 +71,26 @@ async function commitDivinationRecord(
 
   const independentDraw = entry.independentDraw === true || entry.deduplicate === false;
   const snapshot = independentDraw ? undefined : fullResult;
+  const entryType = entry.type ?? (entry.method === 'instant' ? 'instant' : 'divination');
+  const entryCaseId = (entry.caseId !== undefined ? entry.caseId : activeCase?.id ?? null) || null;
+  const entryCaseName = (entry.caseName ?? activeCase?.name)?.trim() || '';
+  const entryRequestedMethod = entry.requestedMethod ?? entry.method;
+  const entrySupplementaryInfo = entry.supplementaryInfo ?? '';
+  const canonicalEntryInput = canonicalHistoryInput(entry.inputJson);
   const matchesInput = (item: StoredDivinationRecord) =>
     snapshot !== undefined && !item.independentDraw && item.id !== targetId &&
-    item.method === entry.method && item.question === cleanQuestion && item.inputJson === entry.inputJson;
+    item.method === entry.method &&
+    (item.type ?? (item.method === 'instant' ? 'instant' : 'divination')) === entryType &&
+    item.question === cleanQuestion &&
+    (item.requestedMethod ?? item.method) === entryRequestedMethod &&
+    (item.caseId || null) === entryCaseId &&
+    (entryCaseId !== null || (item.caseName?.trim() || '') === entryCaseName) &&
+    item.instantType === entry.instantType &&
+    item.timeStandard === entry.timeStandard &&
+    sameJsonValue(item.promptOptions, entry.promptOptions) &&
+    (item.supplementaryInfo ?? '') === entrySupplementaryInfo &&
+    canonicalEntryInput !== undefined &&
+    canonicalHistoryInput(item.inputJson) === canonicalEntryInput;
 
   function plan(
     records: StoredDivinationRecord[],
@@ -91,29 +108,41 @@ async function commitDivinationRecord(
 
     const meta: StoredDivinationRecord = {
       id: targetId,
-      type: entry.type ?? (entry.method === 'instant' ? 'instant' : 'divination'),
+      type: entryType,
       method: entry.method,
       methodLabel,
       ...(entry.requestedMethod ? { requestedMethod: entry.requestedMethod } : {}),
       question: cleanQuestion,
       ...(summaryTitle ? { summaryTitle } : {}),
       ...(entry.supplementaryInfo ? { supplementaryInfo: entry.supplementaryInfo } : {}),
-      caseId: entry.caseId !== undefined ? entry.caseId : activeCase?.id ?? null,
+      caseId: entryCaseId,
       ...(entry.caseName || activeCase?.name ? { caseName: entry.caseName ?? activeCase?.name } : {}),
       ...(entry.instantType ? { instantType: entry.instantType } : {}),
       ...(entry.timeStandard ? { timeStandard: entry.timeStandard } : {}),
       inputJson: entry.inputJson,
       ...(entry.promptOptions !== undefined ? { promptOptions: entry.promptOptions } : {}),
       ...(independentDraw || previous?.independentDraw ? { independentDraw: true } : {}),
-      pinned: Boolean(entry.pinned ?? previous?.pinned),
+      pinned: Boolean(entry.pinned ?? previous?.pinned ?? replaced.some((item) => item.pinned)),
       createdAt: preservedCreatedAt,
       updatedAt,
     };
 
-    const merged = [meta, ...deduped];
+    const ordered = sortDivinationRecords([meta, ...deduped]);
+    const evictedIds: string[] = [];
+    let overflow = ordered.length - MAX_DIVINATION_RECORDS;
+    if (overflow > 0) {
+      for (const pinnedPass of [false, true]) {
+        for (let i = ordered.length - 1; i >= 0 && overflow > 0; i--) {
+          const item = ordered[i];
+          if (item.id === meta.id || Boolean(item.pinned) !== pinnedPass) continue;
+          evictedIds.push(item.id);
+          overflow--;
+        }
+      }
+    }
     const droppedIds = [
       ...replaced.filter((item) => item.id !== meta.id).map((item) => item.id),
-      ...merged.slice(MAX_DIVINATION_RECORDS).map((item) => item.id),
+      ...evictedIds,
     ];
 
     return { meta, droppedIds };

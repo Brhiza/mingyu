@@ -5,6 +5,7 @@ import { createClientId } from '../../lib/client-id';
 import { type PersonalCase } from '../../web/workspace/cases-store';
 import { isPersonalChartMethod } from '../../web/workspace/chart-tabs';
 import type { ResultPageController, ResultPageOptions, ResultPublicationContext, ResultViewState } from '../components/result/result-state';
+import type { ResultSession } from '../components/result/useResultCalculation';
 import type { WorkspacePreferences } from '../workspace-catalog';
 import { parseWorkspaceLocation, type ParsedWorkspaceLocation } from '../workspace-router';
 import type { useWorkspaceDialogs } from './useWorkspaceDialogs';
@@ -212,13 +213,29 @@ export function useWorkspaceResults(
     }
   }, [initialLocation, restoreResultFromLocation]);
 
+  const handleBackFromResult = React.useCallback(
+    ({ state, controller }: ResultSession) =>
+      callbacksRef.current.onBackToForm(state.activeMethod, state.mode, controller.getResultViewState()),
+    [callbacksRef],
+  );
+  const handleSwitchPersonFromResult = React.useCallback(
+    () => callbacksRef.current.onOpenSwitchPerson?.(),
+    [callbacksRef],
+  );
+  const handleConfigureAiFromResult = React.useCallback(
+    () => dialogs.openSettings('ai'),
+    [dialogs],
+  );
   const active = activeRoute === 'result';
-  const resultWorkbenchElement = workbenchEnabled ? React.createElement(ResultWorkbench, {
-    callbacksRef, active, hidden: !active, onControllerReady: handleControllerReady, onMainClassNameChange: setResultMainClassName,
-    onBack: ({ state, controller }) => callbacksRef.current.onBackToForm(state.activeMethod, state.mode, controller.getResultViewState()),
-    onSwitchPerson: () => callbacksRef.current.onOpenSwitchPerson?.(),
-    onConfigureAi: () => dialogs.openSettings('ai'),
-  }) : null;
+  const resultWorkbenchElement = React.useMemo(
+    () => (workbenchEnabled ? React.createElement(ResultWorkbench, {
+      callbacksRef, active, hidden: !active, onControllerReady: handleControllerReady, onMainClassNameChange: setResultMainClassName,
+      onBack: handleBackFromResult,
+      onSwitchPerson: handleSwitchPersonFromResult,
+      onConfigureAi: handleConfigureAiFromResult,
+    }) : null),
+    [workbenchEnabled, callbacksRef, active, handleControllerReady, setResultMainClassName, handleBackFromResult, handleSwitchPersonFromResult, handleConfigureAiFromResult],
+  );
 
   return { restoreResultFromLocation, callbacksRef, openResult, resultWorkbenchElement, resultMainClassName };
 }

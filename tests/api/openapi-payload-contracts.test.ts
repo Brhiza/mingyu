@@ -101,6 +101,7 @@ describe("csp and validation locale", () => {
       'frame-ancestors': ["'self'"],
       'object-src': ["'none'"],
       'base-uri': ["'self'"],
+      'form-action': ["'self'"],
     });
   });
 

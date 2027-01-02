@@ -2,8 +2,9 @@ import copy from '../data/tarot-interpretation.json';
 import tables from '../data/tarot-evidence.json';
 import reference from '../tarot-data.json';
 import { formatSchoolGuidance, resolvePromptSelection } from '../../prompt/prompt-selection';
-import { evaluateTarotSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
-import { buildMethodSituationDigest } from '../situation-digest';
+import { evaluateTarotSchoolAlgorithms } from '../school-algorithms/cards-tarot';
+import { formatSchoolAlgorithmSection } from '../school-algorithms/format';
+import { digestTarot } from '../situation-digest/cards-tarot';
 import { TAROT_SPREAD_MAP, type TarotSpreadId } from '../tarot-spreads-meta';
 import { formatTarotLinks, getSpreadProgressionEdges, TAROT_SPREAD_TOPOLOGY } from './topology';
 import { decisionAdvice, decisionArms, decisionCore } from '../shared/decision-spread';
@@ -350,7 +351,7 @@ export function renderTarotPrompt(params: {
   }).join('\n');
   const isMajorOnly = deckSize === 22;
   const schools = formatSchoolGuidance(options?.schools, reference.schools, copy.school);
-  const digestLines = buildMethodSituationDigest('tarot', { spreadType, spreadName, cards: canonicalCards }, question);
+  const digestLines = digestTarot({ spreadType, spreadName, cards: canonicalCards });
   const compactStruct = canonicalCards.length > 1 && canonicalCards.length <= 5 ? summarizeTarotCompactStructure(canonicalCards, spreadType) : '';
   const choiceStsCue = spreadType !== 'decision' && canonicalCards.length === 3 && /(?:还是|或|二选一|vs|留任.*跳槽|跳槽.*留任)/iu.test(question)
     ? `\n牌阵基准提示：二选一议题当前抽用 3 张${spreadName}（仅反映当前整体处境脉络与主线趋向，未含双线独立对照牌支）；请先依已抽 3 张给出基准走向与观察点评估，严禁为未抽牌选项脑补牌意，并在末段建议改用「${TAROT_SPREAD_MAP.decision.name}（${TAROT_SPREAD_MAP.decision.cardCount}张）」分线重测。`

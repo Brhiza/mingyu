@@ -1,4 +1,5 @@
 import { oppositeSiderealLongitude } from './nakshatra';
+import { getEmbeddedEphemerisEpoch } from '../astrology/ephemeris';
 import { transitArc } from '../astrology/transit-arc';
 import { normalizeDegrees, shortestArcDegrees, zodiacSignIndex } from '../astronomy/circle-math';
 import { GRAHA_NAMES } from './constants';
@@ -6,22 +7,35 @@ import { vedicDoubleTransit } from './dosha';
 import type { VedicChartData } from './gochara-adjudication';
 
 type Track = ReturnType<typeof transitArc>;
+type AnnualSky = {
+  start: number;
+  end: number;
+  rahu: Track;
+  ingresses: Array<ReturnType<Track['ingresses']>[number] & { key: 'saturn' | 'jupiter' | 'rahu' }>;
+  nodeEdges: number[];
+  doubleTransit: Array<{ from: number; until: number; satSign: number; jupSign: number; shared: number[] }>;
+  reference: { saturn: number; jupiter: number; rahu: number };
+};
+const annualSkyCache = new Map<string, AnnualSky>();
 
-/** 所有运限边界与目标年均用 UTC；同一批驻点和换座同时服务九曜、木土双照和分运叠加。 */
-export function vedicTransitYear(data: VedicChartData, year: number) {
+function loadAnnualSky(year: number, zodiac: VedicChartData['basis']['zodiacId'], nodeModel: VedicChartData['basis']['nodeModel']): AnnualSky {
+  const key = `${getEmbeddedEphemerisEpoch()}|${year}|${zodiac}|${nodeModel}`;
+  const cached = annualSkyCache.get(key);
+  if (cached) {
+    annualSkyCache.delete(key);
+    annualSkyCache.set(key, cached);
+    return cached;
+  }
   const start = Date.UTC(year, 0, 1), end = Date.UTC(year + 1, 0, 1);
-  const zodiac = data.basis.zodiacId;
-  const makeTrack = (body: 'saturn' | 'jupiter' | 'true_node' | 'mean_node') =>
-    transitArc(body, start, end, zodiac);
-  const saturn = makeTrack('saturn'), jupiter = makeTrack('jupiter');
-  const rahu = makeTrack(data.basis.nodeModel === 'mean' ? 'mean_node' : 'true_node');
+  const saturn = transitArc('saturn', start, end, zodiac);
+  const jupiter = transitArc('jupiter', start, end, zodiac);
+  const rahu = transitArc(nodeModel === 'mean' ? 'mean_node' : 'true_node', start, end, zodiac);
   const ingresses = [
     ...saturn.ingresses().map(hit => ({ ...hit, key: 'saturn' as const })),
     ...jupiter.ingresses().map(hit => ({ ...hit, key: 'jupiter' as const })),
     ...rahu.ingresses().map(hit => ({ ...hit, key: 'rahu' as const })),
   ].sort((a, b) => a.at - b.at);
   const nodeEdges = ingresses.filter(e => e.key === 'rahu').map(e => e.at);
-  const nodeHits = nodeContacts(data, rahu, nodeEdges, start, end);
   const cuts = [...new Set([start, ...ingresses.filter(e => e.key !== 'rahu').map(e => e.at), end])];
   const doubleTransit = cuts.slice(1).map((until, i) => {
     const from = cuts[i];
@@ -35,7 +49,23 @@ export function vedicTransitYear(data: VedicChartData, year: number) {
     saturn: zodiacSignIndex(saturn.sample(mid)), jupiter: zodiacSignIndex(jupiter.sample(mid)),
     rahu: zodiacSignIndex(rahu.sample(mid)),
   };
-  return { year, ingresses, nodeHits, doubleTransit, reference };
+  const value: AnnualSky = { start, end, rahu, ingresses, nodeEdges, doubleTransit, reference };
+  if (annualSkyCache.size >= 32) annualSkyCache.delete(annualSkyCache.keys().next().value!);
+  annualSkyCache.set(key, value);
+  return value;
+}
+
+/** 所有运限边界与目标年均用 UTC；同一批驻点和换座同时服务九曜、木土双照和分运叠加。 */
+export function vedicTransitYear(data: VedicChartData, year: number) {
+  const sky = loadAnnualSky(year, data.basis.zodiacId, data.basis.nodeModel);
+  const nodeHits = nodeContacts(data, sky.rahu, sky.nodeEdges, sky.start, sky.end);
+  return {
+    year,
+    ingresses: sky.ingresses.map(item => ({ ...item })),
+    nodeHits,
+    doubleTransit: sky.doubleTransit.map(item => ({ ...item, shared: [...item.shared] })),
+    reference: { ...sky.reference },
+  };
 }
 
 export function sharedSigns(satSign: number, jupSign: number) {

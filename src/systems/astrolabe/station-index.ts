@@ -5,6 +5,7 @@ import table from './station-index-tables.json';
 
 type Row = { hash: number; data: string };
 type Turns = { cells: Uint32Array; paths: Uint32Array };
+const MAX_STATION_CACHE = 256;
 const cache = new Map<string, Turns>();
 
 /** 仅对内置地心回归黄道使用。索引覆盖范围、模型或校验值不匹配时返回 undefined 实时计算。
@@ -12,7 +13,11 @@ const cache = new Map<string, Turns>();
 export function westernStations(body: string, start: number, end: number) {
   if (getEmbeddedEphemerisEpoch() || start < stationStart || end >= stationEnd || table.model !== stationModel) return;
   let turns = cache.get(body);
-  if (!turns) {
+  if (turns) {
+    cache.delete(body);
+    cache.set(body, turns);
+  } else {
+    if (!Object.hasOwn(table.index, body)) return;
     const row = (table.index as Record<string, Row>)[body];
     if (!row || !row.data || fnv1a32(row.data) !== row.hash) return;
     const binary = atob(row.data);
@@ -29,6 +34,7 @@ export function westernStations(body: string, start: number, end: number) {
       paths[i] = low & (pathSize * 2 - 1);
     }
     turns = { cells, paths };
+    if (cache.size >= MAX_STATION_CACHE) cache.delete(cache.keys().next().value!);
     cache.set(body, turns);
   }
   const { cells, paths } = turns;

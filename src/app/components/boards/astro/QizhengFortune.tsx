@@ -33,8 +33,14 @@ export function QizhengFortune({ chart, twelvePalaces, simple = false }: {
   const cycle = asNumber(timeLords?.cycleNumber) ?? 1;
   const offset = (cycle - 1) * cycleYears;
   const currentIndex = limits.findIndex((limit) => limit.signIndex === asNumber(current?.signIndex));
+  const minorSnap = timeLords?.currentMinorLimit;
+  const elapsedAge = timeLords?.elapsedAgeYears;
+  const hasSnapshotFields = Boolean(
+    current && minorSnap && asString(minorSnap.signBranch) && asString(minorSnap.palace)
+    && Number.isFinite(elapsedAge) && Number.isFinite(current.limitXiuDegree),
+  );
   const index = selection?.index ?? Math.max(0, currentIndex);
-  const snapshot = selection?.age === undefined && currentYear !== undefined && index === currentIndex ? current : undefined;
+  const snapshot = selection?.age === undefined && currentYear !== undefined && index === currentIndex && hasSnapshotFields ? current : undefined;
   const limit = limits[index];
   const firstAge = Math.ceil(offset + limit.startAge + 1);
   const endAge = Math.ceil(offset + limit.endAge + 1);
@@ -77,9 +83,9 @@ export function QizhengFortune({ chart, twelvePalaces, simple = false }: {
     </div>)}
     <p className="wb-note-box text-xs" aria-live="polite">
       {snapshot
-        ? `${chart.flowing?.time.kind === 'year' ? '立春快照' : '流曜时点'} ${chart.flowing?.time.localDateTime} · 实足${timeLords!.elapsedAgeYears.toFixed(2)}周岁 · 生日小限`
+        ? `${chart.flowing?.time.kind === 'year' ? '立春快照' : '流曜时点'} ${chart.flowing?.time.localDateTime} · 实足${elapsedAge!.toFixed(2)}周岁 · 生日小限`
         : `${birthYear + age - 1}年 · 整数虚岁${age}岁对照 · ${age === 1 ? '出生年支' : '立春年支'}小限`}
-      {minor.signBranch}{minor.palace} · 限度{selectedLimit.limitXiu}{selectedLimit.limitXiuDegree.toFixed(2)}° · {qizhengStarName(selectedLimit.limitDuZhu) ?? selectedLimit.limitDuZhu}
+      {minor.signBranch}{minor.palace} · 限度{selectedLimit.limitXiu}{Number.isFinite(selectedLimit.limitXiuDegree) ? `${selectedLimit.limitXiuDegree.toFixed(2)}°` : '—'} · {qizhengStarName(selectedLimit.limitDuZhu) ?? selectedLimit.limitDuZhu}
     </p>
   </section>;
 }

@@ -17,7 +17,8 @@ import { formatZiweiRulesSummary } from './ziwei/rule-summary';
 import { formatNatalFlying } from './ziwei-flying';
 import { formatZiweiStarLabel } from './ziwei/palace-utils';
 import { astroDignityLabels } from './astrology/constants';
-import { buildMethodSituationDigest } from './situation-digest';
+import { digestInstant } from './situation-digest/instant';
+import type { DigestRecord } from './situation-digest/types';
 import { formatAstroChartWarnings, formatAstroHouseSystem, formatBeijingTimestamp } from './prompt-format';
 import { summarizeUsefulStrategy } from './bazi/useful-strategy';
 import { normalizeFixedOffsetMinutes as timezoneOffsetMinutes, trueSolarClockTimestamp } from './shared/resolved-instant';
@@ -185,7 +186,7 @@ function render(data: InstantData, question: string, options?: Input['prompt']) 
       ? '真太阳时用于身宫时辰，上升点与星位按真实瞬时计算。'
       : '真太阳时用于命身宫时辰，星位仍按真实瞬时计算。',
   }[data.input.type];
-  const digestLines = buildMethodSituationDigest('instant', data, question);
+  const digestLines = digestInstant(data as unknown as DigestRecord);
   const calendarWarnings = /香港天文台|历表|相差一天/u.test(data.limitation)
     ? data.limitation.split(/(?<=[。；])\s*/u).filter((s) => /香港天文台|历表|相差一天/u.test(s)).join('')
     : '';

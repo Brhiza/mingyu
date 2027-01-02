@@ -6,11 +6,12 @@ import { formatSchoolGuidance } from '../prompt/prompt-selection';
 import type { yapaiInput } from '../schemas/divination';
 import { YAPAI_ROUND_COUNT, YAPAI_ROUND_SIZE, YAPAI_ROUND_LABEL } from './yapai-settings';
 import { randomContext } from './random';
-import { drawWithoutReplacement } from './random-divination';
+import { drawWithoutReplacement } from './shared/deck-shuffle';
 import { DomainError, inputError } from '../core/domain-error-base';
 import { parseIsoTimestamp } from './shared/fixed-offset-time';
 import { sameJsonValue } from '../core/json-value';
-import { buildMethodSituationDigest } from './situation-digest';
+import { digestYapai } from './situation-digest/cards-yapai';
+import type { DigestRecord } from './situation-digest/types';
 import { evaluateYapaiPair, pairKind } from './yapai/pair';
 import { yapaiSectionTitle, yapaiTrendFacts } from './yapai/trend';
 export { evaluateYapaiPair } from './yapai/pair';
@@ -260,7 +261,7 @@ function renderYapaiPrompt(data: YapaiSnapshot, question: string, options: Input
   const schoolSection = formatSchoolGuidance(options?.schools, YAPAI_SCHOOL_LABELS, {
     heading: '解读流派', basisLabel: '传统依据',
   });
-  const digestLines = buildMethodSituationDigest('yapai', data, question);
+  const digestLines = digestYapai(data as unknown as DigestRecord);
   const trendNote = summarizeYapaiTrend(data);
   return {
     text: [
@@ -278,7 +279,7 @@ function renderYapaiPrompt(data: YapaiSnapshot, question: string, options: Input
 export async function yapai(input: Input, now = nowWholeSecondIso(), randomSource?: () => number) {
   const spread = input.yapai?.spread ?? 'classic-three';
   const manual = input.yapai?.manualTileIds;
-  const timestamp = new Date(now).getTime();
+  const timestamp = parseIsoTimestamp(now);
   if (!validTimestamp(timestamp)) throw inputError('牙牌抽牌时间无效。', 'currentTime');
   const tiles = manual ? resolveTiles(manual, spread)
     : spread === 'classical-full' ? Array.from({ length: YAPAI_ROUND_COUNT }, () => drawTiles(YAPAI_ROUND_SIZE, randomSource)).flat()

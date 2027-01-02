@@ -24,7 +24,7 @@ const zhouyiQueryFields = {
   },
 };
 const zhouyiOutputLanguage = zhouyiText(64);
-const zhouyiCurrentTime = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+const zhouyiCurrentTime = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
 // Match the names, symbols, natures and traditional aliases accepted by zhouyiInput.
 const zhouyiTrigramAliases = new Set([
   '乾', '☰', '天', '兑', '☱', '泽', '离', '☲', '火', '震', '☳', '雷',

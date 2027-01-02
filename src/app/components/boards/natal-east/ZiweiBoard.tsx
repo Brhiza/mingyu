@@ -182,7 +182,7 @@ function ZiweiCandidates({ unknown, method, personLabel, showClassics, showDensi
 }) {
   const { candidates, isShichen } = unknown;
   const [selection, setSelection] = useState(0);
-  const index = aligned?.index ?? (candidates[selection] ? selection : 0);
+  const index = aligned && candidates[aligned.index] ? aligned.index : (candidates[selection] ? selection : 0);
   const candidate = candidates[index];
   const degraded = aligned ? `紫微候选 ${index} · 以交集时段为准` : candidates.length === 1 ? isShichen ? '时辰降级盘' : '单候选降级盘'
     : `${isShichen ? '时辰跨界候选' : '候选盘'} ${index + 1}/${candidates.length}`;

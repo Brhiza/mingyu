@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { checkRemoteJsonPrefix, maxSnapshotArrayLength, RemoteInputStructureError } from './remote-json';
+import { checkRemoteJsonPrefix, checkRemoteJsonStructure, maxSnapshotArrayLength, RemoteInputStructureError } from './remote-json';
 
 export interface CoerceMcpInputOptions {
   remote?: boolean;
@@ -117,8 +117,11 @@ function tryParseEmbeddedJson(
   }
   const validKind = expectedKind === 'object' ? isPlainRecord(parsed) : Array.isArray(parsed);
   if (!validKind) return undefined;
-  if (ctx.remote && Array.isArray(parsed) && parsed.length > maxSnapshotArrayLength) {
-    throw new RemoteInputStructureError();
+  if (ctx.remote) {
+    if (Array.isArray(parsed) && parsed.length > maxSnapshotArrayLength) {
+      throw new RemoteInputStructureError();
+    }
+    checkRemoteJsonStructure(parsed);
   }
   ctx.parsedJson = true;
   return parsed as Record<string, unknown> | unknown[];

@@ -133,7 +133,9 @@ export function SuyaoCycles({ timing, natalIndex, oxMergeRule }: {
   const year = pickedYear !== undefined && pickedYear >= cycleStart && pickedYear < cycleStart + 28 ? pickedYear : referenceYear;
   const months = suyaoCycleMonths(year, timing.leapMonthPolicy);
   const selected = months.find(m => m.key === (pickedMonth ?? referenceMonth))
-    ?? months.find(m => m.signedMonth === (timing.month.rawLunarMonth ?? timing.month.lunarMonth))!;
+    ?? months.find(m => m.signedMonth === (timing.month.rawLunarMonth ?? timing.month.lunarMonth))
+    ?? months[0];
+  if (!selected) return null;
   const isReference = year === referenceYear && selected.key === referenceMonth;
   const getYearFlow = (value: number) => value === referenceYear
     ? timing.year : calculateSuyaoYearFlow(value, natalIndex, oxMergeRule);

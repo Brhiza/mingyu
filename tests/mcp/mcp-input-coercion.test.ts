@@ -255,8 +255,8 @@ describe('MCP Schema-driven input coercion', () => {
     assert.equal(Boolean(numberEnergy.payload.result?.isError), false, JSON.stringify(numberEnergy.payload));
     assert.equal((numberEnergy.payload.result?.structuredContent?.data as { input?: { value?: string } })?.input?.value, '013800138000');
 
-    // Embedded JSON with __proto__ must not pollute Object.prototype (own property preserved safely, stripped by Zod),
-    // while genuine unknown fields are still rejected by .strict().
+    // Embedded JSON with __proto__ must not pollute Object.prototype (own property preserved safely and rejected by Zod 4.6+ .strict()),
+    // while genuine unknown fields are also rejected by .strict().
     const protoCoerced = coerceMcpInput({
       question,
       liuyao: '{"method":"manual","yaos":["6","7","8","9","7","8"],"__proto__":{"polluted":"yes"}}',
@@ -270,7 +270,8 @@ describe('MCP Schema-driven input coercion', () => {
       liuyao: '{"method":"manual","yaos":["6","7","8","9","7","8"],"__proto__":{"polluted":"yes"}}',
     });
     assert.equal(({} as { polluted?: unknown }).polluted, undefined);
-    assert.equal(Boolean(protoAttempt.payload.result?.isError), false);
+    assert.equal(protoAttempt.payload.result?.isError, true);
+    assert.equal(protoAttempt.payload.result?.structuredContent?.code, 'INPUT_VALIDATION_ERROR');
 
     const unknownFieldAttempt = await callWorkerMcp('full', 'liuyao', {
       question,

@@ -16,7 +16,7 @@ import { baziAgeBoundaryLabel, baziNominalAge, buildLocatedBaziDynamicTriggers, 
 import { resolveBaziTermTimestamp } from './pillars';
 import { baziPromptTask } from './prompt-options';
 import { buildSchoolConsensusSummary, evaluateBaziSchoolAlgorithms } from './school-algorithms';
-import { formatSchoolAlgorithmSection } from '../school-algorithms';
+import { formatSchoolAlgorithmSection } from '../school-algorithms/format';
 import { buildFortuneEvidence } from './fortune-evidence';
 import { buildBaziDynamicTriggers, formatBaziDynamicTriggers, formatBaziLayerMatrix } from './dynamic-triggers';
 import { buildPatternRelations } from './pattern-relations';
@@ -25,8 +25,10 @@ import { resolveCompactFortuneWindow } from './cycle-interactions';
 import { formatBaziDailyRangeBlock } from '../daily-range';
 import { calculateFortuneShensha, formatFortuneShensha } from './fortune-shensha';
 import { natalAge, natalCivilDay } from '../shared/natal-age';
-import { formatClassicExcerpts, selectBaziClassics } from '../classics/index';
-import { buildMethodSituationDigest } from '../situation-digest';
+import { selectBaziClassics } from '../classics/bazi';
+import { formatClassicExcerpts } from '../classics/types';
+import { digestBazi } from '../situation-digest/bazi';
+import type { DigestRecord } from '../situation-digest/types';
 import { loadStaticDataset } from '../static-data-loader';
 import { formatBaziCoreNatalSections, formatRecentAnnualTriggersOnPillars } from './natal-prompt';
 import { formatBaziTimelineSection, formatBoundaryClockNotice, formatLateZiSchoolNotice, formatPromptDstWarning, formatTrueSolarHeaderInfo, } from './header-notices';
@@ -128,7 +130,7 @@ export async function renderBaziPrompt(data: Data, question: string, options: Op
     return item ? `；说明：${item.description}${item.traceHints?.length ? `；提示：${item.traceHints.join('、')}` : ''}` : '';
   };
   if (scope !== 'full' && scope !== 'natal' && !data.located) throw inputError('选择具体岁运层级需要精确出生时间、性别和已保存的参考时刻。');
-  const digestLines = buildMethodSituationDigest('bazi', scope === 'natal' ? { ...data, located: undefined } : data, question);
+  const digestLines = digestBazi((scope === 'natal' ? { ...data, located: undefined } : data) as unknown as DigestRecord, 'bazi');
   if (!data.chart) {
     return renderUnknownBaziPrompt({
       unknown: data.unknown!,

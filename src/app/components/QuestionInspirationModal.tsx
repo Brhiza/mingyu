@@ -174,6 +174,7 @@ export function QuestionInspirationModal({ session }: { session: InspirationModa
   const [libraryView, setLibraryView] = React.useState<'primary' | 'matter'>('primary');
   const [activeFilter, setActiveFilter] = React.useState<string>();
   const [searchQuery, setSearchQuery] = React.useState('');
+  const deferredSearchQuery = React.useDeferredValue(searchQuery);
   const [expandedId, setExpandedId] = React.useState<string>();
   const [semanticReady, setSemanticReady] = React.useState(0);
 
@@ -232,8 +233,8 @@ export function QuestionInspirationModal({ session }: { session: InspirationModa
     const tabs = hasSearch && crossViewTabs.length > 0
       ? [...resolved.tabs, ...crossViewTabs]
       : resolved.tabs;
-    return searchInspirationTabs(tabs, activeTabId, searchQuery);
-  }, [resolved, crossViewTabs, hasSearch, activeTabId, searchQuery, semanticReady]);
+    return searchInspirationTabs(tabs, activeTabId, deferredSearchQuery);
+  }, [resolved, crossViewTabs, hasSearch, activeTabId, deferredSearchQuery, semanticReady]);
 
   const close = () => modals.close('inspiration', session.key);
   function select(item: QuestionInspirationItem) {

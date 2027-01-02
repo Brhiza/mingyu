@@ -137,10 +137,12 @@ function readOuterTransitFacts(
   const contacts = new Map<string, TransitHit[]>();
   for (const { left, right, year } of windows) {
     for (const moving of currentOuter) {
-      // 只对星体轨迹按 UTC 日首对齐缓存。不同参考毫秒可复用同一组停驻点，
-      // 交点仍按实际半开窗筛，最紧接触还要补算本次窗口的精确起点。
-      const track = transitArc(moving.id, Math.floor(left / DAY_MS) * DAY_MS, right);
-      const extrema = [left, ...track.extrema.filter(at => at > left && at < right)];
+      // 同一民用年共享一条 UTC [-1, +1] 天外延轨道，消除跨月/跨日问法的缓存抖动；
+      // 交点与驻点仍严格按当前半开窗 [left, right) 裁切。
+      const trackStart = Date.UTC(year - 1, 11, 31);
+      const trackEnd = Date.UTC(year + 1, 0, 2);
+      const track = transitArc(moving.id, Math.min(trackStart, Math.floor(left / DAY_MS) * DAY_MS), Math.max(trackEnd, right));
+      const extrema = [...new Set([left, ...track.extrema.filter(at => at > left && at < right), Math.max(left, right - 1)])];
       for (const nat of natalTargets) {
         for (const { type, label, angle } of majorAspectRules) {
           const maxOrb = angle === 60 || angle === 120 ? 1.5 : 2;
@@ -155,7 +157,7 @@ function readOuterTransitFacts(
             }
           };
           for (const offset of angle > 0 && angle < 180 ? [angle, -angle] : [angle]) {
-            for (const { at } of track.crossings(nat.longitude + offset, left)) add(at, true);
+            for (const { at } of track.crossings(nat.longitude + offset, left, right)) add(at, true);
           }
           // 没有精确成相时，最紧接触只能发生在停驻处或问期边界。
           if (!contacts.get(id)?.some(hit => hit.isExact)) for (const at of extrema) add(at, false);

@@ -3,8 +3,10 @@ import { createClientId } from '../../lib/client-id';
 import { subscribePageHideRescue } from '../../lib/page-lifecycle';
 import { createStreamFrame } from '../../lib/stream-frame';
 import { toast } from '../../components/ui/toast';
-import { readStoredPersonalCaseAvailability, type PersonalCase } from '../../web/workspace/cases-store';
-import { commitAgentSessions, readStoredAgentSessions, readAttachmentVersion, mergeCompletedAgentTurn, type AgentChatSession, type AgentChatMessage } from '../../web/web-agent-storage';
+import { readBrowserStorage, readLocalValue } from '../../web/browser-storage';
+import { PERSONAL_CASES_STORAGE_KEY } from '../../web/workspace/case-codec';
+import { CASES_STORE_EVENT, readStoredPersonalCaseAvailability, type PersonalCase } from '../../web/workspace/cases-store';
+import { AGENT_SESSIONS_STORAGE_KEY, getAgentSessionsWriteVersion, readStoredAgentSessions, readAttachmentVersion, mergeCompletedAgentTurn, type AgentChatSession, type AgentChatMessage } from '../../web/web-agent-storage';
 import type { RunAgentTurnCallbacks } from '../../web/web-agent';
 import type { readWebAiConfig } from '../../web/web-ai-core';
 import { hasTurnMessages, type AttachmentOverride, type PrestartedAgentTurn, type RunningTurn, type StartingAgentAttachment } from './agent-chat-reconcile';
@@ -74,8 +76,47 @@ export async function sendAgentMessage(text: string, {
   let startingAttachment: StartingAgentAttachment | undefined = prestarted?.startingAttachment;
   let authorizedCaseId: string | null = null;
   let turnRevoked = false;
-  const isTurnRevoked = () => {
+  let lastCheckedSessionVersion = -1;
+  let lastCheckedStorage: Storage | undefined;
+  let lastRawSessions: string | null | undefined;
+  let lastRawCases: string | null | undefined;
+  let lastLegacyCase: string | null | undefined;
+  let storageDirty = true;
+  const markStorageDirty = () => { storageDirty = true; };
+  const hasWindowEvents = typeof window !== 'undefined' && typeof window.addEventListener === 'function';
+  if (hasWindowEvents) {
+    window.addEventListener('storage', markStorageDirty);
+    window.addEventListener(CASES_STORE_EVENT, markStorageDirty);
+  }
+  const cleanupTurnListeners = () => {
+    if (hasWindowEvents) {
+      window.removeEventListener('storage', markStorageDirty);
+      window.removeEventListener(CASES_STORE_EVENT, markStorageDirty);
+    }
+  };
+  const isTurnRevoked = (force = false) => {
     if (turnRevoked || !startingAttachment) return turnRevoked;
+    const currentVersion = getAgentSessionsWriteVersion();
+    const storage = readBrowserStorage();
+    const rawSessions = storage ? readLocalValue(AGENT_SESSIONS_STORAGE_KEY, storage) : null;
+    const rawCases = storage && authorizedCaseId !== null ? readLocalValue(PERSONAL_CASES_STORAGE_KEY, storage) : null;
+    const legacyCase = storage && authorizedCaseId !== null ? readLocalValue(`mingyu.v2.personalCase:${authorizedCaseId}`, storage) : null;
+    if (
+      !force && !storageDirty &&
+      currentVersion === lastCheckedSessionVersion &&
+      storage === lastCheckedStorage &&
+      rawSessions === lastRawSessions &&
+      rawCases === lastRawCases &&
+      legacyCase === lastLegacyCase
+    ) {
+      return false;
+    }
+    lastCheckedSessionVersion = currentVersion;
+    lastCheckedStorage = storage;
+    lastRawSessions = rawSessions;
+    lastRawCases = rawCases;
+    lastLegacyCase = legacyCase;
+    storageDirty = false;
     const stored = readStoredAgentSessions();
     if (stored) reconcileStoredAttachments(stored);
     const session = stored?.find(({ id }) => id === sessionId);
@@ -114,25 +155,30 @@ export async function sendAgentMessage(text: string, {
   let lastCheckpointAt = 0;
   let lastCheckpointSig = '';
   const flushStreamingCheckpoint = (force: boolean) => {
-    if (!latest || abortController.signal.aborted || turnRevoked) return;
+    if (!latest || abortController.signal.aborted) return;
     if (!latest.content.trim() && !latest.reasoning?.trim() && latest.toolTraces.length === 0) return;
-    const sig = `${latest.content.length}:${latest.reasoning?.length ?? 0}:${latest.toolTraces.length}`;
+    const traceSig = latest.toolTraces
+      .map((trace) => `${trace.id}:${trace.status}:${trace.repromptToken ?? ''}`)
+      .join('|');
+    const sig = `${latest.content.length}:${latest.reasoning?.length ?? 0}:${latest.toolTraces.length}:${traceSig}`;
     if (sig === lastCheckpointSig) return;
     const now = Date.now();
     if (!force && now - lastCheckpointAt < 3000) return;
+    if (isTurnRevoked(true)) return;
     lastCheckpointSig = sig;
     lastCheckpointAt = now;
     const snapshot = latest;
-    commitAgentSessions((current) => current.map((session) => {
-      if (session.id !== sessionId) return session;
+    void updateSession(sessionId, (session) => {
+      if (abortController.signal.aborted || isTurnRevoked(true)) return session;
+      if (session.apiHistoryTurnIds?.includes(assistantMsgId)) return session;
       const target = session.messages.find((message) => message.id === assistantMsgId);
-      if (!target || target.status !== 'streaming') return session;
+      if (!target || (target.status !== 'streaming' && target.status !== 'stopped')) return session;
       return updateAssistant(session, {
         content: snapshot.content,
         reasoning: snapshot.reasoning,
         toolTraces: snapshot.toolTraces,
       }, new Date().toISOString());
-    }));
+    }, { retryTurn: false }).catch(() => undefined);
   };
   const unsubscribePageRescue = { current: () => {} };
   const frame = createStreamFrame(() => {
@@ -194,7 +240,7 @@ export async function sendAgentMessage(text: string, {
     abortController.signal.throwIfAborted();
     if (!startingAttachment || !agentSessionsRef.current.some((session) => session.id === sessionId && hasTurn(session))) return;
     if (draft && savedStart) updateUrl(sessionId);
-    runningTurn.current = { sessionId, userId: userMsg.id, messageId: assistantMsgId, isRevoked: isTurnRevoked };
+    runningTurn.current = { sessionId, userId: userMsg.id, messageId: assistantMsgId, isRevoked: () => isTurnRevoked(true) };
 
     const { runAgentTurn, compressApiHistoryToolOutputs } = await loadAgent();
     const attachedCase = startingAttachment.record;
@@ -231,7 +277,7 @@ export async function sendAgentMessage(text: string, {
     const saved = await updateSession(sessionId, (session) => {
       if (!hasTurn(session)) return session;
       // This updater also runs on retries. Check current storage before appending history.
-      abortIfRevoked();
+      if (isTurnRevoked(true)) abortController.abort();
       if (abortController.signal.aborted) {
         if (agentAbortRef.current === abortController) runningTurn.current = null;
         return settleInterruptedTurn(session, 'stopped');
@@ -255,7 +301,7 @@ export async function sendAgentMessage(text: string, {
     try {
       const saved = await updateSession(sessionId, (session) => {
         if (!hasTurn(session)) return session;
-        const stopped = isTurnRevoked() || abortController.signal.aborted ||
+        const stopped = isTurnRevoked(true) || abortController.signal.aborted ||
           (err instanceof DOMException && err.name === 'AbortError');
         if (agentAbortRef.current === abortController) runningTurn.current = null;
         return stopped ? settleInterruptedTurn(session, 'stopped') : settleInterruptedTurn(session, 'error', errorMessage);
@@ -267,6 +313,7 @@ export async function sendAgentMessage(text: string, {
   } finally {
     frame.cancel();
     unsubscribePageRescue.current();
+    cleanupTurnListeners();
     abortController.signal.removeEventListener('abort', frame.cancel);
     if (agentAbortRef.current === abortController) clearActiveTurn(true);
   }

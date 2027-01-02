@@ -231,6 +231,11 @@ export function initPwaLifecycle({ isProd }: { isProd: boolean }): void {
       void prepareOfflinePack(false);
     }, 4000);
   };
+  const pruneObsoleteCaches = () => {
+    const controller = sw.controller;
+    if (!controller) return;
+    try { controller.postMessage({ type: 'PRUNE_OBSOLETE_CACHES' }); } catch (error) { log(error); }
+  };
   sw.addEventListener('controllerchange', () => {
     if (applyingWorker && sw.controller === applyingWorker) {
       applyingWorker = undefined;
@@ -238,15 +243,19 @@ export function initPwaLifecycle({ isProd }: { isProd: boolean }): void {
     }
     abortWarmup();
     updateSnapshot({ swReady: Boolean(sw.controller), updateAvailable: Boolean(registration?.waiting), offlinePhase: 'idle', offlinePercent: 0 });
+    pruneObsoleteCaches();
     scheduleWarmup();
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && online() && registration && Date.now() - lastUpdateCheck >= PWA_UPDATE_CHECK_INTERVAL_MS) {
+    if (document.visibilityState !== 'visible') return;
+    pruneObsoleteCaches();
+    if (online() && registration && Date.now() - lastUpdateCheck >= PWA_UPDATE_CHECK_INTERVAL_MS) {
       void checkForPwaUpdate();
     }
   });
+  window.addEventListener('pagehide', pruneObsoleteCaches);
   const register = () => sw.register('/sw.js')
-    .then((reg) => { observeRegistration(reg); scheduleWarmup(); }).catch(log);
+    .then((reg) => { observeRegistration(reg); pruneObsoleteCaches(); scheduleWarmup(); }).catch(log);
   if (document.readyState !== 'complete') window.addEventListener('load', register, { once: true });
   else register();
 }

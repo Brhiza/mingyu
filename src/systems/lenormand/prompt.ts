@@ -4,9 +4,10 @@ import copy from '../data/lenormand-interpretation.json';
 import reference from '../lenormand-data.json';
 import { formatSchoolGuidance, type resolvePromptSelection } from '../../prompt/prompt-selection';
 import type { QuestionTopic } from '../question-context';
-import { evaluateLenormandSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
+import { evaluateLenormandSchoolAlgorithms } from '../school-algorithms/cards-lenormand';
+import { formatSchoolAlgorithmSection } from '../school-algorithms/format';
 import { indexBy } from '../shared/declarative';
-import { buildMethodSituationDigest } from '../situation-digest';
+import { digestLenormand } from '../situation-digest/cards-lenormand';
 import type { GrandTableauLayout, GrandTableauGeometry } from '../lenormand';
 import {
   analyzeLenormandRelations,
@@ -80,7 +81,7 @@ export function renderLenormandPrompt(params: {
     .filter((item) => item.source === '固定组合')
     .map((item) => `${item.position1}${item.card1} + ${item.position2}${item.card2}（${item.relation}）：传统固定组合，关注${item.conditioned}。`)
     .join('\n');
-  const digestLines = grandTableauLayout ? [] : buildMethodSituationDigest('lenormand', { cards, combinations }, question);
+  const digestLines = grandTableauLayout ? [] : digestLenormand({ cards, combinations });
   const insights = summarizeLenormandSpreadInsights(spreadType, cards, combinations);
   const layoutText = spreadType === 'nine'
     ? [`中心位置为${cards[4]!.name}（${cardValence(cards[4]!.id)}）`, ...insights.nineLineTags].join('\n')

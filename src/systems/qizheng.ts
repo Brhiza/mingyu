@@ -1,4 +1,4 @@
-import { withPromptMeta } from '../prompt/reprompt/shared';
+import { withPromptMeta } from '../prompt/prompt-document';
 import { QIZHENG_SIGN_BRANCHES as signs } from './qizheng/sign-order';
 import qizhengData from './qizheng/qizheng-tables.json';
 import { indexBy, repromptFallbackOptions } from './shared/declarative';

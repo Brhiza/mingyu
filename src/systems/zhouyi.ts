@@ -153,10 +153,11 @@ function render(data: Data, question: string, wings?: readonly ZhouyiWingEntry[]
   const text = [`【周易资料】\n${body}\n版本：项目转录简体《周易》（未做全面异文校勘）。`, zhouyiSchoolEvidence(options, data.result), `【问题】\n${question}`].filter(Boolean).join('\n\n');
   return { text };
 }
-export function buildZhouyiPromptMeta(data: { result: { kind: string } }): PromptMeta {
+export function buildZhouyiPromptMeta(data: { result?: { kind?: string } } | null | undefined): PromptMeta {
+  const result = data?.result && typeof data.result === 'object' ? data.result : undefined;
   return {
     uncertainTime: false,
-    isPaginated: data.result.kind !== 'hexagram',
+    isPaginated: Boolean(result && result.kind !== 'hexagram'),
     hasExactCrossBalance: false,
   };
 }

@@ -17,7 +17,7 @@ import {
   YOGA_PLANETS,
   type Zodiac,
 } from 'caelus';
-import { embeddedEphemeris, embeddedEphemerisLabel } from '../astrology/ephemeris';
+import { embeddedEphemeris, embeddedEphemerisLabel, getEmbeddedEphemerisEpoch } from '../astrology/ephemeris';
 import { westernChartAt } from '../astrology/geometry';
 import { solarDayNightArc } from '../astrology/planetary-hour';
 import type { z } from 'zod';
@@ -195,14 +195,14 @@ function placementsAt(natalJdUt: number, birth: Input['birth'], zodiacId: Zodiac
 
 const ashtottariBirthCache = new Map<string, ReturnType<typeof calculateAshtottariBirth>>();
 function natalAshtottari(julianDay: number, moonLongitude: number, zodiac: Zodiac) {
-  const key = `${zodiac}:${julianDay}`;
+  const key = `${getEmbeddedEphemerisEpoch()}:${zodiac}:${julianDay}`;
   const cached = ashtottariBirthCache.get(key);
-  if (cached) return cached;
+  if (cached) return { ...cached, mansion: { ...cached.mansion } };
   const result = calculateAshtottariBirth(julianDay, moonLongitude, (jd) =>
     embeddedEphemeris.longitude('moon', jd, { zodiac }));
   if (ashtottariBirthCache.size >= 128) ashtottariBirthCache.delete(ashtottariBirthCache.keys().next().value!);
   ashtottariBirthCache.set(key, result);
-  return result;
+  return { ...result, mansion: { ...result.mansion } };
 }
 
 async function buildVedicNatal(

@@ -84,7 +84,11 @@ function natalGeometry(
   let charts = natalGeometryByEngine.get(engine);
   if (!charts) natalGeometryByEngine.set(engine, charts = new Map());
   const cached = charts.get(key);
-  if (cached) return cached;
+  if (cached) {
+    charts.delete(key);
+    charts.set(key, cached);
+    return cached;
+  }
   const chart = calculate();
   // Results copy the small mutable fields they take from this geometry.
   if (charts.size >= 32) charts.delete(charts.keys().next().value!);
@@ -335,7 +339,10 @@ export async function astrolabeForMinglu(input: Input, context?: RuntimeContext,
   const { birth, options } = input;
   const key = JSON.stringify([birth, options, getEmbeddedEphemerisEpoch()]);
   let pending = mingluNatalCharts.get(key);
-  if (!pending) {
+  if (pending) {
+    mingluNatalCharts.delete(key);
+    mingluNatalCharts.set(key, pending);
+  } else {
     pending = prepareAstrolabeNatal(cloneJsonValue({ birth, options }), context);
     if (mingluNatalCharts.size >= 32) mingluNatalCharts.delete(mingluNatalCharts.keys().next().value!);
     mingluNatalCharts.set(key, pending);

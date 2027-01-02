@@ -4,10 +4,14 @@ import { getBranchWuxing, getStemWuxing } from '../ganzhi-foundation';
 import { LU_SHEN } from '../shared/shensha-tables';
 import { formatPromptQuestion } from '../../prompt/prompt-question';
 import { formatSchoolGuidance, resolvePromptSelection } from '../../prompt/prompt-selection';
-import { formatClassicExcerpts, formatReferenceClassics, selectLiurenClassics, type ReferenceClassicEntry } from '../classics/index';
+import { selectLiurenClassics } from '../classics/liuren';
+import { formatClassicExcerpts, formatReferenceClassics, type ReferenceClassicEntry } from '../classics/types';
 import reference from '../liuren-reference.json';
-import { buildLiurenLifeYearSection, buildMethodSituationDigest } from '../situation-digest';
-import { evaluateLiurenSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
+import { digestLiuren } from '../situation-digest/liuren';
+import { buildLiurenLifeYearSection } from '../situation-digest/liuren-life-year';
+import type { DigestRecord } from '../situation-digest/types';
+import { formatSchoolAlgorithmSection } from '../school-algorithms/format';
+import { evaluateLiurenSchoolAlgorithms } from '../school-algorithms/liuren';
 import { formatDivinationTimeSection } from '../shared/divination-clock';
 import { buildLiurenTemplateText } from '../liuren-template';
 import type { z } from 'zod';
@@ -165,7 +169,7 @@ export function buildLiurenPrompt(
     data.heavenlyPlate.map(({ under, branch, god }) => ({ groundBranch: under, heavenBranch: branch, god })),
     data.xunKong ?? [],
   );
-  const digestLines = buildMethodSituationDigest('liuren', data, focusQuestion);
+  const digestLines = digestLiuren(data as unknown as DigestRecord, focusQuestion);
   const generalOrderTag = calc.noblemanGroundBranch
     ? `（天将${isLiurenNoblemanReversed(calc.noblemanGroundBranch) ? '逆行' : '顺行'}）`
     : '';

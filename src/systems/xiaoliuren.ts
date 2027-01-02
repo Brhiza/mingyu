@@ -15,8 +15,10 @@ import { getLunarDayAt } from './lunar-calendar';
 import { formatCivilDateTime, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
 import type { z } from 'zod';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
-import { evaluateXiaoliurenSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
-import { buildMethodSituationDigest } from './situation-digest';
+import { formatSchoolAlgorithmSection } from './school-algorithms/format';
+import { evaluateXiaoliurenSchoolAlgorithms } from './school-algorithms/xiaoliuren';
+import { digestXiaoliuren } from './situation-digest/xiaoliuren';
+import type { DigestRecord } from './situation-digest/types';
 import { buildXiaoliurenTopicFocusBlock } from './xiaoliuren/topic-focus';
 import { XIAOLIUREN_REFERENCE_CLASSICS, matchesXiaoliurenClassic, selectXiaoliurenClassics } from './classics/xiaoliuren';
 import { formatClassicExcerpts, formatReferenceClassics } from './classics/types';
@@ -142,10 +144,11 @@ function createData(instant: Date, rule: Rule, settings?: NonNullable<Input['xia
   if (!Number.isFinite(instant.getTime())) throw inputError('起课时间无效。', 'divinationTime');
   const ziHourMode = resolveXiaoliurenZiHourMode(settings?.ziHourMode);
   const leapMonthMode = settings?.leapMonthMode ?? 'same';
-  const numbers = settings?.numbers;
-  if (numbers && (numbers.length !== 3 || numbers.some((n) => !Number.isSafeInteger(n) || n < 1))) {
+  const rawNumbers = settings?.numbers;
+  if (rawNumbers && (rawNumbers.length !== 3 || rawNumbers.some((n) => !Number.isSafeInteger(n) || n < 1))) {
     throw inputError('三数起课须提供三个正整数。', 'xiaoliuren.numbers');
   }
+  const numbers = rawNumbers ? ([rawNumbers[0]!, rawNumbers[1]!, rawNumbers[2]!] as [number, number, number]) : undefined;
   const useTrueSolar =
     settings?.timeStandard === 'true-solar' && settings.longitude !== undefined;
   const correction = useTrueSolar ? trueSolarTime(instant, settings.longitude!) : undefined;
@@ -328,7 +331,7 @@ function buildPrompt(data: Data, question: string, options: Input['prompt'], inc
     hourBranch,
   });
   const methodNote = data.numbers ? `起课方式：三数起课（${data.numbers.join('、')}）；` : '';
-  const digestLines = buildMethodSituationDigest('xiaoliuren', data, question);
+  const digestLines = digestXiaoliuren(data as unknown as DigestRecord);
   const discrepancy = lunarWarning(data);
   const wall = getCivilDateTimeAtFixedOffset(new Date(effectiveDivinationTimestamp(data)));
   const clock = `${data.timeContext ? '真太阳钟表' : '北京时间'} ${formatCivilDateTime(wall).replace('T', ' ')}`;

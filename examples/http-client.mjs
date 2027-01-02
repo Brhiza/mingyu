@@ -16,8 +16,15 @@ async function post(path, body) {
     headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify(body),
   });
-  const result = await response.json();
-  if (!response.ok) throw new Error(`HTTP ${response.status}：${JSON.stringify(result.error)}`);
+  const rawText = await response.text();
+  let result;
+  try {
+    result = rawText ? JSON.parse(rawText) : undefined;
+  } catch {
+    if (!response.ok) throw new Error(`HTTP ${response.status}：${rawText.slice(0, 200) || response.statusText}`);
+    throw new Error(`HTTP ${response.status}：服务端返回了非 JSON 响应。`);
+  }
+  if (!response.ok) throw new Error(`HTTP ${response.status}：${JSON.stringify(result?.error ?? rawText.slice(0, 200))}`);
   return result;
 }
 

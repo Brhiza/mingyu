@@ -19,6 +19,9 @@ import { formatFixedTimezoneOffset, parseIsoTimestamp } from './shared/civil-tim
 import { birthTimezoneOrDefault, isLunarDateDiscrepancyWarning } from './birth-time';
 import { aggregateCandidateFacts } from './shared/candidate-aggregate';
 import { formatBeijingInterval, splitTimeWindow } from './shared/flow-window';
+import { civilYmdFromIso, computeExactAge } from './minor-guard';
+import { lunarBirthToCivilDate } from './lunar-birth-date';
+import { natalCivilDay } from './shared/natal-age';
 import { renderZiweiSynastryPrompt } from './ziwei-synastry-prompt';
 
 import {
@@ -287,12 +290,60 @@ export function buildZiweiSynastryPromptMeta(data: ZiweiSynastryData, currentTim
     || (data.charts?.person2 && 'unknown' in data.charts.person2),
   );
   const timing = hasCurrentFlow ?? Boolean(data.selected && currentTime && (['person1', 'person2'] as const).every((id) =>
-    parseIsoTimestamp(currentTime) >= birthConfirmedAt(data.charts[id], data.input[id].candidateIndex)));
+    data.charts?.[id] && data.input?.[id]
+    && parseIsoTimestamp(currentTime) >= birthConfirmedAt(data.charts[id], data.input[id].candidateIndex)));
+  const reference = data.input?.referenceTime ?? currentTime;
+  const hasRefTime = Boolean(reference && /[T ]/.test(reference));
+  const ages: number[] = [];
+  for (const id of ['person1', 'person2'] as const) {
+    const entry = data.input?.[id];
+    if (!entry?.birth) continue;
+    const { birth, candidateIndex } = entry;
+    const chart = data.charts?.[id];
+    const ref = hasRefTime
+      ? natalCivilDay(reference!, birth)
+      : reference
+        ? civilYmdFromIso(reference, true)
+        : data.input?.syncYears
+          ? { year: data.input.syncYears.startYear, month: 1, day: 1 }
+          : civilYmdFromIso(undefined, true);
+    if (!ref) continue;
+    const timestamps = chart && 'basis' in chart
+      ? [chart.basis.utcDateTime]
+      : chart && 'unknown' in chart && chart.unknown?.candidates?.length
+        ? (() => {
+            const chosen = candidateIndex === undefined ? undefined : chart.unknown.candidates[candidateIndex];
+            return chosen
+              ? [chosen.startTimestamp, chosen.endTimestamp - 1000]
+              : [chart.unknown.candidates[0]!.startTimestamp, chart.unknown.candidates.at(-1)!.endTimestamp - 1000];
+          })()
+        : [];
+    if (timestamps.length) {
+      for (const ts of timestamps) {
+        const age = computeExactAge(natalCivilDay(ts, birth), ref);
+        if (age >= 0) ages.push(age);
+      }
+      continue;
+    }
+    let birthDay: { year: number; month?: number; day?: number } | undefined = birth;
+    if (birth.calendar === 'lunar') {
+      try {
+        birthDay = lunarBirthToCivilDate(birth.year, birth.month, birth.day, birth.leapMonth);
+      } catch {
+        birthDay = undefined;
+      }
+    }
+    if (birthDay && Number.isFinite(birthDay.year)) {
+      const age = computeExactAge(birthDay, ref);
+      if (age >= 0) ages.push(age);
+    }
+  }
   return {
     uncertainTime,
     hasExactCrossBalance: false,
     isPaginated: Boolean(comparisonPage && ((comparisonPage.offset ?? 0) > 0 || comparisonPage.nextOffset !== null)),
     hasTiming: Boolean(data.annualSync?.years.some(year => year.status === 'ok') || data.horoscopeComparison || timing),
+    subjectAge: ages.length ? Math.min(...ages) : null,
   };
 }
 

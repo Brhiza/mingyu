@@ -6,6 +6,9 @@ import type { RuntimeContext } from '../core/runtime-context';
 import { UNIVERSAL_DEFAULTS } from './defaults';
 import { randomContext } from './random';
 import { BEIJING_TIMEZONE_HOURS, HOUR_MS, parseIsoTimestamp } from './shared/fixed-offset-time';
+import { drawWithoutReplacement, shuffleDeck, suppliedCardDrawMethods } from './shared/deck-shuffle';
+
+export { drawWithoutReplacement, shuffleDeck, suppliedCardDrawMethods };
 
 type Input = z.infer<typeof randomDivinationInput>;
 export type RandomDivinationMethod = typeof randomDivinationMethods[number];
@@ -13,28 +16,6 @@ type Prompt = { text: string };
 type SelectedResult = { version: string; method: string; currentTime: string; data: object; summary: { lines: string[] } };
 type RandomResult = { data: { selectedMethod: RandomDivinationMethod; candidates: RandomDivinationMethod[]; result: SelectedResult }; summary: { title: string; lines: string[] }; prompt: Prompt };
 export type RandomDivinationExecutor = (method: RandomDivinationMethod, input: unknown, context?: RuntimeContext) => Promise<SelectedResult & { prompt: Prompt }>;
-
-export const suppliedCardDrawMethods = {
-  interactive: '用户逐张抽取牌面', manual: '用户按牌位手工录入', random: '界面随机抽取牌面',
-} as const;
-
-/** Shuffle an owned deck from the end so the random draws keep their original order. */
-export function shuffleDeck<T>(deck: T[], randomIndex: (max: number) => number): T[] {
-  for (let index = deck.length - 1; index > 0; index--) {
-    const target = randomIndex(index + 1);
-    [deck[index], deck[target]] = [deck[target], deck[index]];
-  }
-  return deck;
-}
-
-/** Use the forward partial Fisher–Yates algorithm for draws that only shuffle the selected prefix. */
-export function drawWithoutReplacement<T>(deck: T[], count: number, randomIndex: (max: number) => number): T[] {
-  for (let index = 0; index < count; index++) {
-    const target = index + randomIndex(deck.length - index);
-    [deck[index], deck[target]] = [deck[target], deck[index]];
-  }
-  return deck.slice(0, count);
-}
 
 export function randomDivinationSchema(enabled: readonly string[]) {
   const candidates = enabledRandomDivinationMethods(enabled);

@@ -2,7 +2,7 @@ import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { DialogBodyLock } from './dialog';
+import { DialogBodyLock, useDialogFocusTrap } from './dialog';
 import { protectDialogLayer } from './select-utils';
 
 export function Drawer({
@@ -15,7 +15,10 @@ export function Drawer({
 export const DrawerContent = React.forwardRef<
   React.ComponentRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, onEscapeKeyDown, onInteractOutside, onPointerDownOutside, onFocusOutside, ...props }, ref) => (
+>(({ className, children, onEscapeKeyDown, onInteractOutside, onPointerDownOutside, onFocusOutside, ...props }, ref) => {
+  const contentRef = React.useRef<HTMLDivElement | null>(null);
+  useDialogFocusTrap(contentRef);
+  return (
   <DialogPrimitive.Portal>
     <DialogBodyLock />
     <div
@@ -24,7 +27,12 @@ export const DrawerContent = React.forwardRef<
       className="ws-fade-in fixed inset-0 z-[1490] bg-scrim backdrop-blur-[3px]"
     />
     <DialogPrimitive.Content
-      ref={ref}
+      ref={(node) => {
+        contentRef.current = node;
+        if (typeof ref === 'function') ref(node);
+        else if (ref) ref.current = node;
+      }}
+      aria-modal="true"
       data-dialog-layer="drawer"
       onEscapeKeyDown={protectDialogLayer(onEscapeKeyDown, 'drawer', true)}
       onPointerDownOutside={protectDialogLayer(onPointerDownOutside, 'drawer')}
@@ -43,7 +51,8 @@ export const DrawerContent = React.forwardRef<
       {children}
     </DialogPrimitive.Content>
   </DialogPrimitive.Portal>
-));
+  );
+});
 DrawerContent.displayName = 'DrawerContent';
 
 export function DrawerHeader({

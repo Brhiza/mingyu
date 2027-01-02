@@ -21,7 +21,7 @@ export function personalCaseFingerprintFields(person: PersonalCase) {
     person.year, person.month, person.day, person.birthTimeKind,
     person.timeIndex, person.birthHour, person.birthMinute, person.birthSecond,
     person.useTrueSolarTime, person.birthPlace, person.longitude, person.latitude,
-    person.timeZoneId, person.timezone, person.reverseSource, person.timeReverseBirthRange,
+    person.timeZoneId, person.timezone, Boolean(person.applyChinaDst), person.reverseSource, person.timeReverseBirthRange,
   ] as const;
 }
 

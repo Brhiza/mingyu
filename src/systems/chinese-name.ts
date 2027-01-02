@@ -10,7 +10,7 @@ import type { PromptMeta } from '../prompt/prompt-meta';
 import { classifySancai } from './naming/sancai';
 import { detectCrossPositionHomophonesAndTaboos } from './chinese-naming-relations';
 import { allNameReadings, baseNameReading, birthFacts, birthForNaming, detectToneCategory, evaluatePhoneticsAndForm, firstNameReading, nameFacts, nameReading, nameStructure, namingDetails, namingPromptSelection, resolveNamingPreferences, splitSurname } from './naming-foundation';
-import { buildMethodSituationDigest } from './situation-digest';
+import { digestChineseName } from './situation-digest/naming';
 import { buildChineseNameTopicFocus } from './naming/topic-focus';
 
 type Input = z.infer<typeof chineseNameInput>;
@@ -148,7 +148,7 @@ async function dataFor(input: Source, loadShard?: CharacterShardLoader, loadInde
 type Data = Awaited<ReturnType<typeof dataFor>>['data'];
 function render(data: Data, question: string, options: Input['prompt'], manualOverride: boolean) {
   const relations = analyzeChineseNameRelations(data.analysis, data.preference, data.birthContext, manualOverride);
-  const digestLines = buildMethodSituationDigest('chinese-name', { ...data, relations }, question);
+  const digestLines = digestChineseName({ ...data, relations });
   const topicFocus = buildChineseNameTopicFocus(data, relations, question);
   const birthSection = data.birthContext || data.preference.source !== '未指定'
     ? `【出生与五行参考】\n五行方向来源：${data.preference.source}。${data.birthContext ? `\n${birthFacts(data.birthContext)}` : ''}`

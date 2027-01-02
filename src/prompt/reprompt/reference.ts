@@ -59,32 +59,37 @@ function chineseNameHandler<M extends 'chinese-name' | 'chinese-naming'>(
 export const referenceHandlers = {
   'zhouyi': savedReferenceHandler('zhouyi', '周易结果缺少查询资料。', async (data, saved, question, prompt, context) => {
     const mod = await import('../../systems/zhouyi');
-    return withPromptMeta(mod.promptForZhouyi(data, { ...saved, prompt }, question, context), mod.buildZhouyiPromptMeta(data as Parameters<typeof mod.buildZhouyiPromptMeta>[0]));
+    const rendered = await mod.promptForZhouyi(data, { ...saved, prompt }, question, context);
+    return withPromptMeta(rendered, mod.buildZhouyiPromptMeta(data as Parameters<typeof mod.buildZhouyiPromptMeta>[0]));
   }),
   'calendar': promptlessReferenceHandler('calendar', '历法结果缺少输入资料。', (data) => data.input, async (data, saved, question) => {
     const mod = await import('../../systems/calendar-tool');
-    return withPromptMeta(mod.promptForCalendar(data, saved, question), mod.buildCalendarToolPromptMeta());
+    const rendered = await mod.promptForCalendar(data, saved, question);
+    return withPromptMeta(rendered, mod.buildCalendarToolPromptMeta());
   }),
   'bazi-reverse': promptlessReferenceHandler('bazi-reverse', '四柱反推结果缺少输入资料。', (data) => data.input, async (data, saved, question) =>
     (await import('../../systems/bazi-reverse')).promptForBaziReverse(data, saved, question)),
   'chinese-name': chineseNameHandler('chinese-name', async (data, source, question, options, context) => {
     const mod = await import('../../systems/chinese-name');
+    const rendered = await mod.promptForSavedChineseName(data, source, question, options, context?.characterShard, context?.characterIndex, context?.staticDataset);
     return withPromptMeta(
-      mod.promptForSavedChineseName(data, source, question, options, context?.characterShard, context?.characterIndex, context?.staticDataset),
+      rendered,
       mod.buildChineseNamePromptMeta(data as Parameters<typeof mod.buildChineseNamePromptMeta>[0]),
     );
   }),
   'chinese-naming': chineseNameHandler('chinese-naming', async (data, source, question, options, context) => {
     const mod = await import('../../systems/chinese-naming');
+    const rendered = await mod.promptForSavedChineseNaming(data, source, question, options, context?.characterShard, context?.characterIndex, context?.staticDataset);
     return withPromptMeta(
-      mod.promptForSavedChineseNaming(data, source, question, options, context?.characterShard, context?.characterIndex, context?.staticDataset),
+      rendered,
       mod.buildChineseNamingPromptMeta(data as Parameters<typeof mod.buildChineseNamingPromptMeta>[0]),
     );
   }),
   'character-query': promptlessReferenceHandler('character-query', null, (data, question) => ({ query: data.query, question }), async (data, saved, question, context) => {
     const mod = await import('../../systems/character-query');
+    const rendered = await mod.promptForSavedCharacterQuery(data, saved.query, question, context?.characterShard, context?.characterIndex);
     return withPromptMeta(
-      mod.promptForSavedCharacterQuery(data, saved.query, question, context?.characterShard, context?.characterIndex),
+      rendered,
       mod.buildCharacterQueryPromptMeta(data as Parameters<typeof mod.buildCharacterQueryPromptMeta>[0]),
     );
   }),
@@ -92,12 +97,14 @@ export const referenceHandlers = {
     (await import('../../systems/number-energy')).promptForSavedNumberEnergy(data, saved, question, options)),
   'instant': savedReferenceHandler('instant', '即时盘缺少起盘资料。', async (data, saved, question, options, context) => {
     const mod = await import('../../systems/instant');
-    return withPromptMeta(mod.promptForSavedInstant(data, saved, question, context, options), mod.buildInstantPromptMeta());
+    const rendered = await mod.promptForSavedInstant(data, saved, question, context, options);
+    return withPromptMeta(rendered, mod.buildInstantPromptMeta());
   }),
   'almanac': savedReferenceHandler('almanac', '黄历结果缺少原始资料。', async (data, saved, question, options, context) => {
     const mod = await import('../../systems/almanac');
+    const rendered = await mod.promptForSavedAlmanac(data, saved, question, options, context);
     return withPromptMeta(
-      mod.promptForSavedAlmanac(data, saved, question, options, context),
+      rendered,
       mod.buildAlmanacPromptMeta(data as Parameters<typeof mod.buildAlmanacPromptMeta>[0], options),
     );
   }),
@@ -108,24 +115,18 @@ export const referenceHandlers = {
       const input = inputSchemas['huangji-jingshi'].parse({ huangji: original.huangji, range: original.range, question: request.question, prompt: promptOptions });
       if (input.huangji.mode !== 'datetime') throw new DomainError('INPUT_VALIDATION_ERROR', '皇极范围仅支持年月日时模式。', { path: 'result.data.input' });
       const module = await import('../../systems/huangji-chart');
-      return withPromptMeta(
-        module.promptForHuangjiRange(data, { ...input, huangji: input.huangji }, currentTime),
-        module.buildHuangjiPromptMeta(true),
-      );
+      const rendered = await module.promptForHuangjiRange(data, { ...input, huangji: input.huangji }, currentTime);
+      return withPromptMeta(rendered, module.buildHuangjiPromptMeta(true));
     }
     const input = inputSchemas['huangji-jingshi'].parse({ huangji: data.input, question: request.question, prompt: promptOptions });
     if (input.huangji.mode === 'reference') {
       const module = await import('../../systems/huangji-tables');
-      return withPromptMeta(
-        module.promptForHuangjiReference(data, { ...input, huangji: input.huangji }, currentTime),
-        module.buildHuangjiReferencePromptMeta(),
-      );
+      const rendered = await module.promptForHuangjiReference(data, { ...input, huangji: input.huangji }, currentTime);
+      return withPromptMeta(rendered, module.buildHuangjiReferencePromptMeta());
     }
     const module = await import('../../systems/huangji-chart');
-    return withPromptMeta(
-      module.promptForHuangjiChart(data, { ...input, huangji: input.huangji }, currentTime),
-      module.buildHuangjiPromptMeta(false),
-    );
+    const rendered = await module.promptForHuangjiChart(data, { ...input, huangji: input.huangji }, currentTime);
+    return withPromptMeta(rendered, module.buildHuangjiPromptMeta(false));
   },
   'residential': savedReferenceHandler('residential', '住宅风水结果缺少原始资料。', async (data, saved, question, options) =>
     (await import('../../systems/residential')).promptForSavedResidential(data, saved, question, options)),

@@ -15,6 +15,7 @@ export const BUILT_IN_FAVICON_PALETTE: Readonly<Record<string, ThemeFaviconColor
   violet: { accent: '#6c4678', accentStrong: '#583563', contrast: '#ffffff' },
 };
 
+const MAX_VERIFIED_SKIN_FAVICON_URLS = 64;
 let faviconSyncSeq = 0;
 const verifiedSkinFaviconUrls = new Set<string>();
 
@@ -171,6 +172,8 @@ export function syncDocumentFavicon(
     return;
   }
   if (verifiedSkinFaviconUrls.has(skinLogoUrl)) {
+    verifiedSkinFaviconUrls.delete(skinLogoUrl);
+    verifiedSkinFaviconUrls.add(skinLogoUrl);
     applyDocumentFaviconLink(skinLogoUrl, inferFaviconMimeType(skinLogoUrl), targetDoc);
     return;
   }
@@ -182,6 +185,12 @@ export function syncDocumentFavicon(
   void preload(skinLogoUrl)
     .then((ok) => {
       if (!ok || seq !== faviconSyncSeq) return;
+      verifiedSkinFaviconUrls.delete(skinLogoUrl);
+      while (verifiedSkinFaviconUrls.size >= MAX_VERIFIED_SKIN_FAVICON_URLS) {
+        const oldest = verifiedSkinFaviconUrls.values().next().value;
+        if (oldest === undefined) break;
+        verifiedSkinFaviconUrls.delete(oldest);
+      }
       verifiedSkinFaviconUrls.add(skinLogoUrl);
       applyDocumentFaviconLink(skinLogoUrl, inferFaviconMimeType(skinLogoUrl), targetDoc);
     })

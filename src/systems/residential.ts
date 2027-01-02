@@ -14,7 +14,7 @@ import { detectFengshuiScenario, xuankong, type FengshuiScenario } from './xuank
 import { degreeToSitting, describeMountain, formatSitMeasurement, measureSitDirection } from './compass';
 import { selectPalaceFocusStars } from './xuankong/foundation';
 import { bazhaiPalaces, selectBazhaiFocusStars, starPalaceRelations } from './bazhai/foundation';
-import { buildMethodSituationDigest } from './situation-digest';
+import { digestResidential } from './situation-digest/fengshui';
 import { buildAdvice, buildAgreements } from './residential/agreements';
 import {
   buildResidentialCrossMatrix,
@@ -170,7 +170,7 @@ function render(result: Calculation, question: string, options?: Input['prompt']
         const matches = [...new Set(data.bazhai!.comparisons.map((c) => c.match))].join('/');
         return [`合参总览：命卦${mingSummary} × ${xkSummary}（${matches}）${scenarioLabel ? `；焦点场景：${scenarioNames[scenarioLabel]}` : ''}。`];
       })()
-    : buildMethodSituationDigest('residential', multipleCharts
+    : digestResidential(multipleCharts
       ? { ...data, advice: ['宅运随坐山或运期候选分别核对，见勘察建议。'] }
       : data, question);
   const nonComplementaryAgreements = data.agreements.filter((item) => item.title !== '宅运与人宅分层并观');

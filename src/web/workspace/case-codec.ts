@@ -11,7 +11,7 @@ import {
 } from './case-display';
 import { enrichPlaceCoordinates } from './case-location-loader';
 import {
-  decodeBaziReverseSource, decodeTimeReverseBirthRange, hasInvalidCaseTimeZone,
+  decodeBaziReverseSource, decodeTimeReverseBirthRange, hasInvalidCaseTimeZone, isValidIanaTimeZoneId,
   type BaziReverseSource, type TimeReverseBirthRange,
 } from './case-reverse-codec';
 
@@ -258,13 +258,23 @@ export function decodePersonalCase(raw: unknown, strict = false): PersonalCase |
   const current = obj.caseVersion === currentCaseVersion;
   const inputObj = current ? obj : asRecord(obj.input) ?? obj;
   const v1 = current ? undefined : readPersonalCaseV1(obj, inputObj);
+  const isLegacyV1 = obj.caseVersion === 1 || inputObj !== obj;
   const date = v1?.date ?? dateFields.map((field) => inputObj[field]);
-  const timeReverseBirthRange = decodeTimeReverseBirthRange(obj.timeReverseBirthRange);
+  const rawTimeReverseBirthRange = decodeTimeReverseBirthRange(obj.timeReverseBirthRange);
   const reverseSource = v1 ? v1.reverseSource : decodeBaziReverseSource(obj.reverseSource);
-  if (strict && (hasInvalidCaseTimeZone(obj) || (obj.timeReverseBirthRange !== undefined && !timeReverseBirthRange)
+  if (strict && (hasInvalidCaseTimeZone(obj) || (obj.timeReverseBirthRange != null && !rawTimeReverseBirthRange)
       || (v1 ? v1.invalidReverse : obj.reverseSource != null && !reverseSource))) return null;
   if (strict && !date.every((value) => typeof value === 'number' ? Number.isInteger(value)
     : typeof value === 'string' && /^\d+$/.test(value.trim()))) return null;
+
+  const rawTimeZoneId = optionalString(inputObj.timeZoneId);
+  const timeZoneId = isLegacyV1
+    ? (isValidIanaTimeZoneId(rawTimeZoneId) ? rawTimeZoneId.trim() : undefined)
+    : rawTimeZoneId;
+  const timeReverseBirthRange = isLegacyV1 && rawTimeReverseBirthRange?.timeZoneId !== undefined
+    && !isValidIanaTimeZoneId(rawTimeReverseBirthRange.timeZoneId)
+    ? undefined
+    : rawTimeReverseBirthRange;
 
   const createdAt = asString(obj.createdAt);
   const updatedAt = asString(obj.updatedAt);
@@ -280,7 +290,8 @@ export function decodePersonalCase(raw: unknown, strict = false): PersonalCase |
     timeIndex: normalizeTimeIndex(inputObj.timeIndex),
     birthTimeKind,
     ...digitFields(inputObj, clockFields),
-    ...pickStringFields(inputObj, ['birthPlace', 'provinceId', 'provinceName', 'cityId', 'cityName', 'districtId', 'districtName', 'timeZoneId']),
+    ...pickStringFields(inputObj, ['birthPlace', 'provinceId', 'provinceName', 'cityId', 'cityName', 'districtId', 'districtName']),
+    ...(timeZoneId !== undefined ? { timeZoneId } : {}),
     longitude: v1 ? v1.longitude : asNumber(inputObj.longitude),
     latitude: v1 ? v1.latitude : asNumber(inputObj.latitude),
     timezone: asNumber(inputObj.timezone),

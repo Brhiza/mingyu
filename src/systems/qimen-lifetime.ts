@@ -13,6 +13,7 @@ import type { qimenLifetimeInput } from '../schemas/index';
 import { inputError } from '../core/domain-error-base';
 import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
 import type { PromptMeta } from '../prompt/prompt-meta';
+import { chinaDstAdvisory, isChinaDstApplicable } from './birth-time';
 import { calculateLifetime, resolveLifetimeBirth, type LifetimeInput } from './qimen/lifetime/chart';
 import { resolveLifetimeFlowYear } from './qimen/lifetime/dynamic';
 import {
@@ -22,12 +23,10 @@ import {
   filterLifetimeTopicsForQuestion,
 } from './qimen/lifetime/prompt-sections';
 import { formatQimenPatternRelations } from './qimen/patterns';
-import {
-  formatClassicExcerpts,
-  selectQimenClassics,
-} from './classics/index';
-import { buildMethodSituationDigest } from './situation-digest';
-import { refineQimenCandidateRelations } from './situation-digest/qimen';
+import { selectQimenClassics } from './classics/qimen';
+import { formatClassicExcerpts } from './classics/types';
+import { digestQimenLifetime, refineQimenCandidateRelations } from './situation-digest/qimen';
+import type { DigestRecord } from './situation-digest/types';
 import { collectQimenFocalClassicInputs, qimenFocusPalaces } from './qimen/prompt-summary';
 import { describeDayHourJu, describeQimenLayout, getDunJiaStem } from './qimen/layout';
 import { branchPalaces, findTianPanByStem } from './qimen/palace';
@@ -218,13 +217,20 @@ export function renderQimenLifetime(data: Data, question: string, options: Optio
     : `UTC${civilOffset >= 0 ? '+' : ''}${civilOffset}`;
   const dstNote = data.basis.standardDateTime
     ? `｜中国夏令时回拨后：${data.basis.standardDateTime.replace('T', ' ')}（UTC+8）` : '';
-  const digest = buildMethodSituationDigest('qimen-lifetime', data, question);
+  const birthForDst = data.birthRange ? resolveLifetimeBirth(data.input).birth : data.input.birth;
+  const chinaDstWarning = !data.basis.applyChinaDst && !data.basis.timeZoneId && isChinaDstApplicable(birthForDst)
+    ? chinaDstAdvisory(birthForDst, '出生时刻落于 1986–1991 中国历史夏令时区间，未启用校正；若为当时夏令时钟表须减 1 小时核对。')
+    : undefined;
+  const chinaDstNotice = chinaDstWarning
+    ? `\n${chinaDstWarning.startsWith('⚠️') ? chinaDstWarning : `⚠️ ${chinaDstWarning}`}`
+    : '';
+  const digest = digestQimenLifetime(data as unknown as DigestRecord);
   const setupLine = qimenFactsSection(data.baseChart, evidence, 'setup').replace(/^【起局与规则】\n/, '');
   const { block: compactFortuneBlock, refDateStr } = buildCompactQimenFortuneBlock(data, stages, question, now, timingMode);
   const stageRelationsNote = buildCompactStageRelationsNote(data, stages, visibleTopics, question);
   const sections = [
     data.birthRange ? `【出生时间范围】\n完整范围：${formatBasisTime(data.birthRange.startTimestamp)} 至 ${formatBasisTime(data.birthRange.endTimestamp)}（起点含、终点不含）。本次仅计算第 ${data.birthRange.index + 1} 个候选秒，共 ${data.birthRange.totalSamples} 个；候选实际时刻：${formatBasisTime(data.birthRange.timestamp)}。${data.birthRange.nextIndex === null ? '已到最后一个候选秒。' : `下一候选索引：${data.birthRange.nextIndex}。`} 每个候选秒可能产生不同盘面和交运时刻，不把本次结果当作整个出生区间的确定结论。` : '',
-    `${isFullDetail ? '【奇门终身局基础盘】' : '【命主资料】'}\n${data.input.name ? `称谓：${promptInlineValue(data.input.name)}；` : ''}${formatGenderLabel(data.input.gender) ? `性别：${formatGenderLabel(data.input.gender)}；` : ''}当地公历：${data.basis.localDateTime.replace('T', ' ')}（${zoneLabel}）${dstNote}${data.basis.timeStandard === 'true-solar' ? `｜真太阳时：${localClock.replace('T', ' ')}（经度 ${data.basis.longitude}°）` : ''}｜推算基准：${refDateStr}。${!isFullDetail && setupLine ? `\n${setupLine}` : ''}`,
+    `${isFullDetail ? '【奇门终身局基础盘】' : '【命主资料】'}\n${data.input.name ? `称谓：${promptInlineValue(data.input.name)}；` : ''}${formatGenderLabel(data.input.gender) ? `性别：${formatGenderLabel(data.input.gender)}；` : ''}当地公历：${data.basis.localDateTime.replace('T', ' ')}（${zoneLabel}）${dstNote}${data.basis.timeStandard === 'true-solar' ? `｜真太阳时：${localClock.replace('T', ' ')}（经度 ${data.basis.longitude}°）` : ''}｜推算基准：${refDateStr}。${chinaDstNotice}${!isFullDetail && setupLine ? `\n${setupLine}` : ''}`,
     digest.length ? `【局势要点】\n${digest.join('\n')}` : '',
     data.baseChart.seasonality?.lunarDateWarning ? `【历法差异】\n${data.baseChart.seasonality.lunarDateWarning}` : '',
     isFullDetail ? qimenFactsSection(data.baseChart, evidence, 'setup') : '',

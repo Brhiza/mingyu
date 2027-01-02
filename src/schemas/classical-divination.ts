@@ -30,7 +30,15 @@ export const liuyaoInput = z.object({
     longitude: castLongitude,
   }).strict().refine(validTrueSolarLongitude, solarLongitudeMessage)
     .refine((value) => value.yarrowSplitSource === undefined || (value.method === 'yarrow' && value.yarrowSplits !== undefined),
-      { path: ['yarrowSplitSource'], message: '蓍草分堆来源须随十八变分堆记录一起提供。' }).optional(),
+      { path: ['yarrowSplitSource'], message: '蓍草分堆来源须随十八变分堆记录一起提供。' })
+    .refine((value) => {
+      const method = value.method ?? (value.yaos !== undefined ? 'manual' : 'time');
+      if (method === 'yarrow') return value.yaos === undefined && value.coinThrows === undefined;
+      if (value.yarrowSplits !== undefined || value.yarrowSplitSource !== undefined) return false;
+      if (method === 'manual') return value.yaos !== undefined && value.coinThrows === undefined;
+      if (method === 'time') return value.yaos === undefined && value.coinThrows === undefined;
+      return value.yaos === undefined;
+    }, '六爻起卦方式与手录爻值、铜钱或蓍草记录不匹配。').optional(),
   prompt: castingPrompt('liuyao').optional(),
 }).strict()
   .refine(pointOrRange, '范围起卦不能同时提供单一起卦时间').describe('六爻单事占问：支持时间起卦（农历年月日时取数）、手工爻值、三钱、蓍草和起卦时间范围。');
@@ -149,7 +157,7 @@ export const xiaoliurenInput = z.object({
     rule: z.enum(['common', 'duoneng']).optional().describe('common 为通行掌诀；duoneng 按《多能鄙事》月宫下一宫起初一。'),
     ziHourMode: z.enum(['00:00', '23:00']).optional().describe('晚子时（23:00–24:00）换日口径：默认 00:00（民用零点换日）；23:00 为晚子时换入次日农历日期。'),
     leapMonthMode: z.enum(['same', 'next', 'split-15']).optional().describe('农历闰月折算口径：默认 same（闰月沿用同名月序）；next 为按下一月算；split-15 为前十五日按本月、十五日后按下月。'),
-    numbers: z.tuple([z.number().int().positive(), z.number().int().positive(), z.number().int().positive()]).optional().describe('三数起课法：提供三个正整数直接起月宫、日宫、时宫。'),
+    numbers: z.array(z.number().int().positive()).length(3).optional().describe('三数起课法：提供三个正整数直接起月宫、日宫、时宫。'),
     timeStandard: sunTimeStandard.describe('默认北京时间；true-solar 以经度校正日时、农历日与时辰。'),
     longitude: castLongitude,
   }).strict().refine(validTrueSolarLongitude, solarLongitudeMessage).optional(),

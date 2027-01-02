@@ -24,6 +24,7 @@ output/
 Thumbs.db
 agent.md
 AGENTS.md
+GEMINI.md
 
 # 本地训练环境与大体积生成物
 ml/.venv/

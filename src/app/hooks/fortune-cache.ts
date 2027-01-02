@@ -178,7 +178,7 @@ export function loadFortuneDataOnly(
     if (previewOnly) {
       const [{ fortuneDataOnly }, { fortuneInput }] = await Promise.all([
         import('../../systems/fortune'),
-        import('../../schemas/birth'),
+        import('../../schemas/fortune'),
       ]);
       const { question, currentTime, prompt: _prompt, ...source } = fortuneInput.parse(payload);
       data = await fortuneDataOnly(source, question, currentTime);

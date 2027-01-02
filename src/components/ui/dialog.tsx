@@ -14,6 +14,95 @@ export function Dialog({
 
 let mountedDialogContents = 0;
 
+function mergeDialogRefs<T>(
+  outer: React.ForwardedRef<T>,
+  inner: React.RefObject<T | null>,
+): React.RefCallback<T> {
+  return (node: T | null) => {
+    inner.current = node;
+    if (typeof outer === 'function') outer(node);
+    else if (outer) outer.current = node;
+  };
+}
+
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  const selector = [
+    'a[href]',
+    'button:not([disabled])',
+    'input:not([disabled]):not([type="hidden"])',
+    'select:not([disabled])',
+    'textarea:not([disabled])',
+    '[tabindex]:not([tabindex="-1"])',
+  ].join(',');
+  return [...container.querySelectorAll<HTMLElement>(selector)].filter((el) => {
+    if (el.getAttribute('aria-hidden') === 'true') return false;
+    return el.getClientRects().length > 0;
+  });
+}
+
+const DIALOG_LAYER_RANK: Readonly<Record<string, number>> = {
+  drawer: 1,
+  base: 2,
+  nested: 3,
+};
+
+function getDialogLayerRank(dialog: HTMLElement): number {
+  if (dialog.closest('[data-ui-select-menu="true"]')) return 4;
+  const layer = dialog.getAttribute('data-dialog-layer')
+    ?? dialog.closest('[data-dialog-layer]')?.getAttribute('data-dialog-layer')
+    ?? '';
+  return Object.hasOwn(DIALOG_LAYER_RANK, layer) ? DIALOG_LAYER_RANK[layer]! : 0;
+}
+
+export function useDialogFocusTrap(containerRef: React.RefObject<HTMLDivElement | null>) {
+  React.useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return;
+      const container = containerRef.current;
+      if (!container) return;
+      const allDialogs = [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')];
+      let topDialog: HTMLElement | undefined;
+      let topRank = -1;
+      for (const dialog of allDialogs) {
+        const rank = getDialogLayerRank(dialog);
+        if (rank >= topRank) {
+          topRank = rank;
+          topDialog = dialog;
+        }
+      }
+      if (topDialog !== container) return;
+      const active = document.activeElement;
+      if (active instanceof Element && !container.contains(active) && active.closest('[data-ui-select-menu="true"], [role="listbox"]')) return;
+      const focusables = getFocusableElements(container);
+      if (focusables.length === 0) {
+        event.preventDefault();
+        container.focus();
+        return;
+      }
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      if (event.shiftKey) {
+        if (!active || !container.contains(active) || active === first || active === container) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (!active || !container.contains(active) || active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      if (previous && previous.isConnected && typeof previous.focus === 'function') {
+        previous.focus();
+      }
+    };
+  }, [containerRef]);
+}
+
 export function DialogBodyLock() {
   React.useLayoutEffect(() => {
     const body = typeof document === 'undefined' ? null : document.body;
@@ -46,7 +135,10 @@ export const DialogContent = React.forwardRef<
       ...props
     },
     ref,
-  ) => (
+  ) => {
+    const contentRef = React.useRef<HTMLDivElement | null>(null);
+    useDialogFocusTrap(contentRef);
+    return (
     <DialogPrimitive.Portal>
       <div
         aria-hidden="true"
@@ -64,7 +156,8 @@ export const DialogContent = React.forwardRef<
         )}
       >
         <DialogPrimitive.Content
-          ref={ref}
+          ref={mergeDialogRefs(ref, contentRef)}
+          aria-modal="true"
           data-dialog-layer={layer}
           onEscapeKeyDown={protectDialogLayer(onEscapeKeyDown, layer, true)}
           onPointerDownOutside={protectDialogLayer(onPointerDownOutside, layer)}
@@ -99,7 +192,8 @@ export const DialogContent = React.forwardRef<
         </DialogPrimitive.Content>
       </div>
     </DialogPrimitive.Portal>
-  ),
+    );
+  },
 );
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 

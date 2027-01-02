@@ -14,9 +14,12 @@ export function compactQizhengRangeHeader(body: string): string {
       ? `${beijingTimestamp(start)} 至 ${beijingTimestamp(end)}（UTC+08:00）` : match);
 }
 
-// 地名时区可能包含历史夏令时。显式的非东八区信息优先于中文默认值。
+const BEIJING_UTC_WINDOW_RE = /UTC\s+\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s*至\s*\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z(?=[；;，,\s]*当地\s*UTC\+0?8(?::00)?(?![\d.:]))/gi;
+
+// 地名时区可能包含历史夏令时。显式的非东八区信息（含裸 UTC/GMT）优先于中文默认值。
 function hasOtherZone(body: string): boolean {
-  return /\b(?:Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific|Etc)\/(?!Shanghai\b)|(?:UTC|GMT)\s*(?!\+0?8(?::00)?(?![\d.:]))[+-]\d/i.test(body);
+  const scrubbed = body.replace(BEIJING_UTC_WINDOW_RE, '');
+  return /\b(?:Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific|Etc)\/(?!Shanghai\b)|\b(?:UTC|GMT)(?!\s*\+0?8(?::00)?(?![\d.:]))/i.test(scrubbed);
 }
 
 /** 中文东八区或本土起卦【时间】段把独立 Z 时间戳转成北京时间；保留非北京时区与纯天文秒级时刻。 */
@@ -84,10 +87,10 @@ export function compactDistilledSection({ id, header, body }: PromptSection, chi
   return compactor ? compactor(out) : out;
 }
 
-export function trimBodyForBrief({ id, body }: PromptSection): string {
+export function trimBodyForBrief({ id, header, body }: PromptSection): string {
   const key = id === 'qimen-focus-relations' ? promptSectionId('【占事专轴】') : id;
   const trimmer = briefSectionCompactors.get(key);
-  return (trimmer ? trimmer(body) : body).replace(/\n{3,}/g, '\n\n').trim();
+  return (trimmer ? trimmer(body, header) : body).replace(/\n{3,}/g, '\n\n').trim();
 }
 
 export {

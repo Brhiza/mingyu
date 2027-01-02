@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import type { ziweiIndependentInput } from '../../schemas/index';
 import { chinaDstWindowAdvisory } from '../birth-time';
 import { formatZiweiDailyRangeBlock } from '../daily-range';
-import { dedupeExcerpts, formatClassicExcerpts } from '../classics/index';
+import { dedupeExcerpts, formatClassicExcerpts } from '../classics/types';
 import { parseIsoTimestamp } from '../shared/civil-time';
 import { natalAge, natalCivilDay } from '../shared/natal-age';
 import type { ZiweiPromptFlowRuntime } from './compact-fortune';

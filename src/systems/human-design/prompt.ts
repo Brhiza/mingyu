@@ -6,7 +6,8 @@ import type { z } from 'zod';
 import { bulletList, kvLine, kvLines, formatSections, fillTemplate, formatGenderLabel } from '../shared/declarative';
 import { formatSchoolGuidance } from '../../prompt/prompt-selection';
 import type { humanDesignInput } from '../../schemas/index';
-import { buildMethodSituationDigest } from '../situation-digest';
+import { digestHumanDesign } from '../situation-digest/human-design';
+import type { DigestRecord } from '../situation-digest/types';
 import { stripNegatedClauses, stripQuestionBackground } from '../question-context';
 import { forecastClockNote } from '../astrology/western-clock';
 import type { PlanetaryReturnResult, TransitChannelResult } from './cycles';
@@ -181,7 +182,7 @@ export function renderHumanDesignPrompt(chart: HumanDesignData, question: string
           ...(basis.solarProjection ?? []).map(s => data.composite ? '命主一' + s : s),
           ...(data.composite?.person2.basis.solarProjection ?? []).map(s => '命主二' + s)],
       },
-      { title: '局势要点', lines: buildMethodSituationDigest('human-design', data, question) },
+      { title: '局势要点', lines: digestHumanDesign(data as unknown as DigestRecord) },
       { lines: [buildHumanDesignTopicFocusBlock(data, question, !isPureStaticNatal)] },
       {
         title: '核心机械架构',

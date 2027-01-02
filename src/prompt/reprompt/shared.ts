@@ -1,24 +1,14 @@
-import { documentPrompt, sourcePromptDocument } from '../prompt-document';
+import { withPromptMeta, type RepromptOutput } from '../prompt-document';
 import type { FortuneTimingMode } from '../../router-model/fortune-timing-provider';
 import { z, ZodError } from 'zod';
 import { DomainError, fromZodError } from '../../core/domain-error';
 import type { RuntimeContext } from '../../core/runtime-context';
-import type { PromptMeta } from '../prompt-meta';
 import type { repromptInput } from '../../schemas/index';
 
 type Request = z.output<typeof repromptInput>;
 export type RepromptArgs = { request: Request; data: Request['result']['data']; currentTime: string; promptOptions: Request['prompt']; context?: RuntimeContext; timingMode?: FortuneTimingMode };
-export type RepromptOutput = { text: string; promptMeta?: PromptMeta };
 export type RepromptHandler = (args: RepromptArgs) => Promise<RepromptOutput>;
-
-export async function withPromptMeta(
-  prompt: Promise<{ text: string }> | { text: string },
-  promptMeta: PromptMeta,
-): Promise<RepromptOutput> {
-  const resolved = await prompt;
-  const doc = sourcePromptDocument(resolved);
-  return doc ? documentPrompt(doc, { promptMeta }) : { ...resolved, promptMeta };
-}
+export { withPromptMeta, type RepromptOutput };
 
 export function requireSavedInput(data: Record<string, unknown>, message: string): asserts data is Record<string, unknown> & { input: Record<string, unknown> } {
   if (!data.input || typeof data.input !== 'object' || Array.isArray(data.input)) {

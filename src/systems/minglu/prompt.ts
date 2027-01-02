@@ -16,7 +16,8 @@ import { formatBaziGenderLabel } from '../bazi/natal-facts';
 import { mingGuaBoundaryLabel } from '../bazhai/foundation';
 import type { FortuneTimingMode } from '../../router-model/fortune-timing-provider';
 import { formatPairedCorroborationSection } from '../hecan/corroboration';
-import { buildMethodSituationDigest } from '../situation-digest';
+import { digestMinglu } from '../situation-digest/birth-search';
+import type { DigestRecord } from '../situation-digest/types';
 import { chapters, copyMingluComputed, mingluBaziTiming, topicLabels, readPrivateMingluComputed, renderMingluChapters, type MingluComputed, type MingluInput, type MingluPromptOptions, type MingluSource, } from './chart-cache';
 import { buildAnchorInfoText, buildMingluClassics, buildSections, buildSouthernHemisphereNote, computeBirthClockSplitNotice, mingluChapterSections, mingluPromptChapter, } from './chapter-trimmer';
 import { buildCrossSynthesis, collectMatchedGlossary, extractMingluDepth, resolveMingluSubjectAge, } from './synthesis';
@@ -175,12 +176,12 @@ export function prepareMingluRender(
       ? `【盘面命中核心术语释义（共 ${matchedGlossary.length} 条）】\n${matchedGlossary.map((g) => `- **${g.term}**（${g.category}）：${g.shortDesc}`).join('\n')}`
       : '';
     const classics = options?.includeClassics ? buildMingluClassics(computed) : '';
-    const digestLines = buildMethodSituationDigest('minglu', {
+    const digestLines = digestMinglu({
       bazi: computed.baziResult.data,
       ziwei: computed.ziweiResult?.data ?? null,
       astrolabe: computed.astrolabeResult?.data ?? null,
       baziZiweiCorroboration: crossSynthesis.baziZiweiCorroboration,
-    }, question);
+    } as unknown as DigestRecord);
 
     // 总览下八字与紫微星盘的骨架已在逐体系同题对照列出，十体系精简档保留互证判据。
     const compactDigest = detailMode !== 'full' && topic === 'overview' && sections.length >= 8

@@ -8,7 +8,7 @@ import type { tarotInput } from '../schemas/index';
 import reference from './tarot-data.json';
 import { TAROT_SPREAD_MAP, type TarotSpreadId } from './tarot-spreads-meta';
 import { randomContext } from './random';
-import { shuffleDeck, suppliedCardDrawMethods as suppliedDrawMethods } from './random-divination';
+import { shuffleDeck, suppliedCardDrawMethods as suppliedDrawMethods } from './shared/deck-shuffle';
 import { resolveTarotReversalMode, TAROT_REVERSAL_RATES, type TarotReversalMode } from './defaults';
 import {
   analyzeElementalDignities,

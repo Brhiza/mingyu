@@ -7,7 +7,7 @@ import type { FortuneTimingMode, FortuneTimingOptions } from '../router-model/fo
 import { buildRebuildDigestPayload, type RepromptEnvelope } from './snapshot-envelope';
 import { DomainError, unsupportedMethod } from './domain-error';
 import { sameJsonValue } from './json-value';
-import { digestRebuildSnapshot } from './reprompt-token-codec';
+import { digestRebuildSnapshot, getCachedRebuildDigest, setCachedRebuildDigest } from './reprompt-token-codec';
 import type { RuntimeContext } from './runtime-context';
 import { isRebuildMethod, type RebuildMethod } from './method-capabilities';
 import { checkRemoteBudget, checkRemoteRepromptBudget, remoteCalculationContext } from './worker-budget';
@@ -123,7 +123,12 @@ export async function verifyRebuildToken(record: Record<string, unknown>, contex
     throw new DomainError('REPROMPT_TOKEN_INVALID', digestMismatch, { path: 'repromptToken' });
   }
   payload.data = data;
-  const verifiedDigest = await digestRebuildSnapshot(JSON.stringify(payload), timingMode);
+  const envelopeKey = JSON.stringify([savedEnvelope, timingMode ?? null]);
+  let verifiedDigest = getCachedRebuildDigest(data, envelopeKey);
+  if (verifiedDigest === undefined) {
+    verifiedDigest = await digestRebuildSnapshot(JSON.stringify(payload), timingMode);
+    setCachedRebuildDigest(data, envelopeKey, verifiedDigest);
+  }
   if (digest !== verifiedDigest) {
     throw new DomainError('REPROMPT_TOKEN_INVALID', digestMismatch, { path: 'repromptToken' });
   }

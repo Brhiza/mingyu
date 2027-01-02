@@ -1,4 +1,4 @@
-import { formatReferenceClassics, type ReferenceClassicEntry } from '../classics/index';
+import { formatReferenceClassics, type ReferenceClassicEntry } from '../classics/types';
 import { eightDoorElements } from './palace';
 import { isKe } from '../ganzhi-foundation';
 import type { QimenData } from './types';

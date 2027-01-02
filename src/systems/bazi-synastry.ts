@@ -18,6 +18,9 @@ import { aggregateBaziCompatibility } from './bazi/compatibility-aggregate';
 import { determineUsefulGod } from './bazi/useful-god';
 import { buildDirectionCoverage, buildUsefulGodCoverage, evaluateSpousePalaceDeep, evaluateUsefulGodComplementarity } from './bazi/direction-coverage';
 import { buildBaziSynastryBalance, classifyGanZhi, type BaziSynastryBalanceResult } from './bazi/synastry-balance';
+import { civilYmdFromIso, computeExactAge } from './minor-guard';
+import { lunarBirthToCivilDate } from './lunar-birth-date';
+import { natalCivilDay } from './shared/natal-age';
 import { renderBaziSynastryPrompt } from './bazi-synastry-prompt';
 
 export { buildBaziSynastryBalance, type BaziSynastryBalanceResult };
@@ -217,17 +220,55 @@ async function buildData(input: Source, context?: RuntimeContext) {
 
 export type BaziSynastryData = Awaited<ReturnType<typeof buildData>>;
 
-export function buildBaziSynastryPromptMeta(data: BaziSynastryData, hasAutoTiming = false): PromptMeta {
+export function buildBaziSynastryPromptMeta(data: BaziSynastryData, hasAutoTiming = false, currentTime?: string): PromptMeta {
   const page = data.candidateComparison?.page;
   const uncertainTime = Boolean(
     (data.input?.person1?.clock?.kind && data.input.person1.clock.kind !== 'exact')
     || (data.input?.person2?.clock?.kind && data.input.person2.clock.kind !== 'exact'),
   );
+  const reference = data.input?.referenceTime ?? currentTime
+    ?? (data.input?.syncYears ? `${data.input.syncYears.startYear}-06-15T12:00:00+08:00` : undefined);
+  const hasRefTime = Boolean(reference && /[T ]/.test(reference));
+  const ages: number[] = [];
+  for (const id of ['person1', 'person2'] as const) {
+    const person = data.input?.[id];
+    if (!person) continue;
+    const chart = data.charts?.[id];
+    const ref = hasRefTime ? natalCivilDay(reference!, person) : civilYmdFromIso(reference, true);
+    if (!ref) continue;
+    const timestamps = chart?.candidate
+      ? [chart.candidate.startTimestamp, chart.candidate.endTimestamp - 1000]
+      : chart && 'utcTimestamp' in chart.basis
+        ? [chart.basis.utcTimestamp]
+        : data.candidates?.[id]?.length
+          ? [data.candidates[id][0]!.startTimestamp, data.candidates[id].at(-1)!.endTimestamp - 1000]
+          : [];
+    if (timestamps.length) {
+      for (const ts of timestamps) {
+        const age = computeExactAge(natalCivilDay(ts, person), ref);
+        if (age >= 0) ages.push(age);
+      }
+      continue;
+    }
+    let birthDay: { year: number; month?: number; day?: number } | undefined = person;
+    if (person.calendar === 'lunar') {
+      try {
+        birthDay = lunarBirthToCivilDate(person.year, person.month, person.day, person.leapMonth);
+      } catch {
+        birthDay = undefined;
+      }
+    }
+    if (birthDay && Number.isFinite(birthDay.year)) {
+      const age = computeExactAge(birthDay, ref);
+      if (age >= 0) ages.push(age);
+    }
+  }
   return {
     uncertainTime,
     hasTiming: Boolean(hasAutoTiming || data.compatibility?.fortuneComparison || data.compatibility?.annualSync?.years.some(row => !('reason' in row))),
     isPaginated: Boolean(page && ((page.offset ?? 0) > 0 || page.nextOffset !== null)),
     hasExactCrossBalance: false,
+    subjectAge: ages.length ? Math.min(...ages) : null,
   };
 }
 
@@ -243,7 +284,7 @@ export async function baziSynastryIndependent(input: Input, context?: RuntimeCon
         : [`双方出生候选共 ${data.candidateComparison!.total} 组`, '尚未选定完整双盘。'],
     },
     prompt,
-    promptMeta: buildBaziSynastryPromptMeta(data, hasAutoTiming),
+    promptMeta: buildBaziSynastryPromptMeta(data, hasAutoTiming, currentTime),
   };
 }
 
@@ -258,5 +299,5 @@ export async function promptForSavedBaziSynastryIndependent(
   const expected = await buildData(input, context);
   assertSavedSnapshotMatch(data, expected, '八字双盘结果与双方出生资料不一致，请重新排盘。', 1e-9);
   const { hasAutoTiming, ...prompt } = renderBaziSynastryPrompt(expected, question, options, currentTime);
-  return { ...prompt, promptMeta: buildBaziSynastryPromptMeta(expected, hasAutoTiming) };
+  return { ...prompt, promptMeta: buildBaziSynastryPromptMeta(expected, hasAutoTiming, currentTime) };
 }

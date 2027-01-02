@@ -19,8 +19,11 @@ import { summarizeUsefulStrategy } from './bazi/useful-strategy';
 import { formatPatternEvidence } from './bazi/pattern-evidence';
 import { formatBaziShenshaHits } from './bazi/shensha';
 import { formatDirectionCoverage, formatUsefulGodCoverage } from './bazi/direction-coverage';
-import { dedupeExcerpts, formatClassicExcerpts, selectBaziClassics } from './classics/index';
-import { buildMethodSituationDigest } from './situation-digest';
+import { selectBaziClassics } from './classics/bazi';
+import { dedupeExcerpts, formatClassicExcerpts } from './classics/types';
+import { parseQuestionContext } from './question-context';
+import { digestBaziSynastry } from './situation-digest/synastry-bazi';
+import type { DigestRecord } from './situation-digest/types';
 import { renderBaziSynastryAutoFortune } from './bazi-synastry-fortune';
 import { buildBaziSynastryRelationshipBlock, isMinorSynastryCase, resolveSynastryRelationship } from './bazi-synastry-topic';
 import { sanitizeMinorRomanceWording } from './minor-guard';
@@ -282,7 +285,7 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
   });
   const taskRel = isMinorSyn && data.input.relationship === 'marriage' ? 'children' : data.input.relationship;
   const task = relationTasks[taskRel];
-  const situationLines = buildMethodSituationDigest('bazi-synastry', data, question);
+  const situationLines = digestBaziSynastry(data as unknown as DigestRecord, parseQuestionContext(question));
   const comparison = data.candidateComparison;
   const fc = compatibility.fortuneComparison;
   const fortuneText = fc ? [

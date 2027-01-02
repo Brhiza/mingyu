@@ -6,7 +6,7 @@ import {
   type BirthTimeStatus, type DepthPref, type MethodId, type RouterInput,
   type TraditionPref,
 } from './features';
-import { getModelMethods, predictQueryMultiTask } from './neural-engine';
+import { getMultiTaskPredictor, type MultiTaskPrediction } from './runtime-hook';
 import { scoreDomain, scoreFramework, type DetectedDomainResult, type RecommendedFrameworkResult } from './frameworks';
 import { EXCLUDED_ROUTER_METHODS, loadLocalRouterPreferences, loadLocalRouterSettings, scoreLocalMethodHistory } from './local-preferences';
 import { PHONE_NUMBER, PLATE_SRC } from './text-patterns';
@@ -40,7 +40,7 @@ export interface RouterResult {
   latencyMs: number;
 }
 
-const methods = getModelMethods();
+const methods = CLASSIFIER_METHODS;
 const methodIndex = new Map(methods.map((method, index) => [method, index]));
 
 const METHOD_BASE_REASONS: Partial<Record<MethodId, string>> = routerRanking.reasons;
@@ -185,13 +185,24 @@ export function recommendMethods(input: RouterInput): RouterResult {
   if (explicit && EXCLUDED_METHODS.has(explicit)) {
     return finish([describe(explicit, 1, true, false)]);
   }
-  const neural = predictQueryMultiTask(query, {
+  const predictor = getMultiTaskPredictor();
+  const neural: MultiTaskPrediction = predictor ? predictor(query, {
     birthTimeStatus: bt,
     traditionPref: trad,
     depthPref: depth,
     hasManualCast: input.hasManualCast,
     hasHouseFacing: input.hasHouseFacing,
-  }, prepared);
+  }) : {
+    methodLogits: new Float64Array(methods.length),
+    methodProbs: new Float64Array(methods.length),
+    topic: { top: 'general', confidence: 0, probs: {} as MultiTaskPrediction['topic']['probs'] },
+    framework: { top: 'quick-verdict', confidence: 0, probs: {} as MultiTaskPrediction['framework']['probs'] },
+    relationship: { top: 'none', confidence: 0, probs: {} as MultiTaskPrediction['relationship']['probs'] },
+    timeIntent: { top: 'none', confidence: 0, probs: {} as MultiTaskPrediction['timeIntent']['probs'] },
+    qualityFlags: { hasStage: 0, hasTime: 0 },
+    interactionMode: { top: 'single_event', confidence: 0, probs: {} as MultiTaskPrediction['interactionMode']['probs'] },
+    emotionalTone: { top: 'neutral', confidence: 0, probs: {} as MultiTaskPrediction['emotionalTone']['probs'] },
+  };
   const scores = Float64Array.from(neural.methodLogits, (value) => value / LOGIT_TEMPERATURE);
   const range = bt === 'range' || bt === 'unknown';
   const explicitRange = explicit && range ? RANGE_METHODS[explicit] : undefined;
@@ -253,7 +264,7 @@ export function recommendMethods(input: RouterInput): RouterResult {
 
     const birthdateCount =
       positiveText.match(
-        /(?:19\d{2}|20(?:0\d|1\d)|(?<!\d)(?:[5-9]\d|0\d|1[0-4]))[-/.年]\s*(?:农历|阴历|公历|阳历)?\s*(?:\d{1,2}|[正冬腊一二三四五六七八九十]{1,2})[-/.月]/g,
+        /(?:19\d{2}|20[0-2]\d|(?<!\d)(?:[5-9]\d|0\d|1\d|2[0-9]))[-/.年]\s*(?:农历|阴历|公历|阳历)?\s*(?:\d{1,2}|[正冬腊一二三四五六七八九十]{1,2})[-/.月]/g,
       )?.length ?? 0;
     if (!wild && !divination && !chart && twoPerson && birthdateCount >= 2) {
       addAll(trad === 'western_cards' ? routerRanking.westernSynastry : routerRanking.synastry);

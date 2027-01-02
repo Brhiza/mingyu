@@ -16,13 +16,15 @@ import type { z } from 'zod';
 import { formatSchoolGuidance } from '../../prompt/prompt-selection';
 import type { horaryInput } from '../../schemas/index';
 import { horaryAspectRows, horaryRoles } from './significator-roles';
-import { formatClassicExcerpts, type ClassicExcerpt } from '../classics/index';
-import { evaluateHorarySchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
+import { formatClassicExcerpts, type ClassicExcerpt } from '../classics/types';
+import { evaluateHorarySchoolAlgorithms } from '../school-algorithms/astrology-horary';
+import { formatSchoolAlgorithmSection } from '../school-algorithms/format';
 import { bulletList, formatSections, kvLines } from '../shared/declarative';
 import { stripNegatedClauses, stripQuestionBackground } from '../question-context';
 import { formatHoraryTime, formatPlanetaryHour } from './time-format';
 import { forecastClockNote } from '../astrology/western-clock';
-import { buildMethodSituationDigest } from '../situation-digest';
+import { digestHorary } from '../situation-digest/horary';
+import type { DigestRecord } from '../situation-digest/types';
 import {
   ASPECT_NAME_ZH,
   HORARY_SCHOOL_LABELS,
@@ -162,7 +164,7 @@ export function renderHoraryPrompt(data: RenderableHoraryData, question: string,
 
   const receptionLines = buildSignificatorReceptionLines(data, question);
   const schoolSection = formatSchoolGuidance(options?.schools, HORARY_SCHOOL_LABELS, copy.school);
-  const digestLines = buildMethodSituationDigest('horary', data, question);
+  const digestLines = digestHorary(data as unknown as DigestRecord);
 
   const formatDegInSign = (lon: number) => {
     const { sign, signDeg } = signFromLon(lon);

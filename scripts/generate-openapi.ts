@@ -43,15 +43,23 @@ const repromptResponse = z.strictObject({
   source: z.literal('caller-supplied-result'),
 });
 
+function stripSchemaDialect<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(stripSchemaDialect) as T;
+  if (!value || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === '$schema') continue;
+    out[key] = stripSchemaDialect(entry);
+  }
+  return out as T;
+}
+
 export function generateOpenApiDocument(serverUrl = resolveApiOrigin()) {
   const methodInputSchemas = Object.fromEntries(
-    methodIds.map((method) => [method, getMethodJsonSchema(method, methodIds)]),
+    methodIds.map((method) => [method, stripSchemaDialect(getMethodJsonSchema(method, methodIds))]),
   );
   const calculateInputComponents = Object.fromEntries(
-    methodIds.map((method) => {
-      const { $schema: _dialect, ...schema } = methodInputSchemas[method];
-      return [`CalculateInput-${method}`, schema];
-    }),
+    methodIds.map((method) => [`CalculateInput-${method}`, methodInputSchemas[method]]),
   );
 
   const serviceError = (description: string) => ({
@@ -89,7 +97,7 @@ export function generateOpenApiDocument(serverUrl = resolveApiOrigin()) {
           description: 'Optional Bearer token when ACCESS_TOKEN is configured on the server. / 可选访问令牌，仅当服务端配置 ACCESS_TOKEN 时需要。',
         },
       },
-      schemas: {
+      schemas: stripSchemaDialect({
         ...calculateInputComponents,
         MethodId: {
           type: 'string',
@@ -124,7 +132,7 @@ export function generateOpenApiDocument(serverUrl = resolveApiOrigin()) {
         CompactCalculateResponse: z.toJSONSchema(compactResponse),
         RepromptResponse: z.toJSONSchema(repromptResponse),
         ServiceError: z.toJSONSchema(domainErrorBodySchema),
-      },
+      }),
     },
     paths: {
       '/api/health': {

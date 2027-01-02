@@ -32,7 +32,7 @@ function stripMinorAstroPoints(body: string): string {
   }).join('\n');
 }
 
-const compactSections: ReadonlyMap<string, (body: string) => string> = new Map([
+const compactSections: ReadonlyMap<string, (body: string, header?: string) => string> = new Map<string, (body: string, header?: string) => string>([
   ['【占事专轴】', (body) => body.split('\n')[0]?.trim() || body],
   ['【体用与阶段】', (body) =>
     body
@@ -217,11 +217,24 @@ const compactSections: ReadonlyMap<string, (body: string) => string> = new Map([
       .replace(/，判定依据：[^\n。]+。?/g, '。')
       .replace(/^月亮星座宫主相同[^\n]*\n?/gm, ''),
   ],
-  ['【当前大限参考】', (body) => {
+  ['【当前大限参考】', (body: string, header?: string) => {
+    const anchorMatch = /【当前(?:大|运)限参考（(\d{4})年）】/.exec(header ?? '')
+      ?? /公历参考年(\d{4})/.exec(body)
+      ?? /(\d{4})年/.exec(body);
+    const anchorYear = anchorMatch ? Number(anchorMatch[1]) : undefined;
     const lines = body.split('\n');
     const kept: string[] = [];
-    let yearCountInBlock = 0;
     let inAnnualBlock = false;
+    const annualLines: string[] = [];
+    const flushAnnual = () => {
+      if (!annualLines.length) return;
+      const picked = (anchorYear !== undefined
+        ? annualLines.find((line) => new RegExp(`^-\\s*${anchorYear}(?!\\d)`).test(line.trim()))
+          ?? annualLines.find((line) => line.includes(String(anchorYear)))
+        : undefined) ?? annualLines[0]!;
+      kept.push(picked);
+      annualLines.length = 0;
+    };
     const resonanceLines: string[] = [];
     let inResonance = false;
     const flushResonance = () => {
@@ -232,8 +245,10 @@ const compactSections: ReadonlyMap<string, (body: string) => string> = new Map([
       } else {
         const score = (line: string) => {
           let s = 0;
-          if (/2026/.test(line)) s += 10;
-          else if (/2027/.test(line)) s += 6;
+          if (anchorYear !== undefined) {
+            if (line.includes(String(anchorYear))) s += 10;
+            else if (line.includes(String(anchorYear + 1))) s += 6;
+          }
           if (/红鸾|天喜/.test(line)) s += 5;
           if (/正面锚点|流夫同支/.test(line)) s += 3;
           if (/忌落/.test(line)) s += 2;
@@ -255,18 +270,19 @@ const compactSections: ReadonlyMap<string, (body: string) => string> = new Map([
       const line = shortenRange(rawLine);
       const trimmed = line.trim();
       if (/^[甲乙][：:]/.test(trimmed)) {
+        flushAnnual();
         flushResonance();
         inResonance = false;
         inAnnualBlock = false;
-        yearCountInBlock = 0;
         kept.push(line);
       } else if (trimmed === '参考流年：') {
+        flushAnnual();
         flushResonance();
         inResonance = false;
         inAnnualBlock = true;
-        yearCountInBlock = 0;
         kept.push(line);
       } else if (trimmed === '双方流运共振：') {
+        flushAnnual();
         flushResonance();
         inAnnualBlock = false;
         inResonance = true;
@@ -274,13 +290,16 @@ const compactSections: ReadonlyMap<string, (body: string) => string> = new Map([
       } else if (inResonance && trimmed.startsWith('- ')) {
         resonanceLines.push(line);
       } else if (inAnnualBlock && /^- \d{4}/.test(trimmed)) {
-        if (++yearCountInBlock <= 1) kept.push(line);
+        annualLines.push(line);
       } else {
+        flushAnnual();
         flushResonance();
+        inAnnualBlock = false;
         inResonance = false;
         kept.push(line);
       }
     }
+    flushAnnual();
     flushResonance();
     return kept.join('\n');
   }],
@@ -464,6 +483,6 @@ export function compactBranchDiffForBrief(baseHeader: string, body: string, base
   }
   return body;
 }
-export const briefSectionCompactors = new Map<PromptSectionId, (body: string) => string>(
+export const briefSectionCompactors = new Map<PromptSectionId, (body: string, header?: string) => string>(
   [...compactSections, ...compactSynthesisSections].map(([header, trim]) => [promptSectionId(header), trim]),
 );

@@ -40,11 +40,13 @@ export function uniqueSchools<const T extends string>(schools: readonly T[]) {
 
 export const question = z.string().max(2000).optional();
 export const requiredQuestion = z.string().min(1).max(2000).regex(/\S/, '问题不能为空。');
+export const OUTPUT_LANGUAGE_PATTERN = /^[\p{L}\p{N} _()/-]+$/u;
 export const outputLanguage = z
   .string()
   .trim()
   .min(1)
   .max(64)
+  .regex(OUTPUT_LANGUAGE_PATTERN, '输出语言仅支持单行语言标签或名称，不能包含引号、换行或特殊符号。')
   .optional()
   .describe('Optional AI reading output language (e.g. "en", "zh-TW", "ja", "ko", "vi", or any language tag/name). Defaults to Simplified Chinese (zh-CN). / 可选 AI 解读输出语言，支持任意语言标签或名称，省略默认简体中文。');
 export const base = { question, currentTime: isoTime.optional(), outputLanguage };

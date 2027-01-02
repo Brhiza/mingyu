@@ -80,7 +80,7 @@ function BaziCandidates({ bundle, personLabel, method, showClassics, showDensity
   const { segments } = unknown;
   const isUnknownDay = !unknown.source?.shichen && !input?.birthRange && segments.length > 1;
   const [selection, setSelection] = useState(isUnknownDay ? -1 : 0);
-  const index = aligned?.index ?? (segments[selection] ? selection : isUnknownDay ? -1 : 0);
+  const index = aligned && segments[aligned.index] ? aligned.index : (segments[selection] ? selection : isUnknownDay ? -1 : 0);
   const threePillars = index < 0;
   const segment = segments[threePillars ? 0 : index];
   const windows = useMemo(() => candidateWindows(segments), [segments]);

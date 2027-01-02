@@ -20,18 +20,20 @@ import { inputError } from '../core/domain-error-base';
 import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
-import { evaluateJinkoujueSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
+import { formatSchoolAlgorithmSection } from './school-algorithms/format';
+import { evaluateJinkoujueSchoolAlgorithms } from './school-algorithms/jinkoujue';
+import { selectJinkoujueClassics } from './classics/jinkoujue';
 import {
   formatClassicExcerpts,
   formatReferenceClassics,
-  selectJinkoujueClassics,
   type ReferenceClassicEntry,
-} from './classics/index';
+} from './classics/types';
 import reference from './jinkoujue-reference.json';
 import { noblemanDayNightRange, readNoblemanDayNightBasis, type SunlightAt } from './nobleman-day-night';
 import { assertRangePillars, describeRangeTimeStandard, matchesDivinationRangeSnapshot, parseDivinationRange, partitionDivinationRange, renderDivinationRangePrompt, withoutCachedEvidence } from './divination-range';
-import { buildMethodSituationDigest } from './situation-digest';
-import { buildJinkoujueLifeYearSection } from './situation-digest/liuren';
+import { digestJinkoujue } from './situation-digest/jinkoujue';
+import { buildJinkoujueLifeYearSection } from './situation-digest/liuren-life-year';
+import type { DigestRecord } from './situation-digest/types';
 import { buildJinkoujueTopicFocusBlock } from './jinkoujue/topic-focus';
 import { formatDivinationTimeSection, resolveTrueSolarDivinationClock } from './shared/divination-clock';
 
@@ -103,7 +105,7 @@ function buildPrompt(data: Result, question: string, options: Input['prompt'], n
     data.positions,
     data.xunKong,
   );
-  const digestLines = buildMethodSituationDigest('jinkoujue', data, question);
+  const digestLines = digestJinkoujue(data as unknown as DigestRecord);
   const targetDays = resolveJinkouTargetDays(data.termReferenceTimestamp ?? data.timestamp, days);
   const targetDayLine = targetDays.map(day => `目标日（${day.label}）：${day.dateStr} ${day.dayGanZhi}日`).join('；')
     + (targetDays.length && data.timeContext ? '（按实际占时的北京时间日期）' : '');

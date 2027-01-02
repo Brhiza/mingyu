@@ -9,13 +9,16 @@ import type { z } from 'zod';
 import { formatSchoolGuidance } from '../../prompt/prompt-selection';
 import type { vedicInput } from '../../schemas/index';
 import vedicData from '../classics/data/vedic.json';
-import { formatClassicExcerpts, type ClassicExcerpt } from '../classics/index';
-import { evaluateVedicSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
+import { formatClassicExcerpts, type ClassicExcerpt } from '../classics/types';
+import { evaluateVedicSchoolAlgorithms } from '../school-algorithms/astrology-vedic';
+import { formatSchoolAlgorithmSection } from '../school-algorithms/format';
 import { bulletList, formatGenderLabel, formatSections, kvLines } from '../shared/declarative';
 import { formatSkyInstant } from '../shared/sky-clock';
 import { chinaDstAdvisory } from '../birth-time';
 import { sanitizeMinorRomanceWording } from '../minor-guard';
-import { buildMethodSituationDigest } from '../situation-digest';
+import { parseQuestionContext } from '../question-context';
+import { digestVedic } from '../situation-digest/vedic';
+import type { DigestRecord } from '../situation-digest/types';
 import { stripNegatedClauses, stripQuestionBackground } from '../question-context';
 import { ASTROLOGY_TOPIC_LABELS } from '../situation-digest/astrology-topic-labels';
 import { ASHTAKAVARGA_PLANETS } from './ashtakavarga';
@@ -230,7 +233,7 @@ export function renderVedicData(
 
   const gocharaSection = buildVedicGocharaSection(data, refYear, explicitYears, hasNextYear, futureTargetYears, antarWindows);
   const schoolSection = formatSchoolGuidance(options?.schools, VEDIC_SCHOOL_LABELS, copy.school);
-  const rawDigestLines = buildMethodSituationDigest('vedic', data, question);
+  const rawDigestLines = digestVedic(data as unknown as DigestRecord, parseQuestionContext(question));
   const digestLines = targetYearDashaSummary
     ? rawDigestLines.map((line) => line.replace(/当前大运\s*[^\s；。]+/u, targetYearDashaSummary))
     : rawDigestLines;

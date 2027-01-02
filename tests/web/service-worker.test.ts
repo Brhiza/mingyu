@@ -313,7 +313,7 @@ describe("service worker", () => {
     await assert.rejects(liveSw.fetch(DATA, { cache: 'no-store' })!, /offline/);
     assert.equal(liveSw.buckets.has('mingyu-v2-runtime-old'), true);
     assert.equal(liveSw.buckets.has('mingyu-v2-static-old'), true);
-    assert.equal(liveSw.buckets.has('mingyu-v2-media-old'), false);
+    assert.equal(liveSw.buckets.has('mingyu-v2-media-old'), true);
     assert.equal(await (await liveSw.fetch('/assets/bazi-old.js'))?.text(), 'export const old = 1;');
 
     const prune = () => new Promise<{ removed?: number }>((resolve) => {
@@ -332,11 +332,12 @@ describe("service worker", () => {
     assert.equal((await prune()).removed, 0);
     assert.equal(await (await liveSw.fetch('/assets/bazi-old.js'))?.text(), 'export const old = 1;');
     clients.shift();
-    assert.equal((await prune()).removed, 2);
+    assert.equal((await prune()).removed, 3);
     await assert.rejects(liveSw.fetch(DATA)!, /offline/);
     assert.ok(liveSw.buckets.has('mingyu-v2-static-waiting'));
     assert.equal(liveSw.buckets.has('mingyu-v2-runtime-old'), false);
     assert.equal(liveSw.buckets.has('mingyu-v2-static-old'), false);
+    assert.equal(liveSw.buckets.has('mingyu-v2-media-old'), false);
     assert.equal(liveSw.buckets.has(SHELL), true);
   });
 
@@ -499,7 +500,7 @@ describe("service worker", () => {
     const downloaded = await sw.fetch('/_mingyu/remote-image?src=' + encodeURIComponent(latest), { destination: 'image' });
     assert.equal(downloaded?.status, 200);
     assert.equal(sw.buckets.get(pack)?.size, 265);
-    assert.equal(sw.buckets.get(runtime)?.size, 256);
+    assert.equal(sw.buckets.get(runtime)?.size, 128);
   });
 
   test('service worker accepts uppercase WebP MIME, cancels discarded streams, and survives corrupt retained cache metadata', async () => {
@@ -687,7 +688,7 @@ describe("offline cache inspection", () => {
           { ...complete, result: differentResult, independentDraw: true },
           { ...record, id: markerOnly.id, independentDraw: true },
         ], storage);
-        assert.deepEqual(result, { added: 4, conflicts: 1, failed: false });
+        assert.deepEqual(result, { added: 3, conflicts: 1, failed: false });
         const incompatible = await importDivinationRecords([
           { ...record, id: complete.id, question: '不同问题', independentDraw: true },
         ], storage);
@@ -696,16 +697,18 @@ describe("offline cache inspection", () => {
         const restored = await exportAllDivinationRecordsForBackup(storage);
         assert.equal(restored.length, 4);
         for (const row of restored) {
-          assert.equal(row.independentDraw, true);
+          assert.equal(row.independentDraw, row.id === complete.id ? undefined : true);
           assert.deepEqual(row.result, original);
           assert.equal(row.pinned, row.id !== tagged.id);
-          if (db) assert.equal(Reflect.get(db.metadata.get(row.id)!, 'independentDraw'), true);
+          if (db) assert.equal(Reflect.get(db.metadata.get(row.id)!, 'independentDraw'), row.id === complete.id ? undefined : true);
         }
         await saveDivinationRecord({ ...record, id: 'ordinary', result: original });
         const saved = await exportAllDivinationRecordsForBackup(storage);
-        assert.equal(saved.length, 5);
+        // `complete` rejected the conflicting `independentDraw: true` import so it stays ordinary and deduplicates into `ordinary`, inheriting `pinned: true`.
+        assert.equal(saved.length, 4);
         assert.equal(saved.find((row) => row.id === record.id)?.pinned, true);
-        assert.equal(saved.find((row) => row.id === complete.id)?.pinned, true);
+        assert.equal(saved.find((row) => row.id === record.id)?.independentDraw, true);
+        assert.equal(saved.find((row) => row.id === 'ordinary')?.pinned, true);
       });
     }
   });

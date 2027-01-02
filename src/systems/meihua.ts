@@ -11,16 +11,18 @@ import type { MeihuaSettings } from './meihua/types';
 import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
 import { beijingLunarDateDiscrepancy } from './birth-time';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
-import { evaluateMeihuaSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
+import { formatSchoolAlgorithmSection } from './school-algorithms/format';
+import { evaluateMeihuaSchoolAlgorithms } from './school-algorithms/meihua';
+import { selectMeihuaClassics } from './classics/meihua';
 import {
-  ensureYilinLoaded,
   formatClassicExcerpts,
   formatReferenceClassics,
-  selectMeihuaClassics,
   type ReferenceClassicEntry,
-} from './classics/index';
+} from './classics/types';
+import { ensureYilinLoaded } from './classics/yilin';
 import reference from './meihua-reference.json';
-import { buildMethodSituationDigest } from './situation-digest';
+import { digestMeihua } from './situation-digest/meihua';
+import type { DigestRecord } from './situation-digest/types';
 import {
   buildMeihuaExtendedImagery,
   buildMeihuaPatternRelations,
@@ -109,7 +111,7 @@ async function buildPrompt(data: MeihuaData, evidence: Evidence, question: strin
   const lateZiNote = data.calculation.ziHourMode === '00:00' && clockStr.slice(11, 13) === '23'
     ? '，晚子日柱取当日、时干取次日' : '';
   const timeStandardNote = timeContext ? `真太阳时(经度${timeContext.longitude}°)` : '北京时间';
-  const digestLines = buildMethodSituationDigest('meihua', { ...data, evidenceAnalysis: evidence }, question);
+  const digestLines = digestMeihua({ ...data, evidenceAnalysis: evidence } as unknown as DigestRecord);
   const discrepancy = lunarWarning(data);
   const calcSource = [
     data.calculation.number !== undefined ? `报数(${data.calculation.number})` : '',

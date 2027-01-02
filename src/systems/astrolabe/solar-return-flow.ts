@@ -10,6 +10,7 @@ import type { AspectPhase } from '../astrology/aspects';
 
 const engine = embeddedEphemeris;
 const solarReturnByBirthday = new Map<string, number>();
+const solarReturnWindowCache = new Map<string, number[]>();
 
 export type FlowPosition = { id: string; name: string; longitude: number; speed?: number; retrograde?: boolean };
 
@@ -65,6 +66,17 @@ export function returnAngles(chart: ReturnType<typeof westernChartAt> | null) {
 export function solarReturnsNearReference(natalJd: number, referenceJd: number) {
   const start = Math.max(natalJd, referenceJd - 370), end = referenceJd + 370;
   if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) return [];
+  const epoch = getEmbeddedEphemerisEpoch();
+  const step = 90;
+  const windowStart = Math.floor(start / step) * step;
+  const windowEnd = Math.floor(end / step);
+  const windowKey = `${epoch}:${natalJd}:${windowStart}:${windowEnd}`;
+  const cachedWindow = solarReturnWindowCache.get(windowKey);
+  if (cachedWindow) {
+    solarReturnWindowCache.delete(windowKey);
+    solarReturnWindowCache.set(windowKey, cachedWindow);
+    return cachedWindow.filter((hit) => hit >= start && hit <= end);
+  }
   const target = engine.longitude('sun', natalJd);
   const residual = (jd: number) => {
     const angle = signedDegreesDifference(engine.longitude('sun', jd), target);
@@ -73,17 +85,19 @@ export function solarReturnsNearReference(natalJd: number, referenceJd: number) 
   };
   // 太阳视黄经顺行，90 天内行弧小于半周。负转正为返照，正转负为对冲处的折线。
   // 固定括区使相邻参考年复用同一根。交界根归右段，裁窗时包含两端与出生瞬间。
-  const hits: number[] = [];
-  const step = 90;
-  let left = Math.floor(start / step) * step;
+  const windowHits: number[] = [];
+  let left = windowStart;
   let a = residual(left);
   for (; left <= end; left += step) {
     const right = left + step;
     const b = residual(right);
     if (a === 0 || (a < 0 && b > 0)) {
-      const key = `${getEmbeddedEphemerisEpoch()}:${natalJd}:${left}`;
+      const key = `${epoch}:${natalJd}:${left}`;
       let hit = solarReturnByBirthday.get(key);
-      if (hit === undefined) {
+      if (hit !== undefined) {
+        solarReturnByBirthday.delete(key);
+        solarReturnByBirthday.set(key, hit);
+      } else {
         const root = left <= natalJd && natalJd < right ? natalJd :
           monotoneJulianRoot(residual, left, right, a, b);
         if (root === null) throw new Error('未能在太阳返照括区内求得交点。');
@@ -91,11 +105,13 @@ export function solarReturnsNearReference(natalJd: number, referenceJd: number) 
         if (solarReturnByBirthday.size >= 256) solarReturnByBirthday.delete(solarReturnByBirthday.keys().next().value!);
         solarReturnByBirthday.set(key, hit);
       }
-      if (hit >= start && hit <= end) hits.push(hit);
+      windowHits.push(hit);
     }
     a = b;
   }
-  return hits;
+  if (solarReturnWindowCache.size >= 64) solarReturnWindowCache.delete(solarReturnWindowCache.keys().next().value!);
+  solarReturnWindowCache.set(windowKey, windowHits);
+  return windowHits.filter((hit) => hit >= start && hit <= end);
 }
 
 export function buildSolarReturnChartsResult(params: {

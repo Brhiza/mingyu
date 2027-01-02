@@ -9,7 +9,7 @@ import type { ssgwInput } from '../schemas/index';
 import { resolvePromptSelection } from '../prompt/prompt-selection';
 import type { StaticDatasetLoader } from '../data/loaders/static-data';
 import { randomContext } from './random';
-import { buildMethodSituationDigest } from './situation-digest';
+import { digestSsgw } from './situation-digest/oracles';
 import { buildSsgwTopicFocus } from './oracle-topic-focus';
 import { loadStaticDataset } from './static-data-loader';
 
@@ -51,7 +51,7 @@ function buildPrompt(data: Data, question: string, options: Input['prompt']) {
     .filter(([key, value]) => !(key === '核心寓意' && coreMeaning && value.trim() === coreMeaning))
     .map(([key, value]) => `${key}：${value.trim()}`)
     .join('\n');
-  const digestLines = buildMethodSituationDigest('ssgw', data, question);
+  const digestLines = digestSsgw(data);
   const sections = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【签面】\n第${data.number}签（${data.title}）｜占时干支：${[data.ganzhi.year, data.ganzhi.month, data.ganzhi.day, data.ganzhi.hour].join(' ')}\n签诗：${data.poem}`,

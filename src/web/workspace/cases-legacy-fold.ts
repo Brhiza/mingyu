@@ -36,13 +36,11 @@ function caseRowVersion(row: unknown): number {
   return Number.isFinite(time) ? time : -Infinity;
 }
 
-const cleanLegacyPersonalCaseStorageCache = new WeakMap<Storage, { length: number; raw: string | null }>();
-
 export function foldLegacyPersonalCaseKeys(
   rows: readonly unknown[],
   storage: Storage | undefined,
   strict?: PersonalCaseReadOptions,
-  listRaw: string | null = null,
+  _listRaw: string | null = null,
 ): { rows: unknown[]; legacyKeys: string[] } {
   if (!storage) return { rows: [...rows], legacyKeys: [] };
   const caseKeys: string[] = [];
@@ -50,10 +48,6 @@ export function foldLegacyPersonalCaseKeys(
   let length = 0;
   try {
     length = storage.length ?? 0;
-    const cached = cleanLegacyPersonalCaseStorageCache.get(storage);
-    if (cached && cached.length === length && cached.raw === listRaw) {
-      return { rows: [...rows], legacyKeys: [] };
-    }
     for (let index = 0; index < length; index++) {
       const key = storage.key(index);
       if (key?.startsWith(LEGACY_PERSONAL_CASE_PREFIX)) caseKeys.push(key);
@@ -68,7 +62,6 @@ export function foldLegacyPersonalCaseKeys(
   }
   const legacyKeys: string[] = [];
   if (!caseKeys.length && !recencyKeys.length) {
-    cleanLegacyPersonalCaseStorageCache.set(storage, { length, raw: listRaw });
     return { rows: [...rows], legacyKeys };
   }
 
@@ -122,7 +115,6 @@ export function foldLegacyPersonalCaseKeys(
 
 export function removeLegacyKeys(storage: Storage | undefined, keys: readonly string[]) {
   if (!storage || !keys.length) return;
-  cleanLegacyPersonalCaseStorageCache.delete(storage);
   for (const key of keys) {
     try {
       storage.removeItem(key);

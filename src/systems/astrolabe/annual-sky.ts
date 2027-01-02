@@ -39,12 +39,22 @@ export function simultaneousTransits(year: number, bothBornAt: number, p1: Point
     const low = Math.min(...extrema.map(e => e.value)), high = Math.max(...extrema.map(e => e.value));
     const clamp = (v: number) => Math.max(low, Math.min(high, v));
     const centers = (points: Point[]) => [...new Set(points.flatMap(p => offsets
-      .map(delta => signedDegreesDifference(p.longitude + delta, origin))
+      .map(delta => signedDegreesDifference(normalizeDegrees(p.longitude + delta), origin))
       .filter(c => c >= low - transitOrb && c <= high + transitOrb)))];
     const a = centers(p1), b = centers(p2);
     if (!a.length && !b.length) continue;
+    const crossingCache = new Map<number, ReturnType<typeof track.crossings>>();
+    const crossings = (shift: number) => {
+      if (shift < low - 1e-9 || shift > high + 1e-9) return [];
+      let cached = crossingCache.get(shift);
+      if (!cached) {
+        cached = track.crossings(normalizeDegrees(origin + shift));
+        crossingCache.set(shift, cached);
+      }
+      return cached;
+    };
     const when = (value: number) => {
-      const crossing = track.crossings(normalizeDegrees(origin + value))[0];
+      const crossing = crossings(value)[0];
       const at = crossing?.at ?? extrema.find(e => e.value === value)?.at;
       if (at === undefined) throw new Error('未能定位年度同步黄经的实际行运时刻。');
       return at;
@@ -64,7 +74,7 @@ export function simultaneousTransits(year: number, bothBornAt: number, p1: Point
       const first = hits(p1, best.value, at), second = hits(p2, best.value, at);
       if (first.length && second.length) {
         sharedBodies.push(name);
-        windows.push(...simultaneousWindows(track, name, origin, start, until, a, b, transitOrb));
+        windows.push(...simultaneousWindows(track, name, origin, start, until, a, b, transitOrb, low, high));
         toPerson1.push(...first);
         toPerson2.push(...second);
         continue;

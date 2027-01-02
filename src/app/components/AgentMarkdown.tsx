@@ -5,6 +5,8 @@ import { warnDev } from '../../lib/dev-log';
 
 const STREAM_RENDER_INTERVAL_MS = 75;
 const MAX_REPORT_SECTIONS = 10;
+const MAX_MARKDOWN_LENGTH = 64 * 1024;
+const FENCE_RE = /^(\s*)(`{3,}|~{3,})(.*)$/;
 
 export interface MarkdownSectionHeading {
   index: number;
@@ -68,7 +70,36 @@ export function extractMarkdownSectionHeadings(root: HTMLElement): MarkdownSecti
   });
 }
 
-export function AgentMarkdown({
+function findStableMarkdownSplit(text: string): number {
+  let fenceChar = '';
+  let fenceLen = 0;
+  let lastSplit = 0;
+  let pos = 0;
+  while (pos < text.length) {
+    const nl = text.indexOf('\n', pos);
+    const lineEnd = nl === -1 ? text.length : nl;
+    const line = text.slice(pos, lineEnd);
+    const fence = line.match(FENCE_RE);
+    if (fence) {
+      const marker = fence[2]!;
+      const ch = marker[0]!;
+      if (!fenceLen) {
+        fenceChar = ch;
+        fenceLen = marker.length;
+      } else if (ch === fenceChar && marker.length >= fenceLen && !fence[3]!.trim()) {
+        fenceChar = '';
+        fenceLen = 0;
+      }
+    } else if (!fenceLen && line.trim().length === 0 && nl !== -1) {
+      lastSplit = nl + 1;
+    }
+    if (nl === -1) break;
+    pos = nl + 1;
+  }
+  return lastSplit;
+}
+
+export const AgentMarkdown = React.memo(function AgentMarkdown({
   content,
   className,
   streaming = false,
@@ -81,13 +112,16 @@ export function AgentMarkdown({
     });
   }, []);
   const containerRef = React.useRef<HTMLDivElement>(null);
+  const stableStateRef = React.useRef<{ prefixLen: number; tailNodes: ChildNode[] } | null>(null);
   const latestContentRef = React.useRef(content);
+  const latestStreamingRef = React.useRef(streaming);
   const onSectionsChangeRef = React.useRef(onSectionsChange);
   const lastRenderAtRef = React.useRef(0);
   const lastSectionsSigRef = React.useRef('');
   const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   latestContentRef.current = content;
+  latestStreamingRef.current = streaming;
   onSectionsChangeRef.current = onSectionsChange;
 
   const setRefs = React.useCallback((node: HTMLDivElement | null) => {
@@ -95,13 +129,53 @@ export function AgentMarkdown({
     if (contentRef) contentRef.current = node;
   }, [contentRef]);
 
-  const commitRender = React.useCallback((text: string) => {
+  const commitRender = React.useCallback((text: string, isStreaming = false) => {
     const el = containerRef.current;
     if (!el) return;
-    const draft = el.ownerDocument.createDocumentFragment();
-    if (text) renderMarkdownContent(draft, text);
-    el.replaceChildren(draft);
-    lastRenderAtRef.current = Date.now();
+    if (isStreaming && text && text.length <= MAX_MARKDOWN_LENGTH) {
+      const canSplice = typeof el.appendChild === 'function' && typeof el.removeChild === 'function';
+      const split = canSplice ? findStableMarkdownSplit(text) : 0;
+      if (canSplice && split > 0 && split < text.length) {
+        const doc = el.ownerDocument;
+        let state = stableStateRef.current;
+        if (!state || split < state.prefixLen) {
+          const prefixDraft = doc.createDocumentFragment();
+          renderMarkdownContent(prefixDraft, text.slice(0, split));
+          const tailDraft = doc.createDocumentFragment();
+          renderMarkdownContent(tailDraft, text.slice(split));
+          const tailNodes = Array.from(tailDraft.childNodes ?? tailDraft.children ?? []);
+          el.replaceChildren(prefixDraft, tailDraft);
+          stableStateRef.current = { prefixLen: split, tailNodes };
+        } else {
+          for (const node of state.tailNodes) {
+            if (node.parentNode === el) el.removeChild(node);
+          }
+          if (split > state.prefixLen) {
+            const chunkDraft = doc.createDocumentFragment();
+            renderMarkdownContent(chunkDraft, text.slice(state.prefixLen, split));
+            el.appendChild(chunkDraft);
+            state.prefixLen = split;
+          }
+          const tailDraft = doc.createDocumentFragment();
+          renderMarkdownContent(tailDraft, text.slice(split));
+          state.tailNodes = Array.from(tailDraft.childNodes ?? tailDraft.children ?? []);
+          el.appendChild(tailDraft);
+        }
+        lastRenderAtRef.current = Date.now();
+      } else {
+        stableStateRef.current = null;
+        const draft = el.ownerDocument.createDocumentFragment();
+        renderMarkdownContent(draft, text);
+        el.replaceChildren(draft);
+        lastRenderAtRef.current = Date.now();
+      }
+    } else {
+      stableStateRef.current = null;
+      const draft = el.ownerDocument.createDocumentFragment();
+      if (text) renderMarkdownContent(draft, text);
+      el.replaceChildren(draft);
+      lastRenderAtRef.current = Date.now();
+    }
 
     const notifySections = onSectionsChangeRef.current;
     if (notifySections) {
@@ -127,7 +201,7 @@ export function AgentMarkdown({
         clearTimeout(timerRef.current);
         timerRef.current = null;
       }
-      commitRender(content);
+      commitRender(content, false);
       return;
     }
 
@@ -137,14 +211,14 @@ export function AgentMarkdown({
         clearTimeout(timerRef.current);
         timerRef.current = null;
       }
-      commitRender(content);
+      commitRender(content, true);
       return;
     }
 
     if (timerRef.current === null) {
       timerRef.current = setTimeout(() => {
         timerRef.current = null;
-        commitRender(latestContentRef.current);
+        commitRender(latestContentRef.current, latestStreamingRef.current);
       }, Math.max(0, STREAM_RENDER_INTERVAL_MS - elapsed));
     }
   }, [content, streaming, commitRender]);
@@ -159,4 +233,4 @@ export function AgentMarkdown({
       )}
     />
   );
-}
+});

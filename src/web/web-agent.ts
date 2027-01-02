@@ -93,7 +93,7 @@ export async function runAgentTurn(params: {
   signal?.throwIfAborted();
   const cfg = params.config ?? readWebAiConfig();
   const origin = normalizeAgentProviderOrigin(cfg);
-  const requiresToolReasoning = /(?:^|\/)deepseek-(?:reasoner|v4-pro|v4-flash|flash)$/i.test(cfg.model.trim());
+  const requiresToolReasoning = /(?:^|\/)deepseek-(?:reasoner|r1(?:-[\w.-]+)?|v3\.2(?:-[\w.-]+)?|v4-pro|v4-flash|flash)$/i.test(cfg.model.trim());
   const localRouterHint = await buildLocalRouterHintForAgent(params.userText);
   signal?.throwIfAborted();
   const readAllowedCaseIds = () => {
@@ -201,7 +201,7 @@ export async function runAgentTurn(params: {
     tools: readonly AgentToolDefinition[], callbacks: Parameters<typeof streamAgentCompletion>[3], instruction?: string,
   ) => streamAgentCompletion(
     cfg,
-    fitAgentContext(systemPrompt, modelHistory, replayAgentHistory(workingHistory, origin, requiresToolReasoning), instruction),
+    fitAgentContext(systemPrompt, modelHistory, replayAgentHistory(workingHistory, origin, requiresToolReasoning), instruction, requiresToolReasoning),
     tools,
     callbacks,
     signal,

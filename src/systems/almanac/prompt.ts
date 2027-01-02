@@ -5,16 +5,20 @@ import type { almanacInput } from '../../schemas/index';
 import { DomainError } from '../../core/domain-error-base';
 import type { PromptMeta } from '../../prompt/prompt-meta';
 import { formatSchoolGuidance, type SchoolGuidanceEntry } from '../../prompt/prompt-selection';
-import { formatClassicExcerpts, selectAlmanacClassics } from '../classics/index';
-import { evaluateAlmanacSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
+import { selectAlmanacClassics } from '../classics/almanac';
+import { formatClassicExcerpts } from '../classics/types';
+import { evaluateAlmanacSchoolAlgorithms } from '../school-algorithms/almanac';
+import { formatSchoolAlgorithmSection } from '../school-algorithms/format';
 import { fillTemplate, formatSections, indexBy } from '../shared/declarative';
 import { getVoidBranches, isLiuchong } from '../ganzhi-foundation';
 import { isHuangdaoStar } from '../shichen-facts';
 import { formatPromptInstant } from '../shared/fixed-offset-time';
 import { stripNegatedClauses, stripQuestionBackground } from '../question-context';
-import { buildMethodSituationDigest } from '../situation-digest';
+import { digestAlmanac } from '../situation-digest/almanac';
+import type { DigestRecord } from '../situation-digest/types';
 import { buildAlmanacTopicFocus } from './topic-focus';
 import { classifyAlmanacHoliday } from './adjudication';
+import { MAINLAND_HOLIDAY_MAX_YEAR } from './mainland-holiday';
 import {
   buildAlmanacTopDigest,
   collectParticipantDayConflicts,
@@ -233,7 +237,9 @@ export function renderAlmanacPrompt(
         return `⚠️ 节期提示：${name}（${region}${status}）。地方和机构安排另核。`;
       }
       const holiday = classifyAlmanacHoliday(day);
-      if (holiday) return `⚠️ 节期提示：${holiday}。未计当年调休，办事前核对机构安排。`;
+      const dayYear = Number(day.date.slice(0, 4));
+      if (holiday) return `⚠️ 节期提示：${holiday}。未计当年调休${dayYear > MAINLAND_HOLIDAY_MAX_YEAR ? '（该年官方调休安排尚未收录）' : ''}，办事前核对机构安排。`;
+      if (dayYear > MAINLAND_HOLIDAY_MAX_YEAR && (day.weekday === '星期六' || day.weekday === '星期日')) return '⚠️ 节期提示：该年官方调休安排尚未收录，办事前核对机构安排。';
       if (wantWorkClockNotice && (day.weekday === '星期六' || day.weekday === '星期日')) return '⚠️ 周末提示：办事前核对机构安排。';
       return '';
     })();
@@ -348,7 +354,7 @@ export function renderAlmanacPrompt(
   const calendarWarnings = view.limitations.filter((line) => /香港天文台|历表|相差一天/u.test(line));
   const text = formatSections([
     { title: '黄历择日基础资料', lines: [basis] },
-    { title: '局势要点', lines: buildMethodSituationDigest('almanac', view, question) },
+    { title: '局势要点', lines: digestAlmanac(view as unknown as DigestRecord, question) },
     { title: '历法差异', lines: calendarWarnings },
     { title: '综合择日分级与吉时推荐', lines: recommendationLines },
     { lines: [buildAlmanacTopicFocus(view, question)] },

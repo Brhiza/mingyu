@@ -18,7 +18,7 @@ import {
   namingPromptSelection,
 } from './naming-foundation';
 import { formatSections } from './shared/declarative';
-import { buildMethodSituationDigest } from './situation-digest';
+import { digestChineseNaming } from './situation-digest/naming';
 import { isSmoothNamingSancai } from './naming/sancai';
 import { buildChineseNamingTopicFocus } from './naming/topic-focus';
 
@@ -294,7 +294,7 @@ export function renderChineseNamingPrompt(
   const position = data.input.generationPosition === 'second' ? '名字末字' : '名字首字';
   const characters = new Map<string, Parameters<typeof nameCharacterFacts>[0]>();
   for (const candidate of data.candidates) for (const item of candidate.analysis.chars) characters.set(`${item.isSurname}:${item.char}`, item);
-  const digestLines = buildMethodSituationDigest('chinese-naming', { ...data, relations }, question);
+  const digestLines = digestChineseNaming({ ...data, relations });
   const birthRef = data.birthContext || data.preference.source !== '未指定'
     ? [`五行方向来源：${data.preference.source}。${data.birthContext ? `\n${birthFacts(data.birthContext)}` : ''}`]
     : [];

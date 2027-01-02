@@ -24,9 +24,12 @@ const languageAliases = {
 
 type LanguageBucket = 'zh-hant' | keyof typeof languageAliases | 'other';
 
+const SAFE_OUTPUT_LANGUAGE_RE = /^[\p{L}\p{N} _()/-]+$/u;
+
 export function normalizeOutputLanguage(raw: unknown): string | undefined {
   if (typeof raw !== 'string' || !raw.trim()) return undefined;
   const trimmed = raw.trim();
+  if (trimmed.length > 64 || !SAFE_OUTPUT_LANGUAGE_RE.test(trimmed)) return undefined;
   const lower = trimmed.toLowerCase().replace(/^([a-z]{2})_/, '$1-');
   if (simplifiedAliases.has(lower)) return undefined;
   const traditional = traditionalAliases.get(lower);

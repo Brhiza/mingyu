@@ -248,22 +248,31 @@ export async function buildSectionsAndPrompt(
   const { overview, calendar, baziSummary } = computed;
   const { scopeTitle, calendarWarnings, subjectLabel, factorsMd, personalMd, timelineMd, dayCounts, monthCounts, terms, data } = rendered;
 
-  const [classics, { buildMethodSituationDigest }] = await Promise.all([
-    options?.includeClassics ? import('../classics/index') : undefined,
-    import('../situation-digest'),
+  const yearStem = calendar.ganzhi.year[0];
+  const yearlyMovementFactors: Record<string, string> = reference.yearlyMovementFactor;
+  const movement = computed.scope === 'yearly' && computed.wuyunSummary && yearlyMovementFactors[yearStem];
+  const [classics, { digestFortune }] = await Promise.all([
+    options?.includeClassics
+      ? Promise.all([
+          import('../classics/types'),
+          computed.scope === 'daily' ? import('../classics/almanac') : undefined,
+          baziSummary ? import('../classics/bazi') : undefined,
+          computed.ziweiMajorStars.length ? import('../classics/ziwei') : undefined,
+          movement ? import('../classics/wuyun') : undefined,
+        ])
+      : undefined,
+    import('../situation-digest/fortune'),
   ]);
   let classicsText = '';
   if (classics) {
-    const yearStem = calendar.ganzhi.year[0];
-    const yearlyMovementFactors: Record<string, string> = reference.yearlyMovementFactor;
-    const movement = computed.scope === 'yearly' && computed.wuyunSummary && yearlyMovementFactors[yearStem];
+    const [{ dedupeExcerpts, formatClassicExcerpts }, almanac, bazi, ziwei, wuyun] = classics;
     const excerpts = [
-      ...(computed.scope === 'daily' ? classics.selectAlmanacClassics([calendar.dayOfficer]) : []),
-      ...(baziSummary ? classics.selectBaziClassics(baziSummary.dayMaster ?? '', baziSummary.pattern) : []),
-      ...(computed.ziweiMajorStars.length ? classics.selectZiweiClassics(computed.ziweiMajorStars) : []),
-      ...(movement ? classics.selectWuyunClassics([movement]) : []),
+      ...(almanac ? almanac.selectAlmanacClassics([calendar.dayOfficer]) : []),
+      ...(bazi && baziSummary ? bazi.selectBaziClassics(baziSummary.dayMaster ?? '', baziSummary.pattern) : []),
+      ...(ziwei ? ziwei.selectZiweiClassics(computed.ziweiMajorStars) : []),
+      ...(wuyun && movement ? wuyun.selectWuyunClassics([movement]) : []),
     ];
-    classicsText = classics.formatClassicExcerpts(classics.dedupeExcerpts(excerpts), report.classics, { showEmptyNote: true });
+    classicsText = formatClassicExcerpts(dedupeExcerpts(excerpts), report.classics, { showEmptyNote: true });
   }
 
   const { scope, targetLabel, wuyunSummary, wuyunFacts } = computed;
@@ -375,7 +384,7 @@ export async function buildSectionsAndPrompt(
         ['关注主题', topicDisplay],
       ]),
     },
-    { title: '局势要点', lines: buildMethodSituationDigest('fortune', computed, question).map((line) => (isMinor ? sanitizeMinorRomanceWording(line) : line)) },
+    { title: '局势要点', lines: digestFortune(computed as unknown as Record<string, unknown>).map((line) => (isMinor ? sanitizeMinorRomanceWording(line) : line)) },
     { title: copy.calendar, lines: reference.calendarPrompt[scope].map((line) => fillTemplate(line, calendarValues)) },
     { title: '历法核对', lines: calendarWarnings },
     { title: '分法取证', lines: fortuneSchoolEvidence(computed, options?.schools) },

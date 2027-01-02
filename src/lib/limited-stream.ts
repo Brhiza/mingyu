@@ -1,3 +1,5 @@
+const EMPTY_BYTES = new Uint8Array(0);
+
 export async function readStreamWithLimit(
   stream: ReadableStream<Uint8Array>,
   maxBytes: number,
@@ -29,6 +31,8 @@ export async function readStreamWithLimit(
     signal?.removeEventListener('abort', cancel);
     reader.releaseLock();
   }
+  if (chunks.length === 0) return EMPTY_BYTES;
+  if (chunks.length === 1) return chunks[0]!;
   const out = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) {

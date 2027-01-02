@@ -19,7 +19,8 @@ import { buildPillarFacts, resolveBaziDayHour, resolveBaziTermTimestamp, resolve
 import { historicalReverseYearMonth, reverseMonthWindow, reverseTermYearOffset } from './bazi/reverse-month';
 import { buildBaziReverseCluesBlock } from './bazi/reverse-clues';
 import { buildNatalFacts } from './bazi/natal-facts';
-import { buildMethodSituationDigest } from './situation-digest';
+import { digestBaziReverse } from './situation-digest/birth-search';
+import type { DigestRecord } from './situation-digest/types';
 import { BEIJING_TIMEZONE_HOURS, HOUR_MS as HOUR, civilDateTimeToUtcTimestamp, formatCivilDateTime, parseIsoTimestamp, shiftUtcTimestampByTimezone, getCivilDateTimeAtFixedOffset } from './shared/civil-time';
 
 type Input = z.infer<typeof baziReverseInput>;
@@ -252,7 +253,7 @@ function render(data: Data, question: string) {
     relationParts.push(`${ordered.map((pos) => labels[pos]).join('、')}${stem}：天干同干`);
   }
   const relationLine = relationParts.join('；') || '未见明显干支合冲刑害';
-  const digestLines = buildMethodSituationDigest('bazi-reverse', data, question);
+  const digestLines = digestBaziReverse(data as unknown as DigestRecord);
   const isZiHour = getSixtyCycleIndex(data.input.pillars.hour) % 12 === 0;
   const ziNote = isZiHour && data.input.rules?.ziHourMode !== 'split-zi' ? '（当前按 23:00 换日口径；若原盘按 00:00 换日，23:00–24:00 段日柱归属须另行核对。）' : '';
   const yearSpan = data.input.startYear === data.input.endYear ? `${data.input.startYear}年` : `${data.input.startYear}–${data.input.endYear}年`;

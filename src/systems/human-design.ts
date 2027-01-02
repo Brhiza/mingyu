@@ -353,7 +353,7 @@ export async function calculateHumanDesignData(source: Source, defaultReferenceT
     angleZh: p1.incarnationCross.angleZh,
     personality: p1.personality,
     design: p1.design,
-  }, deriveBodyGraphDefinition);
+  }, deriveBodyGraphDefinition, epoch);
 
   const limitations = reference.limitations.slice(0, birth.coordinateAccuracy === 'user-provided' ? 2 : 3);
 

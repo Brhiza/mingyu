@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import { inputError } from '../../core/domain-error-base';
 import type { ziweiIndependentInput } from '../../schemas/index';
 import { trueSolarTime } from '../astronomy/true-solar';
-import { selectZiweiClassics } from '../classics/index';
+import { selectZiweiClassics } from '../classics/ziwei';
 import { parseQuestionContext, type QuestionTopic } from '../question-context';
 import { resolveIsMinor } from '../minor-guard';
 import { alternateDstClock, previousShichenLongitude, shichenBoundaryMinutes } from '../shared/natal-boundary';

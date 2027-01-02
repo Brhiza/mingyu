@@ -5,9 +5,10 @@ import {
   DIVINATION_RECORDS_STORAGE_KEY,
   PERSONAL_CASES_STORAGE_KEY,
   decodeCompatibilityRecord,
+  decodePersonalCase,
   ensureCaseLocationResolverLoaded,
 } from './case-codec';
-import { CASES_STORE_EVENT, HISTORY_RECORDS_EVENT, exportAllDivinationRecordsForBackup } from './cases-store';
+import { CASES_STORE_EVENT, HISTORY_RECORDS_EVENT, exportAllDivinationRecordsForBackup, readStoredPersonalCaseRows } from './cases-store';
 import { decodeDivinationRecord } from './divination-codec';
 import { getHistoryLocalStorage } from './history-tx';
 import { collectLegacyCases, restoreLegacyActiveCaseId } from './legacy-import/case-converters';
@@ -113,9 +114,14 @@ export async function importLegacySydfDataAsync(
   let legacyKeysCleaned = legacyAiKeysCleared;
 
   if (shouldCleanup) {
-    const canCleanCases =
+    const canCleanCasesBase =
       !failedItems.includes(PERSONAL_CASES_STORAGE_KEY) &&
       personalCasesSkippedCapacity === 0;
+    const storedCaseIds = canCleanCasesBase && cases.length > 0
+      ? new Set(readStoredPersonalCaseRows(storage).map((row) => decodePersonalCase(row)?.id).filter(Boolean))
+      : undefined;
+    const allCasesPersisted = cases.length === 0 || (storedCaseIds !== undefined && cases.every((item) => storedCaseIds.has(item.id)));
+    const canCleanCases = canCleanCasesBase && allCasesPersisted;
     if (canCleanCases && vueInvalidCount === 0) {
       for (const key of [LEGACY_SYDF_CASES_KEY, LEGACY_SYDF_GUANGXING_BIRTH_KEY, LEGACY_SYDF_ACTIVE_CASE_KEY]) {
         if (safeRemove(storage, key)) legacyKeysCleaned = true;

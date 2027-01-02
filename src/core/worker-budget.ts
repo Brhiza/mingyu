@@ -27,7 +27,19 @@ export function createAssetSubrequestBudget() {
 }
 
 function checkCandidatePairs(first: number, second: number) {
-  checkLimit(first > 1 && second > 1 && first * second > 52, '双方出生时间均有多个候选时最多比较 52 组。');
+  checkLimit(first > 1 && second > 1 && first * second > 28, '双方出生时间均有多个候选时最多比较 28 组。');
+}
+
+function checkSynastrySyncYears(input: Record<string, unknown>) {
+  const years = object(input.syncYears);
+  checkLimit(count(years?.endYear, 0) - count(years?.startYear, 1) + 1 > 3, '双盘远端每次最多同步 3 年，请缩小 syncYears 范围。');
+}
+
+const MINGLU_EXPENSIVE_SYSTEMS = ['astrolabe', 'qizheng', 'qimenLifetime', 'vedic', 'humanDesign', 'ziwei'] as const;
+const MINGLU_MULTI_SCHOOL_SYSTEMS = ['ziwei', 'qizheng', 'suyao', 'maya', 'bazhai', 'vedic', 'humanDesign'] as const;
+
+function countMingluSystems(include: unknown, systems: readonly Parameters<typeof includesMingluSystem>[1][]) {
+  return systems.filter((system) => includesMingluSystem(include, system)).length;
 }
 
 export { includesMingluSystem };
@@ -73,15 +85,25 @@ type BudgetCheckContext = {
 };
 type BudgetRule = (ctx: BudgetCheckContext) => void;
 
-function checkUnknownBirthBudget(method: 'bazi' | 'ziwei' | 'bazi-ziwei' | 'minglu', input: Record<string, unknown>) {
-  const birth = object(input.birth);
+function checkUnknownBirthObject(
+  birth: Record<string, unknown> | undefined,
+  options?: { rejectIana?: boolean; rejectIanaMessage?: string },
+) {
   if (!birth || object(birth.clock)?.kind !== 'unknown') return;
   checkLimit(birth.timeStandard === 'true-solar',
     `${birth.timeZoneId ? 'IANA 时区与真太阳时并用' : '真太阳时'}的全天候选，请指定出生时辰或精确时刻。`);
   // Over 26 hours can span a date-line rollback and nearly double the charts.
   checkLimit(unknownCivilWindowHours(birth) > 26, '出生地该民用日期跨越大幅时区回拨，全天候选过多，请指定出生时辰或精确时刻。');
-  // The combined method runs both full-day candidate engines and aligns their results.
-  checkLimit(method === 'bazi-ziwei' && birth.timeZoneId, '八字紫微合参的全天候选使用 IANA 时区时，请选定出生时辰或精确时刻。');
+  if (options?.rejectIana) {
+    checkLimit(Boolean(birth.timeZoneId), options.rejectIanaMessage ?? '全天候选使用 IANA 时区时，请选定出生时辰或精确时刻。');
+  }
+}
+
+function checkUnknownBirthBudget(method: 'bazi' | 'ziwei' | 'bazi-ziwei' | 'minglu', input: Record<string, unknown>) {
+  checkUnknownBirthObject(object(input.birth), {
+    rejectIana: method === 'bazi-ziwei',
+    rejectIanaMessage: '八字紫微合参的全天候选使用 IANA 时区时，请选定出生时辰或精确时刻。',
+  });
 }
 
 function hasActiveChinaDst(birth: Record<string, unknown> | undefined): boolean {
@@ -123,12 +145,18 @@ function checkZiweiBudget(input: Record<string, unknown>) {
 function checkMingluBudget(input: Record<string, unknown>, followup?: FollowupBudgetContext) {
   const birth = object(input.birth);
   const clock = object(birth?.clock)?.kind;
+  const fullDetail = object(input.prompt)?.detailMode === 'full' || object(followup?.prompt)?.detailMode === 'full';
   checkLimit(clock === 'unknown' && (birth?.timeZoneId || birth?.timeStandard === 'true-solar'), '命录全天候选使用 IANA 时区或真太阳时时，请选定出生时辰或精确时刻。');
   checkLimit(clock === 'unknown' && hasActiveChinaDst(birth) && input.gender !== undefined
     && includesMingluSystem(input.include, 'ziwei'), '命录的全天八字和紫微候选使用历史夏令时时，请选定出生时辰，或设置 include.ziwei 为 false。');
-  checkLimit(clock === 'unknown' && input.gender !== undefined && includesMingluSystem(input.include, 'ziwei')
-    && includesMingluSystem(input.include, 'suyao') && includesMingluSystem(input.include, 'maya')
-    && (object(input.prompt)?.detailMode === 'full' || object(followup?.prompt)?.detailMode === 'full'), '命录在出生时辰未知时，请使用精简提示词、关闭 include.all 或选定出生时辰。');
+  checkLimit(clock === 'unknown' && input.gender !== undefined
+    && countMingluSystems(input.include, MINGLU_MULTI_SCHOOL_SYSTEMS) >= 3
+    && fullDetail, '命录在出生时辰未知时，请使用精简提示词、关闭 include.all 或选定出生时辰。');
+  const targetBirth = birth ?? object(input.birthRange);
+  const usesVariableClock = Boolean(targetBirth?.timeZoneId || hasActiveChinaDst(targetBirth) || targetBirth?.timeStandard === 'true-solar');
+  checkLimit(usesVariableClock && input.timelineYear !== undefined && fullDetail
+    && countMingluSystems(input.include, MINGLU_EXPENSIVE_SYSTEMS) >= 4,
+    '命录在变时钟且开启流月时间线（timelineYear）时，请使用精简提示词、关闭部分术数，或关闭 timelineYear。');
   checkUnknownBirthBudget('minglu', input);
 }
 
@@ -141,7 +169,10 @@ function checkAlmanacBudget({ input, followup }: BudgetCheckContext) {
   const page = object(input.page);
   const offset = count(page?.offset, 0);
   const days = page ? Math.min(total - offset, count(page.limit, 7)) : total;
-  const participants = Array.isArray(input.participants) ? input.participants.length : 0;
+  const participants = Array.isArray(input.participants) ? input.participants : [];
+  for (const participant of participants) {
+    checkUnknownBirthObject(object(object(participant)?.birth));
+  }
   const moonPhase = input.includeMoonPhase === true;
   const originalPrompt = object(input.prompt);
   const prompt = followup?.prompt === undefined ? originalPrompt : object(followup.prompt);
@@ -154,8 +185,8 @@ function checkAlmanacBudget({ input, followup }: BudgetCheckContext) {
   }).length : days;
   // Preserve the existing full follow-up allowance on an unpaginated compact result.
   const fullLimit = followup && !page && originalPrompt?.detailMode !== 'full' ? 8 : 7;
-  const cost = participants * (1 + days + (input.includeBaziMatch === true ? 3 : 0));
-  checkLimit(days > (moonPhase ? 7 : 21) || (prompt?.detailMode === 'full' && expandedDays > fullLimit) || cost > 48, '黄历请使用 page.offset 与 page.limit 分页，开启月相、完整详情或加入多人时请减小每页天数。');
+  const cost = participants.length * (1 + days + (input.includeBaziMatch === true ? 3 : 0));
+  checkLimit(days > (moonPhase ? 7 : 21) || (prompt?.detailMode === 'full' && expandedDays > fullLimit) || cost > 36, '黄历请使用 page.offset 与 page.limit 分页，开启月相、完整详情或加入多人时请减小每页天数。');
 }
 
 function checkQizhengBudget(method: 'qizheng' | 'qizheng-range', input: Record<string, unknown>, merged: boolean) {
@@ -163,7 +194,8 @@ function checkQizhengBudget(method: 'qizheng' | 'qizheng-range', input: Record<s
   const period = input.periodEvents === true;
   if (period) checkRemoteQizhengPeriodWindow(flow);
   if (method !== 'qizheng-range') return;
-  const limit = remoteQizhengRangePageSize(input);
+  const baseLimit = remoteQizhengRangePageSize(input);
+  const limit = merged && period && flow?.kind === 'year' ? Math.max(baseLimit, 2) : baseLimit;
   // Archived pages may omit pageSize and keep the local default.
   if (!period || flow?.kind === 'day' || flow?.kind === 'instant' || flow?.kind === 'year') {
     checkLimit(rangePageSeconds(input, defaultQizhengRangePageSize({ periodEvents: period }), merged) > limit,
@@ -195,7 +227,18 @@ const budgetRules: Partial<Record<Method, BudgetRule>> = {
     checkLimit(count(input.endYear, 0) - count(input.startYear, 1) + 1 > (input.longitude === undefined ? 600 : 300), '四柱反推每次最多查询 600 年；真太阳时最多 300 年。');
   },
   bazi: ({ input }) => checkUnknownBirthBudget('bazi', input),
+  'bazi-synastry': ({ input }) => {
+    checkSynastrySyncYears(input);
+    checkUnknownBirthObject(object(input.person1));
+    checkUnknownBirthObject(object(input.person2));
+  },
   ziwei: ({ input }) => checkZiweiBudget(input),
+  'ziwei-synastry': ({ input }) => {
+    checkSynastrySyncYears(input);
+    checkUnknownBirthObject(object(object(input.person1)?.birth));
+    checkUnknownBirthObject(object(object(input.person2)?.birth));
+  },
+  fortune: ({ input }) => checkUnknownBirthObject(object(input.birth)),
   'bazi-ziwei': ({ input }) => checkUnknownBirthBudget('bazi-ziwei', input),
   minglu: ({ input, followup }) => checkMingluBudget(input, followup),
   'character-query': ({ input }) => {
@@ -221,7 +264,7 @@ export function remoteQizhengRangePageSize(source: unknown): number {
   const birth = object(input?.birth);
   const flow = object(input?.flow);
   if (input?.periodEvents === true) {
-    return flow?.kind === 'year' && (!birth?.timeZoneId || object(input.options)?.nodeModel === 'mean') ? 2 : 1;
+    return flow?.kind === 'year' && object(input.options)?.nodeModel === 'mean' ? 2 : 1;
   }
   if (flow) return 6;
   return birth?.timeZoneId || birth?.timeStandard === 'true-solar' ? 10 : 12;
@@ -286,11 +329,11 @@ export function includesMingluAsteroids(source: unknown): boolean {
 }
 
 function includesFullMingluNatal(input: Record<string, unknown>) {
-  const expensiveSystems = ['astrolabe', 'qizheng', 'qimenLifetime', 'vedic', 'humanDesign', 'ziwei'] as const;
+  const enabledExpensiveCount = countMingluSystems(input.include, MINGLU_EXPENSIVE_SYSTEMS);
   const preciseOrEstimated = object(object(input.birth)?.clock)?.kind === 'exact'
     || (input.estimateAtMidpoint === true && Boolean(object(input.birthRange)));
   return Boolean(input.location && input.gender && preciseOrEstimated
-    && expensiveSystems.every((system) => includesMingluSystem(input.include, system)));
+    && includesMingluSystem(input.include, 'astrolabe') && enabledExpensiveCount >= 3);
 }
 
 export function checkRemoteMingluCompactBudget(source: unknown, prompt: unknown) {

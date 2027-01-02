@@ -1,4 +1,5 @@
 import { writeFile } from 'node:fs/promises';
+import { APP_VERSION } from './app-version';
 import { type Method } from './core';
 import { getPromptCatalog } from './catalog';
 import { enabledMethods } from './core/enabled-methods';
@@ -81,6 +82,10 @@ async function emitOutput(
 async function executeCliArgs(argv: string[], io: CliRunIo): Promise<void> {
   const writeStdout = io.stdout ?? ((chunk: string) => process.stdout.write(chunk));
   const { command, positionals, flags } = parseArgs(argv);
+  if (command === 'version') {
+    writeStdout(`${APP_VERSION}\n`);
+    return;
+  }
   if (!command || command === 'help' || flagBool(flags, 'help')) {
     writeStdout(`${buildHelpText()}\n`);
     return;
@@ -184,8 +189,6 @@ async function executeCliArgs(argv: string[], io: CliRunIo): Promise<void> {
 
     return emitOutput(await executeReprompt({ request, enabled }), flags, writeStdout);
   }
-
-  throw new DomainError('INPUT_VALIDATION_ERROR', `未知命令：${command}。运行 --help 查看可用命令。`, { path: '' });
 }
 
 export async function runCli(argv: string[], io: CliRunIo = {}): Promise<number> {

@@ -1,7 +1,7 @@
-import { getBeijingYear } from '../systems/shared/fixed-offset-time';
+import { getBeijingYear, getCivilDateTimeAtFixedOffset } from '../systems/shared/fixed-offset-time';
 import { getSlotExtractor, type ExtractedSlotSpan } from './runtime-hook';
-import { LUNAR_MARKER_RE } from './chinese-time-patterns';
-import { parseCalendarNumber, replaceChineseYears } from './text-patterns';
+import { DATE_QUERY_SUFFIX, LUNAR_MARKER_RE } from './chinese-time-patterns';
+import { isRealGregorianDate, parseCalendarNumber, replaceChineseYears } from './text-patterns';
 import type { ExtractedBirthProfile, ExtractedBirthResult, ExtractedBirthTimeKind, PartnerBirthHint } from './birth-extractor';
 
 interface MergerHooks {
@@ -113,6 +113,14 @@ type ParsedBirthDateFields = {
   isLeapMonth?: boolean;
 };
 
+function isValidBirthCalendarDate(year: number, month: number, day: number, isLunar: boolean): boolean {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  if (isLunar) return true;
+  if (!isRealGregorianDate(year, month, day)) return false;
+  const today = getCivilDateTimeAtFixedOffset(new Date(), 8);
+  return year < today.year || (year === today.year && (month < today.month || (month === today.month && day <= today.day)));
+}
+
 function parseColloquialBirthDate(
   dateText: string,
   relAgeText: string | undefined,
@@ -128,11 +136,13 @@ function parseColloquialBirthDate(
 
   for (const [pat, month, day] of SOLAR_FESTIVALS) {
     if (pat.test(clean)) {
+      if (!isValidBirthCalendarDate(year, month, day, explicitLunar)) return undefined;
       return { year, month, day, calendarType: explicitLunar ? ('lunar' as const) : ('solar' as const) };
     }
   }
   for (const [pat, month, day] of LUNAR_FESTIVALS) {
     if (pat.test(clean)) {
+      if (!isValidBirthCalendarDate(year, month, day, !explicitSolar)) return undefined;
       return { year, month, day, calendarType: explicitSolar ? ('solar' as const) : ('lunar' as const) };
     }
   }
@@ -141,23 +151,27 @@ function parseColloquialBirthDate(
   if (iso) {
     const m = Number(iso[2]);
     const d = Number(iso[3]);
-    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+    if (isValidBirthCalendarDate(year, m, d, explicitLunar)) {
       return { year, month: m, day: d, calendarType: explicitLunar ? ('lunar' as const) : ('solar' as const) };
     }
   }
 
-  const compact = /(?:19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/.exec(clean);
+  const compact = /(?<!\d)((?:19|20)\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?!\d)/.exec(clean);
   if (compact) {
-    return {
-      year,
-      month: Number(compact[1]),
-      day: Number(compact[2]),
-      calendarType: explicitLunar ? ('lunar' as const) : ('solar' as const),
-    };
+    const m = Number(compact[2]);
+    const d = Number(compact[3]);
+    if (isValidBirthCalendarDate(year, m, d, explicitLunar)) {
+      return {
+        year,
+        month: m,
+        day: d,
+        calendarType: explicitLunar ? ('lunar' as const) : ('solar' as const),
+      };
+    }
   }
 
   const cnDate =
-    /(闰|润)?\s*(\d{1,2}|正|冬|腊|[一二三四五六七八九十]{1,2})\s*月\s*(\d{1,2}|初[一二三四五六七八九十]|廿[一二三四五六七八九]?|三十|[一二三四五六七八九十]{1,3})\s*[日号]?/.exec(
+    /(闰|润)?\s*(\d{1,2}|正|冬|腊|[一二三四五六七八九十]{1,2})\s*月\s*(\d{1,2}|初[一二三四五六七八九十]|廿[一二三四五六七八九]?|三十一?|[一二三四五六七八九十]{1,3})\s*[日号]?/.exec(
       clean.replace(BARE_CN2_YEAR_RE, '').replace(/^\d{2,4}\s*年?/, ''),
     );
   if (cnDate) {
@@ -167,7 +181,7 @@ function parseColloquialBirthDate(
       (explicitLunar || leap || /^[正冬腊]$/.test(cnDate[2]!) || /^(?:初|廿)/.test(cnDate[3]!));
     const month = parseCalendarNumber(cnDate[2]!, isLunar);
     const day = parseCalendarNumber(cnDate[3]!, isLunar);
-    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+    if (isValidBirthCalendarDate(year, month, day, isLunar)) {
       return {
         year,
         month,
@@ -181,9 +195,19 @@ function parseColloquialBirthDate(
   return undefined;
 }
 
-const QUERY_DATE_SUFFIX_RE = /^\s*(?:这[两二]天)?(?:的)?\s*(?:运势|流[日月年]|(?:财|事业|学业|桃花|健康|感情)运)/;
 const QUERY_DATE_PREFIX_RE = /(?:复盘|回看|预测|测算|查看)\s*$/;
 const BIRTH_DATE_GUARD_RE = /(?:出生|生人|生的|生于|生在|八字|星盘|紫微|命盘|合盘|农历|阳历|阴历|公历)/;
+const SINGLE_ASCII_LOC_RE = /^[A-Za-z0-9]$/;
+const NON_PLACE_EVENT_RE = /(?:分手|复合|离婚|结婚|领证|订婚|入职|离职|跳槽|辞职|裁员|被裁|失业|出差|买房|卖房|提车|手术|住院|认识|在一起|搬家|乔迁|签约|面试|相亲|开业|动土|装修|考试|考研|考公|升职|加薪|创业|怀孕|生娃|失恋|吵架|冷战|出轨|运势|合婚|合盘|八字|紫微|星盘|塔罗|奇门|六爻|梅花|怎么|什么|可以|适合|事业|感情|财运|学业|健康)/;
+const LOC_PREFIX_RE = /^(?:出生[在于]?|生[在于]|老家在?|来自)\s*/;
+
+function resolveSlotPlace(rawLoc: string | undefined, hooks: MergerHooks) {
+  if (!rawLoc) return {};
+  const cleanLoc = rawLoc.replace(LOC_PREFIX_RE, '').trim();
+  if (cleanLoc.length < 2 || SINGLE_ASCII_LOC_RE.test(cleanLoc) || NON_PLACE_EVENT_RE.test(cleanLoc)) return {};
+  const resolved = hooks.findPlace(cleanLoc, cleanLoc);
+  return resolved.latitude !== undefined ? resolved : {};
+}
 
 function isRejectedQueryDateSpan(
   sp: ExtractedSlotSpan,
@@ -193,15 +217,17 @@ function isRejectedQueryDateSpan(
   if (rejectedRanges?.some((r) => sp.start < r.end && sp.end > r.start)) return true;
   const before = text.slice(Math.max(0, sp.start - 16), sp.start);
   const after = text.slice(sp.end, Math.min(text.length, sp.end + 20));
-  if (BIRTH_DATE_GUARD_RE.test(before) || BIRTH_DATE_GUARD_RE.test(after)) return false;
-  return QUERY_DATE_SUFFIX_RE.test(after) || QUERY_DATE_PREFIX_RE.test(before);
+  const clauseBefore = before.split(/[，,。；;！？!?\n]/).pop() ?? '';
+  if (BIRTH_DATE_GUARD_RE.test(clauseBefore) || BIRTH_DATE_GUARD_RE.test(after)) return false;
+  return DATE_QUERY_SUFFIX.test(after) || QUERY_DATE_PREFIX_RE.test(before);
 }
 
 function groupSpansByPerson(
   spans: readonly ExtractedSlotSpan[],
   text: string,
-  rejectedRanges?: ReadonlyArray<{ start: number; end: number }>,
+  hooks: MergerHooks,
 ): { groups: PersonSlotGroup[]; questions: string[] } {
+  const rejectedRanges = hooks.rejectedDateRanges;
   const groups: PersonSlotGroup[] = [];
   const questions: string[] = [];
   const ensureCurrent = (): PersonSlotGroup => {
@@ -242,7 +268,7 @@ function groupSpansByPerson(
     } else if (sp.type === 'TIME' && !cur.time) {
       cur.time = sp.text;
     } else if (sp.type === 'LOC' && !cur.loc) {
-      cur.loc = sp.text;
+      if (resolveSlotPlace(sp.text, hooks).latitude !== undefined) cur.loc = sp.text;
     } else if (sp.type === 'GENDER' && !cur.gender) {
       cur.gender = sp.text;
     } else if (sp.type === 'NAME' && !cur.name) {
@@ -276,7 +302,7 @@ export function enrichBirthResultWithSlotNer(
   const spans = extractor(text);
   if (!spans.length) return base;
 
-  const { groups, questions } = groupSpansByPerson(spans, text, hooks.rejectedDateRanges);
+  const { groups, questions } = groupSpansByPerson(spans, text, hooks);
   const refYear = getBeijingYear();
   let p1Year: number | undefined = base.profiles[0]?.year;
 
@@ -292,8 +318,7 @@ export function enrichBirthResultWithSlotNer(
       if (idx === 1 || PARTNER_ROLE_RE.test(grp.role ?? '')) {
         const hintYear = parseYearFromText(grp.date ?? '', grp.relAge, p1Year, refYear);
         const hintGender = resolveGenderFromGroup(grp, hooks);
-        const hintLoc = grp.loc?.replace(/^(?:出生[在于]?|生[在于]|老家在?|来自)\s*/, '').trim();
-        const hintPlace = hintLoc ? hooks.findPlace(hintLoc, hintLoc) : {};
+        const hintPlace = resolveSlotPlace(grp.loc, hooks);
         if ((hintYear && hintYear >= 1900 && hintYear <= refYear) || hintGender || hintPlace.birthPlace) {
           partnerHint = {
             ...(hintYear && hintYear >= 1900 && hintYear <= refYear && { year: hintYear }),
@@ -308,8 +333,7 @@ export function enrichBirthResultWithSlotNer(
 
     const gender = resolveGenderFromGroup(grp, hooks);
     const clock = grp.time ? hooks.detectTime(grp.time) : { timeKind: 'unknown' as const, timeIndex: 'unknown' as const };
-    const cleanLoc = grp.loc?.replace(/^(?:出生[在于]?|生[在于]|老家在?|来自)\s*/, '').trim();
-    const place = cleanLoc ? hooks.findPlace(cleanLoc, cleanLoc) : {};
+    const place = resolveSlotPlace(grp.loc, hooks);
     const name = grp.name;
     const roleIdx = groups.length > 1 ? idx : undefined;
     const fields = { ...parsedDate, ...clock, ...place, ...(name && { name }), ...(gender && { gender }) };

@@ -322,3 +322,39 @@ test('runLocalAgentPlan 对纯问题仅调用一次端侧多任务推理，并�
     registerMultiTaskPredictor(original);
   }
 });
+
+test('2027 问事日期、农历初十、英文词防误触发、Slot NER 长度/Emoji 与户型图异常输入防护', async () => {
+  const { matchExplicitMethod } = await import('../../src/router-model/feature-intents');
+  const { extractSlots } = await import('../../src/router-model/slot-ner-inference');
+  const { preprocessRgbaToInput } = await import('../../src/app/components/fengshui/floorplan-vision-ops');
+
+  // 未来问事/择日日期及非法历日不被误提为生辰
+  assert.equal(extractBirthProfiles('2027年3月15日适不适合签约合作').profiles.length, 0);
+  assert.equal(extractBirthProfiles('2027年5月10日搬家好不好').profiles.length, 0);
+  assert.equal(extractBirthProfiles('1995年2月31日男').profiles.length, 0);
+  assert.equal(extractBirthProfiles('2026年12月20日去相亲能成吗').profiles.length, 0);
+
+  // 农历初十可正确提取（即使未依赖 Slot NER）
+  const chushi = extractBirthProfiles('1995年农历正月初十下午3点北京');
+  assert.equal(chushi.profiles.length, 1);
+  assert.equal(chushi.profiles[0]?.month, 1);
+  assert.equal(chushi.profiles[0]?.day, 10);
+
+  // 英文日常词不误触发，否定句不绕过
+  assert.equal(matchExplicitMethod('fortune 500公司offer选哪个', 'fortune 500公司offer选哪个'), null);
+  assert.equal(matchExplicitMethod('学Maya 3D建模有前途吗', '学maya 3d建模有前途吗'), null);
+  assert.equal(matchExplicitMethod('google calendar日程老冲突怎么办', 'google calendar日程老冲突怎么办'), null);
+  assert.equal(matchExplicitMethod('不看tarot，用六爻看看', '不看tarot,用六爻看看'), 'liuyao');
+
+  // Emoji 不劈裂代理对，超长文本不崩且快速截断
+  const emojiSlots = extractSlots('😀我九五腊月初八在衡阳生');
+  assert.ok(emojiSlots.every((sp) => !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(sp.text)));
+  const longText = '测'.repeat(5200);
+  const t0 = Date.now();
+  extractSlots(longText);
+  assert.ok(Date.now() - t0 < 1000, '超长文本 Slot NER 应在 1s 内返回');
+
+  // 户型视觉畸形缓冲区拒绝推理
+  assert.throws(() => preprocessRgbaToInput(new Uint8Array(10), 100, 100), /不完整/);
+  assert.throws(() => preprocessRgbaToInput(new Uint8Array(0), 0, 100), /尺寸无效/);
+});

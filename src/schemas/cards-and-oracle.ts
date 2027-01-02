@@ -52,7 +52,7 @@ export const sanshanShengbeiInput = z.object({
   divinationTime: isoTime.optional(),
   sanshanShengbei: z.object({
     method: z.enum(['random', 'manual', 'interactive']).optional().describe('起局方式：random 为按物理概率随机掷筶（默认）；manual / interactive 为手工或交互掷得四筶。'),
-    casts: z.tuple([beiKindSchema, beiKindSchema, beiKindSchema, beiKindSchema]).optional().describe('依次为巾山位、明山位、独山位、巡境位四筶结果（sacred/laugh/yin）。'),
+    casts: z.array(beiKindSchema).length(4).optional().describe('依次为巾山位、明山位、独山位、巡境位四筶结果（sacred/laugh/yin）。'),
     recasts: z.array(z.object({
       slot: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
       throws: z.array(beiKindSchema).min(1).max(MAX_RECASTS),
@@ -96,7 +96,7 @@ export const zhugeInput = z.object({
   zhuge: z.object({
     method: z.enum(['text', 'numbers', 'coins']).optional().describe('起卦方式：text（汉字三字取数，默认）、numbers（三组数字取签）、coins（五枚铜钱起卦，对应三十二课）。'),
     text: z.string().trim().refine((value) => [...value].length === 3, '汉字取签需输入恰好三个汉字').optional().describe('method=text 时提供的三个汉字，须收录在当前康熙笔画资料中。'),
-    numbers: z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative(), z.number().int().nonnegative()]).optional().describe('method=numbers 时提供的三个非负整数（各自取个位合算第 1–384 签）。'),
+    numbers: z.array(z.number().int().nonnegative()).length(3).optional().describe('method=numbers 时提供的三个非负整数（各自取个位合算第 1–384 签）。'),
     pattern: z.string().trim().regex(/^[●○阳阴正反公字10]{5}$/u, '五枚铜钱需按顺序输入五个阴阳结果').optional().describe('method=coins 时五枚铜钱结果，可用 ●○、阳阴、正反、公字或 10；省略则随机投掷。'),
   }).strict().superRefine((value, ctx) => {
     const mode = value.method ?? (value.pattern !== undefined ? 'coins' : value.numbers !== undefined ? 'numbers' : 'text');

@@ -64,6 +64,7 @@ try {
 async function checkAll() {
   const tsc = fileURLToPath(import.meta.resolve('typescript/bin/tsc'));
   await runStep('typecheck', process.execPath, [tsc, '--noEmit']);
+  await runStep('check:character-data', process.execPath, ['scripts/check-character-data.mjs']);
   await runStep('test', process.execPath, ['scripts/run-tests.mjs', '--full-delivery']);
   await runStep('build:cli', process.execPath, [
     viteBin,
@@ -84,6 +85,7 @@ async function checkAll() {
   ]);
   await runStep('check:mcp-profile', process.execPath, ['scripts/check-mcp-profile.mjs']);
   await runStep('check:worker-profile', process.execPath, ['--import', 'tsx', 'scripts/check-worker-profile.mjs']);
+  await runStep('verify-cli-presets', process.execPath, ['scripts/verify-cli-presets.mjs']);
 
   await runStep('check:delivery-profile', process.execPath, ['scripts/check-delivery-profile.mjs']);
 
@@ -93,13 +95,20 @@ async function checkAll() {
   const preview = spawn(
     process.execPath,
     [viteBin, 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
-    { cwd: workspace, stdio: 'ignore', detached: process.platform !== 'win32' },
+    { cwd: workspace, stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32' },
   );
+  let previewStderr = '';
+  preview.stderr?.setEncoding('utf8').on('data', (chunk) => {
+    previewStderr = (previewStderr + chunk).slice(-4096);
+  });
   let previewError;
   preview.once('error', (error) => { previewError = error; });
 
   try {
-    await waitForServerReady(origin, preview, () => previewError);
+    await waitForServerReady(origin, preview, () => previewError).catch((error) => {
+      const detail = previewStderr.trim();
+      throw detail ? new Error(`${error.message}\n预览服务 stderr：\n${detail}`) : error;
+    });
     await runStep('check:browser-ai', process.execPath, ['scripts/check-browser-ai.mjs'], {
       MINGYU_BROWSER_TEST_URL: origin,
     });

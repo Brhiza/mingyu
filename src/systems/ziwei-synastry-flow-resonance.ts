@@ -155,8 +155,12 @@ export function computeZiweiSynastryFlowResonances(params: {
           if (!star || !br) return [];
           const pal = otherMeta.palaces.find((p) => p.earthlyBranch === br);
           const opp = pal ? otherMeta.palaces[(pal.index + 6) % 12] : undefined;
-          if (opp && (opp.name === '官禄' || opp.name === '财帛')) return [`${star}${mut}直冲${otherName}本${opp.name}(${opp.earthlyBranch})`];
-          if (pal && (pal.name === '官禄' || pal.name === '财帛') && mut !== '忌') return [`${star}${mut}入${otherName}本${pal.name}(${pal.earthlyBranch})`];
+          if (opp && (opp.name === '官禄' || opp.name === '财帛')) {
+            return [mut === '忌'
+              ? `${star}${mut}直冲${otherName}本${opp.name}(${opp.earthlyBranch})`
+              : `${star}${mut}拱照${otherName}本${opp.name}(${opp.earthlyBranch})`];
+          }
+          if (pal && (pal.name === '官禄' || pal.name === '财帛')) return [`${star}${mut}入${otherName}本${pal.name}(${pal.earthlyBranch})`];
           return [];
         });
     for (const { year, key, span } of periods) {

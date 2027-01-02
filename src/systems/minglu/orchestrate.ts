@@ -1,4 +1,4 @@
-import { nowWholeSecondIso } from '../../core/whole-second-iso';
+import { nowWholeSecondIso, toWholeSecondIso } from '../../core/whole-second-iso';
 import rules from '../data/minglu-copy.json';
 import { mayaShichen } from '../maya/birth-time';
 import { isChinaHistoricalDstZone, lunarToCivilDate, resolveBirthClock } from '../birth-time';
@@ -125,7 +125,7 @@ export async function calculateMinglu(
   const preResolvedBirth = readExactBirthClock(birth);
   const currentTimestamp = currentTime ? parseIsoTimestamp(currentTime) : NaN;
   const candidateBaziRef = !referenceTime && Number.isFinite(currentTimestamp)
-    ? new Date(Math.floor(currentTimestamp / 1000) * 1000).toISOString().replace('.000Z', 'Z')
+    ? toWholeSecondIso(currentTimestamp)
     : referenceTime;
   const candidateBaziRefTs = candidateBaziRef ? parseIsoTimestamp(candidateBaziRef) : Number.NaN;
   const baziReferenceTime = candidateBaziRef && (

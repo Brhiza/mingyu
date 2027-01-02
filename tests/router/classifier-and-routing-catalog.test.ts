@@ -5,6 +5,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { methodIds, methodLabels, type Method } from '../../src/method-meta';
 import { CLASSIFIER_METHODS, METHOD_LABELS, recommendMethods } from '../../src/router-model/index';
+import '../../src/router-model/neural-engine';
 import { runLocalAgentPlan } from '../../src/router-model/local-agent';
 import { DEFAULT_BROWSER_DISABLED_ROUTER_METHODS, EXCLUDED_ROUTER_METHODS, ROUTER_METHOD_CATALOG } from '../../src/router-model/local-preferences';
 import { CompassOverlaySvg } from '../../src/app/components/fengshui/CompassOverlaySvg';

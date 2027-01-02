@@ -43,6 +43,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
       break;
     }
     if (token === '-h') { setFlag('help', true); continue; }
+    if (token === '-v') { setFlag('version', true); continue; }
     if (!token.startsWith('--')) {
       if (token.startsWith('-') && token !== '-') {
         throw new DomainError('INPUT_VALIDATION_ERROR', `未知选项：${token}。`, { path: '' });
@@ -69,10 +70,16 @@ export function parseArgs(argv: string[]): ParsedArgs {
   }
 
   const [command, ...rest] = positionals;
-  if (command && command !== 'help' && !Object.hasOwn(commandValues, command)) {
-    throw new DomainError('INPUT_VALIDATION_ERROR', `未知命令：${command}。`, { path: '' });
+  if (flagBool(flags, 'version') && !command) {
+    return { command: 'version', positionals: [], flags };
   }
-  const allowed = new Set(['help', 'pretty', ...commonValues, ...(commandValues[command ?? ''] ?? []),
+  if (command === 'help' || flagBool(flags, 'help')) {
+    return { command: 'help', positionals: rest, flags };
+  }
+  if (command && !Object.hasOwn(commandValues, command)) {
+    throw new DomainError('INPUT_VALIDATION_ERROR', `未知命令：${command}。运行 --help 查看可用命令。`, { path: '' });
+  }
+  const allowed = new Set(['help', 'version', 'pretty', ...commonValues, ...(commandValues[command ?? ''] ?? []),
     ...(Object.hasOwn(commandBooleans, command ?? '') ? commandBooleans[command!] : [])]);
   for (const key of flags.keys()) {
     if (!allowed.has(key)) {
@@ -182,6 +189,10 @@ export async function resolveJsonInput(
   if (inputFile) return JSON.parse(await readCliFile(inputFile, '输入文件'));
   const inline = flagString(flags, 'input') ?? positionalJson;
   if (inline !== undefined) return JSON.parse(inline === '-' ? await readStdin() : inline);
+  const explicitStdin = flags.get('stdin');
+  if (explicitStdin === false) {
+    throw new DomainError('INPUT_VALIDATION_ERROR', '已通过 --stdin=false 禁用标准输入，请改用 --input 或 --input-file。', { path: 'input' });
+  }
   if (flagBool(flags, 'stdin') || stdinText !== undefined || !process.stdin.isTTY) {
     const text = (await readStdin()).trim();
     if (text) return JSON.parse(text);

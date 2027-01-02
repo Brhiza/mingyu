@@ -4,10 +4,10 @@ import { formatPromptQuestion } from '../prompt/prompt-question';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import { qimenFactsSection } from './qimen/prompt-facts';
 import { describeRangeTimeStandard, matchesDivinationRangeSnapshot, renderDivinationRangePrompt } from './divination-range';
-import { qimenPointSnapshotSchema, rangeBranchesSchema } from '../prompt/reprompt/contract';
-import { fromZodError } from '../core/domain-error';
+import { DomainError } from '../core/domain-error-base';
 import { buildQimenTomorrowNote, estimateYingQi } from './qimen/ying-qi';
-import { resolveQimenMatterFocus } from './situation-digest/qimen';
+import { digestQimen, resolveQimenMatterFocus } from './situation-digest/qimen';
+import type { DigestRecord } from './situation-digest/types';
 import type { z } from 'zod';
 import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
 import { computeQimen } from './qimen/compute';
@@ -16,17 +16,15 @@ import { formatQimenPatternRelations, analyzeQimenPatternRelations } from './qim
 import type { QimenData } from './qimen/types';
 import type { qimenInput } from '../schemas/index';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
-import { evaluateQimenSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
+import { formatSchoolAlgorithmSection } from './school-algorithms/format';
+import { evaluateQimenSchoolAlgorithms } from './school-algorithms/qimen';
 import { generateQimenRange, type QimenRange } from './qimen/range';
 import reference from './qimen-reference.json';
-import {
-  formatClassicExcerpts,
-  selectQimenClassics,
-} from './classics/index';
+import { selectQimenClassics } from './classics/qimen';
+import { formatClassicExcerpts } from './classics/types';
 import { qimenRangeClock } from './qimen/range-clock';
 import { formatFixedTimezoneOffset } from './shared/civil-time';
 import { getTongzongDayComparison } from './qimen/year-month';
-import { buildMethodSituationDigest } from './situation-digest';
 import { findQimenDoor, findQimenStar } from './qimen/palace';
 import { buildQimenTopicFocusBlock } from './qimen/topic-focus';
 import {
@@ -117,7 +115,7 @@ function buildPrompt(data: QimenData, question: string, options: Options, includ
   const compactBoard = !options?.includeClassics;
   const rawSeason = seasonalityText(data);
   const season = compactBoard ? rawSeason.replace('耗力而不失主权', '克令耗力、主动推进易受掣肘') : rawSeason;
-  const digestLines = buildMethodSituationDigest('qimen', compactBoard ? { ...data, compactPrompt: true } : data, question);
+  const digestLines = digestQimen((compactBoard ? { ...data, compactPrompt: true } : data) as unknown as DigestRecord);
   const rawPatternRelations = [
     formatQimenPatternRelations(data, { compact: compactBoard }),
     buildQimenInnerOuterAndFourHarmsSummary(data, compactBoard),
@@ -288,14 +286,50 @@ function rangePrompt(range: QimenRange, question: string, options: Options) {
   return { text, branches };
 }
 
-const savedRangeBranches = rangeBranchesSchema(qimenPointSnapshotSchema);
+const QIMEN_TIMESTAMP_LIMIT = 8.64e15;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function isBranchTimestamp(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value)
+    && value >= -QIMEN_TIMESTAMP_LIMIT && value <= QIMEN_TIMESTAMP_LIMIT;
+}
+
+function assertValidQimenRangeBranches(branches: unknown): void {
+  function reject(path: string, message: string): never {
+    throw new DomainError('INPUT_VALIDATION_ERROR', message, { path });
+  }
+  if (!Array.isArray(branches) || branches.length < 1) {
+    reject('result.data.branches', '奇门范围分支必须为非空数组。');
+  }
+  for (let i = 0; i < branches.length; i++) {
+    const prefix = `result.data.branches.${i}`;
+    const branch = branches[i];
+    if (!isPlainObject(branch)) reject(prefix, '奇门范围分支必须为对象。');
+    const { startTimestamp, endTimestamp, endExclusive, data } = branch;
+    if (!isBranchTimestamp(startTimestamp)) reject(`${prefix}.startTimestamp`, '分支起始时间戳无效。');
+    if (!isBranchTimestamp(endTimestamp)) reject(`${prefix}.endTimestamp`, '分支结束时间戳无效。');
+    if (endExclusive !== true) reject(`${prefix}.endExclusive`, '分支终点必须为不含（endExclusive: true）。');
+    if (!(startTimestamp < endTimestamp)) {
+      reject(`${prefix}.endTimestamp`, '分支结束时间必须晚于起始时间。');
+    }
+    if (!isPlainObject(data)) reject(`${prefix}.data`, '奇门范围分支盘面必须为对象。');
+    if (!isBranchTimestamp(data.timestamp)) reject(`${prefix}.data.timestamp`, '奇门范围分支盘面时间戳无效。');
+    if (!Array.isArray(data.jiuGongGe) || !data.jiuGongGe.every(isPlainObject)) {
+      reject(`${prefix}.data.jiuGongGe`, '奇门范围分支九宫格数据无效。');
+    }
+  }
+}
 
 async function canonicalRange(value: unknown, input: Input): Promise<QimenRange> {
   if (!value || typeof value !== 'object') throw snapshotTampered('奇门范围结果无效。');
   const data = value as QimenRange;
   if (data.kind !== 'range' || !data.input) throw snapshotTampered('奇门范围结果缺少原始输入。');
-  const branches = savedRangeBranches.safeParse(data.branches);
-  if (!branches.success) throw fromZodError(branches.error, ['result', 'data', 'branches']);
+  assertValidQimenRangeBranches(data.branches);
   if (!input.range) throw snapshotTampered('奇门范围结果缺少有效区间。');
   const expected = await generateQimenRange(input.range, input.qimen);
   if (!matchesDivinationRangeSnapshot('qimen', data, expected)) throw snapshotTampered('奇门范围结果与原始输入不一致。');

@@ -7,6 +7,7 @@ import {
   formatCorroborationSection,
   type BaziZiweiCorroborationResult,
 } from '../bazi-ziwei-corroboration';
+import { getSolarYmdDaySixtyCycle } from '../calendar';
 import { getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
 import { formatCivilDateTime, formatFixedTimezoneOffset } from '../shared/fixed-offset-time';
 import { parseQuestionContext } from '../question-context';
@@ -198,6 +199,7 @@ export function assembleFullHecanResult(params: {
   options?: {
     flowYear?: number | null;
     referenceTime?: string;
+    currentTime?: string;
     includeClassics?: boolean;
     promptPrefs?: HecanPromptPrefs;
   };
@@ -233,6 +235,16 @@ export function assembleFullHecanResult(params: {
   const computedLabels = computedSystems.map(describe);
   const genderText = person.gender === 'male' || person.gender === 'female' ? copy.gender[person.gender] : '未指定';
 
+  const baziDayGanZhi = baziChart ? asStr(field(baziChart, 'pillars', 'day', 'ganZhi')) : '';
+  const ziweiEffectiveDate = ziweiRaw && !('unknown' in ziweiRaw) ? asStr(field(ziweiRaw, 'basis', 'effectiveDate')) : '';
+  const ziweiDateMatch = /^(-?\d+)-(\d{2})-(\d{2})$/.exec(ziweiEffectiveDate);
+  const ziweiDayGanZhi = ziweiDateMatch
+    ? getSolarYmdDaySixtyCycle(Number(ziweiDateMatch[1]), Number(ziweiDateMatch[2]), Number(ziweiDateMatch[3]))
+    : '';
+  const dayPillarDivergence = baziDayGanZhi && ziweiDayGanZhi && baziDayGanZhi !== ziweiDayGanZhi
+    ? `日柱口径分歧：八字日柱${baziDayGanZhi}与紫微排盘日柱${ziweiDayGanZhi}不同（晚子时换日口径差异）。`
+    : '';
+
   // Layer 1: 命主基准与合参范围
   const layer1Lines = [
     `性别：${genderText}；出生：${promptInlineValue(formatBirthSummary(person))}`,
@@ -248,6 +260,7 @@ export function assembleFullHecanResult(params: {
       : alignment?.kind === 'incompatible'
         ? `时间对齐：不兼容（${alignment.reason}）`
         : '',
+    dayPillarDivergence,
     baziZiweiError ? `八字与紫微互证计算失败：${promptInlineValue(baziZiweiError)}` : '',
     omitted.length > 0
       ? `未纳入：${omitted.map((o) => `${promptInlineValue(o.label)}（${promptInlineValue(o.reason)}）`).join('、')}`
@@ -381,7 +394,7 @@ export function assembleFullHecanResult(params: {
   const summaryLines = isMinor ? rawSummaryLines.map(sanitizeHecanMinorText) : rawSummaryLines;
 
   return {
-    currentTime: nowWholeSecondIso(),
+    currentTime: options?.currentTime ?? nowWholeSecondIso(),
     summary: {
       title: titleName || `全术数合参（${selectedLabels.join('·')}）`,
       tags: computedLabels.length > 0 ? computedLabels : selectedLabels,

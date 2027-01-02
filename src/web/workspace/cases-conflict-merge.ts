@@ -20,7 +20,7 @@ const DERIVED_CASE_FIELDS = new Set<keyof PersonalCase>([
 
 const CASE_EDIT_GROUPS = [
   ['calendar', 'year', 'month', 'day', 'isLeapMonth'],
-  ['birthTimeKind', 'timeIndex', 'birthHour', 'birthMinute', 'birthSecond', 'useTrueSolarTime', 'timezone', 'timeZoneId', 'longitude', 'latitude'],
+  ['birthTimeKind', 'timeIndex', 'birthHour', 'birthMinute', 'birthSecond', 'useTrueSolarTime', 'applyChinaDst', 'timezone', 'timeZoneId', 'longitude', 'latitude'],
 ] as const satisfies readonly (readonly (keyof PersonalCase)[])[];
 
 function resolveAvailableCaseName(existingCases: readonly PersonalCase[]): string {

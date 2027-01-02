@@ -68,6 +68,13 @@ export function DailyHexagramCard({ todayStr, todayLabel, onHexagramChange }: Da
   const [hexResult, setHexResult] = React.useState<SavedDailyHexagramRecord | null>(
     () => readTodayDailyHexagram(todayStr),
   );
+  const mountedRef = React.useRef(true);
+  const todayStrRef = React.useRef(todayStr);
+  todayStrRef.current = todayStr;
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   React.useEffect(() => {
     const saved = readTodayDailyHexagram(todayStr);
@@ -85,33 +92,35 @@ export function DailyHexagramCard({ todayStr, todayLabel, onHexagramChange }: Da
     }
   };
 
-  function showRecord(record: SavedDailyHexagramRecord) {
+  function showRecord(record: SavedDailyHexagramRecord, expectedDay = todayStr) {
+    if (!mountedRef.current || todayStrRef.current !== expectedDay) return;
     setHexResult(record);
     onHexagramChange?.(record);
   }
 
-  function publishRecord(record: SavedDailyHexagramRecord) {
+  function publishRecord(record: SavedDailyHexagramRecord, expectedDay = todayStr) {
     if (!writeTodayDailyHexagram(record)) throw new Error('每日一卦历史已保存，但今日记录写入失败，请重试。');
-    showRecord(record);
+    showRecord(record, expectedDay);
   }
 
   const handleCast = async () => {
     if (hexResult || casting) return;
+    const castDay = todayStr;
     setCasting(true);
     setCastError(null);
     try {
       await runSerializedDailyCast(async () => {
-        const alreadySaved = readTodayDailyHexagram(todayStr);
-        if (alreadySaved) return showRecord(alreadySaved);
-        const historyId = `daily-hexagram:${todayStr}`;
+        const alreadySaved = readTodayDailyHexagram(castDay);
+        if (alreadySaved) return showRecord(alreadySaved, castDay);
+        const historyId = `daily-hexagram:${castDay}`;
         const pending = (await ensureDivinationHistoryReady(true)).find(({ id }) => id === historyId);
         if (pending) {
           const original = await loadDivinationRecordResultAtRevision(historyId, pending.updatedAt) as DailyCastResult | undefined;
           if (!original || pending.method !== 'liuyao') {
             throw new Error('无法读取每日一卦的历史原盘，请检查浏览器存储后重试。');
           }
-          const recovered = buildDailyRecord(todayStr, original, Date.parse(pending.createdAt) || Date.now());
-          return publishRecord(recovered);
+          const recovered = buildDailyRecord(castDay, original, Date.parse(pending.createdAt) || Date.now());
+          return publishRecord(recovered, castDay);
         }
         const payload = applyGlobalRulesToPayload(
           'liuyao',
@@ -127,9 +136,9 @@ export function DailyHexagramCard({ todayStr, todayLabel, onHexagramChange }: Da
           payload,
           { promptGuidance: loadGlobalRules().prompt },
         )) as DailyCastResult;
-        const latestSaved = readTodayDailyHexagram(todayStr);
-        if (latestSaved) return showRecord(latestSaved);
-        const nextRecord = buildDailyRecord(todayStr, res, Date.now());
+        const latestSaved = readTodayDailyHexagram(castDay);
+        if (latestSaved) return showRecord(latestSaved, castDay);
+        const nextRecord = buildDailyRecord(castDay, res, Date.now());
         const savedPayload =
           nextRecord.yaoArray && nextRecord.yaoArray.length === 6
             ? {
@@ -159,12 +168,14 @@ export function DailyHexagramCard({ todayStr, todayLabel, onHexagramChange }: Da
           result: res,
         });
         if (!saved) throw new Error('每日一卦历史未保存，请检查浏览器存储后重试。');
-        publishRecord(nextRecord);
+        publishRecord(nextRecord, castDay);
       });
     } catch (err) {
-      setCastError(err instanceof Error ? err.message : '抽取失败，请稍后重试。');
+      if (mountedRef.current && todayStrRef.current === castDay) {
+        setCastError(err instanceof Error ? err.message : '抽取失败，请稍后重试。');
+      }
     } finally {
-      setCasting(false);
+      if (mountedRef.current) setCasting(false);
     }
   };
 
@@ -188,6 +199,13 @@ export function DailyHexagramCard({ todayStr, todayLabel, onHexagramChange }: Da
     </div>
 
     {castError && <div className="rounded-[10px] border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">{castError}</div>}
+    {hexResult && (!resolvedOriginal || !guidance) && <div className="flex items-center gap-3.5 rounded-xl border border-border bg-muted px-3.5 py-3">
+      <HexagramGlyph yaoArray={hexResult.yaoArray} />
+      <div className="grid min-w-0 gap-1">
+        <strong className="text-[15px] font-semibold text-foreground">{hexResult.name}</strong>
+        <span className="text-xs text-muted-foreground">今日卦象已保存，暂未匹配心法卡片</span>
+      </div>
+    </div>}
     {hexResult && resolvedOriginal && guidance && <div className="ws-view-enter grid [animation:ws-view-enter_var(--motion-base)_var(--ease-enter)_backwards] grid-cols-[auto_minmax(0,1fr)] items-start gap-3.5 sm:gap-4">
       <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-muted px-3.5 py-3 sm:px-4">
         <HexagramGlyph yaoArray={hexResult.yaoArray} />

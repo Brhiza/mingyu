@@ -92,7 +92,7 @@ export function promptSectionId(header: string): PromptSectionId {
   if (/^【(?:分支 \d+ · )?十一星/.test(header)) return 'qizheng-stars';
   if (/^【(?:分支 \d+ · )?十干化曜】$/.test(header)) return 'qizheng-stem-transforms';
   if (header === '【命录综合资料】') return 'minglu-overview';
-  if (header.startsWith('【当前大限参考')) return 'ziwei-current-limit';
+  if (/^【当前(?:大|运)限参考/.test(header)) return 'ziwei-current-limit';
   if (classicsHeaders.has(header)) return 'classics';
   if (limitHeaders.has(header)) return 'limits';
   if (/^【(?:星盘|印占|七政|宿曜|人类图|玛雅|八宅)占事专轴/u.test(header)) return 'chapter-topic-evidence';

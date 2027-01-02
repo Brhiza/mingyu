@@ -1,4 +1,4 @@
-import { isChong, isHe, isKe, isSheng, isXing } from '../calendar';
+import { isKe, isLiuchong as isChong, isLiuhe as isHe, isSanxing as isXing, isSheng } from '../ganzhi-foundation';
 import type { ParsedQuestionContext } from '../question-context';
 import { arrayField, digestFields, textField } from './fields';
 import type { DigestRecord } from './types';

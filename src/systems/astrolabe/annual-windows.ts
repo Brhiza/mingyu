@@ -13,7 +13,7 @@ export type AnnualSyncWindow = {
  * 每个合并区间的两个边界、以及每对中心的等偏差点都沿实际黄经弧求根。 */
 export function simultaneousWindows(
   track: ReturnType<typeof transitArc>, name: string, origin: number, start: number, end: number,
-  a: number[], b: number[], orb: number,
+  a: number[], b: number[], orb: number, trackLow = -Infinity, trackHigh = Infinity,
 ) {
   const pairs = a.flatMap(x => b.flatMap(y => {
     const low = Math.max(x, y) - orb, high = Math.min(x, y) + orb;
@@ -25,7 +25,16 @@ export function simultaneousWindows(
     if (last && last.high >= low) last.high = Math.max(last.high, high);
     else bands.push({ low, high });
   }
-  const crossings = (shift: number) => track.crossings(normalizeDegrees(origin + shift)).map(hit => hit.at);
+  const crossingCache = new Map<number, number[]>();
+  const crossings = (shift: number) => {
+    if (shift < trackLow - 1e-9 || shift > trackHigh + 1e-9) return [];
+    let cached = crossingCache.get(shift);
+    if (!cached) {
+      cached = track.crossings(normalizeDegrees(origin + shift)).map(hit => hit.at);
+      crossingCache.set(shift, cached);
+    }
+    return cached;
+  };
   const passes = [...new Set(pairs.map(pair => pair.center))].flatMap(crossings).sort((x, y) => x - y);
   const windows: AnnualSyncWindow[] = [];
   const append = (from: number, until: number) => {

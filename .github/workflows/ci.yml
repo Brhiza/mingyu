@@ -34,14 +34,23 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      - name: Check character data
+        run: pnpm check:character-data
+
       - name: Run unit tests
         run: pnpm test:full
 
       - name: Build standalone CLI bundle
         run: pnpm build:cli
 
+      - name: Build standalone Skill ZIP
+        run: pnpm build:skill
+
       - name: Build web & Worker assets (including API docs, OpenAPI, Skill ZIP)
         run: pnpm build:web
+
+      - name: Verify Skill ZIP parity
+        run: cmp dist-cli/mingyu-skill.zip dist/downloads/mingyu-skill.zip
 
       - name: Build and verify standalone MCP bundle
         run: pnpm check:mcp-profile

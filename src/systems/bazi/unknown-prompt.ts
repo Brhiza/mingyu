@@ -5,10 +5,11 @@ import { baziAgeBoundaryLabel, baziFlowYearForPillar, resolveFlowYearAndGanZhi }
 import type { z } from 'zod';
 import type { baziIndependentInput } from '../../schemas/index';
 import { trueSolarTime } from '../astronomy/true-solar';
-import { formatClassicExcerpts, dedupeExcerpts, type selectBaziClassics } from '../classics/index';
+import type { selectBaziClassics } from '../classics/bazi';
+import { formatClassicExcerpts, dedupeExcerpts } from '../classics/types';
 import { resolveBaziRules } from '../defaults';
 import { formatBaziGenderLabel } from './natal-facts';
-import { formatSchoolAlgorithmSection } from '../school-algorithms';
+import { formatSchoolAlgorithmSection } from '../school-algorithms/format';
 import { parseIsoTimestamp } from '../shared/civil-time';
 import { formatCandidateInterval, formatCivilDateTime, getCivilDateTimeAtFixedOffset } from '../shared/fixed-offset-time';
 import { summarizeClimate } from './climate';

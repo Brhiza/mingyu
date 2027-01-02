@@ -13,7 +13,8 @@ import { stripNegatedClauses, stripQuestionBackground } from './question-context
 import { assertSavedSnapshotMatch } from '../core/snapshot-verify';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
-import { evaluateWuyunSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
+import { formatSchoolAlgorithmSection } from './school-algorithms/format';
+import { evaluateWuyunSchoolAlgorithms } from './school-algorithms/wuyun';
 import {
   formatClassicExcerpts,
   formatReferenceClassics,
@@ -21,7 +22,8 @@ import {
 } from './classics/types';
 import { selectWuyunClassics } from './classics/wuyun';
 import reference from './wuyun-reference.json';
-import { buildMethodSituationDigest } from './situation-digest';
+import { digestWuyunLiuqi } from './situation-digest/wuyun';
+import type { DigestRecord } from './situation-digest/types';
 import { buildWuyunTopicFocus, wuyunStepFocus } from './wuyun/topic-focus';
 import { parseIsoTimestamp } from './shared/fixed-offset-time';
 
@@ -166,7 +168,7 @@ function buildPrompt(
         { showEmptyNote: true },
       )
     : '';
-  const digestLines = buildMethodSituationDigest('wuyun-liuqi', result, question);
+  const digestLines = digestWuyunLiuqi(result as unknown as DigestRecord);
   const prevYearLabel = result.input.year === 1 ? '公元前1年' : `${(result.input.year ?? 0) - 1}年`;
   const yearSwitchNote = result.input.year !== undefined ? `大寒前属${prevYearLabel}运气盘。` : '';
   const semanticPromptQ = stripNegatedClauses(stripQuestionBackground(question));

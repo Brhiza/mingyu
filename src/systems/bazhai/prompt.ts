@@ -4,8 +4,9 @@ import type { bazhaiInput } from '../../schemas/index';
 import { formatSchoolGuidance, type SchoolGuidanceEntry } from '../../prompt/prompt-selection';
 import { selectBazhaiClassics } from '../classics/fengshui';
 import { formatClassicExcerpts } from '../classics/types';
-import { evaluateBazhaiSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
-import { buildMethodSituationDigest } from '../situation-digest';
+import { evaluateBazhaiSchoolAlgorithms } from '../school-algorithms/bazhai';
+import { formatSchoolAlgorithmSection } from '../school-algorithms/format';
+import { digestBazhai } from '../situation-digest/fengshui';
 import { mountainSectorDistance, mountains, mountainTrigram } from '../compass';
 import { mingGuaBoundaryLabel, bazhaiStarGuidance, guaGroup, selectBazhaiFocusStars, trigramProfiles } from './foundation';
 import { buildBazhaiSanYaoLines } from './sanyao-prompt';
@@ -223,7 +224,7 @@ export function renderBazhaiPrompt(data: Data, question: string, options?: Input
     });
     return label ? lines.map(line => `若为${label}，${line}`) : lines;
   });
-  const digestLines = buildMethodSituationDigest('bazhai', data, question);
+  const digestLines = digestBazhai(data, question);
   const hasHouses = data.houses.length > 0;
   const headerLines = [formatBazhaiBirthNote(data), ...people, hasHouses ? '' : '住宅方向：未提供，仅列个人命卦与八方对照。'].filter(Boolean);
   const houseLabels = (() => {

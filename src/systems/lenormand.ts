@@ -10,7 +10,7 @@ import type { lenormandInput } from '../schemas/index';
 import reference from './lenormand-data.json';
 import { LENORMAND_SPREAD_MAP, type LenormandSpreadId } from './lenormand-spreads-meta';
 import { randomContext } from './random';
-import { shuffleDeck, suppliedCardDrawMethods as suppliedDrawMethods } from './random-divination';
+import { shuffleDeck, suppliedCardDrawMethods as suppliedDrawMethods } from './shared/deck-shuffle';
 import {
   analyzeLenormandRelations,
   buildGrandTableauLayout,
@@ -220,12 +220,22 @@ export function promptForLenormand(value: unknown, question: string, options: In
     || parseIsoTimestamp(savedCurrentTime) !== data.timestamp) {
     throw tamper('雷诺曼抽牌时间戳与保存时刻不一致或无效。', 'result.data.timestamp');
   }
-  const grandTableauLayout = resolveGrandTableauLayout(data.spreadType, data.grandTableauLayout);
+  let grandTableauLayout: ReturnType<typeof resolveGrandTableauLayout>;
+  try {
+    grandTableauLayout = resolveGrandTableauLayout(data.spreadType, data.grandTableauLayout);
+  } catch (error) {
+    throw tamper(error instanceof Error ? error.message : '雷诺曼大桌布局资料无效。', 'result.data.grandTableauLayout');
+  }
   const explicit = resolvePromptSelection('lenormand', savedOptions)?.focusTopic;
   if (grandTableauLayout && (!isLenormandTopic(data.focusTopic) || (explicit !== undefined && explicit !== data.focusTopic))) {
     throw tamper('大桌原题域缺失或与原解读选择不一致，无法核对指示牌。请按原问题、布局和牌序重新排盘。', 'result.data.focusTopic');
   }
-  const cards = placeCards(data.spreadType, data.cards.map((card) => card.id), grandTableauLayout);
+  let cards: ReturnType<typeof placeCards>;
+  try {
+    cards = placeCards(data.spreadType, data.cards.map((card) => card.id), grandTableauLayout);
+  } catch (error) {
+    throw tamper(error instanceof Error ? error.message : '雷诺曼牌序或牌数无效。', 'result.data.cards');
+  }
   if (!data.draw || (data.draw.method !== shuffledDrawMethod && !Object.values(suppliedDrawMethods).some((method) => method === data.draw.method))) {
     throw tamper('雷诺曼抽牌方式无效。');
   }

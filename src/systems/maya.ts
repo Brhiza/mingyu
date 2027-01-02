@@ -1,3 +1,4 @@
+import { nowWholeSecondIso } from '../core/whole-second-iso';
 import { analogOf, antipodeOf, guideOf, mayaResonance, wavespellIndex } from './maya/resonance';
 import { mayaEvidence } from './maya-school-evidence';
 import { isLeapDay, leapBirthHalf, mayaShichenText } from './maya/birth-time';
@@ -13,7 +14,8 @@ import { assertSavedSnapshotMatch, savedSnapshotClock } from '../core/snapshot-v
 import { inputError } from '../core/domain-error-base';
 import { formatSchoolGuidance } from '../prompt/prompt-selection';
 import type { mayaInput } from '../schemas/index';
-import { buildMethodSituationDigest } from './situation-digest';
+import { digestMaya } from './situation-digest/maya';
+import type { DigestRecord } from './situation-digest/types';
 import { buildMayaTopicFocusBlock } from './maya/topic-focus';
 
 import { bulletList, formatSections, kvLine, matchRules, fillTemplate, mod } from './shared/declarative';
@@ -334,7 +336,7 @@ function calculateMayaNatalFacts(person1: Source['person1'], person2?: Source['p
 
 const mayaNatalFacts = new Map<string, ReturnType<typeof calculateMayaNatalFacts>>();
 
-export function calculateMayaData(source: Source, defaultDate: Date | string = new Date()) {
+export function calculateMayaData(source: Source, defaultDate: Date | string = nowWholeSecondIso()) {
   const { person1, person2, targetDate, prompt } = source;
   const input = { person1, ...(person2 ? { person2 } : {}), ...(targetDate ? { targetDate } : {}), ...(prompt ? { prompt } : {}) };
   const { head, classicalLongCount, affirmationZh } = cloneJsonValue(remember(
@@ -435,7 +437,7 @@ export function renderMayaPrompt(data: MayaData, question: string, options?: Inp
           oracleLabels.map(([key, label]) => `${label} Kin ${joinKin(candidate[key])}`).join('｜');
       }),
     ] }] : []),
-    { title: '局势要点', lines: buildMethodSituationDigest('maya', data, question) },
+    { title: '局势要点', lines: digestMaya(data as unknown as DigestRecord) },
     { lines: [buildMayaTopicFocusBlock(data, question)] },
     { title: '主印记与 13 月亮定位', lines: [fillTemplate(reference.natal, {
       kin: data.kin, fullName: data.fullName, fullNameAlt: data.fullNameAlt, fullNameEn: data.fullNameEn,

@@ -74,6 +74,6 @@ export function createLunarDateReader() {
 
 /** 农历正月初一零点，固定东八区，对照八宅命卦和八字岁运。 */
 export function lunarYearStartBeijing(year: number): number {
-  const day = LunarDay.fromYmd(year, 1, 1).getSolarDay();
-  return createUtcTimestamp(day.getYear(), day.getMonth() - 1, day.getDay(), -BEIJING_TIMEZONE_HOURS);
+  const { year: sYear, month, day } = getSolarDateFromLunarDate(year, 1, 1);
+  return createUtcTimestamp(sYear, month - 1, day, -BEIJING_TIMEZONE_HOURS);
 }

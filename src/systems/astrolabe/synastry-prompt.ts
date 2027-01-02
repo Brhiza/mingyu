@@ -11,7 +11,8 @@ import { scoreClassicalDignity, type ClassicalPlanet } from '../astrology/dignit
 import { classicalRulers } from './compact-fortune';
 import { parseQuestionContext } from '../question-context';
 import { resolveNatalMinor } from '../shared/natal-age';
-import { buildMethodSituationDigest } from '../situation-digest';
+import { digestAstrolabeSynastry } from '../situation-digest/synastry-astrolabe';
+import type { DigestRecord } from '../situation-digest/types';
 import type { SynastryRelationship } from '../focus-presets';
 import { formatAstroChartWarnings, formatAstroHouseSystem } from '../prompt-format';
 import { synastrySchoolEvidence } from './synastry-school-evidence';
@@ -336,9 +337,9 @@ export function renderAstrolabeSynastryPrompt(
         data.annualSync.limitation,
       ].join('\n')
     : '';
-  const situationLines = buildMethodSituationDigest('astrolabe-synastry', {
+  const situationLines = digestAstrolabeSynastry({
     ...data, input: { ...data.input, referenceTime },
-  }, question);
+  } as unknown as DigestRecord, parseQuestionContext(question));
   const g1 = data.input.person1.gender === 'male' ? '（男）' : data.input.person1.gender === 'female' ? '（女）' : '';
   const g2 = data.input.person2.gender === 'male' ? '（男）' : data.input.person2.gender === 'female' ? '（女）' : '';
   const w1 = formatAstroChartWarnings(data.charts.person1.warnings);

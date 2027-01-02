@@ -1,4 +1,5 @@
 import tables from './data/calculate-tables.json';
+import { toWholeSecondIso } from '../../core/whole-second-iso';
 import { civilDateAtReference, getCivilDateTimeAtFixedOffset, HOUR_MS, parseIsoTimestamp } from '../shared/civil-time';
 import type { RuntimeContext } from '../../core/runtime-context';
 import type { z } from 'zod';
@@ -48,8 +49,7 @@ export interface FullHecanInput {
 
 function wholeSecondIsoNow(now?: string): string {
   const ts = now ? parseIsoTimestamp(now) : Date.now();
-  const base = Number.isFinite(ts) ? ts : Date.now();
-  return new Date(Math.floor(base / 1000) * 1000).toISOString().replace('.000Z', 'Z');
+  return toWholeSecondIso(Number.isFinite(ts) ? ts : Date.now());
 }
 
 function resolveSubchartBirth(birth: BaziBirthInput) {
@@ -306,6 +306,7 @@ export async function calculateFullHecan(
     options: {
       flowYear,
       referenceTime: refIso,
+      currentTime: nowIso,
       includeClassics,
       promptPrefs: input.promptPrefs,
     },

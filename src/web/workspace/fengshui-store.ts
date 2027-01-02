@@ -169,7 +169,21 @@ function sanitizeResidents(raw: unknown, base: HouseProfile): ResidentMember[] {
       const timeZoneId = trimText(row.timeZoneId, Infinity), caseId = trimText(row.caseId, Infinity);
       const birthYear = Math.round(clampNumber(row.birthYear, 1990, 1900, 2100));
       const timezone = typeof row.timezone === 'number' && Number.isFinite(row.timezone) ? row.timezone : undefined;
-      const clock = row.clock && typeof row.clock === 'object' ? row.clock : undefined;
+      const rawClock = row.clock && typeof row.clock === 'object' ? row.clock as Record<string, unknown> : undefined;
+      const clock = (() => {
+        if (!rawClock) return undefined;
+        if (rawClock.kind === 'shichen') {
+          return typeof rawClock.index === 'number' && Number.isInteger(rawClock.index) && rawClock.index >= 0 && rawClock.index <= 12
+            ? { kind: 'shichen' as const, index: rawClock.index }
+            : undefined;
+        }
+        if ('hour' in rawClock && typeof rawClock.hour === 'number' && Number.isInteger(rawClock.hour) && rawClock.hour >= 0 && rawClock.hour <= 23) {
+          const minute = typeof rawClock.minute === 'number' && Number.isInteger(rawClock.minute) && rawClock.minute >= 0 && rawClock.minute <= 59 ? rawClock.minute : 0;
+          const second = typeof rawClock.second === 'number' && Number.isInteger(rawClock.second) && rawClock.second >= 0 && rawClock.second <= 59 ? rawClock.second : 0;
+          return { hour: rawClock.hour, minute, second };
+        }
+        return undefined;
+      })();
       const keepChinaDst = row.applyChinaDst === true && birthMonth !== undefined && birthDay !== undefined
         && isChinaDstApplicable({
           year: birthYear,

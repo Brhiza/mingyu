@@ -55,8 +55,16 @@ function base64UrlToBytes(input: string, maxBytes: number): Uint8Array<ArrayBuff
   if (!BASE64URL_RE.test(input)) {
     throw new DomainError('REPROMPT_TOKEN_INVALID', '追问令牌的压缩数据格式无效。', { path: 'repromptToken' });
   }
-  if (input.length % 4 === 1) {
+  const remainder = input.length % 4;
+  if (remainder === 1) {
     throw new DomainError('REPROMPT_TOKEN_INVALID', '追问令牌的压缩数据格式无效。', { path: 'repromptToken' });
+  }
+  if (remainder === 2 || remainder === 3) {
+    const lastValue = BASE64URL_ALPHABET.indexOf(input[input.length - 1]!);
+    const unusedMask = remainder === 2 ? 0x0f : 0x03;
+    if (lastValue < 0 || (lastValue & unusedMask) !== 0) {
+      throw new DomainError('REPROMPT_TOKEN_INVALID', '追问令牌的压缩数据格式无效。', { path: 'repromptToken' });
+    }
   }
   if (nodeBuffer) {
     const decoded = nodeBuffer.from(input, 'base64url');
@@ -136,6 +144,24 @@ export async function decodeToken(token: string, maxBytes: number): Promise<{ re
   try { parsed = JSON.parse(utf8Decoder.decode(raw)); }
   catch (error) { throw new DomainError('REPROMPT_TOKEN_INVALID', '追问令牌载荷须为有效的 UTF-8 JSON。', { path: 'repromptToken', cause: error }); }
   return { rebuild, parsed };
+}
+
+const cachedRebuildDigests = new WeakMap<object, Map<string, string>>();
+
+export function getCachedRebuildDigest(data: object, envelopeKey: string): string | undefined {
+  return cachedRebuildDigests.get(data)?.get(envelopeKey);
+}
+
+export function setCachedRebuildDigest(data: object, envelopeKey: string, digest: string): void {
+  let map = cachedRebuildDigests.get(data);
+  if (!map) {
+    map = new Map();
+    cachedRebuildDigests.set(data, map);
+  }
+  if (map.size >= 4 && !map.has(envelopeKey)) {
+    map.delete(map.keys().next().value!);
+  }
+  map.set(envelopeKey, digest);
 }
 
 export async function digestRebuildSnapshot(json: string, timingMode?: RebuildTimingMode, bytes?: Uint8Array<ArrayBuffer>): Promise<string> {

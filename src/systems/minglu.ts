@@ -1,5 +1,5 @@
 import { natalPromptFacts } from './shared/natal-age';
-import { withPromptMeta } from '../prompt/reprompt/shared';
+import { withPromptMeta } from '../prompt/prompt-document';
 import { sameJsonValue } from '../core/json-value';
 import { REBUILD_DATA_TOLERANCE, snapshotTampered } from '../core/snapshot-verify';
 import { EPHEMERAL_COMPACT_DATA, type RuntimeContext } from '../core/runtime-context';

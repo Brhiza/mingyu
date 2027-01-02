@@ -1,6 +1,6 @@
 import tables from './data/custom-oracle.json';
 import { randomContext } from './random';
-import { shuffleDeck } from './random-divination';
+import { shuffleDeck } from './shared/deck-shuffle';
 const CUSTOM_ORACLE_ART_PATH = '/cards/oracle';
 
 export const CUSTOM_ORACLE_BACK_IMAGE_URL = `${CUSTOM_ORACLE_ART_PATH}/back.webp`;

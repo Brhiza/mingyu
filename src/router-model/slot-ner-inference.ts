@@ -22,7 +22,8 @@ const SPACE_CHARS = ' \t\r\n';
 
 function foldChar(rawChar: string): string {
   const nfkc = rawChar.normalize('NFKC');
-  const ch = (nfkc[0] ?? rawChar).toLowerCase();
+  const cp = nfkc.codePointAt(0);
+  const ch = (cp !== undefined ? String.fromCodePoint(cp) : rawChar).toLowerCase();
   return CHAR_FOLD_MAP.get(ch) ?? ch;
 }
 
@@ -41,16 +42,19 @@ function fillCharFeatures(ch: string, out: Float64Array, offset: number): void {
   out[offset + 11] = ch >= 'a' && ch <= 'z' ? 1 : 0;
 }
 
+const MAX_SLOT_NER_CHARS = 512;
+
 export function predictSlotTagIds(text: string): Int32Array {
-  if (!text.length) return new Int32Array(0);
+  const chars = Array.from(text).slice(0, MAX_SLOT_NER_CHARS);
+  if (!chars.length) return new Int32Array(0);
   const rt = ensureSlotRuntime();
-  const T = text.length;
+  const T = chars.length;
   const { charEmb: embDim, charFeat: featDim, conv: convDim, gruHidden: H } = rt.artifact.dims;
   const inDim = embDim + featDim;
   const x = new Float64Array(T * inDim);
 
   for (let t = 0; t < T; t++) {
-    const ch = foldChar(text[t]!);
+    const ch = foldChar(chars[t]!);
     const id = rt.charMap.get(ch) ?? 1;
     const embScale = rt.charEmb.scales[id]!;
     const embOff = id * embDim;
@@ -83,26 +87,49 @@ export function predictSlotTagIds(text: string): Int32Array {
 
 const SLOT_CACHE = new Map<string, ExtractedSlotSpan[]>();
 
+function cloneSpans(spans: readonly ExtractedSlotSpan[]): ExtractedSlotSpan[] {
+  return spans.map((span) => ({ ...span }));
+}
+
 /** 从原始中文文本中提取结构化槽位实体（DATE / TIME / LOC / GENDER / ROLE / REL_AGE / NAME / QUEST）。 */
 export function extractSlots(text: string): ExtractedSlotSpan[] {
   if (!text) return [];
-  const cached = SLOT_CACHE.get(text);
-  if (cached) return cached;
+  const canCache = text.length <= MAX_SLOT_NER_CHARS;
+  if (canCache) {
+    const cached = SLOT_CACHE.get(text);
+    if (cached) {
+      SLOT_CACHE.delete(text);
+      SLOT_CACHE.set(text, cached);
+      return cloneSpans(cached);
+    }
+  }
 
   const rt = ensureSlotRuntime();
-  const tagIds = predictSlotTagIds(text);
+  const codePoints = Array.from(text);
+  const usedCodePoints = codePoints.slice(0, MAX_SLOT_NER_CHARS);
+  const cpToUtf16: number[] = new Array(usedCodePoints.length + 1);
+  let utf16Pos = 0;
+  for (let i = 0; i < usedCodePoints.length; i++) {
+    cpToUtf16[i] = utf16Pos;
+    utf16Pos += usedCodePoints[i]!.length;
+  }
+  cpToUtf16[usedCodePoints.length] = utf16Pos;
+  const boundedText = usedCodePoints.length === codePoints.length ? text : text.slice(0, utf16Pos);
+  const tagIds = predictSlotTagIds(boundedText);
   const tags = rt.artifact.bioTags;
   const spans: ExtractedSlotSpan[] = [];
   let curType: SlotEntityType | null = null;
   let curStart = 0;
 
-  const flush = (end: number) => {
+  const flush = (endCp: number) => {
     if (!curType) return;
-    const rawSlice = text.slice(curStart, end);
+    const rawStart = cpToUtf16[curStart]!;
+    const rawEnd = cpToUtf16[endCp]!;
+    const rawSlice = boundedText.slice(rawStart, rawEnd);
     const trimmed = rawSlice.trim();
     if (trimmed.length > 0) {
       const leadSpace = rawSlice.length - rawSlice.trimStart().length;
-      const start = curStart + leadSpace;
+      const start = rawStart + leadSpace;
       spans.push({ type: curType, text: trimmed, start, end: start + trimmed.length });
     }
     curType = null;
@@ -127,10 +154,12 @@ export function extractSlots(text: string): ExtractedSlotSpan[] {
   }
   flush(tagIds.length);
 
-  if (SLOT_CACHE.size >= 128) {
-    const oldest = SLOT_CACHE.keys().next().value;
-    if (oldest !== undefined) SLOT_CACHE.delete(oldest);
+  if (canCache) {
+    if (SLOT_CACHE.size >= 128) {
+      const oldest = SLOT_CACHE.keys().next().value;
+      if (oldest !== undefined) SLOT_CACHE.delete(oldest);
+    }
+    SLOT_CACHE.set(text, spans);
   }
-  SLOT_CACHE.set(text, spans);
-  return spans;
+  return cloneSpans(spans);
 }

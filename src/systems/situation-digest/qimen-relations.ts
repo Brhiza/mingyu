@@ -1,5 +1,4 @@
-import { isChong } from '../calendar';
-import { isKe, isSheng } from '../ganzhi-foundation';
+import { isKe, isLiuchong as isChong, isSheng } from '../ganzhi-foundation';
 import { getDunJiaStem } from '../qimen/layout';
 import { branchPalaces, getOppositePalace, QIMEN_PALACE_ELEMENTS } from '../qimen/palace';
 

@@ -36,6 +36,55 @@ export function bracketedRoot(
   return left + (right - left) / 2;
 }
 
+/** Accelerate a monotonic sign-changing bracket via secant prediction while reproducing
+ * the exact IEEE-754 midpoint of `bracketedRoot`. Falls back to bisection on mismatch. */
+export function monotoneBracketedRoot(
+  sample: Sample, left: number, right: number, timeTolerance: number,
+  before = sample(left), after = sample(right), coarseBand = 16 * timeTolerance,
+): number | null {
+  if (!Number.isFinite(left) || !Number.isFinite(right) || right < left || !(timeTolerance > 0)) return null;
+  if (!Number.isFinite(before) || !Number.isFinite(after)) return null;
+  if (before === 0) return after === 0 ? null : left;
+  if (after === 0) return right;
+  if (Math.sign(before) === Math.sign(after)) return null;
+  if (Number.isFinite(coarseBand) && coarseBand > 0 && right - left > coarseBand) {
+    const estimate = secantCandidate(
+      sample, left, right, before, after, 8,
+      Math.min(coarseBand / 2, Math.max(timeTolerance * 8, Number.EPSILON)),
+    );
+    if (estimate !== undefined && estimate > left && estimate < right) {
+      let lo = left, hi = right;
+      while (hi - lo > timeTolerance) {
+        const mid = lo + (hi - lo) / 2;
+        if (mid === lo || mid === hi) break;
+        if (estimate > mid) lo = mid;
+        else hi = mid;
+      }
+      const a = lo === left ? before : sample(lo);
+      const b = hi === right ? after : sample(hi);
+      if (Number.isFinite(a) && Number.isFinite(b)) {
+        if (a === 0) return lo;
+        if (b === 0) return hi;
+        if (Math.sign(a) === Math.sign(before) && Math.sign(b) === Math.sign(after)) return lo + (hi - lo) / 2;
+      }
+      let clo = left, chi = right;
+      const stopBand = Math.max(coarseBand, timeTolerance);
+      while (chi - clo > stopBand) {
+        const mid = clo + (chi - clo) / 2;
+        if (mid === clo || mid === chi || Math.abs(mid - estimate) < stopBand / 2) break;
+        if (mid < estimate) clo = mid;
+        else chi = mid;
+      }
+      const ca = clo === left ? before : sample(clo);
+      const cb = chi === right ? after : sample(chi);
+      if (Number.isFinite(ca) && Number.isFinite(cb) && Math.sign(ca) === Math.sign(before) && Math.sign(cb) === Math.sign(after)) {
+        return bracketedRoot(sample, clo, chi, timeTolerance, ca, cb);
+      }
+    }
+  }
+  return bracketedRoot(sample, left, right, timeTolerance, before, after);
+}
+
 /** Return a converged secant trial inside the bracket for the caller to verify. */
 export function secantCandidate(
   sample: Sample, left: number, right: number, before: number, after: number,

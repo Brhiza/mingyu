@@ -21,7 +21,7 @@ import { randomContext } from './random';
 import { BEI_KINDS, MAX_RECASTS, hasExtraRecast, recastStatus, rollSanshanCast,
   type BeiKind, type BeiFace, type RecastStatus, type Recast } from './shared/shengbei';
 export { rollPhysicalBei, type BeiKind, type BeiFace, type RecastStatus } from './shared/shengbei';
-import { buildMethodSituationDigest } from './situation-digest';
+import { digestSanshanShengbei } from './situation-digest/oracles';
 import { buildSanshanTopicFocus } from './oracle-topic-focus';
 
 type Input = z.infer<typeof sanshanShengbeiInput>;
@@ -221,7 +221,7 @@ function buildPrompt(data: SanshanShengbeiData, question: string, options: Input
     ? new Date(trueSolarTime(new Date(data.timestamp), data.longitude).effectiveTimestamp + 480 * 60_000).toISOString().slice(0, 19).replace('T', ' ')
     : undefined;
   return { text: formatSections([
-    { title: '局势要点', lines: buildMethodSituationDigest('sanshan-shengbei', data, question) },
+    { title: '局势要点', lines: digestSanshanShengbei(data) },
     { title: '时间与界石候', lines: [fillTemplate(copy.time, {
       clockTime: new Date(data.timestamp + 480 * 60_000).toISOString().slice(0, 19).replace('T', ' '),
       ...data.ganzhi,

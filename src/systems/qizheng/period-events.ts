@@ -6,6 +6,7 @@ import { QIZHENG_SIGN_BRANCHES as signBranches } from './sign-order';
 import { JsonAssetError } from '../../data/loaders/json-asset';
 import { freezeJsonValue } from '../../core/json-value';
 import { inputError } from '../../core/domain-error-base';
+import { getEmbeddedEphemerisEpoch } from '../astrology/ephemeris';
 import { createTimezoneOffsetReader, formatCivilDateTime, formatFixedTimezoneOffset, getCivilDateTimeAtFixedOffset } from '../shared/civil-time';
 import { createPeriodLongitudeSampler, sampleLongitudes, MOTION_HALF_STEP_MS, motionDelta } from './positions';
 import { mergePeriodFrames, yearlyGrid, YEARLY_PERIOD_STEP_MS, type QizhengPeriodShard } from './period-data/format';
@@ -102,11 +103,13 @@ function periodSegment(segment: Segment, end: number, at: PeriodSampleCache) {
   }
   return segment;
 }
-export function prepareWindow(input: WindowInput & { bodies?: readonly string[] }, at: PeriodSampleCache = samplesByModel[input.nodeModel ?? 'true'], customSample = false, onCoarseCount?: (count: number) => void) {
+export function prepareWindow(input: WindowInput & { bodies?: readonly string[] }, at?: PeriodSampleCache, customSample = false, onCoarseCount?: (count: number) => void) {
+  ensureCacheEpoch();
+  const sampleAt = at ?? samplesByModel[input.nodeModel ?? 'true'];
   const moving = input.bodies ?? (input.mode === 'yearly' ? annualBodies : otherBodies);
   const velocity = (timestamp: number, name: string) => {
-    const before = at(timestamp - MOTION_HALF_STEP_MS, [name]).get(name)!;
-    const after = at(timestamp + MOTION_HALF_STEP_MS, [name]).get(name)!;
+    const before = sampleAt(timestamp - MOTION_HALF_STEP_MS, [name]).get(name)!;
+    const after = sampleAt(timestamp + MOTION_HALF_STEP_MS, [name]).get(name)!;
     return motionDelta(before, after);
   };
   const step = input.mode === 'yearly' ? YEARLY_PERIOD_STEP_MS : input.mode === 'monthly' ? 12 * 3_600_000 : 3_600_000;
@@ -127,7 +130,7 @@ export function prepareWindow(input: WindowInput & { bodies?: readonly string[] 
 
   const extraStations: Station[] = [];
   if (!customSample && input.nodeModel !== 'mean' && moving.some(isNode)) {
-    const turns = nodeTurns(times, at);
+    const turns = nodeTurns(times, sampleAt);
     for (const name of moving.filter(isNode)) {
       extraStations.push(...turns.map(turn => ({ name, ...turn })));
     }
@@ -141,15 +144,15 @@ export function prepareWindow(input: WindowInput & { bodies?: readonly string[] 
   const extraByBody = new Map(moving.map((name) => [name, extraStations.filter((station) => station.name === name).map((station) => station.at)]));
   const segments: Segment[] = [];
   const addSegment = (name: string, left: number, right: number, before: number, after: number) =>
-    segments.push(periodSegment({ name, left, right, before, after }, input.endUtcMs, at));
-  let beforeFrame = at(frames[0], moving);
+    segments.push(periodSegment({ name, left, right, before, after }, input.endUtcMs, sampleAt));
+  let beforeFrame = sampleAt(frames[0], moving);
   for (let i = 1; i < frames.length; i++) {
-    const left = frames[i - 1], right = frames[i], afterFrame = at(right, moving);
+    const left = frames[i - 1], right = frames[i], afterFrame = sampleAt(right, moving);
     for (const name of moving) {
       let start = left, before = beforeFrame.get(name)!;
       for (const time of extraByBody.get(name)!) {
         if (time <= left || time >= right) continue;
-        const value = at(time, [name]).get(name)!;
+        const value = sampleAt(time, [name]).get(name)!;
         addSegment(name, start, time, before, value);
         start = time; before = value;
       }
@@ -161,28 +164,46 @@ export function prepareWindow(input: WindowInput & { bodies?: readonly string[] 
   return { stations: [...stations, ...extraStations], segments };
 }
 
+let cacheEpoch = getEmbeddedEphemerisEpoch();
 const samplesByModel = {
   true: createPeriodSampleCache(createPeriodLongitudeSampler(), 8192),
   mean: createPeriodSampleCache((ts, names) => sampleLongitudes(ts, names, { nodeModel: 'mean' }), 8192),
 };
 type PeriodWindow = ReturnType<typeof prepareWindow>;
 const windows = new Map<string, PeriodWindow>();
-const refinedWindows = new WeakMap<PeriodWindow, PeriodWindow>();
+let refinedWindows = new WeakMap<PeriodWindow, Map<string, PeriodWindow>>();
+
+function ensureCacheEpoch() {
+  const epoch = getEmbeddedEphemerisEpoch();
+  if (cacheEpoch !== epoch) {
+    samplesByModel.true = createPeriodSampleCache(createPeriodLongitudeSampler(), 8192);
+    samplesByModel.mean = createPeriodSampleCache((ts, names) => sampleLongitudes(ts, names, { nodeModel: 'mean' }), 8192);
+    windows.clear();
+    refinedWindows = new WeakMap<PeriodWindow, Map<string, PeriodWindow>>();
+    cacheEpoch = epoch;
+  }
+}
 
 /** 旧格点只用于确定搜索区。普通行星在停驻附近的 120 秒黄经差进入噪声带，
  * 并不等于此刻恰为零。年片和实时窗在同一时标上用未量化残差重求根，
  * 保留原分段并插入新极值点，换宫、吊照和停逆共用同一弧。 */
 export function refinePeriodStations(source: PeriodWindow, input: WindowInput,
-  at: PeriodSampleCache = samplesByModel[input.nodeModel ?? 'true']): PeriodWindow {
-  const cached = refinedWindows.get(source);
-  if (cached) return cached;
+  at?: PeriodSampleCache): PeriodWindow {
+  ensureCacheEpoch();
+  const nodeModel = input.nodeModel ?? 'true';
+  const useCache = at === undefined || at === samplesByModel[nodeModel];
+  const sampleAt = at ?? samplesByModel[nodeModel];
+  if (useCache) {
+    const cached = refinedWindows.get(source)?.get(nodeModel);
+    if (cached) return cached;
+  }
   const h = MOTION_HALF_STEP_MS;
   const cuts = new Map<string, number[]>();
   const stations: Station[] = [];
   const ordinary = new Set(source.segments.map(s => s.name).filter(name => !isNode(name) && !skipStationBodies.has(name)));
   for (const s of source.stations) if (!ordinary.has(s.name)) stations.push(s);
   for (const name of ordinary) {
-    const lon = (time: number) => at(time, [name]).get(name)!;
+    const lon = (time: number) => sampleAt(time, [name]).get(name)!;
     const residual = (time: number) => wrap(lon(time + h) - lon(time - h));
     const known = new Set(source.stations.filter(s => s.name === name).map(s => s.at));
     const seeds = new Set(known);
@@ -215,17 +236,25 @@ export function refinePeriodStations(source: PeriodWindow, input: WindowInput,
     const turns = cuts.get(name)?.filter(t => left < t && t < right);
     if (!turns?.length) return [segment];
     const times = [left, ...turns, right];
-    const values = [before, ...turns.map(t => at(t, [name]).get(name)!), after];
+    const values = [before, ...turns.map(t => sampleAt(t, [name]).get(name)!), after];
     return times.slice(1).map((stop, i) => periodSegment({ name, left: times[i], right: stop,
-      before: values[i], after: values[i + 1] }, input.endUtcMs, at));
+      before: values[i], after: values[i + 1] }, input.endUtcMs, sampleAt));
   });
   const result = { stations: stations.sort((a, b) => a.at - b.at), segments };
-  refinedWindows.set(source, result);
+  if (useCache) {
+    let byModel = refinedWindows.get(source);
+    if (!byModel) {
+      byModel = new Map<string, PeriodWindow>();
+      refinedWindows.set(source, byModel);
+    }
+    byModel.set(nodeModel, result);
+  }
   return result;
 }
 
 function periodWindow(input: WindowInput, at: PeriodSampleCache, precomputed?: PeriodWindow) {
   if (precomputed) return freezeJsonValue(precomputed);
+  ensureCacheEpoch();
   const key = `${input.nodeModel ?? 'true'}:${input.mode}:${input.startUtcMs}:${input.endUtcMs}`;
   const cached = windows.get(key);
   const window = cached ?? freezeJsonValue(prepareWindow(input, at));
@@ -369,6 +398,7 @@ export function scanPeriodEvents(input: ScanInput, sharedSamples?: PeriodSampleC
   const rules = input.mode === 'yearly' ? aspectRules.filter((item) => ['同宫', '三方', '对照'].includes(item.type)) : aspectRules;
   const aspects = natal.flatMap((target) => rules.flatMap((rule) =>
     (rule.angle === 0 || rule.angle === 180 ? [rule.angle] : [rule.angle, -rule.angle]).map((angle) => ({ target, rule, angle }))));
+  ensureCacheEpoch();
   const at = input.sample ? createPeriodSampleCache(input.sample) :
     (input.nodeModel !== 'mean' ? sharedSamples : undefined) ?? samplesByModel[input.nodeModel ?? 'true'];
   const prepared = !input.precomputedWindow && (input.sample || (sharedSamples && input.nodeModel !== 'mean'))

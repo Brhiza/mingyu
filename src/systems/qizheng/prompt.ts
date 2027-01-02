@@ -19,9 +19,12 @@ import { timeLords } from './time-lords';
 import { getAlternateNobleNote, qizhengStarName } from './tradition';
 import { renderQizhengStarMeanings } from './star-meanings';
 import { formatSchoolGuidance, type SchoolGuidanceEntry } from '../../prompt/prompt-selection';
-import { evaluateQizhengSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
-import { buildMethodSituationDigest } from '../situation-digest';
-import { formatClassicExcerpts, selectQizhengClassics } from '../classics/index';
+import { formatSchoolAlgorithmSection } from '../school-algorithms/format';
+import { evaluateQizhengSchoolAlgorithms } from '../school-algorithms/qizheng';
+import { digestQizheng } from '../situation-digest/qizheng';
+import type { DigestRecord } from '../situation-digest/types';
+import { selectQizhengClassics } from '../classics/qizheng';
+import { formatClassicExcerpts } from '../classics/types';
 import type { QizhengData } from '../qizheng';
 import { buildQizhengCoreRulers, buildQizhengPatternRelations, fmtCrossSafeAspect, formatQizhengClock, formatTenStemTransformTag, qizhengUpgradeHighlights, resolveDuRelToMing, } from './prompt-relations';
 import { buildQizhengCompactFortune, buildQizhengFlowAndLimits, isNodeOppositionPair, } from './prompt-flow';
@@ -209,7 +212,7 @@ export function buildQizhengPromptDocument(data: Data, question: string, options
   const focusResult = buildQizhengFocusSection({
     data, question, options, scope, flowing, limits, refSlowStars: refSlowSample?.stars,
   });
-  const digestLines = includeDigest ? [...buildMethodSituationDigest('qizheng', data, question), ...qizhengUpgradeHighlights(data, measuredLimit, Boolean(flowing))] : [];
+  const digestLines = includeDigest ? [...digestQizheng(data as unknown as DigestRecord), ...qizhengUpgradeHighlights(data, measuredLimit, Boolean(flowing))] : [];
   const nodeLabel = presentation === 'standalone' && lunarNodeLabel(data.input.options?.nodeModel);
   const mingMethod = data.mingDu.method === '太阳同度立命' ? '太阳同度立命度' : '地平真上升点立命度';
   const birthBasisOpts = { timezone: data.basis.timezone, timeZoneId: data.input.birth.timeZoneId };

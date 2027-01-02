@@ -10,10 +10,11 @@ import { ziweiCardsInput } from '../schemas/divination';
 import { getProlepticGregorianDaySixtyCycle } from './calendar';
 import { KE_MAP as controls, SHENG_MAP as generates } from './ganzhi-foundation';
 import { randomContext } from './random';
-import { drawWithoutReplacement } from './random-divination';
+import { drawWithoutReplacement } from './shared/deck-shuffle';
 import { DomainError, inputError } from '../core/domain-error-base';
 import { sameJsonValue } from '../core/json-value';
-import { buildMethodSituationDigest } from './situation-digest';
+import { digestZiweiCards } from './situation-digest/cards-ziwei';
+import type { DigestRecord } from './situation-digest/types';
 import {
   buildZiweiCardsDirectionNote,
   buildZiweiCardsTopicFocus,
@@ -270,7 +271,7 @@ function renderPrompt(data: ZiweiCardsData, question: string, options: Input['pr
     const scope = data.spread === 'decision' ? `｜${decisionCombinationScope(data.snapshot.cardIds, cards)}` : '';
     return `- ${name}（${meanings[kind]}｜${cards.map((id) => cardById.get(id)?.nameZh).join('、')}${scope}）：${note}`;
   }).join('\n');
-  const digestLines = buildMethodSituationDigest('ziwei-cards', data, question);
+  const digestLines = digestZiweiCards(data as unknown as DigestRecord);
   const verdictLine = summarizeZiweiCardsBalance(data);
   const directionNote = buildZiweiCardsDirectionNote(data, question);
   const yearEndNote = buildZiweiCardsYearEndNote(data.snapshot.divinationTime, question);

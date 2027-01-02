@@ -33,6 +33,18 @@ export interface ExecuteCalculateOptions {
   timingOptions?: FortuneTimingOptions;
 }
 
+function applyTopLevelOutputLanguage(value: unknown, outputLanguage: string | undefined): unknown {
+  if (outputLanguage === undefined || !value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  if (record.outputLanguage !== undefined) {
+    if (normalizeOutputLanguage(record.outputLanguage) !== normalizeOutputLanguage(outputLanguage)) {
+      throw inputError('顶层 outputLanguage 与 input.outputLanguage 不一致。', 'outputLanguage');
+    }
+    return value;
+  }
+  return { ...record, outputLanguage };
+}
+
 async function runCalculate(options: ExecuteCalculateOptions, keepFullResult: boolean) {
   const {
     method,
@@ -48,23 +60,16 @@ async function runCalculate(options: ExecuteCalculateOptions, keepFullResult: bo
     timingOptions,
   } = options;
   if (!enabled.includes(method)) throw unsupportedMethod();
-  const isRecordInput = Boolean(input) && typeof input === 'object' && !Array.isArray(input);
-  if (outputLanguage !== undefined && isRecordInput && input.outputLanguage !== undefined
-    && normalizeOutputLanguage(input.outputLanguage) !== normalizeOutputLanguage(outputLanguage)) {
-    throw inputError('顶层 outputLanguage 与 input.outputLanguage 不一致。', 'outputLanguage');
-  }
-  const withLanguage = outputLanguage !== undefined && isRecordInput && input.outputLanguage === undefined
-    ? { ...input, outputLanguage }
-    : input;
   const schema = enabledInputSchema(method, enabled);
   const { parse } = schema;
-  let candidate: unknown = withLanguage;
+  let candidate: unknown = input;
   let parsedEmbeddedJson = false;
   if (coerceInput) {
     const firstPass = coerceMcpInput(candidate, schema, { remote });
     candidate = firstPass.value;
     parsedEmbeddedJson ||= firstPass.parsedJson;
   }
+  candidate = applyTopLevelOutputLanguage(candidate, outputLanguage);
   if (normalize) {
     candidate = normalizeAgentToolInput(method, candidate, normalizerOptions);
     if (coerceInput) {
@@ -72,6 +77,7 @@ async function runCalculate(options: ExecuteCalculateOptions, keepFullResult: bo
       candidate = secondPass.value;
       parsedEmbeddedJson ||= secondPass.parsedJson;
     }
+    candidate = applyTopLevelOutputLanguage(candidate, outputLanguage);
   }
   if (remote && parsedEmbeddedJson) {
     checkRemoteJsonStructure(candidate);

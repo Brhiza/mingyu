@@ -1,4 +1,4 @@
-import { withPromptMeta } from '../prompt/reprompt/shared';
+import { withPromptMeta } from '../prompt/prompt-document';
 import { resolveFortuneTimingMode, type FortuneTimingMode, type FortuneTimingOptions } from '../router-model/fortune-timing-provider';
 import type { RuntimeContext } from '../core/runtime-context';
 import { inputError } from '../core/domain-error-base';

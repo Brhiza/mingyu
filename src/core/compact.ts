@@ -1,7 +1,7 @@
 import { asRecord } from '../lib/record-coerce';
 import { cloneJsonValue } from '../systems/shared/clone';
 import {
-  decodeToken, digestRebuildSnapshot, encodeRebuildToken, encodeToken, MAX_DECOMPRESSED_BYTES, REBUILD_DIGEST_PLACEHOLDER,
+  decodeToken, digestRebuildSnapshot, encodeRebuildToken, encodeToken, MAX_DECOMPRESSED_BYTES, REBUILD_DIGEST_PLACEHOLDER, setCachedRebuildDigest,
 } from './reprompt-token-codec';
 export { isRebuildRepromptToken, readStreamWithLimit } from './reprompt-token-codec';
 import { RemoteBudgetError, checkRemoteJsonStructure, checkRemoteMingluCompactBudget } from './worker-budget';
@@ -149,6 +149,9 @@ async function encodeRepromptToken(
       if (fresh || sameJsonValue(savedData, rebuilt)) {
         const digestJson = fresh ? json : JSON.stringify(buildRebuildDigestPayload(savedEnvelope, rebuilt));
         const digest = await digestRebuildSnapshot(digestJson, timingMode, fresh ? bytes : undefined);
+        if (fresh) {
+          setCachedRebuildDigest(savedData, JSON.stringify([savedEnvelope, timingMode ?? null]), digest);
+        }
         return encodeRebuildToken(recipeBytes, digest);
       }
       // 完整盘允许的浮点尾差只能保留原始 d1 数据。已确认事实不一致时禁止改签 d1。

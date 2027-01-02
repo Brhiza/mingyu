@@ -139,7 +139,7 @@ async function runStaticBenchmark() {
   const stats: Array<{ method: string; brief: number; standard: number; ratio: string }> = [];
   for (const method of methodIds) {
     const res = await calculate(method, webExamples[method], {
-      promptGuidance: { enableContract: true, replyStyle: 'standard', topTaskAnchor: true },
+      promptGuidance: { enableContract: true, replyStyle: 'standard' },
     });
     const raw = res.prompt.text;
     const brief = distillPromptForUser(raw, { mode: 'brief', includeClassics: false });
@@ -164,7 +164,7 @@ async function runLiveCodexCheck(limit = 3) {
   const codexBin = resolveCodexBin();
   for (const c of EVAL_CASES.slice(0, limit)) {
     const res = await calculate(c.method, c.input, {
-      promptGuidance: { enableContract: true, replyStyle: 'standard', topTaskAnchor: true },
+      promptGuidance: { enableContract: true, replyStyle: 'standard' },
     });
     const text = c.tier === 'brief'
       ? distillPromptForUser(res.prompt.text, { mode: 'brief', includeClassics: false })

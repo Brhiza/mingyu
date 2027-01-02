@@ -6,7 +6,8 @@ import { inputError } from '../core/domain-error-base';
 import { sameJsonValue } from '../core/json-value';
 import { assertSavedSnapshotMatch, snapshotTampered } from '../core/snapshot-verify';
 import { getSolarTermBoundaries } from './calendar';
-import { getCivilDateTimeAtFixedOffset, parseIsoTimestamp } from './shared/civil-time';
+import { parseWholeSecondIso } from '../core/whole-second-iso';
+import { getCivilDateTimeAtFixedOffset } from './shared/civil-time';
 import { assertRangePillars, buildDivinationRangeBackground, dedupeDivinationRangeBranches, formatOffsetRangeTimestamp, matchesDivinationRangeSnapshot, parseDivinationRange, partitionDivinationRange } from './divination-range';
 import { castLiuyao } from './liuyao/cast';
 import { projectTrueSolarClock } from './shared/divination-clock';
@@ -99,7 +100,11 @@ async function render(result: Result, question: string, options: Input['prompt']
     const omitNote = omittedCount ? `（与分支 1 相同 ${omittedCount} 项已省，仅列差异）` : '';
     return `【分支 ${index + 1}】\n${format(branch.startTimestamp)} 至 ${format(branch.endTimestamp)}（起点含、终点不含）；盘面时间为该分支的代表时刻。${omitNote}\n历法背景：公历 ${solar.year}-${solar.month}-${solar.day}；农历 ${lunar.year} 年${lunar.monthName}${lunar.dayName}；节气 ${solarTerm}。${branch.background.lunarDateWarning ? `\n${branch.background.lunarDateWarning}` : ''}${body ? `\n${body}` : ''}`;
   });
-  const text = [`【起卦时间范围】\n${format(result.source.startTimestamp)} 至 ${format(result.source.endTimestamp)}（起点含、终点不含）；时区偏移 ${result.source.timezoneOffsetMinutes} 分钟。${origin}`, ...sections,
+  const offset = result.source.timezoneOffsetMinutes;
+  const trueSolarNote = result.input.liuyao?.timeStandard === 'true-solar' && result.input.liuyao?.longitude !== undefined
+    ? `真太阳时（经度 ${result.input.liuyao.longitude}°），范围时刻按 UTC${offset >= 0 ? '+' : '-'}${String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0')}:${String(Math.abs(offset) % 60).padStart(2, '0')} 标注`
+    : `时区偏移 ${offset} 分钟`;
+  const text = [`【起卦时间范围】\n${format(result.source.startTimestamp)} 至 ${format(result.source.endTimestamp)}（起点含、终点不含）；${trueSolarNote}。${origin}`, ...sections,
     '【范围解读要求】\n分别说明各分支的共同点与差异，不能假定具体时刻或给候选分支赋予概率。',
     formatPromptQuestion(question)].join('\n\n');
   return { text };
@@ -121,7 +126,7 @@ export async function promptForLiuyaoRange(value: unknown, input: Input, now: st
   if (saved.kind !== 'range' || !Array.isArray(saved.branches) || !saved.branches.length) throw snapshotTampered('六爻范围结果缺少分支。');
   const first = saved.branches[0]?.data;
   if (!first) throw snapshotTampered('六爻范围结果缺少首分支卦盘。');
-  if (first.timestamp !== parseIsoTimestamp(input.range.start)) throw snapshotTampered('六爻范围起卦代表时间与范围不一致。');
+  if (first.timestamp !== parseWholeSecondIso(input.range.start)) throw snapshotTampered('六爻范围起卦代表时间与范围不一致。');
   const settings = input.liuyao ?? {};
   const method = settings.method ?? (settings.yaos !== undefined ? 'manual' : 'time');
   let expected: Result;

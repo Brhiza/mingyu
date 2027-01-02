@@ -14,12 +14,14 @@ function sameValue(actual: unknown, expected: unknown, numericTolerance: number)
   }
   const a = actual as Record<string, unknown>, b = expected as Record<string, unknown>;
   let fields = 0;
-  for (const key of Object.keys(a)) {
-    if (a[key] === undefined) continue;
+  for (const key in a) {
+    if (!Object.hasOwn(a, key) || a[key] === undefined) continue;
     if (!Object.hasOwn(b, key) || !sameValue(a[key], b[key], numericTolerance)) return false;
     fields++;
   }
-  for (const key of Object.keys(b)) if (b[key] !== undefined) fields--;
+  for (const key in b) {
+    if (Object.hasOwn(b, key) && b[key] !== undefined) fields--;
+  }
   return fields === 0;
 }
 

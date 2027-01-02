@@ -140,6 +140,52 @@ export function calculateTransitOverlay(
 
 export const designSunTarget = (sun: number) => mod360(sun - 88);
 
+type OuterReturnCacheEntry = {
+  saturnReturns: PlanetaryReturnResult[];
+  uranusOpposition: PlanetaryReturnResult;
+  chironReturn: PlanetaryReturnResult;
+};
+type BirthdayReturnCacheEntry = { year: number; result: PlanetaryReturnResult; pass: ReturnPass | null };
+const outerReturnCaches = new WeakMap<LongitudeAt, Map<string, OuterReturnCacheEntry>>();
+const birthdayReturnCaches = new WeakMap<LongitudeAt, Map<string, BirthdayReturnCacheEntry>>();
+
+function cloneReturnPass(pass: ReturnPass | null): ReturnPass | null {
+  return pass ? { ...pass } : null;
+}
+
+function cloneReturnResult(result: PlanetaryReturnResult): PlanetaryReturnResult {
+  return {
+    ...result,
+    passes: result.passes.map((pass) => ({ ...pass })),
+    primaryPass: cloneReturnPass(result.primaryPass),
+  };
+}
+
+function cloneBirthdayEntry(entry: BirthdayReturnCacheEntry): BirthdayReturnCacheEntry {
+  return {
+    year: entry.year,
+    result: cloneReturnResult(entry.result),
+    pass: cloneReturnPass(entry.pass),
+  };
+}
+
+function cloneOuterEntry(entry: OuterReturnCacheEntry): OuterReturnCacheEntry {
+  return {
+    saturnReturns: entry.saturnReturns.map(cloneReturnResult),
+    uranusOpposition: cloneReturnResult(entry.uranusOpposition),
+    chironReturn: cloneReturnResult(entry.chironReturn),
+  };
+}
+
+function getScopedCache<T>(caches: WeakMap<LongitudeAt, Map<string, T>>, longitudeAt: LongitudeAt): Map<string, T> {
+  let cache = caches.get(longitudeAt);
+  if (!cache) {
+    cache = new Map<string, T>();
+    caches.set(longitudeAt, cache);
+  }
+  return cache;
+}
+
 export function calculateLifeReturns(
   natalMs: number,
   referenceMs: number,
@@ -154,8 +200,12 @@ export function calculateLifeReturns(
   },
   natalCross: { angle: CrossAngleId; angleZh: string; personality: PlanetaryActivation[]; design: PlanetaryActivation[] },
   deriveDefinition?: (channels: readonly ChannelMeta[]) => TransitDefinition & { definitionId: DefinitionId },
+  epoch = 0,
 ) {
   const { longitudeAt, activationsAt } = ephemeris;
+  const useCache = !ephemeris.findExactReturns;
+  const birthdayReturnCache = useCache ? getScopedCache(birthdayReturnCaches, longitudeAt) : null;
+  const outerReturnCache = useCache ? getScopedCache(outerReturnCaches, longitudeAt) : null;
   const findExact = ephemeris.findExactReturns ??
     ((body, target, start, end, stepDays, useOuterIndex) =>
       findExactLongitudePasses(body, target, start, end, longitudeAt, stepDays, useOuterIndex));
@@ -175,6 +225,16 @@ export function calculateLifeReturns(
   const sunLongitude = natalBodyLon('sun'), beforeBirth = referenceMs < natalMs;
   const anniversaryAt = (y: number) => new Date(natalMs).setUTCFullYear(y);
   const searchBirthday = (y: number) => {
+    const canCache = birthdayReturnCache !== null && !beforeBirth && sunLongitude !== null && inEphemerisRange(anniversaryAt(y));
+    const cacheKey = canCache ? `${epoch}:${natalMs}:${y}` : '';
+    if (cacheKey && birthdayReturnCache) {
+      const hit = birthdayReturnCache.get(cacheKey);
+      if (hit) {
+        birthdayReturnCache.delete(cacheKey);
+        birthdayReturnCache.set(cacheKey, hit);
+        return cloneBirthdayEntry(hit);
+      }
+    }
     const center = anniversaryAt(y);
     const end = center + 4 * MS_PER_DAY, start = Math.max(center - 4 * MS_PER_DAY, natalMs + 1);
     const result: PlanetaryReturnResult = beforeBirth || start > end ? {
@@ -182,7 +242,12 @@ export function calculateLifeReturns(
       windowStartUtc: new Date(start).toISOString(), windowEndUtc: new Date(Math.max(start, end)).toISOString(),
       passes: [], primaryPass: null,
     } : findExact('sun', sunLongitude, start, end, 8);
-    return { year: y, result, pass: result.primaryPass };
+    const entry: BirthdayReturnCacheEntry = { year: y, result, pass: result.primaryPass };
+    if (cacheKey && birthdayReturnCache) {
+      if (birthdayReturnCache.size >= 128) birthdayReturnCache.delete(birthdayReturnCache.keys().next().value!);
+      birthdayReturnCache.set(cacheKey, cloneBirthdayEntry(entry));
+    }
+    return entry;
   };
   const designFor = (pass: ReturnPass | null) => pass && sunLongitude !== null ? findExact(
     'sun', designSunTarget(sunLongitude), pass.exactTimeMs - 95 * MS_PER_DAY, pass.exactTimeMs - 82 * MS_PER_DAY, 13,
@@ -305,6 +370,29 @@ export function calculateLifeReturns(
       ? 'before_first_return'
       : undefined;
 
+  const outerKey = `${epoch}:${natalMs}:${ephemeris.useOuterIndex ? 1 : 0}`;
+  let outer: OuterReturnCacheEntry | undefined;
+  if (outerReturnCache) {
+    const hit = outerReturnCache.get(outerKey);
+    if (hit) {
+      outerReturnCache.delete(outerKey);
+      outerReturnCache.set(outerKey, hit);
+      outer = cloneOuterEntry(hit);
+    }
+  }
+  if (!outer) {
+    outer = {
+      saturnReturns: windows.saturnReturns.map((ages) => scan('saturn', saturnLongitude, ages)),
+      // The first direct crossing can precede age 38, followed by retrograde and direct crossings.
+      uranusOpposition: scan('uranus', uranusLongitude === null ? null : mod360(uranusLongitude + 180), windows.uranusOpposition),
+      chironReturn: scan('chiron', natalBodyLon('chiron'), windows.chironReturn),
+    };
+    if (outerReturnCache) {
+      if (outerReturnCache.size >= 64) outerReturnCache.delete(outerReturnCache.keys().next().value!);
+      outerReturnCache.set(outerKey, cloneOuterEntry(outer));
+    }
+  }
+
   return {
     solarReturn: {
       year: active.year,
@@ -320,9 +408,8 @@ export function calculateLifeReturns(
       incarnationCrossAngleZh: solarPass ? natalCross.angleZh : null,
       annualThemeKey: coreGates ? `${coreGates.sunGate}-${coreGates.earthGate}` : null,
     },
-    saturnReturns: windows.saturnReturns.map((ages) => scan('saturn', saturnLongitude, ages)),
-    // The first direct crossing can precede age 38, followed by retrograde and direct crossings.
-    uranusOpposition: scan('uranus', uranusLongitude === null ? null : mod360(uranusLongitude + 180), windows.uranusOpposition),
-    chironReturn: scan('chiron', natalBodyLon('chiron'), windows.chironReturn),
+    saturnReturns: outer.saturnReturns,
+    uranusOpposition: outer.uranusOpposition,
+    chironReturn: outer.chironReturn,
   };
 }

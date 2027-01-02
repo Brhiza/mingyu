@@ -38,7 +38,7 @@ export function getBeijingNowParts() {
 
 function parseDateParts(dateStr: string) {
   const [year, month, day] = dateStr.split('-').map((part) => Number.parseInt(part, 10));
-  return { year: year || 2026, month: month || 1, day: day || 1 };
+  return { year: year || getBeijingNowParts().year, month: month || 1, day: day || 1 };
 }
 
 function formatDateKey(y: number, m: number, d: number): string {
@@ -51,7 +51,7 @@ function addDaysUtc(dateKey: string, delta: number): string {
 
 function shiftMonthKey(monthKey: string, delta: number): string {
   const [yStr, mStr] = monthKey.split('-');
-  const dt = new Date(Date.UTC(Number(yStr) || 2026, (Number(mStr) || 1) - 1 + delta, 1));
+  const dt = new Date(Date.UTC(Number(yStr) || getBeijingNowParts().year, (Number(mStr) || 1) - 1 + delta, 1));
   const y = Math.min(2100, Math.max(1900, dt.getUTCFullYear()));
   return `${y}-${pad2(dt.getUTCMonth() + 1)}`;
 }

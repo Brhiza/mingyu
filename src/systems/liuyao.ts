@@ -12,7 +12,8 @@ export { reconstruct } from './liuyao/reconstruct';
 import { formatPromptQuestion } from '../prompt/prompt-question';
 import type { PromptMeta } from '../prompt/prompt-meta';
 import { makeSnapshotTimeBasis } from '../prompt/reprompt/snapshot-verifier';
-import { evaluateLiuyaoSchoolAlgorithms, formatSchoolAlgorithmSection } from './school-algorithms';
+import { formatSchoolAlgorithmSection } from './school-algorithms/format';
+import { evaluateLiuyaoSchoolAlgorithms } from './school-algorithms/liuyao';
 import type { z } from 'zod';
 import { castLiuyao } from './liuyao/cast';
 import { generateLiuyaoChart } from './liuyao/chart';
@@ -24,17 +25,17 @@ import type { liuyaoInput } from '../schemas/index';
 import type { RuntimeContext } from '../core/runtime-context';
 import { formatSchoolGuidance, resolvePromptSelection } from '../prompt/prompt-selection';
 import { selectedCatalogTopic } from '../prompt/classical-topic';
+import { selectLiuyaoClassics } from './classics/liuyao';
 import {
-  ensureYilinLoaded,
   formatClassicExcerpts,
   formatReferenceClassics,
-  selectLiuyaoClassics,
   type ReferenceClassicEntry,
-} from './classics/index';
+} from './classics/types';
+import { ensureYilinLoaded } from './classics/yilin';
 import reference from './liuyao-reference.json';
 import { parseQuestionContext } from './question-context';
-import { buildMethodSituationDigest } from './situation-digest';
-import { stripLiuyaoFanfuTextbookGloss } from './situation-digest/liuyao';
+import { digestLiuyao, stripLiuyaoFanfuTextbookGloss } from './situation-digest/liuyao';
+import type { DigestRecord } from './situation-digest/types';
 import { buildLiuyaoTopicFocusBlock } from './liuyao/topic-focus';
 
 type Input = z.infer<typeof liuyaoInput>;
@@ -155,7 +156,7 @@ export async function buildPrompt(data: LiuyaoData, evidence: Evidence, question
         { showEmptyNote: true },
       )
     : '';
-  const digestLines = buildMethodSituationDigest('liuyao', { ...data, evidenceAnalysis: evidence }, question)
+  const digestLines = digestLiuyao({ ...data, evidenceAnalysis: evidence } as unknown as DigestRecord, parseQuestionContext(question))
     .map((line) => options?.includeClassics ? line : line.replace(/（共 (\d+) 爻发动）/u, '（$1动）'));
   const offsetMins = data.timezoneOffsetMinutes ?? 480;
   const clock = data.timeContext

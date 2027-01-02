@@ -11,7 +11,7 @@ import {
   type DrawnCustomOracleCard, type CustomOracleSpreadId,
 } from '../../../systems/custom-oracle';
 import { randomContext } from '../../../systems/random';
-import { shuffleDeck } from '../../../systems/random-divination';
+import { shuffleDeck } from '../../../systems/shared/deck-shuffle';
 import { CardSpreadSlots } from './CardSpreadBoard';
 import { CardArtFrame } from './CardDeckArtwork';
 import { getDefaultPromptTier, LivePromptAiDock, type PromptTier } from '../LivePromptAiDock';

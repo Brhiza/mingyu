@@ -325,7 +325,7 @@ export function extractExplicitMonths(text: string, ref: TargetDate, { minYear, 
 }
 
 const SEASON_PATTERN = /(?:(?<!\d)(?<year>[12]\d{3})\s*年?\s*|(?<relative>前年|去年|今年|明年|后年)\s*)?(?<period>上半年|下半年|Q(?<q>[1-4])(?!\d)|第?(?<quarter>[一二三四1-4])季度|开春|初|(?<!立)[春夏秋冬](?:天|季|(?!节|运(?!势)))|金九银十)/gi;
-const SEASON_START: Record<string, number> = { 春: 2, 夏: 5, 秋: 8, 冬: 11 };
+const SEASON_START: Record<string, number> = { 初: 1, 春: 2, 夏: 5, 秋: 8, 冬: 11 };
 const SEASON_WINDOWS: Record<string, [start: number, count: number]> = {
   上半年: [1, 6], 下半年: [7, 6], 金九银十: [9, 2],
 };

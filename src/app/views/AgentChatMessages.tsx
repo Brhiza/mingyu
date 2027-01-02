@@ -8,7 +8,7 @@ import { AgentMarkdown } from '../components/AgentMarkdown';
 import { AiReportMessageBody } from '../components/shared/AiReadingBlocks';
 import { AgentMiniBoard } from '../components/AgentMiniBoard';
 
-function ToolTraceCard({
+const ToolTraceCard = React.memo(function ToolTraceCard({
   trace,
   onOpenVisualResult,
 }: {
@@ -97,7 +97,108 @@ function ToolTraceCard({
       ) : null}
     </div>
   );
-}
+});
+
+const ChatMessageRow = React.memo(function ChatMessageRow({
+  msg,
+  copied,
+  statusText,
+  onOpenVisualResult,
+  onCopy,
+}: {
+  msg: AgentChatSession['messages'][number];
+  copied: boolean;
+  statusText: string;
+  onOpenVisualResult: (trace: AgentToolTrace) => void;
+  onCopy: (id: string, text: string) => Promise<unknown> | void;
+}) {
+  if (msg.role === 'user') {
+    return (
+      <div className="flex justify-end">
+        <div className="max-w-[82%] rounded-2xl bg-[var(--state-selected-surface)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--text-strong)] shadow-(--shadow-sm)">
+          <p className="m-0 whitespace-pre-wrap">{msg.content}</p>
+        </div>
+      </div>
+    );
+  }
+  const canCopy = Boolean(msg.content && msg.status !== 'streaming');
+  const CopyIcon = copied ? Check : Copy;
+  const isReport = Boolean(
+    msg.content &&
+    (msg.content.length >= 120 ||
+      (msg.toolTraces && msg.toolTraces.length > 0) ||
+      /(?:^|\n)\s*(?:#{1,3}\s|[①②③④⑤]|【[^】]+】)/.test(msg.content)),
+  );
+  return (
+    <article className={cn('flex w-full min-w-0 flex-col gap-2', isReport && 'ai-report-article')}>
+      {msg.toolTraces && msg.toolTraces.length > 0 ? (
+        <div className="grid gap-1.5">
+          {msg.toolTraces.map((trace) => (
+            <ToolTraceCard
+              key={trace.id}
+              trace={trace}
+              onOpenVisualResult={onOpenVisualResult}
+            />
+          ))}
+        </div>
+      ) : null}
+
+      {msg.reasoning ? (
+        <details
+          className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] px-3 py-2 text-xs text-[var(--text-secondary)]"
+          open={msg.status === 'streaming' && !msg.content}
+        >
+          <summary className="cursor-pointer select-none font-semibold text-[var(--text-secondary)]">
+            {msg.status === 'streaming' && !msg.content ? '思考中…' : '思考过程'}
+          </summary>
+          <div className="mt-1.5 whitespace-pre-wrap leading-relaxed text-[12px] text-[var(--text-muted)]">
+            {msg.reasoning}
+          </div>
+        </details>
+      ) : null}
+
+      {msg.content ? isReport ? (
+        <AiReportMessageBody
+          content={msg.content}
+          streaming={msg.status === 'streaming'}
+          className="!max-h-none !border-0 !bg-transparent !p-0"
+        />
+      ) : (
+        <AgentMarkdown
+          content={msg.content}
+          streaming={msg.status === 'streaming'}
+          className="!max-h-none !border-0 !bg-transparent !p-0"
+        />
+      ) : msg.status === 'streaming' ? (
+        <div className="flex items-center gap-2 py-1 text-xs text-[var(--text-muted)]">
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent-strong)]" />
+          <span>{statusText || '正在思考…'}</span>
+        </div>
+      ) : null}
+
+      {msg.errorMessage ? (
+        <div className="rounded-xl border border-[color-mix(in_srgb,var(--danger-text)_30%,transparent)] bg-[var(--surface-soft)] px-3 py-2 text-xs text-[var(--danger-text)]">
+          {msg.errorMessage}
+        </div>
+      ) : null}
+
+      {(canCopy || msg.status === 'stopped' || msg.status === 'error') ? (
+        <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
+          {canCopy ? (
+            <IconLabelButton icon={CopyIcon} iconClassName="h-3 w-3" variant={null} size={null}
+              onClick={() => void onCopy(msg.id, msg.content)}
+              className="inline-flex items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)] cursor-pointer hover:bg-[var(--surface-soft)] hover:text-[var(--text-strong)]">
+              {copied ? '已复制' : '复制'}
+            </IconLabelButton>
+          ) : null}
+          {msg.status === 'incomplete' ? <span>回复达到长度上限，尚未完成</span> : null}
+          {msg.status === 'stopped' ? <span>已停止</span> : null}
+          {msg.status === 'error' ? <span className="text-[var(--danger-text)]">请求失败</span> : null}
+        </div>
+      ) : null}
+    </article>
+  );
+});
 
 export function AgentChatMessages({
   scrollRef, nearBottomRef, isHomeHero, hasMessages, brandSeal, session, onOpenVisualResult, statusText, handleCopy, copiedMsgId,
@@ -157,97 +258,16 @@ export function AgentChatMessages({
           )}
         </div>
       ) : (
-        session.messages.map((msg) => {
-          const isUser = msg.role === 'user';
-          if (isUser) {
-            return (
-              <div key={msg.id} className="flex justify-end">
-                <div className="max-w-[82%] rounded-2xl bg-[var(--state-selected-surface)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--text-strong)] shadow-(--shadow-sm)">
-                  <p className="m-0 whitespace-pre-wrap">{msg.content}</p>
-                </div>
-              </div>
-            );
-          }
-
-          const canCopy = Boolean(msg.content && msg.status !== 'streaming');
-          const copied = copiedMsgId === msg.id;
-          const CopyIcon = copied ? Check : Copy;
-          const isReport = Boolean(
-            msg.content &&
-            (msg.content.length >= 120 ||
-              (msg.toolTraces && msg.toolTraces.length > 0) ||
-              /(?:^|\n)\s*(?:#{1,3}\s|[①②③④⑤]|【[^】]+】)/.test(msg.content)),
-          );
-          return (
-            <article key={msg.id} className={cn('flex w-full min-w-0 flex-col gap-2', isReport && 'ai-report-article')}>
-              {msg.toolTraces && msg.toolTraces.length > 0 ? (
-                <div className="grid gap-1.5">
-                  {msg.toolTraces.map((trace) => (
-                    <ToolTraceCard
-                      key={trace.id}
-                      trace={trace}
-                      onOpenVisualResult={onOpenVisualResult}
-                    />
-                  ))}
-                </div>
-              ) : null}
-
-              {msg.reasoning ? (
-                <details
-                  className="rounded-xl border border-[var(--border-soft)] bg-[var(--surface-soft)] px-3 py-2 text-xs text-[var(--text-secondary)]"
-                  open={msg.status === 'streaming' && !msg.content}
-                >
-                  <summary className="cursor-pointer select-none font-semibold text-[var(--text-secondary)]">
-                    {msg.status === 'streaming' && !msg.content ? '思考中…' : '思考过程'}
-                  </summary>
-                  <div className="mt-1.5 whitespace-pre-wrap leading-relaxed text-[12px] text-[var(--text-muted)]">
-                    {msg.reasoning}
-                  </div>
-                </details>
-              ) : null}
-
-              {msg.content ? isReport ? (
-                <AiReportMessageBody
-                  content={msg.content}
-                  streaming={msg.status === 'streaming'}
-                  className="!max-h-none !border-0 !bg-transparent !p-0"
-                />
-              ) : (
-                <AgentMarkdown
-                  content={msg.content}
-                  streaming={msg.status === 'streaming'}
-                  className="!max-h-none !border-0 !bg-transparent !p-0"
-                />
-              ) : msg.status === 'streaming' ? (
-                <div className="flex items-center gap-2 py-1 text-xs text-[var(--text-muted)]">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent-strong)]" />
-                  <span>{statusText || '正在思考…'}</span>
-                </div>
-              ) : null}
-
-              {msg.errorMessage ? (
-                <div className="rounded-xl border border-[color-mix(in_srgb,var(--danger-text)_30%,transparent)] bg-[var(--surface-soft)] px-3 py-2 text-xs text-[var(--danger-text)]">
-                  {msg.errorMessage}
-                </div>
-              ) : null}
-
-              {(canCopy || msg.status === 'stopped' || msg.status === 'error') ? (
-                <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
-                  {canCopy ? (
-                    <IconLabelButton icon={CopyIcon} iconClassName="h-3 w-3" variant={null} size={null}
-                      onClick={() => void handleCopy(msg.id, msg.content)}
-                      className="inline-flex items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)] cursor-pointer hover:bg-[var(--surface-soft)] hover:text-[var(--text-strong)]">
-                      {copied ? '已复制' : '复制'}
-                    </IconLabelButton>
-                  ) : null}
-                  {msg.status === 'incomplete' ? <span>回复达到长度上限，尚未完成</span> : null}
-                  {msg.status === 'stopped' ? <span>已停止</span> : null}
-                  {msg.status === 'error' ? <span className="text-[var(--danger-text)]">请求失败</span> : null}
-                </div>
-              ) : null}
-            </article>
-          );
-        })
+        session.messages.map((msg) => (
+          <ChatMessageRow
+            key={msg.id}
+            msg={msg}
+            copied={copiedMsgId === msg.id}
+            statusText={msg.status === 'streaming' ? statusText : ''}
+            onOpenVisualResult={onOpenVisualResult}
+            onCopy={handleCopy}
+          />
+        ))
       )}
       </div>
       {showScrollBottom ? (

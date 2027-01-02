@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import AstronomyNamespace from 'astronomy-engine';
+import * as AstronomyNamespace from 'astronomy-engine';
 const Astronomy = (AstronomyNamespace as unknown as { default?: typeof AstronomyNamespace }).default ?? AstronomyNamespace;
 import { LunarYear } from 'tyme4ts';
 import { calculate } from '../../src/core';

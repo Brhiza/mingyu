@@ -7,7 +7,7 @@ import { resolvePromptSelection } from '../prompt/prompt-selection';
 import type { StaticDatasetLoader } from '../data/loaders/static-data';
 import { randomContext } from './random';
 import type coinEntries from './kongming-data.json';
-import { buildMethodSituationDigest } from './situation-digest';
+import { digestZhuge } from './situation-digest/oracles';
 import { buildZhugeTopicFocus, HETU_WUXING_BY_DIGIT, XIANTIAN_BAGUA } from './oracle-topic-focus';
 export { HETU_WUXING_BY_DIGIT };
 import { loadStaticDataset } from './static-data-loader';
@@ -69,7 +69,7 @@ function makeTextData(text: string, signs: readonly ZhugeSignEntry[], strokesByC
   };
 }
 
-function makeNumbersData(numbers: readonly [number, number, number], signs: readonly ZhugeSignEntry[]) {
+function makeNumbersData(numbers: readonly number[], signs: readonly ZhugeSignEntry[]) {
   if (numbers.length !== 3 || numbers.some((n) => !Number.isSafeInteger(n) || n < 0)) {
     throw inputError('诸葛神数数字取签需提供三个非负整数。', 'zhuge.numbers');
   }
@@ -129,7 +129,7 @@ function buildSignPrompt(data: SignData, question: string, options: Input['promp
     ? `拆字取数：${data.chars.map((c, i) => `${c}(康熙${data.strokes[i]}画→${data.digits[i]})`).join(' · ')} → ${modNote}`
     : `报数取数：${data.numbers.map((n, i) => `${n}→${data.digits[i]}`).join(' · ')} → ${modNote}`;
   const numerologyNote = describeZhugeNumerology(data.digits);
-  const digestLines = buildMethodSituationDigest('zhuge', data, question);
+  const digestLines = digestZhuge(data);
   const auxLines = [
     detail.quote && !data.sign.poem.includes(detail.quote) ? `诗句：${detail.quote}` : '',
     `取象：${detail.imageMeaning}`,
@@ -167,7 +167,7 @@ function buildCoinsPrompt(data: CoinData, question: string, options: Input['prom
   const yangCount = data.draws.filter((d) => d.polarity === '阳').length;
   const yinCount = 5 - yangCount;
   const balanceTag = yangCount === 5 ? '五阳纯健' : yinCount === 5 ? '五阴纯静' : yangCount > yinCount ? '阳多阴少（主进动显发）' : '阴多阳少（主守成蓄势）';
-  const digestLines = buildMethodSituationDigest('zhuge', data, question);
+  const digestLines = digestZhuge(data);
   const user = [
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【卦象】\n五枚铜钱：${data.draws.map((item) => `${item.index}:${item.polarity}`).join('、')}（${yangCount}阳${yinCount}阴·${balanceTag}）\n第${data.number}卦 ${data.name}（${data.grade}）\n卦诗：${data.poem}`,

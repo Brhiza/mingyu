@@ -2,7 +2,6 @@ import { getBaziQiongtongAdvice } from '../classics/bazi-qiongtong';
 import { buildPatternRelations } from '../bazi/pattern-relations';
 import { isStem, STEM_WUXING } from '../ganzhi-foundation';
 import { digestFields } from './fields';
-import { summarizeZiweiPatternBalanceLines } from './ziwei';
 import type { DigestRecord } from './types';
 
 function formatFilteredClimate(
@@ -45,7 +44,7 @@ function baziBalance(chart?: DigestRecord): string[] {
 
 type Charts = { bazi?: DigestRecord; ziwei?: DigestRecord };
 
-function readCharts(rec: DigestRecord, withZiwei: boolean): { bazi: DigestRecord; chart?: DigestRecord; natal?: DigestRecord; unknown?: DigestRecord } {
+export function readBaziCharts(rec: DigestRecord, withZiwei: boolean): { bazi: DigestRecord; chart?: DigestRecord; natal?: DigestRecord; unknown?: DigestRecord } {
   const charts = rec.charts as Charts | undefined;
   const bazi = charts?.bazi ?? rec.bazi as DigestRecord | undefined ?? rec;
   const directChart = bazi.chart as DigestRecord | undefined ?? (bazi.pillars ? bazi : undefined);
@@ -137,9 +136,9 @@ function digestUnknownBazi(unknown: DigestRecord): string[] {
   ]);
 }
 
-export function digestBazi(rec: DigestRecord, method: 'bazi' | 'bazi-ziwei'): string[] {
+export function digestBazi(rec: DigestRecord, method: 'bazi' | 'bazi-ziwei', ziweiLines?: readonly string[]): string[] {
   const combined = method === 'bazi-ziwei';
-  const { bazi, chart, natal, unknown } = readCharts(rec, combined);
+  const { bazi, chart, unknown } = readBaziCharts(rec, combined);
   if (!combined && !chart && unknown) {
     return digestUnknownBazi(unknown);
   }
@@ -152,7 +151,7 @@ export function digestBazi(rec: DigestRecord, method: 'bazi' | 'bazi-ziwei'): st
   const located = bazi.located as { cycle?: { ganZhi?: string }; year?: { ganZhi?: string } } | undefined;
   const flow = [located?.cycle?.ganZhi && '大运' + located.cycle.ganZhi, located?.year?.ganZhi && '流年' + located.year.ganZhi].filter(Boolean).join(' / ');
   const balance = baziBalance(chart).join('｜');
-  const ziwei = combined ? summarizeZiweiPatternBalanceLines(natal).join('｜') : '';
+  const ziwei = combined ? (ziweiLines ?? []).join('｜') : '';
   type Topic = { topic?: string };
   const corr = combined ? rec.corroboration as { crossSystemBalance?: { resonances?: Topic[]; tensions?: Topic[] } } | undefined : undefined;
   const synthesis = [['同向共振', corr?.crossSystemBalance?.resonances], ['分歧制衡', corr?.crossSystemBalance?.tensions]] as const;

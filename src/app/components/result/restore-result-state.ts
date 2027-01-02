@@ -59,9 +59,7 @@ export function hydrateResultState(state: ResultState, ctx: ResultPublicationCon
     ? reference : '';
   state.defaultReferenceTime = nowWholeSecondIso();
   state.flowCurrentYear = new Date().getFullYear();
-  if (!ctx.restoredFromHistory) {
-    state.advancedOptions = createDefaultResultAdvancedOptions();
-  }
+  state.advancedOptions = createDefaultResultAdvancedOptions();
 
   const prompt = ctx.initialPayload?.prompt as { includeClassics?: unknown } | undefined;
   const rules = loadGlobalRules().prompt;

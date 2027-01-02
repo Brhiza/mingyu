@@ -181,9 +181,23 @@ export function inferAndVectorizeFromImageSource(
   canvas.height = ch;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
+    canvas.width = 0;
+    canvas.height = 0;
     return { plan: null, source: vectorSource, roomCount: 0, openingCount: 0, inferenceMs: 0, warning: '当前浏览器不支持离屏画布解析。' };
   }
-  ctx.drawImage(source, 0, 0, cw, ch);
-  const { data } = ctx.getImageData(0, 0, cw, ch);
-  return inferAndVectorizeFromRgba(data, cw, ch, vectorSource);
+  try {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.drawImage(source, 0, 0, cw, ch);
+    const { data } = ctx.getImageData(0, 0, cw, ch);
+    return inferAndVectorizeFromRgba(data, cw, ch, vectorSource);
+  } catch (err) {
+    const detail = err instanceof Error && err.name === 'SecurityError'
+      ? '图片受跨域限制，请下载后本地上传。'
+      : '图片内容损坏或无法读取像素，请更换图片后重试。';
+    return { plan: null, source: vectorSource, roomCount: 0, openingCount: 0, inferenceMs: 0, warning: detail };
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }

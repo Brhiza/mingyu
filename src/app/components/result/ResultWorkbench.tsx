@@ -64,7 +64,7 @@ export interface ResultWorkbenchProps {
   onConfigureAi: () => void;
 }
 
-export function ResultWorkbench({
+export const ResultWorkbench = React.memo(function ResultWorkbench({
   callbacksRef,
   active,
   hidden,
@@ -287,4 +287,4 @@ export function ResultWorkbench({
 
     </div>
   );
-}
+});

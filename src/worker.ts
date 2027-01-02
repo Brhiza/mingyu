@@ -15,6 +15,7 @@ import { DomainError, formatDomainErrorBody, formatDomainRpcError, unsupportedMe
 import { executeCalculate, executeReprompt, getMethodJsonSchema, getRepromptJsonSchema } from './core/service';
 import { BUILTIN_CHAT_REQUEST_BYTES } from './ai';
 import { handleBuiltinAi, isBuiltinAiConfigured, parseHttpOrigin, type BuiltinAiEnvironment } from './workers/builtin-ai';
+import { parseEnvFlag } from './workers/builtin-ai-policy';
 import { assetContext } from './data/loaders/worker-assets';
 import { APP_VERSION } from './app-version';
 
@@ -32,6 +33,8 @@ interface WorkerExecutionContext {
 }
 
 const MAX_REQUEST_BODY_BYTES = BUILTIN_CHAT_REQUEST_BYTES;
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
+const utf8Encoder = new TextEncoder();
 const calculateRequest = createCalculateRequest(methodIds);
 const API_HEADERS = {
   'cache-control': 'no-store',
@@ -55,6 +58,35 @@ function readonlyCacheHeaders(env: Env): HeadersInit | undefined {
   return env.ACCESS_TOKEN !== undefined ? undefined : { 'cache-control': PUBLIC_READONLY_CACHE_CONTROL };
 }
 
+function matchesCorsOrigin(patterns: readonly string[], origin: string | null): boolean {
+  if (origin === null) return false;
+  if (patterns.includes(origin)) return true;
+  const source = parseHttpOrigin(origin);
+  if (!source || source.protocol !== 'https:' || source.port) return false;
+  return patterns.some((pattern) =>
+    pattern.startsWith('https://*.') && source.hostname.endsWith(pattern.slice('https://*'.length)));
+}
+
+function resolveTrustedAiCorsOrigins(env: Env, fallbackOrigin: string): string[] {
+  const raw = env.AI_TRUSTED_ORIGINS?.split(',').map((value) => value.trim()).filter(Boolean) ?? [];
+  const normalized: string[] = [];
+  for (const pattern of raw) {
+    if (pattern === '*' || pattern === 'null') {
+      normalized.push(pattern);
+      continue;
+    }
+    const match = /^(https?:\/\/)(\*\.)?([^/\\?#@\s*]+)\/*$/i.exec(pattern);
+    if (!match) continue;
+    const [, scheme, wildcard, host] = match;
+    try {
+      const parsed = new URL(scheme + host);
+      if (!wildcard) normalized.push(parsed.origin);
+      else if (parsed.protocol === 'https:' && !parsed.port) normalized.push(`https://*.${parsed.hostname}`);
+    } catch {}
+  }
+  return normalized.length > 0 ? normalized : [fallbackOrigin];
+}
+
 function withCors(response: Response, origins: readonly string[], origin: string | null): Response {
   const headers = new Headers(response.headers);
   for (const [key, value] of Object.entries(API_HEADERS)) {
@@ -64,7 +96,7 @@ function withCors(response: Response, origins: readonly string[], origin: string
   if (!origins.length || origins.includes('*')) {
     headers.set('access-control-allow-origin', '*');
   } else {
-    if (origin !== null && origins.includes(origin)) headers.set('access-control-allow-origin', origin);
+    if (matchesCorsOrigin(origins, origin)) headers.set('access-control-allow-origin', origin!);
     const vary = headers.get('vary')?.split(',').map((value) => value.trim().toLowerCase()) ?? [];
     if (!vary.includes('origin') && !vary.includes('*')) headers.append('vary', 'Origin');
   }
@@ -108,7 +140,14 @@ async function readLimitedText(request: Request, maxBytes = MAX_REQUEST_BODY_BYT
     () => new DomainError('PAYLOAD_TOO_LARGE', '请求体过大。'),
     request.signal,
   );
-  return new TextDecoder().decode(bytes);
+  try {
+    return utf8Decoder.decode(bytes);
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new DomainError('INVALID_JSON', '请求体须为有效的 UTF-8 编码。', { cause: error });
+    }
+    throw error;
+  }
 }
 
 async function readJsonBody(request: Request, checkStructure = false): Promise<unknown> {
@@ -144,11 +183,10 @@ async function authorize(request: Request, token: string | undefined, tokenHeade
   }
   const bearer = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
   const candidates = [bearer, tokenHeader ? request.headers.get(tokenHeader) : undefined];
-  const encode = new TextEncoder();
-  const expected = new Uint8Array(await crypto.subtle.digest('SHA-256', encode.encode(token)));
+  const expected = new Uint8Array(await crypto.subtle.digest('SHA-256', utf8Encoder.encode(token)));
   for (const candidate of candidates) {
     if (!candidate) continue;
-    const actual = new Uint8Array(await crypto.subtle.digest('SHA-256', encode.encode(candidate)));
+    const actual = new Uint8Array(await crypto.subtle.digest('SHA-256', utf8Encoder.encode(candidate)));
     let difference = 0;
     for (let index = 0; index < actual.length; index++) difference |= actual[index] ^ expected[index];
     if (difference === 0) return;
@@ -190,9 +228,15 @@ export default {
 
     const origin = request.headers.get('origin');
     const origins = env.CORS_ORIGIN?.split(',').map((value) => value.trim()).filter(Boolean) ?? [];
-    const corsOrigins = (url.pathname === '/mcp' || url.pathname.startsWith('/mcp/')) && origins.length === 0
-      ? [url.origin]
-      : origins;
+    const isMcp = url.pathname === '/mcp' || url.pathname.startsWith('/mcp/');
+    const isAi = url.pathname === '/api/ai' || url.pathname.startsWith('/api/ai/');
+    const corsOrigins = origins.length > 0
+      ? origins
+      : isMcp
+        ? [url.origin]
+        : isAi
+          ? resolveTrustedAiCorsOrigins(env, url.origin)
+          : origins;
     return withCors(await handleApiRequest(request, url, env, ctx, origins, origin), corsOrigins, origin);
   },
 };
@@ -216,7 +260,7 @@ async function handleApiRequest(
 
   const aiEndpoint = url.pathname === '/api/ai/status' || url.pathname === '/api/ai/chat';
   const accessToken = (aiEndpoint ? env.AI_ACCESS_TOKEN : undefined) ?? env.ACCESS_TOKEN;
-  if (aiEndpoint && env.AI_REQUIRE_TOKEN === 'true' && accessToken === undefined) {
+  if (aiEndpoint && parseEnvFlag(env.AI_REQUIRE_TOKEN) && accessToken === undefined) {
     return calculationError(new DomainError('INTERNAL_ERROR', 'AI_REQUIRE_TOKEN 已开启，请配置 AI_ACCESS_TOKEN 或 ACCESS_TOKEN。'));
   }
   const rejection = await authorize(request, accessToken, aiEndpoint ? 'x-mingyu-ai-token' : undefined);
@@ -294,6 +338,9 @@ async function handleApiRequest(
       }
       const message = standalone ? 'Standalone MCP event streams are unavailable on this endpoint.' : 'Method not allowed.';
       return rpcError(new DomainError('METHOD_NOT_ALLOWED', message), { allow: 'POST, DELETE, OPTIONS' });
+    }
+    if (request.method === 'DELETE') {
+      return new Response(null, { status: 200 });
     }
     let parsedBody: unknown;
     if (request.method === 'POST') {

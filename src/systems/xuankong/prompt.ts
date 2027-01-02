@@ -5,8 +5,9 @@ import type { xuankongInput } from '../../schemas/index';
 import { formatSchoolGuidance, type SchoolGuidanceEntry } from '../../prompt/prompt-selection';
 import { selectXuankongClassics } from '../classics/fengshui';
 import { formatClassicExcerpts } from '../classics/types';
-import { evaluateXuankongSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
-import { buildMethodSituationDigest } from '../situation-digest';
+import { formatSchoolAlgorithmSection } from '../school-algorithms/format';
+import { evaluateXuankongSchoolAlgorithms } from '../school-algorithms/xuankong';
+import { digestXuankong } from '../situation-digest/fengshui';
 import { xuankongFlowScope } from './flow-scope';
 import { formatCivilDate } from '../shared/civil-time';
 import { selectPalaceFocusStars } from './foundation';
@@ -122,7 +123,7 @@ export function renderXuankongPrompt(data: XuankongData, question: string, optio
         { showEmptyNote: true },
       )
     : '';
-  const digestLines = data.charts.length === 1 ? buildMethodSituationDigest('xuankong', data, question) : [
+  const digestLines = data.charts.length === 1 ? digestXuankong(data) : [
     `飞星候选：${data.charts.map((chart) => `${chart.period.yun}运${chart.sitMountain}山${chart.facingMountain}向（${chart.formation}）`).join('；')}。`,
   ];
   const dayDateStr = showDayFlow && data.flow?.day

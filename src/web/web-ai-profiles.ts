@@ -7,6 +7,7 @@ import {
   clearWebAiValues,
   commitWebAiValues,
   configWrites,
+  getWebAiMode,
   getWebAiProviderOrigin,
   normalizeWebAiDraft,
   readAiSetting,
@@ -105,9 +106,13 @@ export function deleteWebAiProfile(id: string): AiConfigProfile[] {
   const deletingActive = currentActive === id;
   const next = deletingActive ? profiles[0] : undefined;
   const nextActive = deletingActive ? next?.id ?? null : currentActive;
+  const keepBuiltinMode = deletingActive && !next && getWebAiMode() === 'builtin';
+  const clearWrites = keepBuiltinMode
+    ? clearWebAiValues().filter(([key]) => key !== WEB_AI_STORAGE_KEYS.mode && key !== WEB_AI_STORAGE_KEYS.enabled)
+    : clearWebAiValues();
   if (!commitWebAiValues((storage) => [
     ...profileWrites(profiles, nextActive),
-    ...(deletingActive ? (next ? configWrites(next, storage) : clearWebAiValues()) : []),
+    ...(deletingActive ? (next ? configWrites(next, storage) : clearWrites) : []),
   ])) throw new Error(AI_STORAGE_ERROR);
   return profiles;
 }

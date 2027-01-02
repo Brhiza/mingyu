@@ -16,9 +16,11 @@ import { natalAspectRules } from '../astrology/natal-aspects';
 import { arabicPartRule, FIXED_STAR_RULE } from '../astrology/lots-and-stars';
 import { buildClassicalDignities } from './classical-dignities';
 import { CLASSICAL_DIGNITY_SCORING, calculateClassicalReceptions, formatDispositorChain } from '../astrology/dignities';
-import { buildMethodSituationDigest } from '../situation-digest';
-import { formatClassicExcerpts, type ClassicExcerpt } from '../classics/index';
-import { evaluateAstrolabeSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
+import { digestAstrolabe } from '../situation-digest/astrolabe';
+import type { DigestRecord } from '../situation-digest/types';
+import { formatClassicExcerpts, type ClassicExcerpt } from '../classics/types';
+import { evaluateAstrolabeSchoolAlgorithms } from '../school-algorithms/astrology';
+import { formatSchoolAlgorithmSection } from '../school-algorithms/format';
 import { chinaDstAdvisory } from '../birth-time';
 import { resolveNatalMinor } from '../shared/natal-age';
 import { formatAstroChartWarnings, formatAstroHouseSystem } from '../prompt-format';
@@ -193,7 +195,7 @@ export function renderAstrolabeIndependentData(
     data.input.birth.locationName?.trim() ? `出生地：${promptInlineValue(data.input.birth.locationName.trim())}` : '',
     `坐标 (${data.basis.coordinates.latitude}, ${data.basis.coordinates.longitude})`,
   ].filter(Boolean);
-  const digestLines = buildMethodSituationDigest('astrolabe', data, question);
+  const digestLines = digestAstrolabe(data as unknown as DigestRecord);
   const natalWarnings = formatAstroChartWarnings(data.warnings);
   const technicalLimitationNotices = data.limitations.filter((line) => /已改用整宫|高纬|真太阳时/u.test(line));
   const allAstroNotices = [...natalWarnings, ...technicalLimitationNotices, ...data.basis.solarProjection ?? []];

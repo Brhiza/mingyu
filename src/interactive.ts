@@ -1,5 +1,5 @@
 import { randomContext } from './systems/random';
-import { shuffleDeck } from './systems/random-divination';
+import { shuffleDeck } from './systems/shared/deck-shuffle';
 import { LENORMAND_SPREAD_MAP } from './systems/lenormand-spreads-meta';
 import { TAROT_SPREAD_MAP } from './systems/tarot-spreads-meta';
 import { resolveTarotReversalMode, TAROT_REVERSAL_RATES, type TarotReversalMode } from './systems/defaults';
@@ -163,7 +163,7 @@ export async function drawNext(method: Method, spreadId: string, chosen: readonl
     const { id, runeId, name, symbol, reversible } = card;
     const rate = (options?.allowReversed ?? true) && reversible ? 0.5 : 0;
     const next: Chosen = { id, runeId, name, symbol, reversible, position: slots[index]!.name,
-      reversed: preShuffled ? (reversible ? Boolean((card as ShuffledRuneCard).reversed) : false) : reversed(random, rate) };
+      reversed: preShuffled ? (rate > 0 ? Boolean((card as ShuffledRuneCard).reversed) : false) : reversed(random, rate) };
     return { card: next, total: slots.length, spreadName: spread.nameZh };
   }
 
@@ -173,6 +173,9 @@ export async function drawNext(method: Method, spreadId: string, chosen: readonl
   const deck = tarotCards(reference.cards.map((card) => ({ id: 'id' in card ? card.id : card.number, name: card.name })), tarot && options?.majorOnly);
   const { card, preShuffled } = chooseCard(deck, chosen, spread.positions.length, random, options);
   const next: Chosen = { id: card.id, name: card.name, position: spread.positions[index] };
-  if (tarot) next.reversed = preShuffled ? Boolean((card as ShuffledTarotCard).reversed) : reversed(random, tarotReversalRate(options?.reversalMode));
+  if (tarot) {
+    const rate = tarotReversalRate(options?.reversalMode);
+    next.reversed = preShuffled ? (rate > 0 ? Boolean((card as ShuffledTarotCard).reversed) : false) : reversed(random, rate);
+  }
   return { card: next, total: spread.positions.length, spreadName: spread.name };
 }

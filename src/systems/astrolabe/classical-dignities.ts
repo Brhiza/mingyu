@@ -49,7 +49,10 @@ export function buildClassicalDignities(data: ClassicalDignitiesInput) {
   // Keep a bounded cache of those facts and copy anything returned to callers.
   const key = JSON.stringify([julianDay, latitude, longitude, timeZoneId ?? timezone, getEmbeddedEphemerisEpoch()]);
   let sky = classicalSkyCache.get(key);
-  if (!sky) {
+  if (sky) {
+    classicalSkyCache.delete(key);
+    classicalSkyCache.set(key, sky);
+  } else {
     sky = {
       syzygy: findPrenatalSyzygy(julianDay),
       hour: solarPlanetaryHour(embeddedEphemeris, julianDay, latitude, longitude, { timeZoneId, timezone }),

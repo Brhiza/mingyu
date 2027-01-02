@@ -1,10 +1,12 @@
 import { inputError } from '../../core/domain-error-base';
-import { formatClassicExcerpts } from '../classics/index';
+import { formatClassicExcerpts } from '../classics/types';
 import { formatZiweiDailyRangeBlock } from '../daily-range';
-import { evaluateZiweiSchoolAlgorithms, formatSchoolAlgorithmSection } from '../school-algorithms';
+import { formatSchoolAlgorithmSection } from '../school-algorithms/format';
+import { evaluateZiweiSchoolAlgorithms } from '../school-algorithms/ziwei';
 import { parseIsoTimestamp } from '../shared/civil-time';
 import { formatGenderLabel, formatSections } from '../shared/declarative';
-import { buildMethodSituationDigest } from '../situation-digest';
+import { digestZiwei } from '../situation-digest/ziwei';
+import type { DigestRecord } from '../situation-digest/types';
 import type { ZiweiCalculationOptions, ZiweiExactData, ZiweiIndependentData } from '../ziwei';
 import {
   buildThreeTierMutagenOverlay,
@@ -146,7 +148,7 @@ async function renderExactZiwei(
     ? await buildCompactZiweiFortuneBlock(data, question, scope === 'origin' || scope === 'full' || scope === 'decadal', runtime, refTs, ref, flow, calcOptions)
     : '';
   const genderLabel = formatGenderLabel(data.input.gender);
-  const digestLines = buildMethodSituationDigest('ziwei', data, question)
+  const digestLines = digestZiwei(data as unknown as DigestRecord)
     .filter((line) => !line.startsWith('格局制衡：') && !line.startsWith('当前运限：'));
   const structureHighlights = buildZiweiStructureHighlights(palaces);
   const calendarWarnings = data.limitations.filter((line) => /香港天文台|历表|相差一天/u.test(line));

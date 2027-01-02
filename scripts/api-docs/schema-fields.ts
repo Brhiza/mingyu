@@ -101,6 +101,9 @@ function summarizeType(node: JsonSchemaNode): string {
     const preview = node.enum.slice(0, 8).map((v) => JSON.stringify(v)).join(' | ');
     return node.enum.length > 8 ? `enum(${preview} ...共${node.enum.length}项)` : `enum(${preview})`;
   }
+  if (node.type === 'object' && node.properties && typeof node.properties === 'object') {
+    return 'object';
+  }
   const union = (node.oneOf ?? node.anyOf) as JsonSchemaNode[] | undefined;
   if (Array.isArray(union)) {
     const parts = union.map((branch) => {

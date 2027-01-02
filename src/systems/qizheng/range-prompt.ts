@@ -2,11 +2,13 @@ import type { FortuneTimingMode } from '../../router-model/fortune-timing-provid
 import { sameJsonValue } from '../../core/json-value';
 import { createPromptDocument, documentPrompt, parsePromptSections, promptSection, type PromptSection } from '../../prompt/prompt-document';
 import { promptSectionHeader } from '../../prompt/prompt-section-ids';
-import { formatClassicExcerpts, selectQizhengClassics } from '../classics/index';
+import { selectQizhengClassics } from '../classics/qizheng';
+import { formatClassicExcerpts } from '../classics/types';
 import { addedBranchLines, absentBranchHeaders, branchReplacements, formatRangeWindow, formatRangePage } from '../shared/range/branch-prompt';
 import { formatSkyInstant } from '../shared/sky-clock';
 import { dedupeRangeBlockHeader } from '../shared/range-scanner';
-import { buildMethodSituationDigest } from '../situation-digest';
+import { digestAstrologyRange } from '../situation-digest/astrology-range';
+import type { DigestRecord } from '../situation-digest/types';
 import type { calculateQizhengData } from '../qizheng';
 import { buildQizhengPromptDocument } from './prompt';
 import type { QizhengRangeData } from '../qizheng-range';
@@ -265,7 +267,7 @@ export function buildQizhengRangePromptDocument(
         return `【分支差异速览】\n${branchLines.join('\n')}\n${limitConclusion}`;
       })()
     : '';
-  const digestLines = buildMethodSituationDigest('qizheng-range', data, question);
+  const digestLines = digestAstrologyRange(data as unknown as DigestRecord);
   const digest = digestLines.length ? [promptSection({ id: 'situation', header: promptSectionHeader('situation'), body: digestLines.join('\n') })] : [];
   const effectiveTopic = chosen?.topicId ?? 'general';
   const effectiveScope = chosen?.scope ?? (data.branches[0]?.first.flowing ? 'full' : 'natal');

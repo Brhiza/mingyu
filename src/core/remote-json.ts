@@ -13,22 +13,84 @@ const inputStructureLimits = { nodes: 2_000, fields: 1_024, array: 256, depth: 1
 // Full saved charts can have tens of thousands of nodes and year-long result lists.
 const snapshotStructureLimits = { nodes: 64_000, fields: 64_000, array: maxSnapshotArrayLength, depth: 32 };
 
-export function checkRemoteJsonPrefix(text: string) {
-  // Use the widest valid object here. The parsed check enforces the lower
-  // limit everywhere except range-branch metrics.
-  if (text.length < 4_096 || !text.trimStart().startsWith('{')) return;
-  const end = Math.min(text.length, 32_768);
-  const objectWidths: number[] = [];
-  let inString = false;
-  for (let index = 0; index < end; index++) {
+function firstNonWhitespaceIndex(text: string): number {
+  for (let index = 0; index < text.length; index++) {
     const char = text.charCodeAt(index);
-    if (char === 34) inString = !inString;
-    else if (inString) {
-      if (char === 92) index++;
-    } else if (char === 123) objectWidths.push(0);
-    else if (char === 125) objectWidths.pop();
-    else if (char === 58 && objectWidths.length && ++objectWidths[objectWidths.length - 1] > maxMetricFields) {
-      throw new RemoteInputStructureError();
+    if (char !== 32 && char !== 9 && char !== 10 && char !== 13) return index;
+  }
+  return -1;
+}
+
+export function checkRemoteJsonPrefix(text: string) {
+  // Scan the entire JSON payload in a single O(N) pass before JSON.parse so
+  // padded bodies cannot bypass a prefix window. The parsed check enforces the
+  // lower maxObjectFields limit everywhere except range-branch metrics.
+  const start = firstNonWhitespaceIndex(text);
+  if (start < 0) return;
+  const len = text.length;
+  const rootChar = text.charCodeAt(start);
+  if (rootChar !== 123 && rootChar !== 91) return;
+  const maxDepth = snapshotStructureLimits.depth;
+  const maxEntries = snapshotStructureLimits.nodes;
+  const containerKind = new Uint8Array(maxDepth + 1);
+  const containerCount = new Int32Array(maxDepth + 1);
+  const containerHasValue = new Uint8Array(maxDepth + 1);
+  let depth = 0;
+  let totalEntries = 0;
+  // Track nextSlash monotonically across the whole payload so sparse backslashes
+  // never trigger repeated O(N) scans from short string literals.
+  let nextSlash = text.indexOf('\\', start);
+  if (nextSlash < 0) nextSlash = len;
+  for (let index = start; index < len; index++) {
+    const char = text.charCodeAt(index);
+    if (char === 34) {
+      if (depth > 0 && containerKind[depth] === 2) containerHasValue[depth] = 1;
+      let pos = index + 1;
+      let nextQuote = text.indexOf('"', pos);
+      if (nextQuote < 0) return;
+      while (nextSlash < nextQuote) {
+        if (nextSlash >= pos) {
+          pos = nextSlash + 2;
+          if (nextQuote < pos) {
+            nextQuote = text.indexOf('"', pos);
+            if (nextQuote < 0) return;
+          }
+        }
+        nextSlash = text.indexOf('\\', pos);
+        if (nextSlash < 0) nextSlash = len;
+      }
+      index = nextQuote;
+    } else if (char === 123 || char === 91) {
+      if (depth > 0 && containerKind[depth] === 2) containerHasValue[depth] = 1;
+      if (depth >= maxDepth) throw new RemoteInputStructureError();
+      depth++;
+      containerKind[depth] = char === 123 ? 1 : 2;
+      containerCount[depth] = 0;
+      containerHasValue[depth] = 0;
+    } else if (char === 125) {
+      if (depth > 0 && containerKind[depth] === 1) depth--;
+    } else if (char === 93) {
+      if (depth > 0 && containerKind[depth] === 2) {
+        if (containerHasValue[depth]
+          && (++containerCount[depth] > maxSnapshotArrayLength || ++totalEntries > maxEntries)) {
+          throw new RemoteInputStructureError();
+        }
+        depth--;
+      }
+    } else if (char === 58) {
+      if (depth > 0 && containerKind[depth] === 1
+        && (++containerCount[depth] > maxMetricFields || ++totalEntries > maxEntries)) {
+        throw new RemoteInputStructureError();
+      }
+    } else if (char === 44) {
+      if (depth > 0 && containerKind[depth] === 2) {
+        if (++containerCount[depth] > maxSnapshotArrayLength || ++totalEntries > maxEntries) {
+          throw new RemoteInputStructureError();
+        }
+        containerHasValue[depth] = 0;
+      }
+    } else if (char > 32 && depth > 0 && containerKind[depth] === 2) {
+      containerHasValue[depth] = 1;
     }
   }
 }
@@ -61,14 +123,22 @@ export function checkRemoteRequestStructure(source: unknown, snapshotPath: reado
         for (const item of node) visit(item, depth + 1, node === rangeBranches);
         return;
       }
-      const fields = Object.keys(node);
       const record = node as Record<string, unknown>;
-      remainingFields -= fields.length;
-      if (remainingFields < 0 || fields.length > remainingNodes || (fields.length > maxObjectFields
-          && (!metrics || fields.length > maxMetricFields || !fields.every((field) => isMetric(record[field]))))) {
-        throw new RemoteInputStructureError();
+      let fieldCount = 0;
+      for (const field in record) {
+        if (Object.hasOwn(record, field)) fieldCount++;
       }
-      for (const field of fields) visit(record[field], depth + 1, false, rangeBranch && field === 'metrics');
+      remainingFields -= fieldCount;
+      if (remainingFields < 0 || fieldCount > remainingNodes) throw new RemoteInputStructureError();
+      if (fieldCount > maxObjectFields) {
+        if (!metrics || fieldCount > maxMetricFields) throw new RemoteInputStructureError();
+        for (const field in record) {
+          if (Object.hasOwn(record, field) && !isMetric(record[field])) throw new RemoteInputStructureError();
+        }
+      }
+      for (const field in record) {
+        if (Object.hasOwn(record, field)) visit(record[field], depth + 1, false, rangeBranch && field === 'metrics');
+      }
     }
     visit(value, 0);
   }

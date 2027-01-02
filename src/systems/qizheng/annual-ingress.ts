@@ -1,3 +1,4 @@
+import { getEmbeddedEphemerisEpoch } from '../astrology/ephemeris';
 import type { QizhengData } from '../qizheng';
 import { formatSkyInstant } from '../shared/sky-clock';
 import { resolveFlowWindow } from './flow-time';
@@ -11,20 +12,26 @@ type NodeOptions = { nodeModel?: 'true' | 'mean' };
 
 /** 未请求周期事件时仍对完整流年按停逆分段，不用固定距离预排除宫界。
  * 只按两端宫位判断会漏掉真交点折返。2007 年 12 月罗睺在五天内换宫三次。 */
+let ingressCacheEpoch = getEmbeddedEphemerisEpoch();
 const ingressCache = new Map<string, Hit[]>();
 function supplementalHits(start: number, end: number, name: string, options: NodeOptions) {
+  const epoch = getEmbeddedEphemerisEpoch();
+  if (ingressCacheEpoch !== epoch) {
+    ingressCache.clear();
+    ingressCacheEpoch = epoch;
+  }
   const key = [start, end, name, options.nodeModel ?? 'true'].join(':');
   const cached = ingressCache.get(key);
-  if (cached) return cached;
+  if (cached) return cached.map((hit) => ({ ...hit }));
   const hits: Hit[] = [];
   const input = { ...options, mode: 'yearly' as const, startUtcMs: start, endUtcMs: end, bodies: [name] };
   const window = refinePeriodStations(prepareWindow(input), input);
   for (const { ingress } of window.segments) {
-    if (ingress && ingress.at < end && hits.at(-1)?.sign !== ingress.sign) hits.push(ingress);
+    if (ingress && ingress.at < end && hits.at(-1)?.sign !== ingress.sign) hits.push({ ...ingress });
   }
   if (ingressCache.size >= 40) ingressCache.delete(ingressCache.keys().next().value!);
   ingressCache.set(key, hits);
-  return hits;
+  return hits.map((hit) => ({ ...hit }));
 }
 
 export function formatSlowIngresses(data: QizhengData, flowing: QizhengData['flowing']) {

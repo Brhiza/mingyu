@@ -7,7 +7,8 @@ import { formatPromptQuestion } from '../prompt/prompt-question';
 import { divinationBoundaries, type TrueSolarClockBasis } from './divination-boundaries';
 import { lunarDateDiscrepancy } from './birth-time';
 import { getProlepticGregorianSolarDay, getSolarTermName } from './calendar';
-import { formatBeijingDateTime, getCivilDateTimeAtFixedOffset, parseIsoTimestamp } from './shared/fixed-offset-time';
+import { parseWholeSecondIso } from '../core/whole-second-iso';
+import { formatBeijingDateTime, getCivilDateTimeAtFixedOffset } from './shared/fixed-offset-time';
 
 export function buildDivinationRangeBackground(
   timestamp: number,
@@ -55,7 +56,7 @@ type Bounds = { start: number; end: number };
 type Segment<T> = { startTimestamp: number; endTimestamp: number; endExclusive: true; first: T; last: T };
 
 export function parseDivinationRange(range: Range, label: string): Bounds {
-  const start = parseIsoTimestamp(range.start), end = parseIsoTimestamp(range.end);
+  const start = parseWholeSecondIso(range.start), end = parseWholeSecondIso(range.end);
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start % 1000 || end % 1000 || end <= start || end - start > 7_200_000) throw inputError(`${label}范围须为整秒、起点在前且不超过两小时的半开区间。`, 'range');
   return { start, end };
 }

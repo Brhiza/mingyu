@@ -57,7 +57,14 @@ export function getNoonGregorianDaySixtyCycle(year: number, month: number, day: 
 
 /** 将外推格里历的民用日期按连续日序映射到历表。 */
 export function getProlepticGregorianSolarDay(local: Pick<CivilDateTimeParts, 'year' | 'month' | 'day'>): SolarDay {
-  return JulianDay.fromJulianDay(prolepticGregorianDateToJulianDay(local)).getSolarDay();
+  if (!Number.isInteger(local.year) || local.year < 1 || local.year > 9999) {
+    throw inputError('历法日期须在公元 1 年至 9999 年之间。', 'divinationTime');
+  }
+  try {
+    return JulianDay.fromJulianDay(prolepticGregorianDateToJulianDay(local)).getSolarDay();
+  } catch {
+    throw inputError('历法日期超出支持范围（公元 1 年至 9999 年）。', 'divinationTime');
+  }
 }
 
 const J2000_BEIJING_NOON_UTC = civilDateTimeToUtcTimestamp({ year: 2000, month: 1, day: 1, hour: 12 }, BEIJING_TIMEZONE_HOURS);
@@ -303,9 +310,17 @@ export function getDivinationTime(date: Date, timezoneOffsetMinutes = 480) {
   const timestamp = date.getTime();
   if (!Number.isFinite(timestamp)) throw inputError('起课时间无效。');
   const local = getCivilDateTimeAtFixedOffset(date, timezoneOffsetMinutes / 60);
+  if (!Number.isInteger(local.year) || local.year < 1 || local.year > 9999) {
+    throw inputError('起课日期须在公元 1 年至 9999 年之间。', 'divinationTime');
+  }
   validateCivilDate(local);
-  const { year, month } = getSolarTermPillarsAt(timestamp);
-  return { ganzhi: { year, month, ...dayHourFromCivilDay(civilDayGanZhi(local), local.hour) }, timestamp, timezoneOffsetMinutes };
+  let termPillars: { year: string; month: string };
+  try {
+    termPillars = getSolarTermPillarsAt(timestamp);
+  } catch {
+    throw inputError('起课日期超出历表支持范围（公元 1 年至 9999 年）。', 'divinationTime');
+  }
+  return { ganzhi: { year: termPillars.year, month: termPillars.month, ...dayHourFromCivilDay(civilDayGanZhi(local), local.hour) }, timestamp, timezoneOffsetMinutes };
 }
 /** 冬至起偶数项为中气，随后一节沿用前一中气的月将。必须传实际已交节气。 */
 export function getMonthLeaderForSolarTerm(name: string): string | undefined {

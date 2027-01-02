@@ -76,6 +76,7 @@ export function decodeDivinationRecord(item: unknown): NormalizedDivinationEntry
     : hasRenderableDivinationResult(rec.result) ? rec.result : undefined;
 
   const metadata = pickStringFields(rec, ['requestedMethod', 'supplementaryInfo', 'caseId', 'caseName']);
+  if (!metadata.caseId) delete metadata.caseId;
   const meta: DivinationRecord = {
     id: rec.id,
     type: rec.type === 'instant' ? 'instant' : 'divination',
@@ -106,10 +107,10 @@ export function sortDivinationRecords(records: readonly DivinationRecord[]): Div
   return [...records].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-function canonicalHistoryInput(inputJson: string): string | undefined {
+export function canonicalHistoryInput(inputJson: string): string | undefined {
   let input: unknown;
   try { input = JSON.parse(inputJson); } catch { return undefined; }
-  return asRecord(input) ? canonicalRecordJson(input) : undefined;
+  return canonicalRecordJson(input);
 }
 
 export function matchesHistoryIdentity(existing: DivinationRecord, incoming: DivinationRecord): boolean {
@@ -117,7 +118,7 @@ export function matchesHistoryIdentity(existing: DivinationRecord, incoming: Div
     existing.method !== incoming.method || existing.type !== incoming.type ||
     existing.question !== incoming.question ||
     (existing.requestedMethod ?? existing.method) !== (incoming.requestedMethod ?? incoming.method) ||
-    (existing.caseId ?? null) !== (incoming.caseId ?? null) ||
+    (existing.caseId || null) !== (incoming.caseId || null) ||
     (!existing.caseId && (existing.caseName?.trim() || '') !== (incoming.caseName?.trim() || '')) ||
     existing.instantType !== incoming.instantType || existing.timeStandard !== incoming.timeStandard
   ) return false;
@@ -150,7 +151,7 @@ export function planDivinationImport(
     }
     if (fullResult !== undefined && previousResult !== undefined && !sameJsonValue(previousResult, fullResult)) {
       conflicts++;
-      if (!markIndependent) continue;
+      continue;
     }
     if (previous && !backfill && !markIndependent) continue;
     if (!previous && records.size >= MAX_DIVINATION_RECORDS) {

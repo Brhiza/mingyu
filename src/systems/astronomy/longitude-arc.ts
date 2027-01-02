@@ -1,6 +1,6 @@
 import { DAY_MS } from '../shared/julian-day';
 import { normalizeDegrees, signedDegreesDifference } from './circle-math';
-import { bracketedRoot, chordCanTurn, MOTION_HALF_STEP_DAYS } from './root-finder';
+import { bracketedRoot, chordCanTurn, monotoneBracketedRoot, MOTION_HALF_STEP_DAYS } from './root-finder';
 
 type Sample = (ms: number) => number;
 type Orientation = -1 | 1;
@@ -58,7 +58,8 @@ export function velocityTurns(
 /** 慢星在某一黄道下的黄经弧。所有本命目标和宫界共享同一组折返点。
  * 问期为 [start, end)，每段黄经变化须小于半周。均速交点不搜索停驻。 */
 export function longitudeArc(start: number, end: number, source: Sample,
-  acceleration: number | ((at: number, longitude: number, days: number) => number), trueNode = false, speed?: Sample) {
+  acceleration: number | ((at: number, longitude: number, days: number) => number), trueNode = false, speed?: Sample,
+  precomputedTurns?: readonly number[]) {
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) throw new Error('黄经求根需有效的起止时刻。');
   const memo = new Map<number, number>();
   const sample = (time: number) => {
@@ -75,30 +76,56 @@ export function longitudeArc(start: number, end: number, source: Sample,
   const coarse = (trueNode ? 1 : 10) * DAY_MS;
   const cuts = new Set([start, end]);
   const turns = new Set<number>();
-  for (let t = start; t < end; t += coarse) {
-    const right = Math.min(end, t + coarse);
-    cuts.add(right);
-    if (!acceleration) continue;
-    const bound = typeof acceleration === 'number' ? acceleration : acceleration(t, sample(t), (right - t) / DAY_MS);
-    for (const at of velocityTurns(t, right, sample, velocity, bound, trueNode ? DAY_MS / 48 : DAY_MS / 4)) {
-      turns.add(at);
-      cuts.add(at);
+  if (precomputedTurns) {
+    for (let t = start; t < end; t += coarse) {
+      cuts.add(Math.min(end, t + coarse));
+    }
+    for (const at of precomputedTurns) {
+      if (!(at > start && at < end)) continue;
+      let turn = at;
+      const lo = Math.max(start, at - 4);
+      const hi = Math.min(end, at + 4);
+      if (lo < hi) {
+        const va = velocity(lo), vb = velocity(hi);
+        if (va * vb < 0) {
+          turn = bracketedRoot(velocity, lo, hi, 1, va, vb) ?? at;
+        }
+      }
+      turns.add(turn);
+      cuts.add(turn);
+    }
+  } else {
+    for (let t = start; t < end; t += coarse) {
+      const right = Math.min(end, t + coarse);
+      cuts.add(right);
+      if (!acceleration) continue;
+      const bound = typeof acceleration === 'number' ? acceleration : acceleration(t, sample(t), (right - t) / DAY_MS);
+      for (const at of velocityTurns(t, right, sample, velocity, bound, trueNode ? DAY_MS / 48 : DAY_MS / 4)) {
+        turns.add(at);
+        cuts.add(at);
+      }
     }
   }
   const times = [...cuts].sort((a, b) => a - b);
   const segments = times.slice(1).map((right, i) => {
     const left = times[i], from = sample(left);
     const to = sample(right);
-    return { left, right, from, to, arc: signedDegreesDifference(to, from) };
+    const arc = signedDegreesDifference(to, from);
+    return { left, right, from, to, arc, minRel: Math.min(0, arc), maxRel: Math.max(0, arc) };
   });
-  const crossings = (target: number, fromTime = start): Hit[] => {
+  const crossings = (target: number, fromTime = start, toTime = end): Hit[] => {
     const hits: Hit[] = [];
-    for (const [index, { left: segmentStart, right, from, to, arc }] of segments.entries()) {
-      if (right <= fromTime) continue;
+    for (const [index, { left: segmentStart, right: segmentEnd, from, to, arc, minRel, maxRel }] of segments.entries()) {
+      if (segmentEnd <= fromTime || segmentStart >= toTime) continue;
       // 先裁单调段再求根。先求根再比较毫秒会把恰在参考瞬时的接触舍到窗外。
       const left = Math.max(segmentStart, fromTime);
+      const right = Math.min(segmentEnd, toTime);
+      if (left === segmentStart && right === segmentEnd) {
+        const rel = signedDegreesDifference(target, from);
+        if (rel < minRel - 1e-7 || rel > maxRel + 1e-7) continue;
+      }
       const a = signedDegreesDifference(left === segmentStart ? from : sample(left), target);
-      const b = signedDegreesDifference(to, target);
+      const b = signedDegreesDifference(right === segmentEnd ? to : sample(right), target);
       if (Math.abs(b - a) > 180) continue; // 越过的是对点
       // 共享端点只由右段收录；入宫须穿越，驻点相切可以构成相位。
       if (a === 0 || (turns.has(left) && Math.abs(a) <= angleEpsilon)) {
@@ -107,7 +134,7 @@ export function longitudeArc(start: number, end: number, source: Sample,
           : velocity(left - minute) * velocity(left + minute) <= 0);
         hits.push({ at: left, direction: touch ? 0 : arc < 0 ? -1 : 1 });
       } else if (a * b < 0 && !(turns.has(right) && Math.abs(b) <= angleEpsilon)) {
-        const at = bracketedRoot(t => signedDegreesDifference(sample(t), target), left, right, 1, a, b);
+        const at = monotoneBracketedRoot(t => signedDegreesDifference(sample(t), target), left, right, 1, a, b);
         if (at === null) throw new Error('黄经跨界区间未能收敛。');
         hits.push({ at, direction: arc < 0 ? -1 : 1 });
       }
@@ -119,6 +146,6 @@ export function longitudeArc(start: number, end: number, source: Sample,
       at, direction, sign: normalizeDegrees(i - Number(direction < 0), 12),
     }])).flat().sort((a, b) => a.at - b.at);
   // 单调段上到固定目标的最近点只会是精确交点、停驻或问期端点。末端取最后一个有效毫秒。
-  const extrema = [...new Set([start, ...turns, end - 1])].filter(t => t >= start && t < end).sort((a, b) => a - b);
+  const extrema = Object.freeze([...new Set([start, ...turns, end - 1])].filter(t => t >= start && t < end).sort((a, b) => a - b));
   return { sample, crossings, ingresses, extrema };
 }

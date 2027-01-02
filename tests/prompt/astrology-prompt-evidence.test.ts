@@ -292,6 +292,7 @@ describe("astrology prompt evidence", () => {
   test('西洋星盘全扫描空相与星座坐标、印度占星7宫复合与Rashi Sandhi预警', async () => {
     const astro = await calculate('astrolabe', {
       birth: { year: 1990, month: 5, day: 15, hour: 14, minute: 30, latitude: 39.9, longitude: 116.4, timezone: 8 },
+      currentTime: '2026-09-21T10:00:00+08:00',
       question: '未来三年事业和太阳返照需要注意什么？',
       flow: { reference: { kind: 'day', year: 2026, month: 9, day: 21 }, techniques: ['transit', 'solar-return'] },
     });

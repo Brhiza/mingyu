@@ -127,7 +127,134 @@ export async function checkWebBundle(root) {
   }
   const resultFiles = new Set([...homeClosureFiles, ...closureFiles(manifest, checkResultPageClosure(manifest))]);
   reportSize('结果页静态闭包（含壳）', resultFiles, await measureFiles(root, resultFiles));
+  checkDomainIsolationClosures(manifest);
   return { manifest, homeClosureFiles };
+}
+
+function matchesManifestChunk(manifest, dep, token) {
+  const entry = manifest[dep];
+  const file = String(entry?.file || '');
+  if (token === 'ephemeris') {
+    return entry?.name === 'ephemeris' || (file.includes('ephemeris-') && !file.includes('ephemeris-range-'));
+  }
+  return entry?.name === token || dep.includes(token) || file.includes(token);
+}
+
+function isHeavyEphemerisChunk(manifest, dep, cache) {
+  if (cache.has(dep)) return cache.get(dep);
+  const entry = manifest[dep];
+  if (!entry || entry.name !== 'ephemeris') {
+    cache.set(dep, false);
+    return false;
+  }
+  const deps = collectStaticManifestDeps(manifest, dep);
+  const heavy = [...deps].some((item) => matchesManifestChunk(manifest, item, 'vendor-caelus'));
+  cache.set(dep, heavy);
+  return heavy;
+}
+
+export function checkDomainIsolationClosures(manifest) {
+  const heavyCache = new Map();
+  const assertIsolated = (sourcePath, forbiddenTokens, { forbidHeavyEphemeris = false } = {}) => {
+    const entryKey = resolveDynamicManifestEntry(manifest, sourcePath);
+    const deps = [...collectStaticManifestDeps(manifest, entryKey)];
+    if (forbidHeavyEphemeris) {
+      const heavyHit = deps.find((dep) => isHeavyEphemerisChunk(manifest, dep, heavyCache));
+      assert.equal(heavyHit, undefined, `${sourcePath} 不应静态依赖重型星历分片：${heavyHit}`);
+    }
+    for (const token of forbiddenTokens) {
+      const hit = deps.find((dep) => matchesManifestChunk(manifest, dep, token));
+      assert.equal(hit, undefined, `${sourcePath} 不应静态依赖 ${token}：${hit}`);
+    }
+  };
+
+  // 东方/术数/风水/黄历/签占入口：严禁引入西占星历内核与牌卡数据
+  const easternEntries = [
+    'src/systems/bazi.ts',
+    'src/systems/bazi-synastry.ts',
+    'src/systems/bazi-ziwei.ts',
+    'src/systems/ziwei.ts',
+    'src/systems/liuyao.ts',
+    'src/systems/liuren.ts',
+    'src/systems/meihua.ts',
+    'src/systems/qimen.ts',
+    'src/systems/xiaoliuren.ts',
+    'src/systems/taiyi.ts',
+    'src/systems/jinkoujue.ts',
+    'src/systems/wuyun.ts',
+    'src/systems/almanac.ts',
+    'src/systems/bazhai.ts',
+    'src/systems/xuankong.ts',
+    'src/systems/residential.ts',
+    'src/systems/ssgw.ts',
+    'src/systems/sanshan-shengbei.ts',
+    'src/systems/zhuge.ts',
+    'src/app/components/fengshui/FengShuiWorkbench.tsx',
+  ];
+  for (const sourcePath of easternEntries) {
+    assertIsolated(sourcePath, ['vendor-caelus', 'tarot-data', 'lenormand-data'], { forbidHeavyEphemeris: true });
+  }
+
+  // 非天文计算子集（未依赖真太阳时/月相）亦不应拉取 astronomy-engine 或任何 ephemeris 分片
+  for (const sourcePath of [
+    'src/systems/taiyi.ts',
+    'src/systems/wuyun.ts',
+    'src/systems/almanac.ts',
+    'src/systems/bazhai.ts',
+    'src/systems/xuankong.ts',
+    'src/systems/residential.ts',
+    'src/systems/ssgw.ts',
+    'src/systems/zhuge.ts',
+    'src/app/components/fengshui/FengShuiWorkbench.tsx',
+  ]) {
+    assertIsolated(sourcePath, ['vendor-astronomy-engine', 'ephemeris']);
+  }
+  assertIsolated('src/systems/zhuge.ts', ['vendor-tyme', 'ephemeris-range']);
+
+  // 已与紫微格局库解耦的八字入口：严禁引入 ziwei-patterns
+  for (const sourcePath of ['src/systems/bazi.ts', 'src/systems/bazi-synastry.ts']) {
+    assertIsolated(sourcePath, ['ziwei-patterns']);
+  }
+
+  // 牌卡、符文与签占面板入口：严禁引入 Zod、历法、星历及跨牌组数据（ziwei-cards 保留运行时 schema 校验除外）
+  assertIsolated('src/app/components/divination/CardDrawStudio.tsx', ['vendor-zod', 'vendor-tyme', 'vendor-caelus', 'vendor-astronomy-engine', 'ziwei-patterns', 'tarot-data', 'lenormand-data', 'ephemeris', 'ephemeris-range'], { forbidHeavyEphemeris: true });
+  assertIsolated('src/app/components/divination/CustomOraclePanel.tsx', ['vendor-zod', 'vendor-tyme', 'vendor-caelus', 'vendor-astronomy-engine', 'ziwei-patterns', 'tarot-data', 'lenormand-data', 'ephemeris', 'ephemeris-range'], { forbidHeavyEphemeris: true });
+  assertIsolated('src/systems/tarot.ts', ['vendor-zod', 'vendor-tyme', 'vendor-caelus', 'vendor-astronomy-engine', 'ziwei-patterns', 'lenormand-data', 'ephemeris', 'ephemeris-range'], { forbidHeavyEphemeris: true });
+  assertIsolated('src/systems/lenormand.ts', ['vendor-zod', 'vendor-tyme', 'vendor-caelus', 'vendor-astronomy-engine', 'ziwei-patterns', 'tarot-data', 'ephemeris', 'ephemeris-range'], { forbidHeavyEphemeris: true });
+  assertIsolated('src/systems/runes.ts', ['vendor-zod', 'vendor-tyme', 'vendor-caelus', 'vendor-astronomy-engine', 'ziwei-patterns', 'tarot-data', 'lenormand-data', 'ephemeris', 'ephemeris-range'], { forbidHeavyEphemeris: true });
+  assertIsolated('src/systems/yapai.ts', ['vendor-zod', 'vendor-tyme', 'vendor-caelus', 'vendor-astronomy-engine', 'ziwei-patterns', 'tarot-data', 'lenormand-data', 'ephemeris', 'ephemeris-range'], { forbidHeavyEphemeris: true });
+  assertIsolated('src/systems/ssgw.ts', ['vendor-zod', 'ziwei-patterns', 'ephemeris-range']);
+  assertIsolated('src/systems/ziwei-cards.ts', ['vendor-caelus', 'vendor-astronomy-engine', 'ziwei-patterns', 'tarot-data', 'lenormand-data', 'ephemeris'], { forbidHeavyEphemeris: true });
+
+  // 已验证不含 Zod 的术数与占星入口：防止后续误引入 vendor-zod
+  for (const sourcePath of [
+    'src/systems/sanshan-shengbei.ts',
+    'src/systems/liuren.ts',
+    'src/systems/liuyao.ts',
+    'src/systems/meihua.ts',
+    'src/systems/qimen.ts',
+    'src/systems/astrolabe.ts',
+    'src/systems/vedic.ts',
+    'src/systems/suyao.ts',
+    'src/app/components/boards/astro/SuyaoBoard.tsx',
+    'src/app/components/fengshui/FengShuiWorkbench.tsx',
+    'src/systems/almanac.ts',
+    'src/systems/zhuge.ts',
+  ]) {
+    assertIsolated(sourcePath, ['vendor-zod']);
+  }
+
+  // 西占/印占/宿曜入口：严禁引入牌卡数据
+  for (const sourcePath of [
+    'src/systems/astrolabe.ts',
+    'src/systems/vedic.ts',
+    'src/systems/suyao.ts',
+    'src/systems/horary.ts',
+    'src/systems/human-design.ts',
+    'src/app/components/boards/astro/SuyaoBoard.tsx',
+  ]) {
+    assertIsolated(sourcePath, ['tarot-data', 'lenormand-data']);
+  }
 }
 
 export function checkFortuneClosure(manifest) {

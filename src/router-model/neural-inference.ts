@@ -60,11 +60,19 @@ function runAttentionPool(
 
   const L = indices.length;
   if (L > 0) {
-    if (L > s.s0.length) {
-      s.s0 = new Float64Array(L);
-      s.s1 = new Float64Array(L);
+    let s0: Float64Array;
+    let s1: Float64Array;
+    if (L <= 512) {
+      if (L > s.s0.length) {
+        s.s0 = new Float64Array(L);
+        s.s1 = new Float64Array(L);
+      }
+      s0 = s.s0;
+      s1 = s.s1;
+    } else {
+      s0 = new Float64Array(L);
+      s1 = new Float64Array(L);
     }
-    const { s0, s1 } = s;
     let max0 = -Infinity;
     let max1 = -Infinity;
 
@@ -258,6 +266,25 @@ export function predictMultiTaskFromTokens(tokens: readonly string[]): MultiTask
 }
 
 const PREDICTION_CACHE = new Map<string, MultiTaskPrediction>();
+const MAX_PREDICTION_CACHE_KEY_LEN = 512;
+
+function cloneHeadPrediction<T extends string>(head: HeadPrediction<T>): HeadPrediction<T> {
+  return { ...head, probs: { ...head.probs } };
+}
+
+function cloneMultiTaskPrediction(pred: MultiTaskPrediction): MultiTaskPrediction {
+  return {
+    methodLogits: pred.methodLogits.slice(),
+    methodProbs: pred.methodProbs.slice(),
+    topic: cloneHeadPrediction(pred.topic),
+    framework: cloneHeadPrediction(pred.framework),
+    relationship: cloneHeadPrediction(pred.relationship),
+    timeIntent: cloneHeadPrediction(pred.timeIntent),
+    qualityFlags: { ...pred.qualityFlags },
+    interactionMode: cloneHeadPrediction(pred.interactionMode),
+    emotionalTone: cloneHeadPrediction(pred.emotionalTone),
+  };
+}
 
 export function predictQueryMultiTask(
   query: string,
@@ -265,8 +292,15 @@ export function predictQueryMultiTask(
   prepared?: ReturnType<typeof prepareQuery>,
 ): MultiTaskPrediction {
   const key = `${query}\0${options.birthTimeStatus ?? 'not_provided'}\0${options.traditionPref ?? 'any'}\0${options.depthPref ?? 'standard'}\0${options.hasManualCast ? 1 : 0}\0${options.hasHouseFacing ? 1 : 0}`;
-  const cached = PREDICTION_CACHE.get(key);
-  if (cached) return cached;
+  const canCache = key.length <= MAX_PREDICTION_CACHE_KEY_LEN;
+  if (canCache) {
+    const cached = PREDICTION_CACHE.get(key);
+    if (cached) {
+      PREDICTION_CACHE.delete(key);
+      PREDICTION_CACHE.set(key, cached);
+      return cloneMultiTaskPrediction(cached);
+    }
+  }
   const input: RouterInput = {
     query,
     birthTimeStatus: options.birthTimeStatus as RouterInput['birthTimeStatus'],
@@ -278,21 +312,32 @@ export function predictQueryMultiTask(
   const prep = prepared ?? prepareQuery(query);
   const tokens = collectFeatureTokens(input, prep);
   const result = predictMultiTaskFromTokens(tokens);
-  if (PREDICTION_CACHE.size >= 32) {
-    const oldest = PREDICTION_CACHE.keys().next().value;
-    if (oldest !== undefined) PREDICTION_CACHE.delete(oldest);
+  if (canCache) {
+    if (PREDICTION_CACHE.size >= 32) {
+      const oldest = PREDICTION_CACHE.keys().next().value;
+      if (oldest !== undefined) PREDICTION_CACHE.delete(oldest);
+    }
+    PREDICTION_CACHE.set(key, result);
+    return cloneMultiTaskPrediction(result);
   }
-  PREDICTION_CACHE.set(key, result);
   return result;
 }
 
 const EMBED_CACHE = new Map<string, Float32Array>();
+const MAX_EMBED_CACHE_KEY_LEN = 512;
 
 /** 生成纯文本 L2 归一化 128 维语义向量（仅运行 Branch B1/B2，严格与选项无关）。 */
 export function embedQuery(query: string): Float32Array {
   const clean = query.trim();
-  const cached = EMBED_CACHE.get(clean);
-  if (cached) return cached;
+  const canCache = clean.length <= MAX_EMBED_CACHE_KEY_LEN;
+  if (canCache) {
+    const cached = EMBED_CACHE.get(clean);
+    if (cached) {
+      EMBED_CACHE.delete(clean);
+      EMBED_CACHE.set(clean, cached);
+      return cached;
+    }
+  }
 
   const rt = ensureDecoded();
   const s = rt.scratch;
@@ -322,10 +367,12 @@ export function embedQuery(query: string): Float32Array {
     for (let i = 0; i < s.outB2.length; i++) out[s.outB1.length + i] = s.outB2[i] * inv;
   }
 
-  if (EMBED_CACHE.size >= 512) {
-    const oldest = EMBED_CACHE.keys().next().value;
-    if (oldest !== undefined) EMBED_CACHE.delete(oldest);
+  if (canCache) {
+    if (EMBED_CACHE.size >= 1024) {
+      const oldest = EMBED_CACHE.keys().next().value;
+      if (oldest !== undefined) EMBED_CACHE.delete(oldest);
+    }
+    EMBED_CACHE.set(clean, out);
   }
-  EMBED_CACHE.set(clean, out);
   return out;
 }

@@ -2,8 +2,60 @@ import * as React from 'react';
 import * as ReactDOM from 'react-dom';
 import { Check } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { useDialogFocusTrap } from './dialog';
 import type { GroupedSelectOptionsBlock } from './select-options';
 import type { DropdownPositionResult, SelectOptionItem } from './select-utils';
+
+function SelectPhoneSheet({
+  popupRef,
+  menuRef,
+  listboxProps,
+  accessibleTitle,
+  onClose,
+  children,
+}: {
+  popupRef: React.MutableRefObject<HTMLDivElement | null>;
+  menuRef: React.MutableRefObject<HTMLDivElement | null>;
+  listboxProps: SelectPopupProps['listboxProps'];
+  accessibleTitle: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const sheetRef = React.useRef<HTMLDivElement | null>(null);
+  useDialogFocusTrap(sheetRef);
+  return (
+    <div
+      ref={popupRef}
+      data-ui-select-menu="true"
+      className="ui-custom-select-sheet-backdrop"
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        if (e.target === e.currentTarget) onClose();
+      }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div
+        ref={sheetRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={accessibleTitle}
+        tabIndex={-1}
+        className="ui-custom-select-sheet ws-sheet-up"
+      >
+        <div className="ui-custom-select-sheet-handle" aria-hidden="true" />
+        <div className="ui-custom-select-sheet-head">
+          <strong>{accessibleTitle}</strong>
+          <button type="button" onClick={onClose} className="ui-custom-select-sheet-close">
+            关闭
+          </button>
+        </div>
+        <div ref={menuRef} {...listboxProps} className="ui-custom-select-sheet-list">
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export interface SelectPopupProps {
   isPhoneSheet: boolean;
@@ -84,34 +136,15 @@ export function SelectPopup({
   });
 
   const content = isPhoneSheet ? (
-    <div
-      ref={popupRef}
-      data-ui-select-menu="true"
-      className="ui-custom-select-sheet-backdrop"
-      onPointerDown={(e) => {
-        e.stopPropagation();
-        if (e.target === e.currentTarget) onClose();
-      }}
-      onClick={(e) => e.stopPropagation()}
+    <SelectPhoneSheet
+      popupRef={popupRef}
+      menuRef={menuRef}
+      listboxProps={listboxProps}
+      accessibleTitle={accessibleTitle}
+      onClose={onClose}
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={accessibleTitle}
-        className="ui-custom-select-sheet ws-sheet-up"
-      >
-        <div className="ui-custom-select-sheet-handle" aria-hidden="true" />
-        <div className="ui-custom-select-sheet-head">
-          <strong>{accessibleTitle}</strong>
-          <button type="button" onClick={onClose} className="ui-custom-select-sheet-close">
-            关闭
-          </button>
-        </div>
-        <div ref={menuRef} {...listboxProps} className="ui-custom-select-sheet-list">
-          {renderOptions()}
-        </div>
-      </div>
-    </div>
+      {renderOptions()}
+    </SelectPhoneSheet>
   ) : menuPos ? (
     <div
       ref={(node) => {

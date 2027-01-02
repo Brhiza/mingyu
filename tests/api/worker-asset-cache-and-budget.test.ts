@@ -293,3 +293,34 @@ test('外部星历保持 Caelus 原值，内置十曜、真交点和真远地点
     }
   }
 });
+
+test('远端预算拦截命录部分关闭重盘与单边未知真太阳时全天扫描', async () => {
+  const { checkRemoteMingluCompactBudget } = await import('../../src/core/worker-budget');
+  assert.throws(() => checkRemoteMingluCompactBudget({
+    birth: { year: 1990, month: 5, day: 15, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 }, timeZoneId: 'Asia/Shanghai' },
+    gender: 'male',
+    location: { longitude: 116.4, latitude: 39.9 },
+    include: { astrolabe: true, qizheng: true, qimenLifetime: true, vedic: true, humanDesign: true, ziwei: false },
+    prompt: { detailMode: 'full' },
+  }, { detailMode: 'full' }), /命录/);
+
+  assert.throws(() => checkRemoteBudget('ziwei-synastry', {
+    person1: { birth: { year: 1990, month: 5, day: 15, clock: { kind: 'unknown' }, timeStandard: 'true-solar', longitude: 116.4 } },
+    person2: { birth: { year: 1992, month: 8, day: 12, clock: { kind: 'exact', hour: 9, minute: 0, second: 0 }, timezone: 8 } },
+  }), /真太阳时/);
+
+  assert.throws(() => checkRemoteBudget('bazi-synastry', {
+    person1: { year: 1990, month: 5, day: 15, clock: { kind: 'unknown' }, timeStandard: 'true-solar', longitude: 116.4 },
+    person2: { year: 1992, month: 8, day: 12, clock: { kind: 'exact', hour: 9, minute: 0, second: 0 }, timezone: 8 },
+  }), /真太阳时/);
+
+  assert.throws(() => checkRemoteBudget('fortune', {
+    birth: { year: 1990, month: 5, day: 15, clock: { kind: 'unknown' }, timeStandard: 'true-solar', longitude: 116.4 },
+  }), /真太阳时/);
+
+  assert.throws(() => checkRemoteBudget('almanac', {
+    startDate: '2026-01-01',
+    endDate: '2026-01-01',
+    participants: [{ name: '甲', birth: { year: 1990, month: 5, day: 15, clock: { kind: 'unknown' }, timeStandard: 'true-solar', longitude: 116.4 } }],
+  }), /真太阳时/);
+});

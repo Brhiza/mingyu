@@ -14,6 +14,7 @@ import { buildCaseMethodPayload, isPersonalChartMethod } from './workspace/chart
 import { formatInputError } from '../core/input-error';
 import { applyGlobalRulesToPayload, loadGlobalRules } from './web-settings';
 import { normalizeAgentToolInput, normalizeRelationshipValue } from '../core/tool-input-normalizer';
+import { toWholeSecondIso } from '../core/whole-second-iso';
 import { readAgentResultSummary, type AgentResultSummary, type AgentToolTrace } from './web-agent-storage';
 
 export type AgentToolName = keyof typeof agentToolDefinitions.tools;
@@ -199,7 +200,7 @@ const agentToolHandlers: Record<AgentToolName, AgentToolHandler> = {
     const rules = loadGlobalRules();
     const now = new Date();
     const out = {
-      iso: now.toISOString(),
+      iso: toWholeSecondIso(now),
       localString: now.toLocaleString('zh-CN', { hour12: false }),
       defaultTimeStandard: rules.time.defaultTimeStandard,
       defaultPlace: {
@@ -317,7 +318,11 @@ const agentToolHandlers: Record<AgentToolName, AgentToolHandler> = {
     let guardrails = '';
     const res = await executeReprompt({
       request: parsedArgs,
-      context: { promptProfile: 'agent', onAgentGuardrails: (text) => { guardrails = text; } },
+      context: {
+        promptGuidance: loadGlobalRules().prompt,
+        promptProfile: 'agent',
+        onAgentGuardrails: (text) => { guardrails = text; },
+      },
     });
     signal?.throwIfAborted();
     const method = res.method;

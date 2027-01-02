@@ -55,7 +55,7 @@ const STRUCTURED_FEATURES: readonly [string, RegExp][] = [
 ];
 
 const TWO_BIRTHDATES_RE =
-  /(?:19\d{2}|20(?:0\d|1\d)|(?<!\d)(?:[5-9]\d|0\d|1[0-4]))[-/.年]\s*(?:农历|阴历|公历|阳历)?\s*(?:\d{1,2}|[正冬腊一二三四五六七八九十]{1,2})[-/.月]/g;
+  /(?:19\d{2}|20[0-2]\d|(?<!\d)(?:[5-9]\d|0\d|1\d|2[0-9]))[-/.年]\s*(?:农历|阴历|公历|阳历)?\s*(?:\d{1,2}|[正冬腊一二三四五六七八九十]{1,2})[-/.月]/g;
 
 export function collectFeatureTokens(input: RouterInput, query: ReturnType<typeof prepareQuery>): string[] {
   const { text: raw, positiveText, wild, wideLength, longTerm, shortTerm, twoPerson } = query;

@@ -107,3 +107,42 @@ test('八宅缺门主灶资料时单独推导大游年，不引入假定三要',
   assert.match(lines[0], /大游年翻卦（坎宫北起/);
   assert.doesNotMatch(lines[0], /阳宅三要|理论选址|实测/);
 });
+
+test('2027 法定节假日与调休已覆盖，超界年份提示官方调休未收录', async () => {
+  const jan = await calculate('almanac', { ...contract, startDate: '2027-01-02', endDate: '2027-01-02' });
+  assert.equal(jan.data.days[0].mainlandHoliday?.name, '元旦');
+  assert.equal(jan.data.days[0].mainlandHoliday?.status, '放假');
+  assert.equal(jan.data.days[0].mainlandHoliday?.source, 'tyme4ts LegalHoliday');
+  const springWork = await calculate('almanac', { ...contract, startDate: '2027-01-31', endDate: '2027-01-31' });
+  assert.equal(springWork.data.days[0].mainlandHoliday?.name, '春节');
+  assert.equal(springWork.data.days[0].mainlandHoliday?.status, '调休上班');
+  assert.equal(springWork.data.days[0].mainlandHoliday?.source, 'tyme4ts LegalHoliday');
+  const uncovered = await calculate('almanac', { ...contract, startDate: '2029-10-01', endDate: '2029-10-01' });
+  assert.equal(uncovered.data.days[0].mainlandHoliday, undefined);
+  assert.match(uncovered.prompt.text, /官方调休安排尚未收录/);
+});
+
+test('六爻失物钞票归妻财，雷诺曼篡改快照返回 REPROMPT_SNAPSHOT_TAMPERED', async () => {
+  const { lostRelative } = await import('../../src/systems/liuyao/question-focus');
+  assert.equal(lostRelative('丢了一叠钞票能找回吗？'), '妻财');
+  assert.equal(lostRelative('丢了银行卡能找回吗？'), '父母');
+
+  const lenormandResult = await calculate('lenormand', { question: '这次沟通如何？', lenormand: { spread: 'three' }, currentTime: '2026-06-15T04:00:00Z' });
+  const tampered = structuredClone(lenormandResult);
+  tampered.data.cards[0]!.id = tampered.data.cards[1]!.id;
+  await assert.rejects(() => reprompt({ method: 'lenormand', result: tampered, question: '追问' }), (err: { code?: string }) => err.code === 'REPROMPT_SNAPSHOT_TAMPERED');
+});
+
+test('合参透传固定 currentTime 保持确定性', async () => {
+  const { calculateFullHecan } = await import('../../src/systems/hecan/calculate');
+  const { result } = await calculateFullHecan({
+    name: '甲',
+    gender: 'male',
+    birth: { year: 1990, month: 5, day: 15, clock: { kind: 'exact', hour: 14, minute: 30, second: 0 }, timezone: 8 },
+    location: { longitude: 116.4, latitude: 39.9 },
+    systems: ['bazi'],
+    question: '今年如何？',
+    currentTime: '2026-06-15T04:00:00Z',
+  });
+  assert.equal(result.currentTime, '2026-06-15T04:00:00Z');
+});

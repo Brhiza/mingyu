@@ -1,15 +1,14 @@
 import { DomainError } from '../../core/domain-error-base';
 import { POINT_CLOCK_VERSION, POINT_SNAPSHOT_METHODS } from '../../core/method-capabilities';
 import type { Method } from '../../method-meta';
-import { isoTime } from '../../schemas/shared';
+import { isValidOffsetIsoDateTime } from '../../core/whole-second-iso';
 
 export function isSnapshotTimestamp(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && Number.isFinite(new Date(value).getTime());
 }
 
 export function parseSnapshotTime(value: unknown, message: string): number {
-  const parsed = isoTime.safeParse(value);
-  const timestamp = parsed.success ? Date.parse(parsed.data) : NaN;
+  const timestamp = isValidOffsetIsoDateTime(value) ? Date.parse(value) : NaN;
   if (!isSnapshotTimestamp(timestamp)) throw new Error(message);
   return timestamp;
 }
@@ -40,12 +39,12 @@ export function verifySnapshotTime(
   const outer = savedCurrentTime === undefined ? undefined : parseSnapshotTime(savedCurrentTime, message);
   if (!basis || typeof basis !== 'object' || Array.isArray(basis)) reject(basisPath);
   const saved = basis as Partial<SnapshotTimeBasis>;
-  const original = isoTime.safeParse(saved.currentTime);
-  const divination = isoTime.safeParse(saved.divinationTime);
-  if (!original.success || (outer !== undefined && outer !== Date.parse(original.data))) reject(`${basisPath}.currentTime`);
-  if (!divination.success || Date.parse(divination.data) !== timestamp) reject(`${basisPath}.divinationTime`);
+  const original = isValidOffsetIsoDateTime(saved.currentTime) ? saved.currentTime : undefined;
+  const divination = isValidOffsetIsoDateTime(saved.divinationTime) ? saved.divinationTime : undefined;
+  if (original === undefined || (outer !== undefined && outer !== Date.parse(original))) reject(`${basisPath}.currentTime`);
+  if (divination === undefined || Date.parse(divination) !== timestamp) reject(`${basisPath}.divinationTime`);
   if (saved.source !== 'explicit' && (saved.source !== 'current-time' || outer !== undefined && outer !== timestamp
-    || original.success && Date.parse(original.data) !== timestamp)) reject(`${basisPath}.source`);
+    || original !== undefined && Date.parse(original) !== timestamp)) reject(`${basisPath}.source`);
 }
 
 /** 按保存的原始占时与外层信封核对点盘。 */
@@ -75,12 +74,12 @@ export function verifyPointSnapshotTime(
   ] as const) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) reject(anchor);
     const original = input as { currentTime?: unknown; divinationTime?: unknown };
-    const current = isoTime.safeParse(original.currentTime);
-    if (!current.success || Date.parse(current.data) !== currentTimestamp) reject(`${anchor}.currentTime`);
-    const explicit = isoTime.optional().safeParse(original.divinationTime);
-    if (!explicit.success) return reject(`${anchor}.divinationTime`);
-    const expectedTimestamp = explicit.data === undefined ? currentTimestamp : Date.parse(explicit.data);
-    const expectedSource = explicit.data === undefined ? 'current-time' : 'explicit';
+    const current = isValidOffsetIsoDateTime(original.currentTime) ? original.currentTime : undefined;
+    if (current === undefined || Date.parse(current) !== currentTimestamp) reject(`${anchor}.currentTime`);
+    const explicit = original.divinationTime;
+    if (explicit !== undefined && !isValidOffsetIsoDateTime(explicit)) return reject(`${anchor}.divinationTime`);
+    const expectedTimestamp = explicit === undefined ? currentTimestamp : Date.parse(explicit);
+    const expectedSource = explicit === undefined ? 'current-time' : 'explicit';
     if (expectedTimestamp !== actualTimestamp) reject('result.data.timestamp');
     if (envelope?.source !== expectedSource) {
       reject('result.timeBasis.source');

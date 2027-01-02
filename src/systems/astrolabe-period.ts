@@ -19,7 +19,7 @@ import { majorAspectRules as rules } from './astrology/natal-aspects';
 import { nodeTurnPrecision } from './astrology/event-labels';
 import { normalizeDegrees as norm, signedDegreesDifference, shortestArcDegrees } from './astronomy/circle-math';
 import { findOuterPlanetWindows, isIndexedOuterPlanet, OUTER_START_MS, OUTER_END_MS } from './astronomy/outer-planet-index';
-import { angularVelocity, bracketedRoot, chordCanTurn, MOTION_HALF_STEP_DAYS as speedHalfStep, secantCandidate } from './astronomy/root-finder';
+import { angularVelocity, bracketedRoot, chordCanTurn, monotoneBracketedRoot, MOTION_HALF_STEP_DAYS as speedHalfStep, secantCandidate } from './astronomy/root-finder';
 import { velocityTurns } from './astronomy/longitude-arc';
 import { westernStations } from './astrolabe/station-index';
 
@@ -111,45 +111,8 @@ export function createAstrolabePeriodCache(source?: ReturnType<typeof createLong
 // different natal charts without retaining chart data, events, or input objects.
 const defaultSamples = createAstrolabePeriodCache();
 
-// 原始二分路径由格端和每步取中唯一决定。先选候选叶格，再实测其两端，
-// 即可复现单调弧上同一根的原始中点（含恰在舍入边界两侧的情形）。
-function originalLeaf(sample: (time: number) => number, left: number, right: number,
-  before: number, after: number, estimate: number) {
-  if (!(estimate > left && estimate < right)) return undefined;
-  while (right - left > 10) {
-    const mid = left + (right - left) / 2;
-    if (estimate > mid) left = mid;
-    else right = mid;
-  }
-  const a = sample(left), b = sample(right);
-  if (a === 0) return left;
-  if (b === 0) return right;
-  if (Math.sign(a) === Math.sign(before) && Math.sign(b) === Math.sign(after)) return left + (right - left) / 2;
-  return undefined;
-}
-
 function gridRoot(sample: (time: number) => number, left: number, right: number, before: number, after: number, band = 160) {
-  const estimate = before * after < 0 ? secantCandidate(sample, left, right, before, after, 5, band / 2) : undefined;
-  if (estimate !== undefined) {
-    if (band === 160) {
-      const leaf = originalLeaf(sample, left, right, before, after, estimate);
-      if (leaf !== undefined) return leaf;
-    }
-    // Reconstruct a cell on the original bisection path. Matching signs
-    // certify the skipped steps when there is a single sign change.
-    let lo = left, hi = right;
-    while (hi - lo > band) {
-      const mid = lo + (hi - lo) / 2;
-      if (Math.abs(mid - estimate) < band / 2) break;
-      if (mid < estimate) lo = mid;
-      else hi = mid;
-    }
-    const a = lo === left ? before : sample(lo), b = hi === right ? after : sample(hi);
-    if (Math.sign(a) === Math.sign(before) && Math.sign(b) === Math.sign(after)) {
-      return bracketedRoot(sample, lo, hi, 10, a, b);
-    }
-  }
-  return bracketedRoot(sample, left, right, 10, before, after);
+  return monotoneBracketedRoot(sample, left, right, 10, before, after, band);
 }
 
 /** Scan one bounded page on a fixed UTC grid; end is exclusive. */

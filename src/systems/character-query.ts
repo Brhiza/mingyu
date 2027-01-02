@@ -68,10 +68,11 @@ function render(data: Data, question: string) {
   ].filter(Boolean).join('\n\n');
   return { text };
 }
-export function buildCharacterQueryPromptMeta(data: { result: Record<string, unknown> }): PromptMeta {
+export function buildCharacterQueryPromptMeta(data: { result?: Record<string, unknown> } | null | undefined): PromptMeta {
+  const result = data?.result && typeof data.result === 'object' ? data.result : undefined;
   return {
     uncertainTime: false,
-    isPaginated: 'items' in data.result,
+    isPaginated: Boolean(result && 'items' in result),
     hasExactCrossBalance: false,
   };
 }

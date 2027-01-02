@@ -5,11 +5,14 @@ import { formatZiweiDstWarning, formatZiweiRulesSummary } from './ziwei/rule-sum
 import { resolveZiweiRules } from './defaults';
 import catalog from './ziwei/data/independent-ziwei-synastry-catalog.json';
 import { alternateDstClock, previousShichenLongitude, shichenBoundaryMinutes } from './shared/natal-boundary';
-import { dedupeExcerpts, formatClassicExcerpts, selectZiweiClassics } from './classics/index';
+import { dedupeExcerpts, formatClassicExcerpts } from './classics/types';
+import { selectZiweiClassics } from './classics/ziwei';
 import { bulletList, formatSections, substituteSynastryNames } from './shared/declarative';
 import { formatZiweiWindow } from './ziwei/window';
 import { parseIsoTimestamp } from './shared/civil-time';
-import { buildMethodSituationDigest } from './situation-digest';
+import { parseQuestionContext } from './question-context';
+import { digestZiweiSynastry } from './situation-digest/synastry-ziwei';
+import type { DigestRecord } from './situation-digest/types';
 import { selectZiweiClassicsForPalaces } from './ziwei';
 import { formatCrossFlying, locateCrossFlying } from './ziwei-cross-flying';
 import { formatNatalFlying, formatZiweiFocusPalaceSummary } from './ziwei-flying';
@@ -214,7 +217,7 @@ export async function renderZiweiSynastryPrompt(
     : '';
   const taskRel = isMinorSyn && data.input.relationship === 'marriage' ? 'children' : data.input.relationship;
   const task = roles[taskRel];
-  const situationLines = buildMethodSituationDigest('ziwei-synastry', data, question);
+  const situationLines = digestZiweiSynastry(data as unknown as DigestRecord, parseQuestionContext(question));
   const schoolText = [
     ...(['person1', 'person2'] as const).flatMap(id =>
       data.input[id].rules || options?.schools?.length

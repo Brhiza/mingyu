@@ -48,7 +48,10 @@ export async function fetchBuiltinAiStatus(
     const res = await fetcher('/api/ai/status', {
       cache: 'no-store', credentials: 'same-origin', redirect: 'error', headers: builtinAiTokenHeaders(token), signal,
     });
-    if (!res.ok && res.status !== 401) return { builtinEnabled: false };
+    if (!res.ok && res.status !== 401) {
+      cachedBuiltinAiModel = undefined;
+      return { builtinEnabled: false };
+    }
     const data = (await res.json()) as {
       builtinEnabled?: unknown; available?: unknown; model?: unknown; tokenRequired?: unknown; reason?: unknown;
     };
@@ -61,7 +64,11 @@ export async function fetchBuiltinAiStatus(
       ...(data.tokenRequired === true ? { tokenRequired: true } : {}),
       ...(typeof data.reason === 'string' ? { reason: data.reason } : {}),
     };
-  } catch {
+  } catch (err) {
+    if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+      return { builtinEnabled: Boolean(cachedBuiltinAiModel), ...(cachedBuiltinAiModel ? { model: cachedBuiltinAiModel } : {}) };
+    }
+    cachedBuiltinAiModel = undefined;
     return { builtinEnabled: false };
   }
 }

@@ -123,8 +123,25 @@ export function readSavedFortuneReports(storage?: Storage): Record<string, Saved
   }
 }
 
+function isQuotaError(error: unknown): boolean {
+  return error instanceof DOMException
+    ? error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED'
+    : Boolean(error && typeof error === 'object' && 'name' in error && (error as { name?: unknown }).name === 'QuotaExceededError');
+}
+
+function evictOldestFortuneEntry(store: Record<string, SavedFortuneReportEntry>, protectKey?: string): boolean {
+  const candidates = Object.entries(sanitizeFortuneReports(store))
+    .filter(([k]) => k !== protectKey)
+    .sort((a, b) => a[1].updatedAt - b[1].updatedAt);
+  const oldest = candidates[0];
+  if (!oldest) return false;
+  delete store[oldest[0]];
+  return true;
+}
+
 function updateStoredFortuneReports(
   update: (store: Record<string, SavedFortuneReportEntry>) => void,
+  protectKey?: string,
 ): boolean | Promise<boolean> {
   const write = () => {
     try {
@@ -134,8 +151,14 @@ function updateStoredFortuneReports(
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
       // Keep other raw entries while applying this report's patch.
       update(parsed);
-      storage.setItem(FORTUNE_REPORT_STORAGE_KEY, JSON.stringify(parsed));
-      return true;
+      for (;;) {
+        try {
+          storage.setItem(FORTUNE_REPORT_STORAGE_KEY, JSON.stringify(parsed));
+          return true;
+        } catch (err) {
+          if (!isQuotaError(err) || !evictOldestFortuneEntry(parsed, protectKey)) return false;
+        }
+      }
     } catch {
       return false;
     }
@@ -159,10 +182,10 @@ export function writeSavedFortuneReport(
     if (store[key]?.updatedAt > updatedAt) return;
     store[key] = { messages, status, updatedAt };
     const recent = Object.entries(sanitizeFortuneReports(store))
-      .filter(([reportKey]) => /:v2:[0-9a-z]+$/.test(reportKey))
+      .filter(([entryKey]) => /:v2:[0-9a-z]+$/.test(entryKey))
       .sort((a, b) => b[1].updatedAt - a[1].updatedAt);
     for (const [oldKey] of recent.slice(MAX_SAVED_FORTUNE_REPORTS)) delete store[oldKey];
-  });
+  }, key);
 }
 
 export function removeSavedFortuneReport(key: string): boolean | Promise<boolean> {

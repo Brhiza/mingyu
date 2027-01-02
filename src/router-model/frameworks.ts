@@ -165,7 +165,7 @@ const FRAMEWORK_RULES: readonly [
     '提问带有明显的不顺困扰、健康/隐情隐患或避坑诉求，破局化解框架可直指病药并给出落地止损动作。'],
   ['period-roadmap', (q, method) =>
     (PERIOD_METHODS.has(method) && !(method === 'calendar' && /(?:对应公历|公历几号|阳历几号|交节时间)/.test(q))) ||
-    (/(今年(?!\d{1,2}岁|初[一二三]|高[一二三]|大[一二三四]|研[一二三])|明年|未来[两三四五]年|未来几年|这几年|往后[两三四五]年|202\d年|本月|这个月|下半年|接下来.{0,4}个月|这周|今日|今天.*运势|流年|年运|月运|日运|太阳返照|行运|流曜)/.test(q) &&
+    (/(今年(?!\d{1,2}岁|初[一二三]|高[一二三]|大[一二三四]|研[一二三])|明年|未来[两三四五]年|未来几年|这几年|往后[两三四五]年|20\d{2}年|本月|这个月|下半年|接下来.{0,4}个月|这周|今日|今天.*运势|流年|年运|月运|日运|太阳返照|行运|流曜)/.test(q) &&
       !DIVINATION_METHODS.has(method)),
     '提问关注特定年度、月份或时代周期的节奏规划，流年周期框架能清晰标出上升窗口与防守红线。'],
   ['natal-panorama', (_, method) =>
@@ -230,7 +230,7 @@ export function scoreFramework(
           id === 'period-roadmap' &&
           neuralFw === 'natal-panorama' &&
           pred.framework.confidence >= 0.8 &&
-          !/(?:年运|月运|日运|流年|202\d年|太阳返照|行运)/.test(effectiveQuery)))
+          !/(?:年运|月运|日运|流年|20\d{2}年|太阳返照|行运)/.test(effectiveQuery)))
     ) {
       id = neuralFw;
       reason = NEURAL_FRAMEWORK_REASONS[id];

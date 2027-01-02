@@ -1049,7 +1049,7 @@ describe("bazi ziwei qimen evidence", () => {
         "currentTime": "2026-06-15T04:00:00Z"
       },
       "digest": "f4210bb61ff4887cceec33a7a3a982d8e65e157c05f7dc3c36757542adfe91e0",
-      "prompt": "b37a4b2722eb93c2600de798b5bec849fe34df582511965fdc27e03c74836091"
+      "prompt": "5258849e82db79b1fe580f1f4f5c6c8e59f62f32a77414d5f54ef05c83899c2a"
     }
   ] as const;
 

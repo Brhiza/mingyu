@@ -6,7 +6,7 @@ const child = /孩子|子女|儿子|女儿|闺女|宝宝|小孩|娃|备孕|怀�
 const sibling = /兄弟|姐妹|哥哥|姐姐|弟弟|妹妹|手足|大舅哥/u;
 const husband = /男友|男朋友|老公|丈夫|未婚夫|前夫/u;
 const wife = /女友|女朋友|老婆|妻子|未婚妻|前妻/u;
-const document = /证件|身份证|护照|合同|文件|证书|发票|作业|试卷|钥匙|病历|户口|书籍|书本|本子|卡|票/u;
+const document = /证件|身份证|护照|合同|文件|证书|发票|作业|试卷|钥匙|病历|户口|书籍|书本|本子|银行卡|门禁卡|公交卡|医保卡|身份证|驾驶证|车票|机票|门票|单据/u;
 
 export function seekingMissingSubject(text: string) {
   return /走失|寻人/u.test(text);
