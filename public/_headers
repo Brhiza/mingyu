@@ -16,6 +16,9 @@
 /divination-assets/*
   Cache-Control: public, max-age=2592000
 
+/
+  Cache-Control: no-cache
+
 /index.html
   Cache-Control: no-cache
 

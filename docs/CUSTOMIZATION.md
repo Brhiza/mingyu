@@ -17,7 +17,7 @@
 | `VITE_APP_SLOGAN` | `观四时之命，译数术之语`（站名为命语时） | 首页或关于页展示的品牌副标题 |
 | `VITE_APP_SEAL_CHAR` | `VITE_APP_NAME` 首字（默认 `命`） | 东方印章徽标显示的单字 |
 | `VITE_APP_ORIGIN` | 空（按请求来源解析） | 站点公开访问域名（用于 API 文档、OpenAPI 与分享链接） |
-| `VITE_ASSET_ORIGIN` | 空（不启用远程皮肤） | 远程皮肤资源站根地址，例如 `https://assets.example.com` |
+| `VITE_ASSET_ORIGIN` | 空（不启用远程皮肤） | 远程皮肤资源站根地址；需为不含路径与查询参数的 `https://` 纯源地址（例如 `https://assets.example.com`） |
 | `VITE_DEFAULT_THEME` | `blossom` | 新用户首次打开时的默认主题 ID（内置 5 套东方配色：`blossom` 朱砂 / `jade` 松青 / `indigo` 青黛 / `amber` 琥珀 / `violet` 紫檀）；配合 `VITE_ASSET_ORIGIN` 也可直接指定远程皮肤 ID |
 | `VITE_MERIT_BOX_URL` | 空（不显示按钮） | 功德箱 / 赞助页面链接；留空则不在界面显示功德箱入口 |
 | `VITE_BUILTIN_AI_ENABLED` | `false` | 设为 `true` 时前端默认提示可使用站点内置免填 Key AI 代理（需配合服务端变量） |
@@ -33,7 +33,7 @@
 | :--- | :--- |
 | `ENABLED_METHODS` | 逗号分隔的开放术数方法列表（例如 `bazi,ziwei,liuyao`）；留空表示开放方法注册表中的全部方法 |
 | `ACCESS_TOKEN` | 建议使用 `wrangler secret put ACCESS_TOKEN` 写入；设置后 `/api/*` 与 `/mcp` 须携带 `Authorization: Bearer <令牌>`。内置 AI 可用专用令牌覆盖 |
-| `MINGYU_MCP_MODE` | `/mcp` 默认工具注册模式：`full`（全量工具）或 `router`（精简 4 工具路由模式） |
+| `MINGYU_MCP_MODE` | 同时适用于 Workers `/mcp` 与本地 stdio MCP 的默认工具注册模式：`full`（全量工具）或 `router`（精简 4 工具路由模式） |
 | `CORS_ORIGIN` | 支持单个来源、`*` 或逗号分隔的多来源白名单，例如 `https://app.example.com,https://admin.example.com`。配置白名单后，响应仅回显匹配的请求来源。未配置时 HTTP API 的 CORS 响应允许 `*`，带 `Origin` 的实际 MCP 请求仅允许同源 |
 | `AI_BUILTIN_ENABLED` | 服务端设为 `true` 后开启 `/api/ai/status` 与 `/api/ai/chat` 流式代理 |
 | `AI_API_KEY` | 站内内置 AI 调用的上游模型 API Key（请用 Secret 存储，勿写进公开配置） |

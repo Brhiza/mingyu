@@ -5,7 +5,6 @@ import {
   SHICHEN_PICKER_OPTIONS,
   shiftYmdDays,
   toOffsetIsoFromDate,
-  toWallClockPartsFromDate,
 } from '../../../web/global-time';
 import { RUNE_SPREADS } from '../../../systems/runes-meta';
 import { ZIWEI_CARD_SPREADS } from '../../../systems/ziwei-cards-meta';
@@ -45,9 +44,6 @@ export const MEIHUA_OBJECTS: ReadonlyArray<{ value: string; label: string; glyph
   { value: 'mountain', label: '山石 · 艮', glyph: '☶' },
   { value: 'earth', label: '大地 · 坤', glyph: '☷' },
 ];
-
-import { EARTHLY_BRANCHES } from '../../../systems/shared/ganzhi-constants';
-export const BRANCHES = EARTHLY_BRANCHES;
 
 export const ALMANAC_TOPICS: ReadonlyArray<{ value: string; label: string; desc: string }> = [
   { value: 'marriage', label: '嫁娶订婚', desc: '领证、婚礼、纳采问名' },
@@ -95,10 +91,6 @@ export const YAPAI_SPREAD_LIST = (Object.keys(YAPAI_SPREADS) as YapaiSpread[]).m
 
 export function addDaysToDateStr(dateStr: string, days: number): string {
   return shiftYmdDays(dateStr, days);
-}
-
-export function toBeijingPartsFromDate(date: Date) {
-  return toWallClockPartsFromDate(date, 8);
 }
 
 export function toBeijingIsoFromDate(date: Date): string {

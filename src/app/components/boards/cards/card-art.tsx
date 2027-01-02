@@ -12,9 +12,6 @@ import { useSkinArtwork, useSkinArtworkVersion } from '../../../hooks/useSkinArt
 
 export { numberedCardArtworkUrl, useSkinArtwork, useSkinArtworkVersion };
 
-export const SHARED_CARD_BACK_URL = '/cards/lenormand/back.webp';
-export const DEFAULT_RUNE_CARD_BACK_URL = '/cards/runes/back.webp';
-export const DEFAULT_YAPAI_CARD_BACK_URL = '/cards/yapai/back.webp';
 export type CardFaceSize = 'sm' | 'md' | 'lg';
 
 const localZiweiFiles = new Set(

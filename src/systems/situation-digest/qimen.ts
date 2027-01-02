@@ -243,9 +243,6 @@ export function resolveQimenMatterFocus(
   };
 }
 
-export const buildQimenMatterFocusSection = (...args: Parameters<typeof resolveQimenMatterFocus>): string =>
-  resolveQimenMatterFocus(...args).text;
-
 function patternBalance(rec: DigestRecord): string | undefined {
   if (!Array.isArray(rec.jiuGongGe)) return undefined;
   const { globalConstraints, damagedGoodPalaces, badRescuePalaces } = analyzeQimenPatternRelations(rec as unknown as QimenData);

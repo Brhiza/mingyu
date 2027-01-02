@@ -69,7 +69,17 @@ function trimCompactYears(labeledLine: string, question: string, maxDefault = 3)
   const colonIdx = labeledLine.indexOf('：');
   const prefix = labeledLine.slice(0, colonIdx + 1);
   const items = labeledLine.slice(colonIdx + 1).split('｜').filter(Boolean);
-  if (items.length <= maxDefault || /(?:五年|十年|长期|2029|203[0-9])/u.test(question)) {
+  if (items.length <= maxDefault || /(?:五年|十年|长期)/u.test(question)) {
+    return labeledLine;
+  }
+  const firstYearMatch = /((?:19|20)\d{2})/u.exec(items[0] ?? '');
+  const firstItemYear = firstYearMatch ? Number(firstYearMatch[1]) : NaN;
+  const tailItems = items.slice(maxDefault);
+  const mentionedBeyondWindow = Array.from(question.matchAll(/(?<!\d)((?:19|20)\d{2})(?!\d)/gu), (m) => m[1]!)
+    .some((yearText) =>
+      tailItems.some((item) => item.includes(yearText))
+      || (Number.isFinite(firstItemYear) && Number(yearText) >= firstItemYear + maxDefault));
+  if (mentionedBeyondWindow) {
     return labeledLine;
   }
   return `${prefix}${items.slice(0, maxDefault).join('｜')}`;

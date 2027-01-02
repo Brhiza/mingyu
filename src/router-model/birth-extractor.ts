@@ -273,6 +273,7 @@ const DATE_PATTERNS = birthPatterns.DATE_PATTERNS.map(compilePattern);
 const LUNAR_MARKER = LUNAR_MARKER_RE;
 const SOLAR_MARKER_RE = /公历|阳历|新历|国历/;
 const NON_BIRTH_ID_PREFIX_RE = /(?:订单|运单|快递|单号|编号|工号|学号|卡号|房号|门牌号?|尾号|账号|货号|票号|流水号|序列号|型号|代号|批号|案号|券号|手机|电话|代码)\s*[:：#]?\s*$|(?:order|tracking|id|no\.?|code)\s*[:：#]?\s*$/i;
+const BIRTH_ELDER_CONTEXT_RE = /(?:出生|生于|生人|生日|生辰|八字|紫微|命盘|星盘|合盘|爷爷|奶奶|外公|外婆|老人|长辈|父亲|母亲)/u;
 
 function splitCompactDate(digits: string): [number, number] {
   if (digits.length === 2) return [Number(digits[0]), Number(digits[1])];
@@ -288,6 +289,8 @@ function findDateHits(rawText: string): RawDateHit[] {
   const hits: RawDateHit[] = [];
   const today = getCivilDateTimeAtFixedOffset(new Date(), 8);
   const maxBirthYear = today.year;
+  const cur2 = today.year % 100;
+  const hasBirthOrElderContext = BIRTH_ELDER_CONTEXT_RE.test(rawText);
   for (const pattern of DATE_PATTERNS) {
     for (const match of text.matchAll(pattern)) {
       const start = match.index;
@@ -299,7 +302,9 @@ function findDateHits(rawText: string): RawDateHit[] {
       const [, yearText, first, second, chineseMonth, chineseDay] = match;
       const chinese = pattern === DATE_PATTERNS[0];
       let year = Number(yearText);
-      if (year < 100) year += year <= 29 ? 2000 : 1900;
+      if (year < 100) {
+        year += year <= cur2 ? 2000 : year <= cur2 + 5 && !hasBirthOrElderContext ? 2000 : 1900;
+      }
       const [month, day] = chinese ? [parseCalendarNumber(chineseMonth, true), parseCalendarNumber(chineseDay, true)] :
         pattern === DATE_PATTERNS[4] ? splitCompactDate(first) : [Number(first), Number(second)];
       if (!(year <= maxBirthYear && month >= 1 && month <= 12 && day >= 1 && day <= 31)) continue;

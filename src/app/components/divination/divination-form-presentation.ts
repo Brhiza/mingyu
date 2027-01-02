@@ -9,4 +9,4 @@ export const RITUAL_SELF_SUBMIT_METHODS = new Set<DivinationFormMethod>([
   ...OPEN_STUDIO_METHODS, 'liuyao', 'meihua', 'xiaoliuren', 'jinkoujue', 'zhuge',
 ]);
 
-export { toBeijingPartsFromDate, toBeijingIsoFromDate } from './divination-catalog';
+export { toBeijingIsoFromDate } from './divination-catalog';

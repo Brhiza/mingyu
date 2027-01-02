@@ -76,6 +76,7 @@ Add the **Compact Router MCP** endpoint to Cursor, Claude Desktop, Claude Code, 
 {
   "mcpServers": {
     "mingyu": {
+      "type": "http",
       "url": "https://sydf.cc/mcp?mode=router"
     }
   }

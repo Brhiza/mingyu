@@ -82,7 +82,8 @@ function parseYearFromText(dateText: string, relAgeText: string | undefined, p1Y
   const shortMatch = /(?<!\d)(\d{2})\s*[年后]/.exec(s) ?? /^(\d{2})(?=(?:农历|阴历|公历|阳历|正|冬|腊|[一二三四五六七八九十]))/.exec(s);
   if (shortMatch) {
     const y2 = Number(shortMatch[1]);
-    return y2 + (y2 <= 29 ? 2000 : 1900);
+    const cur2 = refYear % 100;
+    return y2 + (y2 <= cur2 ? 2000 : 1900);
   }
 
   if (relAgeText) {

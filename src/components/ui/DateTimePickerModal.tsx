@@ -216,11 +216,12 @@ export function DateTimePickerModal({
     applyDraft([...todayParts(), ...timeNowParts()]);
   };
 
+  const exampleYear = new Date().getFullYear();
   const trimmedQuick = quickText.trim();
   const parsedQuick = precision === 'minute' && trimmedQuick ? parseQuickDateTime(trimmedQuick, minYear, maxYear) : null;
   const quickOutOfRange = parsedQuick ? isDateOutOfBounds(`${parsedQuick[0]}-${parsedQuick[1]}-${parsedQuick[2]}`, minDate, maxDate) : false;
   const quickError = precision === 'minute' && trimmedQuick && (!parsedQuick || quickOutOfRange)
-    ? (quickOutOfRange ? `日期须在允许范围内（${minDate ?? minYear} ~ ${maxDate ?? maxYear}）` : '格式支持 2026-12-08 14:30 或 202612081430')
+    ? (quickOutOfRange ? `日期须在允许范围内（${minDate ?? minYear} ~ ${maxDate ?? maxYear}）` : `格式支持 ${exampleYear}-12-08 14:30 或 ${exampleYear}12081430`)
     : null;
 
   const wheelValue = precision === 'shichen'
@@ -268,7 +269,7 @@ export function DateTimePickerModal({
                 value={quickText}
                 aria-label={`${title}快捷输入`}
                 aria-invalid={Boolean(quickError)}
-                placeholder="如 2026-12-08 14:30 或 202612081430"
+                placeholder={`如 ${exampleYear}-12-08 14:30 或 ${exampleYear}12081430`}
                 className={cn('ui-picker-quick-input', quickError && 'border-destructive focus:border-destructive')}
                 onChange={(event) => {
                   const text = event.target.value;

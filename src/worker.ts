@@ -227,7 +227,7 @@ export default {
     if (!isApiOrMcp) return env.ASSETS.fetch(request);
 
     const origin = request.headers.get('origin');
-    const origins = env.CORS_ORIGIN?.split(',').map((value) => value.trim()).filter(Boolean) ?? [];
+    const origins = env.CORS_ORIGIN?.split(',').map((value) => value.trim().replace(/\/+$/, '')).filter(Boolean) ?? [];
     const isMcp = url.pathname === '/mcp' || url.pathname.startsWith('/mcp/');
     const isAi = url.pathname === '/api/ai' || url.pathname.startsWith('/api/ai/');
     const corsOrigins = origins.length > 0
@@ -250,7 +250,7 @@ async function handleApiRequest(
     if (request.method === 'OPTIONS') {
       if (!parseHttpOrigin(origin)) return calculationError(forbidden);
     } else if (!parseHttpOrigin(origin) || !(origins.length
-      ? origins.includes('*') || origins.includes(origin)
+      ? origins.includes('*') || matchesCorsOrigin(origins, origin)
       : origin === url.origin)) {
       return rpcError(forbidden);
     }

@@ -8,6 +8,7 @@ import { checkRemoteJsonPrefix, RemoteInputStructureError } from '../../src/core
 import { isValidOffsetIsoDateTime } from '../../src/core/whole-second-iso';
 import { methodIds } from '../../src/schemas/index';
 import { promptForQimenRange } from '../../src/systems/qimen';
+import worker from '../../src/worker';
 import { generateOpenApiDocument } from '../../scripts/generate-openapi';
 
 function countSchemaDialectKeys(value: unknown): number {
@@ -138,5 +139,44 @@ describe('audit regressions: remote-json, OpenAPI, and llms.txt', () => {
         item.label,
       );
     }
+  });
+
+  test('POST /mcp honors wildcard CORS_ORIGIN with trailing slash and rejects spoofed origins', async () => {
+    const env = {
+      ASSETS: { fetch: async () => new Response('not found', { status: 404 }) },
+      CORS_ORIGIN: 'https://*.example.com/',
+    };
+    const payload = {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'xiaoliuren',
+        arguments: { question: '工作如何', currentTime: '2025-01-01T00:00:00Z' },
+      },
+    };
+    const allowed = await worker.fetch(new Request('https://mcp.example.test/mcp', {
+      method: 'POST',
+      headers: {
+        origin: 'https://app.example.com',
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify(payload),
+    }), env);
+    assert.equal(allowed.status, 200);
+    assert.equal(allowed.headers.get('access-control-allow-origin'), 'https://app.example.com');
+
+    const rejected = await worker.fetch(new Request('https://mcp.example.test/mcp', {
+      method: 'POST',
+      headers: {
+        origin: 'https://evil-example.com',
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify(payload),
+    }), env);
+    assert.equal(rejected.status, 403);
+    assert.equal(rejected.headers.get('access-control-allow-origin'), null);
   });
 });

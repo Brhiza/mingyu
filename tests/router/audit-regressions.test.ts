@@ -103,4 +103,15 @@ describe('audit regressions: router, date parsing, vision, and slot NER', () => 
     const dateSpan = spans.find((s) => s.type === 'DATE');
     assert.equal(dateSpan?.text, '1995-05-10');
   });
+
+  test('2-digit birth year uses dynamic pivot with elder/birth context and skips future event dates', () => {
+    const elder = extractBirthProfiles('爷爷28年3月15日寅时出生，看八字');
+    assert.equal(elder.profiles[0]?.year, 1928);
+
+    const moving = extractBirthProfiles('28年3月15日搬家吉日');
+    assert.equal(moving.profiles.length, 0);
+
+    const baby = extractBirthProfiles('27年1月1日10点出生男孩');
+    assert.equal(baby.profiles[0]?.year, 2027);
+  });
 });

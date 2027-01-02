@@ -5,5 +5,5 @@ export { supportsDivinationRange, validateDivinationRangeWindow, validateDivinat
 export { createRunesDraw, createZiweiCardsDraw, createYapaiDraw } from './divination-form-draws';
 export {
   LIVE_CHART_METHODS, CARD_TABLE_METHODS, OPEN_STUDIO_METHODS, RITUAL_SELF_SUBMIT_METHODS,
-  toBeijingPartsFromDate, toBeijingIsoFromDate,
+  toBeijingIsoFromDate,
 } from './divination-form-presentation';
