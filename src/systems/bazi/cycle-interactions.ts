@@ -398,7 +398,7 @@ export function buildCompactFortuneDynamics(input: CompactFortuneDynamicsInput):
       || yearMonthRels.some((t) => /三刑|三会/u.test(t));
     const rawMerged = [...new Set([...monthPriorityRels, ...yearMonthRels, ...natalHourTags, ...base.clashTags])];
     const prunedMerged = hasHighTierMulti
-      ? rawMerged.filter((t) => !/^(?:刑[年月日时](?:\(缺[^)]+\))?|害[年月日时]|同支[年月日时])$/u.test(t))
+      ? rawMerged.filter((t) => !/^(?:刑[年月日时](?:·缺.+)?|害[年月日时]|同支[年月日时])$/u.test(t))
       : rawMerged;
     base.clashTags = prunedMerged;
     applyBranchFormationAvoidPenalty(base, mp, fav, unfav);

@@ -1,4 +1,4 @@
-import { astrolabeRangeInput } from '../schemas/index';
+import { astrolabeRangeInput } from '../schemas/astro-natal';
 import { createRangeCollector } from './range-client';
 import { defaultAstrolabeRangePageSize } from './range-page';
 import { remoteAstrolabeRangePageSize } from './worker-budget';

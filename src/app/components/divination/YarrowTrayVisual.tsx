@@ -29,7 +29,7 @@ export function YarrowTrayVisual({ yarrowYaos, selectedSplit, lastDayangDetail, 
   const phaseLabels: Record<1 | 2 | 3, string> = { 1: '一变 · 分二挂一', 2: '二变 · 揲四归奇', 3: '三变 · 定爻成策' };
 
   let captionText = fullManual
-    ? `请点选第 ${manualStep} 变分二位置（全程无随机数）`
+    ? `请点选第 ${manualStep} 变分二位置，再点已选策位或下方按钮确认（无随机数）`
     : '左右滑动选分二位置 · 点弹起竹策或下方按钮演初爻';
   if (activeSplitInfo) {
     captionText = `${phaseLabels[activeSplitInfo.step]}（左 ${activeSplitInfo.left} · 右 ${activeSplitInfo.right}）`;
@@ -71,6 +71,11 @@ export function YarrowTrayVisual({ yarrowYaos, selectedSplit, lastDayangDetail, 
   const scrub = useHorizontalScrub(splitInteractive ? (selectedSplit ?? defaultAnchor) : null,
     (start, steps) => onChangeSelectedSplit(clampSplit(start + steps)),
     (width) => Math.max(4, Math.min(12, width / totalStalks)), { threshold: 5 });
+
+  const ariaValueNow = selectedSplit ?? clampSplit(24);
+  const ariaValueText = selectedSplit === null
+    ? '尚未选定分二位置'
+    : `第 ${selectedSplit} 策，左 ${selectedSplit} 策、右 ${totalStalks - selectedSplit} 策`;
 
   return <div
     className={`${coinTrayClass} manual-yarrow-tray flex-col border-dashed${doneCount >= 6 ? ' is-complete' : ''}${activeSplitInfo ? ' is-splitting' : ''
@@ -117,11 +122,11 @@ export function YarrowTrayVisual({ yarrowYaos, selectedSplit, lastDayangDetail, 
           {`第 ${selectedSplit} 策`}
         </span> : null}
         <div {...scrub.handlers}
-          className={`yarrow-mat-stalks select-none flex items-center justify-center gap-[2.5px] w-full max-w-full px-1 pt-3.5 pb-1.5 touch-pan-y outline-none focus-visible:rounded-[10px] max-[679px]:gap-[1.5px] max-[679px]:px-0.5 max-[679px]:pt-3 max-[679px]:pb-1${activeSplitInfo ? ' is-split' : ''}${splitInteractive ? ' is-interactive' : ''
+          className={`yarrow-mat-stalks select-none flex items-center justify-center gap-[2.5px] w-full max-w-full min-w-0 px-1 pt-3.5 pb-1.5 touch-pan-y outline-none focus-visible:rounded-[10px] max-[899px]:gap-[1.5px] max-[899px]:px-0.5 max-[679px]:pt-3 max-[679px]:pb-1${activeSplitInfo ? ' is-split' : ''}${splitInteractive ? ' is-interactive' : ''
             }`} tabIndex={doneCount < 6 ? 0 : undefined} role="slider" aria-label="滑动调整大衍分二位置，点击弹起竹策演爻"
-          aria-valuemin={minSplit} aria-valuemax={maxSplit} aria-valuenow={selectedSplit ?? undefined}
+          aria-valuemin={minSplit} aria-valuemax={maxSplit} aria-valuenow={ariaValueNow} aria-valuetext={ariaValueText}
           onKeyDown={(e) => {
-            if (!splitInteractive) return;
+            if (!splitInteractive || e.target !== e.currentTarget) return;
             if (e.key === 'ArrowLeft') {
               e.preventDefault();
               stepSplit(-1);
@@ -144,23 +149,16 @@ export function YarrowTrayVisual({ yarrowYaos, selectedSplit, lastDayangDetail, 
             const isRightHalf = Boolean(activeSplitInfo) && previewSplit !== null && idx >= previewSplit;
             const isEdgeMuted = isWaitingPick && (idx < minSplit - 1 || idx > maxSplit - 1);
 
-            return <StudioButton key={idx} disabled={!splitInteractive || (fullManual && (idx < minSplit - 1 || idx > maxSplit - 1))} data-active={isFocused ? 'true' : undefined}
+            return <StudioButton key={idx} tabIndex={-1} aria-hidden="true" disabled={!splitInteractive || (fullManual && (idx < minSplit - 1 || idx > maxSplit - 1))} data-active={isFocused ? 'true' : undefined}
               className={`yarrow-single-reed [flex:1_1_3px] max-w-[5px] min-w-0.5 h-10.5 p-0 border-0 rounded-[2px] [transition:transform_0.14s_ease,_margin_0.2s_ease,_filter_0.14s_ease,_opacity_0.16s_ease] max-[679px]:min-w-0.5 max-[679px]:h-9.5${isFocused ? ' is-focused' : ''}${isNear1 ? ' is-near-1' : isNear2 ? ' is-near-2' : ''
                 }${isRightBundle ? ' is-right-bundle' : ''}${isPreviewGap ? ' is-preview-gap' : ''
                 }${isRightHalf ? ' is-right-half' : ''}${isSplitGap ? ' is-split-gap' : ''}${isEdgeMuted ? ' is-edge-muted' : ''
                 }`}
-              aria-label={
-                fullManual
-                  ? `在第 ${idx + 1} 策处分二（第 ${manualStep} 变）`
-                  : isFocused
-                    ? `在第 ${idx + 1} 策处分二演爻`
-                    : `将分二位置切到第 ${idx + 1} 策`
-              }
               onClick={() => {
                 if (scrub.suppressClick() || !splitInteractive) return;
                 const tappedSplit = clampSplit(idx + 1);
-                if (fullManual || (selectedSplit !== null && Math.abs(tappedSplit - selectedSplit) <= 1)) {
-                  onSplitCast?.(fullManual ? tappedSplit : selectedSplit!);
+                if (selectedSplit !== null && Math.abs(tappedSplit - selectedSplit) <= 1) {
+                  onSplitCast?.(selectedSplit);
                 } else {
                   onChangeSelectedSplit(tappedSplit);
                 }

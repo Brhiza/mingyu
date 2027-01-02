@@ -133,18 +133,29 @@ async function resolveHourDirectGate(
   solstice: NonNullable<ReturnType<typeof buildTaiyiChart>['hourSolstice']>,
   chartUtcTimestamp: number,
   longitude?: number,
+  actualUtcTimestamp = chartUtcTimestamp,
 ) {
-  const startClock = longitude === undefined ? solstice.utcTimestamp
-    : (await import('./astronomy/true-solar')).trueSolarTime(new Date(solstice.utcTimestamp), longitude).effectiveTimestamp;
+  const trueSolar = longitude === undefined ? undefined : (await import('./astronomy/true-solar')).trueSolarTime;
+  const startClock = trueSolar ? trueSolar(new Date(solstice.utcTimestamp), longitude!).effectiveTimestamp : solstice.utcTimestamp;
   const doubleHour = (instant: number) => Math.floor((instant + 9 * 3_600_000) / 7_200_000);
   const elapsed = doubleHour(chartUtcTimestamp) - doubleHour(startClock);
   const gateIndex = Math.floor(elapsed / 30) % 4;
   const startTimestamp = utcTimestampToHistoricalBeijingLabel(solstice.utcTimestamp);
   const nextGateDoubleHour = doubleHour(startClock) + (Math.floor(elapsed / 30) + 1) * 30;
-  const rawNextGateUtc = nextGateDoubleHour * 7_200_000 - 9 * 3_600_000;
-  const nextSolstice = getTaiyiSolsticeBoundaries(new Date(chartUtcTimestamp)).next;
-  const nextGateResetsAtSolstice = Boolean(nextSolstice && rawNextGateUtc >= nextSolstice.utcTimestamp);
-  const nextGateUtc = nextGateResetsAtSolstice && nextSolstice ? nextSolstice.utcTimestamp : rawNextGateUtc;
+  const rawNextGateClock = nextGateDoubleHour * 7_200_000 - 9 * 3_600_000;
+  const nextSolstice = getTaiyiSolsticeBoundaries(new Date(actualUtcTimestamp)).next;
+  const nextSolsticeClock = nextSolstice
+    ? (trueSolar ? trueSolar(new Date(nextSolstice.utcTimestamp), longitude!).effectiveTimestamp : nextSolstice.utcTimestamp)
+    : undefined;
+  const nextGateResetsAtSolstice = Boolean(nextSolsticeClock !== undefined && rawNextGateClock >= nextSolsticeClock);
+  let nextGateUtc = nextGateResetsAtSolstice && nextSolstice ? nextSolstice.utcTimestamp : rawNextGateClock;
+  if (!nextGateResetsAtSolstice && trueSolar) {
+    let approxUtc = rawNextGateClock - (startClock - solstice.utcTimestamp);
+    for (let i = 0; i < 2; i++) {
+      approxUtc += rawNextGateClock - trueSolar(new Date(approxUtc), longitude!).effectiveTimestamp;
+    }
+    nextGateUtc = approxUtc;
+  }
   const nextGateTimestamp = utcTimestampToHistoricalBeijingLabel(nextGateUtc);
   const nextSolsticeTimestamp = nextSolstice ? utcTimestampToHistoricalBeijingLabel(nextSolstice.utcTimestamp) : undefined;
   return {
@@ -177,8 +188,15 @@ async function compute(settings: Settings, now: string) {
   const { chart, hourSolstice } = scope === 'year'
     ? buildTaiyiChart({ scope, year: settings.year, ganZhi: settings.ganZhi })
     : buildTaiyiChart({ scope, date: chartClock, ...(chartParts ? { civilParts: chartParts } : {}), ...(correction ? { termReferenceDate: date, termReferenceParts } : {}), ganZhi: settings.ganZhi });
+  const actualUtcTimestamp = date ? historicalBeijingLabelToUtcTimestamp(date.getTime()) : undefined;
   const hourDirectGate = hourSolstice
-    ? await resolveHourDirectGate(chart.yinYang, hourSolstice, correction ? correction.effectiveTimestamp : historicalBeijingLabelToUtcTimestamp(chartClock!.getTime()), correction?.longitude)
+    ? await resolveHourDirectGate(
+        chart.yinYang,
+        hourSolstice,
+        correction ? correction.effectiveTimestamp : actualUtcTimestamp!,
+        correction?.longitude,
+        actualUtcTimestamp,
+      )
     : undefined;
   return { input, result: { ...chart, ...(hourDirectGate ? { hourDirectGate } : {}) }, correction };
 }
@@ -245,7 +263,7 @@ function buildPrompt(result: TaiyiChartWithPrompt, question: string, options: In
       const g = result.hourDirectGate;
       const fmtBj = (labelMs: number) => new Date(labelMs + 8 * 3_600_000).toISOString().slice(0, 19).replace('T', ' ');
       const nextNote = [
-        `下次换门 ${fmtBj(g.nextGateTimestamp)}${g.nextGateResetsAtSolstice && g.nextSolsticeName ? `（受${g.nextSolsticeName}重置）` : ''}`,
+        `下次换门 ${fmtBj(g.nextGateTimestamp)}（北京时间${correction ? '，按本经度真太阳时折算' : ''}）${g.nextGateResetsAtSolstice && g.nextSolsticeName ? `（受${g.nextSolsticeName}重置）` : ''}`,
         g.nextSolsticeName && g.nextSolsticeTimestamp !== undefined ? `下次交节${g.nextSolsticeName} ${fmtBj(g.nextSolsticeTimestamp)}` : '',
       ].filter(Boolean).join('；');
       return `【时计直门（卷一时节法）】\n${g.source}，${g.solstice}交节（${fmtBj(g.startTimestamp)}，北京时间）起积时。${result.yinYang}第${g.accumulatedHours}时辰，时节法按${g.gate}直使（本门第${g.hourInGate}时辰，每三十时辰换门；${nextNote}）；上文盘面与下文三门具否判据均依积数240周对照直使（${result.conditions.threeGates.directGate}），两法并列对照。`;

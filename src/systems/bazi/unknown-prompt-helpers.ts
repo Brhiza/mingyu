@@ -181,6 +181,7 @@ export function formatUnknownSpecials(seg: UnknownBaziSegment, isFull: boolean):
 export function formatUnknownFullShenshaBlock(
   unknown: UnknownBaziResult,
   climateDetail: (id: string) => string,
+  options?: { excludeRomantic?: boolean },
 ): string {
   const shensha = partitionBaziShensha(unknown.segments.map((segment) => segment.shensha));
   const climateSummary = (seg: UnknownBaziSegment) => `${summarizeClimate(seg.climate)}；${summarizeClimateDecision(seg.climateDecision)}`;
@@ -195,7 +196,7 @@ export function formatUnknownFullShenshaBlock(
       !unknown.commonOrdinaryPattern ? `取格候选${segment.ordinaryPattern.candidate}` : '',
     ].filter(Boolean).join('；');
     const stemConditions = `格神月令${segment.patternEvidence.monthGate?.status ?? segment.patternEvidence.decision?.monthGate ?? '不适用'}；普通格局条件模型${segment.patternEvidence.decision?.status ?? '不适用'}；可参与透干${segment.patternEvidence.visible.filter((item) => item.effective).map((item) => `${labels[item.position]}${item.stem}${item.tenGod}`).join('、') || '无'}`;
-    const shenshaDiff = formatBaziShenshaHits(shensha.differences[index], true, '无额外命中');
+    const shenshaDiff = formatBaziShenshaHits(shensha.differences[index], true, '无额外命中', options);
     return [
       `${index + 1}｜${iso(segment.startTimestamp)} 至 ${iso(segment.endTimestamp)}（终点不含）；当地 UTC${segment.timezone >= 0 ? '+' : ''}${segment.timezone}`,
       pillarText,
@@ -210,5 +211,6 @@ export function formatUnknownFullShenshaBlock(
     ].filter(Boolean).join('；') + relations;
   });
   const firstSeg = unknown.segments[0]!;
-  return `【各候选共同的神煞】\n${formatBaziShenshaHits(shensha.common, true, '没有共同命中项')}\n【候选时段：神煞仅列与共同项的差异】\n${fullSegments.join('\n')}\n${firstSeg.shensha.rule}\n${firstSeg.shensha.limitation}`;
+  const ruleText = options?.excludeRomantic ? firstSeg.shensha.rule.replace(/红鸾天喜、/gu, '') : firstSeg.shensha.rule;
+  return `【各候选共同的神煞】\n${formatBaziShenshaHits(shensha.common, true, '没有共同命中项', options)}\n【候选时段：神煞仅列与共同项的差异】\n${fullSegments.join('\n')}\n${ruleText}\n${firstSeg.shensha.limitation}`;
 }

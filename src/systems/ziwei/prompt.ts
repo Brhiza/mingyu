@@ -1,6 +1,7 @@
 import { inputError } from '../../core/domain-error-base';
 import { formatClassicExcerpts } from '../classics/types';
 import { formatZiweiDailyRangeBlock } from '../daily-range';
+import { resolveIsMinor, sanitizeMinorRomanceWording } from '../minor-guard';
 import { formatSchoolAlgorithmSection } from '../school-algorithms/format';
 import { evaluateZiweiSchoolAlgorithms } from '../school-algorithms/ziwei';
 import { parseIsoTimestamp } from '../shared/civil-time';
@@ -64,6 +65,7 @@ const KEY_ZAYAO_STARS = new Set([
   '天马', '红鸾', '天喜', '天刑', '孤辰', '寡宿', '咸池', '华盖', '截空', '截路', '旬空', '空亡', '阴煞', '劫煞', '大耗',
 ]);
 const CORE_SCOPE_FLYING_PALACES = new Set(['命宫', '财帛', '官禄', '迁移']);
+const MINOR_HIDDEN_ADJ_STARS = new Set(['红鸾', '天喜', '咸池']);
 
 export function traceForZiweiChart(data: ZiweiExactData, options?: ZiweiPromptOptions) {
   const rules = data.basis.rules;
@@ -107,9 +109,10 @@ async function renderExactZiwei(
     const palaceTags = [p.isBodyPalace ? '身宫' : '', p.isOriginalPalace ? '来因宫' : ''].filter(Boolean).join('，');
     const showDecadal = p.decadal.range[0] > 0 && (isDetailedFlow || p.decadal.range[0] < 90);
     const decadalStr = showDecadal ? `；大限${p.decadal.range.join('–')}岁` : '';
-    const visibleAdj = isDetailedFlow
+    const visibleAdj = (isDetailedFlow
       ? p.adjectiveStars
-      : p.adjectiveStars.filter((s) => KEY_ZAYAO_STARS.has(s.name) && !(isMinor && (s.name === '红鸾' || s.name === '天喜' || s.name === '咸池')));
+      : p.adjectiveStars.filter((s) => KEY_ZAYAO_STARS.has(s.name))
+    ).filter((s) => !(isMinor && MINOR_HIDDEN_ADJ_STARS.has(s.name)));
     const adjStr = visibleAdj.length ? `；杂曜${visibleAdj.map((s) => s.name).join('、')}` : isDetailedFlow ? '；杂曜无' : '';
     return `${p.name}（${p.heavenlyStem}${p.earthlyBranch}${palaceTags ? `，${palaceTags}` : ''}）：主星${majorStr}；辅星${p.minorStars.map((s) => formatZiweiStarLabel(s)).join('、') || '无'}${adjStr}${rings ? `；四圈［${rings}］` : ''}${decadalStr}`;
   }).join('\n');
@@ -160,14 +163,14 @@ async function renderExactZiwei(
         return `【${scopeLabel}宫名对应的本命宫干飞化】\n${fullLayer ? `${scopeLabel}重点引动（三方命财官迁→本命重点宫禄忌）：` : `${scopeLabel}引动：`}${keyCollisions}\n${scopeFlying}${dynamicBlock}`;
       }).join('\n\n')
     : '';
-  const timelineText = natalOnly ? '' : buildZiweiTimelineText(data);
+  const timelineText = natalOnly ? '' : buildZiweiTimelineText(data, isMinor);
   const compactBlock = ref && flow
-    ? await buildCompactZiweiFortuneBlock(data, question, scope === 'origin' || scope === 'full' || scope === 'decadal', runtime, refTs, ref, flow, calcOptions)
+    ? await buildCompactZiweiFortuneBlock(data, question, scope === 'origin' || scope === 'full' || scope === 'decadal', runtime, refTs, ref, flow, calcOptions, isMinor)
     : '';
   const genderLabel = formatGenderLabel(data.input.gender);
   const digestLines = digestZiwei(data as unknown as DigestRecord)
     .filter((line) => !line.startsWith('格局制衡：') && !line.startsWith('当前运限：'));
-  const structureHighlights = buildZiweiStructureHighlights(palaces);
+  const structureHighlights = buildZiweiStructureHighlights(palaces, { isMinor });
   const calendarWarnings = data.limitations.filter((line) => /香港天文台|历表|相差一天/u.test(line));
   const patternRelationsText = formatZiweiPatternRelations(palaces, data.natal.patterns, { compact: !isDetailedFlow });
   const topicFocusBlock = buildZiweiTopicFocusBlock({
@@ -213,6 +216,7 @@ async function renderExactZiwei(
   const schoolSection = formatSchoolAlgorithmSection(schoolItems, sharedOverlap);
   const schoolInstructions = options?.schools?.filter(id => !multiSchool || (id === 'feixing' && !flyingByScope));
 
+  const maskMinor = (section: string) => isMinor && section ? sanitizeMinorRomanceWording(section.replace(/大夫|流夫/g, '互动位')) : section;
   const sections = [
     `【命主资料】\n${genderLabel ? `性别：${genderLabel}；` : ''}出生 ${data.basis.localDateTime.replace('T', ' ')}${data.basis.correctedLocalDateTime !== data.basis.localDateTime ? `（排盘 ${data.basis.correctedLocalDateTime.replace('T', ' ')}）` : ''}${ageAnchorText}${showRules ? `；口径：${rulesSummary}（${gengTableNote}）` : `；四化：${schoolMutagenBadge}`}${topicNote}。\n命宫${data.natal.soulBranch}，身宫${data.natal.bodyBranch}，命主${data.natal.soul}，身主${data.natal.body}，${data.natal.fiveElementsClass}；农历${data.natal.lunarDate}；${data.natal.chineseDate}。${dstHeaderNotice}${boundaryClockNotice}`,
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
@@ -242,8 +246,8 @@ async function renderExactZiwei(
         )
       : '',
     traceText ? `【本命飞星四化闭环】\n${traceText}` : '',
-    `【问题】\n${question}`,
-  ];
+  ].map(maskMinor);
+  sections.push(`【问题】\n${question}`);
   return { text: formatSections(sections.map((body) => ({ lines: [body] }))), nominalAge: flow?.nominalAge };
 }
 
@@ -279,7 +283,7 @@ export async function renderZiweiPrompt(
   const rulesSummary = formatZiweiRulesSummary(rules);
   const showRangeRules = rulesSummary !== DEFAULT_ZIWEI_RULE_SUMMARY || Boolean(data.input.rules && Object.keys(data.input.rules).length > 0);
   const isFull = Boolean(data.input.includeTimeline || options?.schools?.includes('zhongzhou'));
-  return renderUnknownZiweiPrompt({
+  const unknownResult = await renderUnknownZiweiPrompt({
     data,
     question,
     options,
@@ -294,4 +298,13 @@ export async function renderZiweiPrompt(
       renderExact: (chart, confirmedAt) => renderExactZiwei(chart, question, runtime, options, trace, calcOptions, referenceTime, confirmedAt),
     },
   });
+  const unknownIsMinor = (unknown.candidates.length > 0 && resolveZiweiAgeInfo(unknown.candidates[0]!.chart, data.input.referenceTime ?? referenceTime).isMinor)
+    || resolveIsMinor({ question });
+  if (!unknownIsMinor) return unknownResult;
+  const qMarker = '\n\n【问题】\n';
+  const qIdx = unknownResult.text.lastIndexOf(qMarker);
+  const maskedText = qIdx >= 0
+    ? sanitizeMinorRomanceWording(unknownResult.text.slice(0, qIdx).replace(/大夫|流夫/g, '互动位')) + unknownResult.text.slice(qIdx)
+    : sanitizeMinorRomanceWording(unknownResult.text.replace(/大夫|流夫/g, '互动位'));
+  return { ...unknownResult, text: maskedText };
 }

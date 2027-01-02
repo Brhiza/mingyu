@@ -7,7 +7,7 @@ import { stationVelocityModel } from '../astrology/planet-motion';
 
 import { westernClockModel } from '../astrology/western-clock';
 
-const clock = `caelus-0.24.1/${westernClockModel}`;
+const clock = `caelus-0.29.0/${westernClockModel}`;
 const lunarModel = `de440s-${fnv1a32(JSON.stringify(harmonics))}`;
 
 // UTC 六小时格，两端额外覆盖半开窗计算所需的差分与分页探针。

@@ -48,12 +48,14 @@ export function estimateYingQi(params: Parameters<typeof estimateYingQiText>[0] 
   midStrained: boolean;
   timestamp?: number;
   timezoneOffsetMinutes?: number;
+  ziHourMode?: '23:00' | '00:00';
 }) {
-  const { ti, yong, changedTi, changedYong, interTi, interYong, directionTiming, midStrained, timestamp, timezoneOffsetMinutes } = params;
+  const { ti, yong, changedTi, changedYong, interTi, interYong, directionTiming, midStrained, timestamp, timezoneOffsetMinutes, ziHourMode } = params;
   const nearText = (options: Parameters<typeof findNearestGanzhiDates>[1]) =>
     timestamp !== undefined && Number.isFinite(timestamp)
       ? formatNearestGanzhiMatches(findNearestGanzhiDates(timestamp, {
           timezoneOffsetMinutes: timezoneOffsetMinutes ?? 480,
+          ziHourMode: ziHourMode ?? '23:00',
           maxDays: 30,
           limit: 2,
           ...options,

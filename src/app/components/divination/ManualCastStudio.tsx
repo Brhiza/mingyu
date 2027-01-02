@@ -238,7 +238,7 @@ export function useInteractiveLiuyaoParts({ mode, coinThrows, manualYaos, yarrow
 
         return <div key={i}
           className={`liuyao-reveal-row grid items-center min-h-8.5 max-[679px]:min-h-7 ${
-            val ? 'text-content-secondary is-filled' : 'text-subtle-foreground'
+            val ? 'text-content-secondary is-filled' : 'text-muted-foreground'
           } ${
             mode === 'manual'
               ? 'grid-cols-[40px_minmax(64px,1fr)_auto] gap-2.5 max-[679px]:grid-cols-[32px_minmax(28px,1fr)_auto] max-[679px]:gap-1.5'

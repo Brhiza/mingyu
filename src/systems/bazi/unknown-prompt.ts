@@ -213,7 +213,7 @@ export function renderUnknownBaziPrompt(params: {
       `【稳定与候选】\n${common}；月令司权：${unknown.commonMonthCommander ?? `不确定（${unknown.possibleMonthCommanders.join('、')}）`}；旺衰模型：${unknown.commonStrength ?? `不确定（${unknown.possibleStrengths.join('、')}）`}；普通取格候选：${unknown.commonOrdinaryPattern ?? `不确定（${unknown.possibleOrdinaryPatterns.join('、')}）`}。`,
       clustersSection,
       fixedThreePillarTopicFocus,
-      formatUnknownFullShenshaBlock(unknown, climateDetail),
+      formatUnknownFullShenshaBlock(unknown, climateDetail, { excludeRomantic: isMinor }),
       approxFortuneSection,
       classics,
       baziPromptTask(options),

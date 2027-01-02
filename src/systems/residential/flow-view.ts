@@ -1,12 +1,14 @@
-import { lookupBadFlowCombo } from '../xuankong/flow-alerts';
+import { allowsTwoNineFlowCombo, lookupBadFlowCombo } from '../xuankong/flow-alerts';
 import { xuankongFlowScope } from '../xuankong/flow-scope';
 import type { ResidentialLinkDirection, ResidentialLinksContext } from './types';
 
 /** 住宅用途表和占事专轴共用与玄空一致的叠煞表及年月互叠条件，流时星只作小时级对照。 */
-export function hasResidentialFlowSha(d: ResidentialLinkDirection) {
+export function hasResidentialFlowSha(d: ResidentialLinkDirection, evaluationYun = d.yunStar) {
   for (const star of [d.yearStar, d.monthStar, d.dayStar]) {
     if (star === undefined) continue;
-    if (lookupBadFlowCombo(star, d.shanStar, star === 2) || lookupBadFlowCombo(star, d.xiangStar, star === 2)) {
+    if (star === 5 || star === 2) return true;
+    const allowTwoNine = allowsTwoNineFlowCombo(star, evaluationYun);
+    if (lookupBadFlowCombo(star, d.shanStar, allowTwoNine) || lookupBadFlowCombo(star, d.xiangStar, allowTwoNine)) {
       return true;
     }
   }

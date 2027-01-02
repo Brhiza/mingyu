@@ -15,7 +15,8 @@ export function digestBaziSynastry(rec: DigestRecord, ctx: ParsedQuestionContext
     fortuneComparison?: { sharedYear?: string; person1?: { dayun?: { ganZhi?: string; overallTendency?: string } | null; yearTendency?: { overallTendency?: string } }; person2?: { dayun?: { ganZhi?: string; overallTendency?: string } | null; yearTendency?: { overallTendency?: string } }; crossDayunRelations?: Array<{ name?: string }> };
     annualSync?: { startYear?: number; endYear?: number; syncWindowsSummary?: string; years?: Array<{ year?: number; span?: string; syncAssessment?: string; resonanceWindow?: string }> };
   } | undefined;
-  if (!compat) return [`合盘场景：${label}；当前处于多时辰候选比较阶段，选定双方时辰后可展开逐项细论。`];
+  if (!compat) return [`合盘场景：${isMinor && (rel === 'marriage' || rel === 'inlaws') ? '长幼互动' : label}；当前处于多时辰候选比较阶段，选定双方时辰后可展开逐项细论。`];
+  const displayLabel = isMinor && (rel === 'marriage' || rel === 'inlaws') ? '长幼互动' : label;
   const { dayMasterRelation: dm, spousePalaceDeep: spouse, usefulGodComplementarity: useful, synastryBalance: balance, fortuneComparison: fc, annualSync: sync } = compat;
   const extra = balance?.crossPillarModulations?.[0] ?? balance?.usefulTensions?.[0];
   const badge = spouse?.isTianDeHe ? '天地德合 · ' : spouse?.isTianKeDiChong ? '天克地冲 · ' : '';
@@ -41,7 +42,7 @@ export function digestBaziSynastry(rec: DigestRecord, ctx: ParsedQuestionContext
       ? `参考流年${fc.sharedYear}（${p1}${fc.person1?.yearTendency?.overallTendency ?? ''} / ${p2}${fc.person2?.yearTendency?.overallTendency ?? ''}）${fc.crossDayunRelations?.length ? `；大运${fc.crossDayunRelations.map((r) => r.name).join('、')}` : ''}`
       : undefined;
   const lines = digestFields([
-    [`合盘场景（${label}）｜日主互动`, dm?.person1Stem && dm.person2Stem
+    [`合盘场景（${displayLabel}）｜日主互动`, dm?.person1Stem && dm.person2Stem
       && `${p1}（${dm.person1Stem}）与 ${p2}（${dm.person2Stem}）${dm.person1ToPerson2 ?? ''}，互为${dm.person2AsPerson1TenGod ?? '—'} / ${dm.person1AsPerson2TenGod ?? '—'}。`],
     ['喜用互补', shortLevel ? shortLevel + '（明细见下方用神裁定对照）。' : undefined],
     ['夫妻宫合参', !isMinor && rel === 'marriage' && spouse?.judgment && badge + spouse.judgment],

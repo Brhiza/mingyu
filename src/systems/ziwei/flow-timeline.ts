@@ -13,11 +13,11 @@ export const ZIWEI_SCOPE_LABELS = { decadal: '大限', yearly: '流年', monthly
 
 export { buildCompactZiweiFortuneBlock, type ZiweiPromptFlowRuntime } from './compact-fortune';
 
-export function buildZiweiTimelineText(data: ZiweiExactData): string {
+export function buildZiweiTimelineText(data: ZiweiExactData, isMinor = false): string {
   const zone = data.reference?.yearlyTimeline
     ? restoreZiweiFlowClock(data)?.readCivilOffset ?? data.basis.timezone
     : data.basis.timezone;
-  return [
+  const output = [
     data.decadalTimeline
       ? `【十二大限】所叠本命宫、宫干支与禄权科忌依序列出。\n${data.decadalTimeline.map((step) => `${step.startAge}–${step.endAge}岁：${step.palaceName}${step.heavenlyStem}${step.earthlyBranch}，${step.mutagens.join('·')}`).join('\n')}`
       : '',
@@ -35,7 +35,7 @@ export function buildZiweiTimelineText(data: ZiweiExactData): string {
               decPlacements,
               yrPlacements,
               decadalLabel,
-              { monthlyPlacements: m.mutagenPlacements },
+              { monthlyPlacements: m.mutagenPlacements, isMinor },
             ).filter((item) => item.hits.some((h) => h.tier === '流月') && (item.kind === 'multi-ji' || item.kind === 'lu-ji-clash'));
             const overlayNote = monthOverlays.length ? `；叠宫警示：${monthOverlays.map((o) => `${o.label}@${o.natalPalace}`).join('、')}` : '';
             return `${m.monthLabel}（${m.heavenlyStem}${m.earthlyBranch}）：流月命宫叠本命${formatZiweiPalaceNameTag(m.natalPalaceName)}；${formatScopeMutagens(m.mutagenPlacements, '流月')}${overlayNote}`;
@@ -43,6 +43,7 @@ export function buildZiweiTimelineText(data: ZiweiExactData): string {
         })()
       : '',
   ].filter(Boolean).join('\n\n');
+  return isMinor ? sanitizeMinorRomanceWording(output) : output;
 }
 
 export function buildZiweiDedupedFlowLines(params: {

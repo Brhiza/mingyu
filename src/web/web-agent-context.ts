@@ -231,6 +231,18 @@ export function fitAgentContext(
   };
 
   const preservedKeys = ['method', 'label', 'selectedMethod', 'currentTime', 'summary', 'repromptToken', 'guardrails'] as const;
+  const fitTextByBytes = (text: string, maxBytes: number): string => {
+    if (maxBytes <= 0 || !text) return '';
+    if (encoder.encode(text).byteLength <= maxBytes) return text;
+    let low = 0;
+    let high = text.length;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (encoder.encode(text.slice(0, mid)).byteLength <= maxBytes) low = mid;
+      else high = mid - 1;
+    }
+    return text.slice(0, low);
+  };
   const compactOversizedToolJson = (raw: string, budget: number): string | undefined => {
     const parsed = readJsonRecord(raw);
     if (!parsed || (!Object.hasOwn(parsed, 'promptText') && !Object.hasOwn(parsed, 'guardrails') && !Object.hasOwn(parsed, 'repromptToken'))) {
@@ -241,8 +253,13 @@ export function fitAgentContext(
       if (parsed[key] !== undefined && parsed[key] !== null) base[key] = parsed[key];
     }
     const rawPrompt = typeof parsed.promptText === 'string' ? parsed.promptText : '';
-    const buildPayload = (promptText: string, omittedChars: number): Record<string, unknown> => ({
-      ...base,
+    const rawGuardrails = typeof parsed.guardrails === 'string' ? parsed.guardrails : undefined;
+    const buildPayload = (
+      promptText: string,
+      omittedChars: number,
+      overrideBase: Record<string, unknown> = base,
+    ): Record<string, unknown> => ({
+      ...overrideBase,
       ...(rawPrompt ? { promptText } : {}),
       ...(omittedChars > 0 ? {
         promptTextTruncated: true,
@@ -254,20 +271,34 @@ export function fitAgentContext(
     if (bytes(synthAssistant(fullProbe)) <= budget) return fullProbe;
     const minProbe = JSON.stringify(buildPayload('', rawPrompt.length));
     if (bytes(synthAssistant(minProbe)) > budget) {
-      // 极端小预算下优先保留令牌、方法与护栏摘要，避免截断 JSON。
+      // 极端小预算下先保留方法与令牌，再按 UTF-8 字节二分裁剪 guardrails，确保结果不丢失。
       const essential: Record<string, unknown> = {};
-      for (const key of ['method', 'label', 'selectedMethod', 'repromptToken', 'guardrails'] as const) {
+      for (const key of ['method', 'label', 'selectedMethod', 'repromptToken'] as const) {
         if (parsed[key] !== undefined && parsed[key] !== null) essential[key] = parsed[key];
       }
-      if (rawPrompt) essential.truncatedNote = `上下文上限不足，已省略正文 ${rawPrompt.length} 字，请凭 repromptToken 追问。`;
+      if (rawPrompt) {
+        essential.promptTextTruncated = true;
+        essential.promptTextOmittedChars = rawPrompt.length;
+        essential.truncatedNote = `上下文空间不足，已省略正文 ${rawPrompt.length} 字，请凭 repromptToken 追问。`;
+      }
+      if (rawGuardrails) {
+        const guardBudget = Math.max(0, budget - bytes(synthAssistant(JSON.stringify({ ...essential, guardrails: '', guardrailsTruncated: true }))) - 32);
+        const clipped = fitTextByBytes(rawGuardrails, guardBudget);
+        if (clipped) {
+          essential.guardrails = clipped;
+          if (clipped.length < rawGuardrails.length) essential.guardrailsTruncated = true;
+        } else {
+          essential.guardrailsTruncated = true;
+        }
+      }
       const essentialText = JSON.stringify(essential);
       if (bytes(synthAssistant(essentialText)) <= budget) return essentialText;
-      return JSON.stringify({
-        method: parsed.method,
-        repromptToken: parsed.repromptToken,
-        guardrails: typeof parsed.guardrails === 'string' ? parsed.guardrails.slice(0, 240) : undefined,
-        truncatedNote: `上下文空间不足，已省略正文 ${rawPrompt.length} 字。`,
+      const ultraMin = JSON.stringify({
+        ...(parsed.method !== undefined ? { method: parsed.method } : {}),
+        ...(parsed.repromptToken !== undefined ? { repromptToken: parsed.repromptToken } : {}),
+        truncatedNote: '上下文空间不足，已仅保留方法与追问令牌。',
       });
+      return bytes(synthAssistant(ultraMin)) <= budget ? ultraMin : undefined;
     }
     const linesOfPrompt = rawPrompt.split('\n');
     let low = 0;
@@ -287,23 +318,30 @@ export function fitAgentContext(
     if (keep(group)) continue;
     if (!retained.length) {
       const header = '【本轮工具结果节选】';
+      const contentMessages = group.filter((m) => Boolean(m.content));
       const lines = [header];
-      for (const message of group) {
-        if (!message.content) continue;
-        const nextBudget = remaining - bytes(synthAssistant(lines.join('\n')));
+      let omittedTools = 0;
+      for (const [idx, message] of contentMessages.entries()) {
+        const leftCount = Math.max(1, contentMessages.length - idx);
+        const currentBytes = bytes(synthAssistant(lines.join('\n')));
+        const available = Math.max(0, remaining - currentBytes);
+        // 多工具同轮超限时按剩余工具数均分预算，避免首条吃光空间致后续工具静默消失。
+        const shareBudget = leftCount > 1 ? Math.floor(available / leftCount) : available;
         if (message.role === 'tool') {
-          const compactJson = compactOversizedToolJson(message.content, Math.max(0, nextBudget + 64));
+          const compactJson = compactOversizedToolJson(message.content!, Math.max(0, shareBudget));
           if (compactJson && bytes(synthAssistant([...lines, compactJson].join('\n'))) <= remaining) {
             lines.push(compactJson);
             continue;
           }
-          if (compactJson && lines.length === 1 && bytes(synthAssistant(compactJson)) <= remaining) {
-            lines.length = 0;
-            lines.push(compactJson);
+          const retryCompact = compactOversizedToolJson(message.content!, Math.max(0, available - 32));
+          if (retryCompact && bytes(synthAssistant([...lines, retryCompact].join('\n'))) <= remaining) {
+            lines.push(retryCompact);
             continue;
           }
+          omittedTools += 1;
+          continue;
         }
-        const candidate = message.content.slice(0, 1_024);
+        const candidate = message.content!.slice(0, Math.min(1_024, shareBudget));
         const nextContent = [...lines, candidate].join('\n');
         if (bytes(synthAssistant(nextContent)) <= remaining) {
           lines.push(candidate);
@@ -317,12 +355,18 @@ export function fitAgentContext(
             else high = mid - 1;
           }
           if (low > 0) lines.push(candidate.slice(0, low));
-          break;
+          else omittedTools += 1;
         } else {
-          break;
+          omittedTools += 1;
         }
       }
-      if (lines.length > 0 && !(lines.length === 1 && lines[0] === header) && keep([synthAssistant(lines.join('\n'))])) continue;
+      if (omittedTools > 0) {
+        const omitNote = `（另有 ${omittedTools} 条工具结果因上下文上限已略）`;
+        if (bytes(synthAssistant([...lines, omitNote].join('\n'))) <= remaining) {
+          lines.push(omitNote);
+        }
+      }
+      if (lines.length > 1 && keep([synthAssistant(lines.join('\n'))])) continue;
     }
     break;
   }

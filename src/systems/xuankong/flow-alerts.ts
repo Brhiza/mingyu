@@ -123,10 +123,16 @@ export function formatPairLabel(pairKey: string, label: string, isOfficeScenario
   return out;
 }
 
+/** 九运下仅流二叠原九论凶（流九叠原二因二黑进气暂缓）；一至八运二者均论凶。 */
+export function allowsTwoNineFlowCombo(flowStar: number, evaluationYun: number): boolean {
+  return flowStar === 2 || evaluationYun !== 9;
+}
+
 export function hasFlowDangerInPalace(
   p: XuankongData['charts'][number]['palaces'][number],
   showMonthFlow: boolean,
   showDayFlow: boolean,
+  evaluationYun = 9,
 ): boolean {
   const mStar = showMonthFlow ? p.monthStar : undefined;
   const dStar = showDayFlow ? p.dayStar : undefined;
@@ -134,7 +140,8 @@ export function hasFlowDangerInPalace(
   if (p.yearStar === 2 || mStar === 2 || dStar === 2) return true;
   for (const flowStar of [p.yearStar, mStar, dStar]) {
     if (flowStar === undefined) continue;
-    if (lookupBadFlowCombo(flowStar, p.mountain, flowStar === 2) || lookupBadFlowCombo(flowStar, p.water, flowStar === 2)) return true;
+    const allowTwoNine = allowsTwoNineFlowCombo(flowStar, evaluationYun);
+    if (lookupBadFlowCombo(flowStar, p.mountain, allowTwoNine) || lookupBadFlowCombo(flowStar, p.water, allowTwoNine)) return true;
   }
   if (p.yearStar !== undefined && mStar !== undefined && lookupBadFlowCombo(mStar, p.yearStar, true)) {
     return true;
@@ -221,7 +228,7 @@ export function buildXuankongFlowAlerts(
       if (flowStar === undefined) continue;
       for (const [baseLabel, baseStar] of [['山', p.mountain], ['向', p.water]] as const) {
         if (flowLabel !== '日' && p.yearStar === 5 && mStar === 5 && flowStar === 5 && baseStar === 5) continue;
-        const meta = lookupBadFlowCombo(flowStar, baseStar, flowStar === 2 || evaluationYun !== 9 || p.mountain === 5 || p.water === 5);
+        const meta = lookupBadFlowCombo(flowStar, baseStar, allowsTwoNineFlowCombo(flowStar, evaluationYun) || p.mountain === 5 || p.water === 5);
         if (meta) {
           const dispLabel = formatPairLabel(`${flowStar}${baseStar}`, meta.label, isOfficeScenario);
           pushCombo(gongLabel, p.earth, meta.label, flowLabel, `${flowLabel}${flowStar}叠${baseLabel}${baseStar}→${dispLabel}`);

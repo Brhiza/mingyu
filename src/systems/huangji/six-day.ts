@@ -2,7 +2,7 @@ import { inputError } from '../../core/domain-error-base';
 import tables from './data/six-day-data.json';
 // Six-day mapping with explicit epoch or proportional winter-solstice years.
 import { getSolarTermBoundary } from '../calendar';
-import { BEIJING_TIMEZONE_HOURS, getCivilDateTimeAtFixedOffset, resolveCivilTime } from '../shared/civil-time';
+import { BEIJING_TIMEZONE_HOURS, createTimezoneOffsetReader, getCivilDateTimeAtFixedOffset, resolveCivilDateThreshold, resolveCivilTime } from '../shared/civil-time';
 import { HUANGJI_CIRCLE_HEXAGRAMS } from './standard';
 import { summarizeHexagram, getHexagramByShortName } from './hexagram';
 import { resolveWinterSolsticeAnchors } from './six-day-solstice';
@@ -94,6 +94,41 @@ function mapSolarYearToLogicalDay(
   };
 }
 
+function formatAtTargetZone(utc: number, fallbackOffsetHours: number, timeZoneId?: string): string {
+  const offset = timeZoneId ? createTimezoneOffsetReader(timeZoneId)(utc) : fallbackOffsetHours;
+  return formatLocalDateTime(getCivilDateTimeAtFixedOffset(new Date(utc), offset), 0, offset).replace('T', ' ');
+}
+
+function resolveNextCivilDayUtc(target: ReturnType<typeof resolveCivilTime>, targetTimestamp: number, millisecond: number): number {
+  if (!target.timeZoneId) {
+    const msIntoDay = (target.localTime.hour * 3600 + target.localTime.minute * 60 + target.localTime.second) * 1000 + millisecond;
+    return targetTimestamp + (86_400_000 - msIntoDay);
+  }
+  const nextCal = new Date(Date.UTC(target.localTime.year, target.localTime.month - 1, target.localTime.day + 1));
+  return resolveCivilDateThreshold({
+    year: nextCal.getUTCFullYear(),
+    month: nextCal.getUTCMonth() + 1,
+    day: nextCal.getUTCDate(),
+    timeZoneId: target.timeZoneId,
+  }).firstStartUtcMs;
+}
+
+function resolveNextHourLineUtc(target: ReturnType<typeof resolveCivilTime>, targetTimestamp: number, millisecond: number): number {
+  const nextHour = (Math.floor(target.localTime.hour / 4) + 1) * 4;
+  if (!target.timeZoneId) {
+    const msIntoBlock = ((target.localTime.hour % 4) * 3600 + target.localTime.minute * 60 + target.localTime.second) * 1000 + millisecond;
+    return targetTimestamp + (4 * 3_600_000 - msIntoBlock);
+  }
+  if (nextHour >= 24) return resolveNextCivilDayUtc(target, targetTimestamp, millisecond);
+  const read = createTimezoneOffsetReader(target.timeZoneId);
+  const targetWallUtc = Date.UTC(target.localTime.year, target.localTime.month - 1, target.localTime.day, nextHour, 0, 0, 0);
+  let guess = targetWallUtc - Math.round(target.timezone * 3_600_000);
+  for (let i = 0; i < 3; i++) {
+    guess = targetWallUtc - Math.round(read(guess) * 3_600_000);
+  }
+  return guess > targetTimestamp ? guess : targetTimestamp + (4 * 3_600_000 - (((target.localTime.hour % 4) * 3600 + target.localTime.minute * 60 + target.localTime.second) * 1000 + millisecond));
+}
+
 /** 从经校定历元与当地公历时间直接适配书绪言六日逐爻坐标。 */
 function calculateHuangjiSixDayCycleFromExplicitDate(
   input: HuangjiSixDayExplicitDateInput
@@ -110,9 +145,8 @@ function calculateHuangjiSixDayCycleFromExplicitDate(
     throw inputError('六日逐爻显式历元模型的北京时间年标缺少前冬至锚（历表下界）。', 'huangji.dateTime');
   }
   if (beijingYear > 9999) throw inputError('六日逐爻显式历元模型的北京时间年标缺少后冬至锚（历表上界）。', 'huangji.dateTime');
-  const nextHourLineUtc = targetTimestamp + (4 * 3_600_000 - (((target.localTime.hour % 4) * 3600 + target.localTime.minute * 60 + target.localTime.second) * 1000 + millisecond));
-  const nextDayLineUtc = targetTimestamp + (86_400_000 - ((target.localTime.hour * 3600 + target.localTime.minute * 60 + target.localTime.second) * 1000 + millisecond));
-  const fmtTarget = (utc: number) => formatLocalDateTime(getCivilDateTimeAtFixedOffset(new Date(utc), target.timezone), 0, target.timezone).replace('T', ' ');
+  const nextHourLineUtc = resolveNextHourLineUtc(target, targetTimestamp, millisecond);
+  const nextDayLineUtc = resolveNextCivilDayUtc(target, targetTimestamp, millisecond);
   const calendar: HuangjiSixDayExplicitDateResult['calendar'] = {
     model: HUANGJI_SIX_DAY_CALENDAR_MODEL,
     mapping: 'explicit-epoch-civil-days',
@@ -124,8 +158,8 @@ function calculateHuangjiSixDayCycleFromExplicitDate(
     coordinateSpanDays: HUANGJI_LOGICAL_DAYS,
     cycleDay: cycle.dayOfCycle,
     nextSwitches: {
-      nextHourLineAt: fmtTarget(nextHourLineUtc),
-      nextDayLineAt: fmtTarget(nextDayLineUtc),
+      nextHourLineAt: formatAtTargetZone(nextHourLineUtc, target.timezone, target.timeZoneId),
+      nextDayLineAt: formatAtTargetZone(nextDayLineUtc, target.timezone, target.timeZoneId),
       nextDayLineKind: 'civil',
     },
   };
@@ -170,11 +204,10 @@ function calculateHuangjiSixDayCycleFromProportionalDate(
   const anchorDateTime = formatLocalDateTime(anchor.civilTime, 0, HUANGJI_SOLAR_TERM_TIMEZONE);
   const anchorLocalDateTime = formatLocalDateTime(anchor.localTermTime, 0, anchor.localTermTimezone);
   const anchorDayStartDateTime = formatLocalDateTime(anchor.dayStart.localTime, 0, anchor.dayStart.timezone);
-  const nextHourLineUtc = targetTimestamp + (4 * 3_600_000 - (((target.localTime.hour % 4) * 3600 + target.localTime.minute * 60 + target.localTime.second) * 1000 + millisecond));
+  const nextHourLineUtc = resolveNextHourLineUtc(target, targetTimestamp, millisecond);
   const nextLogicalDayUtc = mapped.endpointClamped
-    ? nextAnchor.dayStart.utcTimestamp
+    ? nextAnchor.utcTimestamp
     : Math.ceil(anchor.dayStart.utcTimestamp + ((mapped.logicalElapsedDays + 1) * yearLengthMilliseconds) / HUANGJI_LOGICAL_DAYS);
-  const fmtTarget = (utc: number) => formatLocalDateTime(getCivilDateTimeAtFixedOffset(new Date(utc), target.timezone), 0, target.timezone).replace('T', ' ');
   const calendar: HuangjiSixDayProportionalDateResult['calendar'] = {
     model: HUANGJI_SIX_DAY_PROPORTIONAL_CALENDAR_MODEL,
     mapping: 'winter-solstice-proportional-360',
@@ -192,8 +225,8 @@ function calculateHuangjiSixDayCycleFromProportionalDate(
     cardinalSeason: cardinalSeasons[Math.min(cardinalIndex, cardinalSeasons.length - 1)],
     cardinalDay: (mapped.logicalElapsedDays % 90) + 1,
     nextSwitches: {
-      nextHourLineAt: fmtTarget(nextHourLineUtc),
-      nextDayLineAt: fmtTarget(nextLogicalDayUtc),
+      nextHourLineAt: formatAtTargetZone(nextHourLineUtc, target.timezone, target.timeZoneId),
+      nextDayLineAt: formatAtTargetZone(nextLogicalDayUtc, target.timezone, target.timeZoneId),
       nextDayLineKind: 'proportional',
     },
   };

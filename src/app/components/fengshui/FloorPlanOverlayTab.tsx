@@ -13,7 +13,7 @@ import {
   floorPlanImageId, loadFloorPlanImageBlob, type FloorMarkerKind, type FloorPlanMarker,
   type FloorPlanTemplateKey, type FloorPlanVectorPlan, type HouseProfile,
 } from './fengshui-store';
-import { floorPlanCompassDiameter, floorPlanCompassRotation, floorPlanPointerHandlers, hasFloorPlanCompass, type DragTarget } from './floor-plan-layout';
+import { floorPlanCompassDiameter, floorPlanCompassRotation, floorPlanPointerHandlers, hasFloorPlanCompass, releaseFloorPlanDrag, type DragTarget } from './floor-plan-layout';
 import { profileChip } from './fengshui-styles';
 import { FloorPlanCalibration, FloorPlanGrid, FloorPlanToolbar, FloorPlanUpload } from './FloorPlanControls';
 import { renderFloorPlanMarkerList } from './floor-plan-marker-list';
@@ -124,6 +124,29 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
     });
   };
 
+  const cancelPin = React.useCallback(() => {
+    setPinPreview(null);
+  }, []);
+
+  const resetPinDrag = React.useCallback(() => {
+    releaseFloorPlanDrag(dragging);
+    setPinPreview(null);
+  }, []);
+
+  React.useEffect(() => () => releaseFloorPlanDrag(dragging), []);
+
+  React.useEffect(() => {
+    const active = dragging.current;
+    if (!active) return;
+    if (active.target === null) {
+      if (!hasStage || !showCompassOverlay || activeMarkerTool || vectorTool !== 'select') resetPinDrag();
+      return;
+    }
+    if (!hasStage || !fp.showMarkers || !fp.markers.some((marker) => marker.id === active.target)) {
+      resetPinDrag();
+    }
+  }, [hasStage, showCompassOverlay, activeMarkerTool, vectorTool, fp.showMarkers, fp.markers, resetPinDrag]);
+
   const commitPin = (clientX: number, clientY: number, markerId?: string) => {
     const point = getStagePointPct(stageRef.current, clientX, clientY);
     setPinPreview(null);
@@ -211,6 +234,7 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
   }, []);
   React.useEffect(() => {
     visionGenRef.current += 1;
+    setIsRecognizing(false);
   }, [imageUrl, profile.id]);
 
   const handleRunVision = async () => {
@@ -334,7 +358,7 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
         )}
         {fp.showNineGrid && <FloorPlanGrid />}
         {showCompassOverlay ? <CompassOverlaySvg ref={compassSvgRef} layers={fp} palaceByDir={palaceByDir}
-          {...floorPlanPointerHandlers<SVGSVGElement>(dragging, null, movePin, Boolean(activeMarkerTool) || vectorTool !== 'select', commitPin)}
+          {...floorPlanPointerHandlers<SVGSVGElement>(dragging, null, movePin, Boolean(activeMarkerTool) || vectorTool !== 'select', commitPin, cancelPin)}
           className={cn(
             'absolute z-10 select-none touch-none',
             activeMarkerTool || vectorTool !== 'select'
@@ -353,6 +377,7 @@ export function FloorPlanOverlayTab({ profile, snapshot, onUpdateProfile }: {
               (x, y) => movePin(x, y, marker.id),
               false,
               (x, y) => commitPin(x, y, marker.id),
+              cancelPin,
             )}>
             <span>{marker.label}</span>
             {report && report.direction !== '待定' && <span className="opacity-85">{report.direction}</span>}

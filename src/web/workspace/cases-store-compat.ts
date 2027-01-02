@@ -24,10 +24,20 @@ function readCompatibilityRawStrict(storage?: Storage): string | null {
   }
 }
 
-function decodeCompatibilityRecordsStrict(raw: string | null): CompatibilityRecord[] {
+function readCompatibilitySnapshotStrict(raw: string | null): {
+  records: CompatibilityRecord[];
+  retained: unknown[];
+} {
   const rows = parseJsonArray(raw);
   if (!rows) failCaseWrite('本地合盘记录数据损坏，无法保存更改。');
-  return decodeRecordRows(rows, decodeCompatibilityRecord);
+  const records: CompatibilityRecord[] = [];
+  const retained: unknown[] = [];
+  for (const row of rows) {
+    const decoded = decodeCompatibilityRecord(row);
+    if (decoded) records.push(decoded);
+    else if (row !== null && typeof row === 'object' && !Array.isArray(row)) retained.push(row);
+  }
+  return { records, retained };
 }
 
 export function getCompatibilityRecordById(id: string | undefined): CompatibilityRecord | undefined {
@@ -41,21 +51,21 @@ export function compatibilityRecordRevision(record: CompatibilityRecord): string
 }
 
 export function persistCompatibilityRecords<T>(
-  mutate: (live: readonly CompatibilityRecord[], before: readonly CompatibilityRecord[]) =>
+  mutate: (live: readonly CompatibilityRecord[], before: readonly CompatibilityRecord[], retained: readonly unknown[]) =>
     { records?: readonly unknown[]; value: T },
   storage = getHistoryLocalStorage(),
   beforeRaw = readCompatibilityRawStrict(storage),
 ): T {
-  const before = decodeCompatibilityRecordsStrict(beforeRaw);
+  const beforeSnap = readCompatibilitySnapshotStrict(beforeRaw);
   let raw = beforeRaw;
-  let live = before;
+  let liveSnap = beforeSnap;
   for (let attempt = 0; attempt < 5; attempt++) {
-    const { records, value } = mutate(live, before);
-    const next = records && JSON.stringify(records);
+    const { records, value } = mutate(liveSnap.records, beforeSnap.records, liveSnap.retained);
+    const next = records && JSON.stringify([...records, ...liveSnap.retained]);
     const currentRaw = readCompatibilityRawStrict(storage);
     if (currentRaw !== raw) {
       raw = currentRaw;
-      live = decodeCompatibilityRecordsStrict(raw);
+      liveSnap = readCompatibilitySnapshotStrict(raw);
       continue;
     }
     if (next !== undefined && !writeStorage(COMPATIBILITY_RECORDS_STORAGE_KEY, next, storage)) {
@@ -108,11 +118,11 @@ export function upsertCompatibilityRecord(
   const key = compatibilityRecordKey(p1, p2, relationship);
   const matches = (item: CompatibilityRecord) =>
     compatibilityRecordKey(item.person1, item.person2, item.relationship ?? 'general') === key;
-  const saved = persistCompatibilityRecords((live, before) => {
+  const saved = persistCompatibilityRecords((live, before, retained) => {
     const previous = before.find(matches);
     const existing = previous ? live.find(({ id }) => id === previous.id) : live.find(matches);
     if (previous && !existing) failCaseWrite('该合盘记录已删除，请刷新后重试。');
-    if (!existing && live.length >= MAX_COMPATIBILITY_RECORDS) failCaseWrite('合盘记录已达容量上限，无法保存新记录。');
+    if (!existing && live.length + retained.length >= MAX_COMPATIBILITY_RECORDS) failCaseWrite('合盘记录已达容量上限，无法保存新记录。');
     const id = existing?.id ?? generateId('compat');
     const now = nextCaseVersion(existing?.updatedAt);
     const record: CompatibilityRecord = {

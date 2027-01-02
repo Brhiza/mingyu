@@ -293,7 +293,7 @@ export function buildLiurenPatternRelations(data: LiurenData, question = '', bif
 
   const factorsLine = `关键制衡因子：${factors.length ? factors.join('；') : '三传无空亡破损，禄德马未见明显冲克空亡'}。`;
 
-  const baseTs = data.termReferenceTimestamp ?? data.timestamp;
+  const baseTs = data.timestamp;
   const nearDate = (branches: readonly string[], requireNextXun = false) => {
     const clean = [...new Set(branches.filter(Boolean))];
     if (!clean.length || !Number.isFinite(baseTs)) return '';
@@ -304,6 +304,7 @@ export function buildLiurenPatternRelations(data: LiurenData, question = '', bif
       limit: 1,
       requireNextXun,
       dayGanZhi: data.ganzhi.day,
+      ziHourMode: '23:00',
     });
     const text = formatNearestGanzhiMatches(matches);
     return text ? `(${text})` : '';

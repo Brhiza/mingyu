@@ -330,11 +330,12 @@ function buildPrompt(data: Data, question: string, options: Input['prompt'], inc
   const effTs = effectiveDivinationTimestamp(data);
   const isHourVoid = dayVoids.includes(hourBranch);
   const hourClash = LIUCHONG_MAP[hourBranch as keyof typeof LIUCHONG_MAP];
+  const ziHourMode = data.ziHourMode ?? '00:00';
   const hourFillNear = isHourVoid
-    ? formatNearestGanzhiMatches(findNearestGanzhiDates(effTs, { branches: [hourBranch], requireNextXun: true, dayGanZhi: data.ganzhi.day, maxDays: 30, limit: 1 }))
+    ? formatNearestGanzhiMatches(findNearestGanzhiDates(effTs, { branches: [hourBranch], requireNextXun: true, dayGanZhi: data.ganzhi.day, ziHourMode, maxDays: 30, limit: 1 }))
     : '';
   const hourClashNear = isHourVoid && hourClash
-    ? formatNearestGanzhiMatches(findNearestGanzhiDates(effTs, { branches: [hourClash], maxDays: 30, limit: 1 }))
+    ? formatNearestGanzhiMatches(findNearestGanzhiDates(effTs, { branches: [hourClash], ziHourMode, maxDays: 30, limit: 1 }))
     : '';
   const voidNearNote = [hourFillNear && `填实${hourFillNear}`, hourClashNear && `冲实${hourClashNear}`].filter(Boolean).join('、');
   const relAnalysis = analyzeXiaoliurenRelations({
@@ -359,7 +360,7 @@ function buildPrompt(data: Data, question: string, options: Input['prompt'], inc
     digestLines.length ? `【局势要点】\n${digestLines.join('\n')}` : '',
     `【占卜资料】\n${clock}${lateZi}；${methodNote}${solarNote}起课口径：${data.rule === 'duoneng' ? '隔宫起日递推（《多能鄙事》口径）' : '通行掌诀'}；农历${data.isLeapMonth ? '闰' : ''}${data.lunarMonth}月${data.lunarDay}日，${data.hourLabel}；干支：${[data.ganzhi.year, data.ganzhi.month, data.ganzhi.day, data.ganzhi.hour].join(' ')}。\n月、日、时宫累计步数：${steps.join(' → ')}（从大安起一，六宫循环）。\n月宫（初/起因）：${data.sequence.month.name}（${mDetail.deity}·${mDetail.direction}·${mDetail.yinYang}${mDetail.element}）；日宫（中/过程）：${data.sequence.day.name}（${dDetail.deity}·${dDetail.direction}·${dDetail.yinYang}${dDetail.element}）；时宫（末/主占）：${data.primary.name}（${hDetail.deity}、${hDetail.direction}、${hDetail.yinYang}${hDetail.element}、成数 ${hDetail.numbers.join('/')}）。\n掌诀：${data.primary.verse}`,
     `【三宫与体用生克】\n${relAnalysis.text}\n${voidSeasonLine}${midPalaceLine ? `\n${midPalaceLine}` : ''}`,
-    buildXiaoliurenTopicFocusBlock({ ...data, timestamp: effTs, timezoneOffsetMinutes: 480 }, question, selection?.focusTopic),
+    buildXiaoliurenTopicFocusBlock({ ...data, timestamp: effTs, timezoneOffsetMinutes: 480, ziHourMode }, question, selection?.focusTopic),
     discrepancy ? `【历法差异】\n${discrepancy}` : '',
     selection ? `【解读选择】\n${selection.section}` : '',
     formatSchoolAlgorithmSection(evaluateXiaoliurenSchoolAlgorithms(data, options?.schools)),

@@ -1,4 +1,4 @@
-import { qizhengRangeInput } from '../schemas/index';
+import { qizhengRangeInput } from '../schemas/eastern-natal';
 import { createRangeCollector } from './range-client';
 import { defaultQizhengRangePageSize } from './range-page';
 import { remoteQizhengRangePageSize } from './worker-budget';

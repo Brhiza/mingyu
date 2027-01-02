@@ -1,11 +1,11 @@
 packages: []
 
 overrides:
-  esbuild: 0.28.1
+  esbuild: 0.28.2
 
 allowBuilds:
   esbuild: true
   workerd: true
 
 patchedDependencies:
-  caelus@0.24.1: patches/caelus-0.24.1-time.patch
+  caelus@0.29.0: patches/caelus-0.29.0-time.patch

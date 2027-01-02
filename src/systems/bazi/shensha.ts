@@ -383,6 +383,10 @@ export function partitionBaziShensha(values: ReturnType<typeof calculateBaziShen
   });
   return { common: pick(0, true), differences: values.map((_, index) => pick(index, false)) };
 }
-export function formatBaziShensha(value: ReturnType<typeof calculateBaziShensha>) {
-  return `${formatBaziShenshaHits(value, true)}\n${value.rule}\n${value.limitation}`;
+export function formatBaziShensha(
+  value: ReturnType<typeof calculateBaziShensha>,
+  options?: { excludeRomantic?: boolean },
+) {
+  const rule = options?.excludeRomantic ? value.rule.replace(/红鸾天喜、/gu, '') : value.rule;
+  return `${formatBaziShenshaHits(value, true, undefined, options)}\n${rule}\n${value.limitation}`;
 }

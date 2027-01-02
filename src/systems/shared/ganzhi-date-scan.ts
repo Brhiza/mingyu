@@ -24,20 +24,24 @@ export function chartCivilDayIndex(timestamp: number, timezoneOffsetMinutes = 48
   return Math.floor((timestamp + Math.round(timezoneOffsetMinutes * 60_000)) / 86_400_000);
 }
 
+export type FindNearestGanzhiOptions = {
+  branches?: ReadonlySet<string> | readonly string[];
+  stems?: ReadonlySet<string> | readonly string[];
+  maxDays?: number;
+  limit?: number;
+  startOffsetDays?: number;
+  timezoneOffsetMinutes?: number;
+  timeZoneId?: string;
+  requireNextXun?: boolean;
+  dayGanZhi?: string;
+  /** 晚子换日口径：传 '23:00' 且当地钟表小时为 23 时，起扫基准日顺延次日。 */
+  ziHourMode?: '23:00' | '00:00';
+};
+
 /** 按公历日中午取干支，日柱子初换日不改变次日公历日期。 */
 export function findNearestGanzhiDates(
   startUtcMs: number,
-  options: {
-    branches?: ReadonlySet<string> | readonly string[];
-    stems?: ReadonlySet<string> | readonly string[];
-    maxDays?: number;
-    limit?: number;
-    startOffsetDays?: number;
-    timezoneOffsetMinutes?: number;
-    timeZoneId?: string;
-    requireNextXun?: boolean;
-    dayGanZhi?: string;
-  },
+  options: FindNearestGanzhiOptions,
 ): GanzhiDateMatch[] {
   if (!Number.isFinite(startUtcMs)) return [];
   const branchSet = options.branches ? new Set(options.branches) : null;
@@ -47,7 +51,13 @@ export function findNearestGanzhiDates(
   let startOffset = options.startOffsetDays ?? 1;
   const results: GanzhiDateMatch[] = [];
 
-  const firstDay = chartCivilDayIndex(startUtcMs, options.timezoneOffsetMinutes);
+  const read = options.timeZoneId ? createTimezoneOffsetReader(options.timeZoneId) : undefined;
+  const effectiveOffsetMinutes = options.timezoneOffsetMinutes ?? (read ? read(startUtcMs) * 60 : undefined);
+  let firstDay = chartCivilDayIndex(startUtcMs, effectiveOffsetMinutes);
+  if (options.ziHourMode === '23:00') {
+    const localMs = startUtcMs + Math.round((effectiveOffsetMinutes ?? 480) * 60_000);
+    if (new Date(localMs).getUTCHours() === 23) firstDay += 1;
+  }
   if (options.requireNextXun) {
     const baseGanZhi = options.dayGanZhi ?? (() => {
       const baseDate = new Date(firstDay * 86_400_000);
@@ -55,7 +65,6 @@ export function findNearestGanzhiDates(
     })();
     startOffset = Math.max(startOffset, nextXunStartOffset(baseGanZhi));
   }
-  const read = options.timeZoneId ? createTimezoneOffsetReader(options.timeZoneId) : undefined;
   for (let offset = startOffset; offset <= maxDays; offset++) {
     const d = new Date((firstDay + offset) * 86_400_000);
     const y = d.getUTCFullYear();

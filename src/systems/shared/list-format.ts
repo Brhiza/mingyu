@@ -12,12 +12,16 @@ export function formatCappedList<T>(
   limit: number,
   options?: FormatCappedListOptions<T>,
 ): string {
-  if (!items.length || limit <= 0) return '';
+  const maxShown = limit === Infinity ? items.length : Number.isFinite(limit) ? Math.floor(limit) : 0;
+  if (!items.length || maxShown <= 0) return '';
   const sep = options?.sep ?? '、';
   const unit = options?.unit ?? '项';
   const render = options?.render ?? ((item: T) => String(item));
-  const capped = items.slice(0, Math.floor(limit));
-  const total = Math.max(items.length, options?.total ?? items.length);
+  const capped = items.slice(0, maxShown);
+  const rawTotal = options?.total !== undefined && Number.isFinite(options.total)
+    ? Math.floor(options.total)
+    : items.length;
+  const total = Math.max(items.length, rawTotal);
   const text = capped.map(render).join(sep);
   if (total <= capped.length) return text;
   const suffix = options?.suffix

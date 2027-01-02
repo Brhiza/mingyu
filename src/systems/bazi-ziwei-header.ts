@@ -78,16 +78,21 @@ export function formatBaziZiweiPalaceLine(
   palaces: BaziZiweiView['ziwei']['palaces'],
   palace: BaziZiweiView['ziwei']['palaces'][number],
   detail: 'concise' | 'standard' | 'professional',
+  options?: { isMinor?: boolean },
 ): string {
-  const tag = `${palace.name}${palace.earthlyBranch}${palace.isBodyPalace ? '（身）' : ''}`;
-  const selectedStars = detail === 'concise'
+  const palName = (name: string) => (options?.isMinor && (name === '夫妻' || name === '夫妻宫') ? '人际互动位' : name);
+  const tag = `${palName(palace.name)}${palace.earthlyBranch}${palace.isBodyPalace ? '（身）' : ''}`;
+  const rawStars = detail === 'concise'
     ? palace.majorStars
     : detail === 'standard'
       ? [...palace.majorStars, ...palace.minorStars]
       : [...palace.majorStars, ...palace.minorStars, ...palace.adjectiveStars];
+  const selectedStars = options?.isMinor
+    ? rawStars.filter((s) => s.name !== '红鸾' && s.name !== '天喜' && s.name !== '咸池')
+    : rawStars;
   const opp = resolveOppositePalace(palaces, palace);
   const emptyBorrow = palace.majorStars.length === 0 && opp && opp.majorStars.length > 0
-    ? `［空宫，借对宫${opp.name}${opp.majorStars.map((s) => formatZiweiStarLabel(s)).join('、')}］`
+    ? `［空宫，借对宫${palName(opp.name)}${opp.majorStars.map((s) => formatZiweiStarLabel(s)).join('、')}］`
     : '';
   return `${tag}${emptyBorrow}：${selectedStars.map((star) => formatZiweiStarLabel(star)).join('、') || '未列星曜'}`;
 }
@@ -211,13 +216,14 @@ export function formatBaziZiweiShenshaSection(
   const excludeRomantic = Boolean(options?.isMinor);
   const formatSingle = (v: BaziZiweiView) =>
     detail === 'professional'
-      ? formatBaziShensha(v.shensha)
+      ? formatBaziShensha(v.shensha, { excludeRomantic })
       : `${formatBaziShenshaHits(v.shensha, false, undefined, { commonOnly: true, pillars: v.pillars, excludeRomantic })}${v.shensha.unavailable.length ? `\n${v.shensha.unavailable.map((item) => item.name).join('、')}因未提供性别未计算。` : ''}`;
   if (data.alignment.kind === 'exact') return formatSingle(view());
   if (selected !== undefined) return formatSingle(view(selected));
   const parts = partitionBaziShensha(data.alignment.candidates.map((_, index) => view(index).shensha));
   if (detail === 'professional') {
-    return `各候选共同：${formatBaziShenshaHits(parts.common, true, '没有共同命中项')}\n各候选仅列与共同项的差异：\n${parts.differences.map((item, index) => `候选 ${index}：${formatBaziShenshaHits(item, true, '无额外命中')}`).join('\n')}\n${parts.common.rule}\n${parts.common.limitation}`;
+    const ruleText = excludeRomantic ? parts.common.rule.replace(/红鸾天喜、/gu, '') : parts.common.rule;
+    return `各候选共同：${formatBaziShenshaHits(parts.common, true, '没有共同命中项', { excludeRomantic })}\n各候选仅列与共同项的差异：\n${parts.differences.map((item, index) => `候选 ${index}：${formatBaziShenshaHits(item, true, '无额外命中', { excludeRomantic })}`).join('\n')}\n${ruleText}\n${parts.common.limitation}`;
   }
   const groups = new Map<string, Array<{ index: number; diff: BaziZiweiView['shensha']; pillars: BaziZiweiView['pillars'] }>>();
   parts.differences.forEach((diff, index) => {

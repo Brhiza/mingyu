@@ -236,6 +236,12 @@
   .yarrow-mat-stalks.is-interactive .yarrow-single-reed { @apply cursor-pointer; }
   .yarrow-mat-stalks.is-interactive .yarrow-single-reed:hover:not(.is-focused) { filter: brightness(1.12); }
   .yarrow-mat-stalks:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 34%, transparent); }
+  @media (min-width: 680px) and (max-width: 899px) {
+    .manual-yarrow-tray { padding-inline: 8px; }
+    .yarrow-single-reed.is-preview-gap { margin-left: 4px; }
+    .yarrow-single-reed.is-split-gap { margin-left: 8px; }
+    .yarrow-single-reed.is-right-half { transform: translateX(2px); }
+  }
   .manual-yarrow-stalk {
     border-color: rgba(162, 128, 72, 0.28);
     @apply text-muted-foreground;

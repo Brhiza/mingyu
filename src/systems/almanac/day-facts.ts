@@ -16,8 +16,12 @@ export function almanacDayFacts(year: number, month: number, day: number, batch?
   const { signedMonth, day: lunarDay, label: lunarDate } = 'signedMonth' in lunar ? lunar
     : { signedMonth: lunar.getMonth(), day: lunar.getDay(), label: lunar.toString() };
   const gods = solarGods.map(g => ({ ...g, source: g.source ?? classifyAlmanacGodSource(g.name) }));
+  const godNames = new Set(gods.map(g => g.name));
   for (const g of collectFolkTabooGods(signedMonth, lunarDay, pillars.day)) {
-    if (!gods.some(existing => existing.name === g.name)) gods.push({ ...g, source: g.source ?? classifyAlmanacGodSource(g.name) });
+    if (!godNames.has(g.name)) {
+      godNames.add(g.name);
+      gods.push({ ...g, source: g.source ?? classifyAlmanacGodSource(g.name) });
+    }
   }
   const noonTimestamp = beijingNoonForDate({ year, month, day });
   const weekdayIndex = new Date(noonTimestamp).getUTCDay();

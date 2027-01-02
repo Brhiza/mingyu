@@ -192,6 +192,7 @@ export function buildJinkoujueExtendedNotes(
     formatNearestGanzhiMatches(findNearestGanzhiDates(chartTs, {
       branches: [branch],
       timezoneOffsetMinutes: tzOffset,
+      ziHourMode: '23:00',
       maxDays: 30,
       limit: 1,
     }));

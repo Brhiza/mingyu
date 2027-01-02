@@ -1,3 +1,4 @@
+import { inputError } from '../../core/domain-error-base';
 import { trueSolarTime } from '../astronomy/true-solar';
 import { checkChinaDst } from '../birth-time';
 import { getCivilDateTimeAtFixedOffset, HOUR_MS, parseIsoTimestamp } from './civil-time';
@@ -69,6 +70,12 @@ export function shichenLongitudeWindow(
   minute: number,
   second = 0,
 ): ShichenLongitudeWindow {
+  if (![timestamp, offset, hour, minute, second].every(Number.isFinite)) {
+    throw inputError('换时经度计算的时间参数须为有限数值。');
+  }
+  if (hour < 0 || hour >= 24 || minute < 0 || minute >= 60 || second < 0 || second >= 60) {
+    throw inputError('当地钟表时分秒须在有效 24 小时制范围内（时 0–23，分/秒 0–59）。');
+  }
   const eot = trueSolarTime(new Date(timestamp), 120).equationOfTimeMinutes;
   const minutesPastBoundary = ((hour + 1) % 2) * 60 + minute + second / 60;
   const minutesToNextBoundary = 120 - minutesPastBoundary;

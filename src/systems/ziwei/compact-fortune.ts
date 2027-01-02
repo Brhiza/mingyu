@@ -1,3 +1,4 @@
+import { sanitizeMinorRomanceWording } from '../minor-guard';
 import { natalCivilDay } from '../shared/natal-age';
 import { inferFortuneScope } from '../../router-model/fortune-scope';
 import { annualYearsForCivilScope, requestedCivilMonthsNote } from '../bazi/fortune-compact';
@@ -39,6 +40,7 @@ export async function buildCompactZiweiFortuneBlock(
   ref: CivilDateParts,
   flow?: ZiweiPromptFlow,
   calcOptions?: ZiweiCalculationOptions,
+  isMinor = false,
 ): Promise<string> {
   const palaces = data.natal.palaces;
   if (!palaces.length || !palaces.every((p) => Array.isArray(p.decadal?.range) && p.decadal.range.length === 2 && p.decadal.range[0] > 0)) {
@@ -261,5 +263,6 @@ export async function buildCompactZiweiFortuneBlock(
     }
   }
   if (subParts.length > 0) lines.push(subParts.join('；'));
-  return `【运限动态与流年四化（压平精要）】\n${lines.join('\n')}${currentDecadalBlock}`;
+  const output = `【运限动态与流年四化（压平精要）】\n${lines.join('\n')}${currentDecadalBlock}`;
+  return isMinor ? sanitizeMinorRomanceWording(output.replace(/大夫|流夫/g, '互动位')) : output;
 }

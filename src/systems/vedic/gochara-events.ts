@@ -1,5 +1,6 @@
 import { oppositeSiderealLongitude } from './nakshatra';
-import { getEmbeddedEphemerisEpoch } from '../astrology/ephemeris';
+import { embeddedEphemeris, getEmbeddedEphemerisEpoch } from '../astrology/ephemeris';
+import { timestampToJulianDay } from '../shared/julian-day';
 import { transitArc } from '../astrology/transit-arc';
 import { normalizeDegrees, shortestArcDegrees, zodiacSignIndex } from '../astronomy/circle-math';
 import { GRAHA_NAMES } from './constants';
@@ -19,6 +20,22 @@ type AnnualSky = {
 const annualSkyCache = new Map<string, AnnualSky>();
 const saturnYearIngressCache = new Map<string, Array<{ at: number; sign: number; previousSign: number }>>();
 
+function saturnMayCrossSignInYear(start: number, end: number, zodiac: VedicChartData['basis']['zodiacId']): boolean {
+  // 土星地心最大视日速约 0.125°/日；按 30 日采样，若全程同座且距 0°/30° 边界 > 4.5°（> 30×0.125=3.75°），不可能发生换座或逆行穿界。
+  const stepMs = 30 * 86_400_000;
+  let firstSign: number | null = null;
+  for (let t = start; ; t = Math.min(end, t + stepMs)) {
+    const lon = normalizeDegrees(embeddedEphemeris.longitude('saturn', timestampToJulianDay(t), { zodiac }));
+    const sign = zodiacSignIndex(lon);
+    const degInSign = lon - sign * 30;
+    if (degInSign <= 4.5 || degInSign >= 25.5) return true;
+    if (firstSign === null) firstSign = sign;
+    else if (sign !== firstSign) return true;
+    if (t === end) break;
+  }
+  return false;
+}
+
 function loadSaturnYearIngresses(year: number, zodiac: VedicChartData['basis']['zodiacId']) {
   const key = `${getEmbeddedEphemerisEpoch()}|${year}|${zodiac}`;
   const cached = saturnYearIngressCache.get(key);
@@ -28,14 +45,19 @@ function loadSaturnYearIngresses(year: number, zodiac: VedicChartData['basis']['
     return cached;
   }
   const start = Date.UTC(year, 0, 1), end = Date.UTC(year + 1, 0, 1);
-  const ingresses = transitArc('saturn', start, end, zodiac).ingresses()
-    .map(({ at, sign, direction }) => ({ at, sign, previousSign: (sign + (direction > 0 ? 11 : 1)) % 12 }));
+  const ingresses = saturnMayCrossSignInYear(start, end, zodiac)
+    ? transitArc('saturn', start, end, zodiac).ingresses()
+        .map(({ at, sign, direction }) => ({ at, sign, previousSign: (sign + (direction > 0 ? 11 : 1)) % 12 }))
+    : [];
   if (saturnYearIngressCache.size >= 128) saturnYearIngressCache.delete(saturnYearIngressCache.keys().next().value!);
   saturnYearIngressCache.set(key, ingresses);
   return ingresses;
 }
 
-/** 按年缓存土星换座扫描，返回当前七年半期或小土星的精确起讫窗口（或未来 3 年内即将入期节点）。 */
+const RETROGRADE_GAP_MS = 365 * 86_400_000;
+const THREE_YEARS_MS = 3 * 365.25 * 86_400_000;
+
+/** 按年缓存土星换座扫描，返回当前七年半期或小土星的精确起讫窗口（含逆行三穿合并与未来 3 年内即将入期节点）。 */
 export function resolveSaturnCycleWindow(
   refMs: number,
   moonSignIndex: number,
@@ -43,7 +65,7 @@ export function resolveSaturnCycleWindow(
   zodiac: VedicChartData['basis']['zodiacId'],
   isActiveSadeSati: boolean,
   isActiveDhaiya: boolean,
-): { label: string; startDate: string | null; endDate: string | null } | null {
+): { label: string; startDate: string | null; endDate: string | null; hasRetrogradeDip?: boolean } | null {
   const refYear = new Date(refMs).getUTCFullYear();
   const minYear = 1900, maxYear = 2100;
   const sadeSigns = new Set([(moonSignIndex + 11) % 12, moonSignIndex, (moonSignIndex + 1) % 12]);
@@ -52,34 +74,67 @@ export function resolveSaturnCycleWindow(
   if (isActiveSadeSati || isActiveDhaiya) {
     const targetSigns = isActiveSadeSati ? sadeSigns : new Set([saturnSignIndex]);
     const label = isActiveSadeSati ? '土星七年半期' : '小土星期';
-    const maxSpanYears = isActiveSadeSati ? 9 : 4;
+    const maxSpanYears = isActiveSadeSati ? 10 : 5;
+    let hasRetrogradeDip = false;
     let startMs: number | null = null;
-    for (let y = refYear; y >= Math.max(minYear, refYear - maxSpanYears) && startMs === null; y--) {
+    let candidateStart: number | null = null;
+    for (let y = refYear; y >= Math.max(minYear, refYear - maxSpanYears); y--) {
       const hits = loadSaturnYearIngresses(y, zodiac).filter((h) => h.at <= refMs).sort((a, b) => b.at - a.at);
       for (const h of hits) {
-        if (targetSigns.has(h.sign) && !targetSigns.has(h.previousSign)) {
-          startMs = h.at;
+        if (candidateStart === null) {
+          if (targetSigns.has(h.sign) && !targetSigns.has(h.previousSign)) candidateStart = h.at;
+        } else if (candidateStart - h.at > RETROGRADE_GAP_MS) {
+          startMs = candidateStart;
           break;
+        } else if (targetSigns.has(h.previousSign) && !targetSigns.has(h.sign)) {
+          hasRetrogradeDip = true;
+          candidateStart = null;
         }
       }
+      if (startMs !== null) break;
+      if (candidateStart !== null && candidateStart - Date.UTC(y, 0, 1) > RETROGRADE_GAP_MS) {
+        startMs = candidateStart;
+        break;
+      }
     }
+    if (startMs === null && candidateStart !== null) startMs = candidateStart;
+
     let endMs: number | null = null;
-    for (let y = refYear; y <= Math.min(maxYear, refYear + maxSpanYears) && endMs === null; y++) {
+    let candidateEnd: number | null = null;
+    for (let y = refYear; y <= Math.min(maxYear, refYear + maxSpanYears); y++) {
       const hits = loadSaturnYearIngresses(y, zodiac).filter((h) => h.at > refMs).sort((a, b) => a.at - b.at);
       for (const h of hits) {
-        if (targetSigns.has(h.previousSign) && !targetSigns.has(h.sign)) {
-          endMs = h.at;
+        if (candidateEnd === null) {
+          if (targetSigns.has(h.previousSign) && !targetSigns.has(h.sign)) candidateEnd = h.at;
+        } else if (h.at - candidateEnd > RETROGRADE_GAP_MS) {
+          endMs = candidateEnd;
           break;
+        } else if (targetSigns.has(h.sign) && !targetSigns.has(h.previousSign)) {
+          hasRetrogradeDip = true;
+          candidateEnd = null;
         }
       }
+      if (endMs !== null) break;
+      if (candidateEnd !== null && Date.UTC(y + 1, 0, 1) - candidateEnd > RETROGRADE_GAP_MS) {
+        endMs = candidateEnd;
+        break;
+      }
     }
-    return { label, startDate: startMs === null ? null : fmt(startMs), endDate: endMs === null ? null : fmt(endMs) };
+    if (endMs === null && candidateEnd !== null) endMs = candidateEnd;
+    return {
+      label,
+      startDate: startMs === null ? null : fmt(startMs),
+      endDate: endMs === null ? null : fmt(endMs),
+      ...(hasRetrogradeDip ? { hasRetrogradeDip: true } : {}),
+    };
   }
 
-  // 非在期仅前瞻 3 年，严守 Worker CPU < 10ms 预算。
+  // 非在期前瞻完整 3 年（至 refMs + 3×365.25d），严守 Worker CPU < 10ms 预算。
+  const horizonMs = refMs + THREE_YEARS_MS;
   const dhaiyaSigns = new Set([(moonSignIndex + 3) % 12, (moonSignIndex + 7) % 12]);
-  for (let y = refYear; y <= Math.min(maxYear, refYear + 2); y++) {
-    const hits = loadSaturnYearIngresses(y, zodiac).filter((h) => h.at > refMs).sort((a, b) => a.at - b.at);
+  for (let y = refYear; y <= Math.min(maxYear, refYear + 3); y++) {
+    if (Date.UTC(y, 0, 1) > horizonMs) break;
+    const hits = loadSaturnYearIngresses(y, zodiac).filter((h) => h.at > refMs && h.at <= horizonMs).sort((a, b) => a.at - b.at);
     for (const h of hits) {
       if (sadeSigns.has(h.sign)) return { label: '下次入七年半期', startDate: fmt(h.at), endDate: null };
       if (dhaiyaSigns.has(h.sign)) return { label: '下次入小土星期', startDate: fmt(h.at), endDate: null };

@@ -509,7 +509,7 @@ export class EmbeddedEphemeris extends Engine {
 
 // Only the built-in ephemeris uses this cache. Injected asteroid packs have their own engines.
 const embedded = new EmbeddedEphemeris({ ...embeddedData, deltaTSeconds: westernDeltaT });
-export const embeddedEphemerisLabel = 'caelus 0.24.1 · 月球 DE440s 谐波校准 · 主要行星计太阳引力偏折';
+export const embeddedEphemerisLabel = 'caelus 0.29.0 · 月球 DE440s 谐波校准 · 主要行星计太阳引力偏折';
 export const embeddedEphemeris: Engine = embedded;
 
 // 附加小行星不能改变原有天体的时标、真交点解析速度与近停驻方向。

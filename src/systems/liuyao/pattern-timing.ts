@@ -181,7 +181,7 @@ export function buildYingQiHints(params: {
       const tags: string[] = [];
       if (targetElem && getShiErGong(targetElem, b) === '墓') {
         if (targetElem !== '土') tags.push(`${targetElem}墓`);
-        else if (targets.some((br) => br !== b)) tags.push('休囚土墓');
+        else if (targets.some((br) => br !== b)) tags.push('土库(休囚方论墓)');
       }
       const el = getBranchWuxing(b);
       if (targetElem && isKe(el, targetElem)) {

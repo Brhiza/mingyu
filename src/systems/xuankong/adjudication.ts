@@ -204,8 +204,11 @@ export function buildXuankongPatternRelations(
       return `${startYear}–${startYear + 19}`;
     };
     const refYear = data.flow?.year.year ?? chart.period.year;
+    const formatConfinementLabel = (star: number) => (star === 5
+      ? '第5运免囚（五黄当令居中不入囚）'
+      : `第${star}运入囚［${nextConfinementRange(star, refYear)}］`);
     const confinementDualNote = chart.combinations.some((c) => c.name.includes('打劫') || c.name.includes('入囚')) && centerWaterStar !== undefined && centerWaterStar !== sittingWaterStar
-      ? `（注：入囚双派口径——坐宫向星第${sittingWaterStar}运入囚［${nextConfinementRange(sittingWaterStar, refYear)}］，中宫向星第${centerWaterStar}运入囚［${nextConfinementRange(centerWaterStar, refYear)}］；${sittingConfined || centerConfined ? `当前${yun}运已值入囚运期，须验实景水口是否破囚` : yun === 5 ? '当前5运五黄当令免囚' : `当前${yun}运尚未入囚（仅作历运对照提示）`}）`
+      ? `（注：入囚双派口径——坐宫向星${formatConfinementLabel(sittingWaterStar)}，中宫向星${formatConfinementLabel(centerWaterStar)}；${sittingConfined || centerConfined ? `当前${yun}运已值入囚运期，须验实景水口是否破囚` : yun === 5 ? '当前5运五黄当令免囚' : `当前${yun}运尚未入囚（仅作历运对照提示）`}）`
       : '';
     if (rescues.length || constraints.length) {
       lines.push(`${prefix}特殊格局制衡：${rescues.length ? `解救增益格局［${rescues.join('、')}］` : ''}${rescues.length && constraints.length ? '；' : ''}${constraints.length ? `受制风险格局［${constraints.join('、')}］` : ''}${confinementDualNote}。`);

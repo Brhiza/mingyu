@@ -81,7 +81,11 @@ async function calculateWithNextDay(source: Source, context?: RuntimeContext) {
       || (timePreferences.includes('morning') && reference.preferenceBranches.morning.includes(branch)) || (timePreferences.includes('afternoon') && reference.preferenceBranches.afternoon.includes(branch)),
   }));
   const participationAt = createParticipationReader(participants, Boolean(input.includeBaziMatch), hourPreferences);
-  const hourMatchCache = new Map<string, ReturnType<typeof match>>();
+  const hourTaboosCache = new Map<string, {
+    recommends: string[];
+    avoids: string[];
+    match: ReturnType<typeof match>;
+  }>();
   const buildDay = (dayOffset: number) => {
     const date = new Date(start + dayOffset * 86_400_000), year = date.getUTCFullYear(), month = date.getUTCMonth() + 1, day = date.getUTCDate();
     const { solarDay, lunarDate, noonTimestamp, weekdayIndex, pillars: noonPillars, gods, dayOfficer, twelveStar, twentyEightStar }
@@ -100,13 +104,24 @@ async function calculateWithNextDay(source: Source, context?: RuntimeContext) {
     const { recommends, avoids } = getDayTaboos(monthBranch, dayGanZhi);
     const { day: roster, hour: hourRoster, window: participation } = participationAt(date.getTime());
     const hours = dailyShichenFacts(dayGanZhi).map(({ name, range, branch: expected, effectiveDayGanZhi, ganzhi, twelveStar, dayBreak, wuBuYu, nayin }, i) => {
-      const { recommends: hourRecommends, avoids: hourAvoids } = getHourTaboos(effectiveDayGanZhi, expected);
       const matchKey = `${effectiveDayGanZhi}:${expected}`;
-      let hourMatch = hourMatchCache.get(matchKey);
-      if (!hourMatch) {
-        hourMatch = match(hourRecommends, hourAvoids, keywords);
-        hourMatchCache.set(matchKey, hourMatch);
+      let cachedHour = hourTaboosCache.get(matchKey);
+      if (!cachedHour) {
+        const { recommends: hourRecommends, avoids: hourAvoids } = getHourTaboos(effectiveDayGanZhi, expected);
+        cachedHour = {
+          recommends: hourRecommends,
+          avoids: hourAvoids,
+          match: match(hourRecommends, hourAvoids, keywords),
+        };
+        hourTaboosCache.set(matchKey, cachedHour);
       }
+      const hourRecommends = [...cachedHour.recommends];
+      const hourAvoids = [...cachedHour.avoids];
+      const hourMatch = {
+        support: [...cachedHour.match.support],
+        caution: [...cachedHour.match.caution],
+        restriction: cachedHour.match.restriction,
+      };
       const group = hourRoster(i);
       const hourBaziMatch = group.match(ganzhi);
       const hourCautions = [...(dayBreak ? ['日破时'] : []), ...(wuBuYu ? ['五不遇时'] : [])];

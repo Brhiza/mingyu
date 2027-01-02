@@ -19,6 +19,7 @@ export interface XiaoliurenTopicData {
   rule: 'common' | 'duoneng';
   timestamp?: number;
   timezoneOffsetMinutes?: number;
+  ziHourMode?: '23:00' | '00:00';
   ganzhi: { month: string; day: string; hour: string };
   sequence: {
     month: { name: string; verse: string };
@@ -122,12 +123,13 @@ export function buildXiaoliurenTopicFocusBlock(data: XiaoliurenTopicData, questi
   const voidNearNote = (() => {
     if (!hourBranchVoid || data.timestamp === undefined || !Number.isFinite(data.timestamp)) return '';
     const tz = data.timezoneOffsetMinutes ?? 480;
+    const ziHourMode = data.ziHourMode ?? '00:00';
     const fill = formatNearestGanzhiMatches(findNearestGanzhiDates(data.timestamp, {
-      branches: [hourBranch], requireNextXun: true, dayGanZhi: data.ganzhi.day, timezoneOffsetMinutes: tz, maxDays: 30, limit: 1,
+      branches: [hourBranch], requireNextXun: true, dayGanZhi: data.ganzhi.day, timezoneOffsetMinutes: tz, ziHourMode, maxDays: 30, limit: 1,
     }));
     const clashBr = LIUCHONG_MAP[hourBranch as keyof typeof LIUCHONG_MAP];
     const clash = clashBr ? formatNearestGanzhiMatches(findNearestGanzhiDates(data.timestamp, {
-      branches: [clashBr], timezoneOffsetMinutes: tz, maxDays: 30, limit: 1,
+      branches: [clashBr], timezoneOffsetMinutes: tz, ziHourMode, maxDays: 30, limit: 1,
     })) : '';
     const items = [fill && `填实${fill}`, clash && `冲实${clash}`].filter(Boolean);
     return items.length ? `；最近${items.join('、')}` : '';

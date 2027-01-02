@@ -142,6 +142,7 @@ function buildPrompt(data: Result, question: string, options: Input['prompt'], n
     const nearDate = (options: Parameters<typeof findNearestGanzhiDates>[1]) =>
       formatNearestGanzhiMatches(findNearestGanzhiDates(data.timestamp, {
         timezoneOffsetMinutes: data.timezoneOffsetMinutes ?? 480,
+        ziHourMode: '23:00',
         maxDays: 30,
         limit: 1,
         ...options,

@@ -6,7 +6,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { aiConnectArtifactsPlugin } from './build/api-docs';
 import { listLocalZiweiCardAssets, localDevAssetPreviewPlugin, versionedAssetPlugins } from './build/assets';
 import { brandConfigHtmlPlugin } from './build/brand';
-import { browserZodPlugin, webManualChunks } from './build/chunking';
+import { browserZodPlugin, createWebChunking } from './build/chunking';
 import { swVersionStampPlugin } from './build/offline-manifest';
 import { zodLocalesPlugin } from './scripts/zod-locales-plugin.mjs';
 import { buildSchoolIdentifiers } from './src/prompt/schools/identifiers';
@@ -17,10 +17,12 @@ const rootDir = dirname(fileURLToPath(import.meta.url));
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, rootDir, 'VITE_');
   const brand = resolveBrandConfig(env);
+  const { plugin: webChunkGraphPlugin, codeSplitting } = createWebChunking();
   return {
     plugins: [
       zodLocalesPlugin(),
       browserZodPlugin(),
+      webChunkGraphPlugin,
       react(),
       tailwindcss(),
       brandConfigHtmlPlugin(rootDir, brand),
@@ -40,7 +42,7 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: 'dist',
       manifest: true,
-      rollupOptions: { output: { manualChunks: webManualChunks, onlyExplicitManualChunks: true } },
+      rolldownOptions: { output: { codeSplitting } },
     },
   };
 });

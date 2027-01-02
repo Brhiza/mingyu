@@ -168,6 +168,7 @@ export function consolidateMeihuaTiming(data: MeihuaData, evidence: Evidence, qu
       stems: HEAVENLY_STEMS.filter((s) => STEM_WUXING[s] === el),
       branches: EARTHLY_BRANCHES.filter((b) => BRANCH_WUXING[b] === el),
       timezoneOffsetMinutes: data.calculation.timezoneOffsetMinutes ?? 480,
+      ziHourMode: '23:00',
       maxDays: 30,
       limit: 1,
     }));

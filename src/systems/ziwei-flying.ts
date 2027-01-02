@@ -167,7 +167,8 @@ export function buildDynamicScopeFlying(
     if (lu && lu.targetIndex !== p.index) {
       const nextJi = byScopeIdx.get(lu.targetIndex)?.transformations.find((t) => t.mutagen === '忌');
       if (nextJi) {
-        crossLayerChains.push(`${scopeLabel}${p.scopePalace}(${p.dynamicStem})禄${lu.star}→${nextJi.targetScopePalace}转忌${nextJi.star}→${nextJi.targetScopePalace}`);
+        const luTarget = byScopeIdx.get(lu.targetIndex)!;
+        crossLayerChains.push(`${scopeLabel}${p.scopePalace}(${p.dynamicStem})禄${lu.star}→${luTarget.scopePalace}转忌${nextJi.star}→${nextJi.targetScopePalace}`);
       }
     }
     if (ji) {

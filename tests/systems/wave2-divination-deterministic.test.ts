@@ -150,7 +150,7 @@ describe('Wave 2 divination deterministic regressions (15 items)', () => {
     });
     assert.ok(hints.some((h) => h.includes('动变空：') && /\d{1,2}\/\d{1,2}/u.test(h)));
     assert.ok(hints.some((h) => h.startsWith('子丑绊待午冲子(') && /\d{1,2}\/\d{1,2}/u.test(h)));
-    assert.ok(hints.some((h) => h.includes('休囚土墓')), 'non-辰 earth target marks 辰 as 休囚土墓');
+    assert.ok(hints.some((h) => h.includes('土库(休囚方论墓)')), 'non-辰 earth target distinguishes 辰 earth storage vs weak tomb');
   });
 
   test('P1-9: huangji datetime & six-day expose nextSwitches and datetime hexagram trigram relations', async () => {

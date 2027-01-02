@@ -90,7 +90,7 @@ export const instantInput = z.object({
 
 export const numberEnergyInput = z.object({
   ...requiredQuestionBase,
-  value: z.string().superRefine((value, ctx) => {
+  value: z.string().max(256, '号码原始长度不能超过 256 个字符。').superRefine((value, ctx) => {
     const error = validateNumberEnergyInput(normalizeNumberEnergyInput(value));
     if (error) ctx.addIssue({ code: 'custom', message: error });
   }).describe('号码或数字字母串；去掉空白与连字符后须为 1 至 64 位，并保留原始标记。'),
@@ -115,7 +115,7 @@ export const baziReverseInput = z.object({
 export const characterQueryInput = z.object({
   ...requiredQuestionBase,
   query: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('text'), text: z.string().trim().min(1).refine((value) => [...value].length <= 20 && [...value].every((char) => /\p{Script=Han}/u.test(char)), '请输入 1 至 20 个汉字'), includeReferences: z.boolean().optional().describe('是否加载收录的康熙字典原文；默认加载。') }).strict(),
+    z.object({ kind: z.literal('text'), text: z.string().max(128, '查询文字不能超过 128 个字符。').trim().min(1).refine((value) => [...value].length <= 20 && [...value].every((char) => /\p{Script=Han}/u.test(char)), '请输入 1 至 20 个汉字'), includeReferences: z.boolean().optional().describe('是否加载收录的康熙字典原文；默认加载。') }).strict(),
     z.object({ kind: z.literal('search'), strokes: integer(1, 64).optional(), strokesMin: integer(1, 64).optional(), strokesMax: integer(1, 64).optional(), wuxing: z.enum(['金', '木', '水', '火', '土']).optional(), radical: z.string().trim().min(1).max(8).optional(), pinyin: z.string().trim().min(1).max(20).optional(), commonOnly: z.boolean().optional(), offset: integer(0, 10000).optional(), limit: integer(1, 100).optional() }).strict(),
   ]),
 }).strict().describe('查询汉字字形、笔画、释义和收录的字典原文，或按笔画、五行及拼音筛选。');

@@ -131,11 +131,12 @@ export function buildVedicGocharaSection(
         Boolean(saturn.sadeSatiPhase), Boolean(saturn.dhaiyaType),
       )
     : null;
+  const dipTag = cycleWindow?.hasRetrogradeDip ? '·含逆行暂离' : '';
   const cycleWindowNote = cycleWindow
     ? (cycleWindow.endDate
-        ? `（${cycleWindow.label}窗口：${cycleWindow.startDate ?? '1900前'}~${cycleWindow.endDate}）`
+        ? `（${cycleWindow.label}窗口：${cycleWindow.startDate ?? '1900前'}~${cycleWindow.endDate}${dipTag}）`
         : cycleWindow.startDate
-          ? `（${cycleWindow.label}：${cycleWindow.startDate} 起${cycleWindow.endDate === null && (saturn.sadeSatiPhase || saturn.dhaiyaType) ? '，止于2100后' : ''}）`
+          ? `（${cycleWindow.label}：${cycleWindow.startDate} 起${cycleWindow.endDate === null && (saturn.sadeSatiPhase || saturn.dhaiyaType) ? '，止于2100后' : ''}${dipTag}）`
           : '')
     : (!saturn.sadeSatiPhase && !saturn.dhaiyaType ? '（未来3年内未入七年半期或小土星期）' : '');
   const satKakshya = formatCurrentKakshya(data, 'saturn', saturn.lon, saturn.signIndex);

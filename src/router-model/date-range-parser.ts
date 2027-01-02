@@ -324,7 +324,7 @@ export function extractExplicitMonths(text: string, ref: TargetDate, { minYear, 
   return [...found.values()];
 }
 
-const SEASON_PATTERN = /(?:(?<!\d)(?<year>[12]\d{3})\s*年?\s*|(?<relative>前年|去年|今年|明年|后年)\s*)?(?<period>上半年|下半年|Q(?<q>[1-4])(?!\d)|第?(?<quarter>[一二三四1-4])季度|开春|初|(?<!立)[春夏秋冬](?:天|季|(?!节|运(?!势)))|金九银十)/gi;
+const SEASON_PATTERN = /(?:(?<!\d)(?<year>[12]\d{3})\s*年?\s*|(?<relative>前年|去年|今年|明年|后年)\s*)?(?<period>上半年|下半年|Q(?<q>[1-4])(?!\d)|第?(?<quarter>[一二三四1-4])季度|开春|初(?![一二三四五六七八九十\d])|(?<!立)[春夏秋冬](?:天|季|(?!节|分|至|运(?!势)))|金九银十)/gi;
 const SEASON_START: Record<string, number> = { 初: 1, 春: 2, 夏: 5, 秋: 8, 冬: 11 };
 const SEASON_WINDOWS: Record<string, [start: number, count: number]> = {
   上半年: [1, 6], 下半年: [7, 6], 金九银十: [9, 2],
@@ -364,6 +364,7 @@ export function springFestivalWindow(text: string, ref: TargetDate, monthWindow:
 }
 
 export function extractSeasonalMonths(text: string, ref: TargetDate, monthWindow: MonthWindow): TargetMonth[] {
+  const collected = new Map<number, TargetMonth>();
   for (const match of text.matchAll(SEASON_PATTERN)) {
     const { year, relative, period, q, quarter } = match.groups!;
     const yearBound = year !== undefined || relative !== undefined;
@@ -375,10 +376,14 @@ export function extractSeasonalMonths(text: string, ref: TargetDate, monthWindow
     const [start, count] = q || quarter ? [(parseCalendarNumber(q ?? quarter) - 1) * 3 + 1, 3] :
       SEASON_WINDOWS[period] ?? [SEASON_START[period[0]] ?? 2, 3];
     // Preserve the actual calendar rollover here. The caller filters against the requested year bounds.
-    return Array.from({ length: count }, (_, index) => {
+    for (let index = 0; index < count; index++) {
       const month = start + index;
-      return month > 12 ? { year: targetYear + 1, month: month - 12 } : { year: targetYear, month };
-    });
+      const entry = month > 12 ? { year: targetYear + 1, month: month - 12 } : { year: targetYear, month };
+      collected.set(entry.year * 100 + entry.month, entry);
+    }
+  }
+  if (collected.size) {
+    return [...collected.entries()].sort((a, b) => a[0] - b[0]).map(([, entry]) => entry);
   }
   const yearEndMatch = text.match(/(?:(?<!\d)(?<year>[12]\d{3})\s*年?\s*|(?<relative>前|去|今|明|后)年?\s*)?年底(?<before>前)?/);
   if (yearEndMatch) {
@@ -435,21 +440,36 @@ export function requestedAges(text: string, maximumAge = 100) {
     const prefix = query.slice(0, match.index);
     const after = query.slice(match.index + match[0].length);
     if (!match[1] && !prefix.trim() && /^\s*(?:了|[，,、；;。])\s*(?:我|现在|想|请|问|男|女|本人|目前)/u.test(after)) continue;
-    if (!match[1] && SELF_REPORTED_AGE.test(prefix) && !/^\s*(?:那年|的?(?:运势|财运|事业|婚姻|工作)|时|的时候|左右|前后|前|后|适合|会|能否|怎么样|好不好)/u.test(after)) continue;
-    const qualifier = (/[周实虚]岁\s*$/u.exec(prefix)?.[0] ?? '') + match[0]
-      + (/^\s*[（(]?(?:按)?[周实虚]岁/u.exec(after)?.[0] ?? '');
-    const isFull = /周岁|实岁/u.test(qualifier);
-    const isNominal = /虚岁/u.test(qualifier);
-    full ||= isFull;
-    nominal ||= isNominal;
-    const itemSystem = isNominal && !isFull ? 'nominalAge' as const : isFull && !isNominal ? 'fullYears' as const : undefined;
+    if (!match[1] && SELF_REPORTED_AGE.test(prefix) && !/^\s*(?:那年|的?(?:运势|财运|事业|婚姻|工作)|时|的时候|左右|前后|前|后|适合|会|能否|怎么样|好不好|明年|后年|去年|前年|以及|和|与|或|至|到|(?:\d+|[一二两三四五六七八九十]{1,3})\s*[周实虚]?岁)/u.test(after)) continue;
+    const raw = match[0];
+    const startPart = match[1] ? raw.slice(0, raw.search(/(?:[-—~～]|到|至)/u)) : '';
+    const endPart = match[1] ? raw.slice(raw.search(/(?:[-—~～]|到|至)/u) + 1) : raw;
+    const startQual = (/[周实虚]岁\s*$/u.exec(prefix)?.[0] ?? '') + startPart;
+    const endQual = endPart + (/^\s*[（(]?(?:按)?[周实虚]岁/u.exec(after)?.[0] ?? '');
+    const detectSys = (q: string): 'fullYears' | 'nominalAge' | undefined => {
+      const hasFull = /周岁|实岁/u.test(q);
+      const hasNominal = /虚岁/u.test(q);
+      return hasNominal && !hasFull ? 'nominalAge' : hasFull && !hasNominal ? 'fullYears' : undefined;
+    };
+    const firstSys = match[1] ? detectSys(startQual) : undefined;
+    const lastSys = detectSys(endQual);
+    full ||= /周岁|实岁/u.test(startQual + endQual);
+    nominal ||= /虚岁/u.test(startQual + endQual);
     const first = numberOf(match[1] ?? match[2]), last = numberOf(match[2]);
     if (!(first >= 1 && first <= last && last <= maximumAge)) { invalid = true; continue; }
-    for (let age = first; age <= last; age++) {
+    const pushAge = (age: number, sys?: 'fullYears' | 'nominalAge') => {
       ages.add(age);
-      const key = `${age}:${itemSystem ?? ''}`;
-      if (!entryMap.has(key)) entryMap.set(key, { age, ...(itemSystem && { system: itemSystem }) });
+      const key = `${age}:${sys ?? ''}`;
+      if (!entryMap.has(key)) entryMap.set(key, { age, ...(sys && { system: sys }) });
+    };
+    if (match[1] && firstSys && lastSys && firstSys !== lastSys) {
+      // 「28周岁至29虚岁」两端显式口径不同时，按两个独立年龄保留，不合并成 undefined。
+      pushAge(first, firstSys);
+      pushAge(last, lastSys);
+      continue;
     }
+    const itemSystem = lastSys ?? firstSys;
+    for (let age = first; age <= last; age++) pushAge(age, itemSystem);
   }
   return { ages: [...ages], entries: [...entryMap.values()], mixed: full && nominal, invalid,
     system: nominal ? 'nominalAge' as const : full ? 'fullYears' as const : undefined };

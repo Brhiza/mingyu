@@ -10,6 +10,7 @@ import { clearAllCachedPackages, deleteCachedPackage, formatByteSize, getAssetOr
 import { downloadLocalDataBackupAsync, HISTORY_DB_BACKUP_UNAVAILABLE, importLocalDataBackupAsync,
   type LocalDataImportSummary } from '../../../web/workspace/data-backup';
 import { COMPATIBILITY_RECORDS_STORAGE_KEY } from '../../../web/workspace/case-codec';
+import { MAX_BACKUP_FILE_BYTES } from '../../../web/workspace/workspace-migrations';
 import { loadGlobalRules, type GlobalRulesSettings } from '../../../web/web-settings';
 import { usePwaStatus } from '../../hooks/usePwaStatus';
 
@@ -121,12 +122,21 @@ export function SettingsDataTab({ open, hasRemoteAssets, onRulesRestored, onInst
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
+    if (file.size > MAX_BACKUP_FILE_BYTES) {
+      setNotice({ tone: 'warn', text: '备份文件超出 128 MB 上限，无法导入。' });
+      return;
+    }
     try {
       const result = await importLocalDataBackupAsync(await file.text());
       onRulesRestored(loadGlobalRules());
       setNotice(importNotice(result));
-    } catch {
-      setNotice({ tone: 'warn', text: '导入备份失败，请检查文件和浏览器存储空间。' });
+    } catch (error) {
+      setNotice({
+        tone: 'warn',
+        text: error instanceof Error && error.message.includes('128 MB 上限')
+          ? error.message
+          : '导入备份失败，请检查文件和浏览器存储空间。',
+      });
     }
   }
 

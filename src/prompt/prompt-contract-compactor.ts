@@ -101,11 +101,14 @@ const CLASSIC_TOPIC_GROUPS: readonly { queryRe: RegExp; entryRe: RegExp }[] = [
   { queryRe: /合作|合伙|签约|谈判|官司|诉讼|纠纷/, entryRe: /合|讼|狱|争|斗|贵人|朱雀|六合/ },
 ];
 
+const EMPTY_CLASSIC_META_RE = /^(?:无|未见|暂无|—|-|不详|待核)$/u;
+
 function scoreClassicRelevance(text: string, questionText?: string): number {
   let score = text.includes('原典节录：「') ? 8 : 0;
-  if (text.includes('互斥/反证：')) score += 6;
-  const hitMatch = /命中条件：([^ ]+)/u.exec(text)?.[1] ?? '';
-  if (/破格|落陷|受克|冲|克|空亡|用神|喜用|忌神/u.test(hitMatch)) score += 6;
+  const counterVal = /互斥\/反证：([^ ]+)/u.exec(text)?.[1]?.trim() ?? '';
+  if (counterVal && !EMPTY_CLASSIC_META_RE.test(counterVal)) score += 6;
+  const hitMatch = /命中条件：([^ ]+)/u.exec(text)?.[1]?.trim() ?? '';
+  if (hitMatch && !EMPTY_CLASSIC_META_RE.test(hitMatch) && /破格|落陷|受克|冲|克|空亡|用神|喜用|忌神/u.test(hitMatch)) score += 6;
   if (!questionText) return score;
   for (const { queryRe, entryRe } of CLASSIC_TOPIC_GROUPS) {
     if (queryRe.test(questionText) && entryRe.test(text)) score += 12;

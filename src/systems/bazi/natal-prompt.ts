@@ -173,7 +173,7 @@ export function formatBaziCoreNatalSections(params: {
     `【四柱】\n${pillars.join('\n')}${kongWangLine}\n${isFull ? `月支${chart.monthCommander.branch}，分日司权${chart.monthCommander.stem}；范围 ${iso(chart.monthCommander.startTimestamp)} 至 ${iso(chart.monthCommander.endTimestamp)}（终点不含）。${chart.monthCommander.rule}` : `月令${chart.monthCommander.branch}·司权${chart.monthCommander.stem}。`}`,
     extraPalacesSection,
     isFull
-      ? `【本命神煞（${chart.shensha.included.length}项）】\n${formatBaziShensha(chart.shensha)}`
+      ? `【本命神煞（${chart.shensha.included.length}项）】\n${formatBaziShensha(chart.shensha, { excludeRomantic: effectiveIsMinor })}`
       : `【本命神煞】\n${formatBaziShenshaHits(chart.shensha, false, undefined, { commonOnly: true, pillars: chart.pillars, excludeRomantic: effectiveIsMinor })}${chart.shensha.unavailable.length ? `\n${chart.shensha.unavailable.map((item) => item.name).join('、')}因未提供性别未计算。` : ''}`,
     `【本命结构】\n${relations.length ? relations.join('；') : '未命中所列干支关系。'}${isFull ? `\n${facts.limitation}` : ''}`,
     isFull ? `【通根与月令透干】\n${rootAndExposure.join('\n')}` : '',

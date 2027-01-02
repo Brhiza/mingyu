@@ -7,7 +7,7 @@ import { baziCycleWindows, baziYearWindow, type BaziFlowRules } from './flow-bou
 import { baziAgeWindows, yearsInBaziWindow } from './age-windows';
 import { clipFlowWindow, formatBeijingInterval as baziIntervalText } from '../shared/flow-window';
 import { requestedAges } from '../../router-model/date-range-parser';
-import { extractAgeMentions } from '../minor-guard';
+import { extractAgeMentions, hasMinorTextCue } from '../minor-guard';
 import { divinationSubject, parseQuestionContext } from '../question-context';
 import { createUtcTimestamp, formatCivilDate, getCivilDateTimeAtFixedOffset } from '../shared/fixed-offset-time';
 import { trueSolarTime } from '../astronomy/true-solar';
@@ -180,6 +180,7 @@ function summarizeYearRelations(
   y: number,
   pillarFacts: Record<PillarName, BaziPillar>,
   events: readonly EventRule[],
+  isMinorForYear = false,
 ): string {
   const yGz = getYearSixtyCycle(y);
   const yp = buildPillarFact(yGz, pillarFacts.day.gan, false);
@@ -194,10 +195,11 @@ function summarizeYearRelations(
     if (has('tiankediChong')) notes.push(`天克地冲${label}(${natal.ganZhi})`);
 
     if (pos === 'day') {
-      if (has('liuchong')) notes.push(`冲日支（夫妻宫）(${natal.zhi})`);
-      else if (has('liuhe')) notes.push(`合日支（夫妻宫）(${natal.zhi})`);
+      const dayLabel = isMinorForYear ? '日支' : '日支（夫妻宫）';
+      if (has('liuchong')) notes.push(`冲${dayLabel}(${natal.zhi})`);
+      else if (has('liuhe')) notes.push(`合${dayLabel}(${natal.zhi})`);
       if (has('tianhe')) notes.push(`天干合日主(${natal.gan})`);
-      if (has('xing')) notes.push(`刑日支（夫妻宫）(${natal.zhi})`);
+      if (has('xing')) notes.push(`刑${dayLabel}(${natal.zhi})`);
     } else if (pos === 'month') {
       if (has('liuchong')) notes.push(`冲月支（提纲）(${natal.zhi})`);
       else if (has('liuhe')) notes.push(`合月支（提纲）(${natal.zhi})`);
@@ -212,8 +214,12 @@ function summarizeYearRelations(
     }
   }
 
-  const focusList = [...new Set(events.map((e) => `${e.label}→${e.focus}`))];
-  const focusSuffix = focusList.length ? `；引动参考：${focusList.slice(0, 2).join('；')}` : '';
+  const hadMinorMarriage = isMinorForYear && events.some((e) => e.id === 'marriage');
+  const effectiveEvents = isMinorForYear ? events.filter((e) => e.id !== 'marriage') : events;
+  const focusList = [...new Set(effectiveEvents.map((e) => `${e.label}→${e.focus}`))];
+  const minorNote = hadMinorMarriage ? '该年未满16岁，略去婚恋引动核对' : '';
+  const allFocus = [focusList.slice(0, 2).join('；'), minorNote].filter(Boolean).join('；');
+  const focusSuffix = allFocus ? `；引动参考：${allFocus}` : '';
   return `- 流年${y}${yGz}（透${yp.tenGod}）：${notes.join('、') || '与固定四柱无明显天克地冲/伏吟/合冲'}${focusSuffix}`;
 }
 
@@ -395,10 +401,12 @@ export function buildBaziReverseCluesBlock(
     unit: '年',
     render: (y) => {
       const interval = civilYear(y);
+      const minBirthYear = data.candidates.length ? Math.min(...data.candidates.map((c) => candidateYears(c).first)) : NaN;
+      const isMinorForYear = Number.isFinite(minBirthYear) && (y - minBirthYear) < 16;
       const rows: string[] = [];
       for (const year of yearsInBaziWindow(interval, data.input.rules)) {
         for (const span of clipFlowWindow(interval, baziYearWindow(year, year + 1, data.input.rules))) {
-          rows.push(`${baziIntervalText(span)} ${summarizeYearRelations(year, pillarFacts, eventsNearYear(trimmed, y, matchedEvents))}`);
+          rows.push(`${baziIntervalText(span)} ${summarizeYearRelations(year, pillarFacts, eventsNearYear(trimmed, y, matchedEvents), isMinorForYear)}`);
         }
       }
       return rows.join('\n');
@@ -410,8 +418,9 @@ export function buildBaziReverseCluesBlock(
 
   if (!lines.length && matchedEvents.length && data.candidates.length === 1) {
     const birthYear = candidateYears(data.candidates[0]!).label;
-    const focus = matchedEvents.slice(0, 2).map((e) => `${e.label}→${e.focus}`).join('；');
-    lines.push(`- 唯一候选（${birthYear}年生）：题述节点主要对照${focus}。`);
+    const safeEvents = hasMinorTextCue(trimmed) ? matchedEvents.filter((e) => e.id !== 'marriage') : matchedEvents;
+    const focus = safeEvents.slice(0, 2).map((e) => `${e.label}→${e.focus}`).join('；');
+    if (focus) lines.push(`- 唯一候选（${birthYear}年生）：题述节点主要对照${focus}。`);
   }
 
   return lines.length ? `【候选校核与大事线索】\n${lines.join('\n')}` : '';

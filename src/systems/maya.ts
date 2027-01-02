@@ -455,14 +455,39 @@ export function renderMayaPrompt(data: MayaData, question: string, options?: Inp
     : [];
   const partnerCycleLines = composite && data.input.person2
     ? (() => {
-        const p2Year = calculatePersonalMayaYear(data.input.person2, composite.partnerKin, transit.targetDate);
-        const p2Day = calculateDailyMayaTransit(composite.partnerKin, transit.targetDate);
-        const yLine = p2Year.status === 'active'
-          ? `乙方流年：Kin ${joinKin(p2Year.node)}（${p2Year.cycle.castleName}第${p2Year.cycle.yearInWavespell13}/13年·${p2Year.wavespellSeal.nameZh}波符）` +
-            (annual.status === 'active' ? `；双方流年共鸣：${mayaResonance(annual.node, p2Year.node).join('、') || '常规跨能量共时'}` : '')
-          : '乙方流年：目标日期早于乙方出生日期，个人流年尚未开始。';
-        const dLine = `乙方流日合成：Kin ${joinKin(p2Day.compositeNode)}（${mayaSyncNote(buildKinNode(composite.partnerKin), p2Day.dayNode, '流日与乙方本命')}）`;
-        return [yLine, dLine];
+        const p2 = data.input.person2;
+        const p1Candidates = annual.status === 'active' && data.personalYearCandidates?.length
+          ? data.personalYearCandidates.map(({ timeOfDay, personalYear }) => ({
+              label: timeOfDay === 'before-noon' ? '午前' : '正午起',
+              personalYear,
+            }))
+          : [{ label: '', personalYear: annual }];
+        const p2Candidates = composite.partnerNatalKinCandidates?.length
+          ? composite.partnerNatalKinCandidates.map(({ timeOfDay, kin }) => ({
+              label: timeOfDay === 'before-noon' ? '午前' : '正午起',
+              kin,
+            }))
+          : [{ label: '', kin: composite.partnerKin }];
+        const yParts = p2Candidates.map((c2) => {
+          const p2Year = calculatePersonalMayaYear(p2, c2.kin, transit.targetDate);
+          const prefix = c2.label ? `乙方${c2.label}流年` : '乙方流年';
+          if (p2Year.status !== 'active') return `${prefix}：目标日期早于乙方出生日期，个人流年尚未开始。`;
+          const resonances = p1Candidates.flatMap((c1) => {
+            if (c1.personalYear.status !== 'active') return [];
+            const pairLabel = c1.label && c2.label
+              ? `甲${c1.label}×乙${c2.label}`
+              : c1.label ? `甲${c1.label}` : c2.label ? `乙${c2.label}×甲` : '双方';
+            return [`${pairLabel}流年共鸣：${mayaResonance(c1.personalYear.node, p2Year.node).join('、') || '常规跨能量共时'}`];
+          });
+          return `${prefix}：Kin ${joinKin(p2Year.node)}（${p2Year.cycle.castleName}第${p2Year.cycle.yearInWavespell13}/13年·${p2Year.wavespellSeal.nameZh}波符）`
+            + (resonances.length ? `；${resonances.join('；')}` : '');
+        });
+        const dParts = p2Candidates.map((c2) => {
+          const p2Day = calculateDailyMayaTransit(c2.kin, transit.targetDate);
+          const prefix = c2.label ? `乙方${c2.label}流日合成` : '乙方流日合成';
+          return `${prefix}：Kin ${joinKin(p2Day.compositeNode)}（${mayaSyncNote(buildKinNode(c2.kin), p2Day.dayNode, '流日(乙方)')}）`;
+        });
+        return [yParts.join('\n'), dParts.join('\n')];
       })()
     : [];
   const wavespellRemain = 13 - data.tone.id;
@@ -519,7 +544,9 @@ export function renderMayaPrompt(data: MayaData, question: string, options?: Inp
     ]) : [] },
     { title: '个人流年与五十二年四城堡', lines: [...annualLines, ...partnerCycleLines.slice(0, 1)] },
     { title: '每日过境合盘', lines: [
-      data.natalKinCandidates ? '默认按午前候选展开，另列两种流日合成。' : '',
+      data.natalKinCandidates
+        ? `默认按午前候选展开，另列两种流日合成${composite?.partnerNatalKinCandidates ? '（乙方亦列午前与正午起候选）' : ''}。`
+        : composite?.partnerNatalKinCandidates ? '乙方闰日未定正午前后，流日合成同时列出午前与正午起候选。' : '',
       transitText,
       data.natalKinCandidates ? '' : mayaSyncNote(data, transit.dayNode, '流日印记'),
       annual.status === 'active' && !data.natalKinCandidates ? mayaSyncNote(annual.node, transit.dayNode, '流年×流日') : '',

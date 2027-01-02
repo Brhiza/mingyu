@@ -34,14 +34,21 @@ export type ExplicitLunarBirthResolution =
     }
   | { ok: false; reason: string };
 
-const EXPLICIT_LUNAR_BIRTH_RE = /(?:农历|阴历|旧历)\s*(\d{4})\s*年\s*(非闰|不闰|闰)?\s*(正|冬|腊|十[一二]?|[一二三四五六七八九]|1[0-2]|0?[1-9])\s*月\s*(初[一二三四五六七八九十]|廿[一二三四五六七八九]?|卅|三十|二十|十[一二三四五六七八九]?|[一二三四五六七八九]|[12]\d|30|0?[1-9])\s*[日号]?/gu;
+const TRADITIONAL_LUNAR_MAP: Record<string, string> = {
+  農: '农', 曆: '历', 陰: '阴', 舊: '旧', 閏: '闰', 臘: '腊',
+};
+const normalizeLunarScript = (text: string): string =>
+  Array.from(text, (ch) => TRADITIONAL_LUNAR_MAP[ch] ?? ch).join('');
+
+const EXPLICIT_LUNAR_BIRTH_RE = /(?:农历|阴历|旧历)\s*(\d{4})\s*年\s*(非闰|不闰|闰)?\s*(正|冬|腊|十[一二]?|[一二三四五六七八九]|1[0-2]|0?[1-9])\s*月\s*(初[一二三四五六七八九十]|廿[一二三四五六七八九]?|二十[一二三四五六七八九]?|三十|卅|十[一二三四五六七八九]?|[一二三四五六七八九]|[12]\d|30|0?[1-9])(?![\d一二三四五六七八九十廿卅])\s*[日号]?/gu;
 
 /**
  * 独立存放（避免把 vendor-tyme 拖入 natal-age.ts 及纯前端卡片闭包）：
  * 解析文本中明确的「农历YYYY年(闰)M月D日」并换算为外推格里历公历日期；歧义或非法日期显式拒绝。
  */
 export function resolveExplicitLunarBirthToSolar(text: string): ExplicitLunarBirthResolution {
-  const matches = [...(text || '').matchAll(EXPLICIT_LUNAR_BIRTH_RE)];
+  const normalized = normalizeLunarScript((text || '').normalize('NFKC'));
+  const matches = [...normalized.matchAll(EXPLICIT_LUNAR_BIRTH_RE)];
   if (!matches.length) {
     return { ok: false, reason: '未识别到明确的「农历YYYY年(闰)M月D日」出生日期。' };
   }

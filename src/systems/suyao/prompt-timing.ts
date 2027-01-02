@@ -96,7 +96,7 @@ export function formatSuyaoTiming(
     : '';
   const nextMonthRyohanNote = (() => {
     if (monthEvidence.upcomingRyohanSpan) return '';
-    const lastLunarDay = monthEvidence.monthSpan ? monthEvidence.dates.length + day.lunarDay - 1 : 0;
+    const lastLunarDay = monthEvidence.monthDayCount ?? 0;
     const daysLeft = lastLunarDay ? lastLunarDay - day.lunarDay : 99;
     if (daysLeft > 7 && !hasMonthOrCollabScope) return '';
     try {

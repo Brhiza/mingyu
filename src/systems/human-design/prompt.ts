@@ -249,7 +249,7 @@ export function renderHumanDesignPrompt(chart: HumanDesignData, question: string
         const parts = ([['sun', sunAct], ['moon', moonAct]] as const).flatMap(([b, act]) => {
           if (!act) return [];
           const exit = findGateExitTimeMs(b, transitMs, act.gate, nodeType);
-          return exit ? [`${act.nameZh}闸门${act.gate}预计 ${formatHdUtc(new Date(exit).toISOString(), tzOpts).slice(0, 16)} 换门`] : [];
+          return exit ? [`${act.nameZh}闸门${act.gate}预计 ${formatHdUtc(new Date(exit).toISOString(), tzOpts).replace(/(\d{4}-\d{2}-\d{2} \d{2}:\d{2}):\d{2}(?=$|（| UTC)/, '$1')} 换门`] : [];
         });
         return parts.length ? `换门节点：${parts.join('；')}。` : '';
       })()

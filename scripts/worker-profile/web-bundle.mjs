@@ -9,10 +9,26 @@ export function resolveDynamicManifestEntry(manifest, sourcePath) {
   const name = sourcePath.split('/').at(-1).replace(/\.[^.]+$/, '');
   const exact = Object.entries(manifest).filter(([key, entry]) =>
     entry.isDynamicEntry && (key === sourcePath || entry.src === sourcePath));
-  const candidates = exact.length ? exact : Object.entries(manifest).filter(([, entry]) =>
+  if (exact.length) {
+    assert.equal(exact.length, 1, `构建清单中应有唯一动态入口：${sourcePath}（${exact.map(([key]) => key).join(', ')}）`);
+    return exact[0][0];
+  }
+  const byFlag = Object.entries(manifest).filter(([, entry]) =>
     entry.isDynamicEntry && !entry.src && entry.name === name);
-  assert.equal(candidates.length, 1, `构建清单中应有唯一动态入口：${sourcePath}（${candidates.map(([key]) => key).join(', ')}）`);
-  return candidates[0][0];
+  if (byFlag.length) {
+    assert.equal(byFlag.length, 1, `构建清单中应有唯一动态入口：${sourcePath}（${byFlag.map(([key]) => key).join(', ')}）`);
+    return byFlag[0][0];
+  }
+  // Vite 8 / Rolldown may omit isDynamicEntry/src when a dynamically imported module also serves static importers.
+  const calcEntries = sourcePath.startsWith('src/systems/')
+    ? Object.entries(manifest).filter(([, entry]) => entry.name === 'calculate' && Array.isArray(entry.dynamicImports))
+    : [];
+  const scopeEntries = calcEntries.length ? calcEntries : Object.values(manifest).map((entry) => ['', entry]);
+  const dynamicRefs = new Set(scopeEntries.flatMap(([, entry]) => entry.dynamicImports ?? []));
+  const byRef = Object.entries(manifest).filter(([key, entry]) =>
+    dynamicRefs.has(key) && !entry.src && entry.name === name);
+  assert.equal(byRef.length, 1, `构建清单中应有唯一动态入口：${sourcePath}（${byRef.map(([key]) => key).join(', ')}）`);
+  return byRef[0][0];
 }
 
 export function collectStaticManifestDeps(manifest, entryKey, seen = new Set()) {

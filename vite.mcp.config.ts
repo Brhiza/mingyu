@@ -13,6 +13,6 @@ export default defineConfig({
     outDir: 'dist-mcp',
     target: 'node22',
     manifest: true,
-    rollupOptions: { output: { entryFileNames: 'server.mjs', chunkFileNames: 'chunks/[name]-[hash].mjs' } },
+    rolldownOptions: { output: { entryFileNames: 'server.mjs', chunkFileNames: 'chunks/[name]-[hash].mjs' } },
   },
 });

@@ -23,10 +23,12 @@ export function calculateSuyaoMonthEvidence(data: SuyaoData, includeDays: boolea
     inReferenceInterval: boolean;
   }> = [];
   let monthSpan: MonthSpan | undefined;
+  let monthDayCount: number | undefined;
   let ryohanSpan: MonthSpan | undefined;
   let upcomingRyohanSpan: MonthSpan | undefined;
   try {
     const lastDay = LunarMonth.fromYm(month.lunarYear, signedMonth).getDayCount();
+    monthDayCount = lastDay;
     const solarDay = (d: number) => LunarDay.fromYmd(month.lunarYear, signedMonth, d).getSolarDay();
     const span = (start: number, end: number): MonthSpan => [solarDay(start), solarDay(Math.min(end, lastDay))];
     monthSpan = span(1, lastDay);
@@ -37,7 +39,7 @@ export function calculateSuyaoMonthEvidence(data: SuyaoData, includeDays: boolea
       ? calculateSuyaoMonthFlow(month.lunarYear, signedMonth, natalIndex, nextMonth, bounds).ryohan
       : null;
     if (upcomingInterval) upcomingRyohanSpan = span(upcomingInterval.startLunarDay, upcomingInterval.endLunarDay);
-    if (!includeDays) return { monthSpan, ryohanSpan, upcomingRyohanSpan, dates, splitLeapMonth };
+    if (!includeDays) return { monthSpan, monthDayCount, ryohanSpan, upcomingRyohanSpan, dates, splitLeapMonth };
     for (let d = day.lunarDay; d <= lastDay; d++) {
       const useUpcomingRule = splitLeapMonth && day.lunarDay < 16 && d >= 16;
       const interval = useUpcomingRule ? upcomingInterval : month.ryohan;
@@ -50,7 +52,7 @@ export function calculateSuyaoMonthEvidence(data: SuyaoData, includeDays: boolea
   } catch {
     dates.length = 0;
   }
-  return { monthSpan, ryohanSpan, upcomingRyohanSpan, dates, splitLeapMonth };
+  return { monthSpan, monthDayCount, ryohanSpan, upcomingRyohanSpan, dates, splitLeapMonth };
 }
 
 type SiderealNatal = { clockProvided: boolean; siderealMansion: { index27: number } };

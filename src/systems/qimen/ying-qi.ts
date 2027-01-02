@@ -8,7 +8,9 @@ import type { QimenData } from './types';
 
 type TimingChart = Pick<QimenData, 'jiuGongGe' | 'voidPalaces' | 'horseStar' | 'timezoneOffsetMinutes' | 'civilTime'>;
 const dateClock = (chart: TimingChart) => ({
-  timezoneOffsetMinutes: chart.timezoneOffsetMinutes, timeZoneId: chart.civilTime?.timeZoneId,
+  timezoneOffsetMinutes: chart.timezoneOffsetMinutes,
+  timeZoneId: chart.civilTime?.timeZoneId,
+  ziHourMode: '23:00' as const,
 });
 export interface QimenTimingTrigger {
   kind: '用神冲合' | '填实' | '冲空' | '合空' | '庚格' | '冲墓' | '冲刑' | '冲宫' | '冲迫' | '值使宫数' | '马星冲动';

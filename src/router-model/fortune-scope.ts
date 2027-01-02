@@ -286,9 +286,22 @@ export function inferFortuneScope(
         calendarPeriods: { note: unavailable, ranges: [], explicitDates: [] } };
     }
     if (mixed) {
-      const spans = ageEntries
-        .filter((e): e is { age: number; system: 'fullYears' | 'nominalAge' } => Boolean(e.system))
-        .map((e) => ageToSolarYearSpan(birthYear!, e.age, e.system));
+      const seenSpan = new Set<string>();
+      const spans: AgeSolarYearSpan[] = [];
+      const pushSpan = (age: number, sys: 'fullYears' | 'nominalAge') => {
+        const key = `${age}:${sys}`;
+        if (seenSpan.has(key)) return;
+        seenSpan.add(key);
+        spans.push(ageToSolarYearSpan(birthYear!, age, sys));
+      };
+      for (const entry of ageEntries) {
+        if (entry.system) pushSpan(entry.age, entry.system);
+        else {
+          // 混合口径问句中未显式标口径的年龄按周/虚双轨并列保留，禁止静默丢弃。
+          pushSpan(entry.age, 'nominalAge');
+          pushSpan(entry.age, 'fullYears');
+        }
+      }
       const spanYears = spans.flatMap((s) => s.years).filter(supported);
       const mergedYears = sortedUnique([...explicitYears, ...spanYears]);
       const reason = `混合年龄并列对照：${spans.map((s) => s.label).join('、')}` + (explicitYears.length ? `，另含公历${explicitYears.join('、')}年` : '');

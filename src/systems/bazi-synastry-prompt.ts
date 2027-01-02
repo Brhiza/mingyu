@@ -124,7 +124,7 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
         `索引 ${item.index}｜${formatBeijingTimestamp(new Date(item.startTimestamp).toISOString())} 至 ${formatBeijingTimestamp(new Date(item.endTimestamp).toISOString())}｜${positions.map((position) => item.pillars[position]).join(' ')}｜司权${item.monthCommander}`).join('\n')}`;
     };
     const isMinorCand = isMinorSynastryCase(data, question, currentTime);
-    const taskRel = isMinorCand && data.input.relationship === 'marriage' ? 'children' : data.input.relationship;
+    const taskRel = isMinorCand && (data.input.relationship === 'marriage' || data.input.relationship === 'inlaws') ? 'children' : data.input.relationship;
     const task = relationTasks[taskRel];
     return { hasAutoTiming: false, text: formatSections([
       { title: '八字双盘候选比较', lines: [tables.awaitingCandidates] },
@@ -316,7 +316,7 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
         : `${labels[item.pillar].slice(0, 1)}${item.stem}${item.stemTenGod}/${item.branch}${item.branchMainTenGod}`);
     return `${persons[obs]}视${persons[tgt]}：${items.join('、')}`;
   });
-  const taskRel = isMinorSyn && data.input.relationship === 'marriage' ? 'children' : data.input.relationship;
+  const taskRel = isMinorSyn && (data.input.relationship === 'marriage' || data.input.relationship === 'inlaws') ? 'children' : data.input.relationship;
   const task = relationTasks[taskRel];
   const situationLines = digestBaziSynastry(data as unknown as DigestRecord, parseQuestionContext(question));
   const comparison = data.candidateComparison;
@@ -419,7 +419,10 @@ export function renderBaziSynastryPrompt(data: BaziSynastryData, question: strin
       const compactGenderNote = !isFull && missingGenderOwners.length
         ? `\n${missingGenderOwners.join('、')}：元辰、铁扫帚因未提供性别未计算`
         : '';
-      return `【双方本命神煞】\n${persons.person1}：${formatBaziShenshaHits(charts.person1.shensha, isFull, undefined, isFull ? undefined : { commonOnly: true, pillars: charts.person1.pillars, excludeRomantic: isMinorSyn })}\n${persons.person2}：${formatBaziShenshaHits(charts.person2.shensha, isFull, undefined, isFull ? undefined : { commonOnly: true, pillars: charts.person2.pillars, excludeRomantic: isMinorSyn })}${isFull ? `\n${charts.person1.shensha.rule}\n${persons.person1}：${charts.person1.shensha.limitation}\n${persons.person2}：${charts.person2.shensha.limitation}` : compactGenderNote}`;
+      const p1ShenshaOpts = isFull ? { excludeRomantic: isMinorSyn } : { commonOnly: true, pillars: charts.person1.pillars, excludeRomantic: isMinorSyn };
+      const p2ShenshaOpts = isFull ? { excludeRomantic: isMinorSyn } : { commonOnly: true, pillars: charts.person2.pillars, excludeRomantic: isMinorSyn };
+      const ruleText = isMinorSyn ? charts.person1.shensha.rule.replace(/红鸾天喜、/gu, '') : charts.person1.shensha.rule;
+      return `【双方本命神煞】\n${persons.person1}：${formatBaziShenshaHits(charts.person1.shensha, isFull, undefined, p1ShenshaOpts)}\n${persons.person2}：${formatBaziShenshaHits(charts.person2.shensha, isFull, undefined, p2ShenshaOpts)}${isFull ? `\n${ruleText}\n${persons.person1}：${charts.person1.shensha.limitation}\n${persons.person2}：${charts.person2.shensha.limitation}` : compactGenderNote}`;
     })(),
     hasTimingReq && !fc && !sync && !autoFortuneText ? `【资料缺口】\n${timingGapNote}` : '',
     `【解读口径】\n${schools.join('\n')}`,

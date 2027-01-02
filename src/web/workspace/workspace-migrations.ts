@@ -4,6 +4,7 @@ import { validatePersonalBirthDate, validatePersonalCaseCivilClock, type Validat
 
 export const BACKUP_FORMAT_TAG = 'mingyu-local-backup';
 export const BACKUP_SCHEMA_VERSION = 1;
+export const MAX_BACKUP_FILE_BYTES = 128 * 1024 * 1024;
 
 export interface FloorPlanBackupImage {
   profileId?: string;
@@ -42,6 +43,9 @@ export function migrateBackupPayload(backup: Record<string, unknown> | undefined
 }
 
 export function parseAndValidateBackupPayload(rawText: string): { items: Record<string, unknown>; floorPlanImages?: unknown } {
+  if (rawText.length > MAX_BACKUP_FILE_BYTES) {
+    throw new Error('备份文件超出 128 MB 上限，无法导入。');
+  }
   let backup: Record<string, unknown> | undefined;
   try {
     backup = asRecord(JSON.parse(rawText));

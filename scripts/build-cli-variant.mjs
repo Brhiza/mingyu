@@ -3,7 +3,6 @@ import { readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { register } from 'tsx/esm/api';
-import ts from 'typescript';
 import { build } from 'vite';
 import { bundleLicensePlugin } from './bundle-licenses.mjs';
 import { CLI_PRESETS as PRESETS } from './verify-cli-presets.mjs';
@@ -44,24 +43,202 @@ if (!/^[a-z0-9][a-z0-9_-]*$/i.test(suffix)) {
   throw new Error(`无效的输出后缀：${suffix}`);
 }
 
+const isIdentStart = (ch) => /[A-Za-z_$]/.test(ch);
+const isIdentPart = (ch) => /[A-Za-z0-9_$]/.test(ch);
+
+function skipSpaceAndComments(code, pos) {
+  const len = code.length;
+  while (pos < len) {
+    const ch = code[pos];
+    if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') { pos++; continue; }
+    if (ch === '/' && code[pos + 1] === '/') {
+      pos += 2;
+      while (pos < len && code[pos] !== '\n') pos++;
+      continue;
+    }
+    if (ch === '/' && code[pos + 1] === '*') {
+      pos += 2;
+      while (pos < len && !(code[pos] === '*' && code[pos + 1] === '/')) pos++;
+      pos = Math.min(len, pos + 2);
+      continue;
+    }
+    break;
+  }
+  return pos;
+}
+
+function skipQuoted(code, pos, quote) {
+  pos++;
+  while (pos < code.length) {
+    if (code[pos] === '\\') { pos += 2; continue; }
+    if (code[pos] === quote) return pos + 1;
+    pos++;
+  }
+  throw new Error(`未闭合的字符串字面量（偏移 ${pos}）`);
+}
+
+function skipTemplate(code, pos) {
+  pos++;
+  while (pos < code.length) {
+    if (code[pos] === '\\') { pos += 2; continue; }
+    if (code[pos] === '`') return pos + 1;
+    if (code[pos] === '$' && code[pos + 1] === '{') {
+      pos = findMatchingClose(code, pos + 1, '{', '}') + 1;
+      continue;
+    }
+    pos++;
+  }
+  throw new Error(`未闭合的模板字符串（偏移 ${pos}）`);
+}
+
+function skipRegex(code, pos) {
+  pos++;
+  let inClass = false;
+  while (pos < code.length) {
+    const ch = code[pos];
+    if (ch === '\\') { pos += 2; continue; }
+    if (ch === '[') inClass = true;
+    else if (ch === ']') inClass = false;
+    else if (ch === '/' && !inClass) {
+      pos++;
+      while (pos < code.length && /[a-z]/i.test(code[pos])) pos++;
+      return pos;
+    }
+    pos++;
+  }
+  throw new Error(`未闭合的正则字面量（偏移 ${pos}）`);
+}
+
+function canStartRegex(code, slashPos) {
+  let prev = slashPos - 1;
+  while (prev >= 0 && /\s/.test(code[prev])) prev--;
+  if (prev < 0) return true;
+  const ch = code[prev];
+  if ('=(:,;[!&|?{}~^+-*%<>'.includes(ch)) return true;
+  if (isIdentPart(ch)) {
+    let start = prev;
+    while (start > 0 && isIdentPart(code[start - 1])) start--;
+    const word = code.slice(start, prev + 1);
+    return word === 'return' || word === 'throw' || word === 'case' || word === 'typeof' || word === 'void' || word === 'in' || word === 'of';
+  }
+  return false;
+}
+
+function advanceToken(code, pos) {
+  const ch = code[pos];
+  if (ch === "'" || ch === '"') return skipQuoted(code, pos, ch);
+  if (ch === '`') return skipTemplate(code, pos);
+  if (ch === '/' && code[pos + 1] === '/') {
+    pos += 2;
+    while (pos < code.length && code[pos] !== '\n') pos++;
+    return pos;
+  }
+  if (ch === '/' && code[pos + 1] === '*') {
+    pos += 2;
+    while (pos < code.length && !(code[pos] === '*' && code[pos + 1] === '/')) pos++;
+    return Math.min(code.length, pos + 2);
+  }
+  if (ch === '/' && canStartRegex(code, pos)) return skipRegex(code, pos);
+  return pos + 1;
+}
+
+function findMatchingClose(code, openPos, openCh, closeCh) {
+  let depth = 0;
+  for (let pos = openPos; pos < code.length;) {
+    const ch = code[pos];
+    if (ch === openCh) { depth++; pos++; continue; }
+    if (ch === closeCh) {
+      depth--;
+      if (depth === 0) return pos;
+      pos++;
+      continue;
+    }
+    pos = advanceToken(code, pos);
+  }
+  throw new Error(`未找到匹配的 ${closeCh}（起始偏移 ${openPos}）`);
+}
+
+function findTableObjectOpen(code, file, tableName) {
+  for (let pos = 0; pos < code.length;) {
+    const ch = code[pos];
+    if (ch === "'" || ch === '"' || ch === '`' || ch === '/') {
+      pos = advanceToken(code, pos);
+      continue;
+    }
+    if (isIdentStart(ch) && code.startsWith('const', pos) && (pos === 0 || !isIdentPart(code[pos - 1])) && !isIdentPart(code[pos + 5] ?? '')) {
+      let cur = skipSpaceAndComments(code, pos + 5);
+      if (code.startsWith(tableName, cur) && !isIdentPart(code[cur + tableName.length] ?? '')) {
+        cur = skipSpaceAndComments(code, cur + tableName.length);
+        // Optional TS type annotation `: ... =`
+        if (code[cur] === ':') {
+          cur++;
+          let dParen = 0, dBracket = 0, dBrace = 0, dAngle = 0;
+          while (cur < code.length) {
+            const c = code[cur];
+            if (c === '=' && code[cur + 1] !== '>' && dParen === 0 && dBracket === 0 && dBrace === 0 && dAngle === 0) break;
+            if (c === '(') dParen++; else if (c === ')') dParen--;
+            else if (c === '[') dBracket++; else if (c === ']') dBracket--;
+            else if (c === '{') dBrace++; else if (c === '}') dBrace--;
+            else if (c === '<') dAngle++; else if (c === '>' && code[cur - 1] !== '=') dAngle = Math.max(0, dAngle - 1);
+            cur = advanceToken(code, cur);
+          }
+        }
+        if (code[cur] === '=') {
+          cur = skipSpaceAndComments(code, cur + 1);
+          if (code[cur] === '{') return cur;
+        }
+      }
+      pos += 5;
+      continue;
+    }
+    pos++;
+  }
+  throw new Error(`${file} 中找不到方法表 ${tableName}`);
+}
+
 function methodTable(code, file, tableName) {
-  const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
-  const table = source.statements
-    .filter(ts.isVariableStatement)
-    .flatMap((statement) => [...statement.declarationList.declarations])
-    .find((declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === tableName);
-  const initializer = table?.initializer;
-  const object = initializer && ts.isSatisfiesExpression(initializer) ? initializer.expression : initializer;
-  if (!object || !ts.isObjectLiteralExpression(object)) {
-    throw new Error(`${file} 中找不到方法表 ${tableName}`);
+  const openPos = findTableObjectOpen(code, file, tableName);
+  const closePos = findMatchingClose(code, openPos, '{', '}');
+  const entries = [];
+  let pos = skipSpaceAndComments(code, openPos + 1);
+
+  while (pos < closePos) {
+    let method;
+    if (code[pos] === "'" || code[pos] === '"') {
+      const endQuote = skipQuoted(code, pos, code[pos]);
+      method = code.slice(pos + 1, endQuote - 1);
+      pos = endQuote;
+    } else if (isIdentStart(code[pos])) {
+      let end = pos + 1;
+      while (end < closePos && isIdentPart(code[end])) end++;
+      method = code.slice(pos, end);
+      pos = end;
+    } else {
+      throw new Error(`无法裁剪 ${tableName} 中的属性：${code.slice(pos, Math.min(closePos, pos + 40))}`);
+    }
+
+    pos = skipSpaceAndComments(code, pos);
+    if (code[pos] !== ':') {
+      throw new Error(`无法裁剪 ${tableName} 中的属性：${method}`);
+    }
+    const start = skipSpaceAndComments(code, pos + 1);
+    let end = start;
+    let dParen = 0, dBracket = 0, dBrace = 0;
+    while (end < closePos) {
+      const ch = code[end];
+      if (ch === ',' && dParen === 0 && dBracket === 0 && dBrace === 0) break;
+      if (ch === '(') dParen++; else if (ch === ')') dParen--;
+      else if (ch === '[') dBracket++; else if (ch === ']') dBracket--;
+      else if (ch === '{') dBrace++; else if (ch === '}') dBrace--;
+      end = advanceToken(code, end);
+    }
+    let trimmedEnd = end;
+    while (trimmedEnd > start && /\s/.test(code[trimmedEnd - 1])) trimmedEnd--;
+    entries.push({ method, start, end: trimmedEnd });
+    pos = end < closePos && code[end] === ',' ? skipSpaceAndComments(code, end + 1) : end;
   }
 
-  return object.properties.map((property) => {
-    if (!ts.isPropertyAssignment(property) || !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))) {
-      throw new Error(`无法裁剪 ${tableName} 中的属性：${property.getText(source)}`);
-    }
-    return { method: property.name.text, start: property.initializer.getStart(source), end: property.initializer.end };
-  });
+  return entries;
 }
 
 function pruneMethodTable(code, file, tableName) {
@@ -115,11 +292,11 @@ await build({
     outDir,
     emptyOutDir: false,
     target: 'node22',
-    minify: 'esbuild',
-    rollupOptions: {
+    minify: true,
+    rolldownOptions: {
       output: {
         entryFileNames: fileName,
-        inlineDynamicImports: true,
+        codeSplitting: false,
       },
     },
   },

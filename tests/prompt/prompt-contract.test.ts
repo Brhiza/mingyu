@@ -634,7 +634,7 @@ describe("bazi prompt options", () => {
     const selectedSeg = all.data.charts.bazi.unknown!.segments[chosen.baziIndex]!;
     assert.ok(reply.prompt.text.includes(formatBaziShenshaHits(selectedSeg.shensha, false, undefined, { commonOnly: true, pillars: selectedSeg.pillars, excludeRomantic: true })));
     const replyPro = await reprompt({ method: 'bazi-ziwei', result: all, question: '继续', prompt: { candidateIndex: index, detailLevel: 'professional' } });
-    assert.ok(replyPro.prompt.text.includes(formatBaziShensha(selectedSeg.shensha)));
+    assert.ok(replyPro.prompt.text.includes(formatBaziShensha(selectedSeg.shensha, { excludeRomantic: true })));
     assert.match(reply.prompt.text, /该区间并非确定出生时刻/);
   });
 

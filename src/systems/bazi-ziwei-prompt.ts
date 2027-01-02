@@ -64,6 +64,7 @@ export async function renderBaziZiweiPrompt(params: {
 
   const renderDescribe = (index?: number, multiCandidateCompact = false, extraBalancePalaces: readonly string[] = []) => {
     const value = view(index);
+    const renderIsMinor = resolveBaziZiweiAgeContext(value, anchorStrGlobal, data.input.birth).isMinor;
     const printedPalaces = new Set<string>();
     const compactDedup = detail !== 'professional' && chosenThemes.length > 1;
     const body = chosenThemes.flatMap((theme) => {
@@ -75,7 +76,7 @@ export async function renderBaziZiweiPrompt(params: {
       const palaceFacts = matchedPalaces.flatMap((palace) => {
         if (compactDedup && printedPalaces.has(palace.name)) return [];
         printedPalaces.add(palace.name);
-        return [formatBaziZiweiPalaceLine(value.ziwei.palaces, palace, detail)];
+        return [formatBaziZiweiPalaceLine(value.ziwei.palaces, palace, detail, { isMinor: renderIsMinor })];
       });
       let timing = '';
       if (theme.id === 'timing' && beforeBirth) {
@@ -132,7 +133,7 @@ export async function renderBaziZiweiPrompt(params: {
     const extraPalaceLines = missingExtraPalaces
       .map((name) => value.ziwei.palaces.find((p) => p.name === name))
       .filter((p): p is NonNullable<typeof p> => Boolean(p))
-      .map((p) => formatBaziZiweiPalaceLine(value.ziwei.palaces, p, detail));
+      .map((p) => formatBaziZiweiPalaceLine(value.ziwei.palaces, p, detail, { isMinor: renderIsMinor }));
     const exactZiweiTimingNote = data.alignment.kind === 'exact' && value.ziweiReference && !chosenThemes.some((t) => t.id === 'timing')
       ? `\n紫微当前运限：${value.ziweiReference.layers.decadal.name || '大限'}${value.ziweiReference.layers.decadal.heavenlyStem}${value.ziweiReference.layers.decadal.earthlyBranch}：${formatScopeMutagens(value.ziweiReference.layers.decadal.mutagenPlacements)}；流年${value.ziweiReference.layers.yearly.heavenlyStem}${value.ziweiReference.layers.yearly.earthlyBranch}：${formatScopeMutagens(value.ziweiReference.layers.yearly.mutagenPlacements)}。`
       : '';

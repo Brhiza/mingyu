@@ -1,3 +1,4 @@
+import { sanitizeMinorRomanceWording } from '../minor-guard';
 import { formatCappedList } from '../shared/list-format';
 import { kvLines } from '../shared/declarative';
 import {
@@ -28,6 +29,7 @@ export type StructurePalaceInput = {
 };
 
 const CORE_ZIWEI_PALACES = new Set(['命宫', '财帛', '官禄', '夫妻', '福德', '迁移', '田宅']);
+const MINOR_CORE_ZIWEI_PALACES = new Set(['命宫', '财帛', '官禄', '福德', '迁移', '田宅']);
 
 const FLANK_SPECS: ReadonlyArray<{ a: string; b: string; highlightLabel: string; summaryLabel: string }> = [
   { a: '擎羊', b: '陀罗', highlightLabel: '羊陀夹', summaryLabel: '羊陀夹' },
@@ -147,11 +149,15 @@ function evaluatePalaceFlankings(
 /**
  * 紫微斗数确定性结构核验：空宫借星口径（借主星/四化/亮度、不借六煞与禄存）+ 夹宫（吉夹/凶夹/刑忌夹印）+ 自化、对宫射入与六合暗合宫联动。
  */
-export function buildZiweiStructureHighlights(palaces: readonly StructurePalaceInput[]): string {
+export function buildZiweiStructureHighlights(
+  palaces: readonly StructurePalaceInput[],
+  options?: { isMinor?: boolean },
+): string {
   if (palaces.length !== 12) return '';
   const ordered = [...palaces].sort((a, b) => a.index - b.index);
   const palacesByIndex = new Map(ordered.map((palace) => [palace.index, palace]));
-  const core = ordered.filter((palace) => CORE_ZIWEI_PALACES.has(palace.name) || palace.isBodyPalace);
+  const corePalaces = options?.isMinor ? MINOR_CORE_ZIWEI_PALACES : CORE_ZIWEI_PALACES;
+  const core = ordered.filter((palace) => corePalaces.has(palace.name) || palace.isBodyPalace);
   const tag = (p: StructurePalaceInput) => (p.isBodyPalace ? `${p.name}(身)` : p.name);
 
   const emptyBorrows = core.filter((p) => !p.majorStars.length).flatMap((p) => {
@@ -221,13 +227,14 @@ export function buildZiweiStructureHighlights(palaces: readonly StructurePalaceI
 
   const sortedOpp = [...oppMutagens].sort((a, b) => Number(b.includes('忌')) - Number(a.includes('忌')));
   const sortedHidden = [...hiddenLinks].sort((a, b) => Number(b.includes('化忌')) - Number(a.includes('化忌')));
-  return kvLines([
+  const out = kvLines([
     ['- 空宫借星', emptyBorrows.length ? `${emptyBorrows.join('；')}。` : undefined],
     ['- 夹宫格局', flankingHits.length ? `${flankingHits.join('、')}。` : undefined],
     ['- 核心离心自化', selfMutagens.length ? `${selfMutagens.join('、')}。` : undefined],
     ['- 对宫射入', sortedOpp.length ? `${formatCappedList(sortedOpp, 6)}。` : undefined],
     ['- 暗合宫联动', sortedHidden.length ? `${formatCappedList(sortedHidden, 4)}。` : undefined],
   ]).join('\n');
+  return options?.isMinor ? sanitizeMinorRomanceWording(out) : out;
 }
 
 export interface ZiweiFocusPalaceSummaryItem {

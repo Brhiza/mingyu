@@ -12,7 +12,7 @@ import { AGENT_ACTIVE_SESSION_KEY, AGENT_SESSIONS_STORAGE_KEY } from '../web-age
 import { mergeAgentSessions } from '../web-agent-backup';
 import { GLOBAL_RULES_STORAGE_KEY, normalizeGlobalRules, notifyGlobalRulesChanged } from '../web-settings';
 import { CASES_STORE_EVENT, HISTORY_RECORDS_EVENT, persistCompatibilityRecords, readStoredPersonalCaseRows, writePersonalCaseRows } from './cases-store';
-import { ACTIVE_CASE_ID_STORAGE_KEY, COMPATIBILITY_RECORDS_STORAGE_KEY, DIVINATION_RECORDS_STORAGE_KEY, MAX_COMPATIBILITY_RECORDS, MAX_PERSONAL_CASES, decodePersonalCase, mergeArrayById, parseJsonArray, planArchiveMerge } from './case-codec';
+import { ACTIVE_CASE_ID_STORAGE_KEY, COMPATIBILITY_RECORDS_STORAGE_KEY, DIVINATION_RECORDS_STORAGE_KEY, MAX_COMPATIBILITY_RECORDS, MAX_PERSONAL_CASES, caseRowId, decodePersonalCase, mergeArrayById, parseJsonArray, planArchiveMerge } from './case-codec';
 import { getHistoryLocalStorage, readLocalValueStrict, writeLocalValue } from './history-tx';
 import { warnDev } from '../../lib/dev-log';
 import { expectsFloorPlanImage } from './floor-plan-backup';
@@ -173,12 +173,14 @@ export function restoreLocalItems(
       }
       if (key === COMPATIBILITY_RECORDS_STORAGE_KEY) {
         const incoming = decodeArchiveRows(compatibilityArchive, incomingList, summary);
-        const { added, invalid } = persistCompatibilityRecords((live, before) => {
-          // IDs present when the import started were already duplicates, even if since deleted.
-          const existingIds = new Set(before.map(({ id }) => id));
-          const additions = incoming.filter(({ id }) => !existingIds.has(id));
-          const { merged, added, invalid } = mergeArrayById(live, additions, MAX_COMPATIBILITY_RECORDS);
-          return { records: added ? merged : undefined, value: { added, invalid } };
+        const initialIds = new Set(existingList.map(caseRowId).filter(Boolean));
+        const { added, invalid } = persistCompatibilityRecords((live, _before, retained) => {
+          // IDs present when the import started (including undecodable rows) were already duplicates, even if since deleted.
+          const retainedIds = new Set(retained.map(caseRowId).filter(Boolean));
+          const additions = incoming.filter(({ id }) => !initialIds.has(id) && !retainedIds.has(id));
+          const { merged, added, invalid } = mergeArrayById([...live, ...retained], additions, MAX_COMPATIBILITY_RECORDS);
+          const records = added ? [...merged.slice(0, live.length), ...merged.slice(live.length + retained.length)] : undefined;
+          return { records, value: { added, invalid } };
         }, storage, existingRaw);
         if (invalid || incoming.length < incomingList.length) summary.failedItems.push(key);
         summary.compatibilityAdded = added;

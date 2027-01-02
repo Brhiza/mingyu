@@ -34,14 +34,18 @@ export function buildCrossSchoolConsensus(items: readonly SchoolAlgorithmEvaluat
 
   const sharedFav = collectShared((v) => v.favorableSignals);
   const sharedRisk = collectShared((v) => v.riskSignals);
-  const stanceEntries = withVerdict.map((item) => ({
-    name: item.label.replace(/口径$/u, ''),
-    stance: item.structuredVerdict.stance.trim(),
-  }));
-  const uniqueStances = [...new Set(stanceEntries.map((s) => s.stance).filter(Boolean))];
-  const stancePart = uniqueStances.length <= 1 && uniqueStances[0]
-    ? `各派立场一致（${uniqueStances[0]}）`
-    : `各派立场侧重：${stanceEntries.map((s) => `${s.name}＝${s.stance}`).join('／')}`;
+  const stanceEntries = withVerdict
+    .map((item) => ({
+      name: item.label.replace(/口径$/u, ''),
+      stance: item.structuredVerdict.stance.trim(),
+    }))
+    .filter((entry) => entry.stance.length > 0);
+  const uniqueStances = [...new Set(stanceEntries.map((s) => s.stance))];
+  const stancePart = !stanceEntries.length
+    ? ''
+    : uniqueStances.length === 1
+      ? `各派立场一致（${uniqueStances[0]}）`
+      : `各派立场侧重：${stanceEntries.map((s) => `${s.name}＝${s.stance}`).join('／')}`;
 
   const scores = withVerdict
     .map((item) => item.structuredVerdict.score)
@@ -59,7 +63,8 @@ export function buildCrossSchoolConsensus(items: readonly SchoolAlgorithmEvaluat
   return parts.length ? `【跨流派事实对照】${parts.join('；')}。` : '';
 }
 
-const EXISTING_CONSENSUS_RE = /跨流派共识|流派共识|跨流派事实对照/u;
+const EXISTING_CONSENSUS_RE = /【跨流派共识与分歧研判】|【跨流派事实对照】/u;
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** 只读取所选方法对应的盘面事实，给不产生评分或裁定的取证法使用。 */
 export function readingEvidence<Id extends string>(
@@ -97,11 +102,15 @@ export function formatSchoolAlgorithmSection(
     }
     if (verdict) {
       const { stance, primaryFocus, score, keyConclusion } = verdict;
-      const scorePart = typeof score === 'number' ? `｜量化参考：${score}/100` : '';
+      const scorePart = typeof score === 'number' && Number.isFinite(score) ? `｜量化参考：${score}/100` : '';
       out.push(`- 结构化裁定：立场：${stance}｜焦点：${primaryFocus}${scorePart}；${keyConclusion}`);
       const visible = out.join('\n');
       for (const [heading, evidence] of [['支持条件', verdict.favorableSignals], ['制约条件', verdict.riskSignals]] as const) {
-        const missing = [...new Set(evidence)].filter(item => item && !visible.includes(item));
+        const missing = [...new Set(evidence)].filter((item) => {
+          if (!item) return false;
+          const pattern = new RegExp(`(?<!非|不|无|未|勿)${escapeRegExp(item)}`, 'u');
+          return !pattern.test(visible);
+        });
         if (missing.length) out.push(`  · ${heading}：${missing.join('；')}`);
       }
     }

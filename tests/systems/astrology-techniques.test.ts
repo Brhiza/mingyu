@@ -342,10 +342,10 @@ describe("astrology house and ephemeris edges", () => {
     }
     // 校准后原七日窗新见第二次转向。分别锁住不含交点停驻的投影与全量盘。
     const prior = { ...ab.data, flow: { ...ab.data.flow!, period: { ...page, events: page.events.filter(e => !turns.includes(e)) } } };
-    assert.equal(hash({ ...legacyData, flow: prior.flow }), '481a5ae5298b7b5eb028247e69889602c0d6aeb6fe2a8ebc93ea764f6aea7654');
-    assert.equal(hash(prior), '9d3c206fcc291eac0428c50a931cbb61746a056cc40b16f551481161de55858b');
-    assert.equal(hash(legacyData), '75b615027107b7b167d5e0bbf3e96e17645e18fa5ec1e7e908f2f9992c45f847');
-    assert.equal(hash(ab.data), 'ea70abce647dc964f5b3e6734b72f9479adf58516e90cbd21c72bcd32b5d9ef8');
+    assert.equal(hash({ ...legacyData, flow: prior.flow }), '11e837e5c62223a81c29fac737e26f253a8f976e0644059157558cf9745f0176');
+    assert.equal(hash(prior), 'a2173064a716f7148d2b38f6ad3c7c1ab94b0cf7d4ca9284de64181aa8a7963f');
+    assert.equal(hash(legacyData), '8923c8bcad1ce5531ada24deea723756eb5d877cbc8d2e2fb14ec7be78d88143');
+    assert.equal(hash(ab.data), '138a35e14960890b73f0b9097bc1529e69363b928bdd0efd1673478ea72df4ef');
     const shifted = await calculate('astrolabe', { question, birth: { ...birth, second: 1 } });
     const cache = createAstrolabePeriodCache();
     assert.deepEqual(scanAstrolabePeriod(period, birth, ab.data, cache), ab.data.flow!.period);

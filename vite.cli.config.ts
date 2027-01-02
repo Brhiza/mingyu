@@ -11,11 +11,11 @@ export default defineConfig({
     ssr: 'src/cli.ts',
     outDir: 'dist-cli',
     target: 'node22',
-    minify: 'esbuild',
-    rollupOptions: {
+    minify: true,
+    rolldownOptions: {
       output: {
         entryFileNames: 'mingyu.mjs',
-        inlineDynamicImports: true,
+        codeSplitting: false,
       },
     },
   },

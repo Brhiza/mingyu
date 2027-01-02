@@ -95,7 +95,7 @@ export async function renderZiweiSynastryHoroscopeSection(
     const crossSummary = crossHits.length ? `\n双方运限交叉碰撞：${[...new Set(crossHits)].join('；')}。` : '';
     const scopeNote = data.annualSync ? '' : '本节只取上述参考时刻，未附逐年同步盘，不据此推断其他年份。';
     const out = `【运限合参】\n参考时刻 ${data.horoscopeComparison.referenceTime}\n${formatHoroscopePerson(people.person1, h1, flows?.person1)}\n${formatHoroscopePerson(people.person2, h2, flows?.person2)}${crossSummary}\n${data.horoscopeComparison.limitation}${scopeNote}`;
-    return isMinorZiweiSynastryCase(data, question, currentTime) ? sanitizeMinorRomanceWording(out) : out;
+    return isMinorZiweiSynastryCase(data, question, currentTime) ? sanitizeMinorRomanceWording(out.replace(/大夫|流夫/g, '互动位')) : out;
   }
   if (data.input.referenceTime) {
     return '【运限合参】\n尚未选定双方出生候选；全部候选比较不汇总运限合参，选定双方候选后可查看。';
