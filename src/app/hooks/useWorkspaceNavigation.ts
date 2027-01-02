@@ -4,7 +4,7 @@ import { type Method } from '../../method-meta';
 import type { FortuneScope } from '../../systems/fortune/types';
 import { getActiveCaseId } from '../../web/workspace/cases-store';
 import { isCompatibilityChartMethod, isPersonalChartMethod } from '../../web/workspace/chart-tabs';
-import { createEmptyAgentSession } from '../../web/web-agent-storage';
+import { createEmptyAgentSession } from '../../web/agent-empty-session';
 import {
   type AlmanacSubTabId, type DivinationCenterMethod, type NameCharSubTabId, type TopDomainId,
   type UtilityMainTabId, type UtilityToolId, type WorkspaceRouteId,

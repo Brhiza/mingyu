@@ -1,11 +1,11 @@
 import { asRecord } from '../lib/record-coerce';
-import { createClientId } from '../lib/client-id';
 import { nonNegativeInteger, onStorageChange, optionalString, pickStringFields, requireBrowserStorage, stringList } from './browser-storage';
 import { warnDev } from '../lib/dev-log';
 import { normalizeAgentProviderOrigin, type AgentProviderOrigin } from '../lib/ai-config';
 import { sanitizeToolCallExtraContent, type AgentToolCall } from '../lib/ai-completion-tool-data';
 import type { AgentApiMessage } from '../lib/ai-completion';
 import { methodLabels, type Method } from '../method-meta';
+export { createEmptyAgentSession } from './agent-empty-session';
 
 export const AGENT_SESSIONS_STORAGE_KEY = 'mingyu.v2.agent.sessions';
 export const AGENT_ACTIVE_SESSION_KEY = 'mingyu.v2.agent.activeSessionId';
@@ -62,12 +62,6 @@ export interface AgentChatSession {
   messages: AgentChatMessage[];
   apiHistory: AgentHistoryMessage[];
   apiHistoryTurnIds?: string[];
-}
-
-export function createEmptyAgentSession(attachedCaseId: string | null = null): AgentChatSession {
-  const now = new Date().toISOString();
-  return { id: createClientId('chat'), title: '新算命对话', createdAt: now, updatedAt: now,
-    attachedCaseId, messages: [], apiHistory: [], };
 }
 
 export function readAttachmentVersion(session: AgentChatSession): number {
